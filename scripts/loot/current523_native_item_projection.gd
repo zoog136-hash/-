@@ -2097,7 +2097,27 @@ static func _skill_row_digest(text: String, spell_id: int) -> String:
 	_scope_mutex.lock()
 	var scope: RegistrationScope = _registration_scopes.get(OS.get_thread_caller_id())
 	_scope_mutex.unlock()
-	var document: Variant = scope.skill_binding_document(text) if scope != null else JSON.parse_string(text)
+	if scope == null:
+		# Outside registration every skill-book item in the bag parsed the
+		# whole public binding document again (Twm diag 2026-11-29, 300-item
+		# bag: 86 calls, ~2 ms each on PC, on every bag refresh). The answer
+		# is a pure function of the exact text: keep the digest per spell for
+		# the last text seen.
+		_digest_mutex.lock()
+		if text != _digest_text:
+			_digest_text = text
+			_digest_by_spell = {}
+		if not _digest_by_spell.has(spell_id): _digest_by_spell[spell_id] = _skill_row_digest_of(JSON.parse_string(text), spell_id)
+		var digest: String = str(_digest_by_spell[spell_id])
+		_digest_mutex.unlock()
+		return digest
+	return _skill_row_digest_of(scope.skill_binding_document(text), spell_id)
+
+static var _digest_text: String = ""
+static var _digest_by_spell: Dictionary = {}
+static var _digest_mutex: Mutex = Mutex.new()
+
+static func _skill_row_digest_of(document: Variant, spell_id: int) -> String:
 	var digests: Array = []
 	if document is Dictionary and document.get("skills") is Dictionary:
 		for bound: Variant in document.skills.values():
