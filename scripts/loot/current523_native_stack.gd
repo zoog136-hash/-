@@ -11,6 +11,7 @@ const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const BONUS_STAT_CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const SLOT_EXPANDERS=preload("res://scripts/loot/source_slot_expanders523.gd")
+const LEGACY_BOOKS=preload("res://scripts/loot/legacy_skill_book523.gd")
 const CONSUMABLE_QUERIES=preload("res://scripts/resources/current523_consumable_queries.gd")
 const EVA_AUTO_POTION=preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const SERVER=preload("res://scripts/loot/current523_server_profile.gd")
@@ -115,6 +116,9 @@ static func profile(record: Dictionary) -> Dictionary:
 	var spec: Dictionary=NATIVE_FIELDS.full(record).get("source_use_spec",{})
 	if spec.get("kind") == "source_event_box" and spec.get("activation_status") == "unrestricted": return {"kind":"bag","spec":spec}
 	if spec.get("kind")=="source_skill_book" and (spec.get("activation_status")=="unrestricted" or presentation_only(record,spec)):return {"kind":"skill_book","spec":spec,"runtime_presentation":spec.get("activation_status")!="unrestricted"}
+	# TWILIGHT 근사: a legacy book without BuffCardID learns its exact-name row.
+	var legacy_book: Dictionary=LEGACY_BOOKS.twin_spec(record,definition)
+	if not legacy_book.is_empty():return {"kind":"skill_book","spec":legacy_book}
 	if spec.get("kind")=="source_mp_dice" and spec.get("activation_status")=="unrestricted":return {"kind":"mp","spec":spec}
 	if spec.get("kind")=="fixed_card" and spec.get("activation_status")=="unrestricted":return {"kind":"card","spec":spec}
 	if spec.get("kind")=="equipment_bless" and spec.get("activation_status")=="unrestricted":return {"kind":"bless","spec":spec}
