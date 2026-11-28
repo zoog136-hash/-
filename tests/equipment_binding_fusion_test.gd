@@ -55,6 +55,9 @@ func _run() -> void:
 	put(output,offsets,"16",{"name":"weight","source_weight_unit":"unverified_source_units","source_weight":5}, {"keys":["name","source_weight_unit","source_original_item","source_weight"],"fields":{"source_original_item":{"ID":16,"Weight":5,"nested":[1]}}})
 	for id: int in range(100,240):
 		put(output,offsets,str(id),{"name":"item"+str(id),"source_item_class_id":id}, {"keys":["name","source_class_ids","source_item_class_id"],"fields":{"source_class_ids":[id]}})
+	# IDs past the template cache limit for the eviction check (CACHE_LIMIT + 12).
+	for id: int in range(5000,5000+FIELDS.CACHE_LIMIT+12):
+		put(output,offsets,str(id),{"name":"item"+str(id),"source_item_class_id":id}, {"keys":["name","source_class_ids","source_item_class_id"],"fields":{"source_class_ids":[id]}})
 	output.close()
 	var store := NATIVE.TemplateStore.new()
 	store.file = FileAccess.open(path,FileAccess.READ)
@@ -154,14 +157,15 @@ func _run() -> void:
 	FIELDS.bind(store)
 	check(same(interned,FIELDS.full(own)), "interning values/order unchanged")
 	store.interning = false
-	# The public 128-entry cache remains bounded and existing hot IDs win.
+	# The public CACHE_LIMIT-entry cache remains bounded and existing hot IDs win.
 	FIELDS.bind(store)
-	for id: int in range(100,240): FIELDS.full({FIELDS.MARK:true,"source_item_class_id":id,"name":"item"+str(id)})
-	check(FIELDS._cache.size() == FIELDS.CACHE_LIMIT and not FIELDS._cache.has("100") and FIELDS._cache.has("239"), "public full cache eviction contract retained")
+	var last_id: int = 5000 + FIELDS.CACHE_LIMIT + 11
+	for id: int in range(5000,last_id+1): FIELDS.full({FIELDS.MARK:true,"source_item_class_id":id,"name":"item"+str(id)})
+	check(FIELDS._cache.size() == FIELDS.CACHE_LIMIT and not FIELDS._cache.has("5000") and FIELDS._cache.has(str(last_id)), "public full cache eviction contract retained")
 	store.file = null
-	check(FIELDS._full_for_binding({FIELDS.MARK:true,"source_item_class_id":239,"name":"item239"}).source_class_ids == [239], "cached ID after boundary stays on cache")
+	check(FIELDS._full_for_binding({FIELDS.MARK:true,"source_item_class_id":last_id,"name":"item"+str(last_id)}).source_class_ids == [last_id], "cached ID after boundary stays on cache")
 	store.file = saved_file
-	check(FIELDS._full_for_binding({FIELDS.MARK:true,"source_item_class_id":100,"name":"item100"}).source_class_ids == [100] and not FIELDS._cache.has("100"), "evicted valid ID can use bounded fusion")
+	check(FIELDS._full_for_binding({FIELDS.MARK:true,"source_item_class_id":5000,"name":"item5000"}).source_class_ids == [5000] and not FIELDS._cache.has("5000"), "evicted valid ID can use bounded fusion")
 	check(FIELDS._cache.size() <= FIELDS.CACHE_LIMIT, "fusion introduces no unbounded field cache")
 	check(RULES._binding_thread_values_safe({"values":[null,true,1,1.5,"한글",PackedInt32Array([1,2])]}),"immutable JSON-like worker inputs")
 	check(not RULES._binding_thread_values_safe([RefCounted.new()]),"foreign object stays sequential")

@@ -28,7 +28,12 @@ const HEAVY: Array[String] = ["source_use_spec","source_original_item","source_u
 	"source_level_limit_min","source_level_limit_max","source_delete_time_raw","source_is_stackable","tradable",
 	"deletable","source_display_name","source_category_name"]
 const MARK := "twilight_lazy_native_fields"
-const CACHE_LIMIT := 128
+## A late-game bag holds a few hundred native items and every save re-reads
+## each item's template (save_provenance_trim.slim_record) and the bag view
+## reads them again. With 128 entries a 300-item bag re-read every template
+## from the bake on every save (Twm diag 2026-11-29: ~300 template reads per
+## save). Templates are a few KB each, so 512 entries stay a few MB.
+const CACHE_LIMIT := 512
 
 static var _store: Object = null
 static var _cache: Dictionary = {}
