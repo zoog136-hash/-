@@ -420,9 +420,16 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		world.hud.show_message("턴 언데드 대상이 아니거나 즉사 면역입니다")
 		return false
 	if mode == "heal" and world.hp >= world._effective_max_hp() and not bool(skill.get("overflow_shield", false)) and skill.get("statuses", []).is_empty() \
-		and (not local_effect or (skill.get("stats", {}).is_empty() and int(skill.get("mana", 0)) == 0)): return false
-	if mode == "convert" and world.mp >= world._effective_max_mp(): return false
-	if mode == "cleanse" and not world.player.is_poisoned(): return false
+		and (not local_effect or (skill.get("stats", {}).is_empty() and int(skill.get("mana", 0)) == 0)):
+		# A pressed skill that has nothing to do now says why (no silent slot).
+		if manual: world.hud.show_message("HP가 가득 차 있습니다")
+		return false
+	if mode == "convert" and world.mp >= world._effective_max_mp():
+		if manual: world.hud.show_message("MP가 가득 차 있습니다")
+		return false
+	if mode == "cleanse" and not world.player.is_poisoned():
+		if manual: world.hud.show_message("중독 상태가 아닙니다")
+		return false
 	var teleport_landing: Vector2 = Vector2.INF
 	if mode == "summon" and local_effect:
 		teleport_landing = summons.safe_landing(world.player.global_position, 30, 72)
