@@ -742,7 +742,10 @@ func equipment_runtime_of(source_id: String) -> Dictionary:
 	if runtime.get(RUNTIME_MARK) != true: return runtime.get(source_id,{})
 	if not _runtime_ids.has(source_id) or _runtime == null: return {}
 	if not _runtime_cache.has(source_id):
-		if _runtime_cache.size() >= 64: _runtime_cache.clear()
+		# Enhancement tables of the worn and carried equipment; a 64-entry
+		# cache was cleared on every save of a large bag (Twm diag 2026-11-29:
+		# 135 bake reads per save).
+		if _runtime_cache.size() >= 512: _runtime_cache.clear()
 		var value: Variant = _runtime.read(source_id)
 		_runtime_cache[source_id] = value if value is Dictionary else {}
 	return _runtime_cache[source_id]
