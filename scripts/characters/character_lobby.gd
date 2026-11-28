@@ -7,6 +7,8 @@ const STYLE = preload("res://scripts/boot/boot_style.gd")
 const PROFILE = preload("res://scripts/characters/save_profile.gd")
 const PRESENTATION = preload("res://scripts/characters/lobby_source_presentation.gd")
 const PANEL_WIDTH := 860.0
+const PORTRAIT_HEIGHT := 120.0
+const PREVIEW_HEIGHT := 240.0
 const ENTER_STYLE := &"RosterEnterButton"
 # Native buttons suppress taps after a drag. Forward that drag to the roster
 # scroll before the button marks it handled, so long lists work on touch too.
@@ -90,6 +92,7 @@ func _ready() -> void:
 	scroll.name = "RosterScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.resized.connect(_layout_creation_preview)
 	column.add_child(scroll)
 	content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -319,14 +322,15 @@ func _show_creation() -> void:
 	content.add_child(gender_row)
 	portrait = TextureRect.new()
 	portrait.name = "SourcePortrait"
-	portrait.custom_minimum_size.y = 120
+	portrait.custom_minimum_size.y = PORTRAIT_HEIGHT
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.hide()
 	content.add_child(portrait)
 	source_presentation = PRESENTATION.new()
 	source_presentation.name = "SourceLobbyPresentation"
-	source_presentation.custom_minimum_size.y = 240
+	source_presentation.custom_minimum_size.y = PREVIEW_HEIGHT
 	source_presentation.hide()
 	content.add_child(source_presentation)
 	source_animation_controls = VBoxContainer.new()
@@ -341,7 +345,19 @@ func _show_creation() -> void:
 	content.add_child(create_button)
 	content.add_child(_button("취소 · 목록으로",func() -> void: _show_roster(selected_id),"CancelCreation"))
 	status.text = "생성 가능한 직업 수와 계정의 13개 슬롯은 별개입니다."
+	_layout_creation_preview()
 	_refresh_create()
+
+func _layout_creation_preview() -> void:
+	if not is_instance_valid(source_presentation) or scroll.size.y <= 0.0: return
+	var height: float = floorf(scroll.size.y)
+	portrait.custom_minimum_size.y = minf(PORTRAIT_HEIGHT,height)
+	source_presentation.custom_minimum_size.y = minf(PREVIEW_HEIGHT,height)
+
+func _reveal_creation_preview(preview: Control, revision: int) -> void:
+	await get_tree().process_frame
+	if revision == source_selection_revision and is_instance_valid(preview) and preview.is_visible_in_tree():
+		scroll.ensure_control_visible(preview)
 
 func _choose_class(id: int) -> void:
 	if busy or not is_instance_valid(portrait) or not is_instance_valid(name_input): return
@@ -351,6 +367,7 @@ func _choose_class(id: int) -> void:
 		source_presentation.hide()
 	_clear_source_controls()
 	portrait.texture = null
+	portrait.hide()
 	details.text = "성별을 선택하세요."
 	selected_class = id
 	selected_gender = 0
@@ -383,6 +400,9 @@ func _choose_gender(gender: int) -> void:
 	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d\n%s%s" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha,_source_note(presented),"\n원본 초상화 팩 미설치 · 대체 이미지는 표시하지 않습니다." if portrait.texture == null else ""]
 	details.tooltip_text = _source_note(presented)
 	portrait.visible = portrait.texture != null
+	if source_presentation.visible or portrait.visible:
+		var preview: Control = source_presentation if source_presentation.visible else portrait
+		_reveal_creation_preview(preview,source_selection_revision)
 	_refresh_create()
 
 func _source_portrait(context: Dictionary) -> Dictionary:

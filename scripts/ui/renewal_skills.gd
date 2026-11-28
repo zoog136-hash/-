@@ -49,13 +49,21 @@ var guardian_cast_buttons: Dictionary={}
 var guardian_special_scroll: ScrollContainer
 var guardian_hidden_state: Dictionary={}
 var guardian_special_clock: float=0
+var focus_only: bool=false
 
-func configure(controller: Node) -> void:
+func configure(controller: Node, focus: String="") -> void:
 	hud=controller
 	visibility_changed.connect(_sync_visibility)
-	records=hud.job_skills.duplicate(true)
+	focus_only=not focus.is_empty()
+	if focus_only:
+		for record: Dictionary in hud.job_skills:
+			if str(record.get("id",record.get("name","")))==focus:
+				records=[record.duplicate(true)]
+				break
+	else:
+		records=hud.job_skills.duplicate(true)
 	var source = hud.get_parent().original_skills.catalog.source523
-	if not source.profiles.is_empty() or not source.last_error.is_empty():
+	if not focus_only and (not source.profiles.is_empty() or not source.last_error.is_empty()):
 		var source_label: Label = UI.label("523 원본 규칙 · 확인된 비용과 대상 제한 적용" if not source.profiles.is_empty() else "523 자료를 읽지 못했습니다 · 기존 게임 규칙 사용",12,UI.MUTED)
 		source_label.name = "PlayerSkills523Status"
 		source_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -64,6 +72,7 @@ func configure(controller: Node) -> void:
 	# Names, costs and learning information remain in the existing inspector.
 	var scope:=HBoxContainer.new();scope.name="SkillReferenceTabs"
 	add_child(scope)
+	scope.visible=not focus_only
 	for current: int in range(2):
 		var selection: int=current
 		var button: Button=UI.button("전체" if current==0 else "기술",func() -> void:
@@ -153,21 +162,21 @@ func configure(controller: Node) -> void:
 		if hud.get_parent().original_skills.catalog.learn(str(selected.id)):
 			refresh()
 		else:
-			select(cards.get_selected_items()[0]))
+			_reselect())
 	learn_button.name = "LearnOriginalSkill"
 	learn_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(learn_button)
 	book_button = UI.button("스킬북 구입", func() -> void:
 		if selected.is_empty(): return
 		hud.get_parent().original_skills.catalog.buy_book(str(selected.id))
-		select(cards.get_selected_items()[0]))
+		_reselect())
 	book_button.name = "BuyOriginalSkillBook"
 	reagent_button = UI.button("스킬 재료 구입",func() -> void:
 		if not selected.is_empty():
 			var owner: TwilightOriginalSkillService = hud.get_parent().original_skills
 			if bool(selected.get("reference_approx523", false)): owner.PUBLIC_PROFILES.buy_reagents(owner.catalog, selected)
 			else: owner.local_runtime.buy_reagents(selected)
-			select(cards.get_selected_items()[0]))
+			_reselect())
 	reagent_button.visible = false
 	actions.add_child(reagent_button)
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -235,6 +244,7 @@ func configure(controller: Node) -> void:
 	summon_controls.add_child(UI.button("소환 해제",func() -> void: hud.get_parent().original_skills.summons.command("dismiss")))
 	selection_sheet=SelectionSheet.new()
 	var inspector: Control=selection_sheet.bind_skill(self,side_scroll,side)
+	browser.detail_only=focus_only
 	browser.configure(cards,inspector,278)
 	browser.move_child(browser.tabs,browser.get_child_count()-1)
 	(browser.tabs.get_child(0) as Button).text="스킬 목록"
@@ -245,6 +255,11 @@ func configure(controller: Node) -> void:
 	refresh()
 
 func refresh() -> void:
+	if focus_only:
+		filtered=records
+		if filtered.is_empty():_clear_selection()
+		else:select(0)
+		return
 	var scroll_position: float = cards.get_v_scroll_bar().value
 	cards.clear()
 	filtered.clear()
@@ -332,14 +347,18 @@ func _unlearned_icon(source: Texture2D) -> Texture2D:
 	unlearned_icons[key] = gray
 	return gray
 
-## Selects the skill `id` (from the original skill window's 상세 보기).
-func focus_skill(id: String) -> void:
+## Shows the selected skill again after a learn / book / material button.
+## The list row may be unselected (a restored or focused window), so the
+## skill is found by its ID instead of the list selection.
+func _reselect() -> void:
+	var picked: PackedInt32Array = cards.get_selected_items()
+	if not picked.is_empty():
+		select(picked[0])
+		return
+	var id: String = str(selected.get("id", selected.get("name", "")))
 	for index: int in range(filtered.size()):
-		if str(filtered[index].get("id",filtered[index].get("name","")))==id:
-			cards.select(index)
+		if str(filtered[index].get("id", filtered[index].get("name", ""))) == id:
 			select(index)
-			browser.detail_active = true
-			browser.reflow()
 			return
 
 func select(index: int) -> void:
@@ -381,7 +400,7 @@ func select(index: int) -> void:
 		select_original()
 		return
 	var passive := RULES.is_passive(selected)
-	var owned := str(selected.get("class","공용")) in ["공용",str(hud.character_state.get("job_class","기사"))]
+	var owned: bool = str(selected.get("class","공용")) in ["공용",str(hud.character_state.get("job_class","기사"))] or bool(hud.get_parent().original_skills.catalog.permitted(selected))
 	var supported := RULES.is_supported(RULES.effect_kind(selected))
 	detail.text="[font_size=24][color=#%s]%s[/color][/font_size]\n%s · %s\n\nMP 소모  %d\n재사용 대기  %.1f초\n\n%s\n\n%s" % [UI.grade(str(selected.get("grade","일반"))).to_html(false),UI.safe(selected.get("name","")),UI.safe(selected.get("class","공용")),"패시브" if passive else "액티브",selected.get("mp",0),0.0 if passive else RULES.cooldown_seconds(selected),UI.safe(selected.get("desc","")),("현재 직업에서 사용 가능" if owned else "다른 직업 · 조회 전용")]
 	if passive:
