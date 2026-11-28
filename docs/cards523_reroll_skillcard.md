@@ -92,6 +92,11 @@ var all: Array = world.card523_swap_pending()   # 저장된 대기 결과 전부
 - 강화 비용 화폐는 아데나. 실패하면 `FailureExperience`를 받는다.
 - 단계 효과(`MinSpellLevel>0` SpellBonus)는 기존 주문 단계 소비자가 있으면 그것으로 켠다.
 
+`SkillCard_Tab_Skill_Info`의 단계 정보 버튼과 `SkillCard_Popup_Enchant`의 정보 목록은
+원본 행 틀에 Lv.1~3 설명을 표시한다. 156종 모두 원본 강화 매핑은 0·1·2에서 시작하는
+3행이며, Lv.4 설명은 성물이 추가하는 주문 레벨과 같은 효과 범위에 있다. 카드의 강화
+가능 단계와 저장 규칙은 기존과 같다.
+
 ### TWILIGHT 해석 (표에 없음)
 
 - 강화 대상("덱 카드")은 스킬서를 써서 배운 카드(스킬서 학습 영수증 `source_skill_book_receipts`의 `card_id`)다.

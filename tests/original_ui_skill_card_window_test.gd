@@ -9,6 +9,7 @@ extends SceneTree
 ## SkillCard_Popup_Enchant popup.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -17,7 +18,7 @@ class FakeWorld extends Node:
 	var calls: Array=[]
 	var merge_result: Dictionary={"ok":true,"saved":true,"success":false,"consumed":8,"target_grade_id":4,"result":{}}
 	func skill_card523_deck() -> Array:
-		return [{"card_id":4101,"name":"아이스 스파이크","grade_id":1,"grade":"일반","spell_class_id":0,"level":1,"max_level":3,"exp":20,"required_exp":100,"enhanceable":true,"stage_descriptions":{1:"피해 +5"}},
+		return [{"card_id":4101,"name":"아이스 스파이크","grade_id":1,"grade":"일반","spell_class_id":0,"level":1,"max_level":3,"exp":20,"required_exp":100,"enhanceable":true,"stage_descriptions":{1:"피해 +5",2:"피해 +10\r\n지속 시간 증가",3:"피해 +15",4:"피해 +20"}},
 			{"card_id":4401,"name":"헬 사이드","grade_id":4,"grade":"영웅","spell_class_id":0,"level":3,"max_level":3,"exp":0,"required_exp":0,"enhanceable":false,"stage_descriptions":{}}]
 	func skill_card523_materials(grade_id: int=-1) -> Array:
 		if grade_id not in [-1,1]:return []
@@ -160,8 +161,18 @@ func _real_pack(pack_dir: String) -> void:
 	var opened: Dictionary=window.open(parent)
 	check(opened.get("handled",false) and int(opened.filled.cards)==1,"SkillCard_All 스킬 tab mounts the learned cards: "+str(opened).left(300))
 	check(window._slot_tap(0).get("handled",false),"a card shows its info")
+	var main: Node2D=window._scene
+	var prefix: String=WINDOW.SKILL_DETAIL+"/Nd_Detail/"
+	check(_tap_button(window,prefix+"Nd_LvInfo_Btn/Btn_Off"),"the authored level-info button is tappable")
+	await process_frame
+	check(window._scene==main and _stage_labels(window,prefix+"Nd_LvInfo/ListView")==["Lv.1 피해 +5","Lv.2 피해 +10","지속 시간 증가","Lv.3 피해 +15"],
+		"the original detail updates in place with all mapped stages and excludes level 4")
+	check(_tap_button(window,prefix+"Nd_LvInfo_Btn/Btn_On"),"the authored level-info control returns to the ordinary card details")
+	await process_frame
 	var popup: Dictionary=window._enchant()
 	check(popup.get("handled",false) and popup.member==WINDOW.POPUP and int(popup.filled.page_books)==2,"SkillCard_Popup_Enchant mounts with the books: "+str(popup).left(300))
+	check(_stage_labels(window,"Nd_Skill/Nd_Info/ListView")==["Lv.1","피해 +5","Lv.2","피해 +10","지속 시간 증가","Lv.3","피해 +15"],
+		"the original enhancement info uses its separate level and effect labels")
 	check(window._toggle_feed("b1",5).get("handled",false),"a fed book mounts")
 	check(window._tab("skill").get("handled",false),"closing the popup returns to the 스킬 tab")
 	var compose: Dictionary=window._tab("compose")
@@ -296,6 +307,30 @@ func _label_text(window: RefCounted, suffix: String) -> String:
 	var found: Dictionary=window._locate(window._scene,window._out,suffix)
 	var node: Node=found.player.source_nodes.get(found.offset)
 	return str(node.get_meta("source_text").original_options.text)
+
+func _stage_labels(window: RefCounted, suffix: String) -> Array[String]:
+	var found: Dictionary=window._list(window._scene,window._out,suffix)
+	var texts: Array[String]=[]
+	if not found.get("ok",false):return texts
+	for label: Node in found.content.find_children("OriginalText","Node2D",true,false):
+		if not str(label.original_options.text).is_empty():texts.append(label.original_options.text)
+	return texts
+
+func _tap_button(window: RefCounted, path: String) -> bool:
+	var located: Dictionary=window._locate(window._scene,window._out,path)
+	if not located.get("ok",false):return false
+	var node: Node=located.player.source_nodes.get(located.offset)
+	if not is_instance_valid(node) or not node.has_meta("source_button") or not node.is_visible_in_tree():return false
+	var button: Node=node.get_meta("source_button")
+	var area: Control=button.get("_input_area")
+	var at: Vector2=area.get_global_rect().get_center()
+	var router=ROUTER.new()
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.position=at
+		event.pressed=pressed
+		router.route(event,at,[button])
+	return true
 
 func _touch_slot(window: RefCounted, scene: Node2D, drag: float=0.0) -> void:
 	var out: Dictionary={}
