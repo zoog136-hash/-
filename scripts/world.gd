@@ -5274,6 +5274,14 @@ func _activate_travel_item(reference: String) -> Dictionary:
 func _on_inventory_item_activated(item_name: String) -> void:
 	call("_activate_inventory_impl",item_name,false)
 
+## Original items whose bag owner needs one physical stack (TJ 쿠폰, 비법서,
+## 인장·속성·세공·제련 주문서).
+func _plain_balance_needs_physical(record: Dictionary) -> bool:
+	if record.get("source_m_native_item")!=true:return false
+	if tj_coupons.owns_physical_coupon_definition(record) or NATIVE_FIELDS.field(record,"source_category_name")=="ScrollGachaCraft":return true
+	if not _seal_scroll_id(record).is_empty() or not ELEMENT_MANAGEMENT.kind(record).is_empty():return true
+	return not EQUIPMENT523_SERVICE.NATIVE_SMITH.input(record).is_empty() or not EQUIPMENT523_SERVICE.NATIVE_SMELT.kind(record).is_empty()
+
 func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 	if death_recovery.blocked(): return
 	var source_reward: Dictionary = _find_catalog_item_record(_parse_enhancement_target(item_name).name)
@@ -5294,6 +5302,16 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 		return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
+	# An old save (or a name-quantity grant) keeps an original item as a plain
+	# name balance. Owners that act on one physical stack refused it ("실제 …
+	# 개체", "가방에서 … 선택하세요"); the #950 adoption gives it that stack first.
+	if str(selected.get("id","")).is_empty() and _plain_balance_needs_physical(selected_source):
+		var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
+		var adopted: Dictionary=native_owner.adopt_plain_balance(self,item_name,selected_source)
+		if adopted.get("ok",false):
+			selected["id"]=str(adopted.id)
+			# The owners compare the stack's own proven record.
+			selected_source=native_owner.proof(self,str(adopted.id)).get("record",selected_source)
 	if tj_coupons.try_open_owned_coupon(item_name,str(selected.get("id","")),selected_source):return
 	if selected_source.get("source_m_native_item") == true and NATIVE_FIELDS.field(selected_source,"source_category_name") == "ScrollGachaCraft":
 		var book_id := int(selected_source.get("source_item_class_id",0))
