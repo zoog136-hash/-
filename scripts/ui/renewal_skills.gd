@@ -162,21 +162,21 @@ func configure(controller: Node, focus: String="") -> void:
 		if hud.get_parent().original_skills.catalog.learn(str(selected.id)):
 			refresh()
 		else:
-			select(cards.get_selected_items()[0]))
+			_reselect())
 	learn_button.name = "LearnOriginalSkill"
 	learn_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(learn_button)
 	book_button = UI.button("스킬북 구입", func() -> void:
 		if selected.is_empty(): return
 		hud.get_parent().original_skills.catalog.buy_book(str(selected.id))
-		select(cards.get_selected_items()[0]))
+		_reselect())
 	book_button.name = "BuyOriginalSkillBook"
 	reagent_button = UI.button("스킬 재료 구입",func() -> void:
 		if not selected.is_empty():
 			var owner: TwilightOriginalSkillService = hud.get_parent().original_skills
 			if bool(selected.get("reference_approx523", false)): owner.PUBLIC_PROFILES.buy_reagents(owner.catalog, selected)
 			else: owner.local_runtime.buy_reagents(selected)
-			select(cards.get_selected_items()[0]))
+			_reselect())
 	reagent_button.visible = false
 	actions.add_child(reagent_button)
 	book_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -346,6 +346,20 @@ func _unlearned_icon(source: Texture2D) -> Texture2D:
 	var gray: ImageTexture = ImageTexture.create_from_image(image)
 	unlearned_icons[key] = gray
 	return gray
+
+## Shows the selected skill again after a learn / book / material button.
+## The list row may be unselected (a restored or focused window), so the
+## skill is found by its ID instead of the list selection.
+func _reselect() -> void:
+	var picked: PackedInt32Array = cards.get_selected_items()
+	if not picked.is_empty():
+		select(picked[0])
+		return
+	var id: String = str(selected.get("id", selected.get("name", "")))
+	for index: int in range(filtered.size()):
+		if str(filtered[index].get("id", filtered[index].get("name", ""))) == id:
+			select(index)
+			return
 
 func select(index: int) -> void:
 	if index<0 or index>=filtered.size(): return
