@@ -1,0 +1,2255 @@
+{
+"about": "Audit 2026-11-29: 103 job/skill rows whose original 523 skill effect did not appear. row = the skill's admitted SpellClass effect fields; domains/compiled = the pinned cooked effect index (bank 587b419b) for those sprites.",
+"bank_manifest_sha256": "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb",
+"entries": [
+{
+"job": "광전사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "광전사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "광전사",
+"id": "lm_3e85ef069e985c91",
+"name": "하울",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 48551,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "광전사",
+"id": "lm_44e63d3719e2f526",
+"name": "파워 그립",
+"mode": "status",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 48611,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 19288,
+"EffectExplosionSpriteID": 19414,
+"SuccessEffectSpriteID": 19414,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "사신",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "사신",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "사신",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "사신",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "기사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "기사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "기사",
+"id": "lm_11ab17290e72e63f",
+"name": "카운터 배리어",
+"mode": "counter",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 99841,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 10709,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "기사",
+"id": "lm_310e7f51a839530f",
+"name": "타운트",
+"mode": "taunt",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 98871,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "기사",
+"id": "lm_62bee07ed64c92aa",
+"name": "클리어",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 54703,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "요정",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "요정",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "요정",
+"id": "lm_b9f1605d690c64f7",
+"name": "트리플 애로우",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 350,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "요정",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "요정",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "뇌신",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "뇌신",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "뇌신",
+"id": "lm_50e70d4996958fe4",
+"name": "썬더 아머",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 70141,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 23475,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "뇌신",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "뇌신",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "뇌신",
+"id": "lm_b08f206fe97abc83",
+"name": "스태틱 필드",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 69581,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "뇌신",
+"id": "lm_5050c9dd5325eaa6",
+"name": "썬더 스턴",
+"mode": "status",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 69571,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 27856,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "뇌신",
+"id": "lm_a67097404fc5663e",
+"name": "플라즈마 다이브",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 69601,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마검사",
+"id": "lm_36641c582649e3a0",
+"name": "룬 버스트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 95542,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 26507,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마검사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "마검사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마검사",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마검사",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마검사",
+"id": "lm_333c37f7ef5e166e",
+"name": "일루전 카운터",
+"mode": "counter",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 95172,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 26467,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마검사",
+"id": "lm_1fb2fb45ca7bb6e5",
+"name": "라이프 스트림",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 95662,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "마법사",
+"id": "lmref_e3ae2c4097db120c",
+"name": "스페셜 어택: 마법사",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": true,
+"row": {},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_caf0662f0a311237",
+"name": "프로즌 클라우드",
+"mode": "attack",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 1133,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1804,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_558f725f5e8c3350",
+"name": "메디테이션",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 347,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 9748,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_64f77fcd9c52a02b",
+"name": "블레스드 아머",
+"mode": "buff",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 70,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15889,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_5c50edd01eb6541f",
+"name": "카운터 매직",
+"mode": "counter",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 391,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 10701,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_84cb5c100955a35a",
+"name": "뱀파이어릭 터치",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 371,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 236,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_8ab6990d2c20cb23",
+"name": "파이어 볼",
+"mode": "attack",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 51,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15893,
+"EffectExplosionSpriteID": 15891,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_f4de23ba3ed83d50",
+"name": "힐",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_47288d971dc34c8f",
+"name": "그레이터 힐",
+"mode": "heal",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 66,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 11724,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_4b1c2cf00af9e699",
+"name": "콘 오브 콜드",
+"mode": "attack",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 59,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 11738,
+"EffectExplosionSpriteID": 11740,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 6,
+"CriticalEffectSpriteID": 11742,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_fc3984b0815fc3c8",
+"name": "선 버스트",
+"mode": "attack",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 61,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 11758,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_5a032c311f007af0",
+"name": "콜 라이트닝",
+"mode": "attack",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 58,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 11736,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 11737,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_888f5081be0803ab",
+"name": "버서커스",
+"mode": "local_buff",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 35453,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 20880,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_8a8cc8a1b79e85f5",
+"name": "이럽션",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 60,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 11750,
+"EffectExplosionSpriteID": 11752,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 11754,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_0f6716fc637ac929",
+"name": "셰이프 체인지",
+"mode": "official_pending",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 47422,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 18929,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_19edb16ff7370abe",
+"name": "인비지블리티",
+"mode": "stealth",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 346,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_7b6bd6ce56189fbc",
+"name": "사일런스",
+"mode": "status",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 71,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 2177,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_e8236ca60328dd0a",
+"name": "아이스 스파이크",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 64,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 3687,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_024a0e845c280295",
+"name": "블레스 웨폰",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 69,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2176,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_4577052891abbbc4",
+"name": "블랙 핸드",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 345,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 22454,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_4e78c9f1a828730a",
+"name": "파이어스톰",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 47,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15945,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_b1922663d36bc890",
+"name": "이뮨 투 함",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 333,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15862,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_81c8985fec94cf55",
+"name": "풀 힐",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 47412,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 18932,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_45cdacd8a42d0e5a",
+"name": "미티어 스트라이크",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 62,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15846,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_01141f56509e111e",
+"name": "앱솔루트 배리어",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 591,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2234,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lm_b39dbcf394503410",
+"name": "디스인트그레이트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 63,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15908,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 15957,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_3e289341f77b7662",
+"name": "매직 마스터",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 47372,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 27320,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 19
+},
+"audit_reason": ""
+},
+{
+"job": "마법사",
+"id": "lmref_40b6a0c2b8afe497",
+"name": "블랙 실드",
+"mode": "official_pending",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 47392,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 20885,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lmref_22a04c566e966db9",
+"name": "스페셜 어택: 다크엘프",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": true,
+"row": {},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_051ed12dad8a2421",
+"name": "쉐도우 하이딩",
+"mode": "stealth",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 6103,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lmref_c094ab3cf2916b1c",
+"name": "블러디 크로우",
+"mode": "local_toggle",
+"local_design": true,
+"reference_visual523": true,
+"row": {
+"ID": 6183,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_340e4a181238773c",
+"name": "언케니 닷지",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 6203,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 16061,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 16126,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_b6e46e806faf7eac",
+"name": "쉐도우 아머",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 6143,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 22786,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 22790,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lmref_06b79b4f5692974e",
+"name": "쉐도우 스텝",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 101491,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 27283,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_00d9f77d3ff9315a",
+"name": "더블 브레이크",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 6173,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 16055,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lm_8e2c8c76c068ae0e",
+"name": "쉐도우 리커버리",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 57982,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lmref_d27582fe40c18391",
+"name": "쉐도우 스턴",
+"mode": "status",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 43312,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 18565,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "다크엘프",
+"id": "lmref_ed5b82212a7ef89b",
+"name": "나이트메어",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": true,
+"row": {
+"ID": 66211,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "암흑기사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "암흑기사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "암흑기사",
+"id": "lm_f3e3300d0862d21a",
+"name": "다크 핸드",
+"mode": "status",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65638,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 20893,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "암흑기사",
+"id": "lm_8be1b9f26137e4ce",
+"name": "다크 라이즈",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {},
+"audit_reason": ""
+},
+{
+"job": "신성검사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "신성검사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "신성검사",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "신성검사",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "신성검사",
+"id": "lm_1b64099d7f5fa562",
+"name": "세인트 이뮨",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 41501,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 18402,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "총사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "총사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "총사",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "총사",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "투사",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "투사",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "투사",
+"id": "lm_45d35daedfc527c9",
+"name": "포우 슬레이어",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 29092,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "투사",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": ""
+},
+{
+"job": "투사",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "투사",
+"id": "lm_517ca31126a31b45",
+"name": "드래곤 포스",
+"mode": "heal",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 35443,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 0,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": ""
+},
+{
+"job": "군주",
+"id": "lm_0f78dd70d9994d34",
+"name": "에너지 볼트",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15843,
+"EffectExplosionSpriteID": 15844,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 0
+},
+"audit_reason": "current523_effect_original_action_domain_required"
+},
+{
+"job": "군주",
+"id": "lm_ea8ce04ed942acae",
+"name": "실드",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 65,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15934,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "군주",
+"id": "lm_1ec7e7edbce9ac29",
+"name": "디크리즈 웨이트",
+"mode": "buff",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 74,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 2170,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "군주",
+"id": "lm_f5a081bdcc706114",
+"name": "어스 재일",
+"mode": "attack",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 1113,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 1805,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 1
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+},
+{
+"job": "군주",
+"id": "lm_4f90e0d7ce272c1f",
+"name": "엑스칼리버",
+"mode": "status",
+"local_design": false,
+"reference_visual523": false,
+"row": {
+"ID": 6631,
+"CasterEffectSpriteID": 0,
+"EffectSpriteID": 15866,
+"EffectExplosionSpriteID": 0,
+"SuccessEffectSpriteID": 0,
+"FailEffectSpriteID": 0,
+"CriticalEffectSpriteID": 0,
+"EffectSpriteActionNo": 51
+},
+"audit_reason": "current523_effect_sprite_field_absent"
+}
+],
+"domains": {
+"sprite:236": [
+0
+],
+"sprite:1804": [
+0
+],
+"sprite:1805": [
+0
+],
+"sprite:2170": [
+0
+],
+"sprite:2176": [
+0
+],
+"sprite:2177": [
+0
+],
+"sprite:2234": [
+0
+],
+"sprite:3687": [
+0
+],
+"sprite:9748": [
+0
+],
+"sprite:10701": [
+0
+],
+"sprite:10709": [
+0
+],
+"sprite:11724": [
+0
+],
+"sprite:11736": [
+0
+],
+"sprite:11737": [
+0
+],
+"sprite:11738": [
+0
+],
+"sprite:11740": [
+0
+],
+"sprite:11742": [
+0
+],
+"sprite:11750": [
+0
+],
+"sprite:11752": [
+0
+],
+"sprite:11754": [
+0
+],
+"sprite:11758": [
+0
+],
+"sprite:15843": [
+0
+],
+"sprite:15844": [
+0
+],
+"sprite:15846": [
+0
+],
+"sprite:15862": [
+0
+],
+"sprite:15866": [
+0
+],
+"sprite:15889": [
+0
+],
+"sprite:15891": [
+0
+],
+"sprite:15893": [
+0
+],
+"sprite:15908": [
+0
+],
+"sprite:15934": [
+0
+],
+"sprite:15945": [
+0
+],
+"sprite:15957": [
+0
+],
+"sprite:16055": [
+0
+],
+"sprite:16061": [
+0
+],
+"sprite:16126": [
+0
+],
+"sprite:18402": [
+0
+],
+"sprite:18565": [
+0
+],
+"sprite:18929": [
+0
+],
+"sprite:18932": [
+0
+],
+"sprite:19288": [
+0
+],
+"sprite:19414": [
+0
+],
+"sprite:20880": [
+0
+],
+"sprite:20885": [
+0
+],
+"sprite:20893": [
+0
+],
+"sprite:22454": [
+0
+],
+"sprite:22786": [
+0
+],
+"sprite:22790": [
+0
+],
+"sprite:23475": [
+0
+],
+"sprite:26467": [
+0
+],
+"sprite:26507": [
+0
+],
+"sprite:27283": [
+0
+],
+"sprite:27320": [
+0
+],
+"sprite:27856": [
+0
+]
+},
+"compiled": {
+"sprite:236": [
+0
+],
+"sprite:1804": [
+0
+],
+"sprite:1805": [
+0
+],
+"sprite:2170": [
+0
+],
+"sprite:2176": [
+0
+],
+"sprite:2177": [
+0
+],
+"sprite:2234": [
+0
+],
+"sprite:3687": [
+0
+],
+"sprite:9748": [
+0
+],
+"sprite:10701": [
+0
+],
+"sprite:10709": [
+0
+],
+"sprite:11724": [
+0
+],
+"sprite:11736": [
+0
+],
+"sprite:11737": [
+0
+],
+"sprite:11738": [
+0
+],
+"sprite:11740": [
+0
+],
+"sprite:11742": [
+0
+],
+"sprite:11750": [
+0
+],
+"sprite:11752": [
+0
+],
+"sprite:11754": [
+0
+],
+"sprite:11758": [
+0
+],
+"sprite:15843": [
+0
+],
+"sprite:15844": [
+0
+],
+"sprite:15846": [
+0
+],
+"sprite:15862": [
+0
+],
+"sprite:15866": [
+0
+],
+"sprite:15889": [
+0
+],
+"sprite:15891": [
+0
+],
+"sprite:15893": [
+0
+],
+"sprite:15908": [
+0
+],
+"sprite:15934": [
+0
+],
+"sprite:15945": [
+0
+],
+"sprite:15957": [
+0
+],
+"sprite:16055": [
+0
+],
+"sprite:16061": [
+0
+],
+"sprite:16126": [
+0
+],
+"sprite:18402": [
+0
+],
+"sprite:18565": [
+0
+],
+"sprite:18929": [
+0
+],
+"sprite:18932": [
+0
+],
+"sprite:19288": [
+0
+],
+"sprite:19414": [
+0
+],
+"sprite:20880": [
+0
+],
+"sprite:20885": [
+0
+],
+"sprite:20893": [
+0
+],
+"sprite:22454": [
+0
+],
+"sprite:22786": [
+0
+],
+"sprite:22790": [
+0
+],
+"sprite:23475": [
+0
+],
+"sprite:26467": [
+0
+],
+"sprite:26507": [
+0
+],
+"sprite:27283": [
+0
+],
+"sprite:27320": [
+0
+],
+"sprite:27856": [
+0
+]
+}
+}

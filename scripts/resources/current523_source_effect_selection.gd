@@ -202,6 +202,38 @@ static func _feedback_sprite(supplied: Dictionary, row: Dictionary, table: Strin
 	return _selected(supplied,sprite,action,consumer,"current523:%s:%s" % [consumer,key],
 		{"table":table,"row":row.duplicate(true),"field":field,"gameplay_admission":"existing_resolved_combat_event_only"},"patch523")
 
+## The SpellClass row's sprite and SPR action for `stage`, from the bank's
+## action domains (cooked index first). EffectSpriteActionNo is the declared
+## action of EffectSpriteID. In the 523 tables 1,000+ rows declare 1, 18, 19,
+## 51 ... for an effect sprite whose only original SPR action is 0 (에너지 볼트
+## 계열 0 is declared and present; 파이어 볼, 콜 라이트닝, 실드, 블레스드 아머,
+## 엑스칼리버 declare 1 or 51 against a sole action 0), so every one of them was
+## rejected and the effect never appeared. TWILIGHT 근사: when the declared
+## action is not in the sprite's domain and the domain has exactly one action,
+## that sole original action plays (the same host policy as the other stages).
+## A sprite with several actions still needs its declared one (no guessing).
+static func spell_row_action(options: Dictionary, native: Dictionary, stage: String) -> Dictionary:
+	if not STAGES.has(stage): return fail("current523_effect_explicit_spell_and_stage_required")
+	var field: String = STAGES[stage]
+	var sprite: int = _source_integer(native.get(field))
+	if sprite <= 0: return fail("current523_effect_sprite_field_absent")
+	var explicit_action: int = -1
+	if field == "EffectSpriteID":
+		explicit_action = _source_integer(native.get("EffectSpriteActionNo"))
+		if explicit_action < 0: return fail("current523_effect_explicit_source_action_required")
+	var action: Dictionary = _action(options,sprite,explicit_action)
+	var action_field: String = "EffectSpriteActionNo" if field == "EffectSpriteID" else "sole_original_SPR_action_host_policy"
+	if not action.ok and explicit_action >= 0 and action.reason == "current523_effect_requested_action_not_declared":
+		var sole: Dictionary = _action(options,sprite)
+		if sole.ok:
+			action = sole
+			action_field = "TWILIGHT 근사: EffectSpriteActionNo %d not in the sprite's original actions; sole_original_SPR_action_host_policy" % explicit_action
+			action.source_action_domain["declared_action_no"] = explicit_action
+	if not action.ok: return action
+	action["sprite_id"] = sprite
+	action["action_field"] = action_field
+	return action
+
 static func select_spell_row(spell: Dictionary, stage: String, source_snapshot: String, context: Dictionary = {}) -> Dictionary:
 	if source_snapshot not in ["base508","patch523"] or not STAGES.has(stage) or not BANK.integer(spell.get("ID"),1): return fail("current523_effect_explicit_spell_and_stage_required")
 	var supplied: Dictionary = SOURCE.source_tables(context)
@@ -211,17 +243,12 @@ static func select_spell_row(spell: Dictionary, stage: String, source_snapshot: 
 	# substitution. Current-row callers supply their actual admitted Spell row.
 	if native.is_empty() or native != spell: return fail("current523_effect_complete_spell_definition_differs")
 	if native.get("TestSpell") != false: return fail("current523_test_spell_effect_not_admitted")
-	var field: String = STAGES[stage]
-	var sprite: int = _source_integer(native.get(field))
-	if sprite <= 0: return fail("current523_effect_sprite_field_absent")
-	var explicit_action: int = -1
-	if field == "EffectSpriteID":
-		explicit_action = _source_integer(native.get("EffectSpriteActionNo"))
-		if explicit_action < 0: return fail("current523_effect_explicit_source_action_required")
-	var action: Dictionary = _action(supplied.options,sprite,explicit_action)
+	var action: Dictionary = spell_row_action(supplied.options,native,stage)
 	if not action.ok: return action
+	var field: String = STAGES[stage]
+	var sprite: int = int(action.sprite_id)
 	var reference: Dictionary = {"table":"SpellClass","row":native.duplicate(true),"field":field,"stage":stage,
-		"action_field":"EffectSpriteActionNo" if field == "EffectSpriteID" else "sole_original_SPR_action_host_policy",
+		"action_field":str(action.action_field),
 		"gameplay_admission":"existing_caller_only; no_spell_or_bonus_activation_by_visual_loader"}
 	return _selected(supplied,sprite,action,"spell_effect","lineagem_%s:spell:%d:%s" % [source_snapshot,int(native.ID),stage],reference,source_snapshot)
 

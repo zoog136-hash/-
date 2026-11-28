@@ -628,6 +628,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var kind := str(action.kind) if str(action.kind) in ["magic","ranged"] else "timed"
 	var origin: Vector2=world.player.combat_projectile_origin()
 	var heart: Dictionary=_heart_seeker_source_projectile(skill) if kind!="timed" and skill.get("id")==HEART_SEEKER else {}
+	var source_flight: Dictionary=source_projectile_row(skill,_current_source_effect_row(skill)) if kind!="timed" and heart.is_empty() else {}
 	var landed_skill: Dictionary = skill
 	if hits > 1 and PUBLIC_COMBAT.uses_local_effect(skill):
 		landed_skill = skill.duplicate(false)
@@ -637,9 +638,44 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		shot_action["callback"] = impact.bind(landed_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}
+		if visual_options.is_empty() and not source_flight.is_empty(): visual_options=AMMO_FLIGHT.source_spell_flight_options(world,origin,target,source_flight)
 		if visual_options.is_empty(): visual_options=vfx.flight_options(visual_id)
 		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":world._has_line_of_sight_world})
 		world.combat_flights.launch(origin, target, kind, world._impact_player_attack.bind(shot_action), 1050, hit * .08, visual_options)
+
+## A SpellClass row with both EffectSpriteID and EffectExplosionSpriteID
+## (에너지 볼트 15843→15844, 파이어 볼, 콘 오브 콜드, 이럽션, 파워 그립): the
+## effect sprite travels on the existing flight and the explosion plays where it
+## hits (deal_damage "impact"). TWILIGHT 근사: the 523 tables have no
+## projectile flag; the explosion pairing is the evidence used. Rows without
+## an explosion show EffectSpriteID on the target instead (hit_effect_stage).
+static func source_projectile_row(_skill: Dictionary, row: Dictionary) -> Dictionary:
+	if row.is_empty() or int(row.get("EffectSpriteID",0)) <= 0 or int(row.get("EffectExplosionSpriteID",0)) <= 0: return {}
+	return row
+
+## Whether a target-side stage (impact/success) also shows the row's own
+## EffectSpriteID. The original SpellClass puts the main visual of most
+## spells there (실드, 콜 라이트닝, 디크리즈 웨이트, 그레이터 힐, 썬더 스턴 ...),
+## but only self buffs requested it (apply_buff), so attack/status/heal
+## spells whose only original sprite is EffectSpriteID showed nothing.
+static func hit_effect_stage(skill: Dictionary, row: Dictionary, stage: String) -> bool:
+	# 하트 시커 already travels with its EffectSpriteID (_heart_seeker_source_projectile).
+	if stage not in ["impact","success"] or row.is_empty() or skill.get("id") == HEART_SEEKER: return false
+	if str(skill.get("mode","")) in ["buff","counter","stealth"]: return false
+	return int(row.get("EffectSpriteID",0)) > 0 and source_projectile_row(skill,row).is_empty()
+
+## One EffectSpriteID per skill, hit point and frame: impact and success of
+## the same hit, and a heal that also applies its buff (apply_buff requests
+## "effect" itself), show it once.
+var _hit_effect_key: String = ""
+var _hit_effect_shown: bool = false
+
+func _emit_hit_effect(skill: Dictionary, row: Dictionary, point: Vector2) -> bool:
+	var key: String = "%s|%d|%d|%d" % [str(skill.get("id","")),Engine.get_process_frames(),roundi(point.x),roundi(point.y)]
+	if key == _hit_effect_key: return _hit_effect_shown
+	_hit_effect_key = key
+	_hit_effect_shown = world.player.original_source_preview.notify_current_source_spell_event(row,"effect",point,world.player.motion.facing8)
+	return _hit_effect_shown
 
 func _heart_seeker_source_projectile(skill: Dictionary) -> Dictionary:
 	var original: Dictionary=_current_source_effect_row(skill)
@@ -1555,7 +1591,10 @@ func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vecto
 	var row: Dictionary = _current_source_effect_row(skill)
 	var shown: bool = false
 	if not row.is_empty():
-		shown = world.player.original_source_preview.notify_current_source_spell_event(row,stage,point,world.player.motion.facing8)
+		if stage == "effect": shown = _emit_hit_effect(skill,row,point)
+		else:
+			shown = world.player.original_source_preview.notify_current_source_spell_event(row,stage,point,world.player.motion.facing8)
+			if hit_effect_stage(skill,row,stage) and _emit_hit_effect(skill,row,point): shown = true
 		# Prepare later effects on worker threads as soon as the cast starts.
 		if stage == "cast":
 			var stages: Array=["impact","success","fail"]
