@@ -355,12 +355,18 @@ func _storage_action(open: bool) -> void:
 func _job_action(action: String) -> void:
 	if runtime == null or hud == null or job_picker.selected < 0: return
 	var id := int(job_picker.get_item_metadata(job_picker.selected))
-	var view: Dictionary = runtime.settlement_view(id)
-	if not view.ok: return
 	var body := "완주 보상과 카드 경험치를1회 수령합니다."
-	if action == "revive": body = "아데나 %d 소모 · HP50%%로 부활합니다. 비용은 TWILIGHT 추정 설정입니다." % (int(view.job.cost)*int(view.job.sim.policy.resurrection_cost_multiplier_permyriad)/10000)
-	if action=="revive" and int(view.job.deck_id)==1:body="원본 파견 비용50다이아 · HP50%로 부활합니다. TWILIGHT 탐험 로컬다이아 잔액에서 소모합니다."
-	if action == "abort": body = "탐험을 중단하고 발견한 아이템·경험치의%.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % (float(view.job.sim.policy.abort_recovery_permyriad)/100.0)
+	if action == "revive":
+		var offer: Dictionary = runtime.resurrection_preview(id)
+		if not offer.ok: return
+		if int(offer.diamonds) > 0:
+			body = "로컬 다이아 %d 소모 · HP %d/%d로 부활합니다." % [offer.diamonds, offer.hp, offer.max_hp]
+		else:
+			body = "아데나 %d 소모 · HP %d/%d로 부활합니다. 비용은 TWILIGHT 추정 설정입니다." % [offer.adena, offer.hp, offer.max_hp]
+	else:
+		var view: Dictionary = runtime.settlement_view(id)
+		if not view.ok: return
+		if action == "abort": body = "탐험을 중단하고 발견한 아이템·경험치의%.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % (float(view.job.sim.policy.abort_recovery_permyriad)/100.0)
 	hud.confirm_action("탐험 처리", body, {"claim":"보상 받기", "revive":"부활", "abort":"중단"}.get(action, action), func(_count: int = 1) -> void:
 		var result: Dictionary = runtime.resurrect(id) if action == "revive" else runtime.claim(id, action == "abort")
 		result_message = str(result.get("message", result.get("error", "")))

@@ -66,6 +66,8 @@ func _initialize() -> void:
 			var valid: Dictionary = catalog.inspect(1, selection(rare_doll, 5))
 			check(valid.static_conditions_met and not valid.can_start, "static conditions do not authorize RNG or activation")
 			check(valid.group_id == 242, "skill level5 matches5-19 group")
+			var candidate: Dictionary = catalog.inspect(1, selection(rare_doll, 5), false)
+			check(candidate.group_id == valid.group_id and candidate.static_conditions_met and not candidate.has("completion"), "automatic selection reuses eligibility without projecting reward rows")
 			check(catalog.inspect(1, selection(rare_doll, 19)).group_id == 242, "skill level19 group")
 			check(catalog.inspect(1, selection(rare_doll, 20)).group_id == 252, "skill level20 distinct group")
 			check(not catalog.inspect(1, selection(rare_doll, 4)).static_conditions_met, "below skill level5 rejected")

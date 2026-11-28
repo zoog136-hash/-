@@ -226,13 +226,23 @@ func _card_pressed(_checked: bool, identity: String) -> Dictionary:
 	return _stage()
 
 func _auto_party() -> Dictionary:
-	var free: Array=[]
-	for entry: Dictionary in _owned_cards():
-		if not _runtime().reserved(str(entry.card.identity)):free.append(entry)
-	free.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.source.get("GradeID",0))>int(b.source.get("GradeID",0)))
+	var catalogue: Object=_catalogue()
+	var spot: Dictionary=_spot(popup_spot)
+	var candidates: Array=_owned_cards()
+	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.source.get("GradeID",0))>int(b.source.get("GradeID",0)))
 	party.clear()
-	if not free.is_empty():party.append(str(free[0].card.identity))
-	else:_message("탐험할 수 있는 마법인형이 없습니다")
+	if int(spot.get("ServerLimitsetID",0))!=0:
+		_message("해당 장소의 서버 조건 확인이 필요합니다")
+		return _stage()
+	for entry: Dictionary in candidates:
+		var source: Dictionary=entry.source
+		if int(source.ServerLimitSetID)!=0 or int(source.StartDateTimeID)!=0 or int(source.EndDateTimeID)!=0:continue
+		var identity: String=str(entry.card.identity)
+		if not _runtime().assignment_problem([identity]).is_empty():continue
+		if not catalogue.inspect(popup_spot,[entry.card],false).get("static_conditions_met",false):continue
+		party.append(identity)
+		break
+	if party.is_empty():_message("이 장소의 탐험 조건을 충족하는 마법인형이 없습니다")
 	return _stage()
 
 func _buff_unsupported() -> Dictionary:
@@ -260,6 +270,12 @@ func _start() -> Dictionary:
 	return {"ok":true,"existing_confirmation":true,"spot":spot_id,"party":members.size()}
 
 func _help() -> Dictionary:
-	var shown: Dictionary=_open_help(HelpBox.DISPATCH)
-	_message("인형 탐험: 스팟마다 마법인형 1개를 8시간 탐험 보냅니다 · 최대 3개 스팟 동시 탐험")
-	return {"ok":true,"original_help":shown.get("handled",false)}
+	var runtime: Object=_runtime()
+	var catalogue: Object=_catalogue()
+	var concurrent: int=runtime._constant(catalogue,"MagicDollExpeditionMaxCount")
+	var daily: int=runtime._constant(catalogue,"MagicDollExpeditionDailyLimit")
+	if concurrent<=0 or daily<=0:
+		_message("인형 탐험 한도를 확인할 수 없습니다")
+		return {"ok":false}
+	_message("인형 탐험 · 장소당 마법인형 1장 · 동시 %d곳 · 일일 %d회" % [concurrent,daily])
+	return {"ok":true,"concurrent":concurrent,"daily":daily}

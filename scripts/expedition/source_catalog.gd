@@ -411,7 +411,7 @@ func spots(deck: int = 0) -> Array:
 func _grade_value(id: int) -> int:
 	return int(record("Grade", id).get("GradeValue", -1))
 
-func inspect(spot_id: int, cards: Array = []) -> Dictionary:
+func inspect(spot_id: int, cards: Array = [], include_details: bool = true) -> Dictionary:
 	var spot := record(P+"Spot", spot_id)
 	if spot.is_empty():
 		return {"error": error if not ready() else "탐험 장소가 없습니다.", "can_start": false}
@@ -452,7 +452,9 @@ func inspect(spot_id: int, cards: Array = []) -> Dictionary:
 			group_id = match_id
 	if cards.size() > 1:
 		unknown.append("복수 카드의 대표 보상 그룹·시너지 판정 방식이 미확정입니다.")
-	var detail := group_detail(spot_id, group_id)
+	# The doll chooser only needs admission. Reward and event projections are
+	# read when opening/confirming the selected spot, not for every candidate.
+	var detail: Dictionary = group_detail(spot_id, group_id) if include_details else {}
 	detail.merge({"spot": spot, "cards": cards.duplicate(true), "static_conditions_met": reasons.is_empty(), "reasons": reasons, "unknown": unknown, "can_start": false, "group_id": group_id}, true)
 	return detail
 

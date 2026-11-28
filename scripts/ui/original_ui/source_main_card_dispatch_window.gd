@@ -420,12 +420,24 @@ func _job_action(action: String) -> Dictionary:
 	var job: Dictionary=_jobs().get(popup_spot,{})
 	if job.is_empty():return _close_popup()
 	var runtime: Object=_runtime()
-	var view: Dictionary=runtime.settlement_view(int(job.id))
-	var body: String="완주 보상과 카드 경험치를 1회 수령합니다."
-	if action=="revive":body="원본 파견 비용 50다이아 · HP 50%로 부활합니다. TWILIGHT 탐험 로컬다이아 잔액에서 소모합니다."
-	if action=="abort" and view.get("ok",false):body="파견을 중단하고 발견한 아이템·경험치의 %.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % (float(view.job.sim.policy.abort_recovery_permyriad)/100.0)
 	var id: int=int(job.id)
-	hud().call("confirm_action","변신 파견",body,{"claim":"확 인","revive":"부활","abort":"파견 중단"}.get(action,action),func(_count: int=1) -> void:
+	var subject: String="변신 파견" if deck==DECK else "마법인형 탐험"
+	var stop: String="파견 중단" if deck==DECK else "탐험 중단"
+	var body: String="완주 보상과 카드 경험치를 1회 수령합니다."
+	if action=="revive":
+		var offer: Dictionary=runtime.resurrection_preview(id)
+		if not offer.get("ok",false):
+			_message(str(offer.get("error","부활 조건을 충족하지 않습니다")))
+			return offer
+		var charge: String="로컬다이아 %d" % int(offer.diamonds) if offer.dispatch else "아데나 %s (TWILIGHT 추정 비용)" % _number(int(offer.adena))
+		body="%s 소모 · HP %s / %s로 부활합니다." % [charge,_number(int(offer.hp)),_number(int(offer.max_hp))]
+	elif action=="abort":
+		var view: Dictionary=runtime.settlement_view(id)
+		if not view.get("ok",false):
+			_message(str(view.get("error","정산을 확인할 수 없습니다")))
+			return view
+		body="%s 후 발견한 아이템·경험치의 %.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % [stop,float(view.job.sim.policy.abort_recovery_permyriad)/100.0]
+	hud().call("confirm_action",subject,body,{"claim":"확 인","revive":"부활","abort":stop}.get(action,action),func(_count: int=1) -> void:
 		var result: Dictionary=runtime.resurrect(id) if action=="revive" else runtime.claim(id,action=="abort")
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false) and action!="revive":popup=""

@@ -307,25 +307,35 @@ func _advance(seconds: int, timestamp: int) -> void:
 		state = next
 		world._request_deferred_save()
 
+func resurrection_preview(job_id: int) -> Dictionary:
+	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2 or not world.get_expedition_catalog().ready():
+		return _fail("유효한 탐험 저장·원본 팩이 필요합니다.")
+	for job: Dictionary in state.jobs:
+		if int(job.id) != job_id: continue
+		var spot: Dictionary = world.get_expedition_catalog().record("MagicDollExpeditionSpot", int(job.spot_id))
+		if job.status != "dead" or int(job.sim.resurrections) >= int(spot.get("ResurrectionLimit", 0)): return _fail("부활 가능한 사망 탐험이 아닙니다.")
+		var dispatch: bool = int(job.deck_id) == 1
+		var adena: int = 0 if dispatch else int(job.cost)*int(job.sim.policy.resurrection_cost_multiplier_permyriad)/10000
+		var diamonds: int = 50 if dispatch else 0
+		if diamond_balance() < diamonds: return _fail("원본 파견 부활50다이아 · TWILIGHT 탐험 로컬다이아 부족")
+		if int(world.gold) < adena: return _fail("부활 아데나 부족")
+		return {"ok":true,"dispatch":dispatch,"adena":adena,"diamonds":diamonds,"max_hp":int(job.sim.max_hp),
+			"hp":maxi(1,int(job.sim.max_hp)*int(job.sim.policy.resurrection_hp_permyriad)/10000)}
+	return _fail("해당 탐험이 없습니다.")
+
 func resurrect(job_id: int) -> Dictionary:
-	if world == null or save_blocked or not validate(state).is_empty() or not world.get_expedition_catalog().ready(): return _fail("유효한 탐험 저장·원본 팩이 필요합니다.")
+	var offer := resurrection_preview(job_id)
+	if not offer.ok:return offer
 	var next := state.duplicate(true)
 	for job: Dictionary in next.jobs:
 		if int(job.id) != job_id: continue
-		var spot: Dictionary = world.get_expedition_catalog().record("MagicDollExpeditionSpot", int(job.spot_id))
-
-		if job.status != "dead" or int(job.sim.resurrections) >= int(spot.get("ResurrectionLimit", 0)): return _fail("부활 가능한 사망 탐험이 아닙니다.")
-		var dispatch:bool=int(job.deck_id)==1
-		var cost:int=0 if dispatch else int(job.cost)*int(job.sim.policy.resurrection_cost_multiplier_permyriad)/10000
-		if dispatch and diamond_balance()<50:return _fail("원본 파견 부활50다이아 · TWILIGHT 탐험 로컬다이아 부족")
-		if dispatch:next.local_diamonds=diamond_balance()-50
-		if int(world.gold) < cost: return _fail("부활 아데나 부족")
-		job.sim.hp = maxi(1, int(job.sim.max_hp)*int(job.sim.policy.resurrection_hp_permyriad)/10000)
+		next.local_diamonds=diamond_balance()-int(offer.diamonds)
+		job.sim.hp = int(offer.hp)
 		job.sim.resurrections = int(job.sim.resurrections)+1; job.sim.last_wall = now(); job.status = "completed" if job.remaining == 0 else "running"
 		next.revision = int(next.revision)+1
-		if not _commit(next, {"gold": int(world.gold)-cost}): return _fail(last_error)
-		world.gold -= cost; world.call_deferred("_update_hud")
-		return {"ok": true, "message": "부활 완료 · 원본 비용50 로컬다이아" if dispatch else "부활 완료 · 추정 비용 아데나 %d" % cost}
+		if not _commit(next, {"gold": int(world.gold)-int(offer.adena)}): return _fail(last_error)
+		world.gold -= int(offer.adena); world.call_deferred("_update_hud")
+		return {"ok": true, "message": "부활 완료 · 원본 비용50 로컬다이아" if offer.dispatch else "부활 완료 · 추정 비용 아데나 %d" % int(offer.adena)}
 	return _fail("해당 탐험이 없습니다.")
 
 func settlement_view(job_id: int) -> Dictionary:
@@ -639,11 +649,13 @@ func install_inventory_definitions() -> void:
 func compatible_skill_book(key:String)->Dictionary:
 	if world==null or not _valid_loot({key:1}) or not key.ends_with(":1:0") or not world.get_expedition_catalog().ready():return {}
 	var catalog:RefCounted=world.get_expedition_catalog();var id:int=int(key.split(":")[0])
-	for book:Dictionary in world.skill_awakening.core.DATA.data.books:
+	for book:Dictionary in world.skill_awakening.core.data.get("books",[]):
 		if int(book.item_row.ID)!=id:continue
 		if catalog.record("ItemClass",id)!=book.item_row or catalog.record("ItemBonus",int(book.item_bonus_row.ID))!=book.item_bonus_row or catalog.record("Bonus",int(book.bonus_row.ID))!=book.bonus_row:continue
 		var canonical:Dictionary=world._find_catalog_item_record(str(book.name))
-		if canonical.get("source")!="lineagem_base508" or canonical.get("sourceId")!="m508:item:"+str(id):continue
+		if canonical.get("source")!="lineagem_patch523" or canonical.get("source_snapshot")!="patch523":continue
+		if canonical.get("sourceId")!=book.saved_item_source_id or int(canonical.get("source_item_class_id",0))!=id:continue
+		if canonical.get("source_definition_archive")!=book.source_definition_archive or canonical.get("source_item")!=book.item_row:continue
 		return canonical.duplicate(true)
 	return {}
 
