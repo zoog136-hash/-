@@ -81,6 +81,14 @@ static func options(world: Node, origin: Vector2, target: Node2D) -> Dictionary:
 ## travel. No general Arrow category or physical player stack is introduced.
 static func spell_options(world: Node, origin: Vector2, target: Node2D, row: Dictionary) -> Dictionary:
 	if world.combat_flights==null or not is_instance_valid(target) or row.get("ID")!=86758 or row.get("EffectSpriteID")!=25373 or row.get("EffectSpriteActionNo")!=0:return {}
+	var options: Dictionary=source_spell_flight_options(world,origin,target,row)
+	if not options.is_empty(): options["source_spell_flight_id"]=86758
+	return options
+
+## The admitted spell's own EffectSpriteID on its existing flight (the skill
+## owner decides which rows travel: skill_service.source_projectile_row).
+static func source_spell_flight_options(world: Node, origin: Vector2, target: Node2D, row: Dictionary) -> Dictionary:
+	if world.combat_flights==null or not is_instance_valid(target) or int(row.get("EffectSpriteID",0))<=0:return {}
 	var aim: Vector2=target.combat_hit_position() if target.has_method("combat_hit_position") else target.global_position
 	var flight_node: Node2D=world.player.original_source_preview.prepare_current_source_spell_flight(row,_facing(aim-origin))
 	if flight_node==null:return {}
@@ -93,7 +101,7 @@ static func spell_options(world: Node, origin: Vector2, target: Node2D, row: Dic
 		return {}
 	flight_node.hide()
 	var token: Dictionary={"node":flight_node}
-	return {"visual_step":_step.bind(token),"visual_end":_remove_flight_visual.bind(token),"source_spell_flight_id":86758}
+	return {"visual_step":_step.bind(token),"visual_end":_remove_flight_visual.bind(token),"source_spell_flight_id":int(row.get("ID",0))}
 
 static func _remove_flight_visual(token: Dictionary) -> void:
 	var node: Variant=token.get("node")
