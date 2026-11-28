@@ -292,6 +292,13 @@ func _input(event: InputEvent) -> void:
 		_native_buttons.route(event,event.position,modal)
 		get_viewport().set_input_as_handled()
 		return
+	var refine_outcome: Node2D=_refine_outcome_scene()
+	if refine_outcome!=null:
+		var modal: Array=[]
+		_collect_native_buttons(refine_outcome,modal)
+		_native_buttons.route(event,event.position,modal)
+		get_viewport().set_input_as_handled()
+		return
 	if clan_window_is_open():
 		# The name field may still have focus when the player presses Create.
 		# Only this modal's buttons may bypass that editor's keyboard guard.
@@ -824,6 +831,11 @@ func set_system_message_priority(priority: int, routing_basis: Dictionary) -> Di
 	return refresh_system_message()
 
 func refresh_system_message() -> Dictionary:
+	if _refine_outcome_scene()!=null:
+		if is_instance_valid(_system_message_scene):_system_message_scene.hide()
+		var previous_label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
+		if previous_label!=null:previous_label.hide()
+		return {"ok":true,"handled":true,"covered_by_refine_outcome":true}
 	if _system_message_priority==0:return {"ok":true,"handled":false}
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return _fail("source_system_message_existing_host_unavailable")
@@ -831,6 +843,7 @@ func refresh_system_message() -> Dictionary:
 	if not current.get("ok",false):return _system_message_failed(current)
 	var model: Dictionary={"priority":_system_message_priority,"text":current.text}
 	if model==_system_message_model:
+		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):_system_message_scene.show()
 		_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 		return _system_message_result.duplicate(true)
 	_system_message_model=model
@@ -1391,6 +1404,7 @@ func feature_window_is_open(key: String="") -> bool:
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
 	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
+	if _refine_outcome_scene()!=null:return true
 	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result"]:
 		if feature_window_is_open(key): return true
 	return false
@@ -1427,6 +1441,9 @@ func refine_window() -> RefCounted:
 
 func refine_window_is_open() -> bool:
 	return _refine_window!=null and _refine_window.is_open()
+
+func _refine_outcome_scene() -> Node2D:
+	return _refine_window.outcome_input_scene() if _refine_window!=null else null
 
 func close_refine_window() -> void:
 	if refine_window_is_open():
@@ -2311,7 +2328,7 @@ func sync_legacy_visibility() -> void:
 	var map_label: Object=_legacy_map_name.get_ref() if _legacy_map_name!=null else null
 	if map_label!=null:map_label.visible=false if is_instance_valid(_map_name_scene) else _legacy_map_name_visible
 	var message: Object=_legacy_message.get_ref() if _legacy_message!=null else null
-	if message!=null:message.visible=false if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false) else _legacy_message_visible
+	if message!=null:message.visible=_refine_outcome_scene()==null and _legacy_message_visible and not (is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false))
 	for kind: String in _legacy_combat:
 		var control: Object=_legacy_combat[kind].get_ref()
 		var owned: bool=is_instance_valid(_combat_scene) and (kind!="pickup" or _combat_owns_pickup)
