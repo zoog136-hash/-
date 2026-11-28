@@ -36,6 +36,7 @@ const COMMON_SLOT="UI/CommonUi/Common_Slot.csb"
 const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
+const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 ## Skill card GradeID -> name and the client's per-grade picture suffix.
 const GRADES={1:"일반",4:"영웅",5:"전설",32:"신화"}
 const GRADE_SUFFIX={1:"Common",4:"Legend",5:"Epic",32:"Myth"}
@@ -47,6 +48,9 @@ const PAGE_SIZE: int=9
 const PAGE_ROWS: Array[String]=["ListView_1","ListView_2","ListView_3"]
 const GRID_COLUMNS: int=4
 const SKILL_DETAIL="SkillCard_Tab_Skill_Info"
+const DETAIL=SKILL_DETAIL+"/Nd_Detail/"
+const DETAIL_STAGES=DETAIL+"Nd_LvInfo/ListView"
+const ENCHANT_STAGES="Nd_Skill/Nd_Info/ListView"
 const COMPOSE_INFO="SkillCard_Tab_Compose_Info/Nd_Compose/"
 const COMPOSE_GRID="SkillCard_Tab_Compose/Nd_SkillList/ListView"
 const REGISTERED_LIST=COMPOSE_INFO+"Nd_Card/ListView"
@@ -65,6 +69,7 @@ var book_order: int=0
 var _grid_positions: Dictionary={}
 var _held_slot: int=-1
 var _stage_deck: Variant=null
+var _showing_stages: bool=false
 var _fusion_result: Dictionary={}
 var _fusion_candidates: Array=[]
 var _fusion_opened: bool=false
@@ -86,6 +91,7 @@ func open(parent: Node) -> Dictionary:
 	if world()==null or not world().has_method("skill_card523_deck"):return _fail("source_skill_card_window_runtime_unavailable")
 	tab="skill"
 	selected=-1
+	_showing_stages=false
 	registered.clear()
 	feed.clear()
 	_fusion_result={}
@@ -160,14 +166,19 @@ func _skill_spec(spec: Dictionary) -> void:
 	_skill_detail_spec(spec,_card())
 
 func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
-	var i: String=SKILL_DETAIL+"/Nd_Detail/"
+	var i: String=DETAIL
 	spec[SKILL_DETAIL]={"visible":not card.is_empty()}
 	spec[i+"Nd_Title/Label_Skill"]={"role":"source_text","text":str(card.get("name",""))}
 	spec[i+"Nd_Info/Label_Class_Value"]={"role":"source_text","text":grade_text(int(card.get("grade_id",0)))}
 	spec[i+"Nd_Info/ListView"]={"exclude":true}
-	spec[i+"Nd_LvInfo/ListView"]={"exclude":true}
-	spec[i+"Nd_LvInfo/Label_None"]={"visible":(card.get("stage_descriptions",{}) as Dictionary).is_empty()}
-	for name: String in ["Nd_LvInfo_Btn","Btn_Lock","Btn_Unlock","Nd_Btn_Set/Nd_Move"]:spec[i+name]={"exclude":true}
+	spec[i+"Nd_Info"]={"visible":not _showing_stages}
+	spec[i+"Nd_LvInfo"]={"visible":_showing_stages}
+	spec[DETAIL_STAGES]={"row_offsets":[]}
+	spec[DETAIL_STAGES+"/Panel_Effect_Text"]={"exclude":true}
+	spec[i+"Nd_LvInfo/Label_None"]={"visible":true}
+	spec[i+"Nd_LvInfo_Btn/Btn_Off"]={"visible":not _showing_stages,"activate":Callable(self,"_toggle_stage_details").bind(true)}
+	spec[i+"Nd_LvInfo_Btn/Btn_On"]={"visible":_showing_stages,"activate":Callable(self,"_toggle_stage_details").bind(false)}
+	for name: String in ["Btn_Lock","Btn_Unlock","Nd_Btn_Set/Nd_Move"]:spec[i+name]={"exclude":true}
 	var e: String=i+"Nd_Btn_Set/Nd_Enchant/"
 	var maxed: bool=not bool(card.get("enhanceable",false))
 	var required: int=maxi(1,int(card.get("required_exp",0)))
@@ -276,7 +287,8 @@ func _enchant_spec() -> Dictionary:
 	spec[s+"Btn_Production/Text_Price"]={"role":"source_text","text":_number(cost)}
 	spec[s+"Fx_Btn_Production"]={"exclude":true}
 	spec["Nd_Skill/Nd_Info/Nd_Title/Label"]={"role":"source_text","text":str(card.get("name",""))}
-	spec["Nd_Skill/Nd_Info/ListView"]={"exclude":true}
+	spec[ENCHANT_STAGES]={"row_offsets":[]}
+	spec[ENCHANT_STAGES+"/Panel_Info_Text"]={"exclude":true}
 	spec[s+"SkillCard_Slot_B"]={"visible":true}
 	_slot_spec(spec,s+"SkillCard_Slot_B/Panel/",int(card.get("grade_id",1)),int(card.get("level",0)))
 	spec[s+"SkillCard_Slot_B/Panel/Label_Amount"]={"visible":false}
@@ -356,6 +368,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var grid: Dictionary=_fill_skill_grid(root,out,list+"Nd_SkillList/ListView",shown,current)
 	if not grid.get("ok",false):return grid
 	var filled: Dictionary={"ok":true,"tab":tab,"grade":current,"cards":shown.size(),"icons":grid.icons,"mounted_cards":grid.mounted}
+	if tab=="skill" and _showing_stages:_update_stage_list(root,out,_card())
 	if tab=="compose":
 		root.set_meta("compose_material_counts",counts)
 		if not _fusion_result.is_empty():
@@ -697,6 +710,7 @@ func _fill_enchant(root: Node2D, out: Dictionary) -> Dictionary:
 		_icons(placed,line)
 		rows+=line.size()
 	var shown: Dictionary={"ok":true,"tab":"enchant","card":int(card.get("card_id",0)),"books":books.size(),"page_books":rows,"feed":feed.duplicate()}
+	_fill_stage_list(root,out,ENCHANT_STAGES,card)
 	var located: Dictionary=_locate(root,out,"Nd_Skill/Nd_Skill/SkillCard_Slot_B/Common_Slot/Sp_IconSample")
 	if located.get("ok",false):shown["icon"]=_show_picture(located.player,located.offset,spell_icon(int(card.get("spell_class_id",0))))
 	return shown
@@ -859,7 +873,81 @@ func _update_skill_detail(card: Dictionary) -> Dictionary:
 	_skill_detail_spec(spec,card)
 	var result: Dictionary=_apply_content_bindings(spec)
 	if not result.get("ok",false):return result
+	if _showing_stages:_update_stage_list(_scene,_out,card)
 	return {"ok":true,"handled":true,"card":int(card.get("card_id",0))}
+
+func _toggle_stage_details(enabled: bool) -> Dictionary:
+	if not is_open() or tab!="skill":return {"ok":false}
+	_showing_stages=enabled
+	return _update_skill_detail(_card())
+
+func _update_stage_list(root: Node2D, out: Dictionary, card: Dictionary) -> void:
+	var count: int=_fill_stage_list(root,out,DETAIL_STAGES,card)
+	var notice: Dictionary=_locate(root,out,DETAIL+"Nd_LvInfo/Label_None")
+	if notice.get("ok",false):notice.player.set_bound_visible(notice.offset,count==0)
+
+## Each ListView has one authored panel template. Preserve its original font,
+## arrangement and line height, including continuation lines of one stage.
+func _fill_stage_list(root: Node2D, out: Dictionary, suffix: String, card: Dictionary) -> int:
+	var list: Dictionary=_list(root,out,suffix)
+	if not list.get("ok",false):return 0
+	var content: Node2D=list.content
+	for previous: Node in content.get_children():
+		content.remove_child(previous)
+		previous.queue_free()
+	content.position=Vector2.ZERO
+	_scrolls.erase(list.key)
+	var texts: Dictionary=card.get("stage_descriptions",{})
+	if texts.is_empty():return 0
+	var located: Dictionary=_locate(root,out,suffix)
+	var source_list: Dictionary=Scene._node_at_offset(_read_stage_tree(located.member),located.offset)
+	var children: Array=source_list.get("children",[])
+	if children.size()!=1:return 0
+	var panel: Dictionary=children[0]
+	var labels: Array=panel.get("children",[])
+	var compact: bool=suffix==ENCHANT_STAGES
+	if labels.size()!=(2 if compact else 1):return 0
+	var level_offset: int=int(labels[0]._offset) if compact else -1
+	var text_options: Dictionary=labels[-1].options
+	var text_offset: int=int(labels[-1]._offset)
+	var font: FontFile=_pack.font(text_options.fontResource)
+	if font==null:return 0
+	var scope: Array[int]=[]
+	_collect_subtree(panel,scope)
+	var pitch: float=_authored_extent(panel).y+float(source_list.options.itemMargin)
+	var input: Callable=Callable(self,"_list_input").bind(list.key)
+	var panel_offset: int=int(panel._offset)
+	var bindings: Dictionary={int(located.offset):{"role":"source_list","row_offsets":[panel_offset],"input":input},panel_offset:{"input":input}}
+	var rows: Array[Node2D]=[]
+	# The fourth description is an effective spell level. The CSB's tip
+	# explicitly distinguishes relic levels from the three enhancement steps.
+	for stage: int in range(1,mini(3,int(card.get("max_level",0)))+1):
+		var text: String=str(texts.get(stage,"")).replace("\r\n","\n").strip_edges()
+		if text.is_empty():continue
+		var name: String="Lv.%d" % stage
+		var wrapped: Dictionary=TextWrap.flow_lines(font,text if compact else name+" "+text,int(text_options.fontSize),float(text_options.widgetOptions.size[0]))
+		if not wrapped.get("ok",false):
+			for row: Node2D in rows:row.free()
+			return 0
+		for line: String in wrapped.lines:
+			bindings[text_offset]={"role":"source_text","text":line}
+			if compact:bindings[level_offset]={"role":"source_text","text":name}
+			name=""
+			var template:=Scene.new()
+			var built: Dictionary=template.configure_nodes(_pack,located.member,scope,bindings)
+			if not built.get("ok",false):
+				template.free()
+				for row: Node2D in rows:row.free()
+				return 0
+			var row: Node2D=template.source_nodes[panel_offset]
+			row.position.y+=pitch*float(rows.size())
+			row.get_parent().remove_child(row)
+			rows.append(row)
+			template.free()
+	for row: Node2D in rows:content.add_child(row)
+	var used: float=pitch*float(rows.size())-float(source_list.options.itemMargin)
+	_scrolls[list.key]={"content":content,"value":0.0,"min":minf(0.0,(list.size as Vector2).y-used)}
+	return rows.size()
 
 func _apply_content_bindings(spec: Dictionary) -> Dictionary:
 	for suffix: String in spec:
