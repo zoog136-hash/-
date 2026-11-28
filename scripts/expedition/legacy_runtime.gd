@@ -90,6 +90,16 @@ func reserved(identity: String) -> bool:
 func inspect_for_start(spot_id:int,identities:Array)->Dictionary:
 	return world.inspect_expedition(spot_id,identities)
 
+func assignment_problem(identities: Array) -> String:
+	for equipped: Dictionary in world.equipped_catalog.values():
+		if CARDS.card_id(equipped) in identities:
+			return "현재 소환·장착 중인 카드는 출발할 수 없습니다."
+	if str(world.option_awakening.progress.get("native_subslot_identity", "")) in identities:
+		return "현재 추가 슬롯에 소환 중인 카드는 출발할 수 없습니다."
+	for identity: Variant in identities:
+		if reserved(str(identity)):return "이미 탐험 기록에 사용 중인 카드 또는 장소"
+	return ""
+
 func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictionary:
 	if world == null or busy or save_blocked or not validate(state).is_empty():
 		return _fail("탐험 저장 보호 또는 거래 처리 중")
@@ -104,11 +114,8 @@ func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictiona
 	var spot: Dictionary = inspection.spot
 	if identities.size()!=int(spot.CardCount) or (int(spot.CardCount)==1 and int(spot.BuffCardDeckID) not in [2,98]) or (int(spot.CardCount)==4 and int(spot.BuffCardDeckID)!=1) or int(spot.CardCount) not in [1,4]:
 		return _fail("원본 장소의 계열·필요 카드 수를 확인하세요")
-	for equipped: Dictionary in world.equipped_catalog.values():
-		if CARDS.card_id(equipped) in identities:
-			return _fail("현재 소환·장착 중인 카드는 출발할 수 없습니다.")
-	if str(world.option_awakening.progress.get("native_subslot_identity", "")) in identities:
-		return _fail("현재 추가 슬롯에 소환 중인 카드는 출발할 수 없습니다.")
+	var assignment := assignment_problem(identities)
+	if not assignment.is_empty(): return _fail(assignment)
 	if int(spot.ServerLimitsetID)!=0: return _fail("해당 장소의 서버 조건 확인 필요")
 	for selected:Dictionary in inspection.cards:
 		var card:Dictionary=catalog.record("BuffCard",int(selected.source_id))
@@ -125,7 +132,7 @@ func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictiona
 		return _fail("원본 동시·횟수 상수 연결 없음")
 	var count := 0
 	for job: Dictionary in state.jobs:
-		if int(job.spot_id) == spot_id or identities.any(func(id:Variant)->bool:return reserved(str(id))):
+		if int(job.spot_id) == spot_id:
 			return _fail("이미 탐험 기록에 사용 중인 카드 또는 장소")
 		if str(int(job.deck_id)) == deck: count += 1
 	if count >= concurrent:

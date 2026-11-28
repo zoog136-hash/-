@@ -56,7 +56,7 @@
 초기66,U04,P1,창 닫기·맵 전환 시 콜백/입력·장면 정리,재검증/제안,pending_current_execution_review,,,
 초기66,U05,P1,숨겨진 UI 불필요 갱신 제한,재검증/제안,pending_current_execution_review,,,
 초기66,U06,P1,스킬 정령·특수·착용 탭 연결,최신 일부 연결·회귀,pending_current_execution_review,,,
-초기66,U07,P1,스킬 카드·속성 변경·디버프 버튼 연결 검사,최신 일부 연결·회귀,pending_current_execution_review,,,
+초기66,U07,P1,스킬 카드·속성 변경·디버프 버튼 연결 검사,최신 일부 연결·회귀,skill_card_stage_labels_verified_linux; other U07 features pending,source_main_skill_card_window.gd; docs/cards523_reroll_skillcard.md,156 cards: stages 1–3; UI46 54 checks; actual Main Ice Spike/Relic/save 33; Android unverified,#1042 merged b3536143eb5aa5eea642e5841eb74c443a531a95
 초기66,U08,P1,스킬 쿨타임·사용 횟수 표시,최신 일부 연결·회귀,pending_current_execution_review,,,
 초기66,U09,P1,원본 파일 경로 184개 실제 리소스팩 대조,재검증/제안,pending_current_execution_review,,,
 초기66,U10,P2,월드·지역·안전/전투지역 확인,재검증/제안,pending_current_execution_review,,,
@@ -150,7 +150,7 @@
 게임,GAME33,검토,카드·성장 / 카드 합성,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME34,검토,카드·성장 / 카드 각성,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME35,검토,카드·성장 / 컬렉션 효과,개선/검증 (중복 가능),pending_current_execution_review,,,
-게임,GAME36,검토,카드·성장 / 인형 탐험,개선/검증 (중복 가능),pending_current_execution_review,,,
+게임,GAME36,검토,카드·성장 / 인형 탐험,개선/검증 (중복 가능),doll_spot_eligibility_and_settlement_verified_linux; map projection and online rules pending,scripts/expedition/local_runtime.gd; source_main_doll_explore_window.gd; docs/EXPEDITION523_RUNTIME.md,UI46 actual Main 50; original catalogue 68; Main source route 13 / absent 7; original reward book and save,feature/doll-explore-conditions-20261129
 게임,GAME37,검토,카드·성장 / 문양 절대 옵션,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME38,검토,카드·성장 / 수호성 특수 효과,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME39,검토,카드·성장 / 하프엘릭서,개선/검증 (중복 가능),pending_current_execution_review,,,
