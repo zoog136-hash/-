@@ -836,12 +836,13 @@ func _source_execution_graph(profile: Dictionary) -> Dictionary:
 ## file; an original item that is missing, marked TestItem=true or lacks the
 ## ItemBonus type-89 identity holds only that material (and the skills that
 ## spend it). Nothing is substituted for a held material.
-func source_material_holds(local: Dictionary) -> Dictionary:
+func source_material_holds(local: Dictionary, only_inventory_key: String = "") -> Dictionary:
 	var holds: Dictionary = {}
 	if not local.get("material_inventory_keys") is Dictionary: return {"invalid":true,"holds":holds}
 	for material: String in local.material_inventory_keys:
 		var bridge: Variant = local.material_inventory_keys[material]
 		if not bridge is Dictionary or not _source_integer(bridge.get("native_item_id")) or int(bridge.native_item_id)<1 or not bridge.get("inventory_key") is String: return {"invalid":true,"holds":{}}
+		if not only_inventory_key.is_empty() and bridge.inventory_key != only_inventory_key: continue
 		var held: Dictionary = {"native_item_id":int(bridge.native_item_id),"inventory_key":str(bridge.inventory_key)}
 		var item: Dictionary = SOURCE_ROWS.row("ItemClass",int(bridge.native_item_id))
 		if item.is_empty(): held["reason"] = "source_item_unavailable"; holds[material] = held; continue
@@ -864,7 +865,7 @@ func _source_materials(local: Dictionary) -> bool:
 
 ## True when the bridge(s) for this inventory key are proven in the original.
 func material_ready(local: Dictionary, inventory_key: String) -> bool:
-	var checked: Dictionary = source_material_holds(local)
+	var checked: Dictionary = source_material_holds(local, inventory_key)
 	if checked.invalid: return false
 	var matched := false
 	for material: String in local.material_inventory_keys:
@@ -1031,11 +1032,20 @@ func load_pack(path: String, expected_sha256: String) -> bool:
 func _profile_problem(id: String, profile: Variant, binding: Dictionary) -> String:
 	# Both input paths retain the original compiled profile validation contract.
 	if not profile is Dictionary: return "missing profile " + id
-	if not profile.get("row_json") is String or str(profile.row_json).sha256_text() != str(binding.row_sha256):
+	var row: Variant = _decode_profile_row(id, profile.get("row_json"), binding)
+	if row is String: return row
+	if row != profile.get("row"): return "source identity mismatch " + id
+	return _profile_payload_problem(id, profile, row)
+
+func _decode_profile_row(id: String, row_json: Variant, binding: Dictionary) -> Variant:
+	if not row_json is String or row_json.sha256_text() != str(binding.row_sha256):
 		return "unreviewed source row " + id
-	var row: Variant = JSON.parse_string(profile.row_json)
-	if not row is Dictionary or row != profile.get("row") or int(row.get("ID", -1)) != int(binding.spell_id):
+	var row: Variant = JSON.parse_string(row_json)
+	if not row is Dictionary or not _source_integer(row.get("ID")) or int(row.ID) != int(binding.spell_id):
 		return "source identity mismatch " + id
+	return row
+
+func _profile_payload_problem(id: String, profile: Dictionary, row: Dictionary) -> String:
 	for key: String in ["learn_limits", "bonuses", "buffs", "costs", "cast_groups"]:
 		if not profile.get(key) is Array: return "invalid " + key
 	for entry: Variant in profile.bonuses:
@@ -1056,9 +1066,9 @@ func _profile_problem(id: String, profile: Variant, binding: Dictionary) -> Stri
 			if not child_ids.has(child_id) or seen.has(child_id): return "unexpected component identity"
 			seen[child_id] = true
 	if profile.has("execution_graph") and not valid_execution(id,profile): return "invalid reviewed execution graph"
-	if not profile.get("target_kind") is Dictionary or int(profile.target_kind.get("ID", -1)) != int(row.TargetKindID):
+	if not profile.get("target_kind") is Dictionary or not _source_integer(profile.target_kind.get("ID")) or profile.target_kind.ID != row.TargetKindID:
 		return "target kind mismatch"
-	if not profile.get("targeting_type") is Dictionary or int(profile.targeting_type.get("ID", -1)) != int(row.TargettingTypeID):
+	if not profile.get("targeting_type") is Dictionary or not _source_integer(profile.targeting_type.get("ID")) or profile.targeting_type.ID != row.TargettingTypeID:
 		return "targeting type mismatch"
 	return ""
 
@@ -1196,9 +1206,6 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record.source523["distance_policy"] = "TWILIGHT_ESTIMATE"
 		record.source523["time_policy"] = "TWILIGHT_ESTIMATE"
 		if record.has("reference_native_material"): record.source523.applied.append("materials")
-		if int(row.TargetKindID) == 52 and PVP_TARGET_TO_NPC:
-			record.source523["original_target_kind"] = str(record.source523.target_kind)
-			record.source523["target_kind"] = "AllButMe"
 	for prefix: String in bindings.get("reference_only_prefixes", []):
 		if id.begins_with(prefix) and estimate.is_empty(): return record
 	if not progression.is_empty() and str(record.activation)=="passive":
@@ -1208,9 +1215,14 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		else:record.source523.applied=["native_passive"]
 		return record
 	if str(record.get("activation", "")) != "active" or bool(record.get("runtime_blocked", false)): return record
+	# A learned higher tier (베테랑/마스터/에이션트...) is an original passive on
+	# this base spell. Its own row is not executed here: the base keeps its
+	# verified original contract and the host tier patch already merged by the
+	# catalog (TWILIGHT 근사, internal only). Learning a tier must never make
+	# the base skill uncastable.
+	if upgraded and recovery.is_empty(): record.source523["upgrade_policy"] = "TWILIGHT_APPROX_BASE_CONTRACT_WITH_HOST_TIER_PATCH"
 	var reason := ""
 	if int(row.SpellTypeID) == 3: reason = "523 원본은 패시브 · 기존 액티브 연결 확인 필요"
-	elif upgraded and recovery.is_empty(): reason = "523 상위 스킬 효과 연결 확인 필요"
 	elif int(row.SpellCompositionNode) != 0 and estimate.is_empty() and progression.is_empty(): reason = "523 조건 노드 %d · 노드·조건 유형 정의가 없어 시전 보류" % int(row.SpellCompositionNode)
 	elif int(row.SpellCategoryID) == 184 and recovery.is_empty(): reason = "523 복합 효과 · 하위 주문의 회복·해제·보너스 연결 미완료"
 	elif int(row.SpellCategoryID) in [172,371] and estimate.is_empty() and progression.is_empty(): reason = "523 조건별 하위 주문 · 분기·실행 순서 연결 미완료"

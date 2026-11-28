@@ -153,11 +153,43 @@ func run() -> void:
 	lobby.queue_free()
 	await process_frame
 	await roster_selection_test(catalog)
+	await small_creation_preview_test(catalog)
 	await profile_route_test(catalog)
 	await upgrade_test(catalog)
 	await legacy_guard_test(catalog)
 	print("CHARACTER_LOBBY_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"SYNTHETIC_RELATION_AND_UI_INPUT_NOT_ORIGINAL_ART"}))
 	quit(0 if failures.is_empty() else 1)
+
+func small_creation_preview_test(catalog: RefCounted) -> void:
+	var previous_size: Vector2i = root.size
+	var previous_scale: Vector2i = root.content_scale_size
+	root.size = Vector2i(568,280)
+	root.content_scale_size = Vector2i(568,280)
+	var view = LOBBY.new()
+	var store := MemoryStore.new()
+	view.store = store
+	view.catalog = catalog
+	root.add_child(view)
+	for frame: int in 3: await process_frame
+	(view.find_child("NewCharacter",true,false) as Button).pressed.emit()
+	for frame: int in 3: await process_frame
+	check(not view.portrait.visible,"absent portrait reserves no blank preview row")
+	check(view.source_presentation.custom_minimum_size.y <= view.scroll.size.y and view.scroll.size.y < 240.0,
+		"preview can fit a short creation viewport")
+	# Layout fixture for an already mounted preview. The opt-in source probe
+	# separately exercises the selected Knight's authored effects.
+	view.source_presentation.show()
+	view._reveal_creation_preview(view.source_presentation,view.source_selection_revision)
+	for frame: int in 4: await process_frame
+	check(view.scroll.get_global_rect().grow(1.0).encloses(view.source_presentation.get_global_rect()),
+		"revealing the selected preview keeps the entire preview within the menu")
+	(view.find_child("CancelCreation",true,false) as Button).pressed.emit()
+	await process_frame
+	check(view.source_presentation == null and store.creates == 0,"leaving the preview preserves the account")
+	view.queue_free()
+	await process_frame
+	root.content_scale_size = previous_scale
+	root.size = previous_size
 
 func roster_selection_test(catalog: RefCounted) -> void:
 	var store := MemoryStore.new()

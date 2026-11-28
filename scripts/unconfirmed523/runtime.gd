@@ -818,9 +818,13 @@ func record_event(kind: String, payload: Dictionary = {}) -> void:
 func rebuild() -> void:
 	totals.clear(); effect_details.clear(); conditional_totals = {"undead":{},"pvp":{}}
 	if world == null or not source.ready() or not _source_configured: return
+	# Jade and earned bonuses read the same ownership and time snapshot.
+	var clock: int = effective_now()
 	if domains.has("jade_grail") and state.domains.has("jade_grail"):
 		var grail: RefCounted = domains.jade_grail
-		effect_details = grail.bonuses(_grail_bonus_context(grail) if grail is JadeGrail else context(),state.domains.jade_grail)
+		var inputs: Dictionary = _grail_bonus_context(grail) if grail is JadeGrail else context()
+		clock = int(inputs.get("now",clock))
+		effect_details = grail.bonuses(inputs,state.domains.jade_grail)
 		var mapping: Dictionary = {"melee_damage":"melee_damage:flat","ranged_damage":"ranged_damage:flat","magic_damage":"magic_damage:flat","melee_accuracy":"melee_hit:flat","ranged_accuracy":"ranged_hit:flat","magic_accuracy":"magic_hit:flat","armor_class":"ac:flat","max_hp":"max_hp:flat","exp_bonus_pct":"experience_bonus:percent","damage_reduction":"damage_reduction:flat","pve_damage_reduction":"pve_damage_reduction:flat","move_speed_bonus":"movement_speed:percent","attack_speed_bonus":"attack_speed:percent","hp_potion_recovery_pct":"potion_percent:percent","cast_speed_bonus":"cast_speed:percent","damage_reduction_ignore":"damage_reduction_ignore:flat","ignore_melee_damage_reduction_pct":"ignore_melee_damage_reduction:percent","ignore_ranged_damage_reduction_pct":"ignore_ranged_damage_reduction:percent","ignore_magic_damage_reduction_pct":"ignore_magic_damage_reduction:percent"}
 		for key: String in effect_details.get("stats",{}):
 			var canonical: String = str(mapping.get(key,key))
@@ -833,7 +837,7 @@ func rebuild() -> void:
 				conditional_totals[scope][str(scoped_mapping.get(key,key))] = float(effect_details.conditional_stats[scope][key])
 	var ids: Array = []
 	for reward: Dictionary in state.get("bonus_rewards",[]):
-		if int(reward.get("expires_at",0)) == 0 or int(reward.expires_at) > effective_now(): ids.append(int(reward.id))
+		if int(reward.get("expires_at",0)) == 0 or int(reward.expires_at) > clock: ids.append(int(reward.id))
 	if not ids.is_empty():
 		# Raw bonus rows resolve their effects without live inventory or quests.
 		var earned: Dictionary = source.bonus_stats(ids,{})
@@ -895,6 +899,9 @@ func catalog_bonus(key: String) -> int:
 	if mapping.has(key): return int(bonus(str(mapping[key])))
 	return StatAdapter.catalog_bonus(totals,key)
 
+const BOX_UNAVAILABLE := "원본 보상 구성을 지원하지 않는 상자라 열 수 없습니다 · 상자 보존"
+const WINDOW_UNAVAILABLE := "원본 사용 화면이 연결되지 않은 아이템입니다 · 아이템 보존"
+
 func try_use(item_name: String) -> bool:
 	if not source.ready(): return false
 	var ctx: Dictionary = context()
@@ -913,13 +920,19 @@ func try_use(item_name: String) -> bool:
 		# A quest-issued held reward ("[원본 보상] …") has no catalog record of
 		# its own name; its exact native row decides, and the quest owner opens it.
 		var rule: Dictionary = _box_rule_record(item_name,id)
-		if category in [78,10381] and str(preload("res://scripts/loot/current523_native_stack.gd").profile(rule).get("kind","")) in ["bag","selection"]: return false
+		# ComplexReward (10394) boxes with an exact native selection rule open
+		# from the bag like LuckyBag/SelectReward ones.
+		var box: bool = category in [78,10381,10394]
+		if box and str(preload("res://scripts/loot/current523_native_stack.gd").profile(rule).get("kind","")) in ["bag","selection"]: return false
 		# A box whose native rule refuses it says why from the bag, and a 성장
 		# 보상 상자 (m523-growth-item) opens through its original box rule.
-		if category in [78,10381] and (item_name.begins_with("m523-growth-item:") or str(NATIVE_FIELDS.full(rule).get("source_use_spec",{}).get("kind","")) in ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]): return false
-		request_presentation("jade_grail" if category in [10291,10622] else "events",{"item_id":id})
+		if box and (item_name.begins_with("m523-growth-item:") or str(NATIVE_FIELDS.full(rule).get("source_use_spec",{}).get("kind","")) in ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]): return false
+		var opened: Dictionary = request_presentation("jade_grail" if category in [10291,10622] else "events",{"item_id":id})
 		# The item belongs to this consumer even while the original UI is absent.
 		# Falling through could consume it through an unrelated item handler.
+		# Without that window the bag touch still says why (it was silent).
+		if not opened.get("ok",false) and world != null and world.get("hud") != null and world.hud.has_method("show_message"):
+			world.hud.show_message(BOX_UNAVAILABLE if box else WINDOW_UNAVAILABLE)
 		return true
 	return false
 
