@@ -22,6 +22,7 @@ var world: Node = null
 var _checked_ms: int = -100000
 var _active: Dictionary = {}
 var _cache: Dictionary = {}
+var _appellation_memo: Dictionary = {}
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -60,13 +61,28 @@ func active() -> Dictionary:
 	_checked_ms = now
 	_active = {}
 	if not ENABLED or world == null: return _active
-	for value: Variant in world.item_instances.values():
+	# appellation_of() reads each item's full original definition; the item
+	# definition cache holds 64, so a large bag rebuilt every definition once a
+	# second (Twm diag 2026-11-29, 300-item bag: ~160 definition builds/s).
+	# Keep each instance's answer while its record (object and contents) and
+	# the definition cache generation are the same.
+	var generation: int = SOURCE.cache_generation()
+	var next_memo: Dictionary = {}
+	for key: Variant in world.item_instances:
+		var value: Variant = world.item_instances[key]
 		if not value is Dictionary or not (value as Dictionary).get("record") is Dictionary: continue
-		var id: int = appellation_of(value.record)
+		var record: Dictionary = value.record
+		var signature: int = hash(record)
+		var kept: Variant = _appellation_memo.get(key)
+		var id: int
+		if kept is Array and is_same(kept[0], record) and kept[1] == generation and kept[3] == signature: id = int(kept[2])
+		else: id = appellation_of(record)
+		next_memo[key] = [record, generation, id, signature]
 		if id <= 0 or int(world.inventory.get(str(value.get("name","")),0)) <= 0: continue
 		var candidate: Dictionary = title(id)
 		if candidate.is_empty(): continue
 		if _active.is_empty() or int(candidate.priority) > int(_active.priority) or (int(candidate.priority) == int(_active.priority) and id > int(_active.id)): _active = candidate
+	_appellation_memo = next_memo
 	return _active
 
 func buff_value(key: String) -> int:
