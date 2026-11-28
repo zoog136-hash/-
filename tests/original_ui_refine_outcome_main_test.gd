@@ -1,0 +1,226 @@
+extends "res://tests/bless_refine523_test.gd"
+## Run with the verified original UI pack and TWILIGHT_REFINE_TEST_DEFINITIONS.
+## The test supplies fixture inventory and deterministic rolls. Main owns all
+## source button routing, transactions, animations and save writes.
+
+const REFINE := preload("res://scripts/ui/original_ui/source_main_refine_window.gd")
+const NAMED := preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const IDENTITY := preload("res://scripts/ui/source523_item_identity.gd")
+const OUTCOME := "UI/Refine/Refine_Roulette.csb"
+const ALCHEMY := "Refine_All_Layout/Btn_Alchemy"
+const ROULETTE_LABEL: int = 10592
+const ROULETTE_CONFIRM: int = 9132
+
+func run() -> void:
+	var archive: String = OS.get_environment("TWILIGHT_REFINE_TEST_DEFINITIONS")
+	check(not archive.is_empty() and not FileAccess.file_exists("user://twilight_v20_save.json"), "owned archive and isolated profile")
+	if failures.is_empty():
+		root.size = Vector2i(1280,720)
+		var world: Node = load("res://Main.tscn").instantiate()
+		root.add_child(world)
+		world.set_process(false)
+		world.save_timer = -100000
+		check(QA.enter_game(world, "기사"), "actual Main opens")
+		if failures.is_empty():
+			world.field_population.set_process(false)
+			world.player.set_physics_process(false)
+			await process_frame
+			await exercise(world, archive)
+		world.queue_free()
+		await process_frame
+	print("REFINE_OUTCOME_MAIN_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	quit(0 if failures.is_empty() else 1)
+
+func tap(control: Control) -> void:
+	for pressed: bool in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.index = 14
+		touch.pressed = pressed
+		touch.position = control.get_global_transform_with_canvas() * (control.size * 0.5)
+		root.push_input(touch, true)
+
+func control_at(scene: Node2D, names: Dictionary, path: String) -> Control:
+	var located: Dictionary = NAMED.locate(scene, names, path)
+	if not located.get("ok",false): return null
+	var node: Node2D = located.player.source_nodes[located.offset]
+	return node.get_meta("source_button")._input_area if node.has_meta("source_button") else null
+
+func current_outcome(window: RefCounted) -> Node2D:
+	return window.outcome_input_scene() if window.has_method("outcome_input_scene") else null
+
+func attempt(window: RefCounted) -> void:
+	var button: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
+	check(button != null and button.is_visible_in_tree(), "authored alchemy button is tappable")
+	if button != null: tap(button)
+	await process_frame
+
+func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
+	var effect: Node2D = current_outcome(window)
+	check(effect != null and effect.visible, "committed " + clip + " uses a visible authored result")
+	if effect == null: return
+	var status: Dictionary = effect.playback_status()
+	check(status.clip == clip and status.source == OUTCOME and not status.loop, "only the proven authored outcome clip plays")
+	check(effect.get_meta("original_parent_project").offset == 2676, "the result uses the actual placement from Refine_All")
+	var checkpoint: String = FileAccess.get_sha256(world.save_path())
+	var rng: int = world.rng.state
+	var old_scene: Node2D = window._scene
+	var underneath: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
+	check(underneath != null and not underneath.is_visible_in_tree(), "the previous alchemy button stays hidden below the result")
+	if underneath != null: tap(underneath)
+	await process_frame
+	check(window.refresh().get("ok",false) and window.open(old_scene.get_parent(), world).get("ok",false) and
+		window._scene == old_scene and current_outcome(window) == effect and
+		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng, "touch through the result and live refresh cannot replay or drop the outcome")
+	for frame: int in range(120):
+		if not effect.playback_status().playing: break
+		await create_timer(0.02).timeout
+	check(not effect.playback_status().playing, "authored clip settles without a looping update")
+	var settled_offset: int = 25312 if clip == "Roulette_Success" else 23128
+	check(effect.source_nodes.has(settled_offset) and effect.source_nodes[settled_offset].is_visible_in_tree() and
+		not effect.source_nodes.has(25384) and not effect.source_nodes.has(24852) and not effect.source_nodes.has(24568),
+		"original settled artwork is visible without perpetual emitters")
+	var slot: Dictionary = effect.project_player([17808])
+	var centered: bool = false
+	if slot.get("ok",false) and slot.player.source_nodes.has(15012) and effect.source_nodes.has(17640):
+		var icon: Node2D = slot.player.source_nodes[15012]
+		centered = icon.global_position.distance_to(effect.source_nodes[17640].global_position) < 2.5
+	check(centered and not effect.source_nodes.has(20688), "only original Item_5 sits in the settled result frame")
+	if "--require-result-images" in OS.get_cmdline_user_args():
+		check(window.last_result.get("outcome_item_icon",false), "the exact result item art is visible when supplied")
+	var label: Node2D = effect.source_nodes[ROULETTE_LABEL].get_meta("source_text")
+	var expected: String = IDENTITY.clean_message(window.last_result.refine.detail)
+	var width: float = label.original_font.get_string_size(expected, HORIZONTAL_ALIGNMENT_LEFT, -1, int(label.original_options.fontSize)).x
+	check(label.is_visible_in_tree() and label.modulate.a > 0.95 and label.original_options.text == expected and
+		is_zero_approx(label.get_parent().position.x + label.position.x + width * 0.5),
+		"the actual result is legible and centered at the authored anchor")
+	var old_notice: Dictionary = NAMED.locate(window._scene, window.node_keys(), REFINE.P_ALL+"Label_Notice")
+	var controller: Node = world.hud.original_main_ui_controller
+	var banner: Variant = controller.get("_system_message_scene")
+	check(old_notice.get("ok",false) and not old_notice.player.source_nodes[old_notice.offset].is_visible_in_tree() and
+		not world.hud.message_label.visible and (not is_instance_valid(banner) or not banner.is_visible_in_tree()),
+		"both the old local notice and the global HUD banner stay behind the modal")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var shown: Image = root.get_texture().get_image()
+		effect.hide()
+		await RenderingServer.frame_post_draw
+		var hidden: Image = root.get_texture().get_image()
+		effect.show()
+		var changed: int = 0
+		for y: int in range(120, min(620, shown.get_height()), 4):
+			for x: int in range(290, min(990, shown.get_width()), 4):
+				if shown.get_pixel(x,y) != hidden.get_pixel(x,y): changed += 1
+		evidence[clip+"_changed_pixel_samples"] = changed
+		check(changed > 100, "rendered source result changes real pixels")
+	var confirm: Node2D = effect.source_nodes[ROULETTE_CONFIRM]
+	check(confirm.is_visible_in_tree(), "the original confirm node becomes visible")
+	if confirm.is_visible_in_tree(): tap(confirm.get_meta("source_button")._input_area)
+	await process_frame
+	var returned: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
+	check(current_outcome(window) == null and window.is_open() and returned != null and returned.is_visible_in_tree() and
+		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng,
+		"original confirmation restores the controls and closes only the presentation")
+
+func select_target(window: RefCounted) -> void:
+	var button: Control = control_at(window._scene, window.node_keys(), REFINE.P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/Slot_1/Btn")
+	check(button != null and button.is_visible_in_tree(), "authored inventory slot is visible")
+	if button != null: tap(button)
+	await process_frame
+	check(not window.selected().is_empty(), "authored slot selects the exact owned target")
+
+func exercise(world: Node, archive: String) -> void:
+	OS.set_environment("TWILIGHT_PATCH523_CONTENT", archive)
+	SOURCE.reset()
+	world.skill_awakening = world.SKILL_AWAKENING.new()
+	world.skill_awakening.configure(world)
+	var source_target: Dictionary = SOURCE.row("RefineItem", 6762)
+	check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA and not source_target.is_empty(), "exact current RefineItem #6762")
+	if not failures.is_empty(): return
+	var id: int = int(source_target.ItemClassID)
+	var level: int = int(source_target.Enchant)
+	var entry: Dictionary = RULES.refine_entry(id, level)
+	check(entry.get("ok",false), "original RefineInput and RefineOutput resolve")
+	if not failures.is_empty(): return
+	var output_id: int = int(entry.outputs[0].ItemClassID)
+	var powder_id: int = RULES.ADVANCED_BLESS_POWDER_ITEM
+	for item_id: int in [id, output_id, powder_id]:
+		var record: Dictionary = DROPS.variant_item(DROPS.definition_id(str(item_id)).get("native_record",{}), 1)
+		check(not record.is_empty(), "source supplier has fixture ItemClass #%d" % item_id)
+		if not record.is_empty(): world.catalog_db["아이템"].append(record)
+	if not failures.is_empty(): return
+	world._index_catalog_item_sources()
+	world.presentation_settings["reduced_motion"] = false
+	world.inventory = {}
+	world.item_instances = {}
+	world.equipped_items = {}
+	world.gold = 3 * int(entry.cost) + 123
+	var gold_start: int = world.gold
+	var amount: int = int(entry.input.MinAmount)
+	check(grant(world,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":level},
+		{"item_class_id":powder_id,"amount":3*amount,"bless_raw":1,"enchant":0}]), "production supplier saves the owned equipment and powder")
+	if not failures.is_empty(): return
+	var hud: Node = world.hud
+	hud.toggle_menu()
+	await process_frame
+	var tile: Button = hud.menu_page.find_child("MenuTile_refine523", true, false)
+	check(tile != null, "the real menu lists 질서의 연금")
+	if tile == null: return
+	hud.menu_scroll_view.ensure_control_visible(tile)
+	await process_frame
+	tap(tile)
+	await process_frame
+	var controller: Node = hud.original_main_ui_controller
+	check(is_instance_valid(controller) and controller.refine_window_is_open(), "menu opens the source refine window")
+	if not is_instance_valid(controller) or not controller.refine_window_is_open(): return
+	var window: RefCounted = controller.refine_window()
+	await select_target(window)
+	var target: String = window.selected()
+	if target.is_empty(): return
+
+	var checkpoint: String = FileAccess.get_sha256(world.save_path())
+	world.rng.seed = seed_for(int(entry.input.MinProbability), true)
+	var rng: int = world.rng.state
+	world.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE
+	await attempt(window)
+	world.equipment_collections.test_save_writer = Callable()
+	check(not window.last_result.refine.get("ok",true) and current_outcome(window) == null and int(SERVICE.powder_owned(world).total) == 3*amount and
+		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng and world.gold == gold_start and world.item_instances.has(target),
+		"refused write shows no outcome and preserves owned equipment, powder, fee, RNG and disk")
+
+	world.rng.seed = seed_for(int(entry.input.MinProbability), false)
+	hud.show_message("이전 안내")
+	await attempt(window)
+	check(window.last_result.refine.get("ok",false) and not window.last_result.refine.get("success",true) and
+		world.gold == gold_start - int(entry.cost) and int(SERVICE.powder_owned(world).total) == 2*amount and world.item_instances.has(target),
+		"committed failure returns equipment and charges one attempt")
+	await confirm_outcome(world, window, "Roulette_Fail")
+	world.rng.seed = seed_for(int(entry.input.MinProbability), true)
+	await attempt(window)
+	var outputs: Array = physical_of(world, output_id)
+	check(window.last_result.refine.get("success",false) and outputs.size() == 1 and not world.item_instances.has(target) and
+		world.gold == gold_start - 2*int(entry.cost) and int(SERVICE.powder_owned(world).total) == amount, "original success produces exactly the owned RefineOutput once")
+	await confirm_outcome(world, window, "Roulette_Success")
+	world._load_game(true)
+	check(physical_of(world,output_id) == outputs and world.gold == gold_start - 2*int(entry.cost) and int(SERVICE.powder_owned(world).total) == amount,
+		"both outcomes and their two debits survive actual reload")
+
+	# Simulate an older pack by hiding only the optional member in this test's
+	# parsed manifest, without altering the installed files.
+	check(grant(world,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":level}]), "third independent attempt has a fresh target")
+	window.refresh()
+	await select_target(window)
+	if window.selected().is_empty(): return
+	var held: Variant = window._pack.manifest.scenes.get(OUTCOME)
+	window._pack.manifest.scenes.erase(OUTCOME)
+	world.rng.seed = seed_for(int(entry.input.MinProbability), false)
+	await attempt(window)
+	window._pack.manifest.scenes[OUTCOME] = held
+	var original_notice: Dictionary = NAMED.locate(window._scene, window.node_keys(), REFINE.P_ALL+"Label_Notice")
+	check(current_outcome(window) == null and window.last_result.refine.get("ok",false) and
+		window.last_result.notice.contains("실패") and world.gold == gold_start - 3*int(entry.cost) and SERVICE.powder_owned(world).total == 0,
+		"missing optional effect leaves a usable window and commits only once")
+	check(original_notice.get("ok",false) and original_notice.player.playback_status().clip == "Notice_On", "fallback drives the authored readable notice")
+	if original_notice.get("ok",false) and original_notice.player.playback_status().clip == "Notice_On":
+		original_notice.player.seek_frame(140.0)
+		var notice: Node2D = original_notice.player.source_nodes[original_notice.offset].get_meta("source_text")
+		check(notice.modulate.a > 0.95 and notice.original_options.text == window.last_result.notice, "actual fallback text reaches its authored opaque frame")
