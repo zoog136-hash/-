@@ -10,6 +10,12 @@ const EXTRA=preload("res://scripts/quests/quest_source_buffs523.gd")
 const IDS=[295544,302461,203422,295504,282793,295524]
 const MP_IDS=[203422,295504]
 const BUFF_IDS=[196204,295544,302461]
+## These owned items use the ordinary native timed-buff route. The original
+## buff, use territory, and expiry still come from the live 523 projection.
+const NATIVE_TIMED_BUFFS := {
+	196194:237, 295534:237, 350473:237,
+	328773:11111, 255224:72352, 297848:296,
+}
 const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
 static func profile(record: Dictionary)->Dictionary:
 	var id: int=int(record.get("source_item_class_id",0))
@@ -34,6 +40,7 @@ static func profile(record: Dictionary)->Dictionary:
 ## historical quest owner each establish their own provenance and ownership.
 static func buff_spec(definition: Dictionary, expected: Dictionary) -> Dictionary:
 	var id: int = int(expected.get("source_item_class_id", 0))
+	if NATIVE_TIMED_BUFFS.has(id): return native_timed_buff_spec(definition, expected, id)
 	if id not in BUFF_IDS: return {}
 	var armor: bool = id == 302461
 	var buff_id: int = 5 if armor else 223
@@ -72,6 +79,24 @@ static func buff_spec(definition: Dictionary, expected: Dictionary) -> Dictionar
 				or row.bonus.get("BonusApplicationTypeID") != 0 or row.bonus.get("BonusApplicationTargetID") != 0 \
 				or row.unit.Name != "Value" or row.bonus.Value != 3:
 			return {}
+	return spec
+
+static func native_timed_buff_spec(definition: Dictionary, record: Dictionary, id: int) -> Dictionary:
+	var raw: Dictionary = definition.get("original_item", {})
+	var spec: Dictionary = NATIVE_FIELDS.field(record, "source_use_spec", {})
+	if raw.get("ID") != id or raw.get("TestItem") != false or raw.get("TargettingTypeID") != 1 \
+			or spec.get("kind") != "source_timed_buff" or spec.get("activation_status") != "blocked" \
+			or spec.get("blocked_reasons") != ["source_infinite_amount_not_supported"] \
+			or spec.get("buff_class_id") != NATIVE_TIMED_BUFFS[id] or spec.get("typed_effects", {}).is_empty():
+		return {}
+	var infinite: Array = definition.get("item_bonus", []).filter(func(row: Dictionary) -> bool:
+		return row.get("bonus_type", {}).get("Name") == "InfiniteAmount")
+	if infinite.size() != 1: return {}
+	var row: Dictionary = infinite[0]
+	if row.get("IsPossession") != false or row.get("unit", {}).get("Name") != "Value" \
+			or row.bonus.get("Value") != 1 or row.bonus.get("BonusApplicationTypeID") != 0 \
+			or row.bonus.get("BonusApplicationTargetID") != 0:
+		return {}
 	return spec
 
 static func mp_profile(definition: Dictionary,expected: Dictionary)->Dictionary:

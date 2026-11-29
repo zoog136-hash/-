@@ -325,7 +325,8 @@ func select_subslot(identity: String) -> Dictionary:
 	return {"ok":true,"snapshot":subslot_view()}
 
 func use_native_unlock_item(item_name: String,selected_instance: String="") -> Dictionary:
-	var selected_record: Dictionary=world.item_instances.get(selected_instance,{}).get("record",{})
+	var selected_entry: Dictionary=world.item_instances.get(selected_instance,{})
+	var selected_record: Dictionary=selected_entry.get("record",{})
 	var raw: Dictionary=UnlockItem.source_row()
 	if int(selected_record.get("source_item_class_id",0))!=UnlockItem.ITEM:
 		var legacy_reward: bool=not raw.is_empty() and item_name=="[원본 보상] "+str(raw.get("Name",""))
@@ -337,7 +338,9 @@ func use_native_unlock_item(item_name: String,selected_instance: String="") -> D
 	if int(_world_property("level",0))<95:return {"handled":true,"ok":false,"error":"추가 인형 해금은 95레벨부터 가능합니다"}
 	_busy=true
 	var source: Dictionary=preload("res://scripts/cards/current523_option_combat_input.gd").session().subslot_unlock_item
-	var paid: Dictionary=CurrentMaterial.prepare(world,raw,source.get("source_input_identity",{}),source,selected_instance)
+	var archive: Dictionary=source.get("source_input_identity",{})
+	var paid: Dictionary=CurrentMaterial.prepare_native_stack(world,raw,archive,item_name,selected_instance) \
+		if selected_entry.has(CurrentMaterial.STACK.RECEIPT) else CurrentMaterial.prepare(world,raw,archive,source,selected_instance)
 	if not paid.get("ok",false):_busy=false;paid.handled=true;return paid
 	var next: Dictionary=export_state();next[UnlockItem.FIELD]=UnlockItem.marker();next.revision=int(next.revision)+1
 	var error: String=core.validate_state(next,{"owned":world.card_draw_fusion.owned})
