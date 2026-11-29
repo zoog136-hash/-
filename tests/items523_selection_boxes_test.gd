@@ -110,6 +110,14 @@ func physical(world: Node, name: String) -> int:
 		if not proof.is_empty() and str(proof.record.name)==name: total += int(proof.remaining)
 	return total
 
+## Reloading JSON can change an integer to an equal whole float.
+func same_item_quantities(actual: Dictionary, expected: Dictionary) -> bool:
+	if actual.size()!=expected.size():return false
+	for name: String in expected:
+		var amount: Variant=actual.get(name)
+		if not STACK.integer(amount) or amount!=expected[name]:return false
+	return true
+
 func table() -> void:
 	var spec: Dictionary = record(RING_BOX).get("source_use_spec",{})
 	if spec.is_empty(): spec = preload("res://scripts/loot/current523_native_fields.gd").full(record(RING_BOX)).get("source_use_spec",{})
@@ -220,6 +228,7 @@ func bm_coin_checks(world: Node) -> void:
 			world.equipment_collections.test_save_writer=Callable()
 			world._load_game(true)
 			world.field_population.set_process(false);world.player.set_physics_process(false)
+			check(same_item_quantities(world.inventory,snapshot) and world.rng.state==rng,"reload after refusal restores every quantity and the RNG")
 			dialog=open_dialog(world,name,true)
 			if not check(dialog!=null and int(dialog.choices.get_item_metadata(choice))==entity_id,"original choice can retry after safe reload"):return
 			dialog.choices.select(choice)
@@ -229,7 +238,7 @@ func bm_coin_checks(world: Node) -> void:
 		snapshot[name]=int(snapshot[name])-1
 		if int(snapshot[name])==0:snapshot.erase(name)
 		snapshot[output]=int(snapshot.get(output,0))+1
-		check(world.inventory==snapshot and world.rng.state==rng and physical(world,output)==int(snapshot[output]),"only exact chosen child box and native physical receipt are granted without RNG")
+		check(same_item_quantities(world.inventory,snapshot) and world.rng.state==rng and physical(world,output)==int(snapshot[output]),"only exact chosen child box and native physical receipt are granted without RNG")
 		world.inventory.erase(output);world._load_game(true)
 		world.field_population.set_process(false);world.player.set_physics_process(false)
 		check(int(world.inventory.get(output,0))==int(snapshot[output]) and physical(world,name)==int(snapshot.get(name,0)),"selected child and remaining input survive reload")
@@ -244,8 +253,11 @@ func bm_coin_checks(world: Node) -> void:
 	check(int(world.inventory.get("명예 코인",0))-known in exact_amounts and int(world.inventory.get(child_name,0))==0,"child opens via existing exact weighted bag, not a new guessed pool")
 
 func complex_checks(world: Node) -> void:
-	for held: int in [164643,165633]:
-		check(STACK.profile(record(held)).get("kind")!="selection", "unverified complex family members remain held")
+	for reviewed: Array in [[164643,29,1],[165633,14,2]]:
+		var profile: Dictionary=STACK.profile(record(reviewed[0]))
+		var spec: Dictionary=profile.get("spec",{})
+		check(profile.get("kind")=="selection" and spec.get("rewards",[]).size()==reviewed[1]
+			and spec.get("selection_groups",[]).size()==reviewed[2], "verified source card choice groups: #"+str(reviewed[0]))
 	for inputs: Array in [[164623,160463,22,3],[164633,160463,23,4],[167404,155994,9,4],[167424,155994,22,3]]:
 		var item: Dictionary=record(inputs[0])
 		var spec: Dictionary=FIELDS.full(item).get("source_use_spec",{})

@@ -43,8 +43,6 @@ const PVP_LEVEL_MANUALS := [146562,146572,146582,146592,146602,146612,146622,146
 const DATED_CHARACTER_SEALS := [123672,140181,146842,156051,186111,221061]
 const KNOWN_HOLDS := {
 	170214: "numeric_experience_disagrees_with_original_description",
-	164643: "complex_reward_group_53_card_choices_not_validated",
-	165633: "complex_reward_group_63_requires_two_independent_choices",
 	292582: "quest_destination_not_established",
 }
 const LINKED_ROUTES := [
@@ -56,6 +54,8 @@ const LINKED_ROUTES := [
 	"tj_physical_requires_history_context_and_eligibility",
 ]
 const VERIFIED={
+	164643:"actual_original_bag_29_hero_choices_140_fixed_potions_physical_and_collection_cards_reload",
+	165633:"actual_original_bag_two_groups_exact_card_and_child_box_cancellation_fault_retry_reload",
 	203402:"actual_original_bag_reusable_random_teleport_save_failure_and_reload_navigation_fixture",
 	295494:"actual_original_bag_legacy_stock_reusable_random_teleport_and_reload_navigation_fixture",
 	139581:"actual_bag_atomic_recharge_fault_retry_reload",

@@ -367,7 +367,8 @@ static func record(definition: Dictionary) -> Dictionary:
 		if skill_book.get("activation_status")=="unrestricted":
 			for index: int in range(rows.size()):handled[index]=true
 	var selection: Dictionary=selectable_reward(definition) if has_selection else {}
-	if selection.is_empty() and category.get("Name")=="ComplexReward":selection=complex_selectable_reward(definition)
+	if selection.is_empty() and category.get("Name")=="ComplexReward":
+		selection=complex_card_selection(definition) if COMPLEX_CARD_BOXES.has(item_id) else complex_selectable_reward(definition)
 	if not selection.is_empty():
 		out["source_use_spec"]=selection
 		if selection.get("activation_status")=="unrestricted":
@@ -1645,6 +1646,128 @@ static func complex_selectable_reward(definition: Dictionary) -> Dictionary:
 	for row: Dictionary in rows:spec.source_item_bonus_ids.append(row.ID)
 	return spec
 
+## The two non-test complex card boxes have an authored description for each
+## branch. Type 4 grants its fixed row and type 14 selects one from its lane.
+## ItemClass and Reward still determine whether the outcome is a physical item.
+const COMPLEX_CARD_BOXES := {
+	164643: {
+		"root": 134623, "group": 53, "story": 963943,
+		"description_checks": ["필리아의성장물약x140개", "29종중1종"],
+		"branches": {
+			123: {"role": 4, "desc": 965623, "rows": 1, "item": 160463, "amount": 140},
+			133: {"role": 14, "desc": 965633, "rows": 29, "grade": 4},
+		},
+	},
+	165633: {
+		"root": 135373, "group": 63, "story": 968163,
+		"description_checks": ["[선택1]군왕&대법관변신카드11종중1종", "[선택2]다음아이템중1종"],
+		"branches": {
+			143: {"role": 14, "desc": 968233, "rows": 11, "grade": 3},
+			153: {"role": 14, "desc": 968243, "rows": 3, "children": [165583, 165603, 165613]},
+		},
+	},
+}
+
+static func complex_card_selection(definition: Dictionary) -> Dictionary:
+	var raw: Dictionary = definition.original_item
+	var source: Dictionary = COMPLEX_CARD_BOXES.get(whole(raw.ID), {})
+	if source.is_empty() or raw.get("StoryDescID") != source.story or raw.get("TestItem") != false: return {}
+	var title: String = label(raw.get("DescID"))
+	var story: String = label(source.story).replace(" ", "").replace("\r", "").replace("\n", "")
+	if title.is_empty() or not story.begins_with("사용시,"): return {}
+	for text: String in source.description_checks:
+		if not story.contains(text): return {}
+	var rows: Array = definition.get("item_bonus", [])
+	var refs: Array = rows.filter(func(row: Dictionary) -> bool: return row.get("bonus_type", {}).get("Name") == "ComplexRewardClassID")
+	if refs.size() != 1 or not direct(refs[0]) or refs[0].get("bonus", {}).get("Value") != source.root: return {}
+	var graph: Dictionary = {}
+	for ref: Dictionary in definition.get("source_typed_references", []):
+		if ref.get("item_bonus_id") == refs[0].ID and ref.get("id") == source.root:
+			graph = ref.get("reward", {})
+	if graph.get("identity") != SOURCE.identity() or graph.get("join_complete") != true: return {}
+	var root_node: Dictionary = graph.get("rewards", {}).get(str(source.root), {})
+	var root: Dictionary = root_node.get("row", {})
+	if root.get("ID") != source.root or root.get("RewardTypeID") != 124 or root_node.get("reward_type", {}).get("Name") != "ComplexReward" \
+			or root.get("RewardClassID") != source.group or root.get("Amount") != 0 or root.get("CharacterClassID") != 0: return {}
+	var group: Dictionary = graph.get("complex_groups", {}).get(str(source.group), {})
+	if group.get("row", {}).get("ID") != source.group or group.get("groups", []).size() != source.branches.size(): return {}
+	var active: Dictionary = _active_classes()
+	if active.is_empty() or not definition.get("class_rows", []).is_empty(): return {}
+	var domain: Array = active.keys()
+	domain.sort()
+	var spec: Dictionary = consume_metadata(rows,raw,definition.category,{"ComplexRewardClassID": "RewardID"},false)
+	if spec.get("consume_delay_ms") == null: spec.erase("consume_delay_ms")
+	var reasons: Array = spec.blocked_reasons
+	selectable_rule(root_node, active, reasons)
+	var fixed: Array = []
+	var choices: Array = []
+	var linked: Array = []
+	var lanes: Array = []
+	var remaining_branches: Dictionary = source.branches.duplicate()
+	var identifiers: Dictionary = {}
+	var outputs: Dictionary = {}
+	for branch: Dictionary in group.groups:
+		var branch_row: Dictionary = branch.get("row", {})
+		var branch_id: int = int(branch_row.get("ID", 0))
+		var rule: Dictionary = remaining_branches.get(branch_id, {})
+		if rule.is_empty() or branch_row.get("ComplexRewardGroupID") != source.group or branch_row.get("ComplexRewardTypeID") != rule.role \
+				or branch_row.get("MaxCount") != 1 or branch_row.get("DescID") != rule.desc: return {}
+		remaining_branches.erase(branch_id)
+		var branch_label: String = label(rule.desc)
+		var entities: Array = branch.get("entities", [])
+		if branch_label.is_empty() or entities.size() != rule.rows: return {}
+		if rule.role == 14: lanes.append({"id": branch_id, "label": branch_label})
+		for edge: Dictionary in entities:
+			var entity: Dictionary = edge.get("row", {})
+			var entity_id: Variant = whole(entity.get("ID"))
+			if not entity_id is int or entity_id <= 0 or identifiers.has(entity_id) or entity.get("ComplexRewardID") != branch_id \
+					or entity.get("Probability") != 0 or edge.get("excluded",false): return {}
+			identifiers[entity_id] = true
+			var reward_id: Variant = whole(entity.get("RewardID"))
+			var child: Dictionary = graph.get("rewards", {}).get(str(reward_id), {})
+			var reward: Dictionary = child.get("row", {})
+			var item: Dictionary = child.get("item_class", {})
+			var item_id: Variant = whole(item.get("ID"))
+			if reward.get("ID") != reward_id or child.get("reward_type", {}).get("Name") != "Item" or reward.get("RewardTypeID") != 2 \
+					or not item_id is int or item_id <= 0 or reward.get("RewardClassID") != item_id or outputs.has(item_id) \
+					or reward.get("CharacterClassID") != 0 or reward.get("ItemBlessCodeID") != 1 \
+					or reward.get("RewardIconID") != 0 or not SOURCE.declared_exclusion("ItemClass",item).is_empty() \
+					or not SOURCE.related("ItemEquipSlot","ItemClassID",item_id).is_empty(): return {}
+			outputs[item_id] = true
+			var amount: int = int(rule.get("amount", 1))
+			if reward.get("Amount") != amount: return {}
+			var choice: Dictionary = {"source_entity_id": entity_id, "reward_id": reward_id, "item_class_id": item_id,
+				"amount": amount, "bless_raw": 1, "class_ids": [], "enchant": 0, "source_choice_group": branch_id}
+			var test_wrapper: bool = item.get("TestItem") == true
+			if rule.has("grade"):
+				var card: Dictionary = _choice_card_identity(child,item_id,1)
+				if card.is_empty() or SOURCE.row("BuffCard",card.card_id).get("GradeID") != rule.grade: return {}
+				choice["source_choice_label"] = card.source_choice_label
+				# Non-test entries are normal physical card items. Test-only
+				# wrappers use the existing exact collection-card outcome.
+				if test_wrapper: choice["exact_choice_card"] = card
+			elif item.get("TestItem") != false or (rule.role == 4 and item_id != rule.item) \
+					or (rule.role == 14 and item_id not in rule.children): return {}
+			selectable_rule(child, active, reasons, 1, test_wrapper)
+			if rule.role == 4:
+				fixed.append(choice)
+			else:
+				choices.append(choice)
+				var detail: Dictionary = entity.duplicate(true)
+				detail["reward"] = reward.duplicate(true)
+				linked.append(detail)
+	if not remaining_branches.is_empty() or lanes.is_empty(): return {}
+	spec.merge({"kind": "source_selectable_reward", "source_snapshot": "patch523", "source_item_class_id": raw.ID,
+		"reward_id": root.ID, "original_reward": root_node.duplicate(true), "original_select_reward": group.row.duplicate(true),
+		"select_reward_id": group.row.ID, "source_complex_reward": true, "source_complex_card_reward": true,
+		"source_choice_title": title, "selection_groups": lanes, "select_max_count": lanes.size(), "source_entities": linked,
+		"rewards": choices, "fixed_rewards": fixed, "source_class_domain": domain, "selection_model": "one_per_complex_reward_lane",
+		"source_item_bonus_ids": [], "item_requirements": {"targetting_type_id": raw.TargettingTypeID,
+			"service_region_code": raw.ServiceRegionCode, "can_use_when_invisible": raw.CanUseWhenInvisible},
+		"activation_status": "unrestricted" if reasons.is_empty() else "blocked"})
+	for row: Dictionary in rows: spec.source_item_bonus_ids.append(row.ID)
+	return spec
+
 ## The existing persistent item lifetime owner can enforce these two
 ## exact selection boxes. Do not admit an unknown Life unit or duplicate row.
 const EXACT_SELECT_LIFE := {189834:86400,353592:259200}
@@ -1753,20 +1876,34 @@ static func exact_selection_card(id: int, root: Dictionary, selection: Dictionar
 	for expect: Array in lane[1]:
 		if entity.get("ID")!=expect[0]:continue
 		if entity.get("SelectRewardID")!=lane[0] or entity.get("RewardID")!=expect[1] or reward.get("ID")!=expect[1] or reward.get("RewardTypeID")!=2 or reward.get("RewardClassID")!=expect[2] or reward.get("Amount")!=1 or reward.get("CharacterClassID")!=0 or reward.get("ItemBlessCodeID")!=1:return {}
-		if child.get("exclusion_reason")!="source_test_item" or not child.get("declared_exclusion",{}).is_empty():return {}
-		if item.get("ID")!=expect[2] or item.get("TestItem")!=true or item.get("TargettingTypeID")!=1 or item.get("ServiceRegionCode")!="" or item.get("LevelLimitMin")!=0 or item.get("LevelLimitMax")!=0:return {}
-		if SOURCE.row("ItemCategory",whole(item.get("CategoryID"))).get("Name")!="BuffCardDrawer" or not SOURCE.declared_exclusion("ItemClass",item).is_empty():return {}
-		var links: Array[Dictionary]=SOURCE.related("ItemBonus","ItemClassID",expect[2])
-		if links.size()!=1 or links[0].get("IsPossession")!=false:return {}
-		var bonus: Dictionary=SOURCE.row("Bonus",whole(links[0].get("BonusID")))
-		if bonus.get("BonusApplicationTypeID")!=0 or bonus.get("BonusApplicationTargetID")!=0 or bonus.get("Value")!=expect[3] or SOURCE.row("BonusType",whole(bonus.get("BonusTypeID"))).get("Name")!="BuffCardID":return {}
-		var card: Dictionary=SOURCE.row("BuffCard",expect[3])
-		var deck: Dictionary=SOURCE.row("BuffCardDeck",expect[4])
-		var title: String=label(item.get("DescID"))
-		if title.is_empty() or card.get("ID")!=expect[3] or card.get("BuffCardDeckID")!=expect[4] or deck.get("Name")!=CARD_DECKS[expect[4]][0] or deck.get("CharacterBased")!=false:return {}
-		if card.get("ServerLimitSetID")!=0 or card.get("StartDateTimeID")!=0 or card.get("EndDateTimeID")!=0 or not SOURCE.declared_exclusion("BuffCard",card).is_empty():return {}
-		return {"card_id":expect[3],"card_kind":CARD_DECKS[expect[4]][1],"source_choice_label":title}
+		if item.get("TestItem") != true: return {}
+		return _choice_card_identity(child, expect[2], expect[4], expect[3])
 	return {}
+
+## Resolve the exact ItemClass -> BuffCardID -> deck link for both authored
+## selectors. An excluded item is accepted only as a display-only TestItem.
+static func _choice_card_identity(child: Dictionary, item_id: int, deck_id: int, expected_card: int = 0) -> Dictionary:
+	var item: Dictionary = child.get("item_class", {})
+	if item.get("ID") != item_id or not item.get("TestItem") is bool or item.get("TargettingTypeID") != 1 \
+			or item.get("ServiceRegionCode") != "" or item.get("LevelLimitMin") != 0 or item.get("LevelLimitMax") != 0: return {}
+	if item.TestItem and child.get("exclusion_reason") != "source_test_item": return {}
+	if not child.get("declared_exclusion", {}).is_empty() or not SOURCE.declared_exclusion("ItemClass",item).is_empty() \
+			or SOURCE.row("ItemCategory",whole(item.get("CategoryID"))).get("Name") != "BuffCardDrawer": return {}
+	var links: Array[Dictionary] = SOURCE.related("ItemBonus","ItemClassID",item_id)
+	if links.size() != 1 or links[0].get("IsPossession") != false: return {}
+	var bonus: Dictionary = SOURCE.row("Bonus",whole(links[0].get("BonusID")))
+	var card_id: Variant = whole(bonus.get("Value"))
+	if not card_id is int or card_id <= 0 or (expected_card > 0 and card_id != expected_card) \
+			or bonus.get("BonusApplicationTypeID") != 0 or bonus.get("BonusApplicationTargetID") != 0 \
+			or SOURCE.row("BonusType",whole(bonus.get("BonusTypeID"))).get("Name") != "BuffCardID": return {}
+	var card: Dictionary = SOURCE.row("BuffCard",card_id)
+	var deck: Dictionary = SOURCE.row("BuffCardDeck",deck_id)
+	var title: String = label(item.get("DescID"))
+	if title.is_empty() or card.get("ID") != card_id or card.get("BuffCardDeckID") != deck_id \
+			or deck.get("Name") != CARD_DECKS[deck_id][0] or deck.get("CharacterBased") != false: return {}
+	if card.get("ServerLimitSetID") != 0 or card.get("StartDateTimeID") != 0 or card.get("EndDateTimeID") != 0 \
+			or not SOURCE.declared_exclusion("BuffCard",card).is_empty(): return {}
+	return {"card_id": card_id, "card_kind": CARD_DECKS[deck_id][1], "source_choice_label": title}
 
 static func selectable_reward(definition: Dictionary) -> Dictionary:
 	var rows: Array=definition.get("item_bonus",[]);var refs: Array=[]

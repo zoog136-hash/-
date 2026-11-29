@@ -2071,7 +2071,10 @@ static func selection_pending(world: Node,uid: String,owned: Dictionary,record: 
 		if not owner is RefCounted or owner.life_seconds(record)!=lifetime or owner.remaining(uid)<=0:
 			return _failure("선택 상자의 수명이 끝났거나 현재 소유 시점을 확인할 수 없습니다 · 상자 보존")
 	var bag: bool=spec.get("kind")=="source_selectable_bag"
-	if spec.get("kind") not in ["source_selectable_reward","source_selectable_bag"] or spec.get("activation_status")!="unrestricted" or whole(spec.get("select_max_count"))!=1:return _failure("원문 선택 보상 규칙 연결 대기")
+	var count: Variant=whole(spec.get("select_max_count"))
+	var complex_card: bool=spec.get("source_complex_card_reward",false)
+	if spec.get("kind") not in ["source_selectable_reward","source_selectable_bag"] or spec.get("activation_status")!="unrestricted" \
+			or (count!=1 and (not complex_card or count!=2)):return _failure("원문 선택 보상 규칙 연결 대기")
 	var class_id: int=current_class(world)
 	if class_id<=0 or class_id not in spec.get("source_class_domain",[]) or (not bag and whole(spec.get("original_reward",{}).get("row",{}).get("CharacterClassID")) not in [0,class_id]):return _failure("원문 선택 보상의 실제 직업 조건 불일치")
 	var requirements: Dictionary=spec.get("item_requirements",{})
@@ -2087,10 +2090,13 @@ static func selection_pending(world: Node,uid: String,owned: Dictionary,record: 
 	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1}
 	request["quest_reward_receipt" if owned.get("ownership_kind")=="quest" else RECEIPT]=owned.receipt.duplicate(true)
 	var result: Dictionary=_failure("원본 UI에서 보상을 선택하세요 · 선택 전 아이템과 잔량 보존")
-	result.merge({"requires_original_selection":true,"original_item":NATIVE_FIELDS.full(record).source_original_item.duplicate(true),"ownership_request":request,"source_entities":spec.source_entities.duplicate(true),"choices":choices,"claim_method":"consumable_service.claim_owned_original_selection","selection_kind":spec.kind,"select_max_count":1,"new_ui_created":false})
+	result.merge({"requires_original_selection":true,"original_item":NATIVE_FIELDS.full(record).source_original_item.duplicate(true),"ownership_request":request,"source_entities":spec.source_entities.duplicate(true),"choices":choices,"claim_method":"consumable_service.claim_owned_original_selection","selection_kind":spec.kind,"select_max_count":count,"new_ui_created":false})
 	if bag:result.merge({"lucky_bag_class_id":spec.lucky_bag_class_id,"entity_id_namespace":"LuckyBagEntityView.ID"})
 	else:result.merge({"select_reward_id":spec.select_reward_id,"reward_id":spec.reward_id,"entity_id_namespace":"ComplexRewardEntity.ID" if spec.get("source_complex_reward",false) else "SelectRewardEntity.ID"})
 	if spec.get("source_complex_reward",false):result["fixed_rewards"]=spec.get("fixed_rewards",[]).duplicate(true) # preview only; never accepted from the request
+	if complex_card:
+		result["choice_title"]=spec.source_choice_title
+		result["selection_groups"]=spec.selection_groups.duplicate(true)
 	return result
 
 static func quote_original_selection(world: Node,original_item: Dictionary,request: Dictionary) -> Dictionary:
@@ -2099,10 +2105,17 @@ static func quote_original_selection(world: Node,original_item: Dictionary,reque
 	if definition.get("original_item")!=original_item or NATIVE_FIELDS.full(definition.get("native_record",{})).get("source_use_spec",{}).get("kind") not in ["source_selectable_reward","source_selectable_bag"]:return _failure("원문 선택 보상 정의가 아닙니다")
 	return use_owned_original(world,original_item,request)
 
-static func claim_original_selection(world: Node,original_item: Dictionary,request: Dictionary,entity_id: int) -> Dictionary:
+static func claim_original_selection(world: Node,original_item: Dictionary,request: Dictionary,selection: Variant) -> Dictionary:
 	# Validate selection kind BEFORE calling the use entrypoint: a non-selection
 	# item must never be consumed by a request aimed at a different UI action.
-	if request.size()!=5 or not request.get("physical_id") is String or not integer(entity_id) or entity_id<=0:return _failure("선택 개체·원문 선택 행 ID 요청 불일치")
+	var entity_ids: Array=selection if selection is Array else [selection]
+	if request.size()!=5 or not request.get("physical_id") is String or entity_ids.is_empty() or entity_ids.size()>2:
+		return _failure("선택 개체·원문 선택 행 ID 요청 불일치")
+	var requested: Dictionary={}
+	for entity_id: Variant in entity_ids:
+		if not integer(entity_id) or entity_id<=0 or requested.has(int(entity_id)):
+			return _failure("선택 개체·원문 선택 행 ID 요청 불일치")
+		requested[int(entity_id)]=true
 	var uid: String=request.physical_id;var owned: Dictionary={}
 	if request.has("quest_reward_receipt"):
 		var quest: Dictionary=QUEST_OWN.proof(world,uid)
@@ -2113,14 +2126,15 @@ static func claim_original_selection(world: Node,original_item: Dictionary,reque
 	if owned.is_empty() or NATIVE_FIELDS.full(owned.get("record",{})).get("source_use_spec",{}).get("kind") not in ["source_selectable_reward","source_selectable_bag"]:return _failure("원문 선택 보상 소유 개체가 아닙니다")
 	var pending: Dictionary=use_owned_original(world,original_item,request)
 	if not pending.get("requires_original_selection",false):return pending
-	var choices: Array=[]
-	for reward: Dictionary in pending.choices:
-		if reward.get("source_entity_id")==entity_id:choices.append(reward.duplicate(true))
-	if choices.size()!=1:return _failure("현재 원문 직업·선택 행 ID 선택 불일치")
-	var selected: Dictionary=choices[0];var record: Dictionary=owned.record
+	var choices: Array=_match_original_choices(pending,requested)
+	if choices.is_empty():
+		return _failure("원문 보상 그룹별로 1개씩 선택하세요 · 상자 보존" if pending.has("selection_groups") else "현재 원문 직업·선택 행 ID 선택 불일치")
 	var executor: Script=load("res://scripts/loot/patch523_item_use.gd")
-	record=executor.call("action_record",world,record)
+	var record: Dictionary=executor.call("action_record",world,owned.record)
 	var spec: Dictionary=NATIVE_FIELDS.full(record).get("source_use_spec",{})
+	if spec.get("source_complex_card_reward",false):return _claim_complex_card_box(world,uid,owned,record,spec,choices)
+	var selected: Dictionary=choices[0]
+	var entity_id: int=int(selected.source_entity_id)
 	if selected.has("exact_choice_card"):
 		var rng_snapshot:=RandomNumberGenerator.new()
 		rng_snapshot.seed=world.rng.seed;rng_snapshot.state=world.rng.state
@@ -2156,6 +2170,48 @@ static func claim_original_selection(world: Node,original_item: Dictionary,reque
 		guaranteed["enchant"]=0
 		rewards.push_front(guaranteed)
 	return commit_owned_rewards(world,uid,owned,record,spec,rewards,candidate_rng,origin,evidence)
+
+## Re-prove every requested ID against the fresh proposal's authoritative
+## lanes. A duplicate row, wrong lane or stale/partial choice cannot pay.
+static func _match_original_choices(pending: Dictionary, requested: Dictionary) -> Array:
+	if requested.size()!=pending.select_max_count:return []
+	var remaining_groups: Dictionary={}
+	for lane: Dictionary in pending.get("selection_groups",[]):remaining_groups[int(lane.id)]=true
+	var grouped: bool=not remaining_groups.is_empty()
+	var choices: Array=[]
+	var found: Dictionary={}
+	for reward: Dictionary in pending.choices:
+		var id: int=int(reward.source_entity_id)
+		if not requested.has(id):continue
+		if found.has(id) or (grouped and not remaining_groups.erase(int(reward.get("source_choice_group",0)))):return []
+		found[id]=true
+		choices.append(reward.duplicate(true))
+	return choices if remaining_groups.is_empty() and choices.size()==requested.size() else []
+
+static func _claim_complex_card_box(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,choices: Array) -> Dictionary:
+	var rewards: Array=spec.fixed_rewards.duplicate(true)
+	rewards.append_array(choices)
+	for reward: Dictionary in rewards:
+		if reward.has("exact_choice_card"):continue # validated by selection_pending and staged by the card owner
+		var definition: Dictionary=D.definition_id(str(int(reward.item_class_id)))
+		var item: Dictionary=D.variant_item(definition.get("native_record",{}),int(reward.bless_raw))
+		if item.is_empty() or definition.get("original_item",{}).get("TestItem")!=false or definition.get("excluded",false) \
+				or D.equipment(item) or not NATIVE_FIELDS.field(item,"source_condition_pending",[]).is_empty():
+			return _failure("원문 보상 공급 조건 미연결 · 상자 보존")
+		var deadline: String=D.deadline_problem(item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+		if not deadline.is_empty():return _failure(deadline)
+		var effect: Dictionary=profile(item)
+		if reward.has("source_choice_label"):
+			var source: Dictionary=effect.get("spec",{})
+			if effect.get("kind")!="card" or card_binding(world,str(source.get("card_kind","")),int(source.get("card_id",0))).is_empty():
+				return _failure("원문 변신 카드 아이템 사용 연결 대기 · 상자 보존")
+		elif effect.get("kind")!="bag":return _failure("원문 하위 보상 사용 연결 대기 · 상자 보존")
+	var candidate_rng:=RandomNumberGenerator.new()
+	candidate_rng.seed=world.rng.seed
+	candidate_rng.state=world.rng.state
+	var origin: Dictionary={"kind":"current_original_complex_selected_reward","reward_id":spec.reward_id,
+		"select_reward_id":spec.select_reward_id,"selection_entity_ids":choices.map(func(value: Dictionary) -> int: return int(value.source_entity_id))}
+	return commit_owned_rewards(world,uid,owned,record,spec,rewards,candidate_rng,origin,{})
 
 ## The chosen LuckyBagEntityView row is granted as the table states it:
 ## item, amount, ItemBlessCodeID and ItemEnchant (no local initial-level rule).

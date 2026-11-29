@@ -14,6 +14,7 @@ var committing: bool = false
 ## proposal (choices already filtered to the current class, ownership request).
 var pending: Dictionary = {}
 var last_claim: Dictionary = {}
+var _by_group: Dictionary = {}
 
 func configure(owner: Node, item: Dictionary) -> void:
 	world = owner
@@ -54,12 +55,14 @@ func _ready() -> void:
 	var content := VBoxContainer.new()
 	margin.add_child(content)
 	var title := Label.new()
-	title.text = str(NATIVE_FIELDS.field(record,"source_display_name",record.get("name","")))+" · 1개 선택"
+	title.text = str(box_info().name)+(" · 그룹마다 1개 선택" if selection_group_count()>1 else " · 1개 선택")
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(title)
 	var note := Label.new()
 	var bag: bool = pending.get("selection_kind", "") == "source_selectable_bag"
-	note.text = "목록·수량·축복·강화·직업 조건: 원본 523 상자 행 · 1종 선택: 원본 아이템 설명" if bag else "목록·수량·축복·직업 조건: 원본 523\n장비 초기 강화 +0: 원본 수치 없음 · TWILIGHT 설정에서 사용/해제"
+	var source_hint: String = selection_hint()
+	if pending.has("choice_title"): note.text = source_hint if selection_group_count()>1 else "영웅 변신 카드 중 1개 선택"
+	else: note.text = "목록·수량·축복·강화·직업 조건: 원본 523 상자 행 · 1종 선택: 원본 아이템 설명" if bag else "목록·수량·축복·직업 조건: 원본 523\n장비 초기 강화 +0: 원본 수치 없음 · TWILIGHT 설정에서 사용/해제"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(note)
 	for fixed: Dictionary in pending.get("fixed_rewards",[]):
@@ -109,9 +112,13 @@ func _ready() -> void:
 	confirm.disabled = true
 	confirm.pressed.connect(_claim)
 	buttons.add_child(confirm)
-	choices.item_selected.connect(func(index: int) -> void:
-		confirm.disabled = committing
-		_sync_confirm_icon(index))
+	if selection_group_count()>1:
+		choices.select_mode = ItemList.SELECT_MULTI
+		choices.item_clicked.connect(_click_grouped_row)
+	else:
+		choices.item_selected.connect(func(index: int) -> void:
+			confirm.disabled = committing
+			_sync_confirm_icon(index))
 	# The original 523 선택 보상 window (RewardSelectBoxScene) shows the same
 	# rows and claims through claim_entity; this dialog stays (hidden) as the
 	# owner its callers know.
@@ -122,7 +129,7 @@ func _ready() -> void:
 		if native.get("handled",false): visible = false
 
 static func _choice_name(reward: Dictionary,item: Dictionary) -> String:
-	var exact: String=str(reward.get("exact_choice_card",{}).get("source_choice_label",""))
+	var exact: String=str(reward.get("source_choice_label",reward.get("exact_choice_card",{}).get("source_choice_label","")))
 	return exact if not exact.is_empty() else str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","")))
 
 ## A box may use a TestItem solely as an authored, display-only option.
@@ -151,9 +158,46 @@ func _sync_confirm_icon(index: int) -> void:
 	evidence.erase("texture")
 	confirm.set_meta("source523_reward_item_image",evidence)
 
+func selection_group_count() -> int:
+	return pending.get("selection_groups", []).size()
+
+func selection_hint() -> String:
+	if selection_group_count()>1:
+		var names: PackedStringArray=[]
+		for group: Dictionary in pending.selection_groups:
+			names.append(str(group.label).trim_prefix("선택 보상(").trim_suffix(")"))
+		return "%s · 각각 1개" % " / ".join(names)
+	if pending.has("choice_title") and pending.get("fixed_rewards",[]).size()==1:
+		var fixed: Dictionary=pending.fixed_rewards[0]
+		var item: Dictionary=DROPS.definition_id(str(int(fixed.item_class_id))).get("native_record",{})
+		return "확정 보상 · %s ×%d" % [NATIVE_FIELDS.field(item,"source_display_name",item.get("name","")),int(fixed.amount)]
+	return ""
+
+# A second tap in the same lane changes its choice. The other lane stays.
+func pick_grouped_entity(entity_id: int) -> void:
+	for row: Dictionary in pending.get("choices", []):
+		if row.get("source_entity_id")==entity_id:
+			_by_group[int(row.source_choice_group)]=entity_id
+			return
+
+func selected_group_entities() -> Array:
+	return _by_group.values()
+
+func _click_grouped_row(index: int, _point: Vector2, button: int) -> void:
+	if button!=MOUSE_BUTTON_LEFT or committing:return
+	pick_grouped_entity(int(choices.get_item_metadata(index)))
+	var selected: Array=selected_group_entities()
+	choices.deselect_all()
+	for i: int in range(choices.item_count):
+		if int(choices.get_item_metadata(i)) in selected:choices.select(i,false)
+	confirm.disabled=selected.size()!=selection_group_count()
+	_sync_confirm_icon(index)
+
 func _claim() -> void:
-	if committing or choices.get_selected_items().size() != 1: return
-	claim_entity(int(choices.get_item_metadata(choices.get_selected_items()[0])))
+	if selection_group_count()>1:
+		claim_grouped_entities()
+	elif not committing and choices.get_selected_items().size()==1:
+		claim_entity(int(choices.get_item_metadata(choices.get_selected_items()[0])))
 
 ## The choices for the original 523 선택 보상 window
 ## (source_main_reward_select_window): {entity_id, item_class_id, name,
@@ -171,16 +215,24 @@ func original_rows() -> Array:
 func box_info() -> Dictionary:
 	var original: Dictionary = pending.get("original_item",{}) if pending.get("original_item") is Dictionary else {}
 	var id: Variant = original.get("ID", original.get("source_item_class_id", record.get("source_item_class_id", 0)))
-	return {"name":str(NATIVE_FIELDS.field(record,"source_display_name",record.get("name",""))),"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
+	var title: String=str(pending.get("choice_title",NATIVE_FIELDS.field(record,"source_display_name",record.get("name",""))))
+	return {"name":title,"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
 
 ## Claims the reward `entity_id` (the list's own claim); true when the box
 ## was used and this dialog closes.
 func claim_entity(entity_id: int) -> bool:
+	return _commit_choice(entity_id)
+
+func claim_grouped_entities() -> bool:
+	var selection: Array=selected_group_entities()
+	return selection_group_count()>1 and selection.size()==selection_group_count() and _commit_choice(selection)
+
+func _commit_choice(selection: Variant) -> bool:
 	if committing: return false
 	committing = true
 	if confirm != null: confirm.disabled = true
 	if not pending.is_empty():
-		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),pending.get("ownership_request",{}),entity_id)
+		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),pending.get("ownership_request",{}),selection)
 		world.hud.show_message(str(last_claim.get("message",last_claim.get("reason","원본 선택 보상 연결 대기"))))
 		if last_claim.get("ok",false) and last_claim.get("saved",false) and last_claim.get("consumed")==1:
 			queue_free()
@@ -188,7 +240,7 @@ func claim_entity(entity_id: int) -> bool:
 		committing = false
 		if confirm != null: confirm.disabled = false
 		return false
-	if use_service.claim_selection(world,record,entity_id):
+	if use_service.claim_selection(world,record,int(selection)):
 		queue_free()
 		return true
 	committing = false
