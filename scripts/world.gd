@@ -10005,7 +10005,8 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 				if buff_id <= 0 or float(spec.get("duration_seconds", 0)) <= 0: return {}
 				return {"kind":"native_buff", "source_item_id":id, "buff_id":buff_id,
 					"exclusive_group_id":0 if group.get("IsAllowOverlap", false) else int(buff.get("BuffGroupID", 0)),
-					"blocked_groups":spec.get("cannot_use_buff_groups", []), "native_spec":spec}
+					"blocked_groups":spec.get("cannot_use_buff_groups", []), "native_spec":spec,
+					"reusable_buff":effect.get("reusable", false)}
 		return {}
 	if int(record.get("heal", 0)) > 0:
 		return {"kind":"hp"}
@@ -10140,8 +10141,8 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if reference.is_empty(): continue
 		seen[item] = true
 		candidates.append({"item":item,"reference":reference,"priority":CONSUMABLE_AUTO.priority(record, spec),
-			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec)})
-	# One successful consumption per interval. HP first; slot order within
+			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false)})
+	# One successful use per interval. HP first; slot order within
 	# each class is preserved. A refused item cannot starve later slots.
 	for priority: int in range(3):
 		for candidate: Dictionary in candidates:
@@ -10150,10 +10151,13 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			var item: String = str(candidate.item)
 			var before: int = int(inventory.get(item, 0))
 			var before_revision: int=int(option_awakening.progress.revision)
+			var previous_buffs: Dictionary = active_item_buffs
 			var reference: String = str(candidate.get("reference", item))
 			if reference == item: _use_quickslot_item(item)
 			else: _activate_inventory_input(reference)
-			if int(inventory.get(item, 0)) < before or (candidate.get("source_relic_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
+			# The native owner publishes a new buff snapshot only after a successful save.
+			var reused: bool = candidate.get("reusable_buff",false) and not is_same(previous_buffs, active_item_buffs)
+			if reused or int(inventory.get(item, 0)) < before or (candidate.get("source_relic_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				return bool(candidate.get("timed_buff", false))
 	return false
 

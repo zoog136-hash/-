@@ -43,7 +43,8 @@ const PVP_LEVEL_MANUALS := [146562,146572,146582,146592,146602,146612,146622,146
 const DATED_CHARACTER_SEALS := [123672,140181,146842,156051,186111,221061]
 const KNOWN_HOLDS := {
 	170214: "numeric_experience_disagrees_with_original_description",
-	164643: "complex_reward_graph_not_present_in_pinned_tables",
+	164643: "complex_reward_group_53_card_choices_not_validated",
+	165633: "complex_reward_group_63_requires_two_independent_choices",
 	292582: "quest_destination_not_established",
 }
 const LINKED_ROUTES := [
@@ -81,8 +82,12 @@ const VERIFIED={
 	19473:"actual_bag_and_auto_quickslot_original_hp_dice_reload",
 	310:"actual_bag_poison_only_debit_fault_retry_reload",
 	263901:"actual_bag_HP6000_separate_900s_reuse_fault_retry_reload",
+	130931:"previous_actual_main_legacy_demolition_book_debit_and_learn",
+	196204:"actual_original_bag_and_quickslot_reusable_combat_scroll_fault_retry_reload",
 	203422:"actual_original_bag_and_quickslot_reusable_MP_fault_retry_reload_and_legacy",
 	295504:"actual_original_bag_and_quickslot_reusable_MP_fault_retry_reload",
+	295544:"actual_original_bag_and_quickslot_reusable_combat_scroll_fault_retry_reload_and_legacy",
+	302461:"actual_original_bag_and_quickslot_reusable_armor_scroll_fault_retry_reload",
 	146402:"actual_main_bonus_point_only_physical_debit_refusal_and_reload",
 	146412:"actual_original_bag_base_stat_cap_only_physical_debit_and_reload",
 	146422:"actual_original_bag_second_rune_unlock_growth_claim_fault_retry_equip_reload_unequip",

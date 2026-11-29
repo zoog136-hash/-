@@ -4,6 +4,7 @@ const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.g
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const CATALYST=preload("res://scripts/loot/native_growth_catalyst523.gd")
 const MANUAL_SCROLLS=preload("res://scripts/loot/native_manual_scrolls523.gd")
+const REUSABLE=preload("res://scripts/quests/quest_reusable523.gd")
 const FUSION_POINTS=preload("res://scripts/cards/source_fusion_points523.gd")
 ## Existing HP/MP effects with exact current-source physical quantity ownership.
 ## No name-only conversion, reference effect activation, or live trial grant.
@@ -113,6 +114,16 @@ static func profile(record: Dictionary) -> Dictionary:
 		if record.get("source_item_class_id")==233:metadata=load("res://scripts/loot/quest_hp233_use.gd").call("metadata",record)
 		elif whole(record.get("source_item_class_id")) in [237,236]:metadata=restoration_metadata(record)
 		if metadata.get("ok",false):return {"kind":"hp","metadata":metadata}
+	if item_id in REUSABLE.BUFF_IDS:
+		var verified: Dictionary=D.current_original_definition(record)
+		var canonical: Dictionary=D.expected_variant(verified.get("native_record",{}),record)
+		var scroll: Dictionary=REUSABLE.buff_spec(verified,canonical)
+		var buff: Dictionary=scroll.get("source_buff_class",{})
+		if buff.get("IsEraseOnTimeEnd")==true and buff.get("IsAuto")==true:
+			var ready: Dictionary=scroll.duplicate()
+			ready["activation_status"]="unrestricted"
+			ready["blocked_reasons"]=[]
+			return {"kind":"buff","spec":ready,"reusable":true}
 	var spec: Dictionary=NATIVE_FIELDS.full(record).get("source_use_spec",{})
 	if spec.get("kind") == "source_event_box" and spec.get("activation_status") == "unrestricted": return {"kind":"bag","spec":spec}
 	if spec.get("kind")=="source_skill_book" and (spec.get("activation_status")=="unrestricted" or presentation_only(record,spec)):return {"kind":"skill_book","spec":spec,"runtime_presentation":spec.get("activation_status")!="unrestricted"}
@@ -120,9 +131,7 @@ static func profile(record: Dictionary) -> Dictionary:
 	var legacy_book: Dictionary=LEGACY_BOOKS.twin_spec(record,definition)
 	if not legacy_book.is_empty():return {"kind":"skill_book","spec":legacy_book}
 	if spec.get("kind")=="source_mp_dice" and spec.get("activation_status")=="unrestricted":return {"kind":"mp","spec":spec}
-	if spec.get("kind")=="source_mp_dice":
-		var reusable: Script=load("res://scripts/quests/quest_reusable523.gd")
-		if item_id in reusable.MP_IDS and not reusable.profile(record).is_empty():return {"kind":"reusable_mp"}
+	if spec.get("kind")=="source_mp_dice" and item_id in REUSABLE.MP_IDS and not REUSABLE.profile(record).is_empty():return {"kind":"reusable_mp"}
 	if spec.get("kind")=="fixed_card" and spec.get("activation_status")=="unrestricted":return {"kind":"card","spec":spec}
 	if spec.get("kind")=="equipment_bless" and spec.get("activation_status")=="unrestricted":return {"kind":"bless","spec":spec}
 	if spec.get("kind")=="weapon_mastery_points" and spec.get("activation_status")=="unrestricted":return {"kind":"mastery","spec":spec}
@@ -1144,9 +1153,11 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var parameters: Dictionary=world._source_hp_potion_parameters(0) if effect.kind=="hp" else {}
 	if effect.kind=="hp" and float(world.item_use_cooldowns.get(str(parameters.cooldown_key),0.0))>0:return _failure("HP 물약 재사용 대기")
 	var is_buff: bool=effect.kind=="buff"
+	var reusable_buff: bool=is_buff and effect.get("reusable",false)
+	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
-	var selective_journal: bool=is_buff and world.consumable_service.has_method("publish_native_stack_use")
-	var state: Dictionary=_validation_consumables(world) if selective_journal else world.consumable_service.export_state()
+	var selective_journal: bool=is_buff and not reusable_buff and world.consumable_service.has_method("publish_native_stack_use")
+	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("기존 원본 물리 소비 장부 형식 보존")
 	if int(owned.used)+int(owned.transferred)==0 and ledger.has(uid):return _failure("물리 공급 영수증과 기존 사용 장부 불일치")
@@ -1167,8 +1178,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var scalar_use: bool = is_buff or effect.kind in ["hp", "mp"]
 	var bag: Dictionary=world.inventory.duplicate(not scalar_use)
 	var instances: Dictionary=world.item_instances.duplicate(not scalar_use)
-	# TWILIGHT 근사: a reusable teleport amulet moves without a physical debit.
-	var reusable: bool=bool(prepared.get("reusable",false))
+	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
 	if not reusable:
 		bag[item_name]=int(bag[item_name])-1
 		if int(bag[item_name])==0:bag.erase(item_name)
@@ -1247,7 +1257,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	world.inventory=bag;world.item_instances=instances;world.item_use_cooldowns=cooldowns
 	if selective_journal:
 		world.consumable_service.publish_native_stack_use(uid,ledger[uid])
-	else:
+	elif not reusable_buff:
 		world.consumable_service.import_state(state)
 	world.rng.seed=candidate_rng.seed;world.rng.state=candidate_rng.state
 	if effect.kind=="hp":world.hp=after;world._source_hp_potion_committed(amount)

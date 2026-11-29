@@ -21,6 +21,9 @@ const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.
 const RUNTIME = preload("res://scripts/unconfirmed523/runtime.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
+const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
+const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
+const REUSABLE_BUFFS = [196204, 295544, 302461]
 ## [id, rule, expected bag result, quick-slot second unit, old plain save form]
 ## expected: consume (one used, visible effect) / equip / window / msg:<text>
 const CASES = [
@@ -145,6 +148,8 @@ func reset() -> void:
 	w.patch523_owner_state_problem = ""; w.quest_service.save_blocked = false
 	w.hp = maxi(1, w._effective_max_hp() / 2); w.mp = maxi(1, w._effective_max_mp() / 2)
 	for i: int in w.quickslots.size(): w.quickslots[i] = {}
+	# Keep the deliberately cleared slots empty when the isolated save is read.
+	w.ui_preferences.edited_quickslots[w.job_class] = true
 	hud.message_label.text = ""
 	w._update_hud(); hud.refresh_inventory(w.inventory)
 
@@ -351,6 +356,164 @@ func reusable_mp_legacy() -> void:
 	check(history.get("uses") == 3 and history.get("item_pack_sha256") == REUSABLE.PIN
 		and history.get("extension") == {"keep":true}, "historical source proof and unknown fields are preserved")
 
+func _buff_stats() -> Array[int]:
+	return [w._melee_damage_stat(), w._melee_accuracy_stat(), w._ranged_damage_stat(),
+		w._ranged_accuracy_stat(), w._spell_power_stat(), w._magic_accuracy_stat(), w._effective_defense()]
+
+func _reusable_buff_applied(name: String, id: int, before: Array[int]) -> bool:
+	var armor := id == 302461
+	var buff: Dictionary = w.active_item_buffs.get(name, {})
+	if buff.get("source_item_class_id") != id or buff.get("duration") != 1800.0 \
+		or buff.get("source_buff_class", {}).get("ID") != (5 if armor else 223) \
+		or buff.get("source_buff_class", {}).get("IsImmuneToDead") != (not armor):
+		return false
+	var after := _buff_stats()
+	for i: int in range(after.size()):
+		if after[i] - before[i] != (3 if armor == (i == 6) else 0): return false
+	return true
+
+func _original_scroll_icon(slot_scene: Node, offset: int, id: int) -> bool:
+	if not is_instance_valid(slot_scene): return false
+	var bound: Dictionary = slot_scene.bound_source_scene(offset)
+	if not bound.get("ok", false): return false
+	var member: String = "Fx_Item_Scroll_Infinity_BlessedArmor.csb" if id == 302461 else "Fx_Item_Scroll_Infinity_WeaponEnchant.csb"
+	if bound.evidence.get("member") != "UI/CsbFile/icon/" + member: return false
+	for sprite: Node in bound.player.find_children("*", "Sprite2D", true, false):
+		if sprite.is_visible_in_tree() and sprite.texture != null: return true
+	return false
+
+func _swipe(from: Vector2, to: Vector2, hold: bool) -> void:
+	touch(from, true)
+	if hold: await create_timer(LAYOUT.TOUCH_HOLD_SECONDS + 0.2).timeout
+	else: await process_frame
+	for step: int in range(1, 9):
+		var event := InputEventScreenDrag.new()
+		event.index = 0; event.position = from.lerp(to, float(step) / 8.0); event.relative = (to - from) / 8.0
+		root.push_input(event, true)
+		await process_frame
+	touch(to, false)
+	await frames(8)
+
+func reusable_buff(id: int) -> void:
+	reset()
+	var name := grant_button(id, 1)
+	if not check(int(w.inventory.get(name, 0)) == 1 and await open_bag(), "#%d physical grant and source bag" % id): return
+	var ref := reference(name)
+	var uid := ref.get_slice("@@@", 1)
+	var owned: Dictionary = NATIVE_STACK.proof(w, uid)
+	if not check(owned.get("receipt", {}).get("item_class_id") == id, "#%d exact stack receipt" % id): return
+	var journal: Dictionary = w.consumable_service.export_state()
+	var stats := _buff_stats()
+	var rng: int = w.rng.state
+	if not check(w._save_game(true) == OK, "#%d before-use save" % id): return
+	var save: String = FileAccess.get_sha256(w.save_path())
+	w.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE
+	var denied := await use_from_bag(name)
+	w.equipment_collections.test_save_writer = Callable()
+	check(denied.get("marker") == "사용" and str(denied.get("message", "")).contains("저장 실패") \
+		and w.active_item_buffs.is_empty() and _buff_stats() == stats and w.rng.state == rng \
+		and NATIVE_STACK.proof(w, uid) == owned and w.consumable_service.export_state() == journal \
+		and FileAccess.get_sha256(w.save_path()) == save, "#%d failed write preserves save, stock and stats: %s" % [id, denied])
+	w._load_game(true)
+	await frames(4)
+	var used := await use_from_bag(name)
+	var key := "m523:item:%d" % id
+	var bag_used: bool = used.get("marker") == "사용" and used.get("used") == 0 and _reusable_buff_applied(name, id, stats)
+	check(bag_used and w.item_use_cooldowns.get(key) == 0.5 and NATIVE_STACK.proof(w, uid) == owned \
+		and w.consumable_service.export_state() == journal and w.rng.state == rng, "#%d 30-minute bag use without debit: %s" % [id, used])
+	hud.original_main_ui_controller.close_item_tooltip()
+	var point := await slot_point(ref)
+	if not check(point.is_finite(), "#%d bag slot stays reachable for dragging" % id): return
+	var visible := 6
+	var quick: Control = hud.original_quickslot_control(visible)
+	if not check(is_instance_valid(quick) and quick != hud.v20_quickslot_buttons[visible],
+		"#%d source quickslot is mounted: %s" % [id, hud.original_main_ui_controller._quickslot_result.get("code", "")]): return
+	var require_icons := "--require-reusable-icons" in OS.get_cmdline_user_args()
+	var view: RefCounted = hud.original_main_ui_controller._inventory_view
+	var bag_icon := _original_scroll_icon(view._hits[ref].native_slot_scene, SLOTS.ICON, id)
+	if require_icons: check(bag_icon, "#%d original icon scene has visible textures in the bag" % id)
+	await _swipe(point, quick.get_global_transform_with_canvas() * (quick.size * 0.5), true)
+	var slot: int = hud.quickslot_index(visible)
+	var registered: bool = w._quickslot_item_reference(w.quickslots[slot]) == ref
+	evidence[str(id)] = {"bag":bag_used,"registered":registered,"bag_icon":bag_icon}
+	if not check(registered, "#%d touch drag registers the exact receipt · %s" % [id, hud.message_label.text]): return
+	if hud.original_inventory_is_open(): hud.toggle_inventory()
+	await frames(3)
+	var quick_view: RefCounted = hud.original_main_ui_controller._quickslot_view
+	var quick_icon := _original_scroll_icon(quick_view._hits[visible].native_slot_scene, QUICK.ICON, id)
+	if require_icons: check(quick_icon, "#%d original icon scene has visible textures in the quickslot" % id)
+	w._tick_item_buffs(0.25)
+	if not check(w._save_game(true) == OK, "#%d active buff and slot save" % id): return
+	w._load_game(true)
+	await frames(4)
+	check(_reusable_buff_applied(name, id, stats) and w.active_item_buffs.get(name, {}).get("remaining") == 1799.75 \
+		and w.item_use_cooldowns.get(key) == 0.25 and NATIVE_STACK.proof(w, uid).get("remaining") == 1 \
+		and w._quickslot_item_reference(w.quickslots[slot]) == ref, "#%d load restores buff, cooldown and owned slot" % id)
+	quick = hud.original_quickslot_control(visible)
+	var at: Vector2 = quick.get_global_transform_with_canvas() * (quick.size * 0.5)
+	save = FileAccess.get_sha256(w.save_path())
+	await tap(at)
+	check(str(hud.message_label.text).contains("재사용") and FileAccess.get_sha256(w.save_path()) == save, "#%d manual quickslot respects the 0.5-second delay" % id)
+	w._tick_item_buffs(1799.75)
+	check(_buff_stats() == stats, "#%d expiry restores the previous combat stats" % id)
+	await tap(at)
+	var quick_used: bool = _reusable_buff_applied(name, id, stats) and NATIVE_STACK.proof(w, uid).get("remaining") == 1 \
+		and not w.consumable_service.export_state().get(NATIVE_STACK.USES, {}).has(uid)
+	check(quick_used, "#%d actual quickslot touch reapplies the effect and keeps the item" % id)
+	evidence[str(id)].merge({"quick":quick_used,"quick_icon":quick_icon}, true)
+
+func reusable_buffs_auto() -> void:
+	reset()
+	w.self_mode_enabled = false
+	var names := [grant_button(295544, 1), grant_button(302461, 1)]
+	if not check(await open_bag(), "AUTO original bag opens"): return
+	await frames(4)
+	for i: int in range(names.size()):
+		var visible: int = 6 + i
+		var ref := reference(names[i])
+		var from := await slot_point(ref)
+		var slot: Control = hud.original_quickslot_control(visible)
+		if not check(from.is_finite() and is_instance_valid(slot), "AUTO source bag and quickslot controls"): return
+		await _swipe(from, slot.get_global_transform_with_canvas() * (slot.size * 0.5), true)
+	if hud.original_inventory_is_open(): hud.toggle_inventory()
+	await frames(4)
+	for i: int in range(names.size()):
+		var visible: int = 6 + i
+		var slot: Control = hud.original_quickslot_control(visible)
+		var point: Vector2 = slot.get_global_transform_with_canvas() * (slot.size * 0.5)
+		await _swipe(point, point + Vector2(1, LAYOUT.AUTO_PULL_DISTANCE + 2), false)
+		if not check(w.quickslots[hud.quickslot_index(visible)].get("auto") == true, "down swipe enables reusable scroll AUTO"): return
+	var stats := _buff_stats()
+	w.auto_item_clock = 0.0
+	check(w._run_auto_item_quickslots(0.25) and _reusable_buff_applied(names[0], 295544, stats)
+		and w.active_item_buffs.size() == 1, "AUTO publishes only the first successful reusable buff in one interval")
+	stats = _buff_stats()
+	check(w._run_auto_item_quickslots(0.25) and _reusable_buff_applied(names[1], 302461, stats)
+		and w.active_item_buffs.size() == 2, "the other buff applies in the next AUTO interval")
+	var active: Dictionary = w.active_item_buffs
+	check(not w._run_auto_item_quickslots(0.25) and is_same(w.active_item_buffs, active)
+		and w.inventory.get(names[0]) == 1 and w.inventory.get(names[1]) == 1, "AUTO waits with both original quantities held")
+	w._tick_item_buffs(1800.0)
+	check(w._run_auto_item_quickslots(0.25) and w.active_item_buffs.has(names[0])
+		and w.active_item_buffs.size() == 1, "AUTO reuses the first scroll only after expiry")
+
+func reusable_buff_legacy() -> void:
+	reset()
+	var record: Dictionary = w._catalog_item_from_source_id("m523:item:295544")
+	var name: String = str(record.get("name", ""))
+	if not check(not name.is_empty(), "old-save scroll has an exact registered original ID"): return
+	w.inventory[name] = 1
+	if not check(w._save_game(true) == OK, "old name-only stock written to isolated save"): return
+	w._load_game(true)
+	await frames(3)
+	var stats := _buff_stats()
+	var result := await use_from_bag(name)
+	var ref := reference(name)
+	var original: Dictionary = NATIVE_STACK.proof(w, ref.get_slice("@@@", 1))
+	check(_reusable_buff_applied(name, 295544, stats) and w.inventory.get(name) == 1
+		and original.get("remaining") == 1 and original.get("receipt", {}).get("item_class_id") == 295544,
+		"old save reaches the exact scroll effect with no stock change: %s" % result)
+
 func runtime() -> void:
 	snapshot_user("user://")
 	root.size = Vector2i(2048, 919)
@@ -364,15 +527,24 @@ func runtime() -> void:
 	base = {"consumable":w.consumable_service.export_state().duplicate(true),"cards":w.card_draw_fusion.export_state().duplicate(true),"growth":w.growth.state.duplicate(true)}
 	await frames(20)
 	if not check(is_instance_valid(hud.get("original_main_ui_controller")) and await open_bag(), "the original bag opens"): return
-	var maximum: int = w.max_mp
-	for id: int in REUSABLE.MP_IDS:
-		await reusable_mp(id)
-	await reusable_mp_legacy()
-	w.max_mp = maximum
+	var args := OS.get_cmdline_user_args()
+	if "--reusable-buffs-only" not in args:
+		var maximum: int = w.max_mp
+		for id: int in REUSABLE.MP_IDS:
+			await reusable_mp(id)
+		await reusable_mp_legacy()
+		w.max_mp = maximum
+	if "--reusable-mp-only" not in args:
+		for id: int in REUSABLE_BUFFS:
+			await reusable_buff(id)
+		await reusable_buffs_auto()
+		await reusable_buff_legacy()
 	var table: Dictionary = {}
-	var cases: Array = [] if "--reusable-mp-only" in OS.get_cmdline_user_args() else CASES
+	var cases: Array = CASES
+	if "--reusable-mp-only" in args: cases = []
 	for case: Array in cases:
 		var id: int = case[0]
+		if "--reusable-buffs-only" in args and id not in [248198, 371161, 167424]: continue
 		var expected: String = case[2]
 		reset()
 		var equip: bool = expected == "equip"

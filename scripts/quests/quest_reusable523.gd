@@ -9,6 +9,7 @@ const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const EXTRA=preload("res://scripts/quests/quest_source_buffs523.gd")
 const IDS=[295544,302461,203422,295504,282793,295524]
 const MP_IDS=[203422,295504]
+const BUFF_IDS=[196204,295544,302461]
 const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
 static func profile(record: Dictionary)->Dictionary:
 	var id: int=int(record.get("source_item_class_id",0))
@@ -21,26 +22,58 @@ static func profile(record: Dictionary)->Dictionary:
 	var expected: Dictionary=D.expected_variant(definition.get("native_record",{}),record)
 	if expected.is_empty() or not D.matches(record,expected) or expected.get("source_test_item",true):return {}
 	if id in EXTRA.FOOD:return EXTRA.profile(record)
-	var spec: Dictionary=NATIVE_FIELDS.full(expected).get("source_use_spec",{})
 	if id in MP_IDS:return mp_profile(definition,expected)
-	if spec.get("kind")!="source_timed_buff" or spec.get("activation_status")!="blocked" or spec.get("blocked_reasons")!=["source_infinite_amount_not_supported"]:return {}
-	var amounts: Dictionary={"ItemConsumeDelay":[500,"MilliSeconds"],"BuffClassID":[223 if id==295544 else 5,"BuffClassID"],"BuffDuration":[1800,"Seconds"],"ItemConsumeEffectSpriteID":[751 if id==295544 else 15889,"SpriteID"],"InfiniteAmount":[1,"Value"]}
-	var seen: Dictionary={}
-	for row: Dictionary in definition.get("item_bonus",[]):
-		var name: String=str(row.bonus_type.Name)
-		if not amounts.has(name) or seen.has(name) or row.get("IsPossession")!=false or row.bonus.get("BonusApplicationTypeID")!=0 or row.bonus.get("BonusApplicationTargetID")!=0 or row.bonus.Value!=amounts[name][0] or row.unit.Name!=amounts[name][1]:return {}
-		seen[name]=true
-	if seen.size()!=5 or spec.get("duration_seconds")!=1800 or spec.get("consume_delay_ms")!=500:return {}
-	var source: Dictionary=spec.get("source_buff_class",{});var group: Dictionary=spec.get("source_buff_group",{})
-	if source.get("ID")!=(223 if id==295544 else 5) or source.get("BuffGroupID")!=(502 if id==295544 else 5) or source.get("IsImmuneToCancellation")!=true or source.get("IsImmuneToDead")!=(id==295544) or group.get("ID")!=source.get("BuffGroupID") or group.get("IsAllowOverlap")!=(id==302461) or group.get("IsAllowPriority")!=false or group.get("IsEraseBySpellLevel")!=false:return {}
-	var typed: Dictionary={"melee_damage":3,"melee_accuracy":3,"ranged_damage":3,"ranged_accuracy":3,"sp":3,"magic_accuracy":3} if id==295544 else {"def":3}
-	if not C.same(spec.get("typed_effects"),typed):return {}
-	for row: Dictionary in spec.get("source_buff_bonus",[]):
-		if row.get("CharacterLevel")!=0 or row.get("CharacterClass")!=0 or row.get("MinSpellLevel")!=0 or row.bonus.get("BonusApplicationTypeID")!=0 or row.bonus.get("BonusApplicationTargetID")!=0 or row.unit.Name!="Value" or row.bonus.Value!=3:return {}
+	var spec: Dictionary=buff_spec(definition,expected)
+	if spec.is_empty():return {}
 	var result: Dictionary=expected.duplicate(true)
-	result.source_use_spec=NATIVE_FIELDS.full(result).source_use_spec.duplicate(true)
-	NATIVE_FIELDS.full(result).source_use_spec["activation_status"]="unrestricted"
+	result["source_use_spec"]=spec.duplicate(true)
+	result.source_use_spec["activation_status"]="unrestricted"
 	return result
+
+## Shared exact InfiniteAmount check. The current physical owner and the
+## historical quest owner each establish their own provenance and ownership.
+static func buff_spec(definition: Dictionary, expected: Dictionary) -> Dictionary:
+	var id: int = int(expected.get("source_item_class_id", 0))
+	if id not in BUFF_IDS: return {}
+	var armor: bool = id == 302461
+	var buff_id: int = 5 if armor else 223
+	var spec: Dictionary = NATIVE_FIELDS.field(expected, "source_use_spec", {})
+	if spec.get("kind") != "source_timed_buff" or spec.get("activation_status") != "blocked" \
+			or spec.get("blocked_reasons") != ["source_infinite_amount_not_supported"]:
+		return {}
+	var amounts: Dictionary = {
+		"ItemConsumeDelay": [500, "MilliSeconds"], "BuffClassID": [buff_id, "BuffClassID"],
+		"BuffDuration": [1800, "Seconds"], "ItemConsumeEffectSpriteID": [15889 if armor else 751, "SpriteID"],
+		"InfiniteAmount": [1, "Value"],
+	}
+	var seen: Dictionary = {}
+	for row: Dictionary in definition.get("item_bonus", []):
+		var name: String = str(row.bonus_type.Name)
+		if not amounts.has(name) or seen.has(name) or row.get("IsPossession") != false \
+				or row.bonus.get("BonusApplicationTypeID") != 0 or row.bonus.get("BonusApplicationTargetID") != 0 \
+				or row.bonus.Value != amounts[name][0] or row.unit.Name != amounts[name][1]:
+			return {}
+		seen[name] = true
+	if seen.size() != amounts.size() or spec.get("duration_seconds") != 1800 or spec.get("consume_delay_ms") != 500:
+		return {}
+	var source: Dictionary = spec.get("source_buff_class", {})
+	var group: Dictionary = spec.get("source_buff_group", {})
+	if source.get("ID") != buff_id or source.get("BuffGroupID") != (5 if armor else 502) \
+			or source.get("IsImmuneToCancellation") != true or source.get("IsImmuneToDead") != (not armor) \
+			or group.get("ID") != source.get("BuffGroupID") or group.get("IsAllowOverlap") != armor \
+			or group.get("IsAllowPriority") != false or group.get("IsEraseBySpellLevel") != false:
+		return {}
+	var typed: Dictionary = {"def": 3} if armor else {
+		"melee_damage": 3, "melee_accuracy": 3, "ranged_damage": 3, "ranged_accuracy": 3, "sp": 3, "magic_accuracy": 3,
+	}
+	if not C.same(spec.get("typed_effects"), typed): return {}
+	for row: Dictionary in spec.get("source_buff_bonus", []):
+		if row.get("CharacterLevel") != 0 or row.get("CharacterClass") != 0 or row.get("MinSpellLevel") != 0 \
+				or row.bonus.get("BonusApplicationTypeID") != 0 or row.bonus.get("BonusApplicationTargetID") != 0 \
+				or row.unit.Name != "Value" or row.bonus.Value != 3:
+			return {}
+	return spec
+
 static func mp_profile(definition: Dictionary,expected: Dictionary)->Dictionary:
 	var spec: Dictionary=NATIVE_FIELDS.full(expected).get("source_use_spec",{})
 	if spec.get("kind")!="source_mp_dice" or spec.get("activation_status")!="blocked" or not C.same(spec.get("blocked_reasons"),["unsupported_item_bonus:ClassUsageInterval","source_infinite_amount_not_supported"]):return {}
