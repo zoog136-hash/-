@@ -12,6 +12,23 @@ const ADMITTED_NPC_FIELDS = ["ID", "Sprite", "HP", "MP", "AC", "MR", "Exp", "Cat
 const SOURCE_ONLY_REQUEST = "current523_source_only"
 const CURRENT_ADMISSION_IDENTITY = "current523_npc_source_identity"
 
+## Some original sprites (large field bosses such as Sprite 16248, 질풍의 거대
+## 드레이크) have no damaged action (ListSprAction 2) in the bank. Requiring it
+## failed the whole view and the boss was spawned with no picture (Twm diag
+## 2026-11-29: 5 of 48 boss kinds). Such a sprite keeps the other core roles
+## and shows its movement pose while hit, as the original client draws no
+## damaged motion it does not have. Sprites that declare it are unchanged
+## (their cooked inputs stay the same).
+static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
+	var actions: Dictionary = CORE_ACTIONS.duplicate()
+	var loops: Dictionary = LOOPS.duplicate()
+	var status: String = "core_actions_declared"
+	if BANK.declared_action(manifest_path, manifest_sha, sprite_id, int(CORE_ACTIONS.hit)) == 0:
+		actions.erase("hit")
+		loops.erase("hit")
+		status = "source_hit_action_absent_movement_pose_used"
+	return [actions, loops, status]
+
 static func source_only_request(record: Dictionary) -> bool:
 	# This explicit Sprite request flag is a caller contract, not a saved ABI or
 	# an invented field in the source tables. Current definition provenance also
@@ -104,7 +121,8 @@ static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 			return fail("current523_existing_npc_core_action_family_differs:" + role,source_only)
 		action_rows[role] = action.duplicate(true)
 	var run_binding: Dictionary = SOURCE.source_run_binding(sprite_id,int(CORE_ACTIONS.walk),0)
-	return {"ok":true,"enabled":true,"status":"selected","consumer":"npc","request_key":request_key,
+	var roles: Array = core_roles_for(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
+	return {"ok":true,"enabled":true,"status":"selected","consumer":"npc","request_key":request_key,"core_role_status":roles[2],
 		"source_snapshot":"patch523","content_snapshot":"patch523","source_content_snapshot":"patch523","npc_id":npc_id,"sprite_id":sprite_id,
 		SOURCE_ONLY_REQUEST:source_only,"source_only":source_only,"legacy_media_fallback_allowed":not source_only,
 		"definition_selection_only":definition_selection_only,"runtime_actor_registry_required":source_only,
@@ -116,7 +134,7 @@ static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 		"source_tables_sha256":supplied.source_tables_sha256,"source_action_rows":action_rows,
 		"manifest_path":supplied.options.manifest_path,"manifest_sha256":supplied.options.manifest_sha256,
 		"source_bank_context":{"current523_source_bank":supplied.options.duplicate(true)},
-		"role_actions":CORE_ACTIONS.duplicate(),"loop_policy":LOOPS.duplicate(),
+		"role_actions":roles[0],"loop_policy":roles[1],
 		"optional_role_actions":run_binding.optional_role_actions,"optional_role_actor_ids":run_binding.optional_role_actor_ids,"run_status":run_binding.run_status,
 		"overlay_whitelist_path":supplied.options.get("overlay_whitelist_path",""),
 		"overlay_whitelist_sha256":supplied.options.get("overlay_whitelist_sha256",""),
@@ -136,9 +154,10 @@ static func cook_selection(sprite_id: int, context: Dictionary) -> Dictionary:
 		if action.is_empty() or action.get("MotionType") != CORE_MOTIONS[role] or action.get("WeaponType") != 0 or action.get("WeaponAlterType") != 0:
 			return fail("current523_existing_npc_core_action_family_differs:" + role,true)
 	var run_binding: Dictionary = SOURCE.source_run_binding(sprite_id,int(CORE_ACTIONS.walk),0)
+	var roles: Array = core_roles_for(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
 	return {"ok":true,"consumer":"npc","sprite_id":sprite_id,"source_snapshot":"patch523",
 		"manifest_path":supplied.options.manifest_path,"manifest_sha256":supplied.options.manifest_sha256,
 		"source_tables_sha256":supplied.source_tables_sha256,
-		"role_actions":CORE_ACTIONS.duplicate(),"loop_policy":LOOPS.duplicate(),
+		"role_actions":roles[0],"loop_policy":roles[1],
 		"optional_role_actions":run_binding.optional_role_actions,"optional_role_actor_ids":run_binding.optional_role_actor_ids,"run_status":run_binding.run_status,
 		"host_policy":"existing_npc_core_actions_and_facing_plus3; native_dispatch_unverified"}

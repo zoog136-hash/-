@@ -208,6 +208,17 @@ func _remember_actor_pin(path: String, sha: String) -> void:
 func _actor_registry(key: String) -> Variant:
 	return _index.lookup("actors", key) if _index != null else null
 
+## Whether the pinned bank declares `action_id` for `actor_id`: 1 declared,
+## 0 the actor is registered without that action, -1 unknown (bank or actor
+## unavailable). Read only; load_bank() still verifies whatever is used.
+static func declared_action(manifest_path: String, expected_sha: String, actor_id: int, action_id: int) -> int:
+	if not valid_sha(expected_sha): return -1
+	var opened: Dictionary = BANK_INDEX.open(manifest_path, expected_sha, MAX_MANIFEST_JSON, true)
+	if not opened.ok: return -1
+	var entries: Variant = opened.index.lookup("actors", "sprite:" + str(actor_id))
+	if not entries is Dictionary: return -1
+	return 1 if (entries as Dictionary).get(str(action_id)) is Dictionary else 0
+
 func source_actor_admission(source_actor_id: int) -> Dictionary:
 	# This registry is pinned current523 source evidence. Actor/graph identities
 	# are scoped here; shared raw filenames never become a global exclusion.
