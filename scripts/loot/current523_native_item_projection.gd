@@ -23,6 +23,9 @@ const SLOT_MAP={"Head":"helmet","Torso":"body","Shirt":"tshirt","Cloak":"cloak",
 const FLAT={"WeaponSmallDamage":"small_damage","WeaponLargeDamage":"large_damage","WeaponHitBonus":"hit","WeaponDamageBonus":"additionalDamage","ArmorClass":"def","ArmorClassBonus":"def","Strength":"strFlat","Dexterity":"dexFlat","Constitution":"conFlat","Intelligence":"intFlat","Wisdom":"wisFlat","Charisma":"chaFlat","HPPlus":"hpFlat","MPPlus":"mpFlat","MagicResist":"mr","DamageReduction":"damage_reduction","SpellPower":"sp","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeHit":"meleeHit","RangeHit":"rangedHit","MagicHit":"magicHit","PVEDamageReduction":"pve_damage_reduction","PVPDamageReduction":"pvp_damage_reduction","PVPMeleeAdditionDamage":"pvp_melee_damage","PVPRangeAdditionDamage":"pvp_ranged_damage","PVPMagicAdditionDamage":"pvp_magic_damage","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage","PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","PierceMeleeDamageReduction":"melee_reduction_ignore","PierceRangeDamageReduction":"ranged_reduction_ignore","PierceMagicDamageReduction":"magic_reduction_ignore","HPPotionIncreaseStatic":"potionHealFlat"}
 const HP=["HPRestoration","HPRestorationDiceNumber","HPRestorationDiceSpotCount"]
 const MP=["MPRestoration","MPRestorationDiceNumber","MPRestorationDiceSpotCount"]
+const ENCHANT_WEAPON_SCROLL := 355153
+const ENCHANT_WEAPON_BUFF := 94003
+const ENCHANT_WEAPON_GROUP := 81
 
 static func integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and absf(float(value))<=9007199254740991.0
@@ -1035,19 +1038,24 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	if buff.get("ID")!=id or group.get("ID")!=buff.get("BuffGroupID") or not SOURCE.declared_exclusion("BuffClass",buff).is_empty() or not SOURCE.declared_exclusion("BuffGroup",group).is_empty():return {}
 	var raw: Dictionary=definition.original_item
 	var acceleration: int=acceleration_stage(graph)
+	var weapon_scroll: bool = whole(raw.get("ID")) == ENCHANT_WEAPON_SCROLL and id == ENCHANT_WEAPON_BUFF
 	var tower:bool=whole(raw.get("ID")) in TRIAL_COIN_IDS and id in [57793,57803,57823] and group.get("ID")==1063 and group.get("IsAllowOverlap")==false
 	var permitted: Dictionary={"BuffClassID":"BuffClassID","BuffDuration":"Seconds","ItemConsumeDelay":"MilliSeconds","ItemConsumeEffectSpriteID":"SpriteID"}
 	permitted.merge(BUFF_ITEM_RULE_UNITS)
 	if acceleration>0:permitted.merge(ACCELERATION_ITEM_UNITS)
 	if tower:permitted["ConsumeTerritoryClassID"]="ConsumeTerritoryClassID"
+	if weapon_scroll: permitted["WeaponGroup"] = "WeaponGroupID"
 	# TWILIGHT 근사: an item without ItemConsumeDelay uses no consume delay.
 	var spec: Dictionary=consume_metadata(rows,raw,definition.category,permitted,false)
 	if spec.get("consume_delay_ms")==null:spec["consume_delay_ms"]=0
 	var ignore_during: bool=false;var blocked_groups: Array=[]
+	var item_weapon_groups: Array[int] = []
 	for row: Dictionary in rows:
 		if not direct(row) or not integer(row.get("bonus",{}).get("Value")):continue
 		if row.bonus_type.Name=="IgnoreUseItemDuringBuff" and int(row.bonus.Value)==1:ignore_during=true
 		elif row.bonus_type.Name=="CannotUseBuffGroup" and int(row.bonus.Value)>0:blocked_groups.append(int(row.bonus.Value))
+		elif weapon_scroll and row.bonus_type.Name == "WeaponGroup" and row.unit.Name == "WeaponGroupID":
+			item_weapon_groups.append(int(row.bonus.Value))
 	var reasons: Array=spec.blocked_reasons;var durations: Array=[]
 	for row: Dictionary in rows:
 		if row.bonus_type.Name=="BuffDuration" and direct(row) and row.unit.Name=="Seconds" and integer(row.bonus.get("Value")):durations.append(int(row.bonus.Value))
@@ -1066,6 +1074,7 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	var erase_level: int=0
 	var buff_deadline: int = 0
 	var valid_tower_lands:Dictionary={}
+	var buff_weapon_groups: Array[int] = []
 	var linked: Array=[];var typed: Dictionary={}
 	for effect: Dictionary in graph.get("bonuses",[]):
 		var row: Dictionary=effect.get("link",{}).duplicate(true);var bonus: Dictionary=effect.get("bonus",{});var kind: Dictionary=effect.get("type",{});var unit: Dictionary=effect.get("unit",{})
@@ -1089,6 +1098,10 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 			if target_land<45374 or target_land>46364 or (target_land-45374)%10!=0 or valid_tower_lands.has(target_land):
 				reasons.append("original_trial_tower_land_scope_mismatch")
 			else:valid_tower_lands[target_land]=true
+			continue
+		if weapon_scroll and name_value == "WeaponGroup" and not conditional \
+				and unit.get("Name") == "WeaponGroupID" and integer(bonus.get("Value")):
+			buff_weapon_groups.append(int(bonus.Value))
 			continue
 		# The acceleration stage (RunSpritePoint, applied per RunSpriteLevel)
 		# selects the run motion; the player reads it from the preserved
@@ -1139,6 +1152,17 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 		elif unit.get("Name")!="Value" or not integer(bonus.get("Value")) or not fields.has(name_value):reasons.append("unsupported_buff_effect:"+name_value)
 		else:typed[fields[name_value]]=int(typed.get(fields[name_value],0))+int(bonus.Value)
 	if linked.is_empty() or typed.is_empty():reasons.append("no_supported_buff_effects")
+	if weapon_scroll:
+		# The item gates casting and the buff gates its bonuses. Both refer to
+		# group 81 in the pinned source. Other item variants keep their own rules.
+		var weapon_types: Dictionary = {}
+		if item_weapon_groups == [ENCHANT_WEAPON_GROUP] and buff_weapon_groups == [ENCHANT_WEAPON_GROUP]:
+			for weapon_type: int in preload("res://scripts/skills/player_skills523.gd").weapon_group_types(ENCHANT_WEAPON_GROUP):
+				if weapon_type > 0: weapon_types[str(weapon_type)] = true
+		if weapon_types.is_empty():
+			reasons.append("original_enchant_weapon_group_mismatch")
+		else:
+			spec["source_buff_weapon_types"] = weapon_types
 	if tower:
 		var territory:Array=[]
 		for row:Dictionary in rows:

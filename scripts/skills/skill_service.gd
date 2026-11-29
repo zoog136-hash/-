@@ -955,6 +955,7 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	var health_before: int = target.hp if local_effect else 0
 	var amount: int = int(skill.get("power", 20)) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
 	var source_kind: String=str(skill.get("attack_type","melee"))
+	amount += world._weapon_item_buff_damage(source_kind)
 	if world.get("growth")!=null:
 		amount+=int(world.growth.bonus("pve_"+source_kind+"_damage:flat"))
 		amount+=int(world.growth.bonus(source_kind+"_reduction_ignore:flat"))
