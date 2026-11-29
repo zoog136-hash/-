@@ -114,7 +114,7 @@ static func profile(record: Dictionary) -> Dictionary:
 		if record.get("source_item_class_id")==233:metadata=load("res://scripts/loot/quest_hp233_use.gd").call("metadata",record)
 		elif whole(record.get("source_item_class_id")) in [237,236]:metadata=restoration_metadata(record)
 		if metadata.get("ok",false):return {"kind":"hp","metadata":metadata}
-	if item_id in REUSABLE.BUFF_IDS:
+	if item_id in REUSABLE.BUFF_IDS or REUSABLE.NATIVE_TIMED_BUFFS.has(item_id):
 		var verified: Dictionary=D.current_original_definition(record)
 		var canonical: Dictionary=D.expected_variant(verified.get("native_record",{}),record)
 		var scroll: Dictionary=REUSABLE.buff_spec(verified,canonical)
@@ -1063,7 +1063,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		var plain_spec: Dictionary=named_profile.get("spec",{})
 		if named_profile.get("kind")=="buff" and MANUAL_SCROLLS.RULES.has(int(named.get("source_item_class_id",0))) and plain_spec.get("activation_status")=="unrestricted":
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
-		if named_profile.get("kind")=="buff" and int(plain_spec.get("acceleration_stage",0))>0 and plain_spec.get("activation_status")=="unrestricted":
+		if named_profile.get("kind")=="buff" and not named_profile.get("reusable",false) and int(plain_spec.get("acceleration_stage",0))>0 and plain_spec.get("activation_status")=="unrestricted":
 			var restriction: String=_buff_territory_problem(world,plain_spec)
 			if not restriction.is_empty():return _failure(restriction)
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}

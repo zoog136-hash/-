@@ -5,6 +5,8 @@ const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const C=preload("res://scripts/quests/quest_reward_consumption.gd")
 const SUPPLY=preload("res://scripts/cards/native_awakening_supply.gd")
+const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 
 static func fail(reason: String) -> Dictionary:
 	return {"ok":false,"code":"source_material","error":reason,"use_authorized":false}
@@ -82,14 +84,34 @@ static func prepare(world: Node,raw: Dictionary,archive: Dictionary,rule: Dictio
 	instances.erase(chosen_id)
 	return {"ok":true,"overrides":{"inventory":bag,"item_instances":instances},"quest_step":{},"consumed":[{"physical_id":chosen_id,"item_class_id":id,"quantity":1,"origin":"current_original_physical"}],"use_authorized":false}
 
+## Eva's Call is also issued by the ordinary original-item supplier. That
+## receipt has its own quantity and consumption ledger, even for a single unit.
+static func prepare_native_stack(world: Node, raw: Dictionary, archive: Dictionary, item_name: String, uid: String) -> Dictionary:
+	if archive.is_empty() or archive != SOURCE.identity() or STACK.busy:
+		return fail("원본 물리 재료 정의·소비 상태 확인 필요")
+	var issue: String = eligibility(world, raw)
+	if not issue.is_empty(): return fail(issue)
+	var owned: Dictionary = STACK.proof(world, uid)
+	if owned.is_empty() or owned.record.get("name") != item_name or owned.record.get("source_bless_raw") != 1 \
+			or owned.record.get("source_definition_archive") != archive or FIELDS.field(owned.record, "source_original_item") != raw:
+		return fail("가방에서 선택한 원본 해금 개체를 확인하세요 · 아이템 보존")
+	var paid: Dictionary = STACK.stage_debit(world, [{"physical_id":uid, "quantity":1, "expected_quantity":owned.remaining,
+		"expected_remaining":int(owned.remaining)-1, STACK.RECEIPT:owned.receipt}])
+	if not paid.get("ok", false): return fail(str(paid.get("reason", "원본 해금 개체 차감 검증 실패 · 아이템 보존")))
+	return {"ok":true, "overrides":paid.overrides, "quest_step":{},
+		"consumed":[{"physical_id":uid, "item_class_id":int(raw.ID), "quantity":1, "origin":"current_original_native_quantity"}],
+		"use_authorized":false}
+
 static func matches(world: Node,paid: Dictionary,payload: Dictionary) -> bool:
 	if not paid.get("ok",false) or not C.same(paid.get("overrides",{}).get("inventory"),payload.get("inventory")) or not C.same(paid.get("overrides",{}).get("item_instances"),payload.get("item_instances")):return false
+	if paid.overrides.has("consumable_state") and not C.same(paid.overrides.consumable_state, payload.get("consumable_state")):return false
 	var step: Variant=paid.get("quest_step",{})
 	return step is Dictionary and (step.is_empty() or C.matches_payload(world,step,payload))
 
 static func publish(world: Node,paid: Dictionary) -> bool:
 	var overrides: Dictionary=paid.overrides
 	world.inventory=overrides.inventory;world.item_instances=overrides.item_instances
+	if overrides.has("consumable_state"):world.consumable_service.import_state(overrides.consumable_state)
 	if overrides.has("quest_state"):
 		world.quest_service.import_state(overrides.quest_state)
 		if world.quest_service.save_blocked or not C.same(world.quest_service.export_state(),overrides.quest_state):return false
