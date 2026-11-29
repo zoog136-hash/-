@@ -45,9 +45,11 @@ const KNOWN_HOLDS := {
 	292582: "quest_destination_not_established",
 }
 const LEGACY_BOOK_EXECUTION_HOLDS := {
-	5831: "spell_377_party_aura_refresh_and_group_priority_need_offline_execution_rules",
-	131171: "spell_37691_aura_prerequisite_levels_need_exact_execution_owner",
+	5831: "spell_377_5s_party_aura_reapplication_and_higher_stage_replacement_unverified",
+	131171: "spell_37691_known_aura_prerequisites_but_SpellLevelFrom_variant_selection_unverified",
 }
+const GACHA_VIEW_HOLDS := [754, 98094, 122804, 137734, 138263, 142922, 145734, 155213, 155812, 160443, 207454, 225028, 241892]
+const VERIFIED_REUSABLE_TIMED_BUFFS := [196194, 255224, 295534, 297848, 328773, 350473]
 const STARTER_BOOKS_WITH_VERIFIED_REFUSAL := [260, 267, 269, 281]
 const LEGACY_BOOKS_WITH_VERIFIED_LEARNING := [
 	259, 263, 279, 342, 364, 372, 948, 953, 957, 2512, 5591, 5621, 5651, 5661, 5671, 5681,
@@ -67,6 +69,7 @@ const LINKED_ROUTES := [
 ]
 const VERIFIED={
 	245748:"actual_original_bag_and_old_exact_stock_greater_potion_permission_fault_retry_reload",
+	346901:"actual_original_bag_exact_native_receipt_doll_subslot_unlock_fault_retry_reload",
 	164643:"actual_original_bag_29_hero_choices_140_fixed_potions_physical_and_collection_cards_reload",
 	165633:"actual_original_bag_two_groups_exact_card_and_child_box_cancellation_fault_retry_reload",
 	203402:"actual_original_bag_reusable_random_teleport_save_failure_and_reload_navigation_fixture",
@@ -255,6 +258,12 @@ func run()->void:
 		entry["connection_evidence"] = classified[1]
 		dispositions[classified[0]] = int(dispositions.get(classified[0], 0)) + 1
 		entry["actual_transaction_evidence"]=str(VERIFIED.get(id,"none"))
+		if id == DOLL_UNLOCK.ITEM or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
+			entry["icon_verified_on_bag"]=true
+		if id in VERIFIED_REUSABLE_TIMED_BUFFS:
+			entry["actual_transaction_evidence"]="actual_original_bag_and_quickslot_zero_debit_timed_buff_fault_retry_expiry_reload"
+		if id in GACHA_VIEW_HOLDS:
+			entry["actual_refusal_evidence"]="selected_original_bag_gacha_scene_unavailable_no_debit_save_or_rng_change"
 		if id == 245748:
 			entry["acquisition_evidence"]="no_reward_bag_or_merchant_reference_in_original_tables"
 		if entry.get("owner_profile") == "skill_book":
@@ -300,6 +309,7 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		# This is a Main dispatcher outside the native-stack use owner.
 		if entry.category == "ScrollGachaCraft" and entry.bag_action == "사용" \
 				and entry.get("supply") == "storage" and not GACHA_CRAFT.spec(entry.id).is_empty():
+			if entry.id in GACHA_VIEW_HOLDS: return ["confirmed_missing", "original_gacha_candidate_view_unavailable_in_installed_UI"]
 			return ["linked", "existing_main_gacha_craft_dispatch"]
 		if (entry.id == DOLL_UNLOCK.ITEM and DOLL_UNLOCK.source_rules_valid()) \
 				or (entry.id == RELIC_UNLOCK.ITEM and RELIC_UNLOCK.source_rules_valid()):
