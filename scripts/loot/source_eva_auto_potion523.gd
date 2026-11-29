@@ -5,6 +5,8 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SAVE_KEY := "eva_auto_potion_unlocks523"
 const WHISPER := 146552
 const VOW := 200753
+const WISDOM := 245748
+const GROWTH_ITEMS := [WHISPER, VOW]
 const ADVANCED_POTION := 237
 const GREATER_POTION := 236
 const ADVANCED_BIT := 1
@@ -13,6 +15,8 @@ const ALL_BITS := ADVANCED_BIT | GREATER_BIT
 const ITEMS := {
 	WHISPER: {"level":88,"buff":59812,"potion":ADVANCED_POTION},
 	VOW: {"level":91,"buff":73838,"potion":GREATER_POTION},
+	# Wisdom uses the same original level and permanent buff as Vow.
+	WISDOM: {"level":91,"buff":73838,"potion":GREATER_POTION},
 }
 
 
@@ -28,7 +32,7 @@ static func registration_bit(potion: int) -> int:
 
 
 static func required_item_name(potion: int) -> String:
-	return "에바의 속삭임" if potion == ADVANCED_POTION else "에바의 서약"
+	return "에바의 속삭임" if potion == ADVANCED_POTION else "에바의 서약 또는 에바의 지혜"
 
 
 static func potion_name(potion: int) -> String:

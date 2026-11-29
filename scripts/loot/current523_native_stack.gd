@@ -369,6 +369,8 @@ static func authorizes_rune_slot(world: Node, staged: Dictionary) -> bool:
 		and not world.rune_slot2_unlocked and staged.get(SLOT_EXPANDERS.RUNE_KEY) == true
 
 static func use_growth_eva_auto_potion(world: Node, item_name: String, selected: String, item_id: int) -> Dictionary:
+	if item_id not in EVA_AUTO_POTION.GROWTH_ITEMS:
+		return _failure("에바의 성장 보상 원본 확인 필요 · 아이템 보존")
 	var definition: Dictionary = D.definition_id(str(item_id))
 	var potion: int = EVA_AUTO_POTION.registration_target(item_id, definition)
 	if potion == 0:
@@ -2878,6 +2880,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	evidence["binding_sha256"]=bindings_sha;evidence["item_definition_archive"]=SOURCE.identity()
 	var identity: Dictionary=book.call("resolve",adapter,spec)
 	if identity.is_empty() or identity.get("profile",{}).get("row")!=SOURCE.row("SpellClass",int(spec.spell_class_id)):return _failure("정확한 SpellClass ID·원문 행 SHA·기존 학습 ID 연결 필요")
+	if identity.get("held_source_passive",false):evidence["held_source_passive_spell_id"]=int(spec.spell_class_id)
 	var key: String=str(identity.local_skill_id);var skill: Dictionary=catalog.record_for(key)
 	if skill.get("id")!=key:return _failure("기존 등록 스킬 정체 불일치")
 	var reference: Script=load("res://scripts/quests/quest_reference_learning.gd")

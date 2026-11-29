@@ -5400,7 +5400,7 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 			var pouch: Dictionary = stack_owner.use_growth_rune_slot(self, item_name, selected_id)
 			hud.show_message(str(pouch.get("message", "룬 포켓 사용 조건 확인 필요")))
 			if pouch.get("ok", false): hud.refresh_inventory(inventory); _update_hud()
-		elif EVA_AUTO_POTION.ITEMS.has(int(selected_source.get("growth96_item_id", 0))):
+		elif int(selected_source.get("growth96_item_id", 0)) in EVA_AUTO_POTION.GROWTH_ITEMS:
 			var unlocked: Dictionary = stack_owner.use_growth_eva_auto_potion(self, item_name, selected_id, int(selected_source.growth96_item_id))
 			hud.show_message(str(unlocked.get("message", unlocked.get("reason", "회복제 자동 사용 조건 확인 필요"))))
 			if unlocked.get("ok", false): hud.refresh_inventory(inventory); _update_hud()
