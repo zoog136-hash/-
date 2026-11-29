@@ -6,6 +6,8 @@ extends SceneTree
 const QA := preload("res://tests/qa_class_selection.gd")
 const RAW := preload("res://scripts/resources/current523_definition_rows.gd")
 const AWAKEN := preload("res://scripts/cards/skill_awakening_service.gd")
+const CHANGE := preload("res://scripts/ui/original_ui/source_main_change_window.gd")
+const EXPLORE := preload("res://scripts/ui/original_ui/source_main_doll_explore_window.gd")
 var w: Node
 var checks: int = 0
 var failures: Array[String] = []
@@ -78,6 +80,26 @@ func review_text() -> String:
 		for label: Label in dialog.find_children("*","Label",true,false):text.append(label.text)
 	return "\n".join(text)
 
+func marker_positions(window: RefCounted) -> Dictionary:
+	var positions: Dictionary = {}
+	for node: Node in window._scene.find_children("*", "Node2D", true, false):
+		if not node.has_meta("source_button"): continue
+		var button: Variant = node.get_meta("source_button")
+		var callback: Callable = button._activation
+		if callback.get_method() != &"_spot_pressed" or not button._input_available(): continue
+		var marker: Node2D = node
+		while marker != null and marker.get("source_member") != EXPLORE.EXPLORE_SPOT:
+			marker = marker.get_parent() as Node2D
+		if marker != null: positions[int(callback.get_bound_arguments()[0])] = marker.position
+	return positions
+
+func log_text(window: RefCounted, name: String) -> String:
+	var labels: PackedStringArray = []
+	for node: Node in window._scene.find_children(name, "Node2D", true, false):
+		if node.get_meta("original_ui_source", {}).get("scene") == EXPLORE.EXPLORE_LOG_ROW:
+			labels.append("\n".join(node.get_meta("source_text").source_lines))
+	return "|".join(labels)
+
 func explore(path: String) -> void:
 	OS.set_environment("TWILIGHT_PATCH523_CONTENT",path)
 	RAW.reset()
@@ -123,6 +145,12 @@ func explore(path: String) -> void:
 	var controller: Node=h.original_main_ui_controller
 	if not ck(is_instance_valid(controller) and controller.feature_window_is_open("doll_explore"),"original doll owner opens %s %s" % [h.active_section,str(h.original_main_ui_status.get("doll_explore_window",{}))]):return
 	var window: RefCounted=controller.feature_window("doll_explore")
+	var exact_log: bool = not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty()
+	var markers: Dictionary = marker_positions(window)
+	ck(markers.size() == 12 and (markers.get(1, Vector2.ZERO) as Vector2).distance_to(Vector2(63, -92)) < 0.01 and
+		(markers.get(82, Vector2.ZERO) as Vector2).distance_to(Vector2(607, -316)) < 0.01 and
+		(markers.get(223, Vector2.ZERO) as Vector2).distance_to(Vector2(549, -114)) < 0.01,
+		"all twelve markers mount; island, tower and dark-elf sanctuary use the authored map and SpotAsset coordinates")
 	if not await action(window,&"_help"):return
 	ck(h.message_label.text.contains("동시 5곳") and h.message_label.text.contains("일일 15회"),"help matches the two original limits")
 	if window._help_box!=null:window._help_box.close()
@@ -147,6 +175,8 @@ func explore(path: String) -> void:
 	var before: String=FileAccess.get_sha256(w.save_path())
 	var diamonds: int=runtime.diamond_balance()
 	if not await action(window,&"_spot_pressed",[1]):return
+	ck(window.last_result.filled.popup_fill.get("log_rows",0) == (1 if exact_log else 0),
+		"old job with last_event opens whether or not the original log prefab is installed")
 	if not await action(window,&"_job_action",["revive"]):return
 	ck(review_text().contains("마법인형 탐험") and review_text().contains("아데나 10,000") and not review_text().contains("50다이아"),"confirmation names the actual doll operation and fee")
 	w.equipment_collections.test_save_writer=refuse
@@ -157,11 +187,47 @@ func explore(path: String) -> void:
 	await accept_review()
 	if not ck(runtime.state.jobs[0].status=="running" and w.gold==180000 and runtime.state.jobs[0].sim.resurrections==1 and runtime.diamond_balance()==diamonds,"confirmation charges only the displayed currency, once"):return
 	for code: String in runtime.state.jobs[0].sim.policy.normal_event_weights:
+		runtime.state.jobs[0].sim.policy.normal_event_weights[code]=1 if code=="101" else 0
+	var sim: Dictionary=runtime.state.jobs[0].sim
+	var start_hp: int=int(sim.hp)
+	var interval: int=int(sim.policy.event_interval_seconds)
+	var after_revive: String=FileAccess.get_sha256(w.save_path())
+	w.equipment_collections.test_save_writer=refuse
+	runtime.advance(interval)
+	w.equipment_collections.test_save_writer=Callable()
+	ck(not runtime.state.jobs[0].sim.has("doll_log") and runtime.state.jobs[0].sim.hp==start_hp and
+		FileAccess.get_sha256(w.save_path())==after_revive, "refused event saves neither damage nor the activity row")
+	runtime.advance(interval)
+	sim=runtime.state.jobs[0].sim
+	ck(sim.get("doll_log",[]).size()==1 and sim.doll_log[0].event_id==72 and
+		sim.doll_log[0].hp_change==-20 and sim.hp==start_hp-20, "retry commits the original linked event and actual HP change once")
+	w._load_game(true)
+	ck(runtime.state.jobs[0].sim.get("doll_log",[]).size()==1, "recent event survives reloading a real Main save")
+	h._navigate("마법인형")
+	await process_frame
+	if not ck(controller.change_window_is_open(), "doll catalog entry for the same status popup"):return
+	var explore_tab: Node2D=controller._change_window._scene.source_nodes.get(CHANGE.EXPLORE_OFF)
+	if not ck(is_instance_valid(explore_tab) and explore_tab.is_visible_in_tree(), "real explore tab ready for touch"):return
+	tap(explore_tab.get_meta("source_button")._input_area)
+	await process_frame
+	if not ck(controller.feature_window_is_open("doll_explore") and controller.feature_window("doll_explore")==window, "actual doll tab touch opens the same controller"):return
+	if not await action(window,&"_spot_pressed",[1]):return
+	if exact_log:
+		ck(log_text(window,"Text_Info")=="넘어짐 · HP -20" and log_text(window,"Text_Time")=="00:09:00",
+			"authored activity row contains the source event, recorded HP loss and its expedition time")
+	else:
+		ck(window.last_result.filled.popup_fill.get("log_rows",0)==0 and window.popup=="info",
+			"older UI pack keeps the functional original status popup")
+	for code: String in runtime.state.jobs[0].sim.policy.normal_event_weights:
 		runtime.state.jobs[0].sim.policy.normal_event_weights[code]=1 if code=="71" else 0
 	runtime.advance(28800)
 	var reward: Dictionary=runtime.settlement_view(job_id)
 	if not ck(reward.get("claimable",false) and int(reward.get("reward",{}).get("ID",0))==136194 and int(reward.get("item",{}).get("ID",0))==166594,"original completion contract binds exact reward and box"):return
 	window.refresh()
+	ck(runtime.state.jobs[0].sim.get("doll_log",[]).size()==7 and
+		window.last_result.filled.popup_fill.get("log_rows",0)==(7 if exact_log else 0),
+		"long expedition retains only seven recent entries through completion")
+	if exact_log:ck(log_text(window,"Text_Info").split("|")[0]=="아무일없음","visible row uses the original wording of event 663")
 	if not await action(window,&"_job_action",["claim"]):return
 	await accept_review()
 	ck(runtime.state.jobs.is_empty() and int(runtime.state.storage.get("166594:1:0",0))==1 and not runtime.claim(job_id).get("ok",true),"actual completion button puts one exact original box in storage, without replay")

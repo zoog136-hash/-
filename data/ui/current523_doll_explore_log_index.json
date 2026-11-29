@@ -1,0 +1,22 @@
+{
+  "manifest_bytes": 193507654,
+  "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5",
+  "scenes": {
+    "UI/Change/Change_List_Explore_Log.csb": [
+      12539517,
+      5598,
+      "66e6c632bf21f570f10b598ebff151c23e91e813bd5c5feaa0343134027c5b09"
+    ]
+  },
+  "atlases": {},
+  "files": {
+    "UI/Change/Change_List_Explore_Log.csb": {
+      "sha256": "6a8640fae4c2271e93dbe9aa6fb6ad479d09316af354966bedf6bd4da7cab83b",
+      "bytes": 1720
+    },
+    "UI/Font/font_B.ttf": {
+      "sha256": "7b8ca4b749c69634f789a483f94eaa3bf0512b83a1f733dd17a8031a8491f08c",
+      "bytes": 1504328
+    }
+  }
+}
