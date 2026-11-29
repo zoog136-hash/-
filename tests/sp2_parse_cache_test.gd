@@ -4,10 +4,12 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/sp2_parse_cache_test.gd
 const DECODER = preload("res://scripts/resources/current523_sp2_decoder.gd")
 const CACHE = preload("res://scripts/resources/sp2_parse_cache.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const DIR := "user://sp2_parse_cache_test"
 ## var_to_str(parse).sha256_text() of build(4, 200, 31, 0) with the decoder
 ## before the block palette check change (Godot 4.7.2).
 const REFERENCE_PARSE_SHA_PREFIX := "f545a7531d0a836c"
+const PUBLISHED_SOURCE_CODE_KEY := "70835d966edcb14c98a578c30453f54b5236fbc7c183b08cfb9d934a96e2ff4d"
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -74,6 +76,10 @@ func _run() -> void:
 	# Decoder output is unchanged by the block palette check.
 	var reference: Dictionary = DECODER.parse(raw)
 	check(reference.ok and var_to_str(reference).sha256_text().begins_with(REFERENCE_PARSE_SHA_PREFIX), "decoder parse equals the previous decoder's output")
+	var identity: String = "sha256:" + _sha(raw)
+	var prior_key: String = "|".join(PackedStringArray(["twilight.sp2-parse.v1", identity, str(raw.size()), PUBLISHED_SOURCE_CODE_KEY, BAKE.engine_key()])).sha256_text()
+	check(CACHE.key_for(identity, raw.size()) == prior_key, "the compatible source decoder uses the previously published disk key")
+	_check_truncation_offsets()
 	# Miss, write, then a hit equal to the fresh parse.
 	var started: int = Time.get_ticks_usec()
 	var first: Dictionary = CACHE.parse(raw)
@@ -135,6 +141,14 @@ func _run() -> void:
 	_clean()
 	print("SP2_PARSE_CACHE_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "miss_us":miss_usec, "hit_us":hit_usec}))
 	quit(0 if failures.is_empty() else 1)
+
+func _check_truncation_offsets() -> void:
+	var raw: PackedByteArray = build(1, 1, 2, 4)
+	# Cut the reference lanes, block header, command words, and second sample run.
+	for row: Array in [[24, 22, 5], [33, 31, 3], [35, 34, 4], [99, 69, 31]]:
+		var result: Dictionary = DECODER.parse(raw.slice(0, row[0]))
+		var expected: String = "Truncated SP2 at byte %d (need %d)." % [row[1], row[2]]
+		check(not result.ok and str(result.error).ends_with(expected), "bounded read keeps the original truncation diagnostic at %d" % row[0])
 
 func _sha(bytes: PackedByteArray) -> String:
 	var hashing := HashingContext.new()

@@ -9,16 +9,23 @@ extends RefCounted
 ##
 ## The key is the SHA-256 of the original bytes being parsed (passed in when
 ## already verified, hashed natively otherwise) and their size, the decoder
-## script's bytes, this format and the engine version, so a
-## changed original or decoder never reuses an entry. Each entry carries the
+## script's bytes, this format and the engine version. Each entry carries the
 ## SHA-256 of its payload; any mismatch, missing file or decode problem falls
-## back to a fresh DECODER.parse(). Nothing here changes what the parse is.
+## back to a fresh DECODER.parse().
 const DECODER_PATH := "res://scripts/resources/current523_sp2_decoder.gd"
 const DECODER = preload(DECODER_PATH)
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const FORMAT := "twilight.sp2-parse.v1"
 const MAGIC := "TWSP2C1"
+## The bounded bulk reads produce the same v1 payload and errors as 523.1030.
+## Match the exact verified decoder fingerprints for editor source and the
+## Godot 4.7.2 APK/OTA script token export. Every other fingerprint uses its
+## own key, so later decoder changes still invalidate old entries normally.
+const COMPATIBLE_DECODER_KEYS := {
+	"b8cdd40b72fc2e8cbb991e9d476afcbaea5fd4be89d5567bbf06cc43c3481dae": "70835d966edcb14c98a578c30453f54b5236fbc7c183b08cfb9d934a96e2ff4d",
+	"82aea6bb59183832173e1f3addafa40d2aea9629faa06f817ef98de1e06396fa": "84ffb09b3b657146b9c614aa6da2e08329a612dc0e7446b37bdcdb49d63d8d06",
+}
 ## Entries above this total are removed oldest first (checked every PRUNE_EVERY writes).
 const MAX_TOTAL_BYTES: int = 384 * 1024 * 1024
 const PRUNE_EVERY: int = 32
@@ -39,7 +46,9 @@ static var _writes_since_prune: int = 0
 static var _quiet: Mutex = Mutex.new()
 
 static func _code_key() -> String:
-	if _code.is_empty(): _code = BAKE.code_key([DECODER_PATH])
+	if _code.is_empty():
+		var fingerprint: String = BAKE.code_key([DECODER_PATH])
+		_code = COMPATIBLE_DECODER_KEYS.get(fingerprint, fingerprint)
 	return _code
 
 ## The cache key for a verified original, or "" when no stable key exists.

@@ -140,16 +140,22 @@ static func _parse_candidate_measured(body: PackedByteArray,entries: int) -> Dic
 			total_refs += ref_count
 			if total_refs > MAX_REFERENCES: return _fail("SP2 reference limit exceeded.")
 			if not reader.need(ref_count * 5): return _fail(reader.error)
-			var aa: PackedByteArray = reader.take(ref_count)
-			var bb: PackedByteArray = reader.take(ref_count)
-			var types: PackedByteArray = reader.take(ref_count)
+			# The entire reference record was bounded above. Read its lanes
+			# directly, avoiding three per-frame slices and per-word checks.
+			var a_at: int = reader.position
+			var b_at: int = a_at + ref_count
+			var type_at: int = b_at + ref_count
+			var word_at: int = type_at + ref_count
+			reader.position += ref_count * 5
 			var refs: Array[Dictionary] = []
 			var index: int = 0
 			for ref: int in range(ref_count):
-				var raw_word: int = reader.u16()
+				var a: int = body[a_at + ref]
+				var b: int = body[b_at + ref]
+				var raw_word: int = body.decode_u16(word_at + 2 * ref)
 				var delta: int = raw_word - 65536 if raw_word >= 32768 else raw_word
 				index = raw_word if ref == 0 else ((index + delta + 1) & 65535)
-				refs.append({"a":aa[ref] - 256 if aa[ref] >= 128 else aa[ref],"b":bb[ref] - 256 if bb[ref] >= 128 else bb[ref],"type":int(types[ref]),"index":index,"raw_reference_word":raw_word})
+				refs.append({"a":a - 256 if a >= 128 else a,"b":b - 256 if b >= 128 else b,"type":int(body[type_at + ref]),"index":index,"raw_reference_word":raw_word})
 			frames.append({"bounds":bounds,"raw_bounds":raw_bounds,"refs":refs})
 		var block_count: int = reader.s32()
 		total_blocks += block_count
@@ -159,14 +165,18 @@ static func _parse_candidate_measured(body: PackedByteArray,entries: int) -> Dic
 		var blocks: Array[Dictionary] = []
 		for _block: int in range(block_count):
 			if not reader.need(3): return _fail(reader.error)
-			var bx: int = reader.u8()
-			var by: int = reader.u8()
-			var command_count: int = reader.u8()
+			var header: int = reader.position
+			var bx: int = body[header]
+			var by: int = body[header + 1]
+			var command_count: int = body[header + 2]
+			reader.position += 3
 			total_commands += command_count
 			if total_commands > MAX_COMMANDS: return _fail("SP2 command limit exceeded.")
 			if not reader.need(command_count * 2): return _fail(reader.error)
 			var commands := PackedInt32Array()
-			for _command: int in range(command_count): commands.append(reader.u16())
+			var command_at: int = reader.position
+			reader.position += command_count * 2
+			for command: int in range(command_count): commands.append(body.decode_u16(command_at + 2 * command))
 			blocks.append({"x":bx,"y":by,"commands":commands})
 		groups.append({"bit":bit,"frames":frames,"blocks":blocks})
 	FRAME_HITCH.detail("sp2.decoder_metadata", metadata_started)
@@ -238,9 +248,12 @@ static func frame_bounds_rule(stored: Rect2i,extent: Rect2i) -> String:
 
 static func _read_block(reader: Reader,block: Dictionary,palette_size: int) -> Dictionary:
 	var commands: PackedInt32Array = block.commands
+	if not reader.error.is_empty() and not commands.is_empty(): return _fail(reader.error)
 	# A block's sample bytes are contiguous. Keep the exact per-command bounds
 	# check (including truncation position/count), but copy the range only once.
 	var sample_start: int = reader.position
+	var sample_at: int = sample_start
+	var sample_end: int = reader.data.size()
 	var sample_count: int = 0
 	var runs := PackedInt32Array() # Repeated x, y, sample-offset, sample-count.
 	runs.resize(commands.size() * 4)
@@ -253,8 +266,11 @@ static func _read_block(reader: Reader,block: Dictionary,palette_size: int) -> D
 		xx += word & 31
 		var count: int = (word >> 5) & 31
 		var step: int = word >> 10
-		if not reader.need(count): return _fail(reader.error)
-		reader.position += count
+		if count > sample_end - sample_at:
+			reader.position = sample_at
+			reader.need(count)
+			return _fail(reader.error)
+		sample_at += count
 		if count > 0:
 			runs[run_size] = xx
 			runs[run_size + 1] = yy
@@ -271,7 +287,8 @@ static func _read_block(reader: Reader,block: Dictionary,palette_size: int) -> D
 		else:
 			xx += count
 	runs.resize(run_size)
-	var indices: PackedByteArray = reader.data.slice(sample_start, reader.position)
+	reader.position = sample_at
+	var indices: PackedByteArray = reader.data.slice(sample_start, sample_at)
 	# Palette range for the whole block at once (native scans) instead of a
 	# GDScript loop over every sample; the first offending sample in stream
 	# order is reported exactly as before.
