@@ -31,6 +31,19 @@ static func _text(src: Variant, id: int) -> String:
 	var matches: Array = src.related("DescData_Korean","ID",id)
 	return "" if matches.is_empty() else str(matches[-1].get("Description",""))
 
+## Only the explicitly labelled entry line is tied to TWILIGHT's arrival.
+## Other rows still need their original RemainTime and presentation rules.
+static func entry_line(stage_messages: Array, character_id: int) -> String:
+	var entry: Dictionary = {}
+	for link: Dictionary in stage_messages:
+		if int(link.get("OrimsTrailCharacterID",0)) != character_id: continue
+		var message: Dictionary = SOURCE.row("OrimsTrailMessage",int(link.get("MessageID",0)))
+		if "[입장]" not in str(message.get("Name","")): continue
+		if not entry.is_empty(): return ""
+		entry = message
+	if entry.is_empty(): return ""
+	return str(SOURCE.row("DescData_Korean",int(entry.get("DescID",0))).get("Description",""))
+
 ## Cached model of the installed original archive (empty problem = usable).
 static func installed() -> Dictionary:
 	var sha: String = str(SOURCE.identity().get("source_sha256",""))
