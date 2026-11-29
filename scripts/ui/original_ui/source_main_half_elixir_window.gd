@@ -142,7 +142,10 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
 	var source: Object=runtime.source
 	var state: Dictionary=runtime.state
-	var tabs: Dictionary=_fill_list(root,out,"Elixir_Tab_StatInfo/Nd_Tab/ListView_Elixir",[{"member":TAB,"spec":{"Panel/Btn_Normal":{"visible":false},"Panel/Btn_Pressed":{"activate":Callable(self,"_ignore")},
+	# The original tab list: 스 탯 (source_main_stat_window.gd) and this page.
+	var tabs: Dictionary=_fill_list(root,out,"Elixir_Tab_StatInfo/Nd_Tab/ListView_Elixir",[
+		{"member":TAB,"spec":{"Panel/Btn_Normal":{"activate":Callable(self,"_route").bind("open_stat_distribution")},"Panel/Btn_Pressed":{"visible":false}}},
+		{"member":TAB,"spec":{"Panel/Btn_Normal":{"visible":false},"Panel/Btn_Pressed":{"visible":true,"activate":Callable(self,"_ignore")},
 		"Btn_Pressed/Label_Pressed":{"role":"source_text","text":"하프 엘릭서"}}}])
 	if not tabs.get("ok",false):return tabs
 	var selected: Dictionary=source.profile(state.context)
