@@ -246,6 +246,8 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			if not ammo.get("ok",false) or not physical_ammo.is_empty():return {"reason":str(ammo.get("reason","하나의 스킬에서 서로 다른 실제 탄약 선택은 미지원")),"spent":{}}
 			physical_ammo=ammo;continue
 		for key: String in Catalog.SOURCE523.inventory_keys(skill, item):
+			# A receipted physical stack of an original name is its owner's to spend.
+			if key.contains(" · 원본#") and world.get("item_instances") is Dictionary and (world.get("item_instances") as Dictionary).values().any(func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("name","")) == key): continue
 			var available: int = maxi(0,int(world.inventory.get(key,0))-int(spent.get(key,0)))
 			var amount: int = mini(remaining,available)
 			if amount > 0: spent[key] = int(spent.get(key,0)) + amount

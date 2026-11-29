@@ -33,7 +33,10 @@ const HOST_MATERIAL_ALIASES := {
 	"흑요석":["흑요석 (각인)"], "정제석":["정제석 (각인)"],
 	"인장석":["인장석 (각인)"], "번개석":["번개석 (각인)"], "신성석":["신성석 (각인)"],
 	# NPC 상점의 원본 재료 상품은 각인 스택으로 들어옵니다(예: 혈정석 → 혈정석 (각인)).
-	"혈정석":["혈정석 (각인)"], "영혼석":["영혼석 (각인)"], "흑마법 결정체":["흑마법 결정체 (각인)"]}
+	"혈정석":["혈정석 (각인)"], "영혼석":["영혼석 (각인)"], "흑마법 결정체":["흑마법 결정체 (각인)"],
+	# 에테르 결정체 has no older catalog row: the merchant hands out the original
+	# record's own name (ItemClass 289412, the bound native material).
+	"에테르 결정체":["에테르 결정체 (각인)", "에테르 결정체 (각인) · 원본#289412"]}
 var profiles: Dictionary = {}
 var bindings: Dictionary = {}
 var revision: int = 0
@@ -1455,11 +1458,18 @@ static func material_text(skill: Dictionary) -> String:
 	for item: String in skill.get("items", {}): materials.append(item + " " + str(skill.items[item]) + "개")
 	return " · ".join(materials) if not materials.is_empty() else "없음"
 
+## Every bag spelling one skill material may be paid from, in spending order.
+## An original material (a HOST_MATERIAL_ALIASES key) is the same item for
+## every skill that names it, whichever owner set the cost (applied source
+## cost, reference profile, local reagent or toggle proc): the skill's own
+## local reagent stack first, then the plain name (테스트 아이템 지급 / 이름
+## 수량 형태), then the engraved NPC 상점 stack. Other items keep their name.
 static func inventory_keys(skill: Dictionary, item: String) -> Array:
 	var local_key: String = preload("res://scripts/skills/reference_profiles523.gd").local_item_name(skill,item)
 	var result: Array = [local_key]
-	if skill.get("source523", {}).get("applied", []).has("materials"):
-		result.append_array(HOST_MATERIAL_ALIASES.get(item, []))
+	if HOST_MATERIAL_ALIASES.has(item):
+		for key: String in [item] + HOST_MATERIAL_ALIASES[item]:
+			if not result.has(key): result.append(key)
 	return result
 
 static func detail_text(skill: Dictionary) -> String:
