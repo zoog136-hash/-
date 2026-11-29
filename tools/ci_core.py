@@ -712,7 +712,8 @@ def stage(root: Path, destination: Path) -> dict:
     selected.add('tests/source_ui_copy_policy_gl_test.gd')
     # The cook tool runs from this same staged project (Twm cook-actors); its
     # NPC filter is checked against the runtime selection rule.
-    selected.add('tools/cook/cook_actors.gd')
+    if exists('tools/cook/cook_actors.gd'):
+        selected.add('tools/cook/cook_actors.gd')
     # Code/scenes are graph roots. Data is copied to retain dynamic catalog
     # access, but only catalogs referenced by code seed additional art.
     queue = [p for p in selected if not p.startswith('data/')]
