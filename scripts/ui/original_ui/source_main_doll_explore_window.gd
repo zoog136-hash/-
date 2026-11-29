@@ -79,7 +79,7 @@ func _place_spots(root: Node2D, out: Dictionary) -> Dictionary:
 	var map_node: Node2D=image.player.source_nodes.get(image.offset)
 	if panel_node==null or map_node==null:return super._place_spots(root,out)
 	var host: Node2D=panel_node.get_node_or_null("SourceContentOrigin/SourceClipRect/SourceClippedOrigin")
-	var sprite: Sprite2D=map_node.get_meta("source_sprite",null)
+	var sprite: Sprite2D=map_node.get_meta("source_sprite") if map_node.has_meta("source_sprite") else null
 	if host==null or sprite==null or sprite.texture==null or sprite.flip_h or sprite.flip_v:
 		return super._place_spots(root,out)
 	var extent: Vector2=sprite.texture.get_size()
