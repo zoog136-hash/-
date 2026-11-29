@@ -42,6 +42,9 @@ var _graph_inputs: Array=[]
 var _graph_summary: Dictionary={}
 var _graph_x: float=0.0
 var _graph_min: float=0.0
+## Planned lines and slots of _graph and which of them are mounted.
+var _graph_plan: Dictionary={}
+var _graph_view: float=0.0
 var _graph_drag: bool=false
 
 func required_members() -> Array[String]:
@@ -147,38 +150,68 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_graph_rows=rows
 	_graph_inputs=inputs
 	_graph_summary=summary
-	_graph_min=minf(0.0,_node_size(out,"ScrollView_SkillTree").x-float(summary.width))
+	_graph_view=_node_size(out,"ScrollView_SkillTree").x
+	_graph_min=minf(0.0,_graph_view-float(summary.width))
 	_graph_x=clampf(_graph_x,_graph_min,0.0)
 	graph.position.x=_graph_x
-	return {"ok":true,"selected":selected,"slots":summary.slots,"clips":summary.clips,"lines":summary.lines,
-		"width":summary.width,"effects":effects,"info":info}
+	var mounted: Dictionary=_mount_graph_window()
+	if not mounted.get("ok",false):return mounted
+	return {"ok":true,"selected":selected,"slots":summary.slots,"clips":int(_graph_plan.get("clips",0)),"lines":summary.lines,
+		"width":summary.width,"effects":effects,"info":info,"mounted_slots":int(mounted.mounted)}
 
 func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative: String) -> Dictionary:
+	# Plan every line and slot; _mount_graph_window() builds the ones near the
+	# view (a star graph mounted ~3,000 nodes at once, most of them off-screen).
 	var centres: Dictionary={}
 	var width: float=0.0
 	for node: Dictionary in rows:
 		centres[str(node.id)]=cell_centre(_layout,int(node.get("ui_x",1)),int(node.get("ui_y",1)))
 		width=maxf(width,(centres[str(node.id)] as Vector2).x+float(_layout.column_pitch)*0.5)
-	var lines: int=0
+	var plan_lines: Array=[]
 	for node: Dictionary in rows:
 		for prerequisite: Variant in node.get("prerequisites",[]):
 			if not centres.has(str(prerequisite)):continue
 			var both: bool=opened.has(str(node.id)) and opened.has(str(prerequisite))
-			var built: Dictionary=_line(centres[str(prerequisite)],centres[str(node.id)],both)
-			if not built.get("ok",false):return built
-			graph.add_child(built.scene)
-			lines+=1
-	var slots: int=0
-	var clips: int=0
+			plan_lines.append({"from":centres[str(prerequisite)],"to":centres[str(node.id)],"opened":both})
+	var plan_slots: Array=[]
 	for node: Dictionary in rows:
 		var id: String=str(node.id)
-		var skill: bool=str(node.get("kind",""))!="stat"
-		var open_now: bool=opened.has(id)
+		plan_slots.append({"id":id,"skill":str(node.get("kind",""))!="stat","at":centres[id],
+			"clip":"Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if opened.has(id) else "Fx_Slot_Off")})
+	var line_layer:=Node2D.new()
+	line_layer.name="Lines"
+	graph.add_child(line_layer)
+	var slot_layer:=Node2D.new()
+	slot_layer.name="Slots"
+	graph.add_child(slot_layer)
+	_graph_plan={"lines":plan_lines,"slots":plan_slots,"line_layer":line_layer,"slot_layer":slot_layer,"mounted_lines":{},"mounted_slots":{},"clips":0}
+	return {"ok":true,"slots":plan_slots.size(),"clips":0,"lines":plan_lines.size(),"width":width}
+
+## Builds the planned lines and slots whose x span meets the visible part of
+## the graph plus two columns, once each. Lines stay under slots (two layers).
+func _mount_graph_window() -> Dictionary:
+	if _graph_plan.is_empty() or not is_instance_valid(_graph):return {"ok":true,"mounted":0}
+	var pitch: float=float(_layout.get("column_pitch",100.0))
+	var low: float=-_graph_x-pitch*2.0
+	var high: float=-_graph_x+_graph_view+pitch*2.0
+	var lines_done: Dictionary=_graph_plan.mounted_lines
+	for index: int in range((_graph_plan.lines as Array).size()):
+		if lines_done.has(index):continue
+		var line: Dictionary=_graph_plan.lines[index]
+		if minf(line.from.x,line.to.x)>high or maxf(line.from.x,line.to.x)<low:continue
+		var built: Dictionary=_line(line.from,line.to,line.opened)
+		if not built.get("ok",false):return built
+		(_graph_plan.line_layer as Node2D).add_child(built.scene)
+		lines_done[index]=true
+	var slots_done: Dictionary=_graph_plan.mounted_slots
+	for plan: Dictionary in _graph_plan.slots:
+		var id: String=plan.id
+		if slots_done.has(id) or plan.at.x<low or plan.at.x>high:continue
 		var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true}}
-		var button_name: String="Btn_Icon_Skill" if skill else "Btn_Icon_Bonus"
+		var button_name: String="Btn_Icon_Skill" if plan.skill else "Btn_Icon_Bonus"
 		spec[button_name]={"activate":Callable(self,"_slot_pressed").bind(id)}
 		var slot_nodes: Dictionary={}
-		var built: Dictionary=_scene_of(ICON_SKILL if skill else ICON_BONUS,spec,slot_nodes)
+		var built: Dictionary=_scene_of(ICON_SKILL if plan.skill else ICON_BONUS,spec,slot_nodes)
 		if not built.get("ok",false):return built
 		var located_button: Dictionary=_locate(built.scene,slot_nodes,button_name)
 		if located_button.get("ok",false):
@@ -186,15 +219,13 @@ func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative:
 			if is_instance_valid(button_node) and button_node.has_meta("source_button"):
 				var button: Object=button_node.get_meta("source_button")
 				if is_instance_valid(button):button.set_meta(Router.DRAG_META,Callable(self,"_graph_input"))
-		var at: Vector2=centres[id]
-		built.scene.position=Vector2(at.x,-at.y)
-		graph.add_child(built.scene)
+		built.scene.position=Vector2(plan.at.x,-plan.at.y)
+		(_graph_plan.slot_layer as Node2D).add_child(built.scene)
 		# The slot's own clips: Fx_Represent (분류 발동 스킬), Fx_Loop_Yellow
 		# (opened) or Fx_Slot_Off (closed).
-		var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else "Fx_Slot_Off")
-		if built.scene.play(clip,clip!="Fx_Slot_Off").get("ok",false):clips+=1
-		slots+=1
-	return {"ok":true,"slots":slots,"clips":clips,"lines":lines,"width":width}
+		if built.scene.play(plan.clip,plan.clip!="Fx_Slot_Off").get("ok",false):_graph_plan.clips=int(_graph_plan.clips)+1
+		slots_done[id]=true
+	return {"ok":true,"mounted":slots_done.size()}
 
 ## The row members of the effect list and the popup (absent in older packs).
 func _rows_available() -> bool:
@@ -304,6 +335,7 @@ func _graph_input(event: InputEvent) -> void:
 	_moved+=absf(delta)
 	_graph_x=clampf(_graph_x+delta,_graph_min,0.0)
 	_graph.position.x=_graph_x
+	_mount_graph_window()
 
 ## --- Actions ------------------------------------------------------------------
 
