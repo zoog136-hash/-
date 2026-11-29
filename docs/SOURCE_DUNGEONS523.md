@@ -159,6 +159,29 @@ Normal/hard counts remain separate; static Stage.IsOpen is not used as player
 progression. Earlier-cycle clears qualify immediate completion only with the
 same clock contract and a verified host's exact eligible reward-ID list.
 
+### Tower clear recovery and re-entry
+
+Comparison rows #936 (constants), #937 (goals), #939 (normal rewards) and
+#940 (stages). The pinned 523 `TrialTowerConstant` rows #64 and #74 declare
+`ClearCharacterRestorationHP` 100,000 and `ClearCharacterRestorationMP` 50,000
+in both columns. The confirmed final-goal transaction caps both amounts
+at the character's effective limits and commits them with the clear. The
+original [Tower update](https://lineagem.plaync.com/board/update/view?articleId=69542838c6ec0a0468c8efba)
+also describes HP/MP recovery at stage clear.
+
+The ordered eligible reward IDs survive JSON serialization as whole numbers.
+On reload the ledger still checks each ID against the exact stage and rejects
+fractional, mistyped or substituted IDs. A failed save keeps the last goal
+event pending and the previous HP/MP. Payment, claim, instant completion and
+failure keep their existing flows. The current-region Tower host still uses
+its existing offline progression and field.
+
+The pinned Main test drove authored UI46 into normal floor 1 on the playable
+Giran S32/TI2 field. At 42 goals, HP/MP remained 1,792/350 on the prior code.
+The patched successful retry saved 1,832/375 and all 33 checks passed, including
+the rejected write and reward claim after reload. The final goal was an actual
+monster death using a controlled actor, preceded by 41 test goal events.
+
 For original-instance mode, only a current field's compiled
 `dungeon523_context(stage_id)` method can supply the host. Existing source84/PC
 fields expose no such method. No debug switch,
