@@ -29,6 +29,12 @@ static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: 
 		status = "source_hit_action_absent_movement_pose_used"
 	return [actions, loops, status]
 
+## Bank actions a cook job requires for an NPC body: exactly the core roles
+## select()/cook_selection() use (core_roles_for), so the cook tool never
+## filters out a sprite the game can draw.
+static func cook_core_actions(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
+	return core_roles_for(sprite_id, manifest_path, manifest_sha)[0].values()
+
 static func source_only_request(record: Dictionary) -> bool:
 	# This explicit Sprite request flag is a caller contract, not a saved ABI or
 	# an invented field in the source tables. Current definition provenance also
