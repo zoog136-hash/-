@@ -12,6 +12,7 @@ const IDLE_POOL_AGE_MS: int = 30000
 const SOURCE_M_PORT = preload("res://scripts/monsters/base508_monster_spawn_port.gd")
 const SOURCE_M_ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const AI_POLICY = preload("res://scripts/monsters/monster_ai_policy.gd")
+const SPAWN_POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 var world: Node
 var field: PlayableField
 var slots: Array[Dictionary] = []
@@ -186,7 +187,10 @@ func _spawn_slot(slot: Dictionary) -> void:
 		FRAME_HITCH.count("spawn.rate_capped")
 		return
 	var started: int = FRAME_HITCH.now()
+	# One spawn reads the 523 definition selection once (patch523_spawn_policy).
+	SPAWN_POLICY.begin_settings_scope()
 	_spawn_slot_measured(slot)
+	SPAWN_POLICY.end_settings_scope()
 	FRAME_HITCH.detail("spawn.total", started)
 
 func _spawn_slot_measured(slot: Dictionary) -> void:
