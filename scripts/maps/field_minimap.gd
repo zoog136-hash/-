@@ -222,7 +222,8 @@ func _draw_markers(canvas: CanvasItem) -> void:
 	var camera_center: Vector2 = camera.get_screen_center_position()
 	var top: Vector2 = _point(camera_center-extent*.5)
 	var bottom: Vector2 = _point(camera_center+extent*.5)
-	canvas.draw_rect(Rect2(top,bottom-top).intersection(area),Color(1,1,1,.18),false,1)
+	# The map projection can flip an axis (bottom above top): a positive rect.
+	canvas.draw_rect(Rect2(top,bottom-top).abs().intersection(area.abs()),Color(1,1,1,.18),false,1)
 	var p: Vector2 = _point(player_position)
 	var direction: Vector2 = [Vector2.DOWN,Vector2.UP,Vector2.LEFT,Vector2.RIGHT][world.player.facing]
 	var side := Vector2(-direction.y,direction.x)

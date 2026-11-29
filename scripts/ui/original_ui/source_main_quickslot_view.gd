@@ -155,7 +155,8 @@ func _stage(parent: Node) -> Dictionary:
 			var button: Variant=(button_node.get_meta("source_button") if button_node.has_meta("source_button") else null) if is_instance_valid(button_node) else null
 			var control: Variant=button.get("_input_area") if is_instance_valid(button) else null
 			if not control is Control:return _reject(next,_fail("source_quickslot_original_slot_control_unavailable"))
-			if row.entry.get("kind")=="item":control.tooltip_text=str(row.entry.get("id",""))
+			# The item's name, not its bag key (" · 원본#N", "@@@uid").
+			if row.entry.get("kind")=="item":control.tooltip_text=preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(row.entry.get("id","")))
 			var raw: Dictionary=raw_slots[row.absolute_index] if raw_slots is Array and int(row.absolute_index)<raw_slots.size() and raw_slots[row.absolute_index] is Dictionary else row.entry
 			hits[int(row.visible_index)]={"from":"quick","slot":row.absolute_index,"visible":row.visible_index,"entry":raw.duplicate(true),"shown_entry":row.entry.duplicate(true),"texture":texture,"control":control,"source_native":true,"native_slot_scene":slot.player}
 	# Mount both groups together. Unavailable item icons leave active slots blank.

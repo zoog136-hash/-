@@ -378,7 +378,7 @@ func _render() -> void:
 		lines.append("\n[b]"+slot_title+"[/b]")
 		for option: String in slot.labels:lines.append("• "+UI.safe(option))
 	_options.text = "\n".join(lines)
-	_policy.text = str(snapshot.get("policy_note", "경험치·비용·실패 환급은 TWILIGHT 설정값입니다."))
+	_policy.text = preload("res://scripts/ui/release_text.gd").body(str(snapshot.get("policy_note", "경험치·비용·실패 환급은 TWILIGHT 설정값입니다.")))
 	_render_collections()
 	_empty_materials.visible = _material_rows.is_empty()
 	_attempt_summary.text = "성공 확률 %s%% · 시도 비용 %s 아데나 · 보유 %s" % [_percent(float(snapshot.get("success_chance_pct", 0.0))), _number(int(snapshot.get("attempt_cost", 0))), _number(int(snapshot.get("gold", 0)))]
@@ -509,7 +509,8 @@ func _open_review(action: String) -> void:
 		lines.append("보유 아데나: %s" % _number(int(snapshot.get("gold", 0))))
 		lines.append("\n각성에 실패해도 시도 비용은 소모됩니다.\n실패 시 경험치 %s / %s가 유지됩니다.\n이미 주입한 재료는 다시 소모하지 않습니다." % [_xp(int(snapshot.get("failure_refund_experience", 0))), _xp(_required_experience())])
 
-		lines.append("\n" + UI.safe(str(snapshot.get("policy_note", "경험치·비용·실패 환급은 TWILIGHT 설정값입니다."))))
+		var policy: String = preload("res://scripts/ui/release_text.gd").body(str(snapshot.get("policy_note", "경험치·비용·실패 환급은 TWILIGHT 설정값입니다.")))
+		if not policy.is_empty(): lines.append("\n" + UI.safe(policy))
 		_review_confirm.text = "아데나 소모 · 각성 시도"
 	_review_text.text = "\n".join(lines)
 	_review_confirm.disabled = false

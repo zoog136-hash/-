@@ -602,10 +602,10 @@ func select_local() -> void:
 	learn_button.disabled = not catalog.reason(selected).is_empty()
 	learn_button.tooltip_text = catalog.reason(selected)
 	book_button.disabled = not catalog.reason(selected,true).is_empty() or int(hud.get_parent().gold)<int(selected.book_cost)
-	book_button.tooltip_text = "TWILIGHT 스킬북 %d 아데나" % int(selected.book_cost)
+	book_button.tooltip_text = "스킬북 %d 아데나" % int(selected.book_cost)
 	reagent_button.visible = not selected.get("items",{}).is_empty() or not selected.get("proc_items",{}).is_empty()
 	reagent_button.disabled = not catalog.permitted(selected)
-	reagent_button.tooltip_text = "TWILIGHT 재료 가격 · 명예 코인 100 / 정령옥 200 / 흑요석 500 아데나 (필요 수량 구입)"
+	reagent_button.tooltip_text = "재료 가격 · 명예 코인 100 / 정령옥 200 / 흑요석 500 아데나 (필요 수량 구입)"
 	use_button.disabled = not service.ready(selected)
 	use_button.text = "패시브 · 자동 발동" if passive else ("OFF · 범위 해제" if service.local_runtime.is_on(selected) else "ON · 활성화") if selected.mode=="local_toggle" else "스킬 사용"
 	quick_button.disabled = passive or not owned

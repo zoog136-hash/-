@@ -101,6 +101,8 @@ static func readout(record: Dictionary,skill: Dictionary) -> Array:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
 	var description: String=str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n")
+	# Release and playtest builds: no "(TWILIGHT 설정)" / "추정" provenance.
+	description=preload("res://scripts/ui/release_text.gd").body(description)
 	for paragraph: String in description.split("\n",false):
 		while not paragraph.is_empty() and rows.size()<MAX_ROWS:
 			var width: int=mini(15,paragraph.length())

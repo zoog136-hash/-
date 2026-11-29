@@ -515,7 +515,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if price<=0:return fail("현재 게임의 재료 상점 가격을 확인할 수 없습니다")
 			gold_cost=10*price
 			if world.gold<gold_cost:return fail("아데나 부족 · 필요 %d" % gold_cost)
-			text="명예 코인 10개 · %d 아데나 (TWILIGHT 재료 상점 가격)" % gold_cost
+			text="명예 코인 10개 · %d 아데나 (재료 상점 가격)" % gold_cost
 		"guardian_debug_gems":
 			if not preload("res://scripts/boot/build_flags.gd").playtest():return fail("개발 빌드 전용 검증 재화")
 			text=("검증용 다이아 %d 추가 · 개발 편의 기능" if preload("res://scripts/boot/build_flags.gd").developer_ui() else "수호성 다이아 %d 추가") % int(guardian_local_rules.development.gem_grant)

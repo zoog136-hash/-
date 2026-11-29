@@ -889,6 +889,11 @@ func _refresh_detail(item_name: String) -> void:
 		detail_action.tooltip_text="선택한 실제 보상 한 개의 검증된 +0 능력·경험치를 연결합니다. 미지원 효과는 보존합니다."
 		quick_button.disabled=true
 	else:detail_action.tooltip_text=""
+	# Release and playtest builds: no provenance wording (TWILIGHT 설정, 원본
+	# 주기 미확인) in the item detail (2026-11-29).
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui():
+		detail_text.text = preload("res://scripts/ui/release_text.gd").body(detail_text.text)
+		detail_action.tooltip_text = preload("res://scripts/ui/release_text.gd").body(detail_action.tooltip_text)
 
 func _activate_selected() -> void:
 	if selected_item == "":
