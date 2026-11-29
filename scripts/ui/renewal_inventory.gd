@@ -404,7 +404,7 @@ func open_item_info(reference: String) -> bool:
 		if not physical.is_empty() and information.get("source_m_native_item",false) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("item_book") and not SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",item_id).is_empty():
 			var access: String="registration" if not restricted and not world._is_instance_equipped(uid) and held_record.get("source_m_native_item",false) else "collection"
 			actions[access]=Callable(self,"_tooltip_registration").bind(reference,item_id,uid)
-	if BOX_PROBABILITY.is_bag(information) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("box_probability"):
+	if BOX_PROBABILITY.has_probability(information) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("box_probability"):
 		var host: Node=controller.get_parent()
 		if BOX_PROBABILITY.disclosed(information,int(host.BASE508.source_class_id(str(host.job_class)))):
 			actions["probability"]=Callable(self,"_tooltip_probability").bind(reference,_item_class_id(information))
@@ -1251,7 +1251,7 @@ func _refresh_detail(item_reference: String) -> void:
 		acquisition_button.visible = _item_class_id(information) > 0 and ACQUISITION523.available()
 	if probability_button != null:
 		var world: Node=controller.get_parent() if is_instance_valid(controller) else null
-		probability_button.visible = is_instance_valid(world) and BOX_PROBABILITY.is_bag(information) and BOX_PROBABILITY.available_for(information,int(world.BASE508.source_class_id(str(world.job_class))))
+		probability_button.visible = is_instance_valid(world) and BOX_PROBABILITY.has_probability(information) and BOX_PROBABILITY.available_for(information,int(world.BASE508.source_class_id(str(world.job_class))))
 	if lock_button != null:
 		lock_button.text = "잠금 해제" if bool(character_state.get("item_locks",{}).get(item_reference,false)) else "잠금"
 	if controller!=null and not _is_item_equipped(item_reference):

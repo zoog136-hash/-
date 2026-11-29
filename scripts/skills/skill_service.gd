@@ -1336,6 +1336,8 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target)
 	match str(child.get("effect","")):
 		"damage":
+			# A self-cast child chain (approx_self_child) has no target to hit.
+			if not is_instance_valid(target) or target.dead: return
 			var power: int = int(child.get("base",0))
 			for _die: int in int(child.get("number",0)): power += world.rng.randi_range(1, maxi(1,int(child.get("sides",1))))
 			deal_damage({"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}, target)
@@ -1350,7 +1352,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 					if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())
 				return
-			if world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
+			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())

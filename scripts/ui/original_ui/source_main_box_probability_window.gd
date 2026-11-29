@@ -6,6 +6,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## existing item use. Probability is the original raw value over the bag's
 ## source denominator (10,000,000), else over the class total; IsGiven rows
 ## show 확정. Nothing here opens the bag.
+## An original skill card draw ticket/pack lists its per-draw pool (the
+## original weights, with the extra cards of skill_card_extra523.gd).
 ## Mixed bags use the original Nd_Type02 fixed/random tabs. Other bags keep
 ## the single list. Both use the probabilities of the complete source pool.
 const NATIVE_FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
@@ -14,6 +16,8 @@ const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scene
 const ItemUse=preload("res://scripts/loot/patch523_item_use.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
+const CASH=preload("res://scripts/shop/source523_cash_packages.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const ROOT="UI/FloatingUi/Probability_All.csb"
 const ROW="UI/FloatingUi/Probability_List_Item.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
@@ -41,8 +45,36 @@ static func is_bag(record: Dictionary) -> bool:
 	var spec: Variant=NATIVE_FIELDS.field_view(record,"source_use_spec",{})
 	return spec is Dictionary and str(spec.get("kind","")) in BAG_KINDS and not (spec.get("rewards",[]) as Array).is_empty()
 
+## An original skill card draw ticket/pack (LinMarketProduct whose market
+## draws are deck-41 GotCha pools): its per-draw pool, with the extra cards of
+## skill_card_extra523.gd at their redistributed weights.
+static func is_skill_draw(record: Dictionary) -> bool:
+	if record.get("source_m_native_item")!=true or NATIVE_FIELDS.field(record,"source_category_name")!="LinMarketProduct":return false
+	var spec: Dictionary=CASH.definition(int(record.get("source_item_class_id",0)))
+	return spec.get("kind")=="gotcha" and not (spec.get("entries",[]) as Array).is_empty() and (spec.entries as Array).all(func(entry: Dictionary) -> bool:return int(entry.get("spell_card_id",0))>0)
+
+## A bag or a skill card draw: the entry points that may show this window.
+static func has_probability(record: Dictionary) -> bool:
+	return is_bag(record) or is_skill_draw(record)
+
+static func _draw_rows(record: Dictionary, class_id: int) -> Array:
+	var spec: Dictionary=CASH.definition(int(record.get("source_item_class_id",0)))
+	var found: Array=[]
+	for draw: Dictionary in spec.get("draws",[]):
+		for entry: Dictionary in draw.entries:
+			if not CASH.skill_draw_allows_class(SOURCE.row("BuffCard",int(entry.spell_card_id)),class_id):return []
+			var item: Dictionary=DROPS.cached_definition(str(int(entry.item_class_id))).get("native_record",{})
+			if item.is_empty():item=DROPS.definition_id(str(int(entry.item_class_id))).get("native_record",{})
+			found.append({"item_class_id":int(entry.item_class_id),"amount":1,"given":false,
+				"name":str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?"))),
+				"percent":100.0*float(entry.probability)/float(draw.total) if int(draw.total)>0 else -2.0})
+	return found
+
 ## ItemClass.IsShowProbability controls the original tooltip's entry point.
 static func disclosed(record: Dictionary, class_id: int) -> bool:
+	if is_skill_draw(record):
+		var source_row: Dictionary=IDENTITY.row(int(record.get("source_item_class_id",0)))
+		return source_row.get("TestItem")==false and source_row.get("IsShowProbability")==true and not _draw_rows(record,class_id).is_empty()
 	if not is_bag(record):return false
 	var source: Dictionary=IDENTITY.row(int(record.get("source_item_class_id",0)))
 	if source.get("TestItem")!=false or source.get("IsShowProbability")!=true:return false
@@ -61,6 +93,7 @@ static func available_for(record: Dictionary, class_id: int) -> bool:
 ## The bag's rows for class `class_id`: [{item_class_id, name, amount,
 ## percent (-1 for 확정), given}].
 static func bag_rows(record: Dictionary, class_id: int) -> Array:
+	if is_skill_draw(record):return _draw_rows(record,class_id)
 	var spec: Dictionary=NATIVE_FIELDS.field_view(record,"source_use_spec",{})
 	var denominator: int=int(spec.get("source_probability_denominator",0))
 	if denominator<=0:denominator=int(spec.get("class_probability_totals",{}).get(str(class_id),0))
