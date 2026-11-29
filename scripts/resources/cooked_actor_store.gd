@@ -307,6 +307,11 @@ static func _install_page_texture(actor: CookedActor, page: int, made: Texture2D
 	_pages[key] = [actor, page, bytes]
 	_page_bytes += bytes
 	_count("page_loaded")
+	trim_to_budget()
+
+## Releases the oldest loaded pages until the page bytes fit budget_bytes
+## (the newest page stays, as before). Actors on screen keep their textures.
+static func trim_to_budget() -> void:
 	while _page_bytes > budget_bytes and _pages.size() > 1:
 		_demote_page(_pages.keys()[0])
 		_count("page_evicted")
