@@ -22,7 +22,32 @@ func fixtures() -> Dictionary:
 		rows.append({"ID":values[0], "NpcClassID":100, "ItemClassID":values[1], "Bless":values[2], "RequiredQuestID":values[3], "source_row_1based":values[0]})
 	return {"document":{"npcs":{"100":{"sprite_id":70,"source_name":"fixture-npc","attackable":true,"test_npc":false,"show_drop_info":true,"display_name":"fixture"}}, "drops":{"100":rows}, "bindings":{"1":gear,"2":potion,"3":material}, "bless_codes":{"1":"normal","2":"blessed","3":"cursed"}}, "catalog":{"by_name":{gear.name:gear,potion.name:potion,material.name:material}}, "identity":{"kind":DROPS.KIND,"source_npc_id":100,"source_sprite_id":70,"source_name":"fixture-npc"}}
 
+func source_condition_checks() -> void:
+	var first := {"excluded": true}
+	var missing := {"reason": "source_row_missing_or_ambiguous", "id": 16}
+	var unresolved := {"blockers": [null, "source_spell_unavailable", "already_active"], "unresolved": [missing]}
+	var item := {"ID": 195371}
+	var broken := {"item_class": item, "graph": [first, "literal", {7: unresolved}], "ok": false}
+	var admission: Dictionary = DROPS._current_host_condition_admission(broken)
+	check(admission == {"reason": "missing_source_reference", "item_data_ok": false, "evidence": [
+		{"path": "item_data.graph[2].7", "blocker": "source_spell_unavailable"},
+		{"path": "item_data.graph[2].7", "reference": missing},
+		{"table": "ItemClass", "field": "ServiceRegionCode", "row": item, "reason": "source_field_missing_or_invalid"},
+	]}, "missing source references retain their exact order and take precedence over exclusions")
+	var second := {"excluded": true, "row": 2}
+	var expiry := {"type": {"Name": "DeleteTime"}}
+	var valid := {"item_class": {"ServiceRegionCode": ""}, "graph": [first, [second]], "bonuses": [expiry], "ok": true}
+	admission = DROPS._current_host_condition_admission(valid)
+	check(admission == {"reason": "unsupported_source_item_condition", "item_data_ok": true, "evidence": [
+		{"path": "item_data.graph[0]", "reason": "source_child_declared_exclusion", "reference": first},
+		{"path": "item_data.graph[1][0]", "reason": "source_child_declared_exclusion", "reference": second},
+		{"table": "ItemBonus", "reference": expiry, "reason": "source_item_lifetime_not_represented_by_exact_host_DTO"},
+	]}, "child exclusions and lifetime policy retain their exact paths and order")
+	check(DROPS._current_host_condition_admission({"item_class": {"ServiceRegionCode": ""}, "graph": [null, 0, {"ok": true}]}).is_empty(),
+		"valid source item conditions remain admitted")
+
 func unit_checks() -> void:
+	source_condition_checks()
 	var f: Dictionary = fixtures()
 	var groups: Dictionary = DROPS.resolve(f.document, f.identity, f.catalog)
 	check(groups.size() == 3 and groups["1"].variants.size() == 2, "fixture distinct bless variants preserved; quest blocked")
