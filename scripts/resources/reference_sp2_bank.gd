@@ -402,16 +402,12 @@ func _member(member: String) -> Dictionary:
 					_verified_members.erase(file_path)
 					return fail(str(_last_member_problem))
 			var reservation: int = ASSETS.reserve("parsed", asset_key, bytes.size())
-			# Parsed once per device for these verified bytes (sp2_parse_cache.gd).
-			var fresh: Dictionary = PARSE_CACHE.parse(bytes, str(spec.sha256) if supplied_sha else "")
+			# The device cache keeps the same compact payload as the shared
+			# asset store, keyed by these verified bytes and both compiler scripts.
+			var fresh: Dictionary = PARSE_CACHE.parse_compact(bytes, str(spec.sha256) if supplied_sha else "")
 			if not fresh.ok:
 				ASSETS.cancel(reservation)
 				return fresh
-			# Shared in packed form (~8x smaller than the decoder's Dictionaries;
-			# same pixels via PIXEL_RENDERER, see sp2_compact_parse.gd).
-			var compact_started: int = FRAME_HITCH.now()
-			fresh = COMPACT.from_parse(fresh)
-			FRAME_HITCH.detail("sp2.compact", compact_started)
 			parsed_cost = _parsed_payload_bytes(fresh)
 			parsed = ASSETS.complete(reservation, fresh, parsed_cost, _asset_owner)
 			# A completed reservation can reuse an already published payload.
