@@ -492,47 +492,54 @@ static func _current_source_document(value: Dictionary) -> Dictionary:
 	while _current_documents.size() > DOCUMENT_CACHE_LIMIT: _current_documents.erase(_current_documents.keys()[0])
 	return document
 
-static func _current_missing_reference_evidence(value: Variant, evidence: Array, path: String = "item_data") -> void:
-	# These are diagnostics emitted by the existing raw readers, not inferred
-	# item names or unsupported-effect/dummy classifications.
+static func _item_evidence_path(segments: Array) -> String:
+	var path: String = "item_data"
+	for segment: Variant in segments:
+		path += "[%d]" % segment if segment is int else "." + str(segment)
+	return path
+
+static func _collect_item_reference_evidence(value: Variant, segments: Array, missing: Array, exclusions: Array) -> void:
+	# Collect both kinds in source traversal order. Only form a path for an
+	# actual diagnostic; most visited nodes have no blockers or exclusions.
 	if value is Dictionary:
-		var blockers: Variant = value.get("blockers",[])
+		var path: String = ""
+		var blockers: Variant = value.get("blockers")
 		if blockers is Array:
 			for blocker: Variant in blockers:
 				if not blocker is String: continue
 				if blocker.begins_with("missing_source_reference:") or blocker.begins_with("ambiguous_source_reference:") or blocker.begins_with("invalid_source_reference:") or blocker in ["source_item_unavailable","source_bonus_unavailable","source_spell_unavailable","source_buff_unavailable","source_test_declaration_missing"]:
-					evidence.append({"path":path,"blocker":blocker})
-		var unresolved: Variant = value.get("unresolved",[])
+					if path.is_empty(): path = _item_evidence_path(segments)
+					missing.append({"path":path,"blocker":blocker})
+		var unresolved: Variant = value.get("unresolved")
 		if unresolved is Array:
 			for entry: Variant in unresolved:
 				if entry is Dictionary and entry.get("reason") in ["source_row_missing_or_ambiguous","source_reference_is_not_an_integer"]:
-					evidence.append({"path":path,"reference":entry})
+					if path.is_empty(): path = _item_evidence_path(segments)
+					missing.append({"path":path,"reference":entry})
+		if missing.is_empty() and value.get("excluded") == true:
+			exclusions.append({"path":_item_evidence_path(segments),"reason":"source_child_declared_exclusion","reference":value})
 		for key: Variant in value:
-			if value[key] is Dictionary or value[key] is Array:
-				_current_missing_reference_evidence(value[key],evidence,path+"."+str(key))
+			var child: Variant = value[key]
+			if not (child is Dictionary or child is Array): continue
+			segments.append(str(key))
+			_collect_item_reference_evidence(child,segments,missing,exclusions)
+			segments.pop_back()
 	elif value is Array:
-		for index: int in range(value.size()):
-			_current_missing_reference_evidence(value[index],evidence,path+"["+str(index)+"]")
-
-static func _current_declared_child_evidence(value: Variant, evidence: Array, path: String = "item_data") -> void:
-	if value is Dictionary:
-		if value.get("excluded") == true:
-			evidence.append({"path":path,"reason":"source_child_declared_exclusion","reference":value})
-		for key: Variant in value:
-			if value[key] is Dictionary or value[key] is Array:
-				_current_declared_child_evidence(value[key],evidence,path+"."+str(key))
-	elif value is Array:
-		for index: int in range(value.size()):
-			_current_declared_child_evidence(value[index],evidence,path+"["+str(index)+"]")
+		for index: int in value.size():
+			var child: Variant = value[index]
+			if not (child is Dictionary or child is Array): continue
+			segments.append(index)
+			_collect_item_reference_evidence(child,segments,missing,exclusions)
+			segments.pop_back()
 
 static func _current_host_condition_admission(detail: Dictionary) -> Dictionary:
+	var missing: Array = []
 	var evidence: Array = []
-	_current_missing_reference_evidence(detail,evidence)
+	_collect_item_reference_evidence(detail,[],missing,evidence)
 	var source: Dictionary = detail.get("item_class",{})
 	if not source.has("ServiceRegionCode") or not source.ServiceRegionCode is String:
-		evidence.append({"table":"ItemClass","field":"ServiceRegionCode","row":source,"reason":"source_field_missing_or_invalid"})
-	if not evidence.is_empty(): return {"reason":"missing_source_reference","evidence":evidence,"item_data_ok":detail.get("ok",false)}
-	_current_declared_child_evidence(detail,evidence)
+		missing.append({"table":"ItemClass","field":"ServiceRegionCode","row":source,"reason":"source_field_missing_or_invalid"})
+	if not missing.is_empty(): return {"reason":"missing_source_reference","evidence":missing,"item_data_ok":detail.get("ok",false)}
 	if not str(source.ServiceRegionCode).is_empty():
 		evidence.append({"table":"ItemClass","field":"ServiceRegionCode","value":source.ServiceRegionCode,"row":source,
 			"reason":"source_service_region_context_not_represented_by_exact_host_DTO"})
