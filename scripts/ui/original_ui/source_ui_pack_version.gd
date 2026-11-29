@@ -7,11 +7,12 @@ extends RefCounted
 ## when it has every scene the expected add-on added; otherwise it is old.
 ## An old pack never blocks the game: the windows it lacks keep their
 ## TWILIGHT fallback; the player is told once to reinstall.
-const EXPECTED_NAME: String="ui46"
-const EXPECTED_SHA256: String="91e2c03b21d2f5da3f285b6cf1377af4d8c83bd4c8b0675312bc5c15f0f3b71a"
+const EXPECTED_NAME: String="ui47"
+const EXPECTED_SHA256: String="b03daec1db8ed2fd722d7b7afe6e1452b4c6c4589f0ca5f76ffa77b5d9223b0a"
 ## Every published build by SHA: an installed one is never "확인되지 않은 팩",
 ## and only an unknown SHA makes installed() read the whole manifest (66 MB).
 const KNOWN: Dictionary={
+	"b03daec1db8ed2fd722d7b7afe6e1452b4c6c4589f0ca5f76ffa77b5d9223b0a":"ui47",
 	"91e2c03b21d2f5da3f285b6cf1377af4d8c83bd4c8b0675312bc5c15f0f3b71a":"ui46",
 	"47e593f4fa682dc4a8e839fd0af181687926e757ce57d1e09dddd190cd44c407":"ui45",
 	"5263d92594e8f44248ad799d6b56ba7816fc5f30bdc4ead0bafaf0bf2dd0b94c":"ui44",
@@ -29,11 +30,13 @@ const KNOWN: Dictionary={
 	"e1e8295c1105e786706b7ce4ef6fa97ca253be985d5b73882e48c8f2428beb88":"ui32",
 	"d587efcb87cd7bcfa1b6a2bdd5fa31619595d4c7d450e5fc9d1c165d04417e10":"ui31",
 }
-## Scenes ui46 added over ui45: the original 강화 결과 screen (Enchant_Result
-## with its two effects and the skill stat line it lists), the two-touch
-## enchant result. ui45 had added the 스킬 각성 결과창, the common message box
-## and 스킬 합성 복구 over ui44.
-const EXPECTED_SCENES: Array[String]=["UI/FloatingUi/Enchant_Result.csb","UI/Effect/Effect_Source/Fx_Enchant_Result.csb","UI/Effect/Effect_Source/Fx_Enchant_Result_Loop.csb","UI/FloatingUi/Enchant_Text_Set_Skill.csb"]
+## Scenes ui47 adds over ui46 that the code now opens: the original stat
+## investment row (Elixir_List_Stat, source_main_stat_window), the 질서의 연금
+## result preview (Refine_Popup_Result, Refine_Slot_Result,
+## Refine_List_Result_Target, Common_Slot_Grade), the 인형 탐험 log row, the
+## 기억 장소 menu tile and the skill tooltip. ui46 had added the original
+## 강화 결과 screen (Enchant_Result and its effects) over ui45.
+const EXPECTED_SCENES: Array[String]=["UI/Elixir/Elixir_List_Stat.csb","UI/Refine/Refine_Popup_Result.csb","UI/Refine/Refine_Slot_Result.csb","UI/Refine/Refine_List_Result_Target.csb","UI/CommonUi/Common_Slot_Grade.csb","UI/Change/Change_List_Explore_Log.csb","UI/CsbFile/MainMenu/MainMenu_Memory.csb","UI/ToolTip/ToolTip_HudType_Skill.csb"]
 const WARNING: String="UI 리소스 팩이 오래됐습니다. twilight523-addon-ui.zip(최신)을 다시 설치하세요"
 static var _warned: bool=false
 
