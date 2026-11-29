@@ -17,6 +17,7 @@ from build_startup_bakes import HEX, INDEX, MAX_FILES, MAX_INDEX, MAX_PAYLOAD, S
 
 REUSE_SCHEMA = "twilight.current523.startup-bake-reuse.v1"
 IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]{0,179}")
+ITEM_TEMPLATES = frozenset({"native_item_templates"})
 
 
 def read_pinned_bundle(directory):
@@ -56,8 +57,8 @@ def read_pinned_bundle(directory):
     return index_sha, files
 
 
-def read_verified_cache(directory):
-    entries = collect(directory)
+def read_verified_cache(directory, *, only=None):
+    entries = collect(directory, only=only)
     for name, (meta, payload) in entries.items():
         with payload.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -66,14 +67,18 @@ def read_verified_cache(directory):
     return {name: meta for name, (meta, _) in entries.items()}
 
 
-def build(previous, current, previous_source, current_source, engine, *, device_caches=False):
+def build(previous, current, previous_source, current_source, engine, *, device_caches=False, native_item_templates_only=False):
     if not HEX.fullmatch(current_source) or current_source != previous_source:
         raise ValueError("verified original inputs differ between the builds")
     if not engine or "|" not in engine:
         raise ValueError("the compiled game's engine identity is required")
+    if native_item_templates_only and not device_caches:
+        raise ValueError("the item-templates-only scope requires independently built device caches")
     if device_caches:
+        only = ITEM_TEMPLATES if native_item_templates_only else None
         old_index = ""
-        old_files, new_files = read_verified_cache(previous), read_verified_cache(current)
+        old_files = read_verified_cache(previous, only=only)
+        new_files = read_verified_cache(current, only=only)
     else:
         old_index, old_files = read_pinned_bundle(previous)
         _, new_files = read_pinned_bundle(current)
@@ -92,6 +97,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device-caches", action="store_true",
                         help="Read and hash current523_bake directories. Authorize device caches only.")
+    parser.add_argument("--native-item-templates-only", action="store_true",
+                        help="Prove only the native item template from both device caches.")
     parser.add_argument("--previous", type=Path, required=True)
     parser.add_argument("--current", type=Path, required=True)
     parser.add_argument("--previous-source", required=True)
@@ -100,7 +107,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     proof = build(args.previous, args.current, args.previous_source, args.current_source, args.engine,
-                  device_caches=args.device_caches)
+                  device_caches=args.device_caches, native_item_templates_only=args.native_item_templates_only)
     encoded = json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
     if len(encoded) > MAX_INDEX:
         raise ValueError("startup reuse proof exceeds the game limit")
