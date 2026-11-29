@@ -13,11 +13,13 @@ var failures: Array[String]=[]
 class WorldFixture extends Node:
 	var inventory: Dictionary={}
 	var item_instances: Dictionary={}
+	var dormant: Dictionary={}
 	var warehouse := WAREHOUSE.new()
 	var patch523_owner_state_problem: String=""
 	var ground_loot := GROUND.new()
 	var consumable_service := CONSUMABLE.new()
 	func _ground_drops_snapshot() -> Array: return ground_loot.snapshot()
+	func dormant_character_items() -> Dictionary: return dormant
 
 class ReceiptFixture extends STACK.ReceiptDefinitions:
 	var row: Dictionary = {"ID":137.0, "name":"fixture"}
@@ -63,7 +65,21 @@ func run() -> void:
 	var detached: Dictionary=owner.consumable_service.export_state()
 	var old_warehouse: Dictionary=owner.warehouse.snapshot()
 	check(STACK.override_error(owner,{}).is_empty(),"live floor and warehouse save passes")
-	check(STACK.override_error(owner,{"gold":777}).is_empty(),"unrelated staged save keeps native ownership")
+	var live_proof: Array=STACK._last_valid_inputs
+	check(STACK.override_error(owner,{"gold":777,"hp":37}).is_empty(),"unrelated staged save keeps native ownership")
+	check(not live_proof.is_empty() and is_same(STACK._last_valid_inputs,live_proof),"unrelated staged save reuses exact ownership proof")
+	owner.dormant["native:5"]=before[-1].physical_item.data
+	check(not STACK.override_error(owner,{"gold":777}).is_empty(),"new dormant duplicate invalidates unrelated save proof")
+	owner.dormant.clear()
+	check(STACK.override_error(owner,{"gold":777}).is_empty(),"removing dormant duplicate restores unrelated save")
+	owner.consumable_service.source_native_stack_partitions_present=true
+	owner.consumable_service.source_native_stack_partitions=[]
+	check(not STACK.override_error(owner,{"gold":777}).is_empty(),"malformed live partition journal invalidates unrelated save proof")
+	owner.consumable_service.source_native_stack_partitions_present=false
+	owner.consumable_service.source_native_stack_partitions={}
+	var staged_journal: Dictionary=detached.duplicate(true)
+	staged_journal[STACK.AMMO_RNG]={"schema":1,"seed":"1","state":"2"}
+	check(not STACK.override_error(owner,{"consumable_state":staged_journal}).is_empty(),"valid staged journal shape still requires exact ammo transaction")
 	check(STACK.override_error(owner,{"ground_drops":before}).is_empty(),"detached identical candidate keeps all floor rows")
 	check(owner.ground_loot.snapshot()==before and owner.consumable_service.export_state()==detached and owner.warehouse.snapshot()==old_warehouse,"validation never edits live/snapshot rows")
 	detached.elemental_enchants["0"].meta.nested[0]=-1
@@ -102,7 +118,7 @@ func run() -> void:
 	owner.ground_loot.records["native:0"].expires_at=0.0
 	check(STACK.override_error(owner,{}).is_empty() and owner.ground_loot.records.has("native:0"),"expired native floor row remains when its durable owner rejects removal")
 	owner.ground_loot.records["native:1"].physical_item.data.record.meta.nested[0]=999
-	check(not STACK.override_error(owner,{}).is_empty(),"in-place live floor mutation cannot reuse cached proof")
+	check(not STACK.override_error(owner,{"gold":777}).is_empty(),"in-place live floor mutation cannot reuse cached proof on unrelated save")
 	owner.free()
 	STACK.clear_proof_cache()
 	var evidence: Dictionary={}
@@ -142,7 +158,7 @@ func benchmark_size(native: int,legacy: int) -> Dictionary:
 	var owner := WorldFixture.new()
 	seed_fixture(owner,native,legacy)
 	var snapshot: Array=owner.ground_loot.snapshot()
-	var cases: Dictionary={"live":{},"staged_floor":{"ground_drops":snapshot}}
+	var cases: Dictionary={"live":{},"unrelated":{"gold":777,"hp":37},"staged_floor":{"ground_drops":snapshot}}
 	var times: Dictionary={}
 	for kind: String in cases:
 		# Both revisions measure the same real validation entry point.
@@ -181,6 +197,13 @@ func main_write() -> void:
 	check(world._save_game(true,{"inventory":{"fixture":12}})!=OK and FileAccess.get_sha256(path)==original_sha and world.inventory=={"fixture":13},"failed staged write leaves disk and gameplay state alone")
 	world.equipment_collections.test_save_writer=Callable()
 	check(world._save_game(true,{"inventory":{"fixture":13}})==OK and FileAccess.get_file_as_string(path)==original,"unchanged staged write keeps exact bytes")
+	check(world._save_game(true,{"gold":world.gold})==OK and FileAccess.get_file_as_string(path)==original,"unrelated staged write keeps exact bytes")
+	world.tj_coupons.core.state.history.append({})
+	check(world._save_game(true,{"gold":world.gold})==ERR_FILE_CORRUPT and FileAccess.get_sha256(path)==original_sha,"malformed live coupon history still refuses write")
+	world.tj_coupons.core.state.history.clear()
+	var invalid_coupon_state: Dictionary=world.tj_coupons.core.export_state()
+	invalid_coupon_state.history.append({})
+	check(world._save_game(true,{"tj_coupons523":invalid_coupon_state})==ERR_INVALID_DATA and FileAccess.get_sha256(path)==original_sha,"malformed staged coupon history still refuses write")
 	print("NATIVE_STACK_BUDGET_MAIN_SHA ",original_sha)
 	world.queue_free()
 	await process_frame
