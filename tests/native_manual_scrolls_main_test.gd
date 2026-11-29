@@ -8,6 +8,8 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
 const EFFECTS=preload("res://scripts/loot/source523_item_effects.gd")
 const RULES=preload("res://scripts/einasad/einasad523_rules.gd")
+const AUTO = preload("res://scripts/consumable_auto_policy.gd")
+const DURATION_SECONDS := {MANUAL.WEIGHT: 1800, MANUAL.COUNTER_MAGIC: 16, MANUAL.IRON_SKIN: 960, MANUAL.ORACLE: 1800, MANUAL.GROWTH: 1800}
 const DRAGON:=139581
 const EXCLUDED_OLD:=227828
 var checks:int=0
@@ -36,7 +38,20 @@ func run()->void:
 func tap_use(h:Node,ref:String)->void:
 	var bag:Control=h.lineage_inventory_ui
 	var native:bool=h.original_inventory_is_open()
-	var control:Variant=h.original_main_ui_controller._inventory_view._hits.get(ref,{}).get("control") if native else bag.slot_buttons.get(ref)
+	var control: Variant = bag.slot_buttons.get(ref)
+	if native:
+		var view: RefCounted = h.original_main_ui_controller._inventory_view
+		h.original_inventory_scroll_by(4096.0)
+		for attempt: int in range(10):
+			control = view._hits.get(ref, {}).get("control")
+			if is_instance_valid(control):
+				var center: Vector2 = control.get_global_transform_with_canvas() * (control.size * 0.5)
+				if view.hit_at(center).get("reference") == ref: break
+			control = null
+			h.original_inventory_scroll_by(-164.0)
+			await process_frame
+		h.pointer_transfer.reset_tap_history()
+		h.original_main_ui_controller.close_item_tooltip()
 	if not ck(control is Control and is_instance_valid(control),"actual bag contains visible selected slot "+ref):return
 	var point:Vector2=control.get_global_transform_with_canvas()*(control.size*0.5)
 	bag.disarm_item_action()
@@ -68,7 +83,7 @@ func incoming(w:Node,target:TwilightMonster,is_player:bool)->int:
 	return loss
 
 func exact(definitions:String)->void:
-	root.size=Vector2i(1280,720)
+	root.size = Vector2i(2048, 919)
 	var w:Node=load("res://Main.tscn").instantiate();root.add_child(w);current_scene=w;w.set_process(false);w.save_timer=-100000
 	ck(QA.enter_game(w),"actual Main entered")
 	await process_frame;await process_frame
@@ -96,7 +111,13 @@ func exact(definitions:String)->void:
 	if not ck(uids.size()==real_ids.size(),"actual physical scroll and dragon references"):w.queue_free();return
 	if not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty() and not is_instance_valid(w.hud.original_main_ui_controller):w.hud._bind_selected_original_main_ui()
 	var h:Node=w.hud
-	ck(not w._quickslot_auto_allowed({"kind":"item","id":refs[MANUAL.WEIGHT].get_slice("@@@",0)}),"manual weight profile does not activate unverified automatic overlap policy")
+	var weight_name: String = refs[MANUAL.WEIGHT].get_slice("@@@", 0)
+	var weight_record: Dictionary = w.item_instances[uids[MANUAL.WEIGHT]].record
+	var auto_spec: Dictionary = w._quickslot_auto_item_spec(weight_name, weight_record)
+	ck(auto_spec.get("native_spec", {}).get("manual_only_auto_overlap_ms") == 5000, "weight scroll retains the original overlap value as metadata")
+	var still_active := {weight_name: {"source_item_class_id": MANUAL.WEIGHT, "remaining": 4.0}}
+	ck(not AUTO.wanted(weight_name, weight_record, auto_spec, AUTO.DEFAULTS, w.hp, w.max_hp, w.mp, w.max_mp, w.job_class, still_active),
+		"weight scroll AUTO waits for expiry even inside the five-second overlap window")
 	w._update_hud();h.refresh_inventory(w.inventory);h.toggle_inventory()
 	await process_frame
 	ck(h.original_inventory_is_open()==not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"actual selected inventory presentation")
@@ -124,17 +145,20 @@ func exact(definitions:String)->void:
 	ck(w._save_game(true)==OK,"baseline writer")
 	var bytes:PackedByteArray=FileAccess.get_file_as_bytes(w.save_path())
 	w.equipment_collections.test_save_writer=reject
-	tap_use(h,refs[MANUAL.WEIGHT])
+	await tap_use(h,refs[MANUAL.WEIGHT])
 	ck(rejected.get("item_instances",{}).get(uids[MANUAL.WEIGHT],{}).get(STACK.QUANTITY)==1 and not rejected.get("active_item_buffs",{}).is_empty(),"writer sees selected debit and exact buff together")
 	ck(STACK.proof(w,uids[MANUAL.WEIGHT]).get("remaining")==2 and w._carrying_capacity()==weight_base and FileAccess.get_file_as_bytes(w.save_path())==bytes,"writer fault changes neither receipt nor carried capacity")
 	w.equipment_collections.test_save_writer=Callable()
 	w._load_game(true)
 	if not h.original_inventory_is_open() and h.active_section!="inventory":h.toggle_inventory()
 	for id:int in MANUAL.RULES:
-		tap_use(h,refs[id])
+		await tap_use(h,refs[id])
 		ck(STACK.proof(w,uids[id]).get("remaining")==1 and w.item_use_cooldowns.get("m523:item:"+str(id))==0.5,"one exact scroll is consumed with authored time "+str(id))
-		var active:Dictionary=w.active_item_buffs.get(MANUAL.ORACLE_KEY if id==MANUAL.ORACLE else refs[id].get_slice("@@@",0),{})
-		ck(active.get("duration")==1800.0 and active.get("remaining")==1800.0,"actual buff uses original 30 minutes "+str(id))
+		var record: Dictionary = w.item_instances[uids[id]].get("record", {})
+		var spec: Dictionary = STACK.profile(record).get("spec", {})
+		var active: Dictionary = w.active_item_buffs.get(MANUAL.active_key(record, spec, refs[id].get_slice("@@@", 0)), {})
+		var seconds: int = DURATION_SECONDS.get(id, -1)
+		ck(seconds > 0 and active.get("duration") == seconds and active.get("remaining") == seconds, "actual buff uses the authored duration for #%d" % id)
 	ck(w._carrying_capacity()==weight_base+180 and w._active_item_buff_total("xp")==xp_base+18 and is_equal_approx(w._pve_reduction_percent("melee"),reduction_base+2),"existing carry, progression and incoming PvE consumers read the new values")
 	var boosted:int=attack(w,target,false);var not_boosted:int=attack(w,target,true)
 	ck(boosted==int(round(float(pve)*1.02)) and pve>0 and not_boosted==pvp,"real outgoing PvE hit increases by 2%% without PvP projection: %s" % [[pve,boosted,pvp,not_boosted]])
@@ -144,7 +168,7 @@ func exact(definitions:String)->void:
 	if dragon_before.get("ok",false):
 		var charged:Dictionary=EFFECTS.prepare(w,dragon,"ain")
 		var current:int=w.ain_service.blessing
-		tap_use(h,refs[DRAGON])
+		await tap_use(h,refs[DRAGON])
 		ck(charged.get("charged")==int(round(float(dragon_before.charged)*1.05)) and w.ain_service.blessing-current==charged.get("charged"),"actual native dragon charge uses original +5%")
 	w._load_game(true)
 	ck(w._carrying_capacity()==weight_base+180 and w._active_item_buff_total("xp")==xp_base+18,"reload retains all three timed effects and physical receipts")

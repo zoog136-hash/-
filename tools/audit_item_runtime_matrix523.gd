@@ -269,6 +269,8 @@ func run()->void:
 			entry["actual_refusal_evidence"]="selected_original_bag_gacha_scene_unavailable_no_debit_save_or_rng_change"
 		if id == DTO.ENCHANT_WEAPON_SCROLL:
 			entry["acquisition_evidence"]="actual_main_original_npc_merchant_52_offer_52313_purchase_to_bag"
+		if id == MANUAL_SCROLLS.COUNTER_MAGIC:
+			entry["acquisition_evidence"] = "actual_main_original_npc_merchant_52_offer_2532_purchase_to_bag"
 		if id == 245748:
 			entry["acquisition_evidence"]="no_reward_bag_or_merchant_reference_in_original_tables"
 		if entry.get("owner_profile") == "skill_book":
@@ -301,6 +303,8 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		return ["intentionally_excluded", "existing_disabled_ziggurat_variant"]
 	if entry.get("owner_profile") == "skill_book" and LEGACY_BOOK_EXECUTION_HOLDS.has(entry.id):
 		return ["needs_source_or_condition", LEGACY_BOOK_EXECUTION_HOLDS[entry.id]]
+	if entry.id == MANUAL_SCROLLS.COUNTER_MAGIC and route == "ready_owner_resolver_not_tapped":
+		return ["linked", "actual_main_counter_magic_ward"]
 	if route in LINKED_ROUTES:
 		return ["linked", route]
 	if route == "enhancement_target_and_original_rule_required":
