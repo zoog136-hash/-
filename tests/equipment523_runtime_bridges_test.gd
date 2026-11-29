@@ -13,8 +13,8 @@ class ProbeWorld extends TwilightWorld:
 	func _stun_accuracy_stat() -> int: return 30
 	# Capture only the wrapper's outgoing packet. Other tests exercise the real
 	# chance/status consumers; this probe does not claim a full incoming hit.
-	func _on_player_hit(_actor: TwilightMonster, damage: int, kind: String, by_spell: bool = false, guard_kind: String = "") -> void:
-		captured_hit = {"damage":damage,"kind":kind,"by_spell":by_spell,"guard_kind":guard_kind}
+	func _on_player_hit(_actor: TwilightMonster, damage: int, kind: String, by_spell: bool = false, guard_kind: String = "", original_spell: Dictionary = {}) -> void:
+		captured_hit = {"damage":damage,"kind":kind,"by_spell":by_spell,"guard_kind":guard_kind,"original_spell":original_spell}
 		hp -= damage
 
 class StatusTarget extends TwilightMonster:
@@ -286,7 +286,7 @@ func _test_typed_guard_context() -> void:
 	actor.stun_accuracy = 7
 	world.hp = 1000
 	check(world.resolve_patch523_npc_hit(actor,27,spell,"magic"),"production source wrapper forwards one captured packet")
-	check(world.captured_hit == {"damage":27,"kind":"magic","by_spell":true,"guard_kind":"ranged"},"typed guard context changes without changing existing hit or damage kind")
+	check(world.captured_hit == {"damage":27,"kind":"magic","by_spell":true,"guard_kind":"ranged","original_spell":spell},"typed guard context changes without changing existing hit or damage kind")
 	check(actor.attack_element == "fire" and actor.stun_duration == 3 and actor.stun_accuracy == 7,"wrapper restores actor element and unrelated status fields")
 	actor.free()
 	world.free()

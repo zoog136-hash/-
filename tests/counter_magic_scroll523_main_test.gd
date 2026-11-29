@@ -1,0 +1,254 @@
+extends "res://tests/audited_held_item_uses_main_test.gd"
+
+const SCROLL := 3002
+const OFFER := 2532
+const MERCHANT := 52
+const PRICE := 5000
+const BUFF_KEY := "카운터 매직"
+const MANUAL = preload("res://scripts/loot/native_manual_scrolls523.gd")
+const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
+var placement := ""
+var observations: Dictionary = {}
+var completed := false
+
+class Arena extends PlayableField:
+	func is_safe(_point: Vector2) -> bool: return false
+	func line_clear(_from: Vector2, _to: Vector2) -> bool: return true
+
+func run() -> void:
+	check(STACK.profile({"source_item_class_id": SCROLL}).is_empty(), "an item ID without original identity provides no shield")
+	if "--runtime" in OS.get_cmdline_user_args():
+		root.size = Vector2i(2048, 919)
+		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and not FileAccess.file_exists(ACCOUNT.DEFAULT_PATH), "disposable original-pack save") \
+				and check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA, "pinned original definitions"):
+			await exercise_scroll()
+			check(completed, "the original-pack scenario reached its final check")
+	if is_instance_valid(world):
+		world.queue_free()
+		await process_frame
+	ACCOUNT.session.clear()
+	print("COUNTER_MAGIC_SCROLL523_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "merchant_placement":placement, "observations":observations}))
+	quit(0 if failures.is_empty() else 1)
+
+func exercise_scroll() -> void:
+	if not await start_main(): return
+	world._clear_drops()
+	world._clear_monsters()
+	world.gold = 1000000
+	var definition: Dictionary = world.source_item_definition(SCROLL)
+	var native: Dictionary = definition.native_record
+	var reference: String = str(native.name)
+	var spec: Dictionary = STACK.profile(native).get("spec", {})
+	if not check(spec.get("source_buff_class", {}).get("OnIconID") == 422 and spec.get("consume_effect_sprite_id") == 10701 \
+			and spec.get("duration_seconds") == 16 and spec.get("consume_delay_ms") == 500, "exact original duration, cooldown and source artwork identifiers"):
+		return
+	for held_id: int in [100501, 227818, 329388]:
+		var variant: Dictionary = world.source_item_definition(held_id).get("native_record", {})
+		check(MANUAL.profile(variant, DROPS.item_definition(variant)).is_empty(), "the limited or infinite scroll #%d stays out of this rule" % held_id)
+	if not await merchant_purchase(3): return
+	reload_save()
+	if not check(quantity(reference) == 3 and ref_for(SCROLL).is_empty(), "pre-fix plain shop stock restores at the exact name and ID"): return
+	var before: String = FileAccess.get_sha256(world.save_path())
+	var initial_rng: int = world.rng.state
+	var original_position: Vector2 = world.player.global_position
+	var base_map: PlayableField = world.field_map
+	var event_field := OriginalPlayableField.new()
+	event_field.definition = {"source_land_id": 45221}
+	event_field.data = {"source_land_id": 45221}
+	event_field.coordinates.configure([33472, 32704], [128, 128])
+	world.field_map = event_field
+	world.player.global_position = event_field.coordinates.to_world(Vector2(33476, 32708))
+	var tapped: bool = await bag_use(reference)
+	world.field_map = base_map
+	world.player.global_position = original_position
+	if not tapped: return
+	check(hud.message_label.text.contains("이 지역에서는") and quantity(reference) == 3 and ward().is_empty() \
+			and FileAccess.get_sha256(world.save_path()) == before, "a source event cell refuses use without taking the scroll")
+
+	staged_write.clear()
+	world.equipment_collections.test_save_writer = reject_write
+	tapped = await bag_use(reference)
+	world.equipment_collections.test_save_writer = Callable()
+	if not tapped: return
+	check(staged_write.get("active_item_buffs", {}).has(BUFF_KEY) and hud.message_label.text.contains("저장 실패") \
+			and quantity(reference) == 3 and ward().is_empty() and world.rng.state == initial_rng \
+			and FileAccess.get_sha256(world.save_path()) == before, "failed use keeps inventory, ward, cooldown, RNG and save")
+	if not await bag_use(reference): return
+	var icon_ok: bool = _icon(reference, SCROLL)
+	check(icon_ok, "Inventory_All displays the verified IconID 3122 and original texture bytes")
+	observations["bag_use"] = {"count": quantity(reference), "duration": ward().get("remaining"), "icon_verified": icon_ok}
+	check(quantity(reference) == 2 and ward().get("remaining") == 16 and world.rng.state == initial_rng, "one debit arms one original 16-second shield")
+	before = FileAccess.get_sha256(world.save_path())
+	if not await bag_use(reference): return
+	check(quantity(reference) == 2 and world.item_use_cooldowns.get("m523:item:3002") == 0.5 \
+			and FileAccess.get_sha256(world.save_path()) == before, "immediate repeat does not debit the next scroll")
+	reload_save()
+	check(quantity(reference) == 2 and ward().get("remaining") == 16, "inventory and unspent shield survive reloading")
+	if not exercise_incoming(make_attacker()): return
+	await flush_hit_save()
+	reload_save()
+	check(quantity(reference) == 2 and ward().is_empty(), "the saved block cannot be used again on reload")
+
+	world._tick_item_buffs(0.5, false)
+	hud._close_workspace()
+	hud.quickslot_assignment_requested.emit(hud.quickslot_index(5), "item", reference)
+	var quick: Control = hud.original_quickslot_control(5)
+	if not check(is_instance_valid(quick), "an actual original quickslot is bound"): return
+	touch(center(quick), true)
+	touch(center(quick), false)
+	await process_frame
+	check(quantity(reference) == 1 and ward().get("remaining") == 16, "a visible quickslot tap uses another scroll")
+	var target := make_attacker()
+	var hp_at_block: int = world.hp
+	seed_attack(target, "magic", true)
+	target._resolve_attack(target.motion.sequence, "magic", target.life_id)
+	var blocked_damage: int = hp_at_block - world.hp
+	check(blocked_damage == 0 and ward().is_empty(), "default NPC projectile resolution spends the shield without the reference combat flag")
+	seed_attack(target, "magic", true)
+	target._resolve_attack(target.motion.sequence, "magic", target.life_id)
+	check(world.hp < hp_at_block, "the next ordinary magic impact deals damage")
+	observations["damage"] = {"blocked_hit": blocked_damage, "following_hit": hp_at_block - world.hp}
+	var visuals: Dictionary = world.option_awakening.combat.visual_results
+	observations["original_effect_status"] = {"cast": visuals.get("10701"), "shield": visuals.get("10702"), "pierce": visuals.get("18926")}
+	await flush_hit_save()
+	world._tick_item_buffs(0.5, false)
+	if not await bag_use(reference): return
+	check(quantity(reference) == 0 and ward().get("remaining") == 16, "last merchant unit can be used")
+	world._tick_item_buffs(16.0, false)
+	check(ward().is_empty(), "an untouched shield expires after sixteen seconds")
+	completed = await exercise_physical()
+
+func exercise_incoming(target: TwilightMonster) -> bool:
+	var catalog: RefCounted = world.patch523_npc_spells.catalog
+	# The NPC registry adds SpellClass rows only when a verified actor is
+	# admitted. The Linux fixture does not load the private field population.
+	if not check(catalog._admit_original_actor(SOURCE.row("NpcClass", 1341)) \
+			and catalog._admit_original_actor(SOURCE.row("NpcClass", 39294)), "admit the two original NPC spell graphs"):
+		return false
+	var regular: Dictionary = catalog.row("SpellClass", 100)
+	var piercing: Dictionary = catalog.row("SpellClass", 18234)
+	if not check(regular.get("IsPierceCounterMagic") == false and piercing.get("IsPierceCounterMagic") == true, "exact source spells cover both piercing flags: %s / %s" % [regular.get("ID"), piercing.get("ID")]):
+		return false
+	var hp_before: int = world.hp
+	seed_attack(target, "magic", false)
+	target._resolve_attack(target.motion.sequence, "magic", target.life_id)
+	check(world.hp == hp_before and not ward().is_empty(), "an ordinary magic miss leaves the shield armed")
+	seed_attack(target, "magic", true)
+	world.resolve_patch523_npc_hit(target, 5, piercing)
+	check(world.hp < hp_before and not ward().is_empty(), "an original piercing spell deals damage and leaves the charge")
+	hp_before = world.hp
+	seed_attack(target, "melee", true)
+	target._resolve_attack(target.motion.sequence, "melee", target.life_id)
+	check(world.hp < hp_before and not ward().is_empty(), "an ordinary melee hit leaves the spell shield armed")
+	hp_before = world.hp
+	seed_attack(target, "magic", true)
+	world._on_player_hit(target, 5, "magic")
+	check(world.hp < hp_before and not ward().is_empty(), "an unclassified special cannot spend the shield")
+	hp_before = world.hp
+	seed_attack(target, "magic", true)
+	var landed: bool = world.resolve_patch523_npc_hit(target, 5, regular)
+	check(not landed and world.hp == hp_before and ward().is_empty(), "one exact non-piercing magic impact is blocked")
+	check(hud.log_history.has("카운터 매직 · 피해 마법 무효화"), "block is reported when it happens")
+	return true
+
+func make_attacker() -> TwilightMonster:
+	world.field_map = Arena.new()
+	var target: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
+	world.monsters_root.add_child(target)
+	target.setup({"name":"카운터 매직 검증", "hp":10000, "lv":1}, world.player, world, null)
+	target.attack_power = 5
+	target.global_position = world.player.global_position + Vector2(26, 0)
+	target.set_physics_process(false)
+	target.player_hit.connect(world._on_player_hit)
+	return target
+
+func exercise_physical() -> bool:
+	if not check(INV.commit(world, [{"item_class_id": SCROLL, "amount": 2, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "existing original supplier issues a receipt"):
+		return false
+	var reference := ref_for(SCROLL)
+	var uid: String = reference.get_slice("@@@", 1)
+	var before: String = FileAccess.get_sha256(world.save_path())
+	staged_write.clear()
+	world.equipment_collections.test_save_writer = reject_write
+	var tapped: bool = await bag_use(reference)
+	world.equipment_collections.test_save_writer = Callable()
+	if not tapped: return false
+	check(quantity(reference) == 2 and ward().is_empty() and FileAccess.get_sha256(world.save_path()) == before, "physical write failure preserves the selected stack and shield")
+	reload_save()
+	if not await bag_use(reference): return false
+	check(quantity(reference) == 1 and STACK.proof(world, uid).get("used") == 1 and ward().get("remaining") == 16, "one receipt unit debits and arms the same shield")
+	reload_save()
+	check(quantity(reference) == 1 and STACK.proof(world, uid).get("used") == 1 and ward().get("remaining") == 16, "receipt usage and shield survive reload")
+	USE.clear_on_death(world)
+	check(ward().is_empty(), "the original buff is removed by the existing death owner")
+	return true
+
+func reload_save() -> void:
+	world._load_game(true)
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+
+func flush_hit_save() -> void:
+	await process_frame
+	world._finish_background_save(true)
+
+func ward() -> Dictionary:
+	return world.active_item_buffs.get(BUFF_KEY, {})
+
+func seed_attack(target: TwilightMonster, kind: String, should_hit: bool) -> void:
+	var chance: float = world._monster_hit_chance(target, kind)
+	var probe := RandomNumberGenerator.new()
+	for seed_value: int in range(256):
+		probe.seed = seed_value
+		if (probe.randf() < chance) == should_hit:
+			world.rng.seed = seed_value
+			return
+	check(false, "controlled hit chance has no seed for the requested outcome")
+
+func merchant_purchase(amount: int) -> bool:
+	var shop = world.source_shop
+	var quote: Dictionary = shop.quote_merchant(OFFER, 1)
+	if not check(quote.get("ok", false) and quote.get("npc_merchant_id") == MERCHANT \
+			and quote.get("payment", {}).get("amount") == PRICE, "original merchant's funded offer #%d: %s" % [OFFER, quote.get("reason", "")]):
+		return false
+	var rule: Dictionary = shop.npc_definitions.rule_for(MERCHANT)
+	var spawn_id: int = int(rule.spawn_id)
+	var class_id: int = int(rule.earth_object_id)
+	var npc_id: String = "m523npc:%d" % spawn_id
+	var npc: Dictionary = TOWN.record(world, npc_id)
+	placement = "live_source_placement"
+	if npc.is_empty():
+		var spawn: Dictionary = SOURCE.row("EarthObjectSpawn", spawn_id)
+		var source: Dictionary = SOURCE.row("EarthObjectClass", class_id)
+		if not check(int(spawn.EarthObjectClassID) == class_id and TOWN.actions_for_class(class_id).has("shop"), "original merchant identity and SellList action"):
+			return false
+		var p: Vector2 = world.player.global_position
+		if world.field_map == null:
+			world.field_map = PlayableField.new()
+			world.field_map.data = {"npc_spawn": []}
+		npc = {"id": npc_id, "name": TOWN.display_name(TOWN._first("DescData_Korean", int(source.DescID)).get("Description", "")).display,
+			"source523_earth_object_class_id": class_id, "source523_actions": TOWN.actions_for_class(class_id), "position": [p.x, p.y]}
+		var spawns: Array = world.field_map.data.get("npc_spawn", [])
+		spawns.append(npc)
+		world.field_map.data["npc_spawn"] = spawns
+		placement = "original_merchant_in_local_map_fixture"
+	else:
+		world.player.global_position = Vector2(npc.position[0], npc.position[1])
+	var before: int = world.gold
+	world._open_town_npc_function(npc)
+	if not check(is_instance_valid(hud.original_main_ui_controller), "original Main HUD bound"): return false
+	var store = hud.original_main_ui_controller._store_window
+	if not check(store != null and store.is_open(), "authored Store_All opens from NPC interaction: " + str(hud.original_main_ui_status.get("store_window", ""))):
+		return false
+	var index: int = store.goods().find_custom(func(row: Dictionary) -> bool: return int(row.id) == OFFER)
+	if not check(index >= 0 and store._buy_requested(index).get("calculator", false), "the scroll opens the original purchase keypad"):
+		return false
+	store.calculator.press_digit(amount)
+	store.calculator.select()
+	var bought: Dictionary = store.last_purchase
+	store.close()
+	await process_frame
+	var name: String = str(quote.name)
+	observations["purchase"] = {"count": quantity(name), "spent_gold": before - world.gold}
+	return check(bought.get("ok", false) and world.gold == before - PRICE * amount and quantity(name) == amount and ref_for(SCROLL).is_empty(),
+		"NPC sells exact units into the bag in one purchase: " + str(observations.purchase))
