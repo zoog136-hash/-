@@ -13,6 +13,7 @@ const BUFFERED_PNG_MAX_BYTES: int=8*1024*1024
 ## leases and the idle byte budget. This instance leases pages during
 ## texture builds. Displayed textures have their own lifetime.
 const PAGE_CACHE=preload("res://scripts/ui/original_ui/source_pack_page_cache.gd")
+const VERIFIED=preload("res://scripts/resources/verified_file_memo.gd")
 ## Keep decoded pages together through clustered frame and staged UI builds.
 ## Afterward the shared reserve can drop them even while the UI stays open.
 const PAGE_LEASE_BATCH_SECONDS: float = 0.75
@@ -478,8 +479,13 @@ func _read_verified_page(path: String, expected_sha: String, member: String) -> 
 		if length<=BUFFERED_PNG_MAX_BYTES:
 			var raw: PackedByteArray=file.get_buffer(length)
 			file.close()
-			if raw.size()!=length or _sha256(raw)!=expected_sha:
+			if raw.size()!=length:
 				last_error="source_hash_or_size:"+member; return null
+			if not VERIFIED.known(path,expected_sha):
+				if _sha256(raw)!=expected_sha:
+					VERIFIED.forget(path)
+					last_error="source_hash_or_size:"+member; return null
+				VERIFIED.remember(path,expected_sha)
 			original=Image.new()
 			if original.load_png_from_buffer(raw)!=OK or original.is_empty(): return null
 			pma=_png_bytes_premultiplies(raw)
@@ -487,8 +493,13 @@ func _read_verified_page(path: String, expected_sha: String, member: String) -> 
 			original.set_meta("cocos_png_pma",pma)
 			return original
 		file.close()
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path)!=expected_sha:
+	if not FileAccess.file_exists(path):
 		last_error="source_hash_or_size:"+member; return null
+	if not VERIFIED.known(path,expected_sha):
+		if FileAccess.get_sha256(path)!=expected_sha:
+			VERIFIED.forget(path)
+			last_error="source_hash_or_size:"+member; return null
+		VERIFIED.remember(path,expected_sha)
 	original=Image.load_from_file(path)
 	if original==null or original.is_empty(): return null
 	original.convert(Image.FORMAT_RGBA8)
