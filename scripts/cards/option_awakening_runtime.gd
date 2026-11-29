@@ -622,7 +622,11 @@ func _source_summon_time_active(item_id: int) -> bool:
 	var key: String=SummonScroll.TIMERS[item_id]
 	if not progress.has(key):return true # Preserve pre-existing untimed saves.
 	var timer: Variant=progress[key]
-	return SummonScroll.valid_timer(timer,item_id,progress.get(SummonScroll.IDENTITIES[item_id],"")) and int(timer.expires_utc)>int(Time.get_unix_time_from_system())
+	# Save validation enforces slot metadata. The live read also accepts the
+	# older in-memory relic timer representation used by the visual owner.
+	return timer is Dictionary and timer.get("schema")==1 and timer.get("item_class_id")==item_id \
+		and timer.get("identity")==progress.get(SummonScroll.IDENTITIES[item_id],"") \
+		and Supply.integer(timer.get("expires_utc")) and int(timer.expires_utc)>int(Time.get_unix_time_from_system())
 
 func _active_summon_timers() -> int:
 	return int(_source_summon_time_active(SummonScroll.DOLL)) | (int(_source_summon_time_active(SummonScroll.RELIC)) << 1)
