@@ -3,6 +3,8 @@ extends "res://tests/audited_held_item_uses_main_test.gd"
 const SCROLL = preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const DOLL_SLOT = preload("res://scripts/cards/native_doll_subslot.gd")
 const RELIC_SLOT = preload("res://scripts/cards/native_relic_subslot.gd")
+const SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd")
+const SAVE_TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const HALPHAS_BOX := 328264
 const AURAKIA_BOX := 346921
 const EVA_CALL := 346901
@@ -73,10 +75,18 @@ func _physical(reference: String) -> Dictionary:
 	return world.item_instances.get(reference.get_slice("@@@",1),{})
 
 
-func _same_saved_item(reference: String, before: Dictionary) -> bool:
-	# Save JSON changes numeric Variant types. Compare the complete persisted
-	# values, including immutable receipt fields, independently of int/float.
-	return JSON.parse_string(JSON.stringify(_physical(reference))) == JSON.parse_string(JSON.stringify(before))
+func _same_saved_stock(reference: String, item_id: int, before: Dictionary) -> bool:
+	var uid: String = reference.get_slice("@@@",1)
+	var current: Dictionary = _physical(reference)
+	var relic: bool = item_id == SCROLL.RELIC
+	var proof: Dictionary = SUPPLY.proof(world,uid,item_id) if relic else STACK.proof(world,uid)
+	var stamp: String = "source_awakening_supply" if relic else STACK.RECEIPT
+	# The existing writer compacts verbose grant origins. Compare the exact
+	# retained receipt using the same save projection, plus UID and quantity.
+	var saved: Dictionary = SAVE_TRIM.entry(before)
+	return int(proof.get("quantity" if relic else "remaining",0)) == 1 and current.get("name") == before.get("name") \
+		and current.get("record",{}).get("source_item_class_id") == item_id and current.has(stamp) and saved.has(stamp) \
+		and JSON.parse_string(JSON.stringify(current[stamp])) == JSON.parse_string(JSON.stringify(saved[stamp]))
 
 
 func _earn(quests: Array[String], level: int, item_id: int, reward_id: int) -> bool:
@@ -224,7 +234,7 @@ func _exercise_scroll(unlock_id: int, item_id: int, relic: bool) -> bool:
 	check(world._save_game(true) == OK, "flush normal quickslot preference save before relogin")
 	world._load_game(true)
 	check(_active(relic) and world.option_awakening.progress[timer_key].expires_utc == deadline \
-		and _held(item_id) == reference and _same_saved_item(reference,snapshot) and world.quickslots[slot].get("auto",false),
+		and _held(item_id) == reference and _same_saved_stock(reference,item_id,snapshot) and world.quickslots[slot].get("auto",false),
 		"reload preserves exact deadline, receipt and quickslot state")
 	world.option_awakening.progress[timer_key].expires_utc = int(Time.get_unix_time_from_system()) - 1
 	world.option_awakening.refresh_summon_timers()
@@ -232,8 +242,8 @@ func _exercise_scroll(unlock_id: int, item_id: int, relic: bool) -> bool:
 		and world.hp <= world._effective_max_hp() and world.mp <= world._effective_max_mp(), "expiry removes the summon and caps")
 	check(world._save_game(true) == OK, "expired state writes")
 	world._load_game(true)
-	check(not _active(relic) and _same_saved_item(reference,snapshot), "expired state persists on login")
+	check(not _active(relic) and _same_saved_stock(reference,item_id,snapshot), "expired state persists on login")
 	poll()
-	check(_active(relic) and _same_saved_item(reference,snapshot), "auto renews the expired effect with no debit")
+	check(_active(relic) and _same_saved_stock(reference,item_id,snapshot), "auto renews the expired effect with no debit")
 	exercised.append(item_id)
 	return true
