@@ -2,6 +2,7 @@ extends SceneTree
 ## Run in a disposable profile with the real 523 definitions and bank.
 ## Pass --current523-source-bank-config=... to select the private bank.
 ## --verify-render additionally compares the OpenGL gameplay viewport.
+## --copy-free uses the same compositor policy as Android.
 
 const BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
@@ -47,7 +48,7 @@ func original_overlays(preview: Node, consumer: String, sprite: int) -> Array[No
 
 func has_source_pixels(node: Node2D) -> bool:
 	for layer: Sprite2D in node._layers:
-		if layer.visible and layer.texture != null:
+		if layer.is_visible_in_tree() and layer.modulate.a > 0.0 and layer.texture != null:
 			var pixels: Image = layer.texture.get_image()
 			if pixels != null and pixels.get_used_rect().has_area(): return true
 	return false
@@ -91,6 +92,89 @@ func equip_existing_sword_family(world: TwilightWorld) -> bool:
 	world._invalidate_equipment_static()
 	return AMMO.weapon_type(world._equipped_weapon_record()).is_empty() and world._mastery_actual_weapon_type() == 1
 
+func check_incoming_hit(world: TwilightWorld, target: TwilightMonster, source: Dictionary) -> void:
+	# The equipment fixtures above changed the active relic projection. Complete
+	# its normal refresh before binding a body specifically for this hit test.
+	world.original_skills.refresh_relic_buffs()
+	var preview: Node2D = world.player.original_source_preview
+	preview.clear_current523_combat_feedback()
+	# Reuse a verified body with an actual SkipDamageMotionSprite declaration.
+	# A character with no eligible declaration would also pass on the old build.
+	if not check(preview._configure_reference_bank(source.manifest_path,source.manifest_sha256,NPC_BODY,
+			{"idle":3},{"idle":true},"idle","npc"),"incoming test body has verified original pixels"): return
+	preview.source_selection_status = {"ok":true,"sprite_id":NPC_BODY}
+	var old_accuracy: int = target.melee_accuracy
+	var old_hp: int = world.hp
+	# Keep the hit nonlethal so respawn cannot clear the preview and hide a
+	# wrongly emitted effect before the assertion.
+	world.hp = maxi(old_hp, 1000)
+	var before: int = world.hp
+	target.melee_accuracy = 2000
+	target.player_hit.connect(world._on_player_hit)
+	for seed: int in range(70,90):
+		world.rng.seed = seed
+		target.player_hit.emit(target, 55, "melee")
+		if world.hp < before: break
+	check(world.hp > 0 and world.hp < before and world.player.motion.hit_clock > 0.0 and preview.installed(),
+		"existing monster signal still reduces HP and invokes the player hit motion")
+	check(original_overlays(preview,"damage_effect",1248).is_empty(),
+		"incoming PvE successful damage leaves the original hit overlay hidden")
+	target.player_hit.disconnect(world._on_player_hit)
+	target.melee_accuracy = old_accuracy
+	world.hp = old_hp
+	preview.clear_current523_combat_feedback()
+
+func check_ranged_marker(world: TwilightWorld, target: TwilightMonster, body: Node2D) -> void:
+	var previous: Dictionary = world.equipped_items.weapon
+	world.equipped_items.weapon = {"name":"Combat feedback test rifle","slot":"weapon","type":"라이플","atk":1}
+	world._invalidate_equipment_static()
+	var weapon_type: int = world._mastery_actual_weapon_type()
+	var preview: Node2D = world.player.original_source_preview
+	if check(weapon_type == 34,"existing rifle motion family resolves its original WeaponType"):
+		for seed: int in range(30,39):
+			preview.clear_current523_combat_feedback()
+			body.clear_current523_combat_feedback()
+			world.rng.seed = seed
+			var issued: bool = world._queue_player_attack(target,"ranged",
+				world._resolve_normal_attack.bind(target,"ranged",weapon_type,{},-1,weapon_type),0.2,true)
+			if not check(issued,"the real ranged motion queues its impact callback"): break
+			var before: int = target.damage_hit_count
+			var resolved: int = world.combat_flights.resolved_count
+			world.player.attack_strike.emit(int(world.pending_attack.id))
+			check(target.damage_hit_count == before and original_overlays(preview,"weapon_critical",16404).is_empty(),
+				"ranged release does not display the hit before impact")
+			world.combat_flights._physics_process(1.0)
+			world.player.cancel_attack()
+			if original_overlays(preview,"weapon_critical",16404).is_empty(): continue
+			check(target.damage_hit_count == before + 1 and world.combat_flights.resolved_count == resolved + 1 and
+				original_overlays(body,"damage_effect",1248).size() == 1,"one projectile hit emits one original impact")
+			break
+		var critical: Array[Node2D] = original_overlays(preview,"weapon_critical",16404)
+		if check(critical.size() == 1,"a ranged critical adds one original rifle effect"):
+			await check_frames(critical[0],"ranged critical")
+		preview.clear_current523_combat_feedback()
+		body.clear_current523_combat_feedback()
+	world.equipped_items.weapon = previous
+	world._invalidate_equipment_static()
+
+func check_scythe(world: TwilightWorld, target: TwilightMonster, body: Node2D) -> void:
+	var previous: Dictionary = world.equipped_items.weapon
+	world.equipped_items.weapon = {"name":"Combat feedback test scythe","slot":"weapon","type":"사이드","atk":1}
+	world._invalidate_equipment_static()
+	var preview: Node2D = world.player.original_source_preview
+	for seed: int in range(40,49):
+		preview.clear_current523_combat_feedback()
+		body.clear_current523_combat_feedback()
+		launch_normal(world,target,seed)
+		if not original_overlays(preview,"weapon_critical",21831).is_empty(): break
+	var critical: Array[Node2D] = original_overlays(preview,"weapon_critical",21831)
+	if check(critical.size() == 1,"the normal attack entry point uses the exact original scythe critical effect"):
+		await check_frames(critical[0],"scythe critical")
+	preview.clear_current523_combat_feedback()
+	body.clear_current523_combat_feedback()
+	world.equipped_items.weapon = previous
+	world._invalidate_equipment_static()
+
 func check_healing_potion(world: TwilightWorld) -> void:
 	var granted: Dictionary = ITEMS.stage(world,[{"item_class_id":233,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"isolated_original_potion_fixture"})
 	if not check(granted.get("ok",false),"the exact original healing potion has a normal ownership receipt"): return
@@ -116,6 +200,8 @@ func check_healing_potion(world: TwilightWorld) -> void:
 		await check_frames(effect[0],"healing potion")
 
 func _run() -> void:
+	if "--copy-free" in OS.get_cmdline_user_args():
+		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
 	var options: Dictionary = BANK.options()
 	if not options.get("ok",false):
 		print("COMBAT_FEEDBACK_PRIVATE_PACK_REQUIRED")
@@ -147,6 +233,8 @@ func _run() -> void:
 	check(EFFECT.select_weapon_critical(34).get("sprite_id") == 16404,"ranged gun uses its own declared critical effect")
 	check(not EFFECT.select_weapon_critical(0).get("ok",false),"unarmed does not invent a weapon effect")
 	check(not EFFECT.select_combat_result("unrelated").get("ok",false),"untyped result requests cannot emit")
+	check(EFFECT.select_damage_effect(7097).get("reason") == "current523_damage_effect_not_declared",
+		"the original Yuka body with no declaration does not borrow another monster overlay")
 	var target: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(target)
 	target.setup({"name":"Combat feedback target","hp":900000,"ac":0},world.player,world,null)
@@ -186,9 +274,21 @@ func _run() -> void:
 	check(original_overlays(player_preview,"combat_result",16019).is_empty(),"ordinary attack shows no Critical title above the target")
 	check(world.combat_vfx.active.any(func(row: Dictionary) -> bool: return row.kind == "number" and row.critical and not row.caption),"critical damage number remains on the target")
 	player_preview.clear_current523_combat_feedback()
-	var hp: int = target.hp
-	target.show_miss()
-	check(original_overlays(player_preview,"combat_result",16023).is_empty() and target.hp == hp,"a miss shows no title and applies no damage")
+	body.clear_current523_combat_feedback()
+	var armor: int = target.armor_class
+	target.armor_class = -1000
+	var miss_seen: bool = false
+	for seed: int in range(51,66):
+		var before: int = target.hp
+		if not launch_normal(world,target,seed):
+			miss_seen = target.hp == before
+			break
+		player_preview.clear_current523_combat_feedback()
+		body.clear_current523_combat_feedback()
+	target.armor_class = armor
+	check(miss_seen and original_overlays(player_preview,"combat_result",16023).is_empty() and
+		original_overlays(player_preview,"weapon_critical",13411).is_empty() and
+		original_overlays(body,"damage_effect",1248).is_empty(),"a real miss neither inflicts damage nor emits successful-hit overlays")
 	check(not world.combat_vfx.active.any(func(row: Dictionary) -> bool: return row.kind in ["impact","ring"] or row.get("text") == "MISS"),"custom shapes and duplicate MISS text are absent")
 	world.show_combat_number(target.combat_hit_position(),"CRIT 800",Color.WHITE,true,true)
 	check(original_overlays(player_preview,"combat_result",24259).is_empty(),"final blow shows no title above the target")
@@ -199,6 +299,9 @@ func _run() -> void:
 	check(world.combat_vfx.emitted == emitted_before,"incoming combat does not draw text over the player")
 	world._clear_combat_actions()
 	check(original_overlays(player_preview,"weapon_critical",13411).is_empty() and original_overlays(player_preview,"combat_result",16023).is_empty(),"combat generation cleanup clears the original feedback")
+	await check_ranged_marker(world,target,body)
+	await check_scythe(world,target,body)
+	check_incoming_hit(world,target,source)
 	await check_healing_potion(world)
 	var receiver := ExistingCombatReceiver.new()
 	target.world_controller = receiver
