@@ -274,6 +274,7 @@ const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
 const PATCH523_ENHANCE = preload("res://scripts/crafting/patch523_enhancement.gd")
 const PATCH523_TOKEN_STOCK = preload("res://scripts/loot/current523_native_stack.gd")
+const NATIVE_MANUAL_SCROLLS = preload("res://scripts/loot/native_manual_scrolls523.gd")
 const PATCH523_ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_stock.gd")
 const PATCH523_ENHANCE_SOURCE = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ELEMENT_MANAGEMENT = preload("res://scripts/equipment523/element_management.gd")
@@ -4720,7 +4721,7 @@ func _on_player_bleed_tick(damage_value: int) -> void:
 	else:
 		_refresh_combat_hud()
 
-func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: String, by_spell: bool = false, guard_kind: String = "") -> void:
+func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: String, by_spell: bool = false, guard_kind: String = "", original_spell: Dictionary = {}) -> void:
 	if _source_combat_targets_hidden(): return
 	if attacker == null or not is_instance_valid(attacker) or attacker.dead or hp <= 0:
 		return
@@ -4765,6 +4766,9 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	if equipment523.incoming(self,guard_attack,source_spell,attacker_is_pc):
 		player.show_status_text("GUARD")
 		_refresh_combat_hud()
+		return
+	if active_item_buffs.has(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY) and damage_value > 0 and guard_attack == "magic" and not attacker_is_pc \
+			and _try_counter_magic523(original_spell, attacker.symbol_hit_context.get("ordinary_magic_damage") == true):
 		return
 	if card_collections.blocks_weapon_hit(normalized_type,rng):
 		damage_value=maxi(0,int(round(damage_value*(1.0-float(card_collections.policy_values.weapon_block_reduction)/100.0))))
@@ -14214,6 +14218,32 @@ func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 		_respawn_player(label+" 피해로 사망 후 부활했습니다"); _update_hud()
 	else: _refresh_combat_hud()
 
+func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
+	var key: String = NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY
+	var buff: Variant = active_item_buffs.get(key)
+	if not buff is Dictionary or buff.get("source_counter_magic") != true \
+			or buff.get("source_item_class_id") != NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC or float(buff.get("remaining", 0.0)) <= 0.0:
+		return false
+	if not spell.is_empty():
+		var id: int = int(spell.get("ID", 0))
+		var piercing: Variant = spell.get("IsPierceCounterMagic")
+		if id <= 0 or spell.get("TestSpell") != false or not piercing is bool \
+				or patch523_npc_spells.catalog.row("SpellClass", id) != spell:
+			return false
+		if piercing:
+			option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player)
+			return false
+	elif not ordinary_magic:
+		# The ordinary host projectile has a magic damage channel. An untyped
+		# special or boss attack has no such release tag or piercing evidence.
+		return false
+	active_item_buffs.erase(key)
+	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player)
+	hud.append_log("카운터 매직 · 피해 마법 무효화")
+	_request_general_save()
+	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
+	return true
+
 func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionary, channel: String = "magic") -> bool:
 	# Keep one authoritative hit/crit/counter/resistance/death call. Suppress
 	# unrelated legacy status fields for this exact source spell only.
@@ -14231,7 +14261,7 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 	var channels: Dictionary = {"None":"physical","Fire":"fire","Water":"water","Air":"wind","Earth":"earth","Light":"holy","Dark":"dark"}
 	if not spell.is_empty() and channels.has(element.get("Name","")): actor.attack_element = channels[element.Name]
 	var guard_kind: String = patch523_npc_spells.guard_attack_kind(spell,channel)
-	_on_player_hit(actor,raw,channel,not spell.is_empty(),guard_kind)
+	_on_player_hit(actor,raw,channel,not spell.is_empty(),guard_kind,spell)
 	if is_instance_valid(actor) and actor.life_id == life:
 		for property: String in old: actor.set(property,old[property])
 		actor.attack_element = old_element

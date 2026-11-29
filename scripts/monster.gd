@@ -1600,11 +1600,12 @@ func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., c
 	if dead or (born!=-1 and born!=life_id) or not _target_attackable(): return
 	if kind=="melee" and (id!=motion.sequence or global_position.distance_to(target_player.global_position)>current_attack_range()): return
 	if not world_controller._has_line_of_sight_world(global_position,target_player.global_position): return
-	_emit_symbol_hit(maxi(1,int(attack_power*ratio)),kind,context)
+	_emit_symbol_hit(maxi(1,int(attack_power*ratio)),kind,context,kind=="magic" and context.is_empty())
 
-func _emit_symbol_hit(amount: int, kind: String, context: Dictionary) -> void:
+func _emit_symbol_hit(amount: int, kind: String, context: Dictionary, ordinary_magic: bool = false) -> void:
 	var previous: Dictionary=symbol_hit_context
 	symbol_hit_context=context.duplicate(true)
+	if ordinary_magic: symbol_hit_context["ordinary_magic_damage"] = true
 	player_hit.emit(self,amount,kind)
 	symbol_hit_context=previous
 

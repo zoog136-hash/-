@@ -7,6 +7,7 @@ extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
+const MANUAL_SCROLLS = preload("res://scripts/loot/native_manual_scrolls523.gd")
 const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const OWNER=preload("res://scripts/loot/current523_native_stack.gd")
 const BAG=preload("res://scripts/ui/renewal_inventory.gd")
@@ -69,6 +70,7 @@ const LINKED_ROUTES := [
 ]
 const VERIFIED={
 	DTO.ENCHANT_WEAPON_SCROLL:"actual_original_merchant_and_bag_icon_six_combat_bonuses_quickslot_one_debit_fault_reload",
+	MANUAL_SCROLLS.COUNTER_MAGIC:"actual_original_merchant_and_bag_icon_npc_hit_and_quickslot_one_debit_fault_reload",
 	245748:"actual_original_bag_and_old_exact_stock_greater_potion_permission_fault_retry_reload",
 	346901:"actual_original_bag_exact_native_receipt_doll_subslot_unlock_fault_retry_reload",
 	164643:"actual_original_bag_29_hero_choices_140_fixed_potions_physical_and_collection_cards_reload",
@@ -259,7 +261,7 @@ func run()->void:
 		entry["connection_evidence"] = classified[1]
 		dispositions[classified[0]] = int(dispositions.get(classified[0], 0)) + 1
 		entry["actual_transaction_evidence"]=str(VERIFIED.get(id,"none"))
-		if id in [DOLL_UNLOCK.ITEM, DTO.ENCHANT_WEAPON_SCROLL] or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
+		if id in [DOLL_UNLOCK.ITEM, DTO.ENCHANT_WEAPON_SCROLL, MANUAL_SCROLLS.COUNTER_MAGIC] or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
 			entry["icon_verified_on_bag"]=true
 		if id in VERIFIED_REUSABLE_TIMED_BUFFS:
 			entry["actual_transaction_evidence"]="actual_original_bag_and_quickslot_zero_debit_timed_buff_fault_retry_expiry_reload"
