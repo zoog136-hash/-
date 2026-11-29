@@ -94,6 +94,11 @@ func configure(owner: Node) -> void:
 		row.class_references[job]=fact.duplicate(true)
 	relations.merge(current_official.local_design.get("relations",{}))
 	source523.configure_arguments()
+	var gravity: Dictionary = source523.elven_gravity_record()
+	if not gravity.is_empty():
+		records.append(gravity)
+		by_id[gravity.id] = gravity
+		by_name[gravity.name] = gravity.id
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
 	for record: Dictionary in records:
 		source523.prepare_estimate(record)
@@ -260,6 +265,9 @@ func reason(record: Dictionary, buying: bool = false, supplied_book: String = ""
 
 func buy_book(key: String) -> bool:
 	var record := record_for(key)
+	if record.get("source_bag_book", false):
+		world.hud.show_message("획득한 원본 스킬서를 가방에서 사용하세요")
+		return false
 	var blocked := reason(record, true)
 	if not blocked.is_empty():
 		world.hud.show_message(blocked)
@@ -285,6 +293,9 @@ func buy_book(key: String) -> bool:
 
 func learn(key: String, supplied_book: String = "") -> bool:
 	var record := record_for(key)
+	if record.get("source_bag_book", false):
+		world.hud.show_message("획득한 원본 스킬서를 가방에서 사용하세요")
+		return false
 	if not supplied_book.is_empty() and not preload("res://scripts/shop/source523_skill_books.gd").registered(world,supplied_book,key):
 		world.hud.show_message("스킬북 원본 정체 불일치 · 보존")
 		return false

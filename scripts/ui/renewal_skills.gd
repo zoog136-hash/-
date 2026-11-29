@@ -473,7 +473,11 @@ func select_original() -> void:
 	var level_field: Dictionary = {"status":"VERIFIED"} if skill.has("current_class_reference") else learning.get("minimum_level",{})
 	var acquisition: Dictionary = learning.get("book_acquisition",{})
 	var acquisition_text: String = "" if acquisition.get("value") == null else str(acquisition.value)
-	detail.text += "\n\n%s · %s\n습득 %s\n스킬북 가격 %s\n원작 입수처: %s\n사용 수치: TWILIGHT 설정" % [original_field_text(str(selected.grade),basic.get("grade",{})),original_field_text("패시브" if passive else "액티브",basic.get("activation",{})),original_field_text("Lv.%d" % catalog.minimum_level_for(selected),level_field),original_field_text("%d 아데나" % int(selected.book_cost),learning.get("adena_cost",{})),original_field_text(acquisition_text,acquisition)]
+	var bag_book: bool = selected.get("source_bag_book", false)
+	if bag_book:
+		detail.text += "\n\n습득 Lv.%d · 획득한 원본 스킬서를 가방에서 사용" % catalog.minimum_level_for(selected)
+	else:
+		detail.text += "\n\n%s · %s\n습득 %s\n스킬북 가격 %s\n원작 입수처: %s\n사용 수치: TWILIGHT 설정" % [original_field_text(str(selected.grade),basic.get("grade",{})),original_field_text("패시브" if passive else "액티브",basic.get("activation",{})),original_field_text("Lv.%d" % catalog.minimum_level_for(selected),level_field),original_field_text("%d 아데나" % int(selected.book_cost),learning.get("adena_cost",{})),original_field_text(acquisition_text,acquisition)]
 	if skill.has("current_class_reference"):
 		var fact:Dictionary=skill.current_class_reference
 		detail.text += "\n\n공식 공통 마법: %s Lv.%s / MP %s\n기존 스킬 ID·TWILIGHT 동작 공유\n%s" % [str(fact["class"]),str(fact.level_display),str(fact.mp_display),str(fact.source_url)]
@@ -492,10 +496,10 @@ func select_original() -> void:
 	if passive: detail.text = detail.text.replace("기본 재사용 %.1f초\n보정 후 재사용 %.1f초" % [base_cooldown,final_cooldown],"패시브 · 조건 충족 시 적용")
 	if passive: detail.text = detail.text.replace("지속시간 %.1f초" % float(skill.get("duration",0)),"상시 / 조건부 적용")
 	summon_controls.visible = str(selected.mode) == "summon" and learned
-	learn_button.disabled = not catalog.reason(selected).is_empty()
-	learn_button.tooltip_text = catalog.reason(selected)
-	book_button.disabled = not catalog.reason(selected,true).is_empty() or int(world.gold) < int(selected.book_cost)
-	book_button.tooltip_text = catalog.reason(selected,true) if not catalog.reason(selected,true).is_empty() else "%d 아데나" % int(selected.book_cost)
+	learn_button.disabled = bag_book or not catalog.reason(selected).is_empty()
+	learn_button.tooltip_text = "가방에서 원본 스킬서를 사용하세요" if bag_book else catalog.reason(selected)
+	book_button.disabled = bag_book or not catalog.reason(selected,true).is_empty() or int(world.gold) < int(selected.book_cost)
+	book_button.tooltip_text = learn_button.tooltip_text if bag_book else (catalog.reason(selected,true) if not catalog.reason(selected,true).is_empty() else "%d 아데나" % int(selected.book_cost))
 	use_button.disabled = passive or not learned or catalog.level_locked(selected)
 	use_button.tooltip_text = "패시브는 직접 사용할 수 없습니다" if passive else "미습득 스킬입니다" if not learned else "Lv.%d 필요" % catalog.minimum_level_for(selected) if catalog.level_locked(selected) else ""
 	if not str(skill.get("source523_block_reason", "")).is_empty():

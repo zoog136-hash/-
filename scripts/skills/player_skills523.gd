@@ -16,6 +16,7 @@ const SOURCE_BUFFS = preload("res://scripts/resources/current523_buff_data.gd")
 const SOURCE_ELEMENT_CHANNELS = {"None":"physical","Fire":"fire","Water":"water","Air":"wind","Earth":"earth","Light":"holy","Dark":"dark"}
 const RELIC_SOURCE_INPUT = preload("res://scripts/resources/current523_relic_spell_input.gd")
 const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
+const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -45,12 +46,36 @@ var active_sha256: String = ""
 var source_mode: String = ""
 var source_identity: Dictionary = {}
 var source_fallback_status: Dictionary = {}
+var _elven_gravity_profile: Dictionary = {}
 ## Materials whose original item is held (e.g. TestItem=true); never spent.
 var material_holds: Dictionary = {}
 var relic_source_input_status: Dictionary = {}
 var estimated_rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/estimated_nodes523.json")).get("records", {})
 var recovery_rules = preload("res://scripts/skills/recovery_rules523.gd").new()
 var progression_rules = preload("res://scripts/skills/progression_rules523.gd").new()
+
+## This source-only entry leaves the pinned compiled spell-pack bindings intact.
+func elven_gravity_record() -> Dictionary:
+	_elven_gravity_profile.clear()
+	if SOURCE_ROWS.identity().get("source_sha256") != SOURCE_SHA: return {}
+	var profile: Dictionary = _source_profile(ELVEN_GRAVITY.SPELL).get("profile", {})
+	var record: Dictionary = ELVEN_GRAVITY.record(profile)
+	if not record.is_empty(): _elven_gravity_profile = profile
+	return record
+
+
+func elven_gravity_book(spec: Dictionary) -> Dictionary:
+	if spec.get("source_item_class_id") != ELVEN_GRAVITY.BOOK or spec.get("card_id") != ELVEN_GRAVITY.CARD \
+			or spec.get("spell_class_id") != ELVEN_GRAVITY.SPELL or _elven_gravity_profile.is_empty(): return {}
+	var profile: Dictionary = _elven_gravity_profile
+	# The item projection includes the joined Class row in the learn limit.
+	var learn: Dictionary = profile.learn_limits[0].duplicate()
+	learn["class"] = SOURCE_ROWS.row("Class", int(learn.ClassID))
+	if spec.get("source_spell_row_json") != profile.row_json or spec.get("source_spell_row_sha256") != str(profile.row_json).sha256_text() \
+			or spec.get("source_spell_class") != profile.row or spec.get("source_learn_limits") != [learn] \
+			or not spec.get("source_tutorial_learn_limits", []).is_empty(): return {}
+	return {"local_skill_id":ELVEN_GRAVITY.SKILL, "profile":profile, "held_source_passive":true}
+
 
 func set_progression_setting(id: String, key: String, value: float) -> bool:
 	if not progression_rules.update_setting(id,key,value):return false

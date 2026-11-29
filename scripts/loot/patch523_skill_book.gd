@@ -15,6 +15,7 @@ static func resolve(adapter: Object, spec: Dictionary) -> Dictionary:
 		if str(profile.row_json).sha256_text() != spec.get("source_spell_row_sha256"): continue
 		if profile.get("row",{}) != spec.get("source_spell_class",{}): continue
 		matches.append({"local_skill_id":key,"profile":profile})
+	if matches.is_empty() and adapter.has_method("elven_gravity_book"): return adapter.elven_gravity_book(spec)
 	return matches[0] if matches.size() == 1 else {}
 
 static func _adapter(catalog: Object) -> Object:

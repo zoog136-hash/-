@@ -35,7 +35,6 @@ const CONFIRMED_GAPS := {
 	146552: "source_permanent_auto_extra_healing_for_item_237_without_consumer",
 	147152: "source_base_stat_cap_and_point_without_consumer",
 	200753: "source_permanent_auto_extra_healing_for_item_236_without_consumer",
-	245748: "source_buff_73838_auto_registration_item_236_without_consumer_acquisition_unverified",
 }
 const PVP_LEVEL_MANUALS := [146562,146572,146582,146592,146602,146612,146622,146632]
 ## These six dated variants also only expand character creation by one.
@@ -45,6 +44,19 @@ const KNOWN_HOLDS := {
 	170214: "numeric_experience_disagrees_with_original_description",
 	292582: "quest_destination_not_established",
 }
+const LEGACY_BOOK_EXECUTION_HOLDS := {
+	5831: "spell_377_party_aura_refresh_and_group_priority_need_offline_execution_rules",
+	131171: "spell_37691_aura_prerequisite_levels_need_exact_execution_owner",
+}
+const STARTER_BOOKS_WITH_VERIFIED_REFUSAL := [260, 267, 269, 281]
+const LEGACY_BOOKS_WITH_VERIFIED_LEARNING := [
+	259, 263, 279, 342, 364, 372, 948, 953, 957, 2512, 5591, 5621, 5651, 5661, 5671, 5681,
+	5691, 5701, 5711, 5721, 5731, 5741, 5791, 5821, 5851, 5861, 5871, 31413, 31423, 31433, 31443,
+	31733, 75354, 75364, 75374, 75394, 98434, 99174, 110754, 110794, 113812, 116072, 116082, 116092,
+	116102, 116112, 116122, 117631, 119123, 123242, 123422, 123432, 124292, 124302, 125623, 128453, 131031, 131251,
+	131301, 138071, 138091, 138111, 138131, 138151, 138211, 138271, 138411, 152192, 152742, 157701, 157711,
+	157721, 157731, 157741, 157751, 157761, 157781, 157791, 157811, 159531,
+]
 const LINKED_ROUTES := [
 	"equipment_requires_equip_slot_and_class", "internal_ammo_consumer_not_bag",
 	"not_direct_item_material_owner", "not_direct_wallet",
@@ -54,6 +66,7 @@ const LINKED_ROUTES := [
 	"tj_physical_requires_history_context_and_eligibility",
 ]
 const VERIFIED={
+	245748:"actual_original_bag_and_old_exact_stock_greater_potion_permission_fault_retry_reload",
 	164643:"actual_original_bag_29_hero_choices_140_fixed_potions_physical_and_collection_cards_reload",
 	165633:"actual_original_bag_two_groups_exact_card_and_child_box_cancellation_fault_retry_reload",
 	203402:"actual_original_bag_reusable_random_teleport_save_failure_and_reload_navigation_fixture",
@@ -242,6 +255,16 @@ func run()->void:
 		entry["connection_evidence"] = classified[1]
 		dispositions[classified[0]] = int(dispositions.get(classified[0], 0)) + 1
 		entry["actual_transaction_evidence"]=str(VERIFIED.get(id,"none"))
+		if id == 245748:
+			entry["acquisition_evidence"]="no_reward_bag_or_merchant_reference_in_original_tables"
+		if entry.get("owner_profile") == "skill_book":
+			if id in LEGACY_BOOKS_WITH_VERIFIED_LEARNING:
+				entry["actual_transaction_evidence"]="actual_original_bag_icon_spell_learning_native_debit_and_reload"
+				if id == 131031: entry["actual_transaction_evidence"]="actual_original_bag_gravity_passive_480_capacity_debit_and_reload"
+			elif id in STARTER_BOOKS_WITH_VERIFIED_REFUSAL:
+				entry["actual_refusal_evidence"]="already_learned_at_creation_bag_preserves_original_stock_and_file"
+			elif LEGACY_BOOK_EXECUTION_HOLDS.has(id):
+				entry["actual_refusal_evidence"]="actual_original_bag_missing_execution_binding_preserves_stock_and_file"
 		if DTO.EXACT_CARD_BOX_ROOTS.has(id):entry["actual_transaction_evidence"]="actual_bag_original_selection_each_option_one_debit_and_reload"
 		if id==323211:entry["actual_transaction_evidence"]="actual_original_focused_tj_one_bag_debit_saved_reload"
 		if id in OWNER.DATED_FIREWORKS or OWNER.DIRECT_FIREWORKS.has(id):
@@ -262,6 +285,8 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		return ["intentionally_excluded", "character_slots_already_available_under_current_account_policy"]
 	if entry.id == 248218 and entry.category == "Potion":
 		return ["intentionally_excluded", "existing_disabled_ziggurat_variant"]
+	if entry.get("owner_profile") == "skill_book" and LEGACY_BOOK_EXECUTION_HOLDS.has(entry.id):
+		return ["needs_source_or_condition", LEGACY_BOOK_EXECUTION_HOLDS[entry.id]]
 	if route in LINKED_ROUTES:
 		return ["linked", route]
 	if route == "enhancement_target_and_original_rule_required":
