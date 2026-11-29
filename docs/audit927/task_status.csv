@@ -150,7 +150,7 @@
 게임,GAME33,검토,카드·성장 / 카드 합성,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME34,검토,카드·성장 / 카드 각성,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME35,검토,카드·성장 / 컬렉션 효과,개선/검증 (중복 가능),pending_current_execution_review,,,
-게임,GAME36,검토,카드·성장 / 인형 탐험,개선/검증 (중복 가능),doll_spot_eligibility_and_settlement_verified_linux; map projection and online rules pending,scripts/expedition/local_runtime.gd; source_main_doll_explore_window.gd; docs/EXPEDITION523_RUNTIME.md,UI46 actual Main 50; original catalogue 68; Main source route 13 / absent 7; original reward book and save,#1044 merged 4c2c767d0b582e7d06d259dbd3eab8f4f2712202
+게임,GAME36,검토,카드·성장 / 인형 탐험,개선/검증 (중복 가능),"doll eligibility, settlement, map pins and recent event UI verified on Linux; original combat and Android unverified",scripts/expedition/local_runtime.gd; scripts/expedition/estimated_simulation.gd; source_main_doll_explore_window.gd; docs/EXPEDITION523_RUNTIME.md,UI46 Main OpenGL 62; older pack Main 61; original model 22; #1044 preserves original scrolls and settlement,#1044 merged 4c2c767d0b582e7d06d259dbd3eab8f4f2712202; #1057
 게임,GAME37,검토,카드·성장 / 문양 절대 옵션,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME38,검토,카드·성장 / 수호성 특수 효과,개선/검증 (중복 가능),pending_current_execution_review,,,
 게임,GAME39,검토,카드·성장 / 하프엘릭서,개선/검증 (중복 가능),pending_current_execution_review,,,
