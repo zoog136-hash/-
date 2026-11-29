@@ -201,7 +201,12 @@ func run() -> void:
 	check(inspected.runtime_blocked and inspected.mode=="official_pending" and inspected.mp==reference.mp and inspected.items==reference.items,"new source evidence cannot activate or rebalance a reference skill")
 	check(inspected.source523.cast_range_raw==7 and inspected.source523.cast_delay_raw==1234,"reference UI retains native range/delay evidence without conversion")
 	check(SOURCE.inventory_keys({"source523":{"applied":["materials"]}},"마력의 돌")==["마력의 돌","마력의 돌 (각인)"],"source material accepts explicitly reviewed catalog spelling")
-	check(SOURCE.inventory_keys({},"마력의 돌")==["마력의 돌"],"unbound legacy costs retain their inventory contract")
+	check(SOURCE.inventory_keys({},"화살")==["화살"],"unbound legacy costs of other items retain their inventory contract")
+	# 2026-11-29: an original material is the same item whichever owner set the
+	# cost (reference profile, local reagent, toggle proc, unbound legacy row).
+	check(SOURCE.inventory_keys({},"마력의 돌")==["마력의 돌","마력의 돌 (각인)"],"an unbound original material cost accepts the engraved shop stack")
+	check(SOURCE.inventory_keys({"reference_approx523":true},"정제석")==["스킬 재료 · 정제석","정제석","정제석 (각인)"],"a local reagent cost also accepts the plain and engraved original material")
+	check(SOURCE.inventory_keys({"source523":{"applied":[]}},"에테르 결정체")==["에테르 결정체","에테르 결정체 (각인)","에테르 결정체 (각인) · 원본#289412"],"에테르 결정체 accepts its engraved shop stack (the merchant's original-name stack)")
 	var cost_host := CostHost.new()
 	var service = preload("res://scripts/skills/skill_service.gd").new()
 	service.world=cost_host
@@ -213,7 +218,10 @@ func run() -> void:
 	check(not service.spend(cost) and cost_host.mp==84 and cost_host.hp==89,"repeat failed payment cannot debit HP/MP")
 	cost_host.inventory={"마력의 돌 (각인)":5}
 	cost.erase("source523")
-	check(not service.spend(cost) and cost_host.inventory=={"마력의 돌 (각인)":5},"unbound old skills do not gain new alias consumption")
+	# User report 2026-11-29 (다크스타·디지즈·힐 올·인챈트 스테이터스·데스 레이븐): a
+	# skill whose cost names an original material pays it from the engraved
+	# NPC 상점 stack whichever owner set the cost (formerly refused here).
+	check(service.spend(cost) and cost_host.inventory=={"마력의 돌 (각인)":0},"a cost without applied source materials also pays an original material from the engraved stack")
 	service.catalog=preload("res://scripts/skills/skill_catalog.gd").new()
 	service.catalog.world=cost_host
 	var self_buff: Dictionary={"id":"synthetic_self","name":"synthetic_self","class":"마법사","classes":["마법사"],"mode":"buff","activation":"active","source523":{"target_kind":"Me"},"items":{}}
