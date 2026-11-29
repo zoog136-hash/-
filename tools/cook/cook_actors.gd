@@ -239,11 +239,13 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		var ids: Array = sprites.keys()
 		ids.sort()
 		for sprite: int in ids:
-			if not _actor_usable(sprite, SELECTION.CORE_ACTIONS.values()):
+			# Use the runtime roles: some original NPCs have no hit action.
+			var selected: Dictionary = SELECTION.cook_selection(sprite, context)
+			if not selected.ok: continue
+			if not _actor_usable(sprite, selected.role_actions.values()):
 				_filtered("npc_core_action_absent_in_bank")
 				continue
-			var selected: Dictionary = SELECTION.cook_selection(sprite, context)
-			if selected.ok: add.call({"kind":"npc","sprite":sprite,"label":"npc:%d" % sprite,"selected":selected,"inputs":STORE.selection_inputs(selected)})
+			add.call({"kind":"npc","sprite":sprite,"label":"npc:%d" % sprite,"selected":selected,"inputs":STORE.selection_inputs(selected)})
 	if "class" in kinds:
 		SOURCE.source_tables(context, ["Class","Gender"])
 		for row: Dictionary in SOURCE.table_rows("Class"):
