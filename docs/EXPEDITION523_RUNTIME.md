@@ -138,6 +138,24 @@ item fallback. Opening returns `committed=false`; it is not a debit, grant, RNG
 advance, save, or another receipt acknowledgement. Missing owner capability and
 orphaned typed scroll keys preserve stock and cannot enter legacy substring use.
 
+## 인형 탐험 지도와 활동 기록
+
+- 원본 대조표 #572 `MagicDollExpeditionSpotAsset`의 `CoordinateX/Y`와 `ZOrder`를
+  인형 탐험의 기존 `Sp_WorldMap`에 적용한다. 2230×1370 원본 그림의 왼쪽 위를
+  원점으로 삼으면 말하는 섬 던전 (430, 1090), 오만의 탑 (1790, 530),
+  화염 던전 (880, 500)의 좌표가 해당 지형에 놓인다. 다크엘프의 성지는
+  장소 표의 좌표 대신 실제 표시 표 #223의 (1645, 1035)를 사용한다.
+  배율과 기준점은 장면의 스프라이트에서 읽는다. 원본 그림을 확인하지
+  못하면 기존 선택 목록을 쓴다.
+- 원본 대조표 #568 `MagicDollExpeditionEventView.DescID`와 국문 설명을
+  `Change_Popup_Explore_Info`의 `ListView_Log`에 연결한다. 설치된
+  `Change_List_Explore_Log`에서 최근 7개의 활동, 탐험 경과 시각과 실제
+  HP 변화를 표시한다. 기존 저장에 활동 목록이 없으면 마지막 기록을 쓴다.
+  활동 기록은 기존 탐험 이벤트와 같은 저장 거래로 반영된다.
+- HP 판정·이벤트 가중치와 보상에는 기존 로컬 규칙을 적용한다.
+  원본 전투 공식, 원본 지도의 확대·이동 규칙과 전체 기록 개수는 미확인이다.
+  탐험 로그와 지도는 메뉴와 인형 탭이 공유하는 동일한 창에 표시된다.
+
 Issued materials use the published `patch523_expedition_materials.owned()` reader
 only when the real host has its native crafting context, executor and item index.
 The context must contain the same expedition owner. After exact ownership admission

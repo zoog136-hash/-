@@ -9,22 +9,31 @@ extends "res://scripts/ui/original_ui/source_main_card_dispatch_window.gd"
 ## - Left: the owned 마법인형 cards as Change_Card_A_<grade>; a tap selects
 ##   the doll for the open spot (one per spot). Dolls of a running job carry
 ##   Change_Card_A_Explore (탐험 중 / 탐험 완료 / 사망).
-## - Map: the page's own Sp_WorldMap picture stays; the Change_Explore_Btn
-##   spots are laid out as a grid over it (as the 변신 파견 window does: the
-##   spot coordinates have no projection onto that picture, TWILIGHT 근사).
+## - Map: Change_Explore_Btn markers use SpotAsset coordinates on Sp_WorldMap.
 ## - A spot without a job opens Change_Popup_Explore_Set (the doll, grade,
 ##   HP, time, buffs as Change_List_Explore_Buff rows, cost, 불러오기,
 ##   탐험 시작 -> existing confirmation -> runtime.start); a spot with a job
-##   opens Change_Popup_Explore_Info (HP, time, 부활 / 탐험 중단 / 확 인).
+##   opens Change_Popup_Explore_Info (HP, time, 탐험 로그, 부활 / 탐험 중단 / 확 인).
 ## Not connected (no TWILIGHT rule or data): 보관함 사용 toggle, 일괄 재탐험,
-## daily count, reset, the item / reward / exp / log lists of the popups.
+## daily count, reset, the item / reward / exp lists of the popups.
 const EXPLORE_P="Change_ExploreView/Nd_Explore/"
 const EXPLORE_SPOT="UI/Change/Change_Explore_Btn.csb"
 const EXPLORE_STATE="UI/Change/Change_Card_A_Explore.csb"
 const EXPLORE_SET="UI/Change/Change_Popup_Explore_Set.csb"
 const EXPLORE_INFO="UI/Change/Change_Popup_Explore_Info.csb"
 const EXPLORE_BUFF_ROW="UI/Change/Change_List_Explore_Buff.csb"
+const EXPLORE_MAP="UI/MapImg/WorldMap.png"
+const MAP_SHA="91d674323b9fa8ff911f6167ee1f2ed2f9bbe343ee8f624a7d89cfbd32a451bb"
+const EXPLORE_LOG_ROW="UI/Change/Change_List_Explore_Log.csb"
+const LOG_INDEX="res://data/ui/current523_doll_explore_log_index.json"
+const LOG_SHA="6a8640fae4c2271e93dbe9aa6fb6ad479d09316af354966bedf6bd4da7cab83b"
+const LOG_PATH="Nd_Info/Nd_Log/ListView_Log"
+const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
+const NAMED_TREE=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const SOURCE_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
+const MODEL=preload("res://scripts/expedition/estimated_simulation.gd")
 const DOLL_DECK: int=2
+var _log_tree: RefCounted
 
 func _init() -> void:
 	deck=DOLL_DECK
@@ -58,6 +67,49 @@ func _spec() -> Dictionary:
 	# The page's map clouds are a looping effect over the picture.
 	for loop: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02"]:spec[EXPLORE_P+"Nd_Map/Panel_Map/"+loop]={"exclude":true}
 	return spec
+
+func _place_spots(root: Node2D, out: Dictionary) -> Dictionary:
+	if _pack.manifest.get("files",{}).get(EXPLORE_MAP,{}).get("sha256")!=MAP_SHA:
+		return super._place_spots(root,out)
+	var path: String=EXPLORE_P+"Nd_Map/Panel_Map"
+	var panel: Dictionary=_locate(root,out,path)
+	var image: Dictionary=_locate(root,out,path+"/Sp_WorldMap")
+	if not panel.get("ok",false) or not image.get("ok",false):return super._place_spots(root,out)
+	var panel_node: Node2D=panel.player.source_nodes.get(panel.offset)
+	var map_node: Node2D=image.player.source_nodes.get(image.offset)
+	if panel_node==null or map_node==null:return super._place_spots(root,out)
+	var host: Node2D=panel_node.get_node_or_null("SourceContentOrigin/SourceClipRect/SourceClippedOrigin")
+	var sprite: Sprite2D=map_node.get_meta("source_sprite") if map_node.has_meta("source_sprite") else null
+	if host==null or sprite==null or sprite.texture==null or sprite.flip_h or sprite.flip_v:
+		return super._place_spots(root,out)
+	var extent: Vector2=sprite.texture.get_size()
+	var window: Vector2=_node_size(out,path)
+	var bounds:=Rect2(Vector2(0,-window.y),window)
+	var assets: Dictionary={}
+	for asset: Dictionary in _catalogue().rows("MagicDollExpeditionSpotAsset"):
+		assets[int(asset.SpotID)]=asset
+	var spots: Array=_spots()
+	var positions: Dictionary={}
+	for spot: Dictionary in spots:
+		var id: int=int(spot.ID)
+		var asset: Dictionary=assets.get(id,{})
+		if not asset.has_all(["CoordinateX","CoordinateY","ZOrder"]):return super._place_spots(root,out)
+		# SpotAsset is in WorldMap.png image pixels, from its top left. The
+		# Sprite2D already carries the authored anchor, position and scale.
+		var pixel:=Vector2(float(asset.CoordinateX),float(asset.CoordinateY))
+		var position: Vector2=host.to_local(sprite.to_global(pixel))
+		if not Rect2(Vector2.ZERO,extent).has_point(pixel) or not bounds.has_point(position):
+			return super._place_spots(root,out)
+		positions[id]=position
+	var jobs: Dictionary=_jobs()
+	for spot: Dictionary in spots:
+		var id: int=int(spot.ID)
+		var built: Dictionary=_scene_of(EXPLORE_SPOT,_spot_spec(spot,jobs.get(id,{})),{})
+		if not built.get("ok",false):return built
+		built.scene.position=positions[id]
+		built.scene.z_index=int(assets[id].ZOrder)
+		host.add_child(built.scene)
+	return {"ok":true,"spots":spots.size()}
 
 ## Change_Card_A_Explore over a doll of a job.
 func _card_state(card: Node2D, job: Dictionary) -> Dictionary:
@@ -209,9 +261,64 @@ func _open_info(root: Node2D) -> Dictionary:
 	var picture: bool=false
 	for owned: Dictionary in _owned_cards():
 		if str(owned.card.identity)==str(job.get("identity","")):picture=_slot_card(built.scene,out,"Nd_Card/Card",owned.record)
+	var log_count: int=_fill_explore_log(built.scene,out,job.get("sim",{}))
 	built.scene.z_index=POPUP_Z
 	root.add_child(built.scene)
-	return {"ok":true,"popup":"info","status":str(job.get("status","")),"picture":picture}
+	return {"ok":true,"popup":"info","status":str(job.get("status","")),"picture":picture,"log_rows":log_count}
+
+func _fill_explore_log(scene: Node2D, out: Dictionary, sim: Dictionary) -> int:
+	var list: Dictionary=_list(scene,out,LOG_PATH)
+	if not list.get("ok",false):return 0
+	if _log_tree==null:
+		var pack: RefCounted=_pack
+		if pack.manifest.get("files",{}).get(EXPLORE_LOG_ROW,{}).get("sha256")!=LOG_SHA or not pack.manifest.get("scenes",{}).has(EXPLORE_LOG_ROW):
+			pack=COMPLETE.open_selected(LOG_INDEX)
+		if pack==null:return 0
+		_log_tree=NAMED_TREE.new(pack)
+	var rows: Variant=sim.get("doll_log",[])
+	if not rows is Array or rows.is_empty() or rows.size()>MODEL.DOLL_LOG_ROWS:
+		var last: Variant=sim.get("last_event","")
+		rows=[{"label":last,"elapsed":0 if int(sim.get("events",0))==0 else -1}]
+	var exact: bool=SOURCE_ROWS.identity().get("source_sha256","")==SOURCE_ROWS.SOURCE_SHA
+	var reads: Dictionary={}
+	var width: float=float(_log_tree.row_panel(EXPLORE_LOG_ROW,reads).size[0])
+	var count: int=0
+	for index: int in range(rows.size()-1,-1,-1):
+		var entry: Variant=rows[index]
+		if not entry is Dictionary:continue
+		var label: Variant=entry.get("label","")
+		if not label is String or label.is_empty() or label.length()>48:continue
+		var id: Variant=entry.get("event_id",0)
+		if exact and (id is int or id is float) and id>0 and id<10000000:
+			var event: Dictionary=_catalogue().record("MagicDollExpeditionEventView",int(id))
+			var desc_id: int=int(event.get("DescID",0))
+			if desc_id>0:
+				var source_text: String=str(SOURCE_ROWS.row("DescData_Korean",desc_id).get("Description",""))
+				if not source_text.is_empty():
+					var result: int=label.find(" · ")
+					label=source_text+label.substr(result) if result>=0 else source_text
+		var change: Variant=entry.get("hp_change",0)
+		if (change is int or change is float) and absf(float(change))<=10000000 and int(change)!=0:
+			label+=" · HP %+d" % int(change)
+		var elapsed: Variant=entry.get("elapsed",-1)
+		var clock: String=""
+		if (elapsed is int or elapsed is float) and elapsed>=0 and elapsed<=int(sim.get("elapsed",0)):
+			var seconds: int=int(elapsed)
+			clock="%s:%02d" % [_clock(seconds),seconds%60]
+		var row_out: Dictionary={}
+		var built: Dictionary=_log_tree.scene_of(EXPLORE_LOG_ROW,{
+			"Panel_set/Text_Info":{"role":"source_text","text":label},
+			"Panel_set/Text_Time":{"role":"source_text","text":clock}},row_out,reads)
+		if not built.get("ok",false):break
+		_log_tree.add_row(list.content,EXPLORE_LOG_ROW,built.scene,count,list.size,0.0,reads)
+		# The authored row is wider than this popup's list. Keep each text
+		# against its corresponding visible edge without scaling the font.
+		var inset: float=maxf(0.0,width-(list.size as Vector2).x)*0.5
+		built.scene.position.x+=inset
+		var time: Dictionary=_locate(built.scene,row_out,"Panel_set/Text_Time")
+		if time.get("ok",false):time.player.source_nodes[time.offset].position.x-=2.0*inset
+		count+=1
+	return count
 
 ## --- Actions --------------------------------------------------------------------
 

@@ -3,6 +3,7 @@ extends RefCounted
 ## Explicit TWILIGHT estimates. Original table weights are never edited.
 const CONFIG = preload("res://data/expedition/twilight_estimated_rules.json")
 const TYPES = [61, 71, 81, 91, 101, 111]
+const DOLL_LOG_ROWS := 7
 
 static func policy() -> Dictionary:
 	return CONFIG.data.duplicate(true)
@@ -54,6 +55,15 @@ static func initialize(job: Dictionary, hp: int, level: int, seed: int, p: Dicti
 	job.remaining = int(job.duration)
 	job.sim = {"policy": p.duplicate(true), "level": level, "hp": hp, "max_hp": hp, "elapsed": 0, "next_event": int(p.event_interval_seconds), "events": 0, "resurrections": 0, "exp": "0", "loot": {}, "rng_state": str(rng.state), "last_wall": now, "last_event": "출발"}
 
+static func _record_doll_event(sim: Dictionary, event_id: int, hp_before: int) -> void:
+	# Presentation only. Old saves can have last_event without a history.
+	var saved: Variant = sim.get("doll_log", [])
+	var recent: Array = saved if saved is Array and saved.size() <= DOLL_LOG_ROWS else []
+	if recent.size() == DOLL_LOG_ROWS: recent.pop_front()
+	recent.append({"event_id": event_id, "elapsed": int(sim.elapsed),
+		"label": sim.last_event, "hp_change": int(sim.hp) - hp_before})
+	sim.doll_log = recent
+
 static func step(job: Dictionary, seconds: int, catalog: RefCounted) -> Dictionary:
 	if job.status != "running" or seconds <= 0: return {"economic": false}
 	var s: Dictionary = job.sim
@@ -72,6 +82,7 @@ static func step(job: Dictionary, seconds: int, catalog: RefCounted) -> Dictiona
 	var detail: Dictionary = catalog.group_detail(int(job.spot_id), int(job.group_id))
 	var events: Array = []
 	var special_allowed := false
+	var doll := int(job.get("deck_id",2)) == 2
 	for evidence: Dictionary in detail.events:
 		var event: Dictionary = evidence.event
 		var minimum: Dictionary = catalog.record("Grade", int(event.MinGradeID))
@@ -79,7 +90,7 @@ static func step(job: Dictionary, seconds: int, catalog: RefCounted) -> Dictiona
 		var type := int(evidence.bonus.get("MagicDollExpeditionBonusTypeID", 0))
 		if type == 141: special_allowed = true
 		if type not in TYPES: continue
-		events.append({"type": type, "value": int(evidence.bonus.get("Value", 0)), "weight": int(p.normal_event_weights.get(str(type), 0))})
+		events.append({"id": int(event.ID), "type": type, "value": int(evidence.bonus.get("Value", 0)), "weight": int(p.normal_event_weights.get(str(type), 0))})
 	var damage: Array[int] = []
 	for monster: Dictionary in catalog.rows("MagicDollExpeditionMonster"):
 		if not bool(monster.IsSpecial) and int(monster.HPDecrease) > 0: damage.append(int(monster.HPDecrease))
@@ -89,9 +100,11 @@ static func step(job: Dictionary, seconds: int, catalog: RefCounted) -> Dictiona
 	while mini(int(s.next_event),potion_at) <= target and job.status == "running":
 		if potion_at < int(s.next_event) or (potion_at == int(s.next_event) and p.get("potion_tie_order","before_event") == "before_event"):
 			s.elapsed = potion_at
+			var hp_before := int(s.hp)
 			s.hp = mini(int(s.max_hp),int(s.hp)+int(s.potion_heal))
 			s.next_potion = potion_at+int(s.potion_interval); potion_at = int(s.next_potion)
 			s.last_event = "회복제 · HP 회복"; economic = true
+			if doll: _record_doll_event(s, 0, hp_before)
 			continue
 		s.elapsed = int(s.next_event)
 		s.next_event = int(s.next_event)+int(p.event_interval_seconds)
@@ -99,6 +112,7 @@ static func step(job: Dictionary, seconds: int, catalog: RefCounted) -> Dictiona
 		if event.is_empty(): return {"economic": true, "error": "탐험 이벤트 추정 설정 또는 원본 연결 오류"}
 		s.events = int(s.events)+1
 		economic = true
+		var hp_before := int(s.hp)
 		match int(event.type):
 			61:
 				var pool: Array = []
@@ -127,6 +141,7 @@ static func step(job: Dictionary, seconds: int, catalog: RefCounted) -> Dictiona
 			111:
 				s.hp = mini(int(s.max_hp), int(s.hp)+maxi(0, int(event.value))*(100+int(p.get("dispatch_rest_hp_percent",0)))/100)
 				s.last_event = "휴식"
+		if doll: _record_doll_event(s, int(event.id), hp_before)
 		if int(s.hp) == 0:
 			job.status = "dead"
 			# In after_event mode, death suppresses the same-instant potion.
