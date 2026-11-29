@@ -122,7 +122,8 @@ func _bag_tabs() -> void:
 		var callable: Variant=spec[tab+name+"_Off"].get("activate")
 		bound=bound and callable is Callable and (callable as Callable).get_method()=="_set_tab"
 	check(bound,"every bag tab's Off button switches the tab")
-	check(spec[REFINE.P_ITEM+"Btn_Material"].activate.get_method()=="_powder_info" and spec[REFINE.P_ITEM+"Nd_Slot/Refine_Slot/Nd_Slot/Common_Slot/Btn"].activate.get_method()=="_powder_info","the 기본재료 slot and 재료 button show the powder owned")
+	check(spec[REFINE.P_ITEM+"Btn_Material"].activate.get_method()=="_preview_requested","the authored 연금 결과물 목록 button opens the result preview")
+	check(spec[REFINE.P_ITEM+"Nd_Slot/Refine_Slot/Nd_Slot/Common_Slot/Btn"].activate.get_method()=="_powder_info","the basic material slot still shows the powder owned")
 	check(spec.has(REFINE.P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/Slot_1/Btn") and spec[REFINE.P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/Slot_2/Text_Amount"].visible==false,"the slot rows follow the shown tab")
 	check(window._set_tab("nope").get("code")=="source_refine_window_tab_unknown","an unknown tab is refused")
 	# +100 / +1000 / 직접 입력: an amount between the table's endpoints, its

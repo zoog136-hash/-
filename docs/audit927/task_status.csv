@@ -189,7 +189,7 @@ UI,UI22,검토,인벤토리·장비 / 세부 등급 아이콘,개선/검증 (중
 UI,UI23,검토,인벤토리·장비 / 성배·은총 아이콘,개선/검증 (중복 가능),pending_current_execution_review,,,
 UI,UI24,검토,인벤토리·장비 / 다중 강화 UI,개선/검증 (중복 가능),pending_current_execution_review,,,
 UI,UI25,검토,인벤토리·장비 / 자동 강화 UI,개선/검증 (중복 가능),pending_current_execution_review,,,
-UI,UI26,검토,인벤토리·장비 / 축복·제련·속성 탭,개선/검증 (중복 가능),pending_current_execution_review,,,
+UI,UI26,검토,인벤토리·장비 / 축복·제련·속성 탭,개선/검증 (중복 가능),refine results list checked in Main; remaining blessing and elemental UI scope open,bless_refine523_service.gd::refine_recipe; source_main_refine_window.gd; docs/bless_refine523_missing_rules.md,source row #6762 to group #1502 to output #42; UI46 OpenGL 69; older UI 52; saved success and failure regression,fix/refine-source-result-preview-20261129
 UI,UI27,검토,인벤토리·장비 / 강화 실패 기록 및 연출,개선/검증 (중복 가능),pending_current_execution_review,,,
 UI,UI28,검토,스킬·전투 / 충전형 스킬 사용 횟수,개선/검증 (중복 가능),pending_current_execution_review,,,
 UI,UI29,검토,스킬·전투 / 재장전 정보,개선/검증 (중복 가능),pending_current_execution_review,,,
