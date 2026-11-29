@@ -58,6 +58,11 @@ var _filter: String=""
 var _selected: int=0
 var _cell: Variant=null
 var _rows: Array=[]
+## The filtered areas of the list; only the rows near the view are mounted
+## (an area list of a whole world built ~11,000 nodes at once).
+var _areas: Array=[]
+var _row_height: float=0.0
+const ROW_MARGIN: int=3
 var _content: Node2D
 var _list_size: Vector2
 var _scroll: float=0.0
@@ -194,11 +199,12 @@ func presented(area_player: Node2D, mount: Node2D) -> Dictionary:
 	var filled: Dictionary=_fill_rows()
 	if not filled.get("ok",false):return _remember(filled)
 	_show_selection()
-	return _remember({"ok":true,"world_id":_world_id,"areas":AREAS.areas(_world_id).size(),"rows":_rows.size(),"filter":_filter,"selected":_selected})
+	return _remember({"ok":true,"world_id":_world_id,"areas":AREAS.areas(_world_id).size(),"rows":_areas.size(),"mounted_rows":_rows.size(),"filter":_filter,"selected":_selected})
 
 func close() -> void:
 	close_area_info()
 	_rows=[]
+	_areas=[]
 	_content=null
 	_area_player=null
 
@@ -251,20 +257,51 @@ func _fill_rows() -> Dictionary:
 		_content.remove_child(child)
 		child.queue_free()
 	_rows=[]
-	var height: float=0.0
-	var level: int=_level()
-	var index: int=0
-	for area: Dictionary in AREAS.filtered(_world_id,_filter):
-		var built: Dictionary=_row(area,level)
-		if not built.get("ok",false):return built
-		height+=_tree.add_row(_content,ROW,built.scene,index,_list_size)
-		_rows.append({"area_id":int(area.area_id),"scene":built.scene,"out":built.out})
-		index+=1
-	_scroll_min=minf(0.0,_list_size.y-height)
+	_areas=AREAS.filtered(_world_id,_filter)
+	_row_height=float(_tree.row_panel(ROW).size[1])
+	if _row_height<=0.0:return {"ok":false,"code":"source_map_area_tab_row_size_missing"}
+	_scroll_min=minf(0.0,_list_size.y-_row_height*float(_areas.size()))
 	_scroll=clampf(_scroll,_scroll_min,0.0)
 	_content.position.y=_scroll
+	var mounted: Dictionary=_ensure_rows()
+	if not mounted.get("ok",false):return mounted
 	_set_filter_buttons()
-	return {"ok":true,"rows":_rows.size()}
+	return {"ok":true,"rows":_areas.size(),"mounted_rows":_rows.size()}
+
+## The row indices on screen at the current scroll, with a small margin.
+func visible_row_range() -> Vector2i:
+	if _areas.is_empty() or _row_height<=0.0:return Vector2i(0,-1)
+	var first: int=maxi(0,floori(-_scroll/_row_height)-ROW_MARGIN)
+	var last: int=mini(_areas.size()-1,ceili((-_scroll+_list_size.y)/_row_height)+ROW_MARGIN)
+	return Vector2i(first,last)
+
+## Mounts the rows in visible_row_range() and frees the others. Each row is
+## placed by its index (NamedTree.add_row), so the order of mounting is free.
+func _ensure_rows() -> Dictionary:
+	if not is_instance_valid(_content):return {"ok":false,"code":"source_map_area_tab_list_content_missing"}
+	var window: Vector2i=visible_row_range()
+	var kept: Array=[]
+	var have: Dictionary={}
+	for row: Dictionary in _rows:
+		var index: int=int(row.index)
+		if index<window.x or index>window.y:
+			if is_instance_valid(row.scene):
+				_content.remove_child(row.scene)
+				row.scene.queue_free()
+			continue
+		kept.append(row)
+		have[index]=true
+	var level: int=_level()
+	for index: int in range(window.x,window.y+1):
+		if have.has(index):continue
+		var area: Dictionary=_areas[index]
+		var built: Dictionary=_row(area,level)
+		if not built.get("ok",false):return built
+		_tree.add_row(_content,ROW,built.scene,index,_list_size)
+		kept.append({"area_id":int(area.area_id),"scene":built.scene,"out":built.out,"index":index})
+	kept.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.index)<int(b.index))
+	_rows=kept
+	return {"ok":true,"mounted_rows":_rows.size()}
 
 func _row(area: Dictionary, level: int) -> Dictionary:
 	var spec: Dictionary={"Panel":{"input":Callable(self,"_list_input")}}
@@ -341,6 +378,7 @@ func _list_input(event: InputEvent) -> void:
 	_moved+=absf(delta)
 	_scroll=clampf(_scroll+delta,_scroll_min,0.0)
 	_content.position.y=_scroll
+	_ensure_rows()
 
 ## --- Teleport ------------------------------------------------------------------
 

@@ -6,6 +6,8 @@ extends "res://tests/bless_refine523_test.gd"
 const REFINE := preload("res://scripts/ui/original_ui/source_main_refine_window.gd")
 const NAMED := preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const IDENTITY := preload("res://scripts/ui/source523_item_identity.gd")
+const IMAGES := preload("res://scripts/ui/source523_image_assets.gd")
+const PMA := preload("res://scripts/ui/original_ui/cocos_premultiply_pixels.gd")
 const OUTCOME := "UI/Refine/Refine_Roulette.csb"
 const ALCHEMY := "Refine_All_Layout/Btn_Alchemy"
 const ROULETTE_LABEL: int = 10592
@@ -128,6 +130,69 @@ func select_target(window: RefCounted) -> void:
 	await process_frame
 	check(not window.selected().is_empty(), "authored slot selects the exact owned target")
 
+func request_preview(window: RefCounted) -> void:
+	var button: Control = control_at(window._scene, window.node_keys(), REFINE.P_ITEM+"Btn_Material")
+	check(button != null and button.is_visible_in_tree(), "the authored results list button is tappable")
+	if button != null: tap(button)
+	await process_frame
+
+func preview_icon_count(preview: Node2D) -> int:
+	var count: int = 0
+	for icon: Node in preview.find_children("Sp_IconSample","Node2D",true,false):
+		if icon.has_meta("source_sprite") and icon.get_meta("source_sprite").texture != null:
+			count += 1
+	return count
+
+func exercise_preview(world: Node, window: RefCounted, output: Dictionary) -> void:
+	var checkpoint: String = FileAccess.get_sha256(world.save_path())
+	var rng: int = world.rng.state
+	var balance: int = world.gold
+	var powder: int = int(SERVICE.powder_owned(world).total)
+	var target: String = window.selected()
+	var input: Node2D = window._scene
+	await request_preview(window)
+	var preview: Node2D = window.modal_input_scene()
+	var exact_popup: bool = preview != null and preview.source_member == REFINE.PREVIEW and current_outcome(window) == null
+	check(exact_popup,"read-only authored preview is distinct from the committed roulette")
+	if not exact_popup: return
+	var text: Node2D = preview.source_nodes[3204].get_meta("source_text")
+	if target.is_empty():
+		check(text.original_options.text == "아이템을 선택해 주세요." and preview_icon_count(preview) == 0,
+			"opening before any target shows the original prompt and no stale item")
+		var key := InputEventKey.new()
+		key.pressed = true
+		key.keycode = KEY_ESCAPE
+		root.push_input(key,true)
+	else:
+		var expected: String = "+%d %s %d개" % [int(output.Enchant),REFINE._item_name(int(output.ItemClassID)),int(output.Amount)]
+		check(text.is_visible_in_tree() and text.original_options.text == expected,
+			"result label uses the current source row's item, enchant and quantity")
+		if "--require-result-images" in OS.get_cmdline_user_args():
+			var icon: Texture2D = IMAGES.describe_item_class(int(output.ItemClassID)).get("texture")
+			var exact_result: bool = false
+			if icon != null:
+				var source_pixels: Image = icon.get_image().duplicate()
+				source_pixels.convert(Image.FORMAT_RGBA8)
+				var expected_pixels: PackedByteArray = PMA.convert(source_pixels).get_data()
+				for node: Node in preview.find_children("Sp_IconSample","Node2D",true,false):
+					var sprite: Sprite2D = node.get_meta("source_sprite") if node.has_meta("source_sprite") else null
+					if sprite != null and sprite.texture != null and sprite.texture.get_image().get_data() == expected_pixels:
+						exact_result = true
+			evidence["preview_original_icons"] = preview_icon_count(preview)
+			check(exact_result and evidence.preview_original_icons == 2,
+				"both original icons are mounted and the result uses the exact expected ItemClass pixels")
+		var alchemy: Control = control_at(input,window.node_keys(),ALCHEMY)
+		if alchemy != null: tap(alchemy)
+		await process_frame
+		check(window.refresh().get("ok",false) and window._scene == input and window.modal_input_scene() == preview,
+			"the preview owns pointer routing and survives refresh without restaging the bag")
+		tap(preview.source_nodes[692].get_meta("source_button")._input_area)
+	await process_frame
+	check(window.modal_input_scene() == null and window._scene == input and window.selected() == target and
+		world.gold == balance and int(SERVICE.powder_owned(world).total) == powder and
+		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng,
+		"cancel or confirm closes only the preview with no cost, roll or save")
+
 func exercise(world: Node, archive: String) -> void:
 	OS.set_environment("TWILIGHT_PATCH523_CONTENT", archive)
 	SOURCE.reset()
@@ -173,9 +238,24 @@ func exercise(world: Node, archive: String) -> void:
 	check(is_instance_valid(controller) and controller.refine_window_is_open(), "menu opens the source refine window")
 	if not is_instance_valid(controller) or not controller.refine_window_is_open(): return
 	var window: RefCounted = controller.refine_window()
+	var has_preview_scope: bool = not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty()
+	if has_preview_scope: await exercise_preview(world,window,{})
 	await select_target(window)
 	var target: String = window.selected()
 	if target.is_empty(): return
+	if has_preview_scope:
+		world.gold = 0
+		window.refresh()
+		check(not window.last_result.quote_ok, "the transaction is unavailable without its fee")
+		await exercise_preview(world,window,entry.outputs[0])
+		world.gold = gold_start
+		window.refresh()
+	else:
+		var saved_sha: String = FileAccess.get_sha256(world.save_path())
+		await request_preview(window)
+		check(window.modal_input_scene() == null and str(window.last_result.notice).contains(REFINE._item_name(output_id)) and
+			window.last_result.notice_visible and FileAccess.get_sha256(world.save_path()) == saved_sha,
+			"older original UI uses its readable notice for the actual result and writes no save")
 
 	var checkpoint: String = FileAccess.get_sha256(world.save_path())
 	world.rng.seed = seed_for(int(entry.input.MinProbability), true)
@@ -200,6 +280,7 @@ func exercise(world: Node, archive: String) -> void:
 	check(window.last_result.refine.get("success",false) and outputs.size() == 1 and not world.item_instances.has(target) and
 		world.gold == gold_start - 2*int(entry.cost) and int(SERVICE.powder_owned(world).total) == amount, "original success produces exactly the owned RefineOutput once")
 	await confirm_outcome(world, window, "Roulette_Success")
+	if has_preview_scope: await exercise_preview(world,window,{})
 	world._load_game(true)
 	check(physical_of(world,output_id) == outputs and world.gold == gold_start - 2*int(entry.cost) and int(SERVICE.powder_owned(world).total) == amount,
 		"both outcomes and their two debits survive actual reload")

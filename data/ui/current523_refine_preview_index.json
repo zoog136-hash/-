@@ -1,0 +1,124 @@
+{
+  "manifest_bytes": 193507654,
+  "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5",
+  "scenes": {
+    "UI/Refine/Refine_Popup_Result.csb": [
+      154829088,
+      44646,
+      "d32a8e4d0b20180cb7a6de7f2048a175e85d96ef1b1bbbc6d76259539cfe671b"
+    ],
+    "UI/Refine/Refine_Slot_Result.csb": [
+      155090327,
+      16180,
+      "9aadac6028243bdf85cf195843bc4eacade6fe4f30d936b6c47edd72a8c97910"
+    ],
+    "UI/CommonUi/Common_Slot_Grade.csb": [
+      2972181,
+      13192,
+      "5ad24392eb2fec121876d9f640cb12d698b2869765983145155fa80509f126c9"
+    ],
+    "UI/CommonUi/Common_Slot.csb": [
+      1575409,
+      55557,
+      "b8165087204c178c4f6f6b599b445f4510b0f228a2ac3fdba8ba8151af2c7ae0"
+    ],
+    "UI/Refine/Refine_List_Result_Target.csb": [
+      154826297,
+      2754,
+      "ca25a27c52581f829169ea9c91c34c11ec68ec5c11d564a85723a8461b351b11"
+    ]
+  },
+  "atlases": {
+    "UI/UI_Resource/Atlas_Common.plist": [
+      190905953,
+      134645,
+      "f17d678e81093a57ceb5dd5ff1f43457e8120aed56d2decd343f51aa43683221"
+    ],
+    "UI/UI_Resource/Atlas_Common2.plist": [
+      191179802,
+      78255,
+      "b8fd5597b3eb903ba048182516532c2fc6d1f03d9d2527c8fcb18d126844bee5"
+    ],
+    "UI/UI_Resource/Atlas_Hud.plist": [
+      191084853,
+      87849,
+      "8ff5a425fd4f5beaf94b1dfdd4109333989d41eda615fffe298db1535de78e0e"
+    ],
+    "UI/UI_Resource/Atlas_Shop.plist": [
+      191270089,
+      9662,
+      "c2fafd978120a580a08bcd711f9db8dc764f4610ef70a79de20671a5ad4433d8"
+    ],
+    "UI/UI_Resource/Atlas_Texture.plist": [
+      190904504,
+      1412,
+      "1605657ed16f45ddf66f8403c1b35eadf66dfcad1223c9467106503a8b4d361c"
+    ]
+  },
+  "files": {
+    "UI/CommonUi/Common_Slot.csb": {
+      "sha256": "b0153e2324de4789e3a5f1d09030f370ed109583e893247656bee5affa3520d6",
+      "bytes": 16564
+    },
+    "UI/CommonUi/Common_Slot_Grade.csb": {
+      "sha256": "ab859dd292abc173a8739cd65b723e79621fe0d4188a040a13c1190c432498dc",
+      "bytes": 4328
+    },
+    "UI/Font/font_B.ttf": {
+      "sha256": "7b8ca4b749c69634f789a483f94eaa3bf0512b83a1f733dd17a8031a8491f08c",
+      "bytes": 1504328
+    },
+    "UI/Refine/Refine_List_Result_Target.csb": {
+      "sha256": "e6768f3ed906e78cadc56e29a74daacd7e22736e1a1891c5d54cc300cb54be7f",
+      "bytes": 912
+    },
+    "UI/Refine/Refine_Popup_Result.csb": {
+      "sha256": "c60044359e8c15a3875d5ac23df2634ecb307424dd04ac1b49d0c1e6abcea623",
+      "bytes": 12972
+    },
+    "UI/Refine/Refine_Slot_Result.csb": {
+      "sha256": "3b50b1bf96f0c8be164cdf2f02c363fb4b4f3e48483077286172e0a48e13c7af",
+      "bytes": 4120
+    },
+    "UI/UI_Resource/Atlas_Common.plist": {
+      "sha256": "770cc36b57e914f718f8c9fc2c350ab79cb59618117d5add99debd3122c8ca58",
+      "bytes": 564913
+    },
+    "UI/UI_Resource/Atlas_Common.png": {
+      "sha256": "20407cd5f3b52ab891aada0329f19afc04eb46bd0aa15537bf13572a82ea6845",
+      "bytes": 2810732
+    },
+    "UI/UI_Resource/Atlas_Common2.plist": {
+      "sha256": "51222f049c64012ddda557ae53a5bf9a0a38b46e9dbad0dad522073015eebfe9",
+      "bytes": 325177
+    },
+    "UI/UI_Resource/Atlas_Common2.png": {
+      "sha256": "8d612f178e0189d773cad8b812a2bdf72c806e729d7b0898acbbf44b82714b91",
+      "bytes": 2796644
+    },
+    "UI/UI_Resource/Atlas_Hud.plist": {
+      "sha256": "b3e8bafe62468a3e193c3d473c849585e5f2e933d2d92b3b4002c4ab159e124b",
+      "bytes": 368120
+    },
+    "UI/UI_Resource/Atlas_Hud.png": {
+      "sha256": "a9670378cb832a99dec4f984df2e32ab3f7e34d455ea9cba568bf2c2643571bb",
+      "bytes": 3694235
+    },
+    "UI/UI_Resource/Atlas_Shop.plist": {
+      "sha256": "afcde4879f65315016f115a1851e6cfcecb3efcc43936c46e7699137f374ddb7",
+      "bytes": 41474
+    },
+    "UI/UI_Resource/Atlas_Shop.png": {
+      "sha256": "8e53e7098e09d92033bb11f312a2a9265a764ffffe0efe6250ddfee7256ef162",
+      "bytes": 1228705
+    },
+    "UI/UI_Resource/Atlas_Texture.plist": {
+      "sha256": "a16f8e60cd35a69b7216bd800c9ac4194830395ed91a5847c17c8170945f4653",
+      "bytes": 5916
+    },
+    "UI/UI_Resource/Atlas_Texture.png": {
+      "sha256": "2fede92aa9c4b25913fd5b99dba8ad001485a65df9cc5465bfb0f6e7b23841fe",
+      "bytes": 1503803
+    }
+  }
+}

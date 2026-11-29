@@ -263,7 +263,9 @@ static func powder_owned(world: Node) -> Dictionary:
 		stacks.append({"uid":str(uid),"owned":owned}); total += int(owned.remaining)
 	return {"stacks":stacks,"total":total}
 
-static func refine_quote(world: Node, uid: String, mode: String) -> Dictionary:
+## Read the same item-to-result contract used by the transaction, before
+## checking powder, adena or mode. Opening a result list does not roll.
+static func refine_recipe(world: Node, uid: String) -> Dictionary:
 	var info: Dictionary = equipment(world,uid)
 	if not info.ok: return info
 	# TWILIGHT 근사(근거 약함, docs #14): a blessed/cursed target keeps its
@@ -273,6 +275,13 @@ static func refine_quote(world: Node, uid: String, mode: String) -> Dictionary:
 	if info.element_level!=0 or not info.element.is_empty(): return _fail("속성 강화 장비의 연금 결과 계승 규칙이 원본 표에 없어 보존합니다","element")
 	var entry: Dictionary = RULES.refine_entry(info.item_class_id,info.enchant)
 	if not entry.ok: return entry
+	return {"ok":true,"target":info,"entry":entry}
+
+static func refine_quote(world: Node, uid: String, mode: String) -> Dictionary:
+	var recipe: Dictionary = refine_recipe(world,uid)
+	if not recipe.get("ok",false): return recipe
+	var info: Dictionary = recipe.target
+	var entry: Dictionary = recipe.entry
 	# "amount:N|special:M" adds M special inputs (TWILIGHT 근사, docs #12).
 	var special_amount: int = 0
 	if mode.contains("|special:"):

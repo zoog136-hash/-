@@ -292,10 +292,10 @@ func _input(event: InputEvent) -> void:
 		_native_buttons.route(event,event.position,modal)
 		get_viewport().set_input_as_handled()
 		return
-	var refine_outcome: Node2D=_refine_outcome_scene()
-	if refine_outcome!=null:
+	var refine_modal: Node2D=_refine_window.modal_input_scene() if _refine_window!=null else null
+	if refine_modal!=null:
 		var modal: Array=[]
-		_collect_native_buttons(refine_outcome,modal)
+		_collect_native_buttons(refine_modal,modal)
 		_native_buttons.route(event,event.position,modal)
 		get_viewport().set_input_as_handled()
 		return
@@ -1408,7 +1408,7 @@ func feature_window_is_open(key: String="") -> bool:
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
 	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
-	if _refine_outcome_scene()!=null:return true
+	if _refine_window!=null and _refine_window.modal_input_scene()!=null:return true
 	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result"]:
 		if feature_window_is_open(key): return true
 	return false
@@ -1448,6 +1448,9 @@ func refine_window_is_open() -> bool:
 
 func _refine_outcome_scene() -> Node2D:
 	return _refine_window.outcome_input_scene() if _refine_window!=null else null
+
+func cancel_refine_preview() -> bool:
+	return _refine_window!=null and bool(_refine_window.dismiss_preview().closed)
 
 func close_refine_window() -> void:
 	if refine_window_is_open():

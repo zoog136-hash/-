@@ -986,6 +986,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if is_enhancement_presenting() or is_option_awakening_busy():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.crafting_search_is_open():
 			original_main_ui_controller.close_crafting_search()
 			get_viewport().set_input_as_handled()
@@ -1192,6 +1195,7 @@ func _restore_navigation(section: String) -> void:
 
 func _go_back() -> void:
 	if class_picker_initial: return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview(): return
 	if is_instance_valid(companion_detail_view) and companion_detail_view.active and companion_detail_view.active_tab==1:
 		companion_detail_view.select_tab(0)
 		return
