@@ -111,7 +111,8 @@ func advance(delta: float, state: String, facing: int, sequence: int, attacking:
 		_clock = 0.0
 		_preview.restart_reference_source("attack",sequence)
 	var movement_role: String = "run" if state == "run" and _tracks.has("run") else ("walk" if state in ["walk","run","patrol","chase"] else "idle")
-	var role: String = "death" if dead else ("attack" if _source_attack or attacking else ("hit" if state == "hit" else movement_role))
+	# A sprite without a damaged action (no "hit" track) keeps its movement pose.
+	var role: String = "death" if dead else ("attack" if _source_attack or attacking else ("hit" if state == "hit" and _tracks.has("hit") else movement_role))
 	if role != _role:
 		_role = role
 		_clock = 0.0
