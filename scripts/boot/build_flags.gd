@@ -14,5 +14,8 @@ static func playtest() -> bool:
 ## playtest feature does not (user request 2026-11-20).
 const DEV_UI_FEATURE := "twilight_dev_ui"
 
+## Screen-text tests preview the phone (release) screens inside a debug run.
+static var release_screens_preview: bool = false
+
 static func developer_ui() -> bool:
-	return OS.is_debug_build() or OS.has_feature(DEV_UI_FEATURE)
+	return not release_screens_preview and (OS.is_debug_build() or OS.has_feature(DEV_UI_FEATURE))

@@ -1270,6 +1270,10 @@ func _refresh_detail(item_reference: String) -> void:
 	var selection_locked: bool=bool(character_state.get("item_locks",{}).get(item_reference,false))
 	if lock_button!=null:lock_button.icon=UI.icon("lock") if selection_locked else null
 	if selection_locked and not detail_type.text.contains("잠금"):detail_type.text+=" · 잠금"
+	# Release and playtest builds: no provenance wording (TWILIGHT 설정, 원본
+	# 주기 미확인) in the item detail (2026-11-29).
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui():
+		detail_text.text = preload("res://scripts/ui/release_text.gd").body(detail_text.text)
 
 const ACQUISITION523 = preload("res://scripts/acquisition523/item_acquisition523.gd")
 

@@ -425,6 +425,9 @@ func show_message(text: String) -> void:
 	message_time = 2.6
 
 func append_log(text: String) -> void:
+	# Release: provenance words inside a log line go first (as show_message).
+	var release_lines: String = preload("res://scripts/ui/release_text.gd").body(text)
+	if not release_lines.is_empty(): text = release_lines
 	text = preload("res://scripts/ui/source523_item_identity.gd").screen_text(text)
 	log_label.append_text(text + "\n")
 	if log_label.get_line_count() > 8:

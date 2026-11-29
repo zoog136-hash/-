@@ -5,6 +5,8 @@ extends VBoxContainer
 # Reference values are not imported into gameplay.
 # Presentation only. The owning shop/skill view retains every transaction,
 # selected ID, quantity limit, readiness decision and effect implementation.
+const FLAGS=preload("res://scripts/boot/build_flags.gd")
+const RELEASE_TEXT=preload("res://scripts/ui/release_text.gd")
 const UI=preload("res://scripts/ui/renewal_theme.gd")
 const Surfaces=preload("res://scripts/ui/reference_surfaces.gd")
 const SOURCE523=preload("res://scripts/skills/player_skills523.gd")
@@ -262,4 +264,11 @@ func _show_skill_tab() -> void:
 		if bool(meta.get("estimate_declared", false)) and not category.text.contains("TWILIGHT 추정"): category.text += " · TWILIGHT 추정"
 		var relic_text: String = catalog.RELIC_LEVELS.EFFECTS.detail_text(resolved, source_active)
 		if not relic_text.is_empty(): source.text += "\n\n" + UI.safe(relic_text)
+	# Release and playtest builds: how a value was decided (TWILIGHT 추정 / 근사 /
+	# 설정, 523 원본) is verification text, not the player's (2026-11-29).
+	if not FLAGS.developer_ui():
+		category.text=RELEASE_TEXT.line(category.text)
+		source.text=RELEASE_TEXT.body(source.text)
+		# The owner's detail text and button tooltips (스킬북 가격, 재료 가격).
+		RELEASE_TEXT.scrub(owner_view,false)
 	scroll.scroll_vertical=0

@@ -64,7 +64,8 @@ func sources() -> void:
 		check(hud.contains(gate), "grant tool gate: " + gate)
 	check(hud.contains("if developer: catalog_detail.text += \"\\n\\n\" + UI.safe(preload(\"res://scripts/loot/patch523_monster_drops.gd\").source_text("), "drop-source lines are developer-only")
 	var flags: String = FileAccess.get_file_as_string("res://scripts/boot/build_flags.gd")
-	check(flags.contains("static func developer_ui() -> bool:\n\treturn OS.is_debug_build() or OS.has_feature(DEV_UI_FEATURE)"), "the playtest feature alone does not show developer UI")
+	# 2026-11-29: tests may preview the release screens in a debug run.
+	check(flags.contains("static func developer_ui() -> bool:\n\treturn not release_screens_preview and (OS.is_debug_build() or OS.has_feature(DEV_UI_FEATURE))"), "the playtest feature alone does not show developer UI")
 	var gear: String = FileAccess.get_file_as_string("res://scripts/quests/quest_equipment523.gd")
 	check(gear.contains("var converted: Dictionary=convert_held(world,id)") and gear.contains("static func convert_held("), "held quest gear without the view becomes the ordinary original item")
 	var world: String = FileAccess.get_file_as_string("res://scripts/world.gd")

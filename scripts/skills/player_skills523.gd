@@ -1462,8 +1462,9 @@ static func inventory_keys(skill: Dictionary, item: String) -> Array:
 		result.append_array(HOST_MATERIAL_ALIASES.get(item, []))
 	return result
 
-static func detail_text(skill: Dictionary) -> String:
+static func detail_text(skill: Dictionary, developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
 	if not skill.has("source523"): return ""
+	if not developer: return _player_detail_text(skill)
 	var source: Dictionary = skill.source523
 	var text := "\n\n523 원본 대상: " + target_text(source)
 	if source.has("recovery"):
@@ -1490,6 +1491,22 @@ static func detail_text(skill: Dictionary) -> String:
 	text += "\n523 원본 비용 적용"
 	text += "\n거리·효과·분기·재사용은 TWILIGHT 추정 · 최종 전투 수식은 기존 게임 설정" if source.has("estimated") else "·대상 제한 적용\n거리·시전 시간·전투 수식은 기존 게임 설정"
 	return text
+
+## Release and playtest builds (2026-11-29): only what the player uses - the
+## target, the material, the status length and the MP restored. How each
+## value was decided (523 원본 / TWILIGHT 추정·근사·설정) stays in debug builds.
+static func _player_detail_text(skill: Dictionary) -> String:
+	var source: Dictionary = skill.source523
+	var lines: Array[String] = ["", "", "대상: " + target_text(source)]
+	for key: String in ["recovery", "progression", "estimated"]:
+		if source.get(key) is Dictionary and not str(source[key].get("summary", "")).is_empty(): lines.append(str(source[key].summary))
+	if source.has("estimated") and str(skill.get("activation", "")) == "passive": lines.append("패시브 · 습득 후 자동 적용")
+	if not str(skill.get("source523_block_reason", "")).is_empty(): lines.append(str(skill.source523_block_reason))
+	elif not source.get("applied", []).is_empty():
+		if not skill.get("items", {}).is_empty(): lines.append("시전 재료: " + material_text(skill))
+		if source.applied.has("duration_bounds") and skill.get("duration_bounds", []).size() == 2: lines.append("상태 지속: %.1f~%.1f초" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])])
+		if source.applied.has("mana"): lines.append("MP 회복: %d (최대 MP까지)" % int(skill.mana))
+	return preload("res://scripts/ui/release_text.gd").body("\n".join(lines), false).insert(0, "\n\n")
 
 static func duration_text(skill: Dictionary) -> String:
 	if skill.has("recovery523") and float(skill.get("duration",0))<=0:return "즉시"

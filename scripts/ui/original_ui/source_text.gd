@@ -1,14 +1,23 @@
 extends Node2D
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const FLAGS=preload("res://scripts/boot/build_flags.gd")
+const RELEASE=preload("res://scripts/ui/release_text.gd")
 ## Draw only the supplied font and serialized text. Explicit caller opt-in connects
 ## constrained source word wrapping; source placeholder strings are not game rules.
 var original_font: FontFile
 var original_options: Dictionary={}
 var original_size: Vector2
 var source_lines: PackedStringArray
+## Release and playtest builds (2026-11-29): TWILIGHT's provenance wording
+## ("TWILIGHT 근사", "추정", "원본#", "@@@") handed to an original text node is
+## not drawn; options.text keeps the caller's text (same-text fast path).
+static func shown_text(text: String) -> String:
+	if not RELEASE.needs_filter(text) or FLAGS.developer_ui(): return text
+	return RELEASE.body(text, false)
+
 func configure(font: FontFile, options: Dictionary, size_value: Vector2) -> Dictionary:
 	if font==null:return {"ok":false,"error":"original_font_unavailable"}
-	var value: String=str(options.text)
+	var value: String=shown_text(str(options.text))
 	for index: int in range(value.length()):
 		if not value[index].strip_edges().is_empty() and not font.has_char(value.unicode_at(index)):return {"ok":false,"error":"original_font_glyph_missing"}
 	var next_lines: PackedStringArray=value.split("\n",true)

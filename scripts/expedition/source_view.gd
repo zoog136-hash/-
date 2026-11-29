@@ -1,4 +1,9 @@
 extends HBoxContainer
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
+## Release and playtest builds: the rule/provenance wording of this panel is
+## filtered after every update, not only when the window opens (2026-11-29).
+func _release_text() -> void:
+	if not FLAGS.developer_ui(): preload("res://scripts/ui/release_text.gd").scrub(self, false)
 
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 
@@ -104,7 +109,7 @@ func configure(source: RefCounted, cards: Array, local_runtime: RefCounted = nul
 	choices.add_child(group_picker)
 	var rules_button := Button.new()
 	rules_button.name = "ExpeditionRules"
-	rules_button.text = "원본·추정 규칙 안내"
+	rules_button.text = "원본·추정 규칙 안내" if FLAGS.developer_ui() else "규칙 안내"
 	rules_button.pressed.connect(_show_rules)
 	choices.add_child(rules_button)
 	choices.add_child(HSeparator.new())
@@ -127,7 +132,7 @@ func configure(source: RefCounted, cards: Array, local_runtime: RefCounted = nul
 	results.add_child(state_label)
 	start_button = Button.new()
 	start_button.name = "ExpeditionStartBlocked"
-	start_button.text = "탐험 출발 · 추정 규칙 적용"
+	start_button.text = "탐험 출발 · 추정 규칙 적용" if FLAGS.developer_ui() else "탐험 출발"
 	start_button.disabled = true
 	results.add_child(start_button)
 	start_button.pressed.connect(_confirm_start)
@@ -237,6 +242,7 @@ func _select_spot() -> void:
 		if int(group.BuffCardDeckID) == int(spot.BuffCardDeckID):
 			group_picker.add_item(str(group.Name), int(group.ID))
 	_render()
+	_release_text()
 
 func selected_cards() -> Array:
 	var result: Array = []
@@ -293,6 +299,7 @@ func _refresh_jobs() -> void:
 		if completion.get("ok",false): completion_item = completion.item
 	_apply_item_icon(claim_button,completion_item)
 	_refresh_storage()
+	_release_text()
 
 func _refresh_storage() -> void:
 	if runtime == null or not is_instance_valid(storage_picker): return
@@ -375,6 +382,7 @@ func _job_action(action: String) -> void:
 func _show_rules() -> void:
 	var p: Dictionary = runtime.rules_view()
 	details.text = "원본 유지: 장소·카드 조건·입장비·8시간·HP·경험치·보상 후보와 가중치·부활 상한3회·부활HP50%%.\n\nTWILIGHT 추정 설정:\n%d초마다 일반 이벤트를 선택합니다.\n상대 비중: 발견%d / 없음%d / 경험치%d / 몬스터%d / 넘어짐%d / 휴식%d\n몬스터 Lv.5 기본 승률%.1f%%, 이후 레벨당+%.1f%%p, 상한%.1f%%. 패배 피해는 원본 일반 몬스터 HPDecrease 중앙값입니다.\n부활 비용=입장비×%.2f. 중단 회수율%.1f%%.\n생존해8시간을 채우면 원본 완료 상자를 받습니다. 상자1개는 원본 후보 가중치로%d회 개봉합니다.\n오프라인 진행:%s · 초기화:UTC %.1f 기준05시\n공식 서버 수식이 아니며 별도 설정 파일에서 조정할 수 있습니다.\n서버·기간 제한은 해제하지 않습니다. 변신4장 파견은 대표 그룹·합산 HP·경험치 분배·시너지 조합을 별도 TWILIGHT 규칙으로 처리합니다. 원본50다이아 부활과10다이아 행운 구매는 TWILIGHT 탐험 로컬다이아에서 소모합니다. 교환비는 자체 설정입니다." % [int(p.event_interval_seconds), int(p.normal_event_weights["61"]), int(p.normal_event_weights["71"]), int(p.normal_event_weights["81"]), int(p.normal_event_weights["91"]), int(p.normal_event_weights["101"]), int(p.normal_event_weights["111"]), float(p.monster_win_permyriad)/100.0, float(p.win_bonus_per_level)/100.0, float(p.maximum_win_permyriad)/100.0, float(p.resurrection_cost_multiplier_permyriad)/10000.0, float(p.abort_recovery_permyriad)/100.0, int(p.completion_box_draws), "사용" if p.offline_progress else "미사용", float(p.daily_reset_utc_offset_minutes)/60.0]
+	_release_text()
 
 func _show_settlement() -> void:
 	if runtime == null or job_picker.selected < 0: return
@@ -391,6 +399,7 @@ func _show_settlement() -> void:
 			text += "%s ×%d · 원가중치 %d · 후보행 %d\n" % [item.get("Name", str(candidate.ItemClassID)), int(candidate.ItemAmount), int(candidate.Probability), int(candidate.ID)]
 	text += "\n상자 획득과 상자 개봉은 별도 단계입니다. 연결구매/카드 후보가 있어도 즉시 카드를 지급하지 않습니다.\n조회는 아이템·보유 카드·아데나·난수·세이브를 변경하지 않습니다."
 	details.text = text
+	_release_text()
 
 func _confirm_start() -> void:
 	if runtime == null or hud == null: return
@@ -470,3 +479,4 @@ func _render() -> void:
 	for constant: Dictionary in catalogue.rows("ConstantData"):
 		text += "%s = %s\n" % [constant.Name, str(constant.Value)]
 	details.text = text
+	_release_text()
