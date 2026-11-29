@@ -5810,7 +5810,44 @@ func _migrate_patch523_physical_records() -> void:
 			current["source523_previous_equipped_record"] = old.get("source523_previous_equipped_record",old).duplicate(true)
 			equipped_items[slot] = current
 
+## Signature of everything _sync_item_instances reads (bag, physical records,
+## equipped and domination slots, legacy levels, catalog size, equipment
+## runtime, next ID). A sync leaves the state at its own fixed point, so when
+## nothing it reads changed since the last sync the walk is skipped: with a
+## 300-item bag it cost ~13 ms per HUD refresh on PC (diag bigbag), mostly
+## catalog lookups and enhancement record checks that repeat the same answer.
+var _instance_sync_key: int = 0
+func _instance_sync_signature() -> int:
+	var extra: Variant = domination_stones.state.get("slots", []) if domination_stones != null and domination_stones.get("state") is Dictionary else []
+	var runtime: bool = patch523_equipment != null and patch523_equipment.has_any_equipment_runtime()
+	# Physical records are large; their identity fields stand for them (a deep
+	# hash of 300 records cost ~6 ms). Enhancement, element, blessing, source
+	# identity and the native receipt are what the walk decides on.
+	var physical: Array = []
+	physical.resize(item_instances.size() * 9)
+	var at: int = 0
+	for key: Variant in item_instances:
+		var entry: Dictionary = item_instances[key]
+		var record: Variant = entry.get("record")
+		physical[at] = key
+		physical[at + 1] = entry.get("name")
+		physical[at + 2] = entry.get("level")
+		physical[at + 3] = entry.get("element")
+		physical[at + 4] = entry.get("element_level")
+		physical[at + 5] = entry.get("bless_state")
+		physical[at + 6] = entry.has("source_native_stack_receipt")
+		physical[at + 7] = (record as Dictionary).get("sourceId") if record is Dictionary else null
+		physical[at + 8] = (record as Dictionary).size() if record is Dictionary else -1
+		at += 9
+	return hash([inventory, physical, equipped_items, extra, enhancement_levels, item_db.size(), catalog_item_variant_count.size(), runtime, next_item_instance_id, patch523_owner_state_problem])
+
 func _sync_item_instances() -> void:
+	var key: int = _instance_sync_signature()
+	if key == _instance_sync_key and _instance_sync_key != 0: return
+	_sync_item_instances_now()
+	_instance_sync_key = _instance_sync_signature()
+
+func _sync_item_instances_now() -> void:
 	# Group physical IDs by name once, in item_instances order. Rescanning every
 	# instance for every bag entry cost ~22-29 ms per call for 120 enhanceable
 	# names / 400 instances (measured); this runs on every HUD refresh and save.
