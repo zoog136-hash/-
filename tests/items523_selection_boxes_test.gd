@@ -110,6 +110,14 @@ func physical(world: Node, name: String) -> int:
 		if not proof.is_empty() and str(proof.record.name)==name: total += int(proof.remaining)
 	return total
 
+## Reloading JSON can change an integer to an equal whole float.
+func same_item_quantities(actual: Dictionary, expected: Dictionary) -> bool:
+	if actual.size()!=expected.size():return false
+	for name: String in expected:
+		var amount: Variant=actual.get(name)
+		if not STACK.integer(amount) or amount!=expected[name]:return false
+	return true
+
 func table() -> void:
 	var spec: Dictionary = record(RING_BOX).get("source_use_spec",{})
 	if spec.is_empty(): spec = preload("res://scripts/loot/current523_native_fields.gd").full(record(RING_BOX)).get("source_use_spec",{})
@@ -220,6 +228,7 @@ func bm_coin_checks(world: Node) -> void:
 			world.equipment_collections.test_save_writer=Callable()
 			world._load_game(true)
 			world.field_population.set_process(false);world.player.set_physics_process(false)
+			check(same_item_quantities(world.inventory,snapshot) and world.rng.state==rng,"reload after refusal restores every quantity and the RNG")
 			dialog=open_dialog(world,name,true)
 			if not check(dialog!=null and int(dialog.choices.get_item_metadata(choice))==entity_id,"original choice can retry after safe reload"):return
 			dialog.choices.select(choice)
@@ -229,7 +238,7 @@ func bm_coin_checks(world: Node) -> void:
 		snapshot[name]=int(snapshot[name])-1
 		if int(snapshot[name])==0:snapshot.erase(name)
 		snapshot[output]=int(snapshot.get(output,0))+1
-		check(world.inventory==snapshot and world.rng.state==rng and physical(world,output)==int(snapshot[output]),"only exact chosen child box and native physical receipt are granted without RNG")
+		check(same_item_quantities(world.inventory,snapshot) and world.rng.state==rng and physical(world,output)==int(snapshot[output]),"only exact chosen child box and native physical receipt are granted without RNG")
 		world.inventory.erase(output);world._load_game(true)
 		world.field_population.set_process(false);world.player.set_physics_process(false)
 		check(int(world.inventory.get(output,0))==int(snapshot[output]) and physical(world,name)==int(snapshot.get(name,0)),"selected child and remaining input survive reload")
