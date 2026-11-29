@@ -19,6 +19,8 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const RUNTIME = preload("res://scripts/unconfirmed523/runtime.gd")
+const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
 ## [id, rule, expected bag result, quick-slot second unit, old plain save form]
 ## expected: consume (one used, visible effect) / equip / window / msg:<text>
 const CASES = [
@@ -142,7 +144,7 @@ func reset() -> void:
 	for slot: String in w.equipped_items.keys(): w.equipped_items.erase(slot)
 	w.patch523_owner_state_problem = ""; w.quest_service.save_blocked = false
 	w.hp = maxi(1, w._effective_max_hp() / 2); w.mp = maxi(1, w._effective_max_mp() / 2)
-	for i: int in w.quickslots.size(): w.quickslots[i] = null
+	for i: int in w.quickslots.size(): w.quickslots[i] = {}
 	hud.message_label.text = ""
 	w._update_hud(); hud.refresh_inventory(w.inventory)
 
@@ -261,6 +263,94 @@ func grant_button(id: int, presses: int) -> String:
 	w._update_hud(); hud.refresh_inventory(w.inventory)
 	return str(record.name)
 
+func reusable_mp(id: int) -> void:
+	reset()
+	w.max_mp = 2000
+	w.mp = 0
+	var name: String = grant_button(id, 1)
+	if not check(not name.is_empty() and int(w.inventory.get(name, 0)) == 1, "#%d issued once to the bag" % id): return
+	if not await open_bag(): return
+	var ref: String = reference(name)
+	var uid: String = ref.get_slice("@@@", 1)
+	var owned: Dictionary = NATIVE_STACK.proof(w, uid)
+	if not check(owned.get("receipt", {}).get("item_class_id") == id, "#%d exact physical potion" % id): return
+	w.mp = 0
+	w._save_game(true)
+	var before: String = FileAccess.get_sha256(w.save_path())
+	var rng: int = w.rng.state
+	w.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE
+	var denied: Dictionary = await use_from_bag(name)
+	w.equipment_collections.test_save_writer = Callable()
+	check(str(denied.get("message", "")).contains("저장 실패") and w.mp == 0 and w.rng.state == rng \
+		and FileAccess.get_sha256(w.save_path()) == before and NATIVE_STACK.proof(w, uid) == owned,
+		"#%d failed write preserves exact stock, MP, RNG and save: %s" % [id, denied])
+
+	var used: Dictionary = await use_from_bag(name)
+	var interval: String = REUSABLE.interval_key(owned.record)
+	var short_key: String = "m523:item:%d" % id
+	check(w.mp == 1000 and w.item_use_cooldowns.get(interval) == 1800.0 and w.item_use_cooldowns.get(short_key) == 1.0,
+		"#%d bag applies original MP and separate delay and interval: %s" % [id, used])
+	check(NATIVE_STACK.proof(w, uid) == owned and int(w.inventory.get(name, 0)) == 1 and w.rng.state == rng,
+		"#%d bag use keeps the original quantity and RNG" % id)
+
+	hud.toggle_inventory()
+	await frames(3)
+	var quick: Control = hud.original_quickslot_control(0)
+	if not check(is_instance_valid(quick), "original quickslot receives a real touch"): return
+	var slot: int = hud.quickslot_index(0)
+	hud._emit_quickslot_assignment(slot, "item", ref)
+	await frames(2)
+	if not check(w.quickslots[slot] is Dictionary and w._quickslot_item_reference(w.quickslots[slot]) == ref,
+		"#%d quickslot registers that physical potion · %s" % [id, hud.message_label.text]): return
+	w._save_game(true)
+	w._load_game(true)
+	await frames(3)
+	check(NATIVE_STACK.proof(w, uid).get("remaining") == 1 and w.item_use_cooldowns.get(interval) == 1800.0
+		and w._quickslot_item_reference(w.quickslots[slot]) == ref
+		and w.mp == mini(1000, w._effective_max_mp()), "#%d reloaded MP, stock, slot and interval" % id)
+
+	quick = hud.original_quickslot_control(0)
+	if not check(is_instance_valid(quick), "original quickslot remains visible after reload"): return
+	var at: Vector2 = quick.get_global_transform_with_canvas() * (quick.size * 0.5)
+	w.max_mp = 2000
+	w.mp = 0
+	w._tick_item_buffs(1.0)
+	before = FileAccess.get_sha256(w.save_path())
+	await tap(at)
+	check(w.mp == 0 and w.item_use_cooldowns.get(interval) == 1799.0 and FileAccess.get_sha256(w.save_path()) == before,
+		"#%d actual quickslot touch is refused during the long cooldown" % id)
+	w._tick_item_buffs(1799.0)
+	await tap(at)
+	var history: Dictionary = w.consumable_service.export_state().get("source_reusable_item_uses", {}).get("native_stack:" + uid, {})
+	check(w.mp == 1000 and NATIVE_STACK.proof(w, uid).get("remaining") == 1 and history.get("uses") == 2
+		and history.get("quantity_consumed") == 0, "#%d actual quickslot touch restores MP once after expiry: %s" % [id, hud.message_label.text])
+
+func reusable_mp_legacy() -> void:
+	reset()
+	var record: Dictionary = w._catalog_item_from_source_id("m523:item:203422")
+	if not check(not record.is_empty(), "legacy potion retains the registered original item"): return
+	var name: String = str(record.name)
+	var ledger_key: String = "native:" + str(record.sourceId)
+	var state: Dictionary = w.consumable_service.export_state()
+	state["source_reusable_item_uses"] = {ledger_key: {
+		"schema":1, "uses":2, "quantity_consumed":0, "item_pack_sha256":REUSABLE.PIN,
+		"proof":{"kind":"native_catalog", "key":ledger_key, "item_class_id":203422,
+			"bless":1, "source_id":str(record.sourceId)}, "extension":{"keep":true}}}
+	w.consumable_service.import_state(state)
+	w.inventory[name] = 1
+	w.max_mp = 2000
+	w.mp = 0
+	w._save_game(true)
+	w._load_game(true)
+	await frames(3)
+	w.max_mp = 2000
+	var result: Dictionary = await use_from_bag(name)
+	var history: Dictionary = w.consumable_service.export_state().get("source_reusable_item_uses", {}).get(ledger_key, {})
+	check(w.mp == 1000 and int(w.inventory.get(name, 0)) == 1 and w.item_instances.is_empty(),
+		"old name balance restores MP without changing ownership: %s" % result)
+	check(history.get("uses") == 3 and history.get("item_pack_sha256") == REUSABLE.PIN
+		and history.get("extension") == {"keep":true}, "historical source proof and unknown fields are preserved")
+
 func runtime() -> void:
 	snapshot_user("user://")
 	root.size = Vector2i(2048, 919)
@@ -274,8 +364,14 @@ func runtime() -> void:
 	base = {"consumable":w.consumable_service.export_state().duplicate(true),"cards":w.card_draw_fusion.export_state().duplicate(true),"growth":w.growth.state.duplicate(true)}
 	await frames(20)
 	if not check(is_instance_valid(hud.get("original_main_ui_controller")) and await open_bag(), "the original bag opens"): return
+	var maximum: int = w.max_mp
+	for id: int in REUSABLE.MP_IDS:
+		await reusable_mp(id)
+	await reusable_mp_legacy()
+	w.max_mp = maximum
 	var table: Dictionary = {}
-	for case: Array in CASES:
+	var cases: Array = [] if "--reusable-mp-only" in OS.get_cmdline_user_args() else CASES
+	for case: Array in cases:
 		var id: int = case[0]
 		var expected: String = case[2]
 		reset()

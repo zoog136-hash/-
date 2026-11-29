@@ -3,6 +3,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Source InfiniteAmount is ownership-preserving use, never a zero-quantity
 ## call to the material debit ABI. Reuse the existing source buff/MP consumers.
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const C=preload("res://scripts/quests/quest_reward_consumption.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const EXTRA=preload("res://scripts/quests/quest_source_buffs523.gd")
@@ -11,8 +12,12 @@ const MP_IDS=[203422,295504]
 const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
 static func profile(record: Dictionary)->Dictionary:
 	var id: int=int(record.get("source_item_class_id",0))
-	if id not in IDS or D.pack_identity().get("sha256")!=PIN:return {}
-	var definition: Dictionary=D.definition_id(str(id))
+	if id not in IDS:return {}
+	var definition: Dictionary
+	if id in MP_IDS:
+		definition=D.current_original_definition(record)
+	elif D.pack_identity().get("sha256")==PIN:
+		definition=D.definition_id(str(id))
 	var expected: Dictionary=D.expected_variant(definition.get("native_record",{}),record)
 	if expected.is_empty() or not D.matches(record,expected) or expected.get("source_test_item",true):return {}
 	if id in EXTRA.FOOD:return EXTRA.profile(record)
@@ -60,10 +65,21 @@ static func ownership(world: Node,record: Dictionary,physical_id: String)->Dicti
 	if world.quest_service.save_blocked or world.hp<=0 or profile(record).is_empty():return {}
 	var key: String=str(record.name)
 	if world._item_locked(key,"") or (not physical_id.is_empty() and world._item_locked(key,physical_id)):return {}
+	var id: int=int(record.source_item_class_id)
 	if physical_id.is_empty():
+		if id in MP_IDS:
+			if int(world.catalog_item_variant_count.get(key,0))!=1:return {}
+			for entry: Dictionary in world.item_instances.values():
+				if entry.get("name")==key:return {} # Select the physical stock if it exists.
 		var registered: Dictionary=world._find_catalog_item_record(key)
 		if not D.matches(registered,record) or registered.get("source_m_native_item")!=true or registered.get("source_snapshot")!="patch523" or int(registered.get("source_item_class_id",0))!=int(record.source_item_class_id) or int(registered.get("source_bless_raw",0))!=int(record.source_bless_raw) or OWN.positive(world.inventory.get(key))<1:return {}
 		return {"kind":"native_catalog","key":"native:"+str(record.sourceId),"item_class_id":int(record.source_item_class_id),"bless":int(record.source_bless_raw),"source_id":str(record.sourceId)}
+	if id in MP_IDS:
+		var stack: Script=load("res://scripts/loot/current523_native_stack.gd")
+		var native: Dictionary=stack.call("proof",world,physical_id)
+		if not native.is_empty():
+			if OWN.positive(world.inventory.get(key))<int(native.remaining) or not D.matches(native.record,record) or native.record.get("source_bless_raw")!=record.get("source_bless_raw"):return {}
+			return {"kind":"current_original_native_quantity","key":"native_stack:"+physical_id,"physical_id":physical_id,"item_class_id":id,"bless":int(record.source_bless_raw),"source_native_stack_receipt":native.receipt}
 	var owned: Dictionary=OWN.proof(world,physical_id)
 	if not owned.get("ok",false) or owned.source_use_immediately or owned.source_item.get("TestItem",true) or int(owned.item_class_id)!=int(record.source_item_class_id) or int(owned.bless_code_id)!=int(record.source_bless_raw) or owned.source_item!=D.definition_id(str(owned.item_class_id)).original_item or world._item_locked(str(owned.inventory_key),""):return {}
 	# Verify previous consumed quantity without inventing a consumption for this
@@ -109,11 +125,18 @@ class View extends Node:
 		if not old is Dictionary:return ERR_INVALID_DATA
 		var count: int=0
 		if not old.is_empty():
-			if old.get("schema")!=1 or old.get("quantity_consumed")!=0 or not C.same(old.get("proof"),proof) or old.get("item_pack_sha256")!=PIN:return ERR_INVALID_DATA
+			if old.get("schema")!=1 or old.get("quantity_consumed")!=0 or not C.same(old.get("proof"),proof):return ERR_INVALID_DATA
+			if old.has("item_pack_sha256"):
+				if old.item_pack_sha256!=PIN or proof.kind=="current_original_native_quantity":return ERR_INVALID_DATA
+			elif not is_mp or old.get("item_definition_archive")!=SOURCE.identity():return ERR_INVALID_DATA
 			count=OWN.positive(old.get("uses"))
 			if count<1 or count>=9007199254740991:return ERR_INVALID_DATA
 		var next_record: Dictionary=old.duplicate(true)
-		next_record.merge({"schema":1,"proof":proof.duplicate(true),"item_pack_sha256":PIN,"uses":count+1,"quantity_consumed":0},true)
+		next_record.merge({"schema":1,"proof":proof.duplicate(true),"uses":count+1,"quantity_consumed":0},true)
+		if is_mp and not next_record.has("item_pack_sha256"):
+			next_record["item_definition_archive"]=SOURCE.identity()
+		elif not is_mp:
+			next_record["item_pack_sha256"]=PIN
 		ledger[proof.key]=next_record
 		state["source_reusable_item_uses"]=ledger
 		var payload: Dictionary={"inventory":host.inventory.duplicate(true),"item_instances":host.item_instances.duplicate(true),"quest_state":host.quest_service.export_state(),"consumable_state":state,"item_use_cooldowns":overrides.item_use_cooldowns.duplicate(true)}
@@ -141,7 +164,7 @@ class View extends Node:
 		host.deferred_save.cancel();committed=true
 		return OK
 static func perform(world: Node,record: Dictionary,physical_id: String="")->Dictionary:
-	var result: Dictionary={"handled":true,"saved":false,"consumed":0,"uncertain":false}
+	var result: Dictionary={"handled":true,"ok":false,"saved":false,"consumed":0,"uncertain":false,"silent":true}
 	var canonical: Dictionary=EXTRA.action(world,profile(record))
 	var proof: Dictionary=ownership(world,canonical,physical_id)
 	var use: GDScript=load("res://scripts/loot/patch523_item_use.gd")
@@ -162,8 +185,10 @@ static func perform(world: Node,record: Dictionary,physical_id: String="")->Dict
 	view.active_item_buffs=world.active_item_buffs.duplicate(true);view.item_use_cooldowns=world.item_use_cooldowns.duplicate(true);view.hp=world.hp;view.mp=world.mp
 	if int(canonical.source_item_class_id) in MP_IDS:use._mp_potion(view,canonical,spec)
 	else:use._flat_buff(view,canonical,spec)
-	result.saved=view.committed;result.uncertain=view.uncertain
+	result.ok=view.committed;result.saved=view.committed;result.uncertain=view.uncertain
 	if view.committed and int(canonical.source_item_class_id) in EXTRA.FOOD:world.hud.show_message("원본 요리 HP2·MP3 · TWILIGHT 회복 주기 %s초 · 원본 주기 미확인" % str(EXTRA.interval(world)))
-	if view.committed and int(canonical.source_item_class_id) in MP_IDS:world.hud.show_message("원본 MP1000 · 재사용1800초 · TWILIGHT 아이템별 플레이시간 정책")
+	if view.committed and int(canonical.source_item_class_id) in MP_IDS:
+		world.hud.refresh_inventory(world.inventory)
+		world.hud.show_message("원본 MP1000 · 재사용1800초 · TWILIGHT 아이템별 플레이시간 정책")
 	view.free()
 	return result

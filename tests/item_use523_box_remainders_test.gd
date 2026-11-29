@@ -18,10 +18,13 @@ const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const BOX_KINDS = ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]
-## 영웅 스킬북 선택 상자(각인): one test choice; 포노스 오크 변신 카드 선택 상자:
-## only test choices; 국왕의 하사품(백작): blessed/cursed scroll rewards.
+## 영웅 스킬북 선택 상자(각인): a test choice is omitted.
+## +3 룸티스의 귀걸이 선택 상자: all four test rewards stay excluded.
+## 포노스 오크 변신 카드 선택 상자: three audited wrapper-to-card choices.
 const PARTLY_TEST := 167624
-const ONLY_TEST := 172943
+const ONLY_TEST := 189404
+const PHONOS := 172943
+const PHONOS_CARDS := {5963: 11984, 5973: 11994, 6033: 11974}
 const BLESSED_REWARDS := 19543
 ## The 성장 보상 아이템 keys the growth96 owner grants (m523-growth-item:<ID>),
 ## as found in the bag audit; 371128 is the token that opens growth96.
@@ -60,7 +63,16 @@ func table() -> Dictionary:
 	evidence["boxes"] = counts
 	var partly: Dictionary = spec_of(PARTLY_TEST)
 	check(partly.get("activation_status") == "unrestricted" and not partly.get("dropped_source_entity_ids", []).is_empty() and not partly.get("rewards", []).is_empty(), "a selection box keeps its other choices when one is a test row")
-	check(spec_of(ONLY_TEST).get("activation_status") == "blocked", "a selection box with only test choices stays closed")
+	var excluded: Dictionary = spec_of(ONLY_TEST)
+	check(excluded.get("activation_status") == "blocked" and excluded.get("rewards", []).is_empty()
+		and excluded.get("dropped_source_entity_ids", []).size() == 4, "unsupported test choices stay closed")
+	var phonos: Dictionary = spec_of(PHONOS)
+	var cards: Dictionary = {}
+	for option: Dictionary in phonos.get("rewards", []):
+		if option.get("exact_choice_card", {}).get("card_kind") == "변신":
+			cards[int(option.source_entity_id)] = int(option.exact_choice_card.card_id)
+	check(phonos.get("activation_status") == "unrestricted" and phonos.get("reward_id") == 142443
+		and phonos.get("select_reward_id") == 873 and cards == PHONOS_CARDS, "the exact Phonos wrappers resolve to the three original collection cards")
 	return {"growth":growth}
 
 var baseline: Dictionary = {}
@@ -106,6 +118,25 @@ func runtime() -> void:
 	var only: String = stage(world, ONLY_TEST)
 	world._on_inventory_item_activated(only)
 	check(int(world.inventory.get(only, 0)) == 2 and world.hud.message_label.text.contains("열 수 없습니다"), "a box that cannot open says so: " + world.hud.message_label.text)
+	reset(world)
+	var phonos: String = stage(world, PHONOS)
+	var phonos_save: String = FileAccess.get_sha256(save_path)
+	var rotate: bool = D.rotate_ended_dates
+	D.rotate_ended_dates = false
+	world._on_inventory_item_activated(phonos)
+	check(not world.hud.has_meta("patch523_reward_choice") and FileAccess.get_sha256(save_path) == phonos_save
+		and world.hud.message_label.text.contains("기한 만료"), "original expiry still blocks use when offline rotation is disabled")
+	D.rotate_ended_dates = rotate
+	world._on_inventory_item_activated(phonos)
+	var phonos_open: bool = world.hud.has_meta("patch523_reward_choice")
+	check(phonos_open and FileAccess.get_sha256(save_path) == phonos_save, "opening the original three-choice box costs nothing")
+	var before_cards: int = world.card_draw_fusion.source_card_receipts.size()
+	var phonos_claimed: bool = claim(world)
+	var receipts: Array = world.card_draw_fusion.source_card_receipts
+	var card: Dictionary = receipts.back() if receipts.size() > before_cards else {}
+	check(phonos_claimed and int(world.inventory.get(phonos, 0)) == 1 and world.inventory.size() == 1
+		and PHONOS_CARDS.get(int(card.get("selection_entity_id", 0))) == card.get("card_id"),
+		"claim saves the selected original card and spends one box without granting a wrapper")
 	reset(world)
 	var blessed: String = stage(world, BLESSED_REWARDS)
 	world._on_inventory_item_activated(blessed)

@@ -38,6 +38,9 @@ const CONFIRMED_GAPS := {
 	245748: "source_buff_73838_auto_registration_item_236_without_consumer_acquisition_unverified",
 }
 const PVP_LEVEL_MANUALS := [146562,146572,146582,146592,146602,146612,146622,146632]
+## These six dated variants also only expand character creation by one.
+## The installed game already opens all thirteen slots.
+const DATED_CHARACTER_SEALS := [123672,140181,146842,156051,186111,221061]
 const KNOWN_HOLDS := {
 	170214: "numeric_experience_disagrees_with_original_description",
 	164643: "complex_reward_graph_not_present_in_pinned_tables",
@@ -78,6 +81,8 @@ const VERIFIED={
 	19473:"actual_bag_and_auto_quickslot_original_hp_dice_reload",
 	310:"actual_bag_poison_only_debit_fault_retry_reload",
 	263901:"actual_bag_HP6000_separate_900s_reuse_fault_retry_reload",
+	203422:"actual_original_bag_and_quickslot_reusable_MP_fault_retry_reload_and_legacy",
+	295504:"actual_original_bag_and_quickslot_reusable_MP_fault_retry_reload",
 	146402:"actual_main_bonus_point_only_physical_debit_refusal_and_reload",
 	146412:"actual_original_bag_base_stat_cap_only_physical_debit_and_reload",
 	146422:"actual_original_bag_second_rune_unlock_growth_claim_fault_retry_equip_reload_unequip",
@@ -248,6 +253,10 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		return ["intentionally_excluded", route]
 	if route == "character_slots_already_available_under_current_account_policy":
 		return ["intentionally_excluded", route]
+	if entry.id in DATED_CHARACTER_SEALS and entry.category == "SlotIncreaseItem" and ACCOUNT.MAX_CHARACTERS == 13:
+		return ["intentionally_excluded", "character_slots_already_available_under_current_account_policy"]
+	if entry.id == 248218 and entry.category == "Potion":
+		return ["intentionally_excluded", "existing_disabled_ziggurat_variant"]
 	if route in LINKED_ROUTES:
 		return ["linked", route]
 	if route == "enhancement_target_and_original_rule_required":

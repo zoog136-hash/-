@@ -120,6 +120,9 @@ static func profile(record: Dictionary) -> Dictionary:
 	var legacy_book: Dictionary=LEGACY_BOOKS.twin_spec(record,definition)
 	if not legacy_book.is_empty():return {"kind":"skill_book","spec":legacy_book}
 	if spec.get("kind")=="source_mp_dice" and spec.get("activation_status")=="unrestricted":return {"kind":"mp","spec":spec}
+	if spec.get("kind")=="source_mp_dice":
+		var reusable: Script=load("res://scripts/quests/quest_reusable523.gd")
+		if item_id in reusable.MP_IDS and not reusable.profile(record).is_empty():return {"kind":"reusable_mp"}
 	if spec.get("kind")=="fixed_card" and spec.get("activation_status")=="unrestricted":return {"kind":"card","spec":spec}
 	if spec.get("kind")=="equipment_bless" and spec.get("activation_status")=="unrestricted":return {"kind":"bless","spec":spec}
 	if spec.get("kind")=="weapon_mastery_points" and spec.get("activation_status")=="unrestricted":return {"kind":"mastery","spec":spec}
@@ -1041,6 +1044,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if uid.is_empty() and (selected.is_empty() or selected==id) and not world._item_locked(item_name,id):uid=id;owned=current
 	if not has_physical and selected.is_empty() and named_profile.get("kind") == "eva_auto_potion_unlock":
 		return _use_plain_eva_auto_potion(world, item_name, named, int(named_profile.spec.potion_id))
+	if not has_physical and selected.is_empty() and named_profile.get("kind")=="reusable_mp":
+		return load("res://scripts/quests/quest_reusable523.gd").perform(world,named)
 	if not has_physical and selected.is_empty() and named.get("name")==item_name and integer(world.inventory.get(item_name,0)) and int(world.inventory.get(item_name,0))>0 and not world._item_locked(item_name):
 		# Older name-keyed acceleration stacks have no physical receipt. Their
 		# existing atomic buff owner can debit the exact catalog balance directly.
@@ -1078,6 +1083,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if effect.is_empty() and supply_profile(record).get("kind")=="storage":return _failure("원본 표에 이 아이템의 사용 규칙이 없거나 아직 연결되지 않았습니다 · 보관용 · 아이템 보존")
 	if effect.is_empty():return _failure("원본 소비 재료입니다 · 해당 스킬·제작에서 물리 개체와 수량을 확인하세요")
 	if effect.kind=="ammo":return {"handled":false} # Existing inventory activation wears the selected physical ammunition.
+	if effect.kind=="reusable_mp":return load("res://scripts/quests/quest_reusable523.gd").perform(world,record,uid)
 	var use_owner: Resource=load("res://scripts/loot/patch523_item_use.gd")
 	var problem: String=str(use_owner.call("eligibility",world,record))
 	if not problem.is_empty():return _failure(problem)
