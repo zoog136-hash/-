@@ -5794,7 +5794,26 @@ var _instance_sync_key: int = 0
 func _instance_sync_signature() -> int:
 	var extra: Variant = domination_stones.state.get("slots", []) if domination_stones != null and domination_stones.get("state") is Dictionary else []
 	var runtime: bool = patch523_equipment != null and patch523_equipment.has_any_equipment_runtime()
-	return hash([inventory, item_instances, equipped_items, extra, enhancement_levels, item_db.size(), catalog_item_variant_count.size(), runtime, next_item_instance_id, patch523_owner_state_problem])
+	# Physical records are large; their identity fields stand for them (a deep
+	# hash of 300 records cost ~6 ms). Enhancement, element, blessing, source
+	# identity and the native receipt are what the walk decides on.
+	var physical: Array = []
+	physical.resize(item_instances.size() * 9)
+	var at: int = 0
+	for key: Variant in item_instances:
+		var entry: Dictionary = item_instances[key]
+		var record: Variant = entry.get("record")
+		physical[at] = key
+		physical[at + 1] = entry.get("name")
+		physical[at + 2] = entry.get("level")
+		physical[at + 3] = entry.get("element")
+		physical[at + 4] = entry.get("element_level")
+		physical[at + 5] = entry.get("bless_state")
+		physical[at + 6] = entry.has("source_native_stack_receipt")
+		physical[at + 7] = (record as Dictionary).get("sourceId") if record is Dictionary else null
+		physical[at + 8] = (record as Dictionary).size() if record is Dictionary else -1
+		at += 9
+	return hash([inventory, physical, equipped_items, extra, enhancement_levels, item_db.size(), catalog_item_variant_count.size(), runtime, next_item_instance_id, patch523_owner_state_problem])
 
 func _sync_item_instances() -> void:
 	var key: int = _instance_sync_signature()
