@@ -409,3 +409,11 @@ func tower_entry_cost(hard: bool) -> Dictionary:
 		if row.Name in ["BaseTryCurrencyID","BaseTryCurrencyCost","TryCurrencyID","TryCurrencyCost"]:
 			result[row.Name] = int(row.HardValue if hard else row.Value)
 	return result
+
+func tower_clear_recovery(hard: bool) -> Vector2i:
+	var recovery := Vector2i.ZERO
+	for row: Dictionary in data.get("declarations",{}).get("TrialTowerConstant",[]):
+		match row.Name:
+			"ClearCharacterRestorationHP": recovery.x = int(row.HardValue if hard else row.Value)
+			"ClearCharacterRestorationMP": recovery.y = int(row.HardValue if hard else row.Value)
+	return recovery
