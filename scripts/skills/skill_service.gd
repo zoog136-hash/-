@@ -1023,9 +1023,20 @@ func execute_equipment_source_damage(profile: Dictionary,target: TwilightMonster
 		amount=world._elemental_damage_to_monster(maxi(1,amount),element,target)
 		amount=target_damage(amount,target,"magic")
 	# A native equipment proc is one effect, not another normal/curated attack.
-	# Bypass amplification/critical/drain/on-hit recursion and learned cost APIs.
+	# Only the spell's own drain applies. It does not enter normal attack hooks.
 	world.skill_cooldowns[key]=float(raw.CastDelay)/1000.0
+	var drain: int = int(values.get(source.DRAIN_HP,0))
+	var prior_target_hp: int = target.hp if drain > 0 else 0
 	target.take_damage(maxi(0,amount),false,"magic")
+	if drain > 0 and world.hp > 0 and is_instance_valid(target):
+		# The source provides the rate. TWILIGHT uses actual HP lost (including
+		# the overkill cap) and rounds the resulting recovery down.
+		var recovered: int = int(maxi(0,prior_target_hp-target.hp)*drain/source.PER_MILLION)
+		if recovered > 0:
+			var healed_hp: int = mini(world._effective_max_hp(),world.hp+recovered)
+			if healed_hp > world.hp:
+				world.hp = healed_hp
+				world._refresh_combat_hud()
 	if world.option_awakening!=null:world.option_awakening.combat.emit_spell(raw,target)
 	world.hud.append_log("원본 장비 주문 · %s · 피해 %d · 원본 주사위/조건 + TWILIGHT 전투 단계" % [str(raw.Name),amount])
 	equipment_source_depth-=1

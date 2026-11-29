@@ -3,6 +3,16 @@ extends RefCounted
 const ENHANCE=preload("res://scripts/crafting/patch523_enhancement.gd")
 const DAMAGE_NAMES=["SpellDamageBase","SpellDamageDiceNumber","SpellDamageDiceSpotCount"]
 const FLAGS=["FixedMagicDamage","IgnoreMagicResistance","IgnoreDamageReductionCalculation"]
+const ICE_ERUPTION_ID := 31342
+const DRAIN_HP := "SpellDrainHP"
+const PER_MILLION := 1000000.0
+
+static func damage_unit(spell_id: int, name: String) -> int:
+ # The official chain-sword update confirms that this spell heals from damage.
+ if name == DRAIN_HP: return 3 if spell_id == ICE_ERUPTION_ID else -1
+ if name == "FixedMagicDamage" or name == "IgnoreMagicResistance": return 20
+ return 1 if name in DAMAGE_NAMES or name == "IgnoreDamageReductionCalculation" else -1
+
 static func values(profile: Dictionary) -> Dictionary:
  if profile.get("schema")!="patch523-equipment-damage-spell-v1" or not profile.get("source_spell") is Dictionary or not profile.get("effects") is Array:return {}
  var raw: Dictionary=profile.source_spell
@@ -18,8 +28,8 @@ static func values(profile: Dictionary) -> Dictionary:
   if not effect is Dictionary:return {}
   var type: Dictionary=effect.get("type",{});var bonus: Dictionary=effect.get("bonus",{});var link: Dictionary=effect.get("link",{})
   var name: String=str(type.get("Name",""))
-  if (name not in DAMAGE_NAMES and name not in FLAGS) or out.has(name) or int(link.get("MinSpellLevel",-1))!=0 or int(link.get("SpellClassID",-1))!=int(raw.get("ID",-2)) or int(bonus.get("BonusApplicationTypeID",-1))!=0 or int(bonus.get("BonusApplicationTargetID",-1))!=0:return {}
-  if int(type.get("UnitID",-1))!=(20 if name in ["FixedMagicDamage","IgnoreMagicResistance"] else 1):return {}
+  var unit: int=damage_unit(int(raw.get("ID",-2)),name)
+  if unit<0 or int(type.get("UnitID",-1))!=unit or out.has(name) or int(link.get("MinSpellLevel",-1))!=0 or int(link.get("SpellClassID",-1))!=int(raw.get("ID",-2)) or int(bonus.get("BonusApplicationTypeID",-1))!=0 or int(bonus.get("BonusApplicationTargetID",-1))!=0:return {}
   var number: Variant=bonus.get("Value")
   if typeof(number) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(number)) or float(number)!=floor(float(number)) or float(number)<0 or float(number)>1000000:return {}
   out[name]=int(number)
@@ -60,6 +70,7 @@ static func eligible(world: Node,profile: Dictionary,target: Node,life: int,cont
  var record: Dictionary=physical.get("record",{});var id: String=world.patch523_equipment.identity(physical)
  if id!=str(context.get("source_item_id","")) or not world.patch523_equipment.catalog_identity_matches(record,id) or not item_reason(world,record,id).is_empty():return false
  var raw: Dictionary=profile.source_spell
+ if int(raw.ID)==ICE_ERUPTION_ID and bool(target.get_meta("is_player_combatant",false)):return false
  if profile!=load("res://scripts/crafting/current523_equipment_spell_profiles.gd").of(world.patch523_equipment,int(raw.ID)):return false
  var linked: bool=false
  for effect: Dictionary in world.PATCH523_EQUIPMENT_COMBAT.active(world,"attack_source_spell"):

@@ -657,6 +657,29 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 - 남은 강화 발동 종류 Defence_Spell(2)·Aura_Spell(38)·Defence_DebuffTimeDecrease(26)·Gain_Experience(68)와 InvokeOption 3/5 중
   Param 조건이 0이 아닌 행(8+18종)은 13.2와 같다.
 
+### 14.6 극한의 체인소드 아이스 이럽션 (2026-11-29)
+
+- 개선 대장 `C08`·`C10`·`GAME30` 일부. 원본 대장 Bonus #62, BonusType #64, InvokeOption #433,
+  InvokeOptionType #434, ItemBonus #448, ItemClass #460, ItemEnchantBonus #476, SpellBonus #841,
+  SpellClass #846, UIUnit #1035를 장착부터 실제 타격까지 대조했다.
+- ItemClass #114032와 #114292의 강화 보너스 그룹 #10672가 일반 공격 적중에서 InvokeOption #71을 발동한다.
+  +0부터 +15까지 발동률은 1%부터 16%다. SpellClass #31342의 단일 대상 물 속성 피해는 10+20d3이며
+  SpellBonus #556538 → Bonus #1592548의 SpellDrainHP 100000은 UIUnit #3 기준 10%다.
+  [리니지M 공식 패치의 극한의 체인소드 변경 사항](https://lineagem.plaync.com/board/update/view?articleId=50422532)
+- 기존 장착 개체 검증과 주문 적중·속성·피해 보정 경로를 사용한다. 이 주문이 실제로 줄인 몬스터 HP의 10%를
+  내림해 플레이어 최대 HP까지 회복한다. 실제 감소량 기준과 내림은 TWILIGHT의 처리다. HP가 변한 경우
+  전투 HP 표시를 갱신한다. 대상 생명주기·사거리·시야·저장 자격 검사는 기존 경로에서 처리한다.
+- Linux Godot 4.7.2에서 SHA 고정 523 정의·UI46·아덴 S32를 사용했다. 기준 `4b9bfa5`는 383회 일반 적중에서
+  장비 발동을 한 번도 등록하지 못했다. 동일 입력의 수정본은 원본 장착·공격 버튼에서 110 피해와 HP 11 회복을
+  한 번 기록했다. 일반·각인 무기, 빗나감, 중복 방지, 저장 제한, 과잉 피해, 재로드와 수량 보존을 포함해
+  `tests/items523_chain_sword_ice_eruption_main_test.gd` 51개 확인을 통과했다.
+  이펙트 #10895의 요청은 확인했다. 테스트 팩에 해당 스프라이트 연결이 없어 픽셀과 Android 실기기는 미검증이다.
+- 무기 손상은 원본 #845 숫돌의 무기 선택과 원본 클라이언트 `eroded` 표시 판정까지 확인했다.
+  공식 가이드는 돌 골렘·터틀 드래곤을 공격할 때의 확률적 손상과 숫돌 수리를 설명한다. 몬스터별 확률,
+  피해 변화, 수리 1회 회복량을 확정할 자료가 없어 게임의 무기 상태나 숫돌 소비를 추가하지 않았다.
+  [공식 무기 가이드](https://lineagem.plaync.com/guidebook/view?title=%EB%AC%B4%EA%B8%B0+%EC%95%84%EC%9D%B4%ED%85%9C)
+  [공식 숫돌 사용 안내](https://lineagem.plaync.com/board/update/view?articleId=5b699bccd54e6400010762cb&page=32&size=20&viewMode=list)
+
 ## 15. 사용자 결정 2026-11-13 — 장비 남은 효과 (PR `feature/equipment523-rest-decisions`)
 
 1. **기본 효과 행의 PVP 수치에 강화 경로와 같은 "PVP → 싱글플레이 해석" 적용.**
