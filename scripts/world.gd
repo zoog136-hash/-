@@ -4819,9 +4819,8 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
 	patch523_npc_spells.extensions.on_player_event("attacked")
 	if hp>0 and int(option_result.heal)+int(guardian_result.heal)>0:hp=mini(_effective_max_hp(),hp+int(option_result.heal)+int(guardian_result.heal))
-	if reduced > 0:
-		if is_instance_valid(presentation_audio): presentation_audio.play_world("hurt",player.global_position)
-		_source_damage_effect(player.original_source_preview,player.global_position,attacker.global_position,player.motion.facing8)
+	if reduced > 0 and is_instance_valid(presentation_audio):
+		presentation_audio.play_world("hurt",player.global_position)
 	if hp > 0:
 		_try_active_counterattack(attacker, normalized_type, reduced)
 	if attacker.dead:
@@ -13507,14 +13506,15 @@ func _play_original_combat_result(result: String, point: Vector2, align_above: b
 	return player.original_source_preview.notify_current_source_combat_result(result,point,align_above)
 
 var _source_damage_effect_absent: Dictionary = {}
-## The body owns its original hit response. SkipDamageMotionSprite can
-## declare an overlay for either side; other bodies keep their hit motion.
-func _source_damage_effect(preview: Node, target_point: Vector2, attacker_point: Vector2, facing: int) -> void:
+## The struck monster's original body owns its declared hit overlay.
+func _play_source_monster_damage_effect(target: TwilightMonster) -> void:
+	if not is_instance_valid(target.source_m_view): return
+	var preview: Node = target.source_m_view.get("_preview")
 	if not is_instance_valid(preview) or not preview.installed(): return
 	var selection: Dictionary = preview.source_selection_status
 	var body_sprite: int = int(selection.get("sprite_id",-1)) if selection.get("ok",false) else -1
 	if body_sprite <= 0 or _source_damage_effect_absent.has(body_sprite): return
-	if preview.notify_current_source_damage_effect(body_sprite,target_point,attacker_point,facing): return
+	if preview.notify_current_source_damage_effect(body_sprite,target.global_position,player.global_position,target.motion.facing8): return
 	if preview.source_effect_status.get("reason") in ["current523_damage_effect_not_declared","current523_damage_effect_sprite_absent"]:
 		_source_damage_effect_absent[body_sprite] = true
 
@@ -13522,8 +13522,7 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 	# Named skill hits retain their existing skill audio path.
 	if damage_kind.is_empty() and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("impact",target.combat_hit_position(),critical)
-	if is_instance_valid(target.source_m_view):
-		_source_damage_effect(target.source_m_view.get("_preview"),target.global_position,player.global_position,target.motion.facing8)
+	_play_source_monster_damage_effect(target)
 	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
 		player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
 
