@@ -207,37 +207,44 @@ func check_live_result(reference: String, weapon: Dictionary) -> void:
 	check(quantity(reference) == 1 and active_buff().get("remaining") == 360 and combat_stats() == after, "when a weapon is equipped again AUTO consumes exactly one after expiry")
 	world._load_game(true)
 	check(quantity(reference) == 1 and active_buff().get("remaining") == 360 and combat_stats() == after, "quickslot consumption and refreshed effect survive another reload")
-	await check_physical_scroll(reference)
-	completed = true
+	completed = await check_physical_scroll(reference)
 
-func check_physical_scroll(item_name: String) -> void:
+func check_physical_scroll(item_name: String) -> bool:
 	# Other exact suppliers already issue physical stock. Verify the same rule
 	# and debit there after spending the last of the merchant's plain stock.
 	world._tick_item_buffs(360, false)
-	if not await bag_use(item_name): return
-	if not check(quantity(item_name) == 0, "the final purchased unit is spent normally"): return
+	if not await bag_use(item_name): return false
+	if not check(quantity(item_name) == 0, "the final purchased unit is spent normally"): return false
 	world._tick_item_buffs(360, false)
 	if not check(INV.commit(world, [{"item_class_id": SCROLL, "amount": 2, "bless_raw": 1, "enchant": 0}], {"kind": "qa_weapon_scroll_exact_supplier"}), "original supplier grants two exact physical units"):
-		return
+		return false
 	hud._close_workspace()
 	await process_frame
 	var reference := ref_for(SCROLL)
-	if not check(quantity(reference) == 2, "unmixed exact-ID receipts"):
-		return
+	if not check(quantity(reference) == 2, "unmixed exact-ID receipts"): return false
 	var uid: String = reference.get_slice("@@@", 1)
 	var before: String = FileAccess.get_sha256(world.save_path())
 	staged_write.clear()
 	world.equipment_collections.test_save_writer = reject_write
 	var tapped: bool = await bag_use(reference)
 	world.equipment_collections.test_save_writer = Callable()
-	if not tapped: return
+	if not tapped: return false
 	check(quantity(reference) == 2 and active_buff().is_empty() and not staged_write.get("active_item_buffs", {}).is_empty() \
 		and FileAccess.get_sha256(world.save_path()) == before, "physical save failure keeps both units and no new buff")
-	if not await bag_use(reference): return
-	check(quantity(reference) == 1 and STACK.proof(world, uid).get("used", 0) == 1 \
-		and active_buff().get("remaining") == 360, "physical owner writes exactly one debit with the same buff")
+	if not await bag_use(reference): return false
+	check(not world.patch523_owner_state_problem.is_empty() and quantity(reference) == 2 \
+		and FileAccess.get_sha256(world.save_path()) == before, "the existing uncertain-write guard prevents retry before reload")
 	world._load_game(true)
-	check(quantity(reference) == 1 and active_buff().get("remaining") == 360, "physical debit and buff reload")
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	await process_frame
+	check(world.patch523_owner_state_problem.is_empty() and quantity(reference) == 2 and active_buff().is_empty(), "reopening the original save resolves the guard without loss")
+	if not await bag_use(reference): return false
+	var used: int = int(STACK.proof(world, uid).get("used", 0))
+	check(quantity(reference) == 1 and used == 1 and active_buff().get("remaining") == 360, "physical owner writes exactly one debit with the same buff")
+	world._load_game(true)
+	observations["physical_after_reload"] = {"count": quantity(reference), "used": used, "duration": active_buff().get("remaining")}
+	return check(quantity(reference) == 1 and active_buff().get("remaining") == 360, "physical debit and buff reload")
 
 func combat_stats() -> Array[int]:
 	return [world._melee_damage_stat(), world._melee_accuracy_stat(), world._ranged_damage_stat(), world._ranged_accuracy_stat(), world._magic_damage_stat(), world._magic_accuracy_stat()]
