@@ -2,16 +2,12 @@ extends RefCounted
 ## Equipment proc spell profiles (InvokeOption type 1 Attack_Spell, Param1 =
 ## SpellClass) compiled from the current original 523 tables
 ## (SpellClass/SpellBonus/BuffClass/BuffBonus/Bonus/BonusType/Unit).
-## Same acceptance as the earlier public compiler
-## (tools/equipment/patch523_native_spells.py): only a pure damage spell or a
-## pure stat/hold debuff whose every row the existing SkillService executor
-## understands. Anything else returns {} and the enchant row stays unconnected.
-## The executor and its validation (patch523_equipment_spells.gd) are unchanged.
+## Compile only effects the existing SkillService executor can apply, including
+## the verified Ice Eruption damage and drain. Any other row leaves the spell
+## unconnected.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SPELLS = preload("res://scripts/crafting/patch523_equipment_spells.gd")
 const SCHEMA := "patch523-equipment-damage-spell-v1"
-const DAMAGE_NAMES := ["SpellDamageBase","SpellDamageDiceNumber","SpellDamageDiceSpotCount"]
-const FLAGS := ["FixedMagicDamage","IgnoreMagicResistance","IgnoreDamageReductionCalculation"]
 const ZERO_RULES := ["SiegeTargetKindID","HPCost","MPCost","VPCost","SpellMaterialTypeID","SpellMaterialItemAmount","SpellCompositionNode","CopySpellClassID","IsChargeSpell","CastingWeaponType","AlignmentChangeAmount","TargetLimitCount","BackwardPathCount"]
 const TARGET_NAMES := {10:"TargetNEnemy",11:"AllButMe",422:"AttackableNPC"}
 static var _cache: Dictionary = {}
@@ -61,19 +57,20 @@ static func damage_profile(base: Dictionary) -> Dictionary:
 	if not _rules_zero(raw): return {}
 	for effect: Dictionary in base.effects:
 		var link: Dictionary = effect.link; var b: Dictionary = effect.bonus; var t: Dictionary = effect.type; var name: String = str(t.get("Name",""))
-		if (name not in DAMAGE_NAMES and name not in FLAGS) or values.has(name) or not _zero(link.get("MinSpellLevel",-1)) or not _zero(b.get("BonusApplicationTypeID",-1)) or not _zero(b.get("BonusApplicationTargetID",-1)): return {}
-		if not _int(t.get("UnitID")) or int(t.UnitID)!=(20 if name in ["FixedMagicDamage","IgnoreMagicResistance"] else 1): return {}
+		var unit: int = SPELLS.damage_unit(int(raw.get("ID",0)),name)
+		if unit<0 or values.has(name) or not _zero(link.get("MinSpellLevel",-1)) or not _zero(b.get("BonusApplicationTypeID",-1)) or not _zero(b.get("BonusApplicationTargetID",-1)): return {}
+		if not _int(t.get("UnitID")) or int(t.UnitID)!=unit: return {}
 		if not _int(b.get("Value")) or int(b.Value)<0: return {}
 		values[name] = int(b.Value)
 	var damage: bool = false
-	for name: String in DAMAGE_NAMES: damage = damage or values.has(name)
+	for name: String in SPELLS.DAMAGE_NAMES: damage = damage or values.has(name)
 	if values.is_empty() or not damage: return {}
 	var flags: int = 0
-	for name: String in FLAGS:
+	for name: String in SPELLS.FLAGS:
 		if values.has(name):
 			flags += 1
 			if int(values[name])!=1: return {}
-	if flags not in [0,FLAGS.size()]: return {}
+	if flags not in [0,SPELLS.FLAGS.size()]: return {}
 	var count: int = int(values.get("SpellDamageDiceNumber",0)); var spots: int = int(values.get("SpellDamageDiceSpotCount",0))
 	if count>100 or spots>1000000 or (count>0 and spots<1) or int(values.get("SpellDamageBase",0))>1000000: return {}
 	if not _int(raw.get("ElementalTypeID")) or int(raw.ElementalTypeID) not in [0,1,2,3,4]: return {}
@@ -83,7 +80,7 @@ static func damage_profile(base: Dictionary) -> Dictionary:
 	var out: Dictionary = base.duplicate(true)
 	out.merge({"schema":SCHEMA,"values":values,"mode":"fixed_ignore_mr_dr" if flags>0 else "source_dice_magic",
 		"source_target_kind":{"ID":11,"Name":"AllButMe","RootTargetKindNodeID":41},
-		"host_interpretation":"existing magic hit/element/target-flat-reduction stages; no extra skill cost/critical/drain/recursive proc"},true)
+		"host_interpretation":"existing magic hit/element/target-flat-reduction stages; proportional drain on actual NPC HP loss for Ice Eruption; no extra skill cost, critical or recursive proc"},true)
 	return out
 
 static func buff_profile(base: Dictionary) -> Dictionary:
