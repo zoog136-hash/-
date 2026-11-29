@@ -8456,7 +8456,8 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_totems", save_stage_usec)
 	if monsterbook523_runtime.save_blocked: return ERR_FILE_CORRUPT
 	if collection_override.has("monsterbook523") and not monsterbook523.valid_state(collection_override.monsterbook523): return ERR_INVALID_DATA
-	if tj_coupons.core.blocked or not tj_coupons.core.validate(tj_coupons.core.export_state()).is_empty():return ERR_FILE_CORRUPT
+	# Validation is read-only. Detach coupon history when taking the save snapshot.
+	if tj_coupons.core.blocked or not tj_coupons.core.validate(tj_coupons.core.state).is_empty():return ERR_FILE_CORRUPT
 	if collection_override.has("tj_coupons523") and not tj_coupons.core.validate(collection_override.tj_coupons523).is_empty():return ERR_INVALID_DATA
 	if protection523.save_blocked:
 		if not quiet: hud.show_message("가호 저장 보호 중 · 정상 저장을 다시 불러오세요")

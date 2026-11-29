@@ -1511,28 +1511,28 @@ static func _floor_transition_index(floor: Array) -> Dictionary:
 	return result
 
 static func override_error(world: Node,overrides: Dictionary) -> String:
+	var stages_consumables: bool=overrides.has("consumable_state")
+	var stages_ownership: bool=(stages_consumables or overrides.has("inventory") or overrides.has("item_instances")
+		or overrides.has("warehouse") or overrides.has("ground_drops"))
 	var inventory: Variant=overrides.get("inventory",world.inventory)
 	var instances: Variant=overrides.get("item_instances",world.item_instances)
-	var state: Variant=(overrides["consumable_state"] if overrides.has("consumable_state") else _validation_consumables(world))
+	var state: Variant=overrides["consumable_state"] if stages_consumables else _validation_consumables(world)
 	var warehouse: Variant=(overrides["warehouse"] if overrides.has("warehouse") else _validation_warehouse(world))
 	var floor: Variant=overrides["ground_drops"] if overrides.has("ground_drops") else _validation_floor(world)
 	var dormant: Dictionary=world.call("dormant_character_items") if world.has_method("dormant_character_items") else {}
-	# Growth-only and dungeon-ledger-only saves stage no native ownership fields. They have the
-	# same native inputs and transition as an ordinary save. Reuse proof only
-	# on the same deeply compared inventory/instances/consumables/warehouse/
-	# floor/dormant characters and source definition; any change revalidates.
+	# A save that stages no ownership fields can reuse the previous proof
+	# after comparing every live ownership input and the source identity.
+	# Staged ownership changes still need the full proof and transition checks.
 	var inputs: Array=[inventory,instances,state,warehouse,floor,dormant,SOURCE.identity()]
-	var plain: bool=overrides.is_empty() or (overrides.size()==1 and (overrides.has("source_dungeon_play") or overrides.has("growth")))
-	var unchanged: bool=plain and not _last_valid_inputs.is_empty() and _last_valid_inputs==inputs
+	var unchanged: bool=not stages_ownership and not _last_valid_inputs.is_empty() and _last_valid_inputs==inputs
 	if not unchanged:
 		var issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
 		if not issue.is_empty():_last_valid_inputs=[];return issue
-		_last_valid_inputs=inputs.duplicate(true) if plain else []
+		_last_valid_inputs=[] if stages_ownership else inputs.duplicate(true)
 	var ledger: Dictionary=state.get(USES,{})
-	# A plain/native-neutral save uses the live bag as the candidate. The ownership
-	# proof above (or an exact cached match) already checked every receipt.
+	# Without a staged owner the live bag was already checked by the proof above.
 	# The second pass exists to check before/after transitions of staged saves.
-	if not plain:
+	if stages_ownership:
 		var token_owner: bool=authorizes(overrides) and _candidate_kind in ["enhancement_token","enhancement_token_partition"]
 		for uid: String in instances:
 			var entry: Variant=instances[uid]
@@ -1583,7 +1583,10 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 			var owned: Dictionary=proof_entry(physical.data,uid)
 			if not owned.is_empty() and _ledger_row_matches(ledger.get(uid),owned,int(owned.used),0,int(owned.remaining)):continue
 		return "바닥 원본 물리 개체의 정확한 습득·소멸 소유자 필요"
-	var old_consumables: Dictionary=state if not overrides.has("consumable_state") else _validation_consumables(world)
+	# The live journal has no before/after transition without this override.
+	# Keep the floor and warehouse checks above even when the journal is live.
+	if not stages_consumables:return ""
+	var old_consumables: Dictionary=_validation_consumables(world)
 	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (authorizes(overrides) and _candidate_kind in ["ammo_equip","ammo_consume"]):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
 	if old_consumables.get(AMMO_RNG,{})!=state.get(AMMO_RNG,{}) and not (authorizes(overrides) and _candidate_kind=="ammo_consume"):return "원본 탄약 독립 난수 변경은 실제 소비 소유자 저장이 필요합니다"
 	# Shot, skill-material and box-result journals are no longer kept
