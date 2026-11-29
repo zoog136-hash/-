@@ -284,6 +284,7 @@ func _ready() -> void:
 	screen_backdrop.hide()
 	$Root.add_child(screen_backdrop)
 	workspace = RenewalWindowScript.new()
+	workspace.quickslot_band_top = quickslot_band_top
 	$Root.add_child(workspace)
 	workspace.navigate.connect(_navigate)
 	workspace.back_requested.connect(_go_back)
@@ -1755,6 +1756,7 @@ func open_macro_info() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.name = "AutoSettingsScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	workspace.mount(scroll)
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3742,7 +3744,16 @@ func _open_quickslot_picker(entry_kind: String,entry_id: String,display_name: St
 	if not reason.is_empty(): show_message(reason); return
 	_open_window("quickbind","퀵슬롯 등록","")
 	pending_quickslot_binding = {"kind":entry_kind,"id":entry_id}
-	var column: VBoxContainer = workspace.column()
+	# The window stays above the bottom quick slots (RenewalWindow
+	# _keep_above_quickslots); on a short screen its list scrolls instead.
+	var scroll := ScrollContainer.new()
+	scroll.name = "QuickslotPickerScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	workspace.mount(scroll)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(column)
 	column.add_child(UI.section(display_name,17))
 	column.add_child(UI.section("하단 퀵슬롯 또는 아래 위치를 누르세요.\n페이지 버튼으로 등록할 페이지를 바꿀 수 있습니다.",13))
 	quickslot_picker_hint = UI.label("",12,UI.GOLD)
@@ -3756,8 +3767,24 @@ func _open_quickslot_picker(entry_kind: String,entry_id: String,display_name: St
 			var button := UI.button(("왼쪽" if group == 0 else "오른쪽")+" %d" % (slot+1),func() -> void:
 				_emit_quickslot_assignment(quickslot_index(visible_index),entry_kind,entry_id),Vector2(162,40))
 			grid.add_child(button)
-	column.add_child(UI.button("취소",_close_workspace))
+			workspace.register_scroll_drag(scroll,button)
+	var cancel: Button = UI.button("취소",_close_workspace)
+	column.add_child(cancel)
+	workspace.register_scroll_drag(scroll,cancel)
 	_render_quickslots(lineage_inventory_ui.inventory,{})
+	workspace.fit_viewport()
+
+## Viewport y of the top edge of the bottom quick slots (both pages, the
+## original or the TWILIGHT ones), INF when none is shown.
+func quickslot_band_top() -> float:
+	var top: float = INF
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("quickslot_band_rect"):
+		var band: Rect2 = original_main_ui_controller.quickslot_band_rect()
+		if band.has_area(): top = band.position.y
+	for button: Button in v20_quickslot_buttons:
+		if is_instance_valid(button) and button.is_visible_in_tree():
+			top = minf(top,button.get_global_transform_with_canvas().origin.y)
+	return top
 
 func _emit_quickslot_assignment(slot_index: int,entry_kind: String,entry_id: String) -> void:
 	var reason: String = get_parent()._quickslot_registration_error(entry_kind,entry_id)

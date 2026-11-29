@@ -43,6 +43,14 @@ var _close_button: Button
 var _default_theme: Theme
 var _default_close: StyleBox
 var _source_frame: StyleBoxTexture
+## Viewport y of the top of the bottom quick slots (both pages), INF when
+## none is shown. Set by the HUD.
+var quickslot_band_top: Callable
+## The 퀵슬롯 등록 window (and its backdrop) never covers the bottom quick
+## slots: a touch on a slot registers the pending skill/item, as in the
+## original client where the bottom slots stay open in registration mode.
+const QUICKSLOT_GAP: float=6.0
+const QUICKBIND_MIN_HEIGHT: float=220.0
 
 func _ready() -> void:
 	name = "RenewalWindow"
@@ -258,9 +266,22 @@ func fit_viewport() -> void:
 	if current_section == "detailed_status": position = Vector2(minf(402,viewport.x-width-12),82)*scale
 	position += available.position
 	_clamp_to_safe_area(available)
+	if current_section == "quickbind": _keep_above_quickslots(available)
 	subtitle.hide()
 	footer.hide()
 	viewport_fitted = true
+
+func _keep_above_quickslots(available: Rect2) -> void:
+	if not quickslot_band_top.is_valid(): return
+	var band: float = float(quickslot_band_top.call())
+	if not is_finite(band): return
+	var parent_item: CanvasItem = get_parent() as CanvasItem
+	var to_local: Transform2D = parent_item.get_global_transform_with_canvas().affine_inverse() if parent_item != null else Transform2D.IDENTITY
+	var limit: float = (to_local*Vector2(0.0,band)).y-QUICKSLOT_GAP
+	if position.y+size.y*scale.y <= limit: return
+	# Shorter in place first; on a short screen move up to the safe top.
+	if (limit-position.y)/scale.y < QUICKBIND_MIN_HEIGHT: position.y = maxf(available.position.y,minf(position.y,limit-QUICKBIND_MIN_HEIGHT*scale.y))
+	size = Vector2(size.x,maxf(1.0,(limit-position.y)/scale.y))
 
 func _clamp_to_safe_area(available: Rect2) -> void:
 	position.x = clampf(position.x,available.position.x,maxf(available.position.x,available.end.x-size.x*scale.x))

@@ -915,6 +915,9 @@ func quickslot_control(visible_index: int) -> Control:
 func quickslots_block_point(viewport_point: Vector2) -> bool:
 	return _quickslot_view!=null and _quickslot_view.blocks_point(viewport_point)
 
+func quickslot_band_rect() -> Rect2:
+	return _quickslot_view.band_rect() if _quickslot_view!=null else Rect2()
+
 func source_quickslot_availability() -> Array:
 	var values: Array=[]
 	for record: Dictionary in _legacy_quickslots:values.append(record.visible)

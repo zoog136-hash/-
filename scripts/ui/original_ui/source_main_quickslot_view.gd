@@ -89,6 +89,18 @@ func blocks_point(viewport_point: Vector2) -> bool:
 		if _contains(control,viewport_point):return true
 	return false
 
+## Viewport rectangle of both shown quick slot pages (left and right group),
+## empty when none is shown. The 퀵슬롯 등록 window stays above it.
+func band_rect() -> Rect2:
+	var band:=Rect2()
+	if not is_open():return band
+	for control: Control in _pages:
+		if not is_instance_valid(control) or not control.is_visible_in_tree():continue
+		var xf: Transform2D=control.get_global_transform_with_canvas()
+		var rect:=Rect2(xf.origin,control.size*xf.get_scale()).abs()
+		band=rect if not band.has_area() else band.merge(rect)
+	return band
+
 func _stage(parent: Node) -> Dictionary:
 	_busy=true
 	var model: Dictionary=_bindings.snapshot()
