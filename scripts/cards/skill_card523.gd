@@ -31,6 +31,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const TJ_SKILL = preload("res://scripts/tj/skill_retry523.gd")
 const STAGE = preload("res://scripts/loot/patch523_stage_view.gd")
+const SKILL_EXTRA = preload("res://scripts/cards/skill_card_extra523.gd")
 const SAVE_KEY := "skill_card523"
 const SCHEMA := 1
 const DECK := 41
@@ -247,8 +248,12 @@ func merge_candidates(grade_id: int) -> Array:
 	if class_id <= 0: return result
 	var books: Dictionary = _book_items()
 	for raw: Dictionary in SOURCE.related("BuffCard", "BuffCardDeckID", DECK):
-		if int(raw.get("GradeID",-1)) != grade_id or raw.get("IsNoMergeOut") != false: continue
-		if SOURCE.row("BuffCardSourceView", int(raw.ID)).get("IsMergeOut") != true: continue
+		if int(raw.get("GradeID",-1)) != grade_id: continue
+		# TWILIGHT 근사: the extra cards (skill_card_extra523.gd) are synthesis
+		# results of their own grade although the original rows exclude them.
+		var extra: bool = SKILL_EXTRA.has_card(int(raw.ID))
+		if not extra and raw.get("IsNoMergeOut") != false: continue
+		if not extra and SOURCE.row("BuffCardSourceView", int(raw.ID)).get("IsMergeOut") != true: continue
 		if int(raw.get("StartDateTimeID",0)) != 0 or int(raw.get("EndDateTimeID",0)) != 0 or not _admitted(raw.get("ServerLimitSetID",0)): continue
 		if not books.has(int(raw.ID)): continue
 		var learnable: bool = false

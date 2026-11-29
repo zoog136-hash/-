@@ -23,6 +23,7 @@ const MAX_DEPTH: int = 8
 const GOTCHA_UNIT: int = 35
 const BUFF_CARD_UNIT: int = 33
 const SPELL_DECK: int = 41
+const SKILL_EXTRA = preload("res://scripts/cards/skill_card_extra523.gd")
 static var _skill_books: Dictionary = {}
 static var _skill_book_generation: int = -1
 static var _skill_bonus_ids: Dictionary = {}
@@ -115,7 +116,19 @@ static func _gotcha(item_id: int, purchase_id: int) -> Dictionary:
 		if int(product.get("UnitID", 0)) != GOTCHA_UNIT or not integer(product.get("Amount")) or int(product.Amount) < 1: return {}
 		var entries: Array = []
 		var total: int = 0
-		for row: Dictionary in SOURCE.related("GotChaEntityView", "GotChaClassID", int(product.ClassID)):
+		var source_rows: Array[Dictionary] = SOURCE.related("GotChaEntityView", "GotChaClassID", int(product.ClassID))
+		var plain: Array = []
+		for row: Dictionary in source_rows: plain.append({"card_id":int(row.get("ClassID", 0)), "weight":int(row.get("Probability", 0)), "grade_id":int(row.get("Grade", 0))})
+		# TWILIGHT 근사: extra skill cards join their grade (skill_card_extra523.gd).
+		var extra: Dictionary = SKILL_EXTRA.pool_plan(int(product.ClassID), plain)
+		var rows: Array = source_rows.duplicate()
+		for index: int in rows.size():
+			if not extra.is_empty():
+				rows[index] = (rows[index] as Dictionary).duplicate()
+				rows[index]["Probability"] = int(extra.weights[index])
+		for added: Dictionary in extra.get("added", []):
+			rows.append({"ID":0, "UnitID":BUFF_CARD_UNIT, "ClassID":int(added.card_id), "Probability":int(added.weight), "approximation":SKILL_EXTRA.APPROXIMATION})
+		for row: Dictionary in rows:
 			if int(row.get("UnitID", 0)) != BUFF_CARD_UNIT or int(row.get("Probability", 0)) <= 0: return {}
 			var card: Dictionary = SOURCE.row("BuffCard", int(row.ClassID))
 			var deck: int = int(card.get("BuffCardDeckID", 0))

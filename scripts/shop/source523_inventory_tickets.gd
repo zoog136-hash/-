@@ -30,6 +30,7 @@ const CASH_PACKAGES=preload("res://scripts/shop/source523_cash_packages.gd")
 ## skill card is granted as that book's physical stack.
 const SPELL_DECK:int=41
 const SKILL_BOOKS:String="스킬서"
+const SKILL_EXTRA=preload("res://scripts/cards/skill_card_extra523.gd")
 ## Row reading is pinned by the definition store format, not the reader's code.
 const MODEL_CODE:Array[String]=["res://scripts/shop/current523_ticket_input.gd"]
 var owner_ref:WeakRef
@@ -253,7 +254,8 @@ func _candidates(grants:Array,materialize_pool:bool=true) -> Dictionary:
 	var skill_class: int = -1
 	for grant:Dictionary in grants:
 		var pool_id:String=str(int(grant.pool_id));var candidates:Array=[]
-		for entry:Dictionary in pool_entries(int(grant.pool_id)):
+		# TWILIGHT 근사: extra skill cards join their grade (skill_card_extra523.gd).
+		for entry:Dictionary in SKILL_EXTRA.ticket_entries(int(grant.pool_id),pool_entries(int(grant.pool_id))):
 			if int(entry.weight)==0:continue
 			var card_id:int=int(entry.card_id)
 			var spell:Dictionary=runtime.catalog.record("BuffCard",card_id)

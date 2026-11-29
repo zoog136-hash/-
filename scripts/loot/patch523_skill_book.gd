@@ -23,12 +23,18 @@ static func _adapter(catalog: Object) -> Object:
 	return null
 
 static func source_limit_problem(world: Node, spec: Dictionary) -> String:
-	if spec.get("source_spell_group_mastery_required",false): return "원본 스펠 그룹 마스터리 조건 · 학습 엔진 지원 확인 필요"
 	var class_id: int = world.BASE508.source_class_id(world.job_class)
 	var ordinary: Array[Dictionary] = []
 	for row: Dictionary in spec.get("source_learn_limits",[]):
 		if int(row.get("ClassID",-1)) == class_id and not row.get("IsTutorialSpell",true): ordinary.append(row)
 	if ordinary.is_empty(): return "원본 스킬서 학습 직업 조건 불일치"
+	if spec.get("source_spell_group_mastery_required",false):
+		# The original IsRequireSpellGroupMastery spell (e.g. an elf's fire
+		# spirit book) is learned in its own spell group, as the skill window
+		# already requires (spell_group_conversion.allows).
+		var groups: Variant = world.get("spell_group_conversion")
+		if groups == null or not str(groups.problem).is_empty() or not groups.members.has(int(spec.get("spell_class_id",0))): return "원본 스펠 그룹 마스터리 조건 · 학습 엔진 지원 확인 필요"
+		if int(groups.members[int(spec.spell_class_id)].get("SpellGroupID",-1)) != int(groups.current_group()): return "원본 스펠 그룹(계열) 조건 불일치 · 계열을 바꾼 뒤 학습하세요 (직업 조건)"
 	for row: Dictionary in ordinary:
 		# TWILIGHT 근사: a LimitBuffCardID row holds while that card is owned (card_requirement523).
 		if int(row.get("CharacterPolymorphGradeID",0)) != 0 or not preload("res://scripts/cards/card_requirement523.gd").satisfied(world,int(row.get("LimitBuffCardID",0))): continue
