@@ -43,6 +43,7 @@ func _local_windows(hud: Node, installed: bool) -> void:
 			check(is_instance_valid(hud.transaction_view) and hud.transaction_view.search.is_visible_in_tree(),"sale list and search remain reachable")
 			check(_original_style(hud.transaction_view.action.get_theme_stylebox("normal"),1484) == installed,"primary sale action uses the common original button")
 			check(_original_style(hud.transaction_view.listing.get_theme_stylebox("panel"),6948) == installed,"sale inventory uses the original inset")
+			if installed: check((hud.transaction_view.listing.get_theme_stylebox("panel") as StyleBoxTexture).modulate_color.is_equal_approx(Color8(15,13,11,127)),"original inset keeps its authored dark tint")
 			check(_original_style(hud.companion_window.get_theme_stylebox("panel"),8940) == installed,"companion bag uses the same original frame")
 		hud._close_workspace()
 
