@@ -1,6 +1,7 @@
 extends Node
 ## First node processed every frame: closes the previous frame's hitch record.
 ## See frame_hitch_log.gd. Runs while paused so a stalled menu is measured too.
+const MEMORY_PRESSURE = preload("res://scripts/boot/memory_pressure.gd")
 const REPORT := preload("res://scripts/boot/performance_report_session.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
@@ -97,7 +98,9 @@ func _process(_delta: float) -> void:
 		if not str(window.cpu_top).is_empty(): fields["cpu_top"] = window.cpu_top
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
-		REPORT.sample(fields, BOOT_LOG.mark("alive", fields))
+		var marked: String = BOOT_LOG.mark("alive", fields)
+		REPORT.sample(fields, marked)
+		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)
 
