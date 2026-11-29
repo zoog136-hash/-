@@ -2,7 +2,7 @@ extends SceneTree
 ## Run in a disposable profile with the real 523 definitions and bank.
 ## Pass --current523-source-bank-config=... to select the private bank.
 ## --verify-render additionally compares the OpenGL gameplay viewport.
-## --copy-free uses the same compositor policy as Android.
+## --copy-free exercises the Android compositor and world render scale.
 
 const BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
@@ -11,7 +11,18 @@ const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const AMMO = preload("res://scripts/loot/patch523_ammo.gd")
+const SHOP_AMMO = preload("res://scripts/shop/source523_ammo.gd")
+const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const NPC_BODY: int = 2389
+const SHARED_CRITICAL: int = 16019
+const CRITICAL_FIXTURES = [
+	{"type":3,"item":331,"sprite":13392,"ammo":389},
+	{"type":4,"item":329,"sprite":13402,"ammo":0},
+	{"type":5,"item":479,"sprite":13413,"ammo":0},
+	{"type":6,"item":249,"sprite":13412,"ammo":0},
+	{"type":10,"item":30593,"sprite":13398,"ammo":369},
+	{"type":12,"item":65792,"sprite":13415,"ammo":0}
+]
 
 var checks: int = 0
 var failures: Array[String] = []
@@ -47,30 +58,38 @@ func original_overlays(preview: Node, consumer: String, sprite: int) -> Array[No
 	return found
 
 func has_source_pixels(node: Node2D) -> bool:
-	for layer: Sprite2D in node._layers:
+	var layers: Array = node._cooked_sprites if node.cooked_actor() else node._layers
+	for layer: Sprite2D in layers:
 		if layer.is_visible_in_tree() and layer.modulate.a > 0.0 and layer.texture != null:
 			var pixels: Image = layer.texture.get_image()
-			if pixels != null and pixels.get_used_rect().has_area(): return true
+			if pixels != null and (not pixels.is_compressed() or pixels.decompress() == OK) and pixels.get_used_rect().has_area(): return true
 	return false
 
 func check_frames(overlay: Node2D, label: String) -> void:
-	var visible_source: bool = has_source_pixels(overlay)
-	# Some original effects start with a client-null frame.
-	for step: int in 8:
-		if visible_source: break
-		overlay.advance_reference_source(1.0 / 24.0,"idle",overlay._overlay_facing)
-		visible_source = has_source_pixels(overlay)
-	check(visible_source,label+" has nonempty original sprite pixels")
-	if visible_source and "--verify-render" in OS.get_cmdline_user_args():
-		paused = true
+	var visible_source: bool = false
+	var viewport_changed: bool = false
+	var verify_render: bool = "--verify-render" in OS.get_cmdline_user_args()
+	paused = true
+	for step: int in range(14):
+		if step > 0: overlay.advance_reference_source(1.0 / 24.0,"idle",overlay._overlay_facing)
+		if not has_source_pixels(overlay): continue
+		visible_source = true
+		if not verify_render: break
 		overlay.hide()
+		await process_frame
 		await RenderingServer.frame_post_draw
 		var before: PackedByteArray = root.get_texture().get_image().get_data()
 		overlay.show()
+		await process_frame
 		await RenderingServer.frame_post_draw
 		var after: PackedByteArray = root.get_texture().get_image().get_data()
-		paused = false
-		check(before != after,label+" changes the rendered gameplay viewport")
+		if before != after:
+			viewport_changed = true
+			print("COMBAT_FEEDBACK_PIXELS ", label)
+			break
+	paused = false
+	check(visible_source,label+" has nonempty original sprite pixels")
+	if verify_render: check(viewport_changed,label+" changes the rendered gameplay viewport")
 
 func launch_normal(world: TwilightWorld, target: TwilightMonster, sample_seed: int) -> bool:
 	world.auto_attack_timer = 0.0
@@ -157,6 +176,96 @@ func check_ranged_marker(world: TwilightWorld, target: TwilightMonster, body: No
 	world.equipped_items.weapon = previous
 	world._invalidate_equipment_static()
 
+func equip_test_ammo(world: TwilightWorld, item_id: int) -> String:
+	var item: Dictionary = SOURCE_ROWS.row("ItemClass",item_id)
+	var label: Dictionary = SOURCE_ROWS.row("DescData_Korean",int(item.get("DescID",0)))
+	var key: String = str(label.get("Description",""))
+	var record: Dictionary = world._find_catalog_item_record(key)
+	if not check(not SHOP_AMMO.definition(record).is_empty(),"original shop ammo %d is registered" % item_id): return ""
+	world.inventory[key] = 24
+	world.equipped_ammo = key
+	world.ammo_unequipped = false
+	return key if check(world._current_ammo_name() == key,"the actual ranged consumer selects original shop ammo") else ""
+
+func check_shared_weapon_critical(world: TwilightWorld, target: TwilightMonster, body: Node2D, fixture: Dictionary) -> void:
+	var id: int = fixture.type
+	var label: String = "WeaponType %d shared critical" % id
+	var sprite: int = fixture.sprite
+	var ammo: int = fixture.ammo
+	var weapon: Dictionary = world._catalog_item_from_source_id("m523:item:"+str(fixture.item))
+	# The pinned definitions only have DoubleAxe on original test ItemClass 65792.
+	# Exercise the real melee release with that exact WeaponType when it is not in the catalog.
+	var needs_release_fixture: bool = id == 12 and weapon.is_empty()
+	if needs_release_fixture: weapon = {"name":"DoubleAxe combat fixture","slot":"weapon","type":"도끼","atk":1}
+	world.equipped_items.weapon = weapon
+	world._invalidate_equipment_static()
+	var worn: Dictionary = world._equipped_weapon_record()
+	if not needs_release_fixture and not check(worn.get("source_weapon_type_id") == id,
+			label+" uses the exact equipped native weapon: "+str(worn.get("name","missing"))): return
+	var ranged: bool = world._current_attack_kind() == "ranged"
+	var ammo_key: String = equip_test_ammo(world,ammo) if ranged else ""
+	if ranged and ammo_key.is_empty(): return
+	var preview: Node2D = world.player.original_source_preview
+	var landed: bool = false
+	for sample: int in range(100,116):
+		preview.clear_current523_combat_feedback()
+		body.clear_current523_combat_feedback()
+		world.combat_vfx.clear()
+		world.rng.seed = sample
+		world.auto_attack_timer = 0.0
+		world.selected_monster = target
+		var before_ammo: int = int(world.inventory.get(ammo_key,0))
+		if needs_release_fixture:
+			world._queue_player_attack(target,"melee",world._resolve_normal_attack.bind(target,"melee",-1,{},-1,id),0.2,true)
+		else:
+			world.player.attack_requested.emit()
+		if not check(not world.pending_attack.is_empty(),label+" queues a Main attack: "+world.hud.message_label.text): return
+		var hit_count: int = target.damage_hit_count
+		var flight_count: int = world.combat_flights.resolved_count
+		world.player.attack_strike.emit(int(world.pending_attack.id))
+		if ranged:
+			check(int(world.inventory.get(ammo_key,0)) == before_ammo - 1,label+" debits one original shop round")
+			check(target.damage_hit_count == hit_count and original_overlays(preview,"combat_result",SHARED_CRITICAL).is_empty(),label+" waits until flight arrival")
+			world.combat_flights._physics_process(1.0)
+			check(world.combat_flights.resolved_count == flight_count + 1,label+" resolves one projectile")
+		world.player.cancel_attack()
+		var critical: bool = world.combat_vfx.active.any(func(row: Dictionary) -> bool: return row.kind == "number" and row.critical)
+		if not critical: continue
+		landed = true
+		check(target.damage_hit_count == hit_count + 1 and original_overlays(body,"damage_effect",1248).size() == 1,label+" applies one hit and retains the monster's original hit effect")
+		check(original_overlays(preview,"weapon_critical",sprite).is_empty(),label+" keeps its missing exact weapon track separate")
+		var shared: Array[Node2D] = original_overlays(preview,"combat_result",SHARED_CRITICAL)
+		if check(shared.size() == 1,label+" plays exactly one original Critical overlay"):
+			check(shared[0].global_position.is_equal_approx(target.combat_hit_position()),label+" anchors to the impact point")
+			await check_frames(shared[0],label)
+		break
+	check(landed,label+" reaches a resolved Main critical")
+	preview.clear_current523_combat_feedback()
+	body.clear_current523_combat_feedback()
+
+func check_shared_critical_scope(world: TwilightWorld, target: TwilightMonster, body: Node2D, source: Dictionary) -> void:
+	var previous_weapon: Dictionary = world.equipped_items.weapon
+	var player_preview: Node2D = world.player.original_source_preview
+	for fixture: Dictionary in CRITICAL_FIXTURES:
+		await check_shared_weapon_critical(world,target,body,fixture)
+	world.equipped_items.weapon = previous_weapon
+	world._invalidate_equipment_static()
+	world.combat_vfx.clear()
+	world.combat_vfx.show_result_titles = true
+	target.take_damage(1,true,"melee",4)
+	check(original_overlays(player_preview,"combat_result",SHARED_CRITICAL).size() == 1,
+		"the regular title owner and weapon fallback cannot both emit the same Critical")
+	world.combat_vfx.show_result_titles = false
+	player_preview.clear_current523_combat_feedback()
+	body.clear_current523_combat_feedback()
+	if not check(body._configure_reference_bank(source.manifest_path,source.manifest_sha256,7097,{"idle":3},{"idle":true},"idle","npc"),
+		"body 7097 loads its identical original idle frames"): return
+	body.source_selection_status = {"ok":true,"sprite_id":7097}
+	target.take_damage(1,false,"melee")
+	check(body.source_effect_status.get("reason","") == "current523_damage_effect_not_declared" and original_overlays(body,"damage_effect",1248).is_empty(),
+		"a normal hit on the original body with no declaration does not borrow an overlay")
+	check(original_overlays(player_preview,"combat_result",SHARED_CRITICAL).is_empty(),"normal hit never uses the shared Critical")
+
 func check_scythe(world: TwilightWorld, target: TwilightMonster, body: Node2D) -> void:
 	var previous: Dictionary = world.equipped_items.weapon
 	world.equipped_items.weapon = {"name":"Combat feedback test scythe","slot":"weapon","type":"사이드","atk":1}
@@ -200,8 +309,12 @@ func check_healing_potion(world: TwilightWorld) -> void:
 		await check_frames(effect[0],"healing potion")
 
 func _run() -> void:
+	if "--verify-render" in OS.get_cmdline_user_args():
+		# A neutral background keeps source multiply pixels measurable without a map fixture.
+		RenderingServer.set_default_clear_color(Color(0.34,0.30,0.26,1.0))
 	if "--copy-free" in OS.get_cmdline_user_args():
 		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
+		TwilightWorldRenderScale.force_mode = 1
 	var options: Dictionary = BANK.options()
 	if not options.get("ok",false):
 		print("COMBAT_FEEDBACK_PRIVATE_PACK_REQUIRED")
@@ -239,7 +352,7 @@ func _run() -> void:
 	world.monsters_root.add_child(target)
 	target.setup({"name":"Combat feedback target","hp":900000,"ac":0},world.player,world,null)
 	target.set_physics_process(false)
-	target.global_position = world.player.global_position
+	target.global_position = world.player.global_position + Vector2(14.0,0.0)
 	var body := PREVIEW.new()
 	var view = VIEW.new()
 	target.add_child(view)
@@ -271,7 +384,7 @@ func _run() -> void:
 		if not crit.is_empty(): break
 	if check(crit.size() == 1,"actual critical uses the worn sword's exact original effect once"):
 		await check_frames(crit[0],"weapon critical")
-	check(original_overlays(player_preview,"combat_result",16019).is_empty(),"ordinary attack shows no Critical title above the target")
+	check(original_overlays(player_preview,"combat_result",SHARED_CRITICAL).is_empty(),"the available weapon critical takes precedence over the shared Critical")
 	check(world.combat_vfx.active.any(func(row: Dictionary) -> bool: return row.kind == "number" and row.critical and not row.caption),"critical damage number remains on the target")
 	player_preview.clear_current523_combat_feedback()
 	body.clear_current523_combat_feedback()
@@ -288,6 +401,7 @@ func _run() -> void:
 	target.armor_class = armor
 	check(miss_seen and original_overlays(player_preview,"combat_result",16023).is_empty() and
 		original_overlays(player_preview,"weapon_critical",13411).is_empty() and
+		original_overlays(player_preview,"combat_result",SHARED_CRITICAL).is_empty() and
 		original_overlays(body,"damage_effect",1248).is_empty(),"a real miss neither inflicts damage nor emits successful-hit overlays")
 	check(not world.combat_vfx.active.any(func(row: Dictionary) -> bool: return row.kind in ["impact","ring"] or row.get("text") == "MISS"),"custom shapes and duplicate MISS text are absent")
 	world.show_combat_number(target.combat_hit_position(),"CRIT 800",Color.WHITE,true,true)
@@ -301,6 +415,7 @@ func _run() -> void:
 	check(original_overlays(player_preview,"weapon_critical",13411).is_empty() and original_overlays(player_preview,"combat_result",16023).is_empty(),"combat generation cleanup clears the original feedback")
 	await check_ranged_marker(world,target,body)
 	await check_scythe(world,target,body)
+	await check_shared_critical_scope(world,target,body,source)
 	check_incoming_hit(world,target,source)
 	await check_healing_potion(world)
 	var receiver := ExistingCombatReceiver.new()

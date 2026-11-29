@@ -224,6 +224,7 @@ var doll_motion: TwilightFollowerMotion = FOLLOWER_MOTION.new()
 var secondary_doll_visual: Node2D
 var secondary_relic_visual: Node2D
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
+const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
 const COMBAT_FLIGHTS = preload("res://scripts/animation/combat_flights.gd")
@@ -3512,6 +3513,11 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	# Old equipped records use the same explicit weapon family as the existing
 	# player motion. Current typed weapons retain their exact WeaponType ID.
 	var source_weapon_type: int = int(source_weapon.get("ID",attack_weapon_type))
+	if source_weapon.is_empty() and weapon.get("source_m_native_item",false):
+		# The verified item projection also carries WeaponType. Use it for these
+		# six visual selections when the ammo reader has no matching weapon row.
+		var projected_type: int = int(weapon.get("source_weapon_type_id",0))
+		if projected_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: source_weapon_type = projected_type
 	_queue_player_attack(target,attack_kind,_resolve_normal_attack.bind(target,attack_kind,attack_weapon_type,source_ammo,native_ammo_bonus,source_weapon_type),auto_attack_timer,true)
 
 func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
@@ -9999,7 +10005,8 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 				if buff_id <= 0 or float(spec.get("duration_seconds", 0)) <= 0: return {}
 				return {"kind":"native_buff", "source_item_id":id, "buff_id":buff_id,
 					"exclusive_group_id":0 if group.get("IsAllowOverlap", false) else int(buff.get("BuffGroupID", 0)),
-					"blocked_groups":spec.get("cannot_use_buff_groups", []), "native_spec":spec}
+					"blocked_groups":spec.get("cannot_use_buff_groups", []), "native_spec":spec,
+					"reusable_buff":effect.get("reusable", false)}
 		return {}
 	if int(record.get("heal", 0)) > 0:
 		return {"kind":"hp"}
@@ -10134,8 +10141,8 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if reference.is_empty(): continue
 		seen[item] = true
 		candidates.append({"item":item,"reference":reference,"priority":CONSUMABLE_AUTO.priority(record, spec),
-			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec)})
-	# One successful consumption per interval. HP first; slot order within
+			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false)})
+	# One successful use per interval. HP first; slot order within
 	# each class is preserved. A refused item cannot starve later slots.
 	for priority: int in range(3):
 		for candidate: Dictionary in candidates:
@@ -10144,10 +10151,13 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			var item: String = str(candidate.item)
 			var before: int = int(inventory.get(item, 0))
 			var before_revision: int=int(option_awakening.progress.revision)
+			var previous_buffs: Dictionary = active_item_buffs
 			var reference: String = str(candidate.get("reference", item))
 			if reference == item: _use_quickslot_item(item)
 			else: _activate_inventory_input(reference)
-			if int(inventory.get(item, 0)) < before or (candidate.get("source_relic_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
+			# The native owner publishes a new buff snapshot only after a successful save.
+			var reused: bool = candidate.get("reusable_buff",false) and not is_same(previous_buffs, active_item_buffs)
+			if reused or int(inventory.get(item, 0)) < before or (candidate.get("source_relic_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				return bool(candidate.get("timed_buff", false))
 	return false
 
@@ -13524,7 +13534,12 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		presentation_audio.play_world("impact",target.combat_hit_position(),critical)
 	_play_source_monster_damage_effect(target)
 	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
-		player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
+		var played: bool = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
+		# Use the original shared Critical sprite for the six incomplete weapon tracks.
+		# When combat titles are enabled, the damage number already owns that display.
+		if (not played and critical and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES
+				and (not is_instance_valid(combat_vfx) or not combat_vfx.show_result_titles)):
+			_play_original_combat_result("critical",target.combat_hit_position())
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)

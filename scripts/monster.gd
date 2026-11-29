@@ -19,6 +19,16 @@ var source_boss_combat = SOURCE_BOSS_COMBAT.new()
 var source_action_contract_required: bool = false
 var source_host_stationary: bool = false
 var _source_only_native_visuals: bool = false
+## Body view recovery for source-only actors (2026-11-29 phone: 질풍의 거대
+## 드레이크 kept its name tag, HP bar and hit effects but no body). A source-only
+## actor is admitted even when its view fails (no old media may replace it), and
+## a view whose frame failed once hides itself for good; a live boss is never
+## respawned, so either state lasted the whole encounter. While such an actor is
+## on/near screen, the same admitted inputs are configured again with backoff.
+const SOURCE_VIEW_RETRY_SECONDS: Array[float] = [1.0, 2.0, 4.0, 8.0, 16.0, 30.0]
+var _source_view_inputs: Array = []
+var _source_view_retry_clock: float = 0.0
+var _source_view_retry_attempts: int = 0
 var mp: int = 0
 var max_mp: int = 0
 const MOTION = preload("res://scripts/animation/actor_motion.gd")
@@ -342,6 +352,11 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	# The current bank supplies visuals only for the same already-admitted source
 	# encounter. It cannot create a binding, placement, stat update or spawn context.
 	trace.phase("current_view")
+	_source_view_inputs = []
+	_source_view_retry_clock = 0.0
+	_source_view_retry_attempts = 0
+	if has_meta("current523_source_view_recovery"): remove_meta("current523_source_view_recovery")
+	if _source_only_native_visuals: _source_view_inputs = [source_record, admission]
 	if not is_instance_valid(source_m_view) and (admission.applied or _source_only_native_visuals):
 		var current_view := CURRENT523_SOURCE_M_VIEW.new()
 		if current_view.configure_admitted(source_record,admission):
@@ -590,6 +605,54 @@ func _advance_source_m_view(delta: float) -> void:
 		FRAME_HITCH.detail("monster.view", view_started)
 	_hide_source_only_native_media()
 
+## A live source-only actor that should show its original body but has none:
+## no view (its admission-time configuration failed) or a 523 view that hid
+## itself after a frame failure.
+func source_view_missing() -> bool:
+	if dead or _source_view_inputs.is_empty(): return false
+	if not is_instance_valid(source_m_view): return true
+	return source_m_view is CURRENT523_SOURCE_M_VIEW and not source_m_view.visible
+
+func _tick_source_view_recovery(delta: float) -> void:
+	if _source_view_retry_attempts >= SOURCE_VIEW_RETRY_SECONDS.size(): return
+	_source_view_retry_clock += maxf(delta, 0.0)
+	if _source_view_retry_clock < SOURCE_VIEW_RETRY_SECONDS[_source_view_retry_attempts]: return
+	_source_view_retry_clock = 0.0
+	retry_source_view()
+
+## Configures the actor's original body again from the inputs it was admitted
+## with (same record, same admission: no new binding, stats or placement).
+func retry_source_view() -> bool:
+	if _source_view_inputs.size() != 2: return false
+	_source_view_retry_attempts += 1
+	var previous_status: Dictionary = source_m_view.selection_status.duplicate(true) if source_m_view is CURRENT523_SOURCE_M_VIEW else get_meta("current523_source_bank_selection", {})
+	var view := CURRENT523_SOURCE_M_VIEW.new()
+	var started: int = FRAME_HITCH.now()
+	var ok: bool = view.configure_admitted(_source_view_inputs[0], _source_view_inputs[1])
+	FRAME_HITCH.detail("monster.view_recovery", started)
+	var status: Dictionary = view.selection_status.duplicate(true)
+	if not ok:
+		view.free()
+		set_meta("current523_source_view_recovery", {"state":"failed", "attempts":_source_view_retry_attempts, "status":str(status.get("status", "")), "reason":str(status.get("reason", "")), "previous_reason":str(previous_status.get("reason", ""))})
+		FRAME_HITCH.count("monster.view_recovery_failed")
+		if _source_view_retry_attempts == 1: push_warning("Source body view unavailable for NPC %d: %s" % [source_m_npc_id, str(status.get("reason", status.get("status", "")))])
+		return false
+	_clear_source_m_view()
+	source_m_view = view
+	add_child(source_m_view)
+	set_meta("current523_source_bank_selection", status)
+	set_meta("current523_source_view_recovery", {"state":"recovered", "attempts":_source_view_retry_attempts, "previous_reason":str(previous_status.get("reason", ""))})
+	if has_meta("current523_source_only_visual"):
+		var only: Dictionary = get_meta("current523_source_only_visual")
+		only["state"] = "current_source_view_selected"
+		only["selection"] = status.duplicate(true)
+		set_meta("current523_source_only_visual", only)
+	_source_view_retry_attempts = 0
+	_source_view_retry_clock = 0.0
+	_source_view_frame = -1
+	FRAME_HITCH.count("monster.view_recovered")
+	return true
+
 func _hide_source_only_native_media() -> void:
 	if not _source_only_native_visuals: return
 	# These are the historical Sprite/species owners, not the current source view.
@@ -686,6 +749,7 @@ func _physics_step(delta: float) -> void:
 	animation_state = motion.state
 	if not motion.active and velocity.length_squared() > 1.0:
 		animation_state = "patrol" if velocity.length() < move_speed * 0.7 else "chase"
+	if drawn and source_view_missing(): _tick_source_view_recovery(delta)
 	# Like motion.apply above, the 523 source view only draws on/near screen:
 	# every layer re-textures and re-checks its SP2 member each frame. Its
 	# events only spawn visual overlays. Skipped time is handed over when the

@@ -14,7 +14,34 @@ const PINNED_PACK_SHA256: String = "2de8cebbcf486e5c2afa3e471ddc0cceeebe20ab8389
 ## runs have no user arguments). Only the pinned manifest hash is accepted here.
 const INSTALLED_ROOTS: Array[String] = ["user://patch523-world-links", "res://private_packs/patch523-world-links"]
 
+## One spawn asks settings() about seven times (resolved admission, port,
+## population admit, actor setup, boss hold). Each call read the selection file
+## and hashed the 220 KB world-links manifest (FileAccess.get_sha256): ~1 ms per
+## call on PC, 6-7 ms of every spawn, many times that on a phone (2026-11-29
+## 용의 계곡 삼거리: 29 actors of 13 kinds spawning on arrival). Inside
+## begin_settings_scope()/end_settings_scope() (one spawn) the first result is
+## reused; outside a scope every call reads and verifies as before. Nothing
+## installs or selects a definition pack during one spawn.
+static var _settings_scope: int = 0
+static var _settings_memo: Dictionary = {}
+## Number of uncached settings() evaluations (tests read it).
+static var settings_reads: int = 0
+
+static func begin_settings_scope() -> void:
+	_settings_scope += 1
+
+static func end_settings_scope() -> void:
+	_settings_scope = maxi(0, _settings_scope - 1)
+	if _settings_scope == 0: _settings_memo.clear()
+
 static func settings() -> Dictionary:
+	if _settings_scope > 0 and not _settings_memo.is_empty(): return _settings_memo.duplicate()
+	var result: Dictionary = _settings_uncached()
+	if _settings_scope > 0: _settings_memo = result.duplicate()
+	return result
+
+static func _settings_uncached() -> Dictionary:
+	settings_reads += 1
 	var result: Dictionary = {"enabled": false, "root": "", "sha": ""}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--patch523-world-links="):
@@ -46,12 +73,55 @@ static func hold(reason: String) -> Dictionary:
 	return {"ok": false, "applied": true, "reason": reason, "record": {}}
 
 static func row_with_id(rows: Array, id: int) -> Dictionary:
+	if rows.size() >= ROW_INDEX_MIN:
+		var indexed: Variant = _indexed_row(rows, id)
+		if indexed is Dictionary: return indexed
+	return _row_with_id_scan(rows, id)
+
+static func _row_with_id_scan(rows: Array, id: int) -> Dictionary:
 	var result: Dictionary = {}
 	for row: Dictionary in rows:
 		if row.get("ID") != id: continue
 		if not result.is_empty(): return {} # Repeated IDs do not choose an arbitrary variant.
 		result = row
 	return result
+
+## Every admit() looked up its spawn view (3,105 Aden rows) and territory link
+## (1,343 rows) by scanning, ~0.6 ms per admit and five admits per spawn. The
+## same shard arrays are indexed once (by identity and size); a row is still
+## returned only for exactly one matching ID, as the scan does, and an ID the
+## index does not know is scanned.
+const ROW_INDEX_MIN: int = 64
+const ROW_INDEX_KEEP: int = 8
+static var _row_indexes: Array = [] # [rows, size, {id: row or null when repeated}]
+
+static func _row_key(value: Variant) -> Variant:
+	if value is float and is_finite(value) and value == floorf(value): return int(value)
+	return value
+
+## The indexed row, {} when the ID is repeated, or null to fall back to the
+## scan (an ID the index does not hold, or a row whose ID was edited in place
+## after indexing). Loaded shard rows are read-only in play.
+static func _indexed_row(rows: Array, id: int) -> Variant:
+	var index: Dictionary = {}
+	var found: bool = false
+	for entry: Array in _row_indexes:
+		if is_same(entry[0], rows) and int(entry[1]) == rows.size():
+			index = entry[2]
+			found = true
+			break
+	if not found:
+		for row: Variant in rows:
+			if not row is Dictionary: return null
+			var key: Variant = _row_key((row as Dictionary).get("ID"))
+			index[key] = null if index.has(key) else row
+		_row_indexes.append([rows, rows.size(), index])
+		while _row_indexes.size() > ROW_INDEX_KEEP: _row_indexes.pop_front()
+	if not index.has(id): return null # rare (a held admission): scan as before
+	var row: Variant = index[id]
+	if row == null: return {}
+	if (row as Dictionary).get("ID") != id: return null
+	return row
 
 static func admit(record: Dictionary, host_map_id: String, explicit_catalog: RefCounted = null) -> Dictionary:
 	var options: Dictionary = settings()

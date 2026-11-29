@@ -14,6 +14,14 @@ const STATS_PROJECT=1384
 const CLOSE=2544
 const DETAIL=4552
 const DETAIL_TITLE=5020
+## Btn_ElixirInfo (능력치 엘릭서): the original route to stat investment
+## (Label_Guide: "스탯 / 능력치 투자 및 초기화를 진행하시려면 하단 아래 왼쪽
+## 버튼을 터치해주세요"). Its Normal label and the Sp_New mark (Icn_Slot_New)
+## shown while bonus stat points are unspent.
+const STAT_POINTS=6208
+const STAT_POINTS_NORMAL=7552
+const STAT_POINTS_TITLE=7984
+const STAT_POINTS_NEW=6264
 const EQUIP_TABS: Array[int]=[16212,14056]
 const STATS_TABS: Array[int]=[11168,9064]
 const CHROME: Array[int]=[22036,21628,21192,20820,20424,19940,19600,19208,18868]
@@ -164,8 +172,8 @@ func _stats_tab_requested() -> Dictionary:
 	if is_instance_valid(side) and side.has_method("_show_stats_page"):side.call("_show_stats_page")
 	close()
 	var opened: Dictionary=open_stats(parent) if parent!=null else _fail("source_character_original_mount_unavailable")
-	# The stats page refuses while stat points can be spent: show the existing
-	# character window on its stats tab instead.
+	# A stats page that cannot be built (no player values yet) goes through
+	# the HUD caller, which holds the window while the original UI is expected.
 	if not opened.get("handled",false) and hud!=null and hud.has_method("open_character"):hud.call("open_character")
 	return opened
 
@@ -184,6 +192,11 @@ func open_stats(parent: Node) -> Dictionary:
 	contract.source_node_offsets.append(DETAIL_TITLE)
 	contract.bindings[DETAIL]={"role":"button","activate":Callable(self,"_detail_requested")}
 	contract.bindings[DETAIL_TITLE]={"role":"static_source_text"}
+	if hud.has_method("open_stat_distribution"):
+		for offset: int in [STAT_POINTS,STAT_POINTS_NORMAL,STAT_POINTS_TITLE,STAT_POINTS_NEW]:contract.source_node_offsets.append(offset)
+		contract.bindings[STAT_POINTS]={"role":"button","activate":Callable(self,"_stat_points_requested")}
+		contract.bindings[STAT_POINTS_TITLE]={"role":"static_source_text"}
+		contract.bindings[STAT_POINTS_NEW]={"visible":_unspent_points(hud)>0}
 	if is_open() and _mode=="stats":return refresh()
 	close()
 	var scope: Array[int]=CHROME.duplicate()
@@ -238,6 +251,8 @@ func refresh() -> Dictionary:
 	if not owner_actions.get("ok",false):close();return owner_actions
 	var model: Dictionary=Stats.snapshot(hud)
 	if not model.get("ok",false):close();return model
+	var nodes: Variant=_stats.get("source_nodes") if is_instance_valid(_stats) else null
+	if nodes is Dictionary and is_instance_valid(nodes.get(STAT_POINTS_NEW)):(nodes[STAT_POINTS_NEW] as Node2D).visible=_unspent_points(hud)>0
 	if model["values"]==_model:return {"ok":true,"handled":true,"read_only":true,"partial_source_scene":true}
 	var result: Dictionary=Stats.refresh(_stats,hud)
 	if not result.get("ok",false):close();return result
@@ -286,14 +301,23 @@ func _detail_requested() -> Dictionary:
 	hud.call("open_detailed_status")
 	return {"ok":true,"existing_detail_caller_requested":true,"game_state_written":false}
 
+func _stat_points_requested() -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("open_stat_distribution"):return _fail("source_character_stat_distribution_unavailable")
+	hud.call("open_stat_distribution")
+	return {"ok":true,"existing_stat_distribution_requested":true,"game_state_written":false}
+
+static func _unspent_points(hud: Object) -> int:
+	var state: Variant=hud.get("character_state") if is_instance_valid(hud) else null
+	return int(state.get("stat_points",0)) if state is Dictionary else 0
+
+## Unspent points no longer send the player to the TWILIGHT window: the
+## original 능력치 엘릭서 button opens the original stat investment page
+## (source_main_stat_window.gd, Elixir_Tab_StatInfo_Group_Stat).
 static func _owner_actions_supported(hud: Object) -> Dictionary:
 	if not is_instance_valid(hud):return _fail("source_character_existing_host_unavailable")
 	var state: Variant=hud.get("character_state")
 	if not state is Dictionary or typeof(state.get("stat_points"))!=TYPE_INT:return _fail("source_character_existing_stat_points_required")
-	# The existing owner exposes spending when points are available. Until
-	# the original Normal/Pressed button action is established, retain that
-	# actual input path instead of hiding it behind this read-only scope.
-	if state.stat_points!=0:return _fail("source_character_original_stat_spending_action_unestablished")
 	return {"ok":true}
 
 static func _fail(code: String) -> Dictionary:

@@ -1,0 +1,174 @@
+extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+## The original 523 stat investment page: Elixir_All (frame, title, close,
+## help) with Elixir_Tab_StatInfo showing Elixir_Tab_StatInfo_Group_Stat:
+## 보너스 스탯 (unspent points), one Elixir_List_Stat row per base stat
+## (STR/DEX/CON left, INT/WIS/CHA right, the CharacterInfo_StatInfo pairs)
+## with its Btn_Up / Btn_Down (Btn_UpMax / Btn_DownMax left out), and the original
+## 스탯 결정 button. CharacterInfo_StatInfo's 능력치 엘릭서 button opens it
+## (its Label_Guide names that button as the way to invest stats).
+## Up/Down only stage points in this window; 스탯 결정 sends each staged
+## point through the existing HUD stat_increase_requested signal, so the
+## world's point, base-stat cap (ConstantData MaxStatValue + extension) and
+## save rules stay where they are. Not connected (left in their original
+## disabled look or hidden): 스탯 초기화 (TWILIGHT has no stat reset), the
+## 엘릭서 / 확장 횟수 counters, 확장 and 복용 (the 하프 엘릭서 tab owns those).
+const ROOT="UI/Elixir/Elixir_All.csb"
+const ROW="UI/Elixir/Elixir_List_Stat.csb"
+const TAB="UI/Elixir/Elixir_List_Button.csb"
+const G="Elixir_Tab_StatInfo/Nd_StatInfo_Group/Elixir_Tab_StatInfo_Group_Stat/"
+const LEFT: Array[String]=["STR","DEX","CON"]
+const RIGHT: Array[String]=["INT","WIS","CHA"]
+const CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+## Points staged on this page, by stat name; cleared on close and commit.
+var staged: Dictionary={}
+
+func required_members() -> Array[String]:
+	return [ROOT,ROW,TAB]
+
+func _root_member() -> String:
+	return ROOT
+
+func open(parent: Node) -> Dictionary:
+	staged.clear()
+	return open_window(parent)
+
+func close() -> void:
+	staged.clear()
+	super.close()
+
+## {points, cap, base:{STR:..}, total:{STR:..}} from the world and the HUD
+## character state; empty when either is missing.
+func _values() -> Dictionary:
+	var owner: Object=world()
+	var screen: Object=hud()
+	if owner==null or screen==null:return {}
+	var state: Variant=screen.get("character_state")
+	if not state is Dictionary:return {}
+	var base: Dictionary={}
+	var total: Dictionary={}
+	for stat: String in LEFT+RIGHT:
+		var value: Variant=owner.get(stat.to_lower()+"_stat")
+		if typeof(value)!=TYPE_INT:return {}
+		base[stat]=value
+		total[stat]=int(state.get(stat.to_lower(),value))
+	var points: Variant=owner.get("stat_points")
+	if typeof(points)!=TYPE_INT:return {}
+	return {"points":points,"cap":CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension")),"base":base,"total":total}
+
+func _staged_total() -> int:
+	var sum: int=0
+	for stat: String in staged:sum+=int(staged[stat])
+	return sum
+
+func _stage() -> Dictionary:
+	if _values().is_empty():
+		close()
+		return _fail("source_stat_window_values_unavailable")
+	return super._stage()
+
+func _spec() -> Dictionary:
+	var values: Dictionary=_values()
+	var pending: int=_staged_total()
+	var spec: Dictionary={}
+	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
+	spec["Btn_Help"]={"activate":Callable(self,"_help")}
+	spec["Nd_Tab/Btn_Elixir_On"]={"visible":true}
+	spec["Nd_Tab/Btn_Elixir_Off"]={"visible":false}
+	spec["Nd_Tab/Btn_ElixirProduction_On"]={"visible":false}
+	spec["Nd_Tab/Btn_ElixirProduction_Off"]={"visible":false}
+	spec["Nd_Info_Set"]={"visible":false}
+	spec["Elixir_Tab_Recipe"]={"exclude":true}
+	spec["Elixir_Popup_ItemSet"]={"exclude":true}
+	spec["Elixir_Tab_StatInfo_Group_Elixir"]={"visible":false}
+	spec[G+"Nd_StatInfo/Nd_Etc/Text_Bonus_Value"]={"role":"source_text","text":str(int(values.get("points",0))-pending)}
+	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir"]={"visible":false}
+	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir_Value"]={"visible":false}
+	spec[G+"Nd_StatInfo/Nd_Etc/Nd_ElixirExtand"]={"visible":false}
+	spec[G+"Nd_StatInfo/Btn_Elixir_Extand"]={"visible":false}
+	spec[G+"Nd_Amount_Elixir"]={"visible":false}
+	# The original swaps 스탯 초기화 for 스탯 결정 while points are staged.
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset"]={"visible":pending==0,"displaystate":false,"activate":Callable(self,"_reset")}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Normal"]={"visible":false}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Disabled"]={"visible":true}
+	spec[G+"Nd_StatInfo/Btn_Stat_Decision"]={"visible":pending>0,"activate":Callable(self,"_decide")}
+	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Normal"]={"visible":true}
+	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Disabled"]={"visible":false}
+	return spec
+
+func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	var values: Dictionary=_values()
+	var tabs: Dictionary=_fill_list(root,out,"Elixir_Tab_StatInfo/Nd_Tab/ListView_Elixir",[
+		{"member":TAB,"spec":{"Panel/Btn_Normal":{"visible":false},"Panel/Btn_Pressed":{"visible":true,"activate":Callable(self,"_ignore")},"Panel/Icon_New":{"visible":int(values.points)>0}}},
+		{"member":TAB,"spec":{"Panel/Btn_Normal":{"activate":Callable(self,"_route").bind("open_half_elixir")},"Panel/Btn_Pressed":{"visible":false},
+			"Btn_Normal/Label_Normal":{"role":"source_text","text":"하프 엘릭서"}}}])
+	if not tabs.get("ok",false):return tabs
+	for pair: Array in [["ListView_StatInfo_Left",LEFT],["ListView_StatInfo_Right",RIGHT]]:
+		var rows: Array=[]
+		for stat: String in pair[1]:rows.append({"member":ROW,"spec":_row_spec(stat,values)})
+		var listed: Dictionary=_fill_list(root,out,G+"Nd_StatInfo/"+str(pair[0]),rows)
+		if not listed.get("ok",false):return listed
+	return {"ok":true,"points":int(values.points),"staged":staged.duplicate(),"cap":int(values.cap)}
+
+func _row_spec(stat: String, values: Dictionary) -> Dictionary:
+	var added: int=int(staged.get(stat,0))
+	var base: int=int(values.base[stat])+added
+	var free: int=int(values.points)-_staged_total()
+	var can_up: bool=free>0 and base<int(values.cap)
+	return {"Panel_StatInfo/Text_Title":{"role":"source_text","text":stat},
+		"Panel_StatInfo/Text_Title_Value":{"role":"source_text","text":"%d (%d)" % [base,int(values.total[stat])+added]},
+		# Their disabledData is the Cocos Studio Default/Button_Disable.png
+		# placeholder (a grey block): an unavailable arrow is hidden instead.
+		"Panel_StatInfo/Btn_Up":{"activate":Callable(self,"_step").bind(stat,1),"visible":can_up},
+		"Panel_StatInfo/Btn_Down":{"activate":Callable(self,"_step").bind(stat,-1),"visible":added>0},
+		# Btn_UpMax / Btn_DownMax author 9-slice caps (to 41 px) beyond their
+		# 24 px Com_Btn_StatMax_Normal frame; that unclipped overrun is not
+		# reproduced, so the Max pair stays out (empty, no substitute art).
+		"Panel_StatInfo/Nd_Btn_Max":{"exclude":true}}
+
+## Stages up to `delta` points on `stat` within the unspent points and the
+## base-stat cap (negative: unstage). Nothing is written until 스탯 결정.
+func _step(stat: String, delta: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var values: Dictionary=_values()
+	if values.is_empty():return _fail("source_stat_window_values_unavailable")
+	var added: int=int(staged.get(stat,0))
+	var next: int=added
+	if delta>0:
+		var free: int=int(values.points)-_staged_total()
+		var room: int=int(values.cap)-int(values.base[stat])-added
+		if free<=0:
+			_message("남은 스탯 포인트가 없습니다")
+			return {"ok":false,"code":"no_points"}
+		if room<=0:
+			_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat,int(values.cap)])
+			return {"ok":false,"code":"cap"}
+		next=added+mini(delta,mini(free,room))
+	else:
+		next=maxi(0,added+delta)
+	if next==added:return {"ok":true,"changed":false}
+	if next==0:staged.erase(stat)
+	else:staged[stat]=next
+	return _stage()
+
+## 스탯 결정: each staged point goes through the existing stat request.
+func _decide() -> Dictionary:
+	var screen: Object=hud()
+	if screen==null or not screen.has_signal("stat_increase_requested"):return _fail("source_stat_window_request_unavailable")
+	var applied: int=0
+	var order: Array[String]=LEFT+RIGHT
+	for stat: String in order:
+		for _point: int in range(int(staged.get(stat,0))):
+			var before: int=int(world().get("stat_points"))
+			screen.emit_signal("stat_increase_requested",stat)
+			if int(world().get("stat_points"))<before:applied+=1
+	staged.clear()
+	if is_open():_stage()
+	return {"ok":true,"applied":applied}
+
+func _reset() -> Dictionary:
+	_message("스탯 초기화는 지원하지 않습니다")
+	return {"ok":false,"code":"stat_reset_unavailable"}
+
+func _help() -> Dictionary:
+	var shown: Dictionary=_open_help(HelpBox.ELIXIR)
+	return {"ok":true,"original_help":shown.get("handled",false)}

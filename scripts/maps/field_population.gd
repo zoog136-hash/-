@@ -12,6 +12,7 @@ const IDLE_POOL_AGE_MS: int = 30000
 const SOURCE_M_PORT = preload("res://scripts/monsters/base508_monster_spawn_port.gd")
 const SOURCE_M_ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const AI_POLICY = preload("res://scripts/monsters/monster_ai_policy.gd")
+const SPAWN_POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 var world: Node
 var field: PlayableField
 var slots: Array[Dictionary] = []
@@ -80,6 +81,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	world = controller
 	field = value
 	slots.clear()
+	_reset_parking()
 	pending_initial_spawns.clear()
 	pending_spawn_ids.clear()
 	wake_clock = 0.
@@ -186,7 +188,10 @@ func _spawn_slot(slot: Dictionary) -> void:
 		FRAME_HITCH.count("spawn.rate_capped")
 		return
 	var started: int = FRAME_HITCH.now()
+	# One spawn reads the 523 definition selection once (patch523_spawn_policy).
+	SPAWN_POLICY.begin_settings_scope()
 	_spawn_slot_measured(slot)
+	SPAWN_POLICY.end_settings_scope()
 	FRAME_HITCH.detail("spawn.total", started)
 
 func _spawn_slot_measured(slot: Dictionary) -> void:
@@ -468,7 +473,7 @@ func alert_social(source: TwilightMonster) -> void:
 	if safe or hidden:
 		return
 	var candidates: Array[TwilightMonster] = []
-	for slot: Dictionary in slots:
+	for slot: Dictionary in _wake_list():
 		var other: TwilightMonster = slot.monster as TwilightMonster if is_instance_valid(slot.monster) else null
 		if not is_instance_valid(other) or other.dead or other==source or not other.is_physics_processing():
 			continue
@@ -594,12 +599,19 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 	var search_spent: int = 0
 	var activity_spent: int = 0
 	var woken: Array[TwilightMonster] = []
-	for slot: Dictionary in slots:
+	_unpark_near()
+	var to_park: Array = []
+	for slot: Dictionary in _wake_list():
 		if pending_spawn_ids.has(int(slot.slot_id)):continue
 		var monster: TwilightMonster = slot.monster as TwilightMonster if is_instance_valid(slot.monster) else null
 		if not is_instance_valid(monster):
 			slot.remaining = maxf(0.,float(slot.remaining)-delta)
-			if float(slot.remaining)<=0. and (refresh or str(slot.region.get("mode",""))=="boss") and _zone_active(slot.region):
+			if float(slot.remaining)<=0. and (refresh or str(slot.region.get("mode",""))=="boss") and not _zone_active(slot.region):
+				# Expired and out of its zone: nothing changes until the player
+				# comes near, so it waits off the sweep (see _park).
+				if str(slot.region.get("mode",""))!="boss":to_park.append(slot)
+				continue
+			if float(slot.remaining)<=0. and (refresh or str(slot.region.get("mode",""))=="boss"):
 				if slot.region.has("source_game_id") or slot.region.has("local_habitat"):
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true
@@ -635,6 +647,7 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 			_update_activity(monster, activity_view, activity_radius)
 			activity_spent += Time.get_ticks_usec()-activity_started
 			if refresh and monster.is_physics_processing(): woken.append(monster)
+	_park(to_park)
 	# One summed row for the per-actor activity pass (not one row per actor).
 	if activity_spent > 0: FRAME_HITCH.detail("population.wake_activity", Time.get_ticks_usec()-activity_spent)
 	var cap_started: int = Time.get_ticks_usec()
@@ -720,3 +733,84 @@ func _update_activity(monster: TwilightMonster, view: Rect2 = Rect2(), view_radi
 	else:monster.note_asleep()
 	monster.set_physics_process(awake)
 	if not awake:monster.velocity=Vector2.ZERO
+
+
+## --- Parked slots ---------------------------------------------------------------
+## A slot that is empty, expired (remaining 0), not a boss and outside its zone
+## has nothing to do at a wake until the player comes near: its timer is
+## already 0 and _zone_active is false. A 523 field has ~6,300 such slots and
+## re-checking every one each 0.4 s wake cost ~60 ms on the phone. Such slots
+## wait under the keys of _park_keys(region) and return to the sweep whenever
+## the player's _near_park_key() is one of them. Maps whose _park_keys is
+## empty (the default) never park, so their sweep is unchanged.
+var _parked: Dictionary = {}
+var _park_buckets: Dictionary = {}
+var _visit: Array = []
+var _visit_ready: bool = false
+
+func _park_keys(_region: Dictionary) -> Array:
+	return []
+
+func _near_park_key() -> Variant:
+	return null
+
+func _reset_parking() -> void:
+	_parked.clear()
+	_park_buckets.clear()
+	_visit = []
+	_visit_ready = false
+
+## The slots a wake visits: every slot except the parked ones, in slot order.
+## Live and boss slots are never parked.
+var _visit_of: Array = []
+var _visit_size: int = -1
+
+func _wake_list() -> Array:
+	# Slots replaced or grown outside configure (fixtures, tools) start over.
+	if not is_same(_visit_of, slots) or _visit_size != slots.size():
+		_reset_parking()
+		_visit_of = slots
+		_visit_size = slots.size()
+	if not _visit_ready:
+		_visit = []
+		for slot: Dictionary in slots:
+			if not _parked.has(int(slot.slot_id)):_visit.append(slot)
+		_visit_ready = true
+	return _visit
+
+func parked_count() -> int:
+	return _parked.size()
+
+func _park(candidates: Array) -> void:
+	var parked_now: Dictionary = {}
+	for slot: Dictionary in candidates:
+		var id: int = int(slot.slot_id)
+		if _parked.has(id) or is_instance_valid(slot.monster) or float(slot.remaining) > 0.0 or str(slot.region.get("mode",""))=="boss":continue
+		var keys: Array = _park_keys(slot.region)
+		if keys.is_empty():continue
+		_parked[id] = keys
+		for key: Variant in keys:
+			if not _park_buckets.has(key):_park_buckets[key] = {}
+			_park_buckets[key][id] = slot
+		parked_now[id] = true
+	if parked_now.is_empty() or not _visit_ready:return
+	var kept: Array = []
+	for slot: Dictionary in _visit:
+		if not parked_now.has(int(slot.slot_id)):kept.append(slot)
+	_visit = kept
+
+func _unpark_near() -> void:
+	if _park_buckets.is_empty():return
+	var key: Variant = _near_park_key()
+	if key == null or not _park_buckets.has(key):return
+	var returning: Array = (_park_buckets[key] as Dictionary).values()
+	for slot: Dictionary in returning:
+		var id: int = int(slot.slot_id)
+		for other: Variant in _parked.get(id, []):
+			var bucket: Dictionary = _park_buckets.get(other, {})
+			bucket.erase(id)
+			if bucket.is_empty():_park_buckets.erase(other)
+		_parked.erase(id)
+	if not _visit_ready:return
+	_visit.append_array(returning)
+	_visit.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.slot_id) < int(b.slot_id))
