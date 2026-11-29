@@ -244,8 +244,11 @@ func bm_coin_checks(world: Node) -> void:
 	check(int(world.inventory.get("명예 코인",0))-known in exact_amounts and int(world.inventory.get(child_name,0))==0,"child opens via existing exact weighted bag, not a new guessed pool")
 
 func complex_checks(world: Node) -> void:
-	for held: int in [164643,165633]:
-		check(STACK.profile(record(held)).get("kind")!="selection", "unverified complex family members remain held")
+	for reviewed: Array in [[164643,29,1],[165633,14,2]]:
+		var profile: Dictionary=STACK.profile(record(reviewed[0]))
+		var spec: Dictionary=profile.get("spec",{})
+		check(profile.get("kind")=="selection" and spec.get("rewards",[]).size()==reviewed[1]
+			and spec.get("selection_groups",[]).size()==reviewed[2], "verified source card choice groups: #"+str(reviewed[0]))
 	for inputs: Array in [[164623,160463,22,3],[164633,160463,23,4],[167404,155994,9,4],[167424,155994,22,3]]:
 		var item: Dictionary=record(inputs[0])
 		var spec: Dictionary=FIELDS.full(item).get("source_use_spec",{})

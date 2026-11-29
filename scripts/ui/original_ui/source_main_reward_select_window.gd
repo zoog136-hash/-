@@ -29,6 +29,8 @@ var _rows: Array=[]
 var _marks: Array=[]
 var _row_buttons: Array=[]
 var _labels: Array=[]
+var _group_count: int=0
+var _count_label: Dictionary={}
 ## Full builds of the window (tests).
 var builds: int=0
 
@@ -47,6 +49,7 @@ func open(parent: Node, dialog: Object) -> Dictionary:
 	_dialog=weakref(dialog)
 	_rows=dialog.original_rows()
 	if _rows.is_empty():return _fail("source_reward_select_rows_empty")
+	_group_count=dialog.selection_group_count() if dialog.has_method("selection_group_count") else 0
 	chosen=-1
 	if dialog is Node and not (dialog as Node).tree_exiting.is_connected(close):(dialog as Node).tree_exiting.connect(close)
 	return open_window(parent)
@@ -78,19 +81,20 @@ func _spec() -> Dictionary:
 	# The quantity row's buttons have no TWILIGHT feature; its title and
 	# count line name the chosen reward (TWILIGHT 근사).
 	for name: String in ["Btn_1","Btn_10","Btn_Max","Btn_Self","Btn_Reset"]:spec[P+"Nd_Amount/"+name]={"exclude":true}
-	spec[P+"Nd_Amount/Label_SubTitle"]={"role":"source_text","text":"선택한 보상"}
+	var owner: Object=dialog()
+	var hint: String=owner.selection_hint() if owner!=null and owner.has_method("selection_hint") else ""
+	spec[P+"Nd_Amount/Label_SubTitle"]={"role":"source_text","text":"선택한 보상" if hint.is_empty() else hint}
 	spec[P+"Nd_Amount/Label_Num"]={"role":"source_text","text":reward_name(_rows[chosen]) if chosen>=0 and chosen<_rows.size() else "받을 보상을 고르세요"}
 	for fx: String in ["Fx_Popup_LeftUp","Fx_Popup_RightBottom"]:spec[P+fx]={"exclude":true}
-	var owner: Object=dialog()
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
 	var title: String=str(box.get("name",""))
 	spec[P+"Bg/Label_Title"]={"role":"source_text","text":title if not title.is_empty() else "선택 보상"}
-	spec[P+"Bg/Label_Num"]={"visible":false}
+	spec[P+"Bg/Label_Num"]={"role":"source_text","text":_count_text(),"visible":true} if _group_count>1 else {"visible":false}
 	_slot_spec(spec,P+"Nd_Slot/Common_Slot/")
 	spec[P+"Nd_Slot/Common_Slot/Sp_Select"]={"visible":false}
 	spec[P+"Nd_Slot/Common_Slot/Text_Amount"]={"visible":false}
 	spec[P+"Nd_Slot/Common_Slot/Btn"]={"activate":_open_item_info.bind(int(box.get("item_class_id",0))),"displaystate":int(box.get("item_class_id",0))>0}
-	var ready: bool=chosen>=0
+	var ready: bool=_ready_to_claim()
 	spec[P+"Btn_OK"]={"activate":Callable(self,"_confirm"),"displaystate":ready}
 	spec[P+"Btn_OK/Normal"]={"visible":ready}
 	spec[P+"Btn_OK/Disabled"]={"visible":not ready}
@@ -109,6 +113,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_marks=[]
 	_row_buttons=[]
 	_labels=[]
+	_count_label={}
 	var pictures: int=0
 	var owner: Object=dialog()
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
@@ -119,7 +124,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var row: Dictionary=_rows[index]
 		var spec: Dictionary={}
 		_slot_spec(spec,"")
-		spec["Sp_Select"]={"visible":index==chosen}
+		spec["Sp_Select"]={"visible":_marked(index)}
 		spec["Text_Amount"]={"role":"source_text","text":_number(int(row.get("amount",1))),"visible":int(row.get("amount",1))>1}
 		spec["Btn"]={"activate":Callable(self,"_choose").bind(index)}
 		rows.append({"member":SLOT,"spec":spec})
@@ -137,6 +142,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	for suffix: String in [P+"Nd_Amount/Label_Num",P+"Btn_OK",P+"Btn_OK/Normal",P+"Btn_OK/Disabled"]:
 		var found: Dictionary=_locate(root,out,suffix)
 		_labels.append([found.player,int(found.offset)] if found.get("ok",false) else [])
+	if _group_count>1:_count_label=_locate(root,out,P+"Bg/Label_Num")
 	return {"ok":true,"rows":rows.size(),"chosen":chosen,"pictures":pictures}
 
 static func _item_picture(item_class_id: int, title: String) -> Dictionary:
@@ -149,9 +155,24 @@ func _choose(index: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	if index<0 or index>=_rows.size():return {"ok":false}
 	chosen=index
+	var owner: Object=dialog()
+	if _group_count>1 and owner!=null:owner.pick_grouped_entity(int(_rows[index].entity_id))
 	_message(reward_name(_rows[index]))
 	if _mark_in_place():return {"ok":true,"handled":true,"in_place":true,"chosen":chosen}
 	return _stage()
+
+func _selected_groups() -> Array:
+	var owner: Object=dialog()
+	return owner.selected_group_entities() if _group_count>1 and owner!=null else []
+
+func _marked(index: int) -> bool:
+	return int(_rows[index].entity_id) in _selected_groups() if _group_count>1 else index==chosen
+
+func _count_text() -> String:
+	return "%d/%d" % [_selected_groups().size(),_group_count]
+
+func _ready_to_claim() -> bool:
+	return _selected_groups().size()==_group_count if _group_count>1 else chosen>=0 and chosen<_rows.size()
 
 ## Moves the selection to `chosen` in the mounted window; false when it has
 ## to be built again (not open, or a node is missing).
@@ -160,23 +181,25 @@ func _mark_in_place() -> bool:
 	for entry: Array in _marks+_labels:
 		if entry.is_empty() or not is_instance_valid(entry[0]):return false
 	for index: int in range(_marks.size()):
-		if not _marks[index][0].set_bound_visible(_marks[index][1],index==chosen).get("ok",false):return false
+		if not _marks[index][0].set_bound_visible(_marks[index][1],_marked(index)).get("ok",false):return false
+	if _count_label.get("ok",false):_count_label.player.set_bound_text(_count_label.offset,_count_text())
+	var ready: bool=_ready_to_claim()
 	var ok: bool=_labels[0][0].set_bound_text(_labels[0][1],reward_name(_rows[chosen])).get("ok",false)
-	ok=ok and _labels[1][0].set_bound_displaystate(_labels[1][1],true).get("ok",false)
-	ok=ok and _labels[2][0].set_bound_visible(_labels[2][1],true).get("ok",false)
-	ok=ok and _labels[3][0].set_bound_visible(_labels[3][1],false).get("ok",false)
+	ok=ok and _labels[1][0].set_bound_displaystate(_labels[1][1],ready).get("ok",false)
+	ok=ok and _labels[2][0].set_bound_visible(_labels[2][1],ready).get("ok",false)
+	ok=ok and _labels[3][0].set_bound_visible(_labels[3][1],not ready).get("ok",false)
 	return ok
 
 ## 보상 받기: the dialog's own claim of the chosen row.
 func _confirm() -> Dictionary:
 	var owner: Object=dialog()
-	if chosen<0 or chosen>=_rows.size():
-		_message("받을 보상을 고르세요")
+	if not _ready_to_claim():
+		_message("그룹마다 하나씩 고르세요" if _group_count>1 else "받을 보상을 고르세요")
 		return {"ok":false}
 	if owner==null:
 		close()
 		return _fail("source_reward_select_dialog_unavailable")
-	var claimed: bool=bool(owner.claim_entity(int(_rows[chosen].entity_id)))
+	var claimed: bool=owner.claim_grouped_entities() if _group_count>1 else bool(owner.claim_entity(int(_rows[chosen].entity_id)))
 	if claimed:close()
 	return {"ok":claimed,"claimed":claimed}
 
