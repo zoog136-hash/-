@@ -597,6 +597,11 @@ func sweep(job: String) -> void:
 			var plain: Dictionary = await cast(r)
 			var plain_ok: bool = true
 			for item: String in mats: plain_ok = plain_ok and int(before_bag.get(item,0)) - int(world.inventory.get(item,0)) == int(mats[item])
+			if not plain_ok and not str(plain.msg).contains("재료") and not str(plain.msg).contains("개 필요"):
+				# The first cast's own state (a summoned 가디언, a running buff) may
+				# refuse the second press: the cost owner must still quote the plain stack.
+				plain_ok = str(service.material_plan(c.resolve(r)).reason).is_empty()
+				row["plain_quote"] = str(plain.msg)
 			row["plain"] = "cast_plain" if plain_ok else str(plain.msg)
 			if plain_ok: stats.cast_plain += 1
 			else: stats.material_refused.append(str(r.name)+":plain:"+str(plain.msg))
