@@ -1061,6 +1061,9 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# Older name-keyed acceleration stacks have no physical receipt. Their
 		# existing atomic buff owner can debit the exact catalog balance directly.
 		var plain_spec: Dictionary=named_profile.get("spec",{})
+		if plain_spec.has("source_buff_weapon_types") and world.catalog_item_variant_count.get(item_name, 0) == 1 \
+				and world._catalog_item_from_source_id(str(named.get("sourceId", ""))) == named:
+			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world, named): return {"handled":true,"silent":true}
 		if named_profile.get("kind")=="buff" and MANUAL_SCROLLS.RULES.has(int(named.get("source_item_class_id",0))) and plain_spec.get("activation_status")=="unrestricted":
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 		if named_profile.get("kind")=="buff" and not named_profile.get("reusable",false) and int(plain_spec.get("acceleration_stage",0))>0 and plain_spec.get("activation_status")=="unrestricted":
@@ -1348,6 +1351,8 @@ static func handoff_plain(world: Node,item_name: String) -> Dictionary:
 ## (EraseBuffOnExperience / EraseOnLevel), IgnoreUseItemDuringBuff (not while
 ## the same buff runs) and CannotUseBuffGroup (not while that group runs).
 static func buff_rule_problem(world: Node,spec: Dictionary) -> String:
+	if spec.has("source_buff_weapon_types") and not world._item_buff_weapon_matches(spec.source_buff_weapon_types):
+		return "사용할 수 있는 무기를 장착해야 합니다 · 주문서 보존"
 	if spec.has("buff_delete_time_raw"):
 		var deadline := D.source_deadline_unix(int(spec.buff_delete_time_raw), int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 		if deadline == -1 or (not D.rotate_ended_dates and deadline <= Time.get_unix_time_from_system()):
@@ -1380,6 +1385,7 @@ static func buff_runtime_fields(world: Node,spec: Dictionary,value: Dictionary) 
 			value["remaining"] = minf(float(value.remaining), maxf(0.0, deadline - Time.get_unix_time_from_system()))
 	if int(spec.get("erase_at_level",0))>0:value["erase_at_level"]=int(spec.erase_at_level)
 	if spec.get("source_trial_tower_territory_id")==10353:value["source_trial_tower_territory_id"]=10353
+	if spec.has("source_buff_weapon_types"):value["source_buff_weapon_types"]=spec.source_buff_weapon_types.duplicate()
 
 static func state_error(inventory: Variant,instances: Variant,state: Variant,warehouse: Variant={},floor: Variant=[],dormant: Dictionary={}) -> String:
 	if not inventory is Dictionary or not instances is Dictionary or not state is Dictionary or not warehouse is Dictionary or not floor is Array:return "원본 물리 수량 저장 후보 형식 확인 필요"

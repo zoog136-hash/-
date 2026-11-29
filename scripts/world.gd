@@ -3570,6 +3570,7 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	_stat_memo_begin()
 	var weapon: Dictionary = _equipped_weapon_record()
 	var damage_stat: int = _ranged_normal_damage_stat() if attack_kind == "ranged" else _spell_power_stat() if attack_kind == "magic" else _melee_damage_stat()
+	if attack_kind == "magic": damage_stat += _weapon_item_buff_damage("magic")
 	# Size-specific weapon base is rolled separately; no legacy -6..+9 spread.
 	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
@@ -5602,12 +5603,33 @@ func _trial_tower_item_land_active() -> bool:
 	var land:int=int(field_map.definition.get("source_land_id",0))
 	return land>=45374 and land<=46364 and (land-45374)%10==0
 
-func _active_item_buff_total(key: String, item_buff_override: Variant = null) -> int:
+func _item_buff_weapon_matches(allowed: Variant) -> bool:
+	if not allowed is Dictionary: return false
+	var weapon: Dictionary = _equipped_weapon_record()
+	if weapon.is_empty(): return false
+	var type_id: int = int(weapon.get("source_weapon_type_id", 0))
+	if type_id <= 0: type_id = _mastery_actual_weapon_type()
+	return allowed.get(str(type_id), false) == true
+
+func _timed_item_buff_total(key: String, selected: Dictionary, weapon_scoped_only: bool = false) -> int:
 	var total: int = 0
-	var selected: Dictionary = item_buff_override if item_buff_override is Dictionary else active_item_buffs
 	for value: Variant in selected.values():
-		if value is Dictionary and (not value.has("source_trial_tower_territory_id") or _trial_tower_item_land_active()):
-			total += int((value as Dictionary).get(key, 0))
+		if not value is Dictionary or not value.has(key): continue
+		if value.has("source_trial_tower_territory_id") and not _trial_tower_item_land_active(): continue
+		if value.has("source_buff_weapon_types"):
+			if not _item_buff_weapon_matches(value.source_buff_weapon_types): continue
+		elif weapon_scoped_only:
+			continue
+		total += int(value[key])
+	return total
+
+func _weapon_item_buff_damage(kind: String) -> int:
+	if active_item_buffs.is_empty(): return 0
+	return _timed_item_buff_total(kind + "_damage", active_item_buffs, true)
+
+func _active_item_buff_total(key: String, item_buff_override: Variant = null) -> int:
+	var selected: Dictionary = item_buff_override if item_buff_override is Dictionary else active_item_buffs
+	var total: int = _timed_item_buff_total(key, selected)
 	# The local clan's level buff (ClanReward -> BuffClass) is held while the
 	# clan exists, like an always-on buff, and is not part of the timed set.
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
@@ -12609,7 +12631,7 @@ func _ranged_accuracy_stat() -> int:
 	return int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + int(_equipped_numeric_sum("ranged_evasion_ignore")) + int(growth.bonus("ranged_evasion_ignore:flat")) + _active_item_buff_total("ranged_evasion_ignore") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
 
 func _magic_damage_stat() -> int:
-	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + int(consumable_service.call("permanent_damage_bonus", "magic_damage"))
+	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage"))
 
 func _magic_accuracy_stat() -> int:
 	return totems.bonus("MagicHit") + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")

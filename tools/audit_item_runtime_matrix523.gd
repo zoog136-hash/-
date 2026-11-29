@@ -68,6 +68,7 @@ const LINKED_ROUTES := [
 	"tj_physical_requires_history_context_and_eligibility",
 ]
 const VERIFIED={
+	DTO.ENCHANT_WEAPON_SCROLL:"actual_original_merchant_and_bag_icon_six_combat_bonuses_quickslot_one_debit_fault_reload",
 	245748:"actual_original_bag_and_old_exact_stock_greater_potion_permission_fault_retry_reload",
 	346901:"actual_original_bag_exact_native_receipt_doll_subslot_unlock_fault_retry_reload",
 	164643:"actual_original_bag_29_hero_choices_140_fixed_potions_physical_and_collection_cards_reload",
@@ -258,12 +259,14 @@ func run()->void:
 		entry["connection_evidence"] = classified[1]
 		dispositions[classified[0]] = int(dispositions.get(classified[0], 0)) + 1
 		entry["actual_transaction_evidence"]=str(VERIFIED.get(id,"none"))
-		if id == DOLL_UNLOCK.ITEM or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
+		if id in [DOLL_UNLOCK.ITEM, DTO.ENCHANT_WEAPON_SCROLL] or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
 			entry["icon_verified_on_bag"]=true
 		if id in VERIFIED_REUSABLE_TIMED_BUFFS:
 			entry["actual_transaction_evidence"]="actual_original_bag_and_quickslot_zero_debit_timed_buff_fault_retry_expiry_reload"
 		if id in GACHA_VIEW_HOLDS:
 			entry["actual_refusal_evidence"]="selected_original_bag_gacha_scene_unavailable_no_debit_save_or_rng_change"
+		if id == DTO.ENCHANT_WEAPON_SCROLL:
+			entry["acquisition_evidence"]="actual_main_original_npc_merchant_52_offer_52313_purchase_to_bag"
 		if id == 245748:
 			entry["acquisition_evidence"]="no_reward_bag_or_merchant_reference_in_original_tables"
 		if entry.get("owner_profile") == "skill_book":
