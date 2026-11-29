@@ -1279,6 +1279,7 @@ const FEATURE_WINDOW_PATHS={
 	"card_awakening":"res://scripts/ui/original_ui/source_main_card_awakening_window.gd",
 	"titles":"res://scripts/ui/original_ui/source_main_title_window.gd",
 	"half_elixir":"res://scripts/ui/original_ui/source_main_half_elixir_window.gd",
+	"stat_points":"res://scripts/ui/original_ui/source_main_stat_window.gd",
 	"monsterbook":"res://scripts/ui/original_ui/source_main_monsterbook_window.gd",
 	"totems":"res://scripts/ui/original_ui/source_main_totem_window.gd",
 	"card_dispatch":"res://scripts/ui/original_ui/source_main_card_dispatch_window.gd",

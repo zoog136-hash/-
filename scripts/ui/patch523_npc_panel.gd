@@ -27,7 +27,9 @@ var remaining_status: Label
 var _open_button: Button
 
 ## The button sits on layer 120 above the HUD; hide it (and its status line)
-## while an original 523 window is open so it does not cover that window.
+## while an original 523 window or a HUD window (the workspace, e.g. the
+## character window at the same top-left corner) is open so it does not
+## cover that window.
 func _hide_under_original_window() -> void:
 	if not is_instance_valid(_open_button): return
 	var covered: bool = false
@@ -36,6 +38,9 @@ func _hide_under_original_window() -> void:
 		var controller = hud.get("original_main_ui_controller")
 		if is_instance_valid(controller) and controller.has_method("any_window_open"):
 			covered = bool(controller.any_window_open())
+		var workspace: Variant = hud.get("workspace")
+		if not covered and workspace is CanvasItem and is_instance_valid(workspace):
+			covered = (workspace as CanvasItem).is_visible_in_tree()
 	if _open_button.visible == covered:
 		_open_button.visible = not covered
 		status.visible = not covered

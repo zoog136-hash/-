@@ -1876,6 +1876,25 @@ func open_character() -> void:
 			workspace.hide()
 			_sync_screen_focus()
 			return
+	# With the original UI selected the TWILIGHT character window never
+	# stands in for CharacterInfo_All (user report 2026-11-29: it appeared
+	# "종종" — whenever unspent stat points refused the original stats page).
+	var refused: Dictionary=original_main_ui_status.get("character_stats" if lineage_side_ui.stats_page.visible else "character_equipment",{})
+	if _hold_original_inventory_window("캐릭터 정보",refused if refused is Dictionary else {}):return
+	_mount_fallback_character()
+
+## The original stat investment page (source_main_stat_window.gd), opened by
+## CharacterInfo_StatInfo's 능력치 엘릭서 button. An older UI add-on without
+## Elixir_List_Stat keeps the TWILIGHT stats tab (its + buttons) so unspent
+## points stay spendable, and the player is told to update the add-on.
+func open_stat_distribution() -> void:
+	_open_window("stat_points","스탯","")
+	if _open_original_feature("stat_points"):return
+	_report_original_fallback("스탯",original_main_ui_status.get("stat_points_window",{}))
+	lineage_side_ui._show_stats_page()
+	_mount_fallback_character()
+
+func _mount_fallback_character() -> void:
 	var panel: PanelContainer = lineage_side_ui.character_panel
 	panel.custom_minimum_size = Vector2.ZERO
 	workspace.mount(panel)
