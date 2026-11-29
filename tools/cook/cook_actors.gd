@@ -239,7 +239,9 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		var ids: Array = sprites.keys()
 		ids.sort()
 		for sprite: int in ids:
-			if not _actor_usable(sprite, SELECTION.CORE_ACTIONS.values()):
+			# Same core roles as the runtime selection: a sprite whose bank
+			# declares no damaged action (2) is cooked without "hit" (#1048).
+			if not _actor_usable(sprite, SELECTION.cook_core_actions(sprite, str(options.manifest_path), str(options.manifest_sha256))):
 				_filtered("npc_core_action_absent_in_bank")
 				continue
 			var selected: Dictionary = SELECTION.cook_selection(sprite, context)

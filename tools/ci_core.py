@@ -59,6 +59,7 @@ CHECKS = [
     ('bag_wallet_icon_test', []),
     ('optional_role_probe_memo_test', []),
     ('source_body_view_recovery_test', []),
+    ('cook_npc_hit_absent_filter_test', []),
     ('definition_store_format_test', []),
     ('current523_bake_cache_atomic_test', []),
     ('startup_bake_pack_test', []),
@@ -712,6 +713,10 @@ def stage(root: Path, destination: Path) -> dict:
     selected.update('tests/' + name + '.gd' for name, _ in CHECKS)
     selected.add('tests/qa_class_selection.gd')
     selected.add('tests/source_ui_copy_policy_gl_test.gd')
+    # The cook tool runs from this same staged project (Twm cook-actors); its
+    # NPC filter is checked against the runtime selection rule.
+    if exists('tools/cook/cook_actors.gd'):
+        selected.add('tools/cook/cook_actors.gd')
     # Code/scenes are graph roots. Data is copied to retain dynamic catalog
     # access, but only catalogs referenced by code seed additional art.
     queue = [p for p in selected if not p.startswith('data/')]
@@ -1016,6 +1021,7 @@ def main():
                       'bag_wallet_icon_test':'BAG_WALLET_ICON_RESULT',
                       'optional_role_probe_memo_test':'OPTIONAL_ROLE_PROBE_MEMO_RESULT',
                       'source_body_view_recovery_test':'SOURCE_BODY_VIEW_RECOVERY_RESULT',
+                      'cook_npc_hit_absent_filter_test':'COOK_NPC_HIT_ABSENT_FILTER_RESULT',
                       'definition_store_format_test':'DEFINITION_STORE_FORMAT_RESULT',
                       'current523_bake_cache_atomic_test':'BAKE_CACHE_ATOMIC_RESULT',
                       'startup_bake_pack_test':'STARTUP_BAKE_PACK_RESULT',
