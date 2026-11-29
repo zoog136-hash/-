@@ -41,5 +41,5 @@ func _initialize() -> void:
 	Chrome.apply_theme(theme, {"well":well,"frame":frame})
 	var listing: StyleBox = theme.get_stylebox("panel", "ItemList")
 	check(listing is StyleBoxTexture and (listing as StyleBoxTexture).modulate_color.a < 0.6, "ItemList inset is translucent dark, not opaque white")
-	print("SOURCE_COMMON_CHROME_TINT checks=%d failures=%d" % [checks, failures.size()])
+	print("SOURCE_COMMON_CHROME_TINT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
