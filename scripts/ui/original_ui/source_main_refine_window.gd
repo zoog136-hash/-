@@ -24,6 +24,7 @@ const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const SERVICE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const RULES=preload("res://scripts/refine523/bless_refine523_rules.gd")
+const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const EnchantWindow=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
 const ROOT="UI/RefineScene.csb"
@@ -35,6 +36,14 @@ const INVENTORY="UI/Refine/Refine_Inventory.csb"
 const REFINE_SLOT="UI/Refine/Refine_Slot.csb"
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
+const PREVIEW="UI/Refine/Refine_Popup_Result.csb"
+const PREVIEW_TARGET="UI/Refine/Refine_List_Result_Target.csb"
+const PREVIEW_SLOT="UI/Refine/Refine_Slot_Result.csb"
+const PREVIEW_GRADE="UI/CommonUi/Common_Slot_Grade.csb"
+const PREVIEW_INDEX="res://data/ui/current523_refine_preview_index.json"
+const PREVIEW_SHA="c60044359e8c15a3875d5ac23df2634ecb307424dd04ac1b49d0c1e6abcea623"
+const PREVIEW_LIST="Nd_Material/ListView/Panel_Result/ListView"
+const PREVIEW_ICON="Panel/CommonSlot/CommonSlot/Sp_IconSample"
 ## Common_Slot keeps its button, frame, item picture, selection and amount.
 const SLOT_BUTTON=15728
 const SLOT_BACKGROUND=15316
@@ -65,6 +74,8 @@ var _parent: WeakRef
 var _help_box: RefCounted
 var _scene: Node2D
 var _outcome: Node2D
+var _preview: Node2D
+var _preview_tree: RefCounted
 var _covered_fields: Array[Node2D]=[]
 var _selected: String=""
 var _mode: String="min"
@@ -94,7 +105,7 @@ func is_open() -> bool:
 func open(parent: Node, world: Node) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_refine_window_host_unavailable")
 	if not RULES.installed():return _fail("source_refine_window_definitions_not_installed")
-	if outcome_input_scene()!=null:return last_result
+	if modal_input_scene()!=null:return last_result
 	_parent=weakref(parent)
 	_world=weakref(world)
 	_selected=""
@@ -110,8 +121,12 @@ func refresh() -> Dictionary:
 func outcome_input_scene() -> Node2D:
 	return _outcome if is_instance_valid(_outcome) and not _outcome.is_queued_for_deletion() else null
 
+func modal_input_scene() -> Node2D:
+	return _preview if is_instance_valid(_preview) and not _preview.is_queued_for_deletion() else outcome_input_scene()
+
 func close() -> void:
 	if _help_box!=null:_help_box.close()
+	dismiss_preview()
 	var previous: Node2D=_scene
 	_scene=null
 	_outcome=null
@@ -182,7 +197,7 @@ func _target(materials: Array[Dictionary]) -> Dictionary:
 ## --- Stage ------------------------------------------------------------------
 
 func _stage() -> Dictionary:
-	if outcome_input_scene()!=null:return last_result
+	if modal_input_scene()!=null:return last_result
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_refine_window_host_unavailable")
@@ -287,7 +302,7 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 		spec[key+"Common_Slot/Text_Amount"]={"role":"source_text","text":str(amount) if slot=="Nd_Slot" else "","visible":slot=="Nd_Slot" and has}
 	spec[P_ITEM+"Nd_Slot_Target/Refine_Slot/Nd_Slot/Common_Slot/Btn"]={"activate":Callable(self,"_clear_target")}
 	spec[P_ITEM+"Nd_Slot/Refine_Slot/Nd_Slot/Common_Slot/Btn"]={"activate":Callable(self,"_powder_info")}
-	spec[P_ITEM+"Btn_Material"]={"activate":Callable(self,"_powder_info")}
+	spec[P_ITEM+"Btn_Material"]={"activate":Callable(self,"_preview_requested")}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet"]={"visible":has}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet/Label_Min"]={"role":"source_text","text":"최소:%d" % min_amount}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet/Label_Max"]={"role":"source_text","text":"최대:%d" % max_amount}
@@ -500,7 +515,7 @@ func _set_tab(tab_name: String) -> Dictionary:
 	_scroll_y=null
 	return _stage()
 
-## 기본재료 slot / 재료 button: the 상급 축복의 가루 the bag holds.
+## 기본재료 slot: the 상급 축복의 가루 the bag holds.
 func _powder_info() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_refine_window_host_unavailable")
@@ -508,9 +523,103 @@ func _powder_info() -> Dictionary:
 	_notice="%s 보유 %s개" % [_item_name(RULES.ADVANCED_BLESS_POWDER_ITEM),_number(owned)]
 	return _restage()
 
+func _result_preview_tree() -> RefCounted:
+	if _preview_tree!=null:return _preview_tree
+	var pack: RefCounted=_pack
+	var installed: Dictionary=pack.manifest.get("scenes",{})
+	var exact: bool=pack.manifest.get("files",{}).get(PREVIEW,{}).get("sha256")==PREVIEW_SHA
+	if not exact or not installed.has_all([PREVIEW,PREVIEW_TARGET,PREVIEW_SLOT,PREVIEW_GRADE,SLOT]):
+		pack=COMPLETE.open_selected(PREVIEW_INDEX)
+	if pack!=null:_preview_tree=NamedTree.new(pack,MEMBER_SCOPES)
+	return _preview_tree
+
+func _preview_requested() -> Dictionary:
+	if modal_input_scene()!=null:return _fail("source_refine_modal_pending")
+	var world: Node=_world.get_ref() if _world!=null else null
+	var parent: Node=_parent.get_ref() if _parent!=null else null
+	if world==null or parent==null:return _fail("source_refine_window_host_unavailable")
+	var recipe: Dictionary=SERVICE.refine_recipe(world,_selected) if not _selected.is_empty() else {}
+	var target: Dictionary=recipe.get("target",{})
+	var outputs: Array=recipe.get("entry",{}).get("outputs",[])
+	var names: PackedStringArray=[]
+	for row: Dictionary in outputs:
+		names.append("+%d %s %s개" % [int(row.Enchant),_item_name(int(row.ItemClassID)),_number(int(row.Amount))])
+	var notice: String="\n".join(names) if not names.is_empty() else str(recipe.get("reason","아이템을 선택해 주세요."))
+	var tree: RefCounted=_result_preview_tree()
+	if tree!=null:
+		var mounted: Dictionary=_mount_preview(tree,target,outputs,notice)
+		if mounted.get("ok",false):
+			var scene: Node2D=mounted.scene
+			scene.position=Vector2(600,-337.5)
+			scene.z_index=151
+			parent.add_child(scene)
+			_preview=scene
+			return {"ok":true,"presentation":"source_popup","outputs":outputs}
+	# Older installations retain a readable list in the existing notice.
+	_notice=notice.replace("\n",", ")
+	return _restage()
+
+func _mount_preview(tree: RefCounted, target: Dictionary, outputs: Array, notice: String) -> Dictionary:
+	var out: Dictionary={}
+	var reads: Dictionary={}
+	var built: Dictionary=tree.scene_of(PREVIEW,{
+		"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
+		"Btn_Confirm":{"activate":Callable(self,"dismiss_preview")},
+		"Nd_Material/Label_Notice":{"role":"source_text","text":notice,"visible":true},
+		"Nd_Material/ListView/Panel_Result":{"visible":not outputs.is_empty()}},out,reads)
+	if not built.get("ok",false):return built
+	var root: Node2D=built.scene
+	if outputs.is_empty():return built
+	var targets: Dictionary=_preview_list(root,out,"Nd_Target/ListView",tree,PREVIEW,reads)
+	var results: Dictionary=_preview_list(root,out,PREVIEW_LIST,tree,PREVIEW,reads)
+	var target_out: Dictionary={}
+	var target_row: Dictionary=tree.scene_of(PREVIEW_TARGET,{},target_out,reads)
+	if targets.is_empty() or results.is_empty() or not target_row.get("ok",false):
+		if target_row.get("ok",false):target_row.scene.free()
+		root.free()
+		return _fail("source_refine_preview_list_unavailable")
+	tree.add_row(targets.content,PREVIEW_TARGET,target_row.scene,0,targets.size,0.0,reads)
+	var target_list: Dictionary=_preview_list(target_row.scene,target_out,"ListView",tree,PREVIEW_TARGET,reads)
+	if target_list.is_empty() or not _append_preview_slot(tree,target_list,int(target.item_class_id),int(target.enchant),0,0,1,reads):
+		root.free()
+		return _fail("source_refine_preview_target_unavailable")
+	for index: int in range(outputs.size()):
+		var row: Dictionary=outputs[index]
+		if not _append_preview_slot(tree,results,int(row.ItemClassID),int(row.Enchant),int(row.Amount),index,outputs.size(),reads):
+			root.free()
+			return _fail("source_refine_preview_result_unavailable")
+	return built
+
+static func _preview_list(scene: Node2D, out: Dictionary, path: String, tree: RefCounted, member: String, reads: Dictionary) -> Dictionary:
+	var found: Dictionary=NamedTree.locate(scene,out,path)
+	if not found.get("ok",false):return {}
+	var node: Node2D=found.player.source_nodes.get(found.offset)
+	var content: Node2D=node.get_meta("source_list_content") if node!=null and node.has_meta("source_list_content") else null
+	return {"content":content,"size":tree.list_size(out,tree.pack,member,path,reads)} if content!=null else {}
+
+func _append_preview_slot(tree: RefCounted, list: Dictionary, item_id: int, enchant: int, amount: int, index: int, count: int, reads: Dictionary) -> bool:
+	var label: String="+%d" % enchant if enchant>0 else str(amount) if amount>0 else ""
+	var out: Dictionary={}
+	var built: Dictionary=tree.scene_of(PREVIEW_SLOT,{
+		"Panel/Sp_Effect":{"exclude":true},"Panel/Img_Effect_Line":{"exclude":true},
+		PREVIEW_ICON:{"role":"source_asset_slot","visible":false},
+		"Panel/CommonSlot/CommonSlot/Text_Amount":{"role":"source_text","text":label,"visible":not label.is_empty()}},out,reads)
+	if not built.get("ok",false):return false
+	var width: float=float(tree.row_panel(PREVIEW_SLOT,reads).size[0])
+	tree.add_row(list.content,PREVIEW_SLOT,built.scene,0,list.size,0.0,reads)
+	built.scene.position.x+=width*(index-float(count-1)*0.5)
+	_slot_picture(built.scene,out,PREVIEW_ICON,item_id,"")
+	return true
+
+func dismiss_preview() -> Dictionary:
+	if not is_instance_valid(_preview) or _preview.is_queued_for_deletion():return {"ok":true,"closed":false}
+	_preview.hide()
+	_preview.queue_free()
+	_preview=null
+	return {"ok":true,"closed":true}
 
 func _refine_requested() -> Dictionary:
-	if outcome_input_scene()!=null:return _fail("source_refine_outcome_pending")
+	if modal_input_scene()!=null:return _fail("source_refine_modal_pending")
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if world==null or _selected.is_empty():return _fail("source_refine_window_target_unselected")
