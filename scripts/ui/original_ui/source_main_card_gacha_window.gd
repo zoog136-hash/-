@@ -163,6 +163,11 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var lights: int=0
 	var shown: int=0
 	var backs: int=0
+	# A restage with every card of the page already open plays no deal, so
+	# the set would stay on the deal's first frame, where its cells are still
+	# transparent; that opacity cascades into each mounted result face. Rest
+	# the set on the deal's last frame first, as an open page does.
+	var settled: bool=page_open() and _settle_deal(root,str(DEAL[node]))
 	for index: int in range(mini(int(chosen[1]),results.size()-start)):
 		var card: Dictionary=results[start+index]
 		var cell: String="%s/Card_%02d" % [node,index]
@@ -184,7 +189,17 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		elif _show_back(root,out,cell,str(card.get("category",category))):backs+=1
 	# The set deals its cells in; each cell then holds its card back.
 	var dealing: bool=backs>0 and root.play(str(DEAL[node]),false).get("ok",false)
-	return {"ok":true,"set":node,"page":page,"pages":pages(),"shown":shown,"pictures":pictures,"lights":lights,"backs":backs,"dealing":dealing}
+	return {"ok":true,"set":node,"page":page,"pages":pages(),"shown":shown,"pictures":pictures,"lights":lights,"backs":backs,"dealing":dealing,"deal_settled":settled}
+
+## Seeks `root` to the last frame of its deal clip `clip_name` and stops.
+static func _settle_deal(root: Node2D, clip_name: String) -> bool:
+	if not is_instance_valid(root) or not root.has_method("seek_frame"):return false
+	for clip: Dictionary in root.source_tree.get("animationList",[]):
+		if clip.name!=clip_name:continue
+		root.seek_frame(float(clip.endIndex))
+		if root.has_method("stop"):root.stop()
+		return true
+	return false
 
 ## Readies the closed cell at `cell`: the face hidden, the set's "Fx_Start"
 ## resolved to the category's card back clip.
