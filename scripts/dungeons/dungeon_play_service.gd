@@ -446,6 +446,8 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	if not error.is_empty(): return {"ok":false,"reason":error}
 	var save: Dictionary=cost.duplicate()
 	save["source_dungeon_play"]=candidate
+	var entry: Dictionary = rules.stage("orim",int(candidate.active.stage_id))
+	var entry_line: String = ORIM.entry_line(entry.get("messages",[]),int(candidate.active.orim.character))
 	var t: Dictionary=stage.territory
 	var bounds: Array=[int(t.StartX),int(t.StartY),int(t.EndX),int(t.EndY)]
 	var moved: Dictionary
@@ -465,6 +467,9 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	orim_travel_note=str(stage.land_name)
 	world._update_hud()
 	changed.emit()
+	if not entry_line.is_empty():
+		world.hud.append_log(entry_line)
+		world.hud.show_message(entry_line)
 	return {"ok":true,"travel":true,"land_id":land_id}
 
 func _orim_return() -> void:
@@ -553,12 +558,19 @@ func tick(delta: float, now: int = -1) -> void:
 	if not pending.is_empty():
 		var changes:=pending_changes()
 		if changes.get("blocked",false):problem=str(changes.reason);return
+		var previous_run: Dictionary = state.active
 		var save_started := FRAME_HITCH.now()
 		var done:=commit(pending.candidate,changes)
 		FRAME_HITCH.detail("dungeon.save_retry", save_started)
 		if done.get("ok",false):
 			pending.clear()
-			if state.active.is_empty() or state.active.status!="active":cleanup()
+			var finished_orim: bool = (previous_run.get("kind","") == "orim"
+				and previous_run.get("status","") == "active"
+				and state.active.get("id","") == previous_run.id
+				and state.active.get("status","") in ["cleared","failed"])
+			if finished_orim:
+				_after_orim_finish_saved()
+			elif state.active.is_empty() or state.active.status!="active":cleanup()
 			if changes.has("experience"):world._check_level_up();world._request_deferred_save()
 		return
 	if special_return_land>=0 and state.active.is_empty():
@@ -853,10 +865,20 @@ func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionar
 						break
 	run.status="cleared" if not rows.is_empty() else "failed";run.rewards=rows;run.success=success;run.completed_at=now
 	var result:=commit(next)
-	if result.get("ok",false):cleanup();orim_dirty=false;orim_last_save_ms=Time.get_ticks_msec()
+	if result.get("ok",false):_after_orim_finish_saved()
 	else:defer_candidate(next,{})
-	if run.has("home"):call_deferred("_orim_return")
 	return result
+
+func _after_orim_finish_saved() -> void:
+	cleanup()
+	orim_dirty = false
+	orim_last_save_ms = Time.get_ticks_msec()
+	if state.active.has("home"): call_deferred("_return_finished_orim",str(state.active.id))
+
+func _return_finished_orim(run_id: String) -> void:
+	if not is_instance_valid(world) or state.active.get("id","") != run_id: return
+	if state.active.get("status","") not in ["cleared","failed"]: return
+	if int(world.orim_current_land().get("land_id",-1)) == int(state.active.get("land",0)): _orim_return()
 
 func claim() -> Dictionary:
 	if state.active.is_empty() or state.active.status!="cleared":return {"ok":false,"reason":"수령할 보상 없음"}
