@@ -50,8 +50,22 @@ static func _style(pack: RefCounted, tree: Dictionary, offset: int, state: Strin
 		box.set_texture_margin(SIDE_BOTTOM,tail.y)
 	for side: int in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
 		box.set_content_margin(side,margin)
+	# The authored node colour and opacity belong to the image: the shared
+	# inset frame is a white radius texture tinted (15,13,11) at alpha 127
+	# by the original, which renders it as a translucent dark well.
+	box.modulate_color = authored_color(node)
 	box.set_meta("original_ui_source",{"manifest_sha256":pack.manifest_sha256,"node_offset":offset,"frame":reference.path})
 	return box
+
+## Cocos widget colour [_, r, g, b] and alpha (0-255), as sprite_scene reads it.
+static func authored_color(node: Dictionary) -> Color:
+	var options: Dictionary = node.get("options",{})
+	var widget: Variant = options.get("widgetOptions",options.get("nodeOptions",options))
+	if not widget is Dictionary: return Color.WHITE
+	var color: Variant = widget.get("color")
+	var alpha: Variant = widget.get("alpha",255)
+	if not color is Array or (color as Array).size() != 4 or not (alpha is float or alpha is int): return Color.WHITE
+	return Color8(clampi(int(color[1]),0,255),clampi(int(color[2]),0,255),clampi(int(color[3]),0,255),clampi(int(alpha),0,255))
 
 static func _button_styles(pack: RefCounted, tree: Dictionary, offset: int, margin: int) -> Dictionary:
 	var normal: StyleBoxTexture = _style(pack,tree,offset,"normalData",margin)

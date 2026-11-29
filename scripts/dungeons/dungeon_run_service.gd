@@ -50,7 +50,13 @@ func validate(value: Variant) -> String:
 			if run.status == "cleared" and int(run.counts[key]) != int(expected[key]): return "클리어 목표가 완료되지 않았습니다."
 		for event: Variant in run.events:
 			if not event is String or event.length() > 256 or run.events[event] != true: return "던전 이벤트 기록이 손상되었습니다."
-		if run.status == "cleared" and run.grantable_ids != _reward_ids(rules.reward_preview("tower",int(run.stage_id))): return "보상 수령 조건이 확인되지 않았습니다."
+		if run.status == "cleared":
+			var reward_ids := _reward_ids(rules.reward_preview("tower",int(run.stage_id)))
+			if run.grantable_ids.size() != reward_ids.size(): return "보상 수령 조건이 확인되지 않았습니다."
+			# JSON loads whole numbers as floats. Check the exact ordered IDs.
+			for index: int in reward_ids.size():
+				var saved_id: Variant = run.grantable_ids[index]
+				if not whole(saved_id,1) or int(saved_id) != reward_ids[index]: return "보상 수령 조건이 확인되지 않았습니다."
 	for key: Variant in value.clears:
 		var clear: Variant = value.clears[key]
 		if not key is String or not key.is_valid_int() or not clear is Dictionary or not whole(clear.get("cycle")) or not clear.get("hard") is bool or not clear.get("clock_contract") is String: return "던전 클리어 이력이 손상되었습니다."
@@ -191,11 +197,14 @@ func record_event(kind: String, token: String, source_item_id: int = 0) -> Dicti
 	if complete and host.get("completion_allowed",false) != true: return {"ok":false,"reason":"원본 클리어·시간 제한 판정을 확인할 수 없습니다."}
 	if complete and host.get("completion_reward_ids",[]) != _reward_ids(rules.reward_preview("tower",int(stage.stage.ID))): return {"ok":false,"reason":"보상의 지급 시점·수령 자격 판정 연결이 필요합니다."}
 	next.active.events[key] = true
+	var recovery: Dictionary = {}
 	if complete:
 		next.active.status = "cleared"
 		next.active.grantable_ids = host.completion_reward_ids.duplicate()
 		next.clears[str(int(stage.stage.ID))] = {"cycle":int(host.cycle),"clock_contract":str(host.clock_contract),"hard":bool(stage.stage.IsHard)}
-	return _commit(next,{})
+		if world.has_method("source_dungeon_clear_recovery"):
+			recovery = world.source_dungeon_clear_recovery(rules.tower_clear_recovery(bool(stage.stage.IsHard)))
+	return _commit(next,recovery)
 
 func fail_run() -> Dictionary:
 	if state.active.is_empty() or state.active.status != "active": return {"ok":true,"duplicate":true}

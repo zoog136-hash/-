@@ -14055,9 +14055,20 @@ func commit_dungeon_play(candidate: Dictionary, changes: Dictionary) -> Error:
 func source_dungeon_reward_plan(rows: Array, payment: Dictionary) -> Dictionary:
 	return DUNGEON_ECONOMY.rewards(self,rows,payment)
 
+func source_dungeon_clear_recovery(amounts: Vector2i) -> Dictionary:
+	var changes: Dictionary = {}
+	if hp <= 0: return changes
+	if amounts.x > 0:
+		var recovered_hp := mini(hp + amounts.x,_effective_max_hp())
+		if recovered_hp > hp: changes["hp"] = recovered_hp
+	if amounts.y > 0:
+		var recovered_mp := mini(mp + amounts.y,_effective_max_mp())
+		if recovered_mp > mp: changes["mp"] = recovered_mp
+	return changes
+
 func commit_source_dungeon(candidate: Dictionary, changes: Dictionary) -> Error:
 	var staged: Dictionary = {"source_dungeon523":candidate}
-	for key: String in ["inventory","item_instances","gold","experience","ainhasad_state"]:
+	for key: String in ["inventory","item_instances","gold","experience","ainhasad_state","hp","mp"]:
 		if changes.has(key): staged[key] = changes[key]
 	var result: Error = _save_game(true,staged)
 	if result != OK:
@@ -14075,6 +14086,9 @@ func commit_source_dungeon(candidate: Dictionary, changes: Dictionary) -> Error:
 	if staged.has("gold"): gold = int(staged.gold)
 	if staged.has("experience"): experience = int(staged.experience)
 	if staged.has("ainhasad_state"): ain_service.blessing = int(staged.ainhasad_state.blessing)
+	if staged.has("hp"): hp = int(staged.hp)
+	if staged.has("mp"): mp = int(staged.mp)
+	if staged.has("hp") or staged.has("mp"): _refresh_combat_hud()
 	return OK
 
 func source_dungeon_action(action: String, stage_id: int = 0) -> Dictionary:

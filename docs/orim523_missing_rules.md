@@ -102,9 +102,22 @@
 | 23 | 보스 처치 시간 구간 경계 | 60행(0~28/28~40/…) | 경계 포함 규칙, 420/480 | 기존 자체 규칙(높은 하한 우선) |
 | 24 | 케어 보상 발동 | 60행 | 발동 조건 | 기존 자체 설정(시간 초과 시) |
 | 25 | 행운 보상 추첨 | 가중치 | 복원 여부·분포 | 기존 자체 설정(복원 추첨) |
-| 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405, 16종)의 의미(초가 아님) | 미표시 |
+| 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405)의 재생 시점, 대화 연출과 음성 실행 | `[입장]` 120행의 원문은 원본 지도 입장 저장이 끝난 뒤 화면과 기록에 표시 |
 | 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(이름·설명·유형·NEW·새로고침 가격). 카드 스킬 그림(표에 아이콘 열 없음), 보유 스킬 칸(Hud_Orim_SkillSlotGroup), 확률 버튼은 비움. 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 던전 메뉴 미연결. 그림은 만들지 않음 |
 | 28 | Land `NpcBuff 73001` 등 | 값 | NPC 버프 적용 규칙 | 미적용 |
+
+### 오림 입장 대사와 보스 완료 저장
+
+전수 대조표 #684·#697·#698. 첫 장 카스파의 `OrimsTrailStageMessage` #2902는
+`OrimsTrailMessage` #2782의 `[입장]` 문구와 `DescData_Korean` #1471352를 가리킨다.
+20단계와 6영웅의 조합마다 입장 문구가 하나다. 문구를 성공한 원본 지도 입장 직후
+기존 화면 알림과 기록에 보인다. 이 표시 시점은 TWILIGHT의 입장 경로를 따른다.
+
+보스 완료 저장이 거부되면 오림 지도와 보상 청구 전 상태를 유지한다. 같은 도전의 완료가
+저장된 뒤 기존 기란 귀환을 실행한다. 원본 UI46과 S32/TI2를 장착한 Main에서 1장 입장,
+안내, 첫 웨이브 NPC #79052, 카스파 자동 시전 피해, 보스 #79142, 완료 저장 거부·재시도,
+귀환, 보상 저장 거부·재시도 및 정산 후 재접속까지 31개 검사를 통과했다. 시험용 시계와
+마지막 타격으로 보스 시점을 재현했다.
 | 29 | 영웅 부활 | — | 규칙 없음 | HP 0 = 실패 |
 
 ## 영웅 외형 — TWILIGHT 근사 (2026-11-16, PR `feat/approx523-orim-hero`, 지시 "오림 영웅 외형 액션 선택")

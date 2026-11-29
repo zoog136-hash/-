@@ -56,6 +56,14 @@ func exact(archive: String) -> void:
 	var original: Dictionary=w.dungeon_play.orim_model()
 	var first: Dictionary=original.get("stages",{}).get(2,{})
 	if not ck(first.get("land_id")==48752 and first.get("territory",{}).get("ID")==224812,"exact ground/territory chain"): return
+	var stage_messages: Array=w.source_dungeons.stage("orim",2).get("messages",[])
+	var kaspa: Dictionary=SOURCE.row("OrimsTrailMessage",2782)
+	var balthazar: Dictionary=SOURCE.row("OrimsTrailMessage",2882)
+	var line: String=str(SOURCE.row("DescData_Korean",int(kaspa.get("DescID",0))).get("Description",""))
+	var other: String=str(SOURCE.row("DescData_Korean",int(balthazar.get("DescID",0))).get("Description",""))
+	ck(not line.is_empty() and not other.is_empty() and line!=other and ORIM.entry_line(stage_messages,2)==line and ORIM.entry_line(stage_messages,12)==other,"the original introduction varies by the selected hero")
+	ck(ORIM.entry_line(stage_messages,0).is_empty() and ORIM.entry_line([],2).is_empty(),"a missing original entry has no substitute")
+	var count: int=h.log_history.count(line)
 
 	w.level=85
 	w.ain_service.blessing=50
@@ -73,6 +81,7 @@ func exact(archive: String) -> void:
 	if not ck(window.hero==0,"first exact hero selected"): return
 	if not await challenge(window): return
 	ck(window.is_open() and snapshot==hash_file() and w.ain_service.blessing==50 and w.dungeon_play.state==before,"controlled map refusal preserves original UI, live balance, ledger and file")
+	ck(h.log_history.count(line)==count,"refused movement never presents the stage introduction")
 	if not ck(arrival.calls.size()==1,"one attempt dispatched"): return
 	print("ORIM_FIRST_ROUTE ",JSON.stringify({"target":arrival.calls[0].target,"bounds":arrival.calls[0].bounds,"balance":arrival.calls[0].balance}))
 	ck(arrival.calls[0].target==48752 and arrival.calls[0].bounds==[32563,33093,32577,33107] and arrival.calls[0].balance==50,"destination uses the original rectangle and receives no advance debit")
@@ -81,15 +90,18 @@ func exact(archive: String) -> void:
 	if not await challenge(window): return
 	w.equipment_collections.test_save_writer=Callable()
 	ck(window.is_open() and not w.dungeon_play.save_blocked and snapshot==hash_file() and w.ain_service.blessing==50 and w.dungeon_play.state==before,"real Main save writer refusal is retryable and preserves bytes and attempt")
+	ck(h.log_history.count(line)==count,"refused save never presents the stage introduction")
 	if not await challenge(window): return
 	var active: Dictionary=w.dungeon_play.state.active
 	var persisted: Variant=JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
 	ck(not window.is_open() and int(w.ain_service.blessing)==40 and arrival.calls.size()==3,"successful original entry closes menu and charges default fee once")
+	ck(h.log_history.count(line)==count+1 and h.message_label.text==line,"committed entry displays and logs the original introduction once")
 	ck(int(active.get("land",0))==48752 and active.get("home",{}).get("land_id")==4 and int(active.get("orim",{}).get("character",0))==2 and int(active.get("orim",{}).get("hero_hp",0))==350,"original selected hero, destination, and return field stored")
 	if not ck(persisted is Dictionary,"canonical save is readable"): return
 	var ledger: Dictionary=persisted.get("source_dungeon_play",{})
 	ck(int(persisted.get("ainhasad_state",{}).get("blessing",0))==40 and int(ledger.get("active",{}).get("land",0))==48752 and ledger.get("attempts",{}).values()==[1.0],"canonical save persisted both fee and exactly one attempt in the same file")
 	ck(w.dungeon_play.restore(ledger) and int(w.dungeon_play.state.active.get("land",0))==48752,"existing save loader accepts the arrival ledger")
+	ck(h.log_history.count(line)==count+1,"loading a current stage does not replay its introduction")
 	print("ORIM_ENTRY_PERSISTED ",JSON.stringify({"initial_blessing":50,"saved_blessing":persisted.ainhasad_state.blessing,"attempts":ledger.attempts.values(),"land":active.get("land"),"hero_hp":active.get("orim",{}).get("hero_hp")}))
 
 func challenge(window: RefCounted) -> bool:
