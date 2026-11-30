@@ -31,6 +31,7 @@ func run() -> void:
 	var saved: Error = world._save_game(true, {"gold": staged_gold})
 	var main_usec: int = Time.get_ticks_usec() - started
 	check(saved == OK and world.background_save_pending(), "a transaction returns once the worker owns its write")
+	check(not world.autosave_pending(), "a pending transaction write is not an autosave (taps wait instead of refusing)")
 	check(int(world.gold) != staged_gold, "the staged value is not adopted by the save itself")
 	world.gold = staged_gold
 	var path: String = world.save_path()
@@ -38,6 +39,10 @@ func run() -> void:
 	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	check(disk is Dictionary and int((disk as Dictionary).get("gold", -1)) == staged_gold, "the file holds the transaction")
 	check(world._save_game(true, {"twilight_not_a_save_field": 1}) != OK and not world.background_save_pending(), "a refused transaction starts no write")
+	check(world._save_game(true, {}, {}, false, true) == OK and world.autosave_pending(), "an autosave is reported as one")
+	world.save_path()
+	check(world.background_save_pending(), "save_path() leaves an autosave's timing unchanged")
+	world._finish_background_save(true)
 	world.background_save_enabled = false
 	check(world._save_game(true, {"gold": staged_gold + 1}) == OK and not world.background_save_pending(), "headless-style direct writes are unchanged")
 	world.queue_free()
