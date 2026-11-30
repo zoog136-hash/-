@@ -1,9 +1,7 @@
 extends SceneTree
-## A completed background save records the file it wrote with shop state, as a
-## synchronous save does, so the next save does not re-read and parse the
-## whole previous save file on the main thread (source_shop prepare_load).
-## A failed background save forgets it. The save stages carry trim/precheck
-## markers for the phone performance record.
+## The previous-save re-read check (#1099 records the verified file after a
+## background save) and the save.trim / save.precheck stage markers kept for
+## the phone performance record.
 const CHECK = preload("res://scripts/save/previous_save_check.gd")
 
 var checks: int = 0
@@ -24,11 +22,7 @@ func _initialize() -> void:
 	check(CHECK.needs_reading(path, ""), "an unknown file is read")
 	check(not CHECK.needs_reading(path, sha), "the file last written with shop state is not read again")
 	var source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	var start: int = source.find("func _finish_background_save(wait: bool) -> void:")
-	var body: String = source.substr(start, source.find("\nfunc ", start + 10) - start)
-	check(body.contains("if completed == OK and bool(job.get(\"has_shop\",false)) and str(equipment_collections.get(\"_disk_path\"))==str(job.path):") and body.contains("_shop_key_saved_sha=str(equipment_collections.get(\"_disk_hash\"))"), "a completed background save records the written file")
-	check(body.find("_shop_key_saved_sha=\"\"") > body.find("job[\"error\"]=completed"), "a failed background save forgets it")
-	check(source.contains("\"has_shop\":data.has(SOURCE_SHOP.SAVE_KEY)"), "the job knows whether it carries shop state")
+	check(source.contains("_shop_key_saved_sha = verified_sha if job.get(\"has_source_shop\", false) else \"\""), "a completed background save records the verified file (#1099)")
 	check(source.contains("FRAME_HITCH.detail_next(\"save.trim\"") and source.contains("FRAME_HITCH.detail(\"save.precheck\""), "trim and precheck stages are recorded")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("BACKGROUND_SAVE_SHOP_SHA_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))

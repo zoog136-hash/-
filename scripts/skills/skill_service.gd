@@ -448,7 +448,11 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var teleport_landing: Vector2 = Vector2.INF
 	if mode == "summon" and local_effect:
 		teleport_landing = summons.safe_landing(world.player.global_position, 30, 72)
-		if not teleport_landing.is_finite(): return false
+		if not teleport_landing.is_finite():
+			# No clear non-safe-zone cell nearby (e.g. in a village): the quick
+			# slot press said nothing before (고스트 마리오네트, 엘리멘탈 가디언).
+			if manual: world.hud.show_message("소환할 수 있는 자리가 없습니다")
+			return false
 	if mode == "teleport":
 		teleport_landing = world._random_walkable_position(world.player.global_position, 96, 600)
 		if not teleport_landing.is_finite():

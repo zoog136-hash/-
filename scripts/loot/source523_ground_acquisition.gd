@@ -129,11 +129,15 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	# serialises and writes the whole save in its frame. The floor removal and
 	# the grant are written by the same save, so a crash before it loses both
 	# together (the item is back on the floor, never duplicated).
-	_busy=true;_candidate=payload.duplicate(true)
+	# Only checked here (validate_only returns before observe_staged_owner,
+	# the one reader of authorizes()), and nothing changes the payload during
+	# the check: the candidate is the payload itself, not a deep copy of the
+	# whole bag on every pickup. Reset by assignment so the payload survives.
+	_busy=true;_candidate=payload
 	var validation_started: int=FRAME_HITCH.now()
 	var checked: Error=world._save_game(true,payload,{},true)
 	FRAME_HITCH.detail("loot.validate_staged_pickup",validation_started)
-	_candidate.clear()
+	_candidate={}
 	if checked!=OK:
 		_busy=false
 		return _fail("원본 습득 검증 실패 · 바닥·소유 보존")

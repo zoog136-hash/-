@@ -5853,6 +5853,16 @@ func _sync_item_instances() -> void:
 	_sync_item_instances_now()
 	_instance_sync_key = _instance_sync_signature()
 
+## An authenticated native play debit with a remaining unit keeps the same
+## name and physical ID. The instance normalizer already skips native stacks
+## independently of their positive quantity. Reuse a synchronized view only
+## if none of its other inputs changed since normalization.
+func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: Dictionary, count_only: bool) -> void:
+	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature()
+	inventory = next_inventory
+	item_instances = next_instances
+	if synchronized: _instance_sync_key = _instance_sync_signature()
+
 func _sync_item_instances_now() -> void:
 	# Group physical IDs by name once, in item_instances order. Rescanning every
 	# instance for every bag entry cost ~22-29 ms per call for 120 enhanceable
@@ -7862,7 +7872,7 @@ func _use_healing_item(item_name: String, heal_amount: int) -> void:
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").try_use(self,item_name)
 	if native_stack.get("handled",false):
 		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요"))))
-		if native_stack.get("ok",false):hud.refresh_inventory(inventory);publish_hud(native_use_hud_domains(native_stack,buffs_before))
+		if native_stack.get("ok",false):publish_native_quick_use_hud(native_stack,buffs_before)
 		return
 	var native: Dictionary=_find_catalog_item_record(item_name)
 	if native.get("source_m_native_item",false) and int(native.get("source_item_class_id",0))==233:
@@ -8031,6 +8041,20 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
 	return HUD_FULL
+
+func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void:
+	var domains: int = native_use_hud_domains(result, buffs_before)
+	if domains == HUD_FULL:
+		hud.refresh_inventory(inventory)
+		_update_hud()
+		return
+	# Project the new counts and physical rows together, once. This also
+	# refreshes any open production view with the final bag, as before.
+	var publish: Callable = publish_hud.bind(domains, true)
+	if hud.has_method("publish_committed_ticket_hud"):
+		hud.publish_committed_ticket_hud(publish)
+	else:
+		publish.call()
 
 func player_npc_buff_signature() -> int:
 	return hash(patch523_npc_spells.player_buffs.keys())
@@ -8285,7 +8309,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	var freeze_started: int = FRAME_HITCH.now()
 	var frozen: Dictionary = SAVE_SNAPSHOT.freeze(data, owned_fields)
 	FRAME_HITCH.detail("save.freeze", freeze_started)
-	var job: Dictionary = {"path":save_path(),"data":frozen,"prior_hash":prior_hash,"error":ERR_BUSY,"has_shop":data.has(SOURCE_SHOP.SAVE_KEY)}
+	var job: Dictionary = {"path":save_path(),"data":frozen,"prior_hash":prior_hash,"error":ERR_BUSY}
 	# Everything changed so far is in this save; later changes queue a new one.
 	deferred_save.cancel()
 	_background_save_job = job
@@ -8313,6 +8337,7 @@ static func _run_background_save(job: Dictionary) -> void:
 	else:
 		job["envelope"] = payload.get(account.KEY)
 		payload=account.compact(payload)
+	job["has_source_shop"] = payload.has(SOURCE_SHOP.SAVE_KEY)
 	account.forget_durable()
 	var text: String = JSON.stringify(payload, "", true, true)
 	job["payload_hash"] = text.sha256_text()
@@ -8334,18 +8359,16 @@ func _finish_background_save(wait: bool) -> void:
 	_background_save_task = -1
 	var job: Dictionary = _background_save_job
 	_background_save_job = {}
+	var path: String = str(job.path)
 	if int(job.get("error",ERR_BUG)) == OK:
-		var completed: Error=equipment_collections.commit_written(str(job.path), job.get("payload",{}), str(job.payload_hash))
-		# Same rule as a synchronous write: the file this session just wrote
-		# with shop state needs no re-read before the next save. Without it
-		# every save after a background one read and parsed the whole
-		# previous save file on the main thread (source_shop prepare_load).
-		if completed == OK and bool(job.get("has_shop",false)) and str(equipment_collections.get("_disk_path"))==str(job.path):
-			_shop_key_saved_sha=str(equipment_collections.get("_disk_hash"))
+		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
+			var verified_sha: String = equipment_collections.verified_payload_sha(path)
+			# Only these verified bytes can prove the previous file already has shop state.
+			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
 			if job.get("envelope") is Dictionary:
-				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(str(job.path),job,equipment_collections.verified_payload_sha(str(job.path)))
-			if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==str(job.path): CHARACTER_ACCOUNT.session["initialized"]=true
+				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(path, job, verified_sha)
+			if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==path: CHARACTER_ACCOUNT.session["initialized"]=true
 			if job.has("extras"):
 				for key: String in job.extras: equipment_collections.extra_save_fields[key]=job.extras[key]
 			else:
@@ -8353,11 +8376,11 @@ func _finish_background_save(wait: bool) -> void:
 					if job.payload.has(key):equipment_collections.extra_save_fields[key]=job.payload[key].duplicate(true)
 			return
 		job["error"]=completed
-	_shop_key_saved_sha=""
+	_shop_key_saved_sha = ""
 	CHARACTER_ACCOUNT.forget_durable()
 	if not str(job.get("problem","")).is_empty(): hud.append_log(str(job.problem))
 	hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % int(job.get("error",ERR_BUG)))
-	if FileAccess.file_exists(str(job.path)) and FileAccess.get_sha256(str(job.path)) != str(job.prior_hash):
+	if FileAccess.file_exists(path) and FileAccess.get_sha256(path) != str(job.prior_hash):
 		patch523_owner_state_problem="원본 거래 저장 결과 확인 필요 · 다시 불러오기 전 소모/지급 중지"
 	else:
 		deferred_save.request()
