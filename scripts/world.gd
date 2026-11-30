@@ -5294,10 +5294,12 @@ func _item_requests_map_loading(reference: String) -> bool:
 
 func _activate_inventory_input(reference: String) -> void:
 	if MAP_LOADING.busy(self): return
+	var scope: String = _begin_use_refusal("item")
 	if _item_requests_map_loading(reference):
 		await _run_teleport_preparation(_activate_travel_item.bind(reference))
-		return
-	_on_inventory_item_activated(reference)
+	else:
+		_on_inventory_item_activated(reference)
+	_end_use_refusal(scope)
 
 
 func _activate_travel_item(reference: String) -> Dictionary:
@@ -7859,7 +7861,18 @@ func select_hud_potion(item_name: String) -> bool:
 		return true
 	return false
 
+func _begin_use_refusal(kind: String) -> String:
+	return str(hud.begin_use_refusal(kind)) if is_instance_valid(hud) and hud.has_method("begin_use_refusal") else ""
+
+func _end_use_refusal(previous: String) -> void:
+	if is_instance_valid(hud) and hud.has_method("end_use_refusal"): hud.end_use_refusal(previous)
+
 func _use_quick_item(item_name: String) -> void:
+	var scope: String = _begin_use_refusal("item")
+	_use_quick_item_impl(item_name)
+	_end_use_refusal(scope)
+
+func _use_quick_item_impl(item_name: String) -> void:
 	if death_recovery.blocked(): return
 	if _item_requests_map_loading(item_name):
 		_run_teleport_preparation(_activate_travel_item.bind(item_name))
@@ -8317,7 +8330,9 @@ func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
 func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}) -> Error:
+	var precheck_started: int = FRAME_HITCH.now()
 	var pre: Error = equipment_collections.precheck_write(save_path())
+	FRAME_HITCH.detail("save.precheck", precheck_started)
 	if pre != OK:
 		hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % pre)
 		return pre
@@ -8802,6 +8817,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	save_stage_usec = FRAME_HITCH.now()
 	var save_started_usec: int = Time.get_ticks_usec()
 	data = SAVE_TRIM.for_file(data)
+	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its
 	# recorded hash is the file's hash: no extra full read and hash per save.
@@ -10743,11 +10759,16 @@ func _skill_record(skill_name: String) -> Dictionary:
 
 func _cast_job_skill_input(skill_name: String) -> void:
 	if MAP_LOADING.busy(self): return
+	var scope: String = _begin_use_refusal("skill")
 	await _cast_job_skill_impl(skill_name,true,true)
+	_end_use_refusal(scope)
 
 
 func _cast_job_skill(skill_name: String, manual: bool = true) -> bool:
-	return call("_cast_job_skill_impl",skill_name,manual,false)
+	var scope: String = _begin_use_refusal("skill") if manual else ""
+	var result: bool = call("_cast_job_skill_impl",skill_name,manual,false)
+	if manual: _end_use_refusal(scope)
+	return result
 
 
 func _cast_job_skill_impl(skill_name: String, manual: bool, loading: bool) -> bool:
