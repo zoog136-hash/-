@@ -135,6 +135,8 @@ func _preadmit_active_kinds() -> Dictionary:
 	var catalog: Variant = service.get("catalog") if service != null else null
 	if catalog == null or not catalog.has_method("project_actor_record"): return stats
 	var started: int = FRAME_HITCH.now()
+	var admitted: Variant = catalog.get("admitted_source_identities")
+	stats["admitted_before"] = (admitted as Dictionary).size() if admitted is Dictionary else -1
 	var map_id: String = str(field.data.map_id)
 	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
 	var bindings: Script = preload("res://scripts/monsters/base508_monster_bindings.gd")
@@ -158,6 +160,9 @@ func _preadmit_active_kinds() -> Dictionary:
 			catalog.project_actor_record(base508.npc_record(npc_id, bound))
 			stats.projected += 1
 	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
+	admitted = catalog.get("admitted_source_identities")
+	stats["admitted_after"] = (admitted as Dictionary).size() if admitted is Dictionary else -1
+	stats["catalog_error"] = str(catalog.get("error"))
 	last_preadmit = stats
 	return stats
 

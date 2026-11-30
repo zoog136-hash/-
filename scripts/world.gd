@@ -616,6 +616,7 @@ var _boot_loading_problem: String = ""
 var _boot_overlay_active: bool = false
 var _boot_world_work: Dictionary = {}
 
+var _boot_kinds_preadmitted: bool = false
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
@@ -624,7 +625,18 @@ func loading_readiness() -> Dictionary:
 	elif _boot_loading_finished and field_map == null and not current523_aden_review_active: reason = "원본 지도 팩이 설치되지 않았습니다."
 	elif _boot_loading_finished and _current523_source_restore_requested() and not current523_aden_play_active:
 		reason = current523_aden_play_problem if not current523_aden_play_problem.is_empty() else "선택 캐릭터의 원본 지도 복원 실패"
-	return {"ready": _boot_loading_finished and reason.is_empty(), "failed": not reason.is_empty(),
+	var ready: bool = _boot_loading_finished and reason.is_empty()
+	if ready and not _boot_kinds_preadmitted:
+		# The first answer Loading closes on. At boot the map was configured
+		# before the original definitions (and the 523 map) were ready, so its
+		# kinds could not be admitted then; admit them now, while Loading is
+		# still shown (already admitted kinds return at once).
+		_boot_kinds_preadmitted = true
+		if field_population != null and field_population.has_method("_preadmit_active_kinds"):
+			var preadmit_started: int = BOOT_LOG.begin("preadmit_kinds")
+			var stats: Dictionary = field_population.call("_preadmit_active_kinds")
+			BOOT_LOG.end("preadmit_kinds", preadmit_started, {"projected": int(stats.get("projected", 0))})
+	return {"ready": ready, "failed": not reason.is_empty(),
 		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
 
 ## Publish the actual stage before its synchronous work. The first frame
@@ -638,13 +650,6 @@ func _show_boot_stage(completed: int, status: String) -> bool:
 	return is_inside_tree() and not is_queued_for_deletion()
 
 func _finish_boot_loading() -> void:
-	# The map was configured before the original definitions were ready, so
-	# its kinds could not be admitted then; admit them while Loading is still
-	# shown (already admitted kinds return at once).
-	if field_population != null and field_population.has_method("_preadmit_active_kinds"):
-		var preadmit_started: int = BOOT_LOG.begin("preadmit_kinds")
-		var stats: Dictionary = field_population.call("_preadmit_active_kinds")
-		BOOT_LOG.end("preadmit_kinds", preadmit_started, {"projected": int(stats.get("projected", 0))})
 	_boot_loading_finished = true
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
