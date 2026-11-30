@@ -7684,7 +7684,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	# Do not build a candidate or join an autosave on a warehouse tap. This
 	# request is NOT accepted/queued; a later explicit tap validates fresh state.
 	# The normal save pump owns completion (including errors), not this UI call.
-	if background_save_pending():
+	if autosave_pending():
 		hud.show_message("저장 처리 중 · 창고 이동은 실행하지 않았습니다. 완료 후 다시 눌러 주세요.")
 		return
 	if direction == "deposit" and not half_elixir.storable(item_name):
@@ -8265,6 +8265,13 @@ func base_save_path() -> String:
 	return CHARACTER_PROFILE.namespace_for(BASE508_TEST.enabled(), growth.development, _full_cards_playtest_active(), NATIVE_PNG.enabled())
 
 func save_path() -> String:
+	# Code that asks for the save file's path reads, hashes or copies that file
+	# (transaction confirmations, backups, migrations). A transaction still
+	# being written by the worker finishes first, so every such reader sees the
+	# file exactly as when transactions wrote synchronously. Autosaves keep
+	# their former timing (the next save, load, pause or quit waits for them).
+	# Nothing calls this per frame.
+	if _background_save_task >= 0 and _background_save_transaction: _finish_background_save(true)
 	if not migration_path_checked:
 		migration_path_checked=true
 		var resolved: Dictionary=CHARACTER_PROFILE.resolve(base_save_path())
@@ -8309,14 +8316,25 @@ func _commit_general_save() -> void:
 	FRAME_HITCH.add_self("save", started, nested)
 
 var background_save_enabled: bool = DisplayServer.get_name() != "headless"
+## Transactions written by the worker (user decision 2026-11-30). Separate
+## from background_save_enabled so tests that run autosaves on the worker
+## keep their direct transaction writes; the game enables both.
+var background_transactions_enabled: bool = DisplayServer.get_name() != "headless"
 var _background_from_outer: bool = false
 var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
+var _background_save_transaction: bool = false
 
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
-func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}) -> Error:
+## An autosave (not a transaction) is being written by the worker. Taps that
+## must not wait for an autosave refuse only then; a pending transaction write
+## is waited for by the next save, as its synchronous write used to be.
+func autosave_pending() -> bool:
+	return _background_save_task >= 0 and not _background_save_transaction
+
+func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}, transaction: bool = false) -> Error:
 	var precheck_started: int = FRAME_HITCH.now()
 	var pre: Error = equipment_collections.precheck_write(save_path())
 	FRAME_HITCH.detail("save.precheck", precheck_started)
@@ -8332,6 +8350,8 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	# Everything changed so far is in this save; later changes queue a new one.
 	deferred_save.cancel()
 	_background_save_job = job
+	# Main-thread copy: the worker writes into `job` while it runs.
+	_background_save_transaction = transaction
 	_background_save_task = WorkerThreadPool.add_task(_run_background_save.bind(job), false, "TWILIGHT save")
 	_perf_log("저장(준비)", started_usec)
 	return OK
@@ -8376,6 +8396,7 @@ func _finish_background_save(wait: bool) -> void:
 	if not wait and not WorkerThreadPool.is_task_completed(_background_save_task): return
 	WorkerThreadPool.wait_for_task_completion(_background_save_task)
 	_background_save_task = -1
+	_background_save_transaction = false
 	var job: Dictionary = _background_save_job
 	_background_save_job = {}
 	var path: String = str(job.path)
@@ -8491,7 +8512,8 @@ func set_field_camera_zoom(value: float, persist: bool = true) -> Error:
 ## this frame, then a worker thread stages the account file, serialises and
 ## writes it atomically (temp file + rename); the next save, load, pause or
 ## quit waits for it. The file is always either the previous or the new
-## complete save. Transactions (staged payloads) still write before returning.
+## complete save. Transactions (staged payloads) are written by the worker
+## too (see the background_transaction note below).
 func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_override: Dictionary = {}, validate_only: bool = false, background: bool = false) -> Error:
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
@@ -8813,8 +8835,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		prior_owner_hash=str(equipment_collections.get("_disk_hash"))
 	elif FileAccess.file_exists(save_path()):
 		prior_owner_hash=FileAccess.get_sha256(save_path())
-	if want_background and background_save_enabled and collection_override.is_empty() and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
-		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields)
+	# Transactions (staged payloads) are checked and snapshotted above in this
+	# frame like any save, then written by the worker at once instead of
+	# serialising and writing on the main thread (user decision 2026-11-30:
+	# no synchronous saves; ~0.4 s a transaction on the phone). The caller
+	# adopts its validated state now; a crash before the worker finishes can
+	# return that last transaction, and a failed write keeps the previous
+	# file and asks for another save of the adopted state. Map-path switches,
+	# auto-hunting moves and staged event-owner states keep the synchronous
+	# write because they adopt more after it.
+	var background_transaction: bool = not collection_override.is_empty()
+	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
+		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
 	if not account_stage.ok:
