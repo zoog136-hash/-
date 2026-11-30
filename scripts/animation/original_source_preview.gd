@@ -353,7 +353,26 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		return false
 	if COOKED_STORE.available() and COOKED_STORE.cookable_consumer(card_consumer):
 		var cooked: Dictionary = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override))
-		if not cooked.is_empty() and _configure_cooked(cooked,manifest_path,initial_role,card_consumer,source_actor_id): return true
+		var looped_roles: Array = []
+		if cooked.is_empty() and card_consumer == "overlay":
+			# A moving flight (spell EffectSpriteID, arrow) asks its overlay to
+			# loop; the cooked pack holds the same original frames once
+			# (loop false), the only field the loop policy sets on a track.
+			# Without this every flight on the phone rebuilt its frames from
+			# the raw bank SP2 on the main thread.
+			var once: Dictionary = {}
+			for role: Variant in caller_loop_policy:
+				once[role] = false
+				if caller_loop_policy[role] == true: looped_roles.append(role)
+			if not looped_roles.is_empty(): cooked = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,once,card_consumer,role_actor_ids,playback_mode_override))
+		if not cooked.is_empty() and _configure_cooked(cooked,manifest_path,initial_role,card_consumer,source_actor_id):
+			for role: Variant in looped_roles:
+				if not _playback_tracks.has(role) or not _playback_tracks[role] is Dictionary: continue
+				var track: Dictionary = (_playback_tracks[role] as Dictionary).duplicate()
+				track["loop"] = true
+				_playback_tracks[role] = track
+			if not looped_roles.is_empty(): reference_bank_status["cooked_loop_policy"] = "caller_loop_on_cooked_once_frames"
+			return true
 	if require_cooked:
 		reference_bank_status={"ok":false,"error":"current523_item_effect_cooked_overlay_missing"}
 		return false
