@@ -4565,7 +4565,7 @@ func original_inventory_activate_selected(reference: String) -> Dictionary:
 func _restore_current_inventory_view(reason: Dictionary) -> void:
 	# Diagnostics must not keep a retired native scene's textures/controls.
 	original_main_ui_status["inventory"]=_inventory_status_summary(reason)
-	lineage_inventory_ui.cancel_solvent_target()
+	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.cancel_solvent_target()
 	if active_section!="inventory":return
 	if requires_original_inventory_ui():
 		_close_workspace()
@@ -4581,7 +4581,7 @@ func _restore_current_inventory_view(reason: Dictionary) -> void:
 
 func _original_inventory_closed() -> void:
 	original_main_ui_status["inventory"]={"ok":true,"closed":true,"handled":false}
-	lineage_inventory_ui.cancel_solvent_target()
+	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.cancel_solvent_target()
 	if pointer_transfer!=null:pointer_transfer.cancel()
 	if active_section=="inventory" and workspace!=null and not workspace.visible:active_section=""
 
