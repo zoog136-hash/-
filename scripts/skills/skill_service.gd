@@ -5,6 +5,7 @@ const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
+const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
 const PUBLIC_COMBAT = preload("res://scripts/skills/reference_combat523.gd")
@@ -1616,12 +1617,30 @@ func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vecto
 			var stages: Array=["impact","success","fail"]
 			if skill.get("id")==HEART_SEEKER: stages.append("effect")
 			world.player.original_source_preview.prefetch_current_source_spell_effects(row,stages)
-	if not shown:
+	# The original first: a skill whose SpellClass row selects an original
+	# effect never adds a TWILIGHT effect on its other stages (cast/success
+	# without a sprite showed a drawn ring beside the original sprite).
+	if not shown and not _row_has_original_effect(row):
 		var style: Dictionary = skill.get("reference_visual523", {})
 		if style.is_empty() and skill.has("id"):
 			style = catalog.record_for(str(skill.id)).get("reference_visual523", {})
 		if not style.is_empty(): vfx.emit_reference_effect(str(skill.id), style, stage, point)
 	if started != 0: FRAME_HITCH.detail("skill.area_original_effect", started)
+
+## Rows (by SpellClass ID) that select at least one original effect stage.
+var _rows_with_original_effect: Dictionary = {}
+func _row_has_original_effect(row: Dictionary) -> bool:
+	if row.is_empty(): return false
+	var key: int = int(row.get("ID", -1))
+	if _rows_with_original_effect.has(key): return true
+	var preview: Variant = world.player.original_source_preview if is_instance_valid(world) and is_instance_valid(world.player) else null
+	if preview == null: return false
+	for stage: String in CURRENT523_EFFECT.STAGES:
+		if int(row.get(CURRENT523_EFFECT.STAGES[stage], 0)) <= 0: continue
+		if bool(CURRENT523_EFFECT.select_spell_row(row, stage, "patch523", preview._reference_request_context).get("ok", false)):
+			_rows_with_original_effect[key] = true
+			return true
+	return false
 
 ## The already admitted skill's pinned current-source row, or {}.
 func _current_source_effect_row(skill: Dictionary) -> Dictionary:
