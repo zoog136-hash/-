@@ -337,11 +337,19 @@ func _input(event: InputEvent) -> void:
 		# The source popup owns this gesture; it cannot reach a slot/world.
 		get_viewport().set_input_as_handled()
 		return
-	# A current workspace filter may keep keyboard focus while its source
-	# buttons are touched. Ignore that focus alone, retaining every real
-	# death/result/modal/PointerTransfer guard, and route only these controls.
 	var focused: Control=get_viewport().gui_get_focus_owner()
 	if (focused is LineEdit or focused is TextEdit) and not world_map_is_open() and hud.get("class_picker_initial")!=true:
+		var options: RefCounted = feature_window("options")
+		if options != null and options.coupon_editor() == focused and not hud.call("blocks_keyboard_input_except_source_editor", focused):
+			# Confirm, close and tabs remain touchable while the coupon has
+			# focus. Leave touches on the editor itself for normal GUI input.
+			var option_buttons: Array = []
+			_collect_native_buttons(options.get("_scene"), option_buttons)
+			if _native_buttons.route(event, event.position, option_buttons).get("handled", false):
+				get_viewport().set_input_as_handled()
+			return
+		# A current workspace filter may keep keyboard focus while its source
+		# buttons are touched. Keep the other modal and pointer guards.
 		var workspace: Variant=hud.get("workspace")
 		if workspace is Control and workspace.is_visible_in_tree() and workspace.is_ancestor_of(focused) and not hud.call("blocks_keyboard_input_except_source_editor",focused):
 			var obscured: bool=false

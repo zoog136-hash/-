@@ -37,6 +37,7 @@ const POLICY=preload("res://scripts/consumable_auto_policy.gd")
 const PAGES: Array[String]=["Option_Tab_Hunt","Option_Tab_Looting","Option_Tab_Sound","Option_Tab_Game","Option_Tab_Etc","Option_Tab_Notice","Option_Tab_Info","Option_Popup_Help","Option_Popup_Help_AutoGet","Option_Popup_Help_Potion"]
 var tab: String="sound"
 var _coupon_editor: LineEdit
+var _coupon_field: Node2D
 
 func _root_member() -> String:
 	return ROOT
@@ -47,12 +48,44 @@ func open(parent: Node, first_tab: String="sound") -> Dictionary:
 
 ## Opening, switching tabs, and refreshing all stage their textures here.
 func _stage() -> Dictionary:
-	if _pack == null or not _pack.has_method("set_settings_frame_scope"):
-		return super._stage()
-	var previous: bool = _pack.set_settings_frame_scope(true)
+	var scoped: bool = _pack != null and _pack.has_method("set_settings_frame_scope")
+	var previous: bool = _pack.set_settings_frame_scope(true) if scoped else false
 	var result := super._stage()
-	_pack.set_settings_frame_scope(previous)
-	return result
+	if scoped:
+		_pack.set_settings_frame_scope(previous)
+	if not result.get("ok", false):
+		return result
+	# The old field is only queued for deletion. Give back its borrowed
+	# editor before mounting the replacement in the live scene.
+	if is_instance_valid(_coupon_field):
+		_coupon_field.release_editor()
+	_coupon_field = null
+	if tab != "info":
+		return result
+	var located := _locate(_scene, _out, "Coupon/TextField")
+	var node: Node = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+	var field: Node2D = node.get_meta("source_text_field") if is_instance_valid(node) and node.has_meta("source_text_field") else null
+	if is_instance_valid(field):
+		var attached: Dictionary = field.attach_editor(false)
+		if attached.get("ok", false):
+			_coupon_field = field
+			field.unsupported_input.connect(_restore_coupon_editor.bind(field), CONNECT_DEFERRED)
+			return result
+	close()
+	last_result = _fail("source_option_coupon_input_unavailable")
+	return last_result
+
+func coupon_editor() -> Control:
+	return _coupon_field.input_control() if is_instance_valid(_coupon_field) else null
+
+func close() -> void:
+	if is_instance_valid(_coupon_field):
+		_coupon_field.release_editor()
+	_coupon_field = null
+	if is_instance_valid(_coupon_editor):
+		_coupon_editor.queue_free()
+	_coupon_editor = null
+	super.close()
 
 ## The saved master volume, 0..100.
 static func volume() -> float:
@@ -162,12 +195,6 @@ func _info_spec(spec: Dictionary) -> void:
 	spec[p+"RightContents/Contact/Btn_Select"]={"activate":Callable(self,"_lobby_requested")}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
-	if tab=="info":
-		var located: Dictionary=_locate(root,out,"Coupon/TextField")
-		if located.get("ok",false):
-			var node: Variant=located.player.source_nodes.get(located.offset)
-			var field: Variant=node.get_meta("source_text_field",null) if is_instance_valid(node) and node.has_meta("source_text_field") else null
-			if field!=null and field.has_method("attach_editor"):field.attach_editor()
 	var volume_area: bool=false
 	if tab=="sound":volume_area=_volume_touch_area(root,out)
 	return {"ok":true,"tab":tab,"volume_area":volume_area}
@@ -210,9 +237,19 @@ func _editor() -> LineEdit:
 		_coupon_editor.name="OptionCouponInput"
 		_coupon_editor.max_length=32
 		_coupon_editor.visible=false
+		_coupon_editor.text_submitted.connect(_coupon_requested.unbind(1))
 		var parent: Object=_parent.get_ref() if _parent!=null else null
 		if parent is Node:(parent as Node).add_child(_coupon_editor)
 	return _coupon_editor
+
+func _restore_coupon_editor(_failure: Dictionary, field: Node2D) -> void:
+	if not is_instance_valid(field) or field != _coupon_field:
+		return
+	# The source field released the editor because its font cannot draw
+	# the entered character. Clear it before mounting the same editor again.
+	_coupon_editor.clear()
+	field.attach_editor(false)
+	_say("올바르지 않은 코드입니다")
 
 func _tab_requested(name: String) -> Dictionary:
 	if name==tab:return {"ok":true,"same":true}
@@ -277,16 +314,17 @@ func _simple_objects_pressed(enabled: bool) -> Dictionary:
 func _coupon_requested() -> Dictionary:
 	var owner: Object=world()
 	if owner==null or not owner.has_method("redeem_promo_code"):return _say("지금은 쿠폰을 사용할 수 없습니다")
-	var code: String=_coupon_editor.text.strip_edges() if is_instance_valid(_coupon_editor) else ""
+	var editor := coupon_editor() as LineEdit
+	if editor != null:
+		editor.apply_ime()
+	var code: String=editor.text.strip_edges() if editor != null else ""
 	if code.is_empty():return _say("쿠폰 번호를 입력해 주세요")
 	var result: Dictionary=owner.call("redeem_promo_code",code)
 	if bool(result.get("ok",false)):
-		_coupon_editor.clear()
+		editor.clear()
 		_say("지급 완료 · 다이아 %d · 아데나 %d" % [int(result.get("diamond_gain",0)),int(result.get("gold_gain",0))])
 	else:_say(str(result.get("reason","쿠폰을 사용할 수 없습니다")))
-	var staged: Dictionary=_stage()
-	staged["coupon"]=result
-	return staged
+	return {"ok":bool(result.get("ok",false)),"handled":true,"coupon":result}
 
 func _lobby_requested() -> Dictionary:
 	var owner: Object=world()
