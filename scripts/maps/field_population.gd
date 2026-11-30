@@ -151,6 +151,8 @@ func _preadmit_active_kinds() -> void:
 			if npc_id < 0: continue
 			catalog.project_actor_record(base508.npc_record(npc_id, bound))
 	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
+
+func _source_visible(point:Vector2) -> bool:
 	var camera:Camera2D=world.player.camera
 	var extent:Vector2=get_viewport().get_visible_rect().size/camera.zoom
 	return Rect2(camera.get_screen_center_position()-extent*.5,extent).grow(48.0).has_point(point)
