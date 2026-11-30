@@ -951,7 +951,36 @@ class ReceiptDefinitions:
 		if _rows.size() < MAX_ROWS: _rows[id] = row
 		return row
 
+## Verdicts of receipt_valid() for a whole receipt, by physical ID and the
+## receipt's hash, kept with an exact copy of that receipt. Every save proved
+## every receipt again, including the spent ledger rows and the merge and
+## partition history, which only grow with play. A verdict is a pure function
+## of the receipt, the ID and the pinned original (SOURCE); it is reused only
+## for an equal receipt (deep ==) of the same definition-cache generation.
+const RECEIPT_MEMO_LIMIT := 4096
+static var _receipt_memo: Dictionary = {}
+static var _receipt_memo_generation: int = -1
+static var receipt_memo_hits: int = 0
+
 static func receipt_valid(receipt: Dictionary,uid: String,depth: int=0,definitions: ReceiptDefinitions=null) -> bool:
+	if depth != 0: return _receipt_valid_uncached(receipt,uid,depth,definitions)
+	var generation: int = SOURCE.cache_generation()
+	if generation != _receipt_memo_generation:
+		_receipt_memo.clear()
+		_receipt_memo_generation = generation
+	var key: String = uid + "|" + str(receipt.hash())
+	var hit: Variant = _receipt_memo.get(key)
+	if hit is Array and hit[0] == receipt:
+		receipt_memo_hits += 1
+		return bool(hit[1])
+	var verdict: bool = _receipt_valid_uncached(receipt,uid,0,definitions)
+	# Without an open pinned original a verdict may change once it opens.
+	if SOURCE.identity().is_empty(): return verdict
+	if _receipt_memo.size() >= RECEIPT_MEMO_LIMIT: _receipt_memo.clear()
+	_receipt_memo[key] = [receipt.duplicate(true), verdict]
+	return verdict
+
+static func _receipt_valid_uncached(receipt: Dictionary,uid: String,depth: int=0,definitions: ReceiptDefinitions=null) -> bool:
 	if depth>128 or whole(receipt.get("schema")) not in [1,2,3] or receipt.get("issued_physical_id")!=uid:return false
 	if receipt.has("source_definition_archive") and receipt.source_definition_archive!=(SOURCE.identity() if definitions==null else definitions.identity()):return false
 	if not integer(receipt.get("item_class_id")) or not integer(receipt.get("granted_quantity")) or int(receipt.granted_quantity)<1 or not _original_row_ok(receipt,definitions) or whole(receipt.get("bless_raw")) not in [1,2,3] or not receipt.get("origin") is Dictionary or receipt.origin.is_empty():return false
@@ -1409,6 +1438,7 @@ static func buff_runtime_fields(world: Node,spec: Dictionary,value: Dictionary) 
 
 static func state_error(inventory: Variant,instances: Variant,state: Variant,warehouse: Variant={},floor: Variant=[],dormant: Dictionary={}) -> String:
 	if not inventory is Dictionary or not instances is Dictionary or not state is Dictionary or not warehouse is Dictionary or not floor is Array:return "원본 물리 수량 저장 후보 형식 확인 필요"
+	var stage: int=FRAME_HITCH.now()
 	var stored: Variant=warehouse.get("instances",{});var stored_counts: Variant=warehouse.get("stacks",{})
 	if not stored is Dictionary or not stored_counts is Dictionary:return "원본 창고 물리 저장 형식 확인 필요"
 	var all: Dictionary=instances.duplicate()
@@ -1461,6 +1491,7 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 	if not ammo_rng.is_empty() and (ammo_rng.size()!=3 or ammo_rng.get("schema")!=1 or not ammo_rng.get("seed") is String or not ammo_rng.get("state") is String or not str(ammo_rng.seed).is_valid_int() or not str(ammo_rng.state).is_valid_int()):return "원본 탄약 독립 난수 저장 증명 불일치"
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return "원본 물리 사용 장부 형식 확인 필요"
+	stage=FRAME_HITCH.detail_next("save.own_inputs",stage)
 	var totals: Dictionary={};var stored_totals: Dictionary={}
 	for uid: String in all:
 		var entry: Variant=all[uid]
@@ -1482,6 +1513,7 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 		if not integer(inventory.get(name_value,0)) or int(inventory.get(name_value,0))<int(totals[name_value]):return "원본 물리 잔량보다 소지 수량이 적습니다 · 기존 저장 보존"
 	for name_value: String in stored_totals:
 		if not integer(stored_counts.get(name_value,0)) or int(stored_counts.get(name_value,0))<int(stored_totals[name_value]) or int(stored_counts.get(name_value,0))>1000000:return "원본 창고 물리 수량·저장 범위 불일치"
+	stage=FRAME_HITCH.detail_next("save.own_proofs",stage)
 	var receipt_definitions: ReceiptDefinitions
 	for uid: String in ledger:
 		var entry: Variant=ledger[uid]
@@ -1498,9 +1530,13 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 		if int(disposed)>0 and (entry.get("discard_reason") not in DISCARD_REASONS or int(entry.remaining_quantity)!=0):return "원본 바닥 소멸 출처·잔량 확인 필요"
 		if int(entry.remaining_quantity)>0 and not all.has(uid):return "남은 원본 물리 개체가 없습니다 · 소비 장부 보존"
 		if int(entry.remaining_quantity)==0 and all.has(uid):return "소비 완료 원본 개체의 중복 소유 보존 중지"
+	stage=FRAME_HITCH.detail_next("save.own_ledger",stage)
 	var merged: String=MERGE.merges_error(all,ledger,state.get(MERGES,{}),state.get(PARTITIONS,{}))
+	stage=FRAME_HITCH.detail_next("save.own_merges",stage)
 	if not merged.is_empty():return merged
-	return partition_error(all,ledger,state.get(PARTITIONS,{}),state.get(MERGES,{}),receipt_definitions)
+	var partitioned: String=partition_error(all,ledger,state.get(PARTITIONS,{}),state.get(MERGES,{}),receipt_definitions)
+	FRAME_HITCH.detail("save.own_partitions",stage)
+	return partitioned
 
 ## Borrowed views are private to this synchronous validator. Keep source
 ## expiry at the same boundary; the proof memo still stores an owned copy.
