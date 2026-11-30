@@ -8,6 +8,7 @@ const Subslot=preload("res://scripts/cards/native_doll_subslot.gd")
 const RelicSubslot=preload("res://scripts/cards/native_relic_subslot.gd")
 const RelicUnlock=preload("res://scripts/cards/native_relic_unlock_item.gd")
 const RelicBox=preload("res://scripts/cards/native_relic_reward_box.gd")
+const SummonScroll=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const Supply=preload("res://scripts/cards/native_awakening_supply.gd")
 const Acquisition=preload("res://scripts/cards/native_card_acquisition.gd")
 const Core = preload("res://scripts/cards/option_awakening_service.gd")
@@ -16,6 +17,7 @@ const Slots = preload("res://scripts/cards/option_slot_definitions.gd")
 const DATA_PATH: String = "res://data/cards/option_awakening_cards.json"
 const POLICY_PATH: String = "res://data/cards/option_awakening_policy.json"
 const SAVE_KEY: String = "card_option_awakening"
+const AWAKENING_ITEM_IDS := [346921,365748,SummonScroll.DOLL,SummonScroll.RELIC,370562]
 var world
 var combat=preload("res://scripts/cards/native_option_combat.gd").new()
 var core = Core.new()
@@ -209,7 +211,7 @@ func _ensure_bonus_cache() -> void:
 		_totals.clear()
 		_bonus_signature = ""
 		return
-	var key: String = str(_source_relic_time_active())+":"+str(hash([progress.get(Subslot.FIELD,""),_world_property("level",0),Subslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress),RelicSubslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress)]))+":"+str(progress.get("revision", 0))+":"+str(hash(core.source_server_context))+":"+str(hash(world.card_draw_fusion.owned))
+	var key: String = str(_active_summon_timers())+":"+str(hash([progress.get(Subslot.FIELD,""),_world_property("level",0),Subslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress),RelicSubslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress)]))+":"+str(progress.get("revision", 0))+":"+str(hash(core.source_server_context))+":"+str(hash(world.card_draw_fusion.owned))
 	for category: String in Core.CATEGORIES:
 		var record: Variant = world.equipped_catalog.get(category, {})
 		key += "|" + category + ":" + (Cards.card_id(record) if record is Dictionary else "")
@@ -299,7 +301,8 @@ func active_subslot_identity(relic: bool=false) -> String:
 	return identity if _subslot_active(identity,state,relic) else ""
 
 func _subslot_active(identity: String,state: Dictionary,relic: bool) -> bool:
-	return not identity.is_empty() and bool(state.ok) and problem.is_empty() and (not relic or (not save_blocked and _source_relic_time_active()))
+	var scroll_id: int=SummonScroll.RELIC if relic else SummonScroll.DOLL
+	return not identity.is_empty() and bool(state.ok) and problem.is_empty() and (not relic or not save_blocked) and _source_summon_time_active(scroll_id)
 
 func subslot_view(include_effects: bool=true) -> Dictionary:
 	if world==null or not core.native_mode:return {"active":false,"identity":""}
@@ -317,10 +320,10 @@ func select_subslot(identity: String) -> Dictionary:
 	if str(progress.get(Subslot.FIELD,""))==identity:return {"ok":true,"unchanged":true}
 	_busy=true
 	var next: Dictionary=export_state();next[Subslot.FIELD]=identity;next.revision=int(next.revision)+1
-	if not core.validate_state(next,{"owned":world.card_draw_fusion.owned}).is_empty():_busy=false;return Core.fail("invalid_state","추가 인형 저장 검증 실패")
-	var error: Error=world._save_game(true,{SAVE_KEY:next})
+	if not _stage_summon_selection(next,SummonScroll.DOLL):
+		_busy=false;return Core.fail("item_condition","현재 아이템 사용 조건에서 소환할 수 없습니다")
+	var error: Error=_commit_secondary_summon(next)
 	if error!=OK:_busy=false;return Core.fail("save_failed","저장 실패 · 기존 추가 인형 보존")
-	progress=next;_bonus_signature="";world.set("equipment_records_dirty",true)
 	_busy=false
 	return {"ok":true,"snapshot":subslot_view()}
 
@@ -343,6 +346,8 @@ func use_native_unlock_item(item_name: String,selected_instance: String="") -> D
 		if selected_entry.has(CurrentMaterial.STACK.RECEIPT) else CurrentMaterial.prepare(world,raw,archive,source,selected_instance)
 	if not paid.get("ok",false):_busy=false;paid.handled=true;return paid
 	var next: Dictionary=export_state();next[UnlockItem.FIELD]=UnlockItem.marker();next.revision=int(next.revision)+1
+	if not SummonScroll.spec(SummonScroll.DOLL).is_empty():
+		next[SummonScroll.TIMERS[SummonScroll.DOLL]]=SummonScroll.timer(SummonScroll.DOLL,str(next.get(Subslot.FIELD,"")))
 	var error: String=core.validate_state(next,{"owned":world.card_draw_fusion.owned})
 	if not error.is_empty():_busy=false;return {"handled":true,"ok":false,"code":"invalid_state","error":error}
 	var staged: Dictionary=paid.overrides.duplicate(true);staged[SAVE_KEY]=next
@@ -384,25 +389,39 @@ func select_relic_subslot(identity: String) -> Dictionary:
 	if str(progress.get(RelicSubslot.FIELD,""))==identity:return {"ok":true,"unchanged":true}
 	_busy=true
 	var next: Dictionary=export_state();next[RelicSubslot.FIELD]=identity;next.revision=int(next.revision)+1
-	if preload("res://scripts/cards/patch523_slot_data.gd").loaded_schema=="twilight.card-slots523.v2":
-		var timer: Dictionary={"schema":1,"item_class_id":365758,"identity":identity,"slot_index":11,"expires_utc":0}
-		if not identity.is_empty():
-			var scroll: String=_available_source_scroll()
-			var spec: Dictionary=_source_scroll_spec()
-			if not scroll.is_empty() and not spec.is_empty():
-				if world.has_method("_patch523_item_allowed") and not world._patch523_item_allowed():_busy=false;return Core.fail("item_condition","현재 아이템 사용 조건에서 소환할 수 없습니다")
-				timer.expires_utc=int(Time.get_unix_time_from_system())+int(spec.seconds)
-				timer.source_duration_seconds=int(spec.seconds);timer.source_auto_overlap_ms=int(spec.overlap_ms);timer.source_infinite_amount=true
-		next[RELIC_SUMMON_TIME]=timer
-	if not core.validate_state(next,{"owned":world.card_draw_fusion.owned}).is_empty():_busy=false;return Core.fail("invalid_state","추가 성물 저장 검증 실패")
-	var staged: Dictionary={SAVE_KEY:next,"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true)}
-	if world.has_method("_option_awakening_vitals_for_state"):staged.merge(world._option_awakening_vitals_for_state(next))
-	var error: Error=world._save_card_selection(true,staged) if world.has_method("_save_card_selection") else world._save_game(true,staged)
+	if not _stage_summon_selection(next,SummonScroll.RELIC):
+		_busy=false;return Core.fail("item_condition","현재 아이템 사용 조건에서 소환할 수 없습니다")
+	var error: Error=_commit_secondary_summon(next)
 	if error!=OK:_busy=false;return Core.fail("save_failed","저장 실패 · 기존 추가 성물 보존")
-	progress=next;_bonus_signature="";world.set("equipment_records_dirty",true);_busy=false
+	_busy=false
+	return {"ok":true,"snapshot":relic_subslot_view()}
+
+func _stage_summon_selection(next: Dictionary,item_id: int) -> bool:
+	var identity: String=str(next.get(SummonScroll.IDENTITIES[item_id],""))
+	var timer_key: String=SummonScroll.TIMERS[item_id]
+	var relic_slots_ready: bool=item_id==SummonScroll.RELIC and preload("res://scripts/cards/patch523_slot_data.gd").loaded_schema=="twilight.card-slots523.v2"
+	if item_id==SummonScroll.RELIC and not relic_slots_ready and not next.has(timer_key):return true
+	var rule: Dictionary={}
+	if not identity.is_empty() and world.has_method("_item_locked") and not _available_source_scroll(item_id).is_empty():
+		rule=SummonScroll.spec(item_id)
+		if not rule.is_empty() and world.has_method("_patch523_item_allowed") and not world._patch523_item_allowed():return false
+	# An untimed old doll save stays valid until an exact scroll is used.
+	if next.has(timer_key) or not rule.is_empty() or relic_slots_ready:
+		next[timer_key]=SummonScroll.timer(item_id,identity,rule)
+	return true
+
+func _commit_secondary_summon(next: Dictionary) -> Error:
+	if not core.validate_state(next,{"owned":world.card_draw_fusion.owned}).is_empty():return ERR_INVALID_DATA
+	var staged: Dictionary={SAVE_KEY:next}
+	if world.has_method("_option_awakening_vitals_for_state"):staged.merge(world._option_awakening_vitals_for_state(next))
+	# Infinite scrolls and card selection change only this character's slot,
+	# deadline and derived vitals. The authorized selection save has three keys.
+	var error: Error=world._save_card_selection(true,staged) if world.has_method("_save_card_selection") else world._save_game(true,staged)
+	if error!=OK:return error
+	progress=next;_bonus_signature="";world.set("equipment_records_dirty",true)
 	for key: String in ["hp","mp"]:
 		if staged.has(key):world.set(key,staged[key])
-	return {"ok":true,"snapshot":relic_subslot_view()}
+	return OK
 
 func _source_item_locks(item_name: String) -> Dictionary:
 	var locks: Dictionary={}
@@ -537,28 +556,33 @@ func quickslot_item_supported(item_name: String, selected: String, record: Dicti
 	var id: int=int(record.get("source_item_class_id",0))
 	if id==UnlockItem.ITEM:
 		return (not selected.is_empty() or UnlockItem.exact(record)) and UnlockItem.source_rules_valid()
-	if id not in [346921,365748,365758,370562]:return false
-	if selected.is_empty():return id==365758 and source_scroll_supported(item_name)
+	if SummonScroll.TIMERS.has(id):return source_scroll_supported(item_name,id,selected)
+	if not id in AWAKENING_ITEM_IDS or selected.is_empty():return false
 	return Supply.proof(world,selected,id).get("ok",false)
 
 func use_source_awakening_item(item_name: String,selected: String="") -> Dictionary:
 	var physical_id: String=selected;var item_id: int=0
-	for uid: String in world.item_instances:
-		if not physical_id.is_empty() and uid!=physical_id:continue
-		var physical: Dictionary=world.item_instances[uid]
+	var possible: Variant=[selected] if not selected.is_empty() else world.item_instances
+	for uid: String in possible:
+		var physical: Dictionary=world.item_instances.get(uid,{})
 		if physical.get("name")!=item_name:continue
 		var candidate: int=int(physical.get("record",{}).get("source_item_class_id",0))
-		if candidate not in [346921,365748,365758,370562]:continue
-		if not Supply.proof(world,uid,candidate).get("ok",false):continue
+		if candidate not in AWAKENING_ITEM_IDS:continue
+		if SummonScroll.TIMERS.has(candidate):
+			if not _owns_summon_scroll(candidate,uid):continue
+			if selected.is_empty() and (world._item_locked(item_name,uid) or world._item_locked(item_name)):continue
+		elif not Supply.proof(world,uid,candidate).get("ok",false):continue
 		physical_id=uid;item_id=candidate;break
 	if item_id==0:
 		var named: Dictionary=world._find_catalog_item_record(item_name)
-		if not Supply.definition(int(named.get("source_item_class_id",0))).is_empty() and int(named.get("source_item_class_id",0)) in [346921,365748,365758,370562]:return {"handled":true,"ok":false,"error":"원본 소지·지급 증명이 필요합니다 · 아이템 보존"}
+		var id: int=int(named.get("source_item_class_id",0))
+		if id==SummonScroll.DOLL or (id in AWAKENING_ITEM_IDS and not Supply.definition(id).is_empty()):
+			return {"handled":true,"ok":false,"error":"원본 소지·지급 증명이 필요합니다 · 아이템 보존"}
 		return {"handled":false}
 	if _busy or save_blocked or not problem.is_empty():return {"handled":true,"ok":false,"error":"각성 저장 보호 중 · 원본 보유 보존"}
 	if world.has_method("_patch523_item_allowed") and not world._patch523_item_allowed():return {"handled":true,"ok":false,"error":"현재 원본 아이템 사용 조건을 만족하지 않습니다"}
-	if item_id!=365758 and Supply.record(item_id).is_empty():return {"handled":false}
-	if item_id==365758:return _use_source_relic_scroll(physical_id)
+	if SummonScroll.TIMERS.has(item_id):return _use_source_summon_scroll(item_id,physical_id)
+	if Supply.record(item_id).is_empty():return {"handled":false}
 	if item_id==346921 and not RelicBox.rules_valid():return {"handled":true,"ok":false,"error":"상자 원본 연결 확인 필요"}
 	if item_id==365748 and (not RelicUnlock.source_rules_valid() or RelicUnlock.unlocked(progress)):return {"handled":true,"ok":false,"error":"원본 해금 조건 확인 필요 또는 이미 해금됨 · 아이템 보존"}
 	if item_id==370562 and (not Acquisition.rules_valid() or not core.catalog["마법인형"].has(Acquisition.CARD)):return {"handled":true,"ok":false,"error":"원본 카드권 연결 확인 필요"}
@@ -592,59 +616,79 @@ func use_source_awakening_item(item_name: String,selected: String="") -> Diction
 	return {"handled":true,"ok":true,"item_class_id":item_id,"message":"원본 상자 보상 각 1개 획득" if item_id==346921 else ("추가 성물 해금 완료" if item_id==365748 else "네메시스 카드 1장 획득")}
 
 const RELIC_SUMMON_TIME: String="native_relic_summon_time"
-var _last_timed_relic_active: int=-1
-func _source_relic_time_active() -> bool:
-	if not progress.has(RELIC_SUMMON_TIME):return true # Preserve pre-existing untimed saves.
-	var timer: Variant=progress[RELIC_SUMMON_TIME]
-	return timer is Dictionary and timer.get("schema")==1 and timer.get("item_class_id")==365758 and timer.get("identity")==progress.get(RelicSubslot.FIELD,"") and Supply.integer(timer.get("expires_utc")) and int(timer.expires_utc)>int(Time.get_unix_time_from_system())
-func refresh_timed_relic() -> void:
-	var active: int=int(_source_relic_time_active())
-	if active==_last_timed_relic_active:return
-	_last_timed_relic_active=active;_bonus_signature="";world._invalidate_equipment_static()
-	if not bool(active):
+var _last_active_summon_timers: int=-1
+
+func _source_summon_time_active(item_id: int) -> bool:
+	var key: String=SummonScroll.TIMERS[item_id]
+	if not progress.has(key):return true # Preserve pre-existing untimed saves.
+	var timer: Variant=progress[key]
+	# Save validation enforces slot metadata. The live read also accepts the
+	# older in-memory relic timer representation used by the visual owner.
+	return timer is Dictionary and timer.get("schema")==1 and timer.get("item_class_id")==item_id \
+		and timer.get("identity")==progress.get(SummonScroll.IDENTITIES[item_id],"") \
+		and Supply.integer(timer.get("expires_utc")) and int(timer.expires_utc)>int(Time.get_unix_time_from_system())
+
+func _active_summon_timers() -> int:
+	return int(_source_summon_time_active(SummonScroll.DOLL)) | (int(_source_summon_time_active(SummonScroll.RELIC)) << 1)
+
+func refresh_summon_timers() -> void:
+	var active: int=_active_summon_timers()
+	if active==_last_active_summon_timers:return
+	var expired: bool=active!=3 and (active & _last_active_summon_timers)!=_last_active_summon_timers
+	_last_active_summon_timers=active;_bonus_signature="";world._invalidate_equipment_static()
+	if expired:
 		world.hp=mini(world.hp,world._effective_max_hp());world.mp=mini(world.mp,world._effective_max_mp())
 		world._request_deferred_save()
 		world.call_deferred("_update_hud")
-func _source_scroll_spec() -> Dictionary:
-	var source: Dictionary=RelicBox.definition(365758)
-	if source.is_empty() or source.get("item",{}).get("raw",{}).get("TestItem",true):return {}
-	var values: Dictionary={}
-	for entry: Dictionary in source.get("effects",[]):
-		if entry.link.raw.IsPossession or int(entry.bonus.raw.BonusApplicationTypeID)!=0 or int(entry.bonus.raw.BonusApplicationTargetID)!=0:return {}
-		values[str(entry.type.raw.Name)]=int(entry.bonus.raw.Value)
-	if values!={"BuffDuration":1800,"BuffDeckID":98,"AutoBuffOverlapDuration":5000,"PresetConsumeItem":1,"InfiniteAmount":1,"BuffCardSummonSlotIndex":11}:return {}
-	return {"seconds":int(values.BuffDuration),"overlap_ms":int(values.AutoBuffOverlapDuration)}
-func _use_source_relic_scroll(physical_id: String) -> Dictionary:
-	var owned: Dictionary=Supply.proof(world,physical_id,365758)
-	if Supply.available(world,365758)<1 or not owned.get("ok",false) or world._item_locked(str(owned.get("inventory_key","")),physical_id) or world._item_locked(str(owned.get("inventory_key",""))):return {"handled":true,"ok":false,"error":"소환 주문서 소지·잠금 확인 필요"}
-	var spec: Dictionary=_source_scroll_spec()
-	var identity: String=str(progress.get(RelicSubslot.FIELD,""));_sync_native_context()
-	var allowed: Dictionary=RelicSubslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
-	if identity.is_empty() or spec.is_empty() or not allowed.get("ok",false):return {"handled":true,"ok":false,"error":"추가 성물을 먼저 선택하고 원본 소환 조건을 확인하세요"}
+
+func _use_source_summon_scroll(item_id: int,physical_id: String) -> Dictionary:
+	if physical_id.is_empty() or _available_source_scroll(item_id,"",physical_id).is_empty():
+		return {"handled":true,"ok":false,"error":"소환 주문서 소지·잠금 확인 필요"}
+	var rule: Dictionary=SummonScroll.spec(item_id)
+	var label: String="추가 마법인형" if item_id==SummonScroll.DOLL else "추가 성물"
+	var identity: String=str(progress.get(SummonScroll.IDENTITIES[item_id],""))
+	_sync_native_context()
+	var rules: GDScript=Subslot if item_id==SummonScroll.DOLL else RelicSubslot
+	var allowed: Dictionary=rules.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
+	if identity.is_empty() or rule.is_empty() or not allowed.get("ok",false):
+		return {"handled":true,"ok":false,"error":"%s 선택과 원본 소환 조건을 확인하세요" % label}
 	var next: Dictionary=export_state()
 	next.revision=int(next.revision)+1
-	next[RELIC_SUMMON_TIME]={"schema":1,"item_class_id":365758,"identity":identity,"slot_index":11,"expires_utc":int(Time.get_unix_time_from_system())+int(spec.seconds),"source_duration_seconds":int(spec.seconds),"source_auto_overlap_ms":int(spec.overlap_ms),"source_infinite_amount":true}
-	# InfiniteAmount=1 retains the exact owned scroll; no synthetic item debit.
-	var staged: Dictionary={SAVE_KEY:next,"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true)}
-	if world._save_game(true,staged)!=OK:return {"handled":true,"ok":false,"error":"저장 실패 · 소환 시간·주문서 보존"}
-	progress=next;_bonus_signature="";_last_timed_relic_active=-1;world._invalidate_equipment_static()
-	return {"handled":true,"ok":true,"item_class_id":365758,"message":"추가 성물 30분 소환 · 원본 무제한 주문서 보존"}
+	next[SummonScroll.TIMERS[item_id]]=SummonScroll.timer(item_id,identity,rule)
+	# InfiniteAmount=1 keeps the exact physical record and its original receipt.
+	_busy=true
+	var saved: Error=_commit_secondary_summon(next)
+	_busy=false
+	if saved!=OK:return {"handled":true,"ok":false,"error":"저장 실패 · 소환 시간·주문서 보존"}
+	return {"handled":true,"ok":true,"item_class_id":item_id,"message":"%s 30분 소환 · 원본 무제한 주문서 보존" % label}
 
-func _available_source_scroll() -> String:
-	if Supply.available(world,365758)<1:return ""
-	for uid: String in world.item_instances:
-		var owned: Dictionary=Supply.proof(world,uid,365758)
-		if owned.get("ok",false) and not world._item_locked(str(owned.inventory_key),uid) and not world._item_locked(str(owned.inventory_key)):return uid
+func _owns_summon_scroll(item_id: int,uid: String) -> bool:
+	if item_id==SummonScroll.DOLL:
+		# Halphas' box already issued this as a normal original stack before it
+		# had a use owner. Keep the same UID, quantity and receipt on that save.
+		var held: Dictionary=CurrentMaterial.STACK.proof(world,uid)
+		if held.is_empty() or held.record.get("source_item_class_id")!=item_id or held.record.get("source_bless_raw")!=1:return false
+		return CurrentMaterial.STACK.can_supply(held.record,world.inventory,world.item_instances)
+	return Supply.proof(world,uid,item_id).get("ok",false)
+
+func _available_source_scroll(item_id: int,item_name: String="",selected: String="") -> String:
+	if item_id==SummonScroll.RELIC and Supply.available(world,item_id)<1:return ""
+	var possible: Variant=[selected] if not selected.is_empty() else world.item_instances
+	for uid: String in possible:
+		var entry: Dictionary=world.item_instances.get(uid,{})
+		if entry.get("record",{}).get("source_item_class_id")!=item_id or (not item_name.is_empty() and entry.get("name")!=item_name):continue
+		if world._item_locked(str(entry.name),uid) or world._item_locked(str(entry.name)):continue
+		if _owns_summon_scroll(item_id,uid):return uid
 	return ""
 
-func source_scroll_supported(item_name: String) -> bool:
-	if item_name.is_empty() or _source_scroll_spec().is_empty():return false
-	var uid: String=_available_source_scroll()
-	return not uid.is_empty() and str(world.item_instances[uid].name)==item_name
+func source_scroll_supported(item_name: String,item_id: int=SummonScroll.RELIC,selected: String="") -> bool:
+	return not item_name.is_empty() and not SummonScroll.spec(item_id).is_empty() and not _available_source_scroll(item_id,item_name,selected).is_empty()
 
-func source_scroll_auto_ready(item_name: String) -> bool:
-	if not source_scroll_supported(item_name) or str(progress.get(RelicSubslot.FIELD,"")).is_empty():return false
-	var timer: Variant=progress.get(RELIC_SUMMON_TIME)
+func source_scroll_auto_ready(item_name: String,item_id: int=SummonScroll.RELIC,selected: String="") -> bool:
+	var identity: String=str(progress.get(SummonScroll.IDENTITIES.get(item_id,""),""))
+	if identity.is_empty():return false
+	var timer: Variant=progress.get(SummonScroll.TIMERS[item_id])
 	if not timer is Dictionary:return false # Preserve old untimed saves.
-	var spec: Dictionary=_source_scroll_spec()
-	return Supply.integer(timer.get("expires_utc")) and float(timer.expires_utc)-Time.get_unix_time_from_system()<=float(spec.overlap_ms)/1000.0
+	var rule: Dictionary=SummonScroll.spec(item_id)
+	if rule.is_empty() or not Supply.integer(timer.get("expires_utc")) or float(timer.expires_utc)-Time.get_unix_time_from_system()>float(rule.overlap_ms)/1000.0:return false
+	return source_scroll_supported(item_name,item_id,selected)
