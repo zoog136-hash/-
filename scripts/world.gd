@@ -7773,25 +7773,34 @@ func hud_potion_candidates() -> Array[Dictionary]:
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var native_use: Script = preload("res://scripts/loot/patch523_item_use.gd")
 	for key: Variant in inventory:
-		var name_value: String = str(key)
-		if int(inventory.get(name_value, 0)) <= 0: continue
-		var record: Dictionary = _find_catalog_item_record(name_value)
-		if record.get("slot", "") != "consumable": continue
-		# The physical owner only admits HP restoratives with heal_spec.
-		# A bag refresh should not resolve use profiles for every buff or scroll.
-		var healing: Variant = record.get("heal_spec")
-		var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
-		if not native_hp and int(record.get("heal", 0)) <= 0: continue
-		var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
-		if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
-		rows.append({"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))})
+		var row: Dictionary = _hud_potion_row(str(key), stack, native_use)
+		if not row.is_empty(): rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.heal) < int(b.heal) if int(a.heal) != int(b.heal) else str(a.name) < str(b.name))
 	return rows
+
+## One bag entry as a HUD potion candidate, or {} when it is not one.
+func _hud_potion_row(name_value: String, stack: Script = preload("res://scripts/loot/current523_native_stack.gd"), native_use: Script = preload("res://scripts/loot/patch523_item_use.gd")) -> Dictionary:
+	if int(inventory.get(name_value, 0)) <= 0: return {}
+	var record: Dictionary = _find_catalog_item_record(name_value)
+	if record.get("slot", "") != "consumable": return {}
+	# The physical owner only admits HP restoratives with heal_spec.
+	# A bag refresh should not resolve use profiles for every buff or scroll.
+	var healing: Variant = record.get("heal_spec")
+	var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
+	if not native_hp and int(record.get("heal", 0)) <= 0: return {}
+	var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
+	if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
+	return {"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))}
 
 ## The potion the HUD slot drinks: the chosen one while owned and usable,
 ## else the first usable owned original HP potion (#233 first).
 func hud_potion_name() -> String:
 	var chosen: String = str(ui_preferences.get(HUD_POTION_KEY, ""))
+	# Each press drinks the chosen potion while it is usable: that one entry
+	# decides, without resolving every bag entry as a candidate.
+	if not chosen.is_empty():
+		var picked: Dictionary = _hud_potion_row(chosen)
+		if not picked.is_empty() and str(picked.reason).is_empty(): return chosen
 	var candidates: Array[Dictionary] = hud_potion_candidates()
 	for row: Dictionary in candidates:
 		if row.name == chosen and str(row.reason).is_empty(): return chosen
