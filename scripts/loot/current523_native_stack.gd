@@ -114,7 +114,7 @@ static func profile(record: Dictionary) -> Dictionary:
 		if record.get("source_item_class_id")==233:metadata=load("res://scripts/loot/quest_hp233_use.gd").call("metadata",record)
 		elif whole(record.get("source_item_class_id")) in [237,236]:metadata=restoration_metadata(record)
 		if metadata.get("ok",false):return {"kind":"hp","metadata":metadata}
-	if item_id in REUSABLE.BUFF_IDS or REUSABLE.NATIVE_TIMED_BUFFS.has(item_id):
+	if item_id in REUSABLE.BUFF_IDS or REUSABLE.NATIVE_TIMED_BUFFS.has(item_id) or REUSABLE.infinite_timed_buff(record):
 		var verified: Dictionary=D.current_original_definition(record)
 		var canonical: Dictionary=D.expected_variant(verified.get("native_record",{}),record)
 		var scroll: Dictionary=REUSABLE.buff_spec(verified,canonical)
