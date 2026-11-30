@@ -5112,6 +5112,11 @@ func source_symbol_reward_record(item_id: int, registered: Dictionary, authored:
 func stage_source_item_grants(grants: Array, supplier: Dictionary) -> Dictionary:
 	return preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier)
 
+## 테스트 지급 per press: 10 for equipment (one physical item each), up to
+## 1000 for stackable items (original skill materials cost up to 3000).
+func _playtest_grant_limit(record: Dictionary) -> int:
+	return 10 if record.is_empty() or _equipment_slot_base(record) != "" else 1000
+
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
@@ -5119,11 +5124,12 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	# The same receipted supply a box or drop uses, so the granted item is used
 	# like a real one. Without the full drop catalog (the installed phone pack)
 	# this used to fall through to a plain name balance its owner refused.
+	var limit: int = _playtest_grant_limit(source_record)
 	if source_record.get("source_m_native_item",false):
-		var grant: Dictionary = {"item_class_id":int(source_record.get("source_item_class_id",-1)),"amount":clampi(amount,1,10),"bless_raw":int(source_record.get("source_bless_raw",1)),"enchant":0}
+		var grant: Dictionary = {"item_class_id":int(source_record.get("source_item_class_id",-1)),"amount":clampi(amount,1,limit),"bless_raw":int(source_record.get("source_bless_raw",1)),"enchant":0}
 		var supply: Script = preload("res://scripts/loot/patch523_item_inventory.gd")
 		if LOOT_DROP.PATCH523_DROPS.data().get("full_item_catalog",false) or supply.stage(self,[grant],{"kind":"twilight_debug_catalog"}).get("ok",false):
-			if supply.commit(self,[grant],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}): hud.show_message("원본 도감 테스트 지급 · "+str(source_record.get("source_display_name",item_name)))
+			if supply.commit(self,[grant],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}): hud.show_message("원본 도감 테스트 지급 · "+str(source_record.get("source_display_name",item_name))+(" ×%d" % int(grant.amount) if int(grant.amount)>1 else ""))
 			return
 	if item_name.is_empty() or CONSUMABLE_RULES.is_removed_item(item_name):
 		hud.show_message("테스트 지급 불가 아이템")
@@ -5134,7 +5140,7 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	if not permitted:
 		hud.show_message("도감에 없는 아이템은 지급할 수 없습니다")
 		return
-	var quantity: int = clampi(amount,1,10)
+	var quantity: int = clampi(amount,1,limit)
 	inventory[item_name] = int(inventory.get(item_name,0)) + quantity
 	_sync_item_instances()
 	hud.refresh_inventory(inventory)
@@ -5158,7 +5164,7 @@ func _grant_playtest_catalog_variant(source_id: String, amount: int) -> void:
 	var old_ids: Dictionary = item_instances.duplicate()
 	_grant_playtest_catalog_item(item_name, amount)
 	if growth.source523.material({"name":item_name,"record":record}):
-		var source_pickup: Dictionary = growth.source523.prepare_pickup({"item_name":item_name,"item_record":record,"quantity":clampi(amount,1,10)},item_instances,next_item_instance_id)
+		var source_pickup: Dictionary = growth.source523.prepare_pickup({"item_name":item_name,"item_record":record,"quantity":clampi(amount,1,_playtest_grant_limit(record))},item_instances,next_item_instance_id)
 		item_instances = source_pickup.item_instances; next_item_instance_id = int(source_pickup.next_item_instance_id)
 		_update_hud()
 		_save_game(true)

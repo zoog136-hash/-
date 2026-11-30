@@ -3045,10 +3045,16 @@ static func material_owned(world: Node,uid: String) -> Dictionary:
 	return {"record":record,"remaining":int(quest.quantity),"receipt":world.item_instances[uid].quest_reward_receipt.duplicate(true),"inventory_key":str(quest.inventory_key),"ownership_kind":"quest"}
 
 static func plan_spell_material(world: Node,skill: Dictionary,cost_key: String,quantity: int) -> Dictionary:
-	if quantity<1 or not skill.get("source523",{}).get("applied",[]).has("materials") or world.original_skills==null:return {"handled":false}
+	if quantity<1 or world.original_skills==null:return {"handled":false}
+	# 2026-11-30: a cost set by a reference profile or a local reagent (위크니스,
+	# 인챈트 스테이터스 …) that names an original material is the same item:
+	# the physical original stack (테스트 아이템 지급 / 드롭 "· 원본#N") pays it too.
+	var applied: bool=skill.get("source523",{}).get("applied",[]).has("materials")
+	if not applied and not load("res://scripts/skills/player_skills523.gd").HOST_MATERIAL_ALIASES.has(cost_key):return {"handled":false}
 	var adapter: Object=world.original_skills.catalog.source523
 	var public: Dictionary=_checked_spell_bindings(FileAccess.get_file_as_string(SPELL_BINDINGS_PATH))
-	if public.is_empty() or adapter.bindings!=public or not adapter.material_ready(public,cost_key):return _failure("원문 스킬 재료의 실제 공개 연결·전체 원문 정체 확인 필요")
+	if public.is_empty() or adapter.bindings!=public or not adapter.material_ready(public,cost_key):
+		return _failure("원문 스킬 재료의 실제 공개 연결·전체 원문 정체 확인 필요") if applied else {"handled":false}
 	var ids: Array=[]
 	for bridge: Variant in public.get("material_inventory_keys",{}).values():
 		if bridge is Dictionary and bridge.get("inventory_key")==cost_key and bridge.get("native_item_id") not in ids:ids.append(bridge.get("native_item_id"))
