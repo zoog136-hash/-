@@ -1164,8 +1164,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var maximum: int=world._effective_max_hp() if effect.kind=="hp" else (world._effective_max_mp() if effect.kind=="mp" else 0)
 	var before: int=int(world.hp if effect.kind=="hp" else (world.mp if effect.kind=="mp" else 0))
 	if effect.kind in ["hp","mp"] and before>=maximum:return _failure("HP가 가득 찼습니다" if effect.kind=="hp" else "MP가 가득 찼습니다")
-	var parameters: Dictionary=world._source_hp_potion_parameters(0) if effect.kind=="hp" else {}
-	if effect.kind=="hp" and float(world.item_use_cooldowns.get(str(parameters.cooldown_key),0.0))>0:return _failure("HP 물약 재사용 대기")
+	if effect.kind=="hp" and float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,0.0))>0:return _failure("HP 물약 재사용 대기")
 	var is_buff: bool=effect.kind=="buff"
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
@@ -1179,6 +1178,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
 	if prepared.has("patch523_transaction_rng"):candidate_rng.state=int(prepared.patch523_transaction_rng.state)
 	var amount: int=0
+	var parameters: Dictionary={}
 	if effect.kind=="hp":
 		amount=D.healing_amount(record,candidate_rng,0)
 		parameters=world._source_hp_potion_parameters(amount)
@@ -1275,7 +1275,11 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if prepared.has("destination"):world.consumable_service._teleport_player(previous_position)
 		world.patch523_owner_state_problem="원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
 		busy=false;return _failure(world.patch523_owner_state_problem)
-	world.inventory=bag;world.item_instances=instances;world.item_use_cooldowns=cooldowns
+	if potion_deferred:
+		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1)
+	else:
+		world.inventory=bag;world.item_instances=instances
+	world.item_use_cooldowns=cooldowns
 	if selective_journal:
 		world.consumable_service.publish_native_stack_use(uid,ledger[uid])
 	elif not reusable_buff:
