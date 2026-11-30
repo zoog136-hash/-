@@ -547,7 +547,47 @@ static func direct_experience_rule(record:Dictionary,definition:Dictionary)->Dic
 
 static func experience_rule(record:Dictionary,definition:Dictionary)->Dictionary:
 	if record.get("source_item_class_id")==CATALYST.ITEM_ID:return CATALYST.profile(record,definition)
-	return direct_experience_rule(record,definition)
+	if DIRECT_EXP_REWARDS.has(int(record.get("source_item_class_id",0))):return direct_experience_rule(record,definition)
+	return stored_experience_rule(record,definition)
+
+## 보관용 경험치 물약 (2026-12-01): an original Potion whose only effect is one
+## direct ItemBonus Experience grants that EXP at once, like the listed rank
+## fruits. Besides Experience only ItemConsumeDelay, ItemConsumeEffectSpriteID
+## and the item's own lifetime rows (DeleteTime, CannotExtendDeleteTime; use
+## eligibility applies the deadline) may be present. The level gate is the
+## row's LevelLimitMin. When the item's own Korean name or story names an EXP
+## amount that differs from the value (경험의 열매 4위: 1,000,000 vs 500000,
+## 아인하사드의 축복 "EXP 10만"), the item stays a storage stack: neither number
+## is chosen.
+const STORED_EXP_EXTRA_ROWS: Dictionary={"ItemConsumeDelay":"MilliSeconds","ItemConsumeEffectSpriteID":"SpriteID","DeleteTime":"","CannotExtendDeleteTime":""}
+static func stored_experience_rule(record:Dictionary,definition:Dictionary)->Dictionary:
+	var id: int=int(record.get("source_item_class_id",0))
+	if id<=0 or NATIVE_FIELDS.field(record,"source_category_name")!="Potion":return {}
+	var raw:Dictionary=definition.get("original_item",{})
+	if whole(raw.get("ID"))!=id or raw.get("TestItem")!=false or whole(raw.get("CategoryID"))!=3 or whole(raw.get("TargettingTypeID"))!=1 or raw.get("ServiceRegionCode")!="":return {}
+	if not integer(raw.get("LevelLimitMin")) or int(raw.LevelLimitMin)<0:return {}
+	var amount: int=0;var delays: Array=[];var sprites: Array=[]
+	for r:Dictionary in definition.get("item_bonus",[]):
+		var name_value: String=str(r.get("bonus_type",{}).get("Name",""));var bonus: Dictionary=r.get("bonus",{})
+		if name_value in ["DeleteTime","CannotExtendDeleteTime"]:continue # The record's lifetime fields own these.
+		if r.get("IsPossession")!=false or whole(bonus.get("BonusApplicationTypeID"))!=0 or whole(bonus.get("BonusApplicationTargetID"))!=0 or not integer(bonus.get("Value")):return {}
+		if name_value=="Experience":
+			if amount!=0 or r.get("unit",{}).get("Name")!="Value" or int(bonus.Value)<=0:return {}
+			amount=int(bonus.Value)
+		elif STORED_EXP_EXTRA_ROWS.has(name_value) and r.get("unit",{}).get("Name")==STORED_EXP_EXTRA_ROWS[name_value]:
+			(delays if name_value=="ItemConsumeDelay" else sprites).append(int(bonus.Value))
+		else:return {}
+	if amount<=0 or delays.size()>1 or sprites.size()>1:return {}
+	for desc_id: Variant in [raw.get("DescID",0),raw.get("StoryDescID",0)]:
+		var text: String=str(SOURCE.row("DescData_Korean",int(desc_id)).get("Description","")).to_upper()
+		var digits: bool=false
+		for ch: String in text:
+			if ch>="0" and ch<="9":digits=true;break
+		if text.contains("EXP") and digits and not text.replace(",","").contains(str(amount)):return {}
+	var rule:Dictionary={"source_exp":amount,"minimum_level":int(raw.LevelLimitMin),"can_use_when_invisible":raw.get("CanUseWhenInvisible")==true}
+	if not delays.is_empty() and int(delays[0])>0:rule["consume_delay_ms"]=int(delays[0])
+	if not sprites.is_empty() and int(sprites[0])>0:rule["consume_effect_sprite_id"]=int(sprites[0])
+	return rule
 
 static func use_exact_experience(world:Node,uid:String,owned:Dictionary)->Dictionary:
 	if busy or not integer(world.experience) or not integer(world.exp_need) or world.exp_need<=0:return _failure("경험치 저장 상태 확인 필요 · 아이템 보존")
