@@ -108,7 +108,7 @@ static func _select(item_id: int, reward_id: int) -> Dictionary:
 		"root_class_id":int(root.get("CharacterClassID", 0)), "max":int(group.get("SelectMaxCount", 1)), "entries":entries}
 
 ## Original card draw pack: the item runs a market purchase whose products are
-## GotChaClass draws (Unit 35). Deck 41 outcomes are inventory skill books.
+## GotChaClass draws (Unit 35). Deck 41 outcomes join the skill card deck as cards.
 static func _gotcha(item_id: int, purchase_id: int) -> Dictionary:
 	var draws: Array = []
 	for link: Dictionary in SOURCE.related("MarketPurchaseProduct", "MarketPurchaseID", purchase_id):
@@ -133,8 +133,8 @@ static func _gotcha(item_id: int, purchase_id: int) -> Dictionary:
 			var card: Dictionary = SOURCE.row("BuffCard", int(row.ClassID))
 			var deck: int = int(card.get("BuffCardDeckID", 0))
 			if deck == SPELL_DECK:
-				# Original skill card: delivered as its original skill book item,
-				# learned through the existing native skill-book path.
+				# Original skill card: delivered as a card of the skill card deck;
+				# the book names the skill the card teaches (skill_card523).
 				var book: int = skill_book_for(int(row.ClassID))
 				if book <= 0: return {}
 				entries.append({"entity_id":int(row.ID), "spell_card_id":int(row.ClassID), "probability":int(row.Probability), "amount":1, "item_class_id":book})
@@ -647,6 +647,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	var cards_before: Dictionary = {}
 	var card_results: Array = []
 	var skill_results: Array[Dictionary] = []
+	var skill_cards: Array = []
 	var received: Array[String] = []
 	var failure: String = ""
 	for entry: Dictionary in rewards:
@@ -659,8 +660,13 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 				failure = "스킬 뽑기 결과의 마법서 또는 직업을 확인할 수 없습니다"
 				break
 			var record: Dictionary = DROPS.variant_item(DROPS.definition_id(str(item_id)).get("native_record",{}),1)
-			if NATIVE_STACK.profile(record).get("kind") == "skill_book":
-				target = {"kind":"native","record":record,"name":str(record.name)}
+			if NATIVE_STACK.profile(record).get("kind") != "skill_book":
+				failure = "원본 스킬 카드의 스킬 정체를 확인할 수 없습니다"
+				break
+			# The drawn skill card joins the skill card deck as a card (as a 변신
+			# card joins its collection); its book only names the skill it teaches.
+			for unused: int in range(amount): skill_cards.append(spell_card)
+			continue
 		else: target = _card_target(world, int(entry.card_id)) if int(entry.get("card_id", 0)) > 0 else resolve(world, item_id)
 		if target.is_empty():
 			failure = "원본 카드 정의 연결 실패"
@@ -716,9 +722,6 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 					inventory[native_name] = int(inventory.get(native_name, 0)) + amount
 					var label: String = ITEM_LABEL.display_name(target.record, native_name)
 					received.append("%s ×%d" % [label, amount])
-					if spell_card > 0:
-						for unused: int in range(amount):
-							skill_results.append({"source_buff_card_id":spell_card,"item_class_id":item_id,"name":label})
 		else:
 			var name: String = str(target.name)
 			if int(inventory.get(name, 0)) > LIMIT - amount:
@@ -748,13 +751,24 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	# keeps the box and loses the rewards together (never duplicated).
 	var staged: Dictionary = {"inventory":inventory, "item_instances":instances, "next_item_instance_id":next_id}
 	if not cards_after.is_empty(): staged["card_draw_fusion"] = cards_after
+	var skill_stage: Dictionary = {}
+	if not skill_cards.is_empty():
+		skill_stage = world.skill_cards523.stage_cards(skill_cards)
+		if not skill_stage.get("ok", false): return {"ok":false, "reason":str(skill_stage.get("reason","스킬 카드 지급 실패")) + " · 상자 보존"}
+		if skill_stage.has("original_skill_state"): staged["original_skill_state"] = skill_stage.original_skill_state
+		for result: Dictionary in skill_stage.results:
+			skill_results.append(result)
+			received.append(str(result.name))
 	var skill_draw: bool = not skill_results.is_empty() and rewards.all(func(entry: Dictionary) -> bool: return int(entry.get("spell_card_id",0)) > 0)
-	# Skill draws follow the ticket path: persist the exact books before reveal.
-	var batched: bool = not skill_draw and world.has_method("_request_general_save")
+	# Skill draws follow the ticket path: persist the exact cards before reveal.
+	var batched: bool = skill_cards.is_empty() and world.has_method("_request_general_save")
 	busy = true
 	var checked: Error = world._save_game(true, staged, {}, true) if batched else world._save_game(true, staged)
 	busy = false
-	if checked != OK: return {"ok":false, "reason":"상자 개봉 저장 실패 · 상자와 기존 보유 상태 보존"}
+	if checked != OK:
+		if not skill_stage.is_empty(): world.skill_cards523.rollback_cards(skill_stage)
+		return {"ok":false, "reason":"상자 개봉 저장 실패 · 상자와 기존 보유 상태 보존"}
+	if not skill_stage.is_empty(): world.skill_cards523.finish_cards(skill_stage)
 	world.inventory = inventory
 	world.item_instances = instances
 	world.next_item_instance_id = next_id

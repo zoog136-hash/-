@@ -174,6 +174,14 @@ func tables() -> void:
 	check(int(skill.feed_row(ICE_CARD).get("Experience", 0)) == 25000 and skill.feed_allowed(1, 1) and not skill.feed_allowed(1, 4), "일반 card feeds 25000 exp, same grade only")
 	check(skill.stage_descriptions(ICE_CARD).size() == 4, "UI has 4 stage texts (stage 4 stays empty)")
 
+## A seed whose synthesis roll succeeds and then picks candidate `index`.
+func seed_pick(rng: RandomNumberGenerator, probability: int, size: int, index: int) -> void:
+	for value: int in range(1, 2000000):
+		rng.seed = value
+		if rng.randi_range(0, 999999) < probability and rng.randi_range(0, size - 1) == index:
+			rng.seed = value
+			return
+
 func seed_roll(rng: RandomNumberGenerator, scale: int, probability: int, success: bool) -> void:
 	for value: int in range(1, 200000):
 		rng.seed = value
@@ -406,7 +414,7 @@ func skill_cards(world: Node) -> void:
 	evidence["book_cards"] = books.size()
 	if not check(books.has(ICE_CARD), "ice spike has a skill book item (%d cards)" % books.size()): return
 	var ice_item: int = int(books[ICE_CARD])
-	var name: String = grant(world, ice_item, 40)
+	var name: String = grant(world, ice_item, 48)
 	if name.is_empty(): return
 	var uid: String = uid_of(world, ice_item)
 	world.level = 90
@@ -416,8 +424,13 @@ func skill_cards(world: Node) -> void:
 	evidence["learn"] = learned.get("reason", learned.get("message", ""))
 	var deck: Array = world.skill_card523_deck()
 	if not check(deck.any(func(entry: Dictionary) -> bool: return int(entry.card_id) == ICE_CARD), "learning the book puts the card in the deck (%s)" % str(evidence.learn)): return
-	uid = uid_of(world, ice_item)
-	check(world.skill_card523_materials(1).any(func(entry: Dictionary) -> bool: return entry.physical_id == uid and int(entry.remaining) == 39), "unused books are materials (39 left)")
+	# 2026-11-30: the other 47 books of the learned skill register as duplicate
+	# skill cards (원본 BuffCardDrawer); duplicates are the materials.
+	for book: int in 47:
+		world.item_use_cooldowns.clear()
+		STACK.try_use(world, name)
+	uid = SKILL.CARD_PREFIX + str(ICE_CARD)
+	check(int(world.inventory.get(name, 0)) == 0 and cards.spare(ICE_CARD) == 47 and world.skill_card523_materials(1).any(func(entry: Dictionary) -> bool: return entry.physical_id == uid and int(entry.remaining) == 47), "duplicate cards are materials (47)")
 	var catalog = world.original_skills.catalog
 	var ice: Dictionary = catalog.record_for("아이스 스파이크")
 	if not RULES.ensure_loaded(): RULES.load_source(SOURCE.archive_path())
@@ -429,7 +442,7 @@ func skill_cards(world: Node) -> void:
 	if not check(quote.get("ok", false) and int(quote.cost.amount) == 900000 and int(quote.exp_after_feed) == 200000 and int(quote.probability) == 667000, "1단계 견적: 경험치 200000, 아데나 900000, 66.7%"): return
 	seed_roll(cards.rng, 1000000, 667000, true)
 	var up: Dictionary = world.skill_card523_levelup_execute(str(quote.token))
-	check(up.get("ok", false) and up.success and int(up.level) == 1 and int(world.gold) == 9100000 and int(world.inventory.get(name, 0)) == 31, "강화 성공: 1단계, 아데나·재료 차감")
+	check(up.get("ok", false) and up.success and int(up.level) == 1 and int(world.gold) == 9100000 and cards.spare(ICE_CARD) == 39, "강화 성공: 1단계, 아데나·재료 차감")
 	var stage1: int = int(catalog.resolve(ice).power)
 	evidence["power"] = {"base":base_power, "stage1":stage1, "relic_loaded":RULES.ensure_loaded()}
 	check(stage1 == base_power + 5, "1단계 효과: 아이스 스파이크 피해 +5 (SpellBonus MinSpellLevel 1)")
@@ -446,7 +459,7 @@ func skill_cards(world: Node) -> void:
 	var overfeed: Dictionary = world.skill_card523_levelup_quote(ICE_CARD, {uid:9}, false)
 	check(overfeed.get("ok", false) and int(overfeed.wasted_exp) == 25000, "overfeeding shows the wasted exp")
 	# Synthesis: 8 일반 → 영웅 1%. Failure destroys the materials.
-	var before_books: int = int(world.inventory.get(name, 0))
+	var before_books: int = cards.spare(ICE_CARD)
 	var merge: Dictionary = world.skill_card523_merge_quote(1, {uid:8})
 	evidence["merge"] = {"ok":merge.get("ok"), "reason":merge.get("reason"), "p":merge.get("probability"), "candidates":merge.get("candidate_count")}
 	if not check(merge.get("ok", false) and int(merge.source_amount) == 8 and int(merge.probability) == 10000 and int(merge.candidate_count) > 0, "합성 견적: 일반 8장 → 영웅 1%, 마법사 영웅 후보"): return
@@ -456,17 +469,23 @@ func skill_cards(world: Node) -> void:
 		if not mage or int(card.GradeID) != 4: check(false, "candidate %d is a mage 영웅 card" % int(entry.card_id)); break
 	seed_roll(cards.rng, 1000000, 10000, false)
 	var lost: Dictionary = world.skill_card523_merge_execute(str(merge.token))
-	check(lost.get("ok", false) and not lost.success and int(world.inventory.get(name, 0)) == before_books - 8 and (lost.result as Dictionary).is_empty(), "합성 실패: 재료 8장 소멸, 결과 없음")
+	check(lost.get("ok", false) and not lost.success and cards.spare(ICE_CARD) == before_books - 8 and (lost.result as Dictionary).is_empty(), "합성 실패: 재료 8장 소멸, 결과 없음")
 	var merge2: Dictionary = world.skill_card523_merge_quote(1, {uid:8})
-	seed_roll(cards.rng, 1000000, 10000, true)
+	seed_pick(cards.rng, 10000, int(merge2.get("candidate_count", 1)), 0)
 	var won: Dictionary = world.skill_card523_merge_execute(str(merge2.get("token", "")))
 	evidence["merge_won"] = won.get("result", {})
-	check(won.get("ok", false) and won.success and int(world.inventory.get(str(won.result.get("item", "")), 0)) >= 1 and int(world.inventory.get(name, 0)) == before_books - 16, "합성 성공: 영웅 스킬 카드 1장 받음")
+	var hero: int = int(won.get("result", {}).get("card_id", 0))
+	check(won.get("ok", false) and won.success and cards.copies(hero) == 1 and str(won.result.get("item", "")).is_empty() and cards.spare(ICE_CARD) == before_books - 16, "합성 성공: 영웅 스킬 카드 1장을 카드로 받음 (스킬서 아님)")
+	# A second success on the same card: a duplicate 영웅 card.
+	var merge3: Dictionary = world.skill_card523_merge_quote(1, {uid:8})
+	seed_pick(cards.rng, 10000, int(merge3.get("candidate_count", 1)), 0)
+	var again: Dictionary = world.skill_card523_merge_execute(str(merge3.get("token", "")))
+	check(again.get("ok", false) and again.success and int(again.result.card_id) == hero and cards.copies(hero) == 2 and cards.spare(hero) == 1 and not bool(again.result.get("new", true)), "같은 카드를 또 받으면 중복 카드 1장")
 	# TWILIGHT 근사: 영웅 스킬 카드 다시 뽑기 (deck 41 RuleSwap 900 다이아, 같은 등급·현재 직업).
-	var hero_book: String = str(won.get("result", {}).get("item", ""))
+	var hero_book: String = ""
 	var hero_uid: String = ""
 	for entry: Dictionary in world.skill_cards523.materials(4):
-		if str(entry.name) == hero_book: hero_uid = str(entry.physical_id)
+		if int(entry.card_id) == hero: hero_uid = str(entry.physical_id)
 	world.inventory["다이아"] = 5000
 	var swap_q: Dictionary = world.skill_card523_swap_quote(hero_uid)
 	evidence["skill_swap_quote"] = {"ok":swap_q.get("ok"), "reason":swap_q.get("reason",""), "cost":swap_q.get("cost",{}), "candidates":swap_q.get("candidate_count",0)}
@@ -475,7 +494,7 @@ func skill_cards(world: Node) -> void:
 		evidence["skill_swap"] = {"ok":swapped.get("ok"), "reason":swapped.get("reason",""), "result":swapped.get("result",{})}
 		var result_card: int = int(swapped.get("result",{}).get("card_id",0))
 		var mage_ok: bool = SOURCE.related("SpellLearnLimit", "SpellClassID", int(SOURCE.row("BuffCard", result_card).get("SpellClassID", 0))).any(func(limit: Dictionary) -> bool: return int(limit.ClassID) == 3 and limit.IsTutorialSpell == false)
-		check(swapped.get("ok", false) and int(world.inventory.get("다이아", 0)) == 4100 and int(world.inventory.get(hero_book, 0)) == 0 and int(world.inventory.get(str(swapped.result.get("item","")), 0)) >= 1 and mage_ok and int(SOURCE.row("BuffCard", result_card).get("GradeID", 0)) == 4 and world.skill_cards523.swap_count(int(swap_q.card_id)) == 1, "다시 뽑기: 다이아 900 차감, 원래 카드 1장 → 같은 등급 마법사 카드 1장, 횟수 1 "+str(evidence.skill_swap))
+		check(swapped.get("ok", false) and int(world.inventory.get("다이아", 0)) == 4100 and cards.copies(hero) == 1 and cards.copies(result_card) >= 1 and hero_book.is_empty() and mage_ok and int(SOURCE.row("BuffCard", result_card).get("GradeID", 0)) == 4 and world.skill_cards523.swap_count(int(swap_q.card_id)) == 1, "다시 뽑기: 다이아 900 차감, 원래 카드 1장 → 같은 등급 마법사 카드 1장, 횟수 1 "+str(evidence.skill_swap))
 	var on_disk: Dictionary = save_data(world)
 	check(int(on_disk.get("skill_card523", {}).get("swaps", {}).values().size()) >= 1, "save holds the skill card reroll count")
 	check(int(on_disk.get("skill_card523", {}).get("cards", {}).get(str(ICE_CARD), {}).get("level", -1)) == 2 and int(on_disk.get("gold", -1)) == int(world.gold), "save holds stage 2 and adena")
