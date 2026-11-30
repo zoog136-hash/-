@@ -64,7 +64,7 @@ func _stage() -> Dictionary:
 		return result
 	var located := _locate(_scene, _out, "Coupon/TextField")
 	var node: Node = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
-	var field: Node2D = node.get_meta("source_text_field", null) if is_instance_valid(node) else null
+	var field: Node2D = node.get_meta("source_text_field") if is_instance_valid(node) and node.has_meta("source_text_field") else null
 	if is_instance_valid(field):
 		var attached: Dictionary = field.attach_editor(false)
 		if attached.get("ok", false):
