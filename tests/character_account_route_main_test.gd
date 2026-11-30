@@ -3,6 +3,7 @@ const ACCOUNT=preload("res://scripts/characters/account_store.gd")
 const PROFILE=preload("res://scripts/characters/save_profile.gd")
 const MIGRATION=preload("res://scripts/maps/source_map_save_migration.gd")
 const WRITER=preload("res://scripts/skills/save_writer.gd")
+const PREVIOUS_SAVE=preload("res://scripts/save/previous_save_check.gd")
 var checks:int=0
 var failures:Array[String]=[]
 var base:String=""
@@ -17,7 +18,9 @@ func check(ok:bool,label:String)->bool:
 	if not ok:failures.append(label);printerr("CHARACTER_ROUTE_MAIN_FAIL ",label)
 	return ok
 func world()->Node:
-	var value=load("res://Main.tscn").instantiate();root.add_child(value)
+	var value=load("res://Main.tscn").instantiate()
+	check(value._shop_key_saved_sha.is_empty(),"a fresh Main never inherits a previous character's receipt")
+	root.add_child(value)
 	value.set_process(false);value.player.set_physics_process(false);value.save_timer=-100000
 	return value
 func finish()->void:
@@ -57,19 +60,26 @@ func run()->void:
 	w=world()
 	check(w.save_path()==store.path and w.gold==456,"actual Main loads newest selected A progress")
 	check(w.character_display_name=="이전기사" and w.hud.character_state.get("character_name")=="이전기사","selected name reaches actual HUD state")
-	check(w._save_game(true)==OK,"selected A saves to same account file")
+	w.background_save_enabled=true
+	w.gold=457
+	check(w._save_game(true,{},{},false,true)==OK,"selected A saves through the worker to the migrated account file")
+	w._finish_background_save(true)
+	var first_receipt:String=w._shop_key_saved_sha
+	check(not first_receipt.is_empty() and first_receipt==FileAccess.get_sha256(store.path)
+		and w.equipment_collections.verified_payload_sha(base).is_empty(),"worker receipt belongs to the migrated path")
 	w.queue_free();await process_frame;await process_frame
 	store.open()
 	var second:Dictionary=store.create_character("새요정",2,2,Catalog.new())
 	if not check(second.get("ok",false) and store.select_character(second.id).ok,"create and select B on resolved account"):finish();return
+	check(PREVIOUS_SAVE.needs_reading(store.path,first_receipt),"selecting B replaces bytes and invalidates A's receipt")
 	w=world()
-	check(w.save_path()==store.path and w.job_class=="요정" and w.gold!=456,"actual Main loads independent B from same account")
+	check(w.save_path()==store.path and w.job_class=="요정" and w.gold!=457,"actual Main loads independent B from same account")
 	w.gold=789
 	check(w._save_game(true)==OK,"B private progress commits")
 	w.queue_free();await process_frame;await process_frame
 	check(store.open().ok and store.select_character(first).ok,"return A after B")
 	w=world()
-	check(w.gold==456 and w.job_class=="기사","A private progress survives B and pointer routing")
+	check(w.gold==457 and w.job_class=="기사","A private progress survives B and pointer routing")
 	check(w._save_game(true)==OK,"A re-saves through canonical account")
 	w.queue_free();await process_frame;await process_frame
 	check(FileAccess.get_sha256(base)==base_sha,"obsolete base bytes never overwritten")

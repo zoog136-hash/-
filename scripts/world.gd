@@ -8335,6 +8335,7 @@ static func _run_background_save(job: Dictionary) -> void:
 	else:
 		job["envelope"] = payload.get(account.KEY)
 		payload=account.compact(payload)
+	job["has_source_shop"] = payload.has(SOURCE_SHOP.SAVE_KEY)
 	account.forget_durable()
 	var text: String = JSON.stringify(payload, "", true, true)
 	job["payload_hash"] = text.sha256_text()
@@ -8356,12 +8357,16 @@ func _finish_background_save(wait: bool) -> void:
 	_background_save_task = -1
 	var job: Dictionary = _background_save_job
 	_background_save_job = {}
+	var path: String = str(job.path)
 	if int(job.get("error",ERR_BUG)) == OK:
-		var completed: Error=equipment_collections.commit_written(str(job.path), job.get("payload",{}), str(job.payload_hash))
+		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
+			var verified_sha: String = equipment_collections.verified_payload_sha(path)
+			# Only these verified bytes can prove the previous file already has shop state.
+			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
 			if job.get("envelope") is Dictionary:
-				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(str(job.path),job,equipment_collections.verified_payload_sha(str(job.path)))
-			if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==str(job.path): CHARACTER_ACCOUNT.session["initialized"]=true
+				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(path, job, verified_sha)
+			if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==path: CHARACTER_ACCOUNT.session["initialized"]=true
 			if job.has("extras"):
 				for key: String in job.extras: equipment_collections.extra_save_fields[key]=job.extras[key]
 			else:
@@ -8369,10 +8374,11 @@ func _finish_background_save(wait: bool) -> void:
 					if job.payload.has(key):equipment_collections.extra_save_fields[key]=job.payload[key].duplicate(true)
 			return
 		job["error"]=completed
+	_shop_key_saved_sha = ""
 	CHARACTER_ACCOUNT.forget_durable()
 	if not str(job.get("problem","")).is_empty(): hud.append_log(str(job.problem))
 	hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % int(job.get("error",ERR_BUG)))
-	if FileAccess.file_exists(str(job.path)) and FileAccess.get_sha256(str(job.path)) != str(job.prior_hash):
+	if FileAccess.file_exists(path) and FileAccess.get_sha256(path) != str(job.prior_hash):
 		patch523_owner_state_problem="원본 거래 저장 결과 확인 필요 · 다시 불러오기 전 소모/지급 중지"
 	else:
 		deferred_save.request()
