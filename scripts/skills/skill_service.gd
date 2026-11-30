@@ -507,7 +507,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 		return false
 	var cooldown: float = float(skill.get("cooldown", 0)) * world._skill_cooldown_factor()
 	cooldown *= clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
-	world.skill_cooldowns[str(skill.name)] = maxf(0, cooldown)
+	set_cooldown(skill, cooldown)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	var concealed_before: bool = area and world.is_player_concealed()
 	world._break_invisibility()
@@ -1674,12 +1674,53 @@ func _cast_spell_move(skill: Dictionary) -> bool:
 		return false
 	if not spend(skill): return false
 	spell_move.commit(prepared)
-	world.skill_cooldowns[str(skill.name)] = maxf(0, float(skill.get("cooldown", 0)) * world._skill_cooldown_factor())
+	set_cooldown(skill, float(skill.get("cooldown", 0)) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	world._break_invisibility()
 	world.selected_monster = target
 	world.hud.append_log("%s · 원본 이동 %s" % [str(skill.name), {"caster_dash":"돌진","target_pull":"끌어오기","target_knockback":"넉백"}.get(str(move.kind), str(move.kind))])
 	return true
+
+## Original SpellCastGroup: the cooldowns of the original client are kept per
+## cast group (SpellClearCoolTimeEffect clears a SpellCastGroupID). A named
+## group (ID 6 and up: "기사 - 플링", "마법사 흑마법 전용 스킬" = 다크스타·블랙
+## 핸드·버서커스 ...) shares its reuse delay between the owned skills in it.
+## TWILIGHT 근사: the generic buckets 1 일반 스킬, 2 미사용, 3 특수스킬, 4 맵
+## 스킬, 5 유니크 스킬 hold unrelated spells (쇼크 스턴 and 에너지 볼트 are both
+## 일반 스킬), so they stay per skill.
+const GENERIC_CAST_GROUPS: Array[int] = [0, 1, 2, 3, 4, 5]
+var _cast_group_index: Dictionary = {}
+var _cast_group_index_size: int = -1
+
+func cast_group_of(skill: Dictionary) -> int:
+	var source: Variant = skill.get("source523")
+	if source is Dictionary and source.has("cast_group_effective"): return int(source.cast_group_effective)
+	var row: Variant = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row") if catalog != null and catalog.source523 != null else null
+	return int(row.get("CastGroupID", 0)) if row is Dictionary and (row.get("CastGroupID") is int or row.get("CastGroupID") is float) else 0
+
+func cast_group_peers(group: int) -> Array:
+	if group in GENERIC_CAST_GROUPS or catalog == null or catalog.source523 == null: return []
+	if _cast_group_index_size != catalog.records.size():
+		_cast_group_index = {}
+		_cast_group_index_size = catalog.records.size()
+		for record: Dictionary in catalog.records:
+			var row: Variant = catalog.source523.profiles.get(str(record.get("id", "")), {}).get("row")
+			if not row is Dictionary or not (row.get("CastGroupID") is int or row.get("CastGroupID") is float): continue
+			var key: int = int(row.CastGroupID)
+			if key in GENERIC_CAST_GROUPS: continue
+			if not _cast_group_index.has(key): _cast_group_index[key] = []
+			_cast_group_index[key].append(record)
+	return _cast_group_index.get(group, [])
+
+## The one place a cast writes its reuse delay (seconds, already scaled).
+func set_cooldown(skill: Dictionary, seconds: float) -> void:
+	var name: String = str(skill.get("name", ""))
+	world.skill_cooldowns[name] = maxf(0.0, seconds)
+	if seconds <= 0.0: return
+	for peer: Dictionary in cast_group_peers(cast_group_of(skill)):
+		var peer_name: String = str(peer.get("name", ""))
+		if peer_name == name or peer_name.is_empty() or not catalog.owned(peer): continue
+		world.skill_cooldowns[peer_name] = maxf(float(world.skill_cooldowns.get(peer_name, 0.0)), seconds)
 
 func _is_verified_source_skill(skill: Dictionary) -> bool:
 	return skill.has("source_m_spell_id") and str(skill.get("source_m_snapshot", "")) == "base508"
