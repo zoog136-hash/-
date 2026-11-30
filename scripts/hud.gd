@@ -414,7 +414,20 @@ func show_enhancement_result(result_type: String, item_name: String, from_level:
 	tween.tween_property(overlay, "modulate:a", 0.0, 0.30)
 	tween.tween_callback(overlay.queue_free)
 
+## "skill" / "item" while a skill cast or an item use runs: a refusal shows
+## the player wording (use_refusal_text.gd), never an owner's internal reason.
+var use_refusal_scope: String = ""
+
+func begin_use_refusal(kind: String) -> String:
+	var previous: String = use_refusal_scope
+	use_refusal_scope = kind
+	return previous
+
+func end_use_refusal(previous: String) -> void:
+	use_refusal_scope = previous
+
 func show_message(text: String) -> void:
+	if not use_refusal_scope.is_empty(): text = preload("res://scripts/ui/use_refusal_text.gd").scoped(text, use_refusal_scope)
 	# Internal item keys (" · 원본#N", "[원본 보상] ") never reach the screen.
 	# Release: developer words inside a sentence go first (line by line), so
 	# a needed message is not replaced by the generic notice.

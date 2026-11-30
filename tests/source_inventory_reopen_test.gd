@@ -105,6 +105,10 @@ func _lifecycle(columns: int) -> void:
 	var view: FixtureView=f.view
 	var selected: String=bag.sorted_references[1]
 	var another: String=bag.sorted_references[2]
+	var debited: String=bag.sorted_references[3]
+	var physical: Dictionary={"name":"같은 이름","record":{"sourceId":"m523:item:380"},"level":0,
+		"source_native_stack_quantity":4,"source_native_stack_used_quantity":0}
+	bag.character_state["item_instances"]={debited.get_slice("@@@",1):physical}
 	bag.selected_item=selected
 	bag.armed=selected
 	check(view.open(host).get("authored_slot_set_project")== (56036 if columns==4 else 44156),"both authored layout branches")
@@ -136,10 +140,16 @@ func _lifecycle(columns: int) -> void:
 	check(view.open(host).get("reused_scene",false) and bag.entry_calls==reads+1,"count/selection change takes one validated ownership snapshot")
 	check(view._hits[selected].native_slot_scene==marked and marked.texts[SLOTS.AMOUNT]=="99" and not marked.shown[SLOTS.SELECTED],"same row is patched, not swapped by its shared display name")
 	check(view._hits[another].native_slot_scene.shown[SLOTS.SELECTED],"new exact physical selection is visible")
-	bag.offered[3].amount=77
+	var debited_slot: Slot=view._hits[debited].native_slot_scene
+	bag.offered[3].amount=3
+	physical["source_native_stack_quantity"]=3
+	physical["source_native_stack_used_quantity"]=1
 	bag.inventory_list_rebuilds+=1
 	var refreshed: Dictionary=view.refresh_rows()
-	check(refreshed.get("rows_only",false) and int(refreshed.slots_patched)==1,"same-layout count refresh only patches the dirty row")
+	check(refreshed.get("rows_only",false) and int(refreshed.slots_patched)==1
+		and view._scene==scene and view._hits[debited].native_slot_scene==debited_slot
+		and debited_slot.texts[SLOTS.AMOUNT]=="3",
+		"native debit advances both receipt counters and updates one existing physical row")
 	bag.sorted_references.erase(another)
 	check(not view.activate_selected(another).get("ok",false) and bag.activations==0,"even a stale displayed hit cannot bypass the live action guard")
 	view.close()
