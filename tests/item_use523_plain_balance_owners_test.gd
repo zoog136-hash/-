@@ -49,7 +49,8 @@ func rules() -> void:
 	check(world.contains("var adopted: Dictionary=native_owner.adopt_plain_balance(self,item_name,selected_source)"), "the bag touch adopts a plain balance for them")
 	check(world.find("_plain_balance_needs_physical(selected_source)") < world.find("if tj_coupons.try_open_owned_coupon(item_name"), "adoption runs before the first physical owner")
 	var stack: String = FileAccess.get_file_as_string("res://scripts/loot/current523_native_stack.gd")
-	check(stack.contains("if not entry.has(RECEIPT):return {} # Another owner's physical form."), "another owner's physical entry is never adopted")
+	check(stack.contains("var rest: int=plain_balance_remaining(world,item_name)")
+			and stack.contains("if not entry.has(RECEIPT):return 0 # Another owner's physical form."), "another owner's physical entry is never adopted")
 
 func snapshot_user(path: String) -> void:
 	var dir := DirAccess.open(path)

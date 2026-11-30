@@ -62,6 +62,7 @@ func _runtime(previous: bool) -> void:
 			if id==183:continue
 			await _exercise(id,ref_for(id),id==192664)
 		await _check_expired()
+		_check_mixed_legacy_adoption(normal)
 		for id: int in [117904,120622]:
 			check(SERVICE.solvent_use_profile(world.source_item_definition(id)).is_empty(),"original test solvent stays excluded #%d" % id)
 	check(outcomes.size()==(1 if previous else EXPECTED.size()),"all expected solvent flows completed")
@@ -235,3 +236,25 @@ func _check_expired() -> void:
 				and hud.message_label.text.contains("만료") and previous_file==FileAccess.get_sha256(world.save_path()),
 				"strict source date refuses the dated solvent without debit #%d" % id)
 	DROPS.rotate_ended_dates=previous
+
+func _check_mixed_legacy_adoption(normal: String) -> void:
+	if not check(INV.commit(world,[_grant(183,2)],{"kind":"twilight_debug_catalog"}),
+			"a physical normal solvent joins the old plain balance"):return
+	var original: String=ref_for(183)
+	var legacy_count: int=STACK.plain_balance_remaining(world,normal)
+	var total: int=int(world.inventory.get(normal,0))
+	if not check(not original.is_empty() and legacy_count==2 and total==4 and quantity(original)==2,
+			"only the two unreceipted units form the remainder"):return
+	world._set_item_locked(original,true)
+	var named: Dictionary=world._catalog_item_from_source_id("m523:item:183")
+	var adopted: Dictionary=STACK.adopt_plain_balance(world,normal,named)
+	var new_uid: String=str(adopted.get("id",""))
+	if not check(adopted.get("ok",false) and new_uid!=original.get_slice("@@@",1)
+			and STACK.proof(world,new_uid).get("remaining")==2 and quantity(original)==2
+			and int(world.inventory.get(normal,0))==total,"adoption keeps the original receipt and issues only the exact remainder"):return
+	world._load_game(true)
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	check(STACK.proof(world,new_uid).get("remaining")==2 and quantity(original)==2
+			and int(world.inventory.get(normal,0))==total and world._item_locked(normal,original.get_slice("@@@",1)),
+			"both physical identities, the lock and the total survive reload")
