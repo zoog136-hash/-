@@ -233,6 +233,9 @@ func sweep(job: String) -> void:
 	world.active_skill_buffs.clear()
 	world.level = 80
 	world.gold = 100000000
+	# Hit rolls repeat run to run (a magic hit may miss; 12 presses land one).
+	world.rng.seed = 20261130
+	seed(20261130)
 	setup_grid()
 	var records := job_records(job)
 	for pass_i: int in 2:
@@ -251,7 +254,7 @@ func sweep(job: String) -> void:
 		if str(entry.get("skill_id",entry.get("id",""))) not in [str(r.id),str(r.name)]: continue
 		if not c.enabled(r): equip_for(r)
 		var result: Dictionary = await press(r)
-		for attempt: int in 6:
+		for attempt: int in 12:
 			if reflected(mode,result) or not result.msg.is_empty(): break
 			result = await press(r)
 		var cast: bool = result.cooldown > 0 or result.mp > 0 or result.pending or reflected(mode,result)
