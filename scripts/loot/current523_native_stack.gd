@@ -768,17 +768,7 @@ static func adopt_plain_balance(world: Node,item_name: String,named: Dictionary)
 	if busy or named.get("name")!=item_name or named.get("source_m_native_item")!=true or RETIRED_ITEMS.record(named):return {}
 	if not world.get("catalog_item_variant_count") is Dictionary or int(world.catalog_item_variant_count.get(item_name,0))!=1:return {}
 	if world._catalog_item_from_source_id(str(named.get("sourceId","")))!=named or supply_profile(named).is_empty() or world._item_locked(item_name):return {}
-	var amount: Variant=world.inventory.get(item_name,0)
-	if not integer(amount) or int(amount)<1:return {}
-	var receipted: int=0
-	for id: String in world.item_instances:
-		var entry: Variant=world.item_instances[id]
-		if not entry is Dictionary or entry.get("name")!=item_name:continue
-		if not entry.has(RECEIPT):return {} # Another owner's physical form.
-		var current: Dictionary=proof(world,id)
-		if current.is_empty():return {}
-		receipted+=int(current.remaining)
-	var rest: int=int(amount)-receipted
+	var rest: int=plain_balance_remaining(world,item_name)
 	if rest<1:return {}
 	var staged: Dictionary=stage_grant(named,rest,world.item_instances,LEGACY_PLAIN_ORIGIN)
 	if not staged.get("ok",false):return {}
@@ -788,6 +778,20 @@ static func adopt_plain_balance(world: Node,item_name: String,named: Dictionary)
 	if saved!=OK:return {}
 	world.item_instances=staged.item_instances
 	return {"ok":true,"id":str(staged.id)}
+
+## Callers verify the exact catalog key and lock before using this count.
+static func plain_balance_remaining(world: Node, item_name: String) -> int:
+	var amount: Variant=world.inventory.get(item_name,0)
+	if not integer(amount) or int(amount)<1:return 0
+	var remaining: int=int(amount)
+	for id: String in world.item_instances:
+		var entry: Variant=world.item_instances[id]
+		if not entry is Dictionary or entry.get("name")!=item_name:continue
+		if not entry.has(RECEIPT):return 0 # Another owner's physical form.
+		var current: Dictionary=proof(world,id)
+		if current.is_empty() or int(current.remaining)>remaining:return 0
+		remaining-=int(current.remaining)
+	return remaining
 
 static func _stage_proven_grant(record: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary,shallow: bool) -> Dictionary:
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
@@ -999,6 +1003,10 @@ static func _ledger_row_matches(value: Variant,owned: Dictionary,used: int,remai
 static func _failure(reason: String) -> Dictionary:
 	return {"handled":true,"ok":false,"saved":false,"consumed":0,"reason":reason}
 
+static func _open_solvent(world: Node, reference: String) -> Dictionary:
+	if not is_instance_valid(world.hud) or not world.hud.has_method("open_selected_solvent"):return _failure("원본 용해제 대상 선택 화면이 없습니다 · 아이템 보존")
+	return world.hud.open_selected_solvent(reference)
+
 ## Standalone callers publish speed immediately. The inventory activation
 ## owner publishes all committed buff stats once for either dispatch route.
 static func try_use(world: Node,item_name: String,selected: String="",update_buff_speed_now: bool=true) -> Dictionary:
@@ -1039,9 +1047,12 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# A plain balance of an original mystery card (no use profile of its own)
 	# belongs to this owner too; it is adopted below.
 	if not claims and selected.is_empty() and named.get("name")==item_name and not mystery_card_rule(named).is_empty():claims=true
+	var plain_solvent: bool=selected.is_empty() and (named_profile.get("kind")=="solvent_refine" or (not catalog_action.is_empty() and profile(catalog_action).get("kind")=="solvent_refine"))
+	if plain_solvent:claims=true
 	if not claims:return {"handled":false}
 	if busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty():return _failure("원본 소비 저장 보호 중 · 물리 수량 보존")
 	if not world._patch523_item_allowed() or world.hp<=0 or world._option_awakening_busy():return _failure("현재 사용·생존 상태 조건 미충족")
+	if plain_solvent:return _open_solvent(world,item_name)
 	var uid: String="";var owned: Dictionary={};var total: int=0;var has_physical: bool=false
 	for id: String in world.item_instances:
 		var entry: Variant=world.item_instances[id]
@@ -1122,9 +1133,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.consumable_service.open_owned_elixir(uid,owned)
 		return {"handled":true,"silent":true}
 	if effect.kind=="solvent_refine":
-		if not world.hud.has_method("open_bless_refine523"):return _failure("원본 용해제 대상 선택 화면이 없습니다 · 아이템 보존")
-		world.hud.call("open_bless_refine523",uid)
-		return {"handled":true,"silent":true,"saved":false,"consumed":0}
+		return _open_solvent(world,item_name+"@@@"+uid)
 	if effect.kind=="cure":return load("res://scripts/quests/quest_cure310.gd").call("perform",world,record,uid)
 	if effect.kind=="skill_book":return learn_skill_book(world,uid,owned,record,spec)
 	if effect.kind=="card":return use_fixed_card(world,uid,owned,record,spec)
@@ -2862,6 +2871,25 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	return {"handled":true,"ok":true,"saved":true,"consumed":quantity,"physical_id":uid,"remaining_quantity":int(owned.remaining)-quantity,"source_ammo_receipt_id":id,"damage_bonus":damage,"message":"원본 물리 탄약·MP·발사 기록 저장"}
 
 
+static func _book_to_duplicate_card(world: Node,uid: String,owned: Dictionary,spec: Dictionary,skill_name: String) -> Dictionary:
+	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,RECEIPT:owned.receipt.duplicate(true)}
+	var paid: Dictionary=stage_debit(world,[request])
+	if not paid.get("ok",false):return _failure(str(paid.get("reason","선택 원문 스킬서 차감 후보 연결 대기")))
+	var stage: Dictionary=world.skill_cards523.stage_cards([int(spec.card_id)])
+	if not stage.get("ok",false):return _failure(str(stage.get("reason","스킬 카드 등록 실패"))+" · 스킬서 보존")
+	var payload: Dictionary=paid.overrides.duplicate(true)
+	busy=true;_candidate_kind="skill_book_card";_candidate=payload.duplicate(true)
+	var saved: Error=world._save_game(true,payload)
+	_candidate.clear();_candidate_kind="";busy=false
+	if saved!=OK:
+		world.skill_cards523.rollback_cards(stage)
+		return _failure("스킬 카드 등록 저장 실패 · 스킬서 보존")
+	world.inventory=payload.inventory;world.item_instances=payload.item_instances
+	if payload.has("consumable_state"):world.consumable_service.import_state(payload.consumable_state)
+	world.deferred_save.cancel()
+	var extra: int=world.skill_cards523.spare(int(spec.card_id))
+	return {"handled":true,"ok":true,"saved":true,"consumed":1,"physical_id":uid,"remaining_quantity":int(owned.remaining)-1,"skill_card_id":int(spec.card_id),"message":"%s 스킬 카드 +1 · 중복 카드 %d장" % [skill_name,extra] if extra>0 else "%s 스킬 카드 등록" % skill_name}
+
 static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary) -> Dictionary:
 	# Existing skill catalog/engine owns execution. Only exact known current
 	# learning can be joined with this quantity owner's selected physical debit.
@@ -2894,6 +2922,11 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	if skill.get("id")!=key:return _failure("기존 등록 스킬 정체 불일치")
 	var reference: Script=load("res://scripts/quests/quest_reference_learning.gd")
 	var learning_only: bool=reference.call("matches",int(record.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
+	# 원본 523: a skill book is a BuffCardDrawer item (as a 변신 card). The book
+	# of a skill already learned registers one more copy of its card (중복
+	# skill card, synthesis material) instead of being refused.
+	if not learning_only and int(catalog.learned.get(key,0))>0 and owned.get("ownership_kind")!="quest" and world.get("skill_cards523")!=null:
+		return _book_to_duplicate_card(world,uid,owned,spec,str(skill.get("name",key)))
 	if learning_only:
 		if catalog.learned.has(key) and catalog.learned[key]!=0:return _failure("이미 학습 기록이 있습니다")
 		if not catalog.permitted(skill) or world.level<catalog.minimum_level_for(skill):return _failure("기존 스킬 직업·학습 레벨 조건 미충족")

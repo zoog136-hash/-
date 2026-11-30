@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from update_pack import ROOT, sha256
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "boot"))
-from build_startup_bake_reuse import IDENTIFIER, REUSE_SCHEMA, build
+from build_startup_bake_reuse import IDENTIFIER, ITEM_TEMPLATES, REUSE_SCHEMA, build
 from build_startup_bakes import HEX, MAX_FILES, MAX_INDEX, MAX_PAYLOAD
 
 PROOF = "startup_bake_reuse.json"
@@ -30,6 +30,7 @@ PACK_HEADER = struct.Struct("<4s5I2Q")
 PACK_ENTRY = struct.Struct("<2Q16sI")
 INT32 = struct.Struct("<I")
 BUILD_FIELDS = ("version_code", "version_name", "commit", "compat_key")
+EXPORTED_SCENE = re.compile(r"\.godot/exported/[0-9]+/export-[a-f0-9]{32}-[^/]+\.scn")
 
 
 @dataclass
@@ -131,12 +132,20 @@ def pack_build(pack: Pack) -> dict:
     return build_fields(value)
 
 
-def runtime_identity(pack: Pack) -> dict:
+def runtime_identity(pack: Pack, *, native_item_templates_only=False) -> dict:
     if pack.members.keys() & {PROOF, DEFAULT_TICKET} or not {PROJECT, PIN} <= pack.members.keys():
         raise ValueError("plain PCK must have its project and seed pin and no startup proof")
     # build-info is stamped per release. The existing compat key binds the
     # unstamped project configuration, engine, updater and classes.
     runtime = {name: pack.members[name] for name in pack.members if name not in {BUILD_INFO, PROJECT}}
+    if native_item_templates_only:
+        # Independently imported builds can differ in these generated scene
+        # and UID files. The item registrar uses the verified tables and its
+        # scripts/data producer key. Keep paths and lengths in the ticket,
+        # and still compare all bytes between the two exports in verify_included().
+        for name in runtime:
+            if name == ".godot/uid_cache.bin" or EXPORTED_SCENE.fullmatch(name):
+                runtime[name] = (runtime[name][0], None)
     return {"compat_key": pack_build(pack)["compat_key"], "content_sha256": digest(encode(runtime))}
 
 
@@ -187,11 +196,17 @@ def validate_ticket(ticket, plain: Pack) -> bytes:
     candidate = pack_build(plain)
     if candidate["version_code"] <= previous["version_code"] or candidate["compat_key"] != previous["compat_key"]:
         raise ValueError("ticket does not target a compatible newer OTA")
-    if runtime_identity(plain) != ticket.get("candidate"):
-        raise ValueError("candidate PCK contents differ from the verified ticket")
     raw = proof_bytes(ticket.get("proof"))
     if digest(raw) != ticket.get("proof_sha256"):
         raise ValueError("ticket proof SHA-256 does not match")
+    scope = ticket.get("scope", "full")
+    if scope not in ("full", "native_item_templates"):
+        raise ValueError("invalid startup OTA ticket scope")
+    templates_only = scope == "native_item_templates"
+    if templates_only and ticket["proof"]["files"].keys() != ITEM_TEMPLATES:
+        raise ValueError("native item template ticket must prove exactly that cache")
+    if runtime_identity(plain, native_item_templates_only=templates_only) != ticket.get("candidate"):
+        raise ValueError("candidate PCK contents differ from the verified ticket")
     return raw
 
 
@@ -207,12 +222,16 @@ def make_ticket(args) -> dict:
     previous = official_identity(args.previous_feed, args.previous_pack)
     candidate = read_pack(args.candidate_pack)
     proof = build(args.previous_cache, args.candidate_cache, args.previous_source,
-                  args.candidate_source, args.engine, device_caches=True)
+                  args.candidate_source, args.engine, device_caches=True,
+                  native_item_templates_only=args.native_item_templates_only)
     raw = proof_bytes(proof)
     ticket = {
-        "schema": SCHEMA, "previous": previous, "candidate": runtime_identity(candidate),
+        "schema": SCHEMA, "previous": previous,
+        "candidate": runtime_identity(candidate, native_item_templates_only=args.native_item_templates_only),
         "proof_sha256": digest(raw), "proof": proof,
     }
+    if args.native_item_templates_only:
+        ticket["scope"] = "native_item_templates"
     validate_ticket(ticket, candidate)
     with args.output.open("xb") as handle:
         handle.write(encode(ticket) + b"\n")
@@ -294,6 +313,8 @@ def main(argv=None) -> int:
         prepare.add_argument("--" + name, type=Path, required=True)
     for name in ("previous-source", "candidate-source", "engine"):
         prepare.add_argument("--" + name, required=True)
+    prepare.add_argument("--native-item-templates-only", action="store_true",
+                         help="Require and compare only the independently built native item templates.")
     verify = sub.add_parser("verify")
     for name in ("ticket", "plain", "pack", "previous-feed", "previous-pack"):
         verify.add_argument("--" + name, type=Path, required=True)

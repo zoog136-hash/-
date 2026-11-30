@@ -40,6 +40,12 @@ usual regeneration path.
      --output "$OUT/startup-ota-ticket.json"
    ```
 
+   For the native item template alone, add `--native-item-templates-only` to
+   `prepare`. Run the production item registrar against the compiled packs
+   and the same verified original selection in two separate profiles. This
+   requires and hashes the complete template from both profiles without
+   requiring equipment, quest, or map bakes.
+
 If the actual preceding pinned seed archive is available and should also
 be reusable, the separate seed workflow uses the sealed outputs of
 `build_startup_bakes.py` with `build_startup_bake_reuse.py`. The Android OTA
@@ -47,12 +53,13 @@ ticket here covers device caches. It cannot change the keys of an installed seed
 
 ## Validate an unpublished OTA
 
-The standard Android release workflow currently uses the plain export. The
-packaging tool can run in an isolated checkout with the regular Android
-export preset and its normal `build_info.json` already generated. An approved
-handoff of the SHA-only ticket to the release runner is still needed. Keep the
-ticket outside the checkout and pass its path with `--ticket`. Keep the
-originals, saves and generated cache files in the approved build environment.
+The Android release workflow accepts a reviewed SHA-only ticket at
+`tools/android/startup_ota_ticket.json`. With no ticket, the workflow uses the
+plain export. A rejected ticket keeps the verified plain PCK from the same
+export. Run the packaging tool in an isolated checkout with the regular
+Android export preset and its normal `build_info.json` to validate a ticket
+before review. Pass its external path with `--ticket`. Keep originals, saves
+and generated cache files in the approved build environment.
 
 Use the same staged project and build identity for the plain export, for the
 ticket preparation above, and for the no-publish test below. Use a staging URL
@@ -74,10 +81,14 @@ The exporter first creates a plain PCK. It matches the ticket to the exact
 compiled member digests and compatibility key. The two version-stamped
 members, `build_info.json` and `project.binary`, can differ from the ticket's
 original export. The compatibility key covers the project configuration
-without its version line. During the same packaging run, every member of the
-plain PCK, including the build metadata and seed pin, must have the same bytes
-in the second PCK. The second PCK must add exactly the approved proof JSON.
-Only that verified result is eligible for the `included` status.
+without its version line. An item-template-only ticket also keeps the paths
+and lengths of generated exported scenes and the UID cache. Their bytes can
+differ between imports. The template reader still requires the exact
+scripts/data key, verified original selection, and complete cached file hash.
+During the same packaging run, every member of the plain PCK, including the
+generated scenes, UID cache, build metadata and seed pin, must have the same
+bytes in the second PCK. The second PCK must add exactly the approved proof
+JSON. Only that verified result is eligible for the `included` status.
 
 The `omitted` or `rejected` status accompanies the unchanged plain PCK. This
 keeps the normal regeneration path when there is no reviewed ticket, the

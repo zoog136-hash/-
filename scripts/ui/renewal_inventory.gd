@@ -20,6 +20,8 @@ var item_name_hint: Label
 var item_tooltip_open: bool = false
 var item_name_reference: String = ""
 var item_name_until: int = 0
+var _solvent_reference: String = ""
+var _solvent_method: int = 0
 var controller: Node
 var search_row: HBoxContainer
 var expand_button: Button
@@ -301,14 +303,17 @@ func item_action_label(reference: String) -> String:
 	return item_action_kind(reference)
 
 func item_action_kind(reference: String) -> String:
+	var uid: String = _ref_instance_id(reference)
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	if not _solvent_reference.is_empty():
+		if host==null or uid.is_empty() or host.item_instances.get(uid,{}).get("name")!=_base_item_name(reference):return ""
+		return "용해" if SOURCE_DISSOLVE.dissolve_quote(host,[uid],_solvent_method).get("ok",false) else ""
 	if _is_item_equipped(reference): return "해제"
 	var record: Dictionary = _find_item_record(reference)
-	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	if record.get("type") == "문양 재료" and is_instance_valid(host) and host.has_method("source_symbol_reward_record"):
 		var entry: Dictionary = host.item_instances.get(_ref_instance_id(reference), {})
 		if entry.get("name") == _base_item_name(reference) and host.growth.source523.material(entry):
 			return "사용"
-	var uid: String = _ref_instance_id(reference)
 	if uid.is_empty() and is_instance_valid(host) and host.has_method("source_symbol_reward_record"):
 		if record.get("type") == "문양 재료" and not host.growth.source523.plain_recharge(host,record).is_empty(): return "사용"
 		if not CATALOG_STACK.action_record(host,record).is_empty() and CATALOG_STACK.holds_plain(host,reference): return "사용"
@@ -340,13 +345,27 @@ static func material_direct_use(record: Dictionary) -> bool:
 	if smelt.known(int(record.get("source_item_class_id",0))) and not smelt.kind(record).is_empty():return true
 	var category: String = str(NATIVE_FIELDS.field(record,"source_category_name"))
 	if category == "ScrollEnchant":return preload("res://scripts/crafting/patch523_enhance_source_book.gd").declares_scroll(record)
-	return category=="TeleportAmulet" and preload("res://scripts/loot/current523_native_stack.gd").profile(record).get("kind")=="teleport_location"
+	if category not in ["TeleportAmulet","Solvent"]:return false
+	return preload("res://scripts/loot/current523_native_stack.gd").profile(record).get("kind") in ["teleport_location","solvent_refine"]
 
 ## The second tap on the same slot while its marker shows uses/equips it.
 func item_action_armed(reference: String) -> bool:
 	return not item_action_label(reference).is_empty()
 
 func disarm_item_action() -> void:
+	_hide_item_name()
+
+func begin_solvent_target(reference: String, method: int) -> void:
+	_solvent_reference=reference
+	_solvent_method=method
+	close_item_info()
+	_hide_item_name()
+	controller.show_message("용해할 장비를 선택하고 한 번 더 누르세요.")
+
+func cancel_solvent_target() -> void:
+	if _solvent_reference.is_empty():return
+	_solvent_reference=""
+	_solvent_method=0
 	_hide_item_name()
 
 func _source_info_record(record: Dictionary) -> Dictionary:
@@ -393,7 +412,8 @@ func open_item_info(reference: String) -> bool:
 			actions["safe_level"]=int(rule.safe_level)
 		if not restricted and (confirmed_rule or held_record.get("source_m_native_item",false)):
 			actions["enhance"]=Callable(self,"_tooltip_enhance").bind(reference)
-	if not uid.is_empty() and original_hud.has_method("dissolve_confirm_available") and original_hud.dissolve_confirm_available() and SOURCE_DISSOLVE.dissolve_quote(world,[uid]).get("ok",false):
+	var method: int=14 if _solvent_reference.is_empty() else _solvent_method
+	if not uid.is_empty() and original_hud.has_method("dissolve_confirm_available") and original_hud.dissolve_confirm_available() and SOURCE_DISSOLVE.dissolve_quote(world,[uid],method).get("ok",false):
 		actions["dissolve"]=Callable(self,"_tooltip_dissolve").bind(reference,uid)
 	var information: Dictionary = _source_info_record(physical_record)
 	var item_id: int=_item_class_id(information)
@@ -425,12 +445,19 @@ func _tooltip_set_lock(reference: String, locked: bool) -> Dictionary:
 
 func _tooltip_dissolve(reference: String, uid: String) -> Dictionary:
 	if not _owns_open_item_tooltip(reference): return {"ok":false}
+	return _open_dissolve_confirmation(uid)
+
+func _open_dissolve_confirmation(uid: String) -> Dictionary:
 	var world: Node = controller.get_parent()
-	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],func(result: Dictionary) -> void:
+	var finished := func(result: Dictionary) -> void:
 		if is_instance_valid(controller):
-			controller.show_message(str(result.get("detail",result.get("reason","용해")))))
-	if native.get("handled",false): close_item_info()
-	else: controller.show_message(str(native.get("reason","원본 용해 확인창을 열 수 없습니다.")))
+			controller.show_message(str(result.get("detail",result.get("reason","용해"))))
+	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],finished,_solvent_reference)
+	if native.get("handled",false):
+		close_item_info()
+		cancel_solvent_target()
+	else:
+		controller.show_message(str(native.get("reason","원본 용해 확인창을 열 수 없습니다.")))
 	return native
 
 func _tooltip_enhance(reference: String) -> Dictionary:
@@ -618,6 +645,7 @@ func open_detail() -> void:
 ## For a native open, establish the same host width and gesture state without
 ## building the discarded legacy slots. The failure path calls show_inventory.
 func prepare_native_inventory() -> void:
+	cancel_solvent_target()
 	gesture_dragged = false
 	inventory_panel.hide()
 	_reflow()
@@ -1327,6 +1355,9 @@ func _open_box_probability() -> void:
 
 func _activate_selected() -> void:
 	if selected_item.is_empty(): return
+	if not _solvent_reference.is_empty():
+		if item_action_kind(selected_item)=="용해":_open_dissolve_confirmation(_ref_instance_id(selected_item))
+		return
 	if _is_item_equipped(selected_item): controller.get_parent()._unequip_item_reference(selected_item)
 	else: item_activate_requested.emit(selected_item)
 func mount_window_header(window: Control) -> void:

@@ -7,7 +7,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "boot"))
-from build_startup_bake_reuse import build
+from build_startup_bake_reuse import ITEM_TEMPLATES, build
 from build_startup_bakes import BAKE_SCHEMA, INDEX, REQUIRED, SCHEMA
 
 
@@ -30,9 +30,9 @@ def bundle(root, entries):
     return archive
 
 
-def device_cache(root, key, suffix=b""):
+def device_cache(root, key, suffix=b"", *, names=REQUIRED):
     root.mkdir()
-    for name in REQUIRED:
+    for name in names:
         payload = name.encode() + (suffix if name == "native_item_templates" else b"")
         (root / (name + ".bin")).write_bytes(payload)
         (root / (name + ".json")).write_text(json.dumps({
@@ -80,6 +80,30 @@ class StartupBakeReuseTest(unittest.TestCase):
         path.write_bytes(b"x" * path.stat().st_size)
         with self.assertRaisesRegex(ValueError, "device cache bytes"):
             build(old, new, self.source, self.source, self.engine, device_caches=True)
+
+    def test_native_item_template_proof_checks_both_files_without_other_bakes(self):
+        old = self.old.parent / "old-item-templates"
+        new = self.old.parent / "new-item-templates"
+        device_cache(old, "a" * 64, names=ITEM_TEMPLATES)
+        device_cache(new, "b" * 64, names=ITEM_TEMPLATES)
+        with self.assertRaisesRegex(ValueError, "incomplete original startup"):
+            build(old, new, self.source, self.source, self.engine, device_caches=True)
+
+        def template_proof():
+            return build(old, new, self.source, self.source, self.engine,
+                         device_caches=True, native_item_templates_only=True)
+
+        self.assertEqual(set(template_proof()["files"]), ITEM_TEMPLATES)
+        payload = new / "native_item_templates.bin"
+        changed = b"x" * payload.stat().st_size
+        payload.write_bytes(changed)
+        with self.assertRaisesRegex(ValueError, "device cache bytes"):
+            template_proof()
+        pointer = new / "native_item_templates.json"
+        meta = json.loads(pointer.read_bytes())
+        meta["sha256"] = hashlib.sha256(changed).hexdigest()
+        pointer.write_text(json.dumps(meta))
+        self.assertFalse(template_proof()["files"])
 
     def test_archive_and_index_pins_are_required(self):
         pin_path = self.old / "startup_bake_pin.json"

@@ -32,10 +32,12 @@ REQUIRED = {
 }
 
 
-def collect(cache):
+def collect(cache, *, only=None):
     entries = {}
     for path in sorted(cache.glob("*.json")):
         name = path.stem
+        if only is not None and name not in only:
+            continue
         if name not in MODELS and not NAME.fullmatch(name):
             continue
         if path.is_symlink() or path.stat().st_size > 4096:
@@ -52,8 +54,9 @@ def collect(cache):
         if data.is_symlink() or not data.is_file() or data.stat().st_size != length:
             raise ValueError(f"incomplete bake: {name}")
         entries[name] = ({"key": key, "bytes": length, "sha256": digest}, data)
-    if not REQUIRED.issubset(entries):
-        raise ValueError(f"incomplete original startup: {', '.join(sorted(REQUIRED - entries.keys()))}")
+    required = REQUIRED if only is None else only
+    if not required.issubset(entries):
+        raise ValueError(f"incomplete original startup: {', '.join(sorted(required - entries.keys()))}")
     if len(entries) > MAX_FILES or sum(meta["bytes"] for meta, _ in entries.values()) > MAX_PAYLOAD:
         raise ValueError("startup bakes exceed the installer limits")
     return entries

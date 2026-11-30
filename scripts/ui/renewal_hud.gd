@@ -2908,15 +2908,16 @@ func _preview_card_reveal_grades() -> void:
 		return
 	_new_card_reveal_stage().present_showcase()
 
-## Reveal the committed skill identity. The inventory debit and grant stay with
-## the draw owner and never run again while a card is being opened.
+## Reveal the committed skill cards (already saved in the skill card deck).
+## The debit and grant stay with the draw owner and never run again while a
+## card is being opened.
 func present_skill_card_draw(results: Array, title: String = "스킬 카드 뽑기") -> void:
 	if is_card_reveal_busy(): return
 	var cards: Array[Dictionary] = []
 	var skill_cards: RefCounted = get_parent().skill_cards523
 	for result: Dictionary in results:
 		var spell: Dictionary = skill_cards.card(int(result.get("source_buff_card_id", 0)))
-		if spell.is_empty() or int(result.get("item_class_id",0)) <= 0: continue
+		if spell.is_empty(): continue
 		var card: Dictionary = result.duplicate()
 		card["name"] = skill_cards.card_name(int(spell.ID))
 		card["grade"] = skill_cards.grade_name(int(spell.GradeID))
@@ -2924,6 +2925,9 @@ func present_skill_card_draw(results: Array, title: String = "스킬 카드 뽑�
 		card["spell_class_id"] = int(spell.get("SpellClassID",0))
 		cards.append(card)
 	if cards.is_empty(): return
+	# The bag key of a pack carries identity markers ("· 원본#…", "· 상점#…"): the
+	# window title shows the plain name only.
+	title = RegEx.create_from_string(" · (원본|상점)#\\d+").sub(title, "", true).strip_edges()
 	if _present_original_gacha(cards,"스킬 카드",title,Callable()): return
 	_present_skill_draw_page(cards, 0)
 
@@ -4352,6 +4356,28 @@ func open_bless_refine523(entry_solvent_uid: String="") -> void:
 		return
 	_mount_bless_refine_panel(entry_solvent_uid)
 
+func open_selected_solvent(reference: String) -> Dictionary:
+	var result: Dictionary={"handled":true,"saved":false,"consumed":0}
+	var service=preload("res://scripts/refine523/bless_refine523_service.gd")
+	var exact: Dictionary=service.solvent_from_reference(get_parent(),reference)
+	if exact.is_empty():
+		result["reason"]="선택한 원본 용해제의 보유·잠금·기간을 다시 확인하세요"
+		return result
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.dissolve_confirm_available():
+		if not original_inventory_is_open():toggle_inventory()
+		if original_inventory_is_open():
+			original_main_ui_controller.close_inventory_search()
+			original_main_ui_controller.cancel_inventory_move()
+			lineage_inventory_ui.begin_solvent_target(reference,int(exact.spec.method))
+			result["silent"]=true
+			return result
+	if not requires_original_inventory_ui() and not str(exact.uid).is_empty() and int(exact.spec.method) in [24,34]:
+		_mount_bless_refine_panel(str(exact.uid))
+		result["silent"]=true
+		return result
+	result["reason"]="원본 용해제 대상 선택 화면을 열 수 없습니다 · 아이템 보존"
+	return result
+
 func _mount_bless_refine_panel(entry_solvent_uid: String="") -> void:
 	_open_window("bless_refine523","용해 · 질서의 연금","원본523 축복의 가루 용해 · 상급 축복의 가루 질서의 연금")
 	var scroll := ScrollContainer.new()
@@ -4543,6 +4569,7 @@ func original_inventory_activate_selected(reference: String) -> Dictionary:
 func _restore_current_inventory_view(reason: Dictionary) -> void:
 	# Diagnostics must not keep a retired native scene's textures/controls.
 	original_main_ui_status["inventory"]=_inventory_status_summary(reason)
+	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.cancel_solvent_target()
 	if active_section!="inventory":return
 	if requires_original_inventory_ui():
 		_close_workspace()
@@ -4558,6 +4585,7 @@ func _restore_current_inventory_view(reason: Dictionary) -> void:
 
 func _original_inventory_closed() -> void:
 	original_main_ui_status["inventory"]={"ok":true,"closed":true,"handled":false}
+	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.cancel_solvent_target()
 	if pointer_transfer!=null:pointer_transfer.cancel()
 	if active_section=="inventory" and workspace!=null and not workspace.visible:active_section=""
 

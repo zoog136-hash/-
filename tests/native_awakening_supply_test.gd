@@ -62,6 +62,6 @@ func run() -> void:
 	host.locks[scroll_name]=true
 	check(not runtime.source_scroll_supported(scroll_name),"global scroll lock disables source support")
 	host.locks.clear();host.inventory.erase(scroll_name)
-	check(not runtime.source_scroll_supported(scroll_name) and not runtime._use_source_relic_scroll("").ok,"orphaned physical proof without owned inventory cannot activate a scroll")
+	check(not runtime.source_scroll_supported(scroll_name) and not runtime._use_source_summon_scroll(365758,"").ok,"orphaned physical proof without owned inventory cannot activate a scroll")
 	host.queue_free();await process_frame
 	print("NATIVE_AWAKENING_SUPPLY ",JSON.stringify({"checks":checks,"errors":errors}));quit(0 if errors.is_empty() else 1)

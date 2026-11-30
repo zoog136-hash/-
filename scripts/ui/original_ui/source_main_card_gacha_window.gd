@@ -24,7 +24,16 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - Label_Title: the opened box's name.
 ## Left out (no TWILIGHT feature): the roulette, 재 구매 / 재사용 / 자동 사용 /
 ## 합성하러 가기, the bonus slot, the collection notice and 카드교체 바로가기.
-## Skill draws use the authored skill sets with the same paging and input.
+## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
+## SkillCard_Fusion_Card) with the same paging and input: dealt face down
+## (Img_SkillCard_Back), a tap plays the cell's Fx_Start_Active flip with the
+## client's skill grade light (UI/SkillCard/Fx_Active_<grade> at
+## Fx_Result_Start, 영웅 이상 also Fx_Skill_ActiveGreade_<grade> at Fx_Greade,
+## clip Fx_Active each), then the face (SkillCard_Slot_A: grade frame and the
+## spell's own icon) at the card's place and the name (Fx_Cardname). A card
+## new to the deck shows the cell's Nd_Info/Icon_New. Which light runs for
+## which grade and the NEW mark are TWILIGHT 근사 (the client code is not in
+## the data); the scenes and clips are the client's.
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
@@ -40,6 +49,11 @@ const DEAL={"Nd_CardSet_One":"CardSet_One","Nd_CardSet_Five":"CardSet_Five","Nd_
 	"Nd_SkillCardSet_One":"SkillCardSet_One","Nd_SkillCardSet_Five":"SkillCardSet_Five","Nd_SkillCardSet":"Skill_Fx_Start"}
 ## The card back clip of each category (Change_Fusion_Card animationList).
 const BACK={"변신":"Fx_Start_Change","마법인형":"Fx_Start_Doll","성물":"Fx_Start_HolyStuff"}
+## SkillCard_Fusion_Card's empty light ProjectNodes are filled per grade
+## (GradeID: [Fx_Greade member, Fx_Result_Start member]).
+const SKILL_LIGHT={1:["","UI/SkillCard/Fx_Active_Common.csb"],4:["UI/SkillCard/Fx_Skill_ActiveGreade_Legend.csb","UI/SkillCard/Fx_Active_Legend.csb"],
+	5:["UI/SkillCard/Fx_Skill_ActiveGreade_Epic.csb","UI/SkillCard/Fx_Active_Epic.csb"],32:["UI/SkillCard/Fx_Skill_ActiveGreade_Myth.csb","UI/SkillCard/Fx_Active_Myth.csb"]}
+const SKILL_LIGHT_CLIP="Fx_Active"
 ## The inner clip name the sets give their cells.
 const SET_CELL_CLIP="Fx_Start"
 const NAME_CLIP="Fx_Cardname"
@@ -144,8 +158,9 @@ func _spec() -> Dictionary:
 			var grade: String=str(card.get("grade",""))
 			var opened_card: bool=is_opened(start+index)
 			if category==SKILL_CATEGORY:
-				for child: String in ["Panel/Fx_Result_Loop_2","Fx_Result_Loop_1","Card_Roultte","Nd_Info","Fx_Glow/Fx_Greade","Fx_Glow/Fx_Result_Start"]:
+				for child: String in ["Panel/Fx_Result_Loop_2","Fx_Result_Loop_1","Card_Roultte","Fx_Glow/Fx_Greade","Fx_Glow/Fx_Result_Start","Nd_Info/Text","Nd_Info/Sp_Change"]:
 					spec[key+child]={"exclude":true}
+				spec[key+"Nd_Info"]={"visible":opened_card and bool(card.get("new",false))}
 			else:
 				GradeFx.cell_spec(self,spec,key,grade,not opened_card)
 			if category!=SKILL_CATEGORY and not opened_card:
@@ -176,7 +191,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			var skill_cell: Node2D=GradeFx.project(self,root,out,cell)
 			if skill_cell==null:return _fail("source_skill_gacha_cell_missing")
 			if is_opened(start+index):
-				if _show_skill_face(skill_cell,card,false):pictures+=1
+				if _show_skill_face(root,out,cell,card,false):pictures+=1
 			else:
 				skill_cell.seek_frame(60)
 				backs+=1
@@ -239,18 +254,53 @@ func _set_visible(root: Node2D, out: Dictionary, suffix: String, value: bool) ->
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	if node is CanvasItem:(node as CanvasItem).visible=value
 
-func _show_skill_face(cell: Node2D, card: Dictionary, animate: bool) -> bool:
-	if not is_instance_valid(cell) or cell.get_node_or_null("SkillCardResultFace")!=null:return false
-	var face: Dictionary=SkillCard.mount_result_face(self,cell,card)
-	if not animate or not cell.play(NAME_CLIP,false).get("ok",false):cell.seek_frame(155)
+## Mounts the face of the skill card at `cell` (SkillCard_Slot_A) in the cell's
+## Panel (the client's face layer, under Fx_Glow and Nd_Info) at the card's
+## center (where Card_Back lies). The cell's nested player sits at the set's
+## origin, its nodes carry the cell's place, so the center is read from them.
+func _show_skill_face(root: Node2D, out: Dictionary, cell: String, card: Dictionary, animate: bool) -> bool:
+	var host: Node2D=GradeFx.cell_node(self,root,out,cell+"/Panel")
+	var anchor: Node2D=GradeFx.cell_node(self,root,out,cell+"/Fx_Glow/Card_Back")
+	var nested: Node2D=GradeFx.project(self,root,out,cell)
+	if host==null or anchor==null or nested==null or host.get_node_or_null("SkillCardResultFace")!=null:return false
+	host.show()
+	var face: Dictionary=SkillCard.mount_result_face(self,host,card)
+	if face.get("face") is Node2D:(face.face as Node2D).global_position=anchor.global_position
+	if not animate or not nested.play(NAME_CLIP,false).get("ok",false):nested.seek_frame(155)
+	_set_bound_visible(root,out,cell+"/Nd_Info",bool(card.get("new",false)))
 	return face.get("picture",false)
 
-func _reveal_skill_cell(cell: Node2D, card: Dictionary) -> void:
-	if not is_instance_valid(cell):return
+## Visibility through the scene's own binding (a bound node is kept by it).
+func _set_bound_visible(root: Node2D, out: Dictionary, suffix: String, value: bool) -> void:
+	var located: Dictionary=_locate(root,out,suffix)
+	if not located.get("ok",false):return
+	if located.player.has_method("set_bound_visible") and located.player.set_bound_visible(int(located.offset),value).get("ok",false):return
+	var node: Variant=located.player.source_nodes.get(located.offset)
+	if node is CanvasItem:(node as CanvasItem).visible=value
+
+## The client's skill grade light at the cell's Fx_Glow: {lit, scenes}.
+func _light_skill_cell(root: Node2D, out: Dictionary, cell: String, grade_id: int) -> Dictionary:
+	var host: Node2D=GradeFx.cell_node(self,root,out,cell+"/Fx_Glow")
+	if host==null:return {"lit":false,"scenes":0}
+	var scenes: int=0
+	for member: String in SKILL_LIGHT.get(grade_id,[]):
+		if member.is_empty() or not _pack.manifest.get("scenes",{}).has(member):continue
+		var built: Dictionary=_scene_of(member,{},{})
+		if not built.get("ok",false):continue
+		built.scene.name="SkillCardGradeLight"
+		host.add_child(built.scene)
+		if built.scene.play(SKILL_LIGHT_CLIP,false).get("ok",false):scenes+=1
+	return {"lit":scenes>0,"scenes":scenes}
+
+func _reveal_skill_cell(cell: String, card: Dictionary) -> Dictionary:
+	var nested: Node2D=GradeFx.project(self,_scene,_out,cell)
+	if not is_instance_valid(nested):return {"lit":false}
 	var settings: Variant=world().get("presentation_settings")
 	var motion: bool=not (settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0))
-	if not SkillCard.reveal_intro(cell,_show_skill_face.bind(cell,card,true),motion):
-		_show_skill_face(cell,card,false)
+	var lit: Dictionary=_light_skill_cell(_scene,_out,cell,int(card.get("grade_id",0))) if motion else {"lit":false}
+	if not SkillCard.reveal_intro(nested,_show_skill_face.bind(_scene,_out,cell,card,true),motion):
+		_show_skill_face(_scene,_out,cell,card,false)
+	return lit
 
 ## --- Actions --------------------------------------------------------------------
 
@@ -265,7 +315,7 @@ func open_card(index: int) -> Dictionary:
 	if is_open():
 		var cell: String="%s/Card_%02d" % [str(_card_set()[0]),index-page*PER_PAGE]
 		var card: Dictionary = results[index]
-		if category==SKILL_CATEGORY:_reveal_skill_cell(GradeFx.project(self,_scene,_out,cell),card)
+		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(cell,card)
 		else:
 			var settled: Callable = _reveal.bind(_scene, _out, cell, card)
 			if _play_card_effect(reveal_effect, _scene, _out, cell + "/Panel", card, settled):

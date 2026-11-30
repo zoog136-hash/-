@@ -660,7 +660,7 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	var error: String = validate(next)
 	if not error.is_empty(): _busy = false; return fail(error)
 	for key: String in extra:
-		if key not in ["card_draw_fusion","consumable_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
+		if key not in ["card_draw_fusion","consumable_state","original_skill_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
 	var overrides: Dictionary={SAVE_KEY:next,"inventory":inventory,"gold":gold,"item_instances":instances,"next_item_instance_id":next_instance}
 	overrides.merge(extra,false)
 	var result: Error = world._save_game(true, overrides)
@@ -767,6 +767,8 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			granted.instances = drawn.item_instances
 			next["ticket_redemption"] = drawn.ticket_state
 			extra["card_draw_fusion"] = drawn.card_state
+			# Drawn skill cards are staged in the live deck: this save keeps them.
+			if drawn.has("skill_stage") and drawn.skill_stage.has("original_skill_state"): extra["original_skill_state"] = drawn.skill_stage.original_skill_state
 		if granted.ok:
 			var received: Array = []
 			for physical_id: String in granted.instances:
@@ -782,8 +784,12 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			delivered = true
 		elif delivery == Delivery.BAG or not plan.is_empty():
 			_busy = false
+			if drawn.has("skill_stage"): world.skill_cards523.rollback_cards(drawn.skill_stage)
 			return fail(str(granted.get("reason", "가방에 넣을 수 없습니다")).replace(" · 보관함 주문은 유지됩니다", "").replace(" · 보관함 주문 유지", "") + " · 구매하지 않았습니다")
 	var result: Dictionary = _commit(next, inventory, gold, instances, next_instance, extra)
+	if drawn.has("skill_stage"):
+		if result.ok: world.skill_cards523.finish_cards(drawn.skill_stage)
+		else: world.skill_cards523.rollback_cards(drawn.skill_stage)
 	if result.ok:
 		result.merge({"order_id":order_id,"name":prepared.name,"quantity":quantity,"delivered":delivered,
 			"reason":"구매 완료 · 가방에 넣었습니다" if delivered else "구매 완료 · 보관함에서 수령하세요"})
@@ -841,6 +847,16 @@ static func exchange_rate(currency_id: int) -> int:
 func siege_running() -> bool:
 	return false
 
+## User decision 2026-11-30 (user list D): a 혈맹 상인 sells to every
+## character, with or without a clan. Its rows' original clan columns
+## (ClanLevelMin, LimitMinClanLevel, DaysAfterClanJoin, LimitDaysAfterClanJoin,
+## LimitClanMemberRank = 혈맹 레벨·가입 일수·군주) are not read; the currency,
+## the price and the item's own class / level limits stay original. The
+## merchant is known by its original NPC name (기란 혈맹 상인 린, merchant 91).
+## TWILIGHT 근사.
+static func clan_conditions_waived(label: String) -> bool:
+	return label.contains("혈맹 상인")
+
 func npc_label(merchant_id: int) -> String:
 	if npc_definitions.loaded_sha256.is_empty():return ""
 	return str(npc_definitions.rule_for(merchant_id).get("label",""))
@@ -867,8 +883,9 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	# TWILIGHT 근사: LimitBuffCardID = that card owned (card_requirement523).
 	var card_rule = preload("res://scripts/cards/card_requirement523.gd")
 	if int(row.get("LimitBuffCardID",0))!=0 and not card_rule.satisfied(world,int(row.LimitBuffCardID)):return fail("원본 조건: %s 카드 보유 필요" % card_rule.label(int(row.LimitBuffCardID)))
-	# Clan columns read against the local clan (scripts/clan523/clan523.gd).
-	if int(row.get("ClanLevelMin",0))!=0 or int(row.get("LimitMinClanLevel",0))!=0 or int(row.get("DaysAfterClanJoin",0))!=0 or int(row.get("LimitDaysAfterClanJoin",0))!=0 or row.get("LimitClanMemberRank",false):
+	# Clan columns read against the local clan (scripts/clan523/clan523.gd),
+	# except on a 혈맹 상인's rows (user decision 2026-11-30, see below).
+	if not clan_conditions_waived(npc_label(int(row.get("MerchantsID",0)))) and (int(row.get("ClanLevelMin",0))!=0 or int(row.get("LimitMinClanLevel",0))!=0 or int(row.get("DaysAfterClanJoin",0))!=0 or int(row.get("LimitDaysAfterClanJoin",0))!=0 or row.get("LimitClanMemberRank",false)):
 		var clan: Variant=world.get("clan523")
 		if clan==null:return fail("NPC의 혈맹 조건 미해석")
 		var gate: Dictionary=clan.merchant_gate(row)
