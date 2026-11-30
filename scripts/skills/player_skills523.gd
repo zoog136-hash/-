@@ -174,8 +174,26 @@ func source_direct_passive(id: String, job: String) -> Dictionary:
 	return {"stats":stats,"minimum_level":minimum,"buff_id":int(buff.row.ID),"rows":rows,"ignored_pvp":ignored}
 
 ## Load-time projection on the shared catalog record (as prepare_estimate does).
+## TWILIGHT 근사 (user list 2026-12-01): existing skills with no compiled
+## binding whose original passive the 혈맹 상인 book teaches (patch523_skill_book
+## .NAMED_LOCAL). The original SpellClass/BuffBonus rows give the values
+## through the same source_approx523 reading (세팅 업 = 원본 셋팅 업 17694:
+## 레벨별 Max HP, 무게 보너스).
+const NAMED_SOURCE_PASSIVES: Dictionary = {"lm_bb72bb1d8a2a8d4d":17694}
+func _prepare_named_passive(record: Dictionary, spell_id: int) -> void:
+	var built: Dictionary = _source_profile(spell_id).get("profile", {})
+	if built.is_empty(): return
+	var approx := source_approx_passive("", str(record.get("class", "")), built)
+	if approx.has("reason"):
+		record["source_direct523_hold"] = ["근사 규칙: " + str(approx.reason)]
+		return
+	_open_approx_passive(record, approx)
+
 func prepare_source_direct(record: Dictionary) -> void:
 	var id := str(record.get("id", ""))
+	if NAMED_SOURCE_PASSIVES.has(id) and not profiles.has(id):
+		_prepare_named_passive(record, int(NAMED_SOURCE_PASSIVES[id]))
+		return
 	if not id.begins_with("lmref_") or not profiles.has(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
 	var row: Dictionary = profiles[id].row
 	record["source523_cast_delay_ms"] = int(row.CastDelay)
