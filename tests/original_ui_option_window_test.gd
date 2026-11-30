@@ -16,6 +16,30 @@ var failures: Array[String]=[]
 class FakePack extends RefCounted:
 	var manifest: Dictionary={"scenes":{}}
 
+class CouponFieldPack extends FakePack:
+	var manifest_sha256: String = ""
+
+	func _init() -> void:
+		manifest.scenes[WINDOW.ROOT] = {}
+
+	func scene(_member: String) -> Dictionary:
+		var field := _node(5, "TextField", "TextField", [])
+		field.options.merge({"fontResource": {}, "fontSize": 16, "placeHolder": ""})
+		var coupon := _node(4, "Coupon", "Node", [field])
+		var right := _node(3, "RightContents", "Node", [coupon])
+		var info := _node(2, "Option_Tab_Info", "Node", [right])
+		return {"nodeTree": _node(1, "Option_All", "Node", [info])}
+
+	func font(_reference: Dictionary) -> FontFile:
+		return ThemeDB.fallback_font as FontFile
+
+	static func _node(offset: int, name: String, kind: String, children: Array) -> Dictionary:
+		var widget := {"name": name, "actionTag": 0, "rotationSkew": [0, 0], "zOrder": 0,
+			"visible": true, "alpha": 255, "position": [0, 0], "scale": [1, 1], "anchorPoint": [0, 0],
+			"color": [255, 255, 255, 255], "size": [200, 28], "flipX": false, "flipY": false,
+			"ignoreSize": false, "touchEnabled": kind == "TextField"}
+		return {"_offset": offset, "classname": kind, "children": children, "options": {"widgetOptions": widget}}
+
 class FakeWorld extends Node:
 	var character_name: String="시험기사"
 	var job_class: String="기사"
@@ -84,12 +108,29 @@ func _run() -> void:
 	window._potion_percent_pressed()
 	check(int(host.world.consumable.get("hp_percent",0))==80,"the ratio step is stored through the same signal")
 	host.world.queue_free()
+	await _coupon_field_mount()
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	print("ORIGINAL_UI_OPTION_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
+
+## Keep the live-mount regression active in Core without the private UI pack.
+func _coupon_field_mount() -> void:
+	var host := _host()
+	var parent := Node2D.new()
+	root.add_child(parent)
+	var window = WINDOW.new()
+	window.configure(CouponFieldPack.new(), host.hud)
+	var opened: Dictionary = window.open(parent, "info")
+	var editor: LineEdit = window._coupon_editor
+	check(opened.get("ok", false) and is_instance_valid(editor) and editor.is_visible_in_tree(),
+		"the info window attaches a visible coupon editor after its scene enters the tree: " + str(opened))
+	parent.queue_free()
+	host.world.queue_free()
+	await process_frame
+	check(not is_instance_valid(editor), "destroying the settings host frees the mounted editor")
 
 ## True when the open window bound an original node whose key ends with `suffix`.
 static func _has_key(window: Object, suffix: String) -> bool:

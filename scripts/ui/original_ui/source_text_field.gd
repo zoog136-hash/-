@@ -32,7 +32,9 @@ func configure(font: FontFile, options: Dictionary, extent: Vector2, editor: Lin
 	_extent = extent
 	return {"ok":true,"editor_moved":false}
 
-func attach_editor() -> Dictionary:
+## An owner sharing the scene's host can explicitly release the editor on
+## window changes and let it be freed with that host during teardown.
+func attach_editor(restore_on_exit: bool = true) -> Dictionary:
 	if _attached: return {"ok":true,"attached":true}
 	if not is_inside_tree() or not is_instance_valid(_editor) or _editor.get_parent() == null: return _fail("source_text_field_live_mount_and_owner_parent_required")
 	var prepared: Dictionary = configure(_font,_options,_extent,_editor)
@@ -81,7 +83,7 @@ func attach_editor() -> Dictionary:
 	_editor.focus_mode = Control.FOCUS_ALL
 	_editor.editable = true
 	if not _editor.text_changed.is_connected(_text_changed): _editor.text_changed.connect(_text_changed)
-	if not tree_exiting.is_connected(release_editor): tree_exiting.connect(release_editor)
+	if restore_on_exit and not tree_exiting.is_connected(release_editor): tree_exiting.connect(release_editor)
 	return {"ok":true,"attached":true,"editor":_editor,"extent":_extent,"owner_signals_preserved":true}
 
 func release_editor() -> void:
