@@ -231,6 +231,46 @@ static func _record_template(value: Dictionary) -> Dictionary:
 	if value.get("source_m_native_item") != true or not _whole(value.get("source_item_class_id")): return {}
 	return NATIVE_FIELDS._template(str(int(value.source_item_class_id)))
 
+## Per physical ID: [template, the record's HEAVY values (or ABSENT), the keys
+## slim_record() dropped]. Every save shortened every bag record again by
+## deep-comparing each HEAVY field with its template (~60 us a record, ~19 ms
+## a save on PC for 300 items). HEAVY fields are template projections that
+## are replaced, never edited in place, so while each is the same value
+## (is_same) and the template is the same object the decision is the same.
+static var _slim_memo: Dictionary = {}
+const ABSENT := &"__twilight_heavy_absent__"
+
+static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
+	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
+	var template: Dictionary = _record_template(value)
+	if template.is_empty(): return value
+	seen[uid] = true
+	var hit: Variant = _slim_memo.get(uid)
+	var dropped: Array = []
+	var fresh: bool = true
+	if hit is Array and is_same(hit[0], template):
+		var heavy: Array = hit[1]
+		fresh = false
+		for index: int in NATIVE_FIELDS.HEAVY.size():
+			var key: String = NATIVE_FIELDS.HEAVY[index]
+			if not is_same(value.get(key, ABSENT), heavy[index]): fresh = true; break
+		if not fresh: dropped = hit[2]
+	if fresh:
+		var kept: bool = false
+		for key: String in NATIVE_FIELDS.HEAVY:
+			if not template.has(key): continue
+			if not value.has(key): kept = true; break # would come back on load: keep as is
+			if value[key] == template[key]: dropped.append(key)
+		if kept: dropped = []
+		var heavy: Array = []
+		for key: String in NATIVE_FIELDS.HEAVY: heavy.append(value.get(key, ABSENT))
+		_slim_memo[uid] = [template, heavy, dropped]
+	if dropped.is_empty(): return value
+	var result: Dictionary = value.duplicate(false)
+	for key: String in dropped: result.erase(key)
+	result[SAVED_TEMPLATE] = true
+	return result
+
 ## The on-disk form of one item record.
 static func slim_record(value: Dictionary) -> Dictionary:
 	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
@@ -267,14 +307,16 @@ static func _map_records(entry_value: Dictionary, map: Callable) -> Dictionary:
 	var result: Dictionary = entry_value.duplicate(false); result.record = mapped
 	return result
 
-static func _records_in(data: Dictionary, map: Callable) -> Dictionary:
+static func _records_in(data: Dictionary, map: Callable, memo: bool = false) -> Dictionary:
 	var result: Dictionary = data
+	var seen: Dictionary = {}
 	var each: Callable = func(values: Variant) -> Variant:
 		if not values is Dictionary: return values
 		var out: Dictionary = values
 		for uid: Variant in values:
 			if not values[uid] is Dictionary: continue
-			var mapped: Dictionary = _map_records(values[uid], map)
+			var by_id: Callable = (func(record: Dictionary) -> Dictionary: return _slim_for(str(uid), record, seen)) if memo else map
+			var mapped: Dictionary = _map_records(values[uid], by_id)
 			if is_same(mapped, values[uid]): continue
 			if is_same(out, values): out = values.duplicate(false)
 			out[uid] = mapped
@@ -307,11 +349,14 @@ static func _records_in(data: Dictionary, map: Callable) -> Dictionary:
 				if is_same(result, data): result = data.duplicate(false)
 				result.ground_drops = floor
 			floor[index] = next
+	if memo:
+		for uid: Variant in _slim_memo.keys():
+			if not seen.has(uid): _slim_memo.erase(uid)
 	return result
 
 ## What a world save writes: trimmed history and template-shortened records.
 static func for_file(data: Dictionary) -> Dictionary:
-	return _records_in(payload(data), slim_record)
+	return _records_in(payload(data), slim_record, true)
 
 static func _expand_in_place(data: Dictionary) -> void:
 	var expanded: Dictionary = _records_in(data, expand_record)
