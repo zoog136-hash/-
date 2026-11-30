@@ -125,10 +125,14 @@ func configure(controller: Node, value: PlayableField) -> void:
 ## is being entered (configure runs under the map change), each kind that the
 ## active regions will spawn takes that same projection once now. Only the
 ## kind's admission is done: no actor, slot, RNG draw or spawn timer changes.
-func _preadmit_active_kinds() -> void:
+## What the last map entry admitted ahead (diagnostics and tests).
+var last_preadmit: Dictionary = {}
+
+func _preadmit_active_kinds() -> Dictionary:
+	var stats: Dictionary = {"kinds":0,"no_record":0,"refused":0,"unported":0,"no_npc":0,"projected":0}
 	var service: Variant = world.get("patch523_npc_spells") if world != null else null
 	var catalog: Variant = service.get("catalog") if service != null else null
-	if catalog == null or not catalog.has_method("project_actor_record"): return
+	if catalog == null or not catalog.has_method("project_actor_record"): return stats
 	var started: int = FRAME_HITCH.now()
 	var map_id: String = str(field.data.map_id)
 	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
@@ -140,17 +144,21 @@ func _preadmit_active_kinds() -> void:
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
+			stats.kinds += 1
 			var base: Dictionary = records.get(str(name_value), {})
-			if base.is_empty(): continue
+			if base.is_empty(): stats.no_record += 1; continue
 			var resolved: Dictionary = _patch523_resolved_admission(base)
-			if not resolved.get("ok", false): continue
+			if not resolved.get("ok", false): stats.refused += 1; continue
 			var record: Dictionary = SOURCE_M_PORT.apply(resolved.record, map_id)
-			if record.is_empty(): continue
+			if record.is_empty(): stats.unported += 1; continue
 			var bound: Dictionary = bindings.apply(record, host_map)
 			var npc_id: int = int(bound.get("source_m_npc_id", -1))
-			if npc_id < 0: continue
+			if npc_id < 0: stats.no_npc += 1; continue
 			catalog.project_actor_record(base508.npc_record(npc_id, bound))
+			stats.projected += 1
 	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
+	last_preadmit = stats
+	return stats
 
 func _source_visible(point:Vector2) -> bool:
 	var camera:Camera2D=world.player.camera
