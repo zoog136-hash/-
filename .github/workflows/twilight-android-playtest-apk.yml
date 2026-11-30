@@ -190,8 +190,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout 3600 /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-pack "AndroidUpdatePack" build/twilight-update.pck > /tmp/export-update-pack.txt 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 /tmp/export-update-pack.txt; exit 1; }
-          if grep -F "SOURCE84_RAW_EXPORT files=" /tmp/export-update-pack.txt; then echo "::error::raw map bytes leaked into the update pack"; exit 1; fi
+          engine=/tmp/Godot_v4.7.2-stable_linux.x86_64
+          export_log=/tmp/export-update-pack.txt
+          ticket=tools/android/startup_ota_ticket.json
+          export_update=("$engine" --headless --path . --export-pack AndroidUpdatePack build/twilight-update.pck)
+          if [[ -f "$ticket" ]]; then
+            export_update=(python3 tools/android/startup_ota.py export --godot "$engine" --output build/twilight-update.pck --status build/startup-ota-status.json)
+          fi
+          timeout 3600 "${export_update[@]}" > "$export_log" 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
+          if [[ -f "$ticket" ]]; then cat build/startup-ota-status.json; fi
+          if grep -F "SOURCE84_RAW_EXPORT files=" "$export_log"; then echo "::error::raw map bytes leaked into the update pack"; exit 1; fi
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest"
           apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/playtest-latest"
           if [ "$(stat -c %s build/TWILIGHT_ANDROID_PLAYTEST.apk)" -lt 2000000000 ]; then

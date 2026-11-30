@@ -3,10 +3,12 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import startup_ota as ota
+from build_startup_bakes import BAKE_SCHEMA
 
 
 def write_pack(path, members):
@@ -113,6 +115,47 @@ class StartupOtaTest(unittest.TestCase):
         feed.write_bytes(ota.encode(record))
         with self.assertRaisesRegex(ValueError, "build identity"):
             ota.official_identity(feed, pck)
+
+    def test_prepare_and_export_ticket_with_only_native_item_templates(self):
+        scene = ".godot/exported/133200997/export-" + "1" * 32 + "-Main.scn"
+        uid_cache = ".godot/uid_cache.bin"
+        self.runtime.update({scene: b"first scene", uid_cache: b"first uid"})
+        write_pack(self.plain, self.runtime)
+        pck = self.root / "official.pck"
+        write_pack(pck, {**self.runtime, ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **self.previous})})
+        feed = self.root / "update.json"
+        feed.write_bytes(ota.encode({"schema": "twilight-update-feed-v1", **self.previous,
+                                     "sha256": ota.sha256(pck), "size": pck.stat().st_size}))
+        caches = [self.root / "old-cache", self.root / "new-cache"]
+        template = b"same native templates"
+        for cache, key in zip(caches, ("f" * 64, "1" * 64)):
+            cache.mkdir()
+            (cache / "native_item_templates.bin").write_bytes(template)
+            (cache / "native_item_templates.json").write_bytes(ota.encode({
+                "schema": BAKE_SCHEMA, "key": key, "bytes": len(template), "sha256": ota.digest(template),
+            }))
+        status = ota.make_ticket(SimpleNamespace(
+            previous_feed=feed, previous_pack=pck, candidate_pack=self.plain,
+            previous_cache=caches[0], candidate_cache=caches[1], previous_source=self.proof["source"],
+            candidate_source=self.proof["source"], engine=self.proof["engine"], output=self.ticket_path,
+            native_item_templates_only=True,
+        ))
+        self.assertEqual(status["entries"], 1)
+        self.runtime.update({scene: b"other scene", uid_cache: b"other uid"})
+        different_import = self.root / "other-import.pck"
+        write_pack(different_import, self.runtime)
+        self.assertNotEqual(ota.runtime_identity(ota.read_pack(different_import)),
+                            ota.runtime_identity(ota.read_pack(self.plain)))
+        self.assertEqual(self.export()["status"], "included")
+        proof = json.loads(ota.read_pack(self.final).metadata[ota.PROOF])
+        self.assertEqual(set(proof["files"]), {"native_item_templates"})
+        self.assertEqual(proof["files"]["native_item_templates"]["sha256"], ota.digest(template))
+        self.assertEqual(self.export(modify_selected=True)["status"], "rejected")
+        self.runtime["data/original.json"] = b"[]"
+        self.assertIn("candidate PCK contents differ", self.export()["reason"])
+        self.runtime["data/original.json"] = b"{}"
+        self.runtime[scene] = b"different length"
+        self.assertIn("candidate PCK contents differ", self.export()["reason"])
 
     def test_changed_runtime_member_or_compat_key_invalidates_ticket(self):
         for name, value in (
