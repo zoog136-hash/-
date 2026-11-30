@@ -217,6 +217,7 @@ CHECKS = [
     ('retired_enhancement_items_main_test', []),
     ('audited_item_disposition_main_test', []),
     ('audited_held_item_uses_main_test', []),
+    ('native_secondary_summon_scroll_main_test', []),
     ('audited_remaining_items_main_test', []),
     ('weapon_enchant_scroll523_main_test', []),
     ('counter_magic_scroll523_main_test', []),
@@ -853,6 +854,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 ISOLATED_CHECKS = frozenset({
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
+    'native_secondary_summon_scroll_main_test',
     'audited_remaining_items_main_test',
     'weapon_enchant_scroll523_main_test',
     'counter_magic_scroll523_main_test',
@@ -1198,6 +1200,7 @@ def main():
                       'retired_enhancement_items_main_test':'RETIRED_ITEMS_MAIN_RESULT',
                       'audited_item_disposition_main_test':'AUDITED_ITEM_DISPOSITION_RESULT',
                       'audited_held_item_uses_main_test':'AUDITED_HELD_USES_RESULT',
+                      'native_secondary_summon_scroll_main_test':'NATIVE_SECONDARY_SUMMON_RESULT',
                       'audited_remaining_items_main_test':'AUDITED_REMAINING_ITEMS_RESULT',
                       'weapon_enchant_scroll523_main_test':'WEAPON_ENCHANT_SCROLL523_RESULT',
                       'counter_magic_scroll523_main_test':'COUNTER_MAGIC_SCROLL523_RESULT',

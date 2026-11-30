@@ -2,11 +2,15 @@ extends RefCounted
 ## Extra summon slot, never another awakening purchase/level or a main-slot sum.
 const INPUT=preload("res://scripts/cards/current523_option_combat_input.gd")
 const Slots=preload("res://scripts/cards/option_slot_definitions.gd")
+const Scroll=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const FIELD: String="native_subslot_identity"
 const MAP={"HPPlus":"hpFlat","HPPlusPercent":"hpPct","Strength":"strFlat","Dexterity":"dexFlat","Intelligence":"intFlat","CarryPlus":"weightBonus","ArmorClass":"def","ArmorClassBonus":"def","AttackSpeedBonus":"attackSpeed","MoveSpeedBonus":"moveSpeedPct","PierceDamageReduction":"damage_reduction_ignore","MeleeHit":"meleeHit","RangeHit":"rangedHit","MagicHit":"magicHit","SpellPower":"sp","Constitution":"conFlat","MPPlus":"mpFlat","DamageReduction":"damageReduction","MagicResist":"mr","MeleeEvasion":"dg","RangeEvasion":"er","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeCritical":"meleeCrit","RangeCritical":"rangedCrit","HPPotionIncreaseStatic":"potionHealFlat","HPPotionIncreasePercent":"potionHealPct","PVEDamageReduction":"pve_damage_reduction","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage"}
 static func validate(value: Dictionary) -> String:
 	var unlock_error: String=preload("res://scripts/cards/native_doll_unlock_item.gd").validate(value)
 	if not unlock_error.is_empty():return unlock_error
+	var timer_key: String=Scroll.TIMERS[Scroll.DOLL]
+	if value.has(timer_key) and not Scroll.valid_timer(value[timer_key],Scroll.DOLL,value.get(FIELD,"")):
+		return "추가 인형 소환 시간 저장 형식 오류"
 	if not value.has(FIELD):return ""
 	var id: Variant=value[FIELD]
 	if not id is String:return "추가 인형 저장 ID 형식 오류"

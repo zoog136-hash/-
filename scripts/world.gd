@@ -183,6 +183,7 @@ var titles = TITLE523.new()
 var title_badge: Label
 const CARD_DRAW_FUSION = preload("res://scripts/card_draw_fusion.gd")
 const OPTION_AWAKENING = preload("res://scripts/cards/option_awakening_runtime.gd")
+const SECONDARY_SUMMON_SCROLL = preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const OPTION_AWAKENING_AURA = preload("res://scripts/animation/option_awakening_aura.gd")
 var option_awakening = OPTION_AWAKENING.new()
 const SKILL_AWAKENING=preload("res://scripts/cards/skill_awakening_runtime.gd")
@@ -1044,7 +1045,7 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
-	option_awakening.refresh_timed_relic()
+	option_awakening.refresh_summon_timers()
 	inventory_automation.maintenance.tick()
 	var hitch_0: int = FRAME_HITCH.now()
 	monsterbook523_runtime.tick()
@@ -10002,11 +10003,10 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 	var selected: Dictionary = _parse_enhancement_target(_quickslot_item_reference(entry))
 	if _item_locked(item) or _item_locked(item,selected.id):return false
 	var record: Dictionary = _quickslot_item_record(selected)
-	if _quickslot_relic_scroll(item,selected,record):return true
+	var item_id: int = int(record.get("source_item_class_id", 0))
+	if SECONDARY_SUMMON_SCROLL.TIMERS.has(item_id):
+		return option_awakening.source_scroll_supported(item,item_id,str(selected.id))
 	return not _quickslot_selected_auto_item(selected,record).is_empty()
-
-func _quickslot_relic_scroll(item_name: String, selected: Dictionary, record: Dictionary) -> bool:
-	return (str(selected.id).is_empty() or int(record.get("source_item_class_id",0))==365758) and option_awakening.source_scroll_supported(item_name)
 
 func _eva_potion_item_id(record: Dictionary) -> int:
 	var id: int = int(record.get("source_item_class_id", 0))
@@ -10165,12 +10165,12 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var selected: Dictionary = _parse_enhancement_target(selected_reference)
 		if not str(selected.id).is_empty() and (_item_locked(item,selected.id) or QUICK_ITEM_BINDING.count(selected,inventory,item_instances)<=0):continue
 		var record: Dictionary = ITEM_CATALOG_LOOKUP.find_one(sources,item_instances,item) if str(selected.id).is_empty() else _quickslot_item_record(selected)
-		if _quickslot_relic_scroll(item,selected,record):
-			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item):
-				seen[item] = true
-				candidates.append({"item":item,"reference":selected_reference,"priority":2,"source_relic_scroll":true})
-			continue
 		var source_id: int = int(record.get("source_item_class_id", 0))
+		if SECONDARY_SUMMON_SCROLL.TIMERS.has(source_id):
+			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
+				seen[item] = true
+				candidates.append({"item":item,"reference":selected_reference,"priority":2,"secondary_summon_scroll":true})
+			continue
 		var eva_potion: int = _eva_potion_item_id(record)
 		if EVA_AUTO_POTION.registration_bit(eva_potion) != 0:
 			# These verified HP items need no original rule lookup on healthy,
@@ -10221,7 +10221,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			else: _activate_inventory_input(reference)
 			# The native owner publishes a new buff snapshot only after a successful save.
 			var reused: bool = candidate.get("reusable_buff",false) and not is_same(previous_buffs, active_item_buffs)
-			if reused or int(inventory.get(item, 0)) < before or (candidate.get("source_relic_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
+			if reused or int(inventory.get(item, 0)) < before or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				return bool(candidate.get("timed_buff", false))
 	return false
 

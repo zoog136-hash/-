@@ -18,7 +18,8 @@ const SHARED := ["warehouse","card_draw_fusion","equipment_collections","card_co
 ## Existing gameplay roots cannot be reclassified as unknown shared data.
 const PRIVATE_ROOTS := ["death_recovery523","map_id","map_layout_revision","position","level","experience","exp_need","experience_progression_version","hp","max_hp","mp","max_mp","hp_recovery_elapsed","mp_recovery_elapsed","source_item_regen_elapsed","attack","defense","str","dex","con","int","wis","cha","stat_points",BONUS_STAT_CAP.SAVE_KEY,"gold","inventory","ground_drops","crafting_log","monster_world","original_monster_world","original_position","class_index","job_class","quickslots","ui_preferences","self_mode_enabled","active_skill_buffs","skill_cooldowns","skill_global_cooldown","original_skill_state","original_combat_state","active_item_buffs","item_use_cooldowns","ainhasad_state","equipped_catalog","equipped_items","enhancement_levels","item_instances","native_png_plan_sha256","native_png_review_sha256","oman_png_index_sha256","source_visual_context","character_source_cursor","character_name","source_map84_layouts","source_map84_doors","source_map_migrations","source_item_catalog","source_item_catalog_history","quest_state","monsterbook523","tj_coupons523","protection523","totem_state","growth96","half_elixir523","domination_stone523","routine523","emblem523","inventory_automation","patch523_crafting_usage","patch523_transaction_rng","spell_group_conversion","combination523","title523","equipment523_set_effects","equipped_ammo","ammo_unequipped","weapon_mastery523","expedition523_local","source_shop","source_dungeon_play","source_dungeon523","unconfirmed523"]
 const LEGACY_PRIVATE_OPTION := ["native_subslot_identity","native_relic_subslot_identity","native_doll_unlock","native_relic_unlock"]
-const PRIVATE_OPTION := ["native_subslot_identity","native_relic_subslot_identity","native_doll_unlock","native_relic_unlock","native_relic_summon_time"]
+const PRIVATE_OPTION := ["native_subslot_identity","native_relic_subslot_identity","native_doll_unlock","native_relic_unlock","native_relic_summon_time","native_doll_summon_time"]
+const SUMMON_SCROLL=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 ## Proofs follow warehouse items. Sharing these journals does not share the
 ## resulting learned skill, permanent stat, quest, cooldown or active buff.
 const SHARED_PROOFS := ["source_native_stack_uses","source_native_stack_partitions","source_native_stack_merges"]
@@ -318,6 +319,10 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 			if not legacy and record.state.card_option_awakening.has("native_relic_summon_time"):
 				var timer_error: String=_timer_problem(record.state.card_option_awakening.native_relic_summon_time,str(record.state.card_option_awakening.get("native_relic_subslot_identity","")))
 				if not timer_error.is_empty(): return timer_error
+			if not legacy and record.state.card_option_awakening.has("native_doll_summon_time"):
+				var options: Dictionary=record.state.card_option_awakening
+				if not SUMMON_SCROLL.valid_timer(options.native_doll_summon_time,SUMMON_SCROLL.DOLL,options.get("native_subslot_identity","")):
+					return "추가 인형 소환 시간과 캐릭터 선택 식별자가 일치하지 않습니다."
 		if record.state.get("job_class",JOBS[int(record.class_id)])!=JOBS[int(record.class_id)]: return "캐릭터 직업 식별자 불일치"
 		if record.id==account.selected: selected=record
 		var items: Variant = record.state.get("item_instances",{})
