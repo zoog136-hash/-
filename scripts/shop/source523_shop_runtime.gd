@@ -660,7 +660,7 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	var error: String = validate(next)
 	if not error.is_empty(): _busy = false; return fail(error)
 	for key: String in extra:
-		if key not in ["card_draw_fusion","consumable_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
+		if key not in ["card_draw_fusion","consumable_state","original_skill_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
 	var overrides: Dictionary={SAVE_KEY:next,"inventory":inventory,"gold":gold,"item_instances":instances,"next_item_instance_id":next_instance}
 	overrides.merge(extra,false)
 	var result: Error = world._save_game(true, overrides)
@@ -767,6 +767,8 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			granted.instances = drawn.item_instances
 			next["ticket_redemption"] = drawn.ticket_state
 			extra["card_draw_fusion"] = drawn.card_state
+			# Drawn skill cards are staged in the live deck: this save keeps them.
+			if drawn.has("skill_stage") and drawn.skill_stage.has("original_skill_state"): extra["original_skill_state"] = drawn.skill_stage.original_skill_state
 		if granted.ok:
 			var received: Array = []
 			for physical_id: String in granted.instances:
@@ -782,8 +784,12 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			delivered = true
 		elif delivery == Delivery.BAG or not plan.is_empty():
 			_busy = false
+			if drawn.has("skill_stage"): world.skill_cards523.rollback_cards(drawn.skill_stage)
 			return fail(str(granted.get("reason", "가방에 넣을 수 없습니다")).replace(" · 보관함 주문은 유지됩니다", "").replace(" · 보관함 주문 유지", "") + " · 구매하지 않았습니다")
 	var result: Dictionary = _commit(next, inventory, gold, instances, next_instance, extra)
+	if drawn.has("skill_stage"):
+		if result.ok: world.skill_cards523.finish_cards(drawn.skill_stage)
+		else: world.skill_cards523.rollback_cards(drawn.skill_stage)
 	if result.ok:
 		result.merge({"order_id":order_id,"name":prepared.name,"quantity":quantity,"delivered":delivered,
 			"reason":"구매 완료 · 가방에 넣었습니다" if delivered else "구매 완료 · 보관함에서 수령하세요"})
