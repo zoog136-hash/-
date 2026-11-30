@@ -565,28 +565,32 @@ func learn_and_cast(job: String, book_name: String, skill_id: String, sample: Di
 	if not check(catalog.owned(record), "%s: %s learns %s %s" % [job, book_name if not book_name.is_empty() else "the held card", record.get("name", skill_id), JSON.stringify(used)]): return
 	var aim: bool = true
 	var cast: Dictionary = await quick_cast(skill_id)
-	var need: RegExMatch = RegEx.create_from_string("^(.+) (\\d+)개 필요$").search(str(cast.get("msg", "")))
-	if need != null:
+	# A missing material reads the original "%param%(이)(가) 부족합니다." (2026-11-30).
+	var need_name: String = ""; var need_count: int = 0
+	var costs: Dictionary = catalog.resolve(record).get("items", {})
+	for item: String in costs:
+		if str(cast.get("msg", "")) == preload("res://scripts/ui/use_refusal_text.gd").material(item): need_name = item; need_count = int(costs[item]); break
+	if not need_name.is_empty():
 		# The original spell material (명예 코인, 영혼석 …) from the same grant tool.
 		sample["refused_first"] = cast.msg
 		sample["material_grant"] = []
-		var ids: Array[int] = LABELS.ids_by_name(need.get_string(1)) + LABELS.ids_by_name(need.get_string(1) + " (각인)")
+		var ids: Array[int] = LABELS.ids_by_name(need_name) + LABELS.ids_by_name(need_name + " (각인)")
 		# The NPC shop sells the engraved reagents the spell counts (#1038);
 		# a wallet material (명예 코인) comes from the grant tool.
 		var bought: bool = false
 		for goods: Dictionary in SOURCE.rows("MerchantGoods"):
 			if bought or int(goods.get("ItemClassID", 0)) not in ids: continue
-			var quote: Dictionary = w.source_shop.quote_merchant(int(goods.ID), int(need.get_string(2)) * PRESSES)
+			var quote: Dictionary = w.source_shop.quote_merchant(int(goods.ID), need_count * PRESSES)
 			if not quote.get("ok", false): continue
-			bought = w.source_shop.buy_merchant(int(goods.ID), int(need.get_string(2)) * PRESSES, 1).get("ok", false) # Delivery.BAG, as the original store window
+			bought = w.source_shop.buy_merchant(int(goods.ID), need_count * PRESSES, 1).get("ok", false) # Delivery.BAG, as the original store window
 			if bought: sample.material_grant.append("shop:%d" % int(goods.ID))
 		for id: int in ([] if bought else ids):
 			if not DROPS.variant_item(DROPS.definition_id(str(id)).get("native_record", {}), 1).is_empty():
-				for times: int in ceili(float(need.get_string(2)) * PRESSES / 10.0): sample.material_grant.append(await grant(id, 10))
+				for times: int in ceili(float(need_count) * PRESSES / 10.0): sample.material_grant.append(await grant(id, 10))
 				break
 		var held: Dictionary = {}
 		for key: Variant in w.inventory:
-			if str(key).contains(need.get_string(1)): held[str(key)] = w.inventory[key]
+			if str(key).contains(need_name): held[str(key)] = w.inventory[key]
 		sample["material_held"] = held
 		cast = await quick_cast(skill_id)
 	if str(cast.get("msg", "")) == "사용할 수 없는 대상입니다":

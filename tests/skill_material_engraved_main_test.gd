@@ -574,7 +574,7 @@ func sweep(job: String) -> void:
 		for item: String in mats:
 			var engraved: String = SOURCE.HOST_MATERIAL_ALIASES[item][0]
 			spent_ok = spent_ok and engraved_count(engraved, before_bag) - engraved_count(engraved) == int(mats[item])
-		var need_text: bool = str(result.msg).contains("재료") or mats.keys().any(func(item: String) -> bool: return str(result.msg).contains(item) and str(result.msg).contains("필요"))
+		var need_text: bool = str(result.msg).contains("재료") or mats.keys().any(func(item: String) -> bool: return str(result.msg).contains(item) and (str(result.msg).contains("필요") or str(result.msg).contains("부족")))
 		if spent_ok:
 			stats.cast_engraved += 1; row["result"] = "cast_engraved"
 		elif need_text:
@@ -597,7 +597,7 @@ func sweep(job: String) -> void:
 			var plain: Dictionary = await cast(r)
 			var plain_ok: bool = true
 			for item: String in mats: plain_ok = plain_ok and int(before_bag.get(item,0)) - int(world.inventory.get(item,0)) == int(mats[item])
-			if not plain_ok and not str(plain.msg).contains("재료") and not str(plain.msg).contains("개 필요"):
+			if not plain_ok and not str(plain.msg).contains("재료") and not str(plain.msg).contains("개 필요") and not str(plain.msg).contains("부족합니다"):
 				# The first cast's own state (a summoned 가디언, a running buff) may
 				# refuse the second press: the cost owner must still quote the plain stack.
 				plain_ok = str(service.material_plan(c.resolve(r)).reason).is_empty()

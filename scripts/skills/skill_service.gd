@@ -1,6 +1,7 @@
 extends RefCounted
 class_name TwilightOriginalSkillService
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
@@ -255,8 +256,10 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			remaining -= amount
 		if remaining > 0:
 			var original: Dictionary=original_owner.call("plan_spell_material",world,skill,item,remaining)
-			if not original.get("handled",false):return {"reason":"%s %d개 필요" % [item,int(skill.items[item])],"spent":{}}
-			if not original.get("ok",false):return {"reason":str(original.get("reason","정확한 원문 스킬 재료 연결 대기")),"spent":{}}
+			# The player reads the original "%param%(이)(가) 부족합니다." with the
+			# material's name; the owner's reason stays in the quote for logs.
+			if not original.get("handled",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":"%s %d개 필요" % [item,int(skill.items[item])]}
+			if not original.get("ok",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":str(original.get("reason",""))}
 			physical_materials.append_array(original.requests)
 	return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
 
@@ -338,11 +341,24 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 ## `manual`: a player's press (quick slot, 스킬 사용). Automatic passes keep
 ## their silent refusal so a polling loop never floods the message line.
 func cast(record: Dictionary, manual: bool = true) -> bool:
-	return call("_cast_impl",record,manual,false)
+	# A press shows a refusal in the player wording (use_refusal_text.gd).
+	var scope: String = _begin_refusal(manual)
+	var result: bool = call("_cast_impl",record,manual,false)
+	_end_refusal(manual,scope)
+	return result
 
 
 func cast_loading(record: Dictionary, manual: bool) -> bool:
-	return await _cast_impl(record,manual,true)
+	var scope: String = _begin_refusal(manual)
+	var result: bool = await _cast_impl(record,manual,true)
+	_end_refusal(manual,scope)
+	return result
+
+func _begin_refusal(manual: bool) -> String:
+	return str(world._begin_use_refusal("skill")) if manual and world.has_method("_begin_use_refusal") else ""
+
+func _end_refusal(manual: bool, previous: String) -> void:
+	if manual and world.has_method("_end_use_refusal"): world._end_use_refusal(previous)
 
 
 static func is_area_cast(skill: Dictionary) -> bool:
