@@ -84,20 +84,29 @@ func retrieve(item_name: String, quantity: int, specific_id: String, inventory: 
 	if unit_weight < 0 or carried_weight < 0 or carrying_capacity < 0 or carried_weight + unit_weight * quantity > carrying_capacity:
 		return fail("소지 무게 한도를 초과합니다")
 	var move_ids: Array[String] = []
+	var name_only: int = 0
 	if is_equipment:
+		var backed: int = 0
 		for raw_id: Variant in instances.keys():
 			var id: String = str(raw_id)
+			var value: Variant = instances[raw_id]
+			if not (value is Dictionary) or str((value as Dictionary).get("name", "")) != item_name:
+				continue
+			backed += 1
 			if specific_id != "" and specific_id != id:
 				continue
-			var value: Variant = instances[raw_id]
-			if value is Dictionary and str((value as Dictionary).get("name", "")) == item_name and not physical.has(id):
+			if not physical.has(id):
 				move_ids.append(id)
 		move_ids.sort()
 		if specific_id != "" and quantity != 1:
 			return fail("개별 장비는 한 개씩 지정해 찾습니다")
-		if move_ids.size() < quantity:
+		# An older save stored gear here by name only: without a selected ID
+		# those units come back first and the bag gives each a +0 record.
+		if specific_id == "":
+			name_only = mini(quantity, maxi(0, int(stacks.get(item_name,0)) - backed))
+		if move_ids.size() + name_only < quantity:
 			return fail("창고 장비 개체 데이터가 일치하지 않습니다")
-	for index: int in range(quantity if is_equipment else 0):
+	for index: int in range(quantity - name_only if is_equipment else 0):
 		var id: String = move_ids[index]
 		physical[id] = (instances[id] as Dictionary).duplicate(true)
 		instances.erase(id)

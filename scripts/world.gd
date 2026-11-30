@@ -7711,7 +7711,9 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	var staged_inventory:Dictionary=inventory.duplicate(true)
 	var staged_instances:Dictionary=item_instances.duplicate(true)
 	var staged_warehouse=LOCAL_WAREHOUSE.new();staged_warehouse.stacks=warehouse.stacks.duplicate(true);staged_warehouse.instances=warehouse.instances.duplicate(true)
-	var is_equipment: bool = _enhancement_kind_for_record(record) != ""
+	# Every item the bag keeps one physical record per unit for (gear and the
+	# original equipment-like 성물·지배석·낚싯대) moves with that record.
+	var is_equipment: bool = _needs_physical_item(record)
 	var source_instances: Dictionary=item_instances if direction=="deposit" else warehouse.instances
 	if preload("res://scripts/cards/source_awakening_items.gd").has_physical_item(item_name,source_instances):
 		if instance_id.is_empty() or quantity!=1 or not source_instances.has(instance_id) or source_instances[instance_id].get("name","")!=item_name or not source_instances[instance_id].get("record") is Dictionary or not preload("res://scripts/cards/source_awakening_items.gd").recognized(source_instances[instance_id].record):
