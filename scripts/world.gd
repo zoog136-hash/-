@@ -8274,7 +8274,9 @@ func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
 func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}) -> Error:
+	var precheck_started: int = FRAME_HITCH.now()
 	var pre: Error = equipment_collections.precheck_write(save_path())
+	FRAME_HITCH.detail("save.precheck", precheck_started)
 	if pre != OK:
 		hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % pre)
 		return pre
@@ -8283,7 +8285,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	var freeze_started: int = FRAME_HITCH.now()
 	var frozen: Dictionary = SAVE_SNAPSHOT.freeze(data, owned_fields)
 	FRAME_HITCH.detail("save.freeze", freeze_started)
-	var job: Dictionary = {"path":save_path(),"data":frozen,"prior_hash":prior_hash,"error":ERR_BUSY}
+	var job: Dictionary = {"path":save_path(),"data":frozen,"prior_hash":prior_hash,"error":ERR_BUSY,"has_shop":data.has(SOURCE_SHOP.SAVE_KEY)}
 	# Everything changed so far is in this save; later changes queue a new one.
 	deferred_save.cancel()
 	_background_save_job = job
@@ -8334,6 +8336,12 @@ func _finish_background_save(wait: bool) -> void:
 	_background_save_job = {}
 	if int(job.get("error",ERR_BUG)) == OK:
 		var completed: Error=equipment_collections.commit_written(str(job.path), job.get("payload",{}), str(job.payload_hash))
+		# Same rule as a synchronous write: the file this session just wrote
+		# with shop state needs no re-read before the next save. Without it
+		# every save after a background one read and parsed the whole
+		# previous save file on the main thread (source_shop prepare_load).
+		if completed == OK and bool(job.get("has_shop",false)) and str(equipment_collections.get("_disk_path"))==str(job.path):
+			_shop_key_saved_sha=str(equipment_collections.get("_disk_hash"))
 		if completed == OK:
 			if job.get("envelope") is Dictionary:
 				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(str(job.path),job,equipment_collections.verified_payload_sha(str(job.path)))
@@ -8345,6 +8353,7 @@ func _finish_background_save(wait: bool) -> void:
 					if job.payload.has(key):equipment_collections.extra_save_fields[key]=job.payload[key].duplicate(true)
 			return
 		job["error"]=completed
+	_shop_key_saved_sha=""
 	CHARACTER_ACCOUNT.forget_durable()
 	if not str(job.get("problem","")).is_empty(): hud.append_log(str(job.problem))
 	hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % int(job.get("error",ERR_BUG)))
@@ -8753,6 +8762,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	save_stage_usec = FRAME_HITCH.now()
 	var save_started_usec: int = Time.get_ticks_usec()
 	data = SAVE_TRIM.for_file(data)
+	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its
 	# recorded hash is the file's hash: no extra full read and hash per save.
