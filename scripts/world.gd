@@ -617,6 +617,7 @@ var _boot_overlay_active: bool = false
 var _boot_world_work: Dictionary = {}
 
 var _boot_kinds_preadmitted: bool = false
+var _boot_preadmit_tries: int = 0
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
@@ -638,7 +639,8 @@ func loading_readiness() -> Dictionary:
 			# Done once kinds were actually admitted (or none were needed); an
 			# answer given before the 523 map was in place retries on the next
 			# poll Loading makes.
-			_boot_kinds_preadmitted = int(stats.get("projected", 0)) == 0 or int(stats.get("admitted_after", 0)) > int(stats.get("admitted_before", 0))
+			_boot_preadmit_tries += 1
+			_boot_kinds_preadmitted = int(stats.get("projected", 0)) == 0 or int(stats.get("admitted_after", 0)) > int(stats.get("admitted_before", 0)) or _boot_preadmit_tries >= 8
 		else:
 			_boot_kinds_preadmitted = true
 	return {"ready": ready, "failed": not reason.is_empty(),
