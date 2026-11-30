@@ -1179,6 +1179,26 @@ static func status_confirmed(profile: Dictionary, kind: String) -> bool:
 func may_project_static_stats(id: String) -> bool:
 	return profiles.has(id) and progression_rules.rules.has(id)
 
+## The original reuse timing of `profile` for `job`: SpellClass CastDelay (ms)
+## and CastGroupID, with this class's SpellChangeCastGroup row applied. A
+## change row moves the spell to its CastGroupID and, when it states a
+## CastDelay above 0, replaces the delay (마법사: 파이어 볼 500 -> 400, 미티어
+## 스트라이크 3000 -> 2400; 신성검사 세인트 크로스 6000 -> 4000). A change row
+## with CastDelay 0 only moves the group (마법사 위크니스·사일런스 -> 특수스킬).
+func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
+	var row: Dictionary = profile.get("row", {})
+	var delay: int = int(row.CastDelay) if _source_integer(row.get("CastDelay")) else -1
+	var group: int = int(row.CastGroupID) if _source_integer(row.get("CastGroupID")) else 0
+	var changed: bool = false
+	var class_id := int(bindings.get("class_ids", {}).get(job, -1))
+	for change: Variant in profile.get("cast_groups", []):
+		if not change is Dictionary or int(change.get("CharacterClassID", -1)) != class_id: continue
+		if _source_integer(change.get("CastGroupID")): group = int(change.CastGroupID)
+		if _source_integer(change.get("CastDelay")) and int(change.CastDelay) > 0:
+			delay = int(change.CastDelay)
+			changed = true
+	return {"delay_ms":delay,"group":group,"class_change":changed}
+
 func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	var id := str(record.get("id", ""))
 	if not profiles.has(id): return record
@@ -1200,6 +1220,9 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		"hp_cost_raw":row.HPCost, "mp_cost_raw":row.MPCost,
 		"distance_policy":"EXISTING_TWILIGHT", "time_policy":"EXISTING_TWILIGHT",
 		"combat_formula":"EXISTING_TWILIGHT", "applied":[]}
+	var timing: Dictionary = source_cast_timing(profile, job)
+	record.source523["cast_group_effective"] = int(timing.group)
+	if bool(timing.class_change): record.source523["cast_delay_class_ms"] = int(timing.delay_ms)
 	var buff_seconds := scalar_values(profile, "SpellBuffDuration", "Seconds")
 	var status_low := scalar_values(profile, "SpellDebuffMinDuration", "Seconds")
 	var status_high := scalar_values(profile, "SpellDebuffMaxDuration", "Seconds")
@@ -1235,7 +1258,9 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record.source523["time_policy"] = "TWILIGHT_ESTIMATE"
 		if record.has("reference_native_material"): record.source523.applied.append("materials")
 	for prefix: String in bindings.get("reference_only_prefixes", []):
-		if id.begins_with(prefix) and estimate.is_empty(): return record
+		if id.begins_with(prefix) and estimate.is_empty():
+			_apply_reference_cast_delay(record, timing)
+			return record
 	if not progression.is_empty() and str(record.activation)=="passive":
 		var class_id:=int(bindings.class_ids.get(job,-1))
 		if not profile.learn_limits.any(func(limit: Dictionary) -> bool:return int(limit.ClassID)==class_id and not bool(limit.IsTutorialSpell)):
@@ -1325,7 +1350,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	# User decision 2026-11-12: SpellClass.CastDelay is the skill's own reuse
 	# delay in milliseconds. The existing cooldown factor (skillCooldownPct from
 	# SpellCastDelayDecreasePercent, cast speed) still multiplies it at cast time.
-	var delay: Variant = row.get("CastDelay")
+	var delay: Variant = timing.delay_ms if int(timing.delay_ms) >= 0 else row.get("CastDelay")
 	if _source_integer(delay) and float(delay) >= 0.0:
 		record.source523["host_cooldown_before"] = record.get("cooldown")
 		record["cooldown"] = float(delay) / 1000.0
@@ -1354,6 +1379,23 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			break
 	record = _apply_numeric_distance_input(record,profile)
 	return _apply_original_element_input(record,profile)
+
+## User decision 2026-11-12 (CastDelay = the skill's own reuse delay) for the
+## castable reference/local-design records bound to an original row. Those
+## kept their local 2 s (파이어 볼, 콜 라이트닝, 그레이터 힐, 블레스드 아머 ...),
+## so the quick slot showed and waited 2 s against an original 0.01-0.5 s.
+## A row whose CastDelay is 0 keeps the record's TWILIGHT 근사 delay (the
+## original puts the reuse of those toggles/buffs on another node).
+func _apply_reference_cast_delay(record: Dictionary, timing: Dictionary) -> void:
+	if str(record.get("activation", "")) != "active" or bool(record.get("runtime_blocked", false)) or record.has("estimated523"): return
+	if int(timing.delay_ms) <= 0: return
+	var seconds: float = float(timing.delay_ms) / 1000.0
+	if record.get("cooldown") is float or record.get("cooldown") is int:
+		if is_equal_approx(float(record.cooldown), seconds): return
+	record.source523["host_cooldown_before"] = record.get("cooldown")
+	record["cooldown"] = seconds
+	record.source523["time_policy"] = "SOURCE523_CASTDELAY_MS"
+	record.source523.applied.append("cooldown")
 
 func _apply_original_element_input(record: Dictionary, profile: Dictionary) -> Dictionary:
 	# The existing NPC hit adapter already uses this exact ElementalType.Name

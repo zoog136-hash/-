@@ -69,7 +69,7 @@ func cast(row: Dictionary) -> bool:
 		prepared_landing = service.summons.safe_landing(world.player.global_position,30,72)
 		if not prepared_landing.is_finite(): return false
 	if not service.spend(row): return false
-	world.skill_cooldowns[str(row.name)] = float(row.cooldown) * world._skill_cooldown_factor()
+	service.set_cooldown(row, float(row.cooldown) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(row.global_cooldown)
 	service.vfx.begin_cast(str(row.id),world.player)
 	service._emit_verified_source_effect(row,"cast",world.player.global_position)
