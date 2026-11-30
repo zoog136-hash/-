@@ -310,7 +310,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);return false
 		service.world.pending_attack["original_skill"]=skill
 		service.world.pending_attack["original_target_life_id"]=target.life_id
-		service.world.skill_cooldowns[str(record.name)]=float(skill.cooldown)*service.world._skill_cooldown_factor()
+		service.set_cooldown(skill, float(skill.cooldown)*service.world._skill_cooldown_factor())
 		service.world.skill_global_cooldown=.3
 		service.world._break_invisibility();service.vfx.begin_cast(str(id),service.world.player,target)
 		service.world._update_hud()

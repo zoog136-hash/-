@@ -34,6 +34,15 @@ static var _metadata: Dictionary = {}
 static var _consumable_territories: Variant = null
 static var _problem := ""
 static var _not_installed := false
+## The frame and environment of the last full resolution of the open archive.
+## _open() runs for nearly every row read (~100 per item while item templates
+## rebuild, ~3 million file checks per rebuild), and each call re-resolved the
+## candidate archives through file_exists()/open(). Within one frame and an
+## unchanged TWILIGHT_PATCH523_CONTENT the open archive is reused; every
+## candidate receiver holds the same pinned original (SOURCE_SHA/SOURCE_BYTES),
+## so a receiver appearing mid-frame changes no content. reset() clears it.
+static var _resolved_frame: int = -1
+static var _resolved_env: String = ""
 ## Process-local invalidation epoch for short-lived derived read caches. Even
 ## reopening the same pinned archive after reset is a new read lifetime.
 ## This is not persisted, part of identity(), or a substitute for the source pin.
@@ -43,6 +52,8 @@ static func cache_generation() -> int:
 	return _cache_generation
 
 static func reset() -> void:
+	_resolved_frame = -1
+	_resolved_env = ""
 	_cache_generation += 1
 	if _archive != null: _archive.close()
 	_archive = null
@@ -201,6 +212,15 @@ static func _open() -> bool:
 	_not_installed = false
 	var explicit: bool = OS.has_environment("TWILIGHT_PATCH523_CONTENT")
 	var path: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
+	var env_state: String = ("1:" + path) if explicit else "0:"
+	if _archive != null and _resolved_frame == Engine.get_process_frames() and _resolved_env == env_state: return true
+	var resolved: bool = _open_resolved(explicit, path)
+	if resolved and _archive != null:
+		_resolved_frame = Engine.get_process_frames()
+		_resolved_env = env_state
+	return resolved
+
+static func _open_resolved(explicit: bool, path: String) -> bool:
 	if explicit and path.is_empty():
 		if _archive != null: reset()
 		_problem = "원본523 정의 ZIP 경로를 빈 값으로 명시했습니다. 다른 입력으로 우회하지 않습니다."

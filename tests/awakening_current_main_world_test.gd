@@ -118,7 +118,7 @@ func run() -> void:
 	world._load_game(true);freeze()
 	check(world.option_awakening.progress.native_relic_summon_time.expires_utc==until and world.option_awakening.relic_subslot_view().active and S.available(world,365758)==1,"real reconnect preserves source summon deadline, slot and unlimited scroll")
 	world.option_awakening.progress.native_relic_summon_time.expires_utc=int(Time.get_unix_time_from_system())-1
-	world.option_awakening.refresh_timed_relic()
+	world.option_awakening.refresh_summon_timers()
 	check(not world.option_awakening.relic_subslot_view().active and world.hp<=world._effective_max_hp() and world.mp<=world._effective_max_mp(),"elapsed source timer removes effects and clamps live vitals without consuming scroll")
 	world._save_game(true);world._load_game(true);freeze()
 	check(not world.option_awakening.relic_subslot_view().active and S.available(world,365758)==1,"expired summon stays expired after real reconnect")
