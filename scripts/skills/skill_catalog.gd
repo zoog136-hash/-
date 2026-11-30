@@ -109,6 +109,8 @@ func configure(owner: Node) -> void:
 			if not relations.has(str(record.id)):relations[str(record.id)]={}
 			relations[str(record.id)]["requires_skill"]=required.duplicate()
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
+		# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
+		preload("res://scripts/skills/archived_rows523.gd").apply(record)
 		record["effect"] = effect_for(record)
 	# TWILIGHT 근사: skills given by worn equipment (EquipSpellClassID).
 	for record: Dictionary in source523.equipment_spell_records(source523.bindings.get("class_ids",{}).keys()):

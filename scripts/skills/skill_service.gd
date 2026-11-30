@@ -1,6 +1,7 @@
 extends RefCounted
 class_name TwilightOriginalSkillService
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
@@ -1670,6 +1671,9 @@ func _current_source_effect_row(skill: Dictionary) -> Dictionary:
 	var id: String = str(skill.get("id", ""))
 	var profile: Dictionary = catalog.source523.profiles.get(id, {})
 	var row: Variant = profile.get("row")
+	# A reviewed archived exact row (no learn row in 523, no public binding):
+	# its own verified row selects the original effect sprites.
+	if (not row is Dictionary or row.is_empty()) and ARCHIVED_ROWS.has(id): return ARCHIVED_ROWS.row_for(id)
 	if not row is Dictionary or row.is_empty(): return {}
 	if catalog.source523.active_sha256.is_empty():
 		# The raw-definition owner admits profiles without assigning the compiled
