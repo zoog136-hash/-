@@ -231,6 +231,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	if during_boot: BOOT_LOG.end("shop_ticket_bind", tickets_started)
 	var npc_started: int = BOOT_LOG.begin("shop_npc_bind") if during_boot else 0
 	npc_definitions.configure(catalog)
+	_bindings.merge(_clan_merchant_goods())
 	if during_boot: BOOT_LOG.end("shop_npc_bind", npc_started)
 	for arg: String in OS.get_cmdline_user_args():
 		if not arg.begins_with("--source523-shop-policy="): continue
@@ -239,6 +240,50 @@ func bind_source(source, during_boot: bool = false) -> void:
 			if option.begins_with("--source523-shop-policy-sha256="): expected = option.trim_prefix("--source523-shop-policy-sha256=")
 		var loaded: Dictionary = load_policy(arg.trim_prefix("--source523-shop-policy="), expected)
 		if not loaded.ok: problem = str(loaded.reason)
+
+## 혈맹 상인 goods with no inventory owner yet (user report 2026-11-30: 17
+## rows of 기란 혈맹 상인 린 gave nothing usable). Their original 523 boxes
+## (ItemBonus LuckyBagClassID -> LuckyBagEntityView: 상급 변신·마법인형 카드
+## 상자, 힘·민첩·지식의 룬 (각인) 상자) open through source523_cash_packages as
+## the BM shop boxes do; the original box rows are TestItem rows that only the
+## clan shop sells, so they are admitted here by that sale (TWILIGHT 근사).
+## A box whose contents are siege-zone items (CannotUseOutOfSiegeZone, e.g.
+## 트루타겟 석판) stays unbound: TWILIGHT has no siege. A 변신·마법인형 제작
+## 코인 row pays into the coin wallet (patch523_item_inventory.coin_wallet).
+const CLAN_GOODS_COIN: String = "clan_merchant_coin"
+const CLAN_GOODS_BOX: String = "clan_merchant_box"
+func _clan_merchant_goods() -> Dictionary:
+	var out: Dictionary = {}
+	if npc_definitions.loaded_sha256.is_empty() or not CashPackages.available(): return out
+	var waived: Dictionary = {}
+	var seen: Dictionary = {}
+	var lookup = null
+	for row: Dictionary in catalog.rows("MerchantGoods"):
+		if int(row.get("DialogActionTypeID", 0)) != 1: continue
+		var merchant: int = int(row.get("MerchantsID", 0))
+		if not waived.has(merchant): waived[merchant] = clan_conditions_waived(npc_label(merchant))
+		if not waived[merchant]: continue
+		var id: int = int(row.get("ItemClassID", 0))
+		var key: String = "4:%d" % id
+		if _bindings.has(key) or out.has(key) or RETIRED_ITEMS.item(id): continue
+		var coin: String = preload("res://scripts/loot/patch523_item_inventory.gd").coin_wallet(id)
+		if not coin.is_empty():
+			var wallet: Dictionary = world._find_catalog_item_record(coin)
+			if not wallet.is_empty(): out[key] = {"name":coin, "record":wallet.duplicate(true), CLAN_GOODS_COIN:id}
+			continue
+		var spec: Dictionary = CashPackages.definition(id)
+		if spec.get("kind") != "bag" or not _native_supply_binding(id, 1).is_empty(): continue
+		var siege: bool = false
+		for entry: Dictionary in spec.entries:
+			if CashPackages.bonus_values(int(entry.item_class_id)).has("CannotUseOutOfSiegeZone"): siege = true
+		if siege: continue
+		if lookup == null: lookup = CashPackages._install_lookup(world, catalog)
+		CashPackages._walk(world, id, seen, 0, lookup)
+		var box: Dictionary = CashPackages._resolve(world, id, false, lookup)
+		if box.get("kind") == "box": out[key] = {"name":str(box.name), "record":box.record.duplicate(true), CLAN_GOODS_BOX:id}
+	if lookup != null: lookup.close()
+	if not out.is_empty(): world._index_item_weights()
+	return out
 
 func _bind_advanced_powder() -> void:
 	var owned: Dictionary = _bindings.get("4:117544", {}).get("record", {})
@@ -495,6 +540,9 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int)
 		if original.is_empty() or (original.get("TestItem",false) and not package) or not Dummy.item_evidence(original).is_empty():return fail("미확인·시험·원본 더미 품목은 상점 지급·차감 연결에서 제외")
 	if int(token.unit_id) != 201:
 		var binding: Dictionary = _bindings.get("%d:%d" % [int(token.unit_id),int(token.class_id)], {})
+		# A 혈맹 상인 coin row only pays into the wallet; paying with the coin
+		# keeps its earlier reading.
+		if not giving and binding.has(CLAN_GOODS_COIN): binding = {}
 		if not binding.is_empty() and not binding.get("gold",false):
 			var name: String=str(binding.get("name",""))
 			var physical_output: bool=giving and not world._enhancement_kind_for_record(binding.get("record",{})).is_empty()
@@ -963,9 +1011,11 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	# lifetime (current523_native_stack.supply_profile), so its internal
 	# "이벤트/기간/삭제" name note is no refusal of its own.
 	var native_goods: bool=token.get("native_supply",false)==true
-	if offer.item.get("TestItem",false) or (not native_goods and (original_name.contains("기간") or original_name.contains("삭제") or original_name.contains("이벤트"))):return fail("NPC 기간제·테스트 상품 조건 미확정")
+	# A 혈맹 상인 box is a TestItem row only that shop sells (_clan_merchant_goods).
+	var clan_box: bool=int(target.binding.get(CLAN_GOODS_BOX,0))==int(row.ItemClassID)
+	if (offer.item.get("TestItem",false) and not clan_box) or (not native_goods and (original_name.contains("기간") or original_name.contains("삭제") or original_name.contains("이벤트"))):return fail("NPC 기간제·테스트 상품 조건 미확정")
 	var identity: Dictionary=_source_item_identity(int(row.ItemClassID))
-	if identity.get("excluded")==true:return fail("원본 아이템 선언으로 제외된 NPC 상품입니다")
+	if identity.get("excluded")==true and not clan_box:return fail("원본 아이템 선언으로 제외된 NPC 상품입니다")
 	var quoted: Dictionary={"ok":true,"can_purchase":true,"offer_id":id,"quantity":quantity,"name":str(target.binding.name),"payment":payment,"payment_binding":binding,"goods":[token],"price_origin":str(price.origin)}
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
