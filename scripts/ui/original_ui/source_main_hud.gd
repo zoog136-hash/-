@@ -745,12 +745,12 @@ func close_shop_window() -> void:
 	if _shop_window!=null:_shop_window.close()
 	_release_menu_page_leases()
 
-func try_open_change_window(category: String) -> Dictionary:
+func try_open_change_window(category: String, apply_scroll: Callable = Callable()) -> Dictionary:
 	if _change_window==null:_change_window=_configure_workspace_window(CHANGE_WINDOW_SCRIPT)
 	if _change_window==null or not is_instance_valid(_coordinates):return _fail("source_change_window_pack_scope_unavailable")
 	var trace: int=MENU_TRACE.begin("change")
 	_cancel_native_buttons()
-	var result: Dictionary=_change_window.open(_coordinates,category)
+	var result: Dictionary=_change_window.open(_coordinates,category,apply_scroll)
 	MENU_TRACE.end(trace,result.get("ok",false))
 	return result
 

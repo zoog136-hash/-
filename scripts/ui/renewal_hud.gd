@@ -2422,9 +2422,20 @@ func _open_catalog_browser(category: String) -> void:
 
 ## The original 523 Change_WinTotal shows the owned cards; applying a card
 ## still goes through catalog_equip_requested (World._equip_catalog).
-func _open_original_change_window(category: String) -> bool:
+func open_primary_card_scroll(category: String, confirm: Callable) -> bool:
+	_open_window(category, category, "")
+	catalog_category = category
+	if _open_original_change_window(category, confirm) and original_main_ui_controller.change_window_is_open():
+		return true
+	_close_workspace()
+	return false
+
+
+func _open_original_change_window(category: String, apply_scroll: Callable = Callable()) -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_change_window"):return false
-	var native: Dictionary=original_main_ui_controller.try_open_change_window(category)
+	var native: Dictionary
+	if apply_scroll.is_valid():native=original_main_ui_controller.try_open_change_window(category,apply_scroll)
+	else:native=original_main_ui_controller.try_open_change_window(category)
 	original_main_ui_status["change_window"]=native
 	if not native.get("handled",false):return false
 	_reset_catalog_drag()
