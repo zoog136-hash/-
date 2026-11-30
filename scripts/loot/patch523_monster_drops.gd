@@ -927,7 +927,11 @@ static func hp_use_metadata(item: Dictionary) -> Dictionary:
 	if original.get("TestItem",true) or int(original.get("TargettingTypeID",0)) != 1 or not str(original.get("ServiceRegionCode","")).is_empty(): return {"ok":false}
 	var allowed: Dictionary = {"HPRestoration":"Value","HPRestorationDiceNumber":"Value","HPRestorationDiceSpotCount":"Value","ItemConsumeDelay":"MilliSeconds","ItemConsumeEffectSpriteID":"SpriteID","AutoUseRegistrable":"TrueFalse"}
 	var manual_elixir:bool=int(original.get("ID",0))==LARGE_HP_ELIXIR_ID and original.get("StoryDescID")==1678231 and CURRENT_DTO.label(1678231).replace("\r","").strip_edges()=="HP 6000을 즉시 회복\n(재사용 시간 15분)"
-	if manual_elixir:allowed["ClassUsageInterval"]="Seconds"
+	# 보관용 회복 영약 (2026-12-01, store488): any other fixed HP potion with one
+	# direct ClassUsageInterval (Seconds) uses it as its reuse wait. TWILIGHT 근사:
+	# the original per-class interval is kept per ItemClass in active play time,
+	# like the manual elixir and the reusable mana potions.
+	allowed["ClassUsageInterval"]="Seconds"
 	var seen: Dictionary = {}
 	var metadata: Dictionary = {"ok":true,"can_use_when_invisible":bool(original.get("CanUseWhenInvisible",false)),"consume_effect_sprite_id":0}
 	for row: Dictionary in definition.get("item_bonus",[]):
@@ -939,6 +943,11 @@ static func hp_use_metadata(item: Dictionary) -> Dictionary:
 				if int(source_date.get("item_bonus_id",-1)) == int(row.get("ID",-2)): joined_deadline = true
 			if joined_deadline: continue
 		if kind == "DeleteTime" and definition.get("native_record",{}).has("source_delete_time_raw") and row.get("unit",{}).get("Name") == "Time" and not row.get("IsPossession",true) and int(bonus.get("BonusApplicationTypeID",-1)) == 0 and int(bonus.get("BonusApplicationTargetID",-1)) == 0: continue
+		# The game has no lifetime extension, so this flag only forbids one.
+		if kind == "CannotExtendDeleteTime" and row.get("unit",{}).get("Name") == "TrueFalse" and not row.get("IsPossession",true) and _source_integer(bonus.get("Value")) and int(bonus.Value) in [0,1]: continue
+		# A lifetime the record already resolved (source_delete_time_raw, e.g. an
+		# event-relative DeleteTime) is applied by the use deadline check.
+		if kind == "DeleteTime" and row.get("unit",{}).get("Name") == "Time" and not row.get("IsPossession",true) and definition.get("native_record",{}).has("source_delete_time_raw") and not definition.get("native_record",{}).get("source_delete_time_unresolved",false): continue
 		if row.get("IsPossession",true) or int(bonus.get("BonusApplicationTypeID",-1)) != 0 or int(bonus.get("BonusApplicationTargetID",-1)) != 0 or not allowed.has(kind) or row.get("unit",{}).get("Name") != allowed[kind] or seen.has(kind): return {"ok":false}
 		seen[kind] = true
 		# A checked original true flag only offers the already existing
@@ -947,8 +956,9 @@ static func hp_use_metadata(item: Dictionary) -> Dictionary:
 			if not _source_integer(bonus.get("Value")) or int(bonus.Value)!=1:return {"ok":false}
 			metadata["auto_use_registrable"] = true
 		if kind == "ClassUsageInterval":
-			if not manual_elixir or bonus.get("Value")!=900:return {"ok":false}
-			metadata["source_reuse_delay_seconds"]=900
+			if manual_elixir and bonus.get("Value")!=900:return {"ok":false}
+			if not _source_integer(bonus.get("Value")) or int(bonus.Value)<=0:return {"ok":false}
+			metadata["source_reuse_delay_seconds"]=int(bonus.Value)
 		if kind == "ItemConsumeEffectSpriteID": metadata.consume_effect_sprite_id = int(bonus.get("Value",0))
 		if kind == "ItemConsumeDelay": metadata["source_consume_delay_ms"] = int(bonus.get("Value",-1))
 	if not seen.has("ItemConsumeDelay") or int(metadata.get("source_consume_delay_ms",-1)) < 0: return {"ok":false}

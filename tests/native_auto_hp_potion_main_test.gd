@@ -86,7 +86,9 @@ func home_elixir(w:Node)->void:
 	var large:int=D.LARGE_HP_ELIXIR_ID
 	var item:Dictionary=D.variant_item(D.definition_id(str(large)).get("native_record",{}),1)
 	var historical:Dictionary=D.variant_item(D.definition_id("234884").get("native_record",{}),1)
-	ck(STACK.profile(historical).is_empty(),"closed older event receives no generic long-HP recovery rule")
+	# store488 (2026-12-01): the older event row now heals with its own original
+	# ClassUsageInterval (1800 s) instead of staying a storage stack.
+	ck(STACK.profile(historical).get("kind")=="hp" and int(STACK.profile(historical).get("metadata",{}).get("source_reuse_delay_seconds",0))==1800,"older event uses its own original long-HP interval")
 	var effect:Dictionary=STACK.profile(item)
 	var meta:Dictionary=effect.get("metadata",{})
 	if not ck(effect.get("kind")=="hp" and item.get("heal_spec",{}).get("HPRestoration")==6000 and meta.get("source_consume_delay_ms")==1000 and meta.get("source_reuse_delay_seconds")==900 and meta.get("consume_effect_sprite_id")==189,"original one-second effect and independent 900-second reuse: "+str(meta)):return
