@@ -125,10 +125,19 @@ func configure(controller: Node, value: PlayableField) -> void:
 ## is being entered (configure runs under the map change), each kind that the
 ## active regions will spawn takes that same projection once now. Only the
 ## kind's admission is done: no actor, slot, RNG draw or spawn timer changes.
+## Regions whose kinds are admitted ahead: the active ones, or, for a jump
+## being prepared, those around the destination.
+func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
+	if not at.is_finite(): return _zone_active(region)
+	var r: Variant = region.get("rect")
+	if r is Array and (r as Array).size() == 4:
+		return Rect2(float(r[0]),float(r[1]),float(r[2]),float(r[3])).grow(1600.0).has_point(at)
+	return false
+
 ## What the last map entry admitted ahead (diagnostics and tests).
 var last_preadmit: Dictionary = {}
 
-func _preadmit_active_kinds() -> Dictionary:
+func _preadmit_active_kinds(at: Vector2 = Vector2.INF) -> Dictionary:
 	var stats: Dictionary = {"kinds":0,"no_record":0,"refused":0,"unported":0,"no_npc":0,"projected":0}
 	if field == null or world == null: return stats
 	var service: Variant = world.get("patch523_npc_spells") if world != null else null
@@ -143,7 +152,7 @@ func _preadmit_active_kinds() -> Dictionary:
 	var base508: Script = preload("res://scripts/lineagem_base508.gd")
 	var seen: Dictionary = {}
 	for region: Dictionary in field.data["monster_spawn"]:
-		if not _zone_active(region): continue
+		if not _preadmit_region(region, at): continue
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true

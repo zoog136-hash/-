@@ -14172,7 +14172,12 @@ func _commit_prepared_map_point(destination: Vector2, commit: Callable) -> Dicti
 func prepare_map_point(destination: Vector2) -> bool:
 	if not current523_aden_source_active(): return true
 	var controller: RefCounted = _aden_play_controller()
-	if await controller.call("prepare_same_land",destination): return true
+	if await controller.call("prepare_same_land",destination):
+		# Still under the jump's loading: admit the kinds the destination's
+		# regions spawn, so their first actors do not pay that in play.
+		if field_population != null and field_population.has_method("_preadmit_active_kinds"):
+			field_population.call("_preadmit_active_kinds", destination)
+		return true
 	hud.show_message(str(controller.get("problem")))
 	return false
 
