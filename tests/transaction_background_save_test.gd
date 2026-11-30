@@ -26,6 +26,7 @@ func run() -> void:
 	world.field_population.set_process(false); world.player.set_physics_process(false); world.player.auto_enabled = false
 	check(world._save_game(true) == OK, "direct save while headless")
 	world.background_save_enabled = true
+	world.background_transactions_enabled = true
 	var staged_gold: int = int(world.gold) + 37
 	var started: int = Time.get_ticks_usec()
 	var saved: Error = world._save_game(true, {"gold": staged_gold})
@@ -43,8 +44,8 @@ func run() -> void:
 	world.save_path()
 	check(world.background_save_pending(), "save_path() leaves an autosave's timing unchanged")
 	world._finish_background_save(true)
-	world.background_save_enabled = false
-	check(world._save_game(true, {"gold": staged_gold + 1}) == OK and not world.background_save_pending(), "headless-style direct writes are unchanged")
+	world.background_transactions_enabled = false
+	check(world._save_game(true, {"gold": staged_gold + 1}) == OK and not world.background_save_pending(), "with transactions off the worker, the direct write is unchanged")
 	world.queue_free()
 	for name: String in DirAccess.get_files_at(directory):
 		if name.begins_with("twilight_v20_save") and not _prior_files.has(name): DirAccess.remove_absolute(directory.path_join(name))

@@ -8297,6 +8297,10 @@ func _commit_general_save() -> void:
 	FRAME_HITCH.add_self("save", started, nested)
 
 var background_save_enabled: bool = DisplayServer.get_name() != "headless"
+## Transactions written by the worker (user decision 2026-11-30). Separate
+## from background_save_enabled so tests that run autosaves on the worker
+## keep their direct transaction writes; the game enables both.
+var background_transactions_enabled: bool = DisplayServer.get_name() != "headless"
 var _background_from_outer: bool = false
 var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
@@ -8819,7 +8823,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# auto-hunting moves and staged event-owner states keep the synchronous
 	# write because they adopt more after it.
 	var background_transaction: bool = not collection_override.is_empty()
-	if (want_background or background_transaction) and background_save_enabled and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
+	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
 		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
