@@ -768,17 +768,7 @@ static func adopt_plain_balance(world: Node,item_name: String,named: Dictionary)
 	if busy or named.get("name")!=item_name or named.get("source_m_native_item")!=true or RETIRED_ITEMS.record(named):return {}
 	if not world.get("catalog_item_variant_count") is Dictionary or int(world.catalog_item_variant_count.get(item_name,0))!=1:return {}
 	if world._catalog_item_from_source_id(str(named.get("sourceId","")))!=named or supply_profile(named).is_empty() or world._item_locked(item_name):return {}
-	var amount: Variant=world.inventory.get(item_name,0)
-	if not integer(amount) or int(amount)<1:return {}
-	var receipted: int=0
-	for id: String in world.item_instances:
-		var entry: Variant=world.item_instances[id]
-		if not entry is Dictionary or entry.get("name")!=item_name:continue
-		if not entry.has(RECEIPT):return {} # Another owner's physical form.
-		var current: Dictionary=proof(world,id)
-		if current.is_empty():return {}
-		receipted+=int(current.remaining)
-	var rest: int=int(amount)-receipted
+	var rest: int=plain_balance_remaining(world,item_name)
 	if rest<1:return {}
 	var staged: Dictionary=stage_grant(named,rest,world.item_instances,LEGACY_PLAIN_ORIGIN)
 	if not staged.get("ok",false):return {}
@@ -788,6 +778,20 @@ static func adopt_plain_balance(world: Node,item_name: String,named: Dictionary)
 	if saved!=OK:return {}
 	world.item_instances=staged.item_instances
 	return {"ok":true,"id":str(staged.id)}
+
+## Callers verify the exact catalog key and lock before using this count.
+static func plain_balance_remaining(world: Node, item_name: String) -> int:
+	var amount: Variant=world.inventory.get(item_name,0)
+	if not integer(amount) or int(amount)<1:return 0
+	var remaining: int=int(amount)
+	for id: String in world.item_instances:
+		var entry: Variant=world.item_instances[id]
+		if not entry is Dictionary or entry.get("name")!=item_name:continue
+		if not entry.has(RECEIPT):return 0 # Another owner's physical form.
+		var current: Dictionary=proof(world,id)
+		if current.is_empty() or int(current.remaining)>remaining:return 0
+		remaining-=int(current.remaining)
+	return remaining
 
 static func _stage_proven_grant(record: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary,shallow: bool) -> Dictionary:
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
@@ -999,6 +1003,10 @@ static func _ledger_row_matches(value: Variant,owned: Dictionary,used: int,remai
 static func _failure(reason: String) -> Dictionary:
 	return {"handled":true,"ok":false,"saved":false,"consumed":0,"reason":reason}
 
+static func _open_solvent(world: Node, reference: String) -> Dictionary:
+	if not is_instance_valid(world.hud) or not world.hud.has_method("open_selected_solvent"):return _failure("원본 용해제 대상 선택 화면이 없습니다 · 아이템 보존")
+	return world.hud.open_selected_solvent(reference)
+
 ## Standalone callers publish speed immediately. The inventory activation
 ## owner publishes all committed buff stats once for either dispatch route.
 static func try_use(world: Node,item_name: String,selected: String="",update_buff_speed_now: bool=true) -> Dictionary:
@@ -1039,9 +1047,12 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# A plain balance of an original mystery card (no use profile of its own)
 	# belongs to this owner too; it is adopted below.
 	if not claims and selected.is_empty() and named.get("name")==item_name and not mystery_card_rule(named).is_empty():claims=true
+	var plain_solvent: bool=selected.is_empty() and (named_profile.get("kind")=="solvent_refine" or (not catalog_action.is_empty() and profile(catalog_action).get("kind")=="solvent_refine"))
+	if plain_solvent:claims=true
 	if not claims:return {"handled":false}
 	if busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty():return _failure("원본 소비 저장 보호 중 · 물리 수량 보존")
 	if not world._patch523_item_allowed() or world.hp<=0 or world._option_awakening_busy():return _failure("현재 사용·생존 상태 조건 미충족")
+	if plain_solvent:return _open_solvent(world,item_name)
 	var uid: String="";var owned: Dictionary={};var total: int=0;var has_physical: bool=false
 	for id: String in world.item_instances:
 		var entry: Variant=world.item_instances[id]
@@ -1122,9 +1133,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.consumable_service.open_owned_elixir(uid,owned)
 		return {"handled":true,"silent":true}
 	if effect.kind=="solvent_refine":
-		if not world.hud.has_method("open_bless_refine523"):return _failure("원본 용해제 대상 선택 화면이 없습니다 · 아이템 보존")
-		world.hud.call("open_bless_refine523",uid)
-		return {"handled":true,"silent":true,"saved":false,"consumed":0}
+		return _open_solvent(world,item_name+"@@@"+uid)
 	if effect.kind=="cure":return load("res://scripts/quests/quest_cure310.gd").call("perform",world,record,uid)
 	if effect.kind=="skill_book":return learn_skill_book(world,uid,owned,record,spec)
 	if effect.kind=="card":return use_fixed_card(world,uid,owned,record,spec)
