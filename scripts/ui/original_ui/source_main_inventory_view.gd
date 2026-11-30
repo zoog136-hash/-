@@ -945,8 +945,12 @@ func _layout_key(model: Dictionary) -> int:
 		parts.append([shown,physical])
 	return hash(parts)
 
-## Stack counts of a physical item (lineage_inventory_ui._inventory_entries).
-const QUANTITY_FIELDS: Array[String]=["source_native_stack_quantity","source_reward_quantity","source_awakening_quantity","source_card_currency_quantity"]
+## A native use advances the receipt's used count along with the visible
+## remaining count. Neither changes slot identity, order or authored art.
+const QUANTITY_FIELDS: Array[String] = [
+	"source_native_stack_quantity", "source_native_stack_used_quantity",
+	"source_reward_quantity", "source_awakening_quantity", "source_card_currency_quantity",
+]
 
 func _marker_inputs() -> int:
 	var bag: Object=_bag.get_ref() if _bag!=null else null

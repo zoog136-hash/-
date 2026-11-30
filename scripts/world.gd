@@ -5853,6 +5853,16 @@ func _sync_item_instances() -> void:
 	_sync_item_instances_now()
 	_instance_sync_key = _instance_sync_signature()
 
+## An authenticated native play debit with a remaining unit keeps the same
+## name and physical ID. The instance normalizer already skips native stacks
+## independently of their positive quantity. Reuse a synchronized view only
+## if none of its other inputs changed since normalization.
+func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: Dictionary, count_only: bool) -> void:
+	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature()
+	inventory = next_inventory
+	item_instances = next_instances
+	if synchronized: _instance_sync_key = _instance_sync_signature()
+
 func _sync_item_instances_now() -> void:
 	# Group physical IDs by name once, in item_instances order. Rescanning every
 	# instance for every bag entry cost ~22-29 ms per call for 120 enhanceable
@@ -7862,7 +7872,7 @@ func _use_healing_item(item_name: String, heal_amount: int) -> void:
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").try_use(self,item_name)
 	if native_stack.get("handled",false):
 		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요"))))
-		if native_stack.get("ok",false):hud.refresh_inventory(inventory);publish_hud(native_use_hud_domains(native_stack,buffs_before))
+		if native_stack.get("ok",false):publish_native_quick_use_hud(native_stack,buffs_before)
 		return
 	var native: Dictionary=_find_catalog_item_record(item_name)
 	if native.get("source_m_native_item",false) and int(native.get("source_item_class_id",0))==233:
@@ -8031,6 +8041,20 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
 	return HUD_FULL
+
+func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void:
+	var domains: int = native_use_hud_domains(result, buffs_before)
+	if domains == HUD_FULL:
+		hud.refresh_inventory(inventory)
+		_update_hud()
+		return
+	# Project the new counts and physical rows together, once. This also
+	# refreshes any open production view with the final bag, as before.
+	var publish: Callable = publish_hud.bind(domains, true)
+	if hud.has_method("publish_committed_ticket_hud"):
+		hud.publish_committed_ticket_hud(publish)
+	else:
+		publish.call()
 
 func player_npc_buff_signature() -> int:
 	return hash(patch523_npc_spells.player_buffs.keys())
