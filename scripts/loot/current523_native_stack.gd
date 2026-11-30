@@ -1232,7 +1232,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# nothing changes the payload before that check: the sealed candidate is
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
-	var checked_only: bool=not prepared.has("travel") and effect.kind in ["hp","mp"] and reuse_delay<=0.0 and not prepared.has("destination")
+	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
 	busy=true;_candidate=payload if checked_only else payload.duplicate(true)
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_stage",buff_phase)
 	var saved: Error=OK
@@ -1248,10 +1248,12 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 			busy=false
 			if moved.get("uncertain",false):world.patch523_owner_state_problem="원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
 			return _failure(str(moved.get("reason","이동 실패"))+(" · 정상 저장 불러오기 필요" if moved.get("uncertain",false) else " · 주문서 보존"))
-	elif effect.kind in ["hp","mp"] and reuse_delay<=0.0 and not prepared.has("destination"):
-		# HP/MP potions: checked as their save would check them, committed in
-		# memory, written by the coalesced background save (user decision
-		# 2026-11-21, option A: a full save per potion was ~0.4 s on the phone).
+	elif checked_only:
+		# HP/MP potions and timed buff items: checked as their save would
+		# check them, committed in memory, written by the play save window
+		# (user decision 2026-11-21, option A: consumables use the coalesced
+		# background save; a full save per use was ~0.4 s on the phone). A
+		# buff draws no random number; teleports and moves keep their save.
 		potion_deferred=true
 		if not override_error(world,payload).is_empty():
 			_candidate={};busy=false
