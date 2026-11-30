@@ -985,7 +985,9 @@ func close_inventory() -> void:
 	_clear_inventory_presentation()
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
-	if owned_open and is_instance_valid(bag) and bag.has_method("_hide_item_name"):bag.call("_hide_item_name")
+	if owned_open and is_instance_valid(bag):
+		if bag.has_method("cancel_solvent_target"):bag.call("cancel_solvent_target")
+		if bag.has_method("_hide_item_name"):bag.call("_hide_item_name")
 
 func _inventory_view_closed() -> void:
 	_clear_inventory_presentation()
@@ -1729,12 +1731,12 @@ func dissolve_confirm_available() -> bool:
 
 ## Opens the original confirmation for `uids`; `on_finished` receives the
 ## existing dissolve transaction's result after 확인.
-func try_open_dissolve_confirm(world: Node, uids: Array, on_finished: Callable=Callable()) -> Dictionary:
+func try_open_dissolve_confirm(world: Node, uids: Array, on_finished: Callable=Callable(), solvent_reference: String="") -> Dictionary:
 	if not dissolve_confirm_available():return _window_problem("dissolve_popup")
 	for connection: Dictionary in _dissolve_popup.finished.get_connections():_dissolve_popup.finished.disconnect(connection.callable)
 	if on_finished.is_valid():_dissolve_popup.finished.connect(on_finished,CONNECT_ONE_SHOT)
 	_cancel_native_buttons()
-	return _dissolve_popup.open(_coordinates,world,uids)
+	return _dissolve_popup.open(_coordinates,world,uids,solvent_reference)
 
 func dissolve_confirm_is_open() -> bool:
 	return _dissolve_popup!=null and _dissolve_popup.is_open()
