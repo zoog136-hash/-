@@ -898,9 +898,16 @@ static var _proof_cache: Dictionary = {}
 static var _proof_identity: Variant = null
 
 static var _last_valid_inputs: Array = []
+## [world id, ownership_revision, inventory, item_instances, other inputs copy]
+## of the last proof on a revision-counting world (structure step 2).
+static var _last_valid_owner: Array = []
+static var _revision_checks: int = 0
+const REVISION_FULL_EVERY := 6
+## Full ownership proofs run by override_error (diagnostics and tests).
+static var ownership_proofs: int = 0
 
 static func clear_proof_cache() -> void:
-	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[]
+	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0
 
 static func proof_entry(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary:return {}
@@ -1552,8 +1559,30 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 	# after comparing every live ownership input and the source identity.
 	# Staged ownership changes still need the full proof and transition checks.
 	var inputs: Array=[inventory,instances,state,warehouse,floor,dormant,SOURCE.identity()]
-	var unchanged: bool=not stages_ownership and not _last_valid_inputs.is_empty() and _last_valid_inputs==inputs
-	if not unchanged:
+	# Structure step 2: a world that counts its ownership changes
+	# (ownership_revision; replacements count, in-place edits are marked) lets
+	# an unchanged live bag and physical table be recognised by that count and
+	# their identity instead of a deep comparison with a deep copy. The other
+	# inputs are still compared exactly, and every REVISION_FULL_EVERY-th such
+	# check proves everything again, bounding any edit a mark missed.
+	var tracked: bool=not stages_ownership and "ownership_revision" in world
+	var unchanged: bool=false
+	if tracked:
+		var rest: Array=inputs.slice(2)
+		unchanged=_last_valid_owner.size()==5 and _last_valid_owner[0]==world.get_instance_id() and int(_last_valid_owner[1])==int(world.ownership_revision) \
+			and is_same(_last_valid_owner[2],inventory) and is_same(_last_valid_owner[3],instances) and _revision_checks<REVISION_FULL_EVERY and _last_valid_owner[4]==rest
+		if unchanged: _revision_checks+=1
+		else:
+			ownership_proofs+=1
+			var tracked_issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
+			if not tracked_issue.is_empty():_last_valid_owner=[];_last_valid_inputs=[];return tracked_issue
+			_last_valid_owner=[world.get_instance_id(),int(world.ownership_revision),inventory,instances,rest.duplicate(true)]
+			_revision_checks=0
+			_last_valid_inputs=[]
+	else:
+		unchanged=not stages_ownership and not _last_valid_inputs.is_empty() and _last_valid_inputs==inputs
+	if not tracked and not unchanged:
+		ownership_proofs+=1
 		var issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
 		if not issue.is_empty():_last_valid_inputs=[];return issue
 		_last_valid_inputs=[] if stages_ownership else inputs.duplicate(true)
