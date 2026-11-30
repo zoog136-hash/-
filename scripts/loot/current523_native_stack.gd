@@ -2862,6 +2862,25 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	return {"handled":true,"ok":true,"saved":true,"consumed":quantity,"physical_id":uid,"remaining_quantity":int(owned.remaining)-quantity,"source_ammo_receipt_id":id,"damage_bonus":damage,"message":"원본 물리 탄약·MP·발사 기록 저장"}
 
 
+static func _book_to_duplicate_card(world: Node,uid: String,owned: Dictionary,spec: Dictionary,skill_name: String) -> Dictionary:
+	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,RECEIPT:owned.receipt.duplicate(true)}
+	var paid: Dictionary=stage_debit(world,[request])
+	if not paid.get("ok",false):return _failure(str(paid.get("reason","선택 원문 스킬서 차감 후보 연결 대기")))
+	var stage: Dictionary=world.skill_cards523.stage_cards([int(spec.card_id)])
+	if not stage.get("ok",false):return _failure(str(stage.get("reason","스킬 카드 등록 실패"))+" · 스킬서 보존")
+	var payload: Dictionary=paid.overrides.duplicate(true)
+	busy=true;_candidate_kind="skill_book_card";_candidate=payload.duplicate(true)
+	var saved: Error=world._save_game(true,payload)
+	_candidate.clear();_candidate_kind="";busy=false
+	if saved!=OK:
+		world.skill_cards523.rollback_cards(stage)
+		return _failure("스킬 카드 등록 저장 실패 · 스킬서 보존")
+	world.inventory=payload.inventory;world.item_instances=payload.item_instances
+	if payload.has("consumable_state"):world.consumable_service.import_state(payload.consumable_state)
+	world.deferred_save.cancel()
+	var extra: int=world.skill_cards523.spare(int(spec.card_id))
+	return {"handled":true,"ok":true,"saved":true,"consumed":1,"physical_id":uid,"remaining_quantity":int(owned.remaining)-1,"skill_card_id":int(spec.card_id),"message":"%s 스킬 카드 +1 · 중복 카드 %d장" % [skill_name,extra] if extra>0 else "%s 스킬 카드 등록" % skill_name}
+
 static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary) -> Dictionary:
 	# Existing skill catalog/engine owns execution. Only exact known current
 	# learning can be joined with this quantity owner's selected physical debit.
@@ -2894,6 +2913,11 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	if skill.get("id")!=key:return _failure("기존 등록 스킬 정체 불일치")
 	var reference: Script=load("res://scripts/quests/quest_reference_learning.gd")
 	var learning_only: bool=reference.call("matches",int(record.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
+	# 원본 523: a skill book is a BuffCardDrawer item (as a 변신 card). The book
+	# of a skill already learned registers one more copy of its card (중복
+	# skill card, synthesis material) instead of being refused.
+	if not learning_only and int(catalog.learned.get(key,0))>0 and owned.get("ownership_kind")!="quest" and world.get("skill_cards523")!=null:
+		return _book_to_duplicate_card(world,uid,owned,spec,str(skill.get("name",key)))
 	if learning_only:
 		if catalog.learned.has(key) and catalog.learned[key]!=0:return _failure("이미 학습 기록이 있습니다")
 		if not catalog.permitted(skill) or world.level<catalog.minimum_level_for(skill):return _failure("기존 스킬 직업·학습 레벨 조건 미충족")

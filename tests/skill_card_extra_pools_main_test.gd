@@ -7,7 +7,8 @@ extends SceneTree
 ## - 523 표가 있으면: 실제 Main 13개 직업 전수 — 직업 뽑기 풀(뽑기권·뽑기팩의 실제 추첨
 ##   후보) / 합성 결과 후보 / 받는 스킬서의 원본 정체·직업 조건·학습 가능.
 ## - --runtime: 실제 UI 표본 — 테스트 아이템 지급 → 가방 터치로 뽑기팩 반복 사용 →
-##   대상 스킬서 → 가방 터치 학습 → 퀵슬롯 등록 → 퀵슬롯 터치 시전, 스킬 카드 창 합성.
+##   대상 스킬 카드가 덱에 들어와 습득(2026-11-30: 스킬서가 아니라 카드) → 퀵슬롯 등록 →
+##   퀵슬롯 터치 시전, 스킬 카드 창 합성(재료 = 가방 터치로 등록한 중복 카드).
 ## user:// 는 끝에 원래대로 되돌린다.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const EXTRA = preload("res://scripts/cards/skill_card_extra523.gd")
@@ -511,7 +512,7 @@ func enter(job: String) -> bool:
 	hud.refresh_inventory(w.inventory)
 	return true
 
-## Draw packs opened from the bag until the target card's book arrives.
+## Draw packs opened from the bag until the target card joins the deck.
 func gacha_sample(job: String, pack_id: int, card_id: int, skill_id: String) -> void:
 	if not await enter(job): return
 	var book: int = CASH.skill_book_for(card_id)
@@ -529,18 +530,18 @@ func gacha_sample(job: String, pack_id: int, card_id: int, skill_id: String) -> 
 		var pack: String = await grant(pack_id, 10)
 		sample["grant_" + str(round)] = [pack, str(hud.message_label.text)]
 		if not check(not pack.is_empty() and int(w.inventory.get(pack, 0)) >= 1, "%s: 테스트 아이템 지급 puts the original draw pack in the bag" % job): return
-		while int(w.inventory.get(pack, 0)) > 0 and book_names(book).is_empty():
-			var before: int = book_count()
+		while int(w.inventory.get(pack, 0)) > 0 and w.skill_cards523.copies(card_id) == 0:
+			var before: int = held_total()
 			var used: Dictionary = await use_from_bag(pack)
 			await close_popups()
 			if not check(int(used.get("used", 0)) == 1, "%s: bag touch opens one draw pack %s" % [job, JSON.stringify(used)]): return
 			sample.packs_used = int(sample.packs_used) + 1
-			sample.draws = int(sample.draws) + book_count() - before
-		if not book_names(book).is_empty(): break
-	var names: Array = book_names(book)
-	sample["hits"] = names.size()
-	if not check(not names.is_empty(), "%s: repeated draw packs yield card %d's original book #%d %s" % [job, card_id, book, JSON.stringify(sample)]): evidence["gacha_%s_%d" % [job, card_id]] = sample; return
-	await learn_and_cast(job, str(names[0]), skill_id, sample)
+			sample.draws = int(sample.draws) + held_total() - before
+		if w.skill_cards523.copies(card_id) > 0: break
+	sample["hits"] = w.skill_cards523.copies(card_id)
+	check(book_count() == 0, "%s: no skill book is put in the bag" % job)
+	if not check(int(sample.hits) > 0, "%s: repeated draw packs yield card %d %s" % [job, card_id, JSON.stringify(sample)]): evidence["gacha_%s_%d" % [job, card_id]] = sample; return
+	await learn_and_cast(job, "", skill_id, sample)
 	evidence["gacha_%s_%d" % [job, card_id]] = sample
 
 func book_count() -> int:
@@ -550,12 +551,18 @@ func book_count() -> int:
 		if spec.get("kind") == "source_skill_book": count += int(STACK.proof(w, str(uid)).get("remaining", 0))
 	return count
 
+func held_total() -> int:
+	var total: int = 0
+	for key: String in w.skill_cards523.state.get("owned", {}): total += int(w.skill_cards523.state.owned[key])
+	return total
+
+## `book_name` empty: the held card already taught the skill (카드 보유 = 습득).
 func learn_and_cast(job: String, book_name: String, skill_id: String, sample: Dictionary) -> void:
 	var catalog = w.original_skills.catalog
 	var record: Dictionary = catalog.record_for(skill_id)
-	var used: Dictionary = await use_from_bag(book_name)
+	var used: Dictionary = await use_from_bag(book_name) if not book_name.is_empty() else {"held_card":true}
 	sample["learn"] = used
-	if not check(catalog.owned(record), "%s: bag touch on %s learns %s %s" % [job, book_name, record.get("name", skill_id), JSON.stringify(used)]): return
+	if not check(catalog.owned(record), "%s: %s learns %s %s" % [job, book_name if not book_name.is_empty() else "the held card", record.get("name", skill_id), JSON.stringify(used)]): return
 	var aim: bool = true
 	var cast: Dictionary = await quick_cast(skill_id)
 	var need: RegExMatch = RegEx.create_from_string("^(.+) (\\d+)개 필요$").search(str(cast.get("msg", "")))
@@ -614,11 +621,23 @@ func merge_sample(job: String, material_card: int, grade_id: int, card_id: int, 
 	var window: Variant = hud.original_main_ui_controller._feature_windows.get("skill_cards")
 	if not check(window != null and window.is_open(), "%s: the original skill card window opens" % job): return
 	if not press(window, "Nd_SkillCard_Tab/Btn_Compose_Off"): return
-	var target_book: int = int(pool[index].item_class_id)
 	for attempt: int in 4:
 		var amount: int = int(rule.SourceAmount)
-		var name: String = await grant(material, amount)
+		# Material: the material card's books, each registered by a bag touch
+		# (the first teaches the skill, the rest are duplicate cards).
+		var name: String = await grant(material, amount + (1 if attempt == 0 else 0))
+		hud._close_workspace()
+		while int(w.inventory.get(name, 0)) > 0:
+			var registered_book: Dictionary = await use_from_bag(name)
+			if int(registered_book.get("used", 0)) != 1:
+				check(false, "%s: bag touch registers book %s as a skill card %s" % [job, name, JSON.stringify(registered_book)]); return
+		await close_popups()
+		if hud.original_inventory_is_open(): hud.toggle_inventory(); await frames(2)
+		hud.open_skill_cards()
 		await frames(2)
+		window = hud.original_main_ui_controller._feature_windows.get("skill_cards")
+		if not press(window, "Nd_SkillCard_Tab/Btn_Compose_Off"): return
+		await frames(1)
 		window._grade(grade_id)
 		await frames(1)
 		if attempt == 3:
@@ -626,7 +645,7 @@ func merge_sample(job: String, material_card: int, grade_id: int, card_id: int, 
 			cards.rng.state = seed_for(int(rule.SuccessProbability), pool.size(), index)
 		var registered_ok: bool = press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Auto")
 		await frames(1)
-		sample["registered_" + str(attempt)] = [name, int(w.inventory.get(name, 0)), window.registered.duplicate(), registered_ok]
+		sample["registered_" + str(attempt)] = [name, w.skill_cards523.spare(material_card), window.registered.duplicate(), registered_ok]
 		if not press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose"): return
 		await frames(1)
 		sample["message_" + str(attempt)] = str(hud.message_label.text)
@@ -639,11 +658,10 @@ func merge_sample(job: String, material_card: int, grade_id: int, card_id: int, 
 		await reveal(window)
 		press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose")
 		await frames(2)
-	var names: Array = book_names(target_book)
-	if not check(not names.is_empty(), "%s: synthesis yields card %d's book #%d %s" % [job, card_id, target_book, JSON.stringify(sample)]): evidence["merge_%s_%d" % [job, card_id]] = sample; return
+	if not check(w.skill_cards523.copies(card_id) > 0 and book_count() == 0, "%s: synthesis yields card %d as a held skill card %s" % [job, card_id, JSON.stringify(sample)]): evidence["merge_%s_%d" % [job, card_id]] = sample; return
 	hud._close_workspace()
 	await frames(2)
-	await learn_and_cast(job, str(names[0]), skill_id, sample)
+	await learn_and_cast(job, "", skill_id, sample)
 	evidence["merge_%s_%d" % [job, card_id]] = sample
 
 func seed_for(probability: int, size: int, index: int) -> int:

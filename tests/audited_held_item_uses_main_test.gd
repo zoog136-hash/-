@@ -275,6 +275,7 @@ func _exercise_book(id: int) -> void:
 			and int(catalog.learned.get(GRAVITY.SKILL, 0)) == 0 and FileAccess.get_sha256(world.save_path()) == before, \
 			"the learn/purchase buttons cannot bypass a proved original book")
 	var before_receipts: int = world.consumable_service.export_state().get("source_skill_book_receipts", []).size()
+	var cards_before: int = world.skill_cards523.copies(int(spec.get("card_id", 0)))
 	if not checked_book_failure and not skill.is_empty() and not skill.get("runtime_blocked", false) and learned_before == 0 \
 			and USE.eligibility(world, record).is_empty() and BOOK.source_limit_problem(world, spec).is_empty() and catalog.reason(skill, true).is_empty():
 		staged_write.clear()
@@ -292,7 +293,15 @@ func _exercise_book(id: int) -> void:
 	var result: Dictionary = {"reference":reference, "skill":key, "spell":spec.spell_class_id, "twin":twin,
 		"job":job, "name":raw.Name, "message":hud.message_label.text}
 	var receipts: Array = world.consumable_service.export_state().get("source_skill_book_receipts", [])
-	if quantity(reference) == 0:
+	var card_id: int = int(spec.get("card_id", 0))
+	if quantity(reference) == 0 and learned_before > 0:
+		# 2026-11-30: the book of a skill already learned registers one more
+		# copy of its skill card (원본 BuffCardDrawer, a duplicate card).
+		result["outcome"] = "already_learned"
+		check(int(catalog.learned.get(key, 0)) == learned_before and receipts.size() == before_receipts and world.skill_cards523.copies(card_id) == cards_before + 1 \
+			and world.rng.state == rng and int(disk().get("skill_card523", {}).get("owned", {}).get(str(card_id), 0)) == cards_before + 1, \
+			"a learned skill's book is one duplicate skill card, saved with its debit #%d" % id)
+	elif quantity(reference) == 0:
 		result["outcome"] = "learned"
 		var last: Dictionary = receipts.back() if not receipts.is_empty() else {}
 		var stored: Dictionary = disk()

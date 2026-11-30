@@ -10,17 +10,19 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   (SkillCard_Tab_Skill_Info: name, grade, the UIBuffCardLevelUpDesc stage
 ##   texts, the stage gauge, 스킬 강화 / MAX, 스킬 바로가기 -> skills).
 ## - 스킬 강화 (SkillCard_Popup_Enchant): the card (SkillCard_Slot_B), its
-##   stage texts, the same-grade material books (3 x 3 per page, ◀ ▶,
+##   stage texts, the same-grade duplicate cards (3 x 3 per page, ◀ ▶,
 ##   자동 선택 / 취소, tap to toggle), the experience before / after, the
-##   original success chance and the Adena price; 강화 feeds the chosen books
+##   original success chance and the Adena price; 강화 feeds the chosen cards
 ##   and tries when the gauge is full (else feeds only).
 ## - 합성 tab (SkillCard_Tab_Compose): the source grades 일반 / 영웅 / 전설
-##   with their unlearned books, tap to register (SkillCard_Slot_A), 카드 자동
+##   with their duplicate cards (중복 카드, as 변신 합성), tap to register (SkillCard_Slot_A), 카드 자동
 ##   등록, the registered cards, the target and the original merge chance;
-##   합 성 runs the existing merge (failure loses the books: OnFailReward false),
+##   합 성 runs the existing merge (failure loses the cards: OnFailReward false),
 ##   then presents the saved result inside the original compose panel.
 ## - The popup's 성공 확률 shows the levelup quote's chance; its 전체 button
-##   orders the books 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
+##   orders the cards 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
+## - The deck (skill_card523): skill cards held as cards (draws, synthesis) and
+##   cards registered by a skill book; the 스킬 tab shows a card's held copies.
 ## Left empty (no TWILIGHT feature or data): 확정 합성, 실패 이력
 ## 조회 and 실패 횟수 / 합성 시도 보상 gauges, the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
@@ -609,6 +611,8 @@ func _prepare_skill_slots(key: String, cards: Array, mounted: Dictionary, span: 
 		var remaining: int=int(entry.get("remaining",0))
 		_slot_spec(spec,"",int(entry.grade_id),int(entry.get("level",0)) if tab=="skill" else -1)
 		spec["Label_Level"]={"role":"source_text","text":"Lv.%d" % int(entry.get("level",0)) if tab=="skill" else str(remaining),"visible":true}
+		# Held copies of a deck card (the card and its duplicates), as a 변신 card's count.
+		if tab=="skill" and int(entry.get("count",0))>1:spec["Common_Slot/Text_Amount"]={"role":"source_text","text":str(int(entry.count)),"visible":true}
 		spec["Panel_Fx"]={"exclude":true}
 		# The inner icon button has no action here. Let the slot own touches
 		# across its entire surface, including drags that start on the icon.

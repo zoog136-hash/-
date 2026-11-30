@@ -5021,6 +5021,8 @@ func _check_level_up(quiet: bool=false) -> void:
 			if not quiet:hud.append_log("Lv.%d 달성 · 스탯 포인트 +%d" % [level, awarded_points])
 		elif not quiet:
 			hud.show_message("레벨 업! Lv.%d" % level)
+	# Held skill cards whose original learning level is now reached teach their skill.
+	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
 	if gained_stat_points and not quiet:
 		_update_hud()
