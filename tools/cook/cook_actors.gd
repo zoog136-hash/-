@@ -303,6 +303,16 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 			# action domain, compiled inputs present); what it rejects is never
 			# shown at runtime either, so it is not cooked.
 			var action: Dictionary = EFFECT._action(options, int(pair[1]), int(pair[2]))
+			# The runtime's EffectSpriteID fallback (spell_row_action): a declared
+			# EffectSpriteActionNo the sprite does not have plays its sole action.
+			# Without it these sprites were never cooked and the phone composed
+			# them from the original SP2 at runtime (큐어 포이즌 871, 인카네이션
+			# 24944, 토마호크 28375 ...).
+			if not action.get("ok", false) and pair[0] == "spell" and int(pair[2]) >= 0 and str(action.get("reason", "")) == "current523_effect_requested_action_not_declared":
+				var sole: Dictionary = EFFECT._action(options, int(pair[1]))
+				if sole.get("ok", false):
+					effect_reasons["accepted_sole_action_fallback"] = int(effect_reasons.get("accepted_sole_action_fallback", 0)) + 1
+					action = sole
 			if not action.get("ok", false):
 				effect_reasons[str(action.get("reason", ""))] = int(effect_reasons.get(str(action.get("reason", "")), 0)) + 1
 				continue
