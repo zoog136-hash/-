@@ -8246,6 +8246,12 @@ func base_save_path() -> String:
 	return CHARACTER_PROFILE.namespace_for(BASE508_TEST.enabled(), growth.development, _full_cards_playtest_active(), NATIVE_PNG.enabled())
 
 func save_path() -> String:
+	# Code that asks for the save file's path reads, hashes or copies that file
+	# (transaction confirmations, backups, migrations). A transaction or
+	# autosave still being written by the worker finishes first, so every such
+	# reader sees exactly the file the game last wrote, as when transactions
+	# wrote synchronously. Nothing calls this per frame.
+	if _background_save_task >= 0: _finish_background_save(true)
 	if not migration_path_checked:
 		migration_path_checked=true
 		var resolved: Dictionary=CHARACTER_PROFILE.resolve(base_save_path())
@@ -8470,7 +8476,8 @@ func set_field_camera_zoom(value: float, persist: bool = true) -> Error:
 ## this frame, then a worker thread stages the account file, serialises and
 ## writes it atomically (temp file + rename); the next save, load, pause or
 ## quit waits for it. The file is always either the previous or the new
-## complete save. Transactions (staged payloads) still write before returning.
+## complete save. Transactions (staged payloads) are written by the worker
+## too (see the background_transaction note below).
 func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_override: Dictionary = {}, validate_only: bool = false, background: bool = false) -> Error:
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
@@ -8791,7 +8798,17 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		prior_owner_hash=str(equipment_collections.get("_disk_hash"))
 	elif FileAccess.file_exists(save_path()):
 		prior_owner_hash=FileAccess.get_sha256(save_path())
-	if want_background and background_save_enabled and collection_override.is_empty() and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
+	# Transactions (staged payloads) are checked and snapshotted above in this
+	# frame like any save, then written by the worker at once instead of
+	# serialising and writing on the main thread (user decision 2026-11-30:
+	# no synchronous saves; ~0.4 s a transaction on the phone). The caller
+	# adopts its validated state now; a crash before the worker finishes can
+	# return that last transaction, and a failed write keeps the previous
+	# file and asks for another save of the adopted state. Map-path switches,
+	# auto-hunting moves and staged event-owner states keep the synchronous
+	# write because they adopt more after it.
+	var background_transaction: bool = not collection_override.is_empty()
+	if (want_background or background_transaction) and background_save_enabled and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
 		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
