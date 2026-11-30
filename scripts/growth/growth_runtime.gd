@@ -77,7 +77,9 @@ func seed_lab() -> void:
 	if not development: return
 	state.points = int(lab.initial_points)
 	for material: String in ["수호석","문양 초기화 두루마리","축복의 성수(중)"]:
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[material] = int(lab.initial_material_count)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory["축복의 열쇠"] = 5000
 
 func cost_for(id: String, attempt: int) -> Variant:

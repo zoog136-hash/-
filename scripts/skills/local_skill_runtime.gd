@@ -209,6 +209,7 @@ func buy_reagents(row: Dictionary) -> bool:
 		price += int(prices[item])*int(amounts[item])
 	if price <= 0 or world.gold < price: return false
 	world.gold -= price
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	for item: String in amounts: world.inventory[item]=int(world.inventory.get(item,0))+int(amounts[item])
 	world._update_hud();world._save_game(true)
 	return true

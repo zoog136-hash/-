@@ -279,13 +279,16 @@ func buy_book(key: String) -> bool:
 	var book: String = str(record.book_name)
 	var previous_count: int = int(world.inventory.get(book, 0))
 	world.gold -= price
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[book] = previous_count + 1
 	world._update_hud()
 	var result: Error = world._save_game(true)
 	if result != OK and bool(record.get("reference_approx523", false)):
 		world.gold += price
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		if previous_count > 0: world.inventory[book] = previous_count
 		else: world.inventory.erase(book)
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world._update_hud()
 		world.hud.show_message("교본 구매 저장 실패 · 아데나 복구")
 		return false
@@ -314,12 +317,14 @@ func learn(key: String, supplied_book: String = "") -> bool:
 	var before_revision: int = revision
 	var before_learned: Dictionary = learned.duplicate(true)
 	var before_buffs: Dictionary = world.active_skill_buffs.duplicate(true)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[book] = before_count - 1
 	learned[str(record.id)] = 1
 	revision += 1
 	world.original_skills.refresh_buffs_after_learning(str(record.id))
 	var atomic_learning: bool = not supplied_book.is_empty() or bool(record.get("reference_approx523", false))
 	if atomic_learning and world._save_game(true) != OK:
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[book] = before_count
 		learned = before_learned
 		world.active_skill_buffs = before_buffs

@@ -1137,10 +1137,13 @@ func _use_regional_return(item_name: String) -> void:
 	var old_position: Vector2 = world.player.global_position
 	var old_count: int = int(world.inventory.get(item_name, 0))
 	_teleport_player(destination)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[item_name] = old_count - 1
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	if old_count == 1: world.inventory.erase(item_name)
 	var save_error: Error = world._save_game(true)
 	if save_error != OK:
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[item_name] = old_count
 		_teleport_player(old_position)
 		world._update_hud()

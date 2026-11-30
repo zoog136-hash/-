@@ -4462,6 +4462,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		if wallet_item=="아데나":gold+=int(record.quantity)
 		else:
 			var inventory_key: String=wallet_item if not wallet_item.is_empty() else str(record.item_name)
+			mark_ownership_changed()
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
@@ -5174,6 +5175,7 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 		hud.show_message("도감에 없는 아이템은 지급할 수 없습니다")
 		return
 	var quantity: int = clampi(amount,1,limit)
+	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name,0)) + quantity
 	_sync_item_instances()
 	hud.refresh_inventory(inventory)
@@ -5248,8 +5250,10 @@ func _use_card_pack_item(item_name: String) -> void:
 		return
 	var remaining: int = ticket_before - 1
 	if remaining == 0:
+		mark_ownership_changed()
 		inventory.erase(item_name)
 	else:
+		mark_ownership_changed()
 		inventory[item_name] = remaining
 	var grades: Dictionary = {}
 	for raw: Variant in outcome.get("results", []) as Array:
@@ -5265,6 +5269,7 @@ func _use_card_pack_item(item_name: String) -> void:
 	if saved != OK:
 		card_draw_fusion.restore_draw_checkpoint(category, cards_before)
 		_invalidate_equipment_static()
+		mark_ownership_changed()
 		inventory[item_name] = ticket_before
 		hud.refresh_inventory(inventory)
 		hud.show_message("뽑기 저장 실패 · 뽑기권과 카드 보유 상태를 복구했습니다")
@@ -5735,6 +5740,7 @@ func _use_timed_item_buff(record: Dictionary) -> bool:
 			var current: Variant = active_item_buffs.get(current_key, {})
 			if current is Dictionary and str((current as Dictionary).get("group", "")) == buff_group:
 				active_item_buffs.erase(current_key)
+	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name, 0)) - 1
 	active_item_buffs[item_name] = buff
 	var cooldown: float = float(buff.get("cooldown", 0.0))
@@ -5932,21 +5938,26 @@ func _sync_item_instances_now() -> void:
 				next_item_instance_id += 1
 				unique_id = str(next_item_instance_id)
 			next_item_instance_id += 1
+			mark_ownership_changed()
 			item_instances[unique_id] = {"name":name_value,"level":int(enhancement_levels.get(name_value, 0)) if legacy_import else 0, "element":"", "element_level":0}
 			if record.get("source_m_native_item",false):
+				mark_ownership_changed()
 				item_instances[unique_id]["record"] = record.duplicate(true)
+				mark_ownership_changed()
 				item_instances[unique_id]["bless_state"] = str(record.get("bless_state","normal"))
 			if not ids.is_empty():
 				var previous: Dictionary = item_instances.get(ids[0], {}) as Dictionary
 				# Only propagate custom/unique records; name-only loot cannot
 				# safely inherit one variant of several different source IDs.
 				if previous.has("record") and int(catalog_item_variant_count.get(name_value, 0)) <= 1:
+					mark_ownership_changed()
 					item_instances[unique_id]["record"] = (previous["record"] as Dictionary).duplicate(true)
 			ids.append(unique_id)
 		while ids.size() > desired:
 			var found: bool = false
 			for id: String in ids:
 				if not _is_instance_equipped(id):
+					mark_ownership_changed()
 					item_instances.erase(id)
 					ids.erase(id)
 					found = true
@@ -5960,6 +5971,7 @@ func _sync_item_instances_now() -> void:
 			if int(inventory.get(name_value,0))<=0:patch523_owner_state_problem="원본 물리 묶음과 소지 수량 불일치 · 개체 보존, 정상 저장 불러오기 필요"
 			continue
 		if int(inventory.get(name_value, 0)) <= 0 and not _is_instance_equipped(instance_id):
+			mark_ownership_changed()
 			item_instances.erase(raw_id)
 			continue
 		if patch523_equipment.has_any_equipment_runtime():
@@ -6514,7 +6526,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		"equipped":equipped_items.duplicate(true), "rng":rng.state, "hp":hp, "mp":mp, "next_id":next_item_instance_id,"gold":gold}
 	var result_log: String = ""
 	if staged.is_empty():
+		mark_ownership_changed()
 		inventory[scroll_name] = int(inventory.get(scroll_name, 0)) - scroll_count
+		mark_ownership_changed()
 		if int(inventory.get(scroll_name, 0)) <= 0: inventory.erase(scroll_name)
 	else:
 		inventory=staged.inventory
@@ -6540,9 +6554,12 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = mini(21, current_level + gain)
 		if elemental:
 			result_level=mini(result_level,consumable_service.element_stage_cap(target_name,item_id))
+			mark_ownership_changed()
 			item_instances[item_id]["element"]=element
+			mark_ownership_changed()
 			item_instances[item_id]["element_level"]=result_level
 		else:item_instances[item_id]["level"]=result_level
+		mark_ownership_changed()
 		result_type = "success"
 		result_message = "강화 성공! +%d %s" % [result_level, target_name]
 		result_log = "강화 성공 · +%d %s" % [result_level, target_name]
@@ -6550,6 +6567,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_log = "강화 실패(유지) · +%d %s" % [current_level, target_name]
 	elif roll < success_chance + no_change_chance + decrease_chance:
 		result_level = maxi(0, current_level - int(chance.get("side_effect_level_loss",1)))
+		mark_ownership_changed()
 		item_instances[item_id]["level"] = result_level
 		result_type = "decrease"
 		result_message = "강화 실패 · +%d → +%d 하락" % [current_level, result_level]
@@ -6672,11 +6690,14 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 
 func _destroy_enhancement_target(item_name: String, item_id: String = "") -> void:
 	if not item_id.is_empty():
+		mark_ownership_changed()
 		item_instances.erase(item_id)
 	var remaining: int = int(inventory.get(item_name, 0)) - 1
 	if remaining > 0:
+		mark_ownership_changed()
 		inventory[item_name] = remaining
 	else:
+		mark_ownership_changed()
 		inventory.erase(item_name)
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var value: Variant = equipped_items.get(slot, {})
@@ -6852,6 +6873,7 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 	var total: int = int(quote["total"])
 	# No awaits/callbacks between final validation and atomic local mutation.
 	gold -= total
+	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name, 0)) + quantity
 	if item_name == "드래곤의 용옥":
 		ain_service.register_orb_purchase()
@@ -6882,6 +6904,7 @@ func _buy_reviewed_shop_item(vendor_id: String, item_name: String, quantity: int
 	var old_ids: Dictionary = item_instances.duplicate(true)
 	var total: int = int(quote["total"])
 	gold -= total
+	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name, 0)) + quantity
 	_sync_item_instances()
 	for raw_id: Variant in item_instances.keys():
@@ -7453,7 +7476,9 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		"equipped":equipped_items.duplicate(true),"gold":gold,"rng":rng.state,"hp":hp,"mp":mp,"next_id":next_item_instance_id}
 	gold-=int(quote.cost)
 	if staged.is_empty():
+		mark_ownership_changed()
 		inventory[str(quote.scroll_name)] = int(inventory[str(quote.scroll_name)])-int(quote.count)
+		mark_ownership_changed()
 		if int(inventory[str(quote.scroll_name)])==0: inventory.erase(str(quote.scroll_name))
 	var result_type: String = "maintain" if bool(quote.protected) else "destroy"
 	var result_level: int = int(quote.level)
@@ -7461,6 +7486,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 	if rng.randf_range(0.0,100.0)<float(quote.success):
 		result_type="success"
 		result_level+=1
+		mark_ownership_changed()
 		item_instances[item_id]["level"]=result_level
 		if not staged.is_empty(): staged.item_instances[item_id]["level"]=result_level
 	elif result_type=="destroy":
@@ -7537,7 +7563,9 @@ func _totem_convert_requested(recipe_id: int) -> bool:
 	if _save_game(true,{"inventory":staged}) != OK:
 		hud.show_message("전환 저장 실패 · 재료 보존")
 		return false
+	mark_ownership_changed()
 	inventory.clear()
+	mark_ownership_changed()
 	inventory.merge(staged,true)
 	_update_hud()
 	hud.refresh_totems()
@@ -8467,6 +8495,7 @@ func redeem_promo_code(raw_code: String) -> Dictionary:
 	if not bool(result.get("ok", false)):
 		return result
 	gold = int(result.gold)
+	mark_ownership_changed()
 	inventory[PROMO_CODES.DIAMOND_ITEM] = int(result.diamond)
 	hud.refresh_inventory(inventory)
 	hud.show_message("쿠폰 코드 보상 · 다이아 %d · 아데나 %d" % [int(result.diamond_gain), int(result.gold_gain)])
@@ -10897,6 +10926,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 		return false
 	mp -= mp_cost
 	if required_ammo > 0:
+		mark_ownership_changed()
 		inventory[ammo_key] = old_ammo - required_ammo
 		# Coalesced background save, not one full save per skill (option A).
 		if source_ammo: _request_play_save()
@@ -11760,6 +11790,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 			record = pinned as Dictionary
 	var item_name: String = str(record.get("name", "아이템"))
 	if add_to_inventory:
+		mark_ownership_changed()
 		inventory[item_name] = int(inventory.get(item_name, 0)) + 1
 		if growth.source523.material({"name":item_name,"record":record}):
 			var symbol_physical_id: String = str(next_item_instance_id)
@@ -11767,6 +11798,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 				next_item_instance_id += 1
 				symbol_physical_id = str(next_item_instance_id)
 			next_item_instance_id += 1
+			mark_ownership_changed()
 			item_instances[symbol_physical_id] = {"name":item_name,"level":0,"record":NATIVE_FIELDS.full(record).duplicate(true)}
 		# Generated gear without static catalog rows must also acquire a physical
 		# ID and retain its schema for reload, equip and all scroll types.
@@ -11776,6 +11808,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 				next_item_instance_id += 1
 				new_id = str(next_item_instance_id)
 			next_item_instance_id += 1
+			mark_ownership_changed()
 			item_instances[new_id] = {"name":item_name, "level":0, "element":"", "element_level":0, "record":NATIVE_FIELDS.full(record).duplicate(true)}
 	var effective_use: Dictionary = _patch523_use_record(item_name + ("@@@"+requested_id if not requested_id.is_empty() else ""))
 	var source_use_reason: String = PATCH523_ITEM_USE.reason(effective_use if not effective_use.is_empty() else record,level,BASE508.source_class_id(job_class))
@@ -11842,6 +11875,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 			hud.show_message("두 번째 칸에 장착할 룬 원본 정의를 확인해 주세요")
 			return
 		if record.get("source_m_native_item",false) and not (item_instances[selected_id] as Dictionary).has("record"):
+			mark_ownership_changed()
 			item_instances[selected_id]["record"] = record.duplicate(true)
 		equipped_items[equip_slot] = record.duplicate(true)
 		equipped_items[equip_slot]["instance_id"] = selected_id
@@ -12671,6 +12705,7 @@ func _consume_weapon_ammo() -> bool:
 			ammo_notice_at = now
 			hud.show_message("%s 부족 · 공격 대기 (AUTO 유지)" % ammo_name)
 		return false
+	mark_ownership_changed()
 	inventory[ammo_name] = count-1
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
