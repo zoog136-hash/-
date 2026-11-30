@@ -70,6 +70,13 @@ func _is_equipment(item_name: String) -> bool:
 		return false
 	return str(world.call("_enhancement_kind_for_record", record)) != ""
 
+## Items the world keeps one physical record per unit for: enhanceable gear and
+## the original 523 equipment-like items (성물·지배석·낚싯대 등) whose record
+## (bless, attributes, reward proof) must travel with that unit, not the name.
+func _is_physical(item_name: String) -> bool:
+	var record: Dictionary = world.call("_find_catalog_item_record", item_name)
+	return not record.is_empty() and bool(world.call("_needs_physical_item", record))
+
 func _add_entry(item_name: String, count: int, instance_id: String = "", description: String = "") -> void:
 	entries.append({"name":item_name,"count":count,"instance_id":instance_id})
 	var label: String = item_name + (" · " + description if description != "" else "") + "  ×" + str(count)
@@ -116,7 +123,7 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 				rows.append({"name":item_name,"count":int(owned.remaining),"instance_id":id,"description":"","native_stack":true})
 			continue # An aggregate row cannot debit a receipt-owned stack.
 		if is_deposit and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,source_record,physical):continue
-		if not _is_equipment(item_name) and not preload("res://scripts/cards/source_awakening_items.gd").has_physical_item(item_name,physical):
+		if not _is_physical(item_name) and not preload("res://scripts/cards/source_awakening_items.gd").has_physical_item(item_name,physical):
 			rows.append({"name":item_name,"count":count,"instance_id":"","description":""})
 			continue
 		var ids: Array[String] = []
@@ -134,6 +141,11 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 		for id: String in ids:
 			var entry: Dictionary = physical[id]
 			rows.append({"name":item_name,"count":1,"instance_id":id,"description":"+%d" % int(entry.get("level",0)),"level":int(entry.get("level",0))})
+		# An older save kept gear in the warehouse by name only (no physical
+		# record): those units stay listed and are found as +0 (local_warehouse).
+		var unbacked: int = count - ids.size()
+		if not is_deposit and unbacked > 0:
+			rows.append({"name":item_name,"count":unbacked,"instance_id":"","description":""})
 	return rows
 
 func _refresh() -> void:
@@ -182,7 +194,9 @@ func request_withdraw(reference: String) -> void:
 
 func _request_slot_transfer(reference: String, deposit: bool) -> void:
 	var item: String=reference.get_slice("@@@",0)
-	var id: String=reference.get_slice("@@@",1)
+	# get_slice returns the whole text when "@@@" is absent: a name-only row
+	# (테스트 지급 이름 수량·각인 묶음·옛 세이브) has no physical ID.
+	var id: String=reference.get_slice("@@@",1) if reference.contains("@@@") else ""
 	if deposit and not id.is_empty() and world._is_instance_equipped(id):
 		hud.show_message("장착을 해제한 뒤 보관하세요")
 		return
