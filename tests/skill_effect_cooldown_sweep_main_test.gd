@@ -88,7 +88,7 @@ func spawn(offset: Vector2):
 func statuses(m: Node) -> Array:
 	var out: Array = []
 	if not is_instance_valid(m): return out
-	for name: String in ["stun_remaining","silence_remaining","hold_remaining","fear_remaining","poison_remaining","slow_remaining"]:
+	for name: String in ["stun_remaining","silence_remaining","hold_remaining","fear_remaining","poison_remaining","slow_remaining","bleed_remaining"]:
 		if float(m.get(name)) > 0: out.append(name)
 	if service.status.debuffs.has(m.get_instance_id()): out.append("debuff")
 	return out
