@@ -631,11 +631,16 @@ func loading_readiness() -> Dictionary:
 		# before the original definitions (and the 523 map) were ready, so its
 		# kinds could not be admitted then; admit them now, while Loading is
 		# still shown (already admitted kinds return at once).
-		_boot_kinds_preadmitted = true
 		if field_population != null and field_population.has_method("_preadmit_active_kinds"):
 			var preadmit_started: int = BOOT_LOG.begin("preadmit_kinds")
 			var stats: Dictionary = field_population.call("_preadmit_active_kinds")
-			BOOT_LOG.end("preadmit_kinds", preadmit_started, {"projected": int(stats.get("projected", 0))})
+			BOOT_LOG.end("preadmit_kinds", preadmit_started, {"projected": int(stats.get("projected", 0)), "admitted_before": int(stats.get("admitted_before", -1)), "admitted_after": int(stats.get("admitted_after", -1))})
+			# Done once kinds were actually admitted (or none were needed); an
+			# answer given before the 523 map was in place retries on the next
+			# poll Loading makes.
+			_boot_kinds_preadmitted = int(stats.get("projected", 0)) == 0 or int(stats.get("admitted_after", 0)) > int(stats.get("admitted_before", 0))
+		else:
+			_boot_kinds_preadmitted = true
 	return {"ready": ready, "failed": not reason.is_empty(),
 		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
 
