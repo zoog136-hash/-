@@ -13,6 +13,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const WRITER = preload("res://scripts/skills/save_writer.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -96,6 +97,35 @@ func differing_paths(left: Variant, right: Variant, prefix: String) -> Dictionar
 		return out
 	if JSON.stringify(left) != JSON.stringify(right): out[prefix] = true
 	return out
+
+func verify_competing_write(world: Node) -> void:
+	world.gold = 97654
+	if not check(world._save_game(true,{},{},false,true) == OK and world.background_save_pending(), "worker starts before the competing write"):
+		return
+	var task: int = world._background_save_task
+	for frame: int in 240:
+		if WorkerThreadPool.is_task_completed(task): break
+		await process_frame
+	if not check(WorkerThreadPool.is_task_completed(task) and world._background_save_job.get("error") == OK,
+		"worker wrote bytes before the competing save is installed"):
+		world._finish_background_save(true)
+		return
+	var path: String = world.save_path()
+	var written: String = FileAccess.get_file_as_string(path)
+	var changed: String = written.replace('"gold":97654', '"gold":97655')
+	if not check(changed != written and changed.to_utf8_buffer().size() == written.to_utf8_buffer().size()
+		and WRITER.write_text(path,changed) == OK, "a competing writer changes bytes without changing their length"):
+		world._finish_background_save(true)
+		return
+	var competing_sha: String = changed.sha256_text()
+	world._finish_background_save(true)
+	check(world._shop_key_saved_sha.is_empty() and world.equipment_collections.save_blocked
+		and FileAccess.get_sha256(path) == competing_sha, "same-size competing bytes are preserved without a cached receipt")
+	world._load_game(true)
+	check(world.gold == 97655 and not world.equipment_collections.save_blocked, "reload accepts the valid competing file")
+	var previous_reads: int = world.previous_save_parses
+	check(world._save_game(true) == OK and world.previous_save_parses == previous_reads + 1,
+		"the next save falls back to reading the previous file")
 
 func runtime() -> void:
 	remember_user_files()
@@ -184,6 +214,7 @@ func runtime() -> void:
 			world.item_instances = {}; world.inventory = {}
 			world._load_game(true)
 			check(int(world.inventory.get(name_value,0)) == before+1 and world.patch523_owner_state_problem.is_empty(), "reload: exactly one picked item")
+	await verify_competing_write(world)
 	# 4. Leaving waits for the worker.
 	check(world._save_game(true,{},{},false,true) == OK, "background save before leaving")
 	world.queue_free()
