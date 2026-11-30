@@ -702,6 +702,26 @@ func _emit_hit_effect(skill: Dictionary, row: Dictionary, point: Vector2) -> boo
 	_hit_effect_shown = world.player.original_source_preview.notify_current_source_spell_event(row,"effect",point,world.player.motion.facing8)
 	return _hit_effect_shown
 
+## Whether a "success" event shows the row's EffectExplosionSpriteID: the
+## spell landed on its target, and a row without SuccessEffectSpriteID plays
+## its explosion there. Paths that apply a debuff or a self buff without an
+## impact event (플링 AC 감소 16203, 위크 엘리멘탈 26339, 다크 블레이드 17256,
+## 헤라클레스 28363) showed nothing. An impact of the same hit shows it once.
+static func success_lands_explosion(row: Dictionary, stage: String) -> bool:
+	return stage == "success" and not row.is_empty() and int(row.get("SuccessEffectSpriteID", 0)) <= 0 and int(row.get("EffectExplosionSpriteID", 0)) > 0
+
+## One EffectExplosionSpriteID per skill, point and frame (impact and the
+## success of the same hit).
+var _explosion_key: String = ""
+var _explosion_shown: bool = false
+
+func _emit_explosion(skill: Dictionary, row: Dictionary, point: Vector2) -> bool:
+	var key: String = "%s|%d|%d|%d" % [str(skill.get("id","")),Engine.get_process_frames(),roundi(point.x),roundi(point.y)]
+	if key == _explosion_key: return _explosion_shown
+	_explosion_key = key
+	_explosion_shown = world.player.original_source_preview.notify_current_source_spell_event(row,"impact",point,world.player.motion.facing8)
+	return _explosion_shown
+
 func _heart_seeker_source_projectile(skill: Dictionary) -> Dictionary:
 	var original: Dictionary=_current_source_effect_row(skill)
 	if original.get("ID")!=86758:return {}
@@ -1632,7 +1652,8 @@ func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vecto
 	if not row.is_empty():
 		if stage == "effect": shown = _emit_hit_effect(skill,row,point)
 		else:
-			shown = world.player.original_source_preview.notify_current_source_spell_event(row,stage,point,world.player.motion.facing8)
+			if stage == "impact" or success_lands_explosion(row, stage): shown = _emit_explosion(skill,row,point)
+			else: shown = world.player.original_source_preview.notify_current_source_spell_event(row,stage,point,world.player.motion.facing8)
 			if hit_effect_stage(skill,row,stage) and _emit_hit_effect(skill,row,point): shown = true
 		# Prepare later effects on worker threads as soon as the cast starts.
 		if stage == "cast":
