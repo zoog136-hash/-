@@ -117,8 +117,40 @@ func configure(controller: Node, value: PlayableField) -> void:
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true
 				else:_spawn_slot(slot)
+	_preadmit_active_kinds()
 
-func _source_visible(point:Vector2) -> bool:
+## The first actor of a monster kind admits that kind's original NPC closure
+## (patch523_npc_catalog.project_actor_record, ~0.25 s on the phone), which
+## used to land in a gameplay frame right after entering a map. While the map
+## is being entered (configure runs under the map change), each kind that the
+## active regions will spawn takes that same projection once now. Only the
+## kind's admission is done: no actor, slot, RNG draw or spawn timer changes.
+func _preadmit_active_kinds() -> void:
+	var service: Variant = world.get("patch523_npc_spells") if world != null else null
+	var catalog: Variant = service.get("catalog") if service != null else null
+	if catalog == null or not catalog.has_method("project_actor_record"): return
+	var started: int = FRAME_HITCH.now()
+	var map_id: String = str(field.data.map_id)
+	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
+	var bindings: Script = preload("res://scripts/monsters/base508_monster_bindings.gd")
+	var base508: Script = preload("res://scripts/lineagem_base508.gd")
+	var seen: Dictionary = {}
+	for region: Dictionary in field.data["monster_spawn"]:
+		if not _zone_active(region): continue
+		for name_value: Variant in region.get("monster_types", []):
+			if seen.has(str(name_value)): continue
+			seen[str(name_value)] = true
+			var base: Dictionary = records.get(str(name_value), {})
+			if base.is_empty(): continue
+			var resolved: Dictionary = _patch523_resolved_admission(base)
+			if not resolved.get("ok", false): continue
+			var record: Dictionary = SOURCE_M_PORT.apply(resolved.record, map_id)
+			if record.is_empty(): continue
+			var bound: Dictionary = bindings.apply(record, host_map)
+			var npc_id: int = int(bound.get("source_m_npc_id", -1))
+			if npc_id < 0: continue
+			catalog.project_actor_record(base508.npc_record(npc_id, bound))
+	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
 	var camera:Camera2D=world.player.camera
 	var extent:Vector2=get_viewport().get_visible_rect().size/camera.zoom
 	return Rect2(camera.get_screen_center_position()-extent*.5,extent).grow(48.0).has_point(point)
