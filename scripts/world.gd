@@ -638,6 +638,13 @@ func _show_boot_stage(completed: int, status: String) -> bool:
 	return is_inside_tree() and not is_queued_for_deletion()
 
 func _finish_boot_loading() -> void:
+	# The map was configured before the original definitions were ready, so
+	# its kinds could not be admitted then; admit them while Loading is still
+	# shown (already admitted kinds return at once).
+	if field_population != null and field_population.has_method("_preadmit_active_kinds"):
+		var preadmit_started: int = BOOT_LOG.begin("preadmit_kinds")
+		var stats: Dictionary = field_population.call("_preadmit_active_kinds")
+		BOOT_LOG.end("preadmit_kinds", preadmit_started, {"projected": int(stats.get("projected", 0))})
 	_boot_loading_finished = true
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 

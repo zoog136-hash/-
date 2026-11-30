@@ -130,6 +130,7 @@ var last_preadmit: Dictionary = {}
 
 func _preadmit_active_kinds() -> Dictionary:
 	var stats: Dictionary = {"kinds":0,"no_record":0,"refused":0,"unported":0,"no_npc":0,"projected":0}
+	if field == null or world == null: return stats
 	var service: Variant = world.get("patch523_npc_spells") if world != null else null
 	var catalog: Variant = service.get("catalog") if service != null else null
 	if catalog == null or not catalog.has_method("project_actor_record"): return stats
