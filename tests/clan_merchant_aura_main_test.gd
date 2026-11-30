@@ -1,7 +1,9 @@
 extends "res://tests/clan_merchant_purchase_main_test.gd"
-## 군주 글로잉 오라 1·2·3단계 books of the 혈맹 상인 (user report 2026-11-30:
-## rows with no skill behind them). Their original spells (SpellClass 377,
-## 378, 30941) have no compiled spell-pack binding,
+## 군주 글로잉 오라 1·2·3단계 and 총사 셋팅 업 books of the 혈맹 상인 (user
+## report 2026-11-30 / 2026-12-01: rows with no skill behind them). Their
+## original spells (SpellClass 377, 378, 30941, 17694) have no compiled
+## spell-pack binding; 셋팅 업 (세팅 업) takes its original passive rows
+## (레벨별 Max HP, 무게 보너스) through player_skills523.NAMED_SOURCE_PASSIVES,
 ## while TWILIGHT has the skill under the same name and stage (TWILIGHT 근사,
 ## patch523_skill_book.named_local). With the real pack, on the actual Main
 ## without a clan: each book is bought with the Store_All row tap -> keypad 1 -> 확 인,
@@ -10,7 +12,7 @@ extends "res://tests/clan_merchant_purchase_main_test.gd"
 ## rule is checked.
 const NAMED_BOOK := preload("res://scripts/loot/patch523_skill_book.gd")
 ## MerchantGoods ID -> local skill learned.
-const AURA_ROWS: Array = [["군주",3651,"lm_67a562a21c491bd8"],["군주",3661,"lmref_27fce1a2027a5545"],["군주",15291,"lmref_56e95f66864baebd"]]
+const AURA_ROWS: Array = [["군주",3651,"lm_67a562a21c491bd8"],["군주",3661,"lmref_27fce1a2027a5545"],["군주",15291,"lmref_56e95f66864baebd"],["총사",13214,"lm_bb72bb1d8a2a8d4d"]]
 var evidence: Dictionary = {}
 
 func run() -> void:
@@ -35,12 +37,14 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _aura_rules() -> void:
-	check(NAMED_BOOK.NAMED_LOCAL.size() == 3 and NAMED_BOOK.NAMED_LOCAL.get(377) == "lm_67a562a21c491bd8" and NAMED_BOOK.NAMED_LOCAL.get(30941) == "lmref_56e95f66864baebd","글로잉 오라 1·2·3단계 name the existing skills")
-	check(NAMED_BOOK.named_local({}).is_empty() and NAMED_BOOK.named_local({"spell_class_id":35112}).is_empty() and NAMED_BOOK.named_local({"spell_class_id":17694}).is_empty(),"no other spell is mapped (콜 클랜, 셋팅 업 stay unmapped)")
+	check(NAMED_BOOK.NAMED_LOCAL.size() == 4 and NAMED_BOOK.NAMED_LOCAL.get(377) == "lm_67a562a21c491bd8" and NAMED_BOOK.NAMED_LOCAL.get(17694) == "lm_bb72bb1d8a2a8d4d","글로잉 오라 1·2·3단계 and 셋팅 업 name the existing skills")
+	check(preload("res://scripts/skills/player_skills523.gd").NAMED_SOURCE_PASSIVES.get("lm_bb72bb1d8a2a8d4d") == 17694,"세팅 업 reads the original 셋팅 업 passive rows")
+	check(NAMED_BOOK.named_local({}).is_empty() and NAMED_BOOK.named_local({"spell_class_id":35112}).is_empty(),"no other spell is mapped (콜 클랜 stays unmapped)")
 
 func _stats() -> Dictionary:
 	var out: Dictionary = {}
-	for key: String in ["meleeDamage","meleeHit","rangedDamage","sp","mr","damageReduction"]: out[key] = float(world.original_skills.stat(key))
+	for key: String in ["meleeDamage","meleeHit","rangedDamage","sp","mr","damageReduction","hp","weight"]: out[key] = float(world.original_skills.stat(key))
+	out["carrying"] = float(world._carrying_capacity())
 	return out
 
 func _aura_route() -> void:
@@ -84,6 +88,9 @@ func _aura_route() -> void:
 			if after[key] > before[key]: raised.append("%s %+d" % [key,int(after[key]-before[key])])
 		evidence[skill_id] = {"name":str(record.get("name","")),"raised":raised}
 		check(not raised.is_empty(),"%s raises the character's stats: %s" % [str(record.get("name",skill_id)),str(raised)])
+		if skill_id == "lm_bb72bb1d8a2a8d4d":
+			# Original BuffClass 52054 at level 80: HPPlus 700, CarryPlus 30000 (Weight /100).
+			check(int(after.hp - before.hp) == 700 and int(after.weight - before.weight) == 300 and int(after.carrying - before.carrying) == 300,"세팅 업 at level 80: Max HP +700, 무게 +300 (원본 행): %s" % str(raised))
 		# The skill window shows the learned skill.
 		world.hud.open_skills_workspace(skill_id)
 		await frames(3)
