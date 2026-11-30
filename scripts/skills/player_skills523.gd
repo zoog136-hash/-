@@ -607,6 +607,10 @@ func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 ## allowed) opens with the original MPCost/HPCost, CastDelay cooldown, learn
 ## level and weapon rows. TargetKind 52 (PC 전용) is applied to monsters
 ## (user decision 13:46). Area spells, material costs and SpellCost rows stay held.
+## TargetKind rows that name oneself or one's own side (Me, Company, Party,
+## BloodPledge, PCPartyAndClan, PartyOrBloodPledge(OrAlliance)).
+const FRIENDLY_TARGET_KINDS: Array[int] = [1, 4, 5, 6, 172, 458, 472]
+
 func source_approx_active(id: String, job: String) -> Dictionary:
 	var profile: Dictionary = profiles.get(id, {})
 	if profile.is_empty() or int(approx_rules().get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
@@ -649,7 +653,11 @@ func source_approx_active(id: String, job: String) -> Dictionary:
 		minimum = int(limit.CharacterMinLevel)
 	if minimum < 0: return {"reason":"이 직업의 SpellLearnLimit 행 없음"}
 	if targeting == 1 and radius > 0.0 and effect == "self_buff": return {"reason":"범위 자기 버프(파티 대상)"}
-	return {"spell_id":int(row.ID),"child":child,"weapons":weapons,"minimum_level":minimum,"mp":int(row.MPCost),"hp":int(row.HPCost),"items":items,
+	# 2026-11-30 (힐 올 SpellClass 72, TargetKind 5 Party): the dice of a spell
+	# aimed at oneself / the party are its recovery, not damage on a monster.
+	var friendly: bool = int(row.TargetKindID) in FRIENDLY_TARGET_KINDS
+	if friendly and effect == "damage" and not child.has("next") and int(child.get("number",0)) + int(child.get("base",0)) <= 0: return {"reason":"회복량 없음"}
+	return {"friendly":friendly,"spell_id":int(row.ID),"child":child,"weapons":weapons,"minimum_level":minimum,"mp":int(row.MPCost),"hp":int(row.HPCost),"items":items,
 		"radius":radius * 48.0,"targets":int(row.TargetLimitCount) if int(row.TargetLimitCount) > 0 else 8,
 		"cooldown":maxf(0.0,float(row.CastDelay))/1000.0,"range":maxf(64.0,float(row.CastRange)*32.0) if not bool(row.get("IsAttackRange",false)) else 240.0,
 		"pvp_only_to_npc":int(row.TargetKindID) == 52,"required_card":required_card}
@@ -661,7 +669,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 	var cursor: Dictionary = child
 	while not cursor.is_empty():
 		match str(cursor.get("effect","")):
-			"damage": parts.append("피해 %d+%dd%d" % [int(cursor.base),int(cursor.number),int(cursor.sides)])
+			"damage": parts.append(("HP %d+%dd%d 회복" if bool(spec.get("friendly",false)) and cursor == child else "피해 %d+%dd%d") % [int(cursor.base),int(cursor.number),int(cursor.sides)])
 			"debuff": parts.append("대상 약화 %s (%.0f~%.0f초)" % [str(cursor.modifiers.keys()),float(cursor.duration[0]),float(cursor.duration[1])])
 			"self_buff": parts.append("자기 강화 %s (%.0f초)" % [str(cursor.stats.keys()),float(cursor.duration)])
 			"heal_pct": parts.append("HP %.0f%% 회복" % float(cursor.percent))
@@ -674,6 +682,11 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		"minimum_level":int(spec.minimum_level),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}
 	if effect == "self_buff":
 		runtime.merge({"mode":"buff","stats":child.stats.duplicate(true),"duration":float(child.duration),"shape":"self"})
+	elif effect == "damage" and bool(spec.get("friendly",false)) and not child.has("next"):
+		# TWILIGHT 근사: the original dice heal the caster (no party here).
+		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
+			"heal_dice":{"base":int(child.get("base",0)),"number":int(child.get("number",0)),"sides":int(child.get("sides",0)),"sp_scale":0.0,"sp_class_id":-1,"average":false}})
+		record.erase("approx_child")
 	elif effect in ["heal_pct","cleanse"] and float(spec.get("radius",0.0)) <= 0.0:
 		runtime.merge({"mode":"buff","stats":{},"duration":0.1,"shape":"self","approx_self_child":child.duplicate(true)})
 	else:
@@ -1510,7 +1523,15 @@ static func target_allowed(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
 	var kind := str(skill.source523.target_kind)
 	if kind == "Undead": return target.is_undead()
-	return kind in ["All", "AllButMe", "Enemy", "TargetNEnemy", "AttackableNPC"]
+	return kind in ["All", "AllButMe", "Enemy", "TargetNEnemy", "AttackableNPC"] or monster_target_kind(kind)
+
+## 2026-11-30 (다크스타 TargetKind 374, 골든 플레이트 352 hit nothing): the
+## original enemy kinds that add clan / alert / PC conditions (field PvP rules)
+## still name a hostile monster in this single-player game, as do the NPC
+## kinds. Siege-only kinds stay out.
+static func monster_target_kind(kind: String) -> bool:
+	if kind in ["Npc", "NPCNotCompanyNotMe", "ProvokableNpc", "AllButCompany", "PCOrNPC", "HitPriority", "TargetOnly", "EnemyNnotSiegeNpc"]: return true
+	return kind.contains("Enemy") and not kind.contains("Siege")
 
 static func target_text(source: Dictionary) -> String:
 	if bool(source.get("recovery",{}).get("self_branch",false)):return "자신 (원본 허용 대상 중 자기 분기)"

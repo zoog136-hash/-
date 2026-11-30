@@ -148,6 +148,10 @@ var catalog_drag_origin: Vector2 = Vector2.ZERO
 var catalog_drag_position: Vector2 = Vector2.ZERO
 var catalog_drag_ready: bool = false
 var playtest_grant_button: Button
+## 2026-11-30: original skill materials are spent by the hundred (정제석 3000,
+## 인장석 500): one press hands out 100 of a stackable selected item.
+var playtest_grant_bulk_button: Button
+const PLAYTEST_BULK_AMOUNT := 100
 var playtest_aden_button: Button
 var playtest_scroll_buttons: Array[Button] = []
 var catalog_body_left: VBoxContainer
@@ -2371,6 +2375,9 @@ func _open_catalog_browser(category: String) -> void:
 		catalog_grade_buttons[grade_name].set_pressed_no_signal(grade_name == catalog_grade_filter)
 	playtest_grant_button.visible = category == "아이템"
 	playtest_grant_button.disabled = true
+	if playtest_grant_bulk_button != null:
+		playtest_grant_bulk_button.visible = category == "아이템"
+		playtest_grant_bulk_button.disabled = true
 	playtest_aden_button.visible = category == "아이템"
 	for grant: Button in playtest_scroll_buttons:
 		grant.visible = category == "아이템"
@@ -2680,6 +2687,9 @@ func _build_catalog_panel() -> void:
 	playtest_grant_button = UI.button("선택 아이템 1개 임시 지급",_request_playtest_catalog_grant,Vector2(0,42))
 	playtest_grant_button.name = "PlaytestGrantSelected"
 	catalog_test_tools.add_child(playtest_grant_button)
+	playtest_grant_bulk_button = UI.button("선택 아이템 %d개 임시 지급" % PLAYTEST_BULK_AMOUNT,_request_playtest_catalog_grant.bind(PLAYTEST_BULK_AMOUNT),Vector2(0,42))
+	playtest_grant_bulk_button.name = "PlaytestGrantSelectedBulk"
+	catalog_test_tools.add_child(playtest_grant_bulk_button)
 	playtest_aden_button = UI.button("아데나 1억 맞추기",_request_playtest_aden,Vector2(0,42))
 	playtest_aden_button.name = "PlaytestAden"
 	catalog_test_tools.add_child(playtest_aden_button)
@@ -3508,14 +3518,14 @@ func _layout_catalog_icon_views() -> void:
 		view.position = Vector2(cell.position.x + floorf((cell.size.x - icon.x) * 0.5), cell.position.y + margin - scroll)
 		view.size = icon
 
-func _request_playtest_catalog_grant() -> void:
+func _request_playtest_catalog_grant(amount: int = 1) -> void:
 	if not catalog_grant_tools_visible() or catalog_category != "아이템" or selected_catalog_record.is_empty():
 		return
 	var source_id: String = str(selected_catalog_record.get("sourceId", ""))
 	if source_id != "":
-		playtest_catalog_variant_grant_requested.emit(source_id, 1)
+		playtest_catalog_variant_grant_requested.emit(source_id, amount)
 	else:
-		playtest_catalog_grant_requested.emit(str(selected_catalog_record.get("name", "")), 1)
+		playtest_catalog_grant_requested.emit(str(selected_catalog_record.get("name", "")), amount)
 
 func _request_playtest_aden() -> void:
 	if catalog_grant_tools_visible(): playtest_aden_grant_requested.emit()
@@ -3548,10 +3558,14 @@ func _on_catalog_item_selected(index: int) -> void:
 	super._on_catalog_item_selected(index)
 	if selected_catalog_record.is_empty():
 		if playtest_grant_button != null: playtest_grant_button.disabled = true
+		if playtest_grant_bulk_button != null: playtest_grant_bulk_button.disabled = true
 		_refresh_option_awakening_entry()
 		return
 	if playtest_grant_button != null:
 		playtest_grant_button.disabled = catalog_category != "아이템"
+	if playtest_grant_bulk_button != null:
+		# The world keeps equipment at the usual small grant (its own limit).
+		playtest_grant_bulk_button.disabled = catalog_category != "아이템"
 	var item_name := str(selected_catalog_record.get("name",""))
 	var grade_name := str(selected_catalog_record.get("grade","일반"))
 	var option_lines := PackedStringArray()
