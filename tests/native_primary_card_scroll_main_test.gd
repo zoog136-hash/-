@@ -279,10 +279,12 @@ func _check_reconnect_and_expiry(previous: bool) -> void:
 			and world.card_deck_bonus.active_card(category).get("identity")==CARDS.card_id(equipped[category]),
 			"reconnect restores exact paid stock, timer and active deck #%d" % id)
 	world.equipped_catalog["마법인형"][SCROLL.EXPIRES]=int(Time.get_unix_time_from_system())-1
+	var relic_position := Vector2(137, -211)
+	world.relic_motion.visual_position=relic_position
 	world._expire_primary_card_scrolls()
 	check(world.equipped_catalog["마법인형"].is_empty() and world.card_deck_bonus.active_card("마법인형").is_empty()
-		and not world.card_deck_bonus.active_card("성물").is_empty() and quantity(_stock_name(844))==1,
-		"live expiry drops only its deck and costs no additional scroll")
+		and not world.card_deck_bonus.active_card("성물").is_empty() and world.relic_motion.visual_position==relic_position
+		and quantity(_stock_name(844))==1,"live expiry drops only its deck without restarting the other visual or charging another scroll")
 	world.equipped_catalog["변신"][SCROLL.EXPIRES]=int(Time.get_unix_time_from_system())-1
 	check(world._save_game(true)==OK,"test simulates a transform expiring during a closed session")
 	world._load_game(true)

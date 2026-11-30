@@ -11487,7 +11487,12 @@ func _expire_primary_card_scrolls() -> void:
 	for category: String in expired:
 		equipped_catalog[category] = {}
 	_invalidate_equipment_static()
-	_restore_equipped_visuals()
+	for category: String in expired:
+		match category:
+			"변신": _apply_transform_visual({})
+			"마법인형": _apply_doll_visual({})
+			"성물": _apply_relic_visual({})
+	_refresh_speed_modifiers()
 	hp = mini(hp, _effective_max_hp())
 	mp = mini(mp, _effective_max_mp())
 	_request_deferred_save()
