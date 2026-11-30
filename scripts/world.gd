@@ -616,6 +616,8 @@ var _boot_loading_problem: String = ""
 var _boot_overlay_active: bool = false
 var _boot_world_work: Dictionary = {}
 
+var _boot_kinds_preadmitted: bool = false
+var _boot_preadmit_tries: int = 0
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
@@ -624,7 +626,24 @@ func loading_readiness() -> Dictionary:
 	elif _boot_loading_finished and field_map == null and not current523_aden_review_active: reason = "원본 지도 팩이 설치되지 않았습니다."
 	elif _boot_loading_finished and _current523_source_restore_requested() and not current523_aden_play_active:
 		reason = current523_aden_play_problem if not current523_aden_play_problem.is_empty() else "선택 캐릭터의 원본 지도 복원 실패"
-	return {"ready": _boot_loading_finished and reason.is_empty(), "failed": not reason.is_empty(),
+	var ready: bool = _boot_loading_finished and reason.is_empty()
+	if ready and not _boot_kinds_preadmitted:
+		# The first answer Loading closes on. At boot the map was configured
+		# before the original definitions (and the 523 map) were ready, so its
+		# kinds could not be admitted then; admit them now, while Loading is
+		# still shown (already admitted kinds return at once).
+		if field_population != null and field_population.has_method("_preadmit_active_kinds"):
+			var preadmit_started: int = BOOT_LOG.begin("preadmit_kinds")
+			var stats: Dictionary = field_population.call("_preadmit_active_kinds")
+			BOOT_LOG.end("preadmit_kinds", preadmit_started, {"projected": int(stats.get("projected", 0)), "admitted_before": int(stats.get("admitted_before", -1)), "admitted_after": int(stats.get("admitted_after", -1))})
+			# Done once kinds were actually admitted (or none were needed); an
+			# answer given before the 523 map was in place retries on the next
+			# poll Loading makes.
+			_boot_preadmit_tries += 1
+			_boot_kinds_preadmitted = int(stats.get("projected", 0)) == 0 or int(stats.get("admitted_after", 0)) > int(stats.get("admitted_before", 0)) or _boot_preadmit_tries >= 8
+		else:
+			_boot_kinds_preadmitted = true
+	return {"ready": ready, "failed": not reason.is_empty(),
 		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
 
 ## Publish the actual stage before its synchronous work. The first frame
@@ -14212,7 +14231,12 @@ func _commit_prepared_map_point(destination: Vector2, commit: Callable) -> Dicti
 func prepare_map_point(destination: Vector2) -> bool:
 	if not current523_aden_source_active(): return true
 	var controller: RefCounted = _aden_play_controller()
-	if await controller.call("prepare_same_land",destination): return true
+	if await controller.call("prepare_same_land",destination):
+		# Still under the jump's loading: admit the kinds the destination's
+		# regions spawn, so their first actors do not pay that in play.
+		if field_population != null and field_population.has_method("_preadmit_active_kinds"):
+			field_population.call("_preadmit_active_kinds", destination)
+		return true
 	hud.show_message(str(controller.get("problem")))
 	return false
 

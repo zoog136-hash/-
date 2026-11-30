@@ -3,6 +3,8 @@ class_name OriginalSourcePopulation
 const MAX_ACTIVE: int=96
 func _zone_active(region: Dictionary) -> bool:
 	return field!=null and (field as OriginalPlayableField).source_spawn_active(region,world.player.global_position)
+func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
+	return field!=null and (field as OriginalPlayableField).source_spawn_active(region,at if at.is_finite() else world.player.global_position)
 func _spawn_slot(slot: Dictionary) -> void:
 	if world.monsters_root.get_child_count()<MAX_ACTIVE: super._spawn_slot(slot)
 func _spawn_point(region: Dictionary) -> Vector2:
