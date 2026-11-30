@@ -19,7 +19,9 @@ const AUDIT_SCROLL_IDS := {
 	188454:true,188464:true,188484:true,188514:true,188524:true,188534:true,188544:true,188554:true,189944:true,189964:true,189994:true,
 	221921:true,221931:true,221951:true,221961:true,222811:true,222821:true,222831:true,
 }
-const REASON := "제외한 원본 아이템입니다 · 기존 소유 기록은 보존합니다"
+## The original UIErrorTextData_Korean 19531 sentence (2026-11-30: no owner
+## wording on the screen); the held stack itself stays untouched.
+const REASON := "사용할 수 없는 물품입니다."
 
 static func item(id: Variant) -> bool:
 	return audited_item(id) or QUEST_ONLY.item(id)
