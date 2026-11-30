@@ -40,7 +40,7 @@ static func profile(record: Dictionary)->Dictionary:
 ## historical quest owner each establish their own provenance and ownership.
 static func buff_spec(definition: Dictionary, expected: Dictionary) -> Dictionary:
 	var id: int = int(expected.get("source_item_class_id", 0))
-	if NATIVE_TIMED_BUFFS.has(id): return native_timed_buff_spec(definition, expected, id)
+	if NATIVE_TIMED_BUFFS.has(id) or infinite_timed_buff(expected): return native_timed_buff_spec(definition, expected, id)
 	if id not in BUFF_IDS: return {}
 	var armor: bool = id == 302461
 	var buff_id: int = 5 if armor else 223
@@ -81,13 +81,27 @@ static func buff_spec(definition: Dictionary, expected: Dictionary) -> Dictionar
 			return {}
 	return spec
 
+## 무한 사용 버프 (2026-12-01, store488): another original timed-buff item
+## whose only blocking reason is its InfiniteAmount 1 row (성장의 물약(10%)
+## (오아시스), 유일한·무한한 만능 요리, 번개의 선물 주문서·물약·진주) takes the
+## same ownership-preserving native route as NATIVE_TIMED_BUFFS: its own
+## projected buff class, duration, delay and effects; the stack is kept.
+static func infinite_timed_buff(record: Dictionary) -> bool:
+	var id: int = int(record.get("source_item_class_id", 0))
+	if id <= 0 or id in BUFF_IDS or id in MP_IDS or NATIVE_TIMED_BUFFS.has(id): return false
+	var spec: Dictionary = NATIVE_FIELDS.field(record, "source_use_spec", {})
+	return spec.get("kind") == "source_timed_buff" and spec.get("activation_status") == "blocked" \
+		and spec.get("blocked_reasons") == ["source_infinite_amount_not_supported"] \
+		and int(spec.get("buff_class_id", 0)) > 0 and not spec.get("typed_effects", {}).is_empty()
+
 static func native_timed_buff_spec(definition: Dictionary, record: Dictionary, id: int) -> Dictionary:
 	var raw: Dictionary = definition.get("original_item", {})
 	var spec: Dictionary = NATIVE_FIELDS.field(record, "source_use_spec", {})
 	if raw.get("ID") != id or raw.get("TestItem") != false or raw.get("TargettingTypeID") != 1 \
 			or spec.get("kind") != "source_timed_buff" or spec.get("activation_status") != "blocked" \
 			or spec.get("blocked_reasons") != ["source_infinite_amount_not_supported"] \
-			or spec.get("buff_class_id") != NATIVE_TIMED_BUFFS[id] or spec.get("typed_effects", {}).is_empty():
+			or int(spec.get("buff_class_id", 0)) <= 0 or spec.get("buff_class_id") != NATIVE_TIMED_BUFFS.get(id, spec.get("buff_class_id")) \
+			or spec.get("typed_effects", {}).is_empty():
 		return {}
 	var infinite: Array = definition.get("item_bonus", []).filter(func(row: Dictionary) -> bool:
 		return row.get("bonus_type", {}).get("Name") == "InfiniteAmount")
