@@ -456,7 +456,18 @@ var equipped_items: Dictionary = {
 	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
-var item_instances: Dictionary = {} # physical ID -> {name, level}
+## Ownership change counter (structure step 2). Replacing the bag or the
+## physical table (the way transactions commit) counts automatically; code
+## that edits them in place calls mark_ownership_changed(). Until every such
+## edit is marked (diag ownership audit), nothing skips a check on it.
+var ownership_revision: int = 0
+func mark_ownership_changed() -> void:
+	ownership_revision += 1
+
+var item_instances: Dictionary = {}: # physical ID -> {name, level}
+	set(value):
+		item_instances = value
+		ownership_revision += 1
 var next_item_instance_id: int = 1
 var spell_group_conversion=preload("res://scripts/skills/spell_group_conversion.gd").new()
 var class_index: int = 0
@@ -607,7 +618,10 @@ var eva_auto_potion_unlocks: int = 0
 var gold: int = 100000000 # Playtest-only starting funds; existing saved funds still load unchanged.
 ## A new character starts with original 523 items (current523_starter_kit.gd);
 ## pre-November item names are not used.
-var inventory: Dictionary = {}
+var inventory: Dictionary = {}:
+	set(value):
+		inventory = value
+		ownership_revision += 1
 
 ## Explicit loading-overlay contract. Deferred source/character restoration
 ## must finish before the overlay may report 100%.
