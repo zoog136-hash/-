@@ -8311,7 +8311,9 @@ func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
 func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}) -> Error:
+	var precheck_started: int = FRAME_HITCH.now()
 	var pre: Error = equipment_collections.precheck_write(save_path())
+	FRAME_HITCH.detail("save.precheck", precheck_started)
 	if pre != OK:
 		hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % pre)
 		return pre
@@ -8796,6 +8798,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	save_stage_usec = FRAME_HITCH.now()
 	var save_started_usec: int = Time.get_ticks_usec()
 	data = SAVE_TRIM.for_file(data)
+	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its
 	# recorded hash is the file's hash: no extra full read and hash per save.
