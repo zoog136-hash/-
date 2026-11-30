@@ -847,6 +847,16 @@ static func exchange_rate(currency_id: int) -> int:
 func siege_running() -> bool:
 	return false
 
+## User decision 2026-11-30 (user list D): a 혈맹 상인 sells to every
+## character, with or without a clan. Its rows' original clan columns
+## (ClanLevelMin, LimitMinClanLevel, DaysAfterClanJoin, LimitDaysAfterClanJoin,
+## LimitClanMemberRank = 혈맹 레벨·가입 일수·군주) are not read; the currency,
+## the price and the item's own class / level limits stay original. The
+## merchant is known by its original NPC name (기란 혈맹 상인 린, merchant 91).
+## TWILIGHT 근사.
+static func clan_conditions_waived(label: String) -> bool:
+	return label.contains("혈맹 상인")
+
 func npc_label(merchant_id: int) -> String:
 	if npc_definitions.loaded_sha256.is_empty():return ""
 	return str(npc_definitions.rule_for(merchant_id).get("label",""))
@@ -873,8 +883,9 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	# TWILIGHT 근사: LimitBuffCardID = that card owned (card_requirement523).
 	var card_rule = preload("res://scripts/cards/card_requirement523.gd")
 	if int(row.get("LimitBuffCardID",0))!=0 and not card_rule.satisfied(world,int(row.LimitBuffCardID)):return fail("원본 조건: %s 카드 보유 필요" % card_rule.label(int(row.LimitBuffCardID)))
-	# Clan columns read against the local clan (scripts/clan523/clan523.gd).
-	if int(row.get("ClanLevelMin",0))!=0 or int(row.get("LimitMinClanLevel",0))!=0 or int(row.get("DaysAfterClanJoin",0))!=0 or int(row.get("LimitDaysAfterClanJoin",0))!=0 or row.get("LimitClanMemberRank",false):
+	# Clan columns read against the local clan (scripts/clan523/clan523.gd),
+	# except on a 혈맹 상인's rows (user decision 2026-11-30, see below).
+	if not clan_conditions_waived(npc_label(int(row.get("MerchantsID",0)))) and (int(row.get("ClanLevelMin",0))!=0 or int(row.get("LimitMinClanLevel",0))!=0 or int(row.get("DaysAfterClanJoin",0))!=0 or int(row.get("LimitDaysAfterClanJoin",0))!=0 or row.get("LimitClanMemberRank",false)):
 		var clan: Variant=world.get("clan523")
 		if clan==null:return fail("NPC의 혈맹 조건 미해석")
 		var gate: Dictionary=clan.merchant_gate(row)
