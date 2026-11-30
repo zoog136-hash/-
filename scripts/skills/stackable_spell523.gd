@@ -169,7 +169,7 @@ func cast(record: Dictionary) -> bool:
 	var current: Dictionary = state_of(str(record.id))
 	current.current = int(current.current)-int(spec.per_cast)
 	current.active = int(current.active)+1
-	service.world.skill_cooldowns[str(record.name)] = float(spec.cooldown)*service.world._skill_cooldown_factor()
+	service.set_cooldown(record, float(spec.cooldown)*service.world._skill_cooldown_factor())
 	service.world.skill_global_cooldown = .3
 	plates.append({"id":str(record.id),"skill":skill,"hits_left":int(spec.effect.hits),"next":0.0,"interval":float(spec.effect.interval),"remaining":float(spec.effect.duration),"effect":spec.effect.duplicate(true)})
 	service.vfx.begin_cast(str(record.id),service.world.player,null)
