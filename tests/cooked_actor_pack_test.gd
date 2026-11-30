@@ -637,10 +637,33 @@ func compare_request(data: Dictionary) -> void:
 	root.add_child(played)
 	check(played._configure_reference_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":false}, "idle", "overlay") and played.cooked_actor(), "effect request plays cooked")
 	played._is_overlay = true
+	# A moving flight asks the same overlay frames to loop: the cooked once
+	# frames play with the caller's loop (the only field the policy sets).
 	var looped: Node2D = PREVIEW.new()
 	root.add_child(looped)
-	check(looped._configure_reference_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "idle", "overlay") and not looped.cooked_actor(), "another loop policy is not this cooked request")
+	check(looped._configure_reference_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "idle", "overlay") and looped.cooked_actor() and bool(looped._playback_tracks.idle.loop), "a looping flight plays the cooked frames with its loop")
+	check(not bool(played._playback_tracks.idle.loop), "the one-shot cooked entry keeps loop false")
+	looped._is_overlay = true
+	STORE.disabled = true
+	var runtime_loop: Node2D = PREVIEW.new()
+	root.add_child(runtime_loop)
+	runtime_loop._configure_reference_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "idle", "overlay")
+	runtime_loop._is_overlay = true
+	STORE.disabled = false
+	check(not runtime_loop.cooked_actor() and bool(runtime_loop._playback_tracks.idle.loop), "the raw bank loop track")
+	for delta: float in [0.0, 0.1, 2.0, 3.3]:
+		runtime_loop.advance_reference_source(delta, "idle", 4)
+		looped.advance_reference_source(delta, "idle", 4)
+		check(runtime_loop.last_source_frame == looped.last_source_frame, "looping frame after %f" % delta)
+		compare_draw(runtime_loop, looped, "looping effect %f" % delta)
+	check(not looped.is_queued_for_deletion() and not runtime_loop.is_queued_for_deletion(), "a looping overlay stays until its owner removes it")
 	looped.free()
+	runtime_loop.free()
+	var other_action: Node2D = PREVIEW.new()
+	root.add_child(other_action)
+	other_action._configure_reference_bank(data.path, data.sha, ACTOR, {"idle":0}, {"idle":true}, "idle", "overlay")
+	check(not other_action.cooked_actor(), "another action is not this cooked request")
+	other_action.free()
 	var layer: Node2D = PREVIEW.new()
 	root.add_child(layer)
 	layer._configure_reference_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":false}, "idle", "source_layer")
