@@ -151,13 +151,16 @@ static func buy_reagents(catalog, record: Dictionary) -> bool:
 	var previous: Dictionary = {}
 	for key: String in quote.items:
 		previous[key] = int(world.inventory.get(key, 0))
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[key] = int(previous[key]) + int(quote.items[key])
 	world.gold -= int(quote.price)
 	if world._save_game(true) != OK:
 		world.gold += int(quote.price)
 		for key: String in previous:
+			preload("res://scripts/loot/ownership_mark.gd").touch(world)
 			if int(previous[key]) > 0: world.inventory[key] = previous[key]
 			else: world.inventory.erase(key)
+			preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.hud.show_message("스킬 재료 구입 저장 실패")
 		return false
 	world._update_hud()

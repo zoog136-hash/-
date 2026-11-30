@@ -148,11 +148,14 @@ static func drop(world: Node, reference: String, requested_position: Vector2, co
 	if count > 1 and (not physical.is_empty() or not id.is_empty()): return false
 	var view: Button = world.ground_loot.spawn(item_name,origin,count,"",payload)
 	if view == null: return false # Inventory is untouched if no floor slot exists.
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[item_name] = int(world.inventory[item_name])-count
 	if not source_stack_remainder.is_empty():
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.item_instances[id]=source_stack_remainder
 		world.next_item_instance_id=split_id+1
 	elif not id.is_empty(): world.item_instances.erase(id)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world._update_hud()
 	world._save_game(true)
 	world.hud.show_message("%s %d개를 바닥에 내려놓았습니다" % [item_name,count])
@@ -175,5 +178,6 @@ static func can_collect(world: Node, record: Dictionary) -> bool:
 static func restore_physical(world: Node, record: Dictionary) -> void:
 	if not record.has("physical_item"): return
 	var id: String = str(record.physical_item.id)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.item_instances[id] = (record.physical_item.data as Dictionary).duplicate(true)
 	if id.is_valid_int(): world.next_item_instance_id = maxi(world.next_item_instance_id,int(id)+1)

@@ -302,6 +302,7 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 		return true
 	world.mp -= int(skill.get("mp", 0))
 	world.hp -= int(skill.get("hp", 0))
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
 	return true
 

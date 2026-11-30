@@ -109,6 +109,7 @@ static func try_use(world, name: String) -> bool:
 	world._use_healing_item(name,amount)
 	if int(world.inventory.get(name,0))==before:return true
 	if world._save_game(true)!=OK:
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.hp=old_hp;world.inventory[name]=before;world.item_use_cooldowns=old_cooldowns;world.rng.state=old_rng
 		world._update_hud();world.hud.show_message("회복 저장 실패 · HP·물약·난수 보존")
 	elif spec.sprite > 0:
