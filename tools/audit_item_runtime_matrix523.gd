@@ -52,6 +52,7 @@ const LEGACY_BOOK_EXECUTION_HOLDS := {
 }
 const GACHA_VIEW_HOLDS := [754, 98094, 122804, 137734, 138263, 142922, 145734, 155213, 155812, 160443, 207454, 225028, 241892]
 const VERIFIED_REUSABLE_TIMED_BUFFS := [196194, 255224, 295534, 297848, 328773, 350473]
+const VERIFIED_SOLVENTS := [183, 117534, 118682, 149423, 192664]
 const STARTER_BOOKS_WITH_VERIFIED_REFUSAL := [260, 267, 269, 281]
 const LEGACY_BOOKS_WITH_VERIFIED_LEARNING := [
 	259, 263, 279, 342, 364, 372, 948, 953, 957, 2512, 5591, 5621, 5651, 5661, 5671, 5681,
@@ -72,6 +73,11 @@ const LINKED_ROUTES := [
 const VERIFIED={
 	DTO.ENCHANT_WEAPON_SCROLL:"actual_original_merchant_and_bag_icon_six_combat_bonuses_quickslot_one_debit_fault_reload",
 	MANUAL_SCROLLS.COUNTER_MAGIC:"actual_original_merchant_and_bag_icon_npc_hit_and_quickslot_one_debit_fault_reload",
+	183:"actual_merchant_bag_original_dissolution_exact_powder_fault_retry_and_preupgrade_reload",
+	117534:"actual_bag_original_dissolution_on_offline_date_rotation_fixture",
+	118682:"actual_bag_original_dissolution_exact_output_fault_retry_reload_fixture",
+	149423:"actual_bag_original_dissolution_on_offline_date_rotation_fixture",
+	192664:"actual_bag_and_quickslot_original_dissolution_fault_retry_reload_fixture",
 	245748:"actual_original_bag_and_old_exact_stock_greater_potion_permission_fault_retry_reload",
 	346901:"actual_original_bag_exact_native_receipt_doll_subslot_unlock_fault_retry_reload",
 	328264:"actual_main_level95_raw_quest_receipt_bag_two_fixed_rewards_fault_retry",
@@ -269,6 +275,12 @@ func run()->void:
 		entry["actual_transaction_evidence"]=str(VERIFIED.get(id,"none"))
 		if id in [DOLL_UNLOCK.ITEM, DTO.ENCHANT_WEAPON_SCROLL, MANUAL_SCROLLS.COUNTER_MAGIC] or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
 			entry["icon_verified_on_bag"]=true
+		if id in VERIFIED_SOLVENTS:
+			entry["icon_verified_on_bag"]=true
+		if id == 183:
+			entry["acquisition_evidence"]="actual_main_original_npc_merchant_13_offer_1954_purchase_to_bag"
+		if id in [117534,149423]:
+			entry["actual_refusal_evidence"]="actual_main_original_bag_strict_source_deadline_no_debit"
 		if id in [328264,DOLL_UNLOCK.ITEM,SECONDARY_SCROLL.DOLL,346921,RELIC_UNLOCK.ITEM,SECONDARY_SCROLL.RELIC]:
 			entry["icon_verified_on_bag"]=true
 			entry["acquisition_evidence"]="actual_main_level95_quest_92794_guaranteed_bag_78401" \
@@ -315,6 +327,8 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		return ["needs_source_or_condition", LEGACY_BOOK_EXECUTION_HOLDS[entry.id]]
 	if entry.id == MANUAL_SCROLLS.COUNTER_MAGIC and route == "ready_owner_resolver_not_tapped":
 		return ["linked", "actual_main_counter_magic_ward"]
+	if entry.id in VERIFIED_SOLVENTS and entry.get("owner_profile")=="solvent_refine":
+		return ["linked", "actual_main_original_bag_dissolution_confirmation"]
 	if route in LINKED_ROUTES:
 		return ["linked", route]
 	if route == "enhancement_target_and_original_rule_required":

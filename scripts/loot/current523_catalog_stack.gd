@@ -63,7 +63,7 @@ static func action_record(world: Node, old: Dictionary) -> Dictionary:
 	if native.is_empty(): return {}
 	var owner: Script = load("res://scripts/loot/current523_native_stack.gd")
 	var kind: String = str(owner.profile(native).get("kind",""))
-	if kind not in ["bag","teleport","teleport_location"] and not ENCHANT.declares_scroll(native): return {}
+	if kind not in ["bag","teleport","teleport_location","solvent_refine"] and not ENCHANT.declares_scroll(native): return {}
 	var id: int = int(native.source_item_class_id)
 	if not str(old.name).ends_with(" · 상점#"+str(id)) and not unique_stock_name(old.name,id): return {}
 	# A name balance does not carry a per-instance acquisition timestamp.

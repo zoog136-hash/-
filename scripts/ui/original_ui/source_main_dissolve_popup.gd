@@ -4,7 +4,7 @@ extends RefCounted
 ## 용해하시겠습니까?", the 예상 결과물 slot with the 축복의 가루 picture and
 ## "축복의 가루 <total>" from the service's BlessPowderAmount quote, 확인 runs
 ## the existing dissolve transaction (scripts/refine523), 취소 closes.
-## Text_Info and the Panel_L / Panel_R arrows have no rule here and stay hidden.
+## A solvent selected in the bag supplies the powder type and shows its cost.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
@@ -21,6 +21,7 @@ var _world: WeakRef
 var _scene: Node2D
 var _uids: Array=[]
 var _shown_quote: Dictionary={}
+var _solvent_reference: String=""
 var last_result: Dictionary={}
 
 func configure(pack: RefCounted, hud: Node=null) -> Dictionary:
@@ -34,9 +35,9 @@ func configure(pack: RefCounted, hud: Node=null) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
-func open(parent: Node, world: Node, uids: Array) -> Dictionary:
+func open(parent: Node, world: Node, uids: Array, solvent_reference: String="") -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_dissolve_popup_host_unavailable")
-	var quote: Dictionary=SERVICE.dissolve_quote(world,uids)
+	var quote: Dictionary=SERVICE.dissolve_quote(world,uids) if solvent_reference.is_empty() else SERVICE.selected_dissolve_quote(world,uids,solvent_reference)
 	if not quote.get("ok",false):return {"ok":false,"handled":false,"code":"source_dissolve_quote_refused","reason":str(quote.get("reason",""))}
 	# The record name may carry a " · 원본#<id>" disambiguation suffix.
 	var name: String=str(SERVICE.D.definition_id(str(int(quote.output_item_class_id))).get("native_record",{}).get("name","축복의 가루")).get_slice(" · 원본#",0)
@@ -53,6 +54,9 @@ func open(parent: Node, world: Node, uids: Array) -> Dictionary:
 		"Btn_Cancel":{"activate":Callable(self,"_close_requested")},
 		"Btn_Yes":{"activate":Callable(self,"_confirm")},
 	}
+	if not solvent_reference.is_empty():
+		var solvent_name: String=str(SERVICE.D.definition_id(str(int(quote.solvent.item_class_id))).get("native_record",{}).get("name","용해제")).get_slice(" · 원본#",0)
+		spec["Text_Info"]={"role":"source_text","visible":true,"text":"%s %d개 소모" % [solvent_name,int(quote.solvent_used)]}
 	var out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
 	if not built.get("ok",false):
@@ -68,6 +72,7 @@ func open(parent: Node, world: Node, uids: Array) -> Dictionary:
 	_world=weakref(world)
 	_uids=uids.duplicate()
 	_shown_quote=quote.duplicate(true)
+	_solvent_reference=solvent_reference
 	# A full-screen layer under the popup keeps the field from taking taps.
 	var blocker:=Control.new()
 	blocker.name="DissolveModalArea"
@@ -89,6 +94,7 @@ func close() -> void:
 	_world=null
 	_uids.clear()
 	_shown_quote.clear()
+	_solvent_reference=""
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -97,7 +103,7 @@ func _confirm() -> Dictionary:
 	if not is_open():return _fail("source_dissolve_popup_closed")
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_dissolve_popup_host_unavailable")
-	var result: Dictionary=SERVICE.dissolve(world,_uids,_shown_quote)
+	var result: Dictionary=SERVICE.dissolve(world,_uids,_shown_quote) if _solvent_reference.is_empty() else SERVICE.dissolve_selected(world,_uids,_solvent_reference,_shown_quote)
 	close()
 	finished.emit(result)
 	closed.emit()
