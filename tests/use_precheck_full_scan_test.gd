@@ -50,6 +50,10 @@ func _initialize() -> void:
 	var start: int = stack.find("static func override_error(")
 	var body: String = stack.substr(start, stack.find("\nstatic func stage_debit(", start) - start)
 	check(body.count("authorizes(overrides)") == 0 and body.count("_authorized_once(auth,overrides)") == 14, "override_error compares the candidate through the per-validation memo")
+	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
+	var potion_at: int = world_source.find("func hud_potion_name() -> String:")
+	var potion_body: String = world_source.substr(potion_at, world_source.find("\nfunc select_hud_potion(", potion_at) - potion_at)
+	check(potion_body.find("_hud_potion_row(chosen)") < potion_body.find("var starter: Dictionary = _hud_potion_row(name_value)") and potion_body.find("var starter: Dictionary = _hud_potion_row(name_value)") < potion_body.find("hud_potion_candidates()"), "the HUD potion checks the chosen and starter potions before resolving the whole bag")
 	var memo: Array = []
 	var native := load("res://scripts/loot/current523_native_stack.gd")
 	check(native._authorized_once(memo, {"a": 1}) == native.authorizes({"a": 1}) and memo.size() == 1, "memo holds the first answer")

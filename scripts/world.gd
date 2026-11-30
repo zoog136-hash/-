@@ -7801,12 +7801,12 @@ func hud_potion_name() -> String:
 	if not chosen.is_empty():
 		var picked: Dictionary = _hud_potion_row(chosen)
 		if not picked.is_empty() and str(picked.reason).is_empty(): return chosen
-	var candidates: Array[Dictionary] = hud_potion_candidates()
-	for row: Dictionary in candidates:
-		if row.name == chosen and str(row.reason).is_empty(): return chosen
+	# Then the starter quickslot potions in their order, each checked alone;
+	# only when none is usable is every bag entry resolved and sorted.
 	for name_value: String in preload("res://scripts/loot/current523_starter_kit.gd").quickslot_names(self):
-		for row: Dictionary in candidates:
-			if row.name == name_value and str(row.reason).is_empty(): return name_value
+		var starter: Dictionary = _hud_potion_row(name_value)
+		if not starter.is_empty() and str(starter.reason).is_empty(): return name_value
+	var candidates: Array[Dictionary] = hud_potion_candidates()
 	for row: Dictionary in candidates:
 		if str(row.reason).is_empty(): return str(row.name)
 	return ""
