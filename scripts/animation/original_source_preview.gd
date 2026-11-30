@@ -2176,6 +2176,9 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 	var overlay = get_script().new()
 	overlay.playback_mode_override = playback_mode_override
 	var configured:bool
+	# Without the cooked frames, Android would decode this effect's raw SP2
+	# bank in the frame of the cast or hit (see raw_effects_in_play).
+	if not require_cooked and not CURRENT523_EFFECT.raw_effects_in_play: require_cooked = true
 	if require_cooked:
 		configured=overlay._configure_reference_bank_internal(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),selected.role_actions,selected.loop_policy,"idle","overlay",{},true)
 	else:
