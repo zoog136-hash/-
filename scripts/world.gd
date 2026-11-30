@@ -7895,7 +7895,7 @@ func _use_healing_item(item_name: String, heal_amount: int) -> void:
 	inventory = next_inventory
 	item_use_cooldowns = next_cooldowns
 	apply_patch523_healing(maxi(1,enhanced_heal),true)
-	if is_source: _request_general_save()
+	if is_source: _request_play_save()
 	hud.refresh_inventory(inventory)
 	hud.show_message("%s 사용" % item_name)
 	if is_source:
@@ -8220,6 +8220,19 @@ func _request_general_save() -> void:
 	if general_save_pending:return
 	general_save_pending=true
 	if not background_save_pending(): _commit_general_save.call_deferred()
+
+## Saves for high-frequency play spending (HP/MP potions, arrows, skill ammo,
+## a consumed counter-magic shield). Each of these used to reserve a full save
+## for the very next frame, so auto-hunting saved almost every frame (each
+## 0.25-0.5 s of main-thread checks and snapshot on the phone). They are
+## checked and committed in memory at the moment of use, then ride the
+## existing quiet window (DEFERRED_SAVE_SECONDS, never extended): one save per
+## window instead of one per shot. Any transactional save in between already
+## contains them; leaving or pausing the app flushes them (_notification).
+## Headless runs keep the next-frame reservation unchanged.
+func _request_play_save() -> void:
+	if deferred_save_enabled: deferred_save.request()
+	else: _request_general_save()
 
 func _tick_automatic_save(delta: float) -> void:
 	_finish_background_save(false)
@@ -10744,7 +10757,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	if required_ammo > 0:
 		inventory[ammo_key] = old_ammo - required_ammo
 		# Coalesced background save, not one full save per skill (option A).
-		if source_ammo: _request_general_save()
+		if source_ammo: _request_play_save()
 	return true
 
 ## M100 data for the original quickslot count: only a skill that consumes ammo has the
@@ -12451,7 +12464,7 @@ func _consume_weapon_ammo() -> bool:
 	inventory[ammo_name] = count-1
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
-	if is_source: _request_general_save()
+	if is_source: _request_play_save()
 	# One arrow per shot used to rebuild the whole HUD (equipment, cards,
 	# collections, inventory) on every bow attack, which stuttered combat.
 	# Only the counters that show ammo need refreshing.
@@ -14278,7 +14291,7 @@ func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
 	active_item_buffs.erase(key)
 	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player)
 	hud.append_log("카운터 매직 · 피해 마법 무효화")
-	_request_general_save()
+	_request_play_save()
 	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
 	return true
 

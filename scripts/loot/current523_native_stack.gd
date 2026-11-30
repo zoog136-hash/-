@@ -1272,7 +1272,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.active_item_buffs=payload.active_item_buffs;world.hp=int(payload.hp);world.mp=int(payload.mp)
 		if update_buff_speed_now:
 			world._invalidate_equipment_static();world._refresh_speed_modifiers()
-	if potion_deferred:world._request_general_save()
+	if potion_deferred:world._request_play_save()
 	else:world.deferred_save.cancel()
 	busy=false
 	var sprite: int=int(details.get("consume_effect_sprite_id",spec.get("consume_effect_sprite_id",0)))
@@ -2857,7 +2857,7 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 		world.patch523_owner_state_problem="퀘스트 탄약 저장 후 장부 채택 미확정 · 정상 불러오기 전 재시도 중지";return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.mp=int(payload.mp);world.hp=int(payload.hp);world.consumable_service.import_state(state)
 	if payload.has("equipped_ammo"):world.equipped_ammo=payload.equipped_ammo;world.ammo_unequipped=payload.ammo_unequipped
-	if deferred:world._request_general_save()
+	if deferred:world._request_play_save()
 	else:world.deferred_save.cancel() # Ordinary combat/draw RNG is not advanced by this owner.
 	return {"handled":true,"ok":true,"saved":true,"consumed":quantity,"physical_id":uid,"remaining_quantity":int(owned.remaining)-quantity,"source_ammo_receipt_id":id,"damage_bonus":damage,"message":"원본 물리 탄약·MP·발사 기록 저장"}
 
