@@ -7780,31 +7780,40 @@ func hud_potion_candidates() -> Array[Dictionary]:
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var native_use: Script = preload("res://scripts/loot/patch523_item_use.gd")
 	for key: Variant in inventory:
-		var name_value: String = str(key)
-		if int(inventory.get(name_value, 0)) <= 0: continue
-		var record: Dictionary = _find_catalog_item_record(name_value)
-		if record.get("slot", "") != "consumable": continue
-		# The physical owner only admits HP restoratives with heal_spec.
-		# A bag refresh should not resolve use profiles for every buff or scroll.
-		var healing: Variant = record.get("heal_spec")
-		var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
-		if not native_hp and int(record.get("heal", 0)) <= 0: continue
-		var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
-		if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
-		rows.append({"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))})
+		var row: Dictionary = _hud_potion_row(str(key), stack, native_use)
+		if not row.is_empty(): rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.heal) < int(b.heal) if int(a.heal) != int(b.heal) else str(a.name) < str(b.name))
 	return rows
+
+## One bag entry as a HUD potion candidate, or {} when it is not one.
+func _hud_potion_row(name_value: String, stack: Script = preload("res://scripts/loot/current523_native_stack.gd"), native_use: Script = preload("res://scripts/loot/patch523_item_use.gd")) -> Dictionary:
+	if int(inventory.get(name_value, 0)) <= 0: return {}
+	var record: Dictionary = _find_catalog_item_record(name_value)
+	if record.get("slot", "") != "consumable": return {}
+	# The physical owner only admits HP restoratives with heal_spec.
+	# A bag refresh should not resolve use profiles for every buff or scroll.
+	var healing: Variant = record.get("heal_spec")
+	var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
+	if not native_hp and int(record.get("heal", 0)) <= 0: return {}
+	var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
+	if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
+	return {"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))}
 
 ## The potion the HUD slot drinks: the chosen one while owned and usable,
 ## else the first usable owned original HP potion (#233 first).
 func hud_potion_name() -> String:
 	var chosen: String = str(ui_preferences.get(HUD_POTION_KEY, ""))
-	var candidates: Array[Dictionary] = hud_potion_candidates()
-	for row: Dictionary in candidates:
-		if row.name == chosen and str(row.reason).is_empty(): return chosen
+	# Each press drinks the chosen potion while it is usable: that one entry
+	# decides, without resolving every bag entry as a candidate.
+	if not chosen.is_empty():
+		var picked: Dictionary = _hud_potion_row(chosen)
+		if not picked.is_empty() and str(picked.reason).is_empty(): return chosen
+	# Then the starter quickslot potions in their order, each checked alone;
+	# only when none is usable is every bag entry resolved and sorted.
 	for name_value: String in preload("res://scripts/loot/current523_starter_kit.gd").quickslot_names(self):
-		for row: Dictionary in candidates:
-			if row.name == name_value and str(row.reason).is_empty(): return name_value
+		var starter: Dictionary = _hud_potion_row(name_value)
+		if not starter.is_empty() and str(starter.reason).is_empty(): return name_value
+	var candidates: Array[Dictionary] = hud_potion_candidates()
 	for row: Dictionary in candidates:
 		if str(row.reason).is_empty(): return str(row.name)
 	return ""
@@ -7902,7 +7911,7 @@ func _use_healing_item(item_name: String, heal_amount: int) -> void:
 	inventory = next_inventory
 	item_use_cooldowns = next_cooldowns
 	apply_patch523_healing(maxi(1,enhanced_heal),true)
-	if is_source: _request_general_save()
+	if is_source: _request_play_save()
 	hud.refresh_inventory(inventory)
 	hud.show_message("%s 사용" % item_name)
 	if is_source:
@@ -8227,6 +8236,19 @@ func _request_general_save() -> void:
 	if general_save_pending:return
 	general_save_pending=true
 	if not background_save_pending(): _commit_general_save.call_deferred()
+
+## Saves for high-frequency play spending (HP/MP potions, arrows, skill ammo,
+## a consumed counter-magic shield). Each of these used to reserve a full save
+## for the very next frame, so auto-hunting saved almost every frame (each
+## 0.25-0.5 s of main-thread checks and snapshot on the phone). They are
+## checked and committed in memory at the moment of use, then ride the
+## existing quiet window (DEFERRED_SAVE_SECONDS, never extended): one save per
+## window instead of one per shot. Any transactional save in between already
+## contains them; leaving or pausing the app flushes them (_notification).
+## Headless runs keep the next-frame reservation unchanged.
+func _request_play_save() -> void:
+	if deferred_save_enabled: deferred_save.request()
+	else: _request_general_save()
 
 func _tick_automatic_save(delta: float) -> void:
 	_finish_background_save(false)
@@ -10755,7 +10777,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	if required_ammo > 0:
 		inventory[ammo_key] = old_ammo - required_ammo
 		# Coalesced background save, not one full save per skill (option A).
-		if source_ammo: _request_general_save()
+		if source_ammo: _request_play_save()
 	return true
 
 ## M100 data for the original quickslot count: only a skill that consumes ammo has the
@@ -12530,7 +12552,7 @@ func _consume_weapon_ammo() -> bool:
 	inventory[ammo_name] = count-1
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
-	if is_source: _request_general_save()
+	if is_source: _request_play_save()
 	# One arrow per shot used to rebuild the whole HUD (equipment, cards,
 	# collections, inventory) on every bow attack, which stuttered combat.
 	# Only the counters that show ammo need refreshing.
@@ -14357,7 +14379,7 @@ func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
 	active_item_buffs.erase(key)
 	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player)
 	hud.append_log("카운터 매직 · 피해 마법 무효화")
-	_request_general_save()
+	_request_play_save()
 	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
 	return true
 
