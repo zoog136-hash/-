@@ -230,7 +230,12 @@ func _quote(name:String,selection:Dictionary,internal:bool,materialize_pool:bool
 	var window:Dictionary=runtime._window(runtime.catalog.record("DateTimes_Korean",int(market.get("EffectiveFromId",0))),runtime.catalog.record("DateTimes_Korean",int(market.get("EffectiveToId",0))))
 	if not window.ok:return window
 	var sets:Array=[]
-	for row:Dictionary in runtime.catalog._related("MarketPurchaseServerLimitGroup",int(spec.market_id)):sets.append(int(row.ServerLimitSetID))
+	for row:Dictionary in runtime.catalog._related("MarketPurchaseServerLimitGroup",int(spec.market_id)):
+		# TWILIGHT 근사: a server set the original ServerLimit table lists no
+		# world for (e.g. set 274 of 최상급 변신 뽑기권(혈맹상점)) names no server;
+		# an owned ticket is redeemed as with no set (user report 2026-11-30).
+		if runtime.catalog._related("ServerLimit",int(row.ServerLimitSetID)).is_empty():continue
+		sets.append(int(row.ServerLimitSetID))
 	var server:Dictionary=runtime._server(sets)
 	if not server.ok:return server
 	var drawn:Dictionary=_candidates(spec.grants,materialize_pool)

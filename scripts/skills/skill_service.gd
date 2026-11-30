@@ -2,6 +2,7 @@ extends RefCounted
 class_name TwilightOriginalSkillService
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
+const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
@@ -1684,8 +1685,29 @@ func _row_has_original_effect(row: Dictionary) -> bool:
 			return true
 	return false
 
-## The already admitted skill's pinned current-source row, or {}.
+## The row whose original effect sprites a skill shows, or {}: its own
+## admitted row, or, when that row has no effect sprite field at all, the first
+## listed linked row of the same skill that selects an original effect
+## (linked_effect_rows523.gd: 데몰리션, 트리플 애로우, 스태틱 필드 ...).
 func _current_source_effect_row(skill: Dictionary) -> Dictionary:
+	var row: Dictionary = _own_source_effect_row(skill)
+	var id: String = str(skill.get("id", ""))
+	if row.is_empty() or not LINKED_ROWS.has(id): return row
+	var known: Dictionary = _linked_effect_rows.get(id, {})
+	if int(known.get("own", -1)) == int(row.get("ID", -2)): return known.row
+	for linked: Dictionary in LINKED_ROWS.rows_for(id, row):
+		if _row_has_original_effect(linked):
+			# Only a selected row is kept: before the effect bank is ready a
+			# later request looks again.
+			_linked_effect_rows[id] = {"own":int(row.ID), "row":linked}
+			return linked
+	return row
+
+## Skill id -> {"own": own row ID, "row": the selected linked row}.
+var _linked_effect_rows: Dictionary = {}
+
+## The already admitted skill's pinned current-source row, or {}.
+func _own_source_effect_row(skill: Dictionary) -> Dictionary:
 	# Reuse the already admitted skill's pinned current-source profile. This
 	# changes only its existing cast/impact presentation call, not skill identity,
 	# admission, costs, proc timing, damage, progression or saved state.
