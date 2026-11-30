@@ -183,6 +183,7 @@ var titles = TITLE523.new()
 var title_badge: Label
 const CARD_DRAW_FUSION = preload("res://scripts/card_draw_fusion.gd")
 const OPTION_AWAKENING = preload("res://scripts/cards/option_awakening_runtime.gd")
+const PRIMARY_CARD_SCROLL = preload("res://scripts/cards/native_primary_card_scroll.gd")
 const SECONDARY_SUMMON_SCROLL = preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const OPTION_AWAKENING_AURA = preload("res://scripts/animation/option_awakening_aura.gd")
 var option_awakening = OPTION_AWAKENING.new()
@@ -1046,6 +1047,7 @@ func _tutorial523_start_grant() -> void:
 
 func _process_slow(delta: float) -> void:
 	option_awakening.refresh_summon_timers()
+	_expire_primary_card_scrolls()
 	inventory_automation.maintenance.tick()
 	var hitch_0: int = FRAME_HITCH.now()
 	monsterbook523_runtime.tick()
@@ -5315,6 +5317,7 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 		return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
+	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
 	# An old save (or a name-quantity grant) keeps an original item as a plain
 	# name balance. Owners that act on one physical stack refused it ("실제 …
 	# 개체", "가방에서 … 선택하세요"); the #950 adoption gives it that stack first.
@@ -7777,31 +7780,40 @@ func hud_potion_candidates() -> Array[Dictionary]:
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var native_use: Script = preload("res://scripts/loot/patch523_item_use.gd")
 	for key: Variant in inventory:
-		var name_value: String = str(key)
-		if int(inventory.get(name_value, 0)) <= 0: continue
-		var record: Dictionary = _find_catalog_item_record(name_value)
-		if record.get("slot", "") != "consumable": continue
-		# The physical owner only admits HP restoratives with heal_spec.
-		# A bag refresh should not resolve use profiles for every buff or scroll.
-		var healing: Variant = record.get("heal_spec")
-		var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
-		if not native_hp and int(record.get("heal", 0)) <= 0: continue
-		var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
-		if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
-		rows.append({"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))})
+		var row: Dictionary = _hud_potion_row(str(key), stack, native_use)
+		if not row.is_empty(): rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.heal) < int(b.heal) if int(a.heal) != int(b.heal) else str(a.name) < str(b.name))
 	return rows
+
+## One bag entry as a HUD potion candidate, or {} when it is not one.
+func _hud_potion_row(name_value: String, stack: Script = preload("res://scripts/loot/current523_native_stack.gd"), native_use: Script = preload("res://scripts/loot/patch523_item_use.gd")) -> Dictionary:
+	if int(inventory.get(name_value, 0)) <= 0: return {}
+	var record: Dictionary = _find_catalog_item_record(name_value)
+	if record.get("slot", "") != "consumable": return {}
+	# The physical owner only admits HP restoratives with heal_spec.
+	# A bag refresh should not resolve use profiles for every buff or scroll.
+	var healing: Variant = record.get("heal_spec")
+	var native_hp: bool = healing is Dictionary and not healing.is_empty() and stack.profile(record).get("kind","") == "hp"
+	if not native_hp and int(record.get("heal", 0)) <= 0: return {}
+	var reason: String = PATCH523_ITEM_USE.reason(_patch523_use_record(name_value), level, BASE508.source_class_id(job_class))
+	if reason.is_empty() and native_hp: reason = str(native_use.eligibility(self, record))
+	return {"name":name_value,"count":int(inventory[name_value]),"reason":reason,"item_class_id":int(record.get("source_item_class_id", 0)),"heal":int(record.get("heal", 0))}
 
 ## The potion the HUD slot drinks: the chosen one while owned and usable,
 ## else the first usable owned original HP potion (#233 first).
 func hud_potion_name() -> String:
 	var chosen: String = str(ui_preferences.get(HUD_POTION_KEY, ""))
-	var candidates: Array[Dictionary] = hud_potion_candidates()
-	for row: Dictionary in candidates:
-		if row.name == chosen and str(row.reason).is_empty(): return chosen
+	# Each press drinks the chosen potion while it is usable: that one entry
+	# decides, without resolving every bag entry as a candidate.
+	if not chosen.is_empty():
+		var picked: Dictionary = _hud_potion_row(chosen)
+		if not picked.is_empty() and str(picked.reason).is_empty(): return chosen
+	# Then the starter quickslot potions in their order, each checked alone;
+	# only when none is usable is every bag entry resolved and sorted.
 	for name_value: String in preload("res://scripts/loot/current523_starter_kit.gd").quickslot_names(self):
-		for row: Dictionary in candidates:
-			if row.name == name_value and str(row.reason).is_empty(): return name_value
+		var starter: Dictionary = _hud_potion_row(name_value)
+		if not starter.is_empty() and str(starter.reason).is_empty(): return name_value
+	var candidates: Array[Dictionary] = hud_potion_candidates()
 	for row: Dictionary in candidates:
 		if str(row.reason).is_empty(): return str(row.name)
 	return ""
@@ -7899,7 +7911,7 @@ func _use_healing_item(item_name: String, heal_amount: int) -> void:
 	inventory = next_inventory
 	item_use_cooldowns = next_cooldowns
 	apply_patch523_healing(maxi(1,enhanced_heal),true)
-	if is_source: _request_general_save()
+	if is_source: _request_play_save()
 	hud.refresh_inventory(inventory)
 	hud.show_message("%s 사용" % item_name)
 	if is_source:
@@ -8224,6 +8236,19 @@ func _request_general_save() -> void:
 	if general_save_pending:return
 	general_save_pending=true
 	if not background_save_pending(): _commit_general_save.call_deferred()
+
+## Saves for high-frequency play spending (HP/MP potions, arrows, skill ammo,
+## a consumed counter-magic shield). Each of these used to reserve a full save
+## for the very next frame, so auto-hunting saved almost every frame (each
+## 0.25-0.5 s of main-thread checks and snapshot on the phone). They are
+## checked and committed in memory at the moment of use, then ride the
+## existing quiet window (DEFERRED_SAVE_SECONDS, never extended): one save per
+## window instead of one per shot. Any transactional save in between already
+## contains them; leaving or pausing the app flushes them (_notification).
+## Headless runs keep the next-frame reservation unchanged.
+func _request_play_save() -> void:
+	if deferred_save_enabled: deferred_save.request()
+	else: _request_general_save()
 
 func _tick_automatic_save(delta: float) -> void:
 	_finish_background_save(false)
@@ -9354,6 +9379,8 @@ func _load_game(quiet: bool) -> void:
 	var equipped_value: Variant = data.get("equipped_catalog", equipped_catalog)
 	if equipped_value is Dictionary:
 		equipped_catalog = equipped_value as Dictionary
+	for category: String in PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, int(Time.get_unix_time_from_system())):
+		equipped_catalog[category] = {}
 	var equipped_items_value: Variant = data.get("equipped_items", equipped_items)
 	if equipped_items_value is Dictionary:
 		equipped_items = equipped_items_value as Dictionary
@@ -9898,6 +9925,8 @@ func _quickslot_item_supported(reference: String) -> bool:
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(record) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(record,item_name):return false
 	if not uid.is_empty() and record.is_empty():return false
 	if preload("res://scripts/quests/source_dummy523.gd").reason(record)!="":return false
+	if record.get("source_m_native_item") == true and PRIMARY_CARD_SCROLL.ITEMS.has(int(record.get("source_item_class_id", 0))):
+		return not PRIMARY_CARD_SCROLL.spec(int(record.source_item_class_id)).is_empty()
 	if option_awakening.quickslot_item_supported(item_name,uid,record):return true
 	if item_name.begins_with("[원본 보상] "):return not uid.is_empty() and quest_item_provider.quickslot_held_supported(self,uid)
 	if quest_item_provider.handles(record):return true
@@ -10748,7 +10777,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	if required_ammo > 0:
 		inventory[ammo_key] = old_ammo - required_ammo
 		# Coalesced background save, not one full save per skill (option A).
-		if source_ammo: _request_general_save()
+		if source_ammo: _request_play_save()
 	return true
 
 ## M100 data for the original quickslot count: only a skill that consumes ammo has the
@@ -11451,22 +11480,75 @@ func _on_option_awakening_attempt_requested(category: String, target_id: String)
 	hud.call("present_option_awakening_result", card, presentation, presentation_settings)
 	FRAME_HITCH.detail("awakening.present",phase)
 
+func _open_primary_card_scroll(item_name: String, uid: String, record: Dictionary) -> bool:
+	var id: int = int(record.get("source_item_class_id", 0))
+	if record.get("source_m_native_item") != true or not PRIMARY_CARD_SCROLL.ITEMS.has(id):return false
+	var selection: Dictionary = {"item_class_id": id, "name": item_name, "uid": uid, "save_path": save_path()}
+	var prepared: Dictionary = PRIMARY_CARD_SCROLL.prepare(self, selection)
+	if not prepared.get("ok", false):
+		hud.show_message(str(prepared.error))
+		return true
+	if not prepared.owned.is_empty():selection["receipt"] = prepared.owned.receipt
+	if hud.open_primary_card_scroll(str(prepared.rule.category), _confirm_primary_card_scroll.bind(selection)):
+		hud.show_message("카드 적용 시 주문서 1장 소모 · 30분 적용")
+	else:
+		hud.show_message("원본 카드 선택창을 열 수 없습니다 · 주문서 보존")
+	return true
+
+
+func _confirm_primary_card_scroll(record: Dictionary, selection: Dictionary) -> bool:
+	if MAP_LOADING.busy(self) or death_recovery.blocked():return false
+	var rule: Dictionary = PRIMARY_CARD_SCROLL.spec(int(selection.item_class_id))
+	if rule.is_empty():return false
+	return _select_catalog_card(str(rule.category), record, selection)
+
+
+func _expire_primary_card_scrolls() -> void:
+	var expired: Array[String] = PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, int(Time.get_unix_time_from_system()))
+	if expired.is_empty():return
+	for category: String in expired:
+		equipped_catalog[category] = {}
+	_invalidate_equipment_static()
+	for category: String in expired:
+		match category:
+			"변신": _apply_transform_visual({})
+			"마법인형": _apply_doll_visual({})
+			"성물": _apply_relic_visual({})
+	_refresh_speed_modifiers()
+	hp = mini(hp, _effective_max_hp())
+	mp = mini(mp, _effective_max_mp())
+	_request_deferred_save()
+	_update_hud()
+
+
 func _equip_catalog(category: String, record: Dictionary) -> void:
 	if death_recovery.blocked(): return
 	if category == "아이템":
 		_equip_or_acquire_item(record)
-		return
-	if not equipped_catalog.has(category):
-		return
+	else:
+		_select_catalog_card(category, record)
+
+
+func _select_catalog_card(category: String, record: Dictionary, scroll: Dictionary = {}) -> bool:
+	if not equipped_catalog.has(category):return false
 	if BASE508.native(record):
 		record=BASE508.canonical(record)
 		if record.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,record):
 			hud.show_message("카드 보유·원본 서버·기간 조건 확인이 필요합니다")
-			return
+			return false
+	var rule: Dictionary = {}
+	if not scroll.is_empty():
+		rule = PRIMARY_CARD_SCROLL.spec(int(scroll.item_class_id))
+		if rule.get("category") != category or record.get("source_snapshot") != "patch523" \
+				or record.get("source_original_card", {}).get("BuffCardDeckID") != rule.get("deck"):
+			hud.show_message("원본 카드와 주문서의 종류를 확인하세요 · 주문서 보존")
+			return false
+		record = record.duplicate()
+		record[PRIMARY_CARD_SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) + int(rule.seconds)
 	var source_transaction: bool=BASE508.native(record) or (record.is_empty() and BASE508.native(equipped_catalog[category]))
 	if expedition_local.reserved(CARD_DRAW_FUSION.card_id(record)):
 		hud.show_message("탐험·정산 대기 기록에 사용 중인 카드는 소환할 수 없습니다.")
-		return
+		return false
 	var old_max_hp: int = _effective_max_hp()
 	if source_transaction:
 		# Evaluate both primary/secondary effects together, then persist caps and
@@ -11482,9 +11564,19 @@ func _equip_catalog(category: String, record: Dictionary) -> void:
 		var staged_mp: int=mini(int(previous_vitals.mp),next_max_mp)
 		equipped_catalog=previous;_invalidate_equipment_static()
 		_restore_card_selection_preview(previous_vitals,previous_buffs)
-		if _save_card_selection(true,{"equipped_catalog":next,"inventory":inventory.duplicate(true),"item_instances":item_instances.duplicate(true),"card_option_awakening":option_awakening.export_state(),"hp":staged_hp,"mp":staged_mp})!=OK:
+		if not scroll.is_empty():
+			var paid: Dictionary = card_selection_saves.commit_scroll(self, scroll, next, {"hp": staged_hp, "mp": staged_mp})
+			if not paid.get("ok", false):
+				hud.show_message(str(paid.get("error", "선택한 주문서를 사용할 수 없습니다 · 주문서 보존")))
+				return false
+			inventory = paid.overrides.inventory
+			if paid.overrides.has("item_instances"):
+				item_instances = paid.overrides.item_instances
+				consumable_service.import_state(paid.overrides.consumable_state)
+			deferred_save.cancel()
+		elif _save_card_selection(true,{"equipped_catalog":next,"inventory":inventory.duplicate(true),"item_instances":item_instances.duplicate(true),"card_option_awakening":option_awakening.export_state(),"hp":staged_hp,"mp":staged_mp})!=OK:
 			hud.show_message("저장 실패 · 기존 카드·추가 슬롯·HP/MP 보존")
-			return
+			return false
 		equipped_catalog=next;hp=staged_hp;mp=staged_mp
 	else:equipped_catalog[category] = record.duplicate(true)
 	_invalidate_equipment_static()
@@ -11507,9 +11599,14 @@ func _equip_catalog(category: String, record: Dictionary) -> void:
 		hp += new_max_hp - old_max_hp
 	hp = mini(hp, new_max_hp)
 	mp = mini(mp, _effective_max_mp())
-	hud.show_message("%s 장착: %s" % [category, str(record.get("name", ""))])
+	if not rule.is_empty() and int(rule.sprite_id) > 0:
+		option_awakening.combat.emit_sprite(int(rule.sprite_id), player, PRIMARY_CARD_SCROLL.SOURCE.row("ItemClass", int(scroll.item_class_id)))
+	var message := "%s 장착: %s" % [category, str(record.get("name", ""))]
+	if not scroll.is_empty():message += " · 30분"
+	hud.show_message(message)
 	hud.append_log("%s 적용 · %s" % [category, str(record.get("name", ""))])
 	_update_hud()
+	return true
 
 func _patch523_card_available(category: String,record: Dictionary) -> bool:
 	if not card_draw_fusion.owned.get(category,{}).get(CARD_DRAW_FUSION.card_id(record),false):return false
@@ -12455,7 +12552,7 @@ func _consume_weapon_ammo() -> bool:
 	inventory[ammo_name] = count-1
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
-	if is_source: _request_general_save()
+	if is_source: _request_play_save()
 	# One arrow per shot used to rebuild the whole HUD (equipment, cards,
 	# collections, inventory) on every bow attack, which stuttered combat.
 	# Only the counters that show ammo need refreshing.
@@ -14282,7 +14379,7 @@ func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
 	active_item_buffs.erase(key)
 	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player)
 	hud.append_log("카운터 매직 · 피해 마법 무효화")
-	_request_general_save()
+	_request_play_save()
 	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
 	return true
 

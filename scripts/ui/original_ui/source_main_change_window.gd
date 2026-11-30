@@ -160,6 +160,8 @@ var _card_range:=Vector2i(-1,-1)
 var _card_refresh_queued: bool=false
 var _card_hold_indices: Array[int]=[]
 var _selected: String=""
+var _apply_scroll: Callable
+var _scroll_mode: bool=false
 var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
@@ -193,7 +195,7 @@ func is_open() -> bool:
 func category() -> String:
 	return _category
 
-func open(parent: Node, category_name: String) -> Dictionary:
+func open(parent: Node, category_name: String, apply_scroll: Callable = Callable()) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_change_window_host_unavailable")
 	if category_name not in ["변신","마법인형","성물"]:return _fail("source_change_window_category_unsupported")
 	_parent=weakref(parent)
@@ -205,12 +207,17 @@ func open(parent: Node, category_name: String) -> Dictionary:
 		_type=0
 		_query=""
 	_category=category_name
-	return _stage()
+	_apply_scroll=apply_scroll
+	_scroll_mode=apply_scroll.is_valid()
+	var result: Dictionary=_stage()
+	if not result.get("ok",false):_apply_scroll=Callable()
+	return result
 
 func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	_apply_scroll=Callable()
 	_release_field()
 	var previous: Node2D=_scene
 	_scene=null
@@ -491,7 +498,7 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 	var bindings: Dictionary={LIST:{"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")},
 		NOTICE:{"visible":_cards.is_empty()},NOTICE_TEXT:{"role":"static_source_text"},
 		SAMPLE:{"role":"source_asset_slot","visible":false},
-		APPLY:{"role":"button","displaystate":not selected.is_empty() and not applied,"activate":Callable(self,"_apply_selected")},
+		APPLY:{"role":"button","displaystate":not selected.is_empty() and (not applied or _apply_scroll.is_valid()),"activate":Callable(self,"_apply_selected")},
 		COLLECTION_BUTTON:{"role":"button","activate":Callable(self,"_collection_requested")}}
 	var scope: Array[int]=[CARD_PANEL_BG,CARD_PANEL_DECO,DETAIL_BG,DETAIL_FX_BG,SAMPLE_PANEL,SAMPLE,APPLY,TAB_BG,LIST,NOTICE,NOTICE_TEXT]
 	scope.append_array(GROUP_LINES)
@@ -650,7 +657,7 @@ func _show_selected() -> Dictionary:
 	_option_scroll_min=minf(0.0,list_height-float(options)*OPTION_HEIGHT)
 	_option_content.position.y=0.0
 	var applied: bool=not _selected.is_empty() and _selected==_equipped_id()
-	_detail.set_bound_displaystate(APPLY,not record.is_empty() and not applied)
+	_detail.set_bound_displaystate(APPLY,not record.is_empty() and (not applied or _apply_scroll.is_valid()))
 	_detail.set_bound_displaystate(AWAKEN,not record.is_empty())
 	_detail.set_bound_visible(AWAKEN_STATES[0],not record.is_empty())
 	_detail.set_bound_visible(AWAKEN_STATES[1],record.is_empty())
@@ -709,6 +716,11 @@ func _apply_selected() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var record: Dictionary=_record(_selected)
 	if hud==null or record.is_empty():return _fail("source_change_window_card_unselected")
+	if _scroll_mode:
+		if not is_open() or not _apply_scroll.is_valid():return _fail("source_change_window_scroll_closed")
+		var applied: bool=_apply_scroll.call(record)
+		if applied:_close_requested()
+		return {"ok":applied,"id":_selected,"scroll_applied":applied}
 	if _selected==_equipped_id():return {"ok":true,"already_applied":true,"id":_selected}
 	hud.emit_signal("catalog_equip_requested",_category,record.duplicate(true))
 	var shown: Dictionary=_show_selected()

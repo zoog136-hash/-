@@ -61,7 +61,7 @@ static func sealed_save(world: Node,payload: Dictionary) -> Error:
 	if busy:return ERR_BUSY
 	busy=true;_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();busy=false
+	_candidate={};busy=false
 	return saved
 
 static func integer(value: Variant) -> bool:
@@ -175,7 +175,7 @@ static func use_bonus_point(world:Node,uid:String,owned:Dictionary)->Dictionary:
 	# This narrow seal is never acquired by generic consumables or an arbitrary save.
 	busy=true;_candidate_kind="original_146402_point";_candidate=payload.duplicate(true)
 	var saved:Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:return _failure("보너스 스탯 저장 실패 · 포인트와 아이템 보존")
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances
 	world.consumable_service.import_state(payload.consumable_state)
@@ -291,7 +291,7 @@ static func _commit_bonus_stat_cap(world: Node, payload: Dictionary, added_point
 	_candidate_kind = "original_147152_cap_point" if added_points > 0 else "original_146412_cap"
 	_candidate = payload.duplicate(true)
 	var saved: Error = world._save_game(true, payload)
-	_candidate.clear()
+	_candidate={}
 	_candidate_kind = ""
 	busy = false
 	if saved != OK:
@@ -351,7 +351,7 @@ static func _commit_rune_slot(world: Node, payload: Dictionary) -> Dictionary:
 	_candidate_kind = "original_146422_unlock"
 	_candidate = payload.duplicate(true)
 	var saved: Error = world._save_game(true, payload)
-	_candidate.clear()
+	_candidate={}
 	_candidate_kind = ""
 	busy = false
 	if saved != OK:
@@ -416,7 +416,7 @@ static func _commit_eva_auto_potion(world: Node, payload: Dictionary, potion: in
 	_candidate_kind = "original_eva_auto_potion_unlock"
 	_candidate = payload.duplicate(true)
 	var saved: Error = world._save_game(true, payload)
-	_candidate.clear()
+	_candidate={}
 	_candidate_kind = ""
 	busy = false
 	if saved != OK:
@@ -584,7 +584,7 @@ static func use_exact_experience(world:Node,uid:String,owned:Dictionary)->Dictio
 		payload["item_use_cooldowns"]=load("res://scripts/loot/patch523_item_use.gd").call("next_cooldowns",world,live.record,rule)
 	busy=true;_candidate_kind="original_exp_reward";_candidate=payload.duplicate(true)
 	var saved:Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:return _failure("경험치 저장 실패 · 수량과 능력치 보존")
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances
 	world.consumable_service.import_state(payload.consumable_state)
@@ -876,7 +876,7 @@ static func commit_enhancement_token(world: Node, uid: String, scroll_requests: 
 	payload["patch523_transaction_rng"]={"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}
 	busy=true;_candidate_kind="enhancement_token_partition" if split else "enhancement_token";_partition_parent=uid;_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";_partition_parent="";busy=false
+	_candidate={};_candidate_kind="";_partition_parent="";busy=false
 	if saved!=OK:
 		if not str(world.patch523_owner_state_problem).is_empty():return _failure(world.patch523_owner_state_problem)
 		return _failure("비착용 아이템 강화 저장 실패 · 아이템과 재화 보존")
@@ -1237,7 +1237,12 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if prepared.has("patch523_transaction_rng") and (world._item_locked(item_name,uid) or world._item_locked(item_name) or proof(world,uid)!=owned):
 			return _failure("이동 준비 중 주문서 상태가 변경되었습니다 · 아이템 보존")
 		world.consumable_service._teleport_player(prepared.destination)
-	busy=true;_candidate=payload.duplicate(true)
+	# An HP/MP potion is only checked here (never handed to the writer), and
+	# nothing changes the payload before that check: the sealed candidate is
+	# the payload itself, so authorizes() compares one object instead of
+	# deep-copying and deep-comparing the whole bag on every drink.
+	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
+	busy=true;_candidate=payload if checked_only else payload.duplicate(true)
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_stage",buff_phase)
 	var saved: Error=OK
 	var potion_deferred: bool=false
@@ -1247,22 +1252,24 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		var moved: Dictionary
 		if loading: moved = await world.item523_teleport_land_loading(int(prepared.travel.land_id),prepared.travel.bounds,payload)
 		else: moved = world.item523_teleport_land(int(prepared.travel.land_id),prepared.travel.bounds,payload)
-		_candidate.clear()
+		_candidate={}
 		if not moved.get("ok",false):
 			busy=false
 			if moved.get("uncertain",false):world.patch523_owner_state_problem="원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
 			return _failure(str(moved.get("reason","이동 실패"))+(" · 정상 저장 불러오기 필요" if moved.get("uncertain",false) else " · 주문서 보존"))
-	elif effect.kind in ["hp","mp"] and reuse_delay<=0.0 and not prepared.has("destination"):
-		# HP/MP potions: checked as their save would check them, committed in
-		# memory, written by the coalesced background save (user decision
-		# 2026-11-21, option A: a full save per potion was ~0.4 s on the phone).
+	elif checked_only:
+		# HP/MP potions and timed buff items: checked as their save would
+		# check them, committed in memory, written by the play save window
+		# (user decision 2026-11-21, option A: consumables use the coalesced
+		# background save; a full save per use was ~0.4 s on the phone). A
+		# buff draws no random number; teleports and moves keep their save.
 		potion_deferred=true
 		if not override_error(world,payload).is_empty():
-			_candidate.clear();busy=false
+			_candidate={};busy=false
 			return _failure("원본 물약 사용 후보 확인 실패 · 물약 보존")
 	else:
 		saved=world._save_game(true,payload)
-	_candidate.clear()
+	_candidate={}
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_save",buff_phase)
 	if saved!=OK:
 		if prepared.has("destination"):world.consumable_service._teleport_player(previous_position)
@@ -1281,7 +1288,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.active_item_buffs=payload.active_item_buffs;world.hp=int(payload.hp);world.mp=int(payload.mp)
 		if update_buff_speed_now:
 			world._invalidate_equipment_static();world._refresh_speed_modifiers()
-	if potion_deferred:world._request_general_save()
+	if potion_deferred:world._request_play_save()
 	else:world.deferred_save.cancel()
 	busy=false
 	var sprite: int=int(details.get("consume_effect_sprite_id",spec.get("consume_effect_sprite_id",0)))
@@ -1350,7 +1357,7 @@ static func handoff_plain(world: Node,item_name: String) -> Dictionary:
 	busy=true;_candidate_kind="plain_handoff";_candidate=overrides.duplicate(true)
 	var issue: String=override_error(world,overrides)
 	var saved: Error=world._save_game(true,overrides) if issue.is_empty() else ERR_INVALID_DATA
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if not issue.is_empty():return _failure(issue)
 	if saved!=OK:return _failure("원본 물리 묶음 저장 실패 · 아이템 보존")
 	world.item_instances=instances;world.consumable_service.import_state(state);clear_proof_cache()
@@ -1519,6 +1526,10 @@ static func _floor_transition_index(floor: Array) -> Dictionary:
 		if not result.has(key):result[key]=physical.get("data",{})
 	return result
 
+static func _authorized_once(memo: Array,overrides: Dictionary) -> bool:
+	if memo.is_empty():memo.append(authorizes(overrides))
+	return bool(memo[0])
+
 static func override_error(world: Node,overrides: Dictionary) -> String:
 	var stages_consumables: bool=overrides.has("consumable_state")
 	var stages_ownership: bool=(stages_consumables or overrides.has("inventory") or overrides.has("item_instances")
@@ -1529,6 +1540,10 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 	var warehouse: Variant=(overrides["warehouse"] if overrides.has("warehouse") else _validation_warehouse(world))
 	var floor: Variant=overrides["ground_drops"] if overrides.has("ground_drops") else _validation_floor(world)
 	var dormant: Dictionary=world.call("dormant_character_items") if world.has_method("dormant_character_items") else {}
+	# At most one deep comparison of the staged payload with the sealed
+	# candidate per validation, made when first needed (it was repeated for
+	# every changed entry and ledger row). Nothing below changes either side.
+	var auth: Array=[]
 	# A save that stages no ownership fields can reuse the previous proof
 	# after comparing every live ownership input and the source identity.
 	# Staged ownership changes still need the full proof and transition checks.
@@ -1542,7 +1557,7 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 	# Without a staged owner the live bag was already checked by the proof above.
 	# The second pass exists to check before/after transitions of staged saves.
 	if stages_ownership:
-		var token_owner: bool=authorizes(overrides) and _candidate_kind in ["enhancement_token","enhancement_token_partition"]
+		var token_owner: bool=_authorized_once(auth,overrides) and _candidate_kind in ["enhancement_token","enhancement_token_partition"]
 		for uid: String in instances:
 			var entry: Variant=instances[uid]
 			if entry is Dictionary and entry.has(TOKEN_RANK) and entry.get(TOKEN_RANK)!=world.item_instances.get(uid,{}).get(TOKEN_RANK) and not token_owner:return "비착용 강화 랭크 승인 필요"
@@ -1558,10 +1573,10 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 			if next==previous:continue
 			if token_owner and uid==_partition_parent:continue
 			if previous.has(TOKEN_RANK):return "강화된 비착용 토큰의 사용·이전 소유자 미연결"
-			if authorizes(overrides) and _candidate_kind in ["partition_warehouse","partition_drop"] and uid==_partition_parent:continue
-			if next==null and authorizes(overrides) and _candidate_kind=="warehouse_transfer" and warehouse.get("instances",{}).get(uid)==previous:continue
-			if next==null and authorizes(overrides) and _candidate_kind=="floor_drop" and floor_physical(floor,uid)==previous:continue
-			if next==null and authorizes(overrides) and _candidate_kind=="plain_handoff" and _ledger_row_matches(ledger.get(uid),before,int(before.used),0,int(before.remaining),"TWILIGHT_plain_stack_handoff"):continue
+			if _authorized_once(auth,overrides) and _candidate_kind in ["partition_warehouse","partition_drop"] and uid==_partition_parent:continue
+			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="warehouse_transfer" and warehouse.get("instances",{}).get(uid)==previous:continue
+			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="floor_drop" and floor_physical(floor,uid)==previous:continue
+			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="plain_handoff" and _ledger_row_matches(ledger.get(uid),before,int(before.used),0,int(before.remaining),"TWILIGHT_plain_stack_handoff"):continue
 			var remaining: int=0
 			if next!=null:
 				var after: Dictionary=proof_entry(next,uid)
@@ -1576,8 +1591,8 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 		var previous: Variant=world.warehouse.instances[uid]
 		if not previous is Dictionary or not previous.has(RECEIPT):continue
 		if warehouse.get("instances",{}).get(uid)==previous:continue
-		if authorizes(overrides) and _candidate_kind=="partition_warehouse" and uid==_partition_parent:continue
-		if authorizes(overrides) and _candidate_kind=="warehouse_transfer" and instances.get(uid)==previous:continue
+		if _authorized_once(auth,overrides) and _candidate_kind=="partition_warehouse" and uid==_partition_parent:continue
+		if _authorized_once(auth,overrides) and _candidate_kind=="warehouse_transfer" and instances.get(uid)==previous:continue
 		return "창고 원본 개체의 정확한 이동 소유자 필요 · 영수증 보존"
 	var old_floor: Dictionary={}
 	var floor_index: Variant=null
@@ -1587,8 +1602,8 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 		var uid: String=str(physical.get("id",""));old_floor[uid]=record
 		if floor_index==null:floor_index=_floor_transition_index(floor)
 		if floor_index.get(uid,{})==physical.data:continue
-		if authorizes(overrides) and _candidate_kind=="floor_pickup" and instances.get(uid)==physical.data:continue
-		if authorizes(overrides) and _candidate_kind=="floor_expire" and _floor_record==record:
+		if _authorized_once(auth,overrides) and _candidate_kind=="floor_pickup" and instances.get(uid)==physical.data:continue
+		if _authorized_once(auth,overrides) and _candidate_kind=="floor_expire" and _floor_record==record:
 			var owned: Dictionary=proof_entry(physical.data,uid)
 			if not owned.is_empty() and _ledger_row_matches(ledger.get(uid),owned,int(owned.used),0,int(owned.remaining)):continue
 		return "바닥 원본 물리 개체의 정확한 습득·소멸 소유자 필요"
@@ -1596,8 +1611,8 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 	# Keep the floor and warehouse checks above even when the journal is live.
 	if not stages_consumables:return ""
 	var old_consumables: Dictionary=_validation_consumables(world)
-	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (authorizes(overrides) and _candidate_kind in ["ammo_equip","ammo_consume"]):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
-	if old_consumables.get(AMMO_RNG,{})!=state.get(AMMO_RNG,{}) and not (authorizes(overrides) and _candidate_kind=="ammo_consume"):return "원본 탄약 독립 난수 변경은 실제 소비 소유자 저장이 필요합니다"
+	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (_authorized_once(auth,overrides) and _candidate_kind in ["ammo_equip","ammo_consume"]):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
+	if old_consumables.get(AMMO_RNG,{})!=state.get(AMMO_RNG,{}) and not (_authorized_once(auth,overrides) and _candidate_kind=="ammo_consume"):return "원본 탄약 독립 난수 변경은 실제 소비 소유자 저장이 필요합니다"
 	# Shot, skill-material and box-result journals are no longer kept
 	# (save_journal_trim: history no rule reads). The debit itself stays in
 	# the bag quantity and use ledger checked above.
@@ -1607,7 +1622,7 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 	for id: String in previous_partitions:
 		if next_partitions.get(id)!=previous_partitions[id]:return "원본 물리 분할 이력 변경 금지"
 	for id: String in next_partitions:
-		if not previous_partitions.has(id) and not (authorizes(overrides) and _candidate_kind in ["partition_warehouse","partition_drop","enhancement_token_partition"]):return "새 물리 분할은 정확한 이전 소유자 거래가 필요합니다"
+		if not previous_partitions.has(id) and not (_authorized_once(auth,overrides) and _candidate_kind in ["partition_warehouse","partition_drop","enhancement_token_partition"]):return "새 물리 분할은 정확한 이전 소유자 거래가 필요합니다"
 	# Bag stacking runs only through world._merge_native_stacks (in memory, then
 	# the next save); a transaction may neither rewrite nor add merge history.
 	if old_consumables.get(MERGES,{})!=state.get(MERGES,{}):return "원본 묶음 병합 이력 변경 금지"
@@ -1615,9 +1630,9 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 	if not old_ledger is Dictionary:return "기존 원본 사용 장부 보존 필요"
 	for uid: String in old_ledger:
 		if ledger.get(uid)==old_ledger[uid]:continue
-		if authorizes(overrides) and _candidate_kind in ["partition_warehouse","partition_drop"] and uid==_partition_parent:continue
+		if _authorized_once(auth,overrides) and _candidate_kind in ["partition_warehouse","partition_drop"] and uid==_partition_parent:continue
 		if not world.item_instances.has(uid) or not world.item_instances[uid].has(RECEIPT):
-			if authorizes(overrides) and _candidate_kind=="floor_expire" and old_floor.has(uid):continue
+			if _authorized_once(auth,overrides) and _candidate_kind=="floor_expire" and old_floor.has(uid):continue
 			return "이미 끝난 원본 사용 영수증 변경 금지"
 	return ""
 
@@ -1735,7 +1750,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	if not partition.is_empty():payload["consumable_state"]=partition.consumable_state
 	busy=true;_candidate_kind="partition_warehouse" if not partition.is_empty() else "warehouse_transfer";_partition_parent=uid if not partition.is_empty() else "";_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";_partition_parent=""
+	_candidate={};_candidate_kind="";_partition_parent=""
 	if saved!=OK:
 		world.patch523_owner_state_problem="원본 창고 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재이동 중지"
 		busy=false;return _failure(world.patch523_owner_state_problem)
@@ -1767,7 +1782,7 @@ static func _floor_payload(record: Dictionary) -> Dictionary:
 	return {"uid":uid,"owned":owned,"physical":physical.data}
 
 static func _clear_floor_candidate() -> void:
-	_candidate.clear();_candidate_kind="";_floor_record.clear();_floor_commit_confirmed=false;_partition_parent="";busy=false
+	_candidate={};_candidate_kind="";_floor_record.clear();_floor_commit_confirmed=false;_partition_parent="";busy=false
 
 ## Moves `quantity` units of one physical original stack to the floor as one
 ## floor record (a partition child with exactly that remaining quantity).
@@ -2314,7 +2329,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 		if not QUEST_CONSUME.matches_payload(world,paid,payload):return _failure("원본 상자의 실제 지급 후보와 선택 사용 영수증 불일치")
 	busy=true;_candidate_kind="bag_use";_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind=""
+	_candidate={};_candidate_kind=""
 	if saved!=OK:
 		world.patch523_owner_state_problem="원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지";busy=false;return _failure(world.patch523_owner_state_problem)
 	if is_quest and not world.quest_service.import_state(payload.quest_state):
@@ -2773,7 +2788,7 @@ static func equip_ammo(world: Node,name_value: String,selected_id: String="") ->
 	var payload: Dictionary={"consumable_state":state,"equipped_ammo":next_name,"ammo_unequipped":next_name.is_empty()}
 	busy=true;_candidate_kind="ammo_equip";_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
 		world.patch523_owner_state_problem="원본 탄약 착용 저장 결과 미확정 · 정상 불러오기 전 재시도 중지";return _failure(world.patch523_owner_state_problem)
 	world.equipped_ammo=next_name;world.ammo_unequipped=next_name.is_empty();world.consumable_service.import_state(state);world.deferred_save.cancel()
@@ -2851,14 +2866,15 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	# owner rules), then committed in memory; the coalesced background save
 	# writes it (user decision 2026-11-21, option A: a full save per shot was
 	# ~0.4 s on the phone). Quest-step shots keep the synchronous save.
-	busy=true;_candidate_kind="ammo_consume";_candidate=payload.duplicate(true)
 	var deferred: bool=paid.quest_step.is_empty()
+	# A deferred shot is only checked here; see the potion path above.
+	busy=true;_candidate_kind="ammo_consume";_candidate=payload if deferred else payload.duplicate(true)
 	var saved: Error=OK
 	if deferred:
 		if not override_error(world,payload).is_empty():saved=ERR_INVALID_DATA
 	else:
 		saved=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
 		if deferred:return _failure("원본 탄약 발사 후보 확인 실패 · 탄약·MP 보존")
 		world.patch523_owner_state_problem="원본 탄약 발사 저장 실패·결과 미확정 · 정상 불러오기 전 재발사 중지";return _failure(world.patch523_owner_state_problem)
@@ -2866,7 +2882,7 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 		world.patch523_owner_state_problem="퀘스트 탄약 저장 후 장부 채택 미확정 · 정상 불러오기 전 재시도 중지";return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.mp=int(payload.mp);world.hp=int(payload.hp);world.consumable_service.import_state(state)
 	if payload.has("equipped_ammo"):world.equipped_ammo=payload.equipped_ammo;world.ammo_unequipped=payload.ammo_unequipped
-	if deferred:world._request_general_save()
+	if deferred:world._request_play_save()
 	else:world.deferred_save.cancel() # Ordinary combat/draw RNG is not advanced by this owner.
 	return {"handled":true,"ok":true,"saved":true,"consumed":quantity,"physical_id":uid,"remaining_quantity":int(owned.remaining)-quantity,"source_ammo_receipt_id":id,"damage_bonus":damage,"message":"원본 물리 탄약·MP·발사 기록 저장"}
 
@@ -2962,7 +2978,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	if is_quest and not QUEST_CONSUME.matches_payload(world,paid,payload):return _failure("퀘스트 스킬서의 실제 잔량·학습·사용 장부 후보 불일치")
 	busy=true;_candidate_kind="skill_book_use";_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
 		world.patch523_owner_state_problem="원문 스킬서 저장 결과 미확정 · 정상 불러오기 전 재학습 중지";return _failure(world.patch523_owner_state_problem)
 	if is_quest and not world.quest_service.import_state(payload.quest_state):
@@ -3118,7 +3134,7 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 	if not paid.quest_step.is_empty() and not QUEST_CONSUME.matches_payload(world,paid.quest_step,payload):return _failure("스킬 원문 재료의 실제 잔량·퀘스트 사용 장부 공동 후보 불일치")
 	busy=true;_candidate_kind="skill_material_use";_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
-	_candidate.clear();_candidate_kind="";busy=false
+	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
 		world.patch523_owner_state_problem="원문 스킬 재료 저장 결과 미확정 · 정상 불러오기 전 재시전 중지";return _failure(world.patch523_owner_state_problem)
 	if payload.has("quest_state") and not world.quest_service.import_state(payload.quest_state):

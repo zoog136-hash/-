@@ -902,8 +902,16 @@ func catalog_bonus(key: String) -> int:
 const BOX_UNAVAILABLE := "원본 보상 구성을 지원하지 않는 상자라 열 수 없습니다 · 상자 보존"
 const WINDOW_UNAVAILABLE := "원본 사용 화면이 연결되지 않은 아이템입니다 · 아이템 보존"
 
+## The ItemClass categories this consumer opens (jade grail, events, boxes).
+const OWNED_USE_CATEGORIES: Array[int] = [10291,10622,78,10381,10394]
+
 func try_use(item_name: String) -> bool:
 	if not source.ready(): return false
+	# Every bag use passes here first. The full account context below (every
+	# physical, stack, currency and quest) is built only when one of the IDs
+	# this name can resolve to is one of the categories handled here; for any
+	# other item the loop below ends with false without opening anything.
+	if not _may_own_use(item_name): return false
 	var ctx: Dictionary = context()
 	for item_id: String in ctx.owned:
 		var id: int = int(item_id)
@@ -913,7 +921,7 @@ func try_use(item_name: String) -> bool:
 		if ctx.stacks.has(item_name): matches = matches or int(ctx.stacks[item_name].sourceID) == id
 		if not matches: continue
 		var category: int = int(source.row("ItemClass",id).get("CategoryID",0))
-		if category not in [10291,10622,78,10381,10394]: return false
+		if category not in OWNED_USE_CATEGORIES: return false
 		# A box or selection box with an exact native 523 use rule opens from
 		# the bag itself (current523_native_stack); only boxes without one are
 		# kept for this events window.
@@ -934,6 +942,20 @@ func try_use(item_name: String) -> bool:
 		if not opened.get("ok",false) and world != null and world.get("hud") != null and world.hud.has_method("show_message"):
 			world.hud.show_message(BOX_UNAVAILABLE if box else WINDOW_UNAVAILABLE)
 		return true
+	return false
+
+## True when some ID this bag name may resolve to (a physical copy of that
+## name or its catalog stack record) is one of OWNED_USE_CATEGORIES. A superset
+## of the IDs context() admits for the name, so false is exact.
+func _may_own_use(item_name: String) -> bool:
+	var ids: Dictionary = {}
+	for physical: Variant in world.item_instances.values():
+		if physical is Dictionary and str(physical.get("name","")) == item_name:
+			var record: Variant = physical.get("record",{})
+			if record is Dictionary: ids[native_id(record)] = true
+	ids[native_id(world._find_catalog_item_record(item_name))] = true
+	for id: int in ids:
+		if id > 0 and int(source.row("ItemClass",id).get("CategoryID",0)) in OWNED_USE_CATEGORIES: return true
 	return false
 
 ## The catalog record of a bag name, or for a quest-held reward (a physical
