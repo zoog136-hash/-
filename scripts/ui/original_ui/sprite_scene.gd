@@ -1035,8 +1035,31 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 		_sync_source_display(self,parent_display,force_display)
 		_last_parent_display=parent_display
 
+## A looping clip that is not visible (a closed window kept alive, a hidden
+## card, a nested scene hidden by its own frame) keeps its authored clock but
+## applies nothing: only the frame number moves. When it is shown again the
+## current frame is applied in full, as an explicit seek. One-shot clips keep
+## the full path so their events and clip_finished stay exact. Phone 523.1093
+## spent 165 ms of CPU per second on UI animation while standing in town.
+var _hidden_clock: bool=false
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_VISIBILITY_CHANGED and _hidden_clock and _playing and is_visible_in_tree():
+		_hidden_clock=false
+		seek_frame(_frame)
+
 func _process(delta: float) -> void:
 	if not _playing or _clip.is_empty(): return
+	if _loop and int(_clip.endIndex)>int(_clip.startIndex) and not is_visible_in_tree():
+		var speed_value: float=float(get_meta("source_inner_action_speed",source_tree.get("action",{}).get("speed",1.0)))
+		var next: float=_frame+delta*60.0*speed_value
+		if next>=float(_clip.endIndex):next=float(_clip.startIndex)
+		_frame=next
+		_hidden_clock=true
+		return
+	if _hidden_clock:
+		_hidden_clock=false
+		seek_frame(_frame)
 	var started: int=FRAME_HITCH.now()
 	var nested: int=FRAME_HITCH.nested()
 	_advance_playback(delta)
