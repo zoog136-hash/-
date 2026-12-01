@@ -7,11 +7,12 @@ extends RefCounted
 ## when it has every scene the expected add-on added; otherwise it is old.
 ## An old pack never blocks the game: the windows it lacks keep their
 ## TWILIGHT fallback; the player is told once to reinstall.
-const EXPECTED_NAME: String="ui48"
-const EXPECTED_SHA256: String="cb46f61b691234edc27727e3234b27c2b750cabfa818c2f850e321c1b98e30fc"
+const EXPECTED_NAME: String="ui49"
+const EXPECTED_SHA256: String="d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e"
 ## Every published build by SHA: an installed one is never "확인되지 않은 팩",
 ## and only an unknown SHA makes installed() read the whole manifest (66 MB).
 const KNOWN: Dictionary={
+	"d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e":"ui49",
 	"cb46f61b691234edc27727e3234b27c2b750cabfa818c2f850e321c1b98e30fc":"ui48",
 	"b03daec1db8ed2fd722d7b7afe6e1452b4c6c4589f0ca5f76ffa77b5d9223b0a":"ui47",
 	"91e2c03b21d2f5da3f285b6cf1377af4d8c83bd4c8b0675312bc5c15f0f3b71a":"ui46",
@@ -31,13 +32,12 @@ const KNOWN: Dictionary={
 	"e1e8295c1105e786706b7ce4ef6fa97ca253be985d5b73882e48c8f2428beb88":"ui32",
 	"d587efcb87cd7bcfa1b6a2bdd5fa31619595d4c7d450e5fc9d1c165d04417e10":"ui31",
 }
-## Scenes ui48 adds over ui47 that the code now opens: the original skill
-## card grade lights of the 스킬 카드 뽑기 result (source_main_card_gacha_window
-## SKILL_LIGHT: UI/SkillCard/Fx_Skill_ActiveGreade_<grade> at Fx_Greade and
-## Fx_Active_<grade> at Fx_Result_Start). ui47 had added the original stat
-## investment row (Elixir_List_Stat), the 질서의 연금 result preview, the 인형
-## 탐험 log row, the 기억 장소 menu tile and the skill tooltip over ui46.
-const EXPECTED_SCENES: Array[String]=["UI/SkillCard/Fx_Skill_ActiveGreade_Legend.csb","UI/SkillCard/Fx_Skill_ActiveGreade_Epic.csb","UI/SkillCard/Fx_Skill_ActiveGreade_Myth.csb","UI/SkillCard/Fx_Active_Common.csb","UI/SkillCard/Fx_Active_Legend.csb","UI/SkillCard/Fx_Active_Epic.csb","UI/SkillCard/Fx_Active_Myth.csb"]
+## Scenes ui49 adds over ui48 that the code now opens: the original skill
+## card fusion result set (source_main_fusion_result_window SKILL_CARD_SET,
+## 스킬 카드 합성 결과 as 변신 합성). ui48 had added the original skill card
+## grade lights of the 스킬 카드 뽑기 result (Fx_Skill_ActiveGreade_<grade>,
+## Fx_Active_<grade>) over ui47.
+const EXPECTED_SCENES: Array[String]=["UI/SkillCard/SkillCard_Fusion_CardSet.csb"]
 const WARNING: String="UI 리소스 팩이 오래됐습니다. twilight523-addon-ui.zip(최신)을 다시 설치하세요"
 static var _warned: bool=false
 
