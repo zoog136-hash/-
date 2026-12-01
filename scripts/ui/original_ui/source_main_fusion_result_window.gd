@@ -13,8 +13,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - Successful 희귀 results use the original blue discharge and outline.
 ## - 스킬 카드 합성 (source_main_skill_card_window, as 변신 합성): the client's
 ##   SkillCard_Fusion_CardSet page of SkillCard_Fusion_Card cells, dealt face
-##   down (Fx_Start, Img_SkillCard_Back); a tap turns the card (Fx_Tornado with
-##   its reel stopping on the result, SkillCard.turn), then the original skill
+##   down (Fx_Start, Img_SkillCard_Back); a tap spins its candidate reel until
+##   it stops on the result (SkillCard.spin), then the original skill
 ##   grade light, the face (SkillCard_Slot_A) and the name.
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const Gacha=preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
@@ -245,7 +245,7 @@ func _skill_card(index: int, cell: String, card: Dictionary) -> Dictionary:
 		_settle_skill(scene,out,cell,card,true)
 		if _page_revealed():GradeFx.set_visible(self,_scene,_out,"Nd_ButtonSet/Btn_Open",false)
 	_opening[index]=true
-	if not (SkillCard.motion_allowed(world()) and SkillCard.turn(self,scene,out,cell,settled)):settled.call()
+	if not (SkillCard.motion_allowed(world()) and SkillCard.spin(self,scene,out,cell,settled)):settled.call()
 	return {"ok":true,"opened":true}
 
 ## Keep the authored spacing. Center partial rows in the same PageView;

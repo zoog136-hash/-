@@ -26,9 +26,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 합성하러 가기, the bonus slot, the collection notice and 카드교체 바로가기.
 ## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
 ## SkillCard_Fusion_Card) with the same paging and input: dealt face down
-## (Img_SkillCard_Back), a tap turns the card with the cell's own Fx_Tornado
-## (the turning card frames, its Card_Roultte reel stopping on the drawn
-## skill with Fx_Stop_Tornado), then the client's skill grade light
+## (Img_SkillCard_Back), a tap spins the card's candidate reel in place of the
+## back (Card_Roultte: SkillCard_Fusion_Roultte, SkillCard.spin) until it stops
+## on the drawn skill, then the client's skill grade light
 ## (UI/SkillCard/Fx_Active_<grade> at Fx_Result_Start, 영웅 이상 also
 ## Fx_Skill_ActiveGreade_<grade> at Fx_Greade, clip Fx_Active each), the face
 ## (SkillCard_Slot_A: grade frame and the spell's own icon) at the card's
@@ -306,7 +306,7 @@ func _page_spells(index: int) -> Array:
 	spells.shuffle()
 	return spells
 
-## A tap: the card turns (SkillCard.turn), then the face, the name and the
+## A tap: the candidate reel spins (SkillCard.spin), then the face, the name and the
 ## grade light at the card's place. Reduced motion shows the face at once.
 func _reveal_skill_cell(cell: String, card: Dictionary) -> Dictionary:
 	var nested: Node2D=GradeFx.project(self,_scene,_out,cell)
@@ -317,7 +317,7 @@ func _reveal_skill_cell(cell: String, card: Dictionary) -> Dictionary:
 		if not is_open() or _scene!=scene:return
 		_light_skill_cell(scene,out,cell,int(card.get("grade_id",0)))
 		_show_skill_face(scene,out,cell,card,true)
-	if SkillCard.motion_allowed(world()) and SkillCard.turn(self,scene,out,cell,settle):
+	if SkillCard.motion_allowed(world()) and SkillCard.spin(self,scene,out,cell,settle):
 		return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
 	_show_skill_face(scene,out,cell,card,false)
 	return {"lit":false}
