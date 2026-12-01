@@ -386,6 +386,9 @@ var _auto_source_search_key: String = ""
 var _auto_source_search_frame: int = -1
 var _auto_source_search_work: Dictionary = {}
 var manual_route_pending_target: Vector2 = Vector2.INF
+## The town NPC (id) a tap from a distance walks to; its window opens on
+## arrival (_tick_town_npc_visit). Any other tap or route change clears it.
+var town_npc_visit: String = ""
 var region_id: String = ""
 var return_gate: Node2D = null
 var return_gate_position: Vector2 = Vector2.INF
@@ -937,6 +940,7 @@ func _process_frame(delta: float) -> void:
 	# chosen. Otherwise a default-class save can silently bypass creation.
 	if bool(hud.get("class_picker_initial")):
 		return
+	if not town_npc_visit.is_empty(): _tick_town_npc_visit()
 	# The full craft index is no longer needed by play (see
 	# _patch523_craft_items_for_ids): no background warm build.
 	_slow_tick_delta += delta
@@ -2478,6 +2482,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		current523_prior_rebuild_suppressed = false
 	_clear_combat_actions()
 	manual_route_pending_target=Vector2.INF
+	town_npc_visit=""
 	if is_instance_valid(world_interactions):
 		world_interactions.cancel_gesture()
 		world_interactions.clear_selection()
@@ -2875,12 +2880,32 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
+## Opens the visited town NPC's window once the walk brings the player within
+## its interaction distance; a walk that ends (or was replaced) farther away
+## drops the visit without opening anything.
+func _tick_town_npc_visit() -> void:
+	var npc: Dictionary = TOWN_NPCS.record(self, town_npc_visit)
+	if npc.is_empty(): town_npc_visit = ""; return
+	if TOWN_NPCS.nearby(self, npc):
+		town_npc_visit = ""
+		player.clear_click_path()
+		player.velocity = Vector2.ZERO
+		_open_town_npc_function(npc)
+		return
+	if player.click_path.is_empty() and not manual_route_pending_target.is_finite(): town_npc_visit = ""
+
 func _set_click_destination(target: Vector2) -> void:
 	loot_pickup.cancel()
 	manual_route_pending_target=Vector2.INF
+	town_npc_visit=""
 	if field_map != null:
 		for npc: Dictionary in field_map.data["npc_spawn"]:
 			var npc_position: Vector2 = COORD.array_vector(npc["position"])
+			# A town NPC tapped from farther away: walk there and open its
+			# window on arrival, as one tap does in the original client.
+			if target.distance_to(npc_position) < 55 and TOWN_NPCS.is_town_npc_id(str(npc.get("id",""))) and player.global_position.distance_to(npc_position) >= 190:
+				town_npc_visit=str(npc.id)
+				break
 			if target.distance_to(npc_position) < 55 and player.global_position.distance_to(npc_position) < 190:
 				if TOWN_NPCS.is_town_npc_id(str(npc.get("id",""))):
 					_open_town_npc_function(npc)
@@ -3681,6 +3706,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	if is_instance_valid(world_interactions): world_interactions.clear_selection()
 	loot_pickup.cancel()
 	manual_route_pending_target = Vector2.INF
+	town_npc_visit = ""
 	selected_monster = null
 	auto_target = null
 	auto_target_failed_paths.clear()
