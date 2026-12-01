@@ -19,6 +19,21 @@ func configure(owner: RefCounted) -> void:
 func rows() -> Array:
 	return runtime_rows
 
+## runtime_rows the current job may use (catalog.permitted), for the loops
+## that count only active() rows: other classes' rows can never be enabled.
+var _job_rows: Array = []
+var _job_rows_key: Array = []
+func job_rows() -> Array:
+	var owner_service: Variant = service if owner_ref != null else null
+	var catalog: Variant = owner_service.catalog if owner_service != null else null
+	if catalog == null or catalog.world == null: return runtime_rows
+	var job: String = str(catalog.world.get("job_class"))
+	if _job_rows_key.size() == 3 and is_same(_job_rows_key[0], runtime_rows) and _job_rows_key[1] == runtime_rows.size() and _job_rows_key[2] == job:
+		return _job_rows
+	_job_rows = runtime_rows.filter(func(row: Dictionary) -> bool: return catalog.permitted(row))
+	_job_rows_key = [runtime_rows, runtime_rows.size(), job]
+	return _job_rows
+
 func row_named(name_value: String) -> Dictionary:
 	return service.catalog.record_for(name_value)
 
@@ -92,7 +107,7 @@ func cast(row: Dictionary) -> bool:
 
 func stat(key: String) -> float:
 	var result := 0.0
-	for row: Dictionary in rows():
+	for row: Dictionary in job_rows():
 		# A row whose passive stats lack this key adds 0 whatever its state;
 		# skip the ownership check (enabled()) for it. A buff cast sums ~16
 		# keys over every local row (Twm diag 2026-11-28: ~1,050 enabled()).
@@ -139,7 +154,7 @@ func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 
 func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if depth > 0 or not source_skill.is_empty() or not is_instance_valid(target) or target.dead: return
 	depth += 1
-	for base: Dictionary in rows():
+	for base: Dictionary in job_rows():
 		var kind := str(base.local_kind)
 		if kind not in ["shooting","dignity","bloody","prison","elemental_weapon","wings"] or not active(base): continue
 		if kind in ["shooting","bloody"] and not is_on(base): continue

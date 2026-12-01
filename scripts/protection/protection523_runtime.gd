@@ -204,7 +204,9 @@ func records_for(item_id: int) -> Array:
 	var result: Array = binding_cache.get(item_id,[]).duplicate()
 	# PR262 stores native reward stacks as physical provenance records, rather
 	# than inventing ordinary catalog items. Read that same ownership authority.
-	for physical: Dictionary in world.item_instances.values():
+	# Only records marked source_pending_use can pass pending_material_id(); the
+	# full check still runs live on each of them.
+	for physical: Dictionary in _pending_use_instances():
 		var record: Dictionary = physical.get("record",{})
 		if pending_material_id(record) != item_id: continue
 		var known := false
@@ -212,6 +214,28 @@ func records_for(item_id: int) -> Array:
 			if existing.get("name") == record.get("name"): known = true
 		if not known: result.append(record)
 	return result
+
+## Physical stacks whose record is marked source_pending_use, in
+## item_instances order. effects() asks records_for() for six IDs on every stat
+## refresh and save check, and each call walked every physical item calling
+## pending_material_id() (hunting, 300-item bag: ~2,500 calls per second).
+## Rebuilt when the bag's ownership revision or dictionary changes (#1110);
+## hosts without a revision rebuild on every call.
+var _pending_use_key: Array = []
+var _pending_use_list: Array = []
+func _pending_use_instances() -> Array:
+	var instances: Dictionary = world.item_instances
+	var revision: Variant = world.get("ownership_revision")
+	if revision != null and _pending_use_key.size() == 3 and _pending_use_key[0] == revision and is_same(_pending_use_key[1], instances) and _pending_use_key[2] == instances.size():
+		return _pending_use_list
+	var found: Array = []
+	for physical: Variant in instances.values():
+		if not physical is Dictionary: continue
+		var record: Variant = physical.get("record",{})
+		if record is Dictionary and record.get("source_pending_use") is bool and bool(record.source_pending_use): found.append(physical)
+	_pending_use_list = found
+	_pending_use_key = [revision, instances, instances.size()] if revision != null else []
+	return _pending_use_list
 
 func pending_material_id(record: Dictionary) -> int:
 	if source.is_empty() or not record.get("source_pending_use") is bool or not bool(record.source_pending_use): return 0

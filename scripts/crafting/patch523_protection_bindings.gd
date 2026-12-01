@@ -3,7 +3,12 @@ extends RefCounted
 ## Re-reviewed 2026-11-14 at blob b6d088e: since 650b69b (11-05) only
 ## persisted_last_seen()/play_use_visual() and template-field changes were
 ## added; records_for(), binding_cache and binding_catalog_size are unchanged.
-const REVIEWED_OWNER_BLOB="b6d088e49c2a1c965f8d4eb3b41e931de7bb04c0"
+## Re-reviewed 2026-12-01 at blob 75471c8: records_for() reads the physical
+## pending-use stacks from a list rebuilt on the bag's ownership revision
+## (_pending_use_instances) instead of walking every physical item; the same
+## pending_material_id() check runs on each, and binding_cache /
+## binding_catalog_size are unchanged.
+const REVIEWED_OWNER_BLOB="75471c84c0135290c3d4ebd88b040d5399f68760"
 const IDS=[200723,245718,297828,328254,346911,371108,75764,123373]
 static var views: Dictionary={}
 
