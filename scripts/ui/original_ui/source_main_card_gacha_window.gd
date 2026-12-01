@@ -26,14 +26,16 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 합성하러 가기, the bonus slot, the collection notice and 카드교체 바로가기.
 ## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
 ## SkillCard_Fusion_Card) with the same paging and input: dealt face down
-## (Img_SkillCard_Back), a tap plays the cell's Fx_Start_Active flip with the
-## client's skill grade light (UI/SkillCard/Fx_Active_<grade> at
-## Fx_Result_Start, 영웅 이상 also Fx_Skill_ActiveGreade_<grade> at Fx_Greade,
-## clip Fx_Active each), then the face (SkillCard_Slot_A: grade frame and the
-## spell's own icon) at the card's place and the name (Fx_Cardname). A card
-## new to the deck shows the cell's Nd_Info/Icon_New. Which light runs for
-## which grade and the NEW mark are TWILIGHT 근사 (the client code is not in
-## the data); the scenes and clips are the client's.
+## (Img_SkillCard_Back), a tap turns the card with the cell's own Fx_Tornado
+## (the turning card frames, its Card_Roultte reel stopping on the drawn
+## skill with Fx_Stop_Tornado), then the client's skill grade light
+## (UI/SkillCard/Fx_Active_<grade> at Fx_Result_Start, 영웅 이상 also
+## Fx_Skill_ActiveGreade_<grade> at Fx_Greade, clip Fx_Active each), the face
+## (SkillCard_Slot_A: grade frame and the spell's own icon) at the card's
+## place and the name (Fx_Cardname). A card new to the deck shows the cell's
+## Nd_Info/Icon_New. Which clips and light run for a draw and the NEW mark are
+## TWILIGHT 근사 (the client code is not in the data); the scenes and clips
+## are the client's.
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
@@ -158,8 +160,11 @@ func _spec() -> Dictionary:
 			var grade: String=str(card.get("grade",""))
 			var opened_card: bool=is_opened(start+index)
 			if category==SKILL_CATEGORY:
-				for child: String in ["Panel/Fx_Result_Loop_2","Fx_Result_Loop_1","Card_Roultte","Fx_Glow/Fx_Greade","Fx_Glow/Fx_Result_Start","Nd_Info/Text","Nd_Info/Sp_Change"]:
+				for child: String in ["Panel/Fx_Result_Loop_2","Fx_Result_Loop_1","Fx_Glow/Fx_Greade","Fx_Glow/Fx_Result_Start","Nd_Info/Text","Nd_Info/Sp_Change"]:
 					spec[key+child]={"exclude":true}
+				# A closed card keeps the client's turning reel (Card_Roultte).
+				if opened_card:spec[key+SkillCard.REEL_HOST]={"exclude":true}
+				else:SkillCard.reel_spec(spec,key,int(card.get("grade_id",1)))
 				spec[key+"Nd_Info"]={"visible":opened_card and bool(card.get("new",false))}
 			else:
 				GradeFx.cell_spec(self,spec,key,grade,not opened_card)
@@ -194,6 +199,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 				if _show_skill_face(root,out,cell,card,false):pictures+=1
 			else:
 				skill_cell.seek_frame(60)
+				SkillCard.prepare_reel(self,root,out,cell,SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(start+index)))
 				backs+=1
 			continue
 		var face: Dictionary=GradeFx.prepare_face(self,root,out,cell,card,is_opened(start+index))
@@ -292,15 +298,34 @@ func _light_skill_cell(root: Node2D, out: Dictionary, cell: String, grade_id: in
 		if built.scene.play(SKILL_LIGHT_CLIP,false).get("ok",false):scenes+=1
 	return {"lit":scenes>0,"scenes":scenes}
 
+## The other skills of the page (the reel's other slots).
+func _page_spells(index: int) -> Array:
+	var spells: Array=[]
+	for other: int in range(page*PER_PAGE,mini(results.size(),(page+1)*PER_PAGE)):
+		if other!=index:spells.append(int(results[other].get("spell_class_id",0)))
+	spells.shuffle()
+	return spells
+
+## A tap: the card turns (SkillCard.turn), then the face, the name and the
+## grade light at the card's place. Reduced motion shows the face at once.
 func _reveal_skill_cell(cell: String, card: Dictionary) -> Dictionary:
 	var nested: Node2D=GradeFx.project(self,_scene,_out,cell)
 	if not is_instance_valid(nested):return {"lit":false}
-	var settings: Variant=world().get("presentation_settings")
-	var motion: bool=not (settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0))
-	var lit: Dictionary=_light_skill_cell(_scene,_out,cell,int(card.get("grade_id",0))) if motion else {"lit":false}
-	if not SkillCard.reveal_intro(nested,_show_skill_face.bind(_scene,_out,cell,card,true),motion):
-		_show_skill_face(_scene,_out,cell,card,false)
-	return lit
+	var scene: Node2D=_scene
+	var out: Dictionary=_out
+	var settle: Callable=func() -> void:
+		if not is_open() or _scene!=scene:return
+		_light_skill_cell(scene,out,cell,int(card.get("grade_id",0)))
+		_show_skill_face(scene,out,cell,card,true)
+	if SkillCard.motion_allowed(world()) and SkillCard.turn(self,scene,out,cell,settle):
+		return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
+	_show_skill_face(scene,out,cell,card,false)
+	return {"lit":false}
+
+func _light_available(grade_id: int) -> bool:
+	for member: String in SKILL_LIGHT.get(grade_id,[]):
+		if not member.is_empty() and _pack!=null and _pack.manifest.get("scenes",{}).has(member):return true
+	return false
 
 ## --- Actions --------------------------------------------------------------------
 
