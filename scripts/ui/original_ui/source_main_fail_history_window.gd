@@ -5,14 +5,15 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## engine record every failed 합성 / 각성 with its HistoryType, GradeID and
 ## time). Read only: nothing is recorded, used or removed here.
 ## - 조회할 이력 선택 (Btn_Sort -> FailHistory_ButtonSet): 변신 / 마법인형 / 성물
-##   합성 and 각성 (HistoryType 1 / 11 / 21 and 41 / 51 / 61).
+##   합성 and 각성 (HistoryType 1 / 11 / 21 and 41 / 51 / 61) and 스킬 합성
+##   (HistoryType 31: TJCouponPolicy deck 41, recorded by skill_card523.merge_execute).
 ## - The list: per original grade (highest first) a FailHistory_List_Text_Title
 ##   row, then one FailHistory_List_Text_Info row per failure (what failed and
 ##   when; a record a coupon already retried says so).
 ## - 집계 기간: from the oldest shown record.
 ## The client panel has no close button: a tap outside it closes it (a
 ## transparent catcher under the panel also keeps taps off the HUD).
-## Left empty (no TWILIGHT record): 스킬 합성 and the 장비 복구 kinds (their
+## Left empty (no TWILIGHT record): the 장비 복구 kinds (their
 ## lists say 실패 이력이 없습니다).
 const ROOT="UI/FloatingUi/FailHistory_All.csb"
 const BUTTONS="UI/FloatingUi/FailHistory_ButtonSet.csb"
@@ -20,7 +21,7 @@ const TITLE_ROW="UI/FloatingUi/FailHistory_List_Text_Title.csb"
 const INFO_ROW="UI/FloatingUi/FailHistory_List_Text_Info.csb"
 ## FailHistory_ButtonSet button -> [label, HistoryType (0: no record kind)].
 const KINDS={"Btn_Change_Mix":["변신 합성",1],"Btn_Change_Awaken":["변신 각성",41],"Btn_Magic_Mix":["마법인형 합성",11],"Btn_Magic_Awaken":["마법인형 각성",51],
-	"Btn_HolyRelics_Mix":["성물 합성",21],"Btn_HolyRelics_Awaken":["성물 각성",61],"Btn_Skill_Mix":["스킬 합성",0],
+	"Btn_HolyRelics_Mix":["성물 합성",21],"Btn_HolyRelics_Awaken":["성물 각성",61],"Btn_Skill_Mix":["스킬 합성",31],
 	"Btn_Rune_Equip_Repair":["룬 장비 복구",0],"Btn_Shop_Equip_Repair":["상점 장비 복구",0],"Btn_Normal_Equip_Repair":["일반 장비 복구",0]}
 const GRADE_NAMES={1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"신화",52:"유일"}
 const GRADE_ORDER: Array[int]=[52,32,5,4,3,2,1]
@@ -37,6 +38,15 @@ func _root_member() -> String:
 ## The FloatingUi side-panel position (FloatingUiScene names no FailHistory layout).
 func _root_position() -> Vector2:
 	return Vector2(191.3,-345.0)
+
+## Over the full window it opens from (150): that window's list rows carry
+## their own relative z (150 + row) and would draw through this panel.
+const Z: int=165
+
+func _stage() -> Dictionary:
+	var result: Dictionary=super._stage()
+	if is_open():_scene.z_index=Z
+	return result
 
 func open(parent: Node, start_kind: String="") -> Dictionary:
 	if KINDS.has(start_kind):kind=start_kind

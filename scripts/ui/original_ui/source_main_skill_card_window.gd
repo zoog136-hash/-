@@ -26,8 +26,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   orders the cards 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
 ## - The deck (skill_card523): skill cards held as cards (draws, synthesis) and
 ##   cards registered by a skill book; the 스킬 tab shows a card's held copies.
-## Left empty (no TWILIGHT feature or data): 확정 합성, 실패 이력
-## 조회 and 실패 횟수 / 합성 시도 보상 gauges, the lock buttons, the grade filter
+## 실패 이력 조회 opens the original FailHistory_All on 스킬 합성.
+## Left empty (no TWILIGHT feature or data): 확정 합성, the 실패 횟수 /
+## 합성 시도 보상 gauges (deck 41 has RewardFailPoint 0, OnFailReward false), the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
 const ROOT="UI/SkillCard/SkillCard_All.csb"
 const POPUP="UI/SkillCard/SkillCard_Popup_Enchant.csb"
@@ -63,6 +64,14 @@ const ENCHANT_STAGES="Nd_Skill/Nd_Info/ListView"
 const COMPOSE_INFO="SkillCard_Tab_Compose_Info/Nd_Compose/"
 const COMPOSE_GRID="SkillCard_Tab_Compose/Nd_SkillList/ListView"
 const REGISTERED_LIST=COMPOSE_INFO+"Nd_Card/ListView"
+## The client's row of that list, SkillCard_List_Compose: 466 x 113, five
+## 90 x 113 panels centered at x 45 + 94 n. SkillCard_Slot_A (102 x 102)
+## sits at its authored scale 1 (8 px over the next panel), as Change_Card_A
+## (124 wide) does in Change_Card_Set (pitch 116) for 변신 합성.
+const REGISTERED_COLUMNS: int=5
+const REGISTERED_FIRST_X: float=45.0
+const REGISTERED_PITCH_X: float=94.0
+const REGISTERED_ROW: float=113.0
 ## skill / compose / enchant
 var tab: String="skill"
 var grade: int=1
@@ -207,7 +216,10 @@ func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
 func _compose_spec(spec: Dictionary) -> void:
 	var p: String="SkillCard_Tab_Compose/"
 	spec[p+"Nd_SelectEffect"]={"exclude":true}
-	spec[p+"Nd_Fail_History"]={"exclude":true}
+	# 실패 이력 조회: the original FailHistory_All on 스킬 합성 (the TJ failure
+	# records of the deck-41 synthesis, HistoryType 31), as 변신 합성.
+	spec[p+"Nd_Fail_History"]={"visible":true}
+	spec[p+"Nd_Fail_History/Btn_History"]={"activate":Callable(self,"_fail_history")}
 	spec[p+"Nd_SkillList/Label_Notice"]={"visible":materials(compose_grade).is_empty()}
 	var c: String=COMPOSE_INFO
 	var target: int=int(MERGE_TARGET.get(compose_grade,0))
@@ -619,15 +631,15 @@ func _commit_registered(plan: Dictionary) -> void:
 	var first: int=content.get_child_count()-(ordered.size()-plan.created.size())
 	for index: int in ordered.size():
 		var scene: Node2D=ordered[index]
-		var at: Vector2=_grid_slot_position(size,geometry.size,gap,index)-(geometry.origin as Vector2)
+		var at: Vector2=_registered_slot_position(size,geometry.size,gap,index)-(geometry.origin as Vector2)
 		scene.position=Vector2(at.x,-at.y)
 		if scene.get_parent()==null:content.add_child(scene)
 		if scene.get_index()!=first+index:content.move_child(scene,first+index)
 	content.set_meta("registered_slots",plan.slots)
 	var key: String=plan.key
 	var offset: float=float(_scrolls.get(key,{}).get("value",0.0))
-	var rows: int=ceili(float(ordered.size())/GRID_COLUMNS)
-	var minimum: float=minf(0.0,size.y-(rows*(float(geometry.size.y)+gap)-gap))
+	var rows: int=ceili(float(ordered.size())/REGISTERED_COLUMNS)
+	var minimum: float=minf(0.0,size.y-(rows*(REGISTERED_ROW+gap)-gap))
 	_scrolls[key]={"content":content,"min":minimum,"value":0.0}
 	_scroll_to(key,offset)
 
@@ -682,6 +694,13 @@ func _mount_skill_grid(key: String, state: Dictionary, value: float) -> Dictiona
 		mounted[index]=scene
 	state.span=span
 	return {"ok":true,"icons":prepared.icons}
+
+## Lower-left corner (y up from the list bottom) of registered slot `index`.
+static func _registered_slot_position(size: Vector2, extent: Vector2, gap: float, index: int) -> Vector2:
+	@warning_ignore("integer_division")
+	var row: int=index/REGISTERED_COLUMNS
+	var center: Vector2=Vector2(REGISTERED_FIRST_X+float(index%REGISTERED_COLUMNS)*REGISTERED_PITCH_X,float(row)*(REGISTERED_ROW+gap)+REGISTERED_ROW*0.5)
+	return Vector2(center.x-extent.x*0.5,size.y-center.y-extent.y*0.5)
 
 static func _grid_slot_position(size: Vector2, extent: Vector2, gap: float, index: int) -> Vector2:
 	var left: float=(size.x-extent.x*GRID_COLUMNS-gap*(GRID_COLUMNS-1))*0.5
@@ -1194,6 +1213,12 @@ func _present_result_page(done: Dictionary, candidates: Array) -> bool:
 	if not opened.get("ok",false) and not opened.get("handled",false):return false
 	if is_instance_valid(scene):scene.hide()
 	return true
+
+func _fail_history() -> Dictionary:
+	var owner: Object=hud()
+	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_fail_history_controller_unavailable")
+	return controller.try_open_overlay_window("fail_history",["Btn_Skill_Mix"])
 
 func _dismiss_fusion() -> Dictionary:
 	if not _fusion_opened:return {"ok":false}
