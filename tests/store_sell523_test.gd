@@ -104,6 +104,8 @@ func real_main() -> void:
 	if not check(not general.is_empty(), "the start town has a 잡화상인"): world.queue_free(); return
 	# Something to sell: two of the 잡화상인's own first product, bought there.
 	world.gold = 1000000
+	# A town NPC's window opens within its interaction distance (as a tap does).
+	world.player.global_position = Vector2(float(general.position[0]) + 40.0, float(general.position[1]))
 	world._open_town_npc_function(general)
 	var window: Object = ctl.get("_store_window")
 	if not check(window != null and window.is_open() and window.sells(), "the 잡화상인's Store_All opens and buys"): world.queue_free(); return

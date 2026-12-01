@@ -1090,7 +1090,13 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		if int(world.item_instances[id].get("level", 0)) != 0: return fail("원본 매입은 +0 장비만 받습니다")
 		for slot: Variant in world.equipped_items.values():
 			if slot is Dictionary and str(slot.get("instance_id", "")) == id: return fail("장착 중인 장비는 판매할 수 없습니다")
-	elif not id.is_empty(): return fail("소모품에 장비 ID를 사용할 수 없습니다")
+	elif not id.is_empty():
+		# A receipted original stack (드랍·상점·상자 묶음) is sold from its own
+		# receipt, up to that receipt's remaining count.
+		var STACK: Script = preload("res://scripts/loot/current523_native_stack.gd")
+		var entry: Variant = world.item_instances.get(id, {})
+		if not entry is Dictionary or not entry.has(STACK.RECEIPT): return fail("소모품에 장비 ID를 사용할 수 없습니다")
+		if int(STACK.proof(world, id).get("remaining", 0)) < quantity: return fail("판매할 수량이 부족합니다")
 	var total: Dictionary = Catalog._checked_product([each, quantity])
 	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
 	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": "원본 매입행 #%d · Cost %d × %d%%" % [int(row.ID), int(item.get("Cost", 0)), int(row.get("Percentage", 0))]}
@@ -1116,7 +1122,7 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 		instances.erase(id)
 		inventory[name] = int(inventory.get(name, 0)) - 1
 	elif receipted:
-		var debit: Dictionary = native_debit(name, quantity)
+		var debit: Dictionary = native_debit(name, quantity, id)
 		if not debit.get("ok", false): _busy = false; return fail(str(debit.get("reason", "원본 물리 차감 실패")) + " · 판매하지 않았습니다")
 		inventory = debit.overrides.inventory
 		instances = debit.overrides.item_instances
@@ -1161,11 +1167,13 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 ## Stages paying `amount` of the receipted original stacks named `name`
 ## (oldest physical IDs first; locked stacks are not used): the shared
 ## current523_native_stack debit with its use ledger, or the refusal.
-func native_debit(name: String, amount: int) -> Dictionary:
+## `only` names one receipt to debit (a sale from that bag slot).
+func native_debit(name: String, amount: int, only: String = "") -> Dictionary:
 	var STACK: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var ids: Array = []
 	for uid: Variant in world.item_instances:
 		var entry: Variant = world.item_instances[uid]
+		if not only.is_empty() and str(uid) != only: continue
 		if entry is Dictionary and entry.get("name") == name and entry.has(STACK.RECEIPT) and not world._item_locked(name, str(uid)): ids.append(str(uid))
 	ids.sort()
 	var left: int = amount

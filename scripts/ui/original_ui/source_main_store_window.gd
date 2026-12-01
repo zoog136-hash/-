@@ -26,6 +26,7 @@ const ShopCatalog=preload("res://scripts/shop/source523_shop_catalog.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
+const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const ROOT="UI/Store/Store_All.csb"
 const BAG="UI/Store/Store_Inventory.csb"
 const GOODS="UI/Store/Store_PurchaseAuto.csb"
@@ -143,7 +144,12 @@ static func rows_of(inventory: Dictionary, instances: Dictionary) -> Array:
 		if by_name.has(name):
 			var ids: Array=by_name[name]
 			ids.sort()
-			for id: String in ids:rows.append({"name":name,"count":1,"instance_id":id,"level":int(instances[id].get("level",0))})
+			for id: String in ids:
+				# A receipted original stack (드랍·상점·상자·테스트 지급 묶음) is one
+				# slot holding its remaining count, as in the bag and the warehouse.
+				if (instances[id] as Dictionary).has(STACK.RECEIPT):
+					rows.append({"name":name,"count":int(STACK.proof_entry(instances[id],id).get("remaining",0)),"instance_id":id,"native_stack":true})
+				else:rows.append({"name":name,"count":1,"instance_id":id,"level":int(instances[id].get("level",0))})
 		else:rows.append({"name":name,"count":count,"instance_id":""})
 	return rows
 
@@ -364,13 +370,16 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var id: String=str(row.get("instance_id",""))
 	# The original buy row first (source523 BuyList), else the existing sale.
 	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
-	if not quote.get("ok",false):
+	# A receipted original stack has only its original buy row.
+	if not quote.get("ok",false) and not row.get("native_stack",false):
 		var existing: Dictionary=world.get("inventory_automation").call("sale_quote",name,1,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
 		if existing.get("ok",false):quote=existing
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
-	var limit: int=1 if not id.is_empty() else clampi(int(world.get("inventory").get(name,0)),1,SELL_MAX)
+	# Equipment one by one; a receipted stack up to its own remaining count.
+	var limit: int=clampi(int(world.get("inventory").get(name,0)),1,SELL_MAX)
+	if not id.is_empty():limit=clampi(int(row.get("count",1)),1,SELL_MAX) if row.get("native_stack",false) else 1
 	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id))
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
