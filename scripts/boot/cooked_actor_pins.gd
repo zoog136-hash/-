@@ -15,20 +15,20 @@ const COOKED_DIR := "cooked"
 ## pack-b2162b06 (28 parts) or its repack pack-63fb1355 (8 parts) both work).
 const SOURCE_PACK_ID := "63fb13551f0335bcc83efcde79170ec0deebc850a3138fa3b90493af879a357c"
 const SOURCE_BANK_MANIFEST_SHA256 := "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
-## Release cooked-63fb1355-v2-r5 (zoog136-hash/Twm, private), cook run 46536219473
-## from game code 7e77c64 (main + #1120 cook effect sole-action fallback):
-## 3,502 bundles / 9,014 entries, 3.28 GB. Same members as r4 (byte-identical
-## CRC/size) plus 106 effect bundles the runtime selects through the sole
-## original action when EffectSpriteActionNo is not one of the sprite's
-## actions (큐어 포이즌 871, 인카네이션 24944, 토마호크 28375 ...), which the
-## phone composed from the original SP2 at runtime before; 2 effect bundles
-## gain such an entry. The previous releases stay published.
+## Release cooked-63fb1355-v2-r6 (zoog136-hash/Twm, private), cook run 46617400580
+## from game code 6ac6101 (main after #1131), kinds npc,class,transform,effect
+## plus doll,relic: 3,813 bundles / 9,325 entries, 3.37 GB. The same npc / class /
+## transform / effect entry counts as r5 plus the summoned bodies of every non-test
+## magic doll card (167) and relic card (144). Those were not cooked before, so
+## the phone drew each companion from the original SP2 every physics tick
+## (523.1093 in town: preview.cached 132 calls / 153 ms of CPU per second).
+## The previous releases stay published.
 ## Identity of the cooked pack (every part's source523_part.json pack_id).
-const COOKED_ID := "65e9ba9f5dd6a35f09948668682684299051d581e4425e1675f7be041f60acdf"
+const COOKED_ID := "27b0ca6b03c0ed9ddb195e3c7fbdac72e9cdaf75a9bc94281850e6e0cb64085a"
 ## SHA-256 of each cooked ZIP part -> [part, parts, file name].
 const PARTS := {
-	"2a1701b66071dc28e68dce02b8df7b88219f8ab290dfacb48bfff70571db1a79": [1, 2, "twilight523-cooked-1of2.zip"],
-	"5d1976f6311f42511234774d96053d92f816fa8d63ad26f4f84beaf9333c9fff": [2, 2, "twilight523-cooked-2of2.zip"],
+	"a6188a3bb12413dd5c28545782dc4c4f1a934b8e7de6608ddd4fa67af892268b": [1, 2, "twilight523-cooked-1of2.zip"],
+	"9eb3d57e84bec7f5c7e069cc0cac9d65d3b3c0b0719af06eabb0481f679cdf38": [2, 2, "twilight523-cooked-2of2.zip"],
 }
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID
