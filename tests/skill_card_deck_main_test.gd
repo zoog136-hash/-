@@ -382,12 +382,13 @@ func runtime() -> void:
 	var catalog = w.original_skills.catalog
 	evidence["level"] = w.level
 	# 뽑기팩: the first one is opened card by card on screen.
-	var pack: String = await grant(KNIGHT_PACK, 10)
-	if not check(not pack.is_empty() and int(w.inventory.get(pack, 0)) == 10, "테스트 아이템 지급 puts the 기사 skill draw pack in the bag"): return
+	var pack: String = await grant(KNIGHT_PACK, 20)
+	if not check(not pack.is_empty() and int(w.inventory.get(pack, 0)) == 20, "테스트 아이템 지급 puts the 기사 skill draw pack in the bag"): return
 	evidence["draw_1"] = await draw_from_bag(pack, true)
-	# More packs until a level-locked card and eight 일반 duplicates are held.
+	# More packs until a level-locked card (쇼크 스턴, Lv.50) and sixteen 일반
+	# duplicates (one synthesis that succeeds, one that fails) are held.
 	var draws: int = 1
-	while draws < 10 and cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) < 8:
+	while draws < 20 and (cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) < 16 or cards.copies(15541) == 0):
 		await draw_from_bag(pack, false)
 		draws += 1
 	evidence["draws"] = draws
@@ -438,6 +439,19 @@ func runtime() -> void:
 			for key: String in window.registered: registered += int(window.registered[key])
 			check(registered == int(rule.SourceAmount) and window.registered.keys().all(func(key: String) -> bool: return key.begins_with(CARDS.CARD_PREFIX)), "auto registration takes %d duplicate cards %s" % [int(rule.SourceAmount), JSON.stringify(window.registered)])
 			await capture("6_registered")
+			var slots: Array = []
+			var list_located: Dictionary = window._locate(window._scene, window._out, SKILL_WINDOW.REGISTERED_LIST)
+			if list_located.get("ok", false):
+				var content: Node2D = window._scrolls.get(str(list_located.key), {}).get("content")
+				var held_slots: Dictionary = content.get_meta("registered_slots", {}) if content != null else {}
+				for copies: Array in held_slots.values():
+					for slot: Dictionary in copies: slots.append(slot.scene)
+			slots.sort_custom(func(a: Node2D, b: Node2D) -> bool: return a.get_index() < b.get_index())
+			var rows_ok: bool = slots.size() == 8
+			if rows_ok:
+				for i: int in range(1, 5): rows_ok = rows_ok and is_equal_approx(slots[i].position.y, slots[0].position.y) and is_equal_approx(slots[i].position.x - slots[i - 1].position.x, SKILL_WINDOW.REGISTERED_PITCH_X)
+				rows_ok = rows_ok and is_equal_approx(slots[5].position.x, slots[0].position.x) and slots[5].position.y - slots[0].position.y >= SKILL_WINDOW.REGISTERED_ROW and slots[5].position.y - slots[0].position.y <= SKILL_WINDOW.REGISTERED_ROW + 20.0
+			check(rows_ok, "the registered cards sit five to a row as SkillCard_List_Compose (pitch 94, row 113): %s" % str(slots.map(func(n: Node2D) -> Vector2: return n.position)))
 			cards.rng.state = seed_for(int(rule.SuccessProbability), pool.size(), 0)
 			check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose"), "합 성")
 			await frames(1)
@@ -477,6 +491,26 @@ func runtime() -> void:
 						await frames(3)
 						check(not page.is_open() and window.is_open() and window._scene.visible and window.tab == "compose", "the full-screen touch closes the page, the compose tab shows again")
 						await capture("8_back")
+						# A failed synthesis is kept in 실패 이력 조회 (스킬 합성, HistoryType 31).
+						if cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) >= int(rule.SourceAmount) and check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Auto"), "카드 자동 등록 again"):
+							await frames(2)
+							cards.rng.seed = 7
+							check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose"), "합 성 again")
+							await frames(1)
+							await accept_review()
+							await frames(3)
+							var history: Array = w.tj_coupons.core.state.get("history", []).filter(func(e: Dictionary) -> bool: return int(e.get("history_type", 0)) == 31)
+							check(not window._fusion_result.is_empty() and not window._fusion_result.success and history.size() >= 1, "a failed synthesis is recorded as 스킬 합성 (HistoryType 31)")
+							window._open_fusion_result()
+							await create_timer(2.2).timeout
+							check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose"), "확인 after the failed result")
+							await frames(2)
+							check(press(window, "SkillCard_Tab_Compose/Nd_Fail_History/Btn_History"), "실패 이력 조회 takes a touch")
+							await frames(3)
+							var log_window: RefCounted = hud.original_main_ui_controller.feature_window("fail_history")
+							check(log_window != null and log_window.is_open() and log_window.kind == "Btn_Skill_Mix" and int(log_window.last_result.filled.records) >= 1 and log_window._scene.z_index > window._scene.z_index, "실패 이력 조회 opens on 스킬 합성 with the failure")
+							await capture("9_fail_history")
+							if log_window != null and log_window.is_open(): log_window.close()
 			else:
 				var result: Dictionary = window._fusion_result
 				evidence["merge"] = {"success":result.get("success"), "result":result.get("result", {}).get("name", ""), "new":result.get("result", {}).get("new", false)}
