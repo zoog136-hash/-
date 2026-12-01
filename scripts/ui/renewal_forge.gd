@@ -92,7 +92,9 @@ static func owned_scrolls(controller: Node) -> Array:
 static func selected_scroll(controller: Node, scroll: String, blessing_reference: String="") -> Dictionary:
 	var world: Node=controller.get_parent()
 	var selection: Variant=world.get("_enhancement_scroll_selection")
-	var uid: String=blessing_reference.get_slice("@@@",1) if not blessing_reference.is_empty() else ""
+	# get_slice returns the whole text without "@@@": a name-only scroll (테스트
+	# 지급 이름 수량, 옛 세이브) has no receipt ID.
+	var uid: String=blessing_reference.get_slice("@@@",1) if blessing_reference.contains("@@@") else ""
 	if blessing_reference.is_empty() and selection is Dictionary and selection.get("name")==scroll:uid=str(selection.get("uid",""))
 	if not uid.is_empty():
 		var owned: Dictionary
