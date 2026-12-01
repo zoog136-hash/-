@@ -39,6 +39,7 @@ const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 ## Skill card GradeID -> name and the client's per-grade picture suffix.
 const GRADES={1:"일반",4:"영웅",5:"전설",32:"신화"}
 const GRADE_SUFFIX={1:"Common",4:"Legend",5:"Epic",32:"Myth"}
@@ -331,6 +332,71 @@ static func bind_spell_icon(window: RefCounted, root: Node2D, keys: Dictionary, 
 	if not located.get("ok",false):return false
 	var info: Dictionary=spell_icon(spell_class_id)
 	return window._show_item_icon(located.player,located.offset,info)
+
+## The client's turning card of SkillCard_Fusion_Card: Fx_Tornado turns the
+## card (the Fx_Seet_Skill_Card frames of Atlas_Z_Fx_Seet_Skill_Card) and
+## shows its Card_Roultte reel (SkillCard_Fusion_Roultte) between the turns;
+## the reel's Fx_Stop_Tornado stops on its sixth slot, the result. Six
+## SkillCard_Slot_A of the result grade; the other five show other skills of
+## the result. Using these two clips for a draw / fusion reveal is TWILIGHT
+## 근사 (the client code that picks them is not in the data).
+const TORNADO_CLIP="Fx_Tornado"
+const REEL_STOP_CLIP="Fx_Stop_Tornado"
+const REEL_SIZE: int=6
+const REEL_HOST="Card_Roultte"
+
+static func reel_spec(spec: Dictionary, prefix: String, grade_id: int) -> void:
+	for index: int in range(1,REEL_SIZE+1):
+		var slot: String=prefix+REEL_SLOTS+str(index)+"/"
+		slot_art_spec(spec,slot+"Panel/",grade_id,-1,"Panel_Slot/")
+		spec[slot+"Panel_Fx"]={"exclude":true}
+
+## Five other skills (in turn), then the result on the stopping slot.
+static func reel_spells(result_spell: int, others: Array) -> Array:
+	var pool: Array=[]
+	for spell: Variant in others:
+		if int(spell)>0 and int(spell)!=result_spell and not pool.has(int(spell)):pool.append(int(spell))
+	var spells: Array=[]
+	for index: int in range(REEL_SIZE-1):spells.append(pool[index%pool.size()] if not pool.is_empty() else result_spell)
+	spells.append(result_spell)
+	return spells
+
+## Binds the reel's icons of the cell at `cell` and hides the reel until the
+## card turns (the deal and the face never show it). Returns the icons bound.
+static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell: String, spells: Array) -> int:
+	var host: Node2D=GradeFx.cell_node(window,root,out,cell+"/"+REEL_HOST)
+	if host==null:return 0
+	host.hide()
+	var bound: int=0
+	for index: int in range(mini(spells.size(),REEL_SIZE)):
+		var key: String=cell+"/"+REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
+		if bind_spell_icon(window,root,out,key,int(spells[index])):bound+=1
+	host.set_meta("skill_reel_icons",bound)
+	return bound
+
+## Turns the card at `cell` (Fx_Tornado with the reel's Fx_Stop_Tornado);
+## `done` runs once the clip has run. False when the clip is not there.
+static func turn(window: RefCounted, root: Node2D, out: Dictionary, cell: String, done: Callable) -> bool:
+	var nested: Node2D=GradeFx.project(window,root,out,cell)
+	if nested==null or not nested.is_inside_tree():return false
+	var length: float=-1.0
+	for clip: Dictionary in nested.source_tree.get("animationList",[]):
+		if clip.name==TORNADO_CLIP:length=float(clip.endIndex)-float(clip.startIndex)
+	if length<=0.0 or not nested.play(TORNADO_CLIP,false).get("ok",false):return false
+	var host: Node2D=GradeFx.cell_node(window,root,out,cell+"/"+REEL_HOST)
+	var reel: Node2D=GradeFx.project(window,root,out,cell+"/"+REEL_HOST)
+	if host!=null and reel!=null and int(host.get_meta("skill_reel_icons",0))>0 and reel.play(REEL_STOP_CLIP,false).get("ok",false):host.show()
+	var speed: float=maxf(0.01,float(nested.source_tree.get("action",{}).get("speed",1.0)))
+	var timer: Tween=nested.create_tween()
+	timer.tween_interval(length/60.0/speed)
+	timer.tween_callback(func() -> void:
+		if is_instance_valid(host):host.hide()
+		done.call())
+	return true
+
+static func motion_allowed(owner: Object) -> bool:
+	var settings: Variant=owner.get("presentation_settings") if owner!=null else null
+	return not (settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0))
 
 static func reveal_intro(effect: Node2D, done: Callable, motion: bool) -> bool:
 	if not is_instance_valid(effect) or not effect.is_inside_tree() or not motion:return false
