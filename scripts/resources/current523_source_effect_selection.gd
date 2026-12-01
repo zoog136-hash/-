@@ -118,6 +118,16 @@ static func _source_integer(value: Variant) -> int:
 const COOKED_STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 ## The cook tool sets the index it derived (same shape as the cooked pack's).
 static var cooked_domain_index: Dictionary = {}
+## Whether an effect missing from the cooked pack may be built from the raw
+## bank during play. Android has no SP2 background loader (#605): there the
+## first such effect read, hashed and parsed the whole ~45 MB bank manifest
+## (1.1 s on a PC, several seconds on a phone, with a large parsed copy kept)
+## and every new effect decoded its SP2 frames in GDScript (0.6 s on a PC per
+## effect) inside the frame of the cast or hit. On Android an effect is shown
+## from the cooked pack only; without it the effect is skipped
+## ("current523_effect_cooked_pack_required") instead of freezing the game.
+static var raw_effects_in_play: bool = not OS.has_feature("android")
+const COOKED_REQUIRED := "current523_effect_cooked_pack_required"
 
 ## Action selection from the cooked pack's cook-time action domains (same
 ## rules as below: dummy exclusion, sole or declared action in the domain,
@@ -140,6 +150,7 @@ static func _action(options: Dictionary, sprite: int, explicit_action: int = -1)
 	var sha: String = str(options.get("manifest_sha256","")).to_lower()
 	var cooked: Dictionary = cooked_domain_index if not cooked_domain_index.is_empty() and str(cooked_domain_index.get("manifest_sha256","")) == sha else COOKED_STORE.effect_index(sha)
 	if not cooked.is_empty(): return _cooked_action(cooked,sprite,explicit_action)
+	if not raw_effects_in_play: return fail(COOKED_REQUIRED)
 	var loaded: Dictionary = _bank(options)
 	if not loaded.ok: return loaded
 	var index: Dictionary = loaded.manifest
