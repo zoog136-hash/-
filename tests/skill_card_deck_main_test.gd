@@ -5,12 +5,12 @@ extends SceneTree
 ##   원본 스킬 등급 빛 장면 목록.
 ## - 523 표와 원본 UI 팩이 있으면 실제 Main(기사)에서:
 ##   테스트 아이템 지급 → 가방 터치 두 번으로 스킬 카드 뽑기팩 사용 → 원본 뽑기 창
-##   (BM_Gacha Nd_SkillCardSet, 카드 뒷면) → 카드 터치: 카드가 돌아감(Fx_Tornado + 릴 Fx_Stop_Tornado) →
+##   (BM_Gacha Nd_SkillCardSet, 카드 뒷면) → 카드 터치: 카드 안 후보 릴만 돌다가(Fx_Roultte_Start → Fx_Stop_Tornado) 멈춤 →
 ##   원본 등급 빛(UI/SkillCard/Fx_Active_*) → 그 카드 자리에 스킬 아이콘 · 새 카드 NEW →
 ##   가방에 스킬서가 생기지 않고 덱에 카드 수량으로 쌓임(중복 포함), 결과는 모두 이 직업 스킬;
 ##   레벨이 모자라 못 배운 카드는 레벨 업에서 배움 → 스킬 창 → 퀵슬롯 등록 → 퀵슬롯 터치 시전;
 ##   스킬 카드 창 합성 탭: 중복 카드 → 카드 자동 등록 → 합 성 → 확인 → 변신 합성처럼 원본 결과 페이지
-##   (카드 뒷면 → 터치 시 Fx_Tornado 회전 → 결과 공개) → 화면 터치로 합성 탭 복귀, 재료 카드
+##   (카드 뒷면 → 터치 시 후보 릴 회전 → 결과 공개) → 화면 터치로 합성 탭 복귀, 재료 카드
 ##   차감·결과 카드가 덱에; 이미 배운 스킬의 기존 스킬서는 가방 터치로 중복 카드 1장.
 ## user:// 는 끝에 원래대로 되돌린다. 화면 저장: -- --capture-dir=<dir>
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -240,18 +240,20 @@ func draw_from_bag(pack: String, detail: bool) -> Dictionary:
 		check(reel_host != null and not reel_host.visible and int(reel_host.get_meta("skill_reel_icons", 0)) == SKILL_WINDOW.REEL_SIZE, "the closed card holds the original reel (SkillCard_Fusion_Roultte) with %d skill icons, hidden" % int(reel_host.get_meta("skill_reel_icons", 0)) if reel_host != null else 0)
 		await tap(at)
 		var nested: Node2D = GRADE_FX.project(window, window._scene, window._out, cell)
-		var turning: bool = nested != null and str(nested.playback_status().get("clip", "")) == SKILL_WINDOW.TORNADO_CLIP
-		check(turning and reel_host.visible, "the touch turns the card: the cell's own Fx_Tornado with its reel")
+		var reel: Node2D = GRADE_FX.project(window, window._scene, window._out, cell + "/Card_Roultte")
+		# 2026-12-01 "원본처럼 카드 후보만 돌아가라고": only the reel moves, the card does not turn.
+		check(reel != null and str(reel.playback_status().get("clip", "")) == SKILL_WINDOW.REEL_SPIN_CLIP and reel_host.visible and not back.visible, "the touch spins the candidate reel in place of the card back")
+		check(nested != null and str(nested.playback_status().get("clip", "")) != "Fx_Tornado", "the card itself does not turn (no Fx_Tornado)")
 		await create_timer(0.4).timeout
 		await capture("2_flip")
-		var reel: Node2D = GRADE_FX.project(window, window._scene, window._out, cell + "/Card_Roultte")
-		check(reel != null and str(reel.playback_status().get("clip", "")) == SKILL_WINDOW.REEL_STOP_CLIP, "the reel runs the client's Fx_Stop_Tornado (stops on the drawn skill)")
+		await create_timer(0.6).timeout
+		check(str(reel.playback_status().get("clip", "")) == SKILL_WINDOW.REEL_STOP_CLIP, "then the reel's Fx_Stop_Tornado stops on the drawn skill")
 		var mid: Node2D = GRADE_FX.cell_node(window, window._scene, window._out, cell + "/Panel")
 		check(mid == null or mid.get_node_or_null("SkillCardResultFace") == null, "the face waits for the turn to end")
-		await create_timer(1.8).timeout
+		await create_timer(1.4).timeout
 		var glow: Node2D = GRADE_FX.cell_node(window, window._scene, window._out, cell + "/Fx_Glow")
 		var lights: int = glow.find_children("SkillCardGradeLight", "", false, false).size() if glow != null else 0
-		check(lights >= 1 and not reel_host.visible, "after the turn: the original skill grade light (%d scenes), the reel put away" % lights)
+		check(lights >= 1 and not reel_host.visible, "after the reel stops: the original skill grade light (%d scenes), the reel put away" % lights)
 		var host: Node2D = GRADE_FX.cell_node(window, window._scene, window._out, cell + "/Panel")
 		var face: Node2D = host.get_node_or_null("SkillCardResultFace") if host != null else null
 		check(face != null and face.is_visible_in_tree() and back != null and face.global_position.distance_to(back.global_position) < 1.0, "the face shows at the card's own place (%s vs %s)" % [str(face.global_position) if face != null else "-", str(back.global_position) if back != null else "-"])
@@ -477,10 +479,11 @@ func runtime() -> void:
 					if check(area is Control and (area as Control).is_visible_in_tree(), "the result card takes a touch"):
 						await tap((area as Control).get_global_rect().get_center())
 						var nested: Node2D = GRADE_FX.project(page, page._cells, page._cell_out, "Panel/Card_00")
-						check(nested != null and str(nested.playback_status().clip) == SKILL_WINDOW.TORNADO_CLIP and reel_host.visible, "the touch turns the result card (Fx_Tornado with its reel)")
+						var page_reel: Node2D = GRADE_FX.project(page, page._cells, page._cell_out, "Panel/Card_00/Card_Roultte")
+						check(page_reel != null and str(page_reel.playback_status().clip) == SKILL_WINDOW.REEL_SPIN_CLIP and reel_host.visible and not back.visible and str(nested.playback_status().clip) != "Fx_Tornado", "the touch spins the result card's candidate reel, the card does not turn")
 						await create_timer(0.5).timeout
 						await capture("7_result_turn")
-						await create_timer(1.8).timeout
+						await create_timer(2.0).timeout
 						var host: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Panel")
 						var face: Node2D = host.get_node_or_null("SkillCardResultFace") if host != null else null
 						check(page.is_revealed(0) and face != null and face.is_visible_in_tree() and not reel_host.visible, "then the face of the result at the card's place")

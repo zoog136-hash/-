@@ -19,7 +19,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   등록, the registered cards, the target and the original merge chance;
 ##   합 성 runs the existing merge (failure loses the cards: OnFailReward false).
 ##   A success opens the client's result page as 변신 합성 (Change_Fusion_All
-##   with SkillCard_Fusion_CardSet: the card back, a tap turns it, Fx_Tornado);
+##   with SkillCard_Fusion_CardSet: the card back, a tap spins its candidate reel);
 ##   a failure, or a UI pack without that page, shows the saved result inside
 ##   the original compose panel. 확정 합성 shows as the client's off tab.
 ## - The popup's 성공 확률 shows the levelup quote's chance; its 전체 button
@@ -366,15 +366,20 @@ static func bind_spell_icon(window: RefCounted, root: Node2D, keys: Dictionary, 
 	var info: Dictionary=spell_icon(spell_class_id)
 	return window._show_item_icon(located.player,located.offset,info)
 
-## The client's turning card of SkillCard_Fusion_Card: Fx_Tornado turns the
-## card (the Fx_Seet_Skill_Card frames of Atlas_Z_Fx_Seet_Skill_Card) and
-## shows its Card_Roultte reel (SkillCard_Fusion_Roultte) between the turns;
-## the reel's Fx_Stop_Tornado stops on its sixth slot, the result. Six
-## SkillCard_Slot_A of the result grade; the other five show other skills of
-## the result. Using these two clips for a draw / fusion reveal is TWILIGHT
-## 근사 (the client code that picks them is not in the data).
-const TORNADO_CLIP="Fx_Tornado"
+## The candidate reel of SkillCard_Fusion_Card: its Card_Roultte holds the
+## client's SkillCard_Fusion_Roultte, six SkillCard_Slot_A of the result
+## grade in a 103-wide clipping panel that its own clips scroll sideways
+## (Fx_Skill_Roultte/Panel Position only). Fx_Roultte_Start runs the six slots
+## once in 24 frames; Fx_Stop_Tornado runs them once more slowing down and
+## stops on the sixth slot, the result. The card itself does not move: the
+## cell's Fx_Tornado (the Card_Roultte X-scale flips and the Fx_Seet_Skill_Card
+## turning frames, i.e. the card turning over) is not played — user request
+## 2026-12-01 "원본처럼 카드 후보만 돌아가라고". The other five slots show other
+## skills. Two Fx_Roultte_Start runs before the stop and their use for a draw /
+## fusion reveal are TWILIGHT 근사 (the client code is not in the data).
+const REEL_SPIN_CLIP="Fx_Roultte_Start"
 const REEL_STOP_CLIP="Fx_Stop_Tornado"
+const REEL_SPINS: int=2
 const REEL_SIZE: int=6
 const REEL_HOST="Card_Roultte"
 
@@ -407,21 +412,29 @@ static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell
 	host.set_meta("skill_reel_icons",bound)
 	return bound
 
-## Turns the card at `cell` (Fx_Tornado with the reel's Fx_Stop_Tornado);
-## `done` runs once the clip has run. False when the clip is not there.
-static func turn(window: RefCounted, root: Node2D, out: Dictionary, cell: String, done: Callable) -> bool:
-	var nested: Node2D=GradeFx.project(window,root,out,cell)
-	if nested==null or not nested.is_inside_tree():return false
-	var length: float=-1.0
-	for clip: Dictionary in nested.source_tree.get("animationList",[]):
-		if clip.name==TORNADO_CLIP:length=float(clip.endIndex)-float(clip.startIndex)
-	if length<=0.0 or not nested.play(TORNADO_CLIP,false).get("ok",false):return false
+## Spins the reel of the cell at `cell` in place of its card back; `done`
+## runs once the reel has stopped on the result. False without the reel.
+static func spin(window: RefCounted, root: Node2D, out: Dictionary, cell: String, done: Callable) -> bool:
 	var host: Node2D=GradeFx.cell_node(window,root,out,cell+"/"+REEL_HOST)
 	var reel: Node2D=GradeFx.project(window,root,out,cell+"/"+REEL_HOST)
-	if host!=null and reel!=null and int(host.get_meta("skill_reel_icons",0))>0 and reel.play(REEL_STOP_CLIP,false).get("ok",false):host.show()
-	var speed: float=maxf(0.01,float(nested.source_tree.get("action",{}).get("speed",1.0)))
-	var timer: Tween=nested.create_tween()
-	timer.tween_interval(length/60.0/speed)
+	var backs: Array=[GradeFx.cell_node(window,root,out,cell+"/Fx_Glow/Card_Back"),GradeFx.cell_node(window,root,out,cell+"/Fx_Glow/Fx_Card_BackGlow")]
+	return spin_reel(host,reel,backs,done)
+
+## The reel in `host` (its nested player `reel`) replaces the nodes `backs`.
+static func spin_reel(host: Node2D, reel: Node2D, backs: Array, done: Callable) -> bool:
+	if host==null or reel==null or not reel.is_inside_tree() or int(host.get_meta("skill_reel_icons",0))<=0:return false
+	var lengths: Dictionary={}
+	for clip: Dictionary in reel.source_tree.get("animationList",[]):lengths[str(clip.name)]=float(clip.endIndex)-float(clip.startIndex)
+	if not lengths.has(REEL_SPIN_CLIP) or not lengths.has(REEL_STOP_CLIP):return false
+	if not reel.play(REEL_SPIN_CLIP,true).get("ok",false):return false
+	for back: Variant in backs:
+		if back is CanvasItem:(back as CanvasItem).hide()
+	host.show()
+	var speed: float=maxf(0.01,float(reel.source_tree.get("action",{}).get("speed",1.0)))
+	var timer: Tween=reel.create_tween()
+	timer.tween_interval(float(REEL_SPINS)*float(lengths[REEL_SPIN_CLIP])/60.0/speed)
+	timer.tween_callback(func() -> void: reel.play(REEL_STOP_CLIP,false))
+	timer.tween_interval(float(lengths[REEL_STOP_CLIP])/60.0/speed)
 	timer.tween_callback(func() -> void:
 		if is_instance_valid(host):host.hide()
 		done.call())
@@ -523,6 +536,7 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 				var key: String=REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
 				if bind_spell_icon(self,effect,bound,key,int(reel_rows[index])):reel_icons+=1
 			reel_host.set_meta("skill_fusion_reel_icons",reel_icons)
+			reel_host.set_meta("skill_reel_icons",reel_icons)
 		effect.seek_frame(60)
 		filled["fusion_result"]={"revealed":false,"member":FUSION_CARD,"candidate_icons":reel_icons}
 		return filled
@@ -552,17 +566,12 @@ func _open_fusion_result() -> Dictionary:
 	_fusion_opening=true
 	return {"ok":true,"opening":true}
 
-## The turning card of the sealed result (as SkillCard.turn, on the bare cell).
+## The reel of the sealed result (as spin, on the bare SkillCard_Fusion_Card):
+## Card_Back and Fx_Card_BackGlow give way to it.
 func _tornado(effect: Node2D, reel_host: Node2D, reel: Node2D, done: Callable) -> bool:
-	var length: float=-1.0
-	for clip: Dictionary in effect.source_tree.get("animationList",[]):
-		if clip.name==TORNADO_CLIP:length=float(clip.endIndex)-float(clip.startIndex)
-	if length<=0.0 or not effect.play(TORNADO_CLIP,false).get("ok",false):return false
-	if reel.play(REEL_STOP_CLIP,false).get("ok",false):reel_host.show()
-	var timer: Tween=effect.create_tween()
-	timer.tween_interval(length/60.0/maxf(0.01,float(effect.source_tree.get("action",{}).get("speed",1.0))))
-	timer.tween_callback(done)
-	return true
+	# SkillCard_Fusion_Card offsets: Card_Back 5260, Fx_Card_BackGlow 3584.
+	var backs: Array=[effect.source_nodes.get(5260),effect.source_nodes.get(3584)]
+	return spin_reel(reel_host,reel,backs,done)
 
 func _finish_fusion_result(expected: Dictionary={}) -> Dictionary:
 	if not is_open() or _fusion_result.is_empty() or (not expected.is_empty() and not is_same(expected,_fusion_result)):return {"ok":false}

@@ -224,8 +224,8 @@ func skill_pack_from_bag(world: Node) -> void:
 	if not check(opened_at.is_finite(),"the real skill card button accepts input"):return
 	var initial_bag: Dictionary=world.inventory.duplicate()
 	await tap(opened_at)
-	# The card turns first (the cell's own Fx_Tornado, 100 frames), then shows its face.
-	await create_timer(2.2).timeout
+	# The candidate reel spins first (two Fx_Roultte_Start runs, Fx_Stop_Tornado), then the face.
+	await create_timer(2.6).timeout
 	var player: Node2D=GRADE_FX.project(window,window._scene,window._out,cell)
 	var face: Node2D=player.find_child("SkillCardResultFace",true,false) if player!=null else null
 	check(window.is_opened(0) and face!=null and face.is_visible_in_tree(),"the tapped card reveals the spell slot")
