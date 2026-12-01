@@ -136,7 +136,9 @@ func class_records() -> Array[Dictionary]:
 		return _class_records
 	var mine: Array[Dictionary] = []
 	for record: Dictionary in records:
-		if permitted(record): mine.append(record)
+		# Without a host there is no job yet: keep every record (the receivers'
+		# own checks decide, as before).
+		if world == null or permitted(record): mine.append(record)
 	_class_records = mine
 	_class_records_key = [revision, records.size(), records, job]
 	return _class_records
