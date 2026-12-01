@@ -44,6 +44,9 @@ var _combat_record_revision: int = -1
 var _combat_record_learned: Dictionary = {}
 var _proc_records: Array[Dictionary] = []
 var _possible_owned_records: Array[Dictionary] = []
+var _combat_record_job: String = ""
+var _class_records: Array[Dictionary] = []
+var _class_records_key: Array = []
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -121,6 +124,23 @@ func configure(owner: Node) -> void:
 	seed_starters()
 
 
+## The records the current class may use (permitted(): its classes list
+## names the job), in catalog order. Every other class's record can never be
+## owned or enabled, so loops that end in owned()/enabled() walk only these
+## (user 2026-12-01: "스킬은 해당 캐릭터 직업만 보게해"). Rebuilt when the
+## catalog or the job changes.
+func class_records() -> Array[Dictionary]:
+	var job: String = str(world.get("job_class")) if world != null else ""
+	if _class_records_key.size() == 4 and _class_records_key[0] == revision and _class_records_key[1] == records.size() \
+		and is_same(_class_records_key[2], records) and _class_records_key[3] == job:
+		return _class_records
+	var mine: Array[Dictionary] = []
+	for record: Dictionary in records:
+		if permitted(record): mine.append(record)
+	_class_records = mine
+	_class_records_key = [revision, records.size(), records, job]
+	return _class_records
+
 ## Base records that can receive combat trigger events, in catalog order.
 ## Keep live class, equipment, level and ownership checks in the receiver.
 func combat_proc_records() -> Array[Dictionary]:
@@ -134,16 +154,20 @@ func possible_owned_records() -> Array[Dictionary]:
 	return _possible_owned_records
 
 func _ensure_combat_record_index() -> void:
+	var job: String = str(world.get("job_class")) if world != null else ""
 	if _combat_record_revision == revision and _combat_record_count == records.size() \
-		and is_same(_combat_record_source, records) and _combat_record_learned == learned:
+		and is_same(_combat_record_source, records) and _combat_record_learned == learned and _combat_record_job == job:
 		return
 	_combat_record_source = records
 	_combat_record_count = records.size()
 	_combat_record_revision = revision
 	_combat_record_learned = learned.duplicate()
+	_combat_record_job = job
 	var procs: Array[Dictionary] = []
 	var possible: Array[Dictionary] = []
-	for base: Dictionary in records:
+	# Only the current class's records: every receiver ends in owned() or
+	# enabled(), which require permitted().
+	for base: Dictionary in class_records():
 		if str(base.get("mode", "")) in COMBAT_PROC_MODES:
 			procs.append(base)
 		if base.has("equipment_spell523") or int(learned.get(str(base.get("id", "")), 0)) > 0:

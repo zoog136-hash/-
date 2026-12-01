@@ -3,6 +3,7 @@ class_name TwilightWorld
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
+const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 var character_source_cursor: Dictionary = {}
 ## Where an old-map save was moved from when it was brought to 523 Aden (kept in the save).
 var old_map_relocation523: Dictionary = {}
@@ -9846,10 +9847,32 @@ func _skill_grade_weight(grade: String) -> int:
 		"고급": return 1
 		_: return 0
 
+## skills_db rows the current job can own, in order: an original row whose
+## classes list names the job (catalog.permitted), or another row of the job
+## or 공용 (_skill_owned_for_current_job). Other classes' rows never pass those
+## checks, so the passive and quickbar scans walk only these (user 2026-12-01:
+## "스킬은 해당 케릭터 직업만 보게해 다른직업 까지 다보지마").
+var _job_skill_rows: Array = []
+var _job_skill_rows_key: Array = []
+func _current_job_skill_rows() -> Array:
+	if _job_skill_rows_key.size() == 3 and is_same(_job_skill_rows_key[0], skills_db) and _job_skill_rows_key[1] == skills_db.size() and _job_skill_rows_key[2] == job_class:
+		return _job_skill_rows
+	var rows: Array = []
+	for value: Variant in skills_db:
+		if not value is Dictionary: continue
+		var skill: Dictionary = value
+		if skill.get("origin", "") in ORIGINAL_SKILL_ORIGINS:
+			if not skill.get("classes", [skill.get("class")]).has(job_class): continue
+		elif not str(skill.get("class", "공用")) in ["공용", job_class]: continue
+		rows.append(skill)
+	_job_skill_rows = rows
+	_job_skill_rows_key = [skills_db, skills_db.size(), job_class]
+	return _job_skill_rows
+
 func _quickbar_job_skills() -> Array:
 	var class_skills: Array = []
 	var common_skills: Array = []
-	for value: Variant in skills_db:
+	for value: Variant in _current_job_skill_rows():
 		if not (value is Dictionary):
 			continue
 		var skill: Dictionary = value as Dictionary
@@ -10491,7 +10514,7 @@ func _passive_skill_speed_multiplier() -> float:
 
 func _passive_skill_speed_multiplier_uncached() -> float:
 	var multiplier: float = original_skills.catalog.speed() if original_skills != null else 1.0
-	for value: Variant in skills_db:
+	for value: Variant in _current_job_skill_rows():
 		if not (value is Dictionary):
 			continue
 		var skill: Dictionary = value as Dictionary
@@ -10508,7 +10531,7 @@ func _passive_skill_names() -> PackedStringArray:
 
 func _passive_skill_names_uncached() -> PackedStringArray:
 	var names: PackedStringArray = PackedStringArray()
-	for value: Variant in skills_db:
+	for value: Variant in _current_job_skill_rows():
 		if value is Dictionary:
 			var skill: Dictionary = value as Dictionary
 			if _is_passive_skill(skill) and _skill_owned_for_current_job(skill):
