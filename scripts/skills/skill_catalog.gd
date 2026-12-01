@@ -240,19 +240,41 @@ func owned(record: Dictionary) -> bool:
 	return permitted(record) and int(learned.get(str(record.get("id", "")), 0)) > 0
 
 var _equip_spells: Dictionary = {}
+## [worn item IDs] the last answer was computed from.
+var _equip_spells_items: Array = []
+## Item ID -> [SpellClass IDs], inverted from source523.equip_spell_items.
+var _equip_spell_by_item: Dictionary = {}
+var _equip_spell_source: Dictionary = {}
 ## SpellClass IDs given by the currently worn items (TWILIGHT 근사, EquipSpellClassID).
+## owned() asks this for every equipment-granted record: the worn item IDs are
+## read each call (the slots can change at any time), but the spells are
+## looked up per worn item and recomputed only when those IDs change.
 func equipment_spells() -> Dictionary:
-	_equip_spells = {}
-	if world == null or source523.equip_spell_items.is_empty(): return _equip_spells
+	if world == null or source523.equip_spell_items.is_empty():
+		_equip_spells = {}
+		_equip_spells_items = []
+		return _equip_spells
+	if not is_same(_equip_spell_source, source523.equip_spell_items):
+		_equip_spell_source = source523.equip_spell_items
+		_equip_spell_by_item = {}
+		for spell_id: Variant in _equip_spell_source:
+			for item: Variant in _equip_spell_source[spell_id]:
+				if not _equip_spell_by_item.has(int(item)): _equip_spell_by_item[int(item)] = []
+				_equip_spell_by_item[int(item)].append(int(spell_id))
+		_equip_spells_items = [null]
+	var worn_ids: Array = []
 	for slot: Variant in world.equipped_items:
 		var worn: Variant = world.equipped_items[slot]
 		if not worn is Dictionary: continue
 		var physical: Variant = world.item_instances.get(str((worn as Dictionary).get("instance_id","")), {})
 		var record: Dictionary = (physical as Dictionary).get("record", {}) if physical is Dictionary else {}
 		var item_id: int = int(record.get("source_item_class_id", (worn as Dictionary).get("source_item_class_id",0)))
-		if item_id <= 0: continue
-		for spell_id: Variant in source523.equip_spell_items:
-			if (source523.equip_spell_items[spell_id] as Dictionary).has(item_id): _equip_spells[int(spell_id)] = true
+		if item_id > 0: worn_ids.append(item_id)
+	if worn_ids == _equip_spells_items: return _equip_spells
+	_equip_spells_items = worn_ids
+	_equip_spells = {}
+	for item_id: int in worn_ids:
+		for spell_id: int in _equip_spell_by_item.get(item_id, []): _equip_spells[spell_id] = true
 	return _equip_spells
 
 func enabled(record: Dictionary) -> bool:
