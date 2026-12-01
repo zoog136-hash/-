@@ -795,7 +795,9 @@ func _tick_ai(delta: float) -> void:
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
 	var enrage_settings: Dictionary = enrage_value as Dictionary if enrage_value is Dictionary else {}
-	var next_enraged: bool = AI_POLICY.should_enrage(is_boss, hp, max_hp, enrage_settings)
+	# Only a boss can enrage: an ordinary monster skips the effective-max-HP
+	# lookup (growth delta + 523 extension) on every AI tick.
+	var next_enraged: bool = AI_POLICY.should_enrage(is_boss, hp, max_hp if is_boss else 0, enrage_settings)
 	if next_enraged and not enraged:
 		show_status_text("ENRAGE")
 	enraged = next_enraged

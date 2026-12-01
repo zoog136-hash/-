@@ -257,8 +257,14 @@ func _load_sprite(id: int) -> Dictionary:
 		var frames: Array = directions[0] if directions is Array and not directions.is_empty() else []
 		if frames.is_empty(): continue
 		var total: float = 0.0
-		for frame: Dictionary in frames: total += PRESENTATION.duration(frame)
-		return {"ok":true,"action":action,"frames":frames,"total":total,"static":bool(track.get("static_pending_timing", false)) or total <= 0.0}
+		# End time of each frame, so the shown frame is a binary search per
+		# draw instead of re-reading every frame's duration (map objects:
+		# ~2,000 duration reads per second while hunting).
+		var ends: PackedFloat64Array = PackedFloat64Array()
+		for frame: Dictionary in frames:
+			total += PRESENTATION.duration(frame)
+			ends.append(total)
+		return {"ok":true,"action":action,"frames":frames,"total":total,"frame_ends":ends,"static":bool(track.get("static_pending_timing", false)) or total <= 0.0}
 	# A sprite without actions: its client static picture.
 	var picture: Dictionary = _bank.load_static(manifest_path, manifest_sha256, id)
 	if picture.get("error", "") == BANK.ROLE_DEFERRED: return {"ok":false,"error":BANK.ROLE_DEFERRED,"background_pending":true}
@@ -270,6 +276,11 @@ func _frame_index(sprite: Dictionary) -> int:
 	if sprite.static: return 0
 	var time: float = fmod(_clock, sprite.total)
 	var frames: Array = sprite.frames
+	var ends: Variant = sprite.get("frame_ends")
+	if ends is PackedFloat64Array and (ends as PackedFloat64Array).size() == frames.size():
+		# First frame whose end is after `time` (same answer as the walk below:
+		# time < length after subtracting earlier lengths <=> time < end).
+		return mini((ends as PackedFloat64Array).bsearch(time, false), frames.size() - 1)
 	for index: int in frames.size():
 		var length: float = PRESENTATION.duration(frames[index])
 		if time < length: return index
