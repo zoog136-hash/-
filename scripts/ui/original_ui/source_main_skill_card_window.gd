@@ -17,8 +17,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - 합성 tab (SkillCard_Tab_Compose): the source grades 일반 / 영웅 / 전설
 ##   with their duplicate cards (중복 카드, as 변신 합성), tap to register (SkillCard_Slot_A), 카드 자동
 ##   등록, the registered cards, the target and the original merge chance;
-##   합 성 runs the existing merge (failure loses the cards: OnFailReward false),
-##   then presents the saved result inside the original compose panel.
+##   합 성 runs the existing merge (failure loses the cards: OnFailReward false).
+##   A success opens the client's result page as 변신 합성 (Change_Fusion_All
+##   with SkillCard_Fusion_CardSet: the card back, a tap turns it, Fx_Tornado);
+##   a failure, or a UI pack without that page, shows the saved result inside
+##   the original compose panel. 확정 합성 shows as the client's off tab.
 ## - The popup's 성공 확률 shows the levelup quote's chance; its 전체 button
 ##   orders the cards 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
 ## - The deck (skill_card523): skill cards held as cards (draws, synthesis) and
@@ -40,6 +43,9 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const RESULT_PAGE="res://scripts/ui/original_ui/source_main_fusion_result_window.gd"
+## The draw / fusion category of skill cards (source_main_card_gacha_window.SKILL_CATEGORY).
+const RESULT_CATEGORY="스킬 카드"
 ## Skill card GradeID -> name and the client's per-grade picture suffix.
 const GRADES={1:"일반",4:"영웅",5:"전설",32:"신화"}
 const GRADE_SUFFIX={1:"Common",4:"Legend",5:"Epic",32:"Myth"}
@@ -147,6 +153,8 @@ func _spec() -> Dictionary:
 	if tab=="enchant":return _enchant_spec()
 	var spec: Dictionary={}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
+	# The backdrop particle is left out as in the other original full windows.
+	spec["FullFrameType_A/Fx_Img_BG_Particle"]={"exclude":true}
 	spec["Nd_SkillCard_Tab/Btn_BMStore"]={"activate":Callable(self,"_route").bind("open_shop")}
 	spec["Nd_SkillCard_Tab/Icon_New"]={"visible":false}
 	spec["Nd_SkillCard_Tab/Icon_New_1"]={"visible":false}
@@ -205,8 +213,10 @@ func _compose_spec(spec: Dictionary) -> void:
 	var target: int=int(MERGE_TARGET.get(compose_grade,0))
 	spec[c+"Label_Tip"]={"role":"source_text","text":"%s 1장 획득 가능!" % str(GRADES.get(target,""))}
 	spec[c+"Btn_Probability"]={"activate":Callable(self,"_merge_probability")}
-	for name: String in ["Nd_TabMenu/Btn_Fixed_On","Nd_TabMenu/Btn_Fixed_Off","Nd_TabMenu/Btn_Normal_Off","Nd_Reward","Nd_Fixed","Nd_Reward_All","Nd_Message"]:spec[c+name]={"exclude":true}
+	for name: String in ["Nd_TabMenu/Btn_Fixed_On","Nd_TabMenu/Btn_Normal_Off","Nd_Reward","Nd_Fixed","Nd_Reward_All","Nd_Message"]:spec[c+name]={"exclude":true}
 	spec[c+"Nd_TabMenu/Btn_Normal_On"]={"activate":Callable(self,"_ignore")}
+	# 확정 합성 shows as the client's off tab, as in 변신 합성 (no TWILIGHT rule behind it).
+	spec[c+"Nd_TabMenu/Btn_Fixed_Off"]={"visible":true,"activate":Callable(self,"_ignore")}
 	if not _fusion_result.is_empty():
 		var title: String="카드를 눌러 결과 확인"
 		if _fusion_opened:title="합성 성공" if _fusion_result.success else "합성 실패"
@@ -218,7 +228,7 @@ func _compose_spec(spec: Dictionary) -> void:
 		spec[c+"Btn_Auto"]={"visible":false}
 		spec[c+"Btn_Compose"]={"visible":_fusion_opened,"activate":Callable(self,"_dismiss_fusion")}
 		spec[c+"Btn_Compose/Normal"]={"visible":true}
-		spec[c+"Btn_Compose/Normal/Text"]={"role":"source_text","text":"확인"}
+		spec[c+"Btn_Compose/Normal/Label"]={"role":"source_text","text":"확인"}
 		spec[c+"Btn_Compose/Disabled"]={"visible":false}
 		return
 	spec[c+"Btn_Compose"]={"activate":Callable(self,"_merge")}
@@ -462,13 +472,11 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 		"Fx_Glow/Fx_Greade":{"exclude":true},"Fx_Glow/Fx_Result_Start":{"exclude":true}}
 	var reel_rows: Array=[]
 	if not _fusion_opened and success and not _fusion_candidates.is_empty() and _pack.manifest.get("scenes",{}).has(FUSION_REEL):
-		for index: int in range(6):
-			var candidate: Dictionary=_fusion_candidates[index%_fusion_candidates.size()]
-			var spell: int=int(Rows.row("BuffCard",int(candidate.card_id)).get("SpellClassID",0))
-			reel_rows.append(spell)
-			var reel_slot: String=REEL_SLOTS+str(index+1)+"/"
-			slot_art_spec(spec,reel_slot+"Panel/",int(_fusion_result.target_grade_id),-1,"Panel_Slot/")
-			spec[reel_slot+"Panel_Fx"]={"exclude":true}
+		var others: Array=[]
+		for candidate: Dictionary in _fusion_candidates:others.append(int(Rows.row("BuffCard",int(candidate.card_id)).get("SpellClassID",0)))
+		# The reel stops on its sixth slot: the result.
+		reel_rows=reel_spells(int(item.get("spell_class_id",0)),others)
+		reel_spec(spec,"",int(_fusion_result.target_grade_id))
 	else: spec["Card_Roultte"]={"exclude":true}
 	spec["Btn_Card"]={"exclude":true} if _fusion_opened else {"activate":Callable(self,"_open_fusion_result")}
 	if not success:
@@ -511,13 +519,27 @@ func _open_fusion_result() -> Dictionary:
 	var effect: Node2D=_scene.find_child("SkillFusionResultCard",true,false)
 	var settings: Variant=world().get("presentation_settings")
 	var reduced: bool=settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0)
-	if not reveal_intro(effect,Callable(self,"_finish_fusion_result").bind(_fusion_result),not reduced):return _finish_fusion_result()
-	var reel_host: Node2D=effect.find_child("SkillFusionCandidateReel",true,false) as Node2D
-	if reel_host!=null and int(reel_host.get_meta("skill_fusion_reel_icons",0))>0 and reel_host.has_meta("source_project_player"):
-		var reel: Node2D=reel_host.get_meta("source_project_player") as Node2D
-		if reel!=null and reel.play("Fx_Roultte_Start",true).get("ok",false):reel_host.show()
+	var finish: Callable=Callable(self,"_finish_fusion_result").bind(_fusion_result)
+	var reel_host: Node2D=effect.find_child("SkillFusionCandidateReel",true,false) as Node2D if is_instance_valid(effect) else null
+	var reel: Node2D=reel_host.get_meta("source_project_player") as Node2D if reel_host!=null and reel_host.has_meta("source_project_player") else null
+	if not reduced and reel!=null and int(reel_host.get_meta("skill_fusion_reel_icons",0))>0 and _tornado(effect,reel_host,reel,finish):
+		_fusion_opening=true
+		return {"ok":true,"opening":true}
+	if not reveal_intro(effect,finish,not reduced):return _finish_fusion_result()
 	_fusion_opening=true
 	return {"ok":true,"opening":true}
+
+## The turning card of the sealed result (as SkillCard.turn, on the bare cell).
+func _tornado(effect: Node2D, reel_host: Node2D, reel: Node2D, done: Callable) -> bool:
+	var length: float=-1.0
+	for clip: Dictionary in effect.source_tree.get("animationList",[]):
+		if clip.name==TORNADO_CLIP:length=float(clip.endIndex)-float(clip.startIndex)
+	if length<=0.0 or not effect.play(TORNADO_CLIP,false).get("ok",false):return false
+	if reel.play(REEL_STOP_CLIP,false).get("ok",false):reel_host.show()
+	var timer: Tween=effect.create_tween()
+	timer.tween_interval(length/60.0/maxf(0.01,float(effect.source_tree.get("action",{}).get("speed",1.0))))
+	timer.tween_callback(done)
+	return true
 
 func _finish_fusion_result(expected: Dictionary={}) -> Dictionary:
 	if not is_open() or _fusion_result.is_empty() or (not expected.is_empty() and not is_same(expected,_fusion_result)):return {"ok":false}
@@ -1138,6 +1160,7 @@ func _confirm_fusion(_count: int, token: String, quoted_grade: int, selection: D
 	if not is_open():
 		_message(str(done.get("message","합성 성공" if done.get("success",false) else "합성 실패")))
 		return
+	if _present_result_page(done,candidates):return
 	_fusion_result=done
 	_fusion_candidates=candidates
 	_fusion_opened=false
@@ -1147,6 +1170,30 @@ func _confirm_fusion(_count: int, token: String, quoted_grade: int, selection: D
 		_fusion_candidates=[]
 		_message(str(done.get("message","합성 성공" if done.get("success",false) else "합성 실패")))
 		_stage()
+
+## A successful 합성 opens the client's result page as 변신 합성 does
+## (Change_Fusion_All with SkillCard_Fusion_CardSet, source_main_fusion_result_window);
+## this window stays under it, covered, and refreshes when it closes.
+func _present_result_page(done: Dictionary, candidates: Array) -> bool:
+	if not done.get("success",false) or not load(RESULT_PAGE).skill_available(_pack):return false
+	var owner: Object=hud()
+	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return false
+	var spells: Array=[]
+	for candidate: Variant in candidates:
+		if candidate is Dictionary:spells.append(int(Rows.row("BuffCard",int(candidate.get("card_id",0))).get("SpellClassID",0)))
+	var target: int=int(done.get("target_grade_id",0))
+	var view: Dictionary=(done.get("result",{}) as Dictionary).merged({"grade_id":target,"grade":str(GRADES.get(target,"")),"category":RESULT_CATEGORY,"candidate_spells":spells},true)
+	_stage()
+	var scene: Node2D=_scene
+	var release: Callable=func() -> void:
+		if is_open():
+			if _scene==scene and is_instance_valid(scene):scene.show()
+			_stage()
+	var opened: Dictionary=controller.try_open_overlay_window("fusion_result",[[view],RESULT_CATEGORY,true,release,Callable()])
+	if not opened.get("ok",false) and not opened.get("handled",false):return false
+	if is_instance_valid(scene):scene.hide()
+	return true
 
 func _dismiss_fusion() -> Dictionary:
 	if not _fusion_opened:return {"ok":false}

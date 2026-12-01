@@ -9,7 +9,8 @@ extends SceneTree
 ##   원본 등급 빛(UI/SkillCard/Fx_Active_*) → 그 카드 자리에 스킬 아이콘 · 새 카드 NEW →
 ##   가방에 스킬서가 생기지 않고 덱에 카드 수량으로 쌓임(중복 포함), 결과는 모두 이 직업 스킬;
 ##   레벨이 모자라 못 배운 카드는 레벨 업에서 배움 → 스킬 창 → 퀵슬롯 등록 → 퀵슬롯 터치 시전;
-##   스킬 카드 창 합성 탭: 중복 카드 → 카드 자동 등록 → 합 성 → 확인 → 결과 공개, 재료 카드
+##   스킬 카드 창 합성 탭: 중복 카드 → 카드 자동 등록 → 합 성 → 확인 → 변신 합성처럼 원본 결과 페이지
+##   (카드 뒷면 → 터치 시 Fx_Tornado 회전 → 결과 공개) → 화면 터치로 합성 탭 복귀, 재료 카드
 ##   차감·결과 카드가 덱에; 이미 배운 스킬의 기존 스킬서는 가방 터치로 중복 카드 1장.
 ## user:// 는 끝에 원래대로 되돌린다. 화면 저장: -- --capture-dir=<dir>
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -23,6 +24,7 @@ const RULES = preload("res://scripts/skill_rules.gd")
 const GACHA = preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
 const GRADE_FX = preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SKILL_WINDOW = preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
+const RESULT_PAGE = preload("res://scripts/ui/original_ui/source_main_fusion_result_window.gd")
 const MONSTER = preload("res://scenes/Monster.tscn")
 ## 기사 스킬 카드 뽑기팩 (원본 직업 풀, skill_card_extra_pools_main_test와 같은 팩).
 const KNIGHT_PACK: int = 176972
@@ -426,6 +428,8 @@ func runtime() -> void:
 			window._grade(1)
 			await frames(2)
 			await capture("5_compose")
+			var compose_spec: Dictionary = window._spec()
+			check(compose_spec.get("FullFrameType_A/Fx_Img_BG_Particle", {}).get("exclude", false) and compose_spec.get(SKILL_WINDOW.COMPOSE_INFO + "Nd_TabMenu/Btn_Fixed_Off", {}).get("visible", false), "the compose tab as the original: 일반 합성 / 확정 합성 tabs, no backdrop particle")
 			var spare_before: int = cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0)
 			var held_before: int = held_total()
 			check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Auto"), "카드 자동 등록")
@@ -439,17 +443,52 @@ func runtime() -> void:
 			await frames(1)
 			await accept_review()
 			await frames(2)
-			var result: Dictionary = window._fusion_result
-			evidence["merge"] = {"success":result.get("success"), "result":result.get("result", {}).get("name", ""), "new":result.get("result", {}).get("new", false)}
-			check(result.get("success", false) and int(result.result.card_id) == int(pool[0].card_id), "the synthesis gives the chosen 영웅 card")
-			check(cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) == spare_before - int(rule.SourceAmount), "the %d duplicate cards are spent, the registered cards stay" % int(rule.SourceAmount))
-			check(held_total() == held_before - int(rule.SourceAmount) + 1 and cards.copies(int(pool[0].card_id)) >= 1 and book_count() == 0, "the result is a held skill card, not a skill book")
-			var card: Node2D = window._scene.find_child("SkillFusionResultCard", true, false) if window._scene != null else null
-			if card != null and card.source_nodes.has(1644):
-				var button: Control = card.source_nodes[1644].get_meta("source_button")._input_area
-				if button.is_visible_in_tree(): tap_control(button)
-			await create_timer(1.6).timeout
-			await capture("7_result")
+			var page: RefCounted = hud.original_main_ui_controller.feature_window("fusion_result")
+			if RESULT_PAGE.skill_available(window._pack):
+				# As 변신 합성: the client's result page over the covered skill card window.
+				evidence["merge"] = {"page":page != null and page.is_open()}
+				if check(page != null and page.is_open() and page.is_skill() and page.results.size() == 1 and not window._scene.visible, "합 성 opens the original result page (Change_Fusion_All + SkillCard_Fusion_CardSet) over the covered window"):
+					var award: Dictionary = page.results[0]
+					evidence["merge"]["result"] = str(award.get("name", ""))
+					check(int(award.card_id) == int(pool[0].card_id) and int(award.grade_id) == int(rule.SuccessGradeID), "the synthesis gives the chosen 영웅 card")
+					check(cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) == spare_before - int(rule.SourceAmount), "the %d duplicate cards are spent, the registered cards stay" % int(rule.SourceAmount))
+					check(held_total() == held_before - int(rule.SourceAmount) + 1 and cards.copies(int(pool[0].card_id)) >= 1 and book_count() == 0, "the result is a held skill card, not a skill book")
+					var back: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Fx_Glow/Card_Back")
+					var reel_host: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Card_Roultte")
+					await create_timer(1.2).timeout
+					check(back != null and back.is_visible_in_tree() and reel_host != null and not reel_host.visible and int(reel_host.get_meta("skill_reel_icons", 0)) == SKILL_WINDOW.REEL_SIZE, "the result card lies face down (Img_SkillCard_Back), its reel ready and hidden")
+					await capture("7_result_back")
+					var cell_button: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Btn_Card")
+					var area: Variant = cell_button.get_meta("source_button")._input_area if cell_button != null and cell_button.has_meta("source_button") else null
+					if check(area is Control and (area as Control).is_visible_in_tree(), "the result card takes a touch"):
+						await tap((area as Control).get_global_rect().get_center())
+						var nested: Node2D = GRADE_FX.project(page, page._cells, page._cell_out, "Panel/Card_00")
+						check(nested != null and str(nested.playback_status().clip) == SKILL_WINDOW.TORNADO_CLIP and reel_host.visible, "the touch turns the result card (Fx_Tornado with its reel)")
+						await create_timer(0.5).timeout
+						await capture("7_result_turn")
+						await create_timer(1.8).timeout
+						var host: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Panel")
+						var face: Node2D = host.get_node_or_null("SkillCardResultFace") if host != null else null
+						check(page.is_revealed(0) and face != null and face.is_visible_in_tree() and not reel_host.visible, "then the face of the result at the card's place")
+						await capture("7_result")
+						# The full-screen Btn_Close, away from the card in its middle.
+						var close_at: Vector2 = window_point(page, "Btn_Close")
+						await tap(Vector2(160.0, close_at.y))
+						await frames(3)
+						check(not page.is_open() and window.is_open() and window._scene.visible and window.tab == "compose", "the full-screen touch closes the page, the compose tab shows again")
+						await capture("8_back")
+			else:
+				var result: Dictionary = window._fusion_result
+				evidence["merge"] = {"success":result.get("success"), "result":result.get("result", {}).get("name", ""), "new":result.get("result", {}).get("new", false)}
+				check(result.get("success", false) and int(result.result.card_id) == int(pool[0].card_id), "the synthesis gives the chosen 영웅 card")
+				check(cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) == spare_before - int(rule.SourceAmount), "the %d duplicate cards are spent, the registered cards stay" % int(rule.SourceAmount))
+				check(held_total() == held_before - int(rule.SourceAmount) + 1 and cards.copies(int(pool[0].card_id)) >= 1 and book_count() == 0, "the result is a held skill card, not a skill book")
+				var card: Node2D = window._scene.find_child("SkillFusionResultCard", true, false) if window._scene != null else null
+				if card != null and card.source_nodes.has(1644):
+					var button: Control = card.source_nodes[1644].get_meta("source_button")._input_area
+					if button.is_visible_in_tree(): tap_control(button)
+				await create_timer(2.2).timeout
+				await capture("7_result")
 		hud._close_workspace()
 		await frames(2)
 	# 기존 저장의 스킬서: 이미 배운 스킬의 스킬서는 중복 카드 1장으로 등록된다.
