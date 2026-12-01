@@ -146,7 +146,7 @@ func tick(delta: float) -> void:
 		# spell group, weapon) is checked only for recovery skills that are due.
 		# Checking it first walked every catalog record each second (the
 		# periodic "스킬" frame cost).
-		for record: Dictionary in catalog.records:
+		for record: Dictionary in catalog.class_records():
 			if record.get("mode") != "recovery" or combat_elapsed < float(record.get("combat_delay", 5)): continue
 			if catalog.enabled(record): heal(record, int(record.get("heal", 5)))
 		var hp_regen := int(stat("hpRegen"))
