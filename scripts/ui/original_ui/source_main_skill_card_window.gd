@@ -27,7 +27,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - The deck (skill_card523): skill cards held as cards (draws, synthesis) and
 ##   cards registered by a skill book; the 스킬 tab shows a card's held copies.
 ## 실패 이력 조회 opens the original FailHistory_All on 스킬 합성.
-## Left empty (no TWILIGHT feature or data): 확정 합성, the 실패 횟수 /
+## 확정 합성 (Nd_TabMenu Btn_Fixed_*, Nd_Fixed): skill_card523.fixed_merge_rule.
+## Left empty (no TWILIGHT feature or data): the 실패 횟수 /
 ## 합성 시도 보상 gauges (deck 41 has RewardFailPoint 0, OnFailReward false), the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
 const ROOT="UI/SkillCard/SkillCard_All.csb"
@@ -77,6 +78,9 @@ var tab: String="skill"
 var grade: int=1
 var selected: int=-1
 var compose_grade: int=1
+## 확정 합성 tab (skill_card523.fixed_merge_rule: TWILIGHT 근사 of the original
+## BuffCardRuleFixedMergeView deck-41 rows, IsUse false on the 523 servers).
+var fixed_mode: bool=false
 var registered: Dictionary={}
 var feed: Dictionary={}
 var page: int=0
@@ -109,6 +113,7 @@ func open(parent: Node) -> Dictionary:
 	if world()==null or not world().has_method("skill_card523_deck"):return _fail("source_skill_card_window_runtime_unavailable")
 	tab="skill"
 	selected=-1
+	fixed_mode=false
 	_showing_stages=false
 	registered.clear()
 	feed.clear()
@@ -225,10 +230,16 @@ func _compose_spec(spec: Dictionary) -> void:
 	var target: int=int(MERGE_TARGET.get(compose_grade,0))
 	spec[c+"Label_Tip"]={"role":"source_text","text":"%s 1장 획득 가능!" % str(GRADES.get(target,""))}
 	spec[c+"Btn_Probability"]={"activate":Callable(self,"_merge_probability")}
-	for name: String in ["Nd_TabMenu/Btn_Fixed_On","Nd_TabMenu/Btn_Normal_Off","Nd_Reward","Nd_Fixed","Nd_Reward_All","Nd_Message"]:spec[c+name]={"exclude":true}
-	spec[c+"Nd_TabMenu/Btn_Normal_On"]={"activate":Callable(self,"_ignore")}
-	# 확정 합성 shows as the client's off tab, as in 변신 합성 (no TWILIGHT rule behind it).
-	spec[c+"Nd_TabMenu/Btn_Fixed_Off"]={"visible":true,"activate":Callable(self,"_ignore")}
+	for name: String in ["Nd_Reward","Nd_Reward_All","Nd_Message"]:spec[c+name]={"exclude":true}
+	# 일반 합성 / 확정 합성: the client's on / off tab pairs.
+	spec[c+"Nd_TabMenu/Btn_Normal_On"]={"visible":not fixed_mode,"activate":Callable(self,"_ignore")}
+	spec[c+"Nd_TabMenu/Btn_Normal_Off"]={"visible":fixed_mode,"activate":Callable(self,"_set_fixed").bind(false)}
+	spec[c+"Nd_TabMenu/Btn_Fixed_On"]={"visible":fixed_mode,"activate":Callable(self,"_ignore")}
+	spec[c+"Nd_TabMenu/Btn_Fixed_Off"]={"visible":not fixed_mode,"activate":Callable(self,"_set_fixed").bind(true)}
+	# Nd_Fixed: the client's line "희귀 25장 합성 시 영웅 1장 획득" with the fixed rule.
+	var fixed_rule: Dictionary=_fixed_rule()
+	spec[c+"Nd_Fixed"]={"visible":fixed_mode and not fixed_rule.is_empty()}
+	spec[c+"Nd_Fixed/Label"]={"role":"source_text","text":"%s %d장 합성 시 %s 1장 획득" % [str(GRADES.get(compose_grade,"")),int(fixed_rule.get("SourceAmount",0)),str(GRADES.get(int(fixed_rule.get("SuccessGradeID",0)),""))]}
 	if not _fusion_result.is_empty():
 		var title: String="카드를 눌러 결과 확인"
 		if _fusion_opened:title="합성 성공" if _fusion_result.success else "합성 실패"
@@ -568,12 +579,28 @@ func _prepare_registered(root: Node2D, out: Dictionary, books: Array) -> Diction
 	var slots: Dictionary={}
 	var ordered: Array[Node2D]=[]
 	var created: Array[Node2D]=[]
+	var discard: Array[Node2D]=[]
 	var icons: int=0
 	for entry: Dictionary in books:
 		var id: String=str(entry.physical_id)
 		var count: int=int(registered.get(id,0))
 		if count<=0:continue
 		var existing: Array=previous.get(id,[])
+		if fixed_mode:
+			# 확정 합성 takes up to 414 copies: one slot per card with its count
+			# (Common_Slot/Text_Amount) — TWILIGHT 근사 for the phone.
+			var held: Dictionary=existing[0] if not existing.is_empty() and int(existing[0].get("amount",0))==count else {}
+			if held.is_empty():
+				held=_new_registered_slot(root,key,entry,id,count)
+				if not held.get("ok",false):
+					for pending: Node2D in created:pending.free()
+					return held
+				created.append(held.scene)
+				if not existing.is_empty():discard.append(existing[0].scene)
+			ordered.append(held.scene)
+			if held.icon:icons+=1
+			slots[id]=[held]
+			continue
 		var copies: Array=[]
 		for n: int in count:
 			var slot: Dictionary
@@ -593,14 +620,16 @@ func _prepare_registered(root: Node2D, out: Dictionary, books: Array) -> Diction
 	list["slots"]=slots
 	list["ordered"]=ordered
 	list["created"]=created
+	list["discard"]=discard
 	list["icons"]=icons
 	list["geometry"]=_row_geometry(SLOT)
 	list["gap"]=float(_node_options(out,REGISTERED_LIST).get("itemMargin",0))
 	return list
 
-func _new_registered_slot(root: Node2D, key: String, entry: Dictionary, id: String) -> Dictionary:
+func _new_registered_slot(root: Node2D, key: String, entry: Dictionary, id: String, amount: int=0) -> Dictionary:
 	var spec: Dictionary={}
 	_slot_spec(spec,"",int(entry.grade_id),-1)
+	if amount>0:spec["Common_Slot/Text_Amount"]={"role":"source_text","text":str(amount),"visible":true}
 	spec["Label_Level"]={"visible":false}
 	spec["Panel_Fx"]={"exclude":true}
 	spec["Common_Slot/Btn"]["touch_enabled"]=false
@@ -612,10 +641,14 @@ func _new_registered_slot(root: Node2D, key: String, entry: Dictionary, id: Stri
 	scene.set_meta(ROW_LIST_META,key)
 	_forward_row_drags(scene,key,_outer_list_key(root))
 	built["icon"]=_slot_icon(scene,out,entry)
+	built["amount"]=amount
 	return built
 
 func _commit_registered(plan: Dictionary) -> void:
 	var content: Node2D=plan.content
+	for replaced: Node2D in plan.get("discard",[]):
+		if replaced.get_parent()==content:content.remove_child(replaced)
+		replaced.queue_free()
 	for id: String in plan.previous:
 		var old: Array=plan.previous[id]
 		var kept: Array=plan.slots.get(id,[])
@@ -865,12 +898,26 @@ func _registered_count() -> int:
 	return total
 
 func _merge_quote() -> Dictionary:
-	var value: Variant=_call("skill_card523_merge_quote",[compose_grade,registered.duplicate()])
+	var value: Variant=_call("skill_card523_merge_quote",[compose_grade,registered.duplicate(),fixed_mode])
 	return value if value is Dictionary else {}
 
 func _merge_preview(selection: Dictionary) -> Dictionary:
-	var value: Variant=_call("skill_card523_merge_preview",[compose_grade,selection])
+	var value: Variant=_call("skill_card523_merge_preview",[compose_grade,selection,fixed_mode])
 	return value if value is Dictionary else {}
+
+func _fixed_rule() -> Dictionary:
+	var cards: Variant=world().get("skill_cards523") if world()!=null else null
+	return cards.fixed_merge_rule(compose_grade) if cards!=null and cards.has_method("fixed_merge_rule") else {}
+
+## 일반 합성 <-> 확정 합성: the registration starts over.
+func _set_fixed(value: bool) -> Dictionary:
+	if not _fusion_result.is_empty():return _fail("source_skill_card_fusion_result_open")
+	if value and _fixed_rule().is_empty():
+		_message("이 등급은 확정 합성을 할 수 없습니다")
+		return {"ok":false}
+	fixed_mode=value
+	registered.clear()
+	return _stage()
 
 func _levelup_quote() -> Dictionary:
 	var card: Dictionary=_card()
@@ -1138,6 +1185,9 @@ func _refresh_registered(grid: Dictionary, books: Array) -> Dictionary:
 
 func _merge_probability() -> Dictionary:
 	var quote: Dictionary=_merge_preview(registered)
+	if fixed_mode:
+		_message("확정 합성 (%s %d장 → %s 1장, 100%%)" % [str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(quote.get("target_grade_id",0)),""))])
+		return {"ok":true}
 	_message("합성 확률 %s (%s %d장 → %s 1장, 실패 시 재료 소멸)" % [percent_text(float(quote.get("probability_percent",0.0))),str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(MERGE_TARGET.get(compose_grade,0)),""))])
 	return {"ok":true}
 
@@ -1157,6 +1207,7 @@ func _merge() -> Dictionary:
 	var body: String="%s %d장 → %s 1장\n성공 확률 %s · 실패하면 재료가 사라집니다" % [
 		str(GRADES.get(compose_grade,"")),int(quote.source_amount),str(GRADES.get(int(MERGE_TARGET.get(compose_grade,0)),"")),
 		percent_text(float(quote.get("probability_percent",0.0)))]
+	if fixed_mode:body="%s %d장 → %s 1장\n확정 합성 · 반드시 1장을 얻습니다" % [str(GRADES.get(compose_grade,"")),int(quote.source_amount),str(GRADES.get(int(quote.get("target_grade_id",0)),""))]
 	var method: String="confirm_awakening_action" if owner.has_method("confirm_awakening_action") else "confirm_action"
 	var raw_candidates: Variant=quote.get("candidates",[])
 	var candidates: Array=raw_candidates if raw_candidates is Array else []

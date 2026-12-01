@@ -161,6 +161,17 @@ func merge_rule(grade_id: int) -> Dictionary:
 		if int(row.get("BuffCardDeckID",-1)) == DECK and int(row.get("GradeID",-1)) == grade_id and _admitted(row.get("ServerLimitSetID",0)): found.append(row)
 	return found[0] if found.size() == 1 else {}
 
+## 확정 합성 — TWILIGHT 근사: the original 523 BuffCardRuleFixedMergeView deck-41
+## rows (일반 414 → 영웅, 영웅 7 → 전설, 전설 8 → 신화) have IsUse false (off on
+## the 523 servers); 사용자 지시 2026-12-01 "원본과 다른 건 검색해서 추정치 적용해"
+## turns them on as written: SourceAmount duplicates always give one card of
+## SuccessGradeID (this class's merge candidates), no failure record.
+func fixed_merge_rule(grade_id: int) -> Dictionary:
+	var found: Array = []
+	for row: Dictionary in SOURCE.rows("BuffCardRuleFixedMergeView"):
+		if int(row.get("BuffCardDeckID",-1)) == DECK and int(row.get("GradeID",-1)) == grade_id and _admitted(row.get("ServerLimitSetID",0)): found.append(row)
+	return found[0] if found.size() == 1 else {}
+
 ## Next-stage LevelUp row of a card at `stage` ({} at the top or unmapped).
 func levelup_row(card_id: int, stage: int) -> Dictionary:
 	var found: Array = []
@@ -500,20 +511,21 @@ func _base_problem() -> String:
 
 ## --- synthesis ---------------------------------------------------------------
 
-func _merge_plan(grade_id: int, selection: Dictionary) -> Dictionary:
+func _merge_plan(grade_id: int, selection: Dictionary, fixed: bool = false) -> Dictionary:
 	var issue: String = _base_problem()
 	if not issue.is_empty(): return _fail(issue)
-	var rule: Dictionary = merge_rule(grade_id)
+	var rule: Dictionary = fixed_merge_rule(grade_id) if fixed else merge_rule(grade_id)
 	if rule.is_empty(): return _fail("이 등급은 스킬 카드 합성 대상이 아닙니다 (원본 표)")
 	var target: int = int(rule.SuccessGradeID)
 	var amount: int = int(rule.SourceAmount)
+	var probability: int = PROBABILITY_SCALE if fixed else int(rule.SuccessProbability)
 	var pool: Array = merge_candidates(target)
 	var info: Dictionary = {"grade_id":grade_id, "grade":grade_name(grade_id), "target_grade_id":target, "target_grade":grade_name(target), "source_amount":amount,
-		"probability":int(rule.SuccessProbability), "probability_percent":float(rule.SuccessProbability) * 100.0 / PROBABILITY_SCALE, "fail_reward":rule.get("OnFailReward") == true,
-		"candidates":pool, "candidate_count":pool.size(), "owned_count":0}
+		"probability":probability, "probability_percent":float(probability) * 100.0 / PROBABILITY_SCALE, "fail_reward":rule.get("OnFailReward") == true,
+		"candidates":pool, "candidate_count":pool.size(), "owned_count":0, "fixed":fixed}
 	for entry: Dictionary in materials(grade_id):
 		if not bool(entry.locked): info.owned_count = int(info.owned_count) + int(entry.remaining)
-	if rule.get("OnFailReward") != false: return _fail("원본 실패 보상 규칙은 지원하지 않습니다", info)
+	if not fixed and rule.get("OnFailReward") != false: return _fail("원본 실패 보상 규칙은 지원하지 않습니다", info)
 	if pool.is_empty(): return _fail("내 직업이 받을 수 있는 %s 스킬 카드가 없습니다" % str(info.target_grade), info)
 	var picked: Dictionary = _select(selection, grade_id, amount, true)
 	if not bool(picked.get("ok", false)): return _fail(str(picked.reason), info)
@@ -524,16 +536,16 @@ func _merge_plan(grade_id: int, selection: Dictionary) -> Dictionary:
 ## (empty: the first usable books). {ok, reason, token, grade_id, grade, target_grade_id,
 ## target_grade, source_amount, probability (of 1,000,000), probability_percent, candidates,
 ## candidate_count, owned_count, materials[...]}
-func merge_quote(grade_id: int, selection: Dictionary = {}) -> Dictionary:
-	var plan: Dictionary = _merge_plan(grade_id, selection)
+func merge_quote(grade_id: int, selection: Dictionary = {}, fixed: bool = false) -> Dictionary:
+	var plan: Dictionary = _merge_plan(grade_id, selection, fixed)
 	if not bool(plan.get("ok", false)): return plan
-	plan["token"] = _new_token({"kind":"merge", "grade_id":grade_id, "requests":plan.requests, "revision":revision})
+	plan["token"] = _new_token({"kind":"merge", "grade_id":grade_id, "requests":plan.requests, "revision":revision, "fixed":fixed})
 	return _merge_display(plan)
 
 ## A repaint or automatic material selection must leave a pending review
 ## token valid. The actual confirm action still creates a fresh quote.
-func merge_preview(grade_id: int, selection: Dictionary = {}) -> Dictionary:
-	return _merge_display(_merge_plan(grade_id, selection))
+func merge_preview(grade_id: int, selection: Dictionary = {}, fixed: bool = false) -> Dictionary:
+	return _merge_display(_merge_plan(grade_id, selection, fixed))
 
 static func _merge_display(plan: Dictionary) -> Dictionary:
 	var shown: Dictionary = plan.duplicate()
@@ -546,7 +558,7 @@ func merge_execute(token: String) -> Dictionary:
 	if held.is_empty() or held.get("kind") != "merge": return _fail("견적이 없거나 만료되었습니다 · 다시 확인하세요")
 	var selection: Dictionary = {}
 	for request: Dictionary in held.requests: selection[str(request.physical_id)] = int(request.quantity)
-	var plan: Dictionary = _merge_plan(int(held.grade_id), selection)
+	var plan: Dictionary = _merge_plan(int(held.grade_id), selection, bool(held.get("fixed", false)))
 	_quotes.erase(token)
 	if not bool(plan.get("ok", false)): return plan
 	if plan.requests != held.requests or int(held.revision) != revision: return _fail("재료가 바뀌었습니다 · 다시 확인하세요")
@@ -590,7 +602,7 @@ func merge_execute(token: String) -> Dictionary:
 	if success: finish_cards(staged)
 	var message: String = ("스킬 카드 합성 성공 · %s" % str(result.name)) if success else ("스킬 카드 합성 실패 · %s %d장 소멸" % [str(plan.grade), int(plan.source_amount)])
 	_log(message)
-	return {"ok":true, "reason":"", "saved":true, "success":success, "result":result, "consumed":int(plan.source_amount), "grade_id":int(plan.grade_id), "target_grade_id":int(plan.target_grade_id), "message":message}
+	return {"ok":true, "reason":"", "saved":true, "success":success, "result":result, "consumed":int(plan.source_amount), "grade_id":int(plan.grade_id), "target_grade_id":int(plan.target_grade_id), "message":message, "fixed":bool(plan.fixed)}
 
 ## --- reroll (다시 뽑기) — TWILIGHT 근사 -----------------------------------------
 ## 사용자 지시 2026-11-16 11:40 "근사치로 다 넣어": the deck-41 BuffCardRuleSwap /

@@ -12145,11 +12145,11 @@ func skill_card523_materials(grade_id: int = -1) -> Array:
 func skill_card523_deck() -> Array:
 	return skill_cards523.deck_cards()
 
-func skill_card523_merge_quote(grade_id: int, selection: Dictionary = {}) -> Dictionary:
-	return skill_cards523.merge_quote(grade_id, selection)
+func skill_card523_merge_quote(grade_id: int, selection: Dictionary = {}, fixed: bool = false) -> Dictionary:
+	return skill_cards523.merge_quote(grade_id, selection, fixed)
 
-func skill_card523_merge_preview(grade_id: int, selection: Dictionary = {}) -> Dictionary:
-	return skill_cards523.merge_preview(grade_id, selection)
+func skill_card523_merge_preview(grade_id: int, selection: Dictionary = {}, fixed: bool = false) -> Dictionary:
+	return skill_cards523.merge_preview(grade_id, selection, fixed)
 
 func skill_card523_merge_execute(token: String) -> Dictionary:
 	return skill_cards523.merge_execute(token)

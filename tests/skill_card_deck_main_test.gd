@@ -525,6 +525,7 @@ func runtime() -> void:
 				await capture("7_result")
 		hud._close_workspace()
 		await frames(2)
+	await fixed_merge()
 	# 기존 저장의 스킬서: 이미 배운 스킬의 스킬서는 중복 카드 1장으로 등록된다.
 	var light_key: String = cards.skill_key(LEARNED_CARD)
 	var book_id: int = int(cards._book_items().get(LEARNED_CARD, 0))
@@ -539,6 +540,59 @@ func runtime() -> void:
 		check(int(used.get("used", 0)) == 1 and cards.copies(LEARNED_CARD) == before + 1 and cards.spare(LEARNED_CARD) == spare_before + (1 if registered else 0) and int(catalog.learned.get(light_key, 0)) > 0, "bag touch on a learned skill's book registers one more card copy %s" % JSON.stringify(used))
 		var second: Dictionary = await use_from_bag(await grant(book_id, 1))
 		check(int(second.get("used", 0)) == 1 and cards.copies(LEARNED_CARD) == before + 2 and cards.spare(LEARNED_CARD) >= 1, "the next book of it is a duplicate card %s" % JSON.stringify(second))
+
+## 확정 합성 (TWILIGHT 근사 of the original BuffCardRuleFixedMergeView deck 41:
+## 일반 414 → 영웅, 영웅 7 → 전설, 전설 8 → 신화). Seven 영웅 duplicates cannot be
+## drawn in a test run, so the deck is given them directly (test setup only);
+## the rest is the real path: 합성 탭 → 영웅 → 확정 합성 tab → 카드 자동 등록 →
+## 합 성 → 확인 → result page → a 전설 card.
+func fixed_merge() -> void:
+	var cards = w.skill_cards523
+	check(cards.fixed_merge_rule(1).get("SourceAmount") == 414 and cards.fixed_merge_rule(4).get("SourceAmount") == 7 and int(cards.fixed_merge_rule(4).get("SuccessGradeID")) == 5 and cards.fixed_merge_rule(5).get("SourceAmount") == 8, "the original fixed rows of deck 41 (414 / 7 / 8)")
+	var heroes: Array = cards.merge_candidates(4)
+	var legends: Array = cards.merge_candidates(5)
+	if not check(not heroes.is_empty() and not legends.is_empty(), "기사 has 영웅 and 전설 skill cards"): return
+	var saved: Variant = cards.export_state()
+	var seeded: Dictionary = (saved as Dictionary).duplicate(true)
+	var owned: Dictionary = seeded.get("owned", {})
+	owned[str(int(heroes[0].card_id))] = int(owned.get(str(int(heroes[0].card_id)), 0)) + 8
+	seeded["owned"] = owned
+	cards.import_state(seeded)
+	await close_popups()
+	hud.open_skill_cards()
+	await frames(3)
+	var window: Variant = hud.original_main_ui_controller._feature_windows.get("skill_cards")
+	if not check(window != null and window.is_open() and press(window, "Nd_SkillCard_Tab/Btn_Compose_Off"), "the 합성 tab opens again"): return
+	await frames(2)
+	window._grade(4)
+	await frames(2)
+	check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Nd_TabMenu/Btn_Fixed_Off"), "확정 합성 tab takes a touch")
+	await frames(2)
+	var spec: Dictionary = window._spec()
+	check(window.fixed_mode and spec.get(SKILL_WINDOW.COMPOSE_INFO + "Nd_Fixed", {}).get("visible", false) and str(spec.get(SKILL_WINDOW.COMPOSE_INFO + "Nd_Fixed/Label", {}).get("text", "")) == "영웅 7장 합성 시 전설 1장 획득" and spec.get(SKILL_WINDOW.COMPOSE_INFO + "Nd_TabMenu/Btn_Fixed_On", {}).get("visible", false), "확정 합성: the client's on tab and the fixed line %s" % str(spec.get(SKILL_WINDOW.COMPOSE_INFO + "Nd_Fixed/Label", {})))
+	check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Auto"), "카드 자동 등록 (확정)")
+	await frames(2)
+	var count: int = 0
+	for key: String in window.registered: count += int(window.registered[key])
+	check(count == 7, "seven 영웅 duplicates registered (%d)" % count)
+	await capture("10_fixed")
+	var held_before: int = held_total()
+	check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose"), "합 성 (확정)")
+	await frames(1)
+	await accept_review()
+	await frames(3)
+	var page: RefCounted = hud.original_main_ui_controller.feature_window("fusion_result")
+	if check(page != null and page.is_open() and page.results.size() == 1, "확정 합성 opens the result page"):
+		var award: Dictionary = page.results[0]
+		check(int(award.grade_id) == 5 and legends.any(func(c: Dictionary) -> bool: return int(c.card_id) == int(award.card_id)), "확정 합성 gives a 전설 card of this class (%s)" % str(award.get("name", "")))
+		check(held_total() == held_before - 7 + 1, "seven duplicates spent, one card held")
+		page._card(0)
+		await create_timer(2.2).timeout
+		await capture("11_fixed_result")
+		page.close()
+		await frames(2)
+	hud._close_workspace()
+	await frames(2)
 
 func run() -> void:
 	rules()
