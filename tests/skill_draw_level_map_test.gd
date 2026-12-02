@@ -74,6 +74,15 @@ func _initialize() -> void:
 	check(card_source.find("func skill_key(card_id: int) -> String:") >= 0 and card_source.find("func _resolve_skill_key(card_id: int) -> String:") > card_source.find("var _skill_keys: Dictionary"), "skill_key is memoized over _resolve_skill_key")
 	check(card_source.find("not (pack.get(\"profiles\") as Dictionary).is_empty(): _skill_keys[card_id] = key") >= 0, "an answer before the skill pack's profiles is not kept")
 
+	var cards: RefCounted = preload("res://scripts/cards/skill_card523.gd").new()
+	check(cards.may_learn_at(-5, 1, 1), "a card the rows cannot tell about stays a candidate")
+	var into_at: int = card_source.find("func _learn_into(")
+	var into: String = card_source.substr(into_at, card_source.find("\nfunc ", into_at + 10) - into_at)
+	check(into.find("if only.is_empty():") >= 0 and into.find("may_learn_at(card_id, int(native_class), int(world.level))") > into.find("if copies(card_id, from) < 1: continue")
+		and into.find("may_learn_at(") < into.find("var key: String = skill_key(card_id)"), "a level up checks the spell's learning rows before resolving the card's skill")
+	check(into.find("_spell_skills_learned(card_id, catalog, learned)") >= 0, "a card whose bound skills are all learned is not resolved")
+	check(card_source.find("SKILL_BOOK.NAMED_LOCAL.has(spell)") >= 0 and card_source.find("elven_gravity523.gd\").SPELL") >= 0, "named local and 엘븐 그래비티 books keep the full rule")
+
 	# Nested scene opacity cascade.
 	check(SPRITE_SCENE._nested_build_depth == 0, "no nested build outside a scene build")
 	var scene_source: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/sprite_scene.gd")

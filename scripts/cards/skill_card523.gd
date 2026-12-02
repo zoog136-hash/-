@@ -299,8 +299,18 @@ func _learn_into(learned: Dictionary, from: Dictionary, only: Array = []) -> Arr
 	if world == null or world.get("original_skills") == null: return taught
 	var catalog: Object = world.original_skills.catalog
 	var ids: Array = only if not only.is_empty() else from.get(OWNED, {}).keys().map(func(key: String) -> int: return int(key))
+	# All held cards (a level up): a card whose original spell has no ordinary
+	# learning row for this class at or below this level cannot be learned, so
+	# its skill is not resolved (the first resolve of a card after a load reads
+	# its book's whole definition; a level up resolved every held card).
+	var native_class: Variant = null
+	if only.is_empty():
+		var source523: Variant = catalog.get("source523")
+		var bindings: Variant = source523.get("bindings") if source523 != null else null
+		if bindings is Dictionary: native_class = (bindings as Dictionary).get("class_ids", {}).get(str(world.job_class))
 	for card_id: int in ids:
 		if copies(card_id, from) < 1: continue
+		if native_class != null and (not may_learn_at(card_id, int(native_class), int(world.level)) or _spell_skills_learned(card_id, catalog, learned)): continue
 		var key: String = skill_key(card_id)
 		if key.is_empty() or taught.has(key) or int(learned.learned.get(key, 0)) > 0: continue
 		var record: Dictionary = catalog.record_for(key)
@@ -314,6 +324,51 @@ func _learn_into(learned: Dictionary, from: Dictionary, only: Array = []) -> Arr
 		learned.learned[key] = 1
 		taught.append(key)
 	return taught
+
+## True when every skill bound to card `card_id`'s original spell is already
+## learned in `learned` (an exported state): the card teaches nothing new.
+## False when the binding cannot tell (named local / 엘븐 그래비티 books).
+var _spell_keys: Dictionary = {}
+var _spell_keys_source: Variant = null
+func _spell_skills_learned(card_id: int, catalog: Object, learned: Dictionary) -> bool:
+	var spell: int = int(card(card_id).get("SpellClassID", 0))
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return false
+	var source523: Variant = catalog.get("source523")
+	var bindings: Variant = source523.get("bindings") if source523 != null else null
+	if not bindings is Dictionary: return false
+	if not is_same(_spell_keys_source, bindings):
+		_spell_keys_source = bindings
+		_spell_keys = {}
+		var skills: Variant = (bindings as Dictionary).get("skills", {})
+		if skills is Dictionary:
+			for key: String in skills:
+				var binding: Variant = skills[key]
+				if not binding is Dictionary: continue
+				var bound: Variant = (binding as Dictionary).get("spell_id")
+				if not (bound is int or bound is float): continue
+				if not _spell_keys.has(int(bound)): _spell_keys[int(bound)] = []
+				_spell_keys[int(bound)].append(key)
+	var keys: Array = _spell_keys.get(spell, [])
+	if keys.is_empty(): return false
+	for key: String in keys:
+		if int(learned.learned.get(key, 0)) <= 0: return false
+	return true
+
+## Necessary for learning card `card_id`'s skill as native class `class_id` at
+## `level`: its spell has an ordinary (non-tutorial) SpellLearnLimit row of
+## that class at or below `level`. True when the rows cannot tell (no spell,
+## no rows, the named local and 엘븐 그래비티 books whose host rules decide).
+func may_learn_at(card_id: int, class_id: int, level: int) -> bool:
+	var spell: int = int(card(card_id).get("SpellClassID", 0))
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return true
+	var rows: Array = SOURCE.related("SpellLearnLimit", "SpellClassID", spell)
+	if rows.is_empty(): return true
+	for row: Dictionary in rows:
+		var row_class: Variant = row.get("ClassID")
+		var row_level: Variant = row.get("CharacterMinLevel")
+		if not (row_class is int or row_class is float) or not (row_level is int or row_level is float): return true
+		if int(row_class) == class_id and row.get("IsTutorialSpell") == false and int(row_level) <= level: return true
+	return false
 
 ## Adds one copy per entry of `card_ids` to the live deck and learns the new
 ## cards' skills. The caller saves (the live state is in the save) and then
