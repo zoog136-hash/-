@@ -458,7 +458,10 @@ func _can_defer_project(source: Dictionary, action_tag: int, binding: Dictionary
 	var action: Variant=source_tree.get("action")
 	if action is Dictionary:
 		for timeline: Dictionary in action.get("timeLines",[]):
-			if int(timeline.actionTag)==action_tag:return false
+			if int(timeline.actionTag)!=action_tag:continue
+			# An explicitly opted-in project can carry its authored Scale track
+			# on the hidden slot. Other tracks still need a complete target.
+			if binding.get("defer_with_scale_track")!=true or timeline.property!="Scale":return false
 	return true
 
 func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
@@ -470,6 +473,7 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	var project_binding: Dictionary=_bindings.get(offset,{})
 	if placeholder==null and _can_defer_project(source,action_tag,project_binding):
 		var slot:=Node2D.new()
+		if project_binding.get("defer_with_scale_track")==true:_set_authored_transform(slot,widget)
 		slot.hide()
 		source_nodes[offset]=slot
 		if action_tag!=0:_tags[action_tag]=slot
@@ -500,6 +504,9 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	nested.stop()
 	_nested_build_depth-=1
 	var actual_root: Node2D=nested.get_child(0)
+	if placeholder!=null and placeholder.has_meta("source_scale"):
+		actual_root.transform=placeholder.transform
+		actual_root.set_meta("source_scale",placeholder.get_meta("source_scale"))
 	source_nodes[offset]=actual_root
 	if action_tag!=0:_tags[action_tag]=actual_root
 	actual_root.set_meta("source_project_player",nested)
@@ -514,6 +521,17 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 		child_origin.add_child(built)
 	return nested
 
+static func _set_authored_transform(node: Node2D, widget: Dictionary) -> void:
+	node.set_meta("source_scale",widget.scale.duplicate())
+	node.set_meta("source_rotation",widget.rotationSkew.duplicate())
+	# CCNode::getNodeToParentTransform with the Y axis reflected for Godot.
+	# Preserve the two distinct serialized rotation/skew angles.
+	var rx: float=deg_to_rad(float(widget.rotationSkew[0]))
+	var ry: float=deg_to_rad(float(widget.rotationSkew[1]))
+	var sx: float=float(widget.scale[0])
+	var sy: float=float(widget.scale[1])
+	node.transform=Transform2D(Vector2(cos(ry)*sx,sin(ry)*sx),Vector2(-sin(rx)*sy,cos(rx)*sy),Vector2(widget.position[0],-widget.position[1]))
+
 func _build(source: Dictionary) -> Node2D:
 	var options: Dictionary=source.options
 	var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
@@ -526,15 +544,7 @@ func _build(source: Dictionary) -> Node2D:
 	node.name=str(widget.name)
 	node.set_meta("source_size",widget.size.duplicate())
 	node.set_meta("original_custom_property",str(widget.get("customProperty","")))
-	node.set_meta("source_scale",widget.scale.duplicate())
-	node.set_meta("source_rotation",widget.rotationSkew.duplicate())
-	# CCNode::getNodeToParentTransform with the Y axis reflected for Godot.
-	# Preserve the two distinct serialized rotation/skew angles.
-	var rx: float=deg_to_rad(float(widget.rotationSkew[0]))
-	var ry: float=deg_to_rad(float(widget.rotationSkew[1]))
-	var sx: float=float(widget.scale[0])
-	var sy: float=float(widget.scale[1])
-	node.transform=Transform2D(Vector2(cos(ry)*sx,sin(ry)*sx),Vector2(-sin(rx)*sy,cos(rx)*sy),Vector2(widget.position[0],-widget.position[1]))
+	_set_authored_transform(node,widget)
 	node.visible=bool(_bindings.get(int(source._offset),{}).get("visible",widget.visible))
 	node.z_index=int(widget.zOrder)
 	var color: Array=widget.color

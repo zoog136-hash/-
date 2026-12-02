@@ -237,8 +237,10 @@ func draw_from_bag(pack: String, detail: bool) -> Dictionary:
 		var at: Vector2 = window_point(window, cell + "/Btn_Card")
 		if not check(at.is_finite(), "the card accepts a touch"): return sample
 		var reel_host: Node2D = GRADE_FX.cell_node(window, window._scene, window._out, cell + "/Card_Roultte")
-		check(reel_host != null and not reel_host.visible and int(reel_host.get_meta("skill_reel_icons", 0)) == SKILL_WINDOW.REEL_SIZE, "the closed card holds the original reel (SkillCard_Fusion_Roultte) with %d skill icons, hidden" % int(reel_host.get_meta("skill_reel_icons", 0)) if reel_host != null else 0)
+		check(reel_host != null and not reel_host.visible and int(reel_host.get_meta("skill_reel_icons", 0)) == 0, "the closed card has no bound candidate icons")
 		await tap(at)
+		reel_host = GRADE_FX.cell_node(window, window._scene, window._out, cell + "/Card_Roultte")
+		check(reel_host != null and int(reel_host.get_meta("skill_reel_icons", 0)) == SKILL_WINDOW.REEL_SIZE, "the first tap binds all six original skill icons")
 		var nested: Node2D = GRADE_FX.project(window, window._scene, window._out, cell)
 		var reel: Node2D = GRADE_FX.project(window, window._scene, window._out, cell + "/Card_Roultte")
 		# 2026-12-01 "원본처럼 카드 후보만 돌아가라고": only the reel moves, the card does not turn.
@@ -472,12 +474,14 @@ func runtime() -> void:
 					var back: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Fx_Glow/Card_Back")
 					var reel_host: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Card_Roultte")
 					await create_timer(1.2).timeout
-					check(back != null and back.is_visible_in_tree() and reel_host != null and not reel_host.visible and int(reel_host.get_meta("skill_reel_icons", 0)) == SKILL_WINDOW.REEL_SIZE, "the result card lies face down (Img_SkillCard_Back), its reel ready and hidden")
+					check(back != null and back.is_visible_in_tree() and reel_host != null and not reel_host.visible and int(reel_host.get_meta("skill_reel_icons", 0)) == 0, "the result card lies face down, with no bound candidate icons")
 					await capture("7_result_back")
 					var cell_button: Node2D = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Btn_Card")
 					var area: Variant = cell_button.get_meta("source_button")._input_area if cell_button != null and cell_button.has_meta("source_button") else null
 					if check(area is Control and (area as Control).is_visible_in_tree(), "the result card takes a touch"):
 						await tap((area as Control).get_global_rect().get_center())
+						reel_host = GRADE_FX.cell_node(page, page._cells, page._cell_out, "Panel/Card_00/Card_Roultte")
+						check(reel_host != null and int(reel_host.get_meta("skill_reel_icons", 0)) == SKILL_WINDOW.REEL_SIZE, "the first fusion result tap binds all six original skill icons")
 						var nested: Node2D = GRADE_FX.project(page, page._cells, page._cell_out, "Panel/Card_00")
 						var page_reel: Node2D = GRADE_FX.project(page, page._cells, page._cell_out, "Panel/Card_00/Card_Roultte")
 						check(page_reel != null and str(page_reel.playback_status().clip) == SKILL_WINDOW.REEL_SPIN_CLIP and reel_host.visible and not back.visible and str(nested.playback_status().clip) != "Fx_Tornado", "the touch spins the result card's candidate reel, the card does not turn")
