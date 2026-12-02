@@ -75,7 +75,7 @@ func exact(source:String)->void:
 	expected=expected_hp(w)
 	w._run_auto_item_quickslots(1.0)
 	ck(w.hp==expected and not w.item_instances.has(uid) and not w.inventory.has(name),"actual auto quickslot consumes same physical bottle, exact roll and no second debit")
-	home_elixir(w)
+	await home_elixir(w)
 	w.queue_free();await process_frame
 
 func refuse(_p:String,payload:Dictionary)->Error:
@@ -109,9 +109,22 @@ func home_elixir(w:Node)->void:
 	ck(rejected.get("hp")==6100 and rejected.get("inventory",{}).get(name)==1 and rejected.get("item_use_cooldowns",{}).get(key)==900,"one durable candidate combines exact HP, debit and independent clock")
 	ck(w.hp==100 and STACK.proof(w,uid).get("remaining")==2 and not w.item_use_cooldowns.has(key) and FileAccess.get_sha256(w.save_path())==base,"no HP/clock/receipt change on refused durable commit")
 	w.equipment_collections.test_save_writer=Callable();w._load_game(true)
+	var bag: Control=w.hud.lineage_inventory_ui
+	bag.show_inventory()
+	bag._select_item(ref)
+	w.quickslots[0]={"kind":"item","id":name,"instance_id":uid,"auto":false}
+	w.hud.set_quickslot_state(w.effective_quickslots(),w.inventory,w._combined_active_buffs(),false)
+	await process_frame
+	var builds: int=bag.inventory_list_rebuilds
+	var quantity_revision: int=bag.native_quantity_revision
+	var order: Array=bag.sorted_references.duplicate()
 	w.hud.inventory_item_activated.emit(ref)
 	ck(w.hp==6100 and STACK.proof(w,uid).get("remaining")==1 and w.item_use_cooldowns.get(key)==900,"actual manual elixir uses original full HP amount and long wait: "+w.hud.message_label.text)
 	ck(w.hud.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==1,"atomic healing publishes the remaining physical quantity")
+	ck(bag.native_quantity_revision==quantity_revision+1 and bag.inventory_list_rebuilds==builds \
+		and bag.inventory.get(name)==1 and bag.sorted_references==order and bag.selected_item==ref,
+		"an open bag patches the retained physical amount without rebuilding or moving selection")
+	ck(w.hud.quickslot_captions[0].text=="1", "the registered physical quickslot shows the same remaining amount")
 	w._load_game(true)
 	base=FileAccess.get_sha256(w.save_path())
 	w.hud.inventory_item_activated.emit(ref)

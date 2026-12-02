@@ -1357,7 +1357,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if potion_deferred or (atomic_heal and before_save_sync_key==world._instance_sync_key):
 		# A committed long-cooldown heal has the same authenticated one-stack
 		# delta as a coalesced potion if saving kept the normalized state.
-		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1)
+		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
+			item_name if effect.kind in ["hp","mp"] else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
 	world.item_use_cooldowns=cooldowns

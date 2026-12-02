@@ -794,6 +794,14 @@ func _refresh_currency_readout(refresh_balance: bool, refresh_tooltip: bool) -> 
 	for currency_name: String in ["명예 코인", "변신 제작 코인", "마법인형 제작 코인", "성물 제작 코인"]:
 		currency_readout.tooltip_text += "\n%s  %s" % [currency_name, lineage_inventory_ui._format_number(int(currency_balances.get(currency_name, 0)))]
 
+var _counted_quickslot_name: String = ""
+var _quickslot_render_context: Array = []
+
+func set_quickslot_count_state(entries: Array,inventory: Dictionary,buffs: Dictionary,self_enabled: bool,item_name: String) -> void:
+	if quickslot_entries==entries: _counted_quickslot_name=item_name
+	set_quickslot_state(entries,inventory,buffs,self_enabled)
+	_counted_quickslot_name=""
+
 func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,self_enabled: bool) -> void:
 	super.set_quickslot_state(entries,inventory,buffs,self_enabled)
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_combat()
@@ -898,6 +906,25 @@ func _source523_buff_image(effect: Dictionary) -> Dictionary:
 	return Source523SkillImages.describe_buff(effect,"OnIconID",source,record)
 
 func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
+	var host: Node = get_parent()
+	var pages: Array = host._quickslot_pages()
+	var context: Array = [pages[0],pages[1],host.get("job_class"),
+		lineage_inventory_ui.native_inventory_asset_revision if is_instance_valid(lineage_inventory_ui) else -1,
+		preload("res://scripts/ui/source523_image_assets.gd").original_ui_revision()]
+	if not _counted_quickslot_name.is_empty() and context==_quickslot_render_context:
+		var affected: bool = false
+		for index: int in quickslot_captions.size():
+			var absolute: int = quickslot_index(index)
+			if absolute>=quickslot_entries.size() or not quickslot_entries[absolute] is Dictionary: continue
+			var entry: Dictionary = quickslot_entries[absolute]
+			if entry.get("kind")!="item" or entry.get("id")!=_counted_quickslot_name: continue
+			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") else int(inventory.get(_counted_quickslot_name,0))
+			quickslot_captions[index].text=str(count)
+			quickslot_icons[index].modulate=Color.WHITE if count>0 else Color(.4,.4,.4)
+			affected=true
+		if affected and is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_quickslots()
+		return
+	_quickslot_render_context = context
 	for index: int in range(quickslot_icons.size()):
 		var button: Button = v20_quickslot_buttons[index]
 		var absolute: int = quickslot_index(index)
@@ -940,7 +967,6 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		if bool(entry.get("auto",false)):
 			quickslot_auto_badges[index].text = "AUTO"
 			button.add_theme_stylebox_override("normal",UI.slot_frame(Color("4db3d5"),true))
-	var pages: Array = get_parent()._quickslot_pages()
 	if is_instance_valid(quickslot_picker_hint): quickslot_picker_hint.text = "왼쪽 %d페이지 · 오른쪽 %d페이지" % [int(pages[0])+1,int(pages[1])+1]
 	for i: int in range(quick_page_buttons.size()):
 		quick_page_buttons[i].add_theme_stylebox_override("normal",UI.tab_frame(i%5 == int(pages[i/5])))
