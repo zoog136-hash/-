@@ -165,7 +165,7 @@ func configure(controller: Node, at_npc: bool = false) -> void:
 	_refresh()
 	if source_catalog.available() and not is_instance_valid(source523_panel): _open_source523.call_deferred()
 
-func _open_source523() -> void:
+func _open_source523(native_market: bool = false) -> void:
 	if is_instance_valid(source523_panel) or not SOURCE523.session().available(): return
 	_cancel_listing_touch()
 	var prior_visibility: Dictionary = {}
@@ -175,7 +175,7 @@ func _open_source523() -> void:
 			child.hide()
 	source523_panel = SOURCE523_PANEL.new()
 	add_child(source523_panel)
-	source523_panel.configure(SOURCE523.session(), hud)
+	source523_panel.configure(SOURCE523.session(), hud, native_market)
 	source523_panel.back_requested.connect(func() -> void:
 		source523_panel.hide()
 		source523_panel.queue_free()
