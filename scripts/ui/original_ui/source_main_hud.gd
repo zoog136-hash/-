@@ -21,6 +21,7 @@ const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventor
 const QuickslotView=preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
 const QuickslotImages=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
 const PrimaryStats=preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
+const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ButtonRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const AutoMessage=preload("res://scripts/ui/original_ui/source_main_auto_message_bindings.gd")
 const CharacterView=preload("res://scripts/ui/original_ui/source_main_character_view.gd")
@@ -261,6 +262,15 @@ func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			_sync_chrome_input_block(hud,event.position)
+		elif _captured_chrome_button(event.index) and _chrome_cover_at(hud,event.position):
+			# The press started on an exposed part of the HUD. Its release over
+			# a window belongs to the same gesture and must not activate either.
+			_cancel_native_buttons()
+			get_viewport().set_input_as_handled()
+			return
 	# A visible CanvasLayer reveal handles its own touch buttons. Native
 	# result windows use a hidden guard and still route through this scene.
 	var reveal: Variant=hud.get("card_reveal_stage")
@@ -403,76 +413,72 @@ func _input(event: InputEvent) -> void:
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
 	if routed.get("handled",false) or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
-## The original HUD chrome (combat pad, AUTO, menu, quick slots, joystick:
-## children of the coordinates node drawn below the windows, z < 140, relative
-## z) sits later in the tree than the TWILIGHT workspace, so Godot's GUI
-## picking (which ignores z_index) gave a touch on an open workspace/menu to
-## the hidden chrome button beneath it (menu open + touch → AUTO pressed).
-## While a workspace/detail/companion window covers a chrome button, its
-## input rectangle ignores the pointer; it is restored once uncovered.
-## Original windows (z >= 140) and workspace-attached controls (absolute z)
-## keep their input.
+## Godot's GUI picking follows tree order. Mask chrome at a covered press
+## point so the workspace or the original window above it can own that press.
 const CHROME_Z_LIMIT: int=140
-var chrome_blocked_buttons: int=0
+var _chrome_input_filters: Dictionary[Control,int]={}
 
-## Runs the block before the GUI delivers each press. It lives under the
-## coordinates node (always processing, like the original buttons), so it
-## also runs while the world itself is held.
+## Runs before GUI mouse delivery, including while the world is held. The
+## native touch router applies the same block before it picks a button.
 class ChromeInputSync extends Node:
 	var controller: WeakRef
 	func _input(event: InputEvent) -> void:
-		if not (event is InputEventScreenTouch or event is InputEventMouseButton) or not event.pressed:return
+		if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT or not event.pressed:return
 		var owner: Object=controller.get_ref() if controller!=null else null
 		if owner==null:return
 		var hud: Variant=owner.get("_hud").get_ref() if owner.get("_hud")!=null else null
-		if hud is Node:owner.call("_sync_chrome_input_block",hud)
+		if hud is Node:owner.call("_sync_chrome_input_block",hud,event.position)
 
-func _sync_chrome_input_block(hud: Node) -> void:
-	var covers: Array[Rect2]=[]
+func _sync_chrome_input_block(hud: Node, point: Vector2) -> void:
+	_restore_chrome_input()
+	if not _chrome_cover_at(hud,point):return
+	for scene: Node in _coordinates.get_children():
+		if _is_chrome_layer(scene):_block_chrome_areas_at(scene,point)
+	if not _chrome_input_filters.is_empty():_restore_chrome_input.call_deferred()
+
+func _restore_chrome_input() -> void:
+	for area: Control in _chrome_input_filters:
+		if is_instance_valid(area):area.mouse_filter=_chrome_input_filters[area]
+	_chrome_input_filters.clear()
+
+func _chrome_cover_at(hud: Node, point: Vector2) -> bool:
 	for property: String in ["detail_window","companion_window","workspace"]:
 		var overlay: Variant=hud.get(property)
-		if overlay is Control and overlay.is_visible_in_tree():covers.append((overlay as Control).get_global_rect())
-	# An open original window (z >= CHROME_Z_LIMIT) covers the chrome under
-	# every input area it owns (its buttons, consumed panels and backdrops):
-	# the button router walks the chrome too, so a touch on the window's
-	# panel must not press the HUD button drawn beneath it.
+		if overlay is Control and SourceButton._control_contains(overlay,point):return true
 	for scene: Node in _coordinates.get_children():
-		if scene is CanvasItem and (scene as CanvasItem).z_as_relative and (scene as CanvasItem).z_index>=CHROME_Z_LIMIT and (scene as CanvasItem).is_visible_in_tree():
-			_collect_input_rects(scene,covers)
-	var blocked: int=0
-	for scene: Node in _coordinates.get_children():
-		if not scene is CanvasItem:continue
-		var chrome: bool=(scene as CanvasItem).z_as_relative and (scene as CanvasItem).z_index<CHROME_Z_LIMIT
-		var areas: Array=[]
-		_collect_button_areas(scene,areas)
-		for area: Control in areas:
-			var covered: bool=false
-			if chrome:
-				var rect: Rect2=area.get_global_rect()
-				for cover: Rect2 in covers:
-					if cover.intersects(rect):covered=true;break
-			if covered:
-				if not area.has_meta("chrome_block_filter"):
-					area.set_meta("chrome_block_filter",area.mouse_filter)
-					area.mouse_filter=Control.MOUSE_FILTER_IGNORE
-				blocked+=1
-			elif area.has_meta("chrome_block_filter"):
-				area.mouse_filter=int(area.get_meta("chrome_block_filter"))
-				area.remove_meta("chrome_block_filter")
-	chrome_blocked_buttons=blocked
+		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and _window_covers_point(scene,point):return true
+	return false
 
-## Global rects of the input-taking Controls of an original window.
-static func _collect_input_rects(node: Node, found: Array[Rect2]) -> void:
-	if node is CanvasItem and not (node as CanvasItem).visible:return
-	if node is Control and (node as Control).mouse_filter==Control.MOUSE_FILTER_STOP and (node as Control).size.x>0.0 and (node as Control).size.y>0.0:found.append((node as Control).get_global_rect())
-	for child: Node in node.get_children():_collect_input_rects(child,found)
+static func _window_covers_point(node: Node, point: Vector2) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
+	if node is Control and (node.mouse_filter==Control.MOUSE_FILTER_STOP or node.clip_contents):
+		var inside: bool=SourceButton._control_contains(node,point)
+		if inside and node.mouse_filter==Control.MOUSE_FILTER_STOP:return true
+		if not inside and node.clip_contents:return false
+	for child: Node in node.get_children():
+		if _window_covers_point(child,point):return true
+	return false
 
-static func _collect_button_areas(node: Node, found: Array) -> void:
-	var button: Variant=node.get_meta("source_button") if node.has_meta("source_button") else null
+func _block_chrome_areas_at(node: Node, point: Vector2) -> void:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return
+	if node is Control and node.clip_contents and not SourceButton._control_contains(node,point):return
+	var button: Variant=node.get_meta("source_button") if node.has_meta("source_button") else (node.get_meta("source_checkbox") if node.has_meta("source_checkbox") else null)
 	if is_instance_valid(button):
-		var area: Variant=button.get("_input_area")
-		if area is Control and is_instance_valid(area):found.append(area)
-	for child: Node in node.get_children():_collect_button_areas(child,found)
+		var area: Control=button.get("_input_area")
+		if is_instance_valid(area) and area.mouse_filter!=Control.MOUSE_FILTER_IGNORE and SourceButton._control_contains(area,point):
+			_chrome_input_filters[area]=area.mouse_filter
+			area.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for child: Node in node.get_children():_block_chrome_areas_at(child,point)
+
+func _captured_chrome_button(touch_index: int) -> bool:
+	var node: Node=_native_buttons.captured_button(touch_index)
+	while is_instance_valid(node) and node!=_coordinates:
+		if node.get_parent()==_coordinates:return _is_chrome_layer(node)
+		node=node.get_parent()
+	return false
+
+static func _is_chrome_layer(node: Node) -> bool:
+	return node is CanvasItem and node.z_as_relative and node.z_index<CHROME_Z_LIMIT
 
 ## Meta on an original Common_Slot root whose button the router may activate.
 const SLOT_ROUTED_META="source_slot_routed"
