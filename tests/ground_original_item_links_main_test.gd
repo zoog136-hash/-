@@ -3,6 +3,7 @@ extends SceneTree
 ## walkable grid isolates the item route when the private map is not mounted.
 const CLASS_QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const SOURCE_BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const SOURCE_ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACKS = preload("res://scripts/loot/current523_native_stack.gd")
 
@@ -49,6 +50,11 @@ func restored_physical_picture(origin: Vector2) -> void:
 	var view: TwilightGroundLoot=world.ground_loot.views.get(old.id)
 	check(view!=null and (view.body_drawn() or is_instance_valid(view.fallback_sprite)),"the old floor entry uses its physical item's source picture")
 	if view==null:return
+	if SOURCE_BANK.options({}).get("ok",false):
+		check(view.source_ground_status.get("basis") == "ItemClass.SpriteID"
+			and view.source_ground_status.get("sprite_id") == 22
+			and view.source_ground_view.get_node_or_null("StaticBody") is Sprite2D,
+			"restoring the physical item without a catalog entry uses its exact SP2 body")
 	if is_instance_valid(view.fallback_sprite):
 		check(view.fallback_sprite.texture==SOURCE_IMAGES.describe_item(item.record,item_name).get("texture"),"floor fallback uses exactly the owned item's icon")
 	view.pressed.emit()
