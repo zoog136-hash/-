@@ -43,7 +43,8 @@ func frames(count: int = 4) -> void:
 
 func rules() -> void:
 	var world: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	check(world.contains('if not _quickslot_item_supported(id) and _quickslot_bag_action(id).is_empty(): return "직접 사용할 수 있는 아이템만 퀵슬롯에 등록할 수 있습니다"'), "registration falls back to the bag's own action")
+	var registration: String = world.split("func _quickslot_registration_error(",false,1)[1].get_slice("\nfunc ",0)
+	check(registration.contains("QUICK_ITEM_BINDING.count(selected,inventory,item_instances)") and not registration.contains("_quickslot_item_supported"), "registration checks ownership independently of the use action")
 	check(world.contains('return action if action in ["사용","장착","해제"] else ""'), "only the bag's use/equip/unequip actions count (not the solvent target mode)")
 	check(world.contains("\t\t_activate_inventory_input(reference)") and world.contains("\t\t_unequip_item_reference(reference)"), "a quick-slot press reaches the bag's own use/unequip owners")
 	var inventory: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_inventory.gd")
@@ -310,14 +311,14 @@ func locked_and_reload() -> void:
 	if not await open_bag(): return
 	var ref: String = reference(name)
 	w._set_item_locked(ref, true)
-	check(w._quickslot_registration_error("item", ref) == "잠긴 아이템입니다", "a locked unit is still refused")
-	w._set_item_locked(ref, false)
 	var registered: Dictionary = await drag_to_quick(name, 7)
-	if not check(registered.get("ok", false), "bag-parity slot registers for the save round trip"): return
+	if not check(registered.get("ok", false), "locked ownership may still be displayed in a slot"): return
+	var blocked: Dictionary = await quick_touch(name, 7)
+	check(blocked.get("used") == 0 and str(blocked.get("message","")).contains("잠긴"), "locked item refuses a real quickslot tap")
 	if not check(w._save_game(true) == OK, "slot saved"): return
 	w._load_game(true)
 	await frames(4)
-	check(w._quickslot_item_reference(w.quickslots[registered.slot]) == ref, "the bag-parity slot survives save/load")
+	check(w._quickslot_item_reference(w.quickslots[registered.slot]) == ref and w._item_locked(name,ref.get_slice("@@@",1)), "the same locked unit and slot survive save/load")
 
 func runtime() -> void:
 	snapshot_user("user://")

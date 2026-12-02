@@ -13,7 +13,7 @@ func run() -> void:
 	world.hud.show_companion_bag();await frames();var bag=world.hud.lineage_inventory_ui
 	bag._select_item(name);bag.open_detail();await frames()
 	check(bag.detail_action.text=="사용" and not bag.detail_action.disabled and bag.detail_text.text.contains("TWILIGHT 소지 티켓1개"),"actual typed expedition-ticket detail shows use action and local policy before consumption")
-	check(bag.quick_button.disabled,"native random tickets cannot be accidentally assigned to automatic quickslot consumption")
+	check(not bag.quick_button.disabled and not world._quickslot_auto_allowed({"kind":"item","id":name}),"owned random tickets can be registered but never automatically redeemed")
 	await capture("owned-native-ticket-policy-detail")
 	tap(bag.detail_action);await frames()
 	check(int(world.inventory.get(name,0))==2 and not world.hud.is_card_reveal_busy(),"actual inventory route preserves relic stock when positive native card25162 is unavailable")
