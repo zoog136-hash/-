@@ -12,6 +12,9 @@ extends SceneTree
 ##   with the guide text above the choices;
 ## - Godot dialogs get the Korean button texts (dialog_korean_texts) unless
 ##   the caller named them.
+## - the card draw screen is only for a box whose every reward is a card of
+##   one deck; a box that also gives other goods keeps the box result line
+##   (user report 2026-12-02 "일부 상자류 오픈 시 카드 뽑기가 나옴").
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
 const CashSelect = preload("res://scripts/shop/source523_cash_select.gd")
 const DialogTexts = preload("res://scripts/ui/dialog_korean_texts.gd")
@@ -22,6 +25,8 @@ var failures: Array[String] = []
 class Hud extends Node:
 	var messages: Array = []
 	var refreshes: int = 0
+	var reveals: Array = []
+	func present_card_reveal(category: String, awarded: Dictionary, fusion: bool) -> void: reveals.append([category, awarded, fusion])
 	func show_message(text: String) -> void: messages.append(text)
 	func refresh_inventory(_inventory: Dictionary) -> void: refreshes += 1
 	func append_log(_text: String) -> void: pass
@@ -85,6 +90,10 @@ func _run() -> void:
 	check(host.general_requests == 1, "the general save of the next frame writes it: %d" % host.general_requests)
 	check(host.appended_calls == [[2, 0]] and host.full_weight_builds == 0, "only appended records are weighed: %s / %d" % [str(host.appended_calls), host.full_weight_builds])
 	check(host.bag_refreshes == 1 and host.full_publishes == 0, "items only: the bag publish, not the full character sheet")
+	check(host.hud.reveals.is_empty(), "an item box shows no card draw screen")
+	var source: String = FileAccess.get_file_as_string("res://scripts/shop/source523_cash_packages.gd")
+	check(source.contains("card_categories.size() == 1 and card_rewards == rewards.size() and world.hud.has_method(\"present_card_reveal\")"), "the card draw screen needs every reward to be a card of one deck")
+	check(source.contains("present_card_reveal(str(card_categories.keys()[0])"), "the screen uses the granted cards' own deck, not the first reward's")
 	# A refused validation keeps the box and everything else.
 	host.refuse = true
 	var before: Dictionary = host.inventory.duplicate(true)
