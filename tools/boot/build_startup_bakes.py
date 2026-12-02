@@ -23,6 +23,8 @@ COMPACT_ENCODING = "godot-zstd.v1"
 COMPACT_MIN_BYTES = 1024 * 1024
 HEX = re.compile(r"[a-f0-9]{64}")
 NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_(?:pack|loading)_)[a-zA-Z_0-9]+")
+NPC_TYPED_BAKE = re.compile(r"npc_typed_inputs523_(?:0|[1-9][0-9]{0,5})")
+
 MODELS = {
     "card_slot_relic523_records", "content523_models", "equipment_rules",
     "equipment_rules_catalog_records", "equipment_rules_cold", "equipment_rules_runtime",
@@ -46,7 +48,7 @@ def collect(cache, *, only=None, required=None):
         name = path.stem
         if only is not None and name not in only:
             continue
-        if name not in MODELS and not NAME.fullmatch(name):
+        if name not in MODELS and not NAME.fullmatch(name) and not NPC_TYPED_BAKE.fullmatch(name):
             continue
         if path.is_symlink() or path.stat().st_size > 4096:
             raise ValueError(f"invalid bake pointer: {name}")

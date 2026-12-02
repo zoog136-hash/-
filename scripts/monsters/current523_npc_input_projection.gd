@@ -2,6 +2,7 @@ extends RefCounted
 ## Current original input for already admitted host NPC identities only.
 ## Port of build_patch523_npc_catalog.py's host_npc_ids typed closure.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PREPARED = preload("res://scripts/monsters/current523_npc_prepared_inputs.gd")
 const SOURCE_SHA = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 var problem: String = ""
 var exclusions: Array = []
@@ -16,6 +17,8 @@ var _growth_id_proofs: Dictionary = {}
 var id_proof_reuse_enabled: bool = true # diagnostic test switch, not a game setting.
 var growth_id_reads: int = 0
 var growth_id_hits: int = 0
+var prepared_inputs_enabled: bool = true
+var prepared_units: int = 0
 
 static func integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and absf(float(value))<=9007199254740991.0
@@ -125,6 +128,7 @@ func extend(host_npc_ids: Array) -> Dictionary:
 	_growth_id_proofs.clear()
 	growth_id_reads = 0
 	growth_id_hits = 0
+	prepared_units = 0
 	var grew: bool = _grow(fresh)
 	_growth_id_proofs.clear()
 	if not grew:
@@ -142,61 +146,107 @@ func _reset() -> void:
 func _grow(fresh: Array[int]) -> bool:
 	var queue: Array = []
 	for npc_id: int in fresh:
-		var npc: Dictionary = _by_id("NpcClass",npc_id)
-		if npc.is_empty(): return false
-		if _by_id("NpcCategory",npc.get("Category")).is_empty(): return false
-		for attack: Dictionary in _owned("NpcAttack","NpcClassID",npc_id):
-			if attack.get("IsSpell") is bool and attack.IsSpell and not _queue(queue,"Spell",attack.get("SpellID")): return false
-		if not problem.is_empty(): return false
-		_owned("NpcAttribute","NpcClassID",npc_id)
-		_owned("NpcRace","NpcClassID",npc_id)
-		for resistance: Dictionary in _owned("NpcSpecialResistance","NpcClassID",npc_id):
-			if _by_id("SpecialResistanceType",resistance.get("SpecialResistanceTypeID")).is_empty(): return false
-		if not problem.is_empty(): return false
+		if not _add_unit("Npc", npc_id, queue): return false
 	while not queue.is_empty():
 		var edge: Dictionary = queue.pop_back()
-		var token: String = str(edge.kind)+":"+str(edge.id)
+		var token := PREPARED.unit_key(edge.kind, edge.id)
 		if _seen.has(token): continue
 		_seen[token] = true
-		var table: String = {"Spell":"SpellClass","Buff":"BuffClass","Invoke":"InvokeOption"}[edge.kind]
-		var row: Dictionary = _by_id(table,edge.id)
-		if row.is_empty(): return false
-		if edge.kind=="Invoke":
-			# Keep the declared type but do not invent a Param1/Param2 spell edge.
-			if _by_id("InvokeOptionType",row.get("InvokeOptionTypeID")).is_empty(): return false
-			if not _queue(queue,"Invoke",row.get("SuccessedInvokeOptionID",0)): return false
-			continue
-		if edge.kind=="Spell":
-			for pair: Array in [["SpellCategory","SpellCategoryID"],["TargettingType","TargettingTypeID"],["TargetKind","TargetKindID"]]:
-				if row.get(pair[1],0)!=0 and _by_id(pair[0],row[pair[1]]).is_empty(): return false
-		else:
-			if row.get("BuffGroupID",0)!=0 and _by_id("BuffGroup",row.BuffGroupID).is_empty(): return false
-		var link_table: String = "SpellBonus" if edge.kind=="Spell" else "BuffBonus"
-		var owner_field: String = "SpellClassID" if edge.kind=="Spell" else "BuffClassID"
-		for link: Dictionary in _owned(link_table,owner_field,edge.id):
-			var bonus: Dictionary = _by_id("Bonus",link.get("BonusID"))
-			if bonus.is_empty(): return false
-			var type: Dictionary = _by_id("BonusType",bonus.get("BonusTypeID"))
-			if type.is_empty(): return false
-			var unit: Dictionary = _by_id("Unit",type.get("UnitID"))
-			if unit.is_empty() or _by_id("BonusApplicationType",bonus.get("BonusApplicationTypeID",0)).is_empty(): return false
-			_owned("UIUnit","UnitID",int(unit.ID))
-			var target: String = {"SpellClassID":"Spell","BuffClassID":"Buff"}.get(unit.get("Name",""),"")
-			if not target.is_empty() and not _queue(queue,target,bonus.get("Value")): return false
-			if type.get("Name")=="InvokeOption" and not _queue(queue,"Invoke",bonus.get("BonusApplicationTargetID",0)): return false
-			if type.get("Name")=="StatusEffectID":
-				if not integer(bonus.get("Value")): problem = "non_integral_status_reference"; return false
-				_owned("StatusEffectAttr","StatusEffectID",int(bonus.Value))
-		if not problem.is_empty(): return false
-	# The compiler keeps these small overlap/element enums in full. AttackType
-	# is a declared existing enum only; no native attack/AI policy is selected.
+		if not _add_unit(edge.kind, edge.id, queue): return false
+	if not problem.is_empty(): return false
 	if not fresh.is_empty() and not _fixed_done:
 		_fixed_done = true
-		for table: String in ["BuffGroup","ElementalType","AttackType"]:
-			if not _selected.has(table): _selected[table] = {}
-			var all: Array[Dictionary] = SOURCE.rows(table)
-			if not _keep_fixed_enum(table,all): return false
+		return _add_unit("Enums", 0, queue)
 	return true
+
+func _add_unit(kind: String, id: int, queue: Array) -> bool:
+	if prepared_inputs_enabled and _merge_prepared_unit(PREPARED.unit(kind, id), queue):
+		prepared_units += 1
+		return true
+	return _collect_unit(kind, id, queue)
+
+## Preflight the intersections before any mutation. If an entry conflicts,
+## the live traversal still decides the same first error and resets as usual.
+## Iteration preserves the insertion order of both the tables and their rows.
+func _merge_prepared_unit(unit: Variant, queue: Array) -> bool:
+	if not unit is Dictionary or not unit.get("tables") is Dictionary or not unit.get("edges") is Array or not unit.get("exclusions") is Array:
+		return false
+	for table: Variant in unit.tables:
+		if not table is String or not unit.tables[table] is Dictionary: return false
+		if not _selected.has(table): continue
+		var previous: Dictionary = _selected[table]
+		for key: Variant in unit.tables[table]:
+			if previous.has(key) and previous[key] != unit.tables[table][key]: return false
+	for table: String in unit.tables:
+		if _selected.has(table): _selected[table].merge(unit.tables[table])
+		else: _selected[table] = unit.tables[table]
+	queue.append_array(unit.edges)
+	exclusions.append_array(unit.exclusions)
+	return true
+
+func _collect_unit(kind: String, id: int, queue: Array) -> bool:
+	match kind:
+		"Npc": return _collect_npc(id, queue)
+		"Enums": return _collect_enums()
+		_: return _collect_dependency(kind, id, queue)
+
+func _collect_npc(npc_id: int, queue: Array) -> bool:
+	var npc: Dictionary = _by_id("NpcClass", npc_id)
+	if npc.is_empty() or _by_id("NpcCategory", npc.get("Category")).is_empty(): return false
+	for attack: Dictionary in _owned("NpcAttack", "NpcClassID", npc_id):
+		if attack.get("IsSpell") is bool and attack.IsSpell and not _queue(queue, "Spell", attack.get("SpellID")): return false
+	if not problem.is_empty(): return false
+	_owned("NpcAttribute", "NpcClassID", npc_id)
+	_owned("NpcRace", "NpcClassID", npc_id)
+	for resistance: Dictionary in _owned("NpcSpecialResistance", "NpcClassID", npc_id):
+		if _by_id("SpecialResistanceType", resistance.get("SpecialResistanceTypeID")).is_empty(): return false
+	return problem.is_empty()
+
+func _collect_dependency(kind: String, id: int, queue: Array) -> bool:
+	var table: String = {"Spell": "SpellClass", "Buff": "BuffClass", "Invoke": "InvokeOption"}[kind]
+	var row: Dictionary = _by_id(table, id)
+	if row.is_empty(): return false
+	if kind == "Invoke":
+		# Keep the declared type without inventing a Param1/Param2 spell edge.
+		return not _by_id("InvokeOptionType", row.get("InvokeOptionTypeID")).is_empty() \
+			and _queue(queue, "Invoke", row.get("SuccessedInvokeOptionID", 0))
+	if kind == "Spell":
+		for pair: Array in [["SpellCategory", "SpellCategoryID"], ["TargettingType", "TargettingTypeID"], ["TargetKind", "TargetKindID"]]:
+			if row.get(pair[1], 0) != 0 and _by_id(pair[0], row[pair[1]]).is_empty(): return false
+	elif row.get("BuffGroupID", 0) != 0 and _by_id("BuffGroup", row.BuffGroupID).is_empty():
+		return false
+	var link_table: String = "SpellBonus" if kind == "Spell" else "BuffBonus"
+	var owner_field: String = "SpellClassID" if kind == "Spell" else "BuffClassID"
+	for link: Dictionary in _owned(link_table, owner_field, id):
+		var bonus: Dictionary = _by_id("Bonus", link.get("BonusID"))
+		if bonus.is_empty(): return false
+		var type: Dictionary = _by_id("BonusType", bonus.get("BonusTypeID"))
+		if type.is_empty(): return false
+		var unit: Dictionary = _by_id("Unit", type.get("UnitID"))
+		if unit.is_empty() or _by_id("BonusApplicationType", bonus.get("BonusApplicationTypeID", 0)).is_empty(): return false
+		_owned("UIUnit", "UnitID", int(unit.ID))
+		var target: String = {"SpellClassID": "Spell", "BuffClassID": "Buff"}.get(unit.get("Name", ""), "")
+		if not target.is_empty() and not _queue(queue, target, bonus.get("Value")): return false
+		if type.get("Name") == "InvokeOption" and not _queue(queue, "Invoke", bonus.get("BonusApplicationTargetID", 0)): return false
+		if type.get("Name") == "StatusEffectID":
+			if not integer(bonus.get("Value")): problem = "non_integral_status_reference"; return false
+			_owned("StatusEffectAttr", "StatusEffectID", int(bonus.Value))
+	return true
+
+func _collect_enums() -> bool:
+	# AttackType is a declared enum, with attack/AI policy decided elsewhere.
+	for table: String in ["BuffGroup", "ElementalType", "AttackType"]:
+		if not _selected.has(table): _selected[table] = {}
+		if not _keep_fixed_enum(table, SOURCE.rows(table)): return false
+	return true
+
+## One detached, source-ordered unit. Used only by the private producer.
+func collect_build_unit(kind: String, id: int) -> Dictionary:
+	_reset()
+	_growth_id_proofs.clear()
+	var edges: Array = []
+	if not _collect_unit(kind, id, edges) or not problem.is_empty(): return {}
+	return {"tables": _selected, "exclusions": exclusions, "edges": edges}
 
 ## Whole-table enumeration already exposes the exact source position. A unique
 ## integral ID proves no second row can be equal to that row. The old scan

@@ -66,6 +66,19 @@ class PreparePrivateStartupTest(unittest.TestCase):
             builder.build_release(self.cache, self.output, "c" * 64, required={name})
         self.assertFalse(self.output.exists())
 
+    def test_npc_shard_names_and_complete_archive(self):
+        names = ["npc_typed_inputs523_0", "npc_typed_inputs523_42"]
+        required = prepare.npc_typed_shards({"ok": True, "shards": names})
+        self.make_bake(names[0], b"verified")
+        with self.assertRaisesRegex(ValueError, "incomplete original startup"):
+            builder.build_release(self.cache, self.output, "c" * 64, required=required)
+        self.make_bake(names[1], b"verified output")
+        summary = builder.build_release(self.cache, self.output, "c" * 64, required=required)
+        self.assertEqual(summary["files"], 2)
+        for bad in ([], [names[0]] * 2, ["npc_typed_inputs523_../save"], ["npc_typed_inputs523_04"]):
+            with self.assertRaises(ValueError):
+                prepare.npc_typed_shards({"ok": True, "shards": bad})
+
     def test_exact_pin_and_layered_producer_files_required(self):
         identity = {"scripts/example.gdc": (20, "hash"), "data/value.json": (10, "value")}
         approved = SimpleNamespace(members=identity)

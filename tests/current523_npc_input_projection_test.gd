@@ -67,8 +67,26 @@ func _check_original_bonus_ids() -> void:
 	check(not SOURCE._relations.has("Bonus:ID"), "World cache release drops the column index")
 	check(SOURCE.row("Bonus", int(ids[0])) == expected_rows[0], "original row can be read again after release")
 
+func _check_prepared_unit_replay() -> void:
+	var index := PROJECTION.new()
+	var first := {"tables": {"NpcAttack": {"1": {"row": {"ID": 1}, "source_row_1based": 12}}, "NpcAttribute": {}},
+		"edges": [{"kind": "Spell", "id": 14}, {"kind": "Spell", "id": 15}], "exclusions": []}
+	var next := {"tables": {"NpcAttack": {"1": {"row": {"ID": 1}, "source_row_1based": 12},
+		"2": {"row": {"ID": 2}, "source_row_1based": 16}}, "SpellClass": {}},
+		"edges": [{"kind": "Buff", "id": 5}], "exclusions": [{"table": "SpellBonus", "id": 7}]}
+	var queue: Array = []
+	check(index._merge_prepared_unit(first, queue) and index._merge_prepared_unit(next, queue), "identical source positions can be reused")
+	check(index._selected.keys() == ["NpcAttack", "NpcAttribute", "SpellClass"] and index._selected.NpcAttack.keys() == ["1", "2"], "row, empty-table and table order match the source traversal")
+	check(queue == first.edges + next.edges and index.exclusions == next.exclusions, "ordered dependency stack and exclusions")
+	var conflict := {"tables": {"Unit": {}, "NpcAttack": {"1": {"row": {"ID": 1}, "source_row_1based": 13}}},
+		"edges": [], "exclusions": []}
+	var before := var_to_bytes(index._selected)
+	check(not index._merge_prepared_unit(conflict, queue) and var_to_bytes(index._selected) == before, "a conflicting proof falls back without publishing any rows")
+	check(not index._merge_prepared_unit(null, queue) and queue == first.edges + next.edges, "no opened/broken file leaves the normal traversal untouched")
+
 func _run() -> void:
 	_check_ordered_id_lookup()
+	_check_prepared_unit_replay()
 	var projection = PROJECTION.new()
 	# Positions: every identical row of the group, 1-based, in table order.
 	var a: Dictionary = {"ID": 7.0, "Value": 1.0}
