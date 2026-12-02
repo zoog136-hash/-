@@ -325,6 +325,83 @@ func _price_listing(item_class_id: int, key: String, info: Dictionary, ref: Dict
 	var paid_unit: float=float(lot.price)/float(lot.size)
 	return {"key":key,"name":str(info.name),"item_class_id":item_class_id,"bundle_size":int(lot.size),"bundle_price":int(lot.price),"unit_price":paid_unit,"unit_price_display":maxi(1,ceili(paid_unit)),"available":1,"enchant":0,"approx":true,"price_basis":str(ref.basis),"grade":int(info.grade),"local":true}
 
+## Static search index (build stage / Loading): for every mapped item that
+## the live catalog can grant, [name, grade, max_stack, has_deadline] - what
+## item() and _item_name() give, without projecting the item's definition on
+## each search (a whole-market search projected every mapped item: 4.4 s on the
+## phone). A pure function of the verified originals, the catalog's mapped
+## items, this code and the engine. Read from the startup bake (a private build
+## seed ships it); otherwise built a slice per call while Loading is shown and
+## stored. Items with a deadline still check it against the clock per search.
+const INDEX_BAKE: String="trade523_market_index"
+const INDEX_SCHEMA: String="twilight.trade523.market-index.v1"
+const INDEX_CODE: Array[String]=[
+	"res://scripts/exchange/trade523_market.gd","res://scripts/loot/patch523_monster_drops.gd",
+	"res://scripts/loot/current523_native_fields.gd","res://scripts/loot/current523_native_item_projection.gd",
+	"res://scripts/loot/current523_native_stack.gd","res://scripts/loot/patch523_item_inventory.gd",
+	"res://scripts/quests/source_dummy523.gd","res://scripts/loot/retired_enhancement_items523.gd",
+	"res://scripts/resources/current523_definition_rows.gd",
+]
+const BAKE=preload("res://scripts/resources/current523_bake_cache.gd")
+static var _index: Dictionary={}
+static var _index_ready: bool=false
+static var _index_key: String=""
+static var _index_pending: Array=[]
+static var _index_building: Dictionary={}
+static var _index_market: Variant=null
+
+static func index_ready() -> bool:
+	return _index_ready
+
+## One Loading step: true once the index is in place or cannot be made here.
+static func prepare_index_step(host: Object, budget_usec: int=12000) -> bool:
+	if _index_ready:return true
+	if host==null or not host.has_method("_catalog_item_from_source_id"):return true
+	if _index_key.is_empty():
+		var market=load("res://scripts/exchange/trade523_market.gd").new()
+		if not market.configure(host).ok:return true
+		var granted: PackedStringArray=[]
+		var ids: Array=market._mapping.keys()
+		ids.sort()
+		for id: int in ids:
+			if not market._local_record(id).is_empty():granted.append(str(id))
+		_index_key=BAKE.key([INDEX_SCHEMA,SOURCE.verified_key(),",".join(granted).sha256_text(),BAKE.code_key(INDEX_CODE),JSON.stringify(Engine.get_version_info())])
+		if _index_key.is_empty():return true
+		var cached: Variant=BAKE.read(INDEX_BAKE,_index_key)
+		if cached is Dictionary and cached.get("schema")==INDEX_SCHEMA and cached.get("items") is Dictionary:
+			_index={}
+			for key: Variant in cached.items:
+				if cached.items[key] is Array and (cached.items[key] as Array).size()==4:_index[int(key)]=cached.items[key]
+			_index_ready=true
+			return true
+		_index_market=market
+		_index_pending=Array(granted).map(func(id: String) -> int: return int(id))
+		_index_building={}
+	var started: int=Time.get_ticks_usec()
+	while not _index_pending.is_empty() and Time.get_ticks_usec()-started<budget_usec:
+		var id: int=int(_index_pending.pop_back())
+		var name: String=_index_market._item_name(id)
+		if name.is_empty():continue
+		var info: Dictionary=_index_market.item(id)
+		if info.is_empty():continue
+		_index_building[id]=[name,int(info.grade),int(info.max_stack),has_deadline(info.record)]
+	if not _index_pending.is_empty():return false
+	_index=_index_building
+	_index_building={}
+	_index_market=null
+	_index_ready=true
+	var stored: Dictionary={}
+	for id: int in _index:stored[str(id)]=_index[id]
+	BAKE.write(INDEX_BAKE,_index_key,{"schema":INDEX_SCHEMA,"items":stored})
+	return true
+
+## Whether D.deadline_problem can depend on the clock for this record.
+static func has_deadline(record: Dictionary) -> bool:
+	if record.get("source_delete_time_unresolved",false):return true
+	for key: String in ["source_start_time_raw","source_end_time_raw","source_delete_time_raw"]:
+		if FIELDS.has_field(record,key):return true
+	return false
+
 ## Name lookup before deal construction. Take a single live stock projection.
 func search(category: int, query: String="") -> Array:
 	var used: Variant=_stock_view()
@@ -342,11 +419,23 @@ func search(category: int, query: String="") -> Array:
 	var source_clock_offset: int=_source_clock_offset()
 	var found: Array=[]
 	for id: int in ids:
-		if _local_record(id).is_empty():continue
-		var name: String=_item_name(id)
-		if name.is_empty() or (not needle.is_empty() and not name.replace(" ","").contains(needle)):continue
-		var info: Dictionary=item(id)
-		if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
+		var info: Dictionary={}
+		var name: String=""
+		if _index_ready:
+			var entry: Variant=_index.get(id)
+			if entry==null:continue
+			name=str(entry[0])
+			if not needle.is_empty() and not name.replace(" ","").contains(needle):continue
+			if bool(entry[3]):
+				info=item(id)
+				if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
+			else:info={"name":name,"grade":int(entry[1]),"max_stack":int(entry[2])}
+		else:
+			if _local_record(id).is_empty():continue
+			name=_item_name(id)
+			if name.is_empty() or (not needle.is_empty() and not name.replace(" ","").contains(needle)):continue
+			info=item(id)
+			if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
 		var reference: Dictionary=price_reference(id)
 		var key: String="local:%d"%id
 		var row: Dictionary={}

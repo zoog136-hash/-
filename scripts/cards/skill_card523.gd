@@ -262,6 +262,71 @@ func deck_cards() -> Array:
 
 ## The existing skill id a deck-41 card teaches (its original skill book's
 ## SpellClass identity, as the bag's skill-book learning resolves it), "" if none.
+## Static card index (build stage / loading): every deck-41 card's book item
+## and skill id, a pure function of the verified original selection, the
+## reviewed skill bindings and this code. Read from the startup bake (a private
+## build seed ships it); built once while Loading is shown when missing, a few
+## cards per poll, and stored. skill_key / the book lookup answer from it.
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const INDEX_BAKE := "skill_card523_index"
+const INDEX_SCHEMA := "twilight.skillcard523.index.v1"
+## The scripts the index answers depend on (book pick, book projection and
+## skill resolution); a change in any of them rebuilds it. Not the global code
+## key: every app update would rebuild it on the phone.
+const INDEX_CODE: Array[String] = [
+	"res://scripts/cards/skill_card523.gd", "res://scripts/loot/patch523_skill_book.gd",
+	"res://scripts/loot/current523_native_item_projection.gd", "res://scripts/loot/current523_native_fields.gd",
+	"res://scripts/loot/patch523_monster_drops.gd", "res://scripts/loot/current523_native_stack.gd",
+	"res://scripts/shop/source523_cash_packages.gd", "res://scripts/skills/player_skills523.gd",
+	"res://scripts/resources/current523_definition_rows.gd",
+]
+var _index: Dictionary = {}
+var _index_ready: bool = false
+var _index_key: String = ""
+var _index_pending: Array = []
+var _index_building: Dictionary = {}
+
+func index_ready() -> bool:
+	return _index_ready
+
+## One Loading step of the card index: true once it is in place (or cannot be
+## made here: no definitions, skill pack or key; the lazy lookups stay).
+func prepare_index_step(budget_usec: int = 12000) -> bool:
+	if _index_ready: return true
+	if world == null or world.get("original_skills") == null: return true
+	var catalog: Object = world.original_skills.catalog
+	var pack: Variant = catalog.get("source523")
+	if pack == null or not pack.get("profiles") is Dictionary or (pack.get("profiles") as Dictionary).is_empty(): return true
+	if _index_key.is_empty():
+		var bindings_sha: String = FileAccess.get_sha256(preload("res://scripts/skills/player_skills523.gd").BINDINGS_PATH)
+		_index_key = BAKE.key([INDEX_SCHEMA, SOURCE.verified_key(), bindings_sha, BAKE.code_key(INDEX_CODE), JSON.stringify(Engine.get_version_info())])
+		if _index_key.is_empty(): return true
+		var cached: Variant = BAKE.read(INDEX_BAKE, _index_key)
+		if cached is Dictionary and cached.get("schema") == INDEX_SCHEMA and cached.get("cards") is Dictionary:
+			_index = {}
+			for key: Variant in cached.cards:
+				var entry: Variant = cached.cards[key]
+				if entry is Dictionary: _index[int(key)] = entry
+			_index_ready = true
+			return true
+		_index_pending = []
+		for row: Dictionary in SOURCE.related("BuffCard", "BuffCardDeckID", DECK): _index_pending.append(int(row.get("ID", 0)))
+		_index_pending.sort()
+		_index_building = {}
+	var started: int = Time.get_ticks_usec()
+	while not _index_pending.is_empty() and Time.get_ticks_usec() - started < budget_usec:
+		var card_id: int = int(_index_pending.pop_back())
+		if card_id <= 0: continue
+		_index_building[card_id] = {"book": _book_item_for(card_id), "skill": _resolve_skill_key(card_id)}
+	if not _index_pending.is_empty(): return false
+	_index = _index_building
+	_index_building = {}
+	_index_ready = true
+	var stored: Dictionary = {}
+	for card_id: int in _index: stored[str(card_id)] = _index[card_id]
+	BAKE.write(INDEX_BAKE, _index_key, {"schema": INDEX_SCHEMA, "cards": stored})
+	return true
+
 ## card id -> skill id, for one definitions generation and one skill pack
 ## (SKILL_BOOK.resolve walks every class's spell profiles per card, and a level
 ## up asked it for every held card).
@@ -269,6 +334,7 @@ var _skill_keys: Dictionary = {}
 var _skill_keys_source: Array = []
 func skill_key(card_id: int) -> String:
 	if world == null or world.get("original_skills") == null: return ""
+	if _index_ready and _index.has(card_id): return str(_index[card_id].get("skill", ""))
 	var source: Array = [SOURCE.cache_generation(), world.original_skills.catalog.get("source523")]
 	if _skill_keys_source.size() != 2 or _skill_keys_source[0] != source[0] or not is_same(_skill_keys_source[1], source[1]):
 		_skill_keys = {}
@@ -468,6 +534,7 @@ func _in_deck(card_id: int) -> bool:
 var _book_item_memo: Dictionary = {}
 var _book_item_memo_key: int = -1
 func _book_item_for(card_id: int) -> int:
+	if _index_ready and _index.has(card_id): return int(_index[card_id].get("book", 0))
 	if _item_index_key == SOURCE.cache_generation() and not _item_index.is_empty(): return int(_item_index.get(card_id, 0))
 	if _book_item_memo_key != SOURCE.cache_generation():
 		_book_item_memo = {}
