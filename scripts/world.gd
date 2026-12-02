@@ -2903,22 +2903,46 @@ func _tick_town_npc_visit() -> void:
 		return
 	if player.click_path.is_empty() and not manual_route_pending_target.is_finite(): town_npc_visit = ""
 
-func _set_click_destination(target: Vector2) -> void:
+func _visit_placed_town_npc(npc: Dictionary) -> void:
+	town_npc_visit=str(npc.id)
+	if TOWN_NPCS.nearby(self,npc):
+		_tick_town_npc_visit()
+		return
+	var feet: Vector2=COORD.array_vector(npc.position)
+	var destination: Vector2=feet
+	var path: PackedVector2Array=find_world_path(player.global_position,destination)
+	if path.is_empty() and field_map is OriginalPlayableField:
+		# Some feet lie on a blocked tile. The service needs a reachable
+		# spot within interaction distance, not a route through that tile.
+		var toward: Vector2=feet.direction_to(player.global_position)*TOWN_NPCS.INTERACT_DISTANCE*0.75
+		for angle: float in [0.0,-PI/4.0,PI/4.0]:
+			destination=feet+toward.rotated(angle)
+			path=find_world_path(player.global_position,destination)
+			if not path.is_empty():break
+	if not path.is_empty():
+		player.set_manual_click_path(path,destination)
+		return
+	town_npc_visit=""
+	player.clear_click_path()
+	player.velocity=Vector2.ZERO
+	hud.show_message("NPC에게 갈 수 있는 보행 경로가 없습니다.")
+
+func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
 	loot_pickup.cancel()
 	manual_route_pending_target=Vector2.INF
 	town_npc_visit=""
+	if not town_npc_id.is_empty():
+		var selected: Dictionary=TOWN_NPCS.record(self,town_npc_id)
+		if not selected.is_empty():_visit_placed_town_npc(selected)
+		return
 	if field_map != null:
 		for npc: Dictionary in field_map.data["npc_spawn"]:
 			var npc_position: Vector2 = COORD.array_vector(npc["position"])
-			# A town NPC tapped from farther away: walk there and open its
-			# window on arrival, as one tap does in the original client.
-			if target.distance_to(npc_position) < 55 and TOWN_NPCS.is_town_npc_id(str(npc.get("id",""))) and player.global_position.distance_to(npc_position) >= 190:
-				town_npc_visit=str(npc.id)
-				break
-			if target.distance_to(npc_position) < 55 and player.global_position.distance_to(npc_position) < 190:
-				if TOWN_NPCS.is_town_npc_id(str(npc.get("id",""))):
-					_open_town_npc_function(npc)
-					return
+			if target.distance_to(npc_position) >= 55:continue
+			if TOWN_NPCS.is_town_npc_id(str(npc.get("id",""))):
+				_visit_placed_town_npc(npc)
+				return
+			if player.global_position.distance_to(npc_position) < 190:
 				if str(npc["role"]) == "shop":
 					hud.open_npc_shop()
 				elif str(npc["role"]) == "warehouse":
