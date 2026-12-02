@@ -10225,7 +10225,11 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 		var selected: Dictionary = _parse_enhancement_target(id)
 		if QUICK_ITEM_BINDING.count(selected,inventory,item_instances)<=0: return "선택한 아이템을 가방에서 찾을 수 없습니다"
 		if _item_locked(selected.name) or _item_locked(selected.name,selected.id): return "잠긴 아이템입니다"
-		if not _quickslot_item_supported(id): return "직접 사용할 수 있는 아이템만 퀵슬롯에 등록할 수 있습니다"
+		# Bag parity (user 2026-12-02 "모든 아이템 퀵슬롯에 올리게"): whatever the
+		# bag's second touch offers (사용/장착/해제) is registrable, and the press
+		# reaches the same owner (_use_quickslot_item -> _activate_inventory_input
+		# or unequip), so its result or refusal is the bag's own.
+		if not _quickslot_item_supported(id) and _quickslot_bag_action(id).is_empty(): return "직접 사용할 수 있는 아이템만 퀵슬롯에 등록할 수 있습니다"
 		return ""
 	if kind not in ["skill","skill_auto"]: return "등록할 수 없는 항목입니다"
 	var skill: Dictionary = _skill_record(id)
@@ -10241,6 +10245,14 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	if str(skill.get("class","공용")) not in [job_class,"공용"] and not (original_skills!=null and original_skills.catalog.permitted(skill)): return "현재 직업의 스킬이 아닙니다"
 	if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
 	return ""
+
+## The bag's own action for this owned reference ("사용"/"장착"/"해제"), or "".
+## The transient solvent-target mode is not a use and is ignored.
+func _quickslot_bag_action(reference: String) -> String:
+	var bag: Variant = hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
+	if not is_instance_valid(bag) or not bag.has_method("item_action_kind"): return ""
+	var action: String = str(bag.call("item_action_kind", reference))
+	return action if action in ["사용","장착","해제"] else ""
 
 func _set_item_locked(reference: String, locked: bool) -> void:
 	var parsed: Dictionary = _parse_enhancement_target(reference)
