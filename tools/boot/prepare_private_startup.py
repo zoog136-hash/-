@@ -20,6 +20,7 @@ SEED_MEMBER = "prepared_startup/source523_seed.json"
 SEED_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
 REQUIRED_AT_BOOT = REQUIRED | {
     "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
+    "skill_card523_index", "trade523_market_index",
     "source523_consumable_territories", "source523_craft_input_ids",
 }
 
@@ -88,7 +89,8 @@ def prepare(godot, source, output, timeout):
         launch = {**env, "XDG_DATA_HOME": str(profile / "data"),
                   "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
                   "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
-                  "TWILIGHT_FULLSTARTUP_CONDITION": "first", "TWILIGHT_BAKE_DISK_REQUIRED": "1"}
+                  "TWILIGHT_FULLSTARTUP_CONDITION": "first", "TWILIGHT_BAKE_DISK_REQUIRED": "1",
+                  "TWILIGHT_BUILD_PREPARED_STARTUP": "1"}
         log = work / "startup.log"
         with log.open("w") as stream:
             status = subprocess.run([godot, "--headless", "--main-pack", runtime,

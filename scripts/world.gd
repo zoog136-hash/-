@@ -643,12 +643,7 @@ var _boot_world_work: Dictionary = {}
 
 var _boot_kinds_preadmitted: bool = false
 var _boot_preadmit_tries: int = 0
-var _boot_static_indexes_done: bool = false
-var _boot_static_indexes_started: int = -1
-const STATIC_INDEX_LOADING_MSEC: int = 15000
-func _prepare_static_indexes_step(budget_usec: int) -> bool:
-	if not skill_cards523.prepare_index_step(budget_usec): return false
-	return preload("res://scripts/exchange/trade523_market.gd").prepare_index_step(self, budget_usec)
+var _boot_static_indexes_loaded: bool = false
 
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
@@ -675,16 +670,10 @@ func loading_readiness() -> Dictionary:
 			_boot_kinds_preadmitted = int(stats.get("projected", 0)) == 0 or int(stats.get("admitted_after", 0)) > int(stats.get("admitted_before", 0)) or _boot_preadmit_tries >= 8
 		else:
 			_boot_kinds_preadmitted = true
-	if ready and not _boot_static_indexes_done:
-		# Static indexes derived from the originals (a private build seed ships
-		# them; otherwise built a slice per poll while Loading is shown, once
-		# per device and version of their code). Loading waits for them up to
-		# STATIC_INDEX_LOADING_MSEC; the rest is built in idle play frames.
-		if _boot_static_indexes_started < 0: _boot_static_indexes_started = Time.get_ticks_msec()
-		var index_started: int = BOOT_LOG.begin("static_indexes")
-		_boot_static_indexes_done = _prepare_static_indexes_step(12000)
-		BOOT_LOG.end("static_indexes", index_started, {"done": _boot_static_indexes_done})
-		if not _boot_static_indexes_done and Time.get_ticks_msec() - _boot_static_indexes_started < STATIC_INDEX_LOADING_MSEC: ready = false
+	if ready and not _boot_static_indexes_loaded:
+		_boot_static_indexes_loaded = true
+		skill_cards523.load_prepared_index()
+		preload("res://scripts/exchange/trade523_market.gd").load_prepared_index()
 	return {"ready": ready, "failed": not reason.is_empty(),
 		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
 
@@ -939,11 +928,6 @@ func _process(delta: float) -> void:
 	var hitch_started: int = FRAME_HITCH.now()
 	var hitch_nested: int = FRAME_HITCH.nested()
 	_process_frame(delta)
-	if _boot_loading_finished and not _boot_static_indexes_done:
-		# Left over from Loading (its wait is capped): a few ms per play frame.
-		var index_started: int = FRAME_HITCH.now()
-		_boot_static_indexes_done = _prepare_static_indexes_step(3000)
-		FRAME_HITCH.detail("static_indexes", index_started)
 	FRAME_HITCH.add_self("world", hitch_started, hitch_nested)
 
 ## Non-visual systems (quests, monster book, dungeons, content, timed items,

@@ -87,7 +87,7 @@ func _initialize() -> void:
 	check(card_source.find("var book: int = _book_item_for(card_id)", key_at) > key_at, "a card's skill resolves its own book, not the whole drawer index")
 	check(cards._book_item_for(-5) == 0, "a card without tables has no book")
 	var whole_at: int = card_source.find("func _book_items() -> Dictionary:")
-	check(card_source.find("var card_id: int = _book_card_of(row)", whole_at) > whole_at and card_source.find("if _book_card_of(SOURCE.row(\"ItemClass\", id)) == card_id:") >= 0, "the whole index and the per-card lookup apply the same book check")
+	check(card_source.find("var card_id: int = _book_card_of(row)", whole_at) > whole_at and card_source.find("if _book_card_of(row) == card_id:") >= 0, "the whole index and the per-card lookup apply the same book check")
 
 	# Nested scene opacity cascade.
 	check(SPRITE_SCENE._nested_build_depth == 0, "no nested build outside a scene build")

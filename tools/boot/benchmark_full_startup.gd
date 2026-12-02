@@ -97,6 +97,13 @@ func _run() -> void:
 		_check(world._save_game(true)==OK,"official_initial_character_save")
 		phases.first_character_save_setup_us=Time.get_ticks_usec()-save_started
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
+	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
+		var begin: int=Time.get_ticks_usec()
+		var market: Script = preload("res://scripts/exchange/trade523_market.gd")
+		while not world.skill_cards523.build_index_step(12000): await process_frame
+		while not market.build_index_step(world, 12000): await process_frame
+		_check(world.skill_cards523.index_ready() and market.index_ready(),"prepared_skill_and_market_indexes")
+		phases.build_static_indexes_us=Time.get_ticks_usec()-begin
 	_write()
 
 func _probe_movement(world: Node) -> void:

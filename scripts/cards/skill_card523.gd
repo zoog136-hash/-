@@ -54,6 +54,7 @@ const OWNED := "owned"
 const MAX_COPIES := 1000000
 const CARD_PREFIX := "card:"
 const SKILL_BOOK = preload("res://scripts/loot/patch523_skill_book.gd")
+const CASH_PACKAGES_PATH := "res://scripts/shop/source523_cash_packages.gd"
 
 var world: Object = null
 var state: Dictionary = empty_state()
@@ -263,13 +264,12 @@ func deck_cards() -> Array:
 ## The existing skill id a deck-41 card teaches (its original skill book's
 ## SpellClass identity, as the bag's skill-book learning resolves it), "" if none.
 ## Static card index (build stage / loading): every deck-41 card's book item
-## and skill id, a pure function of the verified original selection, the
+## and skill id plus class levels, derived from the verified original selection, the
 ## reviewed skill bindings and this code. Read from the startup bake (a private
-## build seed ships it); built once while Loading is shown when missing, a few
-## cards per poll, and stored. skill_key / the book lookup answer from it.
+## build seed ships it). Lookup falls back to the requested card if it is absent.
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const INDEX_BAKE := "skill_card523_index"
-const INDEX_SCHEMA := "twilight.skillcard523.index.v1"
+const INDEX_SCHEMA := "twilight.skillcard523.index.v2"
 ## The scripts the index answers depend on (book pick, book projection and
 ## skill resolution); a change in any of them rebuilds it. Not the global code
 ## key: every app update would rebuild it on the phone.
@@ -278,53 +278,65 @@ const INDEX_CODE: Array[String] = [
 	"res://scripts/loot/current523_native_item_projection.gd", "res://scripts/loot/current523_native_fields.gd",
 	"res://scripts/loot/patch523_monster_drops.gd", "res://scripts/loot/current523_native_stack.gd",
 	"res://scripts/shop/source523_cash_packages.gd", "res://scripts/skills/player_skills523.gd",
+	"res://scripts/skills/elven_gravity523.gd",
 	"res://scripts/resources/current523_definition_rows.gd",
 ]
 var _index: Dictionary = {}
-var _index_ready: bool = false
+var _index_generation: int = -1
+var _index_profile_revision: int = -1
+var _index_profiles: Variant = null
 var _index_key: String = ""
 var _index_pending: Array = []
 var _index_building: Dictionary = {}
 
-func index_ready() -> bool:
-	return _index_ready
+func _skill_profiles() -> Variant:
+	return world.original_skills.catalog.get("source523") if world != null and world.get("original_skills") != null else null
 
-## One Loading step of the card index: true once it is in place (or cannot be
-## made here: no definitions, skill pack or key; the lazy lookups stay).
-func prepare_index_step(budget_usec: int = 12000) -> bool:
-	if _index_ready: return true
-	if world == null or world.get("original_skills") == null: return true
-	var catalog: Object = world.original_skills.catalog
-	var pack: Variant = catalog.get("source523")
-	if pack == null or not pack.get("profiles") is Dictionary or (pack.get("profiles") as Dictionary).is_empty(): return true
+func index_ready() -> bool:
+	return _index_generation == SOURCE.cache_generation() and _index_profiles != null \
+		and is_same(_index_profiles, _skill_profiles()) and _index_profile_revision == _index_profiles.revision
+
+func _use_index(rows: Dictionary) -> void:
+	_index = rows
+	_index_generation = SOURCE.cache_generation()
+	_index_profiles = _skill_profiles()
+	_index_profile_revision = _index_profiles.revision
+
+func _prepared_index_key() -> String:
+	var pack: Variant = _skill_profiles()
+	if pack == null or not pack.get("profiles") is Dictionary or (pack.get("profiles") as Dictionary).is_empty(): return ""
+	# An explicitly supplied compiled skill pack may have different admissions.
+	if not str(pack.get("active_sha256")).is_empty(): return ""
+	var bindings_sha: String = FileAccess.get_sha256(preload("res://scripts/skills/player_skills523.gd").BINDINGS_PATH)
+	return BAKE.key([INDEX_SCHEMA, SOURCE.verified_key(), bindings_sha, BAKE.code_key(INDEX_CODE), BAKE.engine_key()])
+
+func load_prepared_index() -> bool:
+	if index_ready(): return true
+	var cached: Variant = BAKE.read(INDEX_BAKE, _prepared_index_key())
+	if not cached is Dictionary or cached.get("schema") != INDEX_SCHEMA or not cached.get("cards") is Dictionary: return false
+	_use_index(cached.cards)
+	return true
+
+## Only the private startup build calls this. The game keeps the per-card
+## lookups for entries absent from a verified prepared index.
+func build_index_step(budget_usec: int) -> bool:
+	if index_ready(): return true
 	if _index_key.is_empty():
-		var bindings_sha: String = FileAccess.get_sha256(preload("res://scripts/skills/player_skills523.gd").BINDINGS_PATH)
-		_index_key = BAKE.key([INDEX_SCHEMA, SOURCE.verified_key(), bindings_sha, BAKE.code_key(INDEX_CODE), JSON.stringify(Engine.get_version_info())])
+		_index_key = _prepared_index_key()
 		if _index_key.is_empty(): return true
-		var cached: Variant = BAKE.read(INDEX_BAKE, _index_key)
-		if cached is Dictionary and cached.get("schema") == INDEX_SCHEMA and cached.get("cards") is Dictionary:
-			_index = {}
-			for key: Variant in cached.cards:
-				var entry: Variant = cached.cards[key]
-				if entry is Dictionary: _index[int(key)] = entry
-			_index_ready = true
-			return true
-		_index_pending = []
 		for row: Dictionary in SOURCE.related("BuffCard", "BuffCardDeckID", DECK): _index_pending.append(int(row.get("ID", 0)))
 		_index_pending.sort()
-		_index_building = {}
 	var started: int = Time.get_ticks_usec()
 	while not _index_pending.is_empty() and Time.get_ticks_usec() - started < budget_usec:
 		var card_id: int = int(_index_pending.pop_back())
 		if card_id <= 0: continue
-		_index_building[card_id] = {"book": _book_item_for(card_id), "skill": _resolve_skill_key(card_id)}
+		var spell: int = int(card(card_id).get("SpellClassID", 0))
+		_index_building[card_id] = {"book": _book_item_for(card_id), "skill": _resolve_skill_key(card_id), "levels": _learning_levels(spell)}
 	if not _index_pending.is_empty(): return false
-	_index = _index_building
+	if BAKE.write(INDEX_BAKE, _index_key, {"schema": INDEX_SCHEMA, "cards": _index_building}):
+		_use_index(_index_building)
 	_index_building = {}
-	_index_ready = true
-	var stored: Dictionary = {}
-	for card_id: int in _index: stored[str(card_id)] = _index[card_id]
-	BAKE.write(INDEX_BAKE, _index_key, {"schema": INDEX_SCHEMA, "cards": stored})
+	_index_key = ""
 	return true
 
 ## card id -> skill id, for one definitions generation and one skill pack
@@ -334,7 +346,7 @@ var _skill_keys: Dictionary = {}
 var _skill_keys_source: Array = []
 func skill_key(card_id: int) -> String:
 	if world == null or world.get("original_skills") == null: return ""
-	if _index_ready and _index.has(card_id): return str(_index[card_id].get("skill", ""))
+	if _index.has(card_id) and index_ready(): return str(_index[card_id].get("skill", ""))
 	var source: Array = [SOURCE.cache_generation(), world.original_skills.catalog.get("source523")]
 	if _skill_keys_source.size() != 2 or _skill_keys_source[0] != source[0] or not is_same(_skill_keys_source[1], source[1]):
 		_skill_keys = {}
@@ -348,7 +360,7 @@ func skill_key(card_id: int) -> String:
 
 func _resolve_skill_key(card_id: int) -> String:
 	var book: int = _book_item_for(card_id)
-	if book <= 0: book = int(load("res://scripts/shop/source523_cash_packages.gd").skill_book_for(card_id))
+	if book <= 0: book = int(load(CASH_PACKAGES_PATH).skill_book_for(card_id))
 	if book <= 0: return ""
 	var record: Dictionary = D.variant_item(D.definition_id(str(book)).get("native_record", {}), 1)
 	var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
@@ -425,16 +437,24 @@ func _spell_skills_learned(card_id: int, catalog: Object, learned: Dictionary) -
 ## that class at or below `level`. True when the rows cannot tell (no spell,
 ## no rows, the named local and 엘븐 그래비티 books whose host rules decide).
 func may_learn_at(card_id: int, class_id: int, level: int) -> bool:
-	var spell: int = int(card(card_id).get("SpellClassID", 0))
-	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return true
+	var entry: Variant = _index.get(card_id) if index_ready() else null
+	var limits: Variant = entry.levels if entry is Dictionary and entry.has("levels") else _learning_levels(int(card(card_id).get("SpellClassID", 0)))
+	return limits == null or (limits.has(class_id) and int(limits[class_id]) <= level)
+
+func _learning_levels(spell: int) -> Variant:
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return null
 	var rows: Array = SOURCE.related("SpellLearnLimit", "SpellClassID", spell)
-	if rows.is_empty(): return true
+	if rows.is_empty(): return null
+	var limits: Dictionary = {}
 	for row: Dictionary in rows:
 		var row_class: Variant = row.get("ClassID")
 		var row_level: Variant = row.get("CharacterMinLevel")
-		if not (row_class is int or row_class is float) or not (row_level is int or row_level is float): return true
-		if int(row_class) == class_id and row.get("IsTutorialSpell") == false and int(row_level) <= level: return true
-	return false
+		if not (row_class is int or row_class is float) or not (row_level is int or row_level is float): return null
+		if row.get("IsTutorialSpell") != false: continue
+		var job: int = int(row_class)
+		var minimum: int = int(row_level)
+		limits[job] = mini(int(limits.get(job, minimum)), minimum)
+	return limits
 
 ## Adds one copy per entry of `card_ids` to the live deck and learns the new
 ## cards' skills. The caller saves (the live state is in the save) and then
@@ -526,56 +546,31 @@ func _in_deck(card_id: int) -> bool:
 		if int(entry.card_id) == card_id: return true
 	return false
 
-## The book item of one card, as _book_items() gives it, without projecting
-## every card drawer item: only the drawer items an ItemBonus row binds to a
-## BuffCardID bonus of this card are checked (the book's card comes from that
-## bonus), lowest ID first. The whole index cost seconds on the first level up
-## after a load. A full index already built answers directly.
+## The lowest eligible book for one card. The original Bonus ID index is
+## shared with cash packs; only this card's linked item definitions are read.
 var _book_item_memo: Dictionary = {}
 var _book_item_memo_key: int = -1
 func _book_item_for(card_id: int) -> int:
-	if _index_ready and _index.has(card_id): return int(_index[card_id].get("book", 0))
+	if _index.has(card_id) and index_ready(): return int(_index[card_id].get("book", 0))
 	if _item_index_key == SOURCE.cache_generation() and not _item_index.is_empty(): return int(_item_index.get(card_id, 0))
 	if _book_item_memo_key != SOURCE.cache_generation():
 		_book_item_memo = {}
-		_book_candidates = {}
 		_book_item_memo_key = SOURCE.cache_generation()
 	if _book_item_memo.has(card_id): return _book_item_memo[card_id]
-	if _book_candidates.is_empty(): _book_candidates = _book_candidate_items()
-	var ids: Array = _book_candidates.get(card_id, [])
-	var found: int = 0
-	for id: int in ids:
-		if _book_card_of(SOURCE.row("ItemClass", id)) == card_id:
-			found = id
-			break
-	_book_item_memo[card_id] = found
-	return found
-
-## card id -> [drawer item ids] from the raw rows only (BuffCardID bonuses and
-## their ItemBonus links), ascending.
-var _book_candidates: Dictionary = {}
-func _book_candidate_items() -> Dictionary:
-	var result: Dictionary = {}
-	var categories: Dictionary = {}
-	for row: Dictionary in SOURCE.rows("ItemCategory"):
-		if str(row.get("Name","")) == "BuffCardDrawer": categories[int(row.ID)] = true
-	var types: Dictionary = {}
-	for row: Dictionary in SOURCE.rows("BonusType"):
-		if str(row.get("Name","")) == "BuffCardID": types[int(row.ID)] = true
-	if categories.is_empty() or types.is_empty(): return {-1: []}
-	var cards: Dictionary = {}
-	for bonus: Dictionary in SOURCE.rows_matching("Bonus", "BonusTypeID", types):
-		var value: Variant = bonus.get("Value")
-		if value is int or value is float: cards[int(bonus.ID)] = int(value)
-	for link: Dictionary in SOURCE.rows_matching("ItemBonus", "BonusID", cards):
-		var owner: Dictionary = SOURCE.row("ItemClass", int(link.get("ItemClassID", 0)))
-		if owner.is_empty() or not categories.has(int(owner.get("CategoryID", -1))): continue
-		var card_id: int = cards[int(link.BonusID)]
-		if not result.has(card_id): result[card_id] = []
-		if not result[card_id].has(int(owner.ID)): result[card_id].append(int(owner.ID))
-	for card_id: int in result: result[card_id].sort()
-	if result.is_empty(): result[-1] = []
-	return result
+	var ids: Dictionary = {}
+	for bonus_id: int in load(CASH_PACKAGES_PATH).buff_card_bonus_ids(card_id):
+		for link: Dictionary in SOURCE.related("ItemBonus", "BonusID", bonus_id):
+			ids[int(link.get("ItemClassID", 0))] = true
+	var sorted: Array = ids.keys()
+	sorted.sort()
+	for id: int in sorted:
+		var row: Dictionary = SOURCE.row("ItemClass", id)
+		if SOURCE.row("ItemCategory", int(row.get("CategoryID", 0))).get("Name") != "BuffCardDrawer": continue
+		if _book_card_of(row) == card_id:
+			_book_item_memo[card_id] = id
+			return id
+	_book_item_memo[card_id] = 0
+	return 0
 
 ## The card a drawer item teaches as a learnable book (-1 when it is not one).
 func _book_card_of(row: Dictionary) -> int:
@@ -611,7 +606,6 @@ func merge_candidates(grade_id: int) -> Array:
 	var result: Array = []
 	var class_id: int = STACK.current_class(world)
 	if class_id <= 0: return result
-	var books: Dictionary = _book_items()
 	for raw: Dictionary in SOURCE.related("BuffCard", "BuffCardDeckID", DECK):
 		if int(raw.get("GradeID",-1)) != grade_id: continue
 		# TWILIGHT 근사: the extra cards (skill_card_extra523.gd) are synthesis
@@ -620,11 +614,13 @@ func merge_candidates(grade_id: int) -> Array:
 		if not extra and raw.get("IsNoMergeOut") != false: continue
 		if not extra and SOURCE.row("BuffCardSourceView", int(raw.ID)).get("IsMergeOut") != true: continue
 		if int(raw.get("StartDateTimeID",0)) != 0 or int(raw.get("EndDateTimeID",0)) != 0 or not _admitted(raw.get("ServerLimitSetID",0)): continue
-		if not books.has(int(raw.ID)): continue
 		var learnable: bool = false
 		for limit: Dictionary in SOURCE.related("SpellLearnLimit", "SpellClassID", int(raw.get("SpellClassID", 0))):
 			if int(limit.get("ClassID",-1)) == class_id and limit.get("IsTutorialSpell") == false: learnable = true
-		if learnable: result.append({"card_id":int(raw.ID), "name":card_name(int(raw.ID)), "item_class_id":int(books[int(raw.ID)])})
+		if not learnable: continue
+		var card_id: int = int(raw.ID)
+		var item_id: int = _book_item_for(card_id)
+		if item_id > 0: result.append({"card_id":card_id, "name":card_name(card_id), "item_class_id":item_id})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.card_id) < int(b.card_id))
 	return result
 

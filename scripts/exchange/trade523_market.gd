@@ -331,10 +331,10 @@ func _price_listing(item_class_id: int, key: String, info: Dictionary, ref: Dict
 ## each search (a whole-market search projected every mapped item: 4.4 s on the
 ## phone). A pure function of the verified originals, the catalog's mapped
 ## items, this code and the engine. Read from the startup bake (a private build
-## seed ships it); otherwise built a slice per call while Loading is shown and
-## stored. Items with a deadline still check it against the clock per search.
+## seed ships it). A public cache miss uses the requested search. Items with
+## a deadline still check it against the clock per search.
 const INDEX_BAKE: String="trade523_market_index"
-const INDEX_SCHEMA: String="twilight.trade523.market-index.v1"
+const INDEX_SCHEMA: String="twilight.trade523.market-index.v2"
 const INDEX_CODE: Array[String]=[
 	"res://scripts/exchange/trade523_market.gd","res://scripts/loot/patch523_monster_drops.gd",
 	"res://scripts/loot/current523_native_fields.gd","res://scripts/loot/current523_native_item_projection.gd",
@@ -344,55 +344,64 @@ const INDEX_CODE: Array[String]=[
 ]
 const BAKE=preload("res://scripts/resources/current523_bake_cache.gd")
 static var _index: Dictionary={}
-static var _index_ready: bool=false
+static var _index_generation: int=-1
 static var _index_key: String=""
 static var _index_pending: Array=[]
 static var _index_building: Dictionary={}
 static var _index_market: Variant=null
 
 static func index_ready() -> bool:
-	return _index_ready
+	return _index_generation==SOURCE.cache_generation()
 
-## One Loading step: true once the index is in place or cannot be made here.
-static func prepare_index_step(host: Object, budget_usec: int=12000) -> bool:
-	if _index_ready:return true
-	if host==null or not host.has_method("_catalog_item_from_source_id"):return true
+static func _prepared_index_key() -> String:
+	return BAKE.key([INDEX_SCHEMA,SOURCE.verified_key(),BAKE.code_key(INDEX_CODE),BAKE.engine_key()])
+
+## Prepared entries carry the original identity checked by D.matches().
+## A removed or changed local grant falls back to the live item check.
+static func _grant_identity(record: Dictionary) -> Dictionary:
+	var identity: Dictionary={}
+	for key: String in ["name","source","sourceId","sourceUrl","slot","type","grade"]:
+		identity[key]=str(record.get(key,""))
+	return identity
+
+static func load_prepared_index() -> bool:
+	if index_ready():return true
+	var cached: Variant=BAKE.read(INDEX_BAKE,_prepared_index_key())
+	if not cached is Dictionary or cached.get("schema")!=INDEX_SCHEMA or not cached.get("items") is Dictionary:return false
+	_index=cached.items
+	_index_generation=SOURCE.cache_generation()
+	return true
+
+## Only the private startup build calls this. The game reads a prepared index
+## or evaluates the requested search against its live catalog.
+static func build_index_step(host: Object, budget_usec: int) -> bool:
+	if index_ready():return true
 	if _index_key.is_empty():
+		if host==null or not host.has_method("_catalog_item_from_source_id"):return true
+		var key: String=_prepared_index_key()
+		if key.is_empty():return true
 		var market=load("res://scripts/exchange/trade523_market.gd").new()
 		if not market.configure(host).ok:return true
-		var granted: PackedStringArray=[]
-		var ids: Array=market._mapping.keys()
-		ids.sort()
-		for id: int in ids:
-			if not market._local_record(id).is_empty():granted.append(str(id))
-		_index_key=BAKE.key([INDEX_SCHEMA,SOURCE.verified_key(),",".join(granted).sha256_text(),BAKE.code_key(INDEX_CODE),JSON.stringify(Engine.get_version_info())])
-		if _index_key.is_empty():return true
-		var cached: Variant=BAKE.read(INDEX_BAKE,_index_key)
-		if cached is Dictionary and cached.get("schema")==INDEX_SCHEMA and cached.get("items") is Dictionary:
-			_index={}
-			for key: Variant in cached.items:
-				if cached.items[key] is Array and (cached.items[key] as Array).size()==4:_index[int(key)]=cached.items[key]
-			_index_ready=true
-			return true
+		_index_key=key
 		_index_market=market
-		_index_pending=Array(granted).map(func(id: String) -> int: return int(id))
+		_index_pending=market._mapping.keys()
 		_index_building={}
 	var started: int=Time.get_ticks_usec()
 	while not _index_pending.is_empty() and Time.get_ticks_usec()-started<budget_usec:
 		var id: int=int(_index_pending.pop_back())
-		var name: String=_index_market._item_name(id)
-		if name.is_empty():continue
+		if _index_market._local_record(id).is_empty():continue
 		var info: Dictionary=_index_market.item(id)
-		if info.is_empty():continue
-		_index_building[id]=[name,int(info.grade),int(info.max_stack),has_deadline(info.record)]
+		if info.is_empty() or str(info.name).is_empty():continue
+		var grant: Dictionary=_grant_identity(info.record)
+		if not D.matches(info.record,grant):continue
+		_index_building[id]=[info.name,int(info.grade),int(info.max_stack),has_deadline(info.record),grant]
 	if not _index_pending.is_empty():return false
 	_index=_index_building
 	_index_building={}
 	_index_market=null
-	_index_ready=true
-	var stored: Dictionary={}
-	for id: int in _index:stored[str(id)]=_index[id]
-	BAKE.write(INDEX_BAKE,_index_key,{"schema":INDEX_SCHEMA,"items":stored})
+	var stored: bool=BAKE.write(INDEX_BAKE,_index_key,{"schema":INDEX_SCHEMA,"items":_index})
+	_index_key=""
+	if stored:_index_generation=SOURCE.cache_generation()
 	return true
 
 ## Whether D.deadline_problem can depend on the clock for this record.
@@ -418,12 +427,14 @@ func search(category: int, query: String="") -> Array:
 	var started: int=FRAME_HITCH.now()
 	var source_clock_offset: int=_source_clock_offset()
 	var found: Array=[]
+	var indexed: bool=index_ready()
 	for id: int in ids:
 		var info: Dictionary={}
 		var name: String=""
-		if _index_ready:
-			var entry: Variant=_index.get(id)
-			if entry==null:continue
+		var catalog: Dictionary=_local_record(id)
+		if catalog.is_empty():continue
+		var entry: Variant=_index.get(id) if indexed else null
+		if entry is Array and entry.size()==5 and entry[4] is Dictionary and D.matches(catalog,entry[4]):
 			name=str(entry[0])
 			if not needle.is_empty() and not name.replace(" ","").contains(needle):continue
 			if bool(entry[3]):
@@ -431,7 +442,6 @@ func search(category: int, query: String="") -> Array:
 				if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
 			else:info={"name":name,"grade":int(entry[1]),"max_stack":int(entry[2])}
 		else:
-			if _local_record(id).is_empty():continue
 			name=_item_name(id)
 			if name.is_empty() or (not needle.is_empty() and not name.replace(" ","").contains(needle)):continue
 			info=item(id)
