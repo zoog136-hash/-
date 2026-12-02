@@ -18,6 +18,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
+const SHOP = preload("res://scripts/shop/source523_shop_runtime.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const LEATHER := 366
 const POTION := 237
@@ -143,6 +144,23 @@ func rules() -> void:
 	var clean: Dictionary = TRIM.payload(save)
 	check(is_same(clean, save) and is_same(TRIM.entries(save.item_instances), save.item_instances) and is_same(TRIM.consumables(save.consumable_state), save.consumable_state), "an already trimmed payload is returned as is (no copy per save)")
 	check(TRIM.receipt({"schema":1,"item_class_id":"x","source_original_item":{"a":1},"origin":{"kind":"k"}}).has("source_original_item"), "a receipt without an integer ItemClass ID keeps its row copy")
+
+func order_rules() -> void:
+	var state: Dictionary = SHOP.fresh_state()
+	state.next_order = 2
+	state.orders["1"] = {"kind":"merchant","status":"claimed","offer_id":1,"quantity":1,"paid_at":10,"claimed_at":12,
+		"pack_sha256":"a".repeat(64),"goods":[{"unit_id":4,"class_id":366,"amount":1}],
+		"payment":{"unit_id":4,"class_id":26,"amount":50},"received_physical_ids":["8"]}
+	var data: Dictionary = {SHOP.SAVE_KEY:state}
+	var shop = SHOP.new()
+	check(shop.check_load(data).is_empty(), "legacy order receipt linkage is still readable")
+	shop.accept_load(data)
+	var clean: Dictionary = shop.export_state()
+	check(not clean.orders["1"].has("received_physical_ids") and state.orders["1"].received_physical_ids == ["8"],
+		"load omits linkage for the next save without rewriting the input")
+	var expected: Dictionary = state.duplicate(true)
+	expected.orders["1"].erase("received_physical_ids")
+	check(clean == expected and SHOP.validate(clean).is_empty(), "claimed state, duplicate claim gate, payment and grant identity are intact")
 
 func counts(world: Node) -> Dictionary:
 	var result: Dictionary = {}
@@ -308,6 +326,7 @@ func runtime() -> void:
 
 func run() -> void:
 	rules()
+	order_rules()
 	if not SOURCE.not_installed():
 		await runtime()
 	print("SAVE_PROVENANCE_TRIM_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
