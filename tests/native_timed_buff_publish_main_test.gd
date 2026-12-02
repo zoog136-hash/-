@@ -1,6 +1,6 @@
 extends SceneTree
-## Exact, independently staged original timed buff use from the phone UI
-## after a durable commit. With no private archive, leave the live case off.
+## Exact original timed buff uses from the original Main controls, from
+## live feedback through the play-save window. Requires the private archive.
 const QA=preload("res://tests/qa_class_selection.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -61,6 +61,7 @@ func live(archive:String)->void:
 	ck(SRC.identity().get("source_sha256")==SRC.SOURCE_SHA,"private original definitions SHA matches")
 	w.skill_awakening=w.SKILL_AWAKENING.new();w.skill_awakening.configure(w)
 	var h:Node=w.hud
+	w.deferred_save_enabled=true
 	var request:Array=[]
 	for id:int in ITEMS:
 		var record:Dictionary=w.source_item_definition(id).get("native_record",{})
@@ -78,6 +79,8 @@ func live(archive:String)->void:
 		if ITEMS.has(id):names[id]=str(entry.name);uids[id]=uid
 	if not ck(names.size()==ITEMS.size(),"all three exact physical IDs issued"):w.queue_free();return
 	w._update_hud();h.refresh_inventory(w.inventory)
+	await process_frame
+	STACK.clear_proof_cache()
 	for route:String in ["bag","quickslot"]:
 		for id:int in ITEMS:
 			var name:String=names[id]
@@ -97,6 +100,7 @@ func live(archive:String)->void:
 				w.quickslots[h.quickslot_index(0)]={"kind":"item","id":name};w._update_hud()
 				control=h.original_quickslot_control(0)
 				if not ck(is_instance_valid(control),"actual original quickslot #"+str(id)):w.queue_free();return
+				await process_frame
 			var old_hash:String=FileAccess.get_sha256(w.save_path())
 			var left:int=int(w.inventory[name]);var speed:int=w.hud_publish_counts.speed_refreshes
 			var stock:Dictionary=w.item_instances.duplicate(true)
@@ -105,7 +109,15 @@ func live(archive:String)->void:
 			var look:Dictionary=w.equipped_catalog.duplicate(true)
 			var ui_cards:Dictionary=h.card_collection_state.duplicate(true)
 			var journals: Dictionary=w.consumable_service.export_state()
+			var proofs:int=STACK.ownership_proofs
+			var snapshots:int=w.hud_publish_counts.stat_snapshots
+			var untouched: Dictionary=h._buff_views.duplicate()
 			tap(control)
+			ck(STACK.ownership_proofs-proofs==int(trips==0),"only the first debit proves the whole unchanged ownership state")
+			ck(w.hud_publish_counts.stat_snapshots==snapshots, "retained original speed buff skips the full HUD snapshot")
+			for key: Variant in untouched:
+				if h._buff_views.has(key) and h._buff_views[key].identity.get("source_item_class_id")!=id:
+					ck(is_same(h._buff_views[key].button,untouched[key].button),"an unrelated buff keeps its view")
 			var committed_journals: Dictionary=w.consumable_service.export_state()
 			var prior_uses: Dictionary=journals.get(STACK.USES,{})
 			var committed_uses: Dictionary=committed_journals.get(STACK.USES,{})
@@ -117,7 +129,9 @@ func live(archive:String)->void:
 			var buff:Dictionary={}
 			for effect:Dictionary in w.active_item_buffs.values():
 				if effect.get("source_item_class_id")==id:buff=effect;break
-			ck(w.inventory[name]==left-1 and STACK.proof(w,uids[id]).get("remaining")==left-1 and FileAccess.get_sha256(w.save_path())!=old_hash,"physical debit and durable commit in the same gesture")
+			ck(w.inventory[name]==left-1 and STACK.proof(w,uids[id]).get("remaining")==left-1 and FileAccess.get_sha256(w.save_path())==old_hash and w.deferred_save.pending(),"one live debit with the existing deferred checkpoint")
+			ck(is_equal_approx(float(h.character_state.attack_speed_bonus),w._effective_attack_speed_bonus_percent())
+				and is_equal_approx(float(h.character_state.skill_cooldown_reduction),(1.0-w._skill_cooldown_factor())*100.0),"only the projected speed fields follow the live stat readers")
 			ck(buff.get("source_buff_class",{}).get("ID")==ITEMS[id][0] and buff.get("duration")==ITEMS[id][1] and w.item_use_cooldowns.has(name),"exact original effect, duration and cooldown")
 			ck(w.hud_publish_counts.speed_refreshes-speed==1 and is_equal_approx(w.player.equipment_move_speed_multiplier,w._effective_move_speed_multiplier()),"one synchronous live speed update")
 			ck(w.card_draw_fusion.export_state()==cards and w.option_awakening.export_state()==awake and w.equipped_catalog==look and h.card_collection_state==ui_cards,"card, awakening, transformation and displayed card state unchanged")
@@ -126,23 +140,51 @@ func live(archive:String)->void:
 			for other:int in ITEMS:
 				if other!=id:ck(w.item_instances[uids[other]]==stock[uids[other]],"unrelated physical receipt/card ownership unchanged")
 			if route=="quickslot":
-				var hash_after:String=FileAccess.get_sha256(w.save_path())
+				ck(h.quickslot_captions[0].text==str(left-1),"the selected original quickslot receives the updated quantity")
 				tap(control)
-				ck(w.inventory[name]==left-1 and FileAccess.get_sha256(w.save_path())==hash_after,"real second touch while cooling does not debit or write")
+				ck(w.inventory[name]==left-1 and FileAccess.get_sha256(w.save_path())==old_hash,"real second touch while cooling does not debit or write")
+			flush_play_save(w)
+			ck(FileAccess.get_sha256(w.save_path())!=old_hash,"the unchanged real checkpoint durably saves the debit")
 			trips+=1
-	var hash_before:String=FileAccess.get_sha256(w.save_path())
-	var stock_before:Dictionary=w.item_instances.duplicate(true)
-	var buffs_before:Dictionary=w.active_item_buffs.duplicate(true)
-	var rng:int=w.rng.state
-	w.item_use_cooldowns.clear()
-	w.equipment_collections.test_save_writer=deny
-	w._on_inventory_item_activated(str(names[380])+"@@@"+str(uids[380]))
-	ck(not rejected.is_empty() and w.item_instances==stock_before and w.active_item_buffs==buffs_before and w.rng.state==rng and FileAccess.get_sha256(w.save_path())==hash_before,"refused real writer leaves both debit and effect unpublished")
-	w.equipment_collections.test_save_writer=Callable()
+	await validate_refusals(w, str(names[887]), str(uids[887]))
 	w._load_game(true)
-	ck(w.inventory[names[380]]==2 and w.inventory[names[335]]==2 and w.inventory[names[887]]==2,"real reload preserves all six successful debits and none from rejected writes")
+	ck(w.inventory[names[380]]==2 and w.inventory[names[335]]==2 and w.inventory[names[887]]==2,"real reload preserves the six committed debits")
 	await auto_refresh(w,str(names[380]),str(uids[380]))
 	w.queue_free();await process_frame
+
+func flush_play_save(w: Node) -> void:
+	w._tick_automatic_save(w.DEFERRED_SAVE_SECONDS + 1.0)
+	if w.general_save_pending: w._commit_general_save()
+	w._finish_background_save(true)
+
+func validate_refusals(w: Node, name: String, uid: String) -> void:
+	var h: Node = w.hud
+	var control: Control = h.original_quickslot_control(0)
+	var hash_before: String = FileAccess.get_sha256(w.save_path())
+	var stock: Dictionary = w.item_instances.duplicate(true)
+	var effects: Dictionary = w.active_item_buffs.duplicate(true)
+	var uses: Dictionary = w.consumable_service.source_native_stack_uses
+	w.item_use_cooldowns.clear()
+	# This intentionally bypasses a revision counter. The preceding checked
+	# debit cannot cover a newly inconsistent unrelated owner.
+	uses["broken_fixture"]= {"remaining_quantity": 1}
+	var proofs: int = STACK.ownership_proofs
+	tap(control)
+	ck(STACK.ownership_proofs == proofs+1 and w.item_instances==stock and w.active_item_buffs==effects
+		and not w.deferred_save.pending(),"a changed in-place journal forces full validation and refuses the live debit")
+	uses.erase("broken_fixture")
+	w.ui_preferences.item_locks[name+"@@@"+uid]=true
+	tap(control)
+	ck(w.item_instances==stock and w.active_item_buffs==effects,"locked physical bottle keeps quantity and effect")
+	w.ui_preferences.item_locks.erase(name+"@@@"+uid)
+	await process_frame
+	var rng: int=w.rng.state
+	w.equipment_collections.test_save_writer=deny
+	tap(control)
+	flush_play_save(w)
+	ck(not rejected.is_empty() and w.inventory[name]==1 and w.rng.state==rng
+		and FileAccess.get_sha256(w.save_path())==hash_before,"deferred write failure keeps the last durable save and does not repeat the live debit")
+	w.equipment_collections.test_save_writer=Callable()
 
 func pull(control: Control, direction: float) -> void:
 	var point: Vector2=control.get_global_transform_with_canvas()*(control.size*.5)
@@ -191,7 +233,8 @@ func auto_refresh(w: Node, item: String, uid: String) -> void:
 	w._run_auto_item_quickslots(1.0)
 	ck(STACK.proof(w,uid).get("remaining")==2,"the original shared cooldown remains in force")
 	w._tick_item_buffs(0.2)
-	ck(w._run_auto_item_quickslots(1.0) and STACK.proof(w,uid).get("remaining")==1,"expiry plus cooldown permits one durable source refresh")
+	ck(w._run_auto_item_quickslots(1.0) and STACK.proof(w,uid).get("remaining")==1,"expiry plus cooldown permits one original source refresh")
+	flush_play_save(w)
 	w._load_game(true)
 	ck(w.quickslots[slot].get("auto",false) and STACK.proof(w,uid).get("remaining")==1,"actual save/reload preserves AUTO and the exact debit")
 	await pull(h.original_quickslot_control(0),-1.0)

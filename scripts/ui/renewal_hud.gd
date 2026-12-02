@@ -92,8 +92,9 @@ const RenewalWindowScript = preload("res://scripts/ui/renewal_window.gd")
 const Inventory = preload("res://scripts/ui/renewal_inventory.gd")
 const CharacterUI = preload("res://scripts/ui/renewal_character.gd")
 const Source523SkillImages = preload("res://scripts/ui/source523_skill_buff_images.gd")
-var _source523_buff_signature: Dictionary = {}
-var _source523_buff_views: Dictionary = {}
+var _buff_view_context: Array = []
+var _buff_views: Dictionary = {}
+var _empty_buff_label: Label
 const ClassSelectUI = preload("res://scripts/ui/renewal_class_select.gd")
 var dungeon_progress_refresh_pending: bool = false
 const CraftUI = preload("res://scripts/ui/renewal_crafting.gd")
@@ -133,7 +134,6 @@ var quickslot_icons: Array[TextureRect] = []
 var quickslot_captions: Array[Label] = []
 var quickslot_auto_badges: Array[Label] = []
 var refresh_clock: float = 0
-var active_buffs_view: Dictionary = {}
 var log_history: Array[String] = []
 var map_records: Array = []
 var catalog_grade_filter: String = "전체"
@@ -809,84 +809,100 @@ func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,
 	# Main supplies its inventory here even on a fresh game without a save file.
 	lineage_inventory_ui.set_inventory(inventory)
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
-	var presentation: Dictionary={}
+	_publish_active_buffs(buffs)
+
+func publish_buff_quickslot_debit(entries: Array, inventory: Dictionary, self_enabled: bool, item_name: String) -> void:
+	if quickslot_entries == entries:
+		_counted_quickslot_name = item_name
+		_render_quickslots(inventory, {})
+		_counted_quickslot_name = ""
+	else:
+		super.set_quickslot_state(entries, inventory, {}, self_enabled)
+	if v20_quick_item_buttons.has(item_name):
+		v20_quick_item_buttons[item_name].text = str(int(inventory.get(item_name, 0)))
+	lineage_inventory_ui._refresh_weight()
+	_refresh_open_production()
+
+func publish_speed_buff_state(buffs: Dictionary, updates: Dictionary) -> void:
+	if is_instance_valid(lineage_side_ui):
+		lineage_side_ui.character_state.merge(updates, true)
+		if is_instance_valid(lineage_side_ui.character_panel) and lineage_side_ui.character_panel.is_visible_in_tree():
+			lineage_side_ui.set_character_state(character_state)
+	if character_panel != null and character_panel.is_visible_in_tree(): _refresh_character_panel()
+	if is_instance_valid(status_view) and status_view.is_visible_in_tree():
+		status_view.refresh(character_state, updates.keys())
+	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.refresh_character_stats()
+	_publish_active_buffs(buffs)
+
+func _publish_active_buffs(buffs: Dictionary) -> void:
+	var images: Script = preload("res://scripts/ui/source523_image_assets.gd")
 	var source_images_selected: bool = Source523SkillImages.selected()
-	if source_images_selected:
-		var image_pack: RefCounted = preload("res://scripts/ui/source523_image_assets.gd").active()
-		presentation["__source523_pack"] = image_pack.get_instance_id() if image_pack != null else -1
-	for key: Variant in buffs:
-		var effect: Variant=buffs[key]
-		presentation[key]=int(ceil(float(effect.get("remaining",0)))) if effect is Dictionary else 0
-		if source_images_selected and effect is Dictionary:
-			var native_buff: Variant = effect.get("source_buff_class")
-			presentation[key] = [presentation[key],effect.get("skill_id",""),effect.get("source_snapshot",""),native_buff.get("ID",-1) if native_buff is Dictionary else -1]
-	if active_buffs_view == presentation:
-		return
-	active_buffs_view = presentation
-	var visible_keys: Array=buffs.keys().slice(0,8)
-	var source_signature: Dictionary={}
-	if source_images_selected:
-		var identities: Dictionary={}
-		for key: Variant in buffs:
-			var effect: Variant=buffs[key]
-			if effect is Dictionary:
-				var identity: Dictionary=effect.duplicate(true)
-				identity.erase("remaining")
-				identities[key]=identity
-		var images=preload("res://scripts/ui/source523_image_assets.gd")
-		source_signature={"pack":presentation.get("__source523_pack",-1),"ui_revision":images.original_ui_revision(),"keys":visible_keys,"effects":identities}
-		if source_signature==_source523_buff_signature:
-			var reusable: bool=true
-			for key: Variant in visible_keys:
-				var row: Dictionary=_source523_buff_views.get(key,{})
-				if not is_instance_valid(row.get("button")) or not is_instance_valid(row.get("remaining")):
-					reusable=false
-					break
-			if reusable:
-				for key: Variant in visible_keys:
-					var effect: Variant=buffs[key]
-					var time: int=int(ceil(float(effect.get("remaining",0)))) if effect is Dictionary else 0
-					var row: Dictionary=_source523_buff_views[key]
-					(row.remaining as Label).text="%ds" % time
-					(row.button as Button).tooltip_text=str(key)+" · %d초" % time+str(row.get("missing_hint",""))
-				return
-	_source523_buff_views.clear()
-	_source523_buff_signature=source_signature
-	_clear_children(buff_row)
-	if buffs.is_empty():
-		buff_row.add_child(UI.label("활성 효과 없음",11,UI.MUTED))
-	for key: Variant in visible_keys:
-		var effect: Variant = buffs[key]
-		var time: int = int(ceil(float(effect.get("remaining",0)))) if effect is Dictionary else 0
-		var b := UI.button("",open_buff_info,Vector2(36,42))
-		var icon := TextureRect.new()
-		var source_image: Dictionary = _source523_buff_image(effect if effect is Dictionary else {})
-		if source_image.handled:
-			source_image=Source523SkillImages.apply(icon,source_image,"active_buff_row")
-			b.set_meta("source523_buff_image",Source523SkillImages.evidence(source_image))
-		else:
-			icon.texture=null
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.position = Vector2(5,2)
-		icon.size = Vector2(26,25)
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(icon)
-		var remaining := UI.label("%ds" % time,10,UI.GOLD)
-		remaining.position = Vector2(0,27)
-		remaining.size = Vector2(36,15)
-		remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.add_child(remaining)
-		b.add_theme_font_size_override("font_size",10)
-		b.tooltip_text = str(key)+" · %d초" % time
-		var missing_hint: String=""
-		if source_image.handled and icon.texture == null and not source_image.get("scene_result",{}).get("ok",false):
-			missing_hint=" · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
-			b.tooltip_text += missing_hint
-		buff_row.add_child(b)
-		if source_images_selected: _source523_buff_views[key]={"button":b,"remaining":remaining,"missing_hint":missing_hint}
-	if source_images_selected:
-		_source523_buff_signature["ui_revision"]=preload("res://scripts/ui/source523_image_assets.gd").original_ui_revision()
+	var image_pack: RefCounted = images.active() if source_images_selected else null
+	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected]
+	if context != _buff_view_context:
+		_clear_children(buff_row)
+		_buff_views.clear()
+		_empty_buff_label = null
+		_buff_view_context = context
+	var keys: Array = buffs.keys().slice(0, 8)
+	for key: Variant in _buff_views.keys():
+		if keys.has(key): continue
+		var button: Button = _buff_views[key].button
+		buff_row.remove_child(button)
+		button.queue_free()
+		_buff_views.erase(key)
+	if keys.is_empty():
+		if not is_instance_valid(_empty_buff_label):
+			_empty_buff_label = UI.label("활성 효과 없음", 11, UI.MUTED)
+			buff_row.add_child(_empty_buff_label)
+	elif is_instance_valid(_empty_buff_label):
+		buff_row.remove_child(_empty_buff_label)
+		_empty_buff_label.queue_free()
+		_empty_buff_label = null
+	for index: int in keys.size():
+		var key: Variant = keys[index]
+		var effect: Dictionary = buffs[key] if buffs[key] is Dictionary else {}
+		var time: int = int(ceil(float(effect.get("remaining", 0))))
+		var identity: Dictionary = effect.duplicate()
+		identity.erase("remaining")
+		var row: Dictionary = _buff_views.get(key, {})
+		if row.is_empty() or row.identity != identity:
+			if not row.is_empty():
+				buff_row.remove_child(row.button)
+				row.button.queue_free()
+			row = _add_active_buff_view(identity)
+			_buff_views[key] = row
+		if row.button.get_index() != index: buff_row.move_child(row.button, index)
+		if row.get("time", -1) != time:
+			row.time = time
+			row.remaining.text = "%ds" % time
+			row.button.tooltip_text = str(key) + " · %d초" % time + row.missing_hint
+	_buff_view_context[1] = images.original_ui_revision()
+
+func _add_active_buff_view(identity: Dictionary) -> Dictionary:
+	var button := UI.button("", open_buff_info, Vector2(36, 42))
+	var icon := TextureRect.new()
+	var source_image: Dictionary = _source523_buff_image(identity)
+	if source_image.handled:
+		source_image = Source523SkillImages.apply(icon, source_image, "active_buff_row")
+		button.set_meta("source523_buff_image", Source523SkillImages.evidence(source_image))
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.position = Vector2(5, 2)
+	icon.size = Vector2(26, 25)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(icon)
+	var remaining := UI.label("", 10, UI.GOLD)
+	remaining.position = Vector2(0, 27)
+	remaining.size = Vector2(36, 15)
+	remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_child(remaining)
+	button.add_theme_font_size_override("font_size", 10)
+	var missing_hint: String = ""
+	if source_image.handled and icon.texture == null and not source_image.get("scene_result", {}).get("ok", false):
+		missing_hint = " · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
+	buff_row.add_child(button)
+	return {"button":button, "remaining":remaining, "identity":identity.duplicate(true), "missing_hint":missing_hint}
 
 ## A tap on the active effect row: the original 523 버프 정보 window
 ## (source_main_buff_info_window); the character window without it.
@@ -912,17 +928,19 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		lineage_inventory_ui.native_inventory_asset_revision if is_instance_valid(lineage_inventory_ui) else -1,
 		preload("res://scripts/ui/source523_image_assets.gd").original_ui_revision()]
 	if not _counted_quickslot_name.is_empty() and context==_quickslot_render_context:
-		var affected: bool = false
+		var affected: Array[int] = []
 		for index: int in quickslot_captions.size():
 			var absolute: int = quickslot_index(index)
 			if absolute>=quickslot_entries.size() or not quickslot_entries[absolute] is Dictionary: continue
 			var entry: Dictionary = quickslot_entries[absolute]
 			if entry.get("kind")!="item" or entry.get("id")!=_counted_quickslot_name: continue
 			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") else int(inventory.get(_counted_quickslot_name,0))
+			if quickslot_captions[index].text == str(count): continue
 			quickslot_captions[index].text=str(count)
 			quickslot_icons[index].modulate=Color.WHITE if count>0 else Color(.4,.4,.4)
-			affected=true
-		if affected and is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_quickslots()
+			affected.append(index)
+		if not affected.is_empty() and is_instance_valid(original_main_ui_controller):
+			original_main_ui_controller.refresh_quickslots(affected)
 		return
 	_quickslot_render_context = context
 	for index: int in range(quickslot_icons.size()):
@@ -1673,6 +1691,9 @@ func publish_committed_ticket_hud(publish: Callable) -> void:
 ## A craft (or any bag change) refreshes the open original 제작 window.
 func refresh_inventory(items: Dictionary) -> void:
 	super.refresh_inventory(items)
+	_refresh_open_production()
+
+func _refresh_open_production() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("production_window_is_open") and original_main_ui_controller.production_window_is_open():
 		original_main_ui_status["production_window"] = original_main_ui_controller.refresh_production_window()
 
