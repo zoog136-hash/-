@@ -11,6 +11,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const ITEM_LABEL = preload("res://scripts/ui/source523_item_identity.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const ADVANCED_POWDER_ID: int = 117544
@@ -325,10 +326,8 @@ static func native_record(world, item_id: int) -> Dictionary:
 	if not DROPS.matches(world._catalog_item_from_source_id(str(record.get("sourceId", ""))), record): return {}
 	return record
 
-## The cash box and the native box can award the very same ItemClass. Use
-## the native quantity owner when both routes use the same permanent skill
-## draw. Distinct ItemClass IDs remain distinct even if names or pools match.
-static func shared_skill_pack(world: Node, item_id: int) -> Dictionary:
+## Use one owner for the same ItemClass after comparing both draw rules.
+static func shared_draw_pack(world: Node, item_id: int) -> Dictionary:
 	var shop: Variant = world.get("source_shop")
 	if shop == null: return {}
 	var tickets: RefCounted = shop.inventory_tickets
@@ -337,29 +336,84 @@ static func shared_skill_pack(world: Node, item_id: int) -> Dictionary:
 	if native.is_empty() or native.get("source_delete_time",true) or native.get("cannot_extend_expiry",false) or native.has("original_mileage"): return {}
 	var market: int = int(native.market_id)
 	var purchase: Dictionary = SOURCE.row("MarketPurchase_Korean",market)
-	# The original default window spans 2016 through 2099.
-	if purchase.get("EffectiveFromId") != 1 or purchase.get("EffectiveToId") != 3 \
+	# Some packs repeat the same default dates under different row IDs.
+	if not _same_market_date(int(purchase.get("EffectiveFromId",0)),1) \
+			or not _same_market_date(int(purchase.get("EffectiveToId",0)),3) \
+			or (purchase.get("OnSale") != true and tickets.document.get("redeem_owned_when_market_not_on_sale") != true) \
 			or not SOURCE.related("MarketPurchaseServerLimitGroup","MarketPurchaseID",market).is_empty(): return {}
 	var cash: Dictionary = definition(item_id)
 	if cash.get("kind") != "gotcha" or cash.get("market_purchase_id") != market or cash.draws.size() != native.grants.size(): return {}
+	var shared_deck: int = 0
 	for index: int in cash.draws.size():
 		var draw: Dictionary = cash.draws[index]
 		var grant: Dictionary = native.grants[index]
-		if draw.gotcha_class_id != grant.pool_id or draw.count != grant.count: return {}
+		if draw.gotcha_class_id != grant.pool_id or draw.count != grant.count or draw.total != 1000000: return {}
 		var original: Array = SKILL_EXTRA.ticket_entries(int(grant.pool_id),tickets.pool_entries(int(grant.pool_id)))
 		if original.size() != draw.entries.size(): return {}
 		for outcome_index: int in original.size():
 			var outcome: Dictionary = draw.entries[outcome_index]
-			var card_id: int = int(outcome.get("spell_card_id",0))
+			var card_id: int = int(outcome.get("spell_card_id",outcome.get("card_id",0)))
 			var candidate: Dictionary = original[outcome_index]
 			if card_id <= 0 or card_id != int(candidate.card_id) or int(outcome.probability) != int(candidate.weight): return {}
+			var card: Dictionary = SOURCE.row("BuffCard",card_id)
+			var deck: int = int(card.get("BuffCardDeckID",0))
+			if deck != SPELL_DECK:
+				var category: String = CARD_CATEGORIES.get(deck,"")
+				if category.is_empty() or card.get("GradeID") != candidate.get("grade_id") or card.get("ServerLimitSetID") != 0 \
+						or card.get("StartDateTimeID") != 0 or card.get("EndDateTimeID") != 0: return {}
+				var identities: Dictionary = world.card_draw_fusion.known_ids.get(category,{})
+				if identities.has("source:m523:%d:%d" % [deck,card_id]) == identities.has("source:m508:%d:%d" % [deck,card_id]): return {}
+			if shared_deck != 0 and shared_deck != deck: return {}
+			shared_deck = deck
 	var record: Dictionary = native_record(world,item_id)
 	return record if NATIVE_STACK.draw_ticket_profile(record).get("kind") == "draw_ticket" else {}
 
+static func _same_market_date(id: int, default_id: int) -> bool:
+	if id == default_id: return true
+	if id <= 0: return false
+	var endpoint: Dictionary = SOURCE.row("DateTimes_Korean",id)
+	if endpoint.is_empty(): return false
+	var expected: Dictionary = SOURCE.row("DateTimes_Korean",default_id)
+	for field: String in ["Year","Month","Day","Hour","Minute"]:
+		if endpoint.get(field) != expected.get(field): return false
+	return true
+
+## A guaranteed box can share stock when both routes give exactly the same
+## original rows and every output already has the same physical owner.
+static func shared_inventory_package(world: Node, item_id: int) -> Dictionary:
+	var cash: Dictionary = definition(item_id)
+	if cash.get("kind") == "gotcha": return shared_draw_pack(world,item_id)
+	if cash.get("kind") != "bag": return {}
+	var record: Dictionary = native_record(world,item_id)
+	if record.is_empty() or not NATIVE_FIELDS.field(record,"source_is_stackable",false) \
+			or NATIVE_FIELDS.has_field(record,"source_delete_time_raw") or record.get("source_delete_time_unresolved",false) \
+			or record.has("source_start_time_raw") or record.has("source_end_time_raw"): return {}
+	if not NATIVE_FIELDS.field(record,"source_class_ids",[]).is_empty() or NATIVE_FIELDS.field(record,"source_level_limit_min",0) != 0 \
+			or NATIVE_FIELDS.field(record,"source_level_limit_max",0) != 0: return {}
+	var spec: Dictionary = NATIVE_STACK.profile(record).get("spec",{})
+	var requirements: Dictionary = spec.get("item_requirements",{})
+	if spec.get("kind") != "guaranteed_bag" or spec.get("activation_status") != "unrestricted" \
+			or spec.get("lucky_bag_class_id") != cash.lucky_bag_class_id or spec.rewards.size() != cash.entries.size() \
+			or requirements.get("targetting_type_id") != 1 or requirements.get("service_region_code") != "" \
+			or requirements.get("can_use_when_invisible") != true or spec.get("consume_delay_ms",0) != 0 \
+			or not spec.get("approx_possession_limits",[]).is_empty(): return {}
+	for index: int in cash.entries.size():
+		var entry: Dictionary = cash.entries[index]
+		var reward: Dictionary = spec.rewards[index]
+		var classes: Array = [] if entry.limit_class == ALL_CLASSES else [entry.limit_class]
+		if not entry.given or entry.entity_id != reward.source_entity_id or entry.item_class_id != reward.item_class_id \
+				or entry.amount != reward.amount or reward.get("entity_type_id") != 1 or reward.get("class_ids") != classes \
+				or entry.bless != 1 or entry.enchant != 0 or reward.bless_raw != 1 or reward.enchant != 0: return {}
+		var id: int = int(entry.item_class_id)
+		if id == ADVANCED_POWDER_ID or id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS:
+			if native_record(world,id).is_empty(): return {}
+		elif shared_draw_pack(world,id).is_empty(): return {}
+	return record
+
 ## Old cash packages used a name-keyed balance before the native owner
-## existed. Rebind only balances with an exact registered cash ID and proven
-## equivalent draw. Validate as one inventory change before publishing it.
-static func reconcile_skill_pack_stock(world: Node) -> void:
+## existed. Rebind exact registered cash IDs with equivalent rules. Validate
+## as one inventory change before publishing it.
+static func reconcile_package_stock(world: Node) -> void:
 	if SOURCE.identity().is_empty() or NATIVE_STACK.busy or world.source_item_save_blocked or world.quest_service.save_blocked: return
 	var separate: Dictionary = {}
 	for entry: Variant in world.item_instances.values():
@@ -371,11 +425,12 @@ static func reconcile_skill_pack_stock(world: Node) -> void:
 	var instances: Dictionary = world.item_instances
 	var renamed: Dictionary = {}
 	for key: String in world.inventory:
-		if separate.has(key) or not integer(bag[key]) or int(bag[key]) < 1: continue
+		if separate.has(key) or world.enhancement_levels.has(key) or not integer(bag[key]) or int(bag[key]) < 1: continue
 		var saved: Dictionary = world._find_catalog_item_record(key)
 		var id: int = int(saved.get("source_item_class_id",0))
 		if saved.get("source") != TAG or saved.get("sourceId") != "cash523:%d" % id or saved.get("name") != key: continue
-		var native: Dictionary = shared_skill_pack(world,id)
+		if saved.has("expires_at") or saved.has("source_expires_at"): continue
+		var native: Dictionary = shared_inventory_package(world,id)
 		if native.is_empty() or world._item_locked(native.name): continue
 		var amount: int = int(bag[key])
 		var before: Variant = bag.get(native.name,0)
@@ -767,7 +822,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 		elif int(entry.get("card_id",0)) > 0:
 			target = _card_target(world,int(entry.card_id))
 		else:
-			var shared: Dictionary = shared_skill_pack(world,item_id) if entry.get("bless",1) == 1 and entry.get("enchant",0) == 0 else {}
+			var shared: Dictionary = shared_inventory_package(world,item_id) if entry.get("bless",1) == 1 and entry.get("enchant",0) == 0 else {}
 			target = {"kind":"native","name":shared.name,"record":shared} if not shared.is_empty() else resolve(world,item_id)
 		if target.is_empty():
 			failure = "원본 카드 정의 연결 실패"

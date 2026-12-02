@@ -820,7 +820,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 		# The payment and the goods land in one save: the order is recorded
 		# already received (the same record a 보관함 claim writes).
 		var physical: Array = next.orders[order_id].goods.filter(func(token: Dictionary) -> bool: return int(token.unit_id) != DRAW_UNIT)
-		var granted: Dictionary = _grant(physical, inventory, gold, instances, next_instance) if not physical.is_empty() else {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_instance}
+		var granted: Dictionary = _grant(physical, inventory, gold, instances, next_instance, kind == "market") if not physical.is_empty() else {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_instance}
 		if granted.ok and not plan.is_empty():
 			drawn = inventory_tickets.market_draw(plan, granted.inventory, granted.instances)
 			if not drawn.ok:
@@ -1206,7 +1206,7 @@ func native_debit(name: String, amount: int, only: String = "") -> Dictionary:
 	if not staged.get("ok", false): return fail(str(staged.get("reason", staged.get("error", "원본 재화 차감 확인 필요"))))
 	return staged
 
-func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionary, next_id: int) -> Dictionary:
+func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionary, next_id: int, market_order: bool = false) -> Dictionary:
 	for token: Dictionary in goods:
 		if not integer(token.get("amount")) or int(token.amount) < 1: return fail("지급 수량 오류")
 		var binding: Dictionary = {}
@@ -1219,7 +1219,11 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 		var received_id: int = int(binding.get("record",{}).get("source_item_class_id", 0))
 		var old_material_order: bool = binding.get("native_supply",false) and ((received_id == 117544 and not legacy_powder_key.is_empty()) or legacy_material_keys.has(received_id))
 		var period_order: bool = binding.get("native_supply",false) and PERIOD.TARGETS.has(received_id)
-		if token.get("native_supply",false) or old_material_order or period_order:
+		var shared_box: bool = market_order and int(token.unit_id) == 4 and received_id == int(token.class_id) \
+			and binding.get("record",{}).get("source") == CashPackages.TAG \
+			and token.get("bless_raw",1) == 1 and token.get("enchant",0) == 0 \
+			and not CashPackages.shared_inventory_package(world,received_id).is_empty()
+		if token.get("native_supply",false) or old_material_order or period_order or shared_box:
 			var item_id: int = received_id if old_material_order or (period_order and int(token.unit_id)!=4) else int(token.class_id)
 			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id})
 			if not issued.get("ok",false):return fail(str(issued.get("error","원본 지급 실패")))
@@ -1265,7 +1269,7 @@ func claim(order_id: String) -> Dictionary:
 	if order.has("source_npc_input_identity") and not Exact.same(order.source_npc_input_identity,npc_definitions.input_identity):
 		_busy=false
 		return fail("구매 당시 NPC 입력 정체가 다릅니다 · 주문과 지불 이력 보존")
-	var granted: Dictionary = _grant(order.goods, world.inventory.duplicate(true), int(world.gold), world.item_instances.duplicate(true), int(world.next_item_instance_id))
+	var granted: Dictionary = _grant(order.goods, world.inventory.duplicate(true), int(world.gold), world.item_instances.duplicate(true), int(world.next_item_instance_id), order.kind == "market")
 	if not granted.ok: _busy = false; return granted
 	var next: Dictionary = export_state()
 	next.orders[order_id].status = "claimed"
