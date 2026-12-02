@@ -25,6 +25,9 @@ class FakeBag extends Control:
 	var sorted_references: Array[String]=[]
 	var inventory_grid_dirty: bool=false
 	var inventory_list_rebuilds: int=0
+	var native_quantity_revision: int=0
+	var native_quantity_reference: String=""
+	var entry_reads: int=0
 	var category_filter: String="전체"
 	var inventory: Dictionary={}
 	var capacity_label: Label
@@ -37,7 +40,10 @@ class FakeBag extends Control:
 	func _set_category(value: String) -> void:category_filter=value
 	func _format_number(value: int) -> String:return str(value)
 	func prepare_source_inventory_model() -> void:pass
-	func _inventory_entries() -> Array[Dictionary]:return offered.duplicate(true)
+	func _inventory_entries() -> Array[Dictionary]:
+		entry_reads+=1
+		return offered.duplicate(true)
+	func _bag_display_amount(reference: String) -> int:return int(inventory.get(reference,0))
 	func _select_item(reference: String) -> void:selected_item=reference
 	func _activate_selected() -> void:pass
 	func _is_item_equipped(reference: String) -> bool:return character_state.equipped_items.values().has(reference)
@@ -68,7 +74,7 @@ func _run() -> void:
 	_cold_open_ranges()
 	var root_path: String=OS.get_environment("TWILIGHT_SOURCE_UI_PACK")
 	samples["real_pack"]=not root_path.is_empty()
-	if not root_path.is_empty():_real(root_path)
+	if not root_path.is_empty():await _real(root_path)
 	print("SOURCE_INVENTORY_VIRTUAL_ROWS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -156,6 +162,12 @@ func _real(root_path: String) -> void:
 	var open_ms: float=float(Time.get_ticks_usec()-started)/1000.0
 	check(opened_view.get("handled",false),"the original bag opens (%s)" % str(opened_view.get("code","")))
 	if not opened_view.get("handled",false):return
+	# Cold opening budgets source rows across process frames. Check the
+	# actual opened window after that asynchronous budget has settled.
+	for frame: int in 16:
+		if view._opening_line_tree==null:break
+		await process_frame
+	check(view._opening_line_tree==null and view.is_open(),"staged source rows finish while the bag is open")
 	var built: int=view._line_scenes.size()
 	var lines: int=view._lines.size()
 	check(lines==99 and built>0 and built<=12,"only rows near the view are built (%d of %d)" % [built,lines])
@@ -204,6 +216,24 @@ func _real(root_path: String) -> void:
 	check(patched.get("rows_only",false) and int(patched.slots_patched)==1,"a count change patches one slot (%s)" % str(patched.get("slots_patched",patched.get("code",""))))
 	check(view._scene==scene_before and view._hits[target].native_slot_scene==target_slot and view._scroll_content.position.y==scroll_before,"scene, slot and scroll kept")
 	check(int(view.stats.stages)==stages and int(view.stats.line_builds)==builds,"no stage and no row built")
+	for entry: Dictionary in f.bag.offered:
+		if entry.reference==target:
+			entry.amount=int(entry.amount)-1
+			f.bag.inventory[target]=entry.amount
+	f.bag.native_quantity_reference=target
+	f.bag.native_quantity_revision+=1
+	var reads: int=f.bag.entry_reads
+	started=Time.get_ticks_usec()
+	patched=view.refresh_rows()
+	samples["counted_debit_ms"]=float(Time.get_ticks_usec()-started)/1000.0
+	check(patched.get("rows_only",false) and int(patched.slots_patched)==1 and f.bag.entry_reads==reads,
+		"one certified debit patches the native slot without a full owner read")
+	check(view._hits[target].owned_row.amount==f.bag.inventory[target] and view._scene==scene_before \
+		and view._hits[target].native_slot_scene==target_slot and view._scroll_content.position.y==scroll_before,
+		"the native count uses the same original slot, scroll and scene")
+	f.bag.native_quantity_revision+=2
+	patched=view.refresh_rows()
+	check(patched.get("rows_only",false) and f.bag.entry_reads>reads,"missed revisions ask the full live owner for rows")
 	f.bag.character_state.item_locks[target]=true
 	patched=view.refresh_rows()
 	check(patched.get("rows_only",false) and int(patched.slots_patched)==view._hits.size(),"a lock change patches the built slots' markers")

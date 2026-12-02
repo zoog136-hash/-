@@ -44,6 +44,10 @@ var _unread_grouped_rows: Dictionary = {}
 var inventory_fingerprint: int = -1
 var inventory_list_rebuilds: int = 0
 var inventory_grid_dirty: bool = true
+var native_quantity_revision: int = 0
+var native_quantity_reference: String = ""
+var _published_ownership_revision: int = -1
+var _published_instance_sync_key: int = 0
 var _prepared_inventory_order: Array = []
 var _prepared_inventory_search: String = ""
 var _prepared_inventory_category: String = ""
@@ -717,6 +721,50 @@ func set_catalog_data(data: Dictionary, images: Dictionary) -> void:
 func set_inventory(value: Dictionary) -> void:
 	if not _inventory_notice_seeded or inventory != value: _queue_item_notice_update()
 	super.set_inventory(value)
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	_published_ownership_revision = -1
+	_published_instance_sync_key = 0
+	if is_instance_valid(host) and host.has_method("_commit_native_play_use_items") and is_same(value, host.inventory) \
+			and is_same(character_state.get("item_instances"), host.item_instances):
+		_published_ownership_revision = host.ownership_revision
+		_published_instance_sync_key = host._instance_sync_key
+
+## The native owner just debited one unit from a retained, ungrouped row.
+## Reuse the current order and notice inputs only from the preceding publish.
+func publish_counted_debit(state: Dictionary, updates: Dictionary, committed: Dictionary, change: Dictionary) -> bool:
+	if _published_ownership_revision != change.before or _published_instance_sync_key != change.before_sync \
+			or _item_notice_pending_update or not _inventory_notice_seeded \
+			or not is_same(character_state, state) or not is_same(state.get("item_instances"), change.before_instances) \
+			or not is_same(_observed_inventory, inventory):
+		return false
+	var visible_bag: bool = inventory_panel.is_visible_in_tree()
+	if visible_bag and (inventory_grid_dirty or _fallback_model_inputs_changed()): return false
+	var name_value: String = change.name
+	var uid: String = change.id
+	var reference: String = name_value + "@@@" + uid
+	if _grouped_bag_references.has(reference) or _grouped_reward_amounts.has(reference): return false
+	var before: Dictionary = change.before_instances.get(uid, {})
+	var row: Dictionary = updates.item_instances.get(uid, {})
+	var count: int = int(committed.get(name_value, 0))
+	var amount: int = _owned_slot_amount(row)
+	if count <= 0 or inventory.get(name_value, 0) != change.before_count or count != int(change.before_count) - 1 \
+			or row.get("name") != name_value or before.get("name") != name_value \
+			or _observed_physical_amounts.get(reference, 0) != _owned_slot_amount(before) \
+			or amount < 1 or amount != _owned_slot_amount(before) - 1:
+		return false
+	inventory[name_value] = count
+	_observed_physical_amounts[reference] = amount
+	state.merge(updates, true)
+	inventory_fingerprint = -1 # Next ordinary publish must check the full layout.
+	_published_ownership_revision = change.after
+	_published_instance_sync_key = change.after_sync
+	native_quantity_reference = reference
+	native_quantity_revision += 1
+	if visible_bag:
+		var button: Button = slot_buttons.get(reference)
+		if is_instance_valid(button): _bind_reusable_slot(button, reference)
+		if selected_item == reference: _refresh_detail(reference)
+	return true
 
 func _queue_item_notice_update() -> void:
 	if _item_notice_pending_update: return

@@ -188,7 +188,7 @@ func _owner_inputs() -> Array:
 	var revision: Variant=bag.get("inventory_list_rebuilds")
 	if not revision is int or bag.get("inventory_grid_dirty")!=false:return []
 	var search: Variant=bag.get("search_line")
-	return [revision,bag.get("category_filter"),search.text if search is LineEdit else "",bag.get("selected_item"),_marker_inputs()]
+	return [revision,bag.get("category_filter"),search.text if search is LineEdit else "",bag.get("selected_item"),_marker_inputs(),bag.get("native_quantity_revision")]
 
 func _try_reopen(parent: Node) -> Dictionary:
 	expire_cache()
@@ -260,12 +260,15 @@ func refresh_rows() -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if _chrome==null or _slots==null or not is_instance_valid(_inventory_scene) or _layout==0 or _source_asset_key()!=_bound_asset_key:return refresh()
 	var started: int=FRAME_HITCH.now()
-	var model: Dictionary=_eligible_model()
-	if not model.get("ok",false) or _layout_key(model)!=_layout:return refresh()
+	var inputs: Array=_owner_inputs()
+	var patched: int=_patch_counted_debit(inputs)
+	if patched<0:
+		var model: Dictionary=_eligible_model()
+		if not model.get("ok",false) or _layout_key(model)!=_layout:return refresh()
+		patched=_patch_current_rows(model)
+		if patched<0:return refresh()
 	var result: Dictionary=_chrome.refresh_existing(_inventory_scene)
 	if not result.get("ok",false):return refresh()
-	var patched: int=_patch_current_rows(model)
-	if patched<0:return refresh()
 	_bound_inputs=_owner_inputs()
 	stats.rows_only+=1
 	stats.slot_patches+=patched
@@ -276,6 +279,28 @@ func refresh_rows() -> Dictionary:
 	shown["rows_only"]=true
 	shown["slots_patched"]=patched
 	return shown
+
+## A single retained-row debit preserves the owner's order and receipt. Use
+## the existing visible slot proof; future input still resolves live entries.
+func _patch_counted_debit(inputs: Array) -> int:
+	if inputs.size()!=6 or _bound_inputs.size()!=6 or not inputs[5] is int or not _bound_inputs[5] is int \
+			or inputs[5]!=int(_bound_inputs[5])+1 or inputs.slice(0,5)!=_bound_inputs.slice(0,5) \
+			or _opening_line_tree!=null:
+		return -1
+	var bag: Object=_bag.get_ref() if _bag!=null else null
+	var reference: String=str(bag.get("native_quantity_reference")) if bag!=null else ""
+	if reference.is_empty() or not _slots._identities().get("ok",false):return -1
+	var hit: Dictionary=_hits.get(reference,{})
+	if hit.is_empty():return 0 # The next visible window will read the current amount.
+	var row: Dictionary=hit.owned_row.duplicate()
+	var amount: int=bag.call("_bag_display_amount",reference)
+	if amount<1 or amount!=int(row.get("amount",0))-1:return -1
+	row.amount=amount
+	var unique: Dictionary={reference:1}
+	var model: Dictionary={"ok":true,"owned_by_reference":{reference:row},"owned_reference_counts":unique,"displayed_reference_counts":unique}
+	if not _slots.refresh_slot(hit.native_slot_scene,reference,model).get("ok",false):return -1
+	hit.owned_row=row
+	return 1
 
 ## Shared by a live refresh and a still-hidden eligible reopen. A failed
 ## patch must not expose any partially refreshed slot.

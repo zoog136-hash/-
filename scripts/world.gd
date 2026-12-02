@@ -4532,6 +4532,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	return true
 
 var _inventory_hud_queued: bool = false
+var _counted_bag_debit: Dictionary = {}
 
 func _queue_inventory_hud_refresh() -> void:
 	if _inventory_hud_queued or not is_inside_tree(): 
@@ -4563,14 +4564,25 @@ func _refresh_inventory_hud(refresh_bag: bool = false) -> void:
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
+	var counted_name: String = ""
 	if state is Dictionary:
-		(state as Dictionary).merge({"inventory_weight":weight, "current_weight":weight, "carrying_capacity":capacity,
+		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carrying_capacity":capacity,
 			"max_weight":capacity, "encumbrance_multiplier":encumbrance,
-			"item_instances":item_instances}, true)
-		if refresh_bag and is_instance_valid(bag): bag.set_character_state(state)
+			"item_instances":item_instances}
+		var partial: bool = refresh_bag and is_instance_valid(bag) and bag.has_method("publish_counted_debit") \
+			and _counted_bag_debit.get("after", -1) == ownership_revision and _counted_bag_debit.get("after_sync") == _instance_sync_key \
+			and bag.publish_counted_debit(state, updates, inventory, _counted_bag_debit)
+		if partial:
+			counted_name = _counted_bag_debit.name
+		else:
+			(state as Dictionary).merge(updates, true)
+			if refresh_bag and is_instance_valid(bag): bag.set_character_state(state)
+	_counted_bag_debit = {}
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
-	if hud.has_method("set_quickslot_state"):
+	if not counted_name.is_empty() and hud.has_method("set_quickslot_count_state"):
+		hud.call("set_quickslot_count_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled, counted_name)
+	elif hud.has_method("set_quickslot_state"):
 		# Re-renders quickslot counts and hands the bag its new inventory (the bag
 		# rebuilds its slots only while open).
 		hud.call("set_quickslot_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
@@ -5944,11 +5956,19 @@ func _sync_item_instances() -> void:
 ## name and physical ID. The instance normalizer already skips native stacks
 ## independently of their positive quantity. Reuse a synchronized view only
 ## if none of its other inputs changed since normalization.
-func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: Dictionary, count_only: bool) -> void:
+func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: Dictionary, count_only: bool,
+		name_value: String = "", uid: String = "") -> void:
 	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature()
+	_counted_bag_debit = {}
+	if synchronized and not name_value.is_empty() and not uid.is_empty():
+		_counted_bag_debit = {"name":name_value, "id":uid, "before":ownership_revision,
+			"before_sync":_instance_sync_key, "before_instances":item_instances, "before_count":inventory.get(name_value, 0)}
 	inventory = next_inventory
 	item_instances = next_instances
 	if synchronized: _instance_sync_key = _instance_sync_signature()
+	if not _counted_bag_debit.is_empty():
+		_counted_bag_debit["after"] = ownership_revision
+		_counted_bag_debit["after_sync"] = _instance_sync_key
 
 func _sync_item_instances_now() -> void:
 	# Group physical IDs by name once, in item_instances order. Rescanning every
@@ -7942,16 +7962,15 @@ func hud_potion_name() -> String:
 	return ""
 
 func select_hud_potion(item_name: String) -> bool:
-	for row: Dictionary in hud_potion_candidates():
-		if row.name != item_name: continue
-		if not str(row.reason).is_empty():
-			hud.show_message(str(row.reason))
-			return false
-		ui_preferences[HUD_POTION_KEY] = item_name
-		hud.set_quick_items(inventory)
-		_request_deferred_save()
-		return true
-	return false
+	var row: Dictionary = _hud_potion_row(item_name)
+	if row.is_empty(): return false
+	if not str(row.reason).is_empty():
+		hud.show_message(str(row.reason))
+		return false
+	ui_preferences[HUD_POTION_KEY] = item_name
+	hud.set_quick_items(inventory)
+	_request_deferred_save()
+	return true
 
 func _begin_use_refusal(kind: String) -> String:
 	return str(hud.begin_use_refusal(kind)) if is_instance_valid(hud) and hud.has_method("begin_use_refusal") else ""
@@ -8247,6 +8266,8 @@ func _publish_timed_buff_hud() -> void:
 	FRAME_HITCH.detail("item.buff_hud",since)
 
 func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh_bag: bool=false, growth_only: bool=false) -> void:
+	# A full publish supersedes a counted debit, such as healing that also removes an NPC buff.
+	_counted_bag_debit = {}
 	var phase:int=FRAME_HITCH.now() if timed_buff else 0
 	hud_publish_counts.full += 1
 	stat_hud_refresh_pending = false
