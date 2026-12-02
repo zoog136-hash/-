@@ -3,7 +3,10 @@ extends "res://tests/original_trade_actions_main_audit.gd"
 ## definitions, UI49, world-map contract and destination terrain. Interact
 ## with the authored UI through the Viewport at a mobile aspect ratio.
 const TRAVEL = preload("res://scripts/maps/current523_map_teleport.gd")
+const OMAN = preload("res://scripts/maps/current523_oman_travel.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
+const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const ITEM_USE = preload("res://scripts/loot/patch523_item_use.gd")
 const LOADER = preload("res://scripts/boot/dungeon_loading.gd")
 const TOWER := 182
 const FLOOR_SCROLL := 19352
@@ -32,8 +35,11 @@ func run() -> void:
 		world.inventory["다이아"] = 100
 		world.mark_ownership_changed()
 		check(world._save_game(true) == OK, "store the single test character's funds")
-		if "--dungeon-only" in OS.get_cmdline_user_args(): await _dungeon_visit()
-		else: await _audit_travel()
+		if "--tower-and-refusal" in OS.get_cmdline_user_args():
+			await _restricted_map()
+			await _dungeon_visit()
+		else:
+			await _audit_travel()
 	elif is_instance_valid(world):
 		evidence["startup"] = [world.loading_readiness(),world.current523_aden_play_problem]
 	if is_instance_valid(world): world.queue_free()
@@ -83,17 +89,19 @@ func _audit_travel() -> void:
 		check(int(world.inventory.get("다이아",0)) == int(rift[1])-10,"Rift charges the original price once")
 		await _arrived("rift",1061,47111)
 	await _return_to_giran()
-	if not baseline:
-		var restricted: Array = _wallet_and_land()
-		await _teleport_area(962)
-		evidence["restricted"] = _message_on_screen()
-		check(_wallet_and_land() == restricted and str(evidence.restricted).contains("순간이동 입장 제한"),"the original NoTeleportCome area refuses without charging")
+	if not baseline: await _restricted_map()
 	var stable: Array = _wallet_and_land()
 	world.equipment_collections.test_save_writer = func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE
 	await _teleport_area(12)
 	world.equipment_collections.test_save_writer = Callable()
 	check(_wallet_and_land() == stable,"rejected save preserves location, both currencies and saved bytes")
 	await _dungeon_visit()
+
+func _restricted_map() -> void:
+	var before: Array = _wallet_and_land()
+	await _teleport_area(962)
+	evidence["restricted"] = [_message_on_screen(),world._aden_play_controller().problem]
+	check(_wallet_and_land() == before and str(evidence.restricted[0]).contains("순간이동 입장 제한"),"the original NoTeleportCome area refuses without charging")
 
 func _world_map_visit() -> void:
 	world.hud.toggle_map()
@@ -184,6 +192,11 @@ func _oman_floor() -> void:
 		world._index_catalog_item_sources()
 	if not check(SUPPLY.commit(world,[{"item_class_id":FLOOR_SCROLL,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"issue a single exact scroll to isolated profile"):return
 	await _save_worker()
+	var wait_until: int = Time.get_ticks_msec()+15000
+	while world.portal_cooldown > 0.0 and Time.get_ticks_msec() < wait_until: await process_frame
+	var eligibility: String = ITEM_USE.eligibility(world,rec)
+	var prepared: Dictionary = ITEM_EFFECTS.prepare(world,rec,"teleport_location")
+	evidence["oman_scroll_ready"] = [world.portal_cooldown,eligibility,prepared.get("reason",""),not OMAN.owned_travel_item(world,22802).is_empty()]
 	world.hud.open_npc_teleport()
 	await frames(14)
 	var window: RefCounted = ui.teleport_window()
@@ -191,7 +204,7 @@ func _oman_floor() -> void:
 	if not await _tap_visible_row(ui._coordinates,null,"_choose",["m523oman:22802"],"original 오만의 탑 2층 row"):return
 	if not await _confirm_travel():return
 	check(_at(22802,[32730,32803,32730,32803]) and _count(stock)==0,"the 2F original scroll arrives at Locations 21272 and is consumed once")
-	evidence["oman_floor"] = world.orim_current_land()
+	evidence["oman_floor"] = [world.orim_current_land(),_count(stock),_message_on_screen(),world._aden_play_controller().problem]
 	await _field_works("Oman 2F")
 
 func _confirm_travel() -> bool:
