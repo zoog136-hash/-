@@ -54,6 +54,7 @@ const CLASS_USAGE_INTERVAL_AS_DELAY: bool = true
 const REUSABLE_RANDOM_SCROLLS: Array[int] = [203402, 295494]
 const SUMMIT_SCROLL := 160413
 const SUMMIT_ARRIVAL := 43603
+const SUMMIT_ENTRANCE_TERRITORY := 162972
 
 static var _areas: Dictionary = {}
 
@@ -200,20 +201,27 @@ static func _location_from_definition(definition: Dictionary) -> Dictionary:
 
 ## This original scroll's description specifies the summit, level 68, and
 ## the tower entrance/interior, but it has no ItemBonus destination link.
-## Use the named original summit arrival and both towers' authored scroll
-## origin areas as the explicit local interpretation.
+## The named arrival marks the start of the original summit entrance
+## teleport area. Use the existing terrain check within that area.
 static func _summit_location(definition: Dictionary) -> Dictionary:
 	var raw: Dictionary = definition.original_item
 	if raw.get("CategoryID")!=5 or raw.get("LevelLimitMin")!=68 or raw.get("StoryDescID")!=935243 or not definition.get("item_bonus",[]).is_empty():return {}
 	var arrival: Dictionary = SOURCE.row("Locations",SUMMIT_ARRIVAL)
 	var land: int = 22901
-	if arrival.get("LandID")!=land or not _integer(arrival.get("X")) or not _integer(arrival.get("Y")) or SOURCE.row("Land",land).is_empty():return {}
+	if arrival.get("LandID")!=land or SOURCE.row("Land",land).is_empty():return {}
+	var entrance: Dictionary = SOURCE.row("Territories",SUMMIT_ENTRANCE_TERRITORY)
+	if entrance.get("LandID")!=land:return {}
+	for axis: String in ["X","Y"]:
+		var anchor: Variant = arrival.get(axis)
+		var start: Variant = entrance.get("Start"+axis)
+		var end: Variant = entrance.get("End"+axis)
+		if not _integer(anchor) or not _integer(start) or not _integer(end) or start!=anchor or end<start:return {}
 	var usable: Array[int] = [10442,10581]
 	for class_id: int in usable:
 		if SOURCE.row("ConsumeTerritoryClass",class_id).get("ConsumeTerritoryTypeId")!=1:return {}
-	var bounds: Array = [int(arrival.X),int(arrival.Y),int(arrival.X),int(arrival.Y)]
+	var bounds: Array = [int(entrance.StartX),int(entrance.StartY),int(entrance.EndX),int(entrance.EndY)]
 	return {"kind":"teleport_location","land_id":land,"bounds":bounds,"usable_classes":usable,"forbidden_classes":[],
-		"consume_delay_ms":0,"consume_sprite_id":0,"min_level":68,"source":{"table":"Locations","id":SUMMIT_ARRIVAL},
+		"consume_delay_ms":0,"consume_sprite_id":0,"min_level":68,"source":{"table":"Territories","id":SUMMIT_ENTRANCE_TERRITORY},
 		"approximation":"TWILIGHT_summit_scroll_description_and_existing_tower_regions"}
 
 ## 보고서2 NEW04 (원본 소비 규칙): a ConsumeTerritories point is inside when
