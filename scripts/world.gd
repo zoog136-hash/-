@@ -1131,8 +1131,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(world_interactions): world_interactions.begin(event)
 
 func _load_data() -> void:
-	var maps_text: String = FileAccess.get_file_as_string(MAPS_PATH)
-	var maps_value: Variant = JSON.parse_string(maps_text)
+	var maps_value: Variant = BUILT_IN_DATA.read_json(MAPS_PATH)
 	if maps_value is Array:
 		maps = maps_value as Array
 	maps=maps.filter(func(record: Dictionary) -> bool:
@@ -1140,7 +1139,7 @@ func _load_data() -> void:
 	# Only lightweight metadata is resident for other regions. Load their geometry
 	# when entering; do not retain 24 full worlds or their textures in the map menu.
 	if FileAccess.file_exists(FIELD_INDEX_PATH):
-		var field_index: Variant = JSON.parse_string(FileAccess.get_file_as_string(FIELD_INDEX_PATH))
+		var field_index: Variant = BUILT_IN_DATA.read_json(FIELD_INDEX_PATH)
 		if field_index is Array:
 			for entry: Dictionary in field_index:
 				for index: int in range(maps.size()):

@@ -2,6 +2,9 @@ extends RefCounted
 ## An optional, release-pinned seed of the game's own first-run bakes.
 ## No saves, configuration, originals or executable resources are mounted.
 const PIN_PATH := "res://startup_bake_pin.json"
+const BUILD_PIN_PATH := "res://prepared_startup/source523_seed.json"
+const BUILD_PIN_SCHEMA := "twilight.current523.startup-build.v1"
+const MAX_BUILD_PINS := 12
 const REUSE_PATH := "res://startup_bake_reuse.json"
 const REUSE_SCHEMA := "twilight.current523.startup-bake-reuse.v1"
 const FOLDER := "startup_bakes"
@@ -15,6 +18,7 @@ const MAX_PAYLOAD := 1536 * 1024 * 1024
 static var _root := ""
 static var _files: Dictionary = {}
 static var _installed_index := ""
+static var _prepared_files: Dictionary = {}
 static var _reuse: Dictionary = {}
 
 var _zip: ZIPReader
@@ -43,6 +47,34 @@ static func pin() -> Dictionary:
 	if not value is Dictionary or not _sha(value.get("archive_sha256")) or not _sha(value.get("index_sha256")): return {}
 	if not _size_ok(value.get("archive_bytes")): return {}
 	return value
+
+## The private build adds this small pin to the same APK/PCK that produced
+## the bakes. An ordinary export carries an empty pin to clear older layers.
+static func build_pins(source: String) -> Array:
+	if not _sha(source): return []
+	var file := FileAccess.open(BUILD_PIN_PATH, FileAccess.READ)
+	if file == null or file.get_length() < 2 or file.get_length() > 4096: return []
+	var value: Variant = JSON.parse_string(file.get_as_text())
+	if not value is Dictionary or value.get("schema") != BUILD_PIN_SCHEMA or value.get("source") != source: return []
+	var archives: Variant = value.get("archives")
+	if not archives is Array or archives.size() > MAX_BUILD_PINS: return []
+	var indexes: Dictionary = {}
+	var digests: Dictionary = {}
+	for archive: Variant in archives:
+		if not archive is Dictionary or not _sha(archive.get("index_sha256")) or not _sha(archive.get("archive_sha256")): return []
+		if not _size_ok(archive.get("archive_bytes")) or archive.archive_bytes >= 100_000_000: return []
+		if indexes.has(archive.index_sha256) or digests.has(archive.archive_sha256): return []
+		indexes[archive.index_sha256] = true
+		digests[archive.archive_sha256] = true
+	return archives
+
+static func installation_pin(source: String, length: int, digest: String = "") -> Dictionary:
+	var pins: Array = build_pins(source)
+	pins.append(pin())
+	for candidate: Dictionary in pins:
+		if candidate.get("archive_bytes") == length and (digest.is_empty() or candidate.get("archive_sha256") == digest):
+			return candidate
+	return {}
 
 static func _size_ok(value: Variant) -> bool:
 	return (value is float or value is int) and is_finite(float(value)) and value == floorf(float(value)) and value > 0 and value <= MAX_PAYLOAD
@@ -102,22 +134,36 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	_root = ""
 	_files = {}
 	_installed_index = ""
+	_prepared_files = {}
 	_reuse = {}
 	if base.is_empty(): return
 	# Device caches can be proven independently of the optional seed pin.
 	var proof := FileAccess.open(REUSE_PATH, FileAccess.READ)
 	if proof != null and proof.get_length() <= MAX_INDEX:
 		_reuse = _decode_reuse(proof.get_buffer(proof.get_length()), source)
+	for candidate: Dictionary in build_pins(source):
+		var directory: String = base.path_join(FOLDER).path_join(candidate.index_sha256)
+		var installed := _read_index(directory, candidate.index_sha256)
+		for name: String in installed:
+			_prepared_files[name] = {"meta": installed[name], "path": directory.path_join(name + ".bin")}
 	if not _sha(expected): return
 	var directory := base.path_join(FOLDER).path_join(expected)
-	var file := FileAccess.open(directory.path_join(INDEX), FileAccess.READ)
-	if file == null or file.get_length() > MAX_INDEX: return
-	_files = _decode(file.get_buffer(file.get_length()), expected)
+	_files = _read_index(directory, expected)
 	if not _files.is_empty():
 		_root = directory
 		_installed_index = expected
 
+static func _read_index(directory: String, expected: String) -> Dictionary:
+	var file := FileAccess.open(directory.path_join(INDEX), FileAccess.READ)
+	if file == null or file.get_length() > MAX_INDEX: return {}
+	return _decode(file.get_buffer(file.get_length()), expected)
+
 static func entry(name: String, key: String) -> Dictionary:
+	var prepared: Variant = _prepared_files.get(name)
+	# A fresh runtime request still supplies its original producer key. Return
+	# a new entry because the caller annotates it with lookup diagnostics.
+	if prepared is Dictionary and prepared.meta.key == key:
+		return prepared.duplicate()
 	if _root.is_empty(): return {}
 	var meta: Variant = _files.get(name)
 	if not meta is Dictionary: return {}

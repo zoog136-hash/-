@@ -5,24 +5,29 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import zipfile
 
 SCHEMA = "twilight.current523.startup-bakes.v1"
+BUILD_SCHEMA = "twilight.current523.startup-build.v1"
 BAKE_SCHEMA = "twilight.current523.bake.v1"
 INDEX = "startup_bakes.json"
 CHUNK = 1024 * 1024
 MAX_INDEX = 256 * 1024
 MAX_PAYLOAD = 1536 * 1024 * 1024
 MAX_FILES = 700
+MAX_BUILD_ARCHIVES = 12
+BUILD_ARCHIVE_LIMIT = 100_000_000
 HEX = re.compile(r"[a-f0-9]{64}")
-NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_pack_)[a-zA-Z_0-9]+")
+NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_(?:pack|loading)_)[a-zA-Z_0-9]+")
 MODELS = {
     "card_slot_relic523_records", "content523_models", "equipment_rules",
     "equipment_rules_catalog_records", "equipment_rules_cold", "equipment_rules_runtime",
     "expedition523_records", "monsterbook523_payload", "monsterbook523_stored_rows",
     "native_item_templates", "option_combat523_records", "player_original_profiles523", "protection523_original",
     "quest523_payload", "quest523_records", "quest_startup_rewards523", "relic_spell_levels", "shop_skill_book_contracts523",
-    "source523_image_pack", "source523_shop_input", "source523_ticket_model", "source_dungeon_candidate",
+    "source523_consumable_territories", "source523_craft_input_ids", "source523_image_pack",
+    "source523_shop_input", "source523_ticket_model", "source_dungeon_candidate",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top", "world_initial_item_weights",
 }
 REQUIRED = {
@@ -32,7 +37,7 @@ REQUIRED = {
 }
 
 
-def collect(cache, *, only=None):
+def collect(cache, *, only=None, required=None):
     entries = {}
     for path in sorted(cache.glob("*.json")):
         name = path.stem
@@ -54,7 +59,8 @@ def collect(cache, *, only=None):
         if data.is_symlink() or not data.is_file() or data.stat().st_size != length:
             raise ValueError(f"incomplete bake: {name}")
         entries[name] = ({"key": key, "bytes": length, "sha256": digest}, data)
-    required = REQUIRED if only is None else only
+    if required is None:
+        required = REQUIRED if only is None else only
     if not required.issubset(entries):
         raise ValueError(f"incomplete original startup: {', '.join(sorted(required - entries.keys()))}")
     if len(entries) > MAX_FILES or sum(meta["bytes"] for meta, _ in entries.values()) > MAX_PAYLOAD:
@@ -62,14 +68,11 @@ def collect(cache, *, only=None):
     return entries
 
 
-def build(cache, output):
-    entries = collect(cache)
-    output.mkdir(mode=0o700, parents=True)
+def write_archive(path, entries):
     manifest = json.dumps({"schema": SCHEMA, "files": {name: row[0] for name, row in entries.items()}},
                           sort_keys=True, separators=(",", ":")).encode()
     if len(manifest) > MAX_INDEX:
         raise ValueError("startup index exceeds the installer limit")
-    path = output / "twilight523-startup-bakes.zip"
     with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED, compresslevel=3, allowZip64=False) as zip_file:
         index = zipfile.ZipInfo(INDEX)
         index.compress_type = zipfile.ZIP_DEFLATED
@@ -86,15 +89,78 @@ def build(cache, output):
                     length += len(chunk)
             if length != meta["bytes"] or sha.hexdigest() != meta["sha256"]:
                 raise ValueError(f"bake changed or damaged while packaging: {name}")
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"archive_sha256": digest, "index_sha256": hashlib.sha256(manifest).hexdigest(),
+            "archive_bytes": path.stat().st_size}
+
+
+def check_crc(path):
     with zipfile.ZipFile(path) as zip_file:
         if zip_file.testzip() is not None:
             raise ValueError("packed startup archive failed CRC")
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    pin = {"archive_sha256": digest, "index_sha256": hashlib.sha256(manifest).hexdigest(),
-           "archive_bytes": path.stat().st_size}
+
+
+def build(cache, output):
+    entries = collect(cache)
+    output.mkdir(mode=0o700, parents=True)
+    path = output / "twilight523-startup-bakes.zip"
+    pin = write_archive(path, entries)
+    check_crc(path)
     (output / "startup_bake_pin.json").write_text(json.dumps(pin, indent=2) + "\n")
     return {"files": len(entries), "uncompressed_bytes": sum(meta["bytes"] for meta, _ in entries.values()), **pin}
+
+
+def write_shards(directory, entries, limit=BUILD_ARCHIVE_LIMIT):
+    archives = []
+
+    def write_group(group):
+        if len(archives) >= MAX_BUILD_ARCHIVES:
+            raise ValueError("prepared startup pack has too many archives")
+        path = directory / f"twilight523-startup-{len(archives) + 1:02d}.zip"
+        pin = write_archive(path, group)
+        if pin["archive_bytes"] < limit:
+            check_crc(path)
+            archives.append(pin)
+            return
+        path.unlink()
+        if len(group) == 1:
+            raise ValueError(f"startup bake exceeds the archive size limit: {next(iter(group))}")
+        # Try the total compressed length first, then split on whole records
+        # near half the uncompressed size. Large models stay atomic.
+        target = sum(meta["bytes"] for meta, _ in group.values()) // 2
+        boundary = 0
+        count = 0
+        for _, (meta, _) in list(group.items())[:-1]:
+            boundary += 1
+            count += meta["bytes"]
+            if count >= target:
+                break
+        members = list(group.items())
+        write_group(dict(members[:boundary]))
+        write_group(dict(members[boundary:]))
+
+    write_group(entries)
+    return archives
+
+
+def build_release(cache, output, source, *, required=None):
+    """Prepare an opt-in release pin and private archives. Never writes game assets."""
+    if not HEX.fullmatch(source) or output.exists():
+        raise ValueError("expected the verified production source key and a new private output path")
+    entries = collect(cache, required=required)
+    if not entries:
+        raise ValueError("no supported startup bakes were produced")
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="startup-seed-", dir=output.parent) as work:
+        bundle = Path(work) / "release"
+        bundle.mkdir(mode=0o700)
+        archives = write_shards(bundle, entries)
+        pin = {"schema": BUILD_SCHEMA, "source": source, "archives": archives}
+        (bundle / "source523_seed.json").write_text(json.dumps(pin, separators=(",", ":")) + "\n")
+        bundle.rename(output)
+    return {"files": len(entries), "uncompressed_bytes": sum(meta["bytes"] for meta, _ in entries.values()),
+            "archive_bytes": sum(pin["archive_bytes"] for pin in archives), "archives": len(archives)}
 
 
 def main():

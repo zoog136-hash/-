@@ -72,6 +72,7 @@ var root: String = ROOT
 ## The runtime-pinned tables ZIP; tests substitute their fixture's pin.
 var tables_sha: String = TABLES_SHA
 var configured: bool = false
+var startup_source_key: String = ""
 var problem: String = ""
 ## The pack directory this run connected (requested root or the install root).
 var _base: String = ""
@@ -309,7 +310,8 @@ func _configure_pack() -> void:
 	var applied: Dictionary = apply(selections(base, read.descriptor, addons))
 	configured = applied.ok
 	if configured:
-		STARTUP_BAKES.select(base, str(STARTUP_BAKES.pin().get("index_sha256", "")), _startup_source_key(read.descriptor, addons))
+		startup_source_key = _startup_source_key(read.descriptor, addons)
+		STARTUP_BAKES.select(base, str(STARTUP_BAKES.pin().get("index_sha256", "")), startup_source_key)
 	addon_needed = configured and exported and requested.is_empty() and not missing_addons(read.descriptor, addons).is_empty()
 	_missing = missing_addons(read.descriptor, addons)
 	if not configured:
@@ -422,8 +424,9 @@ func _hash_step() -> void:
 	_hash_file = null
 	_hash_context = null
 	if _hash_index.get("startup") == true:
+		var expected := STARTUP_BAKES.installation_pin(startup_source_key, length, sha)
 		_startup_install = STARTUP_BAKES.new()
-		if not _startup_install.begin(_hash_path, root, STARTUP_BAKES.pin(), sha):
+		if not _startup_install.begin(_hash_path, root, expected, sha):
 			_fail_part("이 빌드에 맞는 시작 데이터 팩인지 확인하지 못했습니다.")
 		return
 	var accepted: Dictionary = cooked_part_accepted(sha, _hash_index)
@@ -605,8 +608,7 @@ func _open_part(path: String) -> void:
 		return
 	if reader.file_exists(STARTUP_BAKES.INDEX):
 		reader.close()
-		var expected := STARTUP_BAKES.pin()
-		if expected.is_empty() or FileAccess.get_size(path) != int(expected.archive_bytes):
+		if STARTUP_BAKES.installation_pin(startup_source_key, FileAccess.get_size(path)).is_empty():
 			_fail_part("이 빌드에 맞는 시작 데이터 팩인지 확인하지 못했습니다.")
 			return
 		_start_pinned_hash(path, {"startup":true})

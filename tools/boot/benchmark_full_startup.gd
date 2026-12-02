@@ -90,6 +90,7 @@ func _run() -> void:
 	if not _check(readiness.get("ready",false) and not readiness.get("failed",true),"actual_main_readiness"): _write();return
 	_check(world.current523_aden_play_active and not world.source_save_blocked and not world.map_bootstrap_blocked,"source_world_active_unblocked")
 	phases.main_ready_us=Time.get_ticks_usec()-started
+	if OS.get_environment("TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE")=="1":await _probe_movement(world)
 	phases.first_character_save_setup_us=0
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
 		var save_started: int=Time.get_ticks_usec()
@@ -97,6 +98,21 @@ func _run() -> void:
 		phases.first_character_save_setup_us=Time.get_ticks_usec()-save_started
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
 	_write()
+
+func _probe_movement(world: Node) -> void:
+	var before: Vector2 = world.player.global_position
+	var begin := Time.get_ticks_usec()
+	var moved := false
+	for action: String in ["move_right", "move_down", "move_left", "move_up"]:
+		Input.action_press(action)
+		for tick: int in range(8): await physics_frame
+		Input.action_release(action)
+		if world.player.global_position.distance_to(before) > 0.1:
+			moved = true
+			break
+	phases.first_movement_us = Time.get_ticks_usec() - begin
+	_check(moved, "first_player_movement")
+
 func _probe_bag(world: Node) -> void:
 	var before: PackedByteArray=var_to_bytes([world.inventory,world.item_instances,world.equipped_items])
 	var save_path: String=world.save_path()
@@ -133,6 +149,9 @@ func _write() -> void:
 	if done:return
 	done=true
 	var record: Dictionary={"ok":failures.is_empty(),"failures":failures,"phases_us":phases,"bag_probe":bag_probe,"samples":samples,"total_us":Time.get_ticks_usec()-started,"scope":"Actual Loading.tscn, zero-wait title input, production Characters store/buttons and Loading.open(Main) readiness. Existing locally selected source inputs; no download/install/GPU/Android claim."}
+	var selected := root.get_node_or_null("Source523Pack")
+	if selected != null and selected.get("configured") == true:
+		record.startup_source_key = str(selected.get("startup_source_key"))
 	var file:=FileAccess.open(OS.get_environment("TWILIGHT_ENTRY_RESULT"),FileAccess.WRITE)
 	if file==null:printerr("FULLSTARTUP_FAIL result_write");quit(2);return
 	file.store_string(JSON.stringify(record,"  "));file.close()

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Regression checks for the bounded build output and APK/OTA pin pairing."""
+
+import hashlib
+import json
+import random
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/boot"))
+import build_startup_bakes as builder
+import prepare_private_startup as prepare
+
+
+class PreparePrivateStartupTest(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.cache = self.root / "cache"
+        self.cache.mkdir()
+        self.output = self.root / "prepared"
+
+    def make_bake(self, name, payload):
+        (self.cache / f"{name}.bin").write_bytes(payload)
+        (self.cache / f"{name}.json").write_text(json.dumps({
+            "schema": builder.BAKE_SCHEMA, "key": "a" * 64,
+            "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest(),
+        }))
+
+    def test_shards_only_contain_verified_static_bakes(self):
+        payload = random.Random(5).randbytes(2800)
+        names = {"native_item_templates", "source523_shop_input", "definitions_SpellClass"}
+        for name in names | {"character_account_save"}:
+            self.make_bake(name, payload)
+        write_shards = builder.write_shards
+        with patch.object(builder, "write_shards", wraps=lambda dest, entries:
+                          write_shards(dest, entries, limit=5000)):
+            summary = builder.build_release(self.cache, self.output, "c" * 64, required=names)
+        self.assertEqual(summary["files"], len(names))
+        self.assertEqual(summary["archives"], 3)
+        release = json.loads((self.output / "source523_seed.json").read_text())
+        found = set()
+        for i, pin in enumerate(release["archives"], 1):
+            path = self.output / f"twilight523-startup-{i:02d}.zip"
+            self.assertLess(path.stat().st_size, 5000)
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), pin["archive_sha256"])
+            with zipfile.ZipFile(path) as shard:
+                manifest = shard.read(builder.INDEX)
+                self.assertEqual(hashlib.sha256(manifest).hexdigest(), pin["index_sha256"])
+                found.update(json.loads(manifest)["files"])
+        self.assertEqual(found, names)
+
+    def test_aborts_incomplete_or_corrupt_release_without_partial_output(self):
+        name = "native_item_templates"
+        with self.assertRaisesRegex(ValueError, "incomplete original startup"):
+            builder.build_release(self.cache, self.output, "c" * 64, required={name})
+        self.make_bake(name, b"verified")
+        (self.cache / f"{name}.bin").write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "changed or damaged"):
+            builder.build_release(self.cache, self.output, "c" * 64, required={name})
+        self.assertFalse(self.output.exists())
+
+    def test_exact_pin_and_layered_producer_files_required(self):
+        identity = {"scripts/example.gdc": (20, "hash"), "data/value.json": (10, "value")}
+        approved = SimpleNamespace(members=identity)
+        pin = b"{}"
+        pin_entry = {prepare.SEED_MEMBER: (len(pin), hashlib.sha256(pin).hexdigest())}
+        apk = SimpleNamespace(members={**identity, **pin_entry})
+        ota = SimpleNamespace(members={"scripts/example.gdc": identity["scripts/example.gdc"], **pin_entry})
+        prepare.verify_seed_exports(approved, apk, ota, pin)
+        ota.members["scripts/example.gdc"] = (20, "another hash")
+        with self.assertRaisesRegex(ValueError, "changed the compiled seed producers"):
+            prepare.verify_seed_exports(approved, apk, ota, pin)
+        ota.members.pop(prepare.SEED_MEMBER)
+        with self.assertRaisesRegex(ValueError, "did not include the exact startup seed pin"):
+            prepare.verify_seed_exports(approved, apk, ota, pin)
+
+
+if __name__ == "__main__":
+    unittest.main()
