@@ -1926,7 +1926,11 @@ func _process_step(delta: float) -> void:
 ## alone while standing).
 func _read_ahead_path(screen: Rect2) -> Rect2:
 	if not player is CharacterBody2D: return screen
-	var motion: Vector2 = (player as CharacterBody2D).get_real_velocity()
+	return read_ahead_rect(screen, (player as CharacterBody2D).get_real_velocity())
+
+## `screen` merged with itself moved READ_AHEAD_SECONDS along `motion`
+## (at most READ_AHEAD_MAX): the ground the actor reaches next.
+static func read_ahead_rect(screen: Rect2, motion: Vector2) -> Rect2:
 	if motion.length() < 1.0: return screen
 	var lead: Vector2 = (motion * READ_AHEAD_SECONDS).limit_length(READ_AHEAD_MAX)
 	return screen.merge(Rect2(screen.position + lead, screen.size))

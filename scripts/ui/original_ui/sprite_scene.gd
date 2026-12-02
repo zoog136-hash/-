@@ -30,6 +30,12 @@ var _loop: bool=false
 ## The sprite owns the texture. A held source frame does not touch the pack LRU.
 var _presented_file_frames: Dictionary={}
 var _last_parent_display: Color=UNBOUND_DISPLAY
+## >0 while a nested project scene is built inside another scene's build: its
+## own whole-tree opacity cascade is skipped, because the enclosing scene (its
+## configure, or the deferred mount) cascades the whole tree once after it.
+## Each nesting level used to re-walk every node below it (a 10-card skill
+## draw walked ~75k nodes).
+static var _nested_build_depth: int=0
 var inspection_only: bool=false
 var unresolved_bindings: Array[String]=[]
 var _build_error: String=""
@@ -267,7 +273,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			while ancestor!=null and ancestor!=self:
 				if ancestor.has_meta("original_ui_source"):ancestor.set_meta("source_slot_routed",true)
 				ancestor=ancestor.get_parent()
-	_sync_source_display(self,_source_parent_display())
+	if _nested_build_depth==0:_sync_source_display(self,_source_parent_display())
 	return {"ok":true,"nodes":source_nodes.size(),"source":member,"inspection_only":inspection_only,"partial_source_scene":not _requested_source_nodes.is_empty(),"selected_source_offsets":_requested_source_nodes.duplicate(),"unresolved_bindings":unresolved_bindings.duplicate(),"excluded_audio_events":excluded_audio_events.duplicate(true)}
 
 func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 = Vector2(-1,-1)) -> void:
@@ -481,8 +487,10 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	# checks for both eager and deferred projects.
 	if project_binding.get("source_node_offsets") is Array:
 		nested._requested_source_nodes.assign(project_binding.source_node_offsets)
+	_nested_build_depth+=1
 	var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))
 	if not result.ok:
+		_nested_build_depth-=1
 		_build_error="project_scene_rejected:"+member+":"+str(result)
 		nested.free()
 		return null
@@ -490,6 +498,7 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	nested.set_meta("source_inner_action_speed",float(options.innerActionSpeed))
 	nested.seek_frame(0.0)
 	nested.stop()
+	_nested_build_depth-=1
 	var actual_root: Node2D=nested.get_child(0)
 	source_nodes[offset]=actual_root
 	if action_tag!=0:_tags[action_tag]=actual_root
@@ -1031,7 +1040,7 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 			origin.position=Vector2(-float(anchor[0])*texture.get_width(),float(anchor[1])*texture.get_height())
 
 	var parent_display: Color=_source_parent_display()
-	if force_display or color_changed or _last_parent_display!=parent_display:
+	if _nested_build_depth==0 and (force_display or color_changed or _last_parent_display!=parent_display):
 		_sync_source_display(self,parent_display,force_display)
 		_last_parent_display=parent_display
 

@@ -200,7 +200,12 @@ func seed_starters() -> void:
 			learned[str(record.id)] = maxi(1, int(learned.get(str(record.id), 0)))
 
 func record_for(key: String) -> Dictionary:
-	return by_id.get(key, by_id.get(by_name.get(key, ""), current_official.record_for(key)))
+	# Lookups in order; the official roster is asked only on a miss (a nested
+	# get() default evaluated it on every call).
+	if by_id.has(key): return by_id[key]
+	var named: Variant = by_name.get(key, "")
+	if by_id.has(named): return by_id[named]
+	return current_official.record_for(key)
 
 func minimum_level_for(record: Dictionary) -> int:
 	var native: Dictionary=_source_learning_input(record)
@@ -624,7 +629,24 @@ func speed() -> float:
 	_ensure_stat_index()
 	return static_speed
 
-func _source_learning_input(record: Dictionary)->Dictionary:
+## The skill's original learning inputs that do not change while the session's
+## definitions, skill pack and class stay the same (the public bindings file
+## read and compared, the SpellClass row fingerprint, the class row and the full
+## SpellLearnLimit set), per skill id: {message} or {spell_id, native_class,
+## limits}. A level up asked this for every held card, reading the bindings file
+## each time.
+var _learning_static_memo: Dictionary={}
+var _learning_static_source: Array=[]
+func _learning_static(record: Dictionary)->Dictionary:
+	var source: Array=[LEARNING_SOURCE.cache_generation(),source523.bindings,source523.profiles,str(world.job_class),by_id]
+	if _learning_static_source.size()!=5 or _learning_static_source[0]!=source[0] or not is_same(_learning_static_source[1],source[1]) or not is_same(_learning_static_source[2],source[2]) or _learning_static_source[3]!=source[3] or not is_same(_learning_static_source[4],source[4]):
+		_learning_static_memo={}
+		_learning_static_source=source
+	var id: String=str(record.get("id",""))
+	if not _learning_static_memo.has(id):_learning_static_memo[id]=_learning_static_uncached(record)
+	return _learning_static_memo[id]
+
+func _learning_static_uncached(record: Dictionary)->Dictionary:
 	var id: String=str(record.get("id",""))
 	# Existing canonical skill IDs only. An absent optional original profile
 	# neither invents a native ID nor changes the host's other skill contracts.
@@ -655,6 +677,15 @@ func _source_learning_input(record: Dictionary)->Dictionary:
 	# a stale compiled subset cannot become the new learning qualification.
 	if limits.is_empty() or limits!=profile.get("learn_limits"):
 		return {"message":"원본 전체 학습 조건 입력 연결 확인 필요"}
+	return {"spell_id":spell_id,"native_class":native_class,"limits":limits}
+
+
+func _source_learning_input(record: Dictionary)->Dictionary:
+	var inputs: Dictionary=_learning_static(record)
+	if inputs.is_empty() or inputs.has("message"):return inputs.duplicate()
+	var spell_id: int=int(inputs.spell_id)
+	var native_class: Variant=inputs.native_class
+	var limits: Array[Dictionary]=inputs.limits
 	var ordinary_levels: Array[int]=[]
 	var matched: bool=false
 	for limit: Dictionary in limits:

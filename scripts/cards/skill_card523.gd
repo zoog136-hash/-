@@ -262,8 +262,25 @@ func deck_cards() -> Array:
 
 ## The existing skill id a deck-41 card teaches (its original skill book's
 ## SpellClass identity, as the bag's skill-book learning resolves it), "" if none.
+## card id -> skill id, for one definitions generation and one skill pack
+## (SKILL_BOOK.resolve walks every class's spell profiles per card, and a level
+## up asked it for every held card).
+var _skill_keys: Dictionary = {}
+var _skill_keys_source: Array = []
 func skill_key(card_id: int) -> String:
 	if world == null or world.get("original_skills") == null: return ""
+	var source: Array = [SOURCE.cache_generation(), world.original_skills.catalog.get("source523")]
+	if _skill_keys_source.size() != 2 or _skill_keys_source[0] != source[0] or not is_same(_skill_keys_source[1], source[1]):
+		_skill_keys = {}
+		_skill_keys_source = source
+	if _skill_keys.has(card_id): return _skill_keys[card_id]
+	var key: String = _resolve_skill_key(card_id)
+	# Only once the skill pack's profiles are in: an early miss is not kept.
+	var pack: Variant = source[1]
+	if pack != null and pack.get("profiles") is Dictionary and not (pack.get("profiles") as Dictionary).is_empty(): _skill_keys[card_id] = key
+	return key
+
+func _resolve_skill_key(card_id: int) -> String:
 	var book: int = int(_book_items().get(card_id, 0))
 	if book <= 0: book = int(load("res://scripts/shop/source523_cash_packages.gd").skill_book_for(card_id))
 	if book <= 0: return ""
