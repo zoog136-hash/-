@@ -4,6 +4,7 @@ extends SceneTree
 ## function, distance is checked, and TWILIGHT's own dialogue data is gone.
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const INPUTS = preload("res://scripts/npc/source523_town_npc_inputs.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -29,6 +30,8 @@ func _initialize() -> void:
 				if not page is Dictionary or page.keys().size() != 2 or typeof(page.get("id")) != TYPE_FLOAT or not page.get("name") is String: only_ids = false
 	check(only_ids, "links carry only class id -> DialogData id + Name (no text)")
 	check(TOWN.display_name("꽃다발 상인^샤론").display == "[꽃다발 상인] 샤론" and TOWN.display_name("게시판").display == "게시판", "original title^name display")
+	if DEF.verified_key().is_empty():
+		check(INPUTS.region(4) == null and not INPUTS.prepare().ok, "no region data admitted or prepared without verified definitions")
 	check(TOWN.clean_text("가\r\n나<br></br><font color =\"#cccccc\" size=\"30\">은</font>") == "가\n나\n은", "original markup becomes plain text")
 	for path: String in ["res://scripts/npc/dialogue_service.gd", "res://scripts/npc/source_npc_catalog.gd", "res://data/npc/twilight_dialogues.json", "res://data/npc/source_six_dialogues.json", "res://data/npc/source_six.json"]:
 		check(not FileAccess.file_exists(path), "own dialogue data removed: " + path)
