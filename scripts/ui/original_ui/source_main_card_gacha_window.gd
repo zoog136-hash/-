@@ -199,7 +199,6 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 				if _show_skill_face(root,out,cell,card,false):pictures+=1
 			else:
 				skill_cell.seek_frame(60)
-				SkillCard.prepare_reel(self,root,out,cell,SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(start+index)))
 				backs+=1
 			continue
 		var face: Dictionary=GradeFx.prepare_face(self,root,out,cell,card,is_opened(start+index))
@@ -308,7 +307,7 @@ func _page_spells(index: int) -> Array:
 
 ## A tap: the candidate reel spins (SkillCard.spin), then the face, the name and the
 ## grade light at the card's place. Reduced motion shows the face at once.
-func _reveal_skill_cell(cell: String, card: Dictionary) -> Dictionary:
+func _reveal_skill_cell(index: int, cell: String, card: Dictionary) -> Dictionary:
 	var nested: Node2D=GradeFx.project(self,_scene,_out,cell)
 	if not is_instance_valid(nested):return {"lit":false}
 	var scene: Node2D=_scene
@@ -317,8 +316,10 @@ func _reveal_skill_cell(cell: String, card: Dictionary) -> Dictionary:
 		if not is_open() or _scene!=scene:return
 		_light_skill_cell(scene,out,cell,int(card.get("grade_id",0)))
 		_show_skill_face(scene,out,cell,card,true)
-	if SkillCard.motion_allowed(world()) and SkillCard.spin(self,scene,out,cell,settle):
-		return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
+	if SkillCard.motion_allowed(world()):
+		var spells: Array=SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(index))
+		if SkillCard.prepare_reel(self,scene,out,cell,spells)>0 and SkillCard.spin(self,scene,out,cell,settle):
+			return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
 	_show_skill_face(scene,out,cell,card,false)
 	return {"lit":false}
 
@@ -340,7 +341,7 @@ func open_card(index: int) -> Dictionary:
 	if is_open():
 		var cell: String="%s/Card_%02d" % [str(_card_set()[0]),index-page*PER_PAGE]
 		var card: Dictionary = results[index]
-		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(cell,card)
+		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(index,cell,card)
 		else:
 			var settled: Callable = _reveal.bind(_scene, _out, cell, card)
 			if _play_card_effect(reveal_effect, _scene, _out, cell + "/Panel", card, settled):

@@ -149,7 +149,6 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 				GradeFx.set_visible(self,scene,set_out,cell+"/Panel",false)
 				var back: Node2D=GradeFx.project(self,scene,set_out,cell)
 				if back!=null and back.play(SKILL_BACK_CLIP,false).get("ok",false):backs+=1
-				SkillCard.prepare_reel(self,scene,set_out,cell,SkillCard.reel_spells(int(card.get("spell_class_id",0)),card.get("candidate_spells",[])))
 			continue
 		if is_revealed(start+index):
 			var face: Dictionary=GradeFx.prepare_face(self,scene,set_out,cell,card,false)
@@ -245,7 +244,11 @@ func _skill_card(index: int, cell: String, card: Dictionary) -> Dictionary:
 		_settle_skill(scene,out,cell,card,true)
 		if _page_revealed():GradeFx.set_visible(self,_scene,_out,"Nd_ButtonSet/Btn_Open",false)
 	_opening[index]=true
-	if not (SkillCard.motion_allowed(world()) and SkillCard.spin(self,scene,out,cell,settled)):settled.call()
+	if SkillCard.motion_allowed(world()):
+		var spells: Array=SkillCard.reel_spells(int(card.get("spell_class_id",0)),card.get("candidate_spells",[]))
+		if SkillCard.prepare_reel(self,scene,out,cell,spells)>0 and SkillCard.spin(self,scene,out,cell,settled):
+			return {"ok":true,"opened":true}
+	settled.call()
 	return {"ok":true,"opened":true}
 
 ## Keep the authored spacing. Center partial rows in the same PageView;

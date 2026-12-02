@@ -384,9 +384,19 @@ const REEL_SIZE: int=6
 const REEL_HOST="Card_Roultte"
 
 static func reel_spec(spec: Dictionary, prefix: String, grade_id: int) -> void:
+	# SkillCard_Fusion_Card targets the roulette project with a Scale track.
+	# The hidden slot carries that transform until this card is tapped.
+	spec[prefix+REEL_HOST]={"visible":false,"defer_until_shown":true,"defer_with_scale_track":true}
 	for index: int in range(1,REEL_SIZE+1):
 		var slot: String=prefix+REEL_SLOTS+str(index)+"/"
-		slot_art_spec(spec,slot+"Panel/",grade_id,-1,"Panel_Slot/")
+		var panel: String=slot+"Panel/"
+		slot_art_spec(spec,panel,grade_id,-1,"Panel_Slot/")
+		# This strip has a fixed result grade and no level. The unused grade
+		# frames and level label have no tracks in SkillCard_Slot_A.
+		for suffix: String in SUFFIXES:
+			if suffix!=str(GRADE_SUFFIX.get(grade_id,"")):spec[panel+"Nd_Grade/Item_"+suffix]={"exclude":true}
+		spec[panel+"Nd_Grade/Item_Disabled"]={"exclude":true}
+		spec[panel+"Label_Level"]={"exclude":true}
 		spec[slot+"Panel_Fx"]={"exclude":true}
 
 ## Five other skills (in turn), then the result on the stopping slot.
@@ -399,16 +409,30 @@ static func reel_spells(result_spell: int, others: Array) -> Array:
 	spells.append(result_spell)
 	return spells
 
-## Binds the reel's icons of the cell at `cell` and hides the reel until the
-## card turns (the deal and the face never show it). Returns the icons bound.
+## Mounts and binds just the tapped card's candidate reel. It stays hidden
+## until the original spin clip starts. A missing reel leaves the face path.
 static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell: String, spells: Array) -> int:
-	var host: Node2D=GradeFx.cell_node(window,root,out,cell+"/"+REEL_HOST)
+	var prefix: String=cell+"/" if not cell.is_empty() else ""
+	var located: Dictionary=window._locate(root,out,prefix+REEL_HOST)
+	if not located.get("ok",false) or not SkillImages.selected():return 0
+	var icons: Dictionary={}
+	var slots: int=mini(spells.size(),REEL_SIZE)
+	var has_picture: bool=false
+	for index: int in slots:
+		var id: int=int(spells[index])
+		if icons.has(id):continue
+		var info: Dictionary=spell_icon(id)
+		icons[id]=info
+		has_picture=has_picture or info.get("ok",false) or info.get("reason")=="unsupported_csb"
+	if not has_picture or not located.player.set_bound_visible(int(located.offset),true).get("ok",false):return 0
+	var host: Node2D=located.player.source_nodes.get(located.offset) as Node2D
 	if host==null:return 0
 	host.hide()
 	var bound: int=0
-	for index: int in range(mini(spells.size(),REEL_SIZE)):
-		var key: String=cell+"/"+REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
-		if bind_spell_icon(window,root,out,key,int(spells[index])):bound+=1
+	for index: int in slots:
+		var key: String=prefix+REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
+		var target: Dictionary=window._locate(root,out,key)
+		if target.get("ok",false) and window._show_item_icon(target.player,target.offset,icons[int(spells[index])]):bound+=1
 	host.set_meta("skill_reel_icons",bound)
 	return bound
 
@@ -506,12 +530,7 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 	var spec: Dictionary={"Text_Card_Name":{"role":"source_text","text":caption,"visible":_fusion_opened},
 		"Panel/Fx_Result_Loop_2":{"exclude":true},"Nd_Info":{"exclude":true},
 		"Fx_Glow/Fx_Greade":{"exclude":true},"Fx_Glow/Fx_Result_Start":{"exclude":true}}
-	var reel_rows: Array=[]
 	if not _fusion_opened and success and not _fusion_candidates.is_empty() and _pack.manifest.get("scenes",{}).has(FUSION_REEL):
-		var others: Array=[]
-		for candidate: Dictionary in _fusion_candidates:others.append(int(Rows.row("BuffCard",int(candidate.card_id)).get("SpellClassID",0)))
-		# The reel stops on its sixth slot: the result.
-		reel_rows=reel_spells(int(item.get("spell_class_id",0)),others)
 		reel_spec(spec,"",int(_fusion_result.target_grade_id))
 	else: spec["Card_Roultte"]={"exclude":true}
 	spec["Btn_Card"]={"exclude":true} if _fusion_opened else {"activate":Callable(self,"_open_fusion_result")}
@@ -526,19 +545,9 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 	host.add_child(effect)
 	effect.name="SkillFusionResultCard"
 	if not _fusion_opened:
-		var reel: Dictionary=_locate(effect,bound,"Card_Roultte")
-		var reel_icons: int=0
-		if reel.get("ok",false):
-			var reel_host: Node2D=reel.player.source_nodes[reel.offset]
-			reel_host.name="SkillFusionCandidateReel"
-			reel_host.hide()
-			for index: int in range(reel_rows.size()):
-				var key: String=REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
-				if bind_spell_icon(self,effect,bound,key,int(reel_rows[index])):reel_icons+=1
-			reel_host.set_meta("skill_fusion_reel_icons",reel_icons)
-			reel_host.set_meta("skill_reel_icons",reel_icons)
+		effect.set_meta("skill_result_bindings",bound)
 		effect.seek_frame(60)
-		filled["fusion_result"]={"revealed":false,"member":FUSION_CARD,"candidate_icons":reel_icons}
+		filled["fusion_result"]={"revealed":false,"member":FUSION_CARD}
 		return filled
 	if success:
 		var face: Dictionary=mount_result_face(self,effect,item.merged({"grade_id":_fusion_result.target_grade_id},true))
@@ -557,11 +566,21 @@ func _open_fusion_result() -> Dictionary:
 	var settings: Variant=world().get("presentation_settings")
 	var reduced: bool=settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0)
 	var finish: Callable=Callable(self,"_finish_fusion_result").bind(_fusion_result)
-	var reel_host: Node2D=effect.find_child("SkillFusionCandidateReel",true,false) as Node2D if is_instance_valid(effect) else null
-	var reel: Node2D=reel_host.get_meta("source_project_player") as Node2D if reel_host!=null and reel_host.has_meta("source_project_player") else null
-	if not reduced and reel!=null and int(reel_host.get_meta("skill_fusion_reel_icons",0))>0 and _tornado(effect,reel_host,reel,finish):
-		_fusion_opening=true
-		return {"ok":true,"opening":true}
+	if not reduced and is_instance_valid(effect) and _fusion_result.get("success",false) and not _fusion_candidates.is_empty():
+		var bound: Dictionary=effect.get_meta("skill_result_bindings",{})
+		if _locate(effect,bound,REEL_HOST).get("ok",false):
+			var others: Array=[]
+			for candidate: Dictionary in _fusion_candidates:
+				others.append(int(Rows.row("BuffCard",int(candidate.card_id)).get("SpellClassID",0)))
+			var item: Dictionary=_fusion_result.get("result",{})
+			var count: int=prepare_reel(self,effect,bound,"",reel_spells(int(item.get("spell_class_id",0)),others))
+			if count>0:
+				var reel_host: Node2D=GradeFx.cell_node(self,effect,bound,REEL_HOST)
+				var reel: Node2D=GradeFx.project(self,effect,bound,REEL_HOST)
+				reel_host.name="SkillFusionCandidateReel"
+				if _tornado(effect,reel_host,reel,finish):
+					_fusion_opening=true
+					return {"ok":true,"opening":true}
 	if not reveal_intro(effect,finish,not reduced):return _finish_fusion_result()
 	_fusion_opening=true
 	return {"ok":true,"opening":true}
