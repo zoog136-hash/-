@@ -31,6 +31,7 @@ var cleanup_time: float = 0.0
 var overlay: PanelContainer
 var info: Label
 var pickup_button: Button
+var selected_icon_scene: TextureRect
 ## The HUD pickup button (next to 셀프): keep collecting the next nearby drop
 ## after each one until none is left, the player moves or a drop is
 ## unreachable (user list 2026-11-21 #25).
@@ -122,13 +123,40 @@ func _show_selected_item_image(record: Dictionary,item: Dictionary) -> void:
 	evidence.erase("texture")
 	evidence["presentation_role"] = "selected_loot_item_icon"
 	evidence["presentation_trigger"] = "existing_loot_selection"
+	var status: String = str(image_info.get("source_status", image_info.get("reason", "")))
+	if image_info.get("reason") == "unsupported_csb":
+		var icon := TextureRect.new()
+		icon.name = "SelectedOriginalIcon"
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		pickup_button.add_child(icon)
+		icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+		icon.offset_left = 12.0
+		icon.offset_right = 44.0
+		icon.offset_top = -16.0
+		icon.offset_bottom = 16.0
+		# Fit the authored 64px icon slot into the 32px button inset.
+		icon.pivot_offset = Vector2(16,16)
+		icon.scale = Vector2(0.5,0.5)
+		var mounted: Dictionary = IMAGES.attach_original_icon(icon,image_info,{}, {"usage":"ground","trigger":"existing_loot_selection"})
+		if mounted.get("ok",false):
+			selected_icon_scene = icon
+			evidence["scene"] = mounted
+			status = str(mounted.status)
+		else:
+			pickup_button.remove_child(icon)
+			icon.queue_free()
 	pickup_button.set_meta("source523_image", evidence)
 	pickup_button.set_meta("source523_image_provenance", image_info.get("provenance", {}).duplicate(true))
-	pickup_button.set_meta("source523_image_status", str(image_info.get("source_status", image_info.get("reason", ""))))
+	pickup_button.set_meta("source523_image_status", status)
 
 func _clear_selected_item_image() -> void:
 	if not is_instance_valid(pickup_button): return
 	pickup_button.icon = null
+	if is_instance_valid(selected_icon_scene):
+		pickup_button.remove_child(selected_icon_scene)
+		selected_icon_scene.queue_free()
+		selected_icon_scene = null
 	for key: String in ["source523_image", "source523_image_provenance", "source523_image_status"]:
 		if pickup_button.has_meta(key): pickup_button.remove_meta(key)
 
