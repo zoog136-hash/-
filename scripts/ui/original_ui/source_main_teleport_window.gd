@@ -15,6 +15,7 @@ const POLICY=preload("res://scripts/npc/teleport_policy.gd")
 ## On an original 523 Land: the original UIMapArea / LandTeleport destinations.
 const MAP_TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const OmanTower=preload("res://scripts/ui/original_ui/source_main_oman_tower_window.gd")
+const OMAN_TRAVEL=preload("res://scripts/maps/current523_oman_travel.gd")
 const ALL="UI/Map/Map_All.csb"
 const TAB="UI/Map/Map_Tab_Teleport.csb"
 const ROW="UI/Map/Map_List_Button.csb"
@@ -272,8 +273,6 @@ func _controller() -> Object:
 func _oman_available() -> bool:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var controller: Object=_controller()
-	# The 오만의 탑 floors are old-map ids, which are not the original 523 world.
-	if source523(world):return false
 	return controller!=null and controller.feature_window_available("oman_tower") and not OmanTower.floors(world).is_empty()
 
 func _open_oman() -> Dictionary:
@@ -284,8 +283,36 @@ func _open_oman() -> Dictionary:
 ## A floor picked in the 오만의 탑 리스트: selected here (price, level, 이동하기).
 func _select_oman(map_id: String) -> Dictionary:
 	_moved=0.0
+	if map_id.begins_with(OMAN_TRAVEL.PREFIX): return _source_oman_selected(map_id)
 	_selected=map_id
 	return _stage() if is_open() else {"ok":true,"handled":false}
+
+func _source_oman_selected(map_id: String) -> Dictionary:
+	var world: Node=_world.get_ref() if _world!=null else null
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if not source523(world) or hud==null:return _fail("source_oman_tower_unavailable")
+	if map_id==OMAN_TRAVEL.LOBBY:
+		var quote: Dictionary=world.competition523_quote(OMAN_TRAVEL.ENTRANCE)
+		if not quote.get("ok",false):
+			hud.show_message(str(quote.get("reason","입구 이동 불가")))
+			return {"ok":false,"handled":true}
+		hud.confirm_source_action(str(OMAN_TRAVEL.entrance().label),"%s 아데나" % _number(int(quote.row.tariff.TeleportCost)),"입구 이동",func(_amount: int) -> void:
+			var entered: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(OMAN_TRAVEL.ENTRANCE,quote.ticket))
+			hud.show_message(str(entered.get("reason","입구 이동 보류")))
+			if entered.get("ok",false) and is_open():_close_requested())
+		return {"ok":true,"handled":true}
+	for floor: Dictionary in OMAN_TRAVEL.floors():
+		if str(floor.map_id)!=map_id:continue
+		var reference: String=OMAN_TRAVEL.owned_travel_item(world,int(floor.land_id))
+		if reference.is_empty():
+			hud.show_message("%s 이동 주문서 또는 이동 부적이 필요합니다." % str(floor.label))
+			return {"ok":false,"handled":true}
+		var item: String=preload("res://scripts/ui/source523_item_identity.gd").clean_message(str(world._parse_enhancement_target(reference).name))
+		hud.confirm_source_action("오만의 탑 "+str(floor.label),item+" 사용","이동하기",func(_amount: int) -> void:
+			await world._activate_inventory_input(reference)
+			if int(world.orim_current_land().get("land_id",-1))==int(floor.land_id) and is_open():_close_requested())
+		return {"ok":true,"handled":true}
+	return _fail("source_oman_tower_destination_required")
 
 func _select(map_id: String) -> Dictionary:
 	if _moved>12.0:return {"ok":true,"ignored_after_drag":true}

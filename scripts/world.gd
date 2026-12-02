@@ -15028,14 +15028,9 @@ func content523_enter_land(land_id: int, bounds: Array, waive: Array) -> Diction
 	var moved: bool = controller.call("enter_source_land", land_id, bounds, waive)
 	return {"ok": moved, "reason": str(controller.get("problem"))}
 
-## In-Land rules a teleport item's arrival waives (user decisions 2026-11-15):
-## NoTeleport, and the declarations that do not gate an entry (server/socket/
-## loading/clan-call attributes, LandCondition, CompetitionDungeonLand) — they
-## are passed, no clan or server feature is added. TurnOffAutoForTeleport is
-## passed by turning auto hunting off on arrival. MinLevel is still judged
-## (actor_level_requirement_not_met is never waived); any other declaration
-## (NoTeleportCome, BlockLoginEnter, CloseTime, GivenSpellClassID, ...) still
-## holds. Only this item path uses the list; map travel is unchanged.
+## Common arrival allowances for the explicitly declared teleport routes.
+## Their destination still judges MinLevel. TurnOffAutoForTeleport is handled
+## by turning auto hunting off after arrival.
 const ITEM523_TELEPORT_WAIVE: Array[String] = ["NoTeleport","TurnOffAutoForTeleport","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand"]
 ## A fixed-destination scroll (이동 주문서 · 보물지도) arrives in the Land the
 ## original row names. Besides ITEM523_TELEPORT_WAIVE these in-Land
@@ -15045,10 +15040,13 @@ const ITEM523_TELEPORT_WAIVE: Array[String] = ["NoTeleport","TurnOffAutoForTelep
 ## NoSpell, NoBuffGroup, NoHellVirtuePoint, WeaponDisable and GivenSpellClassID
 ## describe play inside the Land; NoReusableSoloLand limits a server re-entry
 ## (TWILIGHT 근사: single player, not counted). MinLevel/MaxLevel and every other
-## declaration (NoTeleportCome, CloseTime, ...) still hold. Map teleports
-## (current523_map_teleport) keep ITEM523_TELEPORT_WAIVE.
-const ITEM523_SCROLL_ARRIVAL_WAIVE: Array[String] = ["NoTeleport","TurnOffAutoForTeleport","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
+## declaration (NoTeleportCome, CloseTime, ...) still hold.
+const ITEM523_SCROLL_ARRIVAL_WAIVE: Array[String] = ITEM523_TELEPORT_WAIVE + [
 	"BlockLoginEnter","AlwaysWakeNpc","NoSpell","NoBuffGroup","NoHellVirtuePoint","WeaponDisable","GivenSpellClassID","NoReusableSoloLand"]
+
+## In-Land mechanics are applied after entry. The verified tariff is the
+## entry itself; its landing still judges levels and genuine entry holds.
+const MAP523_ARRIVAL_WAIVE: Array[String] = ITEM523_SCROLL_ARRIVAL_WAIVE + ["Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC"]
 
 ## Original 523 fixed-destination teleport item (source523_item_effects
 ## location_teleport): enters the destination Land under its own entry rules
@@ -15081,9 +15079,8 @@ func _item523_teleport_land_impl(land_id: int, bounds: Array, save_changes: Dict
 	return {"ok": moved, "reason": reason, "saved": bool(transition.get("saved",false)), "uncertain": bool(transition.get("uncertain",false)), "auto_turned_off": auto_off}
 
 ## Original 523 map teleport (텔레포터 NPC / 지역 이동 창): UIMapArea row `id`
-## (current523_map_teleport.gd). Same entry rules as a teleport item
-## (ITEM523_TELEPORT_WAIVE; MinLevel judged), the LandTeleport Adena price is
-## saved with the arrival, auto hunting is turned off on arrival.
+## (current523_map_teleport.gd). Entry rules are judged at the tariff's own
+## landing box. Payment is saved with arrival and auto hunting turns off.
 func current523_map_teleport(id: String) -> Dictionary:
 	return call("_current523_map_teleport_impl",id,false)
 
@@ -15100,11 +15097,11 @@ func _current523_map_teleport_impl(id: String, loading: bool) -> Dictionary:
 	var row: Dictionary = quote.row
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
-	if loading: moved = await controller.call("enter_source_land_loading",int(row.land_id),row.bounds,ITEM523_TELEPORT_WAIVE.duplicate(),quote.changes)
-	else: moved = controller.call("enter_source_land",int(row.land_id),row.bounds,ITEM523_TELEPORT_WAIVE.duplicate(),quote.changes)
+	if loading: moved = await controller.call("enter_source_land_loading",int(row.land_id),row.bounds,MAP523_ARRIVAL_WAIVE,quote.changes)
+	else: moved = controller.call("enter_source_land",int(row.land_id),row.bounds,MAP523_ARRIVAL_WAIVE,quote.changes)
 	var transition: Dictionary = controller.call("last_source_transition")
 	current523_aden_play_active = bool(controller.get("active"))
-	if not moved: return {"ok":false,"reason":"이동 보류: "+str(controller.get("problem")),"uncertain":bool(transition.get("uncertain",false))}
+	if not moved: return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(str(controller.get("problem"))),"uncertain":bool(transition.get("uncertain",false))}
 	# A 하딘 (다이아) price was saved with the arrival as the bag after the
 	# debit; the live bag takes it now (the controller adopts only gold).
 	if (quote.changes as Dictionary).has("inventory") and bool(transition.get("saved",false)):
