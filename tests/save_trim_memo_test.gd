@@ -37,6 +37,13 @@ func _initialize() -> void:
 	check(TRIM._slim_memo.has("u1"), "the decision is remembered by physical ID")
 	var again: Dictionary = _slim_of(data, "u1")
 	check(again == first, "the remembered decision gives the same record")
+	# A staged candidate can share a nested field with the preceding save.
+	# Decide from its current contents while it is borrowed by the trimmer.
+	spec.amount[0] = 8
+	var staged: Dictionary = TRIM.for_file(data, {}, false).item_instances.u1.record
+	check(staged == TRIM.slim_record(record) and staged.source_use_spec.amount == [8, 2], "a staged field edited in place is retained exactly")
+	check(not TRIM._slim_memo.has("u1"), "staged item contents do not populate the live trim memo")
+	spec.amount[0] = 1
 	record["source_use_spec"] = {"kind": "hp", "amount": [9]}
 	var changed: Dictionary = _slim_of(data, "u1")
 	check(changed == TRIM.slim_record(record) and changed.has("source_use_spec") and changed.source_use_spec.amount == [9], "a replaced HEAVY value is decided again and kept")

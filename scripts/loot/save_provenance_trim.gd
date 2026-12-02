@@ -307,25 +307,25 @@ static func _map_records(entry_value: Dictionary, map: Callable) -> Dictionary:
 	var result: Dictionary = entry_value.duplicate(false); result.record = mapped
 	return result
 
-static func _records_in(data: Dictionary, map: Callable, memo: bool = false) -> Dictionary:
+static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reuse_item_decisions: bool = true) -> Dictionary:
 	var result: Dictionary = data
 	var seen: Dictionary = {}
-	var each: Callable = func(values: Variant) -> Variant:
+	var each: Callable = func(values: Variant, reuse_decisions: bool) -> Variant:
 		if not values is Dictionary: return values
 		var out: Dictionary = values
 		for uid: Variant in values:
 			if not values[uid] is Dictionary: continue
-			var by_id: Callable = (func(record: Dictionary) -> Dictionary: return _slim_for(str(uid), record, seen)) if memo else map
+			var by_id: Callable = (func(record: Dictionary) -> Dictionary: return _slim_for(str(uid), record, seen)) if reuse_decisions else map
 			var mapped: Dictionary = _map_records(values[uid], by_id)
 			if is_same(mapped, values[uid]): continue
 			if is_same(out, values): out = values.duplicate(false)
 			out[uid] = mapped
 		return out
-	var instances: Variant = each.call(data.get("item_instances"))
+	var instances: Variant = each.call(data.get("item_instances"), memo and reuse_item_decisions)
 	if data.has("item_instances") and not is_same(instances, data.item_instances):
 		result = data.duplicate(false); result.item_instances = instances
 	if data.get("warehouse") is Dictionary and data.warehouse.has("instances"):
-		var stored: Variant = each.call(data.warehouse.instances)
+		var stored: Variant = each.call(data.warehouse.instances, memo)
 		if not is_same(stored, data.warehouse.instances):
 			if is_same(result, data): result = data.duplicate(false)
 			var warehouse: Dictionary = data.warehouse.duplicate(false); warehouse.instances = stored; result.warehouse = warehouse
@@ -355,8 +355,8 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false) -> 
 	return result
 
 ## What a world save writes: trimmed history and template-shortened records.
-static func for_file(data: Dictionary, detached: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = _records_in(payload(data), slim_record, true)
+static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true) -> Dictionary:
+	var result: Dictionary = _records_in(payload(data), slim_record, true, reuse_item_decisions)
 	# These trims only remove fields or build new containers from the same
 	# root's children. A root already detached from live state stays detached.
 	if not detached.is_empty():

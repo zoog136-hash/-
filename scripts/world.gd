@@ -8916,7 +8916,11 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		data["protection523"]=protection_state
 	data.merge(equipment_collections.extra_save_fields, false)
 	data.erase("source_item_catalog_history") # retired history, also not carried as an unknown field
-	var staged_overrides := collection_override.duplicate(true)
+	var staged_instances: bool = collection_override.get("item_instances") is Dictionary
+	var staged_overrides := collection_override.duplicate(not staged_instances)
+	if staged_instances:
+		staged_overrides.erase("item_instances")
+		staged_overrides = staged_overrides.duplicate(true)
 	if staged_overrides.has("totem_combat_settings"):
 		data.ui_preferences = ui_preferences.duplicate(true)
 		data.ui_preferences["totem_combat_settings"] = staged_overrides.totem_combat_settings
@@ -8928,6 +8932,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		if value is Dictionary or value is Array:
 			owned_save_fields[key] = value
 	data.merge(staged_overrides, true)
+	if staged_instances: data.item_instances = collection_override.item_instances
 	var observed_content: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
 	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
 	if observed_content.has("state"):
@@ -8937,7 +8942,11 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	FRAME_HITCH.detail("save.snapshot", save_stage_usec)
 	save_stage_usec = FRAME_HITCH.now()
 	var save_started_usec: int = Time.get_ticks_usec()
-	data = SAVE_TRIM.for_file(data, owned_save_fields)
+	# Trim the validated staged bag before copying it. The trimmer reads the
+	# borrowed graph and decides from the staged records' exact current values.
+	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
+	if staged_instances:
+		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", data.item_instances.duplicate(true))
 	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its
