@@ -28,6 +28,12 @@ static var _links_loaded: bool = false
 static func is_town_npc_id(id: String) -> bool:
 	return id.begins_with(ID_PREFIX)
 
+static func _first(table: String, id: int) -> Dictionary:
+	return INPUTS._first(table, id)
+
+static func _tagged(text: String, tags: Array[String] = EXCLUDED_NAME_TAGS) -> bool:
+	return INPUTS._tagged(text, tags)
+
 static func local_server_set(set_id: int) -> bool:
 	return INPUTS.local_server_set(set_id)
 
