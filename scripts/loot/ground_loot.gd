@@ -39,11 +39,6 @@ func configure(record: Dictionary, icon: Texture2D, slot: String, source_ground:
 	visible_since = Time.get_ticks_msec()
 	for key: String in ["id", "item_name", "grade", "quantity"]:
 		set_meta(key, record[key])
-	var item_record: Variant = record.get("item_record")
-	if item_record is Dictionary and item_record.get("source_m_native_item") == true:
-		set_meta("source_display_name",str(preload("res://scripts/loot/current523_native_fields.gd").field(item_record,"source_display_name","")))
-	elif source_ground.get("identity_only",false):
-		set_meta("source_display_name",preload("res://scripts/ui/source523_item_identity.gd").display_name(item_record if item_record is Dictionary else {},str(record["item_name"])))
 	set_meta("world_position", Vector2(float(record["position"][0]), float(record["position"][1])))
 	tooltip_text = "%s ×%d" % [preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(record["item_name"])), record["quantity"]]
 	var empty := StyleBoxEmpty.new()
@@ -61,6 +56,7 @@ func configure(record: Dictionary, icon: Texture2D, slot: String, source_ground:
 
 func configure_source_ground(request: Dictionary) -> void:
 	if not request.get("required",false) or not is_instance_valid(visual): return
+	set_meta("source_display_name",str(request.get("display_name","")))
 	# Keep the existing grade beam, selection ring and Button hit target. The
 	# source item body comes only from ItemClass.SpriteID in the pinned SP2 bank.
 	visual.source_missing = true
