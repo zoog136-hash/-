@@ -1096,6 +1096,7 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	if each < 1: return fail("원본 매입가 0")
 	if int(world.inventory.get(name, 0)) < quantity: return fail("판매할 수량이 부족합니다")
 	if world._item_locked(name, id): return fail("잠긴 아이템은 판매할 수 없습니다")
+	var STACK: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var equipment: bool = not world._enhancement_kind_for_record(owned.record).is_empty()
 	if equipment:
 		if id.is_empty() or quantity != 1: return fail("장비는 한 개씩 판매합니다")
@@ -1105,10 +1106,17 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	elif not id.is_empty():
 		# A receipted original stack (드랍·상점·상자 묶음) is sold from its own
 		# receipt, up to that receipt's remaining count.
-		var STACK: Script = preload("res://scripts/loot/current523_native_stack.gd")
 		var entry: Variant = world.item_instances.get(id, {})
 		if not entry is Dictionary or not entry.has(STACK.RECEIPT): return fail("소모품에 장비 ID를 사용할 수 없습니다")
 		if int(STACK.proof(world, id).get("remaining", 0)) < quantity: return fail("판매할 수량이 부족합니다")
+	else:
+		var ids: Array[String] = []
+		for uid: String in world.item_instances:
+			var entry: Variant = world.item_instances[uid]
+			if entry is Dictionary and entry.get("name") == name: ids.append(uid)
+		# A name row may sell only the older stock above all exact claims.
+		if not ids.is_empty() and quantity > STACK.warehouse_legacy_quantity(world, name, world.inventory[name], world.item_instances, ids, false):
+			return fail("선택한 수량이 이전 저장 보유량을 초과합니다")
 	var total: Dictionary = Catalog._checked_product([each, quantity])
 	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
 	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": "원본 매입행 #%d · Cost %d × %d%%" % [int(row.ID), int(item.get("Cost", 0)), int(row.get("Percentage", 0))]}
@@ -1126,22 +1134,16 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 	var inventory: Dictionary = world.inventory.duplicate(true)
 	var instances: Dictionary = world.item_instances.duplicate(true)
 	var extra: Dictionary = {}
-	var STACK: Script = preload("res://scripts/loot/current523_native_stack.gd")
-	var receipted: bool = false
-	for value: Variant in world.item_instances.values():
-		if value is Dictionary and value.get("name") == name and value.has(STACK.RECEIPT): receipted = true; break
 	if quote.equipment:
 		instances.erase(id)
 		inventory[name] = int(inventory.get(name, 0)) - 1
-	elif receipted:
+	elif not id.is_empty():
 		var debit: Dictionary = native_debit(name, quantity, id)
 		if not debit.get("ok", false): _busy = false; return fail(str(debit.get("reason", "원본 물리 차감 실패")) + " · 판매하지 않았습니다")
 		inventory = debit.overrides.inventory
 		instances = debit.overrides.item_instances
 		extra["consumable_state"] = debit.overrides.consumable_state
 	else:
-		for value: Variant in world.item_instances.values():
-			if value is Dictionary and value.get("name") == name: _busy = false; return fail("같은 이름의 물리 개체 소유자 확인 필요 · 판매하지 않았습니다")
 		inventory[name] = int(inventory.get(name, 0)) - quantity
 	if int(inventory.get(name, 0)) <= 0: inventory.erase(name)
 	var result: Dictionary = _commit(export_state(), inventory, int(world.gold) + int(quote.payment), instances, int(world.next_item_instance_id), extra)

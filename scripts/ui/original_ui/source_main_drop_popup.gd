@@ -30,6 +30,7 @@ var _item_class_id: int=0
 var _maximum: int=1
 var _count: int=1
 var _typed: String=""
+var _preset: bool=false
 var _on_confirm: Callable
 var _can_confirm: Callable
 var _operation: String="drop"
@@ -66,6 +67,7 @@ func _open(parent: Node, item_name: String, item_class_id: int, maximum: int, on
 	_maximum=maximum
 	_count=1
 	_typed=""
+	_preset=false
 	_on_confirm=on_confirm
 	_can_confirm=can_confirm
 	_operation=operation
@@ -145,6 +147,10 @@ func _refresh_volume() -> void:
 	if located.get("ok",false):located.player.set_bound_text(located.offset,str(_count))
 
 func _digit(value: int) -> Dictionary:
+	# For warehouse transfers, a digit starts a new count after Max or +/−.
+	# Backspace can still edit the displayed preset if tapped first.
+	if _preset and _operation in ["deposit","withdraw"]:_typed=""
+	_preset=false
 	_typed=(_typed+str(value)).lstrip("0")
 	if _typed.length() > 12 or (not _typed.is_empty() and int(_typed) > _maximum):_typed=str(_maximum)
 	_count=clampi(int(_typed) if not _typed.is_empty() else 1,1,_maximum)
@@ -152,6 +158,7 @@ func _digit(value: int) -> Dictionary:
 	return {"ok":true,"count":_count}
 
 func _back() -> Dictionary:
+	_preset=false
 	_typed=_typed.left(maxi(0,_typed.length()-1))
 	_count=clampi(int(_typed) if not _typed.is_empty() else 1,1,_maximum)
 	_refresh_volume()
@@ -160,6 +167,7 @@ func _back() -> Dictionary:
 func _step(delta: int) -> Dictionary:
 	_count=clampi(_count+delta,1,_maximum)
 	_typed=str(_count)
+	_preset=true
 	_refresh_volume()
 	return {"ok":true,"count":_count}
 
@@ -167,6 +175,7 @@ func _step(delta: int) -> Dictionary:
 func _set_count(value: int) -> Dictionary:
 	_count=_maximum if value < 0 else clampi(value,1,_maximum)
 	_typed=str(_count)
+	_preset=true
 	_refresh_volume()
 	return {"ok":true,"count":_count}
 
