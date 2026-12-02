@@ -1,6 +1,6 @@
 extends RefCounted
 ## First-run verification of the installed 523 pack's big lists (images,
-## original UI, map members, tiles), done by the loading screen before the
+## original UI, map members, tiles, actor bank), done by the loading screen before the
 ## game scene loads.
 ##
 ## Each loader verifies its pinned manifest once and keeps the result in a
@@ -10,7 +10,8 @@ extends RefCounted
 ## about 1.4 GB in use). Here it runs on a nearly empty heap and the freed
 ## memory is reused by the game afterwards. Maps/tiles retain only the opened
 ## compact metadata reader for one verified handoff to the game, so startup
-## does not reopen the freshly baked index. Later starts skip baked steps.
+## does not reopen the freshly baked index. The actor bank also hands over
+## its opened shared reader, including on starts with an existing disk bake.
 const IMAGE_PACK = preload("res://scripts/resources/source523_image_pack.gd")
 const UI_PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const SOURCE_PACK = preload("res://scripts/maps/current523_source_pack.gd")
@@ -18,10 +19,18 @@ const TILE_PACK = preload("res://scripts/maps/current523_tile_pack.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const HANDOFF = preload("res://scripts/boot/source523_prebake_handoff.gd")
+const SOURCE_BANK = preload("res://scripts/resources/current523_source_bank.gd")
+const BANK_INDEX = SOURCE_BANK.BANK.BANK_INDEX
 
 ## [{"id", "label"}] for the selected packs that are not baked yet.
 static func pending() -> Array[Dictionary]:
 	var steps: Array[Dictionary] = []
+	var selected: Dictionary = SOURCE_BANK.options()
+	if selected.ok:
+		var root: String = selected.options.manifest_path
+		var sha: String = selected.options.manifest_sha256
+		if FileAccess.file_exists(root) and not BANK_INDEX.ready(root, sha, SOURCE_BANK.BANK.MAX_MANIFEST_JSON):
+			steps.append({"id":"sp2_manifest","label":"원본 스프라이트 목록","root":root,"sha":sha})
 	var images: Dictionary = _pin("TWILIGHT_SOURCE523_IMAGES")
 	if not images.is_empty() and not IMAGE_PACK.baked(images.sha): steps.append({"id":"images","label":"그림 목록","root":images.root,"sha":images.sha})
 	var ui: Dictionary = _pin("TWILIGHT_SOURCE_UI")
@@ -36,7 +45,14 @@ static func pending() -> Array[Dictionary]:
 ## True only for a complete declared metadata verification step. The worker
 ## accepts no callable or engine-resource operation from its caller.
 static func valid_step(step: Dictionary) -> bool:
-	return step.get("id") in ["images", "ui", "maps", "tiles"] and _usable(step.get("root"), step.get("sha")) and str(step.sha).is_valid_hex_number(false)
+	return step.get("id") in ["sp2_manifest", "images", "ui", "maps", "tiles"] and _usable(step.get("root"), step.get("sha")) and str(step.sha).is_valid_hex_number(false)
+
+## A worker may finish after the active pack has changed. Only the joined
+## result for the current selection may populate the live SP2 reader.
+static func publish_bank(result: Dictionary) -> bool:
+	if not result.get("ok", false): return false
+	var selected: Dictionary = SOURCE_BANK.options()
+	return selected.ok and selected.options.manifest_path == result.root and selected.options.manifest_sha256 == result.sha and BANK_INDEX.publish(result)
 
 ## Compatibility entry point for existing synchronous callers.
 static func run(step: Dictionary) -> bool:
@@ -50,6 +66,12 @@ static func run_result(step: Dictionary) -> Dictionary:
 	if not valid_step(step): return {"id":str(step.get("id", "")), "ok":false, "baked":false, "ms":0, "reason":"invalid_step"}
 	var id: String = str(step.id)
 	var started: int = BOOT_LOG.begin("prebake_" + id)
+	if id == "sp2_manifest":
+		var prepared: Dictionary = BANK_INDEX.prepare(str(step.root), str(step.sha), SOURCE_BANK.BANK.MAX_MANIFEST_JSON)
+		prepared["id"] = id
+		prepared["ms"] = Time.get_ticks_msec() - started
+		BOOT_LOG.end("prebake_" + id, started, {"ok":prepared.ok, "baked":prepared.get("baked", false)})
+		return prepared
 	var ok: bool = false
 	var reason: String = ""
 	match id:
