@@ -1127,6 +1127,14 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 			if typed.has("source_npc_adena_drop_pct"):reasons.append("duplicate_npc_adena_drop_bonus")
 			else:typed["source_npc_adena_drop_pct"]=20
 			continue
+		# #356301 reuses the same original growth buff as finite #355213.
+		# Leave InfiniteAmount to the existing receipt-backed reusable owner.
+		if whole(raw.get("ID")) == 356301 and id == 93993 and group.get("ID") == 5683 \
+				and not conditional and row.get("ID") == 376863 and bonus.get("ID") == 2249143 \
+				and name_value == "EinasadBlessAbsolutePercent" and unit.get("Name") == "ValuePercent" \
+				and whole(bonus.get("Value")) == 5:
+			typed["source_manual_blessing_charge_pct"] = int(bonus.Value)
+			continue
 		if conditional:reasons.append("conditional_buff_effect:"+name_value)
 		elif (percent_fields.has(name_value) or acceleration>0 and ACCELERATION_PERCENT_FIELDS.has(name_value)) and unit.get("Name")=="Percentage" and integer(bonus.get("Value")):
 			var scale: Array[Dictionary]=SOURCE.related("UIUnit","UnitID",int(unit.get("ID",-1)))

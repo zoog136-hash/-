@@ -296,6 +296,11 @@ static func _forbidden(world: Node, areas: Array, point: Vector2) -> bool:
 static func ain(record: Dictionary) -> Dictionary:
 	var definition: Dictionary = _definition(record)
 	if definition.is_empty(): return {}
+	var raw: Dictionary = definition.get("original_item", {})
+	# Test and unused names belong to the original ItemClass row. A public
+	# display name or a valid amount must not override the existing exclusion.
+	var stack: Script = load("res://scripts/loot/current523_native_stack.gd")
+	if not stack.storage_exclusion(raw).is_empty(): return {}
 	var absolute: int = -1; var cap: int = -1; var player: int = -1; var group: int = 0; var level_group: int = 0
 	var experience: int = -1; var experience_group: int = 0
 	for row: Dictionary in definition.get("item_bonus",[]):
@@ -334,7 +339,6 @@ static func ain(record: Dictionary) -> Dictionary:
 				if player!=-1: return {}
 				player = int(bonus.Value)
 			_: return {}
-	var raw: Dictionary = definition.get("original_item",{})
 	var early: bool=player==-1 and EARLY_EXPLICIT_AIN.get(int(raw.get("ID",0)),-2)==absolute and cap==599994000 and group==12 and level_group==0 and experience==-1 and experience_group==0
 	if absolute<0 or (absolute==0 and level_group==0) or cap<=0 or (player!=1 and not early): return {}
 	var variables: Array[Dictionary] = SOURCE.rows_matching("EinasadVariable","EinasadVariableTypeID",{EINASAD_POINT_VARIABLE_TYPE:true})
