@@ -69,6 +69,19 @@ const BUILD_MARGIN: float = 192.0
 # number of blocks in a window, so anticipation does not raise GPU residency.
 const LOOK_AHEAD_SECONDS: float = 0.35
 const MAX_LOOK_AHEAD: float = BUILD_MARGIN * 0.5
+## Read-ahead (user 2026-12-02: "맵쪽도 개선해봐 케릭속도를 못따라와"): the
+## blocks the actor is heading into, past the built margin, get their chunk
+## reads and atlas decodes queued on workers this far ahead. Nothing is baked
+## or held on the GPU for them; when the view reaches them their inputs are
+## ready, instead of the screen waiting for the decode (phone: ~60 ms per
+## atlas, several per block).
+const READ_AHEAD_SECONDS: float = 1.2
+const READ_AHEAD_MAX: float = 768.0
+const READ_AHEAD_BLOCKS_PER_PASS: int = 3
+const READ_AHEAD_INTERVAL: float = 0.15
+## Read-ahead starts no decode while this many are already running.
+const READ_AHEAD_DECODE_SLOTS: int = 4
+var _read_ahead_clock: float = 0.0
 ## Frame spread (user report 2026-11-20, phone recording: running diagonally
 ## into new ground stalled about every 0.25 s). A frame build that left margin
 ## blocks unbaked used to clear the built view, so every 0.25 s refresh
@@ -577,6 +590,8 @@ func atlas_request_bounds() -> Rect2i:
 		return Rect2i()
 	var screen: Rect2 = _view_rect()
 	var view: Rect2 = _built_view if _built_view.encloses(_motion_coverage(screen)) else screen.grow(BUILD_MARGIN)
+	# Decodes queued by _read_ahead() stay wanted while they are on the path.
+	view = view.merge(_read_ahead_path(screen))
 	var first := Vector2i(floori(view.position.x / BLOCK), floori(view.position.y / BLOCK))
 	var last := Vector2i(floori(view.end.x / BLOCK), floori(view.end.y / BLOCK))
 	return Rect2i(first, last - first + Vector2i.ONE)
@@ -1898,7 +1913,60 @@ func _process_step(delta: float) -> void:
 		var pending_started: int = FRAME_HITCH.now()
 		_bake_pending(budget)
 		FRAME_HITCH.detail("map.pending_bake", pending_started)
+	_read_ahead_clock -= delta
+	if _configured and _read_ahead_clock <= 0.0 and not _arrival_view.has_area():
+		_read_ahead_clock = READ_AHEAD_INTERVAL
+		var ahead_started: int = FRAME_HITCH.now()
+		_read_ahead()
+		FRAME_HITCH.detail("map.read_ahead", ahead_started)
 	if _configured and _force_objects_refresh and not _arrival_view.has_area(): _refresh_static_objects()
+
+
+## The screen and where it will be READ_AHEAD_SECONDS from now (the screen
+## alone while standing).
+func _read_ahead_path(screen: Rect2) -> Rect2:
+	if not player is CharacterBody2D: return screen
+	return read_ahead_rect(screen, (player as CharacterBody2D).get_real_velocity())
+
+## `screen` merged with itself moved READ_AHEAD_SECONDS along `motion`
+## (at most READ_AHEAD_MAX): the ground the actor reaches next.
+static func read_ahead_rect(screen: Rect2, motion: Vector2) -> Rect2:
+	if motion.length() < 1.0: return screen
+	var lead: Vector2 = (motion * READ_AHEAD_SECONDS).limit_length(READ_AHEAD_MAX)
+	return screen.merge(Rect2(screen.position + lead, screen.size))
+
+## Queues worker reads for up to READ_AHEAD_BLOCKS_PER_PASS blocks on the
+## actor's path beyond the built view (nearest first). Only chunk reads and
+## atlas decodes: no bake and no pending state.
+func _read_ahead() -> int:
+	if _tile_pack == null or not player is CharacterBody2D: return 0
+	var screen: Rect2 = _view_rect()
+	# Blocks the screen is waiting for come first: no read-ahead meanwhile,
+	# and leave at least half of the decode slots free.
+	for pending: Vector2i in _pending_blocks:
+		if _block_rect(pending).intersects(screen): return 0
+	var jobs: Variant = _tile_pack.get("_jobs")
+	if jobs is Dictionary and (jobs as Dictionary).size() >= READ_AHEAD_DECODE_SLOTS: return 0
+	if _chunk_jobs.size() >= MAX_CHUNK_JOBS / 2: return 0
+	var path: Rect2 = _read_ahead_path(screen)
+	if path == screen: return 0
+	var view: Rect2 = _built_view if _built_view.has_area() else screen.grow(BUILD_MARGIN)
+	var first := Vector2i(floori(path.position.x / BLOCK), floori(path.position.y / BLOCK))
+	var last := Vector2i(floori(path.end.x / BLOCK), floori(path.end.y / BLOCK))
+	var center: Vector2 = screen.get_center()
+	var cells: Array[Vector2i] = []
+	for bx: int in range(first.x, last.x + 1):
+		for by: int in range(first.y, last.y + 1):
+			var cell := Vector2i(bx, by)
+			if _blocks.has(cell) or _view_has_cell(view, cell): continue
+			cells.append(cell)
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _block_rect(a).get_center().distance_squared_to(center) < _block_rect(b).get_center().distance_squared_to(center))
+	var asked: int = 0
+	for cell: Vector2i in cells:
+		if asked >= READ_AHEAD_BLOCKS_PER_PASS: break
+		_request_block_tiles(cell)
+		asked += 1
+	return asked
 
 
 func _draw_tiles(canvas: Node2D) -> void:

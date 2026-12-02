@@ -262,9 +262,26 @@ func deck_cards() -> Array:
 
 ## The existing skill id a deck-41 card teaches (its original skill book's
 ## SpellClass identity, as the bag's skill-book learning resolves it), "" if none.
+## card id -> skill id, for one definitions generation and one skill pack
+## (SKILL_BOOK.resolve walks every class's spell profiles per card, and a level
+## up asked it for every held card).
+var _skill_keys: Dictionary = {}
+var _skill_keys_source: Array = []
 func skill_key(card_id: int) -> String:
 	if world == null or world.get("original_skills") == null: return ""
-	var book: int = int(_book_items().get(card_id, 0))
+	var source: Array = [SOURCE.cache_generation(), world.original_skills.catalog.get("source523")]
+	if _skill_keys_source.size() != 2 or _skill_keys_source[0] != source[0] or not is_same(_skill_keys_source[1], source[1]):
+		_skill_keys = {}
+		_skill_keys_source = source
+	if _skill_keys.has(card_id): return _skill_keys[card_id]
+	var key: String = _resolve_skill_key(card_id)
+	# Only once the skill pack's profiles are in: an early miss is not kept.
+	var pack: Variant = source[1]
+	if pack != null and pack.get("profiles") is Dictionary and not (pack.get("profiles") as Dictionary).is_empty(): _skill_keys[card_id] = key
+	return key
+
+func _resolve_skill_key(card_id: int) -> String:
+	var book: int = _book_item_for(card_id)
 	if book <= 0: book = int(load("res://scripts/shop/source523_cash_packages.gd").skill_book_for(card_id))
 	if book <= 0: return ""
 	var record: Dictionary = D.variant_item(D.definition_id(str(book)).get("native_record", {}), 1)
@@ -282,8 +299,18 @@ func _learn_into(learned: Dictionary, from: Dictionary, only: Array = []) -> Arr
 	if world == null or world.get("original_skills") == null: return taught
 	var catalog: Object = world.original_skills.catalog
 	var ids: Array = only if not only.is_empty() else from.get(OWNED, {}).keys().map(func(key: String) -> int: return int(key))
+	# All held cards (a level up): a card whose original spell has no ordinary
+	# learning row for this class at or below this level cannot be learned, so
+	# its skill is not resolved (the first resolve of a card after a load reads
+	# its book's whole definition; a level up resolved every held card).
+	var native_class: Variant = null
+	if only.is_empty():
+		var source523: Variant = catalog.get("source523")
+		var bindings: Variant = source523.get("bindings") if source523 != null else null
+		if bindings is Dictionary: native_class = (bindings as Dictionary).get("class_ids", {}).get(str(world.job_class))
 	for card_id: int in ids:
 		if copies(card_id, from) < 1: continue
+		if native_class != null and (not may_learn_at(card_id, int(native_class), int(world.level)) or _spell_skills_learned(card_id, catalog, learned)): continue
 		var key: String = skill_key(card_id)
 		if key.is_empty() or taught.has(key) or int(learned.learned.get(key, 0)) > 0: continue
 		var record: Dictionary = catalog.record_for(key)
@@ -297,6 +324,51 @@ func _learn_into(learned: Dictionary, from: Dictionary, only: Array = []) -> Arr
 		learned.learned[key] = 1
 		taught.append(key)
 	return taught
+
+## True when every skill bound to card `card_id`'s original spell is already
+## learned in `learned` (an exported state): the card teaches nothing new.
+## False when the binding cannot tell (named local / 엘븐 그래비티 books).
+var _spell_keys: Dictionary = {}
+var _spell_keys_source: Variant = null
+func _spell_skills_learned(card_id: int, catalog: Object, learned: Dictionary) -> bool:
+	var spell: int = int(card(card_id).get("SpellClassID", 0))
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return false
+	var source523: Variant = catalog.get("source523")
+	var bindings: Variant = source523.get("bindings") if source523 != null else null
+	if not bindings is Dictionary: return false
+	if not is_same(_spell_keys_source, bindings):
+		_spell_keys_source = bindings
+		_spell_keys = {}
+		var skills: Variant = (bindings as Dictionary).get("skills", {})
+		if skills is Dictionary:
+			for key: String in skills:
+				var binding: Variant = skills[key]
+				if not binding is Dictionary: continue
+				var bound: Variant = (binding as Dictionary).get("spell_id")
+				if not (bound is int or bound is float): continue
+				if not _spell_keys.has(int(bound)): _spell_keys[int(bound)] = []
+				_spell_keys[int(bound)].append(key)
+	var keys: Array = _spell_keys.get(spell, [])
+	if keys.is_empty(): return false
+	for key: String in keys:
+		if int(learned.learned.get(key, 0)) <= 0: return false
+	return true
+
+## Necessary for learning card `card_id`'s skill as native class `class_id` at
+## `level`: its spell has an ordinary (non-tutorial) SpellLearnLimit row of
+## that class at or below `level`. True when the rows cannot tell (no spell,
+## no rows, the named local and 엘븐 그래비티 books whose host rules decide).
+func may_learn_at(card_id: int, class_id: int, level: int) -> bool:
+	var spell: int = int(card(card_id).get("SpellClassID", 0))
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return true
+	var rows: Array = SOURCE.related("SpellLearnLimit", "SpellClassID", spell)
+	if rows.is_empty(): return true
+	for row: Dictionary in rows:
+		var row_class: Variant = row.get("ClassID")
+		var row_level: Variant = row.get("CharacterMinLevel")
+		if not (row_class is int or row_class is float) or not (row_level is int or row_level is float): return true
+		if int(row_class) == class_id and row.get("IsTutorialSpell") == false and int(row_level) <= level: return true
+	return false
 
 ## Adds one copy per entry of `card_ids` to the live deck and learns the new
 ## cards' skills. The caller saves (the live state is in the save) and then
@@ -388,6 +460,66 @@ func _in_deck(card_id: int) -> bool:
 		if int(entry.card_id) == card_id: return true
 	return false
 
+## The book item of one card, as _book_items() gives it, without projecting
+## every card drawer item: only the drawer items an ItemBonus row binds to a
+## BuffCardID bonus of this card are checked (the book's card comes from that
+## bonus), lowest ID first. The whole index cost seconds on the first level up
+## after a load. A full index already built answers directly.
+var _book_item_memo: Dictionary = {}
+var _book_item_memo_key: int = -1
+func _book_item_for(card_id: int) -> int:
+	if _item_index_key == SOURCE.cache_generation() and not _item_index.is_empty(): return int(_item_index.get(card_id, 0))
+	if _book_item_memo_key != SOURCE.cache_generation():
+		_book_item_memo = {}
+		_book_candidates = {}
+		_book_item_memo_key = SOURCE.cache_generation()
+	if _book_item_memo.has(card_id): return _book_item_memo[card_id]
+	if _book_candidates.is_empty(): _book_candidates = _book_candidate_items()
+	var ids: Array = _book_candidates.get(card_id, [])
+	var found: int = 0
+	for id: int in ids:
+		if _book_card_of(SOURCE.row("ItemClass", id)) == card_id:
+			found = id
+			break
+	_book_item_memo[card_id] = found
+	return found
+
+## card id -> [drawer item ids] from the raw rows only (BuffCardID bonuses and
+## their ItemBonus links), ascending.
+var _book_candidates: Dictionary = {}
+func _book_candidate_items() -> Dictionary:
+	var result: Dictionary = {}
+	var categories: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("ItemCategory"):
+		if str(row.get("Name","")) == "BuffCardDrawer": categories[int(row.ID)] = true
+	var types: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("BonusType"):
+		if str(row.get("Name","")) == "BuffCardID": types[int(row.ID)] = true
+	if categories.is_empty() or types.is_empty(): return {-1: []}
+	var cards: Dictionary = {}
+	for bonus: Dictionary in SOURCE.rows_matching("Bonus", "BonusTypeID", types):
+		var value: Variant = bonus.get("Value")
+		if value is int or value is float: cards[int(bonus.ID)] = int(value)
+	for link: Dictionary in SOURCE.rows_matching("ItemBonus", "BonusID", cards):
+		var owner: Dictionary = SOURCE.row("ItemClass", int(link.get("ItemClassID", 0)))
+		if owner.is_empty() or not categories.has(int(owner.get("CategoryID", -1))): continue
+		var card_id: int = cards[int(link.BonusID)]
+		if not result.has(card_id): result[card_id] = []
+		if not result[card_id].has(int(owner.ID)): result[card_id].append(int(owner.ID))
+	for card_id: int in result: result[card_id].sort()
+	if result.is_empty(): result[-1] = []
+	return result
+
+## The card a drawer item teaches as a learnable book (-1 when it is not one).
+func _book_card_of(row: Dictionary) -> int:
+	if row.get("TestItem") != false: return -1
+	var record: Dictionary = D.variant_item(D.definition_id(str(int(row.ID))).get("native_record", {}), 1)
+	if record.is_empty(): return -1
+	var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
+	if spec.get("kind") != "source_skill_book" or spec.get("activation_status") != "unrestricted" or int(spec.get("deck_id",-1)) != DECK: return -1
+	if STACK.supply_profile(record).is_empty(): return -1
+	return int(spec.get("card_id", 0))
+
 ## Skill book items per deck-41 card: the lowest original ItemClassID whose
 ## native record is an unrestricted (learnable) skill book of that card.
 func _book_items() -> Dictionary:
@@ -401,13 +533,8 @@ func _book_items() -> Dictionary:
 	var rows: Array = SOURCE.rows_matching("ItemClass", "CategoryID", categories)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 	for row: Dictionary in rows:
-		if row.get("TestItem") != false: continue
-		var record: Dictionary = D.variant_item(D.definition_id(str(int(row.ID))).get("native_record", {}), 1)
-		if record.is_empty(): continue
-		var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
-		if spec.get("kind") != "source_skill_book" or spec.get("activation_status") != "unrestricted" or int(spec.get("deck_id",-1)) != DECK: continue
-		if STACK.supply_profile(record).is_empty(): continue
-		var card_id: int = int(spec.get("card_id", 0))
+		var card_id: int = _book_card_of(row)
+		if card_id < 0: continue
 		if not _item_index.has(card_id): _item_index[card_id] = int(row.ID)
 	return _item_index
 
