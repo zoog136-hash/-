@@ -902,7 +902,14 @@ func _system_message_failed(reason: Dictionary) -> Dictionary:
 func refresh_quickslots() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return _fail("source_quickslot_host_unavailable")
-	if _source_input_captured(hud):return {"ok":true,"handled":_quickslot_view!=null and _quickslot_view.is_open(),"refresh_pending":true}
+	if _source_input_captured(hud):
+		# A page or AUTO edit can publish while the pointer owns these controls.
+		# Refresh once after cleanup and outside input dispatch.
+		var transfer: Variant=hud.get("pointer_transfer")
+		if _quickslot_view!=null and is_instance_valid(transfer) and transfer.get("pointer")!=-2 and transfer.has_signal("capture_finished"):
+			if not transfer.is_connected("capture_finished",refresh_quickslots):
+				transfer.connect("capture_finished",refresh_quickslots,CONNECT_ONE_SHOT|CONNECT_DEFERRED)
+		return {"ok":true,"handled":_quickslot_view!=null and _quickslot_view.is_open(),"refresh_pending":true}
 	if _icons_refresh_pending:
 		_icons_refresh_pending=false
 		if _inventory_view!=null:_inventory_view.invalidate_parked_cache()

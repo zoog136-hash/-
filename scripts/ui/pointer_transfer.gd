@@ -2,6 +2,8 @@ extends Node
 
 # One pointer owns one gesture. Input is captured through release/cancel, even
 # outside the source window. Source references are IDs, never array positions.
+signal capture_finished
+
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 var hud: Node
@@ -465,6 +467,7 @@ func cancel() -> void:
 	_finish_gesture()
 
 func _finish_gesture() -> void:
+	var had_capture: bool = pointer != -2
 	set_process(false)
 	pointer = -2
 	source.clear()
@@ -480,6 +483,7 @@ func _finish_gesture() -> void:
 			var control: Control=_quickslot_control(index)
 			if is_instance_valid(control):control.modulate=Color.WHITE
 		for button: Button in hud.lineage_side_ui.equipment_buttons.values(): button.modulate = Color.WHITE
+	if had_capture:capture_finished.emit()
 
 func _inventory_gesture_frame() -> Control:
 	if bool(source.get("source_native",false)):
