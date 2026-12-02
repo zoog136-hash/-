@@ -43,12 +43,16 @@ func run()->void:
 		ck(not w.stage_source_item_grants([{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"qa"}).ok,"actual grant rejected "+str(id))
 		ck(not preload("res://scripts/crafting/patch523_rules.gd").new()._source_item_allowed(id),"craft input/output "+str(id))
 		ck(not STACK.stage_floor_grant(rec,1,{}).ok and w.source_item_record(id).is_empty(),"floor issue and reference "+str(id))
-	var variant: Dictionary=active.duplicate();variant.name=old.name
+	# Exercise exact-ID retirement with a neutral label shared by both rows.
+	# The pinned old ring's actual event label is also excluded independently.
+	var variant: Dictionary=active.duplicate();variant.name="exact retirement label control"
+	var same_name_old: Dictionary=old.duplicate(true);same_name_old.name=variant.name
+	rows[1]=same_name_old
 	rows.append(variant);rows.append({"ID":133134,"name":"unrelated namespace"})
 	w.catalog_db["아이템"].append_array(rows);w._index_catalog_item_sources()
 	ck(w._catalog_item_from_source_id("m523:item:133134").is_empty() and w._catalog_item_from_source_id("m523:item:133135")==active,"playable index removes exact id; same-name option remains")
 	ck(R.catalog(rows)==[active,variant,{"ID":133134,"name":"unrelated namespace"}] and rows.size()==20,"stable unmodified projection")
-	ck(not R.record({"name":old.name,"sourceId":"m523:recipe:133134"}) and not R.record({"sourceId":"m523:item:1331340"}) and not R.record({"sourceId":"m523:item:133134:wrong:2"}),"no namespace/name/prefix match")
+	ck(not R.record({"name":variant.name,"sourceId":"m523:recipe:133134"}) and not R.record({"sourceId":"m523:item:1331340"}) and not R.record({"sourceId":"m523:item:133134:wrong:2"}),"no namespace/name/prefix match")
 	ck(w._source_catalog_record("아이템",old)==old,"archival lookup cannot alias same-name variant")
 	ck(not w.source_shop._resolve({"unit_id":4,"class_id":133134,"amount":1},true,{},100).ok and w.source_shop._native_supply_binding(133134,1).is_empty(),"shop grant + fallback refuse")
 	ck(not w.item_book523._prove({"item_class_id":133134}).ok,"collection turn-in refuses before debit")

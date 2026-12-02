@@ -994,7 +994,8 @@ func reward_plan(rows: Array) -> Dictionary:
 	for reward: Dictionary in rows:
 		var row: Dictionary=reward.row;var id:=int(row.RewardClassID);var bless:=int(row.ItemBlessCodeID)
 		if reward.type!="Item" or ECONOMY.count(row.Amount)<1:return {"ok":false,"reason":"지원하지 않는 보상"}
-		if RETIRED_ITEMS.item(id) or RETIRED_ITEMS.display_name(str(reward.item.name)):
+		if RETIRED_ITEMS.previously_excluded(id):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
+		if RETIRED_ITEMS.DISPLAY_IDS.item(id) or RETIRED_ITEMS.display_name(str(reward.item.name)):
 			withheld.append("%s (%s)" % [str(reward.item.name),RETIRED_ITEMS.REASON]);continue
 		if not state.settings.preserve_items and expired(reward.item,int(Time.get_unix_time_from_system())):continue
 		var name: String=ECONOMY.ITEM_NAMES[id] if id in [3631,3252,3242,246058] else "TWILIGHT · "+str(reward.item.name)+(" (축복)" if bless==2 else "")

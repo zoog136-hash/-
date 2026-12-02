@@ -521,13 +521,13 @@ func reward_plan(row: Dictionary, context: Dictionary) -> Dictionary:
 				var original: Dictionary = reward.get("source_item",{})
 				var item_id: Variant = reward.get("RewardClassID")
 				var quest_only: bool = RETIRED_ITEMS.QUEST_ONLY.item(item_id)
+				if not quest_only and RETIRED_ITEMS.audited_item(item_id):return {"ok":false,"error":RETIRED_ITEMS.REASON}
 				if quest_only or RETIRED_ITEMS.DISPLAY_IDS.item(item_id):
 					# This exact prop is disabled by the user's item policy;
 					# do not turn a remaining ordinary award into a refusal.
 					var reason: String = "user_quest_only_item_retirement" if quest_only else "user_display_label_item_retirement"
 					result.source_retired_rewards.append({"reward_id":int(reward.ID),"item_class_id":int(item_id),"reason":reason})
 					continue
-				if RETIRED_ITEMS.audited_item(item_id):return {"ok":false,"error":RETIRED_ITEMS.REASON}
 				var excluded: Dictionary=preload("res://scripts/quests/source_dummy523.gd").item_evidence(original)
 				if not excluded.is_empty():
 					result.source_dummy_rewards.append({"reward_id":int(reward.ID),"item_class_id":int(reward.RewardClassID),"evidence":excluded})
