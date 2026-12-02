@@ -190,12 +190,11 @@ static func use_fusion_points(world:Node,uid:String,owned:Dictionary,spec:Dictio
 	if live.is_empty() or live!=owned or world._item_locked(str(live.record.get("name","")),uid):return _failure("원본 합성 포인트 주문서의 선택 개체를 확인하지 못했습니다 · 아이템 보존")
 	var category:String=str(spec.get("category",""));var grade:String=str(spec.get("grade",""))
 	var cards:RefCounted=world.card_draw_fusion
-	if int(cards.pity.get(category,{}).get(grade,0))>=FUSION_POINTS.LIMIT:return _failure("합성 시도 보상을 먼저 받으세요 · 주문서 보존")
 	if not FUSION_POINTS.reward(world,category,grade).get("ok",false):return _failure("원본 합성 포인트 보상 자료 확인 필요 · 주문서 보존")
 	var paid:Dictionary=stage_debit(world,[{"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt}])
 	if not paid.get("ok",false):return _failure("원본 합성 포인트 주문서 수량 확인 실패 · 아이템 보존")
 	var before:Dictionary=cards.export_state()
-	if not cards.credit_original_points(category,grade):return _failure("합성 포인트가 가득 찼습니다 · 주문서 보존")
+	if not cards.credit_original_points(category,grade):return _failure("합성 포인트를 기록하지 못했습니다 · 주문서 보존")
 	var payload:Dictionary=paid.overrides
 	payload["card_draw_fusion"]=cards.export_state()
 	cards.import_state(before)

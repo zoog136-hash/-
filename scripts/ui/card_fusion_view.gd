@@ -353,7 +353,6 @@ func _refresh() -> void:
  var active:Dictionary=collection.get("source_fusion_point_lanes",{}).get(category,{})
  var pending:bool=active.get(grade,false)==true and int(pity.get(grade,0))>=Cards.PITY_LIMIT
  _point_reward.visible=pending
- _fuse.disabled=_fuse.disabled or pending
  var rows:PackedStringArray=[]
  for key:String in Cards.ORIGINAL_POINT_GRADES:
   var original:Dictionary=source_point_progress.call(category,key) if source_point_progress.is_valid() else {}

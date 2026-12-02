@@ -3196,9 +3196,6 @@ func _claim_source_fusion_reward(category:String,grade:String)->Dictionary:
 
 func _confirm_card_fusion_request(category: String, grade_name: String, selection: Array[String] = []) -> void:
 	if not CARD_RULES.CATEGORIES.has(category) or not CARD_RULES.FUSION_MATERIALS.has(grade_name) or is_card_reveal_busy(): return
-	if source_fusion_progress(category,grade_name).get("pending",false):
-		show_message("합성 시도 보상을 먼저 받으세요")
-		return
 	var required: int = int(CARD_RULES.FUSION_MATERIALS[grade_name])
 	# Like the 11-card draw, several fusions can run at once (up to 10).
 	var available: int = 0
