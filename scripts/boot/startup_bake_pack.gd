@@ -10,6 +10,7 @@ const REUSE_SCHEMA := "twilight.current523.startup-bake-reuse.v1"
 const FOLDER := "startup_bakes"
 const INDEX := "startup_bakes.json"
 const SCHEMA := "twilight.current523.startup-bakes.v1"
+const COMPACT := "godot-zstd.v1"
 const CHUNK := 1024 * 1024
 const MAX_INDEX := 256 * 1024
 const MAX_FILES := 700
@@ -34,6 +35,8 @@ var _written := 0
 var _total := 0
 var _output: FileAccess
 var _digest: HashingContext
+var _decoded: FileAccess
+var _decoded_remaining: int = 0
 var done := false
 var problem := ""
 
@@ -81,6 +84,12 @@ static func installation_pin(source: String, length: int, digest: String = "") -
 static func _size_ok(value: Variant) -> bool:
 	return (value is float or value is int) and is_finite(float(value)) and value == floorf(float(value)) and value > 0 and value <= MAX_PAYLOAD
 
+static func storage_size(meta: Dictionary) -> int:
+	return int(meta.get("stored_bytes", meta.get("bytes", -1)))
+
+static func storage_digest(meta: Dictionary) -> String:
+	return str(meta.get("stored_sha256", meta.get("sha256", "")))
+
 static func _hash(bytes: PackedByteArray) -> String:
 	var digest := HashingContext.new()
 	digest.start(HashingContext.HASH_SHA256)
@@ -100,6 +109,9 @@ static func _decode(bytes: PackedByteArray, expected: String) -> Dictionary:
 		if not entry is Dictionary or not _sha(entry.get("key")) or not _sha(entry.get("sha256")): return {}
 		var length: Variant = entry.get("bytes")
 		if not _size_ok(length): return {}
+		if entry.has("encoding") or entry.has("stored_bytes") or entry.has("stored_sha256"):
+			if entry.get("encoding") != COMPACT or not _size_ok(entry.get("stored_bytes")) \
+				or entry.stored_bytes >= length or not _sha(entry.get("stored_sha256")): return {}
 		total += int(length)
 		if total > MAX_PAYLOAD: return {}
 	return files
@@ -187,7 +199,8 @@ func begin(path: String, base: String, installed_pin: Dictionary, archive_sha: S
 	_target = base.path_join(FOLDER).path_join(expected)
 	if DirAccess.make_dir_recursive_absolute(_target) != OK: return false
 	_names = _entries.keys()
-	for row: Dictionary in _entries.values(): _total += int(row.bytes)
+	for row: Dictionary in _entries.values():
+		_total += storage_size(row) + (int(row.bytes) if row.get("encoding") == COMPACT else 0)
 	return true
 
 func progress_text() -> String:
@@ -197,6 +210,9 @@ func progress_text() -> String:
 ## references authenticated files. Each replacement is atomic on restart.
 func advance() -> void:
 	if done or not problem.is_empty(): return
+	if _decoded != null:
+		_verify_decoded()
+		return
 	if _file_index == _names.size():
 		var pending := _target.path_join(INDEX + ".part")
 		var file := FileAccess.open(pending, FileAccess.WRITE)
@@ -208,7 +224,7 @@ func advance() -> void:
 		return
 	if _output == null:
 		_key = _names[_file_index]
-		_length = int(_entries[_key].bytes)
+		_length = storage_size(_entries[_key])
 		_chunk_index = 0
 		_output = FileAccess.open(_target.path_join(_key + ".part"), FileAccess.WRITE)
 		if _output == null: _fail("data_open"); return
@@ -223,8 +239,37 @@ func advance() -> void:
 	if _chunk_index * CHUNK < _length: return
 	_output.close()
 	_output = null
-	if _digest.finish().hex_encode() != _entries[_key].sha256 or DirAccess.rename_absolute(_target.path_join(_key + ".part"), _target.path_join(_key + ".bin")) != OK:
+	var meta: Dictionary = _entries[_key]
+	if _digest.finish().hex_encode() != storage_digest(meta):
 		_fail("data_verify"); return
+	if meta.get("encoding") == COMPACT:
+		# Bind the stored representation to the existing canonical bake once
+		# at install. Restarts authenticate the smaller representation.
+		_decoded = FileAccess.open_compressed(_target.path_join(_key + ".part"), FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		if _decoded == null or _decoded.get_length() != int(meta.bytes):
+			_fail("decoded_size"); return
+		_decoded_remaining = int(meta.bytes)
+		_digest.start(HashingContext.HASH_SHA256)
+		return
+	_publish_member()
+
+func _verify_decoded() -> void:
+	var count := mini(CHUNK, _decoded_remaining)
+	var bytes := _decoded.get_buffer(count)
+	if bytes.size() != count or _digest.update(bytes) != OK:
+		_fail("decoded_read"); return
+	_decoded_remaining -= count
+	_written += count
+	if _decoded_remaining > 0: return
+	_decoded.close()
+	_decoded = null
+	if _digest.finish().hex_encode() != _entries[_key].sha256:
+		_fail("decoded_verify"); return
+	_publish_member()
+
+func _publish_member() -> void:
+	if DirAccess.rename_absolute(_target.path_join(_key + ".part"), _target.path_join(_key + ".bin")) != OK:
+		_fail("data_rename"); return
 	_key = ""
 	_file_index += 1
 
@@ -239,6 +284,9 @@ func close() -> void:
 	if _output != null:
 		_output.close()
 		_output = null
+	if _decoded != null:
+		_decoded.close()
+		_decoded = null
 	if not _target.is_empty():
 		if not _key.is_empty(): DirAccess.remove_absolute(_target.path_join(_key + ".part"))
 		DirAccess.remove_absolute(_target.path_join(INDEX + ".part"))

@@ -160,6 +160,18 @@ after the original pack has been selected. Restart after installation. Local
 cache generations still take precedence. Missing, mismatched or damaged
 entries use the normal storage-cache path and retain the original validation.
 
+Pass `--compact` to test a smaller private installation with a matching
+APK and OTA. Large cache members that benefit from compression use seekable
+Godot Zstandard blocks. The builder verifies every decoded member against
+the original cache digest. Installation verifies both representations before
+publishing the index. Later starts verify the stored bytes and open the
+decoded files through Godot's file reader. The original cache keys and bytes
+are identical. Without `--compact`, the tool emits the existing raw members.
+Only runtimes supporting the compact encoding can use these private archives.
+The definition reader still accepts the verified raw tables and relation
+indexes from the prior production reader when their original archive and
+recorded producer key match.
+
 The source manifests, original inputs, and installed cache members still
 receive their existing SHA checks. Per-cell collision, rendering and GPU
 uploads, loading a character's save, and binding live scene nodes remain

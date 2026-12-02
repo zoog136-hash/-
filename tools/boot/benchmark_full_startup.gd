@@ -104,6 +104,11 @@ func _run() -> void:
 		_check(world._save_game(true)==OK,"official_initial_character_save")
 		phases.first_character_save_setup_us=Time.get_ticks_usec()-save_started
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
+	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
+		var begin: int = Time.get_ticks_usec()
+		var regions: Dictionary = preload("res://scripts/npc/source523_town_npc_inputs.gd").prepare()
+		phases.build_town_npc_regions_us = Time.get_ticks_usec() - begin
+		_check(regions.ok, "prepared_town_npc_regions:" + str(regions.get("reason", "")))
 	_write()
 
 func _probe_movement(world: Node) -> void:

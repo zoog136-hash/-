@@ -21,7 +21,7 @@ SEED_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
 STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index"}
 REQUIRED_AT_BOOT = REQUIRED | {
     "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
-    "source523_consumable_territories", "source523_craft_input_ids",
+    "source523_consumable_territories", "source523_craft_input_ids", "source523_town_npc_regions",
 }
 
 
@@ -70,7 +70,7 @@ def verify_seed_exports(built, android, ota, pin):
         raise ValueError("the APK or its OTA overlay changed the compiled seed producers")
 
 
-def prepare(godot, source, output, timeout):
+def prepare(godot, source, output, timeout, compact=False):
     if output.is_relative_to(ROOT) or output.exists():
         raise ValueError("use a new private output directory outside the repository")
     if (source / "startup_bakes").exists():
@@ -105,7 +105,8 @@ def prepare(godot, source, output, timeout):
         if not HEX.fullmatch(source_key) or len(caches) != 1:
             raise ValueError("startup produced neither a verified source selection nor a unique cache")
         bundle = work / "bundle"
-        summary = build_release(caches[0], bundle, source_key, required=preparation_scope(options))
+        summary = build_release(caches[0], bundle, source_key, required=preparation_scope(options),
+                                compact_godot=godot if compact else None, timeout=timeout)
         pin = bundle / "source523_seed.json"
         selected = {**env, SEED_ENV: str(pin)}
         android = export(godot, "Android", work / "pinned.pck", selected, timeout)
@@ -122,9 +123,10 @@ def main():
     parser.add_argument("--source523-pack", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=1200)
+    parser.add_argument("--compact", action="store_true", help="Store larger verified bakes in seekable Zstandard blocks")
     args = parser.parse_args()
     try:
-        summary = prepare(args.godot.resolve(), args.source523_pack.resolve(), args.output.resolve(), args.timeout)
+        summary = prepare(args.godot.resolve(), args.source523_pack.resolve(), args.output.resolve(), args.timeout, args.compact)
     except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"private startup preparation failed: {error}\n")
     print(json.dumps(summary, sort_keys=True))

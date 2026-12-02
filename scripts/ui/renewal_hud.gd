@@ -1575,7 +1575,8 @@ func refresh_shop() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_store_window"): original_main_ui_controller.refresh_store_window()
 
 func refresh_service() -> void:
-	if active_section in ["warehouse","sell"] and is_instance_valid(transaction_view): transaction_view._refresh()
+	if active_section in ["warehouse","sell"] and is_instance_valid(transaction_view) and transaction_view.is_visible_in_tree():
+		transaction_view._refresh()
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_storage_window"): original_main_ui_controller.refresh_storage_window()
 
 func open_warehouse() -> void:

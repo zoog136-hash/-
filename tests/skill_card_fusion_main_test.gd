@@ -73,7 +73,7 @@ func reveal_fusion(window: RefCounted) -> void:
 	tap(button)
 	if window._fusion_result.get("success",false) and OS.has_environment("TWILIGHT_SOURCE523_IMAGES"):
 		var reel: Node2D=card.find_child("SkillFusionCandidateReel",true,false)
-		ck(int(sealed.get("candidate_icons",0))>0 and reel!=null and reel.is_visible_in_tree(),"the selected fusion card plays real candidate slots")
+		ck(not sealed.has("candidate_icons") and reel!=null and int(reel.get_meta("skill_reel_icons",0))>0 and reel.is_visible_in_tree(),"the first touch mounts and plays real candidate slots")
 		if reel!=null and reel.has_meta("source_project_player"):ck(reel.get_meta("source_project_player").playback_status().clip=="Fx_Roultte_Start","the candidate strip plays the authored clip")
 	await create_timer(1.3).timeout
 	ck(window.last_result.filled.fusion_result.get("revealed",false),"actual card tap reveals the committed skill result")

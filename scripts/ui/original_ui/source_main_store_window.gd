@@ -27,6 +27,7 @@ const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const ROOT="UI/Store/Store_All.csb"
 const BAG="UI/Store/Store_Inventory.csb"
 const GOODS="UI/Store/Store_PurchaseAuto.csb"
@@ -141,6 +142,11 @@ static func rows_of(inventory: Dictionary, instances: Dictionary, world: Node=nu
 		var name: String=str(raw_name)
 		var count: int=int(inventory[raw_name])
 		if count<=0 or name=="아데나":continue
+		if world!=null and name.begins_with(HELD_TRADE.PREFIX):
+			var grouped: Array[Dictionary]=HELD_TRADE.rows(world,name,by_name.get(name,[]))
+			if not grouped.is_empty():
+				rows.append_array(grouped)
+				continue
 		if by_name.has(name):
 			var ids: Array=by_name[name]
 			ids.sort()
@@ -226,6 +232,7 @@ func _stage() -> Dictionary:
 	var instances: Dictionary=world.get("item_instances")
 	var all_rows: Array=rows_of(world.get("inventory"),instances,world)
 	var classify: Callable=func(row: Dictionary) -> String:
+		if row.has("tab_hint"):return str(row.tab_hint)
 		var record: Dictionary=_record(world,row)
 		return Storage.kind_of(record,not str(world.call("_enhancement_kind_for_record",record)).is_empty())
 	var eligible: Array=all_rows.filter(func(row: Dictionary) -> bool:
@@ -242,7 +249,7 @@ func _stage() -> Dictionary:
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size())}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(_bag,"input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
-	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"구매 목록"}
+	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "구매 목록"}
 	spec[P_GOODS+"Label_Volume"]={"role":"source_text","text":"가 격"}
 	spec[P_GOODS+"ListView"]={"input":Callable(_list,"input")}
 	var out: Dictionary={}
@@ -384,14 +391,14 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
 	var original_sale: bool=quote.get("ok",false)
 	# Both rows of a mixed original stack use the original buy row.
-	if not original_sale and not (row.get("native_stack",false) or row.get("legacy_stack",false)):
+	if not original_sale and not (row.get("native_stack",false) or row.get("legacy_stack",false) or name.begins_with(HELD_TRADE.PREFIX)):
 		var existing: Dictionary=world.get("inventory_automation").call("sale_quote",name,1,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
 		if existing.get("ok",false):quote=existing
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
 	# The keypad edits the selected row's quantity, including the older remainder.
-	var limit: int=clampi(int(row.get("count",1)),1,SELL_MAX)
+	var limit: int=clampi(int(row.get("count",1)),1,int(quote.get("held",{}).get("maximum",SELL_MAX)))
 	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id,original_sale))
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
