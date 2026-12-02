@@ -345,12 +345,17 @@ func sort_by(field: String) -> Dictionary:
 	var bag: Object=_live_inventory()
 	if not _sort_open or bag==null or not SORT_KEYS.has(field):return _fail("source_inventory_original_sort_unavailable")
 	var descending: bool=not bool(_sort_directions[field]) if _sort_directions.has(field) else bool(SORT_DEFAULT_DOWN.get(field,false))
-	if not bag.call("sort_inventory_source",field,descending):return _fail("source_inventory_existing_sort_failed")
-	if SORT_ARROWS.has(field):_sort_directions[field]=descending
-	# The legacy grid is parked; the exact owner order still has to be
-	# projected into the mounted native slot assignments.
-	model_changed.emit({"ok":true,"field":field,"descending":descending})
-	return {"ok":true,"field":field,"descending":descending}
+	var changed: bool=bag.call("sort_inventory_source",field,descending)
+	if SORT_ARROWS.has(field):
+		_sort_directions[field]=descending
+		if not changed:
+			var scene: Node2D=_sort_scene()
+			if scene!=null:
+				for offset: int in SORT_ARROWS[field][0]: scene.set_bound_visible(offset,descending)
+				for offset: int in SORT_ARROWS[field][1]: scene.set_bound_visible(offset,not descending)
+	var result: Dictionary={"ok":true,"field":field,"descending":descending,"order_changed":changed}
+	if changed: model_changed.emit(result)
+	return result
 
 func request_delete() -> Dictionary:
 	var bag: Object=_live_inventory()

@@ -90,6 +90,15 @@ func fallback() -> void:
 	await tap(bag.find_child("InventoryClearSearch",true,false),"fallback clear search")
 	ck(bag.search_line.text.is_empty() and bag.sorted_references.has(label) and bag.sorted_references.has(other),"fallback clear restores both rows")
 	ck(w.inventory==entire and hash_file()==saved,"search and clear leave items and save unchanged")
+	w.deferred_save_enabled=true
+	var sort_button: Control=bag.find_child("InventorySort",true,false)
+	if not await tap(sort_button,"fallback sort"):return
+	var order: Array=bag.sorted_references.duplicate()
+	var rebuilds: int=bag.inventory_list_rebuilds
+	var requests: int=w.deferred_save.requests
+	if not await tap(sort_button,"repeat unchanged fallback sort"):return
+	ck(bag.sorted_references==order and bag.inventory_list_rebuilds==rebuilds and w.deferred_save.requests==requests,"unchanged fallback order skips a rebuild and extra save request")
+	w.deferred_save.cancel()
 	await restart_routes()
 
 func type_query(editor: LineEdit, query: String) -> bool:

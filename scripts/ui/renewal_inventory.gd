@@ -1069,13 +1069,13 @@ func move_inventory_before(source: String, target: String) -> bool:
 	_request_order_save()
 	return true
 
-## Sort once by grade (highest first), then name, then physical ID, and keep it
-## as the stored order. Later pickups stack after it again.
+## Player-facing default sort. Later pickups append to the saved order.
 func sort_inventory_now() -> void:
 	sort_inventory_source("category",false)
 
 ## One-shot original criteria. Keep old acquisition order as the stable
-## tie-breaker, and keep unknown/undated items after verified values.
+## tie-breaker, and keep unknown/undated items after verified values. Return
+## whether any slots actually moved.
 func sort_inventory_source(field: String, descending: bool) -> bool:
 	if field not in ["expiry","weight","category"]:return false
 	disarm_item_action()
@@ -1099,7 +1099,10 @@ func sort_inventory_source(field: String, descending: bool) -> bool:
 		if keys.has(a)!=keys.has(b):return keys.has(a)
 		if keys.has(a) and keys[a]!=keys[b]:return keys[a]>keys[b] if descending else keys[a]<keys[b]
 		return int(positions[a])<int(positions[b]))
-	_order_store()["inventory_order"]=Array(order)
+	var store: Dictionary = _order_store()
+	if order == store.get("inventory_order", []): return false
+	store["inventory_order"] = Array(order)
+	if grid_scroll != null: grid_scroll.scroll_vertical = 0
 	_refresh_inventory_grid()
 	_request_order_save()
 	return true

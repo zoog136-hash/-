@@ -615,8 +615,12 @@ func _fallback(reason: Dictionary) -> Dictionary:
 	return_to_current_requested.emit(reason.duplicate(true))
 	return reason
 
-func _on_category_changed(_model: Dictionary) -> void:
-	if is_open() and not _refreshing:refresh()
+func _on_category_changed(model: Dictionary) -> void:
+	if not is_open() or _refreshing: return
+	# A changed sort starts at the first row, unlike ordinary row refreshes.
+	if model.get("order_changed",false) and is_instance_valid(_scroll_content):
+		_scroll_content.position.y = _scroll_top
+	refresh()
 
 func _on_selection_changed(_reference: String) -> void:
 	if _parked_until!=0 or _hits.is_empty():return
