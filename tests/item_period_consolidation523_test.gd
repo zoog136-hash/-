@@ -9,12 +9,19 @@ const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const ACQUISITION = preload("res://scripts/acquisition523/item_acquisition523.gd")
 const PROBABILITY = preload("res://scripts/ui/original_ui/source_main_box_probability_window.gd")
+const SMITH = preload("res://scripts/equipment523/native_elemental_smith.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const OLD_BAG := 361152
 const OLD_VAULT := 364424
 const EXPIRED := 155103
 const BASE := 133593
+const SMITH_FAMILIES := [
+	[223762,256783,[326283,338153,349663,365311]],
+	[223772,256793,[326273,338143,349653,365321]],
+	[223782,256803,[326263,338133,349643,365331]],
+	[223792,256813,[326253,338123,349633,365341]],
+]
 
 var checks: int = 0
 var failures: Array[String] = []
@@ -73,12 +80,16 @@ func actual_main() -> void:
 	if "--legacy-stock" in OS.get_cmdline_user_args():
 		await legacy_stock()
 		await legacy_quickslot()
+	if "--legacy-smith" in OS.get_cmdline_user_args():
+		await legacy_smith()
 	await cash_open(273921,false)
 	await cash_open(302321,false)
 	await cash_open(134633,true)
 	await exact_period_reward(193083,193073,190744)
 	await exact_period_reward(274052,271948,231772)
 	await select_period_reward()
+	if "--legacy-smith" in OS.get_cmdline_user_args():
+		await select_period_reward(365351,223772,2)
 	if "--craft" in OS.get_cmdline_user_args():test_craft()
 
 func count(id: int, inventory: Dictionary) -> int:
@@ -126,6 +137,80 @@ func legacy_quickslot() -> void:
 	check(count(134633,world.inventory)==0 and before!=world.card_draw_fusion.export_state() and world.hud.is_card_reveal_busy(),
 		"previous exact key now uses a physical permanent ticket through its real quickslot: "+world.hud.message_label.text)
 	await close_reveal()
+
+func amount_of(id: int, bless: int, entries: Dictionary) -> int:
+	var amount: int = 0
+	for entry: Dictionary in entries.values():
+		var record: Dictionary = entry.get("record",{})
+		if record.get("source_item_class_id")==id and record.get("source_bless_raw")==bless:
+			amount+=int(entry.get(STACK.QUANTITY,0))
+	return amount
+
+func legacy_smith() -> void:
+	var offset: int = int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))
+	var now: int = int(Time.get_unix_time_from_system())
+	var before: String = FileAccess.get_sha256(world.save_path())
+	var migrated_uid: String = str(world.quickslots[5].get("instance_id",""))
+	var migrated: Dictionary = STACK.proof(world,migrated_uid)
+	check(migrated.get("record",{}).get("source_item_class_id")==223762 and migrated.get("remaining")==2
+		and world._item_locked(str(migrated.get("record",{}).get("name","")),migrated_uid),"dated fire stack, lock and saved shortcut migrated together")
+	for family: Array in SMITH_FAMILIES:
+		var target: int = family[0]
+		var permanent: Dictionary = DROPS.definition_id(str(target)).get("native_record",{})
+		var goal: Dictionary = SMITH.input(permanent)
+		for old: int in family[2]:
+			var source: Dictionary = DROPS.definition_id(str(old)).get("native_record",{})
+			var rule: Dictionary = SMITH.input(source)
+			check(not rule.is_empty() and rule.get("element")==goal.get("element") and int(rule.get("cutoff",0))>0 and goal.get("cutoff")==0,
+				"archive and permanent ID give the same original element and different expiry #%d" % old)
+			for bless: int in [1,2]:
+				var grant: Dictionary = world.stage_source_item_grants([{"item_class_id":old,"amount":1,"bless_raw":bless,"enchant":0}],{"kind":"isolated_smith_issuance"})
+				check(grant.get("ok",false) and amount_of(target,bless,grant.get("overrides",{}).get("item_instances",{}))==amount_of(target,bless,world.item_instances)+1,
+					"fresh grant uses exact permanent class and blessing #%d / %d" % [old,bless])
+			var expired: bool = not SMITH.period_error(rule,now,offset).is_empty()
+			check(amount_of(old,1,world.item_instances)==int(expired),"only already expired old material remains by original ID #%d" % old)
+		check(amount_of(target,1,world.item_instances)==(3 if target==223762 else 2),"each valid old scroll keeps all units under permanent ID")
+		check(amount_of(target,2,world.item_instances)==(2 if target==223762 else 0 if target==223792 else 1),"blessed and ordinary quantities stay separate")
+	check(amount_of(223792,2,world.warehouse.instances)==1 and amount_of(365341,2,world.warehouse.instances)==0,"valid blessed warehouse stock uses the permanent ID")
+	var expired_uid: String = ""
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("record",{}).get("source_item_class_id")==326283:expired_uid=uid;break
+	if check(not expired_uid.is_empty(),"expired version is still held"):
+		world.hud.inventory_item_activated.emit(str(world.item_instances[expired_uid].name)+"@@@"+expired_uid)
+		check(world.hud.message_label.text.contains("만료") and world.item_instances.has(expired_uid)
+			and FileAccess.get_sha256(world.save_path())==before,"old expired scroll refuses use and preserves original saved bytes")
+	check(world._save_game(true)==OK,"converted stock and all old expired receipts save together")
+	world._load_game(true)
+	check(amount_of(223762,1,world.item_instances)==3 and amount_of(223792,2,world.warehouse.instances)==1,
+		"reload does not duplicate moved scrolls and warehouse stock")
+	world.ui_preferences.item_locks.erase(str(migrated.get("record",{}).get("name",""))+"@@@"+migrated_uid)
+	var paid: Dictionary = world.stage_source_item_grants([{"item_class_id":3581,"amount":80,"bless_raw":1,"enchant":0}],{"kind":"isolated_smith_craft_cost"})
+	if not check(paid.get("ok",false),"real blessing ingredients are issued through the native source owner"):return
+	world.inventory=paid.overrides.inventory
+	world.item_instances=paid.overrides.item_instances
+	for family: Array in SMITH_FAMILIES:
+		var target: int=family[0]
+		var recipe_id: String="patch523:"+str(family[1])
+		var source: int=family[2][-1]
+		var ready: Dictionary=world._craft_quote(recipe_id,1)
+		if not check(ready.get("ok",false) and ready.get("materials",{}).values().has(2),"real original recipe quotes 2 ordinary scrolls against the fixed period row: "+str(ready.get("reason",""))):continue
+		var ordinary: int=amount_of(target,1,world.item_instances)
+		var blessed: int=amount_of(target,2,world.item_instances)
+		var material: int=amount_of(3581,1,world.item_instances)
+		var rng: int=world.rng.state
+		if target==223762:
+			var prior: String=FileAccess.get_sha256(world.save_path())
+			world.equipment_collections.test_save_writer=func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE
+			world._patch523_craft_requested(recipe_id,1)
+			check(amount_of(target,1,world.item_instances)==ordinary and amount_of(target,2,world.item_instances)==blessed
+				and amount_of(3581,1,world.item_instances)==material and world.rng.state==rng and FileAccess.get_sha256(world.save_path())==prior,
+				"forced craft write failure preserves costs, rewards, RNG and disk")
+			world.equipment_collections.test_save_writer=Callable()
+		world._patch523_craft_requested(recipe_id,1)
+		check(amount_of(target,1,world.item_instances)==ordinary-2 and amount_of(target,2,world.item_instances)==blessed+1
+			and amount_of(source,2,world.item_instances)==0 and amount_of(3581,1,world.item_instances)==material-20
+			and world.rng.state==rng,"used original costs and permanent blessed output without changing deterministic RNG: "+world.hud.message_label.text)
+	await process_frame
 
 func cash_open(id: int, reveal: bool) -> void:
 	var key: String = ""
@@ -177,19 +262,19 @@ func setup_parent(parent: int) -> String:
 	check(not ref.is_empty(),"physical original parent in bag #%d" % parent)
 	return ref
 
-func select_period_reward() -> void:
-	var ref: String = setup_parent(183801)
+func select_period_reward(parent: int=183801, target: int=171514, bless: int=1) -> void:
+	var ref: String = setup_parent(parent)
 	if ref.is_empty() or not await use_bag(ref):return
 	var hud := world.hud
 	var chooser: Node = hud.get_node_or_null("Patch523RewardChoice")
 	if not check(is_instance_valid(chooser),"selected original box opens its selection owner (%s)" % hud.message_label.text):return
 	var row: Dictionary = {}
 	for candidate: Dictionary in chooser.original_rows():
-		if candidate.item_class_id==171514:row=candidate;break
-	if not check(not row.is_empty() and not str(row.name).contains("(기간)"),"selection keeps original row and presents canonical name and icon ID"):return
-	var before: int = count(171514,world.inventory)
+		if candidate.item_class_id==target:row=candidate;break
+	if not check(not row.is_empty() and row.blessing==bless and not str(row.name).contains("(기간)"),"selection keeps original row and presents canonical name and icon ID"):return
+	var before: int = amount_of(target,bless,world.item_instances)
 	var previous_rng: int = world.rng.state
-	check(chooser.claim_entity(int(row.entity_id)) and count(171514,world.inventory)==before+int(row.amount)
+	check(chooser.claim_entity(int(row.entity_id)) and amount_of(target,bless,world.item_instances)==before+int(row.amount)
 		and not world.item_instances.has(ref.get_slice("@@@",1)) and world.rng.state==previous_rng,"selected original row pays the canonical units and consumes no RNG")
 	await process_frame
 

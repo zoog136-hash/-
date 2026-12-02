@@ -1122,8 +1122,9 @@ func catalog_identity_matches(item: Dictionary, source_id: String, stack_bless: 
 		# TWILIGHT 근사 2026-11-16: an item limited only to ClassID 0 is for every class.
 		if key=="source_class_ids" and _source_ids_match(NATIVE_FIELDS.field_view(canonical,key),[0],true) and _source_ids_match(NATIVE_FIELDS.field_view(item,key),[0],true): allow_zero=true
 		if not _source_ids_match(NATIVE_FIELDS.field_view(item,key),NATIVE_FIELDS.field_view(canonical,key),allow_zero): return false
-	if stack_bless!=1:return NATIVE_FIELDS.field_view(canonical,"source_is_stackable",false) and int(item.get("source_bless_raw",0))==stack_bless and str(item.sourceId)=="m523:item:"+source_id+":bless:"+str(stack_bless)
-	return identity({"record":item})==source_id
+	var stock_id: String = str(PERIOD.canonical(int(source_id))) if PERIOD.MAP.has(int(source_id)) else source_id
+	if stack_bless!=1:return NATIVE_FIELDS.field_view(canonical,"source_is_stackable",false) and int(item.get("source_bless_raw",0))==stack_bless and str(item.sourceId)=="m523:item:"+stock_id+":bless:"+str(stack_bless)
+	return identity({"record":item})==stock_id
 
 static func bless_code(physical: Dictionary) -> int:
 	var pinned: Dictionary = physical.get("record", {})
@@ -1364,8 +1365,17 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 		return first
 	if not first.get("material_unavailable",false): return first
 	var craft_world: Variant = context.get("awakening_world")
-	var stock: Dictionary = QUEST_MATERIALS.automatic_stock(craft_world,alternatives) if craft_world is Node else {}
-	var alternate_context: Dictionary = context.merged({"automatic_native_stock":stock,"automatic_slots":preferred})
+	var stock_slots: Array[Dictionary] = alternatives.duplicate()
+	var automatic_slots: Dictionary = preferred.duplicate()
+	# An original fixed row may now be covered by an exact permanent receipt.
+	# Keep the fixed row out of the alternate material choice search below.
+	for slot: Dictionary in recipe.material_slots:
+		var candidates: Array = slot.candidates
+		if candidates.size()!=1 or not PERIOD.MAP.has(int(candidates[0].source_id)):continue
+		stock_slots.append(slot)
+		automatic_slots[str(int(slot.slot_index))]=int(candidates[0].row_id)
+	var stock: Dictionary = QUEST_MATERIALS.automatic_stock(craft_world,stock_slots) if craft_world is Node else {}
+	var alternate_context: Dictionary = context.merged({"automatic_native_stock":stock,"automatic_slots":automatic_slots})
 	check_choice = _quote_choice.bind(recipe_id,count,inventory,gold,items,physical,equipped,current_weight,capacity,locks,alternate_context)
 	var groups: Array[Dictionary] = []
 	var allow_smelt_loss: bool = int(recipe.get("popup_text_id",0)) != 0
