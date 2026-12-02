@@ -157,14 +157,11 @@ static func _gotcha(item_id: int, purchase_id: int) -> Dictionary:
 ## account-bound "(각인)" variant over event/clan-merchant/unused copies.
 static func skill_book_for(card_id: int) -> int:
 	if SOURCE.verified_key().is_empty(): return 0
-	if _skill_book_generation != SOURCE.cache_generation():
-		_skill_bonus_ids = _build_skill_bonus_index()
-		_skill_books.clear()
-		_skill_book_generation = SOURCE.cache_generation()
+	var bonus_ids: Array = buff_card_bonus_ids(card_id)
 	if _skill_books.has(card_id): return int(_skill_books[card_id])
 	var best: int = 0
 	var best_rank: int = 1 << 30
-	for bonus_id: int in _skill_bonus_ids.get(card_id, []):
+	for bonus_id: int in bonus_ids:
 		for link: Dictionary in SOURCE.related("ItemBonus", "BonusID", bonus_id):
 			var id: int = int(link.ItemClassID)
 			var item: Dictionary = SOURCE.row("ItemClass", id)
@@ -180,6 +177,13 @@ static func skill_book_for(card_id: int) -> int:
 				best_rank = rank
 	_skill_books[card_id] = best
 	return best
+
+static func buff_card_bonus_ids(card_id: int) -> Array:
+	if _skill_book_generation != SOURCE.cache_generation():
+		_skill_bonus_ids = _build_skill_bonus_index()
+		_skill_books.clear()
+		_skill_book_generation = SOURCE.cache_generation()
+	return _skill_bonus_ids.get(card_id, [])
 
 ## Group the original Bonus rows once. Linked ItemClass records are still
 ## compared only for requested cards, in the same source order and rank.

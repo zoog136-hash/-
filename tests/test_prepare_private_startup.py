@@ -66,6 +66,20 @@ class PreparePrivateStartupTest(unittest.TestCase):
             builder.build_release(self.cache, self.output, "c" * 64, required={name})
         self.assertFalse(self.output.exists())
 
+    def test_build_requires_and_delivers_both_static_indexes(self):
+        names = {"skill_card523_index", "trade523_market_index"}
+        source = {"source_manifest_sha256": "a" * 64, "tile_manifest_sha256": "b" * 64}
+        self.assertTrue(names.issubset(prepare.preparation_scope(source)))
+        with self.assertRaisesRegex(ValueError, "incomplete original startup"):
+            builder.build_release(self.cache, self.output, "c" * 64, required=names)
+        for name in names:
+            self.make_bake(name, name.encode())
+        summary = builder.build_release(self.cache, self.output, "c" * 64, required=names)
+        self.assertEqual(summary["archives"], 1)
+        self.assertLess(summary["archive_bytes"], builder.BUILD_ARCHIVE_LIMIT)
+        with zipfile.ZipFile(self.output / "twilight523-startup-01.zip") as shard:
+            self.assertEqual(set(json.loads(shard.read(builder.INDEX))["files"]), names)
+
     def test_exact_pin_and_layered_producer_files_required(self):
         identity = {"scripts/example.gdc": (20, "hash"), "data/value.json": (10, "value")}
         approved = SimpleNamespace(members=identity)

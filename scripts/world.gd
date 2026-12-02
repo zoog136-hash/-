@@ -643,6 +643,8 @@ var _boot_world_work: Dictionary = {}
 
 var _boot_kinds_preadmitted: bool = false
 var _boot_preadmit_tries: int = 0
+var _boot_static_indexes_loaded: bool = false
+
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
@@ -668,6 +670,10 @@ func loading_readiness() -> Dictionary:
 			_boot_kinds_preadmitted = int(stats.get("projected", 0)) == 0 or int(stats.get("admitted_after", 0)) > int(stats.get("admitted_before", 0)) or _boot_preadmit_tries >= 8
 		else:
 			_boot_kinds_preadmitted = true
+	if ready and not _boot_static_indexes_loaded:
+		_boot_static_indexes_loaded = true
+		skill_cards523.load_prepared_index()
+		preload("res://scripts/exchange/trade523_market.gd").load_prepared_index()
 	return {"ready": ready, "failed": not reason.is_empty(),
 		"reason": reason, "world_work": _boot_world_work if _boot_overlay_active else null}
 

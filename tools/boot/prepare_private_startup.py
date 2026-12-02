@@ -18,6 +18,7 @@ from startup_ota import digest, read_pack
 
 SEED_MEMBER = "prepared_startup/source523_seed.json"
 SEED_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
+STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index"}
 REQUIRED_AT_BOOT = REQUIRED | {
     "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
     "source523_consumable_territories", "source523_craft_input_ids",
@@ -47,7 +48,7 @@ def make_options(source):
 def preparation_scope(options):
     # The production readers independently check these hashes. Require that
     # both map domains were actually compiled before delivering a seed.
-    return REQUIRED_AT_BOOT | {
+    return REQUIRED_AT_BOOT | STATIC_INDEX_MODELS | {
         "current523_source_pack_" + options["source_manifest_sha256"][:16],
         "current523_tile_pack_" + options["tile_manifest_sha256"][:16],
     }
@@ -88,7 +89,8 @@ def prepare(godot, source, output, timeout, compact=False):
         launch = {**env, "XDG_DATA_HOME": str(profile / "data"),
                   "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
                   "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
-                  "TWILIGHT_FULLSTARTUP_CONDITION": "first", "TWILIGHT_BAKE_DISK_REQUIRED": "1"}
+                  "TWILIGHT_FULLSTARTUP_CONDITION": "first", "TWILIGHT_BAKE_DISK_REQUIRED": "1",
+                  "TWILIGHT_BUILD_PREPARED_STARTUP": "1"}
         log = work / "startup.log"
         with log.open("w") as stream:
             status = subprocess.run([godot, "--headless", "--main-pack", runtime,
