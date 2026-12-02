@@ -28,6 +28,29 @@ class FakeWorld extends Node:
 		item_calls += 1
 		return {}
 
+class SearchFixture extends MARKET:
+	var candidates: Dictionary = {}
+	var name_reads: Array[int] = []
+	var item_reads: Array[int] = []
+	var quotes: Array = []
+	var used: Dictionary = {}
+
+	func _local_record(id: int) -> Dictionary: return candidates.get(id, {})
+
+	func _item_name(id: int) -> String:
+		name_reads.append(id)
+		return str(candidates[id].name)
+
+	func item(id: int) -> Dictionary:
+		item_reads.append(id)
+		return {"name": candidates[id].name, "record": candidates[id], "grade": 4, "max_stack": 1}
+
+	func _stock_view() -> Variant: return used
+
+	func _price_reference(id: int, grade: int) -> Dictionary:
+		quotes.append([id, grade])
+		return {"unit": 100.0, "basis": "category_grade"}
+
 func check(value: bool, label: String) -> void:
 	checks += 1
 	if value: return
@@ -64,9 +87,42 @@ func _initialize() -> void:
 	check(drops.matches(record, grant), "the prepared identity accepts the live catalog record")
 	check(not drops.matches(record.merged({"grade": "hero"}, true), grant), "a changed local grant uses the fresh item check")
 	check(MARKET.has_deadline({"source_delete_time_unresolved": true}) and not MARKET.has_deadline({}), "deadline detection remains live")
+	check_market_search()
 
 	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
 	check(world_source.contains("skill_cards523.load_prepared_index()") and not world_source.contains("STATIC_INDEX_LOADING_MSEC") and not world_source.contains(".build_index_step("), "gameplay and loading never build missing indexes")
 	world.free()
 	print("STATIC_INDEX_BAKE_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+func check_market_search() -> void:
+	var market := SearchFixture.new()
+	market._mapping = {101: 11, 102: 11, 103: 11, 104: 22}
+	market._by_category = {11: [101, 102, 103], 22: [104]}
+	market._categories = [{"id": 1, "children": [{"id": 11}]}, {"id": 2, "children": [{"id": 22}]}]
+	market.candidates = {
+		101: {"name": "초월 앨리스"},
+		102: {"name": "아덴 장갑"},
+		103: {"name": "기간제 앨리스", "source_start_time_raw": 2099010100},
+		104: {"name": "다른 탭 앨리스"},
+	}
+	var direct: Array = market.search(1, " 앨 리 스 ")
+	check(direct.size() == 1 and direct[0].item_class_id == 101, "named search includes the selected category's children")
+	check(market.name_reads == [101, 102, 103] and market.item_reads == [101, 103], "without a seed only matching names in the requested category need item definitions")
+	check(market.quotes == [[101, 4]], "only the admitted item reaches the quote with its proven grade")
+	MARKET._index = {}
+	for id: int in market.candidates:
+		var record: Dictionary = market.candidates[id]
+		MARKET._index[id] = [record.name, 4, 1, MARKET.has_deadline(record), MARKET._grant_identity(record)]
+	MARKET._index_generation = SOURCE.cache_generation()
+	market.name_reads.clear()
+	market.item_reads.clear()
+	market.quotes.clear()
+	check(market.search(1, "앨리스") == direct, "same named result and price with the prepared index")
+	check(market.name_reads.is_empty() and market.item_reads == [103] and market.quotes == [[101, 4]], "only the item with a deadline resolves its live definition")
+	market.used["local:101"] = 1
+	market.candidates[103].source_start_time_raw = 2000010100
+	var changed: Array = market.search(1, "앨리스")
+	check(changed.size() == 2 and int(changed[0].count) + int(changed[1].count) == 1, "current availability and the source deadline stay live after the build")
+	MARKET._index_generation = -1
+	MARKET._index = {}

@@ -240,6 +240,11 @@ func _index_reference_prices() -> void:
 	for key: String in peers:_peer_prices[key]={"unit":_median(peers[key]),"peer_items":peers[key].size()}
 
 func price_reference(item_class_id: int) -> Dictionary:
+	return _price_reference(item_class_id, -1)
+
+## A search result already carries the grade from its verified ItemClass.
+## Other callers still resolve the original grade by ID on demand.
+func _price_reference(item_class_id: int, grade: int) -> Dictionary:
 	if not _mapping.has(item_class_id):return {}
 	# Opening or reclaiming listings does not need normalized prices. Prepare
 	# the offline quote index only when presenting a mapped item's price.
@@ -248,7 +253,7 @@ func price_reference(item_class_id: int) -> Dictionary:
 		var started: int=FRAME_HITCH.now()
 		_index_reference_prices()
 		FRAME_HITCH.detail("market.price_index",started)
-	var grade: int=int(SOURCE.row("ItemClass",item_class_id).get("GradeID",0))
+	if grade < 0:grade=int(SOURCE.row("ItemClass",item_class_id).get("GradeID",0))
 	var top: int=top_of(category_of(item_class_id))
 	if HIGH_GRADE_MULTIPLIERS.has(grade):
 		var hero: Dictionary=_grade_price_reference(top,HERO_GRADE)
@@ -446,7 +451,7 @@ func search(category: int, query: String="") -> Array:
 			if name.is_empty() or (not needle.is_empty() and not name.replace(" ","").contains(needle)):continue
 			info=item(id)
 			if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
-		var reference: Dictionary=price_reference(id)
+		var reference: Dictionary=_price_reference(id,int(info.grade))
 		var key: String="local:%d"%id
 		var row: Dictionary={}
 		if not reference.is_empty() and not used.has(key):row=_price_listing(id,key,info,reference)
