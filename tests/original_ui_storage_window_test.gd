@@ -5,6 +5,7 @@ extends SceneTree
 ## builds the transfer references, asks 보관 / 찾기 through the existing screen,
 ## and the HUD opens it before the TWILIGHT warehouse list.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
+const POPUP=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 const VIEW=preload("res://scripts/ui/renewal_warehouse.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -93,11 +94,23 @@ func _run() -> void:
 	check(window._slot_pressed("bag",0).get("requested")=="deposit" and screen.calls[0]==["drop","물약"],"a 소지품 item asks 보관 through the warehouse screen")
 	check(window._slot_pressed("store",0).get("requested")=="withdraw" and screen.calls[1]==["withdraw","장검@@@s9"],"a 창고 item asks 찾기 through the warehouse screen")
 	check(window._slot_pressed("store",3).get("empty_slot",false) and screen.calls.size()==2,"an empty slot asks nothing")
+	_quantity_keys()
 	_batch()
 	if not SOURCE.not_installed(): _original_stack_rows()
 	_sources()
 	print("ORIGINAL_UI_STORAGE_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
+
+func _quantity_keys() -> void:
+	for operation: String in ["deposit","withdraw"]:
+		var keypad := POPUP.new()
+		keypad._operation = operation
+		keypad._maximum = 99
+		check(keypad._set_count(-1).count == 99, operation + " Max selects the limit")
+		check(keypad._digit(2).count == 2 and keypad._digit(3).count == 23, operation + " finger entry restarts after Max and accepts multiple digits")
+		check(keypad._step(1).count == 24 and keypad._digit(3).count == 3, operation + " finger entry restarts after a step")
+		keypad._set_count(-1)
+		check(keypad._back().count == 9 and keypad._digit(2).count == 92, operation + " Backspace edits the preset and allows further digits")
 
 func _original_stack_rows() -> void:
 	var record: Dictionary=DROPS.variant_item(DROPS.definition_id("233").get("native_record",{}),1)

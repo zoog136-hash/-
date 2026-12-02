@@ -239,6 +239,7 @@ func _create(record: Dictionary) -> void:
 	holder.set_meta("preview", preview)
 	holder.add_child(preview)
 	var label := Label.new()
+	label.name="NpcName"
 	label.text = str(record.get("name", ""))
 	label.position = NAME_OFFSET
 	label.size = Vector2(180, 24)
@@ -253,6 +254,9 @@ func _create(record: Dictionary) -> void:
 	# Same screen size under the field camera zoom, around the head point.
 	FIELD_CAMERA.keep_screen_size(label, Vector2(0.0, NAME_OFFSET.y + label.size.y) - NAME_OFFSET)
 	add_child(holder)
+	var font: Font=label.get_theme_font("font")
+	var width: float=minf(label.size.x,font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x+8.0)
+	label.set_meta("touch_bounds",Rect2((label.size.x-width)*0.5,0.0,width,label.size.y))
 	_finish_first_frame(id,holder,preview)
 
 func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
@@ -264,6 +268,23 @@ func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
 		missing[id]="original_first_frame_unavailable"
 		return
 	_register_body(id,holder)
+
+## Name taps use the same camera and zoom as the visible label.
+func name_at(point: Vector2) -> String:
+	var closest: String=""
+	var distance: float=INF
+	for holder: Node2D in _body_order:
+		if not is_instance_valid(holder) or not holder.is_visible_in_tree():continue
+		var label: Label=holder.get_node_or_null("NpcName")
+		if label==null or not label.is_visible_in_tree():continue
+		var transform: Transform2D=label.get_global_transform_with_canvas()
+		var bounds: Rect2=label.get_meta("touch_bounds")
+		if not bounds.has_point(transform.affine_inverse()*point):continue
+		var candidate: float=point.distance_squared_to(transform*bounds.get_center())
+		if candidate<distance:
+			distance=candidate
+			closest=str(holder.get_meta("source523_npc_id"))
+	return closest
 
 func metrics() -> Dictionary:
 	var reasons: Dictionary = {}
