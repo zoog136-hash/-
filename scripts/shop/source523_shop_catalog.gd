@@ -324,6 +324,17 @@ func rows(table: String) -> Array:
 	if _shared.has(table): return Definitions.rows(table)
 	return _tables.get(table, []).duplicate(true)
 
+## The original definitions index preserves the full table's order. An
+## explicitly supplied shop pack keeps its own verified rows and ordering.
+func market_purchases_matching(ids: Dictionary) -> Array:
+	if ids.is_empty(): return []
+	if _shared.get("MarketPurchase_Korean") == true:
+		return Definitions.rows_matching("MarketPurchase_Korean", "ID", ids)
+	var result: Array[Dictionary] = []
+	for row: Dictionary in rows("MarketPurchase_Korean"):
+		if ids.has(int(row.ID)): result.append(row)
+	return result
+
 func record(table: String, id: int) -> Dictionary:
 	if _shared.has(table):
 		if _shared[table] is PackedInt32Array and not _selected_has(table, id): return {}
@@ -501,6 +512,15 @@ func _retired_item_unit(row: Dictionary, giving: bool) -> bool:
 				retired=true
 			return retired
 	return false
+
+## The storefront needs only these condition rows when choosing what to
+## show. A missing purchase has no server limits, just as market_offer().
+func market_server_limit_sets(id: int) -> Array[int]:
+	var result: Array[int] = []
+	var rows: Array = _links.get("MarketPurchaseServerLimitGroup", {}).get(str(id), [])
+	if rows.is_empty() or record("MarketPurchase_Korean", id).is_empty(): return result
+	for row: Dictionary in rows: result.append(int(row.ServerLimitSetID))
+	return result
 
 func market_offer(id: int) -> Dictionary:
 	var purchase: Dictionary = record("MarketPurchase_Korean", id)

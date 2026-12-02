@@ -95,6 +95,7 @@ func _run() -> void:
 	invalid.tables.MarketProduct.append(invalid.tables.MarketProduct[0].duplicate(true))
 	invalid.provenance.MarketProduct.packed_rows = 2
 	check(not catalog.load_pack(path, save_pack(invalid, path)), "duplicate identity rejected")
+	check_browse_queries(path)
 	DirAccess.remove_absolute(path)
 	# Optional real-source integration is explicitly distinguished from fixtures.
 	var original_path: String = ""
@@ -120,3 +121,21 @@ func _run() -> void:
 		print("Actual source integration NOT RUN; synthetic contract test only.")
 	print("Source523 shop catalog: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+func check_browse_queries(path: String) -> void:
+	var data: Dictionary = fixture()
+	var earlier: Dictionary = data.tables.MarketPurchase_Korean[0].duplicate()
+	earlier.ID = 1010
+	data.tables.MarketPurchase_Korean.push_front(earlier)
+	data.provenance.MarketPurchase_Korean.packed_rows = 2
+	data.tables.MarketPurchaseServerLimitGroup.append({"MarketPurchaseID": 2000, "ServerLimitSetID": 800})
+	data.provenance.MarketPurchaseServerLimitGroup.packed_rows = 2
+	var catalog := Catalog.new()
+	check(catalog.load_pack(path, save_pack(data, path)), "market browse fixture loads")
+	var matched: Array = catalog.market_purchases_matching({1001: true, 1010: true, 9999: true})
+	check(matched.map(func(row: Dictionary) -> int: return int(row.ID)) == [1010, 1001], "selected market products retain source table order")
+	check(catalog.market_purchases_matching({}).is_empty(), "empty selection has no products")
+	if not matched.is_empty(): matched[0].DescID = 100
+	check(catalog.record("MarketPurchase_Korean", 1010).DescID == 1, "selected rows cannot alter the loaded pack")
+	check(catalog.market_server_limit_sets(1001) == [274], "only the selected offer's server sets are used")
+	check(catalog.market_server_limit_sets(1010).is_empty() and catalog.market_server_limit_sets(2000).is_empty(), "missing purchases and ungrouped offers keep their original display policy")

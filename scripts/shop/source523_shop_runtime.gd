@@ -659,10 +659,7 @@ func served_here(id: int) -> bool:
 	if catalog != null and catalog.available() and catalog.market_offer_retired(id):return false
 	if CashMarket.listed(id): return true
 	if catalog == null or not catalog.available(): return true
-	var offer: Dictionary = catalog.market_offer(id)
-	var sets: Array = []
-	for row: Dictionary in offer.get("server_limits", []): sets.append(int(row.ServerLimitSetID))
-	return _server(sets).ok
+	return _server(catalog.market_server_limit_sets(id)).ok
 
 func quote(id: int, quantity: int = 1) -> Dictionary:
 	return _quote(id, quantity, false)
