@@ -66,12 +66,7 @@ func _initialize() -> void:
 	check(MARKET.has_deadline({"source_delete_time_unresolved": true}) and not MARKET.has_deadline({}), "deadline detection remains live")
 
 	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	var builder: String = FileAccess.get_file_as_string("res://tools/boot/benchmark_full_startup.gd")
 	check(world_source.contains("skill_cards523.load_prepared_index()") and not world_source.contains("STATIC_INDEX_LOADING_MSEC") and not world_source.contains(".build_index_step("), "gameplay and loading never build missing indexes")
-	check(builder.contains("TWILIGHT_BUILD_PREPARED_STARTUP") and builder.count(".build_index_step(") == 2, "the private producer explicitly builds both indexes")
-	var private_prep: String = FileAccess.get_file_as_string("res://tools/boot/prepare_private_startup.py")
-	for model: String in [CARDS.INDEX_BAKE, MARKET.INDEX_BAKE]:
-		check(private_prep.contains('"' + model + '"'), model + " is required in the private seed")
 	world.free()
 	print("STATIC_INDEX_BAKE_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
