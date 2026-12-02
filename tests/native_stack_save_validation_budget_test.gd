@@ -7,6 +7,7 @@ const CONSUMABLE := preload("res://scripts/consumable_service.gd")
 const GROUND := preload("res://scripts/loot/ground_loot_manager.gd")
 const WAREHOUSE := preload("res://scripts/warehouse/local_warehouse.gd")
 const QA := preload("res://tests/qa_class_selection.gd")
+const TJ := preload("res://scripts/tj/coupon_service.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -59,6 +60,7 @@ func seed_fixture(owner: Node,native: int,legacy: int) -> void:
 
 func run() -> void:
 	check_shared_definition_receipts()
+	check_coupon_history()
 	var owner := WorldFixture.new()
 	seed_fixture(owner,6,4)
 	var before: Array=owner.ground_loot.snapshot()
@@ -126,6 +128,24 @@ func run() -> void:
 	if "--main" in OS.get_cmdline_user_args(): await main_write()
 	print("NATIVE_STACK_SAVE_VALIDATION_BUDGET_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+func check_coupon_history() -> void:
+	var service := TJ.new()
+	for i: int in 40:
+		service.state.history.append({"id": str(i), "history_type": 1, "deck": 1, "grade": 2,
+			"time": 1780000000, "account": "fixture", "character": "fixture",
+			"context": {}, "success_candidates": ["101", "102"], "fail_candidates": ["201"]})
+	check(service.validate_for_save().is_empty() and not service._saved_validation_digest.is_empty(),
+		"a valid coupon history establishes a checked digest")
+	check(service.validate_for_save().is_empty(), "repeat save accepts identical typed history")
+	service.state.history[-1].success_candidates[0] = &"101"
+	check(not service.validate_for_save().is_empty(), "an in-place candidate type change cannot reuse the save digest")
+	service.state.history[-1].success_candidates[0] = "102"
+	check(not service.validate_for_save().is_empty(), "an in-place duplicate candidate still fails")
+	service.state.history[-1].success_candidates[0] = "101"
+	check(service.validate_for_save().is_empty(), "the unchanged valid history remains usable after a bad edit is removed")
+	service.state.used["unknown"] = "1"
+	check(not service.validate_for_save().is_empty(), "a changed use ledger cannot reuse the history check")
 
 func check_shared_definition_receipts() -> void:
 	var source := ReceiptFixture.new()

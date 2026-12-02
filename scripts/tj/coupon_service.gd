@@ -9,6 +9,7 @@ var state: Dictionary = empty_state()
 var blocked := false
 var problem := ""
 var busy := false
+var _saved_validation_digest: PackedByteArray
 # These are explicitly TWILIGHT settings, not recovered native enums/timezones.
 var settings := {"utc_offset_minutes":540, "owner_scope":{"1":"account", "2":"character"}, "account":"offline-account", "character":"offline-character", "legacy_time_mode":"blocked", "retry_gold_cost":0, "allow_no_season":false, "allow_unknown_expiry":false}
 static func empty_state() -> Dictionary:
@@ -47,6 +48,26 @@ func validate(value: Variant) -> String:
 	for id: Variant in value.used:
 		if not ids.has(str(id)) or str(value.used[id]).is_empty():return "TJ 사용 기록 오류"
 	return ""
+
+## The live history can be edited in place, including its nested candidate
+## arrays. Reuse a successful structural check only for the same typed bytes.
+## Staged and loaded states continue through the ordinary validator.
+func validate_for_save() -> String:
+	var history: Variant = state.get("history")
+	if not history is Array or history.size() < 32 or history.size() > 10000:
+		return validate(state)
+	var encoded: PackedByteArray = var_to_bytes(state)
+	if encoded.is_empty(): return validate(state)
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(encoded)
+	var digest: PackedByteArray = hash.finish()
+	if digest.size() != 32: return validate(state)
+	if digest == _saved_validation_digest: return ""
+	var error: String = validate(state)
+	if error.is_empty(): _saved_validation_digest = digest
+	return error
+
 func import_state(value: Variant) -> bool:
 	var error: String=validate(value)
 	if not error.is_empty():blocked=true;problem=error;return false
