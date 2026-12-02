@@ -4,6 +4,7 @@ class_name TwilightConsumableService
 # An isolated runtime extension; world map/rendering/combat animation are not changed.
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const RULES = preload("res://scripts/consumable_rules.gd")
+const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
@@ -416,7 +417,9 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 		"instant_mp":
 			_use_instant_mp(item_name, spec)
 		"ain_charge", "ain_orb":
-			if bool(world.call("_apply_ain_consumable", item_name, spec)):
+			if kind == "ain_charge" and RULES.normalize_name(item_name) in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
+				world._use_legacy_ain_charge(item_name)
+			elif bool(world.call("_apply_ain_consumable", item_name, spec)):
 				_consume(item_name)
 		"return":
 			if loading: await _use_return_impl(item_name,true)

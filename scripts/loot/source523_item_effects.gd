@@ -368,6 +368,12 @@ static func ain(record: Dictionary) -> Dictionary:
 	if match_result==null or int(match_result.get_string(1).replace(",",""))!=points: return {}
 	return {"kind":"ain","points":points,"cap":cap/unit,"unit":unit,"consume_rate_group":group,"level_recharge_group":0}
 
+## AUTO may spend a verified charge item, never the EXP-granting 성수 family.
+static func auto_charge(record: Dictionary) -> Dictionary:
+	if NATIVE_FIELDS.field(record,"source_category_name") != "EinasadRecharager": return {}
+	var charge: Dictionary = ain(record)
+	return charge if not charge.has("experience") else {}
+
 ## The one Value of an ItemConsumeRate group whose rows all agree, or -1. The
 ## rows are level keyed (group 2: levels 1 and 99); between two rows that
 ## differ the table does not say which applies, so only an all-equal group
@@ -543,6 +549,7 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		if service.blessing>=cap: return {"ok":false,"reason":"아인하사드 축복이 최대치입니다 · 아이템 보존"}
 		var amount: int = world._amount_with_ainhasad_charge_bonuses(points) if world.has_method("_amount_with_ainhasad_charge_bonuses") else int(round(float(points)*(1.0+(world.growth.bonus("blessing_charge:percent")+world.card_collections.bonus("blessing_charge:percent"))/100.0)))
 		amount = mini(amount, cap-service.blessing)
+		if amount <= 0: return {"ok":false,"reason":"충전할 아인하사드 축복이 없습니다 · 아이템 보존"}
 		var before: Dictionary = service.export_state()
 		var after: Dictionary = before.duplicate(true)
 		after["blessing"] = int(before.blessing)+amount

@@ -137,5 +137,10 @@ func _exercise(world: TwilightWorld) -> void:
 	world.catalog_db["아이템"].append({"name":storage_only,"slot":"consumable","source_automation_catalog_only":true})
 	world._index_catalog_item_sources()
 	world.inventory[storage_only]=1
-	check(not world._quickslot_registration_error("item",storage_only).is_empty(),"a storage-only item cannot gain a quickslot action from the enchantment name")
+	check(world._quickslot_registration_error("item",storage_only).is_empty() and not world._quickslot_item_supported(storage_only),"storage-only stock may be registered without gaining an enhancement action")
+	var control_slot: int = hud.quickslot_index(9)
+	world._on_quickslot_assignment_requested(control_slot,"item",storage_only)
+	await frames()
+	await tap(center(slot_control(hud,9)))
+	check(int(world.inventory.get(storage_only,0))==1 and not hud.original_main_ui_controller.enchant_window_is_open() and not world._quickslot_auto_allowed(world.quickslots[control_slot]),"tapping the inert slot preserves stock and cannot open enhancement")
 	evidence["original_quickslot"]=hud.original_quickslot_control(6)!=hud.v20_quickslot_buttons[6]

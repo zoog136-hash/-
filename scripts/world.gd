@@ -286,6 +286,7 @@ const ELEMENT_MANAGEMENT = preload("res://scripts/equipment523/element_managemen
 const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const CONSUMABLE_SERVICE = preload("res://scripts/consumable_service.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
+const SOURCE_ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const AIN_OPTION_RULES = preload("res://scripts/ainhasad_option_rules.gd")
 const EXP_PROGRESSION = preload("res://scripts/experience_progression.gd")
 const SHOP_CATALOG = preload("res://scripts/shop/shop_catalog.gd")
@@ -439,6 +440,10 @@ var legacy_item_marker: Dictionary = {}
 ## Save marker of the one-time load correction of EquipGroupID duplicates.
 var equip_group_marker: Dictionary = {}
 var auto_item_clock: float = 0.0
+var _manual_item_use_frame: int = -1
+var _auto_item_use_frame: int = -1
+var _auto_item_used_name: String = ""
+var _automatic_charge_ready_at_usec: int = 0
 ## M81: the auto heal sweep runs on the original 0.5 s main timer (strict >, single subtraction).
 var auto_heal_sweep_elapsed: float = 0.0
 var _auto_area_sweep_due: bool = false
@@ -5367,13 +5372,20 @@ func _item_requests_map_loading(reference: String) -> bool:
 	return kind == "return" or (kind == "teleport" and not growth.travel.enabled()) or REGIONAL_RETURN.claims_identity(item_name,record)
 
 
-func _activate_inventory_input(reference: String) -> void:
+func _activate_inventory_input(reference: String, automatic: bool = false) -> void:
 	if MAP_LOADING.busy(self): return
+	if not automatic:
+		var frame: int = Engine.get_process_frames()
+		if _auto_item_use_frame == frame and _parse_enhancement_target(reference).name == _auto_item_used_name: return
+		_manual_item_use_frame = frame
 	var scope: String = _begin_use_refusal("item")
 	if _item_requests_map_loading(reference):
 		await _run_teleport_preparation(_activate_travel_item.bind(reference))
 	else:
+		var before_blessing: int = ain_service.blessing
 		_on_inventory_item_activated(reference)
+		if not automatic and ain_service.blessing > before_blessing:
+			_delay_automatic_charge()
 	_end_use_refusal(scope)
 
 
@@ -6833,9 +6845,7 @@ func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
 	if base_name == "드래곤의 성수" and level < 45:
 		hud.show_message("드래곤의 성수는 45레벨부터 사용 가능합니다")
 		return false
-	var amount: int = AIN_SERVICE.charge_amount(base_name, level)
-	amount = _amount_with_ainhasad_charge_bonuses(amount)
-	var charged: int = ain_service.charge(amount)
+	var charged: int = ain_service.charge(_legacy_ain_charge_amount(base_name))
 	if charged <= 0:
 		hud.show_message("아인하사드 축복이 최대치입니다")
 		return false
@@ -6846,17 +6856,47 @@ func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
 	_update_ain_hud()
 	return true
 
+func _legacy_ain_charge_amount(item_name: String) -> int:
+	return _amount_with_ainhasad_charge_bonuses(AIN_SERVICE.charge_amount(item_name, level))
+
+## Old name-keyed charges share the original save boundary for a debit and
+## its effect. Only the existing legacy charge amounts are used here.
+func _use_legacy_ain_charge(item_name: String) -> void:
+	if _item_locked(item_name) or int(inventory.get(item_name, 0)) <= 0:
+		hud.show_message("아이템이 없거나 잠겨 있습니다")
+		return
+	var points: int = _legacy_ain_charge_amount(CONSUMABLE_RULES.normalize_name(item_name))
+	var charged: int = mini(points, ain_service.quest_reward_room())
+	if charged <= 0:
+		hud.show_message("충전할 아인하사드 축복이 없습니다 · 아이템 보존")
+		return
+	var stock: Dictionary = preload("res://scripts/loot/patch523_item_use.gd").debit(self, item_name)
+	var next_ain: Dictionary = ain_service.export_state()
+	next_ain.blessing = ain_service.blessing + charged
+	if _save_game(true, {"inventory":stock,"ainhasad_state":next_ain}) != OK:
+		hud.show_message("저장 실패 · 아이템과 기존 상태 보존")
+		return
+	inventory = stock
+	ain_service.blessing = int(next_ain.blessing)
+	deferred_save.cancel()
+	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
+	_update_ain_hud()
+	hud.refresh_inventory(inventory)
+	_update_hud()
+
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
 	return int(round(float(amount)*(1.0+percent/100.0)))
 
 func _auto_recharge_ain() -> void:
-	if not ain_service.auto_recharge or ain_service.blessing > 200:
+	if not ain_service.auto_recharge or not _automatic_charge_ready() or _manual_item_input_pending():
 		return
-	for item_name: String in ["드래곤의 루비", "드래곤의 사파이어", "드래곤의 다이아몬드", "드래곤의 고급 다이아몬드"]:
+	for item_name: String in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
 		for inventory_name: String in [item_name, item_name + " (각인)"]:
-			if int(inventory.get(inventory_name, 0)) > 0:
+			if int(inventory.get(inventory_name, 0)) > 0 and not _item_locked(inventory_name):
+				var before: int = ain_service.blessing
 				consumable_service.call("try_use", inventory_name)
+				if ain_service.blessing > before: _remember_automatic_item_use(inventory_name, true)
 				return
 
 func _buy_shop_item(item_name: String, _ui_price: int) -> void:
@@ -9608,6 +9648,9 @@ func _load_game(quiet: bool) -> void:
 			active_item_buffs.erase(key)
 	var item_cooldowns_value: Variant = data.get("item_use_cooldowns", {})
 	item_use_cooldowns = item_cooldowns_value as Dictionary if item_cooldowns_value is Dictionary else {}
+	# A restored snapshot owns its own inputs and cooldowns.
+	_manual_item_use_frame = -1
+	_auto_item_use_frame = -1
 	consumable_service.call("import_state", data.get("consumable_state", {}))
 	consumable_service.call("prune_removed")
 	_prune_active_skill_buffs_for_current_job()
@@ -10181,12 +10224,18 @@ func _use_quickslot_item(reference: String) -> void:
 		hud.show_message(reason)
 		return
 	var selected: Dictionary = _parse_enhancement_target(reference)
+	if _item_locked(selected.name) or _item_locked(selected.name,selected.id):
+		hud.show_message("잠긴 아이템입니다")
+		return
 	var physical_id: String = selected.id
 	var equipped: bool = equipped_ammo==selected.name if physical_id.is_empty() else _is_instance_equipped(physical_id)
-	if equipped:
+	var action: String = _quickslot_bag_action(reference)
+	if equipped or action == "해제":
 		_unequip_item_reference(reference)
-	else:
+	elif not action.is_empty() or _quickslot_item_supported(reference):
 		_activate_inventory_input(reference)
+	else:
+		hud.show_message("이 아이템은 직접 사용할 수 없습니다")
 
 func _quickslot_item_supported(reference: String) -> bool:
 	var selected: Dictionary = _parse_enhancement_target(reference)
@@ -10235,14 +10284,9 @@ func _quickslot_item_supported(reference: String) -> bool:
 func _quickslot_registration_error(kind: String, id: String) -> String:
 	if kind == "item":
 		var selected: Dictionary = _parse_enhancement_target(id)
-		if QUICK_ITEM_BINDING.count(selected,inventory,item_instances)<=0: return "선택한 아이템을 가방에서 찾을 수 없습니다"
-		if _item_locked(selected.name) or _item_locked(selected.name,selected.id): return "잠긴 아이템입니다"
-		# Bag parity (user 2026-12-02 "모든 아이템 퀵슬롯에 올리게"): whatever the
-		# bag's second touch offers (사용/장착/해제) is registrable, and the press
-		# reaches the same owner (_use_quickslot_item -> _activate_inventory_input
-		# or unequip), so its result or refusal is the bag's own.
-		if not _quickslot_item_supported(id) and _quickslot_bag_action(id).is_empty(): return "직접 사용할 수 있는 아이템만 퀵슬롯에 등록할 수 있습니다"
-		return ""
+		# Registration represents ownership. The tap still checks locks and
+		# the bag's actual action, so a material can occupy a slot safely.
+		return "" if QUICK_ITEM_BINDING.count(selected,inventory,item_instances) > 0 else "선택한 아이템을 가방에서 찾을 수 없습니다"
 	if kind not in ["skill","skill_auto"]: return "등록할 수 없는 항목입니다"
 	var skill: Dictionary = _skill_record(id)
 	if skill.is_empty(): return "삭제되었거나 존재하지 않는 스킬입니다"
@@ -10369,6 +10413,9 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 	if record.get("source_m_native_item", false):
 		var id: int = int(record.get("source_item_class_id", 0))
 		if id == LOOT_DROP.PATCH523_DROPS.LARGE_HP_ELIXIR_ID: return {}
+		if NATIVE_FIELDS.field(record,"source_category_name") == "EinasadRecharager":
+			var charge: Dictionary = SOURCE_ITEM_EFFECTS.auto_charge(record)
+			return {"kind":"ain_charge","source_item_id":id,"charge":charge} if not charge.is_empty() else {}
 		var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 		var effect: Dictionary = stack.profile(record)
 		match str(effect.get("kind", "")):
@@ -10391,7 +10438,10 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 	if int(record.get("heal", 0)) > 0:
 		return {"kind":"hp"}
 	var local_spec: Dictionary = CONSUMABLE_RULES.definition(item)
-	return local_spec if CONSUMABLE_AUTO.is_timed_buff(local_spec) or local_spec.get("kind") == "instant_mp" else {}
+	if CONSUMABLE_AUTO.is_timed_buff(local_spec) or local_spec.get("kind") == "instant_mp": return local_spec
+	if local_spec.get("kind") == "ain_charge" and CONSUMABLE_RULES.normalize_name(item) in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
+		return local_spec
+	return {}
 
 func _on_quickslot_edit_requested(action: String, source_index: int, target: int) -> void:
 	_normalize_quickslots()
@@ -10447,13 +10497,35 @@ func _emit_consumable_auto_settings() -> void:
 	if is_instance_valid(hud) and hud.has_signal("consumable_auto_settings_updated"):
 		hud.emit_signal("consumable_auto_settings_updated", get_consumable_auto_settings())
 
+## Controls may capture a touch across process frames. Let that gesture finish
+## before a scheduled use can consume the same stock or replace its slot art.
+func _manual_item_input_pending() -> bool:
+	if _manual_item_use_frame == Engine.get_process_frames(): return true
+	var pointer: Node = hud.pointer_transfer
+	return is_instance_valid(pointer) and pointer.pointer != -2 and pointer.source.get("entry",{}).get("kind") == "item"
+
+func _automatic_charge_ready() -> bool:
+	return ain_service.blessing <= AIN_SERVICE.AUTO_RECHARGE_THRESHOLD and Time.get_ticks_usec() >= _automatic_charge_ready_at_usec \
+		and ain_service.blessing < AIN_SERVICE.charge_cap() and not background_save_pending() and not source_save_blocked \
+		and not quest_service.save_blocked and patch523_owner_state_problem.is_empty()
+
+## A small charge can leave blessing below the threshold. A manual item,
+## hunt-after-kill charge and the slot poll share one automatic refill window.
+func _delay_automatic_charge() -> void:
+	_automatic_charge_ready_at_usec = Time.get_ticks_usec() + int(SLOW_TICK_SECONDS * 1000000.0)
+
+func _remember_automatic_item_use(item: String, charge: bool) -> void:
+	_auto_item_use_frame = Engine.get_process_frames()
+	_auto_item_used_name = item
+	if charge: _delay_automatic_charge()
+
 ## Returns whether use already published a new timed buff and its live stats.
 func _run_auto_item_quickslots(delta: float) -> bool:
 	auto_item_clock -= delta
 	if auto_item_clock > 0 or hp <= 0 or player.is_stunned() or player.is_feared():
 		return false
 	auto_item_clock = 0.2
-	if MAP_LOADING.busy(self) or _option_awakening_busy() or patch523_npc_spells.blocks("CannotUseItem"):
+	if MAP_LOADING.busy(self) or _option_awakening_busy() or patch523_npc_spells.blocks("CannotUseItem") or _manual_item_input_pending():
 		return false
 	var settings: Dictionary = get_consumable_auto_settings()
 	var candidates: Array[Dictionary] = []
@@ -10510,7 +10582,13 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			maximum_hp = _effective_max_hp()
 		if maximum_mp < 0 and spec.get("kind") == "instant_mp":
 			maximum_mp = _effective_max_mp()
-		if not CONSUMABLE_AUTO.wanted(item, record, spec, settings, hp, maximum_hp, mp, maximum_mp, job_class, active_item_buffs):
+		var charge: bool = spec.get("kind") == "ain_charge"
+		if charge:
+			if not _automatic_charge_ready(): continue
+			var original: Dictionary = spec.get("charge", {})
+			if not original.is_empty() and (ain_service.blessing >= int(original.cap) or SOURCE_ITEM_EFFECTS.charge_points(original,level) <= 0 or is_player_concealed()):
+				continue
+		elif not CONSUMABLE_AUTO.wanted(item, record, spec, settings, hp, maximum_hp, mp, maximum_mp, job_class, active_item_buffs):
 			continue
 		if source_id > 0 and not preload("res://scripts/loot/patch523_item_use.gd").eligibility(self, record).is_empty(): continue
 		if spec.get("kind") == "native_buff":
@@ -10522,7 +10600,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if reference.is_empty(): continue
 		seen[item] = true
 		candidates.append({"item":item,"reference":reference,"priority":CONSUMABLE_AUTO.priority(record, spec),
-			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false)})
+			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false),"ain_charge":charge})
 	# One successful use per interval. HP first; slot order within
 	# each class is preserved. A refused item cannot starve later slots.
 	for priority: int in range(3):
@@ -10534,11 +10612,12 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			var before_revision: int=int(option_awakening.progress.revision)
 			var previous_buffs: Dictionary = active_item_buffs
 			var reference: String = str(candidate.get("reference", item))
-			if reference == item: _use_quickslot_item(item)
-			else: _activate_inventory_input(reference)
-			# The native owner publishes a new buff snapshot only after a successful save.
+			_activate_inventory_input(reference, true)
+			# The use owner has applied its existing save/debit contract before
+			# reporting a new effect or changing the live count.
 			var reused: bool = candidate.get("reusable_buff",false) and not is_same(previous_buffs, active_item_buffs)
 			if reused or int(inventory.get(item, 0)) < before or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
+				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
 	return false
 

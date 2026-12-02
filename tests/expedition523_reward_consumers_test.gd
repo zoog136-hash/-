@@ -434,7 +434,7 @@ func owned_tickets_restart()->void:
 	check(int(world.inventory.get(retained,0))==1 and not quote.ok and quote.get("missing_card_ids",[])==[25162],"fresh process retains missing-card ticket without pool reduction")
 	world.hud.refresh_inventory(world.inventory);var ui:Control=world.hud.lineage_inventory_ui
 	ui.show_inventory();ui._select_item(retained)
-	check(ui.detail_text.text.contains("TWILIGHT 소지 티켓1개") and ui.quick_button.disabled and not ui.detail_action.disabled,"actual retained-ticket UI shows local policy and disallows quickslot while keeping use action")
+	check(ui.detail_text.text.contains("TWILIGHT 소지 티켓1개") and not ui.quick_button.disabled and not ui.detail_action.disabled and not world._quickslot_auto_allowed({"kind":"item","id":retained}),"retained ticket UI preserves manual registration/use and refuses automatic redemption")
 	before=snap();ui.detail_action.pressed.emit()
 	check(snap()==before and FileAccess.get_sha256(world.save_path())==disk,"actual fresh-process inventory route preserves unavailable ticket and every saved ledger")
 
