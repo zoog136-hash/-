@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from build_startup_bakes import HEX, REQUIRED, build_release
+from build_startup_bakes import HEX, MAX_FILES, NPC_TYPED_BAKE, REQUIRED, build_release
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "android"))
@@ -69,6 +69,16 @@ def verify_seed_exports(built, android, ota, pin):
         raise ValueError("the APK or its OTA overlay changed the compiled seed producers")
 
 
+def npc_typed_shards(receipt):
+    names = receipt.get("shards")
+    if (receipt.get("ok") is not True or not isinstance(names, list)
+            or not 0 < len(names) <= MAX_FILES
+            or any(not isinstance(name, str) or not NPC_TYPED_BAKE.fullmatch(name) for name in names)
+            or len(set(names)) != len(names)):
+        raise ValueError("the NPC typed source build did not produce a valid shard list")
+    return set(names)
+
+
 def prepare(godot, source, output, timeout, compact=False):
     if output.is_relative_to(ROOT) or output.exists():
         raise ValueError("use a new private output directory outside the repository")
@@ -102,8 +112,19 @@ def prepare(godot, source, output, timeout, compact=False):
         caches = list(profile.glob("data/godot/app_userdata/*/current523_bake"))
         if not HEX.fullmatch(source_key) or len(caches) != 1:
             raise ValueError("startup produced neither a verified source selection nor a unique cache")
+        npc_receipt = work / "npc_typed_inputs.json"
+        npc_env = {**launch, "TWILIGHT_NPC_TYPED_RECEIPT": str(npc_receipt)}
+        npc_log = work / "npc_typed_inputs.log"
+        with npc_log.open("w") as stream:
+            status = subprocess.run([godot, "--headless", "--main-pack", runtime, "--script",
+                                     ROOT / "tools/boot/build_npc_typed_inputs.gd", "--",
+                                     f"--source523-pack={source}"], cwd=work, env=npc_env, timeout=timeout,
+                                    stdout=stream, stderr=subprocess.STDOUT)
+        if status.returncode or not npc_receipt.is_file() or re.search(r"^\s*(?:SCRIPT )?ERROR:", npc_log.read_text(), re.M):
+            raise ValueError("compiled NPC typed source preparation failed")
+        required = preparation_scope(options) | npc_typed_shards(json.loads(npc_receipt.read_bytes()))
         bundle = work / "bundle"
-        summary = build_release(caches[0], bundle, source_key, required=preparation_scope(options),
+        summary = build_release(caches[0], bundle, source_key, required=required,
                                 compact_godot=godot if compact else None, timeout=timeout)
         pin = bundle / "source523_seed.json"
         selected = {**env, SEED_ENV: str(pin)}
