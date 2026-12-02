@@ -168,11 +168,21 @@ func _check_compatible_disk_keys(table: String, packed: Dictionary, rows: Array)
 		BAKE.clear(name)
 	var expected: String = BAKE.key([ROWS.RELATION_FORMAT,ROWS._bake_key(table,ROWS.COMPATIBLE_V1),"ID"])
 	check(ROWS._relation_key(table,"ID")==expected,"the identical row order keeps persisted relation keys")
+	var count: int = ROWS.RELATION_SAVE_ROWS
+	var positions := PackedInt32Array()
+	positions.resize(count)
+	for i: int in range(count): positions[i] = i
+	var relation := {"keys": PackedInt64Array([1]), "starts": PackedInt32Array([0,count]), "rows": positions}
+	var relation_name: String = ROWS._relation_name(table, "ID")
+	var previous_relation: String = ROWS._relation_key(table, "ID", ROWS._raw_bake_code())
+	check(BAKE.write(relation_name, previous_relation, relation), "the pre-compaction relation fixture was published")
+	check(ROWS._read_relation(table, "ID", {"count": count}) == relation, "legacy keyed relation keeps the original row order")
+	BAKE.clear(relation_name)
 
 func _check_compatible_seed() -> void:
 	var table := "ZzSeedLookup"
 	var name := "definitions_" + table
-	var old_key := ROWS._bake_key(table, ROWS.COMPATIBLE_V2)
+	var old_key := ROWS._bake_key(table, ROWS.COMPATIBLE_V5, ROWS._raw_bake_code())
 	var row := {"ID":1.0, "Name":"pinned startup row"}
 	var baked := var_to_bytes(ROWS._pack([row]))
 	var index := JSON.stringify({"schema":SEED.SCHEMA, "files":{
@@ -189,7 +199,7 @@ func _check_compatible_seed() -> void:
 	payload.close()
 	BAKE.clear(name)
 	SEED.select(base, index.sha256_text())
-	check(ROWS.stored_current(table), "a compatible pinned startup table satisfies the loading check")
+	check(ROWS.stored_current(table), "a pinned table written before the storage-reader change satisfies the loading check")
 	check(ROWS.row(table, 1) == row, "normal row lookup uses the compatible verified seed")
 	ROWS._tables.erase(table)
 	ROWS._relations.erase(table + ":ID")

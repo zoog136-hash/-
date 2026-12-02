@@ -168,6 +168,9 @@ publishing the index. Later starts verify the stored bytes and open the
 decoded files through Godot's file reader. The original cache keys and bytes
 are identical. Without `--compact`, the tool emits the existing raw members.
 Only runtimes supporting the compact encoding can use these private archives.
+The definition reader still accepts the verified raw tables and relation
+indexes from the prior production reader when their original archive and
+recorded producer key match.
 
 The source manifests, original inputs, and installed cache members still
 receive their existing SHA checks. Per-cell collision, rendering and GPU
