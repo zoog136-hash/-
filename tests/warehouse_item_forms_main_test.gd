@@ -61,6 +61,9 @@ func _rules() -> void:
 	storage.instances={}
 	check(not storage.retrieve("검",1,"9",{},{},true,0,1000,1).get("ok",false),"a named ID that is not stored is still refused")
 	check(not storage.retrieve("검",2,"",{},{},true,0,1000,1).get("ok",false),"never more than the stored units")
+	storage.stacks={"물약":WAREHOUSE.MAX_STORED}
+	var bag: Dictionary={"물약":1}
+	check(not storage.store("물약",1,"",bag,{},{},false).get("ok",false) and bag["물약"]==1 and storage.stacks["물약"]==WAREHOUSE.MAX_STORED,"cannot write an amount the warehouse would drop on load")
 
 ## --- Helpers -------------------------------------------------------------------
 

@@ -1839,14 +1839,58 @@ static func warehouse_storable(owned: Dictionary) -> bool:
 	var item_id: int=int(owned.get("receipt",{}).get("item_class_id",0))
 	return item_id>0 and SOURCE.row("ItemClass",item_id).get("IsStorable")==true
 
+## An older save can have ordinary units under the registered name as well as
+## exact receipts. Only the unclaimed balance can travel by name; ambiguities,
+## lifetime items and another owner's physical form cannot authorize it.
+static func warehouse_legacy_quantity(world: Node, item_name: String, amount: Variant, source: Dictionary, ids: Array, deposit: bool) -> int:
+	if not integer(amount) or int(amount) < 1 or int(world.catalog_item_variant_count.get(item_name, 0)) != 1: return 0
+	var record: Dictionary = world._find_catalog_item_record(item_name)
+	if record.get("source_m_native_item") != true or record.get("source_bless_raw") != 1 or RETIRED_ITEMS.record(record): return 0
+	if world._needs_physical_item(record) or world.item_life523.life_seconds(record) > 0: return 0
+	if preload("res://scripts/cards/source_awakening_items.gd").recognized(record): return 0
+	if not D.deadline_problem(record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes", 540))).is_empty(): return 0
+	var remaining: int = int(amount)
+	for id: String in ids:
+		var entry: Dictionary = source[id]
+		var owned: Dictionary = proof_entry(entry, id)
+		if owned.is_empty() or entry.has(TOKEN_RANK) or not D.matches(record, owned.record) or owned.receipt.get("bless_raw") != 1: return 0
+		if deposit and not warehouse_storable(owned): return 0
+		remaining -= int(owned.remaining)
+		if remaining <= 0: return 0
+	return remaining
+
+static func warehouse_name_limit(world: Node, item_name: String, deposit: bool) -> int:
+	var counts: Dictionary = world.inventory if deposit else world.warehouse.stacks
+	var source: Dictionary = world.item_instances if deposit else world.warehouse.instances
+	var amount: Variant = counts.get(item_name, 0)
+	var group: Dictionary = _warehouse_same_name(source, item_name)
+	var count: int = warehouse_legacy_quantity(world, item_name, amount, source, group.ids, deposit) if group.receipts else int(amount)
+	return mini(99, count)
+
+static func _warehouse_same_name(source: Dictionary, item_name: String) -> Dictionary:
+	var ids: Array[String] = []
+	var receipts: bool = false
+	for id: String in source:
+		var entry: Variant = source[id]
+		if entry is Dictionary and entry.get("name") == item_name:
+			ids.append(id)
+			receipts = receipts or entry.has(RECEIPT)
+	return {"ids":ids,"receipts":receipts}
+
 static func transfer_warehouse(world: Node,item_name: String,quantity: int,direction: String,uid: String) -> Dictionary:
 	if direction not in ["deposit","withdraw"]:return {"handled":false}
-	var source: Dictionary=world.item_instances if direction=="deposit" else world.warehouse.instances
-	var claims: bool=false
-	for entry: Variant in source.values():
-		if entry is Dictionary and entry.get("name")==item_name and entry.has(RECEIPT):claims=true;break
-	if not claims:return {"handled":false}
+	var deposit: bool = direction == "deposit"
+	var source: Dictionary = world.item_instances if deposit else world.warehouse.instances
+	var group: Dictionary = _warehouse_same_name(source, item_name)
+	if not group.receipts: return {"handled":false}
 	if busy or not str(world.patch523_owner_state_problem).is_empty() or world.quest_service.save_blocked:return _failure("원본 창고 거래 저장 보호 중")
+	if uid.is_empty():
+		var counts: Dictionary = world.inventory if deposit else world.warehouse.stacks
+		if quantity >= 1 and quantity <= 99 and quantity <= warehouse_legacy_quantity(world, item_name, counts.get(item_name, 0), source, group.ids, deposit):
+			# The regular durable transfer changes counts only. Its native save
+			# validation still checks every receipt in both inventories.
+			return {"handled":false}
+		return _failure("이동할 실제 원본 묶음 개체 또는 이전 저장 수량을 확인하세요")
 	if source.get(uid,{}) is Dictionary and source.get(uid,{}).has(TOKEN_RANK):return _failure("강화된 비착용 토큰은 창고 이동 미연결 · 보유 보존")
 	var owned: Dictionary=proof_entry(source.get(uid),uid)
 	if owned.is_empty() or owned.record.get("name")!=item_name:return _failure("이동할 실제 원본 묶음 개체를 선택하세요")
