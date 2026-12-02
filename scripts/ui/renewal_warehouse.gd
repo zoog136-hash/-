@@ -97,13 +97,15 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 	var stacks: Dictionary = storage.get("stacks")
 	var physical: Dictionary = world.get("item_instances") if is_deposit else storage.get("instances")
 	var amounts: Dictionary = world.get("inventory") if is_deposit else stacks
-	var receipt_ids: Dictionary = {}
+	var physical_ids: Dictionary = {}
+	var receipt_names: Dictionary = {}
 	for id: String in physical:
 		var entry: Variant = physical[id]
-		if entry is Dictionary and entry.has(STACK.RECEIPT):
-			var name_value: String = str(entry.get("name", ""))
-			if not receipt_ids.has(name_value): receipt_ids[name_value] = []
-			(receipt_ids[name_value] as Array).append(id)
+		if not entry is Dictionary: continue
+		var name_value: String = str(entry.get("name", ""))
+		if not physical_ids.has(name_value): physical_ids[name_value] = []
+		(physical_ids[name_value] as Array).append(id)
+		if entry.has(STACK.RECEIPT): receipt_names[name_value] = true
 	var names: Array = amounts.keys()
 	names.sort()
 	for raw_name: Variant in names:
@@ -113,37 +115,34 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 			continue
 		var source_record: Dictionary = world._find_catalog_item_record(item_name)
 		if is_deposit and source_record.has("growth96_item_id") and not bool(source_record.get("storable",false)): continue
-		if receipt_ids.has(item_name):
-			var owned_ids: Array = receipt_ids[item_name]
-			owned_ids.sort()
+		var owned_ids: Array = physical_ids.get(item_name, [])
+		owned_ids.sort()
+		if receipt_names.has(item_name):
+			var backed_count: int = 0
 			for id: String in owned_ids:
 				var owned: Dictionary = STACK.proof_entry(physical[id], id)
-				if owned.is_empty() or physical[id].has(STACK.TOKEN_RANK): continue
+				if owned.is_empty(): continue
+				backed_count += int(owned.remaining)
+				if physical[id].has(STACK.TOKEN_RANK): continue
 				if is_deposit and (not STACK.warehouse_storable(owned) or world._is_instance_equipped(id)): continue
 				rows.append({"name":item_name,"count":int(owned.remaining),"instance_id":id,"description":"","native_stack":true})
-			continue # An aggregate row cannot debit a receipt-owned stack.
+			if backed_count < count:
+				var legacy_count: int = STACK.warehouse_legacy_quantity(world, item_name, count, physical, owned_ids, is_deposit)
+				if legacy_count > 0:
+					rows.append({"name":item_name,"count":legacy_count,"instance_id":"","description":""})
+			continue
 		if is_deposit and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,source_record,physical):continue
 		if not _is_physical(item_name) and not preload("res://scripts/cards/source_awakening_items.gd").has_physical_item(item_name,physical):
 			rows.append({"name":item_name,"count":count,"instance_id":"","description":""})
 			continue
-		var ids: Array[String] = []
-		for raw_id: Variant in physical.keys():
-			var id: String = str(raw_id)
-			var entry: Variant = physical[raw_id]
-			if not (entry is Dictionary):
-				continue
-			if str((entry as Dictionary).get("name", "")) != item_name:
-				continue
-			if is_deposit and bool(world.call("_is_instance_equipped", id)):
-				continue
-			ids.append(id)
-		ids.sort()
-		for id: String in ids:
+		for id: String in owned_ids:
 			var entry: Dictionary = physical[id]
+			if is_deposit and (world._is_instance_equipped(id) or world._warehouse_physical_deposit_blocked(entry)):
+				continue
 			rows.append({"name":item_name,"count":1,"instance_id":id,"description":"+%d" % int(entry.get("level",0)),"level":int(entry.get("level",0))})
 		# An older save kept gear in the warehouse by name only (no physical
 		# record): those units stay listed and are found as +0 (local_warehouse).
-		var unbacked: int = count - ids.size()
+		var unbacked: int = count - owned_ids.size()
 		if not is_deposit and unbacked > 0:
 			rows.append({"name":item_name,"count":unbacked,"instance_id":"","description":""})
 	return rows
@@ -221,8 +220,7 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 	hud.confirm_action("창고 "+action,item+"\n"+instructions,action,transfer,count)
 
 func _transfer_limit(item: String, id: String, deposit: bool) -> int:
-	var amounts: Dictionary = world.inventory if deposit else world.warehouse.stacks
-	if id.is_empty(): return mini(99,int(amounts.get(item,0)))
+	if id.is_empty(): return STACK.warehouse_name_limit(world,item,deposit)
 	var instances: Dictionary = world.item_instances if deposit else world.warehouse.instances
 	var entry: Dictionary = instances.get(id,{})
 	if entry.get("name") != item: return 0

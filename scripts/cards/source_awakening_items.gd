@@ -39,9 +39,10 @@ static func storage_allowed(item_name: String,record: Dictionary,instances: Dict
 		if entry is Dictionary and entry.get("name","")==item_name and entry.get("record") is Dictionary and not _record_storage_allowed(entry.record):return false
 	return true
 
+## Receipted stacks already take the separate native stack transfer path.
 static func has_physical_item(item_name: String,instances: Dictionary) -> bool:
 	for entry: Variant in instances.values():
-		if entry is Dictionary and entry.get("name","")==item_name and entry.get("record") is Dictionary and (entry.has("source_native_stack_receipt") or recognized(entry.record)):return true
+		if entry is Dictionary and entry.get("name","")==item_name and entry.get("record") is Dictionary and recognized(entry.record):return true
 	return false
 
 static func _record_storage_allowed(record: Dictionary) -> bool:

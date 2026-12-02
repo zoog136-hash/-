@@ -2,6 +2,7 @@ extends RefCounted
 # Serverless local warehouse. Enhancement, element and custom record state
 # travel WITH the original physical instance ID, never with just its item name.
 const MAX_TRANSFER: int = 9999
+const MAX_STORED: int = 1000000
 var stacks: Dictionary = {}
 var instances: Dictionary = {}
 
@@ -32,7 +33,7 @@ func restore(raw: Variant) -> void:
 	if loaded_stacks is Dictionary:
 		for name: Variant in (loaded_stacks as Dictionary).keys():
 			var count: int = int((loaded_stacks as Dictionary)[name])
-			if count > 0 and count <= 1000000 and not str(name).is_empty():
+			if count > 0 and count <= MAX_STORED and not str(name).is_empty():
 				stacks[str(name)] = count
 	if loaded_instances is Dictionary:
 		for raw_id: Variant in (loaded_instances as Dictionary).keys():
@@ -49,6 +50,8 @@ func store(item_name: String, quantity: int, specific_id: String, inventory: Dic
 		return fail("보관 수량이 유효하지 않습니다")
 	if int(inventory.get(item_name,0)) < quantity:
 		return fail("인벤토리에 아이템이 부족합니다")
+	if int(stacks.get(item_name,0)) > MAX_STORED - quantity:
+		return fail("기존 창고 저장 수량 한도 초과")
 	var move_ids: Array[String] = []
 	if is_equipment:
 		for raw_id: Variant in physical.keys():

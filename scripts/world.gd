@@ -7789,6 +7789,12 @@ func _npc_teleport_requested(map_id: String) -> void:
 	hud.show_message("텔레포트 완료 · %d 아데나" % cost)
 
 
+func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
+	var record: Variant = entry.get("record")
+	if not record is Dictionary or record.get("source_m_native_item") != true: return false
+	var item_id: int = int(record.get("source_item_class_id",0))
+	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
+
 func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
 	if death_recovery.blocked(): return
 	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
@@ -7821,6 +7827,12 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
 		return
 	var record: Dictionary = _find_catalog_item_record(item_name)
+	var held_record: Variant = held.get("record")
+	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty():
+		record = held_record
+	if direction == "deposit" and _warehouse_physical_deposit_blocked(held):
+		hud.show_message("원본에서 창고 보관이 제한된 아이템입니다")
+		return
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
 		hud.show_message("원본 성장 보상은 창고 보관이 제한되어 있습니다")
 		return
