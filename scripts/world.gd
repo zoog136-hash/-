@@ -6845,9 +6845,7 @@ func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
 	if base_name == "드래곤의 성수" and level < 45:
 		hud.show_message("드래곤의 성수는 45레벨부터 사용 가능합니다")
 		return false
-	var amount: int = AIN_SERVICE.charge_amount(base_name, level)
-	amount = _amount_with_ainhasad_charge_bonuses(amount)
-	var charged: int = ain_service.charge(amount)
+	var charged: int = ain_service.charge(_legacy_ain_charge_amount(base_name))
 	if charged <= 0:
 		hud.show_message("아인하사드 축복이 최대치입니다")
 		return false
@@ -6858,6 +6856,34 @@ func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
 	_update_ain_hud()
 	return true
 
+func _legacy_ain_charge_amount(item_name: String) -> int:
+	return _amount_with_ainhasad_charge_bonuses(AIN_SERVICE.charge_amount(item_name, level))
+
+## Old name-keyed charges share the original save boundary for a debit and
+## its effect. Only the existing legacy charge amounts are used here.
+func _use_legacy_ain_charge(item_name: String) -> void:
+	if _item_locked(item_name) or int(inventory.get(item_name, 0)) <= 0:
+		hud.show_message("아이템이 없거나 잠겨 있습니다")
+		return
+	var points: int = _legacy_ain_charge_amount(CONSUMABLE_RULES.normalize_name(item_name))
+	var charged: int = mini(points, ain_service.quest_reward_room())
+	if charged <= 0:
+		hud.show_message("충전할 아인하사드 축복이 없습니다 · 아이템 보존")
+		return
+	var stock: Dictionary = preload("res://scripts/loot/patch523_item_use.gd").debit(self, item_name)
+	var next_ain: Dictionary = ain_service.export_state()
+	next_ain.blessing = ain_service.blessing + charged
+	if _save_game(true, {"inventory":stock,"ainhasad_state":next_ain}) != OK:
+		hud.show_message("저장 실패 · 아이템과 기존 상태 보존")
+		return
+	inventory = stock
+	ain_service.blessing = int(next_ain.blessing)
+	deferred_save.cancel()
+	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
+	_update_ain_hud()
+	hud.refresh_inventory(inventory)
+	_update_hud()
+
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
 	return int(round(float(amount)*(1.0+percent/100.0)))
@@ -6867,7 +6893,7 @@ func _auto_recharge_ain() -> void:
 		return
 	for item_name: String in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
 		for inventory_name: String in [item_name, item_name + " (각인)"]:
-			if int(inventory.get(inventory_name, 0)) > 0:
+			if int(inventory.get(inventory_name, 0)) > 0 and not _item_locked(inventory_name):
 				var before: int = ain_service.blessing
 				consumable_service.call("try_use", inventory_name)
 				if ain_service.blessing > before: _remember_automatic_item_use(inventory_name, true)

@@ -62,12 +62,21 @@ func _fallback() -> void:
 	await _poll()
 	check(world.inventory[legacy] == 2 and world.ain_service.blessing == 201,"old stock waits at 201")
 	world.ain_service.blessing = 200
+	check(world._save_game(true) == OK,"saved old name-keyed stock before a failed write")
+	var old_save: String = FileAccess.get_sha256(world.save_path())
+	world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
 	await _poll()
-	check(world.inventory[legacy] == 1 and world.ain_service.blessing == 300,"old stock charges normally at 200")
+	world.equipment_collections.test_save_writer = Callable()
+	check(world.inventory.get(legacy,0) == 2 and world.ain_service.blessing == 200 and FileAccess.get_sha256(world.save_path()) == old_save,"a failed old-stock charge preserves the live and stored balance and stock")
+	world._load_game(true)
+	await _poll()
+	check(world.inventory.get(legacy,0) == 1 and world.ain_service.blessing == 300,"old stock charges once at 200 after the saved reload")
 	await _pull(7,-1.0)
 	world.ain_service.blessing = 199
 	await _poll()
-	check(not _auto(7) and world.inventory[legacy] == 1 and world.ain_service.blessing == 199,"AUTO OFF holds old stock at 199")
+	check(not _auto(7) and world.inventory.get(legacy,0) == 1 and world.ain_service.blessing == 199,"AUTO OFF holds old stock at 199")
+	await tap(center(slot_control(hud,7)))
+	check(world.inventory.get(legacy,0) == 0 and world.ain_service.blessing == 299,"manual old-stock tap still uses the same charge owner")
 
 func _source() -> void:
 	if not check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA,"verified source at startup"): return
@@ -261,6 +270,10 @@ func _global_charge_overlap() -> void:
 	await _charge_window()
 	world.ain_service.blessing = 0
 	var diamonds: int = _remaining(DIAMOND)
+	world._set_item_locked(ruby, true)
+	world._auto_recharge_ain()
+	check(world.ain_service.blessing == 0 and world.inventory.get(ruby,0) == 2 and _remaining(DIAMOND) == diamonds,"locked legacy charge is preserved by the global option")
+	world._set_item_locked(ruby, false)
 	world._auto_recharge_ain()
 	var after_global: int = world.ain_service.blessing
 	await _poll()
