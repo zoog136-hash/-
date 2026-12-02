@@ -179,6 +179,13 @@ func _run() -> void:
 	bought=runtime.buy(1006)
 	check(bought.ok and runtime.claim(bought.order_id).ok, "equipment order can be received")
 	check(host.item_instances["7"].level==6 and host.item_instances["8"].level==0 and host.next_item_instance_id==9, "new physical gear ID does not change existing enhancement")
+	var old_order: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(host.path))
+	check(not old_order.source_shop.orders[bought.order_id].has("received_physical_ids"), "new orders do not link the acquired item's ID to the supplier")
+	old_order.source_shop.orders[bought.order_id]["received_physical_ids"] = ["8"]
+	check(runtime.check_load(old_order).is_empty(), "older order linkage is still readable")
+	runtime.accept_load(old_order)
+	check(not runtime.export_state().orders[bought.order_id].has("received_physical_ids")
+		and not runtime.claim(bought.order_id).ok and host.inventory["테스트 검"] == 2, "removing the old linkage preserves claimed state and the no-duplicate rule")
 	host.free()
 	context=setup(catalog);host=context.host;runtime=context.runtime
 	runtime.calendar_offset_minutes=0

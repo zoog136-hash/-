@@ -434,6 +434,10 @@ func prepare_load(data: Dictionary, path: String, expected_sha: String) -> Strin
 
 func accept_load(data: Dictionary) -> void:
 	state = data.get(SAVE_KEY, fresh_state()).duplicate(true)
+	# Claim eligibility uses the order ID and status. Old receipt-to-order
+	# links are accepted by validate() and omitted on the next regular save.
+	for order: Dictionary in state.orders.values():
+		order.erase("received_physical_ids")
 	save_blocked = false
 
 func _now() -> int:
@@ -829,16 +833,12 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			# Drawn skill cards are staged in the live deck: this save keeps them.
 			if drawn.has("skill_stage") and drawn.skill_stage.has("original_skill_state"): extra["original_skill_state"] = drawn.skill_stage.original_skill_state
 		if granted.ok:
-			var received: Array = []
-			for physical_id: String in granted.instances:
-				if not instances.has(physical_id): received.append(physical_id)
 			inventory = granted.inventory
 			gold = int(granted.gold)
 			instances = granted.instances
 			next_instance = int(granted.next_id)
 			next.orders[order_id].status = "claimed"
 			next.orders[order_id].claimed_at = _now()
-			next.orders[order_id]["received_physical_ids"] = received
 			if kind == "market": _activate_cumulative(next, id)
 			delivered = true
 		elif delivery == Delivery.BAG or not plan.is_empty():
@@ -1270,10 +1270,6 @@ func claim(order_id: String) -> Dictionary:
 	var next: Dictionary = export_state()
 	next.orders[order_id].status = "claimed"
 	next.orders[order_id].claimed_at = _now()
-	var received: Array=[]
-	for id: String in granted.instances:
-		if not world.item_instances.has(id):received.append(id)
-	next.orders[order_id]["received_physical_ids"]=received
 	if order.kind=="market":_activate_cumulative(next, int(order.offer_id))
 	var result: Dictionary = _commit(next, granted.inventory, int(granted.gold), granted.instances, int(granted.next_id))
 	if result.ok: result["reason"] = "보관함 수령 완료"

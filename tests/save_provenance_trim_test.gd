@@ -107,14 +107,14 @@ func rules() -> void:
 		check(not has_text(receipt, "source_definition_archive") and not has_text(receipt, "MaxStackAmount"), "receipt %s has no row/archive copy" % str(receipt.get("issued_physical_id","")).left(4))
 	# Every copy of receipt a is one identical trimmed form.
 	var a: Dictionary = save.item_instances["a".repeat(32)].source_native_stack_receipt
-	check(FIELDS.lazy(a) and int(a.source_item_class_id) == 366 and a.origin == {"kind":"source523_floor"} and not a.has("source_original_item"), "trimmed receipt: catalog MARK + ItemClass ID + origin kind")
+	check(FIELDS.lazy(a) and int(a.source_item_class_id) == 366 and a.origin == {"kind":TRIM.GRANT_KIND} and not a.has("source_original_item"), "trimmed receipt keeps the definition and the grant, without an acquisition source")
 	var state: Dictionary = save.consumable_state
 	check(state.source_native_stack_uses["a".repeat(32)].receipt == a and state.source_native_ammo_equipped.receipt == a and state.source_native_stack_partitions["d".repeat(32)].parent_receipt == a, "bag, ledger, ammo and partition copies stay identical")
 	var child: Dictionary = save.item_instances["c".repeat(32)].source_native_stack_receipt
 	check(child == state.source_native_stack_partitions["d".repeat(32)].child_receipt and child.origin.parent_receipt == a and child.origin.partition_id == "d".repeat(32), "partition child keeps its structure with the trimmed parent")
 	var merged: Dictionary = save.item_instances["e".repeat(32)].source_native_stack_receipt
 	check(merged.origin.kind == "owned_quantity_merge" and merged.origin.components == [{"physical_id":"b".repeat(32),"quantity":3}], "merge receipt structure kept")
-	check(state.source_native_stack_merges["f".repeat(32)].components[0].receipt.origin == {"kind":"source523_floor"}, "merge journal component receipts trimmed")
+	check(state.source_native_stack_merges["f".repeat(32)].components[0].receipt.origin == {"kind":TRIM.GRANT_KIND}, "merge journal keeps the component without recording its acquisition route")
 	var shared: Dictionary = save.character_account.shared
 	check(shared.consumable_state.source_native_stack_uses == state.source_native_stack_uses and shared.warehouse == save.warehouse, "account shared journals/warehouse trim to the same form as the flat body")
 	check(save.character_account.characters[0].state.item_instances == save.item_instances, "selected character state == flat body")

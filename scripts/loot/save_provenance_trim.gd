@@ -11,8 +11,9 @@ extends RefCounted
 ##   IsStorable ...) from the one installed definition;
 ## - the receipt's copy of the definition archive identity (the item record
 ##   keeps its own, which profile() checks);
-## - a first grant's origin detail (floor id, the drop proof, box/package
-##   inputs): only its kind stays. Partition/merge origins are structure and
+## - a first grant's acquisition source (floor ID, monster, box/package,
+##   shop and producer kind): only the quantity-grant marker stays.
+##   Partition/merge origins are structure and
 ##   are kept (their nested receipts are trimmed the same way);
 ## - consumable_state.source_ground_acquisitions (per-floor pickup receipts;
 ##   the floor entry leaves the same save, so it cannot be picked up twice).
@@ -35,12 +36,16 @@ const DROP := "source_m_drop_proof"
 const GROUND := "source_ground_acquisitions"
 const STRUCTURAL := ["owned_quantity_partition","owned_quantity_merge"]
 const RECEIPT_STATES := ["source_native_stack_uses","source_native_stack_partitions","source_native_stack_merges","source_native_ammo_equipped"]
+const GRANT_KIND := "owned_quantity_grant"
 
 static func _whole(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=1.0 and float(value)<=9007199254740991.0
 
-static func _origin(origin: Variant) -> Variant:
+static func _origin(origin: Variant, first_grant: bool = false) -> Variant:
 	if not origin is Dictionary or origin.is_empty(): return origin
+	if first_grant:
+		if origin.size() == 1 and origin.get("kind") == GRANT_KIND: return origin
+		return {"kind":GRANT_KIND}
 	var kind: Variant = origin.get("kind")
 	if kind in STRUCTURAL:
 		if kind == "owned_quantity_partition" and origin.get("parent_receipt") is Dictionary:
@@ -63,7 +68,7 @@ static func receipt(value: Dictionary) -> Dictionary:
 	if result.has("source_definition_archive") and (NATIVE_FIELDS.lazy(result) or not result.has("source_original_item")):
 		if is_same(result, value): result = value.duplicate(false)
 		result.erase("source_definition_archive")
-	var origin: Variant = _origin(result.get("origin"))
+	var origin: Variant = _origin(result.get("origin"), result.get("schema") == 1)
 	if not is_same(origin, result.get("origin")):
 		if is_same(result, value): result = value.duplicate(false)
 		result.origin = origin
@@ -90,7 +95,7 @@ static func entry(value: Dictionary) -> Dictionary:
 			if is_same(result, value): result = value.duplicate(false)
 			result[RECEIPT] = trimmed_receipt
 	if value.get(AWAKENING) is Dictionary and value[AWAKENING].get("origin") is Dictionary:
-		var origin: Variant = _origin(value[AWAKENING].origin)
+		var origin: Variant = _origin(value[AWAKENING].origin, true)
 		if not is_same(origin, value[AWAKENING].origin):
 			if is_same(result, value): result = value.duplicate(false)
 			var stamp: Dictionary = value[AWAKENING].duplicate(false); stamp.origin = origin

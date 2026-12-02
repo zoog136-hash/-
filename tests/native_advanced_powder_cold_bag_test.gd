@@ -177,7 +177,7 @@ func receipt_quantities(world: Node) -> Array[int]:
 		check(part.receipt.item_class_id == ITEM and part.receipt.bless_raw == 1, "component retains source identity and blessing")
 		amounts.append(int(part.remaining_quantity))
 		if part.remaining_quantity == 2202:
-			check(part.receipt.origin.get("kind") == "TWILIGHT_existing_shop_powder_117544", "only historical shop stock was reconciled")
+			check(part.receipt.granted_quantity == 2202 and part.receipt.origin == {"kind":"owned_quantity_grant"}, "historic stock keeps its quantity without identifying its supplier")
 	amounts.sort()
 	return amounts
 
