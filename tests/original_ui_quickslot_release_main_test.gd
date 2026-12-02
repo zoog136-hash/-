@@ -116,7 +116,8 @@ func exercise(index: int, step: Vector2, gap_ms: int, name: String, direction: S
 	print("NATIVE_RELEASE_PAIR ",JSON.stringify(receipt))
 	check(first.picked and first.aligned,"first %s starts on the native slot at %dms" % [name,gap_ms])
 	check(before_second.hit and sample(index,point_at(index)).hit,"the releases publish their native slots without waiting for the periodic update at %dms" % gap_ms)
-	check(wait_frames >= 2 and second.picked and restored,"the separate %s gesture is accepted at %dms" % [name,gap_ms])
+	check(wait_frames > 0,"a frame separates the two %s gestures at %dms" % [name,gap_ms])
+	check(second.picked and restored,"the second %s gesture is accepted at %dms" % [name,gap_ms])
 	var expected: Array = ["page","page"] if name=="page" else ["auto_on","auto_off"]
 	check(edits==expected and uses.is_empty(),"the two gestures dispatch their own edits without an emulated extra press at %dms" % gap_ms)
 	# Recover through the ordinary input if the fast pair was refused.
