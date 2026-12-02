@@ -11,6 +11,20 @@ var failures: Array[String]=[]
 class FakePanel extends Control:
 	var entries: Array=[]
 
+class MarketCatalog extends RefCounted:
+	func rows(table: String) -> Array:
+		if table == "MarketDisplay": return [{"PurchaseID": 1000}]
+		if table == SHOP.MARKET: return [{"ID": 1000, "DescID": 4}]
+		return []
+
+	func record(_table: String, _id: int) -> Dictionary: return {}
+	func market_offer_retired(_id: int) -> bool: return false
+	func label(_id: int) -> String: return "Fixture product"
+
+class MarketPanel extends "res://scripts/ui/source523_shop_panel.gd":
+	var pages_rendered: int = 0
+	func _render_page() -> void: pages_rendered += 1
+
 class ShopWindow extends "res://scripts/ui/original_ui/source_main_shop_window.gd":
 	var made: int=0
 	func _card(entry: Dictionary, _panel: Object) -> Dictionary:
@@ -26,6 +40,22 @@ func check(ok: bool, label: String) -> void:
 		printerr("ORIGINAL_UI_SHOP_FULL_LIST_FAIL: "+label)
 
 func _initialize() -> void:
+	var catalog := MarketCatalog.new()
+	var original_panel := MarketPanel.new()
+	var local_panel := MarketPanel.new()
+	root.add_child(original_panel)
+	root.add_child(local_panel)
+	original_panel.configure(catalog, null, true)
+	local_panel.configure(catalog)
+	check(original_panel.entries == local_panel.entries and original_panel.entries.size() == 1,
+		"the native market receives the same product rows as the local panel")
+	check(original_panel.pages_rendered == 0 and local_panel.pages_rendered == 1,
+		"only the visible market builds the panel's item list")
+	original_panel.mode.select(4)
+	original_panel._build_entries()
+	check(original_panel.pages_rendered == 1, "opening the order box builds its visible list")
+	original_panel.free()
+	local_panel.free()
 	var panel:=FakePanel.new()
 	root.add_child(panel)
 	for index: int in range(400):panel.entries.append({"id":1000+index,"source_table":SHOP.MARKET})
