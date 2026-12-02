@@ -1531,7 +1531,7 @@ func open_shop() -> void:
 	# quotes, confirmation, payment and the order box.
 	var native: Dictionary=original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("can_open_shop_window") and original_main_ui_controller.can_open_shop_window() and shop.has_method("_open_source523"):
-		shop.call("_open_source523")
+		shop.call("_open_source523", true)
 		var panel: Variant=shop.get("source523_panel")
 		if panel is Control and is_instance_valid(panel):
 			native=original_main_ui_controller.try_open_shop_window(panel)

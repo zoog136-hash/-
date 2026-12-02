@@ -30,7 +30,7 @@ var filtered: Array = []
 var page: int = 0
 const PAGE_SIZE: int = 80
 
-func configure(source_catalog: RefCounted, controller: Node = null) -> void:
+func configure(source_catalog: RefCounted, controller: Node = null, native_market: bool = false) -> void:
 	catalog = source_catalog
 	hud = controller
 	if hud != null:
@@ -126,9 +126,11 @@ func configure(source_catalog: RefCounted, controller: Node = null) -> void:
 	next = UI.button("다음", func() -> void: page += 1; _render_page(), Vector2(64, 36))
 	next.name = "SourceShopNext"
 	pagination.add_child(next)
-	_build_entries()
+	# The authored market scrolls its own cards and only reads this panel's
+	# entries here. The order box builds its own visible list when opened.
+	_build_entries(not native_market)
 
-func _build_entries() -> void:
+func _build_entries(show_list: bool = true) -> void:
 	entries.clear()
 	all_definitions.visible = mode.selected == 0
 	quantity.visible = mode.selected in [0,1]
@@ -161,7 +163,7 @@ func _build_entries() -> void:
 			var translated: String = catalog.label(int(row.get("DescID", 0)))
 			if not translated.is_empty(): title = translated
 		entries.append({"id":id, "title":title,"source_table":table,"source_row":row})
-	_filter()
+	if show_list: _filter()
 
 func _filter() -> void:
 	var query: String = search.text.strip_edges().to_lower()
