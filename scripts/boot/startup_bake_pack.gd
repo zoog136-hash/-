@@ -54,7 +54,9 @@ static func build_pins(source: String) -> Array:
 	if not _sha(source): return []
 	var file := FileAccess.open(BUILD_PIN_PATH, FileAccess.READ)
 	if file == null or file.get_length() < 2 or file.get_length() > 4096: return []
-	var value: Variant = JSON.parse_string(file.get_as_text())
+	var parsed := JSON.new()
+	if parsed.parse(file.get_as_text()) != OK: return []
+	var value: Variant = parsed.data
 	if not value is Dictionary or value.get("schema") != BUILD_PIN_SCHEMA or value.get("source") != source: return []
 	var archives: Variant = value.get("archives")
 	if not archives is Array or archives.size() > MAX_BUILD_PINS: return []
