@@ -130,9 +130,9 @@ actual target APK/OTA and original selection before making device performance
 claims.
 # Private build-time startup data
 
-The Android and AndroidUpdatePack presets compile shipped map metadata and
-skill reference JSON alongside the existing built-in data. The caller still
-checks the JSON identity and uses it if the binary companion is unavailable.
+The Android and AndroidUpdatePack presets compile shipped skill reference
+JSON alongside the existing built-in data. The caller still checks the JSON
+identity and uses it if the binary companion is unavailable.
 
 Private builds with the complete approved 523 selection can also compile the
 items, equipment, skills, shops, quests, and pack inventories that normally

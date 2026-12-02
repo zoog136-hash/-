@@ -9,8 +9,6 @@ const PATHS := [
 	"res://data/skills/master.json",
 	"res://data/skills/official_roster.json",
 	"res://data/skills/reference_profiles523.json",
-	"res://data/maps_v18.json",
-	"res://data/maps/field_index.json",
 	"res://data/collections/equipment_collections.json",
 ]
 const CACHE_DIR := "res://prepared_startup/v1/"
