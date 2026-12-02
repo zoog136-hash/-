@@ -18,6 +18,7 @@ static var loaded_from_bake: bool=false
 static var _store: RefCounted=null
 ## Last storage failure of this producer ({} when none): stage and message.
 static var store_failure: Dictionary={}
+static var _waiting_for_original: bool=false
 static var pack: Dictionary=_load_pack()
 static var new_cards: Dictionary=pack.get("new_cards",{"catalog":{},"option_definitions":[],"skill_cards":{},"source_server_limits":[],"primary_doll_buffs":{},"subslot_buffs":{},"subslot_npc_bindings":{}})
 static var options: Dictionary=pack.get("options",{"groups":{},"reviewed_primary_keys":[],"changed_primary_keys":[],"bonuses":{},"types":{},"units":{},"ui_units":{},"type_labels":{}})
@@ -66,9 +67,10 @@ const UNLOCK_KEY:="value"
 const RELIC_OFFLOAD:={"cards":SECTION_CARDS,"option_groups":SECTION_GROUPS}
 
 static func _load_pack() -> Dictionary:
-	_store=null;store_failure={}
-	var verified: String=SOURCE_ROWS.verified_key() if bake_enabled else ""
-	var key: String=BAKE.producer_key(RECORDS_NAME,RECORDS_PRODUCER,RECORDS_SCHEMA,verified) if not verified.is_empty() else ""
+	_store=null;store_failure={};loaded_from_bake=false
+	var verified: String=SOURCE_ROWS.verified_key()
+	_waiting_for_original=verified.is_empty()
+	var key: String=BAKE.producer_key(RECORDS_NAME,RECORDS_PRODUCER,RECORDS_SCHEMA,verified) if bake_enabled and not _waiting_for_original else ""
 	var opened: RECORDS.Store=RECORDS.open(RECORDS_NAME,key) if not key.is_empty() else null
 	if opened!=null and _valid_head(opened.head):
 		_store=opened
@@ -82,6 +84,14 @@ static func _load_pack() -> Dictionary:
 	loaded_schema=str(candidate.get("schema",""));loaded_path="current523_original_memory"
 	if key.is_empty() or candidate.is_empty():return candidate
 	return _adopt(candidate,key)
+
+## A fresh launch can preload this script before the verified archive is
+## selected. Resolve that deferred input before catalog registration
+## so the first launch and later launches produce the same equipment inputs.
+static func prepare_original() -> void:
+	if not _waiting_for_original or SOURCE_ROWS.verified_key().is_empty():return
+	pack=_load_pack()
+	_refresh_views()
 
 static func _valid_head(head: Variant) -> bool:
 	return head is Dictionary and head.get("candidate") is Dictionary and not head.candidate.is_empty() and head.get("problem") is String
@@ -200,7 +210,7 @@ static func relic_subslot_buff_keys() -> PackedStringArray:
 ## Test seam: adopt a synthetic candidate exactly as a fresh build (key "" =
 ## no device bake), refreshing the derived statics.
 static func adopt_for_test(candidate: Dictionary,key: String,candidate_problem: String="") -> void:
-	_store=null;store_failure={}
+	_store=null;store_failure={};_waiting_for_original=false
 	problem=candidate_problem
 	loaded_schema=str(candidate.get("schema",""))
 	pack=candidate if key.is_empty() or candidate.is_empty() else _adopt(candidate,key)
@@ -211,7 +221,7 @@ static func reopen_for_test(key: String) -> bool:
 	_store=null
 	var opened: RECORDS.Store=RECORDS.open(RECORDS_NAME,key)
 	if opened==null or not _valid_head(opened.head):return false
-	_store=opened;problem=opened.head.problem;pack=opened.head.candidate
+	_store=opened;problem=opened.head.problem;pack=opened.head.candidate;_waiting_for_original=false
 	_refresh_views()
 	return true
 

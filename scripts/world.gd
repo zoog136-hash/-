@@ -1208,6 +1208,9 @@ func _load_data() -> void:
 	if catalog_items_value is Array:
 		CURRENCY_DROP.ensure_items(catalog_items_value as Array)
 		_enrich_weapon_records(catalog_items_value as Array)
+	var card_inputs_started := BOOT_LOG.begin("world_card_slot_inputs")
+	preload("res://scripts/cards/patch523_slot_data.gd").prepare_original()
+	BOOT_LOG.end("world_card_slot_inputs", card_inputs_started)
 	preload("res://scripts/cards/native_doll_unlock_item.gd").install(catalog_db)
 	preload("res://scripts/cards/native_relic_unlock_item.gd").install(catalog_db)
 	preload("res://scripts/cards/native_relic_reward_box.gd").install(catalog_db)
