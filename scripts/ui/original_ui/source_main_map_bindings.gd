@@ -4,8 +4,10 @@ extends RefCounted
 ## Map image selection and original UI target role remain explicit inputs.
 const MINIMAP_MEMBER="UI/Main/Set_R_Top_MiniMapLayout.csb"
 const MINIMAP_SHA256="df599c77516838bfd1b22e021b1e761343c8d1e6d649f38ef15bb0ffb5cb351f"
+const MINIMAP_PROJECT=21588
 const MAP_NAME_TEXT=14376
 const ZONE_TEXT=13992
+const MEMORY_BUTTON=13404
 const EXISTING_SAFE_SUFFIX=" · 안전 지역"
 const MAP_SCENE="UI/MapScene.csb"
 const MAP_SCENE_SHA="52334e683d2691c1f4e623933c26e6ea5f94add6485b636ad47b92e02816eafb"
@@ -70,6 +72,24 @@ func _change_card_pressed() -> Dictionary:
 	if hud==null or not hud.has_method("_navigate"):return _fail("source_main_map_hud_unavailable")
 	hud.call("_navigate","card_swap523")
 	return {"ok":true,"routed":"card_swap523"}
+
+## The authored Nd_Point/Btn_Point uses Hud_Btn_Memory0/1. It opens the
+## same remembered-locations screen as the existing full-menu entry.
+func build_memory_button() -> Dictionary:
+	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
+	var node: Dictionary=_node_at(_pack.scene(MINIMAP_MEMBER).get("nodeTree",{}),MEMORY_BUTTON)
+	if node.get("classname")!="Button" or not bool(node.get("options",{}).get("widgetOptions",{}).get("touchEnabled",false)):
+		return _fail("source_main_map_memory_button_not_in_scope")
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("_navigate"):return _fail("source_main_map_hud_unavailable")
+	return {"ok":true,"member":MINIMAP_MEMBER,"source_node_offsets":[MEMORY_BUTTON],
+		"bindings":{MEMORY_BUTTON:{"role":"button","activate":Callable(self,"_memory_button_pressed")}}}
+
+func _memory_button_pressed() -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null:return _fail("source_main_map_hud_unavailable")
+	hud.call("_navigate","memory_places")
+	return {"ok":true,"routed":"memory_places"}
 
 func build_name(map_name: String, include_safe_label: bool=true, include_change_card: bool=true) -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
@@ -164,7 +184,7 @@ func minimap_source_contract() -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
 	# Retain exact source identity without treating preview/chrome as the
 	# dynamic World image or inventing a map-open action for size/point/toggle.
-	return {"ok":true,"member":MINIMAP_MEMBER,"sha256":MINIMAP_SHA256,"main_project_offset":21588,"source_nodes":{"map_size_panel":16604,"minimap_chrome":16260,"literal_preview_image":15012,"map_name_text":14376,"zone_text":13992,"size_button":15664,"point_button":13404,"on_button":12632,"off_button":12052},"bindings":{},"unresolved_fields":requirements(),"complete_screen_contract":false}
+	return {"ok":true,"member":MINIMAP_MEMBER,"sha256":MINIMAP_SHA256,"main_project_offset":MINIMAP_PROJECT,"source_nodes":{"map_size_panel":16604,"minimap_chrome":16260,"literal_preview_image":15012,"map_name_text":MAP_NAME_TEXT,"zone_text":ZONE_TEXT,"size_button":15664,"point_button":MEMORY_BUTTON,"on_button":12632,"off_button":12052},"bindings":{},"unresolved_fields":requirements(),"complete_screen_contract":false}
 
 func build_area(field_map: Object, offered_world_id: int, world_label: String, role_declaration: Dictionary={}, scroll_binding: Dictionary={}) -> Dictionary:
 	var identities: Dictionary=_map_identities()
