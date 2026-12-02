@@ -32,17 +32,73 @@ func check(condition: bool, label: String) -> void:
 	if not condition: failures.append(label)
 
 func archive(path: String, index: PackedByteArray, data: PackedByteArray) -> String:
+	return archive_member(path, index, NAME, data)
+
+func archive_member(path: String, index: PackedByteArray, name: String, data: PackedByteArray) -> String:
 	var zip := ZIPPacker.new()
 	zip.open(path)
 	zip.start_file(SEED.INDEX)
 	zip.write_file(index)
 	zip.close_file()
 	for i: int in ceili(float(data.size()) / SEED.CHUNK):
-		zip.start_file("data/%s/%d" % [NAME, i])
+		zip.start_file("data/%s/%d" % [name, i])
 		zip.write_file(data.slice(i * SEED.CHUNK, mini((i + 1) * SEED.CHUNK, data.size())))
 		zip.close_file()
 	zip.close()
 	return FileAccess.get_sha256(path)
+
+func mount_pin(base: String, document: Dictionary, label: String) -> bool:
+	var path := base.path_join(label + ".json")
+	var out := FileAccess.open(path, FileAccess.WRITE)
+	if out == null or not out.store_string(JSON.stringify(document)): return false
+	out.close()
+	var pack := PCKPacker.new()
+	var target := base.path_join(label + ".pck")
+	return pack.pck_start(target) == OK and pack.add_file(SEED.BUILD_PIN_PATH, path) == OK \
+		and pack.flush() == OK and ProjectSettings.load_resource_pack(target)
+
+func check_build_shards(base: String) -> void:
+	var source := "1".repeat(64)
+	var entries := {"build_index_a": {"id": 1}, "build_index_b": {"id": 2}}
+	var pins: Array[Dictionary] = []
+	for name: String in entries:
+		var payload := var_to_bytes(entries[name])
+		var index := JSON.stringify({"schema": SEED.SCHEMA, "files": {
+			name: {"key": KEY, "sha256": SEED._hash(payload), "bytes": payload.size()}
+		}}).to_utf8_buffer()
+		var path := base.path_join(name + ".zip")
+		var digest := archive_member(path, index, name, payload)
+		var pin := {"archive_sha256": digest, "index_sha256": SEED._hash(index), "archive_bytes": FileAccess.get_size(path)}
+		pins.append(pin)
+	var info := {"schema": SEED.BUILD_PIN_SCHEMA, "source": source, "archives": pins}
+	check(mount_pin(base, info, "private"), "compiled private build pin mounted")
+	check(SEED.build_pins("2".repeat(64)).is_empty(), "different original pack rejects all prepared shards")
+	var cursor := 0
+	for name: String in entries:
+		var pin: Dictionary = pins[cursor]
+		var length := int(pin.archive_bytes)
+		check(SEED.installation_pin(source, length, "f".repeat(64)).is_empty(), "archive SHA must be approved")
+		var approved := SEED.installation_pin(source, length, str(pin.archive_sha256))
+		var installer := SEED.new()
+		check(installer.begin(base.path_join(name + ".zip"), base, approved, str(pin.archive_sha256)), "selected shard opens " + name)
+		installer.advance()
+		installer.advance()
+		check(installer.done, "selected shard installs " + name)
+		installer.close()
+		cursor += 1
+	SEED.select(base, "", source)
+	check(BAKE.read("build_index_a", KEY) == entries.build_index_a and BAKE.read("build_index_b", KEY) == entries.build_index_b, "both compiled shards feed the normal cache reader")
+	check(BAKE.read("build_index_a", "f".repeat(64)) == null, "prepared model keeps its exact code key")
+	var artifact := BAKE.verified_file("build_index_a", KEY)
+	var damaged := FileAccess.open(artifact, FileAccess.READ_WRITE)
+	damaged.store_8(0xff)
+	damaged.close()
+	check(BAKE.read("build_index_a", KEY) == null and BAKE.read("build_index_b", KEY) == entries.build_index_b, "one corrupted member doesn't mask another shard")
+	check(BAKE.write("build_index_a", KEY, entries.build_index_a) and BAKE.read("build_index_a", KEY) == entries.build_index_a, "ordinary rebuild works for a corrupted prepared entry")
+	BAKE.clear("build_index_a")
+	check(mount_pin(base, {}, "plain_ota"), "next plain OTA shadows the private pin")
+	SEED.select(base, "", source)
+	check(BAKE.read("build_index_b", KEY) == null, "plain OTA restores normal unseeded behavior")
 
 func check_reuse(base: String, index_sha: String, original: PackedByteArray) -> void:
 	var source := "c".repeat(64)
@@ -139,5 +195,6 @@ func run() -> void:
 	SEED.select("", "")
 	BAKE.clear(NAME)
 	check_quest_restore()
+	check_build_shards(base)
 	print("STARTUP_BAKE_PACK_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)

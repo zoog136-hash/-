@@ -128,3 +128,42 @@ fail its original verification. Removing the candidate OTA should allow the
 previous release to load an untouched matching generation. Repeat with the
 actual target APK/OTA and original selection before making device performance
 claims.
+# Private build-time startup data
+
+The Android and AndroidUpdatePack presets compile shipped skill reference
+JSON alongside the existing built-in data. The caller still checks the JSON
+identity and uses it if the binary companion is unavailable.
+
+Private builds with the complete approved 523 selection can also compile the
+items, equipment, skills, shops, quests, and pack inventories that normally
+populate the storage cache on the first launch. Use an imported checkout
+and the same Godot 4.7.2 engine and stamped source tree used for the export.
+
+```sh
+python3 tools/boot/prepare_private_startup.py \
+  --godot "$GODOT" --source523-pack "$EXTRACTED_ORIGINAL_PACK" \
+  --output "$PRIVATE_DIR/prepared"
+```
+
+The command runs the compiled Android preset through the loading screen,
+character selection, and Main in an isolated profile. It packages only
+allowlisted static cache outputs. The build has to produce the required item,
+equipment, skills, shop, crafting, dungeon, UI-image and map caches. The
+command checks the same pin and compiled producers in both Android preset
+outputs. The temporary profile and test save do not leave the build workspace.
+
+Set `TWILIGHT_PRIVATE_STARTUP_SEED_PIN` to the resulting
+`source523_seed.json` when exporting the same staged revision. The pin is
+the only part embedded by this option. The ZIP files each stay below
+100,000,000 bytes and go through the existing private resource installer
+after the original pack has been selected. Restart after installation. Local
+cache generations still take precedence. Missing, mismatched or damaged
+entries use the normal storage-cache path and retain the original validation.
+
+The source manifests, original inputs, and installed cache members still
+receive their existing SHA checks. Per-cell collision, rendering and GPU
+uploads, loading a character's save, and binding live scene nodes remain
+runtime operations. A regular export embeds a blank optional pin. Older
+single-archive seeds and the OTA equivalence proof retain their own rules.
+Private build outputs and original input packs must stay out of the public
+build and repository.
