@@ -25,6 +25,10 @@ static func _receipt(entry: Variant, item: String) -> Dictionary:
 	if record.has("source_item_class_id") and record.source_item_class_id != id: return {}
 	return receipt
 
+static func _ordinary_reward(receipt: Dictionary) -> bool:
+	var reward_id: int = OWN.positive(receipt.get("reward_id"))
+	return reward_id > 0 and SOURCE.row("Reward", reward_id).get("UseImmediately") == false
+
 ## The shop and warehouse keep one row per compatible set of held lots.
 ## UID order is stable; exact proof and the action-specific rule run on use.
 static func rows(world: Node, item: String, ids: Array) -> Array[Dictionary]:
@@ -37,7 +41,8 @@ static func rows(world: Node, item: String, ids: Array) -> Array[Dictionary]:
 		var receipt: Dictionary = _receipt(entry, item)
 		if receipt.is_empty(): continue
 		var locked: bool = world._item_locked(item) or world._item_locked(item, uid)
-		var key: Array = [int(receipt.item_class_id), int(receipt.bless_code_id), locked]
+		var ordinary: bool = _ordinary_reward(receipt)
+		var key: Array = [int(receipt.item_class_id), int(receipt.bless_code_id), locked, ordinary]
 		var row: Dictionary = groups.get(key, {})
 		if row.is_empty():
 			var original: Dictionary = SOURCE.row("ItemClass", key[0])
@@ -46,7 +51,7 @@ static func rows(world: Node, item: String, ids: Array) -> Array[Dictionary]:
 			row = {"name": item, "count": 0, "instance_id": uid, "quest_stack": true,
 				"item_class_id": key[0], "bless": key[1], "locked": locked, "ids": [], "cap": cap,
 				"tab_hint": "consume" if category.get("Name") == "Potion" else "etc", "description": ""}
-			if cap > 1: groups[key] = row
+			if cap > 1 and ordinary: groups[key] = row
 			result.append(row)
 		row.count += int(entry.source_reward_quantity)
 		row.ids.append(uid)
@@ -54,7 +59,7 @@ static func rows(world: Node, item: String, ids: Array) -> Array[Dictionary]:
 
 static func quote(world: Node, item: String, uid: String, quantity: int, deposit: bool) -> Dictionary:
 	var receipt: Dictionary = _receipt(world.item_instances.get(uid), item)
-	if not item.begins_with(PREFIX) or receipt.is_empty(): return OWN.denied(NO_TRADE)
+	if not item.begins_with(PREFIX) or receipt.is_empty() or not _ordinary_reward(receipt): return OWN.denied(NO_TRADE)
 	if not CONSUMPTION.available(world) or world.quest_service.save_blocked:
 		return OWN.denied("퀘스트 보상 기록을 확인할 수 없습니다.")
 	var ids: Array = []
@@ -80,6 +85,8 @@ static func quote(world: Node, item: String, uid: String, quantity: int, deposit
 	# supplier. Keep quest-specific equipment, ammo and scripted effects held.
 	if selected.cap <= 1 or profile.get("kind") != "buff" or record.get("slot") != "consumable" or world.item_life523.life_seconds(record) > 0:
 		return OWN.denied(NO_TRADE)
+	if profile.get("reusable", false) or profile.get("runtime_presentation", false):
+		return OWN.denied("이 퀘스트 보상은 기존 사용 조건에 따라 거래할 수 없습니다.")
 	if not DROPS.deadline_problem(record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes", 540))).is_empty():
 		return OWN.denied("기간이 지난 퀘스트 보상은 거래할 수 없습니다.")
 	var maximum: int = mini(mini(99, int(selected.cap)), int(selected.count))

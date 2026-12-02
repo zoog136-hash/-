@@ -8,6 +8,7 @@ const GREEN := 380
 const CASTLE := 19423
 const MATERIAL := 9011
 const LEATHER := 732
+const REUSABLE := 295544
 const LEGACY_BOX := "각인 장비 상자"
 const LEGACY_BOX_ID := 6161
 var held: String
@@ -15,6 +16,7 @@ var brave: String
 var material: String
 var leather: String
 var boots: String
+var reusable: String
 
 func _exercise_trade() -> void:
 	var names: Dictionary = {}
@@ -32,6 +34,8 @@ func _exercise_trade() -> void:
 	if not check(SOURCE.row("ItemClass", BRAVE).IsStorable and SOURCE.row("ItemClass", CASTLE).IsStorable and world.source_shop.buy_row(BRAVE).ID == 9511 and world.source_shop.buy_row(CASTLE).is_empty(), "normal and castle ItemClasses keep their own original storage and BuyList rows"): return
 	if not _seed_hold(BRAVE, "59942", 2402, 6) or not _seed_hold(BRAVE, "401", 22111, 5) or not _seed_hold(BRAVE, "451", 22191, 5) or not _seed_hold(BRAVE, "511", 22281, 5): return
 	if not _seed_hold(GREEN, "241", 1323, 5) or not _seed_hold(GREEN, "264", 1330, 5): return
+	if not _seed_hold(REUSABLE, "85174", 311084, 1): return
+	reusable = "[원본 보상] " + str(SOURCE.row("ItemClass", REUSABLE).Name)
 	if not check(_count(held) == 21 and _ids(held).size() == 4, "older save has 21 brave potions in four original reward lots"): return
 	if not check(str(world._find_catalog_item_record(material).get("sourceId")) == str(MATERIAL) and str(world._find_catalog_item_record(leather).get("sourceId")) == str(LEATHER), "legacy catalog records have the original material IDs"): return
 	world.inventory[material] = 5
@@ -139,6 +143,9 @@ func _probe_video_storage() -> void:
 	if await _warehouse_pop_up("store", LEGACY_BOX, 1) and await _warehouse_confirm():
 		await _save_worker()
 		check(_stock_pair(LEGACY_BOX) == [2, 0], "a restricted old box already in storage can still be retrieved")
+	var reusable_id: String = str(_ids(reusable)[0])
+	if await _hit(_slot(view, "bag", reusable + "@@@" + reusable_id), "original quest reusable scroll"):
+		check(not ui.drop_confirm_is_open() and _message_on_screen().contains("사용 조건") and _count(reusable) == 1, "reusable scroll keeps its historical ownership and refuses conversion to storage")
 	if await _storage_tab(view, "bag", "equip") and await _storage_tab(view, "store", "equip"):
 		await _bulk(view, "bag")
 		check(_stock_pair(boots) == [0, 2], "bulk deposit moves both physical boots")
