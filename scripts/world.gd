@@ -6949,7 +6949,7 @@ func _sell_shop_item(item_name: String, quantity: int, instance_id: String) -> v
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,"sell")
 	if not source_restriction.is_empty():hud.show_message(source_restriction);return
 	if item_name.begins_with("[원본 보상] "):
-		hud.show_message("원본 보상 보관 중 · 사용/이동 기능 연결 대기")
+		hud.show_message("이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")
 		return
 	if _item_locked(item_name,instance_id):
 		hud.show_message("잠긴 아이템은 판매할 수 없습니다")
@@ -7880,9 +7880,15 @@ func _npc_teleport_requested(map_id: String) -> void:
 
 
 func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
-	var record: Variant = entry.get("record")
-	if not record is Dictionary or record.get("source_m_native_item") != true: return false
-	var item_id: int = int(record.get("source_item_class_id",0))
+	return _warehouse_record_deposit_blocked(entry.get("record"))
+
+func _warehouse_record_deposit_blocked(record: Variant) -> bool:
+	if not record is Dictionary: return false
+	var item_id: int = 0
+	if record.get("source_m_native_item") == true:
+		item_id = int(record.get("source_item_class_id", 0))
+	elif record.get("source") == "inven" and str(record.get("sourceId", "")).is_valid_int():
+		item_id = int(record.sourceId)
 	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
 
 func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
@@ -7911,7 +7917,14 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		hud.show_message("원본 가호는 창고 보관 불가 아이템입니다")
 		return
 	if item_name.begins_with("[원본 보상] "):
-		hud.show_message("원본 보상 보관 중 · 사용/이동 기능 연결 대기")
+		var provider: Script = preload("res://scripts/quests/quest_held_trade523.gd")
+		var held_transfer: Dictionary = provider.deposit(self,item_name,instance_id,quantity) if direction=="deposit" else {"ok":false,"reason":provider.NO_TRADE}
+		if held_transfer.ok:
+			_update_hud()
+			hud.refresh_service()
+			hud.show_message("창고 맡기기 완료 · %s ×%d" % [item_name,quantity])
+		else:
+			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
 	if item_name == "아데나" or item_name.is_empty():
 		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
@@ -7920,7 +7933,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	var held_record: Variant = held.get("record")
 	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty():
 		record = held_record
-	if direction == "deposit" and _warehouse_physical_deposit_blocked(held):
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
 		hud.show_message("원본에서 창고 보관이 제한된 아이템입니다")
 		return
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
