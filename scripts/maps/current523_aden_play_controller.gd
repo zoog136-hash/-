@@ -1244,6 +1244,8 @@ func source_land_ready(land_id: int) -> String:
 	if catalog==null: return "지도 자료를 읽을 수 없어 입장할 수 없습니다."
 	var land: Dictionary=catalog.call("land_record",land_id)
 	if land.is_empty(): return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
+	if land.policy_status!="classified" or not land.excluded_content.is_empty():
+		return "현재 이동 대상에서 제외된 지역입니다."
 	var declaration: Variant=land.get("declaration",{})
 	var asset_path: String=str(declaration.get("AssetPath","")) if declaration is Dictionary else ""
 	var asset: Dictionary=catalog.call("asset_record",asset_path) if not asset_path.is_empty() else {}
@@ -1455,20 +1457,17 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
 	candidate.hide()
 	world.add_child(candidate)
-	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles)
+	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles,true)
 	# Configuration still validates the real destination projection. Restore
 	# the source actor before yielding; the candidate streams that saved view.
-	var screen: Rect2 = candidate._view_rect()
 	if is_instance_valid(player): player.global_position=position
 	if is_instance_valid(camera):
 		camera.limit_left=limits[0]; camera.limit_top=limits[1]; camera.limit_right=limits[2]; camera.limit_bottom=limits[3]
 		camera.reset_smoothing(); camera.force_update_scroll()
 	if valid:
-		candidate._arrival_view = screen
 		valid = await _wait_arrival(world,candidate)
-		if is_instance_valid(candidate): candidate._arrival_view = Rect2()
 	else:
-		problem = "도착 화면 확인 실패: " + str(candidate.problem)
+		problem = "도착 화면 확인 실패: " + str(candidate.arrival_readiness().get("reason",""))
 	if not valid:
 		if problem.is_empty(): problem="도착 화면 확인 실패"
 		if is_instance_valid(candidate): candidate.queue_free()
@@ -1605,6 +1604,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if payment.get("ok",false) and save_changes.has("gold"):world.set("gold",int(save_changes.gold))
 	physics.collision_layer=4; physics.process_mode=Node.PROCESS_MODE_INHERIT
 	_wire_renderer(candidate)
+	if prepared_candidate != null: candidate.publish_prepared_arrival()
 	candidate.process_mode=Node.PROCESS_MODE_INHERIT; candidate.show()
 	world.field_minimap.configure(world,proposed); world.region_id=""; world.hud.set_map_name(str(proposed.data.map_name))
 	_attach_source_population(world,proposed)

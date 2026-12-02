@@ -225,7 +225,14 @@ func _tap_visible_row(scene: Node, content: Node, method: String, args: Array, l
 		var to: Vector2 = clip.get_global_transform_with_canvas() * Vector2(clip.size.x*0.45,clip.size.y*0.11)
 		var start: Vector2 = from
 		var stop: Vector2 = to
-		if is_instance_valid(button) and center(button).y < center(clip).y:
+		var above: bool = is_instance_valid(button) and center(button).y < center(clip).y
+		# The teleport window mounts only the touched portion of its list.
+		# Use its logical row order when the target is outside that portion.
+		var teleport: RefCounted = ui.teleport_window()
+		if not is_instance_valid(button) and teleport!=null and teleport._content==content and method=="_select" and args.size()==1:
+			var target: int = teleport._rows.find_custom(func(entry: Dictionary) -> bool: return str(entry.id)==str(args[0]))
+			above = target>=0 and target*teleport._row_height < -teleport._scroll
+		if above:
 			start = to
 			stop = from
 		await _swipe(start,stop)
