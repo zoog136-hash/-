@@ -12,6 +12,7 @@ const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const ITEM_LABEL = preload("res://scripts/ui/source523_item_identity.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
@@ -323,6 +324,77 @@ static func native_record(world, item_id: int) -> Dictionary:
 	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return {}
 	if not DROPS.matches(world._catalog_item_from_source_id(str(record.get("sourceId", ""))), record): return {}
 	return record
+
+## The cash box and the native box can award the very same ItemClass. Use
+## the native quantity owner when both routes use the same permanent skill
+## draw. Distinct ItemClass IDs remain distinct even if names or pools match.
+static func shared_skill_pack(world: Node, item_id: int) -> Dictionary:
+	var shop: Variant = world.get("source_shop")
+	if shop == null: return {}
+	var tickets: RefCounted = shop.inventory_tickets
+	if tickets.loaded_sha.is_empty() or not tickets.problem.is_empty() or tickets.model_input_identity.get("archive") != SOURCE.identity(): return {}
+	var native: Dictionary = tickets.document.get("tickets",{}).get(str(item_id),{})
+	if native.is_empty() or native.get("source_delete_time",true) or native.get("cannot_extend_expiry",false) or native.has("original_mileage"): return {}
+	var market: int = int(native.market_id)
+	var purchase: Dictionary = SOURCE.row("MarketPurchase_Korean",market)
+	# The original default window spans 2016 through 2099.
+	if purchase.get("EffectiveFromId") != 1 or purchase.get("EffectiveToId") != 3 \
+			or not SOURCE.related("MarketPurchaseServerLimitGroup","MarketPurchaseID",market).is_empty(): return {}
+	var cash: Dictionary = definition(item_id)
+	if cash.get("kind") != "gotcha" or cash.get("market_purchase_id") != market or cash.draws.size() != native.grants.size(): return {}
+	for index: int in cash.draws.size():
+		var draw: Dictionary = cash.draws[index]
+		var grant: Dictionary = native.grants[index]
+		if draw.gotcha_class_id != grant.pool_id or draw.count != grant.count: return {}
+		var original: Array = SKILL_EXTRA.ticket_entries(int(grant.pool_id),tickets.pool_entries(int(grant.pool_id)))
+		if original.size() != draw.entries.size(): return {}
+		for outcome_index: int in original.size():
+			var outcome: Dictionary = draw.entries[outcome_index]
+			var card_id: int = int(outcome.get("spell_card_id",0))
+			var candidate: Dictionary = original[outcome_index]
+			if card_id <= 0 or card_id != int(candidate.card_id) or int(outcome.probability) != int(candidate.weight): return {}
+	var record: Dictionary = native_record(world,item_id)
+	return record if NATIVE_STACK.draw_ticket_profile(record).get("kind") == "draw_ticket" else {}
+
+## Old cash packages used a name-keyed balance before the native owner
+## existed. Rebind only balances with an exact registered cash ID and proven
+## equivalent draw. Validate as one inventory change before publishing it.
+static func reconcile_skill_pack_stock(world: Node) -> void:
+	if SOURCE.identity().is_empty() or NATIVE_STACK.busy or world.source_item_save_blocked or world.quest_service.save_blocked: return
+	var separate: Dictionary = {}
+	for entry: Variant in world.item_instances.values():
+		if entry is Dictionary: separate[entry.get("name","")] = true
+	var locks: Dictionary = world.ui_preferences.get("item_locks",{})
+	for ref: String in locks:
+		if locks[ref]: separate[ref.get_slice("@@@",0)] = true
+	var bag: Dictionary = world.inventory
+	var instances: Dictionary = world.item_instances
+	var renamed: Dictionary = {}
+	for key: String in world.inventory:
+		if separate.has(key) or not integer(bag[key]) or int(bag[key]) < 1: continue
+		var saved: Dictionary = world._find_catalog_item_record(key)
+		var id: int = int(saved.get("source_item_class_id",0))
+		if saved.get("source") != TAG or saved.get("sourceId") != "cash523:%d" % id or saved.get("name") != key: continue
+		var native: Dictionary = shared_skill_pack(world,id)
+		if native.is_empty() or world._item_locked(native.name): continue
+		var amount: int = int(bag[key])
+		var before: Variant = bag.get(native.name,0)
+		var limit: int = int(SOURCE.row("ItemClass",id).get("MaxStackAmount",0))
+		if not integer(before) or int(before) < 0 or int(before) > LIMIT - amount or amount > limit: continue
+		var staged: Dictionary = NATIVE_STACK.stage_grant(native,amount,instances,{"kind":"existing_quantity"},true)
+		if not staged.get("ok",false): continue
+		if renamed.is_empty(): bag = bag.duplicate()
+		bag.erase(key)
+		bag[native.name] = int(before) + amount
+		instances = staged.item_instances
+		renamed[key] = native.name
+	if renamed.is_empty() or world._save_game(true,{"inventory":bag,"item_instances":instances},{},true) != OK: return
+	world.inventory = bag
+	world.item_instances = instances
+	world.quickslots = LEGACY_REFS._rename_refs(world.quickslots,renamed)
+	if world.ui_preferences.has("quickslot_pages"):
+		world.ui_preferences.quickslot_pages = LEGACY_REFS._rename_refs(world.ui_preferences.quickslot_pages,renamed)
+	world.mark_ownership_changed()
 
 ## Original native equipment (e.g. Halpas stones, slot relic_item) that the
 ## shared native supplier can issue as a physical equipment instance.
@@ -692,7 +764,11 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			# card joins its collection); its book only names the skill it teaches.
 			for unused: int in range(amount): skill_cards.append(spell_card)
 			continue
-		else: target = _card_target(world, int(entry.card_id)) if int(entry.get("card_id", 0)) > 0 else resolve(world, item_id)
+		elif int(entry.get("card_id",0)) > 0:
+			target = _card_target(world,int(entry.card_id))
+		else:
+			var shared: Dictionary = shared_skill_pack(world,item_id) if entry.get("bless",1) == 1 and entry.get("enchant",0) == 0 else {}
+			target = {"kind":"native","name":shared.name,"record":shared} if not shared.is_empty() else resolve(world,item_id)
 		if target.is_empty():
 			failure = "원본 카드 정의 연결 실패"
 			break

@@ -782,7 +782,7 @@ static func draw_ticket_profile(record: Dictionary) -> Dictionary:
 static func stage_grant(record: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary,shallow: bool=false) -> Dictionary:
 	if RETIRED_ITEMS.record(record):return {"ok":false,"error":RETIRED_ITEMS.REASON}
 	if quantity<1 or not integer(quantity) or origin.is_empty() or supply_profile(record).is_empty():return {"ok":false,"error":"현재 원문 물리 공급 계약 미지원"}
-	return _stage_proven_grant(record,quantity,instances,origin,shallow)
+	return _stage_proven_grant(record,quantity,instances,shallow)
 
 ## One profile lookup determines both whether the floor item belongs to this
 ## owner and whether a receipt may be issued. A claimed invalid grant is a
@@ -791,7 +791,7 @@ static func stage_floor_grant(record: Dictionary,quantity: int,instances: Dictio
 	if RETIRED_ITEMS.record(record):return {"handled":true,"ok":false,"error":RETIRED_ITEMS.REASON}
 	if supply_profile(record).is_empty():return {"handled":false}
 	if quantity<1 or not integer(quantity):return {"handled":true,"ok":false,"error":"현재 원문 물리 공급 계약 미지원"}
-	var result: Dictionary=_stage_proven_grant(record,quantity,instances,{"kind":"source523_floor"},true)
+	var result: Dictionary=_stage_proven_grant(record,quantity,instances,true)
 	result["handled"]=true
 	return result
 
@@ -833,14 +833,14 @@ static func plain_balance_remaining(world: Node, item_name: String) -> int:
 		remaining-=int(current.remaining)
 	return remaining
 
-static func _stage_proven_grant(record: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary,shallow: bool) -> Dictionary:
+static func _stage_proven_grant(record: Dictionary,quantity: int,instances: Dictionary,shallow: bool) -> Dictionary:
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while instances.has(uid):uid=Crypto.new().generate_random_bytes(16).hex_encode()
 	# The original ItemClass row, definition identity and acquisition detail
 	# are not copied into the receipt (save_provenance_trim.gd): full(receipt)
 	# reads the row from the installed definition by ItemClass ID.
 	if not integer(record.get("source_item_class_id")) or int(record.source_item_class_id)<1:return {"ok":false,"error":"현재 원문 물리 공급 계약 미지원"}
-	var receipt: Dictionary=TRIM.receipt({"schema":1,"issued_physical_id":uid,"item_class_id":record.source_item_class_id,"bless_raw":record.source_bless_raw,"granted_quantity":quantity,NATIVE_FIELDS.MARK:true,"source_item_class_id":int(record.source_item_class_id),"origin":origin.duplicate(true)})
+	var receipt: Dictionary={"schema":1,"issued_physical_id":uid,"item_class_id":record.source_item_class_id,"bless_raw":record.source_bless_raw,"granted_quantity":quantity,NATIVE_FIELDS.MARK:true,"source_item_class_id":int(record.source_item_class_id),"origin":{"kind":TRIM.GRANT_KIND}}
 	var result: Dictionary=instances.duplicate(not shallow)
 	result[uid]={"name":str(record.name),"record":TRIM.record(NATIVE_FIELDS.full(record).duplicate(true)),"level":0,QUANTITY:quantity,RECEIPT:receipt,"source_native_stack_used_quantity":0}
 	return {"ok":true,"item_instances":result,"id":uid}

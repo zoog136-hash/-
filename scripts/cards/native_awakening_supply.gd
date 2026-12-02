@@ -6,6 +6,7 @@ const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const CONSUMPTION=preload("res://scripts/quests/quest_reward_consumption.gd")
 const ORIGINAL=preload("res://scripts/resources/current523_definition_rows.gd")
 const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
 const IDS=[3252,370562,346921,365748,365758,75184,75194,95624,118992,243043]
 const QUANTITY="source_awakening_quantity"
 static func integer(value: Variant) -> bool:return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=0 and float(value)<=9007199254740991
@@ -53,7 +54,7 @@ static func stage_grant(value: Dictionary,quantity: int,instances: Dictionary,or
 	var next: Dictionary=instances.duplicate(true)
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while next.has(uid):uid=Crypto.new().generate_random_bytes(16).hex_encode()
-	next[uid]={"name":key(value),"level":0,"record":value.duplicate(true),QUANTITY:quantity,"source_awakening_supply":{"schema":2,"item_class_id":id,"granted_quantity":quantity,"source_definition_archive":ORIGINAL.identity(),"origin":origin.duplicate(true)}}
+	next[uid]={"name":key(value),"level":0,"record":TRIM.record(value).duplicate(true),QUANTITY:quantity,"source_awakening_supply":{"schema":2,"item_class_id":id,"granted_quantity":quantity,"source_definition_archive":ORIGINAL.identity(),"origin":{"kind":TRIM.GRANT_KIND}}}
 	return {"ok":true,"item_instances":next,"id":uid}
 static func prepare_pickup(drop: Dictionary,instances: Dictionary,next_id: int) -> Dictionary:
 	var unchanged: Dictionary={"item_instances":instances,"next_item_instance_id":next_id,"created":0}
