@@ -6,6 +6,7 @@ const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE_BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const SOURCE_ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACKS = preload("res://scripts/loot/current523_native_stack.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 
 var world: TwilightWorld
 var failures: Array[String]=[]
@@ -17,6 +18,77 @@ func _initialize() -> void:
 func check(ok: bool, message: String) -> void:
 	checks+=1
 	if not ok:failures.append(message)
+
+func tap(control: Control, point: Vector2) -> void:
+	var position: Vector2 = control.get_global_transform_with_canvas() * point
+	for pressed: bool in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.index = 12
+		touch.position = position
+		touch.pressed = pressed
+		root.push_input(touch, true)
+		await process_frame
+
+func selected_animated_picture(origin: Vector2) -> void:
+	var scroll: Dictionary = DROPS.definition_id("255224").get("native_record",{})
+	var powder: Dictionary = DROPS.definition_id("117544").get("native_record",{})
+	if scroll.is_empty() or powder.is_empty():
+		check(false, "the scroll and powder have their original ItemClass records")
+		return
+	var view: TwilightGroundLoot = world._spawn_ground_drop(scroll.name,origin,1,"",{"item_record":scroll})
+	if view == null:
+		check(false, "the original scroll spawns through the ground manager")
+		return
+	view.visible_since = Time.get_ticks_msec() - 1000
+	var pickup: Button = world.loot_pickup.pickup_button
+	var id: String = str(view.get_meta("id"))
+	var amount_before: int = int(world.inventory.get(scroll.name,0))
+	var image: Dictionary = SOURCE_IMAGES.describe_item(scroll,scroll.name)
+	check(image.get("reason") == "unsupported_csb" and image.get("provenance",{}).get("icon_id") == 89858,
+		"the scroll icon resolves to its exact original CSB even without a static texture")
+	await tap(view,view.size * 0.5)
+	check(world.loot_pickup.selected_id == id and world.loot_pickup.overlay.visible, "touching the floor item selects it")
+	var scene: Node = pickup.get_node_or_null("SelectedOriginalIcon/SourceItemIconScene")
+	var picture: Dictionary = pickup.get_meta("source523_image",{})
+	var animation: Dictionary = picture.get("scene",{})
+	check(scene != null and scene.get_child_count() == 1 and animation.get("clip") == "normal"
+		and animation.get("source", "").ends_with("Fx_Item_Scroll_Infinity_ArmorEnchant.csb"),
+		"the pickup button renders the original scroll animation")
+	check(world.ground_loot.records.has(id) and int(world.inventory.get(scroll.name,0)) == amount_before,
+		"selecting the picture does not collect the item")
+	var png_view: TwilightGroundLoot = world._spawn_ground_drop(powder.name,origin,1,"",{"item_record":powder})
+	if png_view != null:
+		world.loot_pickup.select(png_view)
+		check(pickup.get_node_or_null("SelectedOriginalIcon") == null and pickup.icon is Texture2D,
+			"switching to original powder clears the animation and installs its PNG")
+		world._restore_ground_drops([world.ground_loot.records[id]])
+		view = world.ground_loot.views.get(id)
+	else:
+		check(false, "the original powder also spawns")
+	world.loot_pickup.map_changed()
+	check(pickup.icon == null and not world.loot_pickup.overlay.visible, "clearing the selection drops the picture")
+	if view == null: return
+	view.visible_since = Time.get_ticks_msec() - 1000
+	await tap(view,view.size * 0.5)
+	var icon: Control = pickup.get_node_or_null("SelectedOriginalIcon")
+	await tap(pickup,icon.position + icon.size * 0.5 if icon != null else pickup.size * 0.5)
+	check(not world.ground_loot.records.has(id) and int(world.inventory.get(scroll.name,0)) == amount_before + 1,
+		"touching the icon area on the pickup button collects exactly one scroll")
+	check(pickup.get_node_or_null("SelectedOriginalIcon") == null and not world.loot_pickup.overlay.visible,
+		"successful pickup releases the looping icon")
+	var book: Dictionary = DROPS.definition_id("131001").get("native_record",{})
+	if book.is_empty():
+		check(false, "Blade Stun has its original record")
+		return
+	var book_view: TwilightGroundLoot = world._spawn_ground_drop(book.name,origin,1,"",{"item_record":book})
+	if book_view == null:
+		check(false, "the original book also spawns")
+		return
+	check(is_instance_valid(book_view.fallback_icon_scene), "a missing SP2 body still uses its existing original floor icon")
+	await tap(book_view,book_view.size * 0.5)
+	var book_image: Dictionary = pickup.get_meta("source523_image",{}).get("scene",{})
+	check(book_image.get("source", "").ends_with("Fx_Item_Skill_Spellbook3.csb"), "the floor fallback and pickup selection share the book's original icon")
+	world.loot_pickup.cancel()
 
 func restored_physical_picture(origin: Vector2) -> void:
 	if not SOURCE_IMAGES.selected():return
@@ -100,6 +172,7 @@ func orim_token_picture(origin: Vector2) -> void:
 	check(int(world.inventory.get(key,0)) == before+1 and not world.ground_loot.records.has(id),"the token stays owned after reload")
 
 func run() -> void:
+	root.size = Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
@@ -126,6 +199,11 @@ func run() -> void:
 		restored_physical_picture(origin)
 		world.player.movement_locked = false
 		orim_token_picture(world.player.global_position)
+	if not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty():
+		world._clear_drops()
+		world.player.movement_locked = false
+		await process_frame
+		await selected_animated_picture(world.player.global_position)
 	world.queue_free()
 	await process_frame
 	print("GROUND_ORIGINAL_ITEM_LINKS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"source_images":installed}))
