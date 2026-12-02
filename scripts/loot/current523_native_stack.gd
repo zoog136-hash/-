@@ -1318,6 +1318,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
 	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
+	var atomic_heal: bool=not checked_only and effect.kind in ["hp","mp"]
+	var before_save_sync_key: int=world._instance_sync_key if atomic_heal else 0
 	busy=true;_candidate=payload if checked_only else payload.duplicate(true)
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_stage",buff_phase)
 	var saved: Error=OK
@@ -1351,7 +1353,9 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if prepared.has("destination"):world.consumable_service._teleport_player(previous_position)
 		world.patch523_owner_state_problem="원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
 		busy=false;return _failure(world.patch523_owner_state_problem)
-	if potion_deferred:
+	if potion_deferred or (atomic_heal and before_save_sync_key==world._instance_sync_key):
+		# A committed long-cooldown heal has the same authenticated one-stack
+		# delta as a coalesced potion if saving kept the normalized state.
 		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1)
 	else:
 		world.inventory=bag;world.item_instances=instances
