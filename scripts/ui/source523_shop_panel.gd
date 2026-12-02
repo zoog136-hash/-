@@ -4,6 +4,7 @@ signal back_requested
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
+const ShopCatalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const Browser = preload("res://scripts/ui/renewal_browser.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
@@ -143,16 +144,18 @@ func _build_entries(show_list: bool = true) -> void:
 		return
 	var table: String = ["MarketPurchase_Korean", "MerchantGoods", "Currency", "CumulativePurchase"][mode.selected]
 	var displayed: Dictionary = {}
-	if mode.selected == 0:
+	var listed_only: bool = mode.selected == 0 and not all_definitions.button_pressed
+	if listed_only:
 		for row: Dictionary in catalog.rows("MarketDisplay"): displayed[int(row.PurchaseID)] = true
-	for row: Dictionary in catalog.rows(table):
+	var source_rows: Array = catalog.market_purchases_matching(displayed) if listed_only and catalog is ShopCatalog else catalog.rows(table)
+	for row: Dictionary in source_rows:
 		var id: int = int(row.ID)
 		var title: String = str(row.get("Name", ""))
 		if mode.selected == 0:
-			if not all_definitions.button_pressed and not displayed.has(id): continue
+			if listed_only and not displayed.has(id): continue
 			if catalog.market_offer_retired(id):continue
 			# One row per converted cash offer; other store copies and diamond top-ups stay hidden.
-			if not all_definitions.button_pressed and CashMarket.hidden(id, catalog.record("MarketPayment_Korean", int(row.get("MarketPaymentID", 0)))): continue
+			if listed_only and CashMarket.hidden(id, catalog.record("MarketPayment_Korean", int(row.get("MarketPaymentID", 0)))): continue
 			title = catalog.label(int(row.get("DescID", 0)))
 			if CashMarket.listed(id): title += " · 다이아 %d" % int(CashMarket.entry(id).diamonds)
 		elif mode.selected == 1:
