@@ -5,6 +5,7 @@ const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const CONSUMPTION=preload("res://scripts/quests/quest_reward_consumption.gd")
 const ORIGINAL=preload("res://scripts/resources/current523_definition_rows.gd")
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const IDS=[3252,370562,346921,365748,365758,75184,75194,95624,118992,243043]
 const QUANTITY="source_awakening_quantity"
 static func integer(value: Variant) -> bool:return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=0 and float(value)<=9007199254740991
@@ -48,7 +49,7 @@ static func key(value: Dictionary) -> String:
 	return str(value.get("name","")) if wallet.is_empty() else wallet
 static func stage_grant(value: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary) -> Dictionary:
 	var id: int=int(value.get("source_item_class_id",0))
-	if quantity<1 or not integer(quantity) or not exact(value,id) or origin.is_empty():return {"ok":false}
+	if RETIRED.item(id) or quantity<1 or not integer(quantity) or not exact(value,id) or origin.is_empty():return {"ok":false}
 	var next: Dictionary=instances.duplicate(true)
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while next.has(uid):uid=Crypto.new().generate_random_bytes(16).hex_encode()
@@ -91,6 +92,7 @@ static func proof(world: Node,physical_id: String,item_id: int) -> Dictionary:
 		return {"ok":true,"receipt_kind":"legacy","physical_id":physical_id,"inventory_key":str(entry.name),"quantity":int(amount),"record":entry.record,"item_class_id":item_id}
 	return {"ok":false}
 static func available(world: Node,item_id: int) -> int:
+	if RETIRED.item(item_id):return 0
 	var total: int=0
 	var names: Dictionary={}
 	for uid: String in world.item_instances:
@@ -154,6 +156,7 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 	if not catalog.get("아이템",[]) is Array:return {"ok":false,"error":"item_catalog"}
 	var records: Array=catalog.get("아이템",[]);var pending: Array=[]
 	for id: int in IDS:
+		if RETIRED.item(id):continue
 		var current: Dictionary=record(id)
 		if current.is_empty():pending.append({"item_class_id":id,"reason":"current_source_definition_unavailable"});continue
 		var positions: Array=[]

@@ -650,9 +650,13 @@ func _project_outcome(row: Dictionary) -> Dictionary:
 	return result
 
 func _recipe(craft_id: String, views: Array, ins: Array, outs: Array, restrictions: Array) -> Dictionary:
+	var allowed: Dictionary = RETIRED_ITEMS.craft_inputs(ins)
+	if not allowed.ok:return {"reason":"twilight_retired_enhancement_item","item_id":allowed.item_id}
+	ins=allowed.rows
 	for pair: Array in [["ItemCraftView",views],["ItemCraftInput",ins],["ItemCraftOutputView",outs]]:
 		for row: Dictionary in pair[1]:
 			if RETIRED_ITEMS.item(row.get("ItemClassID")):return {"reason":"twilight_retired_enhancement_item","item_id":row.ItemClassID}
+			if RETIRED_ITEMS.item(row.get("ClanItemClassID")):return {"reason":"twilight_retired_enhancement_item","item_id":row.ClanItemClassID}
 			var exclusion: Dictionary = _declared_exclusion(pair[0],row)
 			if not exclusion.is_empty(): return {"reason":"source_declared_exclusion","source_exclusion":exclusion}
 	# TWILIGHT 근사 2026-11-16: TestItem rows use their same-name substitute.
@@ -663,6 +667,8 @@ func _recipe(craft_id: String, views: Array, ins: Array, outs: Array, restrictio
 	var fixed: Dictionary = APPROX.fix_rows(views,ins,outs,_item_reason,func(id: int) -> Dictionary: return _items.row(str(id)))
 	var overrides: Dictionary = fixed.overrides
 	if not overrides.is_empty(): views = fixed.views; ins = fixed.ins; outs = fixed.outs
+	for mapped: Dictionary in views+ins+outs:
+		if RETIRED_ITEMS.item(mapped.get("ItemClassID")):return {"reason":"twilight_retired_enhancement_item","item_id":mapped.ItemClassID}
 	var view: Dictionary = views[0]
 	var calendar: Variant = _calendar_window(view)
 	var total: int = 0; var valid_outs: bool = true

@@ -1,4 +1,5 @@
 extends RefCounted
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## The original 523 던전 list window: Mission_Dungeon_All (frame, close, the
 ## ListView_Button tab column of Mission_List_Dungeon buttons) with one page
 ## of the existing dungeon screen's categories at a time:
@@ -286,7 +287,9 @@ static func reward_slots(rewards: Array) -> Array:
 	for reward: Dictionary in rewards:
 		var item: Variant=reward.get("item")
 		var amount: int=int(reward.get("row",{}).get("Amount",0))
-		if item is Dictionary:out.append({"class_id":int(item.row.ID),"name":str(item.name),"amount":amount})
+		if item is Dictionary:
+			if RETIRED.item(item.row.ID) or RETIRED.display_name(str(item.name)):continue
+			out.append({"class_id":int(item.row.ID),"name":str(item.name),"amount":amount})
 		elif str(reward.get("type",""))=="Exp":out.append({"class_id":0,"name":"경험치","amount":amount})
 	return out
 

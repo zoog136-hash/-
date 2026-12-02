@@ -1,4 +1,5 @@
 extends RefCounted
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## World-owned domination stone (지배석) state: the three original slots, the
 ## active set ("권능"), merging and the weekly tower quest board.
 ## Slot 1 is the existing equipment slot equipped_items["domination_stone"]
@@ -177,6 +178,7 @@ func bag_stones() -> Array[Dictionary]:
 		var physical: Dictionary = world.item_instances[raw]
 		if int(world.inventory.get(str(physical.get("name","")),0)) <= 0 or world._is_instance_equipped(id): continue
 		var record: Dictionary = _record_of(id)
+		if RETIRED.record(record):continue
 		var info: Dictionary = stone_info(record)
 		if info.is_empty(): continue
 		result.append({"instance_id":id,"record":record,"info":info,"locked":world._item_locked(str(physical.get("name","")),id)})
@@ -278,6 +280,7 @@ func merge_quote(ids: Array) -> Dictionary:
 		seen[id] = true
 		if world._is_instance_equipped(id): return _fail("장착 중인 지배석은 합성 재료가 될 수 없습니다")
 		var record: Dictionary = _record_of(id)
+		if RETIRED.record(record):return _fail(RETIRED.REASON)
 		var info: Dictionary = stone_info(record)
 		if info.is_empty(): return _fail("원본 지배석이 아닙니다")
 		if int(info.merge_price) <= 0: return _fail("원본 합성 재료(DominationStoneMergeInput)가 아닌 지배석입니다")

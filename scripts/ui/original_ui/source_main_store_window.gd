@@ -215,11 +215,15 @@ func _stage() -> Dictionary:
 	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	_goods=_merchant_goods(world)
-	var all_rows: Array=rows_of(world.get("inventory"),world.get("item_instances"))
+	var instances: Dictionary=world.get("item_instances")
+	var all_rows: Array=rows_of(world.get("inventory"),instances)
 	var classify: Callable=func(row: Dictionary) -> String:
 		var record: Dictionary=_record(world,row)
 		return Storage.kind_of(record,not str(world.call("_enhancement_kind_for_record",record)).is_empty())
-	_bag_rows=Storage.filter(all_rows,_tab,classify)
+	var eligible: Array=all_rows.filter(func(row: Dictionary) -> bool:
+		var record: Dictionary=instances.get(str(row.instance_id),{}).get("record",{})
+		return not RETIRED_ITEMS.retired_reference(str(row.name)) and not RETIRED_ITEMS.record(record))
+	_bag_rows=Storage.filter(eligible,_tab,classify)
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}

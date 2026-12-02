@@ -147,7 +147,7 @@ static func solvents_owned(world: Node) -> Array:
 		var owned: Dictionary = STACK.proof(world,str(uid))
 		if owned.is_empty(): continue
 		var id: int = int(owned.record.get("source_item_class_id",0))
-		if found.has(id): continue
+		if found.has(id) or RETIRED_ITEMS.record(owned.record): continue
 		var spec: Dictionary = RULES.solvent(id)
 		if not spec.is_empty() and int(spec.method) in [24,34]: found[id] = spec
 	var result: Array = found.values()
@@ -179,7 +179,7 @@ const APPROVED_SOLVENT_OUTPUTS={14:RULES.BLESS_POWDER_ITEM,24:RULES.ADVANCED_BLE
 static func selected_solvent(world: Node, uid: String) -> Dictionary:
 	if uid.is_empty() or not _solvent_available(world):return {}
 	var owned: Dictionary=STACK.proof(world,uid)
-	if owned.is_empty():return {}
+	if owned.is_empty() or RETIRED_ITEMS.record(owned.record):return {}
 	var name_value: String=str(owned.record.name)
 	if world._item_locked(name_value,uid) or world._item_locked(name_value):return {}
 	if not STACK.integer(world.inventory.get(name_value)) or int(world.inventory[name_value])<int(owned.remaining):return {}

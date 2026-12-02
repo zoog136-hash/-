@@ -54,7 +54,8 @@ func _model() -> void:
 	check(WINDOW.special_level(entry)==50,"the entry level is the highest MinLevel")
 	check(WINDOW.special_groups(entry)==[7,9] and WINDOW.special_groups({}).is_empty(),"the time pools are the first destination's groups")
 	var rewards: Array=[{"type":"Item","row":{"Amount":3},"item":{"row":{"ID":41},"name":"주문서"}},{"type":"Exp","row":{"Amount":900},"item":null}]
-	check(WINDOW.reward_slots(rewards)==[{"class_id":41,"name":"주문서","amount":3},{"class_id":0,"name":"경험치","amount":900}],"reward rows become slots (experience has no item picture)")
+	rewards.append({"type":"Item","item":{"row":{"ID":122734},"name":"이전 보상"},"row":{"Amount":7}})
+	check(WINDOW.reward_slots(rewards)==[{"class_id":41,"name":"주문서","amount":3},{"class_id":0,"name":"경험치","amount":900}],"accessible reward rows become slots and still show experience")
 	var tower: Array=[{"stage":{"ID":4,"StageIndex":1}},{"stage":{"ID":14,"StageIndex":2}},{"stage":{"ID":24,"StageIndex":3}}]
 	check(WINDOW.best_floor({"4":{},"14":{}},tower)==2 and WINDOW.best_floor({},tower)==0,"최고 도달층 is the highest cleared floor of the mode")
 	var chargers: Array=[{"row":0,"name":"A","owned":0},{"row":1,"name":"A","owned":2},{"row":2,"name":"B","owned":0},{"row":3,"name":"C","owned":1}]

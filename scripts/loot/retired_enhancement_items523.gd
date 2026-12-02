@@ -37,6 +37,9 @@ static func display_name(value: String) -> bool:
 static func display_reward(row: Dictionary) -> bool:
 	return DISPLAY_IDS.item(row.get("item_class_id")) or DISPLAY_IDS.item(row.get("approx_substituted_from"))
 
+static func reward(row: Dictionary) -> bool:
+	return item(row.get("item_class_id")) or item(row.get("approx_substituted_from"))
+
 static func display_record(row: Dictionary) -> bool:
 	var label: String = str(row.get("source_display_name",""))
 	if row.get("source")=="twilight_dungeon_adaptation" and DISPLAY_IDS.item(row.get("declared_source_item")):return true
@@ -50,10 +53,14 @@ static func audited_item(id: Variant) -> bool:
 static func record(row: Dictionary) -> bool:
 	if QUEST_ONLY.matches_reference(row,str(row.get("name",""))):return true
 	if display_record(row):return true
-	if row.has("source_item_class_id"):return item(row.source_item_class_id)
+	if item(row.get("source_item_class_id")):return true
 	if row.get("source")=="twilight_dungeon_adaptation":return item(row.get("declared_source_item"))
 	var key: Variant=row.get("sourceId")
-	if not key is String or not key.begins_with("m523:item:"):return false
+	if not key is String:return false
+	if key.begins_with("cash523:"):
+		var digits: String=key.trim_prefix("cash523:")
+		return digits.is_valid_int() and digits==str(int(digits)) and item(int(digits))
+	if not key.begins_with("m523:item:"):return false
 	var tokens: PackedStringArray=key.split(":")
 	if tokens.size()!=3 and (tokens.size()!=5 or tokens[3]!="bless" or tokens[4] not in ["1","2","3"]):return false
 	return tokens[2].is_valid_int() and tokens[2]==str(int(tokens[2])) and item(int(tokens[2]))
@@ -64,8 +71,7 @@ static func retired_reference(value: String) -> bool:
 	# deny an unqualified display name or a same-name variant.
 	var key: String=value.get_slice("@@@",0).trim_suffix(" · 축복").trim_suffix(" · 저주")
 	if display_name(key): return true
-	var id: int = _reference_item_id(key)
-	return audited_item(id) or DISPLAY_IDS.item(id)
+	return item(_reference_item_id(key))
 
 static func display_reference(value: String) -> bool:
 	var key: String = value.get_slice("@@@",0).trim_suffix(" · 축복").trim_suffix(" · 저주")
@@ -77,6 +83,23 @@ static func _reference_item_id(key: String) -> int:
 	if marker<0:return 0
 	var id: String=key.substr(marker+6)
 	return int(id) if id.is_valid_int() and id==str(int(id)) else 0
+
+## Filtering recipe alternatives never removes a required slot. The same
+## projection is used when compiling recipes and re-proving a live quote.
+static func craft_inputs(rows: Array) -> Dictionary:
+	var kept: Array = []
+	var slots: Dictionary = {}
+	var retired: Dictionary = {}
+	for row: Dictionary in rows:
+		var slot: Variant = row.get("SlotIndex")
+		if item(row.get("ItemClassID")):
+			retired[slot]=row.ItemClassID
+		else:
+			slots[slot]=true
+			kept.append(row)
+	for slot: Variant in retired:
+		if slot==null or not slots.has(slot):return {"ok":false,"item_id":retired[slot]}
+	return {"ok":true,"rows":kept if not retired.is_empty() else rows}
 
 ## Return the same array unless a row must actually disappear; preserve order
 ## and duplicates. Never edit the source document or an inventory collection.

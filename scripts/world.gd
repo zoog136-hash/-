@@ -6108,13 +6108,16 @@ func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name:
 	_enhancement_token_quotes.clear()
 	_sync_item_instances()
 	var result: Array = []
+	if RETIRED_ITEMS.retired_reference(scroll_name):return result
 	var stock: Dictionary=_enhancement_stock(scroll_name,1) if not scroll_name.is_empty() else {}
 	if stock.get("native",false) and not stock.get("ok",false):return result
 	var physical_scroll: Dictionary=stock.proof.record if stock.get("ok",false) else {}
+	var scroll: Dictionary=physical_scroll if not physical_scroll.is_empty() else _find_catalog_item_record(scroll_name)
+	if RETIRED_ITEMS.record(scroll):return result
 	var elemental: bool=kind=="elemental"
 	var element: String=PATCH523_ENHANCE_SOURCE.scroll_element(physical_scroll) if elemental else ""
 	var target_kind: String="weapon" if elemental else kind
-	var seal_id: String = _seal_scroll_id(physical_scroll if not physical_scroll.is_empty() else _find_catalog_item_record(scroll_name)) if kind=="source" else ""
+	var seal_id: String = _seal_scroll_id(scroll) if kind=="source" else ""
 	var names: Array = item_instances.keys()
 	names.sort()
 	for value: Variant in names:
@@ -6126,7 +6129,7 @@ func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name:
 		var pinned: Variant = (item_instances[instance_id] as Dictionary).get("record", {})
 		if pinned is Dictionary and not (pinned as Dictionary).is_empty():
 			record = pinned as Dictionary
-		if record.is_empty() or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
+		if record.is_empty() or RETIRED_ITEMS.record(record) or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
 			continue
 		var receipt: Dictionary=item_instances[instance_id]
 		var token: bool=stock.get("proof",{}).has("receipt") and receipt.has(PATCH523_TOKEN_STOCK.RECEIPT) and PATCH523_TOKEN_STOCK.is_enhancement_token(record)
@@ -6466,7 +6469,13 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.show_message(str(owned_scroll.reason))
 		return
 	var physical_scroll: Dictionary=owned_scroll.proof.record if owned_scroll.get("ok",false) else {}
-	var seal_id: String = _seal_scroll_id(physical_scroll if not physical_scroll.is_empty() else _find_catalog_item_record(scroll_name))
+	var scroll: Dictionary=physical_scroll if not physical_scroll.is_empty() else _find_catalog_item_record(scroll_name)
+	var target_record: Dictionary = (item_instances[item_id] as Dictionary).get("record", {})
+	if target_record.is_empty(): target_record = _find_catalog_item_record(target_name)
+	if RETIRED_ITEMS.retired_reference(scroll_name) or RETIRED_ITEMS.record(scroll) or RETIRED_ITEMS.record(target_record):
+		hud.show_message(RETIRED_ITEMS.REASON)
+		return
+	var seal_id: String = _seal_scroll_id(scroll)
 	if not seal_id.is_empty() and _compiled_seal_target(item_instances[item_id]):
 		if owned_scroll.get("proof",{}).has("quest_reward_receipt"):
 			hud.show_message("이 퀘스트 주문서는 인장 강화에 사용할 수 없습니다")
@@ -6486,8 +6495,6 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.show_message("강화할 장비가 없습니다")
 		return
 
-	var target_record: Dictionary = (item_instances[item_id] as Dictionary).get("record", {})
-	if target_record.is_empty(): target_record = _find_catalog_item_record(target_name)
 	var target_kind: String="weapon" if elemental else kind
 	if target_record.is_empty() or (kind!="source" and _enhancement_kind_for_record(target_record) != target_kind):
 		hud.show_message("이 주문서로 강화할 수 없는 장비입니다")
@@ -7456,6 +7463,8 @@ func _open_owned_seal_scroll(item_name: String, scroll_uid: String, record: Dict
 func patch523_seal_quote(item_id: String, scroll_id: String, scroll_uid: String = "") -> Dictionary:
 	if not item_instances.has(item_id): return PATCH523_EQUIPMENT.denied("선택한 장비가 없습니다")
 	var physical: Dictionary = item_instances[item_id]
+	if RETIRED_ITEMS.item(int(scroll_id)) or RETIRED_ITEMS.record(physical.get("record",{})):
+		return PATCH523_EQUIPMENT.denied(RETIRED_ITEMS.REASON)
 	if int(inventory.get(str(physical.get("name","")),0))<1: return PATCH523_EQUIPMENT.denied("보유 장비가 없습니다")
 	var scroll_name: String = str(patch523_equipment.record(scroll_id).get("name",""))
 	var stock = preload("res://scripts/loot/current523_native_stack.gd")
