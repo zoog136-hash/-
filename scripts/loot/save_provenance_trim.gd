@@ -355,8 +355,15 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false) -> 
 	return result
 
 ## What a world save writes: trimmed history and template-shortened records.
-static func for_file(data: Dictionary) -> Dictionary:
-	return _records_in(payload(data), slim_record, true)
+static func for_file(data: Dictionary, detached: Dictionary = {}) -> Dictionary:
+	var result: Dictionary = _records_in(payload(data), slim_record, true)
+	# These trims only remove fields or build new containers from the same
+	# root's children. A root already detached from live state stays detached.
+	if not detached.is_empty():
+		for key: String in ["item_instances", "warehouse", "ground_drops", "consumable_state"]:
+			if detached.has(key) and result.has(key) and is_same(data.get(key), detached[key]):
+				detached[key] = result[key]
+	return result
 
 static func _expand_in_place(data: Dictionary) -> void:
 	var expanded: Dictionary = _records_in(data, expand_record)

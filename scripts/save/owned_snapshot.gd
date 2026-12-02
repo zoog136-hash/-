@@ -1,10 +1,9 @@
 extends RefCounted
 ## A worker handoff of a newly built save payload. `owned` is private to the
 ## caller: only audited deep exporters may contribute roots, never live state.
-## Exact root identity is required. Replacements (transaction overrides, trim
-## results, unknown extension fields) are conservatively copied. No memo/cache
-## survives the call, so nested edits and external changes cannot reuse a proof.
-static func capture(owned: Dictionary, key: String, exported: Dictionary) -> Dictionary:
+## Exact root identity is required. Without an ownership record for the new
+## root, a replacement is copied. Ownership is scoped to this save payload.
+static func capture(owned: Dictionary, key: String, exported: Variant) -> Variant:
 	owned[key] = exported
 	return exported
 

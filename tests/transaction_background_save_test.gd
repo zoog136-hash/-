@@ -39,6 +39,14 @@ func run() -> void:
 	check(not world.background_save_pending(), "save_path() finishes the pending write first")
 	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	check(disk is Dictionary and int((disk as Dictionary).get("gold", -1)) == staged_gold, "the file holds the transaction")
+	var staged_book: Dictionary = world.monsterbook523.export_state()
+	staged_book["snapshot_test_extension"] = {"counts":[2,3]}
+	check(world._save_game(true, {"monsterbook523":staged_book}) == OK and world.background_save_pending(),
+		"an already-detached transaction snapshot transfers to the worker")
+	staged_book.snapshot_test_extension.counts[0]=99
+	disk = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(disk is Dictionary and disk.monsterbook523.snapshot_test_extension.counts==[2.0,3.0],
+		"later changes to a caller-owned nested array cannot change the written transaction")
 	check(world._save_game(true, {"twilight_not_a_save_field": 1}) != OK and not world.background_save_pending(), "a refused transaction starts no write")
 	check(world._save_game(true, {}, {}, false, true) == OK and world.autosave_pending(), "an autosave is reported as one")
 	world.save_path()
