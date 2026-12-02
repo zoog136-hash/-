@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 import zipfile
 
@@ -18,6 +19,8 @@ MAX_PAYLOAD = 1536 * 1024 * 1024
 MAX_FILES = 700
 MAX_BUILD_ARCHIVES = 12
 BUILD_ARCHIVE_LIMIT = 100_000_000
+COMPACT_ENCODING = "godot-zstd.v1"
+COMPACT_MIN_BYTES = 1024 * 1024
 HEX = re.compile(r"[a-f0-9]{64}")
 NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_(?:pack|loading)_)[a-zA-Z_0-9]+")
 MODELS = {
@@ -87,7 +90,7 @@ def write_archive(path, entries):
                     zip_file.writestr(member, chunk, compresslevel=3)
                     sha.update(chunk)
                     length += len(chunk)
-            if length != meta["bytes"] or sha.hexdigest() != meta["sha256"]:
+            if length != meta.get("stored_bytes", meta["bytes"]) or sha.hexdigest() != meta.get("stored_sha256", meta["sha256"]):
                 raise ValueError(f"bake changed or damaged while packaging: {name}")
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -144,7 +147,33 @@ def write_shards(directory, entries, limit=BUILD_ARCHIVE_LIMIT):
     return archives
 
 
-def build_release(cache, output, source, *, required=None):
+def compact_entries(entries, directory, godot, timeout):
+    jobs = {name: {"path": str(path), **meta} for name, (meta, path) in entries.items()
+            if meta["bytes"] >= COMPACT_MIN_BYTES}
+    if not jobs:
+        return entries
+    directory.mkdir()
+    (directory / "project.godot").write_text('config_version=5\n[application]\nconfig/name="Startup bake compression"\n')
+    inputs = directory / "jobs.json"
+    inputs.write_text(json.dumps(jobs))
+    runner = Path(__file__).with_name("compact_startup_bakes.gd")
+    subprocess.run([godot, "--headless", "--path", directory, "--script", runner,
+                    "--", str(inputs), str(directory)], check=True, timeout=timeout)
+    packed = dict(entries)
+    for name in jobs:
+        target = directory / (name + ".bin")
+        meta, _ = entries[name]
+        length = target.stat().st_size
+        if length >= meta["bytes"]:
+            continue
+        with target.open("rb") as stream:
+            storage_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        packed[name] = ({**meta, "encoding": COMPACT_ENCODING, "stored_bytes": length,
+                         "stored_sha256": storage_sha}, target)
+    return packed
+
+
+def build_release(cache, output, source, *, required=None, compact_godot=None, timeout=1200):
     """Prepare an opt-in release pin and private archives. Never writes game assets."""
     if not HEX.fullmatch(source) or output.exists():
         raise ValueError("expected the verified production source key and a new private output path")
@@ -155,11 +184,14 @@ def build_release(cache, output, source, *, required=None):
     with TemporaryDirectory(prefix="startup-seed-", dir=output.parent) as work:
         bundle = Path(work) / "release"
         bundle.mkdir(mode=0o700)
+        if compact_godot is not None:
+            entries = compact_entries(entries, Path(work) / "compact", compact_godot, timeout)
         archives = write_shards(bundle, entries)
         pin = {"schema": BUILD_SCHEMA, "source": source, "archives": archives}
         (bundle / "source523_seed.json").write_text(json.dumps(pin, separators=(",", ":")) + "\n")
         bundle.rename(output)
     return {"files": len(entries), "uncompressed_bytes": sum(meta["bytes"] for meta, _ in entries.values()),
+            "installed_bytes": sum(meta.get("stored_bytes", meta["bytes"]) for meta, _ in entries.values()),
             "archive_bytes": sum(pin["archive_bytes"] for pin in archives), "archives": len(archives)}
 
 

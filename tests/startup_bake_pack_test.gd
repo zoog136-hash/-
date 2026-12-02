@@ -100,6 +100,61 @@ func check_build_shards(base: String) -> void:
 	SEED.select(base, "", source)
 	check(BAKE.read("build_index_b", KEY) == null, "plain OTA restores normal unseeded behavior")
 
+func check_compact(base: String) -> void:
+	var source := "4".repeat(64)
+	var record := {"key": KEY, "bytes": SEED.CHUNK, "sha256": ""}
+	var canonical := var_to_bytes({"large": "DATA".repeat(SEED.CHUNK)})
+	record.bytes = canonical.size()
+	record.sha256 = SEED._hash(canonical)
+	var path := base.path_join("compact-input.bin")
+	var stream := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	check(stream != null, "compact fixture stream created")
+	if stream == null: return
+	check(stream.store_buffer(canonical), "compact fixture contains canonical bytes")
+	stream.close()
+	var stored := FileAccess.get_file_as_bytes(path)
+	record.encoding = SEED.COMPACT
+	record.stored_bytes = stored.size()
+	record.stored_sha256 = SEED._hash(stored)
+	var manifest := {"schema": SEED.SCHEMA, "files": {"compact_fixture": record}}
+	for bad_digest: bool in [true, false]:
+		if bad_digest: record.sha256 = "6".repeat(64)
+		else: record.sha256 = SEED._hash(canonical)
+		var index := JSON.stringify(manifest).to_utf8_buffer()
+		var archive_path := base.path_join("compact-%d.zip" % int(bad_digest))
+		var archive_sha := archive_member(archive_path, index, "compact_fixture", stored)
+		var pin := {"archive_sha256": archive_sha, "index_sha256": SEED._hash(index), "archive_bytes": FileAccess.get_size(archive_path)}
+		var seed := SEED.new()
+		check(seed.begin(archive_path, base, pin, archive_sha), "compact archive accepted for checking")
+		for n: int in range(24):
+			if seed.done or not seed.problem.is_empty(): break
+			seed.advance()
+		seed.close()
+		if bad_digest:
+			check(not seed.done and seed.problem == "decoded_verify", "matching compressed digest alone does not approve wrong canonical bytes")
+			continue
+		check(seed.done and seed.problem.is_empty(), "both compact and canonical bytes verified before install")
+		var info := {"schema": SEED.BUILD_PIN_SCHEMA, "source": source, "archives": [pin]}
+		check(mount_pin(base, info, "compact"), "compact pin mounted")
+		SEED.select(base, "", source)
+		check(BAKE.present("compact_fixture", KEY), "logical size is independent of the stored size")
+		check(BAKE.read("compact_fixture", KEY) == bytes_to_var(canonical), "normal bake reader decodes the verified compact payload")
+		var seekable := BAKE.open_verified_file("compact_fixture", KEY)
+		check(seekable != null, "file consumer sees the same logical stream")
+		if seekable != null:
+			seekable.seek(SEED.CHUNK - 3)
+			check(seekable.get_buffer(11) == canonical.slice(SEED.CHUNK - 3, SEED.CHUNK + 8), "seek crosses compact block boundaries")
+			seekable.close()
+		var installed: String = SEED.entry("compact_fixture", KEY).path
+		var corrupt := FileAccess.open(installed, FileAccess.READ_WRITE)
+		corrupt.store_8(0xff)
+		corrupt.close()
+		check(BAKE.read("compact_fixture", KEY) == null and BAKE.open_verified_file("compact_fixture", KEY) == null,
+			"same-length stored corruption is refused without entering the decoder")
+		check(BAKE.write("compact_fixture", KEY, {"rebuilt": true}) and BAKE.read("compact_fixture", KEY) == {"rebuilt": true},
+			"the ordinary atomic local writer recovers from a damaged compact install")
+		BAKE.clear("compact_fixture")
+
 func check_reuse(base: String, index_sha: String, original: PackedByteArray) -> void:
 	var source := "c".repeat(64)
 	var current_key := "d".repeat(64)
@@ -196,5 +251,6 @@ func run() -> void:
 	BAKE.clear(NAME)
 	check_quest_restore()
 	check_build_shards(base)
+	check_compact(base)
 	print("STARTUP_BAKE_PACK_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)

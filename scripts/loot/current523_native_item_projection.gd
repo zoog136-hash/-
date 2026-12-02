@@ -631,9 +631,7 @@ class TemplateWriter extends RefCounted:
 		return {"ok":true}
 
 static func _open_templates() -> TemplateStore:
-	var path: String=BAKE.verified_file(TEMPLATE_BAKE,_template_key())
-	if path.is_empty():return null
-	var file:=FileAccess.open(path,FileAccess.READ)
+	var file:=BAKE.open_verified_file(TEMPLATE_BAKE,_template_key())
 	if file==null or file.get_length()<8:return null
 	file.seek(file.get_length()-8)
 	var index_position: int=file.get_64()
