@@ -1,4 +1,5 @@
 extends RefCounted
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## Original 523 blessing powder (용해, BlessPowderAmount) and 질서의 연금
 ## (Refine*) rules, read only from the installed original definition archive.
 ##
@@ -237,6 +238,7 @@ static func special_registration(entry: Dictionary, amount: int) -> Dictionary:
 
 ## Original refine recipe for one target ItemClassID at its exact enchant.
 static func refine_entry(item_class_id: int, enchant: int) -> Dictionary:
+	if RETIRED.item(item_class_id):return _fail(RETIRED.REASON,"retired_item")
 	if not installed(): return _fail("원본 523 정의 ZIP 미설치 · 질서의 연금 보류","source_not_installed")
 	var targets: Array = []
 	for row: Dictionary in SOURCE.rows_matching("RefineItem","ItemClassID",{item_class_id:true}):
@@ -249,8 +251,11 @@ static func refine_entry(item_class_id: int, enchant: int) -> Dictionary:
 	for row: Dictionary in SOURCE.rows_matching("RefineInput","RefineItemGroupID",{group:true}):
 		for field: String in ["ItemClassID","MinAmount","MaxAmount","MinProbability","MaxProbability","SlotIndex"]:
 			if not _integer(row.get(field)): return _fail("원본 연금 재료 행 형식 확인 실패","input_format")
-		if row.get("IsSpecialInput")==true: special.append(row)
-		elif row.get("IsSpecialInput")==false and int(row.SlotIndex)==1: main.append(row)
+		if row.get("IsSpecialInput")==true:
+			if not RETIRED.item(row.ItemClassID):special.append(row)
+		elif row.get("IsSpecialInput")==false and int(row.SlotIndex)==1:
+			if RETIRED.item(row.ItemClassID):return _fail(RETIRED.REASON,"retired_material")
+			main.append(row)
 		else: return _fail("원본 연금 재료 슬롯 의미 미확정","input_slot")
 	if main.size()!=1: return _fail("원본 연금 기본 재료 행이 하나가 아닙니다","main_input")
 	var input: Dictionary = main[0]
@@ -262,6 +267,7 @@ static func refine_entry(item_class_id: int, enchant: int) -> Dictionary:
 			if not _integer(row.get(field)): return _fail("원본 연금 결과 행 형식 확인 실패","output_format")
 		# ClassID 0 throughout 523; a class-limited output has no stated rule.
 		if int(row.ClassID)!=0 or int(row.Amount)!=1 or int(row.Probability)<0 or int(row.Enchant)<0: return _fail("원본 연금 결과의 직업·수량 조건 미지원","output_unsupported")
+		if RETIRED.item(row.ItemClassID):return _fail(RETIRED.REASON,"retired_reward")
 		var output_raw: Dictionary = item_row(int(row.ItemClassID))
 		if output_raw.is_empty() or output_raw.get("TestItem")!=false: return _fail("원본 연금 결과 아이템 정의 확인 실패","output_item")
 		outputs.append(row); total += int(row.Probability)

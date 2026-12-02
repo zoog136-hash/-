@@ -148,6 +148,7 @@ func _build_entries() -> void:
 		var title: String = str(row.get("Name", ""))
 		if mode.selected == 0:
 			if not all_definitions.button_pressed and not displayed.has(id): continue
+			if catalog.market_offer_retired(id):continue
 			# One row per converted cash offer; other store copies and diamond top-ups stay hidden.
 			if not all_definitions.button_pressed and CashMarket.hidden(id, catalog.record("MarketPayment_Korean", int(row.get("MarketPaymentID", 0)))): continue
 			title = catalog.label(int(row.get("DescID", 0)))

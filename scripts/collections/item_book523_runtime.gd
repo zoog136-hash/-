@@ -21,6 +21,7 @@ extends RefCounted
 ## collection is never applied twice. Bonus types without a TWILIGHT stat
 ## (PvP, 내성 증폭, 물약 ...) are listed as 미적용.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const REFINE = preload("res://scripts/refine523/bless_refine523_service.gd")
@@ -141,7 +142,8 @@ func complete(cid: String) -> bool:
 func rows(tab_button: String, item_class_id: int = 0, uid: String = "") -> Array:
 	var result: Array = []
 	var available: Array = []
-	if not ready(): return result
+	if RETIRED_ITEMS.item(item_class_id) or not ready(): return result
+	item_class_id=PERIOD.canonical(item_class_id)
 	_index_bag()
 	for raw: Dictionary in source.tab_rows(tab_button):
 		if item_class_id > 0 and not _contains_collection_item(raw,item_class_id): continue
@@ -168,7 +170,8 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "") -> Array
 	return available
 
 func has_collection_item(item_class_id: int) -> bool:
-	if not ready() or item_class_id<=0:return false
+	if item_class_id<=0 or RETIRED_ITEMS.item(item_class_id) or not ready():return false
+	item_class_id=PERIOD.canonical(item_class_id)
 	for row: Dictionary in source.tab_rows("Btn_All"):
 		if _contains_collection_item(row,item_class_id):return true
 	return false
@@ -234,7 +237,7 @@ func _shown_option(card: Dictionary, cid: String) -> Dictionary:
 	var saved: Dictionary = state.registered.get(cid, {}).get(str(card.id), {})
 	if not saved.is_empty():
 		for option: Dictionary in card.items:
-			if int(option.item_class_id) == int(saved.get("item_class_id", -1)) and int(option.bless) == int(saved.get("bless", -1)): return option
+			if int(option.item_class_id) == PERIOD.canonical(int(saved.get("item_class_id", -1))) and int(option.bless) == int(saved.get("bless", -1)): return option
 	return card.items[0]
 
 ## --- Bag ---------------------------------------------------------------------
@@ -319,13 +322,16 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 	if not save_problem.is_empty(): return _fail(save_problem, "save_preserved")
 	if not ready(): return _fail(problem if not problem.is_empty() else "원본 아이템 컬렉션 표를 읽을 수 없습니다", "source")
-	var row: Dictionary = source.collection(cid)
+	var row: Dictionary = source.registration(cid)
+	if row.is_empty() and not source.collection(cid).is_empty():return _fail(RETIRED_ITEMS.REASON,"retired_material")
 	var card: Dictionary = {}
 	for value: Dictionary in row.get("cards", []):
 		if str(value.id) == card_id: card = value
 	if card.is_empty(): return _fail("알 수 없는 컬렉션 칸", "unknown")
 	if card_registered(cid, card_id): return _fail("이미 등록한 칸입니다", "registered")
 	var focused_id: int = int(focus.get("item_class_id",0))
+	if RETIRED_ITEMS.item(focused_id):return _fail(RETIRED_ITEMS.REASON,"retired_material")
+	focused_id=PERIOD.canonical(focused_id)
 	var reasons: Array[String] = []
 	for option: Dictionary in card.items:
 		if focused_id>0 and int(option.item_class_id)!=focused_id:continue

@@ -21,6 +21,7 @@ extends RefCounted
 ##    ("patch523:<ItemCraftID>").
 ## Without the archive sources() returns ok=false and nothing is shown.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Rows the popup lists at most (the original ListView limit is not in the
 ## tables; counts are always reported in full).
@@ -56,7 +57,7 @@ static func available() -> bool:
 ## can link here, but browsing never treats a table-only recipe as usable.
 static func connected_crafts(item_class_id: int, recipes: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if item_class_id <= 0 or recipes.is_empty(): return result
+	if item_class_id <= 0 or RETIRED.item(item_class_id) or recipes.is_empty(): return result
 	var seen: Dictionary = {}
 	for table: String in ["ItemCraftOutputView", "ItemCraftInput"]:
 		for row: Dictionary in SOURCE.rows_matching(table,"ItemClassID",PERIOD.source_ids(item_class_id)):
@@ -117,6 +118,7 @@ static func _special_dungeon_name(dungeon_id: int) -> String:
 ## mode: "drop" (몬스터/획득 장소 list), "acquirement" (획득 방법 list),
 ## "craft" (제작 list) or "none".
 static func sources(item_class_id: int) -> Dictionary:
+	if RETIRED.item(item_class_id): return {"ok":false,"problem":RETIRED.REASON}
 	if not available(): return {"ok":false,"problem":"원본523 정의 ZIP 미설치: "+SOURCE.problem()}
 	var ids: Dictionary = PERIOD.source_ids(item_class_id)
 	item_class_id=PERIOD.canonical(item_class_id)

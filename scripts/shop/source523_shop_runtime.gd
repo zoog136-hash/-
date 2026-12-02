@@ -652,6 +652,7 @@ static func _named_bonus_draw(name: String, draws: Array, quantity: int) -> void
 ## offer always; another offer when its original server sets name the offline
 ## server profile (offers of other servers are not shown by the client either).
 func served_here(id: int) -> bool:
+	if catalog != null and catalog.available() and catalog.market_offer_retired(id):return false
 	if CashMarket.listed(id): return true
 	if catalog == null or not catalog.available(): return true
 	var offer: Dictionary = catalog.market_offer(id)
@@ -667,6 +668,7 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 	if not ready.ok: return ready
 	var offer: Dictionary = catalog.market_offer(id)
 	if offer.is_empty() or offer.purchase.get("OnSale") != true or offer.displays.is_empty(): return fail("현재 판매·진열 중인 상품이 아닙니다")
+	if catalog.market_offer_retired(id):return fail(RETIRED_ITEMS.REASON)
 	# Converted cash offers (user decision: all of them) are sold in TWILIGHT's
 	# single offline world regardless of the original store server group/period.
 	var cash: bool = CashMarket.listed(id)
@@ -1060,6 +1062,7 @@ func buy_row(item_class_id: int) -> Dictionary:
 		for row: Dictionary in catalog.rows("MerchantGoods"):
 			if int(row.get("DialogActionTypeID", 0)) != BUY_LIST_ACTION or int(row.get("ItemBlessCodeID", 0)) != 1 or int(row.get("Enchant", 0)) != 0: continue
 			var id: int = int(row.get("ItemClassID", 0))
+			if RETIRED_ITEMS.item(id):continue
 			if not _buy_rows.has(id) or int(row.ID) < int(_buy_rows[id].ID): _buy_rows[id] = row
 	return _buy_rows.get(item_class_id, {})
 

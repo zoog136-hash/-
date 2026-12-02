@@ -254,7 +254,8 @@ static func _compact(row: Dictionary) -> Dictionary:
 	return lean
 
 static func startup_reward_item(reward: Dictionary) -> bool:
-	return reward.get("type_name") == "Item" and not reward.get("UseImmediately", false) and int(reward.get("ItemBlessCodeID", 0)) == 1
+	return reward.get("type_name") == "Item" and not RETIRED_ITEMS.item(reward.get("RewardClassID")) \
+		and not reward.get("UseImmediately", false) and int(reward.get("ItemBlessCodeID", 0)) == 1
 
 ## Compact rows only supply a negative filter. Every remaining reward is read
 ## from the complete, verified record and matched to the original ItemClass.
@@ -262,7 +263,7 @@ static func may_bind_startup_reward(row: Dictionary, handled_ids: Dictionary) ->
 	var ids: Variant = row.get(LAZY_KEY, {}).get("startup_reward_items")
 	if not ids is PackedInt64Array: return true
 	for id: int in ids:
-		if not handled_ids.has(id): return true
+		if not RETIRED_ITEMS.item(id) and not handled_ids.has(id): return true
 	return false
 
 ## The complete row (QuestView definition, goals, rewards, prerequisites,

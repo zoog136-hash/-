@@ -17,6 +17,7 @@ extends RefCounted
 ## docs/acquisition_emblem523_missing_rules.md).
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -62,6 +63,7 @@ var _blessing_recipe: String = ""
 
 func open(parent: Node, world: Node, item_class_id: int, item_name: String="", blessing_recipe: String="", recipe_links: Array[Dictionary]=[]) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_acquisition_popup_host_unavailable")
+	if RETIRED.item(item_class_id):return _fail("source_acquisition_rows_unavailable")
 	var data: Dictionary
 	if recipe_links.is_empty():
 		data=Acquisition.sources(item_class_id)

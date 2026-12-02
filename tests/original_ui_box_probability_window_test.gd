@@ -34,6 +34,13 @@ func _run() -> void:
 	var mage: Array=WINDOW.bag_rows(bag(),3)
 	check(mage.size()==3 and mage[1].name.begins_with("+7 ") and WINDOW.percent_text(mage[1].percent)=="10.000000%","class 3 also sees its own row")
 	check(is_equal_approx(float(WINDOW.bag_rows(bag(false),1)[0].percent),62.5),"without a source denominator: over the class total")
+	var pruned: Array=WINDOW.bag_rows({"source_use_spec":{"kind":"source_weighted_bag",
+		"source_probability_denominator":100,"rewards":[
+			{"item_class_id":0,"amount":4,"entity_type_id":0,"probability_raw":25},
+			{"item_class_id":122734,"amount":1,"entity_type_id":0,"probability_raw":50},
+			{"item_class_id":0,"approx_substituted_from":133134,"amount":1,"entity_type_id":1,"probability_raw":0}
+		]}},1)
+	check(pruned.size()==1 and pruned[0].percent==25.0 and pruned[0].amount==4,"retired and substituted rows disappear without renormalizing the original probability")
 	var inventory: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_inventory.gd")
 	check(inventory.contains("try_open_feature_window(\"box_probability\",[item,class_id])") and inventory.contains("BOX_PROBABILITY.available_for(item,class_id)"),"the inventory's 확률 button opens the eligible window")
 	var pack_dir: String=""

@@ -17,8 +17,11 @@ extends RefCounted
 ## definition archive (current523_definition_rows) or a test fixture.
 const COMMON_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const BAKE_NAME: String = "item_book523_collections"
-const BAKE_CODE: Array[String] = ["res://scripts/collections/item_book523_source.gd"]
+const BAKE_CODE: Array[String] = ["res://scripts/collections/item_book523_source.gd", "res://scripts/loot/retired_enhancement_items523.gd",
+	"res://scripts/loot/item_label_exclusions523.gd", "res://scripts/quests/retired_quest_items523.gd", "res://scripts/loot/item_period_aliases523.gd"]
 ## MainTabType -> the ItemBook_All tab button (ItemBookCollectionMainTabType).
 const TAB_BUTTONS: Dictionary = {"UnIdentified":"Btn_UnIdentified","Identified":"Btn_Identified","Dungeon":"Btn_Dungeon","Event":"Btn_Event","Level":"Btn_Level","Alchemy":"Btn_Alchemy"}
 const EXCLUDED_TABS: Array[String] = ["Clan"]
@@ -45,6 +48,7 @@ var problem: String = ""
 ## Collection id (String) -> row; `order` keeps the original display order.
 var collections: Dictionary = {}
 var order: Array[String] = []
+var active_order: Array[String] = []
 ## Card id (String) -> collection id.
 var card_owner: Dictionary = {}
 var excluded: Dictionary = {"clan":0,"server":0,"growth96":0,"empty":0}
@@ -62,7 +66,7 @@ func load_source(source_reader: RefCounted = null) -> bool:
 	ready = false
 	problem = ""
 	collections.clear()
-	order.clear()
+	order.clear(); active_order.clear()
 	card_owner.clear()
 	_item_names.clear()
 	_server_allowed.clear()
@@ -74,7 +78,7 @@ func load_source(source_reader: RefCounted = null) -> bool:
 	var bake_key: String = _bake_key() if source_reader == null else ""
 	if not bake_key.is_empty() and _read_bake(bake_key): return true
 	if not _build(): return false
-	if not bake_key.is_empty(): BAKE.write(BAKE_NAME, bake_key, {"collections":collections,"order":Array(order),"card_owner":card_owner,"excluded":excluded,"server_allowed":_server_allowed})
+	if not bake_key.is_empty(): BAKE.write(BAKE_NAME, bake_key, {"collections":collections,"order":Array(order),"active_order":Array(active_order),"card_owner":card_owner,"excluded":excluded,"server_allowed":_server_allowed})
 	return true
 
 func _bake_key() -> String:
@@ -88,10 +92,14 @@ func _read_bake(bake_key: String) -> bool:
 	for field: String in ["collections","card_owner","excluded","server_allowed"]:
 		if not value.get(field) is Dictionary: return false
 	if not value.get("order") is Array or (value.order as Array).is_empty(): return false
+	if not value.get("active_order") is Array: return false
 	for cid: Variant in value.order:
+		if not cid is String or not (value.collections as Dictionary).has(cid): return false
+	for cid: Variant in value.active_order:
 		if not cid is String or not (value.collections as Dictionary).has(cid): return false
 	collections = value.collections
 	order.assign(value.order)
+	active_order.assign(value.active_order)
 	card_owner = value.card_owner
 	excluded = value.excluded
 	_server_allowed = value.server_allowed
@@ -175,7 +183,11 @@ func _build() -> bool:
 	listed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.priority) != int(b.priority): return int(a.priority) < int(b.priority)
 		return int(a.id) < int(b.id))
-	for row: Dictionary in listed: order.append(str(row.id))
+	for row: Dictionary in listed:
+		order.append(str(row.id))
+		var cards: Array = _registration_cards(row.cards)
+		if not is_same(cards,row.cards): row["registration_cards"]=cards
+		if not cards.is_empty(): active_order.append(str(row.id))
 	if order.is_empty():
 		problem = "연결할 원본 아이템 컬렉션이 없습니다"
 		return false
@@ -199,10 +211,34 @@ func _description(desc_id: int, fallback: String) -> String:
 func collection(cid: String) -> Dictionary:
 	return collections.get(cid, {})
 
+## Keep the original cards for earned progress and effect calculation. One
+## empty mandatory card makes the entire new registration unavailable.
+static func _registration_cards(cards: Array) -> Array:
+	var projected: Array = []
+	var changed: bool = false
+	for card: Dictionary in cards:
+		var options: Array = []
+		for option: Dictionary in card.items:
+			var id: int = int(option.item_class_id)
+			var canonical: int = PERIOD.canonical(id)
+			if RETIRED.item(id) or RETIRED.item(canonical):changed=true;continue
+			if canonical!=id:
+				options.append(option.merged({"item_class_id":canonical},true));changed=true
+			else:options.append(option)
+		if options.is_empty():return []
+		projected.append(card.merged({"items":options},true) if options!=card.items else card)
+	return projected if changed else cards
+
+func registration(cid: String) -> Dictionary:
+	var row: Dictionary = collection(cid)
+	if not row.has("registration_cards"):return row
+	var cards: Array = row.registration_cards
+	return row.merged({"cards":cards},true) if not cards.is_empty() else {}
+
 func tab_rows(tab_button: String) -> Array:
 	var found: Array = []
-	for cid: String in order:
-		var row: Dictionary = collections[cid]
+	for cid: String in active_order:
+		var row: Dictionary = registration(cid)
 		if tab_button == "Btn_All" or str(row.tab_button) == tab_button: found.append(row)
 	return found
 

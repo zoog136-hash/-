@@ -122,6 +122,7 @@ static func equipment(id: int, enchant: int, bless: int = 1) -> Dictionary:
 func _run() -> void:
 	_source()
 	_runtime()
+	_retired_registration()
 	_legacy()
 	_window()
 	_effects()
@@ -210,6 +211,40 @@ func _runtime() -> void:
 	check(other.item_book523.export_state() == Runtime.fresh(), "no save: a fresh state")
 	host.queue_free()
 	other.queue_free()
+
+func _retired_registration() -> void:
+	var host := _host()
+	var book = host.item_book523
+	var rows: Array = book.test_reader.tables.ItemBookItem
+	rows[0].ItemClassID=122734
+	rows[2].ItemClassID=133134
+	rows[3].ItemClassID=122734
+	var saved: Dictionary = Runtime.fresh()
+	saved.registered["100"]={"1001":{"item_class_id":122734,"bless":1},"1002":{"item_class_id":133134,"bless":1}}
+	book.import_state(saved)
+	check(book.prepare() and book.source.order==["120","160","110","100"] and book.source.active_order==["120","160"],"archive retains a collection with an unavailable required slot")
+	check(book.complete("100") and book.export_state()==saved and book.effect_totals().totals.get("max_hp:flat")==30.0,"retired requirement preserves earned history and effect")
+	check(book.rows("Btn_All").all(func(row: Dictionary) -> bool: return row.id!="100") and book.quote("100","1001").code=="retired_material","even a still-available slot cannot register against a blocked collection")
+	var partial: Dictionary=saved.duplicate(true)
+	partial.registered["100"].erase("1002")
+	book.import_state(partial)
+	check(book.prepare() and book.registered_count("100")==1 and book.source.collection("100").cards.size()==2 and not book.complete("100"),"saving a partial collection cannot shorten its required slot count")
+	check(book.effect_totals().totals.is_empty() and book.export_state()==partial,"partially registered retired collection earns no bonus")
+	book.import_state(saved)
+	var alternative: Dictionary=rows[3].duplicate()
+	alternative.merge({"ID":7,"ItemClassID":503,"Amount":2},true)
+	rows.append(alternative)
+	book.test_reader.tables.ItemBookCardForItem.append({"ID":11,"ItemBookCardID":1101,"ItemBookItemID":7})
+	# Rebuild from the fixture with one legal substitute; existing save stays.
+	check(book.source.load_source(book.test_reader),"reload fixture after changing one card alternative")
+	host.inventory={"장비#503":2,"장비#505":1}
+	host.item_instances={"31":equipment(503,7),"32":equipment(503,7),"33":equipment(505,7)}
+	var active: Dictionary=book.source.registration("110")
+	check(active.cards.size()==2 and active.cards[0].items.size()==1 and active.cards[0].items[0].amount==2,"remove just the retired choice and keep the two-item original alternative")
+	var offer: Dictionary=book.quote("110","1101")
+	check(offer.get("ok",false) and offer.items.size()==2 and book.quote("110","1101",{"item_class_id":122734}).code=="retired_material","only legal physical instances can fill the alternative")
+	check(book.execute("110","1101",int(offer.get("revision",0))).get("ok",false) and not host.inventory.has("장비#503") and host.inventory.get("장비#505")==1,"then normal registration charges both units and keeps the other required slot")
+	host.queue_free()
 
 func _legacy() -> void:
 	var host := _host()
@@ -356,5 +391,5 @@ func _bake() -> void:
 	again.reader = Source.CommonReader.new()
 	check(again._read_bake(key), "a second load reads the bake")
 	for loaded: Source in [first, again]:
-		check(loaded.order == fresh.order and loaded.card_owner == fresh.card_owner and loaded.excluded == fresh.excluded and loaded.collections == fresh.collections, "baked rows equal a fresh walk (%d collections)" % fresh.order.size())
+		check(loaded.order == fresh.order and loaded.active_order == fresh.active_order and loaded.card_owner == fresh.card_owner and loaded.excluded == fresh.excluded and loaded.collections == fresh.collections, "baked rows equal a fresh walk (%d collections)" % fresh.order.size())
 	check(again.effects_of(again.order[0]) == fresh.effects_of(fresh.order[0]), "effect lines resolve the same from baked rows")

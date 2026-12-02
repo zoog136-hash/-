@@ -72,6 +72,7 @@ const BAKE_NAME := "equipment_rules"
 ## Everything the compiled model depends on besides the inputs in the key.
 const BAKE_CODE: Array[String] = ["res://scripts/crafting/patch523_rules.gd","res://scripts/crafting/patch523_rules_projection.gd",
 	"res://scripts/loot/item_period_aliases523.gd",
+	"res://scripts/loot/retired_enhancement_items523.gd","res://scripts/loot/item_label_exclusions523.gd","res://scripts/quests/retired_quest_items523.gd",
 	"res://scripts/crafting/patch523_enchantment_projection.gd","res://scripts/crafting/current523_equipment_spell_profiles.gd","res://scripts/crafting/patch523_packed_records.gd",
 	"res://scripts/crafting/patch523_equipment_spells.gd",
 	"res://scripts/crafting/patch523_craft_approx.gd","res://scripts/resources/current523_bake_cache.gd","res://data/crafting/patch523_crafting_policy.json",
@@ -567,9 +568,14 @@ func _source_recipe_contract(recipe: Dictionary) -> Dictionary:
 	if not CONDITIONS.integer(craft_id,1,2147483647) or recipe.get("id") != "patch523:"+str(int(craft_id)):
 		return denied("제작 원본 ID 관계가 필요합니다 · 재료 보존")
 	var source: Dictionary = recipe_evidence(int(craft_id))
+	if source.get("inputs") is Array:
+		var allowed: Dictionary=RETIRED_ITEMS.craft_inputs(source.inputs)
+		if not allowed.ok:return denied(RETIRED_ITEMS.REASON)
+		source=source.duplicate()
+		source.inputs=allowed.rows
 	for group: String in ["inputs","outputs","views"]:
 		for row: Dictionary in source.get(group,[]):
-			if RETIRED_ITEMS.item(row.get("ItemClassID")):return denied(RETIRED_ITEMS.REASON)
+			if RETIRED_ITEMS.item(row.get("ItemClassID")) or RETIRED_ITEMS.item(row.get("ClanItemClassID")):return denied(RETIRED_ITEMS.REASON)
 	# TWILIGHT 근사 2026-11-16 (patch523_craft_approx.TEST_ITEM_SUBSTITUTES):
 	# the recorded TestItem substitutes are joined again from the const table.
 	var recorded: Dictionary = recipe.get("twilight_approx",{}).get("test_item_substitutes",{})

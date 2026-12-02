@@ -1,5 +1,6 @@
 extends RefCounted
 ## Optional source commerce catalog. It never changes wallets, saves or clocks.
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const Definitions = preload("res://scripts/resources/current523_definition_rows.gd")
 const ItemData = preload("res://scripts/resources/current523_item_data.gd")
@@ -44,6 +45,7 @@ static var _session: RefCounted
 var _tables: Dictionary = {}
 var _indices: Dictionary = {}
 var _links: Dictionary = {}
+var _retired_offers: Dictionary = {}
 ## Original-path tables served by the shared definitions reader.
 var _shared: Dictionary = {}
 const SHARED_ROW_THRESHOLD: int = 20000
@@ -290,6 +292,7 @@ func _stage(tables: Dictionary, provenance: Dictionary, actual: String, input_id
 	_tables = tables
 	_indices = indices
 	_links = links
+	_retired_offers.clear()
 	_shared = shared.duplicate()
 	loaded_sha256 = actual
 	model_input_identity = input_identity.duplicate(true)
@@ -465,6 +468,39 @@ func install_item_products(id: int, include_bonuses: bool) -> PackedInt64Array:
 			var row: Dictionary = record("MarketProduct", int(link.MarketProductID))
 			if int(row.get("UnitID", 0)) == 4: result.append(int(row.ClassID))
 	return result
+
+## A purchase is one contract. Removing a required product, bonus, or
+## payment would sell a different bundle or produce a free purchase.
+func market_offer_retired(id: int) -> bool:
+	if not _retired_offers.has(id):
+		_retired_offers[id] = _references_retired_item(id)
+	return _retired_offers[id]
+
+func _references_retired_item(id: int) -> bool:
+	var purchase: Dictionary = record("MarketPurchase_Korean", id)
+	var payment: Dictionary = record("MarketPayment_Korean", int(purchase.get("MarketPaymentID",0)))
+	if _retired_item_unit(payment,false):return true
+	for table: String in ["MarketPurchaseProduct", "MarketBonusForPurchase"]:
+		for link: Dictionary in _links.get(table,{}).get(str(id),[]):
+			var row: Dictionary = record("MarketProduct",int(link.MarketProductID))
+			if CashMarket.strip(id,row):continue
+			if _retired_item_unit(row,true):return true
+	return false
+
+func _retired_item_unit(row: Dictionary, giving: bool) -> bool:
+	match int(row.get("UnitID",0)):
+		4: return RETIRED.item(row.get("ClassID"))
+		201:
+			var unit: Dictionary = currency(int(row.get("ClassID",0)))
+			var sources: Array = unit.get("for_give" if giving else "sources",[])
+			var retired: bool = false
+			for source: Dictionary in sources:
+				if int(source.UnitID)==34:return false
+				if int(source.UnitID)!=4:continue
+				if not RETIRED.item(source.ClassID):return false
+				retired=true
+			return retired
+	return false
 
 func market_offer(id: int) -> Dictionary:
 	var purchase: Dictionary = record("MarketPurchase_Korean", id)
