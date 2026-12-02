@@ -62,7 +62,7 @@ func _run() -> void:
 	bodies.configure(world, null)
 	check(bodies.records.is_empty() and bodies.bodies.is_empty(), "clear on field change")
 	# Placement rows keep the original facing for the body.
-	var source: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npcs.gd")
+	var source: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npc_inputs.gd")
 	check(source.contains("\"source523_direction_id\": int(spawn.get(\"DirectionID\""), "original DirectionID kept on placement")
 	var controller: String = FileAccess.get_file_as_string("res://scripts/maps/current523_aden_play_controller.gd")
 	check(controller.contains("TOWN_NPC_BODIES.new()") and controller.contains("_town_npc_bodies.configure(world,field)") and controller.contains("_town_npc_bodies.queue_free()"), "controller owns the body layer")
