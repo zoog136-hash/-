@@ -104,10 +104,8 @@ func select(view: Button) -> void:
 	selected_id = id
 	(view as TwilightGroundLoot).set_selected(true)
 	var record: Dictionary = manager.records[id]
-	var title: String = str(record["item_name"])
-	var item: Dictionary = manager.floor_item_record(record)
-	if item.get("source_m_native_item") == true:
-		title = str(preload("res://scripts/loot/current523_native_fields.gd").field(item,"source_display_name",title))
+	var title: String = str(view.get_meta("source_display_name",record["item_name"]))
+	var item: Dictionary = manager.floor_presentation_item(record)
 	info.text = "%s · %s ×%d" % [title, record["grade"], record["quantity"]]
 	info.add_theme_color_override("font_color", preload("res://scripts/loot/current523_item_grade.gd").color(item if not item.is_empty() else str(record["grade"]), TwilightDropVisual.grade_color(str(record["grade"]))))
 	_show_selected_item_image(record,item)

@@ -10,6 +10,7 @@ const SOURCE_ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const ITEM_IMAGES = preload("res://scripts/ui/item_visual_resolver.gd")
 const TRANSFER = preload("res://scripts/loot/inventory_ground_transfer.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const LIFETIME: float = 600.0
 const MIN_VISIBLE_MS: int = 850
 const OCCUPANCY_CELL: float = 64.0
@@ -147,7 +148,7 @@ func _commit_spawn(staged: Dictionary) -> Button:
 func _create_view(record: Dictionary) -> Button:
 	var view: TwilightGroundLoot = LOOT.new()
 	var item_name: String = str(record["item_name"])
-	var item_data: Dictionary = floor_item_record(record)
+	var item_data: Dictionary = floor_presentation_item(record)
 	var visual_slot: String = "scroll" if bool(item_data.get("crafting_scroll",false)) else ("material" if bool(item_data.get("crafting_material",false)) else str(item_data.get("slot","")))
 	var started: int = FRAME_HITCH.now()
 	var ground_request: Dictionary = _source_ground_request(item_data,str(record["id"]))
@@ -183,19 +184,36 @@ func floor_item_record(record: Dictionary) -> Dictionary:
 				return physical
 	return catalog
 
+func floor_presentation_item(record: Dictionary) -> Dictionary:
+	var item: Dictionary = floor_item_record(record)
+	if item.get("source") != "twilight_dungeon_adaptation" or item.get("declared_bless") != 1:
+		return item
+	var declared: Variant = item.get("declared_source_item")
+	if not SOURCE_ITEMS._source_integer(declared) or int(declared) <= 0 or RETIRED_ITEMS.item(int(declared)):
+		return item
+	var id: int = int(declared)
+	var original: Dictionary = IDENTITY.row(id)
+	var title: String = IDENTITY.original_name(id) if not original.is_empty() else ""
+	# An Orim token owns its local inventory key. The explicit original
+	# relationship supplies the floor picture and pickup icon only.
+	if not title.is_empty() and item.get("name") == "TWILIGHT · " + title:
+		return item.merged({"source_item_class_id":id})
+	return item
+
 func _source_ground_request(item: Dictionary, ground_id: String = "") -> Dictionary:
+	var item_name: String = str(item.get("name",""))
 	if item.get("source_m_native_item") != true:
 		# Entries of older suppliers (legacy name rows, held quest rewards)
 		# still name one original ItemClass: its own SpriteID body is shown on
 		# the floor like a native drop (presentation only, no ownership).
-		var identity: int = IDENTITY.item_class_id(item, str(item.get("name","")))
+		var identity: int = IDENTITY.item_class_id(item,item_name)
 		var row: Dictionary = IDENTITY.row(identity)
 		var approximation: bool = false
 		if row.is_empty() and identity <= 0:
 			# Names without an original Korean name (item_icon_identity.json):
 			# the floor body of the mapped original item (a TestItem row uses an
 			# original row with the same floor SpriteID).
-			var mapped: Dictionary = IDENTITY.icon_identity(item, str(item.get("name","")))
+			var mapped: Dictionary = IDENTITY.icon_identity(item,item_name)
 			if not mapped.is_empty() and not IDENTITY.SOURCE.not_installed():
 				var source_row: Dictionary = IDENTITY.SOURCE.row("ItemClass", int(mapped.ground_item_class_id))
 				if source_row.get("ID") == int(mapped.ground_item_class_id): row = source_row
@@ -204,7 +222,7 @@ func _source_ground_request(item: Dictionary, ground_id: String = "") -> Diction
 		var visual_context: Dictionary = {}
 		var owner: Variant = world.get("player")
 		if is_instance_valid(owner) and owner.get("source_visual_context") is Dictionary: visual_context = owner.get("source_visual_context").duplicate(true)
-		return {"required":true,"original_item":row.duplicate(true),"source_bank_context":visual_context,"source_owner_context":{},"source_binding":{},"identity_only":true,"twilight_approximation":approximation}
+		return {"required":true,"original_item":row.duplicate(true),"source_bank_context":visual_context,"source_owner_context":{},"source_binding":{},"identity_only":true,"twilight_approximation":approximation,"display_name":IDENTITY.display_name(item,item_name)}
 	var owner_context: Dictionary = {}
 	var has_owner_context: bool = not ground_id.is_empty() and has_method("source_item_context")
 	var original: Dictionary = {}
@@ -232,7 +250,8 @@ func _source_ground_request(item: Dictionary, ground_id: String = "") -> Diction
 	if configured.get("original_item") == original:
 		context.merge(configured.get("source_bank_context",{}),true)
 	return {"required":true,"original_item":original,"source_bank_context":context,"source_owner_context":owner_context,
-		"source_binding":configured.get("source_binding",{}) if configured.get("original_item") == original else {}}
+		"source_binding":configured.get("source_binding",{}) if configured.get("original_item") == original else {},
+		"display_name":IDENTITY.display_name(item,item_name)}
 
 func bind_source_ground_definition(original_item: Dictionary, context: Dictionary = {}, source_binding: Dictionary = {}) -> Dictionary:
 	# Accept a full current row from the image/data source reader for an existing
@@ -245,7 +264,7 @@ func bind_source_ground_definition(original_item: Dictionary, context: Dictionar
 		var view: Button = views[id]
 		if not is_instance_valid(view) or not records.has(id): continue
 		var record: Dictionary = records[id]
-		var item: Dictionary = record.get("item_record",item_record(str(record.item_name)))
+		var item: Dictionary = floor_item_record(record)
 		if item.get("source_item_class_id") == original_item.ID:
 			view.call("configure_source_ground",_source_ground_request(item,id))
 	return selected
@@ -416,11 +435,26 @@ func _recover_expired_player_drop(record: Dictionary, item_name: String) -> bool
 func source_item_context(ground_id: String) -> Dictionary:
 	var record: Variant=records.get(ground_id)
 	if not record is Dictionary or record.get("id")!=ground_id or record.get("map_id")!=current_map or record.get("state")!="ground":return {"ok":false,"reason":"actual_current_ground_selection_unavailable"}
-	var item: Variant=record.get("item_record",item_record(str(record.get("item_name",""))))
-	if not item is Dictionary or item.is_empty():return {"ok":false,"reason":"ground_original_item_record_unavailable"}
-	var source: Script=load("res://scripts/resources/current523_definition_rows.gd")
-	var definition: Dictionary=load("res://scripts/loot/patch523_monster_drops.gd").call("current_original_definition",item)
-	var original: Variant=definition.get("original_item")
-	if not original is Dictionary or original.is_empty() or original!=NATIVE_FIELDS.full(item).get("source_original_item") or original!=source.call("row","ItemClass",int(original.get("ID",0))):return {"ok":false,"reason":"current_ground_full_original_item_identity_required"}
+	if record.has("item_record") and (not record.item_record is Dictionary or record.item_record.get("name") != record.get("item_name")):
+		return {"ok":false,"reason":"ground_original_item_record_unavailable"}
+	var item: Dictionary = floor_item_record(record)
+	if item.is_empty(): return {"ok":false,"reason":"ground_original_item_record_unavailable"}
+	var embedded: Variant = NATIVE_FIELDS.field_view(item,"source_original_item")
+	var original: Dictionary = {}
+	if embedded is Dictionary and not embedded.is_empty():
+		original = SOURCE_ITEMS.current_original_definition(item).get("original_item",{})
+	elif embedded == null:
+		# The title supplier carries the exact ItemClass row in source_item_row.
+		# It has its own gameplay owner and does not use the catalog DTO.
+		var declared: Variant = item.get("source_item_row")
+		var item_id: Variant = item.get("source_item_class_id")
+		var id: int = int(item_id) if SOURCE_ITEMS._source_integer(item_id) else 0
+		if item.get("source_m_native_item") == true and item.get("source_snapshot") == "patch523" and item.get("source") == "lineagem_patch523" \
+				and id > 0 and item.get("sourceId") == "m523:item:%d" % id and item.get("source_bless_raw") == 1 \
+				and declared is Dictionary and declared.get("ID") == id and declared.get("TestItem") == false \
+				and declared == IDENTITY.row(id):
+			original = declared
+			embedded = declared
+	if original.is_empty() or original != embedded: return {"ok":false,"reason":"current_ground_full_original_item_identity_required"}
 	var physical: Variant=record.get("physical_item",{})
-	return {"ok":true,"ground_id":ground_id,"ground_record":record.duplicate(true),"map_id":current_map,"quantity":record.get("quantity"),"item_name":str(record.get("item_name","")),"position":record.get("position",[]).duplicate(),"physical_id":str(physical.get("id","")) if physical is Dictionary else "","physical_item":physical.duplicate(true) if physical is Dictionary else {},"original_item":original.duplicate(true),"item_record":item.duplicate(true),"source_definition_archive":source.call("identity"),"source_basis":"existing_current_floor_record_and_exact_current_original_item","ownership_authorized":false,"sprite_action_selected":false,"render_observed":false}
+	return {"ok":true,"ground_id":ground_id,"ground_record":record.duplicate(true),"map_id":current_map,"quantity":record.get("quantity"),"item_name":str(record.get("item_name","")),"position":record.get("position",[]).duplicate(),"physical_id":str(physical.get("id","")) if physical is Dictionary else "","physical_item":physical.duplicate(true) if physical is Dictionary else {},"original_item":original.duplicate(true),"item_record":item.duplicate(true),"source_definition_archive":IDENTITY.SOURCE.identity(),"source_basis":"existing_current_floor_record_and_exact_current_original_item","ownership_authorized":false,"sprite_action_selected":false,"render_observed":false}
