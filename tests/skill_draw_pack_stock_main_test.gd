@@ -119,8 +119,8 @@ func run() -> void:
 		if check(QA.enter_game(w,"기사"),"actual Main starts the isolated character"):
 			await frames(4)
 			w.player.set_physics_process(false)
-			check(CASH.shared_skill_pack(w,KNIGHT_PACK).get("sourceId") == "m523:item:176972","original owners agree on the exact pack and its pool")
-			check(CASH.shared_skill_pack(w,180493).is_empty(),"a dated variant is not accepted as a permanent shared pack")
+			check(CASH.shared_draw_pack(w,KNIGHT_PACK).get("sourceId") == "m523:item:176972","original owners agree on the exact pack and its pool")
+			check(CASH.shared_draw_pack(w,180493).is_empty(),"a dated variant is not accepted as a permanent shared pack")
 			match phase:
 				"seed": await legacy_seed()
 				"legacy":
