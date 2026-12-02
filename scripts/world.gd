@@ -8774,7 +8774,11 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if monsterbook523_runtime.save_blocked: return ERR_FILE_CORRUPT
 	if collection_override.has("monsterbook523") and not monsterbook523.valid_state(collection_override.monsterbook523): return ERR_INVALID_DATA
 	# Validation is read-only. Detach coupon history when taking the save snapshot.
-	if tj_coupons.core.blocked or not tj_coupons.core.validate(tj_coupons.core.state).is_empty():return ERR_FILE_CORRUPT
+	if tj_coupons.core.blocked:return ERR_FILE_CORRUPT
+	var coupon_check_started: int = FRAME_HITCH.now()
+	var coupon_error: String = tj_coupons.core.validate_for_save()
+	FRAME_HITCH.detail("save.check_tj_coupons", coupon_check_started)
+	if not coupon_error.is_empty():return ERR_FILE_CORRUPT
 	if collection_override.has("tj_coupons523") and not tj_coupons.core.validate(collection_override.tj_coupons523).is_empty():return ERR_INVALID_DATA
 	if protection523.save_blocked:
 		if not quiet: hud.show_message("가호 저장 보호 중 · 정상 저장을 다시 불러오세요")
@@ -8916,7 +8920,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		SOURCE_SHOP.SAVE_KEY: source_shop.export_state(),
 		"quest_state": SAVE_SNAPSHOT.capture(owned_save_fields,"quest_state",quest_service.export_state()),
 		"monsterbook523": SAVE_SNAPSHOT.capture(owned_save_fields,"monsterbook523",monsterbook523.export_state()),
-		"tj_coupons523": tj_coupons.core.export_state(),
+		"tj_coupons523": {} if collection_override.has("tj_coupons523") else SAVE_SNAPSHOT.capture(owned_save_fields,"tj_coupons523",tj_coupons.core.export_state()),
 		"protection523": protection523.snapshot(),
 		"equipment_collections": SAVE_SNAPSHOT.capture(owned_save_fields,"equipment_collections",equipment_collections.export_state()),
 		"totem_state": totems.export_state(),
