@@ -4,6 +4,7 @@ const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NativeList = preload("res://scripts/ui/native_touch_list.gd")
 const NativeButton = preload("res://scripts/ui/native_touch_button.gd")
+const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
 var world: Node
 var selections: Array[Dictionary] = []
 var panel: PanelContainer
@@ -190,7 +191,11 @@ func _target_at(point: Vector2) -> Dictionary:
 			nearest_fraction = fraction
 			closest = node
 	var npc_match: Dictionary = {}
+	var controller: Variant=world.get("_current523_aden_play_controller")
+	var bodies: Variant=controller.get("_town_npc_bodies") if controller!=null else null
+	var named: String=bodies.name_at(point) if is_instance_valid(bodies) else ""
 	for entry: Dictionary in npc_entries():
+		if not named.is_empty() and entry.record.get("id")==named:return entry
 		var npc_distance: float = _screen_center(entry).distance_squared_to(point) / (44.0 * 44.0)
 		if npc_distance < nearest_fraction:
 			nearest_fraction = npc_distance
@@ -265,7 +270,11 @@ func _input(event: InputEvent) -> void:
 			if not target.is_empty():
 				append_target(target)
 				promote(str(target.key))
-				if target.kind == "npc": world._set_click_destination(COORD.screen_to_world(get_viewport(),point))
+				if target.kind == "npc":
+					var id: String=str(target.record.get("id",""))
+					var clicked: Vector2=COORD.screen_to_world(get_viewport(),point)
+					if TOWN_NPCS.is_town_npc_id(id):world._set_click_destination(clicked,id)
+					else:world._set_click_destination(clicked)
 			else: world._set_click_destination(COORD.screen_to_world(get_viewport(),point))
 		cancel_gesture()
 	get_viewport().set_input_as_handled()
