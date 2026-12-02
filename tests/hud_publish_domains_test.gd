@@ -136,7 +136,31 @@ func _run() -> void:
 	samples["potion_full_ms"] = _percentiles(before)
 	samples["potion_light_ms"] = _percentiles(after)
 	samples["bag_items"] = world.inventory.size()
+	_check_quickslot_edits(world)
 	_finish(world)
+
+func _check_quickslot_edits(world: Node) -> void:
+	var skill_id: String = ""
+	for skill: Dictionary in world._quickbar_job_skills():
+		var candidate: String = str(skill.get("id", skill.get("name", "")))
+		if world._quickslot_registration_error("skill", candidate).is_empty():
+			skill_id = candidate
+			break
+	if not check(not skill_id.is_empty(), "an active Main skill is assignable"): return
+	world.deferred_save_enabled = true
+	var counts: Dictionary = world.hud_publish_counts.duplicate()
+	var prior_stats: Dictionary = _state(world)
+	world.hud.quickslot_assignment_requested.emit(0, "skill", skill_id)
+	var assigned: Dictionary = world.quickslots[0].duplicate()
+	check(assigned.get("kind") == "skill" and world.hud.quickslot_entries[0] == assigned, "assignment publishes the skill entry")
+	world.hud.quickslot_edit_requested.emit("swap", 0, 1)
+	check(world.quickslots[1] == assigned and world.hud.quickslot_entries[1] == assigned, "swap republishes the moved entry")
+	world.hud.quickslot_edit_requested.emit("page", 1, 3)
+	check(world._quickslot_pages()[1] == 3, "page change preserves the requested right page")
+	world.hud.quickslot_edit_requested.emit("clear", 1, 0)
+	check(world.quickslots[1].is_empty() and world.hud.quickslot_entries[1].is_empty(), "clear is immediately reflected in HUD")
+	check(world.hud_publish_counts == counts and _diff(prior_stats, _state(world)).is_empty(), "quickslot edits only publish the quickslot view")
+	check(world.deferred_save.pending(), "quickslot edits still queue the ordinary save")
 
 func _finish(world: Node) -> void:
 	print("HUD_PUBLISH_DOMAINS_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "samples": samples}))

@@ -10097,7 +10097,7 @@ func _on_quickslot_assignment_requested(slot_index: int, entry_kind: String, ent
 		if slotted.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			quickslots[slot_index]["skill_id"] = str(slotted.id)
 			quickslots[slot_index]["id"] = str(slotted.name)
-	_update_hud()
+	_publish_player_quickslot_hud()
 	_request_deferred_save()
 
 func _on_quickslot_pressed(slot_index: int) -> void:
@@ -10377,7 +10377,7 @@ func _on_quickslot_edit_requested(action: String, source_index: int, target: int
 				return
 			_: return
 		ui_preferences.edited_quickslots[job_class] = true
-	_update_hud()
+	_publish_player_quickslot_hud()
 	_request_deferred_save()
 
 func get_consumable_auto_settings() -> Dictionary:
