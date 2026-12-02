@@ -3,6 +3,8 @@ extends SceneTree
 ## and authored close. CI also exercises the compact pack-free fallback.
 const QA=preload("res://tests/qa_class_selection.gd")
 const TOP=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
+const COMBAT=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
+const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -83,6 +85,59 @@ func fallback_route(h: Node) -> void:
 	if await tap(h.workspace.find_child("CloseWindow",true,false)):
 		ck(not h.workspace.visible,"fallback touch still closes")
 
+func screen_touch(point: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = 6
+	event.pressed = pressed
+	event.position = root.get_final_transform() * point
+	root.push_input(event, false)
+
+func overlapping_auto(hud: Node, world: Node) -> void:
+	var controller: Node = hud.original_main_ui_controller
+	var auto_area: Control = area(controller._combat_scene, COMBAT.ROOTS[COMBAT.PAD].auto)
+	if not ck(is_instance_valid(auto_area), "original AUTO input area is mounted"): return
+	var auto_button: Node = auto_area.get_parent()
+	var activations: Array[Dictionary] = []
+	auto_button.activation_result.connect(func(result: Dictionary) -> void: activations.append(result))
+	for window_size: Vector2i in [Vector2i(2048, 919), Vector2i(960, 540)]:
+		root.size = window_size
+		await frames()
+		if not await tap(area(controller._menu_scene, TOP.ALL)): return
+		var tray: Control = hud.workspace
+		var transform: Transform2D = auto_area.get_global_transform_with_canvas()
+		var exposed: Vector2 = transform * (auto_area.size * Vector2(0.25, 0.5))
+		var covered: Vector2 = transform * (auto_area.size * Vector2(0.75, 0.5))
+		var parent_transform: Transform2D = tray.get_parent().get_global_transform_with_canvas()
+		var edge: Vector2 = exposed.lerp(covered, 0.5)
+		tray.position.x = (parent_transform.affine_inverse() * edge).x
+		var label: String = " at %s" % window_size
+		if not ck(tray.is_visible_in_tree() and BUTTON._control_contains(tray, covered) and not BUTTON._control_contains(tray, exposed), "open tray overlaps half of AUTO" + label): return
+		activations.clear()
+		var active: bool = world.player.auto_enabled
+		screen_touch(covered, true)
+		screen_touch(covered, false)
+		ck(activations.is_empty() and world.player.auto_enabled == active, "covered tap cannot activate AUTO" + label)
+		screen_touch(exposed, true)
+		screen_touch(exposed, false)
+		ck(activations.size() == 1 and world.player.auto_enabled != active, "exposed part of AUTO still toggles once" + label)
+		var exposed_count: int = activations.size()
+		var exposed_state: bool = world.player.auto_enabled
+		screen_touch(exposed, true)
+		var drag := InputEventScreenDrag.new()
+		drag.index = 6
+		drag.position = root.get_final_transform() * covered
+		drag.relative = root.get_final_transform().basis_xform(covered - exposed)
+		root.push_input(drag, false)
+		screen_touch(covered, false)
+		ck(activations.size() == exposed_count and world.player.auto_enabled == exposed_state, "drag into the tray does not activate AUTO on release" + label)
+		screen_touch(exposed, true)
+		await create_timer(0.4).timeout
+		ck(activations.size() == exposed_count, "holding AUTO does not repeat activation" + label)
+		screen_touch(exposed, false)
+		ck(activations.size() == exposed_count + 1 and world.player.auto_enabled != exposed_state, "held AUTO fires once on release" + label)
+		hud._close_workspace()
+		await frames()
+
 func run() -> void:
 	root.size=Vector2i(2048,919)
 	var world: Node=load("res://Main.tscn").instantiate()
@@ -91,8 +146,12 @@ func run() -> void:
 	await frames()
 	world.player.set_physics_process(false);world.field_population.set_process(false)
 	var original: bool=not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty()
-	if original:await source_route(world.hud)
-	else:await fallback_route(world.hud)
+	if original:
+		await source_route(world.hud)
+		world.hud._close_workspace()
+		await overlapping_auto(world.hud, world)
+	else:
+		await fallback_route(world.hud)
 	world.queue_free();await frames()
 	print("SOURCE_FULL_MENU_SHELL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"original_checked":original}))
 	quit(0 if failures.is_empty() else 1)
