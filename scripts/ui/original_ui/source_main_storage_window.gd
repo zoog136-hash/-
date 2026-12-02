@@ -53,6 +53,7 @@ var _scene: Node2D
 var _tabs: Dictionary={"bag":"all","store":"all"}
 var _scrollers: Dictionary={"bag":Scroller.new(),"store":Scroller.new()}
 var _rows: Dictionary={"bag":[],"store":[]}
+var _batch_active: bool=false
 var _last_out: Dictionary={}
 var last_result: Dictionary={}
 
@@ -116,7 +117,7 @@ func open(parent: Node, screen: Object) -> Dictionary:
 	return _stage()
 
 func refresh() -> Dictionary:
-	if not is_open():return {"ok":true,"handled":false}
+	if not is_open() or _batch_active:return {"ok":true,"handled":false}
 	for scroller: Scroller in _scrollers.values():scroller.keep()
 	return _stage()
 
@@ -158,7 +159,7 @@ static func reference_of(row: Dictionary) -> String:
 	return str(row.get("name",""))+("@@@"+id if not id.is_empty() else "")
 
 static func amount_text(row: Dictionary) -> String:
-	if not row.get("native_stack",false) and not str(row.get("instance_id","")).is_empty():
+	if not (row.get("native_stack",false) or row.get("quest_stack",false)) and not str(row.get("instance_id","")).is_empty():
 		var level: int=int(row.get("level",0))
 		return "+%d" % level if level>0 else ""
 	var count: int=int(row.get("count",0))
@@ -171,7 +172,8 @@ func _side_rows(side: String) -> Array:
 	var store_tab: String=str(_tabs[side])
 	# 창고 has no 소모 tab: its 기타 holds consumables too.
 	var classify: Callable=func(row: Dictionary) -> String:
-		var kind: String=kind_of(_record(row,side),bool(screen.call("_is_equipment",str(row.get("name","")))))
+		var kind: String=str(row.get("tab_hint",""))
+		if kind.is_empty():kind=kind_of(_record(row,side),bool(screen.call("_is_equipment",str(row.get("name","")))))
 		return "etc" if side=="store" and kind=="consume" else kind
 	return filter(all_rows,store_tab,classify)
 
@@ -391,21 +393,31 @@ func move_all(side: String, listing: Array) -> Dictionary:
 	var direction: String="deposit" if side=="bag" else "withdraw"
 	var moved: int=0
 	var stopped: String=""
+	_batch_active=true
 	for row: Dictionary in listing:
 		var item: String=str(row.get("name",""))
 		var id: String=str(row.get("instance_id",""))
+		var held_ids: Array=row.get("ids",[]) if row.get("quest_stack",false) else []
+		var held_index: int=0
+		var limit: int=clampi(int(row.get("cap",99)),1,99)
 		var left: int=int(row.get("count",1))
 		while left>0 and stopped.is_empty():
-			var amount: int=mini(99,left)
-			var before: int=_held(world,side,item,id)
+			if not held_ids.is_empty():
+				while held_index<held_ids.size() and not world.item_instances.has(held_ids[held_index]):held_index+=1
+				if held_index>=held_ids.size():stopped=item;break
+				id=str(held_ids[held_index])
+			var amount: int=mini(limit,left)
+			var balance_id: String=id if held_ids.is_empty() else ""
+			var before: int=_held(world,side,item,balance_id)
 			hud.emit_signal("warehouse_transfer_requested",item,amount,direction,id)
-			var after: int=_held(world,side,item,id)
+			var after: int=_held(world,side,item,balance_id)
 			if after>=before:
 				stopped=item
 				break
 			left-=before-after
 			moved+=1
 		if not stopped.is_empty():break
+	_batch_active=false
 	var result: Dictionary=refresh()
 	result["batch"]={"moved":moved,"stopped_at":stopped}
 	return result

@@ -3,6 +3,7 @@ extends VBoxContainer
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const AutoInventory = preload("res://scripts/ui/renewal_auto_inventory.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 var auto_controls
 const TransferSheet=preload("res://scripts/ui/transfer_detail_sheet.gd")
 var transfer_sheet: RefCounted
@@ -117,6 +118,13 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 		if is_deposit and source_record.has("growth96_item_id") and not bool(source_record.get("storable",false)): continue
 		var owned_ids: Array = physical_ids.get(item_name, [])
 		owned_ids.sort()
+		if is_deposit and item_name.begins_with(HELD_TRADE.PREFIX):
+			var grouped: Array[Dictionary] = HELD_TRADE.rows(world,item_name,owned_ids)
+			if grouped.is_empty():
+				rows.append({"name":item_name,"count":count,"instance_id":"","description":""})
+			else:
+				rows.append_array(grouped)
+			continue
 		if receipt_names.has(item_name):
 			var backed_count: int = 0
 			for id: String in owned_ids:
@@ -133,6 +141,7 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 			continue
 		if is_deposit and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,source_record,physical):continue
 		if not _is_physical(item_name) and not preload("res://scripts/cards/source_awakening_items.gd").has_physical_item(item_name,physical):
+			if is_deposit and world.has_method("_warehouse_record_deposit_blocked") and world._warehouse_record_deposit_blocked(source_record):continue
 			rows.append({"name":item_name,"count":count,"instance_id":"","description":""})
 			continue
 		for id: String in owned_ids:
@@ -199,7 +208,15 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 	if deposit and not id.is_empty() and world._is_instance_equipped(id):
 		hud.show_message("장착을 해제한 뒤 보관하세요")
 		return
-	var count: int=_transfer_limit(item,id,deposit)
+	var count: int
+	if item.begins_with(HELD_TRADE.PREFIX):
+		var held: Dictionary = HELD_TRADE.quote(world,item,id,1,true)
+		if not deposit or not held.ok:
+			hud.show_message(str(held.get("reason",HELD_TRADE.NO_TRADE)))
+			return
+		count = int(held.maximum)
+	else:
+		count = _transfer_limit(item,id,deposit)
 	if count <= 0: return
 	var direction: String="deposit" if deposit else "withdraw"
 	var transfer: Callable=func(amount: int) -> void:
@@ -209,9 +226,10 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 		var instances: Dictionary=world.item_instances if deposit else world.warehouse.instances
 		var record: Dictionary=instances.get(id,{}).get("record",{})
 		if record.is_empty():record=world._find_catalog_item_record(item)
+		if record.is_empty():record=preload("res://scripts/loot/patch523_monster_drops.gd").bless_stack_record(item,Callable(world,"_find_catalog_item_record"))
 		var identity=preload("res://scripts/ui/source523_item_identity.gd")
 		var can_confirm: Callable=func() -> bool: return is_instance_valid(world) and not world.autosave_pending()
-		var original: Dictionary=controller.try_open_storage_transfer(identity.clean_message(item),int(record.get("source_item_class_id",0)),count,transfer,direction,can_confirm)
+		var original: Dictionary=controller.try_open_storage_transfer(identity.clean_message(item),record,count,transfer,direction,can_confirm)
 		if not original.get("handled",false) and not controller.drop_confirm_is_open():
 			hud._report_original_window_unavailable("창고 이동 확인",original)
 		return

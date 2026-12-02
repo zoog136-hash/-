@@ -27,6 +27,7 @@ var _parent: Node
 var _out: Dictionary={}
 var _item_name: String=""
 var _item_class_id: int=0
+var _storage_record: Dictionary={}
 var _maximum: int=1
 var _count: int=1
 var _typed: String=""
@@ -53,17 +54,18 @@ func open(parent: Node, item_name: String, item_class_id: int, maximum: int, on_
 	var operation: String="quantity" if quantity_only else ("delete" if permanent_delete else "drop")
 	return _open(parent,item_name,item_class_id,maximum,on_confirm,operation)
 
-func open_storage(parent: Node, item_name: String, item_class_id: int, maximum: int, on_confirm: Callable, direction: String, can_confirm: Callable=Callable()) -> Dictionary:
+func open_storage(parent: Node, item_name: String, record: Dictionary, maximum: int, on_confirm: Callable, direction: String, can_confirm: Callable=Callable()) -> Dictionary:
 	if direction not in ["deposit","withdraw"]:return {"ok":false,"handled":false,"code":"source_storage_transfer_direction_invalid"}
-	return _open(parent,item_name,item_class_id,maximum,on_confirm,direction,can_confirm)
+	return _open(parent,item_name,0,maximum,on_confirm,direction,can_confirm,record)
 
-func _open(parent: Node, item_name: String, item_class_id: int, maximum: int, on_confirm: Callable, operation: String, can_confirm: Callable=Callable()) -> Dictionary:
+func _open(parent: Node, item_name: String, item_class_id: int, maximum: int, on_confirm: Callable, operation: String, can_confirm: Callable=Callable(), storage_record: Dictionary={}) -> Dictionary:
 	if not is_instance_valid(parent) or (item_name.is_empty() and operation!="quantity") or maximum<1:return {"ok":false,"handled":false,"code":"source_drop_popup_input_invalid"}
 	if _pack==null or (operation!="quantity" and not _pack.manifest.get("scenes",{}).has(BOX)):
 		return {"ok":false,"handled":false,"code":"source_drop_popup_member_missing","member":BOX}
 	_parent=parent
 	_item_name=item_name
 	_item_class_id=item_class_id
+	_storage_record=storage_record
 	_maximum=maximum
 	_count=1
 	_typed=""
@@ -108,10 +110,10 @@ func _open_box() -> Dictionary:
 		"Btn_Yes":{"activate":Callable(self,"_confirm")},
 	}
 	var shown: Dictionary=_show(BOX,spec,"confirm")
-	if not shown.get("ok",false) or _item_class_id <= 0:return shown
+	if not shown.get("ok",false) or (_item_class_id <= 0 and _storage_record.is_empty()):return shown
 	var located: Dictionary=NamedTree.locate(_scene,_out,"Nd_Result/Nd_Slot/Common_Slot/Sp_IconSample")
 	if located.get("ok",false):
-		var info: Dictionary=SourceImages.describe_item_class(_item_class_id,_item_name)
+		var info: Dictionary=SourceImages.describe_item_class(_item_class_id,_item_name) if _storage_record.is_empty() else SourceImages.describe_item(_storage_record,_item_name)
 		shown["picture"]=NativeIcons.show_item(located.player, located.offset, info, _hud.get_ref() if _hud!=null else null)
 	last_result=shown
 	return shown

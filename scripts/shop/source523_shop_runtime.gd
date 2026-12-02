@@ -1,6 +1,7 @@
 extends RefCounted
 ## Durable local transactions for source offers. No UI price or grant payload is trusted.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
@@ -723,10 +724,10 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	var error: String = validate(next)
 	if not error.is_empty(): _busy = false; return fail(error)
 	for key: String in extra:
-		if key not in ["card_draw_fusion","consumable_state","original_skill_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
+		if key not in ["card_draw_fusion","consumable_state","original_skill_state","quest_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
 	var overrides: Dictionary={SAVE_KEY:next,"inventory":inventory,"gold":gold,"item_instances":instances,"next_item_instance_id":next_instance}
 	overrides.merge(extra,false)
-	var result: Error = world._save_game(true, overrides)
+	var result: Error = world.quest_item_provider.commit_held_save(world, overrides) if extra.has("quest_state") else world._save_game(true, overrides)
 	if result != OK:
 		# A response error may follow an atomic disk commit or map-pointer
 		# write. Do not issue another purchase from stale live order balances.
@@ -740,6 +741,7 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	world.next_item_instance_id = next_instance
 	# A physical original ticket's use ledger was saved with the same commit.
 	if extra.has("consumable_state"): world.consumable_service.import_state(extra.consumable_state)
+	if extra.has("quest_state"): world.quest_service.item_grants = extra.quest_state.item_grants
 	_busy = false
 	return {"ok":true}
 
@@ -1083,7 +1085,14 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	var ready: Dictionary = _ready_for_action()
 	if not ready.ok: return ready
 	if quantity < 1 or quantity > 1000: return fail("판매 수량 오류")
-	var owned: Dictionary = _owned_class(name, id)
+	var held: Dictionary = {}
+	if name.begins_with(HELD_TRADE.PREFIX):
+		held = HELD_TRADE.quote(world, name, id, quantity, false)
+		if not held.ok: return fail(held.reason)
+	var owned: Dictionary = _owned_class(name, id) if held.is_empty() else {
+		"record": held.record, "class_id": int(held.record.source_item_class_id),
+		"bless": int(held.record.source_bless_raw),
+	}
 	if owned.is_empty() or int(owned.class_id) <= 0: return fail("원본 매입 대상이 아닙니다")
 	var row: Dictionary = buy_row(int(owned.class_id))
 	if row.is_empty(): return fail("원본 매입 대상이 아닙니다")
@@ -1103,13 +1112,13 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		if int(world.item_instances[id].get("level", 0)) != 0: return fail("원본 매입은 +0 장비만 받습니다")
 		for slot: Variant in world.equipped_items.values():
 			if slot is Dictionary and str(slot.get("instance_id", "")) == id: return fail("장착 중인 장비는 판매할 수 없습니다")
-	elif not id.is_empty():
+	elif held.is_empty() and not id.is_empty():
 		# A receipted original stack (드랍·상점·상자 묶음) is sold from its own
 		# receipt, up to that receipt's remaining count.
 		var entry: Variant = world.item_instances.get(id, {})
 		if not entry is Dictionary or not entry.has(STACK.RECEIPT): return fail("소모품에 장비 ID를 사용할 수 없습니다")
 		if int(STACK.proof(world, id).get("remaining", 0)) < quantity: return fail("판매할 수량이 부족합니다")
-	else:
+	elif held.is_empty():
 		var ids: Array[String] = []
 		for uid: String in world.item_instances:
 			var entry: Variant = world.item_instances[uid]
@@ -1119,7 +1128,7 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 			return fail("선택한 수량이 이전 저장 보유량을 초과합니다")
 	var total: Dictionary = Catalog._checked_product([each, quantity])
 	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
-	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": "원본 매입행 #%d · Cost %d × %d%%" % [int(row.ID), int(item.get("Cost", 0)), int(row.get("Percentage", 0))]}
+	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": "원본 매입행 #%d · Cost %d × %d%%" % [int(row.ID), int(item.get("Cost", 0)), int(row.get("Percentage", 0))]}
 
 ## Sells at the original buy row: the item leaves (a receipted original stack
 ## through its receipts, an equipment instance whole) and the adena arrives in
@@ -1131,12 +1140,20 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 	if not started.ok: return started
 	quote = sale_quote_internal(name, quantity, id)
 	if not quote.ok: _busy = false; return quote
-	var inventory: Dictionary = world.inventory.duplicate(true)
-	var instances: Dictionary = world.item_instances.duplicate(true)
+	var inventory: Dictionary
+	var instances: Dictionary
 	var extra: Dictionary = {}
 	if quote.equipment:
+		inventory = world.inventory.duplicate(true)
+		instances = world.item_instances.duplicate(true)
 		instances.erase(id)
 		inventory[name] = int(inventory.get(name, 0)) - 1
+	elif not quote.held.is_empty():
+		var consumed: Dictionary = HELD_TRADE.stage(world, quote.held, quantity)
+		if not consumed.get("ok", false): _busy = false; return fail(str(consumed.get("reason", HELD_TRADE.NO_TRADE)))
+		inventory = consumed.overrides.inventory
+		instances = consumed.overrides.item_instances
+		extra["quest_state"] = consumed.overrides.quest_state
 	elif not id.is_empty():
 		var debit: Dictionary = native_debit(name, quantity, id)
 		if not debit.get("ok", false): _busy = false; return fail(str(debit.get("reason", "원본 물리 차감 실패")) + " · 판매하지 않았습니다")
@@ -1144,6 +1161,8 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 		instances = debit.overrides.item_instances
 		extra["consumable_state"] = debit.overrides.consumable_state
 	else:
+		inventory = world.inventory.duplicate(true)
+		instances = world.item_instances
 		inventory[name] = int(inventory.get(name, 0)) - quantity
 	if int(inventory.get(name, 0)) <= 0: inventory.erase(name)
 	var result: Dictionary = _commit(export_state(), inventory, int(world.gold) + int(quote.payment), instances, int(world.next_item_instance_id), extra)
