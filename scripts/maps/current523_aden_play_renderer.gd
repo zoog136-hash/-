@@ -593,9 +593,12 @@ func atlas_request_bounds() -> Rect2i:
 	if not _configured or not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(player):
 		return Rect2i()
 	var screen: Rect2 = _view_rect()
-	var view: Rect2 = _built_view if _built_view.encloses(_motion_coverage(screen)) else screen.grow(BUILD_MARGIN)
-	# Decodes queued by _read_ahead() stay wanted while they are on the path.
-	view = view.merge(_read_ahead_path(screen))
+	var view: Rect2 = screen
+	if not _arrival_view.has_area():
+		if not _built_view.has_area(): return Rect2i()
+		view = _built_view if _built_view.encloses(_motion_coverage(screen)) else screen.grow(BUILD_MARGIN)
+		# Decodes queued by _read_ahead() stay wanted while they are on the path.
+		view = view.merge(_read_ahead_path(screen))
 	var first := Vector2i(floori(view.position.x / BLOCK), floori(view.position.y / BLOCK))
 	var last := Vector2i(floori(view.end.x / BLOCK), floori(view.end.y / BLOCK))
 	return Rect2i(first, last - first + Vector2i.ONE)
@@ -1450,11 +1453,35 @@ func _clear_blocks(retire: bool = false) -> void:
 	for cell: Vector2i in _blocks.keys(): _free_block(cell)
 	_block_recent.clear()
 	_visible_blocks.clear()
+	_clear_pending_blocks()
+
+
+func _clear_pending_blocks() -> void:
 	_screen_wait.clear()
 	_pending_blocks.clear()
 	_pending_retry.clear()
 	_pending_tiles.clear()
 	_pending_tile_members.clear()
+
+
+## The source view stays visible while the destination is prepared. Keep its
+## screen targets for a refused move, and let the paused renderer stop holding
+## work and textures for margins it no longer needs.
+func trim_departure_cache() -> void:
+	var screen: Rect2 = _view_rect()
+	for cell: Vector2i in _blocks.keys():
+		if _block_rect(cell).intersects(screen): continue
+		_free_block(cell)
+		_visible_blocks.erase(cell)
+		_frame_commands.erase(cell)
+	_drop_chunk_jobs(true)
+	_drop_block_jobs(true)
+	_clear_pending_blocks()
+	_frame_atlases.clear()
+	if _tile_pack != null and _tile_pack.has_method("release_held"): _tile_pack.release_held()
+	_built_view = Rect2()
+	_refresh_clock = 0.0
+	if is_instance_valid(_tile_ground): _tile_ground.queue_redraw()
 
 
 # The camera follows the actor with smoothing. Prefer where movement is

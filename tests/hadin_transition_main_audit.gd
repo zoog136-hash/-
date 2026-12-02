@@ -93,6 +93,9 @@ func _pay_at_hadin(id: int, forced_save_failure: bool = false, withheld_terrain:
 	var button: Control = _button_for(window._scene,"_teleport_input",[])
 	if not check(_touch_visible(button),"the actual 이동하기 button is presented"): return
 	var stable: Array = _wallet_and_land()
+	var departure: Node = world.field_renderer
+	var offscreen_before: int = _offscreen_departure_blocks(departure)
+	var offscreen_while_staging: int = -1
 	var pre: Dictionary = _pressure()
 	var peak: Dictionary = pre.duplicate()
 	var destination: Dictionary = TRAVEL.destination(window.selected())
@@ -110,6 +113,8 @@ func _pay_at_hadin(id: int, forced_save_failure: bool = false, withheld_terrain:
 		var sample: Dictionary = _pressure()
 		for counter: String in sample:
 			peak[counter] = maxi(int(peak[counter]),int(sample[counter]))
+		if sample.renderers > 1 and is_instance_valid(departure) and not departure.is_queued_for_deletion():
+			offscreen_while_staging = maxi(offscreen_while_staging,_offscreen_departure_blocks(departure))
 		pending_frames+=1
 		await process_frame
 	check(not LOADER.busy(world),"input unfreezes after the transition")
@@ -118,16 +123,32 @@ func _pay_at_hadin(id: int, forced_save_failure: bool = false, withheld_terrain:
 	await frames(4)
 	var after: Array = _wallet_and_land()
 	var end: Dictionary = _pressure()
+	if not "--measure-departure-baseline" in OS.get_cmdline_user_args():
+		if id == 962 or withheld_terrain:
+			check(offscreen_while_staging == -1,"an ineligible destination never allocates a second renderer")
+		else:
+			check(offscreen_while_staging == 0,"the departing renderer keeps only visible blocks while preparing the destination")
 	if id == 962 or forced_save_failure or withheld_terrain:
 		check(after==stable,"a refused trip keeps position, currencies and save")
 		if withheld_terrain: check(_message_on_screen().contains("지형 자료"),"missing original terrain has its own refusal")
+		if forced_save_failure:
+			check(is_instance_valid(departure) and world.field_renderer == departure,"save refusal keeps the original renderer")
+			await _field_works("original field after save refusal")
 	else:
 		check(int(after[1])==int(stable[1])-int(destination.price) and after[0]==stable[0],"the original amount is charged once")
 		await _arrived("Hadin "+str(id),id,int(destination.land_id))
 	var row: Dictionary = {"area_id":id,"forced_save_failure":forced_save_failure,"position":after[2],"gem_delta":after[1]-stable[1],
-		"notice":_message_on_screen(),"before":pre,"peak_pending":peak,"after":end,"pending_frames":pending_frames,"input_restored_usec":input_restored_usec}
+		"notice":_message_on_screen(),"before":pre,"peak_pending":peak,"after":end,"pending_frames":pending_frames,"input_restored_usec":input_restored_usec,
+		"offscreen_departure_before":offscreen_before,"offscreen_departure_while_staging":offscreen_while_staging}
 	trips.append(row)
 	print("HADIN_TRIP ",JSON.stringify(row))
+
+func _offscreen_departure_blocks(renderer: Node) -> int:
+	var screen: Rect2 = renderer._view_rect()
+	var count: int = 0
+	for cell: Vector2i in renderer._blocks:
+		if not renderer._block_rect(cell).intersects(screen): count += 1
+	return count
 
 func _pressure() -> Dictionary:
 	var atlas_refs: int = 0
