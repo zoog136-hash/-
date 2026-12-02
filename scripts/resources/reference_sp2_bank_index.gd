@@ -5,36 +5,73 @@ extends RefCounted
 const INDEX = preload("res://scripts/resources/reference_sp2_manifest_index.gd")
 const BAKE = INDEX.BAKE
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+# The boot worker and a direct reader share the same cache writer filenames.
+static var _prepare_lock := Mutex.new()
 
 static func open(path: String, expected: String, maximum: int, valid_sha: bool) -> Dictionary:
-	var shared: RefCounted = INDEX._shared.get(expected)
-	if shared != null:
-		# The reader already has this verified pin. One size probe also
-		# establishes existence; a changed stamp uses the full reader again.
-		var pin: Variant = INDEX._pins.get(path)
-		if valid_sha and pin is Array and pin[0] == expected and pin[1] > 0 and pin[1] <= maximum:
-			if FileAccess.get_size(path) == pin[1] and FileAccess.get_modified_time(path) == pin[2]:
-				return {"ok":true,"index":shared}
+	if valid_sha and ready(path, expected, maximum):
+		return {"ok":true,"index":INDEX._shared[expected]}
+	if INDEX._shared.has(expected):
 		return INDEX.open(path,expected,maximum,valid_sha)
+	if not valid_sha:
+		return {"ok":false,"error":"Bank JSON SHA256 mismatch: " + path}
+	var prepared := prepare(path, expected, maximum)
+	if not prepared.ok: return prepared
+	if not publish(prepared): return {"ok":false,"error":"Bank JSON changed during preparation: " + path}
+	return {"ok":true,"index":INDEX._shared[expected]}
+
+static func ready(path: String, expected: String, maximum: int) -> bool:
+	var pin: Variant = INDEX._pins.get(path)
+	return INDEX._shared.has(expected) and pin is Array and pin[0] == expected and pin[1] <= maximum and _same_source(path, pin)
+
+static func _same_source(path: String, pin: Array) -> bool:
+	return FileAccess.get_size(path) == pin[1] and FileAccess.get_modified_time(path) == pin[2]
+
+## Only the worker owns this reader until the loading screen joins it. The
+## runtime's pins, readers and actor/texture caches stay on the main thread.
+static func prepare(path: String, expected: String, maximum: int) -> Dictionary:
+	_prepare_lock.lock()
+	var result := _prepare(path, expected, maximum)
+	_prepare_lock.unlock()
+	return result
+
+static func _prepare(path: String, expected: String, maximum: int) -> Dictionary:
+	if expected.length() != 64 or not expected.is_valid_hex_number(false):
+		return {"ok":false,"error":"Bank JSON SHA256 mismatch: " + path}
+	var modified := FileAccess.get_modified_time(path)
 	var file := FileAccess.open(path,FileAccess.READ)
 	if file == null or file.get_length() <= 0 or file.get_length() > maximum:
 		return {"ok":false,"error":"Missing or oversized bank JSON: " + path}
-	file.close()
-	if not valid_sha or not INDEX.pinned(path,expected):
-		return {"ok":false,"error":"Bank JSON SHA256 mismatch: " + path}
+	var pin: Array = [expected, file.get_length(), modified]
 	var key: String = BAKE.key([expected,BAKE.code_key(INDEX.CODE)])
 	var index := INDEX.new()
-	if not index._open_bake(key):
-		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
-		if bytes.is_empty() or BAKE._sha(bytes) != expected:
+	var baked := false
+	if BAKE.present("sp2_manifest_top", key):
+		if FileAccess.get_sha256(path) != expected or not _same_source(path, pin):
+			return {"ok":false,"error":"Bank JSON SHA256 mismatch: " + path}
+		baked = index._open_bake(key)
+	if not baked:
+		# Reuse the verified buffer when the on-disk index needs to be made.
+		var bytes := file.get_buffer(pin[1])
+		if bytes.size() != pin[1] or BAKE._sha(bytes) != expected or not _same_source(path, pin):
 			return {"ok":false,"error":"Bank JSON SHA256 mismatch: " + path}
 		var started: int = FRAME_HITCH.now()
 		# An empty bake key uses the original whole-JSON fallback directly.
-		var built: Dictionary = {"ok":true} if _bake_registries(index,bytes,key) else index._build(bytes,"")
+		baked = _bake_registries(index, bytes, key)
+		var built: Dictionary = {"ok":true} if baked else index._build(bytes, "")
 		FRAME_HITCH.detail("sp2.index_build",started)
 		if not built.ok:return built
-	INDEX._shared[expected] = index
-	return {"ok":true,"index":index}
+	file.close()
+	return {"ok":true,"root":path,"sha":expected,"pin":pin,"index":index,"baked":baked}
+
+## The source can have been replaced while the worker was preparing it. Use
+## the same stamp check as live readers before publishing the verified pin.
+static func publish(prepared: Dictionary) -> bool:
+	if OS.get_thread_caller_id() != OS.get_main_thread_id() or not prepared.ok or not _same_source(prepared.root, prepared.pin):
+		return false
+	INDEX._pins[prepared.root] = prepared.pin
+	if not INDEX._shared.has(prepared.sha): INDEX._shared[prepared.sha] = prepared.index
+	return true
 
 static func _bake_registries(index: RefCounted, bytes: PackedByteArray, key: String) -> bool:
 	var writers: Dictionary = {}
