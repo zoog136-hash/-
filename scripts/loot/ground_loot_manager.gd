@@ -10,6 +10,7 @@ const SOURCE_ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const ITEM_IMAGES = preload("res://scripts/ui/item_visual_resolver.gd")
 const TRANSFER = preload("res://scripts/loot/inventory_ground_transfer.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const LIFETIME: float = 600.0
 const MIN_VISIBLE_MS: int = 850
 const OCCUPANCY_CELL: float = 64.0
@@ -147,7 +148,7 @@ func _commit_spawn(staged: Dictionary) -> Button:
 func _create_view(record: Dictionary) -> Button:
 	var view: TwilightGroundLoot = LOOT.new()
 	var item_name: String = str(record["item_name"])
-	var item_data: Dictionary = floor_item_record(record)
+	var item_data: Dictionary = floor_presentation_item(record)
 	var visual_slot: String = "scroll" if bool(item_data.get("crafting_scroll",false)) else ("material" if bool(item_data.get("crafting_material",false)) else str(item_data.get("slot","")))
 	var started: int = FRAME_HITCH.now()
 	var ground_request: Dictionary = _source_ground_request(item_data,str(record["id"]))
@@ -182,6 +183,22 @@ func floor_item_record(record: Dictionary) -> Dictionary:
 			if not catalog.is_empty() or not SOURCE_ITEMS.current_original_definition(physical).get("original_item",{}).is_empty():
 				return physical
 	return catalog
+
+func floor_presentation_item(record: Dictionary) -> Dictionary:
+	var item: Dictionary = floor_item_record(record)
+	if item.get("source") != "twilight_dungeon_adaptation" or item.get("declared_bless") != 1:
+		return item
+	var declared: Variant = item.get("declared_source_item")
+	if not SOURCE_ITEMS._source_integer(declared) or int(declared) <= 0 or RETIRED_ITEMS.item(int(declared)):
+		return item
+	var id: int = int(declared)
+	var original: Dictionary = IDENTITY.row(id)
+	var title: String = IDENTITY.original_name(id) if not original.is_empty() else ""
+	# An Orim token owns its local inventory key. The explicit original
+	# relationship supplies the floor picture and pickup icon only.
+	if not title.is_empty() and item.get("name") == "TWILIGHT · " + title:
+		return item.merged({"source_item_class_id":id})
+	return item
 
 func _source_ground_request(item: Dictionary, ground_id: String = "") -> Dictionary:
 	var item_name: String = str(item.get("name",""))

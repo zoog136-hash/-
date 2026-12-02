@@ -27,7 +27,7 @@ func restored_physical_picture(origin: Vector2) -> void:
 	for id: String in award.overrides.item_instances:
 		if not world.item_instances.has(id):uid=id;break
 	if uid.is_empty():
-		check(false,"the original equipment has a new physical ID");return
+		check(false,"the original unit has a new physical ID");return
 	world.inventory=award.overrides.inventory
 	world.item_instances=award.overrides.item_instances
 	var item: Dictionary=world.item_instances[uid]
@@ -69,6 +69,36 @@ func restored_physical_picture(origin: Vector2) -> void:
 	world._load_game(true)
 	check(STACKS.proof(world,uid).get("remaining")==1 and not world.ground_loot.records.has(old.id),"exact receipt and floor removal persist after reload")
 
+func orim_token_picture(origin: Vector2) -> void:
+	if not SOURCE_BANK.options({}).get("ok",false): return
+	var key := "TWILIGHT · 오림의 증표"
+	# Exact record producer used by the Orim death callback. The test only
+	# supplies the spawn, without running a full dungeon or overriding a rule.
+	var item: Dictionary = world.DUNGEON_PLAY.local_item(key,226862,1)
+	var before: int = int(world.inventory.get(key,0))
+	var view: TwilightGroundLoot = world.ground_loot.spawn(key,origin,1,"",{"item_record":item})
+	check(is_instance_valid(view),"the Orim floor token spawns")
+	if view == null: return
+	var id: String = view.loot_id
+	check(view.source_ground_status.get("basis") == "ItemClass.SpriteID" and view.source_ground_status.get("sprite_id") == 3526
+		and is_instance_valid(view.source_ground_view) and view.source_ground_view.get_node_or_null("StaticBody") is Sprite2D
+		and is_instance_valid(view.source_name_label) and view.source_name_label.text == "오림의 증표",
+		"the Orim token uses its exact original floor picture and name")
+	var saved_item: Dictionary = world.ground_loot.records[id].item_record
+	check(saved_item == item and not saved_item.has("source_item_class_id"),"presentation does not change its existing local ownership")
+	var wrong: Dictionary = item.merged({"declared_source_item":327824},true)
+	check(not world.ground_loot.floor_presentation_item({"item_name":key,"item_record":wrong}).has("source_item_class_id"),
+		"another token sharing the sprite cannot claim the same source identity")
+	view.pressed.emit()
+	check(world.loot_pickup.pickup_button.icon != null and world.loot_pickup.pickup_button.get_meta("source523_image",{}).get("item_class_id") == 226862,
+		"the actual pickup control uses the declared token's original icon")
+	view.visible_since = Time.get_ticks_msec() - 1000
+	world.loot_pickup.pickup_button.pressed.emit()
+	check(int(world.inventory.get(key,0)) == before+1 and not world.ground_loot.records.has(id),"pickup credits one unit under the existing local key")
+	check(world._save_game(true) == OK,"persist the local quantity")
+	world._load_game(true)
+	check(int(world.inventory.get(key,0)) == before+1 and not world.ground_loot.records.has(id),"the token stays owned after reload")
+
 func run() -> void:
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -92,7 +122,10 @@ func run() -> void:
 	world.player.show_status_text("GUARD")
 	check(world.combat_vfx.emitted==combat_labels,"live player receives no overhead combat text")
 	var installed: bool=SOURCE_IMAGES.selected()
-	if installed:restored_physical_picture(origin)
+	if installed:
+		restored_physical_picture(origin)
+		world.player.movement_locked = false
+		orim_token_picture(world.player.global_position)
 	world.queue_free()
 	await process_frame
 	print("GROUND_ORIGINAL_ITEM_LINKS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"source_images":installed}))
