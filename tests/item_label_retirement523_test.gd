@@ -5,6 +5,8 @@ const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const S = preload("res://scripts/resources/current523_definition_rows.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const DUNGEON = preload("res://scripts/dungeons/dungeon_play_service.gd")
+const QUEST = preload("res://scripts/quests/source_quest523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const EVENT := 122734
@@ -39,6 +41,7 @@ func run() -> void:
 	check(RET.catalog(sample) == same_name and sample.size()==4, "exact labels leave distinct same-name IDs and original arrays")
 	drop_rolls()
 	bag_rolls()
+	ordinary_rewards()
 	if "--runtime" in OS.get_cmdline_user_args():
 		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/"),"disposable profile required") \
 				and check(S.identity().get("source_sha256")==S.SOURCE_SHA,"pinned original archive"):
@@ -74,6 +77,33 @@ func bag_rolls() -> void:
 	var result: Dictionary = CASH.roll_bag({"entries":[keep,removed]},1,random)
 	check(not result.ok and random.state==prior,"mixed random cash bag refuses before a roll")
 	check(CASH.roll_bag({"entries":[keep]},1,random).get("rewards")==[keep], "unchanged approved reward count")
+
+class DungeonInventory extends Node:
+	var inventory: Dictionary = {"명예 코인":4}
+	var item_instances: Dictionary = {}
+
+func ordinary_rewards() -> void:
+	var fixture := DungeonInventory.new()
+	var service := DUNGEON.new()
+	service.world=fixture
+	var plan: Dictionary = service.reward_plan([
+		{"row":{"RewardClassID":231162,"ItemBlessCodeID":1,"Amount":1},"type":"Item","item":{"name":"드래곤의 성수 (이벤트)"}},
+		{"row":{"RewardClassID":3631,"ItemBlessCodeID":1,"Amount":3},"type":"Item","item":{"name":"명예 코인"}},
+	])
+	check(plan.get("ok",false) and plan.inventory=={"명예 코인":7} and plan.item_instances.is_empty()
+		and plan.withheld.size()==1 and fixture.inventory=={"명예 코인":4}, "legacy Orim payout withholds only its tagged award")
+	service.world=null
+	fixture.free()
+	var quest_rewards := [
+		{"ID":1,"RewardClassID":EVENT,"Amount":1,"type_name":"Item"},
+		{"ID":2,"RewardClassID":0,"Amount":7,"type_name":"Exp"},
+	]
+	for reward: Dictionary in quest_rewards:
+		reward.merge({"CharacterClassID":0,"ClanOnly":false,"RewardEnhancementTypeID":1})
+	var quest_plan: Dictionary = QUEST.new().reward_plan({"enhancements":[],"source_rewards":quest_rewards},{})
+	check(quest_plan.get("ok",false) and quest_plan.exp==7 and quest_plan.items.is_empty()
+		and quest_plan.source_retired_rewards==[{"reward_id":1,"item_class_id":EVENT,"reason":"user_display_label_item_retirement"}],
+		"quest keeps ordinary XP while excluding a tagged item")
 
 func exercise_main() -> void:
 	root.size=Vector2i(2048,919)

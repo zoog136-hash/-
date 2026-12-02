@@ -213,7 +213,7 @@ func _scan_startup_rewards(world: Node, exact_source: bool) -> void:
 		var complete: Dictionary = world.quest_service.full(quest,false) if world.quest_service.has_method("full") else quest
 		for reward: Dictionary in complete.get("source_rewards",[]):
 			var id: int = int(reward.get("RewardClassID",0))
-			if _definition_ids.has(id) or not QUEST_SOURCE.startup_reward_item(reward): continue
+			if _definition_ids.has(id) or RETIRED_ITEMS.DISPLAY_IDS.item(id) or not QUEST_SOURCE.startup_reward_item(reward): continue
 			var raw: Variant = reward.get("source_item")
 			if declined_rows.has(id) and declined_rows[id] == raw: continue
 			var definition: Dictionary = D.definition_id(str(id))
