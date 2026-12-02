@@ -186,6 +186,12 @@ static func key(parts: Array) -> String:
 static func read(name: String, expected_key: String) -> Variant:
 	var entry := _checked_entry(name, expected_key)
 	if entry.is_empty(): return null
+	if _compact(entry):
+		var decoded := _open_storage(name, entry)
+		if decoded == null: return null
+		var length := decoded.get_length()
+		var payload := decoded.get_buffer(length)
+		return bytes_to_var(payload) if payload.size() == length else null
 	var meta: Dictionary = entry.meta
 	var file := FileAccess.open(entry.path, FileAccess.READ)
 	if file == null or file.get_length() != int(meta.get("bytes", -1)):
@@ -343,23 +349,49 @@ static func _remove_generations(name: String, keep: String) -> void:
 		var base: String = file_name.trim_suffix(".part")
 		if base != keep and _is_generation(name, base): DirAccess.remove_absolute(ROOT + "/" + file_name)
 
-## The file of a file-format bake when its key matches and its bytes verify; "" otherwise.
 ## True when a bake with this key and its declared size is present (no hash:
 ## a cheap "already compiled" test; readers still verify the bytes).
 static func present(name: String, expected_key: String) -> bool:
 	var entry := _checked_entry(name, expected_key, false)
-	return not entry.is_empty() and _size(entry.path) == int(entry.meta.get("bytes", -2))
+	if entry.is_empty(): return false
+	var size: int = STARTUP_BAKES.storage_size(entry.meta) if _compact(entry) else int(entry.meta.get("bytes", -2))
+	return size > 0 and _size(entry.path) == size
 
+## Path API for uncompressed files. Gameplay readers use open_verified_file().
 static func verified_file(name: String, expected_key: String) -> String:
 	var entry := _checked_entry(name, expected_key)
-	if entry.is_empty(): return ""
+	return str(entry.path) if not entry.is_empty() and not _compact(entry) and _verify_storage(name, entry) else ""
+
+static func open_verified_file(name: String, expected_key: String) -> FileAccess:
+	var entry := _checked_entry(name, expected_key)
+	return _open_storage(name, entry) if not entry.is_empty() else null
+
+static func _compact(entry: Dictionary) -> bool:
+	return bool(entry.get("seed", false)) and entry.meta.get("encoding") == STARTUP_BAKES.COMPACT
+
+static func _verify_storage(name: String, entry: Dictionary) -> bool:
+	var meta: Dictionary = entry.meta
+	var compact := _compact(entry)
 	var path: String = entry.path
 	var size: int = _size(path)
-	if size != int(entry.meta.get("bytes", -1)) or FileAccess.get_sha256(path) != str(entry.meta.get("sha256", "")):
+	var expected_size: int = STARTUP_BAKES.storage_size(meta) if compact else int(meta.get("bytes", -2))
+	var expected_digest: String = STARTUP_BAKES.storage_digest(meta) if compact else str(meta.get("sha256", ""))
+	if size != expected_size or FileAccess.get_sha256(path) != expected_digest:
 		LOG.cache(name, "missing" if size < 0 else "verify_fail")
-		return ""
-	LOG.cache(name, "hit", {"bytes": size, "seed": entry.get("seed", false), "reused": entry.get("reused", false)})
-	return path
+		return false
+	var fields := {"bytes": int(meta.bytes), "seed": entry.get("seed", false), "reused": entry.get("reused", false)}
+	if compact: fields["stored_bytes"] = size
+	LOG.cache(name, "hit", fields)
+	return true
+
+static func _open_storage(name: String, entry: Dictionary) -> FileAccess:
+	if not _verify_storage(name, entry): return null
+	if not _compact(entry): return FileAccess.open(entry.path, FileAccess.READ)
+	var decoded := FileAccess.open_compressed(entry.path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if decoded == null or decoded.get_length() != int(entry.meta.bytes):
+		LOG.cache(name, "verify_fail")
+		return null
+	return decoded
 
 static func _size(path: String) -> int:
 	if path.is_empty(): return -1
@@ -438,10 +470,9 @@ static func open_records(name: String, value_key: String) -> RecordFile:
 	if _fault(name, "reopen"):
 		LOG.io(name, "index", "open_fail")
 		return null
-	var path: String = verified_file(name, value_key)
-	if path.is_empty(): return null
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null or file.get_length() < 8:
+	var file := open_verified_file(name, value_key)
+	if file == null: return null
+	if file.get_length() < 8:
 		LOG.io(name, "index", "corrupt")
 		return null
 	file.seek(file.get_length() - 8)

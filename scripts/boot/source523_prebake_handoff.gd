@@ -31,7 +31,7 @@ static func take(id: String, root: String, sha: String) -> RefCounted:
 	if reader.get("_records") != null:
 		var name: String = str(reader.call("bake_name_for", sha))
 		var key: String = str(reader.call("bake_key_for", sha))
-		if BAKE.verified_file(name, key).is_empty(): return null
+		if BAKE.open_verified_file(name, key) == null: return null
 	return reader
 
 ## Called after a cancelled boot/retry so no old reader survives that attempt.

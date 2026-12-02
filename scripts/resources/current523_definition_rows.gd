@@ -840,9 +840,7 @@ static func _write_disk(table: String, bake_key: String, store: Dictionary) -> b
 	return true
 
 static func _open_disk(table: String, bake_key: String) -> Dictionary:
-	var path: String = BAKE.verified_file("disk_"+table, bake_key)
-	if path.is_empty(): return {}
-	var file := FileAccess.open(path, FileAccess.READ)
+	var file := BAKE.open_verified_file("disk_"+table, bake_key)
 	if file == null or file.get_length() < 8: return {}
 	file.seek(file.get_length() - 8)
 	var index_position: int = file.get_64()

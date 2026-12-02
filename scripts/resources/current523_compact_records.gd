@@ -20,10 +20,9 @@ var _mask: int = 0
 
 ## Same checks and failures as current523_bake_cache.open_records().
 static func open(name: String, value_key: String) -> RefCounted:
-	var path: String = BAKE.verified_file(name, value_key)
-	if path.is_empty(): return null
-	var handle := FileAccess.open(path, FileAccess.READ)
-	if handle == null or handle.get_length() < 8:
+	var handle := BAKE.open_verified_file(name, value_key)
+	if handle == null: return null
+	if handle.get_length() < 8:
 		BAKE.LOG.io(name, "index", "corrupt")
 		return null
 	handle.seek(handle.get_length() - 8)
