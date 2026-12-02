@@ -39,7 +39,7 @@ func synthetic() -> void:
 	check(not window.sells(), "another merchant does not buy")
 	check(window._bag_tapped(0).get("shown_only", false), "elsewhere the 소지품 grid is shown only")
 	var text: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
-	check(text.contains("call(\"sale_quote\",name,1,id)") and text.contains("call(\"sell_to_merchant\",name,amount,id)") and text.contains("call(\"sale_quote\",name,1,id,") and text.contains("world.call(\"_sell_shop_item\",name,amount,id)") and text.contains("calculator.open(parent,limit,Callable(self,\"sell\").bind(name,id))"), "sale: quote, original keypad, the existing sale transaction")
+	check(text.contains("call(\"sale_quote\",name,1,id)") and text.contains("call(\"sell_to_merchant\",name,amount,id)") and text.contains("call(\"sale_quote\",name,1,id,") and text.contains("world.call(\"_sell_shop_item\",name,amount,id)") and text.contains("calculator.open(parent,limit,Callable(self,\"sell\").bind(name,id,original_sale))"), "sale: original keypad keeps the physical ID and the selected quote owner")
 	check(text.contains("if sells():_route_slots(scene)"), "the 소지품 slots answer the router only at a 잡화상인")
 	check(not text.contains("hud.confirm_action("), "a native store never swaps in the TWILIGHT quantity confirmation")
 	check(not text.contains("Image.create") and not text.contains("draw_rect"), "no picture is drawn")
@@ -137,9 +137,11 @@ func real_main() -> void:
 	var index: int = -1
 	var rows: Array = window.bag_rows()
 	for at: int in rows.size():
-		if str(rows[at].name) == name: index = at
+		if str(rows[at].name) == name and int(rows[at].count) >= 2:
+			index = at
+			break
 	if not check(index >= 0, "the bag grid lists the item"): world.queue_free(); return
-	var quote: Dictionary = world.source_shop.sale_quote(name, 2, "")
+	var quote: Dictionary = world.source_shop.sale_quote(name, 2, str(rows[index].instance_id))
 	evidence["quote"] = {"ok": quote.get("ok", false), "payment": quote.get("payment", 0), "basis": quote.get("price_basis", ""), "reason": quote.get("reason", "")}
 	if quote.get("ok", false):
 		var row: Dictionary = world.source_shop.buy_row(int(quote.item_class_id))

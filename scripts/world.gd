@@ -7906,10 +7906,12 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if not source_restriction.is_empty() or _item_locked(item_name,instance_id):hud.show_message(source_restriction if not source_restriction.is_empty() else "잠긴 아이템은 이동할 수 없습니다");return
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").transfer_warehouse(self,item_name,quantity,direction,instance_id)
 	if native_stack.get("handled",false):
-		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 창고 개체 확인 필요"))))
 		if native_stack.get("ok",false):
 			_update_hud()
 			hud.refresh_service()
+			hud.show_message("창고 %s 완료 · %s ×%d" % ["맡기기" if direction=="deposit" else "찾기",item_name,quantity])
+		else:
+			hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 창고 개체 확인 필요"))))
 		return
 	if record.is_empty():
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")

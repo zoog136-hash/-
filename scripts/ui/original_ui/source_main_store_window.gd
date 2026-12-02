@@ -126,7 +126,7 @@ func node_keys() -> Dictionary:
 ## --- Model ------------------------------------------------------------------
 
 ## Every bag stack and physical item (the bag's own identities).
-static func rows_of(inventory: Dictionary, instances: Dictionary) -> Array:
+static func rows_of(inventory: Dictionary, instances: Dictionary, world: Node=null) -> Array:
 	var by_name: Dictionary={}
 	for raw_id: Variant in instances.keys():
 		var entry: Variant=instances[raw_id]
@@ -144,12 +144,20 @@ static func rows_of(inventory: Dictionary, instances: Dictionary) -> Array:
 		if by_name.has(name):
 			var ids: Array=by_name[name]
 			ids.sort()
+			var receipted: bool=false
+			var backed: int=0
 			for id: String in ids:
 				# A receipted original stack (드랍·상점·상자·테스트 지급 묶음) is one
 				# slot holding its remaining count, as in the bag and the warehouse.
 				if (instances[id] as Dictionary).has(STACK.RECEIPT):
-					rows.append({"name":name,"count":int(STACK.proof_entry(instances[id],id).get("remaining",0)),"instance_id":id,"native_stack":true})
+					receipted=true
+					var remaining: int=int(STACK.proof_entry(instances[id],id).get("remaining",0))
+					backed+=remaining
+					rows.append({"name":name,"count":remaining,"instance_id":id,"native_stack":true})
 				else:rows.append({"name":name,"count":1,"instance_id":id,"level":int(instances[id].get("level",0))})
+			if world!=null and receipted and count>backed:
+				var legacy: int=STACK.warehouse_legacy_quantity(world,name,count,instances,ids,false)
+				if legacy>0:rows.append({"name":name,"count":legacy,"instance_id":"","legacy_stack":true})
 		else:rows.append({"name":name,"count":count,"instance_id":""})
 	return rows
 
@@ -213,10 +221,10 @@ func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
-	var world: Object=hud.get_parent()
+	var world: Node=hud.get_parent()
 	_goods=_merchant_goods(world)
 	var instances: Dictionary=world.get("item_instances")
-	var all_rows: Array=rows_of(world.get("inventory"),instances)
+	var all_rows: Array=rows_of(world.get("inventory"),instances,world)
 	var classify: Callable=func(row: Dictionary) -> String:
 		var record: Dictionary=_record(world,row)
 		return Storage.kind_of(record,not str(world.call("_enhancement_kind_for_record",record)).is_empty())
@@ -374,17 +382,17 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var id: String=str(row.get("instance_id",""))
 	# The original buy row first (source523 BuyList), else the existing sale.
 	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
-	# A receipted original stack has only its original buy row.
-	if not quote.get("ok",false) and not row.get("native_stack",false):
+	var original_sale: bool=quote.get("ok",false)
+	# Both rows of a mixed original stack use the original buy row.
+	if not original_sale and not (row.get("native_stack",false) or row.get("legacy_stack",false)):
 		var existing: Dictionary=world.get("inventory_automation").call("sale_quote",name,1,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
 		if existing.get("ok",false):quote=existing
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
-	# Equipment one by one; a receipted stack up to its own remaining count.
-	var limit: int=clampi(int(world.get("inventory").get(name,0)),1,SELL_MAX)
-	if not id.is_empty():limit=clampi(int(row.get("count",1)),1,SELL_MAX) if row.get("native_stack",false) else 1
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id))
+	# The keypad edits the selected row's quantity, including the older remainder.
+	var limit: int=clampi(int(row.get("count",1)),1,SELL_MAX)
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id,original_sale))
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
 	return opened
@@ -393,14 +401,13 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 const SELL_MAX: int=99
 
 ## Sells `amount` of `name` (equipment: its physical `id`) for adena.
-func sell(amount: int, name: String, id: String) -> Dictionary:
+func sell(amount: int, name: String, id: String, original_sale: bool) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	var gold_before: int=int(world.get("gold"))
 	var count_before: int=int(world.get("inventory").get(name,0))
-	var original: Dictionary=world.get("source_shop").call("sale_quote",name,amount,id)
-	if original.get("ok",false):
+	if original_sale:
 		var sold: Dictionary=world.get("source_shop").call("sell_to_merchant",name,amount,id)
 		hud.show_message(str(sold.get("reason","판매할 수 없습니다")))
 		if sold.get("ok",false):
