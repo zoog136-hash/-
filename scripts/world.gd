@@ -8758,7 +8758,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"unconfirmed523":unconfirmed523.snapshot(),
 		# The staged dungeon candidate already captured actors' HP/MP; it is
 		# still detached by staged_overrides below. Do not rebuild the live copy.
-		"source_dungeon_play":{} if collection_override.has("source_dungeon_play") else dungeon_play.snapshot(),
+		"source_dungeon_play":{} if collection_override.has("source_dungeon_play") else SAVE_SNAPSHOT.capture(owned_save_fields,"source_dungeon_play",dungeon_play.snapshot()),
 		"source_dungeon523": source_dungeon_runs.state.duplicate(true),
 		"map_id": active_map_id,
 		"map_layout_revision": int(field_map.data.get("layout_revision", 0)) if field_map != null else 0,
@@ -8809,7 +8809,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		ITEM_INVOKE523.SAVE_KEY: item_invoke523.export_state(),
 		DUNGEON_EXTRAS523.SAVE_KEY: dungeon_extras523.export_state(),
 		SKILL_CARD523.SAVE_KEY: skill_cards523.export_state(),
-		"ground_drops": _ground_drops_snapshot(),
+		"ground_drops": SAVE_SNAPSHOT.capture(owned_save_fields,"ground_drops",_ground_drops_snapshot()),
 		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
 		"inventory_automation": inventory_automation.state.duplicate(true),
 		"crafting_log": crafting_log,
@@ -8904,6 +8904,12 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		data.ui_preferences = ui_preferences.duplicate(true)
 		data.ui_preferences["totem_combat_settings"] = staged_overrides.totem_combat_settings
 		staged_overrides.erase("totem_combat_settings")
+	# The staged payload has just been deep-copied. The worker only needs to
+	# detach borrowed roots; a later replacement must still match by identity.
+	for key: String in staged_overrides:
+		var value: Variant = staged_overrides[key]
+		if value is Dictionary or value is Array:
+			owned_save_fields[key] = value
 	data.merge(staged_overrides, true)
 	var observed_content: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
 	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
@@ -8914,7 +8920,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	FRAME_HITCH.detail("save.snapshot", save_stage_usec)
 	save_stage_usec = FRAME_HITCH.now()
 	var save_started_usec: int = Time.get_ticks_usec()
-	data = SAVE_TRIM.for_file(data)
+	data = SAVE_TRIM.for_file(data, owned_save_fields)
 	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its

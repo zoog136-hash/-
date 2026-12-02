@@ -117,20 +117,27 @@ static func _fingerprint(path: String) -> Dictionary:
 static func _save_protection(world: Node) -> Dictionary:
 	if world == null or not is_instance_valid(world) or not world.has_method("_save_game") or not world.has_method("save_path"):
 		return _failure("기존 이동 저장 소유자 연결 확인 필요", ERR_UNAVAILABLE)
-	var quest_owner: Variant = _property(world, "quest_service")
+	# The World has hundreds of declared properties. Enumerate it once for
+	# this check; owner flags are still read live on each quote and commit.
+	var declared: Dictionary = {}
+	for entry: Dictionary in world.get_property_list():
+		declared[str(entry.get("name", ""))] = true
+	var value := func(key: String) -> Variant:
+		return world.get(key) if declared.has(key) else null
+	var quest_owner: Variant = value.call("quest_service")
 	if not quest_owner is Object or not is_instance_valid(quest_owner) or not _property(quest_owner, "save_blocked") is bool:
 		return _failure("기존 퀘스트 저장 보호 연결 확인 필요", ERR_UNAVAILABLE)
 	var blocked: bool = false
 	for key: String in ["source_save_blocked", "source_item_save_blocked"]:
-		if _property(world, key) == true: blocked = true
+		if value.call(key) == true: blocked = true
 	for key: String in ["patch523_owner_state_problem", "migration_pointer_error"]:
-		var problem: Variant = _property(world, key)
+		var problem: Variant = value.call(key)
 		if problem is String and not problem.is_empty(): blocked = true
 	for owner_name: String in _SAVE_GUARDS:
-		var owner: Variant = _property(world, owner_name)
+		var owner: Variant = value.call(owner_name)
 		if owner is Object and is_instance_valid(owner) and _property(owner, str(_SAVE_GUARDS[owner_name])) == true:
 			blocked = true
-	var coupons: Variant = _property(world, "tj_coupons")
+	var coupons: Variant = value.call("tj_coupons")
 	if coupons is Object and is_instance_valid(coupons):
 		var core: Variant = _property(coupons, "core")
 		if core is Object and is_instance_valid(core) and _property(core, "blocked") == true: blocked = true

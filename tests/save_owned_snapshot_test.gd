@@ -1,5 +1,6 @@
 extends SceneTree
 const SNAP = preload("res://scripts/save/owned_snapshot.gd")
+const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 var failures: Array[String] = []
 var checks: int = 0
 func check(ok: bool, label: String) -> void:
@@ -23,5 +24,17 @@ func _initialize() -> void:
 	check(second.exported.nested[0].count==3,"trimmed or transaction replacement conservatively copied")
 	var none: Dictionary = SNAP.freeze(data,{})
 	check(var_to_bytes(none)==var_to_bytes(data.duplicate(true)),"caller with no owned roots retains old contract")
+	var floor: Array = [{"physical_item":{"data":{"source_m_drop_proof":{"discard":true},"record":{"nested":[1]}}}}]
+	var detached: Dictionary = {}
+	var captured: Variant = SNAP.capture(detached,"ground_drops",floor.duplicate(true))
+	var payload: Dictionary = TRIM.for_file({"ground_drops":captured},detached)
+	var handoff: Dictionary = SNAP.freeze(payload,detached)
+	check(not is_same(payload.ground_drops,captured) and is_same(handoff.ground_drops,payload.ground_drops),"trimmed detached array transfers to the worker")
+	floor[0].physical_item.data.record.nested[0]=8
+	var frozen_entry: Dictionary = handoff.ground_drops[0].physical_item.data
+	check(frozen_entry.record.nested==[1] and not frozen_entry.has("source_m_drop_proof"),"the trimmed worker snapshot stays independent of live floor records")
+	var unrelated: Dictionary = {"ground_drops":captured}
+	var borrowed: Dictionary = TRIM.for_file({"ground_drops":floor},unrelated)
+	check(not is_same(SNAP.freeze(borrowed,unrelated).ground_drops,borrowed.ground_drops),"trimming a replacement live root does not establish ownership")
 	print("SAVE_OWNED_SNAPSHOT_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
