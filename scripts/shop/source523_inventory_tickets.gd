@@ -1,6 +1,7 @@
 extends RefCounted
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## Owned-ticket redemption; no market purchase, new card pool, or free issuance.
 ## Every original LinMarketProduct draw ticket whose products are whole
 ## GotChaClassID pools is redeemable (current523_ticket_input.gd); others are
@@ -155,7 +156,7 @@ func install() -> Dictionary:
 	var bindings:Dictionary={}
 	if loaded_sha.is_empty() or not problem.is_empty():return bindings
 	for id:int in IDS:
-		if not document.tickets.has(str(id)):continue
+		if RETIRED_ITEMS.item(id) or not document.tickets.has(str(id)):continue
 		var spec:Dictionary=document.tickets[str(id)];var item:Dictionary=runtime.catalog.record("ItemClass",id)
 		var name:String=str(spec.name)
 		var record:Dictionary=runtime.world._find_catalog_item_record(name)
@@ -168,6 +169,7 @@ func install() -> Dictionary:
 	return bindings
 
 func _identity(name:String,spec:Dictionary,record:Dictionary) -> bool:
+	if RETIRED_ITEMS.record(record) or RETIRED_ITEMS.retired_reference(name):return false
 	var id:int=int(record.get("source_item_class_id",0))
 	var original:Dictionary=runtime.catalog.record("ItemClass",id)
 	if spec.is_empty() or original.is_empty() or record.get("source_bless_raw",1)!=1 or int(record.get("source_enchant",0))!=0:return false

@@ -2,6 +2,7 @@ extends RefCounted
 ## UNVERIFIED: in-memory input port of tools/equipment/build_patch523_rules.py.
 ## Existing public policies only; no item registration, alias, grant, or save.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const POLICY_PATH = "res://data/crafting/patch523_crafting_policy.json"
@@ -423,6 +424,15 @@ func _bind_catalog(catalog: PackedInt32Array, wallet_records: PackedInt32Array) 
 		var record: Dictionary = {"name":binding.item,"source":"twilight_host_binding","sourceId":key,"slot":"consumable","host_kind":binding.kind,"host_amount":binding.amount,"binding_origin":binding.origin}
 		_by_id[key] = [_records.add(record,false)]; _by_name[binding.item] = 1; _host_materials[key] = record
 	_bind_approx_owners(wallet_records,wallet_names)
+	# Keep original recipe rows and their order. The delivery bound to each
+	# original ID uses the one registered permanent owner's record.
+	for source_id: int in PERIOD.MAP:
+		var old_key: String = str(source_id)
+		var target_key: String = str(PERIOD.canonical(source_id))
+		if not _items.has(old_key) or _by_id.get(target_key,[]).size()!=1 or RETIRED_ITEMS.item(source_id) or RETIRED_ITEMS.item(int(target_key)): continue
+		_by_id[old_key]=_by_id[target_key]
+		if _variants.has(target_key):_variants[old_key]=_variants[target_key]
+		if _owner_bindings.has(target_key):_owner_bindings[old_key]=_owner_bindings[target_key]
 	return true
 
 ## TWILIGHT 근사 2026-11-16 (patch523_craft_approx): original items whose

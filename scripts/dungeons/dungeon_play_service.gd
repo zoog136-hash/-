@@ -513,6 +513,7 @@ func recharge(item_id: int, now: int = -1, consume: bool = true) -> Dictionary:
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var item: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if item.is_empty() or bool(item.item.row.TestItem) or world.level<int(item.item.row.LevelLimitMin) or (int(item.item.row.LevelLimitMax)>0 and world.level>int(item.item.row.LevelLimitMax)):return {"ok":false,"reason":"충전석 종류·레벨 조건 불충족"}
+	if RETIRED_ITEMS.item(item_id) or RETIRED_ITEMS.display_name(str(item.item.name)):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
 	if not state.settings.preserve_items and expired(item.item,now):return {"ok":false,"reason":"원본 날짜 기준 만료 아이템"}
 	var id:=int(item.group_id);var p:=pool(id,now);var cap:=int(rules.time_by_id[id].row.MaxRechargeTime)*int(state.settings.group_time_scale)
 	if cap==0:cap=int(state.settings.zero_cap)
@@ -896,6 +897,9 @@ func claim() -> Dictionary:
 	if result.get("ok",false) and run.has("orim"):
 		result.reason="획득 "+(", ".join(granted) if not granted.is_empty() else "없음")+(" · 미지급 "+", ".join(withheld) if not withheld.is_empty() else "")
 		result.granted=granted;result.withheld=withheld
+	elif result.get("ok",false) and not withheld.is_empty():
+		result.reason="미지급 "+", ".join(withheld)
+		result.withheld=withheld
 	return result
 
 ## Original reward rows (Reward.RewardClassID/Amount/ItemBlessCodeID) as the
@@ -908,7 +912,7 @@ func reward_plan_original(rows: Array) -> Dictionary:
 		var row: Dictionary=reward.row;var id:=int(row.RewardClassID);var amount:=int(row.Amount);var bless:=int(row.get("ItemBlessCodeID",1))
 		var name: String=str(reward.get("item",{}).get("name",str(id)))
 		if str(reward.get("type",""))!="Item" or amount<1:withheld.append("%s (%s 보상)" % [name,str(reward.get("type",""))]);continue
-		if RETIRED_ITEMS.item(id):withheld.append("%s (%s)" % [name,RETIRED_ITEMS.REASON]);continue
+		if RETIRED_ITEMS.item(id) or RETIRED_ITEMS.display_name(name):withheld.append("%s (%s)" % [name,RETIRED_ITEMS.REASON]);continue
 		var staged:=stage_original_item(world,overrides,id,amount,bless,{"kind":"orim523_reward","reward_id":int(row.ID)})
 		if staged.get("ok",false):overrides=staged.overrides;granted.append("%s %d" % [name,amount]);continue
 		# No 523 owner for this item yet: the existing TWILIGHT dungeon item for
@@ -926,6 +930,7 @@ func reward_plan_original(rows: Array) -> Dictionary:
 	return {"ok":true,"inventory":overrides.inventory,"item_instances":overrides.item_instances,"gold":overrides.gold,"granted":granted,"withheld":withheld}
 
 static func stage_original_item(owner: Object, overrides: Dictionary, item_class_id: int, amount: int, bless: int, origin: Dictionary) -> Dictionary:
+	if RETIRED_ITEMS.item(item_class_id):return {"ok":false,"error":RETIRED_ITEMS.REASON}
 	var D: Script=preload("res://scripts/loot/patch523_monster_drops.gd")
 	var summary: Dictionary=D.definition_id(str(item_class_id))
 	if bless==1 and not summary.is_empty():
@@ -985,10 +990,13 @@ func modifier(stat: String) -> float:
 
 func reward_plan(rows: Array) -> Dictionary:
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
+	var withheld: Array[String]=[]
 	for reward: Dictionary in rows:
 		var row: Dictionary=reward.row;var id:=int(row.RewardClassID);var bless:=int(row.ItemBlessCodeID)
 		if reward.type!="Item" or ECONOMY.count(row.Amount)<1:return {"ok":false,"reason":"지원하지 않는 보상"}
-		if RETIRED_ITEMS.item(id):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
+		if RETIRED_ITEMS.previously_excluded(id):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
+		if RETIRED_ITEMS.DISPLAY_IDS.item(id) or RETIRED_ITEMS.display_name(str(reward.item.name)):
+			withheld.append("%s (%s)" % [str(reward.item.name),RETIRED_ITEMS.REASON]);continue
 		if not state.settings.preserve_items and expired(reward.item,int(Time.get_unix_time_from_system())):continue
 		var name: String=ECONOMY.ITEM_NAMES[id] if id in [3631,3252,3242,246058] else "TWILIGHT · "+str(reward.item.name)+(" (축복)" if bless==2 else "")
 		if ECONOMY.count(inventory.get(name,0))<0:return {"ok":false,"reason":"기존 수량 오류"}
@@ -999,7 +1007,7 @@ func reward_plan(rows: Array) -> Dictionary:
 				if id==226862:break # stackable own token, not a physical consumable.
 				var physical: String="dungeon:"+Crypto.new().generate_random_bytes(16).hex_encode()
 				instances[physical]={"name":name,"level":0,"element":"","element_level":0,"record":record}
-	return {"ok":true,"inventory":inventory,"item_instances":instances}
+	return {"ok":true,"inventory":inventory,"item_instances":instances,"withheld":withheld}
 
 func original_item(item_id: int) -> Dictionary:
 	for stage: Dictionary in rules.data.get("orim",[]):
@@ -1015,7 +1023,7 @@ func install_items() -> void:
 	for stage: Dictionary in rules.data.get("orim",[]):
 		for reward: Dictionary in stage.normal_rewards+stage.lucky_rewards:
 			var id:=int(reward.row.RewardClassID);var bless:=int(reward.row.ItemBlessCodeID)
-			if RETIRED_ITEMS.item(id):continue
+			if RETIRED_ITEMS.item(id) or RETIRED_ITEMS.display_name(str(reward.item.name)):continue
 			if id in [3631,3252,3242,246058]:continue
 			var name: String="TWILIGHT · "+str(reward.item.name)+(" (축복)" if bless==2 else "")
 			if seen.has(name):continue
@@ -1033,10 +1041,11 @@ func buy_recharger(item_id: int) -> Dictionary:
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"구입할 충전석 정의 없음"}
+	var name: String="TWILIGHT · "+str(charger.item.name)
+	if RETIRED_ITEMS.item(item_id) or RETIRED_ITEMS.display_name(str(charger.item.name)):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
 	if not state.settings.preserve_items and expired(charger.item,int(Time.get_unix_time_from_system())):return {"ok":false,"reason":"원본 날짜 기준 만료된 충전석 · 자체 상점 구입 거부"}
 	var amount:=int(state.settings.recharger_price)
 	if world.gold<amount:return {"ok":false,"reason":"자체 상점 아데나 부족"}
-	var name: String="TWILIGHT · "+str(charger.item.name)
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory.get(name,0))+1
 	instances["dungeon:"+Crypto.new().generate_random_bytes(16).hex_encode()]={"name":name,"level":0,"element":"","element_level":0,"record":local_item(name,item_id,1)}
@@ -1091,6 +1100,7 @@ func has_experience_award() -> bool:
 func try_enhancement(scroll_name: String, target_reference: String) -> bool:
 	var scroll_id:=own_physical(scroll_name,232352)
 	if scroll_id.is_empty():return false
+	if RETIRED_ITEMS.record(world.item_instances[scroll_id].record):world.hud.show_message(RETIRED_ITEMS.REASON);return true
 	if not state.settings.preserve_items and expired(original_item(232352),int(Time.get_unix_time_from_system())):world.hud.show_message("원본 날짜 기준 만료된 주문서 · 아이템 보존");return true
 	if not pending.is_empty() or save_blocked:world.hud.show_message("던전 저장 재시도 필요");return true
 	if world.hud.has_method("is_enhancement_presenting") and world.hud.is_enhancement_presenting():return true

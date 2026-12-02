@@ -1,5 +1,6 @@
 extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Typed selected quest materials for the existing compiled recipe executor.
 ## Source row selection and physical ownership selection are separate inputs.
 const Own=preload("res://scripts/quests/quest_reward_ownership.gd")
@@ -42,7 +43,9 @@ static func automatic_stock(world: Node, alternatives: Array[Dictionary]) -> Dic
 
 static func _automatic_key(material: Dictionary) -> String:
 	if material.get("physical",true) or material.get("wallet",false) or int(material.get("level",-1))!=0:return ""
-	return "%s:%d" % [str(material.source_id),int(material.bless_code)]
+	var source_id: int=int(material.source_id)
+	var stock_id: String=str(PERIOD.canonical(source_id)) if PERIOD.MAP.has(source_id) else str(material.source_id)
+	return "%s:%d" % [stock_id,int(material.bless_code)]
 
 static func automatic_units(material: Dictionary, stock: Dictionary, alternatives: Dictionary) -> int:
 	if not alternatives.has(str(int(material.get("slot_index",-1)))):return 0
@@ -115,7 +118,11 @@ static func review(world: Node,book: RefCounted,recipe_id: String,batches: int,c
 			var amount: int=Own.positive(allocation.get("quantity"))
 			if row_id<1 or amount<1 or seen_rows.has(row_id) or not rows.has(str(row_id)) or sum>9007199254740991-amount:return fail("현재 선택 제작식의 재료 행·수량 불일치")
 			var material: Dictionary=rows[str(row_id)]
-			var entry: Dictionary=book.item_entry(str(material.get("source_id","")))
+			# The recipe row is still checked against its original ID. Only the
+			# proof of the concrete native stock follows the permanent owner.
+			var source_id: String=str(material.get("source_id",""))
+			var item_id: String=str(PERIOD.canonical(int(source_id))) if is_native and PERIOD.MAP.has(int(source_id)) else source_id
+			var entry: Dictionary=book.item_entry(item_id)
 			if material.get("physical",true) or material.get("wallet",false) or int(material.get("level",-1))!=0 or int(material.get("bless_code",0))!=int(owned.bless_code_id) or not Same.same(entry.get("item_class"),owned.source_item):return fail("원본 행·품목·축복·강화가 같은 비장비 재료만 선택할 수 있습니다")
 			var canonical: Dictionary=book.record(str(material.source_id),int(material.bless_code))
 			if canonical.is_empty():return fail("원본 재료의 현재 제작 카탈로그 정체 확인 필요")

@@ -21,7 +21,7 @@ const CASES = [
 	[365384, "tj_awaken_coupon", "실제 원본 TJ 쿠폰 개체와 사용 가능 상태를 확인하세요 · 아이템 보존"],
 	[126472, "element_convert", "가방에서 잠기지 않은 원본 속성 주문서를 선택하세요"],
 	[198031, "element_remove", "가방에서 잠기지 않은 원본 속성 주문서를 선택하세요"],
-	[365331, "elemental_smith", "가방에서 원본 속성 세공 주문서를 선택하세요"],
+	[223782, "elemental_smith", "가방에서 원본 속성 세공 주문서를 선택하세요"],
 	[754, "gacha_craft_book", "사용할 수 있는 가방의 비법서를 선택하세요"],
 ]
 var checks: int = 0

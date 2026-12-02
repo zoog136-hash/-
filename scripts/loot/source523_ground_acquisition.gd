@@ -1,4 +1,7 @@
 extends RefCounted
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
+const STAGE = preload("res://scripts/loot/patch523_stage_view.gd")
+const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Native monster floor -> exact source ownership + removed floor + receipt.
 ## Uses existing data/physical suppliers and the existing full save writer.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
@@ -73,7 +76,10 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	var pack: Dictionary=D.pack_identity()
 	if pack.get("source_snapshot")!="patch523" or pack.get("schema") not in [3,4]:return _fail("원본 습득 입력 정체 확인 필요")
 	if pack.get("schema")==4 and pack.get("source_definition_archive")!=preload("res://scripts/resources/current523_definition_rows.gd").identity():return _fail("새 원문 정의 출처 불일치 · 바닥 보존")
-	var deadline: String=D.deadline_problem(source.item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+	var alias: bool=PERIOD.record_alias(source.item)
+	var delivery: Dictionary=ITEMS.period_record(world,int(source.item.source_item_class_id),int(source.item.source_bless_raw)) if alias else source.item
+	if delivery.is_empty():return _fail("기간 통합 본품 정의 확인 필요 · 바닥 보존")
+	var deadline: String=D.deadline_problem(delivery,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 	if not deadline.is_empty():return _fail(deadline)
 	var id: String=str(pending.get("id",""))
 	if id.is_empty():return _fail("바닥 개체 ID 확인 필요 · 원본 보존")
@@ -82,7 +88,7 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	var state: Dictionary=world.consumable_service.export_state()
 	state.erase(FIELD)
 	var wallet: String=D.wallet_name(source.item)
-	var key: String=wallet if not wallet.is_empty() else str(pending.item_name)
+	var key: String=wallet if not wallet.is_empty() else str(delivery.name)
 	var inventory: Dictionary=world.inventory.duplicate(true)
 	var gold: int=world.gold
 	if wallet=="아데나":
@@ -105,10 +111,18 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	var instances: Dictionary=symbols.item_instances
 	var next_id: int=int(symbols.next_item_instance_id)
 	var stock: Script=load("res://scripts/loot/current523_native_stack.gd")
-	var granted: Dictionary=stock.call("stage_floor_grant",source.item,quantity,instances)
-	if granted.get("handled",false):
-		if not granted.get("ok",false):physical.free();return _fail("원본 물리 수량 영수증 생성 실패 · 바닥 보존")
-		instances=granted.item_instances
+	if alias:
+		var issued: Dictionary=STAGE.stage_one(world,world.inventory,world.item_instances,world.gold,int(source.item.source_item_class_id),quantity,
+			int(source.item.source_bless_raw),{"kind":"source523_floor","source_drop_proof":source.proof})
+		if not issued.get("ok",false):physical.free();return _fail(str(issued.get("error","기간 통합 본품 지급 실패")))
+		inventory=issued.overrides.inventory
+		gold=int(issued.overrides.gold)
+		instances=issued.overrides.item_instances
+	else:
+		var granted: Dictionary=stock.call("stage_floor_grant",source.item,quantity,instances)
+		if granted.get("handled",false):
+			if not granted.get("ok",false):physical.free();return _fail("원본 물리 수량 영수증 생성 실패 · 바닥 보존")
+			instances=granted.item_instances
 	physical.free()
 	# Newly created entries only: existing ones must stay byte-identical here.
 	for uid: String in instances:
@@ -150,4 +164,5 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	world.consumable_service.import_state(state)
 	_busy=false
 	world._request_deferred_save()
+	if alias:taken=taken.merged({"item_name":key,"item_record":delivery},true)
 	return {"handled":true,"ok":true,"saved":false,"save_pending":true,"record":taken,"receipt":receipt}

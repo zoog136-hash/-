@@ -22,6 +22,8 @@ static func untagged(name:String)->String:
 
 static func protected_reason(item:Dictionary)->String:
 	if item.is_empty():return "원본 아이템 정의 없음 · 아이템 보존"
+	if preload("res://scripts/loot/retired_enhancement_items523.gd").DISPLAY_IDS.item(item.get("ID")):
+		return "사용할 수 없는 물품입니다."
 	if EXCLUDED.has(int(item.ID)):return "사용자가 제외한 콘텐츠의 보상입니다 · 아이템 보존"
 	if bool(item.get("TestItem",true)):return "원본 테스트 아이템입니다 · 일반 사용 차단·아이템 보존"
 	return ""

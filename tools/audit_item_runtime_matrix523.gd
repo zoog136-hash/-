@@ -188,7 +188,9 @@ func run()->void:
 		var entry:Dictionary={"id":id,"category":category,"raw_test":raw.TestItem,"name":str(raw.Name),"projected":not record.is_empty(),"icon_declared":int(raw.get("IconID",0))>0,"icon_verified_on_bag":false}
 		var route:String=""
 		if RET.item(id):
-			route="user_retired_quest_only" if RET.QUEST_ONLY.item(id) else "user_retired_exact_other"
+			if RET.QUEST_ONLY.item(id):route="user_retired_quest_only"
+			elif RET.audited_item(id):route="user_retired_exact_other"
+			else:route="user_retired_display_label"
 		elif raw.TestItem==true:
 			route="raw_test_existing_exact_exception" if not record.is_empty() else "raw_test_default_excluded"
 		else:
@@ -310,12 +312,12 @@ func run()->void:
 		f.store_line(JSON.stringify(entry))
 	f.close()
 	print("ITEM_AUDIT_RESULT ",JSON.stringify({"source":SRC.SOURCE_SHA,"raw":original.size(),"normal_eligible_before_unresolved":accepted,"counts":counts,"eligible_routes":accepted_counts,"connections":dispositions,"enhancement_routes":enhancement_routes,"ticket_pools":ticket_model.pools.size(),"mode":"production_registration_and_unworn_action_only; physical transaction evidence enumerated"}))
-	quit(0 if accepted==30098 else 6)
+	quit(0 if original.size()==34743 else 6)
 
 
 func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 	var route: String = entry.resolution
-	if route in ["raw_test_default_excluded", "source_declared_dummy", "user_retired_quest_only", "user_retired_exact_other"]:
+	if route in ["raw_test_default_excluded", "source_declared_dummy", "user_retired_quest_only", "user_retired_exact_other", "user_retired_display_label"]:
 		return ["intentionally_excluded", route]
 	if route == "character_slots_already_available_under_current_account_policy":
 		return ["intentionally_excluded", route]

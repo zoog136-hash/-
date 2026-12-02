@@ -1,4 +1,6 @@
 extends RefCounted
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Boxes bought from converted cash-store offers. Their contents are read from
 ## the installed original 523 definitions (LuckyBagClass / SelectReward), never
 ## from notices: notices only supplied the KRW price. Rewards are delivered to
@@ -285,6 +287,7 @@ static func _box_name(world, item_id: int, lookup: LOOKUP.CashInstallScope = nul
 	return name
 
 static func _register(world, record: Dictionary, lookup: LOOKUP.CashInstallScope = null) -> Dictionary:
+	if RETIRED_ITEMS.record(record): return {}
 	var existing: Dictionary = _find_record(world,str(record.name),"",lookup)
 	if not existing.is_empty(): return existing
 	world.item_db.append(record.duplicate(true))
@@ -298,6 +301,7 @@ static func box_record(world, item_id: int) -> Dictionary:
 	return _box_record(world,item_id,null)
 
 static func _box_record(world, item_id: int, lookup: LOOKUP.CashInstallScope) -> Dictionary:
+	if RETIRED_ITEMS.item(item_id): return {}
 	var name: String = _box_name(world, item_id,lookup)
 	# Already registered: the record _register would return (no summary rebuild).
 	var existing: Dictionary = _find_record(world,name,"",lookup)
@@ -398,7 +402,14 @@ static func resolve(world, item_id: int, allow_native: bool = true) -> Dictionar
 	return _resolve(world,item_id,allow_native,null)
 
 static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.CashInstallScope) -> Dictionary:
-	if is_package(item_id): return {"kind":"box", "name":_box_record(world, item_id,lookup).name, "record":_find_record(world,_box_name(world,item_id,lookup),"",lookup)}
+	if RETIRED_ITEMS.item(item_id): return {}
+	if PERIOD.MAP.has(item_id) or (allow_native and PERIOD.TARGETS.has(item_id)):
+		if not allow_native: return {}
+		var period_item: Dictionary = ITEM_INVENTORY.period_record(world,item_id)
+		return {"kind":"period_supply","name":period_item.name,"record":period_item} if not period_item.is_empty() else {}
+	if is_package(item_id):
+		var box: Dictionary = _box_record(world, item_id,lookup)
+		return {"kind":"box", "name":box.name, "record":box} if not box.is_empty() else {}
 	var card: Dictionary = card_reference(item_id)
 	if not card.is_empty():
 		var found: Dictionary = _card_target(world, int(card.card_id))
@@ -417,6 +428,7 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 		if named.get("type") == "문양 재료" and named.get("source_item_class_id") != item_id: named = {}
 		if not named.is_empty() and not named.get("source") in [TAG, ITEM_TAG] and not bool(named.get("source_m_native_item", false)) and not str(named.get("name", "")).contains(" · 원본#"): exact = named
 	if not exact.is_empty():
+		if RETIRED_ITEMS.record(exact): return {}
 		return {"kind":"item", "name":str(exact.name), "record":exact}
 	# Original item with a supported native physical stack (e.g. skill books):
 	# delivered as a receipted native instance so its existing use path works.
@@ -434,12 +446,13 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 	# Original item without a TWILIGHT owner yet: kept as a plain inventory item.
 	var name: String = _box_name(world,item_id,lookup)
 	var registered: Dictionary = _find_record(world,name,"",lookup)
-	if not registered.is_empty(): return {"kind":"item", "name":name, "record":registered}
+	if not registered.is_empty():
+		return {} if RETIRED_ITEMS.record(registered) else {"kind":"item", "name":name, "record":registered}
 	var usable: bool = not mastery_spec(item_id).is_empty()
 	var record: Dictionary = _register(world, {"name":name, "grade":_grade(item_id), "type":"소모품" if usable else "재료", "slot":"consumable" if usable else "material", "stackable":true,
 		"weight":_weight(item_id), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":ITEM_TAG, "source_item_class_id":item_id,
 		"sourceId":"cash523:%d" % item_id, "desc":_leaf_desc(item_id)},lookup)
-	return {"kind":"item", "name":name, "record":record}
+	return {"kind":"item", "name":name, "record":record} if not record.is_empty() else {}
 
 static func _leaf_desc(item_id: int) -> String:
 	var book: Dictionary = mastery_spec(item_id)
@@ -447,7 +460,7 @@ static func _leaf_desc(item_id: int) -> String:
 	return "원본523 아이템 · 현금 상점 상자 구성품 · TWILIGHT 사용 기능 연결 대기"
 
 static func _walk(world, item_id: int, seen: Dictionary, depth: int, lookup: LOOKUP.CashInstallScope) -> void:
-	if depth > MAX_DEPTH or seen.has(item_id): return
+	if depth > MAX_DEPTH or seen.has(item_id) or RETIRED_ITEMS.item(item_id): return
 	seen[item_id] = true
 	_resolve(world,item_id,true,lookup)
 	var spec: Dictionary = definition(item_id)
@@ -476,7 +489,7 @@ static func install(world, catalog) -> Dictionary:
 		for item_id: int in _install_products(catalog, int(key), false):
 			_walk(world,item_id,seen,0,lookup)
 			var target: Dictionary = _resolve(world,item_id,false,lookup)
-			if target.kind in ["box", "item"]: bindings["4:%d" % item_id] = {"name":str(target.name), "record":target.record.duplicate(true)}
+			if target.get("kind") in ["box", "item"]: bindings["4:%d" % item_id] = {"name":str(target.name), "record":target.record.duplicate(true)}
 	# The same original boxes sold for game currency (다이아, 명예 코인, 아데나,
 	# 마일리지 …) in the displayed BM shop (user report 2026-11-21: 52 box
 	# products, e.g. 발라카스의 전투 스톤 패키지, were refused). Only boxes are
@@ -488,7 +501,7 @@ static func install(world, catalog) -> Dictionary:
 			if bindings.has("4:%d" % box_id): continue
 			_walk(world,box_id,seen,0,lookup)
 			var box: Dictionary = _resolve(world,box_id,false,lookup)
-			if box.kind == "box": bindings["4:%d" % box_id] = {"name":str(box.name), "record":box.record.duplicate(true)}
+			if box.get("kind") == "box": bindings["4:%d" % box_id] = {"name":str(box.name), "record":box.record.duplicate(true)}
 	if lookup != null: lookup.close()
 	world._index_item_weights()
 	return bindings
@@ -517,6 +530,8 @@ static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenera
 	var total: int = 0
 	for entry: Dictionary in spec.entries:
 		if not _eligible(entry, class_id, false): continue
+		if (entry.given or int(entry.probability) > 0) and RETIRED_ITEMS.item(entry.item_class_id):
+			return {"ok":false, "reason":RETIRED_ITEMS.REASON+" · 상자 보존"}
 		if entry.given: rewards.append(entry)
 		elif int(entry.probability) > 0:
 			weighted.append(entry)
@@ -535,7 +550,7 @@ static func options(spec: Dictionary, class_id: int) -> Array:
 	var result: Array = []
 	if int(spec.root_class_id) != 0 and int(spec.root_class_id) != class_id: return result
 	for entry: Dictionary in spec.entries:
-		if _eligible(entry, class_id, true): result.append(entry)
+		if _eligible(entry, class_id, true) and not RETIRED_ITEMS.item(entry.item_class_id): result.append(entry)
 	return result
 
 ## Original weapon mastery book: MasteryWeaponPointAmount with the weapon
@@ -611,11 +626,14 @@ static func try_use(world, item_name: String) -> bool:
 		if drawn.get("ok",false): rng.state = next_rng.state
 		world.hud.show_message(str(drawn.get("message", drawn.get("reason", ""))))
 		return true
-	var rolled: Dictionary = roll_bag(spec, class_id, rng)
+	var next_rng := RandomNumberGenerator.new()
+	next_rng.state = rng.state
+	var rolled: Dictionary = roll_bag(spec, class_id, next_rng)
 	if not rolled.ok:
 		world.hud.show_message(str(rolled.reason) + " · 아이템 보존")
 		return true
 	var result: Dictionary = open(world, item_name, rolled.rewards)
+	if result.get("ok",false):rng.state=next_rng.state
 	world.hud.show_message(str(result.get("message", result.get("reason", ""))))
 	return true
 
@@ -635,6 +653,11 @@ static func _choose(world, item_name: String, choices: Array) -> Node:
 ## Debits one box and delivers the given original rewards in one save.
 static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	if busy: return {"ok":false, "reason":"상자 개봉 처리 중"}
+	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(world._find_catalog_item_record(item_name)):
+		return {"ok":false, "reason":RETIRED_ITEMS.REASON}
+	for entry: Dictionary in rewards:
+		if RETIRED_ITEMS.item(entry.get("item_class_id")):
+			return {"ok":false, "reason":RETIRED_ITEMS.REASON+" · 상자 보존"}
 	var catalog_size: int = world.catalog_db["아이템"].size()
 	var item_db_size: int = world.item_db.size()
 	var inventory: Dictionary = world.inventory.duplicate(true)
@@ -701,13 +724,15 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 					while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 					instances[uid] = {"name":ticket_name, "record":target.record.duplicate(true), "level":0, "element":"", "element_level":0, "bless_state":"normal"}
 				received.append("%s ×%d" % [ticket_name, amount])
-		elif target.kind in ["native_equipment","symbol_material"]:
+		elif target.kind in ["native_equipment","symbol_material","period_supply"]:
 			if target.kind == "symbol_material" and (entry.get("bless",1) != 1 or entry.get("enchant",0) != 0):
 				failure = "원본 성수의 축복·강화 상태를 확인할 수 없습니다"
 				break
 			var view := NATIVE_STACK.SupplierView.new()
 			view.host=world; view.inventory=inventory; view.item_instances=instances; view.gold=world.gold
-			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":1, "enchant":0}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id})
+			var bless: Variant = entry.get("bless",1) if target.kind=="period_supply" else 1
+			var enchant: Variant = entry.get("enchant",0) if target.kind=="period_supply" else 0
+			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":bless, "enchant":enchant}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id})
 			view.free()
 			if not issued.get("ok", false): failure = str(issued.get("error", "원본 장비 지급 실패"))
 			else:

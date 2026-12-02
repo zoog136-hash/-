@@ -1,4 +1,5 @@
 extends RefCounted
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -1792,6 +1793,17 @@ static func join_craft_output(world: Node,book: RefCounted,transaction: Dictiona
 	var record: Dictionary=book.record(str(output.get("source_id","")),int(output.get("bless_code",0)))
 	if record.is_empty():return _failure("원본 제작 출력 정의 미연결 · 재료 보존")
 	if output.get("wallet_currency",false) and str(output.get("source_id"))=="26" and record.get("name")=="아데나":return transaction
+	if PERIOD.MAP.has(int(output.get("source_id",0))) and record.get("type")=="문양 재료":
+		var balances: Dictionary=transaction.inventory.duplicate()
+		var key: String=str(record.name)
+		if int(balances.get(key,0))<int(quantity):return _failure("기간 통합 제작 결과의 수량 확인 필요 · 재료 보존")
+		balances[key]=int(balances[key])-int(quantity)
+		var issued: Dictionary=load("res://scripts/loot/patch523_stage_view.gd").stage_one(world,balances,transaction.item_instances,int(transaction.gold_after),
+			int(output.source_id),int(quantity),int(output.bless_code),{"kind":"source523_compiled_craft","source_output":output})
+		if not issued.get("ok",false):return _failure(str(issued.get("error","문양 원본 지급 확인 필요")))
+		transaction.inventory=issued.overrides.inventory
+		transaction.item_instances=issued.overrides.item_instances
+		return transaction
 	var supply: Script=load("res://scripts/cards/native_awakening_supply.gd")
 	var typed: bool=supply.call("exact",record,int(output.get("source_id",0)))
 	if not typed and record.get("source_projection")!="current523_original_typed_game_dto_v1":return transaction
@@ -2182,10 +2194,11 @@ static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary
 	for reward: Dictionary in spec.get("rewards",[]):
 		if not executor.call("class_matches",reward.get("class_ids",[]),class_id) and not class_id in spec.get("approx_class_pool",[]):continue
 		if reward.get("entity_type_id")==0 and int(reward.get("probability_raw",0))<=0:continue
+		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 		if reward.has("approx_card"):
 			if card_binding(world,str(reward.approx_card.card_kind),int(reward.approx_card.card_id)).is_empty():return _failure("지급할 원본 카드 자료가 미설치 상태입니다 · 상자 보존")
 			continue
-		var definition: Dictionary=D.definition_id(str(int(reward.get("item_class_id",0))))
+		var definition: Dictionary=D.definition_id(str(PERIOD.canonical(int(reward.get("item_class_id",0)))))
 		var item: Dictionary=D.variant_item(definition.get("native_record",{}),int(reward.get("bless_raw",0)))
 		if item.is_empty() or definition.get("original_item",{}).get("TestItem")!=false or definition.get("excluded",false) or not NATIVE_FIELDS.field(item,"source_condition_pending",[]).is_empty():return _failure("전체 원본 보상 정체·사용 공급 조건 미연결 · 후보 제거 없이 상자 보존")
 		var deadline: String=D.deadline_problem(item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
@@ -2224,8 +2237,10 @@ static func selection_pending(world: Node,uid: String,owned: Dictionary,record: 
 	var requirements: Dictionary=spec.get("item_requirements",{})
 	if requirements.get("targetting_type_id")!=1 or not str(requirements.get("service_region_code","")).is_empty():return _failure("원문 선택 보상 사용 대상·서비스 조건 미지원")
 	var choices: Array=[]
+	for fixed: Dictionary in spec.get("fixed_rewards",[]):
+		if RETIRED_ITEMS.display_reward(fixed): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 	for reward: Dictionary in spec.get("rewards",[]):
-		if RETIRED_ITEMS.item(reward.get("item_class_id")):continue
+		if RETIRED_ITEMS.item(reward.get("item_class_id")) or RETIRED_ITEMS.display_reward(reward):continue
 		if not reward.get("class_ids",[]).is_empty() and class_id not in reward.class_ids:continue
 		if reward.has("exact_choice_card") and card_binding(world,str(reward.exact_choice_card.card_kind),int(reward.exact_choice_card.card_id)).is_empty():
 			return _failure("선택 보상의 원본 카드 일부를 아직 불러올 수 없습니다 · 상자 보존")
@@ -2284,7 +2299,7 @@ static func claim_original_selection(world: Node,original_item: Dictionary,reque
 		rng_snapshot.seed=world.rng.seed;rng_snapshot.state=world.rng.state
 		return commit_owned_rewards(world,uid,owned,record,spec,[selected],rng_snapshot,
 			{"kind":"current_original_selected_card","reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":entity_id},{})
-	var output: Dictionary=D.definition_id(str(int(selected.get("item_class_id",0))))
+	var output: Dictionary=D.definition_id(str(PERIOD.canonical(int(selected.get("item_class_id",0)))))
 	var item: Dictionary=D.variant_item(output.get("native_record",{}),int(selected.get("bless_raw",0)))
 	if item.is_empty() or output.get("original_item",{}).get("TestItem")!=false or output.get("excluded",false) or not NATIVE_FIELDS.field(item,"source_condition_pending",[]).is_empty():return _failure("선택한 원문 보상 공급 정체·조건 연결 대기")
 	var deadline: String=D.deadline_problem(item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
@@ -2367,6 +2382,8 @@ static func claim_bag_selection(world: Node,uid: String,owned: Dictionary,record
 	return commit_owned_rewards(world,uid,owned,record,spec,[selected],candidate_rng,origin,evidence)
 
 static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,_evidence: Dictionary) -> Dictionary:
+	for reward: Dictionary in rewards:
+		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var is_quest: bool=owned.get("ownership_kind")=="quest"
 	var paid: Dictionary={}

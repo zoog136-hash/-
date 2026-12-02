@@ -259,7 +259,7 @@ static func _guaranteed_bag(world: Node, record: Dictionary, spec: Dictionary) -
 	for reward: Dictionary in spec.get("rewards", []):
 		if not class_matches(reward.get("class_ids",[]),class_id): continue
 		if int(reward.get("entity_type_id",1)) == 0 and int(reward.get("probability_raw",0)) <= 0: continue
-		if RETIRED_ITEMS.item(reward.item_class_id):
+		if RETIRED_ITEMS.item(reward.item_class_id) or RETIRED_ITEMS.display_reward(reward):
 			world.hud.show_message(RETIRED_ITEMS.REASON+" · 상자 보존")
 			return
 		if not preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(int(reward.item_class_id)).is_empty():
@@ -286,7 +286,7 @@ static func _commit_rewards(world: Node, record: Dictionary, spec: Dictionary, s
 	for reward: Dictionary in selected:
 		var classes: Array = reward.get("class_ids", [])
 		if not class_matches(classes,class_id): continue
-		if RETIRED_ITEMS.item(reward.item_class_id):
+		if RETIRED_ITEMS.item(reward.item_class_id) or RETIRED_ITEMS.display_reward(reward):
 			world.rng.state=rng_before;world.hud.show_message(RETIRED_ITEMS.REASON+" · 상자 보존");return false
 		if not preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(int(reward.item_class_id)).is_empty():
 			world.rng.state=rng_before
