@@ -68,7 +68,8 @@ class PreparePrivateStartupTest(unittest.TestCase):
 
     def test_build_requires_and_delivers_both_static_indexes(self):
         names = {"skill_card523_index", "trade523_market_index"}
-        self.assertTrue(names.issubset(prepare.REQUIRED_AT_BOOT))
+        source = {"source_manifest_sha256": "a" * 64, "tile_manifest_sha256": "b" * 64}
+        self.assertTrue(names.issubset(prepare.preparation_scope(source)))
         with self.assertRaisesRegex(ValueError, "incomplete original startup"):
             builder.build_release(self.cache, self.output, "c" * 64, required=names)
         for name in names:

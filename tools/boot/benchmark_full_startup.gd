@@ -91,12 +91,6 @@ func _run() -> void:
 	_check(world.current523_aden_play_active and not world.source_save_blocked and not world.map_bootstrap_blocked,"source_world_active_unblocked")
 	phases.main_ready_us=Time.get_ticks_usec()-started
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE")=="1":await _probe_movement(world)
-	phases.first_character_save_setup_us=0
-	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
-		var save_started: int=Time.get_ticks_usec()
-		_check(world._save_game(true)==OK,"official_initial_character_save")
-		phases.first_character_save_setup_us=Time.get_ticks_usec()-save_started
-	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
 	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
 		var begin: int=Time.get_ticks_usec()
 		var market: Script = preload("res://scripts/exchange/trade523_market.gd")
@@ -104,6 +98,12 @@ func _run() -> void:
 		while not market.build_index_step(world, 12000): await process_frame
 		_check(world.skill_cards523.index_ready() and market.index_ready(),"prepared_skill_and_market_indexes")
 		phases.build_static_indexes_us=Time.get_ticks_usec()-begin
+	phases.first_character_save_setup_us=0
+	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
+		var save_started: int=Time.get_ticks_usec()
+		_check(world._save_game(true)==OK,"official_initial_character_save")
+		phases.first_character_save_setup_us=Time.get_ticks_usec()-save_started
+	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
 	_write()
 
 func _probe_movement(world: Node) -> void:
