@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## 523 membership selects candidates; loot_drop.gd owns all chances and counts.
@@ -888,15 +889,15 @@ static func source_deadline_unix(raw: int, timezone_minutes: int) -> int:
 	if Time.get_datetime_string_from_unix_time(stamp) != local_time: return -1
 	return stamp - clampi(timezone_minutes,-720,840) * 60
 
-static func deadline_problem(item: Dictionary, timezone_minutes: int = 540) -> String:
+static func deadline_problem(item: Dictionary, timezone_minutes: int = 540, at: int = -1) -> String:
 	if item.get("source_delete_time_unresolved",false): return "원본 아이템 수명 조건 미지원 · 아이템 보존"
 	for key: String in ["source_start_time_raw","source_end_time_raw","source_delete_time_raw"]:
 		if not NATIVE_FIELDS.has_field(item,key): continue
 		var deadline := source_deadline_unix(int(NATIVE_FIELDS.field(item,key)),timezone_minutes)
 		if deadline == -1: return "원본 기간 형식 확인 실패 · 아이템 보존"
-		var now: int = int(Time.get_unix_time_from_system())
+		var now: int = int(Time.get_unix_time_from_system()) if at < 0 else at
 		if key == "source_start_time_raw" and now < deadline: return "원본 사용 기간 시작 전 · 보유 아이템 보존"
-		if key != "source_start_time_raw" and now >= deadline and not rotate_ended_dates: return "원본 사용 기한 만료 · 보유 아이템은 보존"
+		if key != "source_start_time_raw" and now >= deadline and (not rotate_ended_dates or PERIOD.record_alias(item)): return "원본 사용 기한 만료 · 보유 아이템은 보존"
 	return ""
 
 static func equipment_error(item: Dictionary, job: String, level: int, timezone_minutes: int = 540) -> String:

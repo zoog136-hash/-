@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Shared exact-ID supplier contract. Prices/recipes/skills remain with owners.
 const SUPPLY=preload("res://scripts/cards/native_awakening_supply.gd")
@@ -30,6 +31,19 @@ static func stage(world: Node, grants: Array, origin: Dictionary) -> Dictionary:
 static func quote_grant(world: Node, grant: Dictionary) -> Dictionary:
 	return _prepare(world, [grant], {}, false)
 
+## The existing owner used by both mapped delivery and a shop's offer preview.
+static func period_record(world: Object, id: int, bless: int = 1) -> Dictionary:
+	var canonical_id: int = PERIOD.canonical(id)
+	if not PERIOD.TARGETS.has(canonical_id) or RETIRED_ITEMS.item(id) or RETIRED_ITEMS.item(canonical_id):return {}
+	var definition: Dictionary = D.definition_id(str(canonical_id))
+	var base: Dictionary = definition.get("native_record",{})
+	var registered: Dictionary = world._catalog_item_from_source_id("m523:item:"+str(canonical_id))
+	if base.is_empty() or registered.is_empty():return {}
+	if registered.get("type") == "문양 재료" and world.has_method("source_symbol_reward_record"):
+		return world.source_symbol_reward_record(canonical_id,registered,definition.original_item) if bless==1 else {}
+	if not D.matches(registered,base):return {}
+	return D.variant_item(base,bless)
+
 static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool) -> Dictionary:
 	if grants.is_empty() or (issue and origin.is_empty()): return {"ok":false,"error":"원본 지급 출처·명세 필요"}
 	var inventory: Dictionary = world.inventory.duplicate(true) if issue else world.inventory
@@ -39,9 +53,13 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 		for field: String in ["item_class_id","amount","bless_raw","enchant"]:
 			var value: Variant = grant.get(field)
 			if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or absf(float(value)) > MAX_EXACT_JSON_INTEGER: return {"ok":false,"error":"원본 지급 수치 형식 확인 실패"}
-		var id: String = str(int(grant.get("item_class_id",-1)))
-		if RETIRED_ITEMS.item(grant.item_class_id):return {"ok":false,"error":RETIRED_ITEMS.REASON}
-		if not preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(int(id)).is_empty():return {"ok":false,"error":"원본 더미 선언 아이템은 신규 지급에서 제외 · 기존 소유 보존"}
+		var requested_id: int = PERIOD.held_id(grant.item_class_id)
+		if requested_id <= 0:return {"ok":false,"error":"정상 원본 아이템 ID 확인 실패"}
+		var canonical_id: int = PERIOD.canonical(requested_id)
+		var id: String = str(canonical_id)
+		if RETIRED_ITEMS.item(requested_id) or RETIRED_ITEMS.item(canonical_id):return {"ok":false,"error":RETIRED_ITEMS.REASON}
+		var dummy: Script=preload("res://scripts/quests/source_dummy523.gd")
+		if not dummy.item_id_evidence(requested_id).is_empty() or (canonical_id!=requested_id and not dummy.item_id_evidence(canonical_id).is_empty()):return {"ok":false,"error":"원본 더미 선언 아이템은 신규 지급에서 제외 · 기존 소유 보존"}
 		var coin: String=coin_wallet(int(id))
 		if not coin.is_empty():
 			if float(grant.get("item_class_id",-1))!=int(id) or float(grant.get("amount",0))!=floorf(float(grant.get("amount",0))) or int(grant.get("amount",0))<1 or float(grant.get("bless_raw",0))!=1 or float(grant.get("enchant",-1))!=0:return {"ok":false,"error":"원본 코인 지급 수량·일반 축복·강화 조건 불일치"}
@@ -62,7 +80,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 			instances=typed.item_instances;inventory[name_value]=int(previous_amount)+int(amount_value)
 			continue
 		var summary: Dictionary = D.definition_id(id)
-		if int(id) <= 0 or float(grant.get("item_class_id",-1)) != int(id) or summary.is_empty() or summary.get("original_item",{}).get("TestItem",true): return {"ok":false,"error":"정상 원본 아이템 ID 확인 실패"}
+		if summary.is_empty() or summary.get("original_item",{}).get("TestItem",true): return {"ok":false,"error":"정상 원본 아이템 ID 확인 실패"}
 		var amount: int = int(grant.get("amount",0))
 		var bless: int = int(grant.get("bless_raw",0))
 		var enchant: int = int(grant.get("enchant",-1))
@@ -114,10 +132,14 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 		var equipment: bool = D.equipment(record)
 		if equipment and amount > 65536: return {"ok":false,"error":"물리 장비 묶음 지급 크기 초과"}
 		if not issue: continue
+		var supplier: Dictionary = origin
+		if canonical_id != requested_id:
+			supplier = origin.duplicate(false)
+			supplier["period_source_item_class_id"]=requested_id
 		if stack_supported:
 			# The working inventory already owns a detached copy of its rows.
 			# Each reward adds a new physical ID to that copy.
-			var staged: Dictionary=stock.call("stage_grant",record,amount,instances,origin,true)
+			var staged: Dictionary=stock.call("stage_grant",record,amount,instances,supplier,true)
 			if not staged.get("ok",false):return {"ok":false,"error":"원본 물리 공급 영수증 생성 실패"}
 			instances=staged.item_instances
 		if equipment:

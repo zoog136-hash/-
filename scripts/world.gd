@@ -1,6 +1,8 @@
 extends Node2D
 class_name TwilightWorld
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
+const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
 const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
@@ -1383,10 +1385,10 @@ func _equipped_numeric_sum(key: String) -> float:
 
 
 func _index_catalog_item_sources() -> void:
-	if catalog_db.has("아이템"):catalog_db["아이템"]=RETIRED_ITEMS.catalog(catalog_db["아이템"])
+	if catalog_db.has("아이템"):catalog_db["아이템"]=PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(catalog_db["아이템"]))
 	# Startup suppliers can add to both registries and the name/weight indexes
 	# belong to these same arrays. Keep game_db's alias when filtering.
-	var active_items: Array = RETIRED_ITEMS.catalog(item_db)
+	var active_items: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(item_db))
 	if not is_same(active_items, item_db):
 		item_db.assign(active_items)
 	patch523_craft_item_cache={}
@@ -4499,6 +4501,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
+	if record.get("player_dropped",false) and PERIOD_ITEMS.record_alias(record.get("item_record",{})):PERIOD_STOCK.apply_loaded(self)
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
@@ -5396,6 +5399,8 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 	if RETIRED_ITEMS.record(selected_source) or RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(selected_source,item_name):
 		hud.show_message(RETIRED_ITEMS.REASON)
 		return
+	var period_problem: String = PERIOD_STOCK.retained_problem(selected_source,item_name,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+	if not period_problem.is_empty():hud.show_message(period_problem);return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
@@ -9652,6 +9657,8 @@ func _load_game(quiet: bool) -> void:
 	_set_map(map_id, false)
 	loading_source_door_state=false
 	_restore_ground_drops(data.get("ground_drops", []))
+	var period_stock: int = PERIOD_STOCK.apply_loaded(self)
+	if period_stock>0:hud.append_log("유효한 기간제 보유품 %d개를 본품으로 통합했습니다." % period_stock)
 	var position_value: Variant = data.get("position", [])
 	var compatible_layout: bool = field_map == null or int(data.get("map_layout_revision",0)) == int(field_map.data.get("layout_revision",1))
 	if field_map is NativePngField and str(data.get("native_png_review_sha256",""))!=NATIVE_PNG.review_hash(active_map_id):

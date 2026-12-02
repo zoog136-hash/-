@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Boxes bought from converted cash-store offers. Their contents are read from
 ## the installed original 523 definitions (LuckyBagClass / SelectReward), never
 ## from notices: notices only supplied the KRW price. Rewards are delivered to
@@ -402,6 +403,10 @@ static func resolve(world, item_id: int, allow_native: bool = true) -> Dictionar
 
 static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.CashInstallScope) -> Dictionary:
 	if RETIRED_ITEMS.item(item_id): return {}
+	if PERIOD.MAP.has(item_id) or (allow_native and PERIOD.TARGETS.has(item_id)):
+		if not allow_native: return {}
+		var period_item: Dictionary = ITEM_INVENTORY.period_record(world,item_id)
+		return {"kind":"period_supply","name":period_item.name,"record":period_item} if not period_item.is_empty() else {}
 	if is_package(item_id):
 		var box: Dictionary = _box_record(world, item_id,lookup)
 		return {"kind":"box", "name":box.name, "record":box} if not box.is_empty() else {}
@@ -621,11 +626,14 @@ static func try_use(world, item_name: String) -> bool:
 		if drawn.get("ok",false): rng.state = next_rng.state
 		world.hud.show_message(str(drawn.get("message", drawn.get("reason", ""))))
 		return true
-	var rolled: Dictionary = roll_bag(spec, class_id, rng)
+	var next_rng := RandomNumberGenerator.new()
+	next_rng.state = rng.state
+	var rolled: Dictionary = roll_bag(spec, class_id, next_rng)
 	if not rolled.ok:
 		world.hud.show_message(str(rolled.reason) + " · 아이템 보존")
 		return true
 	var result: Dictionary = open(world, item_name, rolled.rewards)
+	if result.get("ok",false):rng.state=next_rng.state
 	world.hud.show_message(str(result.get("message", result.get("reason", ""))))
 	return true
 
@@ -716,13 +724,15 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 					while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 					instances[uid] = {"name":ticket_name, "record":target.record.duplicate(true), "level":0, "element":"", "element_level":0, "bless_state":"normal"}
 				received.append("%s ×%d" % [ticket_name, amount])
-		elif target.kind in ["native_equipment","symbol_material"]:
+		elif target.kind in ["native_equipment","symbol_material","period_supply"]:
 			if target.kind == "symbol_material" and (entry.get("bless",1) != 1 or entry.get("enchant",0) != 0):
 				failure = "원본 성수의 축복·강화 상태를 확인할 수 없습니다"
 				break
 			var view := NATIVE_STACK.SupplierView.new()
 			view.host=world; view.inventory=inventory; view.item_instances=instances; view.gold=world.gold
-			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":1, "enchant":0}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id})
+			var bless: Variant = entry.get("bless",1) if target.kind=="period_supply" else 1
+			var enchant: Variant = entry.get("enchant",0) if target.kind=="period_supply" else 0
+			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":bless, "enchant":enchant}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id})
 			view.free()
 			if not issued.get("ok", false): failure = str(issued.get("error", "원본 장비 지급 실패"))
 			else:

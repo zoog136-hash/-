@@ -896,7 +896,7 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 		if not integer(raw.get("ID")) or int(raw.ID)<=0 or raw.get("TestItem")!=false or not src.declared_exclusion("ItemClass",raw).is_empty():continue
 		# Ownership still resolves the pinned definition on demand. These rows
 		# need neither a playable DTO nor a startup template.
-		if RETIRED_ITEMS.DISPLAY_IDS.item(raw.ID): continue
+		if RETIRED_ITEMS.DISPLAY_IDS.item(raw.ID) or preload("res://scripts/loot/item_period_aliases523.gd").MAP.has(int(raw.ID)): continue
 		var id: String=str(int(raw.ID));var cached: bool=bool(owner.call("has_definition",id)) if indexed else (references.has(id) or definitions.has(id))
 		var current: Dictionary={}
 		var built: bool=false

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Durable local transactions for source offers. No UI price or grant payload is trusted.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
@@ -538,6 +539,12 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int)
 		var original: Dictionary=catalog.record("ItemClass",int(token.class_id))
 		var package: bool=giving and original.get("TestItem",false) and CashPackages.is_package(int(token.class_id))
 		if original.is_empty() or (original.get("TestItem",false) and not package) or not Dummy.item_evidence(original).is_empty():return fail("미확인·시험·원본 더미 품목은 상점 지급·차감 연결에서 제외")
+		if PERIOD.MAP.has(int(token.class_id)) or (giving and PERIOD.TARGETS.has(int(token.class_id))):
+			var consolidated: Dictionary = _native_supply_binding(int(token.class_id),1)
+			if consolidated.is_empty() or (not giving and consolidated.record.get("type")=="문양 재료"):
+				return fail("기간 통합 품목의 상점 소유자 확인 필요 · 보유품과 주문 보존")
+			if not giving: consolidated["native_debit"]=true
+			return {"ok":true,"binding":consolidated}
 	if int(token.unit_id) != 201:
 		var binding: Dictionary = _bindings.get("%d:%d" % [int(token.unit_id),int(token.class_id)], {})
 		# A 혈맹 상인 coin row only pays into the wallet; paying with the coin
@@ -616,7 +623,9 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 		var resolved: Dictionary = _resolve(token, true, world.inventory, int(world.gold))
 		if not resolved.ok: return resolved
 		if resolved.binding.get("name")=="드래곤의 용옥":return fail("드래곤의 용옥은 기존 전용 상점의 월 1회·가격 규칙을 이용하세요")
-		if resolved.binding.get("native_supply") == true:
+		# Currency tokens keep their original Unit and Currency ID. Resolve the
+		# one source ItemClass again at claim rather than debiting by that ID.
+		if resolved.binding.get("native_supply") == true and (int(token.unit_id)==4 or not PERIOD.TARGETS.has(int(resolved.binding.get("record",{}).get("source_item_class_id",0)))):
 			token["native_supply"] = true
 			token["bless_raw"] = 1
 		goods.append(token)
@@ -1153,6 +1162,9 @@ func orders() -> Array:
 
 func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 	if RETIRED_ITEMS.item(item_class_id):return {}
+	if PERIOD.TARGETS.has(PERIOD.canonical(item_class_id)):
+		var consolidated: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").period_record(world,item_class_id,bless)
+		return {"name":str(consolidated.name),"record":consolidated,"native_supply":true} if not consolidated.is_empty() else {}
 	var D: Script=preload("res://scripts/loot/patch523_monster_drops.gd")
 	var summary: Dictionary=D.definition_id(str(item_class_id))
 	if summary.is_empty() or summary.get("original_item",{}).get("TestItem",true):return {}
@@ -1203,8 +1215,9 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 		# actual item at claim time as well as honoring already quoted variants.
 		var received_id: int = int(binding.get("record",{}).get("source_item_class_id", 0))
 		var old_material_order: bool = binding.get("native_supply",false) and ((received_id == 117544 and not legacy_powder_key.is_empty()) or legacy_material_keys.has(received_id))
-		if token.get("native_supply",false) or old_material_order:
-			var item_id: int = received_id if old_material_order else int(token.class_id)
+		var period_order: bool = binding.get("native_supply",false) and PERIOD.TARGETS.has(received_id)
+		if token.get("native_supply",false) or old_material_order or period_order:
+			var item_id: int = received_id if old_material_order or (period_order and int(token.unit_id)!=4) else int(token.class_id)
 			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id})
 			if not issued.get("ok",false):return fail(str(issued.get("error","원본 지급 실패")))
 			inventory=issued.overrides.inventory;instances=issued.overrides.item_instances;gold=int(issued.overrides.gold)

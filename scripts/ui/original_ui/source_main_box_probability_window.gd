@@ -15,6 +15,7 @@ const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const ItemUse=preload("res://scripts/loot/patch523_item_use.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
+const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const CASH=preload("res://scripts/shop/source523_cash_packages.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -103,11 +104,12 @@ static func bag_rows(record: Dictionary, class_id: int) -> Array:
 		var given: bool=int(reward.get("entity_type_id",0))==1
 		var raw: int=int(reward.get("probability_raw",0)) if typeof(reward.get("probability_raw")) in [TYPE_INT,TYPE_FLOAT] else 0
 		if not given and raw<=0:continue
-		var item: Dictionary=DROPS.cached_definition(str(int(reward.item_class_id))).get("native_record",{})
-		if item.is_empty():item=DROPS.definition_id(str(int(reward.item_class_id))).get("native_record",{})
+		var id: int=PERIOD.canonical(int(reward.item_class_id))
+		var item: Dictionary=DROPS.cached_definition(str(id)).get("native_record",{})
+		if item.is_empty():item=DROPS.definition_id(str(id)).get("native_record",{})
 		var enchant: int=int(reward.enchant) if reward.get("enchant")!=null else 0
 		var name: String=str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?")))
-		found.append({"item_class_id":int(reward.item_class_id),"amount":int(reward.get("amount",1)),"given":given,
+		found.append({"item_class_id":id,"amount":int(reward.get("amount",1)),"given":given,
 			"name":"%s%s%s" % ["+%d " % enchant if enchant>0 else "",str(BLESSING.get(int(reward.get("bless_raw",1)),"")),name],
 			"percent":-1.0 if given else (100.0*float(raw)/float(denominator) if denominator>0 else -2.0)})
 	return found

@@ -104,6 +104,7 @@ static func name_index(world: Node) -> Dictionary:
 ## identity in its name or catalog record, and no 523 icon route.
 static func is_legacy(world: Node, name_value: String) -> bool:
 	if name_value.is_empty() or name_value in SYSTEM_KEYS or _id_suffix(name_value) > 0: return false
+	if name_value.contains("(기간)"):return false
 	if name_value == POWDER_SHOP_KEY or name_value.begins_with(POWDER_SHOP_KEY+" · 원본#"): return false
 	if name_value.begins_with("[원본") or name_value.begins_with("TWILIGHT · "): return false
 	if name_value in CURRENCY.CURRENCY_NAMES or CURRENCY.NAME_ALIASES.has(name_value) or CARD_PACKS.is_pack(name_value): return false

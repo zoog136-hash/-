@@ -7,6 +7,7 @@ extends Node
 ## keeps the box. Without the UI pack the same rows are offered in a plain
 ## chooser with 확인 / 취소.
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 var world: Node
 var item_name: String = ""
 var box_item_class_id: int = 0
@@ -29,7 +30,8 @@ func configure(owner: Node, box_name: String, rows: Array) -> void:
 func original_rows() -> Array:
 	var rows: Array = []
 	for entry: Dictionary in choices:
-		rows.append({"entity_id":int(entry.entity_id), "item_class_id":int(entry.item_class_id), "name":CashPackages.label(int(entry.item_class_id)),
+		var id: int = PERIOD.canonical(int(entry.item_class_id))
+		rows.append({"entity_id":int(entry.entity_id), "item_class_id":id, "name":CashPackages.label(id),
 			"amount":int(entry.amount), "blessing":int(entry.get("bless", 1)), "enchant":0})
 	return rows
 

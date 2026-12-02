@@ -21,6 +21,7 @@ extends RefCounted
 ##    ("patch523:<ItemCraftID>").
 ## Without the archive sources() returns ok=false and nothing is shown.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Rows the popup lists at most (the original ListView limit is not in the
 ## tables; counts are always reported in full).
 const MAX_DROP_ROWS: int = 80
@@ -58,7 +59,7 @@ static func connected_crafts(item_class_id: int, recipes: Dictionary) -> Array[D
 	if item_class_id <= 0 or recipes.is_empty(): return result
 	var seen: Dictionary = {}
 	for table: String in ["ItemCraftOutputView", "ItemCraftInput"]:
-		for row: Dictionary in SOURCE.related(table,"ItemClassID",item_class_id):
+		for row: Dictionary in SOURCE.rows_matching(table,"ItemClassID",PERIOD.source_ids(item_class_id)):
 			var craft_id: int = int(row.get("ItemCraftID",0))
 			var recipe_id: String = "patch523:" + str(craft_id)
 			if craft_id <= 0 or not recipes.has(recipe_id) or seen.has(recipe_id): continue
@@ -117,6 +118,8 @@ static func _special_dungeon_name(dungeon_id: int) -> String:
 ## "craft" (제작 list) or "none".
 static func sources(item_class_id: int) -> Dictionary:
 	if not available(): return {"ok":false,"problem":"원본523 정의 ZIP 미설치: "+SOURCE.problem()}
+	var ids: Dictionary = PERIOD.source_ids(item_class_id)
+	item_class_id=PERIOD.canonical(item_class_id)
 	var item: Dictionary = _row("ItemClass",item_class_id)
 	if item.is_empty(): return {"ok":false,"problem":"ItemClass #%d 없음" % item_class_id}
 	var result: Dictionary = {"ok":true,"item_class_id":item_class_id,"name":text(int(item.get("DescID",0))),
@@ -125,7 +128,7 @@ static func sources(item_class_id: int) -> Dictionary:
 	var seen: Dictionary = {}
 	var monsters: Dictionary = {}
 	var total: int = 0
-	for drop: Dictionary in SOURCE.rows_matching("NpcItemDropView","ItemClassID",{item_class_id:true}):
+	for drop: Dictionary in SOURCE.rows_matching("NpcItemDropView","ItemClassID",ids):
 		var npc: Dictionary = _shown_npc(int(drop.get("NpcClassID",0)))
 		if npc.is_empty(): continue
 		var npc_name: String = text(int(npc.get("DescId",0)))
@@ -142,7 +145,7 @@ static func sources(item_class_id: int) -> Dictionary:
 	result["drop_monsters"] = monsters.size()
 	result["drop_rows_total"] = total
 	# Non-drop sources.
-	var inputs: Array[Dictionary] = SOURCE.rows_matching("ItemCraftInputSource","ItemClassID",{item_class_id:true})
+	var inputs: Array[Dictionary] = SOURCE.rows_matching("ItemCraftInputSource","ItemClassID",ids)
 	inputs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("SourceOrder",0))<int(b.get("SourceOrder",0)))
 	for row: Dictionary in inputs:
 		var line: String = text(int(row.get("DescID",0)))
@@ -154,7 +157,7 @@ static func sources(item_class_id: int) -> Dictionary:
 			var tab: String = text(int(market.get("DescID",0)))
 			if not tab.is_empty(): result.acquirements.append({"text":"상점 · "+tab.replace(" ",""),"kind":"market","market_display_category":int(market.ID),"destination":"shop"})
 	var dungeons: Dictionary = {}
-	for row: Dictionary in SOURCE.rows_matching("ItemDropBySpecialDungeonView","ItemClassID",{item_class_id:true}):
+	for row: Dictionary in SOURCE.rows_matching("ItemDropBySpecialDungeonView","ItemClassID",ids):
 		var dungeon: int = int(row.get("DungeonID",0))
 		if dungeons.has(dungeon): continue
 		dungeons[dungeon] = true
@@ -162,7 +165,7 @@ static func sources(item_class_id: int) -> Dictionary:
 		if not name.is_empty(): result.acquirements.append({"text":"던전 · "+name,"kind":"special_dungeon","special_dungeon_id":dungeon,"destination":"source_dungeons"})
 	# Crafts producing the item.
 	var crafts: Dictionary = {}
-	for output: Dictionary in SOURCE.rows_matching("ItemCraftOutputView","ItemClassID",{item_class_id:true}):
+	for output: Dictionary in SOURCE.rows_matching("ItemCraftOutputView","ItemClassID",ids):
 		var craft: int = int(output.get("ItemCraftID",0))
 		if craft<=0 or crafts.has(craft): continue
 		crafts[craft] = true

@@ -1,5 +1,6 @@
 extends Control
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Explicit source entity selection. Opening/cancelling never debits inventory.
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -66,7 +67,7 @@ func _ready() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(note)
 	for fixed: Dictionary in pending.get("fixed_rewards",[]):
-		var item: Dictionary=DROPS.definition_id(str(int(fixed.item_class_id))).get("native_record",{})
+		var item: Dictionary=DROPS.definition_id(str(PERIOD.canonical(int(fixed.item_class_id)))).get("native_record",{})
 		var guaranteed := Label.new()
 		guaranteed.text="확정 보상: %s ×%d" % [str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name",""))),int(fixed.amount)]
 		guaranteed.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -79,8 +80,9 @@ func _ready() -> void:
 	var use_source_images: bool = IMAGES.selected()
 	var source_images: Dictionary = {}
 	for reward: Dictionary in _choice_rows():
-		var item: Dictionary = DROPS.cached_definition(str(int(reward.item_class_id))).get("native_record",{})
-		if item.is_empty(): item = DROPS.definition_id(str(int(reward.item_class_id))).get("native_record",{})
+		var id: int = PERIOD.canonical(int(reward.item_class_id))
+		var item: Dictionary = DROPS.cached_definition(str(id)).get("native_record",{})
+		if item.is_empty(): item = DROPS.definition_id(str(id)).get("native_record",{})
 		var blessing: String = str({1:"일반",2:"축복",3:"저주"}.get(int(reward.bless_raw),"미확인 상태"))
 		var level: String = ""
 		if DROPS.equipment(item) and reward.get("enchant") == null: level = " · 자체 초기 +0"
@@ -90,7 +92,7 @@ func _ready() -> void:
 		if use_source_images:
 			# This existing provider field is ItemClass.ID. Claim identity stays
 			# the separate source_entity_id stored below, never a numeric alias.
-			var original: Dictionary = describe_choice_icon(int(reward.item_class_id),choice_title)
+			var original: Dictionary = describe_choice_icon(id,choice_title)
 			choices.set_item_icon(index,original.get("texture") as Texture2D)
 			var presentation: Dictionary = original.duplicate(true)
 			presentation.erase("texture")
@@ -169,7 +171,7 @@ func selection_hint() -> String:
 		return "%s · 각각 1개" % " / ".join(names)
 	if pending.has("choice_title") and pending.get("fixed_rewards",[]).size()==1:
 		var fixed: Dictionary=pending.fixed_rewards[0]
-		var item: Dictionary=DROPS.definition_id(str(int(fixed.item_class_id))).get("native_record",{})
+		var item: Dictionary=DROPS.definition_id(str(PERIOD.canonical(int(fixed.item_class_id)))).get("native_record",{})
 		return "확정 보상 · %s ×%d" % [NATIVE_FIELDS.field(item,"source_display_name",item.get("name","")),int(fixed.amount)]
 	return ""
 
@@ -205,9 +207,10 @@ func _claim() -> void:
 func original_rows() -> Array:
 	var rows: Array = []
 	for reward: Dictionary in _choice_rows():
-		var item: Dictionary = DROPS.cached_definition(str(int(reward.item_class_id))).get("native_record",{})
-		if item.is_empty(): item = DROPS.definition_id(str(int(reward.item_class_id))).get("native_record",{})
-		rows.append({"entity_id":int(reward.source_entity_id),"item_class_id":int(reward.item_class_id),"name":_choice_name(reward,item),
+		var id: int = PERIOD.canonical(int(reward.item_class_id))
+		var item: Dictionary = DROPS.cached_definition(str(id)).get("native_record",{})
+		if item.is_empty(): item = DROPS.definition_id(str(id)).get("native_record",{})
+		rows.append({"entity_id":int(reward.source_entity_id),"item_class_id":id,"name":_choice_name(reward,item),
 			"amount":int(reward.amount),"blessing":int(reward.get("bless_raw",0)),"enchant":int(reward.enchant) if reward.get("enchant") != null else 0})
 	return rows
 
