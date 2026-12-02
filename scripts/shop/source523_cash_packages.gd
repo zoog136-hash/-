@@ -646,6 +646,8 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	var next_id: int = int(world.next_item_instance_id)
 	var cards_before: Dictionary = {}
 	var card_results: Array = []
+	var card_rewards: int = 0
+	var card_categories: Dictionary = {}
 	var skill_results: Array[Dictionary] = []
 	var skill_cards: Array = []
 	var received: Array[String] = []
@@ -678,6 +680,8 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			failure = "원본 제작 재료의 축복·강화 상태를 확인할 수 없습니다"
 			break
 		if target.kind == "card":
+			card_rewards += 1
+			card_categories[target.category] = true
 			if cards_before.is_empty(): cards_before = world.card_draw_fusion.export_state()
 			for unused: int in range(amount):
 				var outcome: Dictionary = world.card_draw_fusion.receive_source_card(target.category, target.record, {"card_id":int(target.card_id),
@@ -778,10 +782,14 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	_publish(world, not card_results.is_empty())
 	var message: String = "%s 개봉 · %s" % [item_name, ", ".join(received)]
 	if world.hud.has_method("append_log"): world.hud.append_log(message)
-	if not card_results.is_empty() and world.hud.has_method("present_card_reveal"):
-		var first: Dictionary = _card_target(world, int(rewards[0].card_id)) if int(rewards[0].get("card_id", 0)) > 0 else resolve(world, int(rewards[0].item_class_id))
+	# The card draw screen is only for a box whose every reward is a card (a
+	# card box / draw pack). A box that also gives other goods (e.g. 나르엔의
+	# 찬란한 보급 상자: equipment box, skill pack box and two card items)
+	# keeps the normal box result line; its cards are still credited (user
+	# report 2026-12-02 "일부 상자류 오픈 시 카드 뽑기가 나옴").
+	if not card_results.is_empty() and card_categories.size() == 1 and card_rewards == rewards.size() and world.hud.has_method("present_card_reveal"):
 		var box_title: String = label(definition_id_of(world, item_name))
-		world.hud.present_card_reveal(str(first.get("category", "변신")), {"ok":true, "results":card_results, "title":box_title if not box_title.is_empty() else item_name}, false)
+		world.hud.present_card_reveal(str(card_categories.keys()[0]), {"ok":true, "results":card_results, "title":box_title if not box_title.is_empty() else item_name}, false)
 	elif skill_draw and world.hud.has_method("present_skill_card_draw"):
 		var box_title: String=label(definition_id_of(world,item_name))
 		world.hud.present_skill_card_draw(skill_results,box_title if not box_title.is_empty() else item_name)
