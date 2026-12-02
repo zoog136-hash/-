@@ -13,6 +13,7 @@ const LINKS_PATH: String = "res://data/npc/source523_npc_dialog_links.json"
 const INPUTS = preload("res://scripts/npc/source523_town_npc_inputs.gd")
 const ID_PREFIX: String = INPUTS.ID_PREFIX
 const PLACEMENT: String = INPUTS.PLACEMENT
+const ACTIONS: Dictionary = INPUTS.ACTIONS
 const EXCLUDED_NAME_TAGS: Array[String] = INPUTS.EXCLUDED_NAME_TAGS
 const APPROX_NAME_TAGS: Array[String] = INPUTS.APPROX_NAME_TAGS
 const APPROX_CATEGORIES: Array[String] = INPUTS.APPROX_CATEGORIES
