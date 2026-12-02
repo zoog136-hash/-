@@ -117,7 +117,7 @@ func _point_progress(current:String)->Dictionary:
 
 func _enough_materials(value: String) -> bool:
 	var required: int=int(Cards.FUSION_MATERIALS.get(value,0))
-	return required>0 and _available(value)>=required and not _point_progress(value).get("pending",false)
+	return required>0 and _available(value)>=required
 
 func _can_fuse() -> bool:
 	return _registered.size() >= int(Cards.FUSION_MATERIALS.get(grade,1)) and _enough_materials(grade)
@@ -303,7 +303,7 @@ func _claim_reward() -> Dictionary:
 
 func _help() -> Dictionary:
 	var points:Dictionary=_point_progress(grade)
-	if points.get("known",false):_message("합성 실패나 전용 주문서로 점수를 모으고, 20점에서 보상 받기를 누르세요.")
+	if points.get("known",false):_message("합성 실패나 전용 주문서로 점수를 모으세요. %d점마다 보상을 한 번 받고, 남은 점수는 이월됩니다." % Cards.PITY_LIMIT)
 	else:_message("TWILIGHT 기본 합성: 희귀·영웅 실패 %d회 누적 시 상위 등급 카드 1장 추가" % Cards.PITY_LIMIT)
 	return {"ok":true}
 

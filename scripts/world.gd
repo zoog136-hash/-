@@ -11619,11 +11619,11 @@ func source_fusion_progress(category:String,grade:String)->Dictionary:
 	var count:int=int(card_draw_fusion.pity.get(category,{}).get(grade,0))
 	var available:bool=SOURCE_FUSION_POINTS.supported_threshold(category,grade)
 	var active:bool=card_draw_fusion.original_points_active(category,grade)
-	return {"source":available,"known":available or active,"count":count,"max":SOURCE_FUSION_POINTS.LIMIT,"pending":active and count>=SOURCE_FUSION_POINTS.LIMIT}
+	return {"source":available,"known":available or active,"count":count,"max":SOURCE_FUSION_POINTS.LIMIT,"pending":card_draw_fusion.can_claim_original_points(category,grade)}
 
 func claim_source_fusion_reward(category:String,grade:String)->Dictionary:
 	if _option_awakening_busy() or hud.is_card_reveal_busy():return SOURCE_FUSION_POINTS.result(false,"다른 카드 동작 완료 후 다시 시도하세요")
-	if not card_draw_fusion.original_points_active(category,grade) or card_draw_fusion.pity.get(category,{}).get(grade,0)!=SOURCE_FUSION_POINTS.LIMIT:return SOURCE_FUSION_POINTS.result(false,"아직 합성 시도 보상 포인트가 부족합니다")
+	if not card_draw_fusion.can_claim_original_points(category,grade):return SOURCE_FUSION_POINTS.result(false,"아직 합성 시도 보상 포인트가 부족합니다")
 	var verified:Dictionary=SOURCE_FUSION_POINTS.reward(self,category,grade)
 	if not verified.get("ok",false):return SOURCE_FUSION_POINTS.result(false,"원본 합성 포인트 지급 자료가 없습니다 · 포인트 보존")
 	var before:Dictionary=card_draw_fusion.export_state()
@@ -11651,9 +11651,6 @@ func claim_source_fusion_reward(category:String,grade:String)->Dictionary:
 func _on_card_fusion_requested(category: String, grade: String, count: int = 1, selection: Array[String] = []) -> void:
 	if _option_awakening_busy(): return
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")):
-		return
-	if card_draw_fusion.original_points_active(category,grade) and card_draw_fusion.pity.get(category,{}).get(grade,0)>=SOURCE_FUSION_POINTS.LIMIT:
-		hud.show_message("합성 시도 보상을 먼저 받으세요 · 재료 보존")
 		return
 	var phase: int = FRAME_HITCH.now()
 	var tj_before: Dictionary = tj_coupons.core.export_state()
