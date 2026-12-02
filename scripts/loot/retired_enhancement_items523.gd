@@ -1,5 +1,6 @@
 extends RefCounted
 const QUEST_ONLY = preload("res://scripts/quests/retired_quest_items523.gd")
+const DISPLAY_IDS = preload("res://scripts/loot/item_label_exclusions523.gd")
 ## TWILIGHT gameplay decision, not a source dummy marker or save migration.
 ## The earlier enhancement retirement remains a separate exact list.
 const IDS := {133134:true,133144:true,133154:true,133324:true,151863:true,151873:true,153904:true,153914:true,153924:true,153934:true,163603:true,163613:true,163623:true,163633:true,244282:true,351964:true,358932:true}
@@ -24,7 +25,22 @@ const AUDIT_SCROLL_IDS := {
 const REASON := "사용할 수 없는 물품입니다."
 
 static func item(id: Variant) -> bool:
+	return previously_excluded(id) or DISPLAY_IDS.item(id)
+
+static func previously_excluded(id: Variant) -> bool:
 	return audited_item(id) or QUEST_ONLY.item(id)
+
+static func display_name(value: String) -> bool:
+	var label: String = value.strip_edges()
+	return label.ends_with("(이벤트)") or label.begins_with("(퀘스트)")
+
+static func display_reward(row: Dictionary) -> bool:
+	return DISPLAY_IDS.item(row.get("item_class_id")) or DISPLAY_IDS.item(row.get("approx_substituted_from"))
+
+static func display_record(row: Dictionary) -> bool:
+	var label: String = str(row.get("source_display_name",""))
+	if row.get("source")=="twilight_dungeon_adaptation" and DISPLAY_IDS.item(row.get("declared_source_item")):return true
+	return DISPLAY_IDS.item(row.get("source_item_class_id")) or display_name(str(row.get("name","")) if label.is_empty() else label)
 
 static func audited_item(id: Variant) -> bool:
 	if id is int:return IDS.has(id) or AUDIT_IDS.has(id) or AUDIT_SCROLL_IDS.has(id)
@@ -33,6 +49,7 @@ static func audited_item(id: Variant) -> bool:
 
 static func record(row: Dictionary) -> bool:
 	if QUEST_ONLY.matches_reference(row,str(row.get("name",""))):return true
+	if display_record(row):return true
 	if row.has("source_item_class_id"):return item(row.source_item_class_id)
 	if row.get("source")=="twilight_dungeon_adaptation":return item(row.get("declared_source_item"))
 	var key: Variant=row.get("sourceId")
@@ -46,10 +63,20 @@ static func retired_reference(value: String) -> bool:
 	# explicit canonical item number in the held key identifies them; never
 	# deny an unqualified display name or a same-name variant.
 	var key: String=value.get_slice("@@@",0).trim_suffix(" · 축복").trim_suffix(" · 저주")
+	if display_name(key): return true
+	var id: int = _reference_item_id(key)
+	return audited_item(id) or DISPLAY_IDS.item(id)
+
+static func display_reference(value: String) -> bool:
+	var key: String = value.get_slice("@@@",0).trim_suffix(" · 축복").trim_suffix(" · 저주")
+	return display_name(key) or DISPLAY_IDS.item(_reference_item_id(key))
+
+static func _reference_item_id(key: String) -> int:
 	var marker: int=key.rfind(" · 원본#")
-	if marker<0:return false
+	if marker<0:marker=key.rfind(" · 상점#")
+	if marker<0:return 0
 	var id: String=key.substr(marker+6)
-	return id.is_valid_int() and id==str(int(id)) and audited_item(int(id))
+	return int(id) if id.is_valid_int() and id==str(int(id)) else 0
 
 ## Return the same array unless a row must actually disappear; preserve order
 ## and duplicates. Never edit the source document or an inventory collection.

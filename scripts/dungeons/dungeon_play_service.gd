@@ -991,6 +991,7 @@ func reward_plan(rows: Array) -> Dictionary:
 		if RETIRED_ITEMS.item(id):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
 		if not state.settings.preserve_items and expired(reward.item,int(Time.get_unix_time_from_system())):continue
 		var name: String=ECONOMY.ITEM_NAMES[id] if id in [3631,3252,3242,246058] else "TWILIGHT · "+str(reward.item.name)+(" (축복)" if bless==2 else "")
+		if RETIRED_ITEMS.display_name(name):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
 		if ECONOMY.count(inventory.get(name,0))<0:return {"ok":false,"reason":"기존 수량 오류"}
 		inventory[name]=int(inventory.get(name,0))+int(row.Amount)
 		if id not in [3631,3252,3242,246058]:
@@ -1018,6 +1019,7 @@ func install_items() -> void:
 			if RETIRED_ITEMS.item(id):continue
 			if id in [3631,3252,3242,246058]:continue
 			var name: String="TWILIGHT · "+str(reward.item.name)+(" (축복)" if bless==2 else "")
+			if RETIRED_ITEMS.display_name(name):continue
 			if seen.has(name):continue
 			seen[name]=true
 			if world._find_catalog_item_record(name).is_empty():world.item_db.append(local_item(name,id,bless))
@@ -1033,10 +1035,11 @@ func buy_recharger(item_id: int) -> Dictionary:
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"구입할 충전석 정의 없음"}
+	var name: String="TWILIGHT · "+str(charger.item.name)
+	if RETIRED_ITEMS.item(item_id) or RETIRED_ITEMS.display_name(name):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
 	if not state.settings.preserve_items and expired(charger.item,int(Time.get_unix_time_from_system())):return {"ok":false,"reason":"원본 날짜 기준 만료된 충전석 · 자체 상점 구입 거부"}
 	var amount:=int(state.settings.recharger_price)
 	if world.gold<amount:return {"ok":false,"reason":"자체 상점 아데나 부족"}
-	var name: String="TWILIGHT · "+str(charger.item.name)
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory.get(name,0))+1
 	instances["dungeon:"+Crypto.new().generate_random_bytes(16).hex_encode()]={"name":name,"level":0,"element":"","element_level":0,"record":local_item(name,item_id,1)}
@@ -1047,7 +1050,9 @@ func buy_recharger(item_id: int) -> Dictionary:
 func consume_own_recharger(item_id: int) -> Dictionary:
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty():return {"ok":false,"reason":"충전석 없음"}
-	var name: String="TWILIGHT · "+str(charger.item.name);var id:=own_physical(name,item_id)
+	var name: String="TWILIGHT · "+str(charger.item.name)
+	if RETIRED_ITEMS.item(item_id) or RETIRED_ITEMS.display_name(name):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
+	var id:=own_physical(name,item_id)
 	if id.is_empty() or ECONOMY.count(world.inventory.get(name,0))<1:return {"ok":false,"reason":"원본 확인 충전석 또는 자체 충전석 부족"}
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory[name])-1;instances.erase(id)

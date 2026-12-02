@@ -678,8 +678,14 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 	if not index is Dictionary:return document
 	var by_source: Dictionary=_catalog_index(index, "source")
 	var supply: Script=load("res://scripts/cards/native_awakening_supply.gd")
+	var retired_slots: Dictionary = {}
+	document["retired_drop_slots"] = retired_slots
 	for id: String in document.source_item_references:
 		if document.bindings.has(id):continue
+		var retired_label: bool = RETIRED_ITEMS.DISPLAY_IDS.item(int(id))
+		# The active catalogue drops these records. Retain a no-drop slot
+		# only if the same original item would pass the existing drop checks.
+		if retired_label and (RETIRED_ITEMS.previously_excluded(int(id)) or data().get("current_native_registered_count",0) <= 0): continue
 		var detail: Dictionary=document.source_item_references[id]
 		var current: Dictionary=definition_id(id).get("native_record",{})
 		if current.is_empty() or detail.get("excluded",false):continue
@@ -691,11 +697,13 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 			for evidence: Dictionary in condition.get("evidence",[]):
 				if evidence.get("reason")!="source_item_lifetime_not_represented_by_exact_host_DTO":unresolved=true
 			if unresolved:document.unresolved_item_ids[id]=condition.reason;continue
-		var choices: Array=by_source.get("m523:item:"+id,[])
-		if not _index_current(index, choices):
-			by_source=_catalog_index(index, "source"); choices=by_source.get("m523:item:"+id,[])
-		if choices.size()!=1:continue
-		var item: Dictionary=choices[0]
+		var item: Dictionary = current
+		if not retired_label:
+			var choices: Array=by_source.get("m523:item:"+id,[])
+			if not _index_current(index, choices):
+				by_source=_catalog_index(index, "source"); choices=by_source.get("m523:item:"+id,[])
+			if choices.size()!=1:continue
+			item=choices[0]
 		var typed: bool=supply!=null and supply.call("exact",item,int(id))
 		if not typed and not matches(item,current):continue
 		if not NATIVE_FIELDS.field(current,"source_condition_pending",[]).is_empty() or current.get("source_delete_time_unresolved",false):document.unresolved_item_ids[id]="current_native_lifecycle_or_context_pending";continue
@@ -710,6 +718,9 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		var stack_supported: bool=stock!=null and not stock.call("supply_profile",item).is_empty()
 		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported:
 			document.unresolved_item_ids[id]="current_native_stack_consumer_pending";continue
+		if retired_label:
+			retired_slots[id] = {"kind":item_kind(item),"grade":item.get("grade","일반")}
+			continue
 		var link: Dictionary={}
 		for field: String in ["name","source","sourceId","sourceUrl","slot","type","grade"]:link[field]=item.get(field,"")
 		document.bindings[id]=link;document.unresolved_item_ids.erase(id);document.host_binding_problems.erase(id)
@@ -1082,19 +1093,26 @@ static func resolve(document: Dictionary, value: Dictionary, catalog: Dictionary
 		if int(row.RequiredQuestID) != 0: report.quest_rows_blocked += 1; continue
 		var item_id: String = str(int(row.ItemClassID))
 		if _document_definition(document,item_id).get("original_item", {}).get("TestItem", false): report.test_item_rows_blocked += 1; continue
+		var retired: Dictionary = document.get("retired_drop_slots",{}).get(item_id,{})
 		var link: Dictionary = document.get("bindings", {}).get(item_id, {})
 		var item: Dictionary = catalog.get("patch523_by_name", catalog.get("by_name", {})).get(str(link.get("name", "")), {})
-		if not matches(item, link): report.missing_item_bindings += 1; continue
+		if retired.is_empty() and not matches(item, link): report.missing_item_bindings += 1; continue
 		var bless: int = int(row.Bless)
 		# Stack ownership has no distinct bless variant. Do not flatten it.
-		if bless not in [1, 2, 3] or (bless != 1 and not item.get("source_m_native_item", false) and (not equipment(item) or item.get("slot") == "consumable")):
+		if bless not in [1, 2, 3] or (retired.is_empty() and bless != 1 and not item.get("source_m_native_item", false) and (not equipment(item) or item.get("slot") == "consumable")):
 			report.unsupported_bless_rows += 1; continue
-		var kind: String = item_kind(item)
 		if not groups.has(item_id):
-			groups[item_id] = {"item_class_id":int(item_id), "item":item, "kind":kind, "variants":{}}
+			if retired.is_empty():
+				groups[item_id] = {"item_class_id":int(item_id), "item":item, "kind":item_kind(item), "variants":{}}
+			else:
+				groups[item_id] = {"item_class_id":int(item_id), "item":{"grade":retired.grade}, "kind":retired.kind, "variants":{}, "retired_label":true}
 			if defer_variant_records: groups[item_id]["deferred_variant_records"] = true
 		var key: String = "%d:%d" % [bless, int(row.RequiredQuestID)]
 		var variants: Dictionary = groups[item_id].variants
+		if not retired.is_empty():
+			# One position per blessing keeps both draws and their ordering.
+			variants[key] = {}
+			continue
 		if variants.has(key):
 			variants[key].source_rows.append(row.duplicate(true))
 			report.duplicate_rows_ignored += 1
@@ -1147,6 +1165,7 @@ static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNum
 	var keys: Array = selected.variants.keys()
 	keys.sort()
 	var variant: Dictionary = selected.variants[keys[rng.randi_range(0, keys.size()-1)]]
+	if selected.get("retired_label",false) or RETIRED_ITEMS.record(selected.item): return {}
 	# Caller receives an owned item DTO and proof, but a candidate list does
 	# not need copies of every unselected blessed/normal/cursed record.
 	var item: Dictionary = variant_item(selected.item, int(variant.bless_raw)) if selected.get("deferred_variant_records",false) else variant.get("variant_record", selected.item).duplicate(true)

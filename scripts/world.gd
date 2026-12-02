@@ -1169,7 +1169,8 @@ func _load_data() -> void:
 	# reviewed L1J monsters) are not used (user decision 2026-11-10): monsters
 	# come from the installed 523 pack (SP2 bank and 523 spawn regions).
 	monster_db = []
-	item_db = game_db.get("아이템", []) as Array
+	item_db = RETIRED_ITEMS.catalog(game_db.get("아이템", []))
+	game_db["아이템"] = item_db
 	for item_index: int in range(item_db.size() - 1, -1, -1):
 		var item_value: Variant = item_db[item_index]
 		if item_value is Dictionary and CONSUMABLE_RULES.is_removed_item(str((item_value as Dictionary).get("name", ""))):
@@ -1383,6 +1384,11 @@ func _equipped_numeric_sum(key: String) -> float:
 
 func _index_catalog_item_sources() -> void:
 	if catalog_db.has("아이템"):catalog_db["아이템"]=RETIRED_ITEMS.catalog(catalog_db["아이템"])
+	# Startup suppliers can add to both registries and the name/weight indexes
+	# belong to these same arrays. Keep game_db's alias when filtering.
+	var active_items: Array = RETIRED_ITEMS.catalog(item_db)
+	if not is_same(active_items, item_db):
+		item_db.assign(active_items)
 	patch523_craft_item_cache={}
 	_craft_index_warm={}
 	catalog_item_by_source_id.clear()
@@ -4677,9 +4683,10 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		if not powder.is_empty(): earned.append(powder)
 	if earned.is_empty():
 		return
-	var batch_id: String = ground_loot.begin_hunt_batch()
+	var batch_id: String = ""
 	for entry: Dictionary in earned:
 		var item_name: String = str(entry["item_name"])
+		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
 		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
 		if not can_drop_tradeable_equipment and not item_name.contains("각인"):
 			var drop_record: Dictionary = _find_catalog_item_record(item_name)
@@ -4687,8 +4694,9 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 				continue
 		var metadata: Dictionary=LOOT_DROP.PATCH523_DROPS.ground_metadata(entry)
 		if metadata.is_empty():metadata=LOOT_DROP.BASE508_DROPS.ground_metadata(entry,not _enhancement_kind_for_record(entry.get("item_record",{})).is_empty())
+		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
-	hud.show_message("아이템이 바닥에 떨어졌습니다")
+	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
 func _physical_hit_chance(attacker_accuracy: int, target_ac: int, avoidance: int) -> float:
@@ -7769,6 +7777,10 @@ func _npc_teleport_requested(map_id: String) -> void:
 
 func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
 	if death_recovery.blocked(): return
+	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
+	if RETIRED_ITEMS.display_reference(item_name) or RETIRED_ITEMS.display_record(held.get("record",{})):
+		hud.show_message(RETIRED_ITEMS.REASON)
+		return
 	# Do not build a candidate or join an autosave on a warehouse tap. This
 	# request is NOT accepted/queued; a later explicit tap validates fresh state.
 	# The normal save pump owns completion (including errors), not this UI call.
@@ -10393,6 +10405,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var selected: Dictionary = _parse_enhancement_target(selected_reference)
 		if not str(selected.id).is_empty() and (_item_locked(item,selected.id) or QUICK_ITEM_BINDING.count(selected,inventory,item_instances)<=0):continue
 		var record: Dictionary = ITEM_CATALOG_LOOKUP.find_one(sources,item_instances,item) if str(selected.id).is_empty() else _quickslot_item_record(selected)
+		if RETIRED_ITEMS.retired_reference(item) or RETIRED_ITEMS.record(record): continue
 		var source_id: int = int(record.get("source_item_class_id", 0))
 		if SECONDARY_SUMMON_SCROLL.TIMERS.has(source_id):
 			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):

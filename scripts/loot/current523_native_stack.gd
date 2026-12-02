@@ -2182,6 +2182,7 @@ static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary
 	for reward: Dictionary in spec.get("rewards",[]):
 		if not executor.call("class_matches",reward.get("class_ids",[]),class_id) and not class_id in spec.get("approx_class_pool",[]):continue
 		if reward.get("entity_type_id")==0 and int(reward.get("probability_raw",0))<=0:continue
+		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 		if reward.has("approx_card"):
 			if card_binding(world,str(reward.approx_card.card_kind),int(reward.approx_card.card_id)).is_empty():return _failure("지급할 원본 카드 자료가 미설치 상태입니다 · 상자 보존")
 			continue
@@ -2224,8 +2225,10 @@ static func selection_pending(world: Node,uid: String,owned: Dictionary,record: 
 	var requirements: Dictionary=spec.get("item_requirements",{})
 	if requirements.get("targetting_type_id")!=1 or not str(requirements.get("service_region_code","")).is_empty():return _failure("원문 선택 보상 사용 대상·서비스 조건 미지원")
 	var choices: Array=[]
+	for fixed: Dictionary in spec.get("fixed_rewards",[]):
+		if RETIRED_ITEMS.display_reward(fixed): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 	for reward: Dictionary in spec.get("rewards",[]):
-		if RETIRED_ITEMS.item(reward.get("item_class_id")):continue
+		if RETIRED_ITEMS.item(reward.get("item_class_id")) or RETIRED_ITEMS.display_reward(reward):continue
 		if not reward.get("class_ids",[]).is_empty() and class_id not in reward.class_ids:continue
 		if reward.has("exact_choice_card") and card_binding(world,str(reward.exact_choice_card.card_kind),int(reward.exact_choice_card.card_id)).is_empty():
 			return _failure("선택 보상의 원본 카드 일부를 아직 불러올 수 없습니다 · 상자 보존")
@@ -2367,6 +2370,8 @@ static func claim_bag_selection(world: Node,uid: String,owned: Dictionary,record
 	return commit_owned_rewards(world,uid,owned,record,spec,[selected],candidate_rng,origin,evidence)
 
 static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,_evidence: Dictionary) -> Dictionary:
+	for reward: Dictionary in rewards:
+		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var is_quest: bool=owned.get("ownership_kind")=="quest"
 	var paid: Dictionary={}
