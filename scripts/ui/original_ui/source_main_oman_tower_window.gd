@@ -1,15 +1,12 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## The original 523 오만의 탑 리스트 (OmanTower_All) over the existing 지역
-## 이동 destinations. The client opens it from its multi-floor teleport scroll,
-## which TWILIGHT does not have; here the 순간이동 window's 오만의 탑 tab opens
-## it (TWILIGHT 근사, docs/original_ui523_approx.md).
-## - ListView: one OmanTower_List row ("N층") per 오만의 탑 floor the world
-##   has (maps oman_01 .. oman_10). A tap hands the floor to the opener (the
-##   teleport window selects it: its own price, level check and 이동하기).
+## 이동 window. The original 523 route uses the dungeon entrance service
+## and the owned fixed-destination item rules.
 ## - Btn_Close and a tap outside the panel close only this list.
 ## Left empty: the client's scroll item and its counts (no TWILIGHT item).
 const ROOT="UI/FloatingUi/OmanTower_All.csb"
 const ROW="UI/FloatingUi/OmanTower_List.csb"
+const SOURCE_TRAVEL=preload("res://scripts/maps/current523_oman_travel.gd")
 const FLOORS: int=10
 var _pick: Callable=Callable()
 
@@ -25,6 +22,8 @@ func _root_position() -> Vector2:
 
 ## The 오만의 탑 floors the world has: [{map_id, floor}].
 static func floors(owner: Object) -> Array:
+	if owner!=null and owner.has_method("current523_aden_source_active") and owner.call("current523_aden_source_active"):
+		return SOURCE_TRAVEL.floors()
 	var found: Array=[]
 	var maps: Variant=owner.get("maps_by_id") if owner!=null else null
 	if not maps is Dictionary:return found
@@ -47,8 +46,13 @@ func _spec() -> Dictionary:
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
-	for row: Dictionary in floors(world()):
-		rows.append({"member":ROW,"spec":{"Panel/Label_Number":{"role":"source_text","text":"%d층" % int(row.floor)},"Panel/Btn_Select":{"activate":Callable(self,"_choose").bind(str(row.map_id))}}})
+	var choices: Array = floors(world()).duplicate()
+	if not choices.is_empty() and str(choices[0].map_id).begins_with(SOURCE_TRAVEL.PREFIX):
+		var entrance: Dictionary = SOURCE_TRAVEL.entrance()
+		if not entrance.is_empty(): choices.push_front(entrance)
+	for row: Dictionary in choices:
+		var label: String = str(row.get("label","%d층" % int(row.get("floor",0))))
+		rows.append({"member":ROW,"spec":{"Panel/Label_Number":{"role":"source_text","text":label},"Panel/Btn_Select":{"activate":Callable(self,"_choose").bind(str(row.map_id))}}})
 	var placed: Dictionary=_fill_list(root,out,"ListView",rows)
 	if not placed.get("ok",false):return placed
 	var catcher:=Control.new()

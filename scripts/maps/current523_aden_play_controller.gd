@@ -1289,11 +1289,6 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 					if is_instance_valid(candidate): completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate)
 					else: proposed.close()
 				else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes)
-				if not completed and problem.contains("native_definition_conditions_require_policy"):
-					var holds: Array=[]
-					for hold: Variant in _entry_context(land_id,str(proposed.get("source_asset")),landing.source_cell,_actor_state(world)).get("source_travel_holds",[]):
-						holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
-					problem+=" "+", ".join(holds)
 			else:problem="도착 셀 없음: "+str(landing.get("reason",""));proposed.close()
 		else:problem="원문 필드 보류: "+str(proposed.get("problem"));proposed.close()
 	_source_travel_busy=false
@@ -1545,7 +1540,17 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		if not str(final_context.get("source_travel_hold","missing")).is_empty():
 			problem="이동 직전 원문 조건 또는 잔여시간이 보류되었습니다.";candidate.queue_free();proposed.close();return false
 	var entry_context: Dictionary=_entry_context(target_id,str(proposed.get("source_asset")),destination,actor_state)
-	if not _prepare_map_session(entry_context,actor_state):candidate.queue_free();proposed.close();return false
+	if not _prepare_map_session(entry_context,actor_state):
+		# Keep the evaluated entry reasons before closing the proposed field
+		# clears its source asset identity.
+		if id<0 and problem.ends_with("native_definition_conditions_require_policy"):
+			var holds: Array[String]=[]
+			for hold: Variant in entry_context.get("source_travel_holds",[]):
+				holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
+			if not holds.is_empty():problem+=" "+", ".join(holds)
+		candidate.queue_free()
+		proposed.close()
+		return false
 	var physics: StaticBody2D=proposed.build_physics(world)
 	physics.collision_layer=0; physics.process_mode=Node.PROCESS_MODE_DISABLED
 	options.native_land_id=target_id; options.source_position=[destination.x+0.5,destination.y+0.5]
