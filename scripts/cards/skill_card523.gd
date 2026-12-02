@@ -281,7 +281,7 @@ func skill_key(card_id: int) -> String:
 	return key
 
 func _resolve_skill_key(card_id: int) -> String:
-	var book: int = int(_book_items().get(card_id, 0))
+	var book: int = _book_item_for(card_id)
 	if book <= 0: book = int(load("res://scripts/shop/source523_cash_packages.gd").skill_book_for(card_id))
 	if book <= 0: return ""
 	var record: Dictionary = D.variant_item(D.definition_id(str(book)).get("native_record", {}), 1)
@@ -460,6 +460,66 @@ func _in_deck(card_id: int) -> bool:
 		if int(entry.card_id) == card_id: return true
 	return false
 
+## The book item of one card, as _book_items() gives it, without projecting
+## every card drawer item: only the drawer items an ItemBonus row binds to a
+## BuffCardID bonus of this card are checked (the book's card comes from that
+## bonus), lowest ID first. The whole index cost seconds on the first level up
+## after a load. A full index already built answers directly.
+var _book_item_memo: Dictionary = {}
+var _book_item_memo_key: int = -1
+func _book_item_for(card_id: int) -> int:
+	if _item_index_key == SOURCE.cache_generation() and not _item_index.is_empty(): return int(_item_index.get(card_id, 0))
+	if _book_item_memo_key != SOURCE.cache_generation():
+		_book_item_memo = {}
+		_book_candidates = {}
+		_book_item_memo_key = SOURCE.cache_generation()
+	if _book_item_memo.has(card_id): return _book_item_memo[card_id]
+	if _book_candidates.is_empty(): _book_candidates = _book_candidate_items()
+	var ids: Array = _book_candidates.get(card_id, [])
+	var found: int = 0
+	for id: int in ids:
+		if _book_card_of(SOURCE.row("ItemClass", id)) == card_id:
+			found = id
+			break
+	_book_item_memo[card_id] = found
+	return found
+
+## card id -> [drawer item ids] from the raw rows only (BuffCardID bonuses and
+## their ItemBonus links), ascending.
+var _book_candidates: Dictionary = {}
+func _book_candidate_items() -> Dictionary:
+	var result: Dictionary = {}
+	var categories: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("ItemCategory"):
+		if str(row.get("Name","")) == "BuffCardDrawer": categories[int(row.ID)] = true
+	var types: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("BonusType"):
+		if str(row.get("Name","")) == "BuffCardID": types[int(row.ID)] = true
+	if categories.is_empty() or types.is_empty(): return {-1: []}
+	var cards: Dictionary = {}
+	for bonus: Dictionary in SOURCE.rows_matching("Bonus", "BonusTypeID", types):
+		var value: Variant = bonus.get("Value")
+		if value is int or value is float: cards[int(bonus.ID)] = int(value)
+	for link: Dictionary in SOURCE.rows_matching("ItemBonus", "BonusID", cards):
+		var owner: Dictionary = SOURCE.row("ItemClass", int(link.get("ItemClassID", 0)))
+		if owner.is_empty() or not categories.has(int(owner.get("CategoryID", -1))): continue
+		var card_id: int = cards[int(link.BonusID)]
+		if not result.has(card_id): result[card_id] = []
+		if not result[card_id].has(int(owner.ID)): result[card_id].append(int(owner.ID))
+	for card_id: int in result: result[card_id].sort()
+	if result.is_empty(): result[-1] = []
+	return result
+
+## The card a drawer item teaches as a learnable book (-1 when it is not one).
+func _book_card_of(row: Dictionary) -> int:
+	if row.get("TestItem") != false: return -1
+	var record: Dictionary = D.variant_item(D.definition_id(str(int(row.ID))).get("native_record", {}), 1)
+	if record.is_empty(): return -1
+	var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
+	if spec.get("kind") != "source_skill_book" or spec.get("activation_status") != "unrestricted" or int(spec.get("deck_id",-1)) != DECK: return -1
+	if STACK.supply_profile(record).is_empty(): return -1
+	return int(spec.get("card_id", 0))
+
 ## Skill book items per deck-41 card: the lowest original ItemClassID whose
 ## native record is an unrestricted (learnable) skill book of that card.
 func _book_items() -> Dictionary:
@@ -473,13 +533,8 @@ func _book_items() -> Dictionary:
 	var rows: Array = SOURCE.rows_matching("ItemClass", "CategoryID", categories)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 	for row: Dictionary in rows:
-		if row.get("TestItem") != false: continue
-		var record: Dictionary = D.variant_item(D.definition_id(str(int(row.ID))).get("native_record", {}), 1)
-		if record.is_empty(): continue
-		var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
-		if spec.get("kind") != "source_skill_book" or spec.get("activation_status") != "unrestricted" or int(spec.get("deck_id",-1)) != DECK: continue
-		if STACK.supply_profile(record).is_empty(): continue
-		var card_id: int = int(spec.get("card_id", 0))
+		var card_id: int = _book_card_of(row)
+		if card_id < 0: continue
 		if not _item_index.has(card_id): _item_index[card_id] = int(row.ID)
 	return _item_index
 
