@@ -361,6 +361,8 @@ func _load_candidate(projection: Variant, candidate: Dictionary, key: String) ->
 		elif int(size[0]) > MAX_BYTES: problem = "원본523 제작 규칙 파일 크기를 확인하세요"
 		return REJECTED
 	var sha: String = hash.finish().hex_encode()
+	var stored_catalog: BAKE.RecordFile
+	var stored_runtime: BAKE.RecordFile
 	if offload:
 		started = BOOT_LOG.begin("rules_records_commit",{"records":record_count,"runtime":runtime_count})
 		var committed: bool = BAKE.finish_records(record_writer)
@@ -371,17 +373,18 @@ func _load_candidate(projection: Variant, candidate: Dictionary, key: String) ->
 		runtime_writer = null
 		# Read back before anything depends on them.
 		if committed:
-			var stored: Object = BAKE.open_records(RECORDS_NAME,key)
-			committed = stored != null and stored.offsets.size() == record_count
-			stored = BAKE.open_records(RUNTIME_NAME,key) if committed and runtime_count > 0 else null
-			if committed and runtime_count > 0: committed = stored != null and stored.offsets.size() == runtime_count
+			stored_catalog = BAKE.open_records(RECORDS_NAME,key)
+			committed = stored_catalog != null and stored_catalog.offsets.size() == record_count
+			if committed and runtime_count > 0:
+				stored_runtime = BAKE.open_records(RUNTIME_NAME,key)
+				committed = stored_runtime != null and stored_runtime.offsets.size() == runtime_count
 		BOOT_LOG.end("rules_records_commit",started,{"ok":committed})
 		if not committed:
 			store_failure = {"stage":"commit","message":"원본523 장비 규칙 기록 파일을 저장하지 못했습니다"}
 			return RESIDENT_RETRY
 		_model_key = key
 	started = BOOT_LOG.begin("rules_accept")
-	var accepted: bool = _accept(parsed,sha)
+	var accepted: bool = _accept(parsed,sha,stored_catalog,stored_runtime)
 	BOOT_LOG.end("rules_accept",started,{"ok":accepted})
 	if not accepted: return REJECTED
 	if offload:

@@ -18,5 +18,14 @@ func _initialize() -> void:
 	check(PACK._safe_relative("opaque/value"),"literal path preserved")
 	check(not PACK._integer(true),"bool is not integer identity")
 	check(PACK.open("/tmp/opaque","invalid").status == "invalid_manifest_pin","manifest pin required")
+	var reader := PACK.new()
+	reader._manifest_sha = "1".repeat(64)
+	reader._consumers = {"ItemClass": {}}
+	var row := {"ID": 17.0, "IconID": 23.0, "Name": "opaque"}
+	var consumer := {"id": 17, "row_index_zero": 0, "roles": {"IconID": 23},
+		"source_row_canonical_sha256": PACK._canonical_row_sha(row)}
+	check(reader._consumer_row("ItemClass", 0, row, consumer).ok, "other manifests still verify the complete row")
+	row.Name = "edited"
+	check(reader._consumer_row("ItemClass", 0, row, consumer).get("status") == "consumer_contract", "matching ID and role cannot admit edited bytes on another manifest")
 	print("SOURCE523_IMAGE_PACK_CONTRACT ",JSON.stringify({"failures":failures,"image_fixtures":0}))
 	quit(0 if failures.is_empty() else 1)
