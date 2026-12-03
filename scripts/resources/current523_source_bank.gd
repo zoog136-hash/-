@@ -337,9 +337,10 @@ static func select_card(key: String, context: Dictionary = {}) -> Dictionary:
 	var preserved_rule: Dictionary = BASE.identity_rules().get(int(native.ID),{}) if source_id.begins_with("m508:") else {}
 	var card_conditions: Dictionary = {"ServerLimitSetID":int(native.get("ServerLimitSetID",0)),"StartDateTimeID":int(native.get("StartDateTimeID",0)),"EndDateTimeID":int(native.get("EndDateTimeID",0))}
 	var conditional_card: bool = card_conditions.ServerLimitSetID != 0 or card_conditions.StartDateTimeID != 0 or card_conditions.EndDateTimeID != 0
-	# A known stable conditional summon must still match its complete source chain
-	# below. New conditional identities do not acquire a local admission meaning.
-	if conditional_card and preserved_rule.get("selection_kind","") != "indirect_subslot_buff_summon": return fail("current523_conditional_card_admission_unresolved")
+	# The world admits owned transformations and dolls. A card's server/date
+	# metadata does not change which verified actor belongs to it.
+	var require_preserved_identity: bool = consumer == "relic" and conditional_card
+	if require_preserved_identity and preserved_rule.get("selection_kind","") != "indirect_subslot_buff_summon": return fail("current523_conditional_card_admission_unresolved")
 	var path: Array = [{"table":"BuffCard","row":native.duplicate(true)},{"table":"BuffCardDeck","row":deck.duplicate(true)}]
 	var chains: Array = []
 	var active: Dictionary = context.get("active_card_options",{})
@@ -366,7 +367,7 @@ static func select_card(key: String, context: Dictionary = {}) -> Dictionary:
 		var gender_id: int = int(entity.get("GenderID",0))
 		if class_id > 0 and class_id != int(context.get("class_id",0)): continue
 		if gender_id > 0 and gender_id != int(context.get("gender_id",0)): continue
-		if conditional_card and not bool(chain.get("preserved_conditional_identity",false)): return fail("current523_conditional_summon_identity_not_preserved")
+		if require_preserved_identity and not bool(chain.get("preserved_conditional_identity",false)): return fail("current523_conditional_summon_identity_not_preserved")
 		matches[int(chain.sprite_id)] = true
 		selected_chains.append(chain)
 	if matches.size() != 1: return fail("current523_source_entity_context_missing_or_not_unique")

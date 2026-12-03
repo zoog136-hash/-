@@ -181,8 +181,11 @@ static func apply(hud: Node) -> void:
 		var world: Node=hud.get_parent()
 		if world!=null and world.has_method("_patch523_card_available") and not world._patch523_card_available(hud.catalog_category,record):
 			hud.catalog_equip_button.disabled=true
-			hud.catalog_equip_button.text="원본 조건 확인 필요"
-			hud.catalog_equip_button.tooltip_text="카드의 서버·기간 조건을 확인해야 적용할 수 있습니다"
+			if hud.catalog_category in ["변신","마법인형"]:
+				hud.catalog_equip_button.text="원본 카드 확인 필요"
+			else:
+				hud.catalog_equip_button.text="원본 조건 확인 필요"
+				hud.catalog_equip_button.tooltip_text="카드의 서버·기간 조건을 확인해야 적용할 수 있습니다"
 
 static func canonical_record_snapshot(record: Dictionary) -> String:
 	var original: Variant=record.get("source_original",{})
