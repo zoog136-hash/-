@@ -10,6 +10,7 @@ extends SceneTree
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const DEPENDENCIES = preload("res://scripts/resources/current523_bake_dependencies.gd")
 const PRODUCERS = preload("res://scripts/resources/current523_bake_producers.gd")
+const STARTUP_BUILD_PIN = preload("res://scripts/boot/startup_bake_pack.gd").BUILD_PIN_PATH
 const DIR := "user://bake_producer_key_test/"
 const NAMES := {"SyntheticBakeKlass": DIR + "klass.gd"}
 var failures: Array[String] = []
@@ -110,11 +111,22 @@ func synthetic() -> void:
 	check(BAKE.producer_code({}, DIR, NAMES).reason == "global:unknown_producer", "unknown producer -> global key")
 	clean()
 
+func mount_build_pin_fixture() -> bool:
+	if FileAccess.file_exists(STARTUP_BUILD_PIN): return true
+	DirAccess.make_dir_recursive_absolute(DIR)
+	put("seed_pin.json", "{}")
+	var pack := PCKPacker.new()
+	var archive: String = DIR + "seed_pin.pck"
+	return pack.pck_start(archive) == OK and pack.add_file(STARTUP_BUILD_PIN, DIR + "seed_pin.json") == OK \
+		and pack.flush() == OK and ProjectSettings.load_resource_pack(archive) and FileAccess.file_exists(STARTUP_BUILD_PIN)
+
 func shipped() -> void:
 	check(not PRODUCERS.PRODUCERS.is_empty(), "manifest declares producers")
+	check(mount_build_pin_fixture(), "prepared output pin exists in the running project")
 	var selected_bake_inputs: PackedStringArray = DEPENDENCIES.closure(["res://scripts/boot/startup_bake_pack.gd"]).files
 	check("res://scripts/boot/startup_bake_pack.gd" in selected_bake_inputs, "the startup bake reader itself is still a producer dependency")
 	check(not "res://startup_bake_pin.json" in selected_bake_inputs, "an output archive's own pin cannot be a producer dependency")
+	check(not STARTUP_BUILD_PIN in selected_bake_inputs, "adding the prepared release pin does not invalidate its producers")
 	for producer: String in PRODUCERS.PRODUCERS:
 		var value: Dictionary = PRODUCERS.PRODUCERS[producer]
 		var scan: Dictionary = DEPENDENCIES.closure(value.roots, value.ignore)

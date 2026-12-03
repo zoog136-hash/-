@@ -29,19 +29,18 @@ func _fail(reason: String, evidence: Dictionary = {}) -> Dictionary:
 	unavailable_source_definitions.append({"reason":reason,"evidence":evidence,"source_identity":source_identity})
 	return {}
 
-func _rows(table: String) -> Array:
-	if _tables.has(table): return _tables[table]
+func _verified_count(table: String) -> int:
+	if _metadata.has(table): return int(_metadata[table].row_count)
 	var metadata: Dictionary = SOURCE.table_metadata(table)
 	if metadata.get("version") != 523 or metadata.get("path") != "content/"+table+".json" or not _integer(metadata.get("row_count")) or not metadata.get("sha256") is String:
 		_fail("missing_source_table_metadata:"+table,{"table":table,"metadata":metadata,"source_problem":SOURCE.problem()})
-		return []
-	var rows: Array[Dictionary] = SOURCE.rows(table)
-	if rows.size() != int(metadata.row_count):
+		return -1
+	var count: int = SOURCE.row_count(table)
+	if count != int(metadata.row_count):
 		_fail("missing_source_table_rows:"+table,{"table":table,"metadata":metadata,"source_problem":SOURCE.problem()})
-		return []
-	_tables[table] = rows
+		return -1
 	_metadata[table] = metadata
-	return rows
+	return count
 
 func _ref(table: String, row: Dictionary, position: int) -> Dictionary:
 	var node: Dictionary = {"table":table,"row_index_zero":position,"raw":row}
@@ -62,7 +61,21 @@ func _selected(table: String, field: String, value: Variant) -> Array:
 	if not _integer(value) or int(value)<0:
 		_fail("invalid_source_reference:"+table+":"+field,{"value":value})
 		return result
-	var rows: Array = _rows(table)
+	if _verified_count(table) < 0: return result
+	# The verified integer column still checks every join key. Decode only
+	# matching rows and keep the source coordinates and order in the receipt.
+	if SOURCE.integer_field(table,field):
+		for index: int in SOURCE.related_indices(table,field,int(value)):
+			var row: Dictionary = SOURCE.row_at(table,index)
+			if not _exact(row.get(field),int(value)):
+				_fail("invalid_source_join_field:"+table+":"+field,{"table":table,"row_index_zero":index,"raw":row})
+				return []
+			var node: Dictionary = _ref(table,row,index)
+			if node.is_empty(): return []
+			result.append(node)
+		return result
+	if not _tables.has(table): _tables[table] = SOURCE.rows(table)
+	var rows: Array = _tables[table]
 	for index: int in range(rows.size()):
 		var row: Dictionary = rows[index]
 		if not _integer(row.get(field)):

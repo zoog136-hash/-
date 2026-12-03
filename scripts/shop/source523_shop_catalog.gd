@@ -123,11 +123,15 @@ func load_original() -> bool:
 	var tables: Dictionary = {}
 	var provenance: Dictionary = {}
 	var shared: Dictionary = {}
+	var indices: Dictionary = {}
 	var label_ids: Dictionary = {"0":true,"1":true}
-	# Same complete-row projection and label closure as build_source523_shop.py.
-	# DescData is the sole selected table; its provenance remains the full member.
-	# Large tables stay in the shared packed original reader instead of being
-	# copied here (and again through a JSON round trip); they are streamed once.
+	# Fold label discovery, row validation/indexing, and the canonical JSON
+	# digest into one traversal. DescData is last, after all its references.
+	# The digest and provenance still describe the full canonical shop payload.
+	var hash_context := HashingContext.new()
+	hash_context.start(HashingContext.HASH_SHA256)
+	var header := {"schema":SCHEMA,"patch":523,"source_zip_sha256":SOURCE_SHA256,"delivery":"PRIVATE_LOCAL_ONLY"}
+	var size := _hash_text(hash_context, JSON.stringify(header,"",false,true).trim_suffix("}") + ',"tables":{')
 	for table: String in REQUIRED_TABLES:
 		var metadata: Dictionary = Definitions.table_metadata(table)
 		var member: String = "content/"+table+".json"
@@ -139,7 +143,10 @@ func load_original() -> bool:
 		var count: int = Definitions.row_count(table)
 		if count!=int(metadata.row_count): return _fail("원본 상점 표 행수 불일치: "+table)
 		provenance[table] = {"member":member,"bytes":metadata.bytes,"sha256":digest,"source_rows":count,"packed_rows":count}
-		if table == "DescData_Korean":
+		var labels := table == "DescData_Korean"
+		var stream: bool = count >= SHARED_ROW_THRESHOLD or not JOINS.has(table)
+		size += _hash_text(hash_context, ("" if tables.is_empty() else ",") + JSON.stringify(table) + ":[")
+		if labels:
 			var ids: Variant = Definitions.column(table,"ID")
 			if ids.size() != count: return _fail("원본 상점 라벨 ID 오류")
 			# The selected label rows stay in the shared reader; only their
@@ -151,51 +158,31 @@ func load_original() -> bool:
 			tables[table] = []
 			shared[table] = selected
 			provenance[table].packed_rows = selected.size()
-			continue
-		var stream: bool = count >= SHARED_ROW_THRESHOLD or not JOINS.has(table)
-		var source_rows: Array[Dictionary] = []
-		if not stream: source_rows = Definitions.rows(table)
-		for index: int in count:
-			var row: Dictionary = Definitions.row_at(table,index) if stream else source_rows[index]
-			for key: String in row:
-				if key.ends_with("DescID") or key.ends_with("DescId"):
-					if not _integer(row[key]): return _fail("원본 상점 라벨 참조 오류: "+table+"."+key)
-					label_ids[str(int(row[key]))] = true
-		if stream:
+		elif stream:
 			shared[table] = true
 			tables[table] = []
-		else: tables[table] = source_rows
-	var model: Dictionary = {"schema":SCHEMA,"patch":523,"source_zip_sha256":SOURCE_SHA256,"delivery":"PRIVATE_LOCAL_ONLY","tables":tables,"provenance":provenance}
-	# This digest identifies the same JSON bytes JSON.stringify(model,"",false,true)
-	# produces (not the raw source archive or another compiler's serialization);
-	# they are hashed piece by piece so the whole text is never held at once.
-	# Existing policy/NPC mismatches remain.
-	var hash_context := HashingContext.new()
-	hash_context.start(HashingContext.HASH_SHA256)
-	var size: int = 0
-	var pieces: PackedStringArray = []
-	for key: String in model:
-		pieces.append(JSON.stringify(key)+":"+("" if key == "tables" else JSON.stringify(model[key],"",false,true)))
-	for piece_index: int in pieces.size():
-		var head: String = ("{" if piece_index == 0 else ",")+pieces[piece_index]
-		size += _hash_text(hash_context,head)
-		if pieces[piece_index] != JSON.stringify("tables")+":": continue
-		size += _hash_text(hash_context,"{")
-		var first_table: bool = true
-		for table: String in tables:
-			size += _hash_text(hash_context,("" if first_table else ",")+JSON.stringify(table)+":[")
-			first_table = false
-			var count: int = _row_count(table,tables,shared)
-			for index: int in count:
-				var row: Dictionary = _row_of(table,index,tables,shared)
-				size += _hash_text(hash_context,("" if index == 0 else ",")+JSON.stringify(row,"",false,true))
-			size += _hash_text(hash_context,"]")
-		size += _hash_text(hash_context,"}")
-	size += _hash_text(hash_context,"}")
+		else:
+			tables[table] = Definitions.rows(table)
+			if tables[table].size() != count: return _fail("원본 상점 표 행수 불일치: "+table)
+		var indexed: Dictionary = {}
+		var fields: Array = FIELDS.get(table, ["ID"])
+		var borrowed := shared.has(table)
+		for index: int in int(provenance[table].packed_rows):
+			var row: Dictionary = _row_of(table,index,tables,shared)
+			if not labels:
+				for key: String in row:
+					if key.ends_with("DescID") or key.ends_with("DescId"):
+						if not _integer(row[key]): return _fail("원본 상점 라벨 참조 오류: "+table+"."+key)
+						label_ids[str(int(row[key]))] = true
+			if not _index_record(table,row,fields,indexed,borrowed): return false
+			size += _hash_text(hash_context, ("" if index == 0 else ",") + JSON.stringify(row,"",false,true))
+		indices[table] = _sorted_ids(indexed) if labels else ({} if borrowed else indexed)
+		size += _hash_text(hash_context, "]")
+	size += _hash_text(hash_context, '},"provenance":' + JSON.stringify(provenance,"",false,true) + "}")
 	if size>MAX_PACK_BYTES: return _fail("원본 상점 팩을 읽을 수 없습니다")
 	var actual: String = hash_context.finish().hex_encode()
 	var input_identity: Dictionary = {"kind":"twilight.source523.original-shop-input.v1","archive":identity,"payload_sha256":actual,"payload_bytes":size,"projection":"tools/shop/build_source523_shop.py"}
-	if not _stage(tables,provenance,actual,input_identity,shared): return false
+	if not _activate(tables,indices,actual,input_identity,shared): return false
 	BAKE.write(BAKE_NAME, bake_key, {"tables":tables,"provenance":provenance,"actual":actual,"identity":input_identity,"shared":shared})
 	return true
 
@@ -250,35 +237,41 @@ func _stage(tables: Dictionary, provenance: Dictionary, actual: String, input_id
 				if ids[at] == ids[at - 1]: return _fail("상점 팩 중복 ID: " + table)
 			indices[table] = ids
 			continue
+		var fields: Array = [] if staged else FIELDS.get(table,["ID"])
+		var borrowed := shared.has(table)
 		for index: int in count:
 			var row: Variant = _row_of(table,index,tables,shared)
 			if not row is Dictionary: return _fail("상점 팩 행 오류: " + table)
-			# A staged bake holds exactly the rows that passed these field
-			# checks when it was written (its bytes are SHA-verified on read):
-			# re-checking every field of every row cost ~300,000 integer checks
-			# per shop open (Twm diag 2026-11-19). IDs are still indexed below.
-			for field: String in ([] if staged else FIELDS.get(table, ["ID"])):
-				if field in STRING_FIELDS:
-					if not row.get(field) is String: return _fail("상점 팩 문자열 오류: " + table + "." + field)
-				elif field in BOOLEAN_FIELDS:
-					if not row.get(field) is bool: return _fail("상점 팩 조건 오류: " + table + "." + field)
-				elif not _integer(row.get(field)):
-					return _fail("상점 팩 정수 오류: " + table + "." + field)
-			if not row.has("ID"): continue # Relation tables have composite keys.
-			if not _integer(row.ID) or int(row.ID) < 0: return _fail("상점 팩 ID 오류: " + table)
-			# Korean payment ID0 contains several system rows. Never select one by overwrite.
-			if table == "MarketPayment_Korean" and int(row.ID) == 0: continue
-			var key: String = str(int(row.ID))
-			if indexed.has(key): return _fail("상점 팩 중복 ID: " + table)
-			indexed[key] = true if shared.has(table) else row
-		if shared.get(table) is PackedInt32Array:
-			# Selected rows of a shared table: a sorted ID array, not a
-			# Dictionary of one String key per row (145,895 label IDs).
-			var ids := PackedInt64Array()
-			for key: String in indexed: ids.append(int(key))
-			ids.sort()
-			indices[table] = ids
-		else: indices[table] = indexed if not shared.has(table) else {}
+			# Staged bakes already validated these fields before writing their
+			# SHA-verified bytes. The indexes still enforce identity uniqueness.
+			if not _index_record(table,row,fields,indexed,borrowed): return false
+		indices[table] = _sorted_ids(indexed) if shared.get(table) is PackedInt32Array else ({} if borrowed else indexed)
+	return _activate(tables,indices,actual,input_identity,shared)
+
+func _index_record(table: String, row: Dictionary, fields: Array, indexed: Dictionary, borrowed: bool) -> bool:
+	for field: String in fields:
+		if field in STRING_FIELDS:
+			if not row.get(field) is String: return _fail("상점 팩 문자열 오류: " + table + "." + field)
+		elif field in BOOLEAN_FIELDS:
+			if not row.get(field) is bool: return _fail("상점 팩 조건 오류: " + table + "." + field)
+		elif not _integer(row.get(field)):
+			return _fail("상점 팩 정수 오류: " + table + "." + field)
+	if not row.has("ID"): return true # Relation tables have composite keys.
+	if not _integer(row.ID) or int(row.ID) < 0: return _fail("상점 팩 ID 오류: " + table)
+	# Korean payment ID0 contains system rows that must not overwrite each other.
+	if table == "MarketPayment_Korean" and int(row.ID) == 0: return true
+	var key := str(int(row.ID))
+	if indexed.has(key): return _fail("상점 팩 중복 ID: " + table)
+	indexed[key] = true if borrowed else row
+	return true
+
+static func _sorted_ids(indexed: Dictionary) -> PackedInt64Array:
+	var ids := PackedInt64Array()
+	for key: String in indexed: ids.append(int(key))
+	ids.sort()
+	return ids
+
+func _activate(tables: Dictionary, indices: Dictionary, actual: String, input_identity: Dictionary, shared: Dictionary) -> bool:
 	var links: Dictionary = {}
 	var joins: Dictionary = JOINS
 	for table: String in joins:
@@ -312,7 +305,7 @@ static func _row_count(table: String, tables: Dictionary, shared: Dictionary) ->
 	if not shared.has(table): return (tables[table] as Array).size()
 	return (shared[table] as PackedInt32Array).size() if shared[table] is PackedInt32Array else Definitions.row_count(table)
 
-static func _row_of(table: String, index: int, tables: Dictionary, shared: Dictionary) -> Dictionary:
+static func _row_of(table: String, index: int, tables: Dictionary, shared: Dictionary) -> Variant:
 	if not shared.has(table): return tables[table][index]
 	return Definitions.row_at(table, (shared[table] as PackedInt32Array)[index] if shared[table] is PackedInt32Array else index)
 
