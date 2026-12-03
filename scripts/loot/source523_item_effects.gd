@@ -549,9 +549,8 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		var amount: int = world._amount_with_ainhasad_charge_bonuses(points) if world.has_method("_amount_with_ainhasad_charge_bonuses") else int(round(float(points)*(1.0+(world.growth.bonus("blessing_charge:percent")+world.card_collections.bonus("blessing_charge:percent"))/100.0)))
 		amount = mini(amount, cap-service.blessing)
 		if amount <= 0: return {"ok":false,"reason":"충전할 아인하사드 축복이 없습니다 · 아이템 보존"}
-		var before: Dictionary = service.export_state()
-		var after: Dictionary = before.duplicate(true)
-		after["blessing"] = int(before.blessing)+amount
+		var after: Dictionary = service.export_state()
+		after["blessing"] = service.blessing+amount
 		var result: Dictionary = {"ok":true,"ainhasad_state":after,"charged":amount,"message":"%s · 아인하사드 축복 +%d" % [display, amount]}
 		var source_exp: int = source_experience(contract, int(world.level))
 		if source_exp<0: return {"ok":false,"reason":"원본 %d레벨 경험치 배율(ItemConsumeRate %d) 행 범위 밖 · 아이템 보존" % [int(world.level), int(contract.experience_rate_group)]}
@@ -649,12 +648,17 @@ static func _try_use_plain_impl(world: Node, item_name: String, known_record: Va
 	if prepared.has("patch523_transaction_rng"):
 		world.rng.seed = int(prepared.patch523_transaction_rng.seed)
 		world.rng.state = int(prepared.patch523_transaction_rng.state)
+	var blessing_only: bool = kind=="ain" and not prepared.has("experience")
+	# Blessing controls also show the balance of the item just spent.
+	if blessing_only: world.inventory = inventory
 	commit(world, prepared)
-	world.inventory = inventory
+	if not blessing_only: world.inventory = inventory
 	if payload.has("item_use_cooldowns"): world.item_use_cooldowns = payload.item_use_cooldowns
 	world.deferred_save.cancel()
-	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	if blessing_only: world.publish_hud(world.HUD_ITEMS, true)
+	else:
+		world.hud.refresh_inventory(world.inventory)
+		world._update_hud()
 	world.hud.show_message(str(prepared.message))
 	world.hud.append_log(str(prepared.message))
 	return true

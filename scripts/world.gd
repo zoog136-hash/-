@@ -6983,8 +6983,7 @@ func _use_legacy_ain_charge(item_name: String) -> void:
 	deferred_save.cancel()
 	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
 	_update_ain_hud()
-	hud.refresh_inventory(inventory)
-	_update_hud()
+	publish_hud(HUD_ITEMS, true)
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
@@ -8357,9 +8356,10 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 
 ## Identity of the NPC-cast buffs/debuffs on the player: healing can erase
 ## some (IsEraseOnHealed), which changes stats and needs the full publish.
-## What a committed native-stack use changed: an HP/MP potion only its
-## vitals and the bag (unless healing erased a buff); anything else is full.
+## A blessing-only charge already published the new blessing in the effect
+## commit. Its remaining publication is the bag, weight and quickslot counts.
 func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
+	if result.get("blessing_only",false):return HUD_ITEMS
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
 	return HUD_FULL
 
@@ -8646,6 +8646,16 @@ func _request_play_save() -> void:
 
 func _tick_automatic_save(delta: float) -> void:
 	_finish_background_save(false)
+	if not _queued_native_blessing.is_empty() and not background_save_pending() and not MAP_LOADING.busy(self):
+		var reference: String = _queued_native_blessing
+		_queued_native_blessing = ""
+		# Use the same exact physical item and renew its normal eligibility,
+		# including lock, amount and cap, before building the next save.
+		var selection: Dictionary = _parse_enhancement_target(reference)
+		if item_instances.get(selection.id, {}).get("name") == selection.name:
+			_activate_inventory_input(reference)
+		else:
+			hud.show_message("선택한 축복 충전 아이템을 다시 확인하세요")
 	# A busy writer keeps a single reservation. Once it finishes, save the
 	# latest state rather than preparing a second snapshot or blocking here.
 	if general_save_pending and not background_save_pending(): _commit_general_save.call_deferred()
@@ -8668,9 +8678,21 @@ var _background_from_outer: bool = false
 var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
 var _background_save_transaction: bool = false
+var _queued_native_blessing: String = ""
 
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
+
+## While a previous transaction owns the file, keep one exact manual charge
+## intent apart from the save. AUTO already waits for the same writer.
+func queue_native_blessing_after_save(item_name: String, uid: String) -> bool:
+	if uid.is_empty() or (not background_save_pending() and _queued_native_blessing.is_empty()): return false
+	if _queued_native_blessing.is_empty():
+		_queued_native_blessing = item_name+"@@@"+uid
+		hud.show_message("저장 완료 후 아인하사드 축복을 충전합니다")
+	else:
+		hud.show_message("축복 충전 대기 중입니다 · 완료 후 다시 사용하세요")
+	return true
 
 ## An autosave (not a transaction) is being written by the worker. Taps that
 ## must not wait for an autosave refuse only then; a pending transaction write
@@ -8760,6 +8782,9 @@ func _finish_background_save(wait: bool) -> void:
 					if job.payload.has(key):equipment_collections.extra_save_fields[key]=job.payload[key].duplicate(true)
 			return
 		job["error"]=completed
+	if not _queued_native_blessing.is_empty():
+		hud.show_message("저장 실패로 대기 중인 축복 충전을 취소했습니다")
+	_queued_native_blessing = ""
 	_shop_key_saved_sha = ""
 	CHARACTER_ACCOUNT.forget_durable()
 	if not str(job.get("problem","")).is_empty(): hud.append_log(str(job.problem))
@@ -9269,6 +9294,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 
 func _load_game(quiet: bool) -> void:
 	_enhancement_token_quotes.clear()
+	_queued_native_blessing = ""
 	_finish_background_save(true)
 	if CURRENT523_ADEN_REVIEW.requested() or current523_aden_review_active: return
 	if BASE508_TEST.enabled():return
@@ -10668,7 +10694,7 @@ func _manual_item_input_pending() -> bool:
 
 func _automatic_charge_ready() -> bool:
 	return ain_service.blessing <= AIN_SERVICE.AUTO_RECHARGE_THRESHOLD and Time.get_ticks_usec() >= _automatic_charge_ready_at_usec \
-		and ain_service.blessing < AIN_SERVICE.charge_cap() and not background_save_pending() and not source_save_blocked \
+		and ain_service.blessing < AIN_SERVICE.charge_cap() and not background_save_pending() and _queued_native_blessing.is_empty() and not source_save_blocked \
 		and not quest_service.save_blocked and patch523_owner_state_problem.is_empty()
 
 ## A small charge can leave blessing below the threshold. A manual item,
@@ -15707,6 +15733,7 @@ func return_to_character_lobby() -> bool:
 		hud.show_message("저장에 실패해 현재 캐릭터를 유지합니다. 저장 문제를 해결한 뒤 다시 시도하세요.")
 		return false
 	returning_to_character_lobby=true
+	_queued_native_blessing = ""
 	general_save_pending=false
 	deferred_save.cancel()
 	_clear_skill_charge()
