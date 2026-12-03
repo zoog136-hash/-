@@ -208,10 +208,17 @@ func _bag_diamond() -> void:
 	await tap(center(slot))
 	check(hud.lineage_inventory_ui.item_action_label(references[DIAMOND]) == "사용","bag touch arms the original diamond")
 	slot = _visible_bag_item(DIAMOND)
+	var bag = hud.lineage_inventory_ui
+	var quantity_revision: int = bag.native_quantity_revision
 	await tap(center(slot))
 	check(world.background_save_pending(),"bag charge keeps its existing background transaction")
 	check(world.ain_service.blessing == 301 and _remaining(DIAMOND) == before-1 and world.experience == exp,"bag touch applies one exact debit and the blessing without EXP")
 	check(hud.v20_ain_state.blessing == 301 and world.hud_publish_counts.full == full,"blessing HUD updates without a new character snapshot")
+	check(bag.native_quantity_revision > quantity_revision and bag.native_quantity_reference == references[DIAMOND]
+		and bag.inventory.get(_item(DIAMOND),0) == world.inventory.get(_item(DIAMOND),0),
+		"the original bag publishes the exact retained row and visible stock")
+	check(hud.quickslot_captions[6].text == str(before-1) and hud.character_state.current_weight == world._inventory_total_weight(),
+		"the linked quickslot and carried weight show the same committed debit")
 	world._finish_background_save(true)
 	world.background_transactions_enabled = false
 	world._load_game(true)

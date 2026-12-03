@@ -1457,6 +1457,10 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
+func discard_parked_symbol(slice_release: bool=false) -> void:
+	var symbol: RefCounted=feature_window("emblems")
+	if symbol!=null:symbol.discard_parked_scene(slice_release)
+
 func feature_window_is_open(key: String="") -> bool:
 	for name: String in _feature_windows:
 		if (key.is_empty() or name==key) and _feature_windows[name].is_open():return true
@@ -2429,6 +2433,7 @@ func _notification(what: int) -> void:
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
 			var guardian: RefCounted=feature_window("guardians")
 			if guardian!=null:guardian.discard_parked_graph()
+			discard_parked_symbol()
 			MENU_TRACE.lifecycle("paused")
 		NOTIFICATION_APPLICATION_RESUMED:MENU_TRACE.lifecycle("resumed")
 		NOTIFICATION_APPLICATION_FOCUS_IN:MENU_TRACE.lifecycle("focus_in")
@@ -2438,6 +2443,7 @@ func _notification(what: int) -> void:
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
+	discard_parked_symbol()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)

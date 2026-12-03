@@ -812,7 +812,9 @@ func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
 	_publish_active_buffs(buffs)
 
-func publish_buff_quickslot_debit(entries: Array, inventory: Dictionary, self_enabled: bool, item_name: String) -> void:
+## The bag already published the exact retained row. Only the matching
+## quickslots, weight and any open recipe quote need the new count.
+func publish_counted_item_debit(entries: Array, inventory: Dictionary, self_enabled: bool, item_name: String) -> void:
 	if quickslot_entries == entries:
 		_counted_quickslot_name = item_name
 		_render_quickslots(inventory, {})
@@ -1215,6 +1217,8 @@ func _open_window(section: String,title: String,description: String) -> void:
 	switching_workspace = true
 	_hide_aux_panels()
 	switching_workspace = false
+	if section not in ["menu","emblems"] and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("discard_parked_symbol"):
+		original_main_ui_controller.discard_parked_symbol(true)
 	_park_shared_panels()
 	workspace.clear()
 	workspace.open(section,title,description)

@@ -34,6 +34,8 @@ const GRADE_PART="Symbol_Listview_Buff/Symbol_Grade"
 const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
+const REOPEN_SECONDS: float=2.0
+const RELEASE_PROJECT_NODES_PER_FRAME: int=64
 var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
@@ -44,6 +46,9 @@ var _reveal_stages: Array[int]=[]
 var _revealed_stage: int=0
 var _reveal_message: String=""
 var _reveal_press: int=-2
+var _parked_scene: Node2D
+var _parked_pack_root: String=""
+var _open_generation: int=0
 
 func required_members() -> Array[String]:
 	return [ROOT,ROW,PERCENT,BUFF_LIST,GRADE]
@@ -60,16 +65,93 @@ func open(parent: Node, id: String="") -> Dictionary:
 	if runtime==null or runtime.get("config")==null or runtime.config.get("emblems",[]).is_empty():return _fail("source_symbol_window_runtime_unavailable")
 	if GODS.has(id):selected=id
 	_clear_reveal()
+	if _resume_scene(parent):return last_result
 	return open_window(parent)
 
 func close() -> void:
+	_open_generation+=1
+	if is_open() and _scene.is_inside_tree() and _reveal_message.is_empty() and last_result.get("ok",false) \
+			and _pack!=null and _pack.manifest_sha256==PACK_VERSION.EXPECTED_SHA256:
+		if _help_box!=null:_help_box.close()
+		_parked_scene=_scene
+		_parked_pack_root=_pack.root
+		_parked_scene.hide()
+		_parked_scene.process_mode=Node.PROCESS_MODE_DISABLED
+		_parked_scene.get_tree().create_timer(REOPEN_SECONDS).timeout.connect(_expire_parked_scene.bind(_open_generation))
+		_scene=null
+		_dragging=""
+		_moved=0.0
+		(_scrolls.get(_option_scroll,{}) as Dictionary).erase("pressed_row")
+		return
+	discard_parked_scene()
+	_clear_page()
+	super.close()
+
+func _clear_page() -> void:
 	_clear_reveal()
 	_next_spec.clear()
 	_shown_spec.clear()
 	_shown_options.clear()
 	_option_views.clear()
 	_option_scroll=""
+
+func _expire_parked_scene(generation: int) -> void:
+	if _open_generation==generation:discard_parked_scene(true)
+
+func discard_parked_scene(slice_release: bool=false) -> void:
+	if not is_instance_valid(_parked_scene):return
+	var retired: Node2D=_parked_scene
+	_parked_scene=null
+	_out.clear()
+	_scrolls.clear()
+	_clear_page()
+	if slice_release and retired.is_inside_tree():
+		_release_closed_page(retired)
+	else:
+		retired.queue_free()
+
+## Release can start during gameplay or in another window's opening input.
+## Give that frame a chance to finish before scanning the hidden page, then
+## retire whole authored projects, deepest first, within each frame's batch.
+static func _release_closed_page(retired: Node2D) -> void:
+	var tree: SceneTree=retired.get_tree()
+	await tree.process_frame
+	if not is_instance_valid(retired) or retired.is_queued_for_deletion():return
+	var projects: Array[Node]=retired.find_children("*","Node2D",true,false).filter(func(node: Node) -> bool:return node is Scene)
+	projects.reverse()
+	var used: int=0
+	for project: Node in projects:
+		if not is_instance_valid(project):continue
+		var authored: int=maxi(1,project.source_nodes.size())
+		if used>0 and used+authored>RELEASE_PROJECT_NODES_PER_FRAME:
+			await tree.process_frame
+			if not is_instance_valid(retired) or retired.is_queued_for_deletion():return
+			used=0
+		if is_instance_valid(project):project.queue_free()
+		used+=authored
+	await tree.process_frame
+	if is_instance_valid(retired):retired.queue_free()
+
+func _resume_scene(parent: Node) -> bool:
+	if not is_instance_valid(_parked_scene):return false
+	if _parked_scene.get_parent()!=parent or _pack.root!=_parked_pack_root \
+			or _pack.manifest_sha256!=PACK_VERSION.EXPECTED_SHA256 or last_result.filled.get("selected")!=selected:
+		discard_parked_scene(true)
+		return false
+	_scene=_parked_scene
+	_parked_scene=null
+	# A fresh open has current quotes, a list at the beginning and the first
+	# authored frame in each part. Keep the old controls hidden until these hold.
+	if _update_progress_bindings():
+		_scroll_to(_option_scroll,0.0)
+		if last_result.get("ok",false):
+			last_result.filled.clips=_start_parts(_scene,_out,int(last_result.filled.stage))
+			_scene.process_mode=Node.PROCESS_MODE_INHERIT
+			_scene.show()
+			return true
+	_clear_page()
 	super.close()
+	return false
 
 func refresh() -> Dictionary:
 	# Result presentation owns this scene until it reveals the committed state.
@@ -108,7 +190,7 @@ func _spec() -> Dictionary:
 		spec[panel+"Progress"]={"role":"source_percent","percent":clampf(value,0.0,100.0)}
 		spec[panel+"Label_Max"]={"visible":false}
 	spec["Symbol_Listview_Buff/Nd_Buff/Nd_Num/Label_Num"]={"role":"source_text","text":"%d / %d" % [int(p.attempts),ATTEMPT_LIMIT]}
-	spec["Symbol_Listview_Buff/Symbol_Grade"]={"visible":stage>=3}
+	spec[GRADE_PART]={"visible":stage>=3}
 	# Actions: each quote decides the button state and its price.
 	for pair: Array in [["Btn_Upgrade","enhance",1],["Btn_Upgrade_Five","enhance",5],["Btn_Change","reroll",1],["Btn_Reset","reset",1],["Btn_Save","save_emblem",1],["Btn_Repair","restore_emblem",1]]:
 		var offer: Dictionary=runtime.quote(str(pair[1]),selected,int(pair[2]))
@@ -134,18 +216,25 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
 	var p: Dictionary=runtime.progress(selected)
 	var stage: int=int(p.stage)
+	var clips: int=_start_parts(root,out,stage)
+	var rows: Array=_option_rows(runtime,stage,p.get("absolute_grades",[]))
+	var listed: Dictionary=_mount_options(root,out,rows)
+	if not listed.get("ok",false):return listed
+	_shown_spec=_next_spec
+	return {"ok":true,"selected":selected,"stage":stage,"attempts":int(p.attempts),"rows":rows.size(),"clips":clips}
+
+func _start_parts(root: Node2D, out: Dictionary, stage: int) -> int:
 	var clips: int=0
 	# The page's enchant parts follow the original clips.
 	var god: String=GODS[selected]
 	for index: int in range(1,PARTS+1):
 		if _play(root,out,"Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [god,index],"On_Loop" if index<=stage else "Off",index<=stage)!=null:
 			clips+=1
-	if stage>=3 and _play(root,out,GRADE_PART,"Grade_%d" % (mini(stage,30)/3*3),false)!=null:clips+=1
-	var rows: Array=_option_rows(runtime,stage,p.get("absolute_grades",[]))
-	var listed: Dictionary=_mount_options(root,out,rows)
-	if not listed.get("ok",false):return listed
-	_shown_spec=_next_spec
-	return {"ok":true,"selected":selected,"stage":stage,"attempts":int(p.attempts),"rows":rows.size(),"clips":clips}
+	if stage>=3 and _play(root,out,GRADE_PART,_grade_clip(stage),false)!=null:clips+=1
+	return clips
+
+static func _grade_clip(stage: int) -> String:
+	return "Grade_%d" % (clampi(stage,3,PARTS)/3*3)
 
 func _mount_options(root: Node2D, out: Dictionary, rows: Array) -> Dictionary:
 	var list: Dictionary=_list(root,out,OPTION_LIST)
@@ -232,7 +321,7 @@ func _update_progress_bindings() -> bool:
 		var part: String="Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [GODS[selected],index]
 		if _play(_scene,_out,part,"On_Loop" if active else "Off",active)==null:return false
 	if stage>=3 and mini(previous,30)/3!=mini(stage,30)/3:
-		if _play(_scene,_out,GRADE_PART,"Grade_%d" % (mini(stage,30)/3*3),false)==null:return false
+		if _play(_scene,_out,GRADE_PART,_grade_clip(stage),false)==null:return false
 	rendered["stage"]=stage
 	rendered["attempts"]=int(progress.attempts)
 	rendered["clips"]=PARTS+int(stage>=3)
@@ -451,10 +540,11 @@ func _ask(action: String, id: String, count: int) -> Dictionary:
 	var revision: int=int(offer.get("revision",0))
 	var day: int=int(offer.get("day",-1))
 	var request_scene: Node2D=_scene
+	var generation: int=_open_generation
 	var was_open: bool=is_open()
 	var confirm: String="confirm_source_action" if owner.has_method("confirm_source_action") else "confirm_action"
 	owner.call(confirm,"문양",str(offer.message),"확인",func(_count: int) -> void:
-		if was_open and (not is_open() or _scene!=request_scene):return
+		if was_open and (not is_open() or _scene!=request_scene or _open_generation!=generation):return
 		var previous_stage: int=int(runtime.progress(id).stage) if action=="enhance" else 0
 		var response: Dictionary=runtime.execute(action,id,count,revision,day)
 		if action=="enhance" and response.get("ok",false) and _present_enhancement(previous_stage,response):return
