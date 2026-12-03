@@ -296,8 +296,9 @@ def run_startup_tool(godot, pack, script, arguments, work, env, timeout):
                                  ROOT / "tools/boot" / (script + ".gd"), "--", *arguments],
                                 cwd=work, env=env, timeout=timeout, stdout=out, stderr=subprocess.STDOUT)
     messages = log.read_text()
-    if result.returncode or re.search(r"^\s*(?:SCRIPT )?ERROR:", messages, re.M):
-        failures = re.findall(r"^FULLSTARTUP_FAIL (.*)", messages, re.M)
+    errors = re.findall(r"^\s*(?:SCRIPT )?ERROR: ([^\n]+)", messages, re.M)
+    if result.returncode or errors:
+        failures = re.findall(r"^FULLSTARTUP_FAIL (.*)", messages, re.M) or errors
         raise ValueError(f"{script} failed for the exact OTA: {failures[:6]}")
     return messages
 
