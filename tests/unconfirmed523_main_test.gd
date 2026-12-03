@@ -116,7 +116,7 @@ func source_menu_contracts() -> void:
 		check(family_matches,"native menu model keeps its own source row family")
 		check(same(before,ownership()),"native menu model lookup never claims or rolls")
 	var category: Dictionary = rt.source_ui.request_category("ALL_DUNGEON_TRYING_PAGE_ROOT")
-	check(category.get("ok",false) and received[-1].section == "challenge","native general Challenge UI key routes independently of TrialTower")
+	check(category.get("code") == "trial_dungeon_disabled" and received.size() == 2,"the old Challenge category no longer reaches the presentation adapter")
 	rt.bind_presentation(Callable())
 	check(not has_custom_form(world.hud),"source menu calls do not construct any substitute screen")
 
@@ -196,8 +196,22 @@ func combat_and_hp_fixtures() -> void:
 	world._deal_successful_player_hit(monster,100,false,"magic",true,true,{"final_blow":false})
 	check(10000-monster.hp == baseline,"source undead physical policy does not add damage to magic")
 	rt.conditional_totals=conditional
-	var started: Dictionary=rt.execute("challenge",{"op":"challenge_start","challenge_id":721,"local_policy":true})
-	if check(started.get("ok",false),"actual Main local Challenge721 starts for HP consumer fixture"):
+	var request: Dictionary = {"op":"challenge_start","challenge_id":721,"local_policy":true}
+	var before: Array = ownership()
+	var saved: String = FileAccess.get_sha256(world.save_path())
+	check(rt.domains.challenge._source == null,"fresh characters skip the retired trial indexes")
+	check(rt.execute("challenge",request).get("code")=="trial_dungeon_disabled" and rt.execute("challenge",{"op":"challenge_instant","challenge_id":721}).get("code")=="trial_dungeon_disabled",
+		"actual Main refuses a start and immediate completion before any transaction")
+	check(same(before,ownership()) and FileAccess.get_sha256(world.save_path()) == saved,"disabled requests preserve the wallet, blessing, attempts and save bytes")
+	# Build a valid older save by staging the historical pure domain proposal.
+	var historical = preload("res://scripts/unconfirmed523/challenge_domain.gd").new()
+	historical.setup(rt.source)
+	var started: Dictionary = historical.propose(request,rt.context(),historical.initial_state())
+	if check(started.get("ok",false),"create a valid legacy Challenge721 fixture without an entry transaction"):
+		var legacy: Dictionary = rt.state.duplicate(true)
+		legacy.domains.challenge = started.state
+		rt.restore({"unconfirmed523":legacy})
+		check(not rt.save_blocked and rt.state.domains.challenge.active.challenge_id == 721,"legacy saved progress loads and binds its verified trial definitions")
 		monster.max_hp=101;monster.hp=101;monster.hp_bar.max_value=101;monster.hp_bar.value=101
 		monster.source_m_npc_id=101841
 		world._watch_unconfirmed_monster(weakref(monster))

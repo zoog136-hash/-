@@ -45,7 +45,9 @@ func configure(host: Node) -> void:
 		var path: String = "res://scripts/unconfirmed523/%s.gd" % DOMAIN_PATHS[key]
 		if not FileAccess.file_exists(path): continue
 		domains[key] = load(path).new()
-		if source.ready(): domains[key].setup(source)
+		# Challenge is closed to new runs. Its original tables are only needed
+		# to validate and settle the character's saved progress.
+		if source.ready() and key != "challenge": domains[key].setup(source)
 		state.domains[key] = domains[key].initial_state()
 	_load_policy_file()
 	rebuild()
@@ -64,6 +66,7 @@ func validate(value: Variant) -> String:
 	for key: Variant in value.domains:
 		if not key is String or not DOMAIN_PATHS.has(key) or not value.domains[key] is Dictionary: return "추가 콘텐츠 저장 영역 오류"
 		if source.ready() and domains.has(key):
+			if key == "challenge": domains[key].setup_for_saved_progress(source,value.domains[key])
 			var error: String = domains[key].validate_state(value.domains[key])
 			if not error.is_empty(): return error
 	for key: Variant in value.event_counters:
@@ -261,6 +264,7 @@ func bind_presentation(adapter: Callable) -> void:
 
 func request_presentation(section: String = "events", focus: Dictionary = {}) -> Dictionary:
 	if not DOMAIN_PATHS.has(section): return _fail("콘텐츠 영역 오류")
+	if section == "challenge": return {"ok":false,"code":"trial_dungeon_disabled","error":"시련 던전은 이용할 수 없습니다."}
 	if not _presentation_adapter.is_valid():
 		source_ui.close()
 		return {"ok":false,"code":"presentation_unavailable","error":"원본 UI 연결이 필요합니다"}
@@ -277,6 +281,7 @@ func request_presentation(section: String = "events", focus: Dictionary = {}) ->
 	return response.duplicate(true)
 
 func page(key: String) -> Dictionary:
+	if key == "challenge": return {"title":"","notes":[],"rows":[]}
 	if not source.ready() or not _source_configured: return {"title":"원본523 콘텐츠","notes":["기존 비공개 공통523 ZIP을 설치하면 사용할 수 있습니다.",source.last_error],"rows":[]}
 	if not problem.is_empty(): return {"title":"저장 보호","notes":[problem],"rows":[]}
 	if not domains.has(key): return {"title":"콘텐츠","notes":["소비자 연결 없음"],"rows":[]}
@@ -292,6 +297,8 @@ func fingerprint() -> String:
 	return JSON.stringify([world.inventory,world.item_instances,world.gold,world.level,world.experience,world.exp_need,world.stat_points,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.ain_service.export_state(),quest_state,state.revision]).sha256_text()
 
 func execute(key: String, request: Dictionary, revision: int = -1, expected: String = "") -> Dictionary:
+	if key == "challenge" and str(request.get("op","")) in ["challenge_start","challenge_instant"]:
+		return {"ok":false,"code":"trial_dungeon_disabled","error":"시련 던전은 이용할 수 없습니다."}
 	if busy: return _fail("거래 처리 중")
 	if save_blocked or not problem.is_empty(): return _fail(problem)
 	if not source.ready() or not _source_configured or not domains.has(key): return _fail("원본523 팩을 먼저 설치하고 재시작하세요")
