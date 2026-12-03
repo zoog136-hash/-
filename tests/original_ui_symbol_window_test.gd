@@ -172,8 +172,11 @@ func _real_pack(pack_dir: String) -> void:
 	host.hud.hold_confirmation=false
 	window.close()
 	window._expire_parked_scene(window._open_generation)
-	check(window._parked_scene==null and mounted.is_queued_for_deletion(),"expiry releases the parked page")
+	check(window._parked_scene==null and is_instance_valid(mounted) and not mounted.is_queued_for_deletion(),
+		"expiry retires the page immediately and releases it in batches")
 	check(window.open(parent,"eva").get("handled",false) and window._scene!=mounted,"opening after expiry mounts a new revision")
+	for _step: int in 40:await process_frame
+	check(not is_instance_valid(mounted) and window.is_open(),"the retired page is freed without affecting the newly opened one")
 	for id: String in WINDOW.GODS:
 		var shown: Dictionary=window._select(id)
 		check(id=="eva" or shown.get("handled",false),"god page mounts: "+id+" "+str(shown.get("code",shown.get("error",""))))

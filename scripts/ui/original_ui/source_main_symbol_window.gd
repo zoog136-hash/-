@@ -35,6 +35,7 @@ const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const REOPEN_SECONDS: float=2.0
+const RELEASE_PROJECT_NODES_PER_FRAME: int=128
 var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
@@ -95,15 +96,38 @@ func _clear_page() -> void:
 	_option_scroll=""
 
 func _expire_parked_scene(generation: int) -> void:
-	if _open_generation==generation:discard_parked_scene()
+	if _open_generation==generation:discard_parked_scene(true)
 
-func discard_parked_scene() -> void:
+func discard_parked_scene(slice_release: bool=false) -> void:
 	if not is_instance_valid(_parked_scene):return
-	_parked_scene.queue_free()
+	var retired: Node2D=_parked_scene
 	_parked_scene=null
 	_out.clear()
 	_scrolls.clear()
 	_clear_page()
+	if slice_release and retired.is_inside_tree():
+		_release_closed_page(retired)
+	else:
+		retired.queue_free()
+
+## The timeout can occur during gameplay. Retire whole authored project
+## players, deepest first, in batches before freeing the hidden shell.
+static func _release_closed_page(retired: Node2D) -> void:
+	var tree: SceneTree=retired.get_tree()
+	var projects: Array[Node]=retired.find_children("*","Node2D",true,false).filter(func(node: Node) -> bool:return node is Scene)
+	projects.reverse()
+	var used: int=0
+	for project: Node in projects:
+		if not is_instance_valid(project):continue
+		var authored: int=maxi(1,project.source_nodes.size())
+		if used>0 and used+authored>RELEASE_PROJECT_NODES_PER_FRAME:
+			await tree.process_frame
+			if not is_instance_valid(retired) or retired.is_queued_for_deletion():return
+			used=0
+		if is_instance_valid(project):project.queue_free()
+		used+=authored
+	await tree.process_frame
+	if is_instance_valid(retired):retired.queue_free()
 
 func _resume_scene(parent: Node) -> bool:
 	if not is_instance_valid(_parked_scene):return false
