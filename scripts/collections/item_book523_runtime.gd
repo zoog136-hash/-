@@ -332,9 +332,11 @@ func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 	var focused_id: int = int(focus.get("item_class_id",0))
 	if RETIRED_ITEMS.item(focused_id):return _fail(RETIRED_ITEMS.REASON,"retired_material")
 	focused_id=PERIOD.canonical(focused_id)
+	var focused_option: int=int(focus.get("book_item_id",0))
 	var reasons: Array[String] = []
 	for option: Dictionary in card.items:
 		if focused_id>0 and int(option.item_class_id)!=focused_id:continue
+		if focused_option>0 and int(option.get("book_item_id",0))!=focused_option:continue
 		var proven: Dictionary = _prove(option,str(focus.get("uid","")))
 		if proven.ok:
 			proven["collection_id"] = cid
@@ -346,7 +348,8 @@ func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 		reasons.append_array(proven.reasons)
 	var wanted: PackedStringArray = []
 	for option: Dictionary in card.items:
-		if focused_id==0 or int(option.item_class_id)==focused_id:wanted.append(source.option_label(option))
+		if (focused_id==0 or int(option.item_class_id)==focused_id) and (focused_option==0 or int(option.get("book_item_id",0))==focused_option):
+			wanted.append(source.option_label(option))
 	var detail: String = " · ".join(wanted)
 	if not reasons.is_empty(): detail += "\n(" + reasons[0] + ")"
 	return _fail("등록할 아이템이 없습니다: " + detail, "missing")
