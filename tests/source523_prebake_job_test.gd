@@ -76,5 +76,55 @@ func _run() -> void:
 	BAKE.clear(name)
 	OS.set_environment("TWILIGHT_SOURCE_UI", "")
 	OS.set_environment("TWILIGHT_SOURCE_UI_SHA256", "")
+	_check_bank_handoff()
 	print("SOURCE523_PREBAKE_JOB_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"fixture":"synthetic_metadata_only"}))
 	quit(0 if failures.is_empty() else 1)
+
+func _write_text(path: String, contents: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(contents)
+	file.close()
+
+func _check_bank_handoff() -> void:
+	var path := "user://prebake_job_fixture/bank.json"
+	var original := JSON.stringify({"actors":{"sprite:1":{"3":{"source":"idle"}}},"members":{"one":{"bytes":17}}})
+	_write_text(path, original)
+	var sha := FileAccess.get_sha256(path)
+	var bank = PREBAKE.SOURCE_BANK.BANK
+	var index = PREBAKE.BANK_INDEX
+	var settings: String = PREBAKE.SOURCE_BANK.SETTINGS
+	var had_settings := FileAccess.file_exists(settings)
+	var previous := FileAccess.get_file_as_string(settings) if had_settings else ""
+	var selected := {"schema":1,"source_snapshot":"patch523","enabled":true,"manifest_path":path,"manifest_sha256":sha,"tables_zip":"unused"}
+	_write_text(settings, JSON.stringify(selected))
+	var steps := PREBAKE.pending().filter(func(task: Dictionary) -> bool: return task.id == "sp2_manifest")
+	check(steps.size() == 1, "the active bank adds a single metadata preparation task")
+	if not steps.is_empty():
+		var step: Dictionary = steps[0]
+		var job = JOB.new()
+		check(job.start(step) == OK, "actor registry starts in the existing worker")
+		var result: Dictionary = job.finish()
+		check(result.get("ok", false) and result.get("baked", false), "worker verifies and bakes both actor registries")
+		check(not index.ready(path, sha, bank.MAX_MANIFEST_JSON), "join leaves the live reader untouched until adoption")
+		selected.manifest_path = path + ".other"
+		_write_text(settings, JSON.stringify(selected))
+		check(not PREBAKE.publish_bank(result), "a changed active selection cannot adopt the result")
+		selected.manifest_path = path
+		_write_text(settings, JSON.stringify(selected))
+		_write_text(path, original + "\n")
+		check(not PREBAKE.publish_bank(result), "a replaced source cannot adopt a verified reader for the old bytes")
+		check(job.start(step) == OK and not job.finish().get("ok", true), "source SHA is checked even with matching bakes on disk")
+		_write_text(path, original)
+		_write_text(BAKE.data_path("sp2_manifest_members"), "damaged cache")
+		check(job.start(step) == OK, "replaced cache can be verified again")
+		result = job.finish()
+		check(result.get("baked", false) and PREBAKE.publish_bank(result), "corrupt records are rebuilt and adopted before game entry")
+		var opened: Dictionary = index.open(path, sha, bank.MAX_MANIFEST_JSON, true)
+		check(opened.get("ok", false) and is_same(opened.index, result.index), "member consumers reuse the exact opened reader")
+		check(bank.declared_action(path, sha, 1, 3) == 1 and bank.declared_action(path, sha, 1, 4) == 0,
+			"ordinary actor discovery preserves declared and absent actions")
+		check(opened.index.lookup("members", "one") == {"bytes":17.0}, "the prepared reader returns the exact member metadata")
+		check(not PREBAKE.pending().any(func(task: Dictionary) -> bool: return task.id == "sp2_manifest"), "the same process skips repeated loader entry")
+	if had_settings: _write_text(settings, previous)
+	else: DirAccess.remove_absolute(settings)
+	for name: String in ["sp2_manifest_top", "sp2_manifest_members", "sp2_manifest_actors"]: BAKE.clear(name)
