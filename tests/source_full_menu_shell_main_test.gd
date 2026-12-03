@@ -5,6 +5,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const TOP=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const COMBAT=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
 const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
+const NAMED=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -64,6 +65,13 @@ func source_route(h: Node) -> void:
 	ck(authored.size==Vector2(350,470) and view.is_equal_approx(shell.get_global_transform()*authored),"active scroll is clipped by the exact source ListView rectangle")
 	var transform: Control=h.menu_page.find_child("MenuTile_변신",true,false)
 	ck(is_instance_valid(transform) and transform.position.is_equal_approx(Vector2(140,0)) and h.menu_original_spaces[0].visible,"source cells remain in authored positions")
+	var schedule: Control=h.menu_page.find_child("MenuTile_auto",true,false)
+	var schedule_art: TextureRect=schedule.get_node_or_null("SourceScheduleIcon") if is_instance_valid(schedule) else null
+	var exact_schedule: Texture2D=controller._pack.texture({"path":"Hud_Menu_Schedule0.png","plistFile":"UI_Resource/Atlas_Hud.plist","resourceType":1},true)
+	ck(is_instance_valid(schedule) and schedule.position.is_equal_approx(Vector2(70,268)) and schedule_art!=null
+		and exact_schedule!=null and schedule_art.texture==exact_schedule,"the schedule uses the original cell 5,2 and the shipped icon")
+	var extras: GridContainer=h.menu_page.find_child("MenuExtraGrid",true,false)
+	ck(extras!=null and extras.get_child(0).name=="MenuTile_map" and h.menu_extra_heading.text=="추가 기능", "local shortcuts have their own group starting with World Map")
 	var scroll_start: Control=h.menu_page.find_child("MenuTile_domination_stone",true,false)
 	if not ck(is_instance_valid(scroll_start),"visible original tile is a scroll source"):return
 	await swipe_from(scroll_start)
@@ -72,6 +80,18 @@ func source_route(h: Node) -> void:
 	ck(not h.workspace.visible and not shell.is_visible_in_tree(),"authored Btn_All_Off closes the tray without opening anything underneath")
 	if not await tap(open_button):return
 	ck(h.menu_original_shell.scene==shell and h.menu_scroll_view.scroll_vertical==0,"same original tray is reopened at top")
+	if not await tap(schedule):return
+	ck(h.active_section=="auto" and not shell.is_visible_in_tree(),"the schedule cell opens the existing live schedule route")
+	if controller.feature_window_available("schedule") and not h.get_parent().auto_hunting_destinations().entries.is_empty():
+		ck(controller.feature_window_is_open("schedule"),"the authored Schedule_All handles the tap when the original rows are mounted")
+	if controller.feature_window_is_open("schedule"):
+		var schedule_view: RefCounted=controller.feature_window("schedule")
+		var close: Dictionary=NAMED.locate(schedule_view._scene,schedule_view._out,"Nd_TopMenu/Btn_Close")
+		if not ck(close.get("ok",false),"the schedule close is authored"):return
+		if not await tap(area(close.player,int(close.offset))):return
+	elif not await tap(h.workspace.find_child("CloseWindow",true,false)):
+		return
+	if not await tap(open_button):return
 	if not await tap(transform):return
 	ck(h.active_section=="변신" and not shell.is_visible_in_tree(),"original Transform tile reaches the existing live browse route")
 

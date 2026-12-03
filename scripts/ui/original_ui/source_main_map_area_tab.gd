@@ -16,9 +16,9 @@ extends RefCounted
 ## 근사, the client's zoom table is not in the 523 data); taps and drags keep
 ## working on the scaled picture. Map_All 내 위치 보기 (Btn_SelfPosition)
 ## scrolls back to the player and selects the player's area.
-## Left inert (no rule here): the NPC filters (CheckBox_Area), bookmarks
-## (Btn_CheckBox, Nd_Collection) and the Slot_Skill quick teleport slots of
-## Map_All.
+## The bookmark filter shows saved UIMapArea IDs from this World. Its stars
+## select favorites independently of the existing area and movement actions.
+## The NPC filters and Map_All quick teleport slots are outside this tab.
 ## An older UI pack (ui42 and before: Map_Tab_Area scoped to the picture and
 ## the world row) has none of these nodes: available() is false and the map
 ## stays as it was.
@@ -26,6 +26,8 @@ const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd"
 const AREAS=preload("res://scripts/maps/current523_map_areas.gd")
 const MAP_TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
+const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
+const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
 const AREA="UI/Map/Map_Tab_Area.csb"
 const ROW="UI/Map/Map_List_Button.csb"
 const INFO="UI/MapInfoScene.csb"
@@ -44,6 +46,11 @@ const ZOOM_SCALES: Array[float]=[1.0,1.5,2.0]
 ## The ScrollView holding the map picture.
 const MAP_SCROLL=44388
 const FILTER_NAMES: Dictionary={"field":"Field","dungeon":"Dungeon","village":"Village","base":"Base"}
+const FAVORITES_KEY="world_map_area_favorites"
+const FAVORITES_ROOTS: Array[int]=[584,36212]
+const FAVORITES_NODES: Array[int]=[584,640,692,1032,2076,2128,2472,36212,36264]
+const STAR_REF: Dictionary={"path":"Com_Icn_Star.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
+const STAR_NAME: StringName=&"MapAreaFavorite"
 var _pack: RefCounted
 var _tree: RefCounted
 var _hud: WeakRef
@@ -74,6 +81,9 @@ var _popup_monster: int=-1
 var _popup_content: Dictionary={}
 var _zoom: int=0
 var _zoom_connected: bool=false
+var _favorites_connected: bool=false
+var _favorites_only: bool=false
+var _star_texture: Texture2D
 var last_result: Dictionary={}
 
 static func available(pack: RefCounted) -> bool:
@@ -95,6 +105,8 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_zoom_connected=scope is Array and (scope as Array).has(ZOOM_ROOT)
 	var roots: Array[int]=ROOTS.duplicate()
 	if _zoom_connected:roots.append(ZOOM_ROOT)
+	_favorites_connected=scope is Array and FAVORITES_NODES.all(func(offset: int) -> bool:return offset in scope)
+	if _favorites_connected:roots.append_array(FAVORITES_ROOTS)
 	_tree=NamedTree.new(pack,{AREA:roots})
 	return {"ok":true,"zoom":_zoom_connected}
 
@@ -109,6 +121,8 @@ func bind(field_map: Object, world_id: int, world_label: String) -> Dictionary:
 	_scroll=0.0
 	_cell=null
 	_zoom=0
+	_favorites_only=false
+	_star_texture=_pack.texture(STAR_REF,true) if _favorites_connected else null
 	var here: Dictionary=_player_area()
 	_selected=int(here.get("area_id",0))
 	_filter=str(here.get("filter","")) if not here.is_empty() else "field"
@@ -125,6 +139,16 @@ func bind(field_map: Object, world_id: int, world_label: String) -> Dictionary:
 		var name: String=FILTER_NAMES[key]
 		spec["CheckBox_Land/Btn_%s_On" % name]={"visible":_filter==key,"activate":Callable(self,"_set_filter").bind(key)}
 		spec["CheckBox_Land/Btn_%s_Off" % name]={"visible":_filter!=key,"activate":Callable(self,"_set_filter").bind(key)}
+	if _star_texture!=null:
+		spec["Btn_CheckBox/Btn_Collection"]={"visible":true,"activate":Callable(self,"_set_favorites_filter").bind(true)}
+		spec["Btn_CheckBox/Btn_Collection/Label"]={"role":"source_text","text":"즐겨찾기"}
+		spec["Btn_CheckBox/Btn_All"]={"visible":false,"activate":Callable(self,"_set_favorites_filter").bind(false)}
+		spec["Btn_CheckBox/Btn_All/Label"]={"role":"source_text","text":"전체"}
+		spec["Nd_Collection"]={"visible":false}
+		spec["Nd_Collection/Label"]={"role":"source_text","text":"즐겨찾기"}
+	elif _favorites_connected:
+		spec["Btn_CheckBox"]={"exclude":true}
+		spec["Nd_Collection"]={"exclude":true}
 	if _zoom_connected:
 		spec["Nd_Page"]={"visible":true}
 		spec["Nd_Page/Btn_Plus"]={"activate":Callable(self,"zoom").bind(1)}
@@ -184,7 +208,7 @@ func self_position() -> Dictionary:
 		_selected=int(here.get("area_id",0))
 		if str(here.get("filter",""))!=_filter and not str(here.get("filter","")).is_empty():
 			_filter=str(here.filter)
-			_fill_rows()
+			if not _favorites_only:_fill_rows()
 	_show_selection()
 	return {"ok":bool(centred.get("ok",false)),"selected":_selected,"centred":centred}
 
@@ -207,6 +231,7 @@ func close() -> void:
 	_areas=[]
 	_content=null
 	_area_player=null
+	_star_texture=null
 
 func selected_area() -> Dictionary:
 	return AREAS.area(_world_id,_selected)
@@ -230,13 +255,14 @@ func select_cell(cell: Vector2) -> Dictionary:
 	_selected=int(found.area_id)
 	if str(found.filter)!=_filter and not str(found.filter).is_empty():
 		_filter=str(found.filter)
-		_fill_rows()
+		if not _favorites_only:_fill_rows()
 	_show_selection()
 	return {"ok":true,"area":found,"cell":_cell,"approximation":AREAS.APPROXIMATION}
 
 func _set_filter(key: String) -> Dictionary:
-	if _filter==key:return {"ok":true,"unchanged":true}
+	if _filter==key and not _favorites_only:return {"ok":true,"unchanged":true}
 	_filter=key
+	_favorites_only=false
 	_scroll=0.0
 	var filled: Dictionary=_fill_rows()
 	_show_selection()
@@ -249,6 +275,45 @@ func _select(area_id: int) -> Dictionary:
 	_show_selection()
 	return {"ok":true,"selected":area_id}
 
+func _set_favorites_filter(enabled: bool) -> Dictionary:
+	if _favorites_only==enabled:return {"ok":true,"unchanged":true}
+	_favorites_only=enabled
+	_scroll=0.0
+	var filled: Dictionary=_fill_rows()
+	_show_selection()
+	return filled
+
+func _favorites() -> Dictionary:
+	var owner: Node=_world()
+	var preferences: Variant=owner.get("ui_preferences") if owner!=null else null
+	var stored: Variant=preferences.get(FAVORITES_KEY) if preferences is Dictionary else null
+	return stored if stored is Dictionary else {}
+
+func _favorite_key(area_id: int) -> String:
+	return "%d:%d" % [_world_id,area_id]
+
+func _toggle_favorite(area_id: int) -> Dictionary:
+	var owner: Node=_world()
+	if owner==null or not owner.has_method("_request_deferred_save") or AREAS.area(_world_id,area_id).is_empty():
+		return {"ok":false,"code":"source_map_area_favorite_unavailable"}
+	var favorites: Dictionary=_favorites().duplicate()
+	var key: String=_favorite_key(area_id)
+	var starred: bool=favorites.get(key)!=true
+	if starred:favorites[key]=true
+	else:favorites.erase(key)
+	owner.ui_preferences[FAVORITES_KEY]=favorites
+	owner._request_deferred_save()
+	if _favorites_only:
+		_fill_rows()
+		_show_selection()
+	else:
+		for row: Dictionary in _rows:
+			if row.area_id!=area_id:continue
+			var icon: Sprite2D=row.scene.find_child("FavoriteStar",true,false) as Sprite2D
+			if icon!=null:_show_star(icon,starred)
+			break
+	return {"ok":true,"area_id":area_id,"favorite":starred}
+
 ## --- Rows --------------------------------------------------------------------
 
 func _fill_rows() -> Dictionary:
@@ -257,7 +322,11 @@ func _fill_rows() -> Dictionary:
 		_content.remove_child(child)
 		child.queue_free()
 	_rows=[]
-	_areas=AREAS.filtered(_world_id,_filter)
+	if _favorites_only:
+		var favorites: Dictionary=_favorites()
+		_areas=AREAS.areas(_world_id).filter(func(area: Dictionary) -> bool:return favorites.get(_favorite_key(int(area.area_id)))==true)
+	else:
+		_areas=AREAS.filtered(_world_id,_filter)
 	_row_height=float(_tree.row_panel(ROW).size[1])
 	if _row_height<=0.0:return {"ok":false,"code":"source_map_area_tab_row_size_missing"}
 	_scroll_min=minf(0.0,_list_size.y-_row_height*float(_areas.size()))
@@ -318,8 +387,33 @@ func _row(area: Dictionary, level: int) -> Dictionary:
 	var row_tree: RefCounted=NamedTree.new(_pack)
 	var built: Dictionary=row_tree.scene_of(ROW,spec,out)
 	if not built.get("ok",false):return built
+	if _star_texture!=null:_add_favorite_button(built.scene,int(area.area_id))
 	forward_drags(built.scene,Callable(self,"_list_input"))
 	return {"ok":true,"scene":built.scene,"out":out}
+
+func _add_favorite_button(scene: Node2D, area_id: int) -> void:
+	# Map_List_Button's star project is trimmed from UI49. Its exact atlas
+	# frame and the authored 45x31 hit rectangle remain usable independently.
+	var panel: Node2D=scene.source_nodes.get(208)
+	var origin: Node2D=panel.get_node_or_null("SourceContentOrigin") if is_instance_valid(panel) else null
+	if origin==null:return
+	var button:=SourceButton.new()
+	button.name=STAR_NAME
+	button.position=Vector2(150.5,-34.5)
+	button.set_meta("source_button",button)
+	button.bind_activation(Callable(self,"_toggle_favorite").bind(area_id),Vector2(45,31),true)
+	var icon:=Sprite2D.new()
+	icon.name="FavoriteStar"
+	icon.position=Vector2(33,-21)
+	icon.scale=Vector2(0.7,0.7)
+	icon.texture=_star_texture
+	icon.material=SourceMaterial.original_default(_star_texture)
+	_show_star(icon,_favorites().get(_favorite_key(area_id))==true)
+	button.add_child(icon)
+	origin.add_child(button)
+
+static func _show_star(icon: Sprite2D, starred: bool) -> void:
+	SourceMaterial.bind_display(icon,Color8(255,166,0) if starred else Color8(255,255,255,127))
 
 ## A row's buttons hand their finger's drag to the list (router DRAG_META):
 ## a list whose rows are all buttons still scrolls on a phone.
@@ -335,7 +429,12 @@ func _set_filter_buttons() -> void:
 	for key: String in FILTER_NAMES:
 		for state: String in ["On","Off"]:
 			var offset: int=_offset("CheckBox_Land/Btn_%s_%s" % [FILTER_NAMES[key],state])
-			if offset>=0:player.set_bound_visible(offset,(state=="On")==(_filter==key))
+			if offset>=0:player.set_bound_visible(offset,(state=="On")==(_filter==key and not _favorites_only))
+	if _star_texture!=null:
+		player.set_bound_visible(_offset("Btn_CheckBox/Btn_All"),_favorites_only)
+		player.set_bound_visible(_offset("Btn_CheckBox/Btn_Collection"),not _favorites_only)
+		player.set_bound_visible(_offset("Nd_Collection"),_favorites_only)
+		player.set_bound_text(_offset("Nd_Collection/Label"),"즐겨찾기 없음" if _areas.is_empty() else "즐겨찾기")
 
 func _show_selection() -> void:
 	for row: Dictionary in _rows:
@@ -549,7 +648,11 @@ func popup_buttons() -> Array:
 	return found
 
 static func collect_buttons(node: Node, found: Array) -> void:
-	if node.has_meta("source_button"):found.append(node.get_meta("source_button"))
+	if node.has_meta("source_button"):
+		# A star overlaps its full-row selection button. Give it the same
+		# priority under native touch that its frontmost Control has for mouse.
+		if node.name==STAR_NAME:found.push_front(node.get_meta("source_button"))
+		else:found.append(node.get_meta("source_button"))
 	for child: Node in node.get_children():collect_buttons(child,found)
 
 ## --- Helpers ---------------------------------------------------------------------

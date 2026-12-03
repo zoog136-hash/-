@@ -120,6 +120,7 @@ var menu_category_buttons: Array[Button] = []
 var menu_category_index: int = 0
 var menu_tiles: Array[Control] = []
 var menu_original_spaces: Array[Control] = []
+var menu_extra_heading: Label
 var menu_original_shell: Dictionary={}
 var _menu_shell_controller_id: int=0
 var active_section: String = ""
@@ -811,7 +812,9 @@ func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
 	_publish_active_buffs(buffs)
 
-func publish_buff_quickslot_debit(entries: Array, inventory: Dictionary, self_enabled: bool, item_name: String) -> void:
+## The bag already published the exact retained row. Only the matching
+## quickslots, weight and any open recipe quote need the new count.
+func publish_counted_item_debit(entries: Array, inventory: Dictionary, self_enabled: bool, item_name: String) -> void:
 	if quickslot_entries == entries:
 		_counted_quickslot_name = item_name
 		_render_quickslots(inventory, {})
@@ -1214,6 +1217,8 @@ func _open_window(section: String,title: String,description: String) -> void:
 	switching_workspace = true
 	_hide_aux_panels()
 	switching_workspace = false
+	if section not in ["menu","emblems"] and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("discard_parked_symbol"):
+		original_main_ui_controller.discard_parked_symbol(true)
 	_park_shared_panels()
 	workspace.clear()
 	workspace.open(section,title,description)
@@ -2042,6 +2047,7 @@ func _select_menu_category(index: int) -> void:
 	var category: String = names[menu_category_index]
 	for tile: Control in menu_tiles: tile.visible = category == "전체" or tile.get_meta("menu_category") == category
 	for space: Control in menu_original_spaces:space.visible=category=="전체" and menu_original_shell.get("ok",false)
+	if is_instance_valid(menu_extra_heading):menu_extra_heading.visible=category=="전체"
 	if is_instance_valid(menu_scroll_view): menu_scroll_view.scroll_vertical = 0
 
 const MENU_CATEGORY_NAMES: Array[String] = ["전체","캐릭터·성장","사냥·모험","상점·생활"]
@@ -2055,14 +2061,14 @@ const MENU_VISIBLE_ROWS: int = 7
 
 ## Pinned original 523 MainMenuUIButtons.FixedRow/FixedColumn, joined by
 ## AssetView.FilePath, flattened to 7×5. Empty is a reserved original cell
-## without an equivalent active owner here, not an invitation to compress.
-## MainMenu_Schedule (5,2) is not TWILIGHT's auto-combat options.
+## without an equivalent active owner here. The schedule tile routes to
+## Schedule_All, whose Options tab still opens the auto-combat options.
 const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","","","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
 	"","refine523","","guardians","emblems",
-	"half_elixir","","weapon_mastery","totems","domination_stone",
+	"half_elixir","auto","weapon_mastery","totems","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
 ]
@@ -2077,6 +2083,15 @@ static func place_menu_pairs(pairs: Array) -> Array:
 	for pair: Array in pairs:
 		if not str(pair[0]) in ORIGINAL_MENU_CELLS:result.append(pair)
 	return result
+
+static func _new_menu_grid(name_value: String) -> GridContainer:
+	var grid:=GridContainer.new()
+	grid.name=name_value
+	grid.columns=MENU_GRID_COLUMNS
+	grid.mouse_filter=Control.MOUSE_FILTER_PASS
+	grid.add_theme_constant_override("h_separation",0)
+	grid.add_theme_constant_override("v_separation",0)
+	return grid
 
 func _build_menu_page() -> void:
 	var col := VBoxContainer.new()
@@ -2113,21 +2128,44 @@ func _build_menu_page() -> void:
 	col.add_child(menu_scroll)
 	# 원본 그리드: Hud_TopMenu ListView 350x470, MainMenu_* Panel 70x67, item
 	# margin 0, MainMenuUIButtons FixedColumn 1-5 / FixedRow 1-7 (5열, 7행 표시).
-	var grid:=GridContainer.new()
-	grid.name="MenuGrid"
-	grid.columns=MENU_GRID_COLUMNS
-	grid.mouse_filter = Control.MOUSE_FILTER_PASS
-	grid.add_theme_constant_override("h_separation",0)
-	grid.add_theme_constant_override("v_separation",0)
+	var grid:=_new_menu_grid("MenuGrid")
 	var grid_center:=CenterContainer.new()
 	grid_center.name="MenuGridCenter"
 	grid_center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	grid_center.mouse_filter = Control.MOUSE_FILTER_PASS
-	grid_center.add_child(grid)
 	menu_scroll.add_child(grid_center)
+	var native: bool=menu_original_shell.get("ok",false)
+	var extra_grid: GridContainer=grid
+	menu_extra_heading=null
+	if native:
+		var sections:=VBoxContainer.new()
+		sections.mouse_filter=Control.MOUSE_FILTER_PASS
+		sections.add_theme_constant_override("separation",6)
+		grid_center.add_child(sections)
+		sections.add_child(grid)
+		menu_extra_heading=UI.label("추가 기능",12,UI.GOLD)
+		menu_extra_heading.name="MenuExtraHeading"
+		menu_extra_heading.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		sections.add_child(menu_extra_heading)
+		extra_grid=_new_menu_grid("MenuExtraGrid")
+		sections.add_child(extra_grid)
+	else:
+		grid_center.add_child(grid)
 	var tiles: Array[Control] = []
 	menu_tiles = tiles
-	var menu_pairs: Array = [["character","캐릭터·장비"],["class_select","클래스 선택"],["inventory","인벤토리"],["skills","스킬"],["skill_card523","스킬 카드"],["spell_groups","스킬 계열 전환"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],["card_swap523","카드 다시 뽑기"],["아이템","아이템 도감"],["equipment_collections","장비 컬렉션"],["protection523","불멸·파멸 가호"],["combinations","조합"],["emblems","문양"],["clan523","혈맹"],["clan_emblem523","혈맹 문장"],["guardians","수호성"],["half_elixir","하프 엘릭서"],["domination_stone","지배석"],["titles","작위"],["totems","토템"],["weapon_mastery","무기 숙련"],["expedition","인형 탐험"],["map","월드맵"],["memory_places","기억 장소"],["monsterbook523","몬스터 도감"],["quests","퀘스트"],["status_board","현황판"],["source_dungeons","던전"],["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["shop","잡화 상점"],["exchange","거래소"],["enhance","장비 강화"],["auto","자동사냥"],["warehouse","창고"],["crafting","제작"],["bless_refine523","용해·질서의 연금"],["refine523","질서의 연금"],["forge523","대장간"],["death523","사망 복구"],["promo_code","쿠폰 코드"],["settings","설정"],["restart","재시작"],["save","저장"],["log","전투 기록"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"]]
+	var menu_pairs: Array = [
+		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
+		["source_dungeons","던전"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
+		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],["totems","토템"],
+		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
+		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
+		["아이템","아이템 도감"],["enhance","장비 강화"],["forge523","대장간"],["warehouse","창고"],["shop","잡화 상점"],
+		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
+		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
+		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["save","저장"],
+	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
 		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()))
@@ -2157,7 +2195,10 @@ func _build_menu_page() -> void:
 		button.add_theme_stylebox_override("hover",UI.slot_frame(UI.GOLD,true))
 		button.add_theme_stylebox_override("pressed",UI.slot_frame(UI.GOLD,true))
 		var artwork := TextureRect.new()
-		if section_id in ["inventory","skills","quests","auto","shop"]:
+		if section_id=="auto" and native:
+			artwork.name="SourceScheduleIcon"
+			_set_menu_source_action_art("schedule",artwork)
+		elif section_id in ["inventory","skills","quests","auto","shop"]:
 			artwork.name="SourceActionIcon"
 			_set_menu_source_action_art(section_id,artwork)
 		else:
@@ -2182,7 +2223,8 @@ func _build_menu_page() -> void:
 		button.add_child(caption)
 		if section_id == "domination_stone": _mount_domination_menu_tile(button,artwork,caption)
 		else: _mount_original_menu_tile(section_id,button,artwork,caption)
-		grid.add_child(button)
+		var tile_grid: GridContainer=extra_grid if index>=ORIGINAL_MENU_CELLS.size() else grid
+		tile_grid.add_child(button)
 		tiles.append(button)
 		workspace.register_scroll_drag(menu_scroll,button)
 
@@ -4255,7 +4297,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
 	var fallback_family: int = 6 if tab=="world" else 0
-	view.configure(get_parent(),fallback_family,false)
+	view.prepare_native(get_parent(), fallback_family)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
 		var world: Node = get_parent()
