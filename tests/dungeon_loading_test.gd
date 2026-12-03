@@ -12,6 +12,16 @@ var host: Node
 var timings: Array = []
 var frames: Array[int] = []
 var last_frame: int = 0
+
+class EntryHost extends Node:
+	var art_lookups := 0
+	var cover_preceded_art := false
+	func map_loading_art_pack() -> RefCounted:
+		art_lookups += 1
+		var overlay: Node = get_tree().get_first_node_in_group(LOADER.GROUP)
+		cover_preceded_art = overlay != null and overlay.first_paint_usec > 0 and (DisplayServer.get_name() == "headless" or overlay.painted)
+		return null
+
 class SpecialHost extends SPECIAL.Host:
 	var awaited: int = 0
 	func dungeon523_enter_land_loading(land_id: int, bounds: Array, save: Dictionary) -> Dictionary:
@@ -177,6 +187,13 @@ func run() -> void:
 	var orphan:=Node.new();root.add_child(orphan);orphan.queue_free()
 	var cancelled: Dictionary=await LOADER.run(orphan,Callable(self,"operation"))
 	check(not cancelled.ok and not paused,"host freed before first paint cancels and restores input")
+	var entry := EntryHost.new()
+	root.add_child(entry)
+	var entered: Dictionary = await LOADER.run(entry,func() -> Dictionary:
+		check(paused and entry.art_lookups == 1 and entry.cover_preceded_art,"the dungeon entry cover is presented before loading art and running the entry operation")
+		return {"ok":true},"던전 입장 준비",true,true)
+	check(entered.ok and not paused and not LOADER.busy(entry),"entry releases the cover and pause when the operation finishes")
+	entry.free()
 	var ground:=Ground.new();host.add_child(ground);ground.set_process(false)
 	var actor:=Node2D.new();host.add_child(actor)
 	ground.player=actor;ground.field=FIELD.new();ground._configured=true

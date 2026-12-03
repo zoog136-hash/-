@@ -4260,7 +4260,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	var view = _window_script("res://scripts/dungeons/source_dungeon_view.gd").new()
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
-	view.configure(get_parent(),6 if tab=="world" else 0)
+	var fallback_family: int = 6 if tab=="world" else 0
+	view.configure(get_parent(),fallback_family,false)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
 		var world: Node = get_parent()
@@ -4274,6 +4275,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			_sync_screen_focus()
 			return
 		_report_original_fallback(title,native)
+	view.family.select(fallback_family)
+	view._refresh()
 	if focus>0:
 		view.hide()
 		var service: RefCounted=get_parent().content523
@@ -4292,8 +4295,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 				var checked: Dictionary=service.escaros_entry_quote()
 				if not checked.get("ok",false):show_message(str(checked.reason));return
 				confirm_action("에스카로스 · 입장","%s · 아데나 %d" % [str(route.land_name),int(route.cost)],"입장",func(_count: int) -> void:
-					var result: Dictionary=service.enter_escaros()
-					if result.get("ok",false):_close_workspace();show_message("에스카로스에 입장했습니다.")
+					var result: Dictionary=await get_parent().run_dungeon_loading(Callable(service,"enter_escaros_loading"),func(_arrival: Dictionary) -> void: _close_workspace())
+					if result.get("ok",false):show_message("에스카로스에 입장했습니다.")
 					else:show_message(str(result.get("reason","에스카로스 입장 불가")))),Vector2(0,43))
 			box.add_child(enter)
 

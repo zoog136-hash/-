@@ -55,6 +55,32 @@ static func installed() -> Dictionary:
 static func release() -> void:
 	_cache.clear()
 
+## The picker only needs the two character tables. Load the execution model
+## when starting or resuming a run, after the player has chosen a character.
+static func menu_characters() -> Array[Dictionary]:
+	if str(SOURCE.identity().get("source_sha256", "")).is_empty(): return []
+	return _characters(SOURCE, false)
+
+static func _characters(src: Variant, with_execution: bool) -> Array[Dictionary]:
+	var ui_hero: Dictionary = {}
+	for row: Dictionary in src.rows("UIOrimsTrailCharacter"):
+		ui_hero[_i(row.get("OrimsTrailCharacterID"))] = row
+	var characters: Array[Dictionary] = []
+	for row: Dictionary in src.rows("OrimsTrailCharacter"):
+		var ui: Dictionary = ui_hero.get(_i(row.ID), {})
+		var portrait: String = str(row.get("PortraitNode", ""))
+		var hero: Dictionary = {"id":_i(row.ID), "name":str(row.get("Name", "")), "hp":_i(row.get("Hp")),
+			"hidden":portrait.begins_with("Nd_Hidden"), "title":str(ui.get("Name", "")), "subtitle":str(ui.get("SubTitle", ""))}
+		if with_execution:
+			var start: Dictionary = _one(src, "OrimsTrailSpellClass", _i(row.get("OrimsTrailSpellClassID")))
+			hero.merge({"sp":_i(row.get("Sp")), "sprite":_i(row.get("SpriteID")),
+				"probability":_i(row.get("Probability")), "portrait_node":portrait,
+				"start_group":_i(start.get("SpellGroupID")), "start_level":_i(start.get("SpellLevel")),
+				"story":_text(src, _i(ui.get("StoryDescID")))})
+		characters.append(hero)
+	characters.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) < int(b.id))
+	return characters
+
 static var _lands: Dictionary = {}
 ## Land IDs of the Orim stages (OrimsTrailStage.TeleportTerritoryID -> Territories.LandID).
 static func stage_land_ids() -> Dictionary:
@@ -134,18 +160,7 @@ static func build(src: Variant) -> Dictionary:
 			"time_limit":_i(row.get("TimeLimit")),"territory":territory.duplicate(true),"land_id":_i(territory.get("LandID")),
 			"land_name":str(land.get("Name","")),"asset_path":str(land.get("AssetPath","")),
 			"name":str(ui.get("StageName","")),"story":_text(src,_i(ui.get("StoryDescID")))}
-	# Characters (heroes) and their UI rows.
-	var ui_hero: Dictionary = {}
-	for row: Dictionary in src.rows("UIOrimsTrailCharacter"): ui_hero[_i(row.get("OrimsTrailCharacterID"))] = row
-	for row: Dictionary in src.rows("OrimsTrailCharacter"):
-		var start: Dictionary = _one(src,"OrimsTrailSpellClass",_i(row.get("OrimsTrailSpellClassID")))
-		var ui: Dictionary = ui_hero.get(_i(row.ID),{})
-		data.characters.append({"id":_i(row.ID),"name":str(row.get("Name","")),"hp":_i(row.get("Hp")),"sp":_i(row.get("Sp")),
-			"sprite":_i(row.get("SpriteID")),"probability":_i(row.get("Probability")),"portrait_node":str(row.get("PortraitNode","")),
-			"hidden":str(row.get("PortraitNode","")).begins_with("Nd_Hidden"),"start_group":_i(start.get("SpellGroupID")),
-			"start_level":_i(start.get("SpellLevel")),"title":str(ui.get("Name","")),"subtitle":str(ui.get("SubTitle","")),
-			"story":_text(src,_i(ui.get("StoryDescID")))})
-	data.characters.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return int(a.id)<int(b.id))
+	data.characters = _characters(src, true)
 	# Orim level curves (cumulative experience per level), normal and hard.
 	var curve_rows: Array = src.rows("OrimsTrailExperience")
 	curve_rows.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return _i(a.get("Level"))<_i(b.get("Level")))

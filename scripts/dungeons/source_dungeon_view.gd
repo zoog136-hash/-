@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Game menu view for verified dungeon declarations; actions expose actual readiness.
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
+const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 var world: Node
 var family: OptionButton
 var listing: ItemList
@@ -23,7 +24,7 @@ var play_settings_text: TextEdit
 var orim_hero: OptionButton
 const FAMILIES: Array = [["tower",false],["tower",true],["orim",false],["orim",true],["special",false],["rechargers",false],["world",false],["master",false]]
 
-func configure(controller: Node, initial_family: int=0) -> void:
+func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=true) -> void:
 	world = controller
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -106,7 +107,7 @@ func configure(controller: Node, initial_family: int=0) -> void:
 		execution_buttons[action] = button
 		actions.add_child(button)
 	_build_play_panel()
-	_refresh()
+	if refresh_on_open: _refresh()
 
 func _build_play_panel() -> void:
 	play_panel=VBoxContainer.new();play_panel.name="DungeonExtendedPlay";add_child(play_panel)
@@ -115,10 +116,7 @@ func _build_play_panel() -> void:
 	for pair: Array in [["settings","자체 실행 설정"],["begin","현재 지역에서 시작"],["claim","보상 받기"],["stop","종료 / 정산 폐기"],["recharge","충전석 사용"],["buy_charge","자체 충전석 구입"],["retry","저장 재시도"],["cancel","미실행 저장 취소"]]:
 		var action:=str(pair[0]);var button:=Button.new();button.text=str(pair[1]);button.name="DungeonPlay_"+action;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_play_action.bind(action));row.add_child(button);play_buttons[action]=button
-	# OrimsTrailCharacter heroes (hidden heroes stay locked: no unlock rule in the tables).
 	orim_hero=OptionButton.new();orim_hero.name="OrimHero";play_panel.add_child(orim_hero)
-	for hero: Dictionary in preload("res://scripts/orim523/orim523_run.gd").selectable(world.dungeon_play.orim_model()):
-		orim_hero.add_item("%s · HP %d · %s" % [str(hero.title) if not str(hero.title).is_empty() else str(hero.name),int(hero.hp),str(hero.subtitle)],int(hero.id))
 	var buffs:=HBoxContainer.new();buffs.name="OrimPreparation";play_panel.add_child(buffs)
 	for pair: Array in [[71672,"가속 20만"],[71682,"용기 30만"],[71692,"진주 50만"],[72362,"증표 강화 20다이아"],[0,"스킬 다시 고르기"]]:
 		var button:=Button.new();button.text=str(pair[1]);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -145,11 +143,19 @@ func _update_play() -> void:
 	play_buttons.stop.disabled=service.state.active.is_empty() or service.save_blocked
 	play_buttons.retry.disabled=service.pending.is_empty() or service.save_blocked
 	play_buttons.cancel.visible=not service.pending.is_empty();play_buttons.cancel.disabled=service.save_blocked
-	play_panel.get_node("OrimPreparation").visible=_kind()=="orim"
-	orim_hero.visible=_kind()=="orim";orim_hero.disabled=not service.state.active.is_empty()
-	for button: Button in play_panel.get_node("OrimPreparation").get_children():
-		button.disabled=service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
-		_set_orim_buff_icon(button,service)
+	var orim: bool = _kind()=="orim"
+	var preparation: Node = play_panel.get_node("OrimPreparation")
+	preparation.visible = orim
+	orim_hero.visible = orim
+	if orim:
+		if orim_hero.item_count == 0:
+			for hero: Dictionary in ORIM_RUN.selectable({"characters":ORIM_RUN.MODEL.menu_characters()}):
+				var title: String = hero.title if not hero.title.is_empty() else hero.name
+				orim_hero.add_item("%s · HP %d · %s" % [title,int(hero.hp),str(hero.subtitle)],int(hero.id))
+		orim_hero.disabled = not service.state.active.is_empty()
+		for button: Button in preparation.get_children():
+			button.disabled = service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
+			_set_orim_buff_icon(button,service)
 	if _kind()=="special" and selected>=0:
 		for target: Dictionary in rows[selected].destinations:
 			for group: Dictionary in target.place.time_groups:
@@ -186,6 +192,17 @@ func _set_orim_buff_icon(button: Button, service: RefCounted) -> void:
 	button.set_meta("source523_image_provenance",provenance)
 	button.set_meta("source523_image_status",str(image.get("status",image.get("reason",""))))
 
+func _entry_operation(hero_id: int = 0) -> Callable:
+	if selected < 0 or selected >= rows.size(): return Callable()
+	var entry: Dictionary = rows[selected]
+	match _kind():
+		"tower": return Callable(world,"source_dungeon_action").bind("begin",int(entry.stage.ID))
+		"special": return Callable(world.dungeon_play,"begin_loading").bind("special",int(entry.row.ID))
+		"orim":
+			if hero_id <= 0 and orim_hero.item_count > 0: hero_id = orim_hero.get_selected_id()
+			return Callable(world.dungeon_play,"begin_loading").bind("orim",int(entry.stage.ID),-1,hero_id)
+	return Callable()
+
 func _play_action(action: String) -> Dictionary:
 	if action=="settings":
 		if not is_instance_valid(play_settings_dialog):
@@ -202,7 +219,7 @@ func _play_action(action: String) -> Dictionary:
 	if selected<0 or selected>=rows.size():return {}
 	var service: RefCounted=world.dungeon_play;var result: Dictionary
 	match action:
-		"begin":result=await world.run_dungeon_loading(Callable(service,"begin_loading").bind(_kind(),int(rows[selected].stage.ID) if _kind()=="orim" else int(rows[selected].row.ID),-1,orim_hero.get_selected_id() if _kind()=="orim" and orim_hero.item_count>0 else 0))
+		"begin":result=await world.run_dungeon_loading(_entry_operation())
 		"claim":result=service.claim()
 		"stop":result=await service.stop_loading()
 		"recharge":result=service.recharge(int(rows[selected].item.row.ID))
@@ -476,7 +493,7 @@ func _update_actions(entry: Dictionary) -> void:
 func _perform(action: String) -> void:
 	if selected < 0 or selected >= rows.size() or _kind() != "tower": return
 	var result: Dictionary
-	if action == "begin": result = await world.run_dungeon_loading(Callable(world,"source_dungeon_action").bind(action,int(rows[selected].stage.ID)))
+	if action == "begin": result = await world.run_dungeon_loading(_entry_operation())
 	else: result = world.source_dungeon_action(action,int(rows[selected].stage.ID))
 	_select(selected)
 	notice.text = "처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))

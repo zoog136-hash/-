@@ -41,6 +41,7 @@ func _run() -> void:
 	host.free()
 	_model()
 	_scroller()
+	_lazy_cards()
 	_sources()
 	print("ORIGINAL_UI_DUNGEON_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -78,6 +79,25 @@ func _scroller() -> void:
 	check(not rows[0].visible and rows[1].visible and rows[2].visible and is_equal_approx(content.position.x,-100.0),"a horizontal list moves along x")
 	content.free()
 
+func _lazy_cards() -> void:
+	var content := Node2D.new()
+	var rows: Array[Node2D] = []
+	rows.resize(22)
+	var build := func(index: int) -> Dictionary:
+		var row := Node2D.new()
+		row.position.x = index * 100.0
+		content.add_child(row)
+		return {"ok":true,"scene":row}
+	var scroll := WINDOW.Scroller.new()
+	check(scroll.bind(content, rows, 100.0, 525.0, true, build).get("ok", false), "the first viewport can be built on demand")
+	check(scroll.items.size() == 22 and content.get_child_count() == 6 and rows[4].visible and not rows[5].visible and rows[6] == null, "first open builds five whole cards plus one neighbour and retains all destinations")
+	var first: Node2D = rows[0]
+	scroll.at = scroll.minimum
+	check(scroll._apply().get("ok", false) and rows[21].visible and not rows[0].visible, "the last destination builds and becomes visible when scrolled into view")
+	scroll.at = 0.0
+	check(scroll._apply().get("ok", false) and rows[0] == first and first.visible and not rows[21].visible, "returning to the first viewport reuses the same cards")
+	content.free()
+
 func _sources() -> void:
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("try_open_dungeon_window(view,tab,focus)") and hud_text.contains("_report_original_fallback(title,native)"),"던전 opens the original window over the mounted screen and reports a fallback")
@@ -86,7 +106,8 @@ func _sources() -> void:
 	for method: String in ["func try_open_dungeon_window","func dungeon_window_is_open","func refresh_dungeon_window","func close_dungeon_window"," or dungeon_window_is_open() or "]:
 		check(main_text.contains(method),"the original UI controller exposes "+method)
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
-	check(text.contains("bound._perform(action)") and text.contains("bound._play_action(action)") and text.contains("bound._play_action(\"begin\")"),"every action is the existing dungeon screen's")
+	check(text.contains("bound._perform(action)") and text.contains("bound._play_action(action)") and text.contains("view._entry_operation()"),"existing dungeon actions and entry operations are shared with the fallback view")
+	check(text.contains("await run.call()\n\t\tif is_open(): refresh()") and text.contains("world.run_dungeon_loading(operation,_finish_entry)"),"entry confirms before starting its loading cover and closes the menu before revealing a successful arrival")
 	check(text.contains("hud.confirm_source_action(title,body,button,accept)"),"actions ask the HUD to open the original confirmation")
 	check(text.contains("\"Panel/Img_Special\":{\"visible\":false}"),"dungeon thumbnails without an original picture stay empty")
 	check(not text.contains("Image.create") and not text.contains("draw_rect") and not text.contains("PartyDungeon_Btn"),"no picture is drawn and no party dungeon row is built")
