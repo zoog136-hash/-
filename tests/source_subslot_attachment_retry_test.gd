@@ -179,6 +179,10 @@ func check_slot_eligibility() -> void:
 	var native: Dictionary = {"source_snapshot":"base508","server_limit_set_id":0}
 	var origin: Dictionary = {"ID":42,"GradeID":3}
 	var effect: Dictionary = {"type":{"Name":"InvokeOption"},"bonus":{"ID":1}}
+	var main_record: Dictionary = {"source":"lineagem_base508","sourceId":"m508:2:43",
+		"source_card_id":43,"source_grade_id":2,"source_original":native}
+	var secondary_record: Dictionary = {"source":"lineagem_base508","sourceId":"m508:2:42",
+		"source_card_id":42,"source_grade_id":3,"source_original":native}
 	COMBAT_INPUT._identity_for_test = {"fixture":"slot-hot-path"}
 	COMBAT_INPUT._store = null
 	COMBAT_INPUT._data = {"ready":true,"source_input_identity":COMBAT_INPUT._identity_for_test,
@@ -190,10 +194,9 @@ func check_slot_eligibility() -> void:
 	SLOT_DATA.relic = {"cards":{"98:44":{"card":relic_row,"subslot_buff":1,"effects":[]}}}
 	SLOT_DATA.relic_combat = {"relic_subslot_buffs":{"98:44":{"card":relic_row,"effects":[effect]}}}
 	runtime.core.catalog = {
-		"마법인형":{doll:{"source_original":native}},
+		"마법인형":{doll:secondary_record,main:main_record},
 		"성물":{relic:{"source":"lineagem_patch523","sourceId":"m523:98:44","source_card_id":44,"source_deck_id":98,"source_grade_id":4}}}
-	host.equipped_catalog = {"마법인형":{"source":"lineagem_base508","sourceId":"m508:2:43","source_card_id":43,
-		"source_grade_id":2,"source_original":native}}
+	host.equipped_catalog = {"마법인형":main_record}
 	host.card_draw_fusion.owned = {"마법인형":{doll:true,main:true},"성물":{relic:true}}
 	runtime.progress[DOLL.FIELD] = doll
 	runtime.progress[RELIC.FIELD] = relic
@@ -205,7 +208,9 @@ func check_slot_eligibility() -> void:
 	var active: Dictionary = runtime.combat.active()
 	check(active.has(doll) and active.has("relic_subslot11:"+relic),"combat uses the same admitted doll and relic rows")
 	host.equipped_catalog["마법인형"].source_grade_id = 3
-	check(runtime.active_subslot_identity().is_empty() and not runtime.subslot_view(false).active,"same-grade conflict suspends the doll immediately")
+	check(runtime.active_subslot_identity()==doll and runtime.subslot_view(false).active,"different owned dolls of the same grade stay active")
+	host.equipped_catalog["마법인형"]=secondary_record
+	check(runtime.active_subslot_identity().is_empty() and not runtime.subslot_view(false).active,"the same card identity still suspends a conflicting slot")
 	runtime.progress[RUNTIME.RELIC_SUMMON_TIME] = {"schema":1,"item_class_id":365758,"identity":relic,"expires_utc":int(Time.get_unix_time_from_system())+60}
 	check(runtime.active_subslot_identity(true) == relic,"matching future relic timer keeps the slot active")
 	runtime.progress[RUNTIME.RELIC_SUMMON_TIME].expires_utc = 0
