@@ -26,7 +26,9 @@ func _run() -> void:
 	check(WINDOW.PAGES=={"special":"Mission_Dungeon_Special","tower":"Mission_Dungeon_TrialTower","orim":"Mission_Dungeon_TracesOrim"},"특수 / 시련의 탑 / 오림의 흔적 map to their original pages")
 	check(WINDOW.TIME=="UI/Mission/Mission_Popup_Time.csb" and WINDOW.TIME_ROW=="UI/Mission/Mission_List_Time.csb" and WINDOW.SPECIAL_ROW=="UI/Mission/Mission_DungeonSpecial_Btn.csb","시간 충전석 is Mission_Popup_Time; special rows are Mission_DungeonSpecial_Btn")
 	check(WINDOW.OTHER.has("Mission_Dungeon_PartyDungeon") and not WINDOW.OTHER.has("Mission_Dungeon_Trial") and not WINDOW.OTHER.has("Mission_Dungeon_TrialTower"),"party and the other categories are never mounted")
-	check(WINDOW.TRIAL=="UI/Mission/Mission_Dungeon_Trial.csb" and WINDOW.TRIAL_ROW=="UI/Mission/Mission_DungeonTrial_Btn.csb" and WINDOW.TRIAL_ROWS==[["tower","시련의 탑"],["dungeon","시련 던전"]] and not WINDOW.REQUIRED.has(WINDOW.TRIAL),"the 시련 tab lists 시련의 탑 and 시련 던전 on Mission_Dungeon_Trial (optional members)")
+	check(WINDOW.TRIAL=="UI/Mission/Mission_Dungeon_Trial.csb" and WINDOW.TRIAL_ROW=="UI/Mission/Mission_DungeonTrial_Btn.csb" and not WINDOW.REQUIRED.has(WINDOW.TRIAL),"the 시련 tab uses the optional original TrialTower list members")
+	var trial=WINDOW.new()
+	check(trial._trial_pressed("dungeon").get("code")=="source_dungeon_window_trial_route_unavailable" and trial.trial_list,"the old trial dungeon callback leaves the tower list in place")
 	check(WINDOW.FAMILY=={"tower":0,"tower_hard":1,"orim":2,"orim_hard":3,"special":4,"rechargers":5,"world":6,"master":7},"the existing families keep their indices and both new tabs match the view")
 	check(WINDOW.LAYOUT_POSITION==Vector2(600.0,-337.5),"the window sits at MissionScene's Mission_Dungeon_All_Layout")
 	var tabs: Array=[]
@@ -106,6 +108,7 @@ func _sources() -> void:
 	for method: String in ["func try_open_dungeon_window","func dungeon_window_is_open","func refresh_dungeon_window","func close_dungeon_window"," or dungeon_window_is_open() or "]:
 		check(main_text.contains(method),"the original UI controller exposes "+method)
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
+	check(text.contains("\"Panel/Label_Dungeon\":{\"role\":\"source_text\",\"text\":\"시련의 탑\"}"),"the original trial list binds the tower label")
 	check(text.contains("bound._perform(action)") and text.contains("bound._play_action(action)") and text.contains("view._entry_operation()"),"existing dungeon actions and entry operations are shared with the fallback view")
 	check(text.contains("await run.call()\n\t\tif is_open(): refresh()") and text.contains("world.run_dungeon_loading(operation,_finish_entry)"),"entry confirms before starting its loading cover and closes the menu before revealing a successful arrival")
 	check(text.contains("hud.confirm_source_action(title,body,button,accept)"),"actions ask the HUD to open the original confirmation")
