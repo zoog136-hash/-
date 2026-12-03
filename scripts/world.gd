@@ -8941,7 +8941,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		return ERR_UNAVAILABLE
 	if not PROTECTION523.validate((collection_override["protection523"] if collection_override.has("protection523") else protection523.snapshot())).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_book_coupon_protection", save_stage_usec)
-	if source_shop.save_blocked or not source_shop.check_load({SOURCE_SHOP.SAVE_KEY:(collection_override[SOURCE_SHOP.SAVE_KEY] if collection_override.has(SOURCE_SHOP.SAVE_KEY) else source_shop.export_state())}).is_empty(): return ERR_INVALID_DATA
+	# Shop validation reads the live or staged state. The save payload will
+	# take ownership of its own snapshot after the checks finish.
+	var shop_to_validate: Variant = collection_override.get(SOURCE_SHOP.SAVE_KEY, source_shop.state)
+	if source_shop.save_blocked or not source_shop.validate(shop_to_validate).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_shop", save_stage_usec)
 	if not patch523_owner_state_problem.is_empty():return ERR_UNAVAILABLE
 	var owner_boundary=preload("res://scripts/crafting/patch523_owner_transactions.gd")
@@ -9073,7 +9076,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"gold": gold,
 		"inventory": inventory,
 		"source_item_catalog": LOOT_DROP.PATCH523_DROPS.pack_identity(),
-		SOURCE_SHOP.SAVE_KEY: source_shop.export_state(),
+		SOURCE_SHOP.SAVE_KEY: {} if peer_shop != null else SAVE_SNAPSHOT.capture(owned_save_fields, SOURCE_SHOP.SAVE_KEY, source_shop.export_state()),
 		"quest_state": SAVE_SNAPSHOT.capture(owned_save_fields,"quest_state",quest_service.export_state()),
 		"monsterbook523": SAVE_SNAPSHOT.capture(owned_save_fields,"monsterbook523",monsterbook523.export_state()),
 		"tj_coupons523": {} if collection_override.has("tj_coupons523") else SAVE_SNAPSHOT.capture(owned_save_fields,"tj_coupons523",tj_coupons.core.export_state()),
@@ -9151,7 +9154,8 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if expedition_local.namespace_present:
 		data[EXPEDITION_LOCAL.KEY] = expedition_local.export_state()
 	if peer_shop!=null:
-		var peer_state:Dictionary=collection_override.get("source_shop",peer_shop.export_state())
+		var staged_shop: bool = collection_override.has(SOURCE_SHOP.SAVE_KEY)
+		var peer_state: Dictionary = collection_override[SOURCE_SHOP.SAVE_KEY] if staged_shop else peer_shop.export_state()
 		if not peer_shop.validate(peer_state).is_empty():return ERR_UNAVAILABLE
 		if FileAccess.file_exists(save_path()):
 			# prepare_load only acts on a save that has no shop state yet. A file
@@ -9162,7 +9166,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 				previous_save_parses+=1
 				var previous:Variant=JSON.parse_string(FileAccess.get_file_as_string(save_path()))
 				if not previous is Dictionary or not peer_shop.prepare_load(previous,save_path(),FileAccess.get_sha256(save_path())).is_empty():return ERR_UNAVAILABLE
-		data["source_shop"]=peer_state.duplicate(true)
+		# The local shop exporter already deep-copied the exact state. An
+		# alternate owner or staged transaction still needs its own copy.
+		var shop_snapshot: Dictionary = peer_state if not staged_shop and is_same(peer_shop, source_shop) else peer_state.duplicate(true)
+		data[SOURCE_SHOP.SAVE_KEY] = SAVE_SNAPSHOT.capture(owned_save_fields, SOURCE_SHOP.SAVE_KEY, shop_snapshot)
 	data["source_map84_layouts"]=SOURCE_MAP84.saved_layouts()
 	data["source_map84_doors"]=SOURCE_MAP84.saved_doors(field_map)
 	if not movement_override.is_empty(): data.merge(AUTO_HUNTING_LOCAL.save_fields(self, movement_override), true)
