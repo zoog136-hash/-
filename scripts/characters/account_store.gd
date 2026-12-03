@@ -207,8 +207,8 @@ static func _seal(data: Dictionary, compact_consumer: bool = false) -> Dictionar
 static func reseal_migration(payload: Dictionary) -> Dictionary:
 	return seal_payload(payload)
 
-## Validation reads the shared nested data immediately. Compact writers may
-## also share it because their arguments already belong to the writer.
+## Validation and roster drafts may borrow nested fields until sealing.
+## Compact writers may share fields that already belong to the writer.
 ## Ordinary callers get independent state and projection copies.
 static func _project(shared: Dictionary, state: Dictionary, compact_consumer: bool = false) -> Dictionary:
 	var result: Dictionary = state.duplicate(not compact_consumer)
@@ -415,7 +415,9 @@ func _commit(payload: Dictionary) -> Dictionary:
 		if actual!=expected:
 			if actual!=_hash: _opened=false
 			return fail("저장 결과를 확인하지 못했습니다. 목록을 다시 불러오세요. 오류 %d"%result)
-	_loaded=payload.duplicate(true); _hash=FileAccess.get_sha256(path)
+	# Every caller hands off a sealed payload detached from the previous roster.
+	_loaded=payload
+	_hash=FileAccess.get_sha256(path)
 	remember_durable(path,payload.get(KEY))
 	return {"ok":true}
 
@@ -515,7 +517,7 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 	if not _loaded.is_empty() and not _loaded.has(KEY): return fail("기존 저장을 먼저 안전하게 이전해 주세요.")
 	var error: String=name_problem(character_name)
 	if not error.is_empty(): return fail(error)
-	var account: Dictionary=_loaded.get(KEY,{"schema":SCHEMA,"revision":0,"selected":"","shared":{},"characters":[]}).duplicate(true)
+	var account: Dictionary=_loaded.get(KEY,{"schema":SCHEMA,"revision":0,"selected":"","shared":{},"characters":[]}).duplicate(false)
 	if account.characters.size()>=MAX_CHARACTERS: return fail("캐릭터는 계정당 최대 13개입니다.")
 	for record: Dictionary in account.characters:
 		if record.name.to_lower()==character_name.to_lower(): return fail("이미 사용 중인 캐릭터 이름입니다.")
@@ -528,12 +530,15 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 	for key: String in ["str","dex","con","int","wis","cha"]:
 		if not _whole(stats.get(key)): return fail("원본 클래스 초기 능력치가 없습니다.")
 		state[key]=int(stats[key])
-	account.characters.append({"id":id,"name":character_name,"class_id":class_id,"gender_id":gender_id,"initialized":false,"source_class":profile.get("source",{}).duplicate(true),"state":state})
+	var characters: Array = account.characters.duplicate(false)
+	characters.append({"id":id,"name":character_name,"class_id":class_id,"gender_id":gender_id,"initialized":false,"source_class":profile.get("source",{}).duplicate(true),"state":state})
+	account.characters=characters
 	account.revision=int(account.revision)+1
-	var data: Dictionary=_loaded.duplicate(true)
+	# The draft changes only its top-level fields. Sealing owns the deep copy.
+	var data: Dictionary=_loaded.duplicate(false)
 	if account.selected.is_empty():
 		account.selected=id
-		data=_project(shared_fields(_loaded),state)
+		data=_project(_shared_view(_loaded),state,true)
 	data[KEY]=account
 	var result: Dictionary=_write_sealed(data)
 	if result.ok: result["id"]=id
@@ -542,12 +547,12 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 func select_character(id: String) -> Dictionary:
 	if not _opened or not _loaded.has(KEY): return fail("캐릭터 목록을 먼저 불러오세요.")
 	if _upgrade_needed(): return fail("v1 캐릭터 계정을 먼저 백업 후 v2로 이전해 주세요.")
-	var account: Dictionary=_loaded[KEY].duplicate(true)
+	var account: Dictionary=_loaded[KEY].duplicate(false)
 	var selected: Dictionary={}
 	for record: Dictionary in account.characters:
 		if record.id==id: selected=record
 	if selected.is_empty(): return fail("선택한 캐릭터가 없습니다.")
-	var data: Dictionary=_project(account.shared,selected.state)
+	var data: Dictionary=_project(account.shared,selected.state,true)
 	account.selected=id; account.revision=int(account.revision)+1
 	data[KEY]=account
 	var result: Dictionary=_write_sealed(data)
