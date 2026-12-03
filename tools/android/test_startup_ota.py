@@ -177,6 +177,115 @@ class StartupOtaTest(unittest.TestCase):
         })})
         self.assertEqual(ota.validate_ticket(self.ticket, ota.read_pack(self.final)), ota.encode(self.proof))
 
+    def item_template_fixture(self):
+        old_file = self.root / "previous.pck"
+        self.runtime.update({
+            "scripts/ui/renewal_hud.gdc": b"new UI",
+            "scripts/quests/source_dummy523.gdc": b"exclusions",
+            ".godot/uid_cache.bin": b"uids",
+        })
+        write_pack(self.plain, self.runtime)
+        old = {**self.runtime, "scripts/ui/renewal_hud.gdc": b"old UI",
+               ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **self.previous})}
+        write_pack(old_file, old)
+        old_feed = self.root / "previous-feed.json"
+        old_feed.write_bytes(ota.encode({"schema": "twilight-update-feed-v1", **self.previous,
+                                        "sha256": ota.sha256(old_file), "size": old_file.stat().st_size}))
+        shell_file = self.root / "shell.pck"
+        shell_build = {**self.previous, "version_code": 944, "version_name": "523.944"}
+        write_pack(shell_file, {**old, "data/shell_only.json": b"{}",
+                                ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **shell_build})})
+        shell = ota.read_pack(shell_file)
+        source = self.root / "original-selection"
+        source.mkdir()
+        (source / "source.zip").write_bytes(b"original")
+        (source / "source523_pack.json").write_bytes(ota.encode({
+            "tables": {"path": "source.zip", "sha256": ota.sha256(source / "source.zip")},
+        }))
+        original = ota.template_original_key(source)
+        payload = b"native templates"
+        caches = [self.root / "old-templates", self.root / "new-templates"]
+        for cache, pack in zip(caches, (old_file, self.plain)):
+            cache.mkdir()
+            (cache / "native_item_templates.json").write_bytes(ota.encode({
+                "schema": BAKE_SCHEMA, "key": ota.template_runtime_key(shell.members | ota.read_pack(pack).members, original),
+                "bytes": len(payload), "sha256": ota.digest(payload),
+            }))
+            (cache / "native_item_templates.bin").write_bytes(payload)
+        args = SimpleNamespace(previous_feed=old_feed, previous_pack=old_file, candidate_pack=self.plain,
+                               base_pack=shell_file, source523_pack=source, source=self.proof["source"],
+                               output=self.ticket_path)
+        return args, caches
+
+    def test_private_release_can_prove_templates_with_no_previous_seed(self):
+        args, caches = self.item_template_fixture()
+        boots = []
+
+        def compile_cache(options, candidate, source, work):
+            self.assertEqual(source, args.source)
+            self.assertFalse(any(work.iterdir()))
+            self.assertEqual(options.previous_pack, args.base_pack)
+            previous = options.candidate_pack == args.previous_pack
+            boots.append(work)
+            self.assertEqual(ota.pack_build(candidate), self.previous if previous else self.info)
+            if not previous:
+                self.assertNotEqual(boots[0], work)
+            return caches[not previous], self.proof["engine"], 50
+
+        with patch.object(ota, "compile_startup_cache", side_effect=compile_cache):
+            status = self.release(args, templates_only=True)
+        self.assertEqual(status["status"], "included")
+        self.assertEqual(status["entries"], 1)
+        self.assertEqual(len(boots), 2)
+        final = ota.read_pack(self.final)
+        self.assertEqual(final.metadata[ota.SEED], b"{}\n")
+        self.assertEqual(set(json.loads(final.metadata[ota.PROOF])["files"]), {"native_item_templates"})
+
+    def test_exact_item_template_ticket_rejects_any_changed_candidate_member(self):
+        args, caches = self.item_template_fixture()
+        versions = [(p, self.proof["engine"], 50) for p in caches]
+        with patch.object(ota, "compile_startup_cache", side_effect=versions):
+            ota.make_template_ticket(args)
+        ticket = ota.ticket_from_file(args.output)
+        self.assertEqual(ticket["scope"], ota.EXACT_ITEM_TEMPLATE_SCOPE)
+        for name, new in (("scripts/ui/renewal_hud.gdc", b"Old uI"),
+                          ("scripts/quests/source_dummy523.gdc", b"Exclusions"),
+                          (".godot/uid_cache.bin", b"UIDs"),
+                          (ota.BUILD_INFO, self.runtime[ota.BUILD_INFO].replace(b"c" * 40, b"d" * 40))):
+            with self.subTest(name=name):
+                self.assertEqual(len(new), len(self.runtime[name]))
+                write_pack(self.final, {**self.runtime, name: new})
+                with self.assertRaisesRegex(ValueError, "candidate PCK contents differ"):
+                    ota.validate_ticket(ticket, ota.read_pack(self.final))
+
+    def test_rejects_same_size_item_bytes_and_stale_producer_key(self):
+        args, caches = self.item_template_fixture()
+        candidate = caches[1] / "native_item_templates.bin"
+        expected = candidate.read_bytes()
+        variants = [(p, self.proof["engine"], 50) for p in caches]
+        candidate.write_bytes(expected.upper())
+        with patch.object(ota, "compile_startup_cache", side_effect=variants), self.assertRaisesRegex(
+                ValueError, "bytes do not match"):
+            ota.make_template_ticket(args)
+        meta = caches[1] / "native_item_templates.json"
+        measured = json.loads(meta.read_bytes())
+        meta.write_bytes(ota.encode({**measured, "sha256": ota.sha256(candidate)}))
+        with patch.object(ota, "compile_startup_cache", side_effect=variants), self.assertRaisesRegex(
+                ValueError, "identical native item template bytes"):
+            ota.make_template_ticket(args)
+        candidate.write_bytes(expected)
+        meta.write_bytes(ota.encode({**measured, "key": "0" * 64}))
+        with patch.object(ota, "compile_startup_cache", side_effect=variants), self.assertRaisesRegex(
+                ValueError, "does not match the scripts and data"):
+            ota.make_template_ticket(args)
+        tables = args.source523_pack / "source.zip"
+        tables.write_bytes(tables.read_bytes().upper())
+        with patch.object(ota, "compile_startup_cache") as compile_cache, self.assertRaisesRegex(
+                ValueError, "do not match the selected archive"):
+            ota.make_template_ticket(args)
+        compile_cache.assert_not_called()
+        self.assertFalse(args.output.exists())
+
     def installed_fixture(self, *, corrupt_first=False):
         source = "d" * 64
         installed = self.root / "selection"
@@ -242,7 +351,7 @@ class StartupOtaTest(unittest.TestCase):
         self.assertIn("exact ordinary OTA build", self.export()["reason"])
         self.assertNotIn(ota.PROOF, ota.read_pack(self.final).members)
 
-    def release(self, inputs=None, *, change_export=False):
+    def release(self, inputs=None, *, change_export=False, templates_only=False):
         checkout = self.root / "checkout"
         checkout.mkdir(exist_ok=True)
         status = self.root / "status.json"
@@ -251,8 +360,9 @@ class StartupOtaTest(unittest.TestCase):
             sources = self.root / "original-selection"
             sources.mkdir(exist_ok=True)
             cmd += ["--previous-feed", str(inputs.previous_feed), "--previous-pack", str(inputs.previous_pack),
-                    "--previous-install", str(inputs.previous_install), "--source523-pack", str(sources),
-                    "--source", inputs.source]
+                    "--source523-pack", str(sources), "--source", inputs.source]
+            cmd += (["--prove-item-templates", "--base-pack", str(inputs.base_pack)] if templates_only
+                    else ["--previous-install", str(inputs.previous_install)])
         with patch.object(ota, "export_godot", side_effect=self.exporter(change_export)) as exporter, redirect_stdout(StringIO()):
             self.assertEqual(ota.main(cmd), 0)
         self.assertTrue(all(call.kwargs["ordinary"] for call in exporter.call_args_list))
