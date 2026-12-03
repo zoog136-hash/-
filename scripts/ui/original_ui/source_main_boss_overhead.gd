@@ -12,12 +12,17 @@ const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const MEMBER="UI/Overhead/NameCardLayout_BossMonster.csb"
 const LEVELS: Array[String]=["Nd_Level_0","Nd_Level_1","Nd_Level_2","Nd_Level_3"]
+## TWILIGHT presentation for verified boss actors with no authored rank.
+## Use the lowest authored artwork without assigning a combat or reward tier.
+const UNRANKED_BOSS_MARK := "Nd_Level_0"
 ## Frames of Fx_On (5..20) at the Cocos 60 fps timeline.
 const ON_SECONDS: float=15.0/60.0
 
 ## The Nd_Level node of NPC class `npc_class_id` ("" when it has no mark).
 static func resource_name(npc_class_id: int) -> String:
-	if npc_class_id<0 or not SOURCE.problem().is_empty():return ""
+	# The table lookup verifies its own original archive. The last problem
+	# can belong to an unrelated optional lookup earlier in the same frame.
+	if npc_class_id<0:return ""
 	for row: Dictionary in SOURCE.related("UIBossNpcClass","NpcClassID",npc_class_id):
 		var overhead: int=int(row.get("BossNpcOverheadID",0))
 		if overhead<=0:continue

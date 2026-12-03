@@ -96,6 +96,9 @@ func exact(_archive: String) -> void:
 	for actor: Node in play.actors.values(): actor.set_physics_process(false)
 	var boss: TwilightMonster=play.actors.get("77344:boss")
 	if not ck(is_instance_valid(boss) and int(boss.get_meta("declared_npc",0))==79142,"existing stage admits Gereng from original boss row #77344"): return
+	var mark: Node = boss.name_label.get_node_or_null("SourceBossOverhead")
+	ck(is_instance_valid(mark),"Gereng's original boss overhead attaches after the dungeon role is assigned")
+	ck(first.name_label.get_node_or_null("SourceBossOverhead")==null,"the original ordinary Orim actor has no overhead badge")
 	w.portal_cooldown=0.0
 	var old_sha: String=hash_file()
 	var denied: Array[int]=[0]

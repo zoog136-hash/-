@@ -5,6 +5,12 @@ const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const REGION_GEOMETRY = preload("res://scripts/maps/map_region_geometry.gd")
 const RASTER_CACHE = preload("res://scripts/maps/minimap_raster_cache.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+## Local 523 coordinates drive the view as in the client presentation audit.
+## The camera scale is local presentation policy, in world units per panel pixel.
+const LOCAL_UNITS_PER_PIXEL: float = 10.0
+const LOCAL_OVERLAY_INTERVAL: float = 0.10
+const BOSS_MARKER_COLOR := Color("dd7762")
+const BOSS_MARKER_RADIUS: float = 3.0
 var source_overview: Texture2D
 # Two small S32 fallback images keep terrain available for a trip and return.
 const RECENT_SOURCE_OVERVIEWS: int = 2
@@ -19,14 +25,16 @@ var field: PlayableField
 var bounds := Rect2(0,0,1,1)
 var clock: float = 0.0
 var area := Rect2(9,27,204,136)
-# Map geometry is immutable while the minimap redraws at ~8 Hz.
+var follow_local_player: bool = true
+var _drawn_world_rect := Rect2()
+# Full-map geometry is immutable between field changes.
 var cached_structure_floor: Array[PackedVector2Array] = []
 var cached_structure_zones: Array[Dictionary] = []
 var cached_structure_pits: Array[PackedVector2Array] = []
 var cached_hunting_polygons: Dictionary = {}
 var cached_static_geometry_ready: bool = false
 # Static terrain is drawn by this control only when the field or size changes.
-# Moving markers live on a child overlay that alone redraws at ~8 Hz, so the
+# Moving markers live on a child overlay that redraws on its own, so the
 # hundreds of polygons/roads/portals are no longer re-submitted every tick.
 var overlay: MinimapOverlay
 var static_redraws: int = 0
@@ -59,8 +67,13 @@ func configure(controller: Node, value: PlayableField) -> void:
 	else:
 		source_overview = _fallback_overview() if field is OriginalPlayableField else null
 	if field is NativePngField: source_overview = field.overview_texture()
-	_prepare_static_geometry()
-	_cache_boss_markers()
+	if _tracks_local_field():
+		release_static()
+		cached_static_geometry_ready = false
+	else:
+		_prepare_static_geometry()
+		_cache_boss_markers()
+	_drawn_world_rect = Rect2()
 	static_generation += 1
 	raster_cache.invalidate()
 	queue_redraw()
@@ -94,7 +107,7 @@ func set_static_cache_enabled(enabled: bool) -> void:
 	queue_redraw()
 
 func _prepare_raster() -> void:
-	if static_only or not static_cache_enabled or world == null or not is_inside_tree(): return
+	if static_only or _tracks_local_field() or not static_cache_enabled or world == null or not is_inside_tree(): return
 	raster_cache.prepare(self)
 
 ## Painter side: reuse the owner's prepared geometry for one raster build.
@@ -131,19 +144,27 @@ func _ready() -> void:
 	resized.connect(_prepare_raster)
 	get_viewport().size_changed.connect(_prepare_raster)
 
-## Moving markers (player arrow, nearby monster dots, view box) redraw at
-## 4 Hz (was ~8 Hz): a dot moves at most a few minimap pixels between redraws.
+## The legacy overview keeps its old update rate. The local crop follows
+## movement without rebuilding a terrain texture or an offscreen viewport.
 const OVERLAY_INTERVAL: float = .25
 
 func _process(delta: float) -> void:
 	clock -= delta
 	if clock <= 0.0:
-		clock = OVERLAY_INTERVAL
+		clock = LOCAL_OVERLAY_INTERVAL if _tracks_local_field() else OVERLAY_INTERVAL
 		if is_instance_valid(overlay): overlay.queue_redraw()
 		else: queue_redraw()
 
 func _point(p: Vector2) -> Vector2:
 	return COORD.world_to_minimap(p,bounds,area)
+
+func _tracks_local_field() -> bool:
+	return follow_local_player and field != null and bool(field.get_meta("current523_source_field",false))
+
+func _display_world_rect() -> Rect2:
+	if not _tracks_local_field(): return bounds
+	var extent: Vector2 = area.size * LOCAL_UNITS_PER_PIXEL
+	return Rect2(world.player.global_position-extent*0.5,extent)
 
 func _draw() -> void:
 	if world == null:
@@ -152,13 +173,15 @@ func _draw() -> void:
 		_draw_static_layer()
 		return
 	draw_style_box(_panel(),Rect2(Vector2.ZERO,size))
-	if static_cache_enabled and raster_cache.ready and raster_cache.texture() != null:
-		draw_texture_rect(raster_cache.texture(),Rect2(raster_cache.logical_origin,raster_cache.logical_extent),false)
-	else:
-		static_redraws += 1
-		_draw_static_layer()
-		# Never add the SubViewport while drawing; build after this frame.
-		if static_cache_enabled and DisplayServer.get_name() != "headless": call_deferred("_prepare_raster")
+	# The local overlay draws the terrain crop and its markers together.
+	if not _tracks_local_field():
+		if static_cache_enabled and raster_cache.ready and raster_cache.texture() != null:
+			draw_texture_rect(raster_cache.texture(),Rect2(raster_cache.logical_origin,raster_cache.logical_extent),false)
+		else:
+			static_redraws += 1
+			_draw_static_layer()
+			# Never add the SubViewport while drawing; build after this frame.
+			if static_cache_enabled and DisplayServer.get_name() != "headless": call_deferred("_prepare_raster")
 	var font: Font = get_theme_default_font()
 	var heading: String = str(field.data.get("minimap",{}).get("title","ADEN  /  WORLD")) if field != null else "REGION  /  MAP"
 	if field is OriginalPlayableField: heading = str(field.data.map_name)
@@ -217,38 +240,59 @@ func _draw_static_layer() -> void:
 
 ## The original picture placed by its own world rectangle, clipped to the area.
 func _draw_original_picture() -> void:
-	var top: Vector2 = _point(overview_world_rect.position)
-	var target := Rect2(top, _point(overview_world_rect.end) - top).abs()
-	var shown: Rect2 = target.intersection(area)
-	if not shown.has_area() or not target.has_area(): return
+	_draw_map_crop(self,bounds,overview_world_rect)
+
+func _draw_map_crop(canvas: CanvasItem, view: Rect2, picture: Rect2) -> void:
+	var shown: Rect2 = view.intersection(picture).intersection(bounds)
+	if not shown.has_area() or not picture.has_area(): return
+	var target := Rect2(COORD.world_to_minimap(shown.position,view,area),shown.size/view.size*area.size)
 	var texture_size: Vector2 = source_overview.get_size()
-	var source := Rect2((shown.position - target.position) / target.size * texture_size, shown.size / target.size * texture_size)
-	draw_texture_rect_region(source_overview, shown, source)
+	var source := Rect2((shown.position-picture.position)/picture.size*texture_size,shown.size/picture.size*texture_size)
+	canvas.draw_texture_rect_region(source_overview,target,source)
+
+func _draw_local_map(canvas: CanvasItem, view: Rect2) -> void:
+	canvas.draw_rect(area,Color("202e27"))
+	if source_overview != null:
+		_draw_map_crop(canvas,view,overview_world_rect if overview_world_rect.has_area() else bounds)
+	for style: Array in [["npc_spawn",2.0,Color("e6c16f")],["portal",3.0,Color("7fddd1")]]:
+		for row: Dictionary in field.data.get(style[0],[]):
+			var spot: Vector2 = COORD.world_to_minimap(COORD.array_vector(row.position),view,area)
+			if area.grow(-style[1]).has_point(spot): canvas.draw_circle(spot,style[1],style[2])
 
 ## Moving markers and the region title, drawn on `canvas` (the overlay).
 func _draw_dynamic(canvas: CanvasItem) -> void:
 	if world == null:
 		return
 	var hitch_started: int = FRAME_HITCH.now()
-	_draw_markers(canvas)
+	_drawn_world_rect = _display_world_rect()
+	if _tracks_local_field(): _draw_local_map(canvas,_drawn_world_rect)
+	_draw_markers(canvas,_drawn_world_rect)
 	FRAME_HITCH.detail("hud.minimap_overlay", hitch_started)
 
-func _draw_markers(canvas: CanvasItem) -> void:
+func _boss_marker_points(view: Rect2) -> PackedVector2Array:
+	var markers := PackedVector2Array()
+	var inset: Rect2 = area.grow(-BOSS_MARKER_RADIUS)
+	for child: Node in world.monsters_root.get_children():
+		var monster := child as TwilightMonster
+		if monster == null or monster.dead or not monster.shows_boss_marker() or not view.has_point(monster.global_position): continue
+		var spot: Vector2 = COORD.world_to_minimap(monster.global_position,view,area)
+		if inset.has_point(spot): markers.append(spot)
+	return markers
+
+func _draw_markers(canvas: CanvasItem, view: Rect2) -> void:
 	overlay_redraws += 1
 	var font: Font = get_theme_default_font()
 	var player_position: Vector2 = world.player.global_position
-	for child: Node in world.monsters_root.get_children():
-		var monster: TwilightMonster = child as TwilightMonster
-		if monster != null and monster.global_position.distance_squared_to(player_position) < 1600000:
-			canvas.draw_circle(_point(monster.global_position),1.3,Color("d68b73"))
+	for spot: Vector2 in _boss_marker_points(view):
+		canvas.draw_circle(spot,BOSS_MARKER_RADIUS,BOSS_MARKER_COLOR)
 	var camera: Camera2D = world.player.camera
 	var extent: Vector2 = get_viewport_rect().size / camera.zoom
 	var camera_center: Vector2 = camera.get_screen_center_position()
-	var top: Vector2 = _point(camera_center-extent*.5)
-	var bottom: Vector2 = _point(camera_center+extent*.5)
+	var top: Vector2 = COORD.world_to_minimap(camera_center-extent*.5,view,area)
+	var bottom: Vector2 = COORD.world_to_minimap(camera_center+extent*.5,view,area)
 	# The map projection can flip an axis (bottom above top): a positive rect.
 	canvas.draw_rect(Rect2(top,bottom-top).abs().intersection(area.abs()),Color(1,1,1,.18),false,1)
-	var p: Vector2 = _point(player_position)
+	var p: Vector2 = COORD.world_to_minimap(player_position,view,area)
 	var direction: Vector2 = [Vector2.DOWN,Vector2.UP,Vector2.LEFT,Vector2.RIGHT][world.player.facing]
 	var side := Vector2(-direction.y,direction.x)
 	canvas.draw_circle(p,5,Color("101a18"))
@@ -399,5 +443,6 @@ func _gui_input(event: InputEvent) -> void:
 		if world.hud.has_method("open_world_map_from_minimap") and bool(world.hud.call("open_world_map_from_minimap")):
 			accept_event()
 			return
-		world._set_click_destination(COORD.minimap_to_world(event.position,bounds,area))
+		var view: Rect2 = _drawn_world_rect if _drawn_world_rect.has_area() else _display_world_rect()
+		world._set_click_destination(COORD.minimap_to_world(event.position,view,area))
 		accept_event()

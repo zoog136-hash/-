@@ -185,6 +185,9 @@ var exp_reward: int = 25
 var gold_reward: int = 40
 var grade: String = "일반"
 var is_boss: bool = false
+## Original field spawn slots can identify a boss independently of the
+## combat record. Keep that classification on the presentation path.
+var field_boss_presentation: bool = false
 var status_immunities: Array = []
 var drop_items: Array[String] = []
 var loot_source_identity: Dictionary = {}
@@ -501,6 +504,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	gold_reward = int(record.get("gold", 0)) if not source_m_original.is_empty() else maxi(10, int(record.get("gold", record.get("아데나", int(float(source_523_base_max_hp) / 3.0)))))
 	grade = str(record.get("grade", record.get("등급", "일반")))
 	is_boss = LOOT_DROP.is_boss_record(record)
+	field_boss_presentation = false
 	drop_items.clear()
 	var drop_value: Variant = record.get("drop", [])
 	if drop_value is Array:
@@ -919,16 +923,20 @@ func _tick_ai(delta: float) -> void:
 
 const OVERHEAD_UI_DISTANCE: float = 520.0
 
+func shows_boss_marker() -> bool:
+	return is_boss or field_boss_presentation
+
 ## Name and HP bar are only shown for actors near the player.
 ## The original 523 boss mark (UIBossNpcClass -> NameCardLayout_BossMonster)
 ## centred on top of the name label; it shows and hides with the label.
-func _attach_boss_overhead() -> void:
+func _attach_boss_overhead(npc_class_id: int = -1) -> void:
 	var old: Node = name_label.get_node_or_null("SourceBossOverhead")
 	if old != null:
 		name_label.remove_child(old)
 		old.queue_free()
-	if not is_boss or source_m_npc_id < 0 or not is_instance_valid(world_controller) or not world_controller.has_method("original_boss_overhead"): return
-	var mark: Variant = world_controller.original_boss_overhead(source_m_npc_id)
+	var original_id: int = npc_class_id if npc_class_id >= 0 else source_m_npc_id
+	if not shows_boss_marker() or original_id < 0 or not is_instance_valid(world_controller) or not world_controller.has_method("original_boss_overhead"): return
+	var mark: Variant = world_controller.original_boss_overhead(original_id)
 	if not mark is Node2D: return
 	(mark as Node2D).position = Vector2(name_label.size.x * 0.5, 0.0)
 	name_label.add_child(mark)

@@ -31,8 +31,9 @@ func _run() -> void:
 	check(OVERHEAD.resource_name(-1)=="","no NPC, no mark")
 	samples["definitions"]=SOURCE.problem().is_empty() and not SOURCE.not_installed() and SOURCE.row_count("UIBossNpcClass")>0
 	if samples.definitions:
+		SOURCE.row("UIBossNpcClass",-1)
 		# 523 UIBossNpcClass: 79142 -> 21 (Nd_Level_2); 301 -> 0 (none).
-		check(OVERHEAD.resource_name(79142)=="Nd_Level_2","a boss NPC names its original mark")
+		check(OVERHEAD.resource_name(79142)=="Nd_Level_2","an unrelated missing row cannot suppress the boss NPC's original mark")
 		check(OVERHEAD.resource_name(301)=="","an NPC with overhead 0 has none")
 		var kinds: Dictionary={}
 		for row: Dictionary in SOURCE.rows("UIBossNpcClass"):
