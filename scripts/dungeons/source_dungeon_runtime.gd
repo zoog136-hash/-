@@ -34,13 +34,13 @@ var orim_by_id: Dictionary:
 var _special_by_id: Dictionary = {}
 var special_by_id: Dictionary:
 	get:
-		_ensure()
+		_ensure_special()
 		return _special_by_id
 	set(value): _special_by_id = value
 var _time_by_id: Dictionary = {}
 var time_by_id: Dictionary:
 	get:
-		_ensure()
+		_ensure_special()
 		return _time_by_id
 	set(value): _time_by_id = value
 var _time_by_land: Dictionary = {}
@@ -82,19 +82,40 @@ var orim_actor_defs: Dictionary:
 		return _orim_actor_defs
 	set(value): _orim_actor_defs = value
 
-## The model is released after boot and when the dungeon window closes
-## (Lineage M style); any access reloads it the way boot did (the device's
-## baked projection, byte-checked against the pinned payload again).
+## Release tower floors, waves and reward relations after boot and after a
+## close. The default Special page and its actions use only the 22 original
+## entries and the time-group index from the same verified projection.
 var _released: bool = false
+var _special_rows: Array = []
+var _special_projection_generation: int = -1
+
+func _retains_special() -> bool:
+	return _special_projection_generation >= 0 and _special_projection_generation == ORIGINAL_PROJECTION.SOURCE.cache_generation()
+
+func _discard_special() -> void:
+	_special_rows = []
+	_special_by_id = {}
+	_time_by_id = {}
+	_special_projection_generation = -1
 
 func _ensure() -> void:
 	if not _released: return
 	_released = false
+	_discard_special()
 	load_configured()
+
+func _ensure_special() -> void:
+	if not _released: return
+	if not _retains_special() or _configured_manifest() != null:
+		_ensure()
 
 func release() -> void:
 	if _released or _data.is_empty(): return
-	for name: String in ["data","tower_by_id","orim_by_id","special_by_id","time_by_id","time_by_land","recharge_by_item","orim_actor_types","orim_groups","orim_item_effects","orim_actor_defs"]:
+	if _retains_special():
+		_special_rows = _data.special
+	else:
+		_discard_special()
+	for name: String in ["data","tower_by_id","orim_by_id","time_by_land","recharge_by_item","orim_actor_types","orim_groups","orim_item_effects","orim_actor_defs"]:
 		set("_" + name, {})
 	_released = true
 
@@ -162,20 +183,23 @@ func _read_manifest(path: String) -> Dictionary:
 			return {"ok":false,"reason":"던전 자료의 구성 수가 다릅니다."}
 	return {"ok":true,"data":candidate,"bytes":bytes,"manifest":manifest}
 
-func load_configured() -> Dictionary:
-	var path: String = OS.get_environment("TWILIGHT_DUNGEON523_PACK")
-	var explicit: bool = not path.is_empty()
+func _configured_manifest() -> Variant:
+	var path: Variant = OS.get_environment("TWILIGHT_DUNGEON523_PACK")
+	if path.is_empty(): path = null
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--dungeon523-pack="):
 			path = argument.trim_prefix("--dungeon523-pack=")
-			explicit = true
-	# Preserve explicit selection failures and every existing/partial installed
-	# input. Bootstrap is only for an absent compiled installation.
-	if explicit: return load_pack(path)
+	# Preserve explicit selection failures (even an empty argument) and every
+	# existing/partial installed input.
+	if path != null: return path
 	var directory: String = DEFAULT_MANIFEST.get_base_dir()
 	if FileAccess.file_exists(DEFAULT_MANIFEST) or FileAccess.file_exists(directory.path_join("dungeons.json")) or FileAccess.file_exists(directory.path_join("orim_execution.json")):
-		return load_pack(DEFAULT_MANIFEST)
-	return _load_original_projection()
+		return DEFAULT_MANIFEST
+	return null
+
+func load_configured() -> Dictionary:
+	var path: Variant = _configured_manifest()
+	return _load_original_projection() if path == null else load_pack(path)
 
 ## Bake value: the projection candidate plus the payload SHA it matched.
 const VERIFIED_MARK := "verified_payload_sha256"
@@ -217,6 +241,7 @@ func _load_original_projection() -> Dictionary:
 			return {"ok":false,"reason":last_error}
 		BAKE.write(BAKE_NAME, bake_key, {VERIFIED_MARK: PAYLOAD_SHA256, "candidate": candidate})
 	_activate(candidate)
+	_special_projection_generation = ORIGINAL_PROJECTION.SOURCE.cache_generation()
 	# No execution sidecar is manufactured. This existing optional reader only
 	# clears unavailable sidecar definitions for the absent default installation.
 	_load_execution(DEFAULT_MANIFEST.get_base_dir())
@@ -313,11 +338,11 @@ func install_pack(path: String) -> Dictionary:
 	return {"ok":true,"tower":200,"orim":20,"special":22}
 
 func _activate(candidate: Dictionary) -> void:
+	_released = false
+	_discard_special()
 	data = candidate
 	tower_by_id.clear()
 	orim_by_id.clear()
-	special_by_id.clear()
-	time_by_id.clear()
 	time_by_land.clear()
 	recharge_by_item.clear()
 	for row: Dictionary in data.tower: tower_by_id[int(row.stage.ID)] = row
@@ -329,8 +354,14 @@ func _activate(candidate: Dictionary) -> void:
 	last_error = ""
 
 func entries(kind: String, hard: bool = false) -> Array:
+	var source_rows: Array
+	if kind == "special":
+		_ensure_special()
+		source_rows = _special_rows if _released else _data.get(kind, [])
+	else:
+		source_rows = data.get(kind, [])
 	var result: Array = []
-	for entry: Dictionary in data.get(kind,[]):
+	for entry: Dictionary in source_rows:
 		if kind in ["special","rechargers"] or bool(entry.stage.IsHard) == hard:
 			result.append(entry.duplicate(true))
 	return result
