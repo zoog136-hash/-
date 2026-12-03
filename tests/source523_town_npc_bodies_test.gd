@@ -24,6 +24,10 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	check(TOWN.is_placed_portal({"source523_sprite_id":16046,"source523_actions":["teleport"]}),"the fire dungeon portal has its own action")
+	check(TOWN.is_placed_portal({"source523_sprite_id":16052,"source523_actions":["teleport"]}),"the tower portal has its own action")
+	check(not TOWN.is_placed_portal({"source523_sprite_id":8168,"source523_actions":["teleport"]}),"the original character teleporter retains its menu")
+	check(not TOWN.is_placed_portal({"source523_sprite_id":16052,"source523_actions":[]}),"the portal visual alone grants no travel action")
 	var world := FakeWorld.new()
 	root.add_child(world)
 	world.add_child(world.player)
