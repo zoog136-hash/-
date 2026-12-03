@@ -404,8 +404,12 @@ func _stage_summon_selection(next: Dictionary,item_id: int) -> bool:
 	var rule: Dictionary={}
 	if not identity.is_empty() and world.has_method("_item_locked") and not _available_source_scroll(item_id).is_empty():
 		rule=SummonScroll.spec(item_id)
-		if not rule.is_empty() and world.has_method("_patch523_item_allowed") and not world._patch523_item_allowed():return false
-	# An untimed old doll save stays valid until an exact scroll is used.
+		if item_id==SummonScroll.RELIC and not rule.is_empty() and world.has_method("_patch523_item_allowed") and not world._patch523_item_allowed():return false
+	# Direct selection in an unlocked doll slot can use the existing untimed
+	# representation. An actual scroll still produces its normal timer.
+	if item_id==SummonScroll.DOLL and rule.is_empty():
+		next.erase(timer_key)
+		return true
 	if next.has(timer_key) or not rule.is_empty() or relic_slots_ready:
 		next[timer_key]=SummonScroll.timer(item_id,identity,rule)
 	return true

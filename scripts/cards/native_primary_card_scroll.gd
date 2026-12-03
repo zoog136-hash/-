@@ -2,7 +2,7 @@ extends RefCounted
 ## Reviewed finite-use 523 scrolls for the primary card slots. The secondary
 ## slot has its own infinite-use scrolls and stays with its existing owner.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
-const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const ITEMS := {421: ["변신", 1], 844: ["마법인형", 2], 245768: ["성물", 98]}
 const DURATION := 1800
@@ -58,7 +58,8 @@ static func prepare(world: Node, selection: Dictionary) -> Dictionary:
 	var id: int = int(selection.item_class_id)
 	var rule: Dictionary = spec(id)
 	if rule.is_empty(): return _fail("원본 소환 주문서 정의 확인 필요")
-	if not world._patch523_item_allowed() or world.hp <= 0 or world._option_awakening_busy() \
+	var relic: bool = rule.deck == 98
+	if (relic and not world._patch523_item_allowed()) or world.hp <= 0 or world._option_awakening_busy() \
 			or world.death_recovery.blocked() or world.save_path() != selection.save_path:
 		return _fail("현재 소환 주문서를 사용할 수 없습니다")
 	var key: String = selection.name
@@ -75,12 +76,8 @@ static func prepare(world: Node, selection: Dictionary) -> Dictionary:
 	elif owned.is_empty() or owned.record.get("name") != key or owned.record.get("sourceId") != record.get("sourceId") \
 			or (selection.has("receipt") and selection.receipt != owned.receipt):
 		return _fail("선택한 원본 주문서의 소지 증명을 확인하세요")
-	var issue: String = USE.eligibility(world, record)
+	var issue: String = USE.eligibility(world, record) if relic else DROPS.deadline_problem(record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 	if not issue.is_empty(): return _fail(issue)
-	if not rule.territory_class_ids.is_empty():
-		var areas: Variant = EFFECTS.forbidden_areas(rule)
-		if areas == null: return _fail("변신 금지 구역의 원본 규칙을 확인할 수 없습니다")
-		if EFFECTS._forbidden(world, areas, world.player.global_position): return _fail("이 지역에서는 변신 주문서를 사용할 수 없습니다")
 	return {"ok": true, "rule": rule, "owned": owned}
 
 
