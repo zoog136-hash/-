@@ -101,6 +101,9 @@ var _member_budget_active: bool = false
 ## for exactly its file, identity and file stamp instead of a second read.
 ## false (default) = callers that cannot retry are unchanged.
 static var background_loading: bool = false
+## Budgeted map scenery may retry a running job after the fallback deadline.
+## If no worker has the input, the existing synchronous fallback still applies.
+var defer_running_inputs: bool = false
 ## Set only on the private bank instance a worker builds a role with.
 var _worker_mode: bool = false
 var _worker_missing: bool = false
@@ -1642,7 +1645,8 @@ func _load_bank(manifest_path: String, expected_sha: String, source_actor_id: in
 				if not _background_since.has(since_key):
 					while _background_since.size() >= BACKGROUND_SINCE_MAX: _background_since.erase(_background_since.keys()[0])
 					_background_since[since_key] = now
-				if now - int(_background_since[since_key]) < BACKGROUND_WAIT_MAX_MSEC:
+				if now - int(_background_since[since_key]) < BACKGROUND_WAIT_MAX_MSEC \
+					or (defer_running_inputs and LOADER.pending(background_wait)):
 					# Later roles may already be prepared: start/apply them too.
 					FRAME_HITCH.count("sp2.bg_deferred")
 					role_deferred = true

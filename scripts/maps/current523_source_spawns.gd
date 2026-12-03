@@ -27,7 +27,6 @@ const EXCLUDED_TERRITORY_TAGS: Array[String] = ["[QUEST]", "[퀘스트]", "[메�
 ## Attackable but not field-hunting targets: town people, guards, ambient slimes,
 ## siege, party-escort, gatekeeper and companion actors.
 const NON_HUNT_CATEGORIES: Array[String] = ["Citizen", "Guard", "Slime", "SiegeNpc", "PartyNpc", "PartyImportantNpc", "LastavardGateKeeper", "Companion"]
-const CONDITION_TABLES: Array[String] = ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]
 
 
 ## Existing boss timer rule: "aden_world" for Aden, "other_maps" elsewhere.
@@ -64,13 +63,7 @@ static func _excluded_territory(territory: Dictionary) -> String:
 		if title.contains(tag): return "territory_tag"
 	return ""
 
-static func _conditioned(catalog: RefCounted, pack_id: int) -> bool:
-	var conditions: Dictionary = catalog.pack_conditions(pack_id)
-	for table: String in CONDITION_TABLES:
-		if not conditions.get(table, []).is_empty(): return true
-	return false
-
-static func _enemy(catalog: RefCounted, npc: Dictionary) -> bool:
+static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	if npc.is_empty() or npc.get("TestNPC") != false: return false
 	# Most Aden field monsters ("rn bugbear", "rn orc", wild boar ...) carry
 	# Exp 0 in the original NpcClass, so Exp 0 alone does not mean ambient:
@@ -79,7 +72,7 @@ static func _enemy(catalog: RefCounted, npc: Dictionary) -> bool:
 	# e.g. orc village peasants) or carry a bracketed content label
 	# ([공성전], [전조현상], [드랍정보] ... staged or scripted actors).
 	if int(npc.get("Exp", 0)) <= 0 and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
-	var category: Dictionary = POLICY.row_with_id(catalog.context_rows("NpcCategory"), int(npc.get("Category", -1)))
+	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
 
 ## Field bosses from the current original only: the NpcClass or Territory name
@@ -105,6 +98,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		return summary
 	var boss_seconds: float = boss_respawn_seconds(int(catalog.land.get("ID", -1)))
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()
+	var categories: Array = catalog.context_rows("NpcCategory")
 	var skipped: Dictionary = {}
 	var regions: Array = []
 	var seen: Dictionary = {}
@@ -113,7 +107,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
 		var reason: String = _excluded_territory(territory)
-		if reason.is_empty() and _conditioned(catalog, pack_id): reason = "scheduled_pack"
+		if reason.is_empty() and catalog.has_spawn_hold(pack_id): reason = "scheduled_pack"
 		var box := Rect2i()
 		if reason.is_empty():
 			box = Rect2i(int(territory.StartX), int(territory.StartY), int(territory.EndX) - int(territory.StartX) + 1, int(territory.EndY) - int(territory.StartY) + 1)
@@ -126,7 +120,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
 				if LINKS.definition_state(view) != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": continue
 				if not LINKS._integer(view.get("ServerLimitSetID")) or int(view.ServerLimitSetID) != 0: continue
-				if not _enemy(catalog, catalog.npcs.get(int(view.NpcClassID), {})): continue
+				if not _enemy(categories, catalog.npcs.get(int(view.NpcClassID), {})): continue
 				views.append(view)
 			if views.is_empty(): reason = "no_enemy_view"
 		if not reason.is_empty():

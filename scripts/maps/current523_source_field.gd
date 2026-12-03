@@ -3,6 +3,7 @@ extends "res://scripts/maps/current523_aden_source_field.gd"
 ## Logical identity is never inferred from a numeric physical folder name.
 const GEOGRAPHIC_CONTRACT="CURRENT523_S32_OWN_SOURCE_FIELD_V1"
 const SOURCE_PACK = preload("res://scripts/maps/current523_source_pack.gd")
+const CHECKED_BYTES = preload("res://scripts/resources/checked_resource_bytes.gd")
 const MAP_IMAGES = preload("res://scripts/maps/current523_map_images.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const MAP_BACKGROUND = preload("res://scripts/maps/current523_map_background.gd")
@@ -101,6 +102,32 @@ func source_background_binding() -> Dictionary:
 	if not loaded or not has_meta("current523_generic_field"):
 		return {"ok": false, "reason": "background_requires_current523_field", "draw_ready": false}
 	return MAP_BACKGROUND.describe(int(native_land.get("ID", -1)))
+
+## Consecutive hops within the same installed terrain can reuse the small
+## S32 minimap image. The new field keeps its own navigation cache.
+func adopt_fallback_overview(previous: Variant) -> void:
+	if not loaded or previous == null or previous == self or previous.get_script() != get_script(): return
+	if not previous.loaded or previous.overview == null or not previous._raw_failures.is_empty(): return
+	if previous.catalog_root != catalog_root or previous.catalog_sha256 != catalog_sha256 or previous.source_asset != source_asset: return
+	if previous.source_bounds != source_bounds or previous.policy != policy or previous.source_origins != source_origins: return
+	# Confirm the same stored bytes without decoding/validating the sections a
+	# second time for display. Navigation still verifies its own reads.
+	var asset_root: String = SOURCE_PACK._asset_root(source_asset).trim_suffix("/")
+	if asset_root.is_empty(): return
+	var source_directory: String = catalog_root.path_join("originals").path_join(asset_root)
+	if not SOURCE_PACK._no_links(source_directory): return
+	var directory := DirAccess.open(source_directory)
+	if directory == null: return
+	for member: String in source_origins:
+		var metadata: Dictionary = _raw.source_metadata(member)
+		var storage: Dictionary = SOURCE_PACK._storage(metadata)
+		if storage.is_empty() or metadata.get("path") != storage.path: return
+		var path: String = catalog_root.path_join(storage.path)
+		if path.get_base_dir() != source_directory or directory.is_link(path.get_file()): return
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null or file.get_length() != int(storage.bytes): return
+		if CHECKED_BYTES.read(file, int(storage.bytes), storage.sha256).is_empty(): return
+	overview = previous.overview
 
 func region_at(point: Vector2) -> Dictionary:
 	# Original UIMapArea zone name (e.g. 기란 마을) when the player stands in
