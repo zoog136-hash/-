@@ -24,8 +24,9 @@ func configure(state: Dictionary) -> void:
 		window=window.get_parent()
 	refresh(state)
 
-func refresh(state: Dictionary) -> void:
-	for key: String in values:
+func refresh(state: Dictionary, keys: Array = []) -> void:
+	for key: String in values if keys.is_empty() else keys:
+		if not values.has(key): continue
 		var number: Variant = state.get(key)
 		var suffix: String = "%" if key in ["attack_speed_bonus","move_speed_bonus","skill_cooldown_reduction","melee_critical","ranged_critical","magic_critical"] else "초" if key == "attack_interval" else ""
 		values[key].text = ("%.1f" % float(number) if number is float else str(number))+suffix

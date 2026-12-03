@@ -117,6 +117,10 @@ func _prepares_main() -> bool:
 static func prepared_main() -> PackedScene:
 	return _prepared_main
 
+static func _prepare_main_consumables() -> void:
+	CONSUMABLE_QUERIES.prepare()
+	(load("res://scripts/loot/source523_item_effects.gd") as Script).prepare_acceleration_areas()
+
 func _ready() -> void:
 	add_to_group("twilight_loading")
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -324,7 +328,7 @@ func _boot() -> void:
 		_render("캐릭터 선택 후 바로 접속할 수 있도록 준비합니다.")
 		await get_tree().process_frame
 		var prepare_started: int = BOOT_LOG.begin("main_scene_prepare", {"scene": MAIN})
-		CONSUMABLE_QUERIES.prepare()
+		_prepare_main_consumables()
 		_prepared_main = load(MAIN) as PackedScene
 		BOOT_LOG.end("main_scene_prepare", prepare_started, {"ok": _prepared_main != null})
 		_progress.complete_task("main_prepare")
@@ -334,7 +338,7 @@ func _boot() -> void:
 	# Main stays on the main thread: Android GL shader preloads failed with
 	# worker-thread ResourceLoader in the prior implementation.
 	var started: int = BOOT_LOG.begin("main_scene_load", {"scene": destination})
-	if destination == MAIN: CONSUMABLE_QUERIES.prepare()
+	if destination == MAIN: _prepare_main_consumables()
 	var scene: PackedScene = _prepared_main if destination == MAIN and _prepared_main != null else (load(destination) as PackedScene if preload("res://scripts/resources/retired_assets.gd").usable(destination) else null)
 	if destination == MAIN: _prepared_main = null
 	BOOT_LOG.end("main_scene_load", started, {"ok": scene != null})

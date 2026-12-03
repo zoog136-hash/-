@@ -35,6 +35,19 @@ func run() -> void:
 	var buffed_mp: int = world._effective_max_mp()
 	check(world._tick_item_buffs(8.0)==world.ItemBuffTick.EFFECTS and world.mp==16 and not world.active_item_buffs.has("recovery_fixture"),"the final scheduled recovery and expiry both take effect")
 	check(world._effective_max_mp()==buffed_mp-13 and world.hud.character_state.max_mp==world._effective_max_mp() and world.hud_publish_counts.stat_snapshots==before.stat_snapshots+1,"expiry publishes the changed max MP and its character values")
+	world.active_item_buffs["speed_expiry_fixture"] = {"remaining":0.2,"move_speed":15,
+		"source_snapshot":"patch523","source_buff_class":{"ID":237}}
+	world.active_item_buffs["preserved_fixture"] = {"remaining":5.0,"mp_flat":10}
+	world._publish_timed_buff_hud()
+	var untouched: Button = world.hud._buff_views["preserved_fixture"].button
+	before = world.hud_publish_counts.duplicate()
+	check(world._tick_item_buffs(0.2)==world.ItemBuffTick.SPEEDS, "an original speed-only expiry has its own scope")
+	check(world.hud_publish_counts.stat_snapshots==before.stat_snapshots and world.hud_publish_counts.speed_refreshes==before.speed_refreshes+1,
+		"speed expiry recomputes live speed only")
+	check(is_same(world.hud._buff_views["preserved_fixture"].button,untouched) and not world.hud._buff_views.has("speed_expiry_fixture"),
+		"the surviving effect keeps its view and the expired effect leaves the strip")
+	check(is_equal_approx(float(world.hud.character_state.move_speed_bonus),
+		(world._effective_move_speed_multiplier()-1.0)*100.0),"speed snapshot follows the live movement value")
 	var catalog: TwilightOriginalSkillCatalog = world.original_skills.catalog
 	var base_signature: String = catalog._projection_signature()
 	var old_mr: float = world.original_skills.stat("mr")

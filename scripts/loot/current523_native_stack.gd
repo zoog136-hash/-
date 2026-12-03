@@ -943,11 +943,16 @@ static var _last_valid_inputs: Array = []
 static var _last_valid_owner: Array = []
 static var _revision_checks: int = 0
 const REVISION_FULL_EVERY := 6
+# An exact detached witness of the last validated retained buff stack debit.
+# Ignoring ownership revisions here also detects direct edits inside a live row.
+const TIMED_DEBIT_PROOF_LIMIT := 2048
+static var _timed_debit_proof: Array = []
 ## Full ownership proofs run by override_error (diagnostics and tests).
 static var ownership_proofs: int = 0
 
 static func clear_proof_cache() -> void:
 	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0
+	_timed_debit_proof.clear()
 
 static func proof_entry(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary:return {}
@@ -1246,6 +1251,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
 	var selective_journal: bool=is_buff and not reusable_buff and world.consumable_service.has_method("publish_native_stack_use")
+	var retained_buff_debit: bool=selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
 	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("기존 원본 물리 소비 장부 형식 보존")
@@ -1287,20 +1293,27 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if delay>0:cooldowns[cooldown_key]=delay;cooldowns[item_name]=delay
 	if effect.kind=="hp":cooldowns[str(parameters.cooldown_key)]=float(parameters.cooldown_seconds)
 	var payload: Dictionary={"inventory":bag,"item_instances":instances,"consumable_state":state,"item_use_cooldowns":cooldowns,"patch523_transaction_rng":{"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}}
+	var speed_only: bool=false
 	if effect.kind=="buff":
 		var source: Dictionary=spec.get("source_buff_class",{});var group: Dictionary=spec.get("source_buff_group",{})
 		if source.is_empty() or group.is_empty() or float(spec.get("duration_seconds",0))<=0:return _failure("원본 버프 수치·기간·그룹 연결 필요")
+		var value: Dictionary=spec.typed_effects.duplicate(true)
+		value.merge({"remaining":float(spec.duration_seconds),"duration":float(spec.duration_seconds),"source_buff_class":source.duplicate(true),"source_buff_group":group.duplicate(true),"source_item_class_id":int(record.source_item_class_id),"source_snapshot":"patch523"})
+		buff_runtime_fields(world,spec,value)
+		speed_only=retained_buff_debit and speed_only_buff(value)
 		var buffs: Dictionary=world.active_item_buffs.duplicate(true)
 		for key: String in buffs.keys():
 			var previous: Dictionary=buffs[key]
 			if not previous.get("source_buff_class") is Dictionary:continue
 			var old: Dictionary=previous.source_buff_class
-			if old.get("ID")==source.get("ID") or (not group.get("IsAllowOverlap",false) and old.get("BuffGroupID")==source.get("BuffGroupID")):buffs.erase(key)
-		var value: Dictionary=spec.typed_effects.duplicate(true)
-		value.merge({"remaining":float(spec.duration_seconds),"duration":float(spec.duration_seconds),"source_buff_class":source.duplicate(true),"source_buff_group":group.duplicate(true),"source_item_class_id":int(record.source_item_class_id),"source_snapshot":"patch523"})
-		buff_runtime_fields(world,spec,value)
-		buffs[MANUAL_SCROLLS.active_key(record,spec,item_name)]=value;payload["active_item_buffs"]=buffs
+			if old.get("ID")==source.get("ID") or (not group.get("IsAllowOverlap",false) and old.get("BuffGroupID")==source.get("BuffGroupID")):
+				speed_only=speed_only and speed_only_buff(previous)
+				buffs.erase(key)
+		var active_key: String=MANUAL_SCROLLS.active_key(record,spec,item_name)
+		if buffs.has(active_key):speed_only=speed_only and speed_only_buff(buffs[active_key])
+		buffs[active_key]=value;payload["active_item_buffs"]=buffs
 		payload["hp"]=mini(world.hp,world._effective_max_hp(-1,buffs));payload["mp"]=mini(world.mp,world._effective_max_mp(buffs))
+		speed_only=speed_only and payload.hp==world.hp and payload.mp==world.mp
 	elif effect.kind in ["teleport","ain","teleport_location"]:
 		if prepared.has("ainhasad_state"):payload["ainhasad_state"]=prepared.ainhasad_state
 		if prepared.has("experience"):payload["experience"]=int(prepared.experience)
@@ -1342,7 +1355,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# background save; a full save per use was ~0.4 s on the phone). A
 		# buff draws no random number; teleports and moves keep their save.
 		potion_deferred=true
-		if not override_error(world,payload).is_empty():
+		var issue: String=_retained_buff_debit_error(world,payload,item_name,uid) if retained_buff_debit else override_error(world,payload)
+		if not issue.is_empty():
 			_candidate={};busy=false
 			return _failure("원본 물약 사용 후보 확인 실패 · 물약 보존")
 	else:
@@ -1357,7 +1371,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# A committed long-cooldown heal has the same authenticated one-stack
 		# delta as a coalesced potion if saving kept the normalized state.
 		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
-			item_name if effect.kind in ["hp","mp"] else "",uid)
+			item_name if speed_only or effect.kind in ["hp","mp"] else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
 	world.item_use_cooldowns=cooldowns
@@ -1382,7 +1396,18 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var message: String=str(prepared.get("message","")) if not prepared.is_empty() else "%s · 원본 버프 %s" % [str(NATIVE_FIELDS.field(record,"source_display_name")),world._format_seconds_short(float(spec.get("duration_seconds",0)))] if effect.kind=="buff" else "%s · %s %d 회복" % [str(NATIVE_FIELDS.field(record,"source_display_name")),"HP" if effect.kind=="hp" else "MP",after-before]
 	if is_buff:FRAME_HITCH.detail("item.buff_apply",buff_phase)
 	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
+	if speed_only:result["speed_only"]=true
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.try_use")
+
+## Check both the added effect and any effect displaced by the original group.
+static func speed_only_buff(buff: Dictionary) -> bool:
+	if buff.get("source_snapshot")!="patch523" or not buff.has("source_buff_class"):return false
+	if not (buff.has("move_speed") or buff.has("attack_speed") or buff.has("cast_speed")):return false
+	for key: String in buff:
+		if key not in ["move_speed","attack_speed","cast_speed","run_sprite_stage","remaining","duration",
+				"source_buff_class","source_buff_group","source_item_class_id","source_snapshot"]:
+			return false
+	return true
 
 ## The same duration and original effect identity drive manual use and AUTO.
 static func timed_buff_spec(world: Node, record: Dictionary, effect: Dictionary) -> Dictionary:
@@ -1589,6 +1614,53 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 	var partitioned: String=partition_error(all,ledger,state.get(PARTITIONS,{}),state.get(MERGES,{}),receipt_definitions)
 	FRAME_HITCH.detail("save.own_partitions",stage)
 	return partitioned
+
+## The caller proves the selected receipt, lock, balance and preceding ledger
+## row before constructing the one-unit delta. With an exact, previously
+## validated predecessor, the other owners and journal rows are unchanged;
+## a retained stack keeps its identity, original receipt and transfer links.
+static func _retained_buff_debit_error(world: Node,payload: Dictionary,item_name: String,uid: String) -> String:
+	var state: Dictionary=_validation_consumables(world)
+	var journals: Dictionary={}
+	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
+		journals[key]=state.get(key,{})
+	var warehouse: Dictionary=_validation_warehouse(world)
+	var floor: Array=[]
+	for entry: Variant in _validation_floor(world):
+		# A floor row with no physical item cannot affect a receipt. Keep all
+		# physical rows in order, including legacy ones that can shadow an ID.
+		if not entry is Dictionary or entry.has("physical_item"):floor.append(entry)
+	var dormant: Dictionary=world.call("dormant_character_items") if world.has_method("dormant_character_items") else {}
+	var principals: Dictionary={}
+	var counts: Dictionary={}
+	for id: String in world.item_instances:
+		var entry: Variant=world.item_instances[id]
+		# Ordinary equipment only reserves its UID. Inventory counts are used
+		# by this proof only for names with a native receipt.
+		if entry is Dictionary and entry.has(RECEIPT):
+			principals[id]=entry
+			var name_value: String=str(entry.get("name",""))
+			counts[name_value]=world.inventory.get(name_value)
+		else:
+			principals[id]=null
+	var inputs: Array=[world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,SOURCE.identity()]
+	var row: Dictionary=payload.consumable_state[USES][uid]
+	if _timed_debit_proof==inputs:
+		_timed_debit_proof[1][item_name]=payload.inventory[item_name]
+		_timed_debit_proof[2][uid]=payload.item_instances[uid].duplicate(true)
+		_timed_debit_proof[3][USES][uid]=row.duplicate(true)
+		return ""
+	_timed_debit_proof.clear()
+	var issue: String=override_error(world,payload)
+	if not issue.is_empty():return issue
+	journals[USES]=payload.consumable_state[USES]
+	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+floor.size()+dormant.size()
+	for journal: Dictionary in journals.values():rows+=journal.size()
+	if rows<=TIMED_DEBIT_PROOF_LIMIT:
+		counts[item_name]=payload.inventory[item_name]
+		principals[uid]=payload.item_instances[uid]
+		_timed_debit_proof=inputs.duplicate(true)
+	return ""
 
 ## Borrowed views are private to this synchronous validator. Keep source
 ## expiry at the same boundary; the proof memo still stores an owned copy.

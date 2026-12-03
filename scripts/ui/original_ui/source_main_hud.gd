@@ -899,7 +899,7 @@ func _system_message_failed(reason: Dictionary) -> Dictionary:
 	_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 	return _system_message_result.duplicate(true)
 
-func refresh_quickslots() -> Dictionary:
+func refresh_quickslots(counted_slots: Array[int] = []) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return _fail("source_quickslot_host_unavailable")
 	if _source_input_captured(hud):
@@ -923,6 +923,8 @@ func refresh_quickslots() -> Dictionary:
 		# entry/page. It waits for the existing active gesture to finish.
 		if _quickslot_view!=null:_quickslot_view.close()
 	if _quickslot_view==null:return {"ok":true,"handled":false,"code":"source_quickslot_pack_scope_unavailable"}
+	if not counted_slots.is_empty() and _quickslot_view.refresh_counted_slots(counted_slots):
+		return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}
 	_quickslot_result=_quickslot_view.refresh() if _quickslot_view.is_open() else _quickslot_view.open(_coordinates)
 	sync_legacy_visibility()
 	return _quickslot_result.duplicate(true)

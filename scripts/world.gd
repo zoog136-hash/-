@@ -1128,6 +1128,8 @@ func _process_slow(delta: float) -> void:
 	_tick_catalog_recovery(delta)
 	combinations.tick(delta)
 	var hitch_9: int = FRAME_HITCH.now()
+	# A coincident expiry may change stats unrelated to the next AUTO potion.
+	if item_buff_update == ItemBuffTick.EFFECTS: stat_hud_refresh_pending = true
 	var item_buff_refreshed: bool = _run_auto_item_quickslots(delta)
 	if not item_buff_refreshed: _publish_item_buff_tick(item_buff_update)
 	FRAME_HITCH.add("items", hitch_9)
@@ -5519,7 +5521,9 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 		if native_stack.get("requires_original_selection",false) and consumable_service.open_owned_original_selection(item_name,native_stack):return
 		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요"))))
 		if native_stack.get("ok",false):
-			if native_stack.get("effect_kind")=="buff":_publish_timed_buff_hud()
+			if native_stack.get("effect_kind")=="buff":
+				if not native_stack.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
+					_publish_timed_buff_hud()
 			else:
 				var hud_started: int = FRAME_HITCH.now()
 				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before)
@@ -5847,12 +5851,14 @@ func _use_timed_item_buff(record: Dictionary) -> bool:
 	_update_hud()
 	return true
 
-enum ItemBuffTick { NONE, VITALS, EFFECTS }
+enum ItemBuffTick { NONE, VITALS, EFFECTS, SPEEDS }
 
 func _publish_item_buff_tick(change: ItemBuffTick) -> void:
 	match change:
 		ItemBuffTick.VITALS: _refresh_combat_hud()
 		ItemBuffTick.EFFECTS: _publish_timed_buff_hud()
+		ItemBuffTick.SPEEDS:
+			if not _try_publish_speed_buff_hud(false): _publish_timed_buff_hud()
 
 func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
 	if active_item_buffs.is_empty():
@@ -5908,10 +5914,13 @@ func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
 					change = ItemBuffTick.EFFECTS
 			continue
 		active_item_buffs.erase(key)
-		change = ItemBuffTick.EFFECTS
+		if entry is Dictionary and preload("res://scripts/loot/current523_native_stack.gd").speed_only_buff(entry):
+			change = ItemBuffTick.SPEEDS if change in [ItemBuffTick.NONE, ItemBuffTick.SPEEDS] else ItemBuffTick.EFFECTS
+		else:
+			change = ItemBuffTick.EFFECTS
 		hud.append_log("%s 버프 종료" % key)
 	_tick_cooldown_map(item_use_cooldowns, delta)
-	if change == ItemBuffTick.EFFECTS: hp = mini(hp, _effective_max_hp())
+	if change in [ItemBuffTick.EFFECTS, ItemBuffTick.SPEEDS]: hp = mini(hp, _effective_max_hp())
 	if granted_reward:
 		_update_hud()
 		return ItemBuffTick.NONE
@@ -8356,6 +8365,46 @@ func _publish_growth_upgrade_hud() -> void:
 	equipment_records_dirty = true
 	equipment_effects_dirty = true
 	_publish_player_hud(false, false, false, true)
+
+## A verified speed effect can update its live speeds and visible counters
+## without building unrelated stats, portraits, cards or legacy bag rows.
+func _try_publish_speed_buff_hud(debited: bool) -> bool:
+	if stat_hud_refresh_pending or equipment_records_dirty or not hud.has_method("publish_speed_buff_state"):
+		return false
+	if int(combinations.progress.get("selected_id", 0)) > 0: return false
+	var state: Dictionary = hud.character_state
+	if state.get("hp") != hp or state.get("mp") != mp or hud.inventory_panel.visible:
+		return false
+	var bag: Variant = hud.lineage_inventory_ui
+	var change: Dictionary = _counted_bag_debit
+	if debited and (not is_instance_valid(bag) or change.get("after", -1) != ownership_revision or change.get("after_sync") != _instance_sync_key):
+		return false
+	if not debited and not is_same(state.get("item_instances"), item_instances): return false
+	var started: int = FRAME_HITCH.now()
+	_stat_memo_begin()
+	var updates: Dictionary = {
+		"attack_speed_bonus":_effective_attack_speed_bonus_percent(),
+		"move_speed_bonus":(_effective_move_speed_multiplier()-1.0)*100.0,
+		"attack_interval":_normal_attack_interval(),
+		"skill_cooldown_reduction":(1.0-_skill_cooldown_factor())*100.0
+	}
+	if debited:
+		var weight: int = _inventory_total_weight()
+		updates.merge({"inventory_weight":weight, "current_weight":weight,
+			"encumbrance_multiplier":_inventory_encumbrance_multiplier(), "item_instances":item_instances})
+		if not bag.publish_counted_debit(state, updates, inventory, change):
+			_stat_memo_end()
+			return false
+		_counted_bag_debit = {}
+	else:
+		state.merge(updates, true)
+	_refresh_speed_modifiers()
+	_stat_memo_end()
+	if debited:
+		hud.publish_buff_quickslot_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
+	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
+	FRAME_HITCH.detail("item.buff_hud",started)
+	return true
 
 ## A timed effect or its expiry changes combat stats and may debit a proven
 ## stack. Keep the bag and derived stats current without refolding ownership.

@@ -63,6 +63,18 @@ func refresh() -> Dictionary:
 		if not result.get("ok",false):return _decline(result)
 	return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}
 
+## All entries and pages are unchanged during an authenticated count update.
+## Refresh only the affected control through the existing scene identity check.
+func refresh_counted_slots(indices: Array[int]) -> bool:
+	if _busy or not is_open(): return false
+	for visible: int in indices:
+		var hit: Dictionary = _hits.get(visible, {})
+		if hit.is_empty(): return false
+		var row: Dictionary = {"visible_index":visible, "absolute_index":hit.slot,
+			"page_index":hit.page_index, "entry":hit.shown_entry}
+		if not _bindings.refresh_slot(hit.native_slot_scene,row).get("ok",false): return false
+	return true
+
 func hit_at(viewport_point: Vector2) -> Dictionary:
 	if not is_open() or not viewport_point.is_finite():return {}
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -158,7 +170,7 @@ func _stage(parent: Node) -> Dictionary:
 			# The item's name, not its bag key (" · 원본#N", "@@@uid").
 			if row.entry.get("kind")=="item":control.tooltip_text=preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(row.entry.get("id","")))
 			var raw: Dictionary=raw_slots[row.absolute_index] if raw_slots is Array and int(row.absolute_index)<raw_slots.size() and raw_slots[row.absolute_index] is Dictionary else row.entry
-			hits[int(row.visible_index)]={"from":"quick","slot":row.absolute_index,"visible":row.visible_index,"entry":raw.duplicate(true),"shown_entry":row.entry.duplicate(true),"texture":texture,"control":control,"source_native":true,"native_slot_scene":slot.player}
+			hits[int(row.visible_index)]={"from":"quick","slot":row.absolute_index,"visible":row.visible_index,"page_index":row.page_index,"entry":raw.duplicate(true),"shown_entry":row.entry.duplicate(true),"texture":texture,"control":control,"source_native":true,"native_slot_scene":slot.player}
 	# Mount both groups together. Unavailable item icons leave active slots blank.
 	var previous: Node2D=_scene
 	for visible: int in hits:
