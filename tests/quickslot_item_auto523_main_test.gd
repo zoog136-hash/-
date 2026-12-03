@@ -4,6 +4,7 @@ const SOURCE := preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY := preload("res://scripts/loot/patch523_item_inventory.gd")
 const STOCK := preload("res://scripts/loot/current523_native_stack.gd")
 const EFFECTS := preload("res://scripts/loot/source523_item_effects.gd")
+const WRITER := preload("res://scripts/skills/save_writer.gd")
 const MATERIAL := 366
 const DIAMOND := 549
 const SECOND_DIAMOND := 2692
@@ -91,7 +92,7 @@ func _source() -> void:
 		var record: Dictionary = world.source_item_definition(id).get("native_record",{})
 		if not check(not record.is_empty(),"real original ItemClass #%d" % id): return
 		if world._catalog_item_from_source_id(str(record.sourceId)).is_empty(): world.catalog_db["아이템"].append(record)
-		var amount: int=1 if id == WEAPON else (4 if id == DIAMOND else 3)
+		var amount: int=1 if id == WEAPON else (5 if id == DIAMOND else 3)
 		grants.append({"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0})
 	world._index_catalog_item_sources()
 	if not check(SUPPLY.commit(world,grants,{"kind":"quickslot_item_auto523_test"}),"exact source grants and durable initial ownership"): return
@@ -125,6 +126,7 @@ func _source() -> void:
 	await _pull(2,1.0)
 	check(not _auto(2) and _remaining(HOLY_WATER) == 3,"EXP-granting holy water stays manual")
 	await _charges()
+	await _busy_save_diamond()
 	await _global_charge_overlap()
 	await _buffs()
 	await _plain_diamond()
@@ -236,6 +238,48 @@ func _plain_diamond() -> void:
 	world._load_game(true)
 	await frames()
 	check(world.inventory.get(entry,0) == 1 and world.ain_service.blessing == 300,"name-count stack and blessing both survive reload")
+
+func _busy_save_diamond() -> void:
+	var point: Vector2 = center(slot_control(hud,6))
+	var before: int = _remaining(DIAMOND)
+	world.ain_service.blessing = 200
+	if not check(world._save_game(true) == OK,"save the exact pre-charge state before the pending writer"):return
+	for succeed: bool in [false,true]:
+		var path: String = world.save_path()
+		var payload: String = FileAccess.get_file_as_string(path)
+		var sha: String = FileAccess.get_sha256(path)
+		var job: Dictionary = {"path":path,"error":ERR_BUSY,"prior_hash":sha,"payload_hash":sha,"payload":{}}
+		world._background_save_job = job
+		world._background_save_transaction = true
+		# A deliberately slow previous writer. The actual touch must return
+		# before the worker, including on its error path.
+		world._background_save_task = WorkerThreadPool.add_task(func() -> void:
+			OS.delay_msec(240)
+			job.error = WRITER.write_text_if_unchanged(path,payload,sha) if succeed else ERR_CANT_CREATE)
+		var task: int = world._background_save_task
+		touch(point,true)
+		var started: int = Time.get_ticks_usec()
+		touch(point,false)
+		evidence["busy_writer_tap_usec"] = Time.get_ticks_usec()-started
+		check(not WorkerThreadPool.is_task_completed(task) and _remaining(DIAMOND) == before
+			and world.ain_service.blessing == 200,"manual touch returns without joining or charging while a writer is busy")
+		touch(point,true)
+		touch(point,false)
+		check(world._queued_native_blessing == references[DIAMOND],"repeated touch keeps one exact physical intent")
+		for frame: int in 90:
+			if WorkerThreadPool.is_task_completed(task):break
+			await process_frame
+		world._tick_automatic_save(0.0)
+		await frames()
+		check(world._queued_native_blessing.is_empty(),"finishing the writer resolves the queued intent")
+		if succeed:
+			check(_remaining(DIAMOND) == before-1 and world.ain_service.blessing == 300,"the queued native diamond consumes exactly once after the writer succeeds")
+		else:
+			check(_remaining(DIAMOND) == before and world.ain_service.blessing == 200
+				and FileAccess.get_sha256(path) == sha,"failure cancels the intent and preserves stock, blessing and prior bytes")
+	world._load_game(true)
+	await frames()
+	check(world.ain_service.blessing == 300 and _remaining(DIAMOND) == before-1,"reload proves the one queued debit and blessing persisted together")
 
 func _charges() -> void:
 	var before: int = _remaining(DIAMOND)

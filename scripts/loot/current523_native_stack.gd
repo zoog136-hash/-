@@ -1248,6 +1248,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if effect.kind=="hp" and float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,0.0))>0:return _failure("HP 물약 재사용 대기")
 	var is_buff: bool=effect.kind=="buff"
 	var blessing_only: bool=effect.kind=="ain" and not prepared.has("experience")
+	if blessing_only and world.has_method("queue_native_blessing_after_save") and world.queue_native_blessing_after_save(item_name,uid):
+		return {"handled":true,"silent":true}
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
