@@ -26,17 +26,30 @@ func configure(host: Node) -> void:
 
 func _install_records() -> void:
 	if not source.ready or world == null: return
+	var lists: Array = [world.item_db, world.catalog_db.get("아이템", [])]
+	if is_same(lists[0], lists[1]): lists.pop_back()
+	var name_indexes: Array[Dictionary] = []
+	for list: Array in lists:
+		var names: Dictionary = {}
+		for existing: Dictionary in list:
+			var name_value: String = str(existing.get("name", ""))
+			if not name_value.begins_with("m523-growth-item:"): continue
+			var item_id: int = int(existing.get("growth96_item_id", -1))
+			names[name_value] = item_id if int(names.get(name_value, item_id)) == item_id else -1
+		name_indexes.append(names)
 	for id: String in source.items:
 		var row: Dictionary = source.item_record(int(id))
 		if row.is_empty(): continue
-		for list: Array in [world.item_db,world.catalog_db.get("아이템",[])]:
-			var found := false
-			for existing: Dictionary in list:
-				if str(existing.get("name","")) != str(row.name): continue
-				if int(existing.get("growth96_item_id",-1)) != int(id):
-					problem = "성장 보상 출처 키 충돌"; save_blocked = true; return
-				found = true
-			if not found: list.append(row.duplicate(true))
+		for index: int in lists.size():
+			var names: Dictionary = name_indexes[index]
+			if names.has(row.name):
+				if names[row.name] != int(id):
+					problem = "성장 보상 출처 키 충돌"
+					save_blocked = true
+					return
+			else:
+				(lists[index] as Array).append(row.duplicate(true))
+				names[row.name] = int(id)
 		if world.get("item_weight_index") is Dictionary: world.item_weight_index[row.name] = int(row.weight)
 
 func install_source(path: String) -> Dictionary:
