@@ -35,7 +35,7 @@ const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const REOPEN_SECONDS: float=2.0
-const RELEASE_PROJECT_NODES_PER_FRAME: int=128
+const RELEASE_PROJECT_NODES_PER_FRAME: int=64
 var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
@@ -110,10 +110,13 @@ func discard_parked_scene(slice_release: bool=false) -> void:
 	else:
 		retired.queue_free()
 
-## The timeout can occur during gameplay. Retire whole authored project
-## players, deepest first, in batches before freeing the hidden shell.
+## Release can start during gameplay or in another window's opening input.
+## Give that frame a chance to finish before scanning the hidden page, then
+## retire whole authored projects, deepest first, within each frame's batch.
 static func _release_closed_page(retired: Node2D) -> void:
 	var tree: SceneTree=retired.get_tree()
+	await tree.process_frame
+	if not is_instance_valid(retired) or retired.is_queued_for_deletion():return
 	var projects: Array[Node]=retired.find_children("*","Node2D",true,false).filter(func(node: Node) -> bool:return node is Scene)
 	projects.reverse()
 	var used: int=0
@@ -133,7 +136,7 @@ func _resume_scene(parent: Node) -> bool:
 	if not is_instance_valid(_parked_scene):return false
 	if _parked_scene.get_parent()!=parent or _pack.root!=_parked_pack_root \
 			or _pack.manifest_sha256!=PACK_VERSION.EXPECTED_SHA256 or last_result.filled.get("selected")!=selected:
-		discard_parked_scene()
+		discard_parked_scene(true)
 		return false
 	_scene=_parked_scene
 	_parked_scene=null
@@ -188,11 +191,6 @@ func _spec() -> Dictionary:
 		spec[panel+"Label_Max"]={"visible":false}
 	spec["Symbol_Listview_Buff/Nd_Buff/Nd_Num/Label_Num"]={"role":"source_text","text":"%d / %d" % [int(p.attempts),ATTEMPT_LIMIT]}
 	spec[GRADE_PART]={"visible":stage>=3}
-	if _pack!=null and _pack.manifest_sha256==PACK_VERSION.EXPECTED_SHA256:
-		# This layer shows the settled grade. The separate enhancement
-		# sequence still owns its original animated effects.
-		spec[GRADE_PART]["playback_clip"]=_grade_clip(stage)
-		spec[GRADE_PART]["switch_playback_clip"]=true
 	# Actions: each quote decides the button state and its price.
 	for pair: Array in [["Btn_Upgrade","enhance",1],["Btn_Upgrade_Five","enhance",5],["Btn_Change","reroll",1],["Btn_Reset","reset",1],["Btn_Save","save_emblem",1],["Btn_Repair","restore_emblem",1]]:
 		var offer: Dictionary=runtime.quote(str(pair[1]),selected,int(pair[2]))

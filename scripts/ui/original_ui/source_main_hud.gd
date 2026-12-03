@@ -1457,9 +1457,9 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-func discard_parked_symbol() -> void:
+func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")
-	if symbol!=null:symbol.discard_parked_scene()
+	if symbol!=null:symbol.discard_parked_scene(slice_release)
 
 func feature_window_is_open(key: String="") -> bool:
 	for name: String in _feature_windows:

@@ -1217,7 +1217,7 @@ func _open_window(section: String,title: String,description: String) -> void:
 	_hide_aux_panels()
 	switching_workspace = false
 	if section not in ["menu","emblems"] and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("discard_parked_symbol"):
-		original_main_ui_controller.discard_parked_symbol()
+		original_main_ui_controller.discard_parked_symbol(true)
 	_park_shared_panels()
 	workspace.clear()
 	workspace.open(section,title,description)
