@@ -4255,7 +4255,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
 	var fallback_family: int = 6 if tab=="world" else 0
-	view.configure(get_parent(),fallback_family,false)
+	view.prepare_native(get_parent(), fallback_family)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
 		var world: Node = get_parent()

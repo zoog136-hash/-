@@ -908,21 +908,32 @@ func _fill_competition(root: Node2D, out: Dictionary, world: Node) -> Dictionary
 	list.resize(rows.size())
 	_special.visible_row=Callable(self,"_competition_picture")
 	var opened: Dictionary=_special.bind(content,list,width+SPECIAL_GAP,size.x,true,
-		_build_competition_card.bind(content,size,world,lobby_ids,name_counts))
+		_build_competition_card.bind(content,size,world,lobby_ids,name_counts),
+		_prepare_competition_cards.bind(world, lobby_ids))
 	if not opened.get("ok",false):return opened
 	return {"ok":true,"pictures":list.filter(func(n: Node2D) -> bool: return is_instance_valid(n) and n.get_meta("competition523_art_loaded",false)).size()}
+
+func _prepare_competition_cards(indices: Array[int], reads: Dictionary, world: Node, lobby_ids: Array) -> void:
+	var candidates: Array[Dictionary] = []
+	for index: int in indices:
+		var row: Dictionary = rows[index]
+		var id: int = int(row.id)
+		if (_focused_escaros and id == ESCAROS_ID) or id in lobby_ids: continue
+		candidates.append(row)
+	reads["competition_preview"] = COMPETITION.preview_rows(world, candidates)
 
 func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: Vector2, world: Node, lobby_ids: Array, name_counts: Dictionary) -> Dictionary:
 	var entry: Dictionary=rows[i]
 	var id: int=int(entry.id)
 	var focused: bool=_focused_escaros and id==ESCAROS_ID
 	var can_return: bool=not focused and id in lobby_ids
-	var quote: Dictionary=world.content523.escaros_entry_quote() if focused else COMPETITION.preview(world,id)
+	var quote: Dictionary = world.content523.escaros_entry_quote() if focused else {}
+	var can_enter: bool = quote.get("ok", false) if focused else reads["competition_preview"].get(id, false)
 	var label: String=str(entry.name)
 	if int(name_counts[label])>1:label+=" #%d" % id
 	var price: String=number_text(int(entry.tariff.get("TeleportCost",0)))
 	var adena: bool=int(entry.tariff.get("CurrencyID",0))==1
-	var locked: bool=not can_return and not quote.get("ok",false)
+	var locked: bool=not can_return and not can_enter
 	var spec: Dictionary={
 		"Panel":{"input":Callable(_special,"input")},
 		# NamedTree supplies the external slot role when the installed

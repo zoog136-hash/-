@@ -216,21 +216,44 @@ static func quote(world: Node, id: int) -> Dictionary:
 static func preview(world: Node, id: int) -> Dictionary:
 	return _quote(world,id,false)
 
+## Quote only the cards being created. Rows come from the verified projection;
+## map validation is shared within this viewport and discarded before a tap.
+static func preview_rows(world: Node, rows: Array[Dictionary]) -> Dictionary:
+	var level: int = int(world.get("level"))
+	var lands: Array[int] = []
+	for row: Dictionary in rows:
+		if not _entry_gate(level, row).is_empty(): continue
+		var land_id: int = int(row.arrival.land_id)
+		if not lands.has(land_id): lands.append(land_id)
+	var checked: Dictionary = {}
+	if not lands.is_empty() and world.has_method("dungeon523_preview_land_readiness"):
+		checked = world.dungeon523_preview_land_readiness(lands)
+	var result: Dictionary = {}
+	for row: Dictionary in rows:
+		result[int(row.id)] = _quote_row(world, row, false, checked).get("ok", false)
+	return result
+
+static func _entry_gate(level: int, row: Dictionary) -> String:
+	var blocked: String = str(row.local_block)
+	return blocked if not blocked.is_empty() else level_problem(level, row.levels)
+
 static func _quote(world: Node, id: int, prepare: bool) -> Dictionary:
 	var row: Dictionary = entry(id)
 	if row.is_empty(): return {"ok": false, "reason": "원본 월드·마스터 던전 정의 없음"}
-	if not str(row.local_block).is_empty(): return {"ok": false, "reason": str(row.local_block), "row": row}
-	var level_gate: String=level_problem(int(world.get("level")),row.levels)
-	if not level_gate.is_empty():return {"ok":false,"reason":level_gate,"row":row}
+	return _quote_row(world, row, prepare, {})
+
+static func _quote_row(world: Node, row: Dictionary, prepare: bool, checked: Dictionary) -> Dictionary:
+	var entry_gate: String = _entry_gate(int(world.get("level")), row)
+	if not entry_gate.is_empty(): return {"ok": false, "reason": entry_gate, "row": row}
 	var land_id: int = int(row.arrival.land_id)
 	if not world.has_method("dungeon523_land_ready"): return {"ok": false, "reason": "원본 지도 이동 연결 없음", "row": row}
-	var reason: String = world.call("dungeon523_land_ready", land_id)
+	var reason: String = checked[land_id] if checked.has(land_id) else world.call("dungeon523_land_ready", land_id)
 	if not reason.is_empty(): return {"ok": false, "reason": reason, "row": row}
 	if world.has_method("orim_current_land") and int(world.call("orim_current_land").get("land_id", -1)) == land_id:
 		return {"ok": false, "reason": "이미 이 입구 지도에 있습니다", "row": row}
 	var paid: Dictionary = _payment(world,row,prepare)
 	if not paid.ok: return paid.merged({"row": row})
 	if not prepare: return {"ok":true}
-	var ticket: Dictionary = {"id": id, "arrival": row.arrival.duplicate(true),
+	var ticket: Dictionary = {"id": int(row.id), "arrival": row.arrival.duplicate(true),
 		"tariff": row.tariff.duplicate(true), "generation": SRC.cache_generation()}
 	return {"ok": true, "row": row, "changes": paid.changes, "ticket": ticket}

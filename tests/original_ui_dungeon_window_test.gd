@@ -6,6 +6,7 @@ extends SceneTree
 ## leaves every action to the existing dungeon screen, and the HUD opens it
 ## over the mounted screen with a fallback.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
+const VIEW=preload("res://scripts/dungeons/source_dungeon_view.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -40,6 +41,14 @@ func _run() -> void:
 	for member: String in WINDOW.REQUIRED:pack.manifest.scenes[member]={}
 	pack.manifest.scenes.erase(WINDOW.TIME_ROW)
 	check(WINDOW.new().configure(pack,host).get("member")==WINDOW.TIME_ROW,"a missing row member is named")
+	var action_owner := VIEW.new()
+	action_owner.prepare_native(host, 4)
+	check(action_owner.family.selected == 4 and action_owner.listing == null and action_owner.play_panel == null,
+		"the authored Special tab starts without constructing fallback controls")
+	action_owner.rows = [{"row":{"ID":41}}]
+	action_owner._select(0)
+	check(action_owner.selected == 0 and action_owner.listing == null, "native selection updates only its action state")
+	action_owner.free()
 	host.free()
 	_model()
 	_scroller()
