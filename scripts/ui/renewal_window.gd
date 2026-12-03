@@ -110,7 +110,7 @@ func _ready() -> void:
 	title_row.add_child(compact_menu_button)
 	teleport_button = UI.button("지역 이동",func() -> void: navigate.emit("teleport"),Vector2(82,32))
 	teleport_button.name = "MenuTeleportShortcut"
-	teleport_button.tooltip_text = "기존 텔레포트 안내 · 비용과 이동 제한 유지"
+	teleport_button.tooltip_text = "텔레포트 목적지와 이동 비용 확인"
 	teleport_button.hide()
 	title_row.add_child(teleport_button)
 	# Text instead of the removed self-drawn close icon (still tappable).

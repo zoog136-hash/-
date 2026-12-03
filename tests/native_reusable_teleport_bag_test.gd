@@ -13,6 +13,12 @@ var checks: int = 0
 var failures: Array[String] = []
 var fixture: PlayableField
 
+class RestrictedField extends OriginalPlayableField:
+	var verified_landing := Vector2.INF
+
+	func random_landing(_rng: RandomNumberGenerator, _start: Vector2, _min_distance: float=160.0, _max_distance: float=INF) -> Vector2:
+		return verified_landing
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -69,7 +75,7 @@ func _test_scrolls(world: TwilightWorld) -> void:
 	var wrong: Dictionary = records[NATIVE_SCROLL].duplicate()
 	wrong["sourceId"] = records[LEGACY_SCROLL].sourceId
 	check(EFFECTS.teleport(wrong).is_empty(),"another scroll's identity is refused")
-	_check_forbidden(world, records[NATIVE_SCROLL])
+	_check_travel_in_original_restriction(world, records[NATIVE_SCROLL])
 	if world.field_map==null:
 		check(not EFFECTS.prepare(world,records[NATIVE_SCROLL],"teleport").get("ok",false),"a missing map admits no reusable travel")
 		fixture = PlayableField.new()
@@ -156,21 +162,24 @@ func _reload(world: TwilightWorld, destination: Vector2) -> void:
 		# it for the next bag action; position was asserted on disk above.
 		_attach_fixture(world,destination)
 
-func _check_forbidden(world: TwilightWorld, record: Dictionary) -> void:
+func _check_travel_in_original_restriction(world: TwilightWorld, record: Dictionary) -> void:
 	var areas: Array = EFFECTS.forbidden_areas(EFFECTS.teleport(record))
 	var trial: Array = areas.filter(func(area: Dictionary) -> bool: return area.consume_territory_class_id==10504 and area.rect.has_area())
 	if not check(not trial.is_empty(),"trial-dungeon restriction has a usable rectangle"): return
 	var forbidden: Dictionary = trial[0]
 	var live_field: Variant = world.field_map
 	var live_position: Vector2 = world.player.global_position
-	var field := OriginalPlayableField.new()
-	field.definition = {"source_land_id":forbidden.land,"rules":{"teleportable":1}}
+	var field := RestrictedField.new()
+	field.definition = {"source_land_id":forbidden.land,"rules":{"teleportable":0}}
 	var origin: Vector2i = forbidden.rect.position
 	field.coordinates.configure([origin.x,origin.y],[1,1])
 	world.field_map = field
 	world.player.global_position = field.coordinates.to_world(origin)
 	var rng: int = world.rng.state
 	var failed: Dictionary = EFFECTS.prepare(world,record,"teleport")
-	check(not failed.get("ok",false) and str(failed.get("reason","")).contains("불가 지역") and world.rng.state==rng,"original trial-dungeon region refuses use before sampling")
+	check(not failed.get("ok",false) and str(failed.get("reason","")).contains("이동 가능한 위치") and world.rng.state==rng,"the formerly restricted region still needs a verified landing")
+	field.verified_landing = world.player.global_position + Vector2(180,0)
+	var prepared: Dictionary = EFFECTS.prepare(world,record,"teleport")
+	check(prepared.get("ok",false) and prepared.get("destination") == field.verified_landing and world.rng.state==rng,"the original trial-dungeon restriction permits a verified landing without spending RNG in preview")
 	world.field_map = live_field
 	world.player.global_position = live_position

@@ -226,6 +226,7 @@ func sample_source_spawn(region: Dictionary, player_position: Vector2, random: R
 		if walkable(p) and not is_safe(p): return p
 	return Vector2.INF
 func random_landing(random: RandomNumberGenerator, near: Vector2, min_distance: float=160.0,max_distance: float=INF) -> Vector2:
+	if chunk_table.is_empty(): return Vector2.INF
 	var keys: Array=chunk_table.keys()
 	for attempt: int in range(1500):
 		var key: Vector2i=keys[random.randi_range(0,keys.size()-1)]

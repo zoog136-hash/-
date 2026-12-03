@@ -99,9 +99,11 @@ func _audit_travel() -> void:
 
 func _restricted_map() -> void:
 	var before: Array = _wallet_and_land()
-	await _teleport_area(962)
-	evidence["restricted"] = [_message_on_screen(),world._aden_play_controller().problem]
-	check(_wallet_and_land() == before and str(evidence.restricted[0]).contains("순간이동 입장 제한"),"the original NoTeleportCome area refuses without charging")
+	if not check(await _teleport_area(962),"the formerly restricted Hadin route arrives through the original UI"): return
+	var row: Dictionary = TRAVEL.destination("m523area:962")
+	evidence["previously_restricted"] = _wallet_and_land()
+	check(world.gold == before[0] and int(world.inventory.get("다이아",0)) == int(before[1])-int(row.price),"the previously restricted Hadin area charges the displayed diamonds once")
+	await _arrived("previously_restricted",962,int(row.land_id))
 
 func _world_map_visit() -> void:
 	world.hud.toggle_map()

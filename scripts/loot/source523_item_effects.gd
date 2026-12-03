@@ -510,10 +510,6 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		var contract: Dictionary = teleport(record)
 		if contract.is_empty(): return {"ok":false,"reason":"원본 순간이동 정의 확인 실패 · 주문서 보존"}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
-		if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)) and not (world.get("item_possession523") != null and world.item_possession523.ignores_no_teleport()): return {"ok":false,"reason":"원본 규칙상 순간이동 제한 지역입니다 · 주문서 보존"}
-		var areas: Variant = forbidden_areas(contract)
-		if areas==null: return {"ok":false,"reason":"원본 순간이동 불가 지역 자료 확인 실패 · 주문서 보존"}
-		if _forbidden(world, areas, world.player.global_position): return {"ok":false,"reason":"원본 순간 이동 불가 지역입니다 · 주문서 보존"}
 		var candidate_rng: RandomNumberGenerator
 		var original_state: int = world.rng.state
 		if contract.get("reusable",false):
@@ -521,17 +517,14 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 			candidate_rng = RandomNumberGenerator.new()
 			candidate_rng.seed = world.rng.seed
 			candidate_rng.state = original_state
-		for attempt: int in range(8):
-			var destination: Vector2 = world.consumable_service._random_destination(candidate_rng)
-			if destination==Vector2.INF: break
-			if _forbidden(world, areas, destination): continue
-			var result: Dictionary = {"ok":true,"destination":destination,"consume_delay_ms":int(contract.consume_delay_ms),"message":"%s · 현재 지도 임의 위치로 이동" % display}
-			if candidate_rng!=null:
-				result["reusable"] = true
-				result["patch523_transaction_rng"] = {"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}
-				result["landing_rng_state_before"] = original_state
-			return result
-		return {"ok":false,"reason":"이동 가능한 위치가 없습니다 · 주문서 보존"}
+		var destination: Vector2 = world.consumable_service._random_destination(candidate_rng)
+		if destination==Vector2.INF: return {"ok":false,"reason":"이동 가능한 위치가 없습니다 · 주문서 보존"}
+		var result: Dictionary = {"ok":true,"destination":destination,"consume_delay_ms":int(contract.consume_delay_ms),"message":"%s · 현재 지도 임의 위치로 이동" % display}
+		if candidate_rng!=null:
+			result["reusable"] = true
+			result["patch523_transaction_rng"] = {"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}
+			result["landing_rng_state_before"] = original_state
+		return result
 	if kind=="teleport_location":
 		var contract: Dictionary = location_teleport(record)
 		if contract.is_empty(): return {"ok":false,"reason":"원본 지정 위치 이동 정의 확인 실패 · 주문서 보존"}
@@ -539,15 +532,6 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		var minimum: int = int(contract.get("min_level",0))
 		if minimum>0 and world.level<minimum:return {"ok":false,"reason":"%d레벨 이상부터 사용할 수 있습니다 · 주문서 보존" % minimum}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held() or int(world.hp)<=0 or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0: return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
-		var usable: Variant = consume_areas(contract.usable_classes)
-		var forbidden: Variant = consume_areas(contract.forbidden_classes)
-		if usable==null or forbidden==null: return {"ok":false,"reason":"원본 사용 지역 자료 확인 실패 · 주문서 보존"}
-		var position: Vector2 = world.player.global_position
-		if not (contract.usable_classes as Array).is_empty():
-			# The item's own "사용 지역" rows say where it is used.
-			if not _inside(world, usable, position): return {"ok":false,"reason":"원본 사용 지역에서만 사용할 수 있습니다 · 주문서 보존"}
-		elif world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)): return {"ok":false,"reason":"원본 규칙상 순간이동 제한 지역입니다 · 주문서 보존"}
-		if _forbidden(world, forbidden, position): return {"ok":false,"reason":"원본 사용 불가 지역입니다 · 주문서 보존"}
 		var land_rows: Array[Dictionary] = SOURCE.rows_matching("Land","ID",{int(contract.land_id):true})
 		var moving: Dictionary = {"ok":true,"travel":{"land_id":int(contract.land_id),"bounds":contract.bounds},"consume_delay_ms":int(contract.consume_delay_ms),"consume_sprite_id":int(contract.consume_sprite_id),"message":"%s · %s(으)로 이동" % [display, str(land_rows[0].get("Name","")) if land_rows.size()==1 else str(contract.land_id)]}
 		if bool(contract.get("reusable",false)):
