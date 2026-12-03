@@ -594,8 +594,10 @@ func atlas_request_bounds() -> Rect2i:
 		return Rect2i()
 	var screen: Rect2 = _view_rect()
 	var view: Rect2 = screen
-	if not _arrival_view.has_area():
-		if not _built_view.has_area(): return Rect2i()
+	# A trimmed departure still owns the visible blocks until a move commits.
+	# If the move is refused, the first visible request can publish before the
+	# renderer has rebuilt its wider view.
+	if not _arrival_view.has_area() and _built_view.has_area():
 		view = _built_view if _built_view.encloses(_motion_coverage(screen)) else screen.grow(BUILD_MARGIN)
 		# Decodes queued by _read_ahead() stay wanted while they are on the path.
 		view = view.merge(_read_ahead_path(screen))
