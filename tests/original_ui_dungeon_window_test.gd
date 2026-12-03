@@ -41,6 +41,7 @@ func _run() -> void:
 	host.free()
 	_model()
 	_scroller()
+	_lazy_cards()
 	_sources()
 	print("ORIGINAL_UI_DUNGEON_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -76,6 +77,25 @@ func _scroller() -> void:
 	scroll.at=-100.0
 	scroll._apply()
 	check(not rows[0].visible and rows[1].visible and rows[2].visible and is_equal_approx(content.position.x,-100.0),"a horizontal list moves along x")
+	content.free()
+
+func _lazy_cards() -> void:
+	var content := Node2D.new()
+	var rows: Array[Node2D] = []
+	rows.resize(22)
+	var build := func(index: int) -> Dictionary:
+		var row := Node2D.new()
+		row.position.x = index * 100.0
+		content.add_child(row)
+		return {"ok":true,"scene":row}
+	var scroll := WINDOW.Scroller.new()
+	check(scroll.bind(content, rows, 100.0, 525.0, true, build).get("ok", false), "the first viewport can be built on demand")
+	check(scroll.items.size() == 22 and content.get_child_count() == 6 and rows[4].visible and not rows[5].visible and rows[6] == null, "first open builds five whole cards plus one neighbour and retains all destinations")
+	var first: Node2D = rows[0]
+	scroll.at = scroll.minimum
+	check(scroll._apply().get("ok", false) and rows[21].visible and not rows[0].visible, "the last destination builds and becomes visible when scrolled into view")
+	scroll.at = 0.0
+	check(scroll._apply().get("ok", false) and rows[0] == first and first.visible and not rows[21].visible, "returning to the first viewport reuses the same cards")
 	content.free()
 
 func _sources() -> void:

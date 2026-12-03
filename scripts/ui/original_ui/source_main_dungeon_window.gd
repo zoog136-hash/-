@@ -127,16 +127,18 @@ class Scroller extends RefCounted:
 	var drag: bool=false
 	var moved: float=0.0
 	var visible_row: Callable
+	var build_row: Callable
 
-	func bind(list_content: Node2D, row_nodes: Array[Node2D], row_pitch: float, view_size: float, along_x: bool) -> void:
+	func bind(list_content: Node2D, row_nodes: Array[Node2D], row_pitch: float, view_size: float, along_x: bool, builder: Callable=Callable()) -> Dictionary:
 		content=list_content
 		items=row_nodes
 		pitch=maxf(1.0,row_pitch)
 		view=view_size
 		horizontal=along_x
+		build_row=builder
 		minimum=minf(0.0,view-pitch*float(items.size()))
 		at=clampf(at,minimum,0.0)
-		_apply()
+		return _apply()
 
 	func input(event: InputEvent) -> void:
 		if not is_instance_valid(content):return
@@ -155,11 +157,28 @@ class Scroller extends RefCounted:
 		if factor>0.0 and not event is InputEventMouseButton:delta/=factor
 		# Godot y grows down: dragging up moves a vertical list's rows up.
 		moved+=absf(delta)
+		var previous: float=at
 		at=clampf(at+(delta if horizontal else -delta),minimum,0.0)
-		_apply()
+		if not _apply().get("ok",false): at=previous
 
-	func _apply() -> void:
-		if not is_instance_valid(content):return
+	func _apply() -> Dictionary:
+		if not is_instance_valid(content):return {"ok":false,"code":"source_dungeon_list_closed"}
+		if build_row.is_valid():
+			# Build the visible cards and one neighbouring card on each side.
+			# Keep mounted cards attached for the current tab's drag and tap input.
+			var first: int=maxi(0,ceili((-at-0.5)/pitch)-1)
+			var end: int=mini(items.size(),floori((view-at+0.5)/pitch)+1)
+			var added: Array[int]=[]
+			for i: int in range(first,end):
+				if is_instance_valid(items[i]):continue
+				var built: Dictionary=build_row.call(i)
+				if not built.get("ok",false):
+					for rollback: int in added:
+						items[rollback].free()
+						items[rollback]=null
+					return built
+				items[i]=built.scene
+				added.append(i)
 		if horizontal:content.position.x=at
 		else:content.position.y=-at
 		for i: int in range(items.size()):
@@ -168,6 +187,7 @@ class Scroller extends RefCounted:
 			# Only whole rows show: the list does not clip a row cut by its edge.
 			items[i].visible=start>=-0.5 and start+pitch<=view+0.5
 			if items[i].visible and visible_row.is_valid():visible_row.call(items[i],i)
+		return {"ok":true}
 
 func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
@@ -208,6 +228,7 @@ func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_special.content=null
+	_special.build_row=Callable()
 	_time.content=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
@@ -811,50 +832,50 @@ func _fill_special(root: Node2D, out: Dictionary, world: Node) -> Dictionary:
 	var content: Variant=_list_content(root,out,P_SPECIAL+"ListView_Daily")
 	if not content is Node2D:return _fail("source_dungeon_window_special_list_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,SPECIAL,"ListView_Daily")
-	var panel: Dictionary=_tree.row_panel(SPECIAL_ROW)
-	var width: float=float(panel.size[0])
+	var width: float=float(_tree.row_panel(SPECIAL_ROW).size[0])
+	var cards: Array[Node2D]=[]
+	cards.resize(rows.size())
 	var now: int=int(Time.get_unix_time_from_system())
-	var built_rows: Array[Node2D]=[]
-	for i: int in range(rows.size()):
-		var entry: Dictionary=rows[i]
-		var level: int=special_level(entry)
-		# A dungeon whose map is not in the installed pack (or no original
-		# field) is locked with that reason instead of its level.
-		var blocked: String=world.dungeon_play.special_block(entry)
-		var locked: bool=int(world.level)<level or not blocked.is_empty()
-		var groups: Array[int]=special_groups(entry)
-		var seconds: int=0
-		var limit: int=0
-		for group_id: int in groups:
-			var pool: Dictionary=world.dungeon_play.pool(group_id,now)
-			seconds+=int(pool.base)+int(pool.bonus)
-			var group: Dictionary=world.dungeon_play.rules.time_by_id.get(group_id,{})
-			limit+=int(group.get("row",{}).get("TimeLimit",0))*int(world.dungeon_play.state.settings.group_time_scale)
-		var adena: bool=str(entry.get("currency",{}).get("name",""))=="아데나"
-		var cost: String=number_text(int(entry.teleport.TeleportCost))+("" if adena else " "+str(entry.get("currency",{}).get("name","")))
-		var spec: Dictionary={
-			"Panel":{"input":Callable(_special,"input")},
-			"Panel/Img_Special":{"visible":false},
-			"Panel/Button":{"activate":Callable(self,"_special_pressed").bind(i)},
-			"Panel/Label_Dungeon":{"role":"source_text","text":special_name(entry)},
-			"Panel/Label_Charge":{"role":"source_text","text":cost},
-			"Panel/Sp_Adena":{"visible":adena},
-			"Panel/Nd_Timebar":{"visible":not groups.is_empty()},
-			"Panel/Nd_Timebar/Label_Time":{"role":"source_text","text":clock_text(seconds)},
-			"Panel/Nd_Timebar/Bar":{"role":"source_percent","percent":clampf(100.0*float(seconds)/float(maxi(1,limit)),0.0,100.0)},
-			"Panel/Nd_Timebar/Btn_Recharge":{"activate":Callable(self,"_open_time").bind(groups[0] if not groups.is_empty() else 0)},
-			"Panel/Nd_Lock":{"visible":locked},
-			"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"Lv %d" % level if blocked.is_empty() else "입장 불가"},
-		}
-		for name: String in ["Panel/Btn_Fix","Panel/Btn_Item","Panel/Btn_Notice","Panel/Btn_Share","Panel/Btn_HelpBox","Panel/Nd_Penalty","Panel/Nd_Round","Panel/Nd_Closed","Panel/Nd_Timebar_Share","Panel/Nd_Time","Panel/Sp_New","Panel/Sp_Event","Panel/Label_Retry"]:spec[name]={"exclude":true}
-		var row_out: Dictionary={}
-		var built: Dictionary=_tree.scene_of(SPECIAL_ROW,spec,row_out)
-		if not built.get("ok",false):return built
-		_add_column(content,SPECIAL_ROW,built.scene,i,size,SPECIAL_GAP)
-		built_rows.append(built.scene)
-		Storage_forward(built.scene,row_out,"Panel/Button",_special)
-	_special.bind(content,built_rows,width+SPECIAL_GAP,size.x,true)
-	return {"ok":true,"pictures":0}
+	return _special.bind(content,cards,width+SPECIAL_GAP,size.x,true,_build_special_card.bind(content,size,world,now))
+
+func _build_special_card(i: int, content: Node2D, size: Vector2, world: Node, now: int) -> Dictionary:
+	var entry: Dictionary=rows[i]
+	var level: int=special_level(entry)
+	# A dungeon whose map is unavailable displays the same entry refusal.
+	var blocked: String=world.dungeon_play.special_block(entry)
+	var locked: bool=int(world.level)<level or not blocked.is_empty()
+	var groups: Array[int]=special_groups(entry)
+	var seconds: int=0
+	var limit: int=0
+	for group_id: int in groups:
+		var pool: Dictionary=world.dungeon_play.pool(group_id,now)
+		seconds+=int(pool.base)+int(pool.bonus)
+		var group: Dictionary=world.dungeon_play.rules.time_by_id.get(group_id,{})
+		limit+=int(group.get("row",{}).get("TimeLimit",0))*int(world.dungeon_play.state.settings.group_time_scale)
+	var adena: bool=str(entry.get("currency",{}).get("name",""))=="아데나"
+	var cost: String=number_text(int(entry.teleport.TeleportCost))+("" if adena else " "+str(entry.get("currency",{}).get("name","")))
+	var spec: Dictionary={
+		"Panel":{"input":Callable(_special,"input")},
+		"Panel/Img_Special":{"visible":false},
+		"Panel/Button":{"activate":Callable(self,"_special_pressed").bind(i)},
+		"Panel/Label_Dungeon":{"role":"source_text","text":special_name(entry)},
+		"Panel/Label_Charge":{"role":"source_text","text":cost},
+		"Panel/Sp_Adena":{"visible":adena},
+		"Panel/Nd_Timebar":{"visible":not groups.is_empty()},
+		"Panel/Nd_Timebar/Label_Time":{"role":"source_text","text":clock_text(seconds)},
+		"Panel/Nd_Timebar/Bar":{"role":"source_percent","percent":clampf(100.0*float(seconds)/float(maxi(1,limit)),0.0,100.0)},
+		"Panel/Nd_Timebar/Btn_Recharge":{"activate":Callable(self,"_open_time").bind(groups[0] if not groups.is_empty() else 0)},
+		"Panel/Nd_Lock":{"visible":locked},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"Lv %d" % level if blocked.is_empty() else "입장 불가"},
+	}
+	for name: String in ["Panel/Btn_Fix","Panel/Btn_Item","Panel/Btn_Notice","Panel/Btn_Share","Panel/Btn_HelpBox","Panel/Nd_Penalty","Panel/Nd_Round","Panel/Nd_Closed","Panel/Nd_Timebar_Share","Panel/Nd_Time","Panel/Sp_New","Panel/Sp_Event","Panel/Label_Retry"]:spec[name]={"exclude":true}
+	var row_out: Dictionary={}
+	var reads: Dictionary={}
+	var built: Dictionary=_tree.scene_of(SPECIAL_ROW,spec,row_out,reads)
+	if not built.get("ok",false):return built
+	_add_column(content,SPECIAL_ROW,built.scene,i,size,SPECIAL_GAP,reads)
+	Storage_forward(built.scene,row_out,"Panel/Button",_special)
+	return built
 
 ## Uses the installed source mission tab/card component, not mock-up artwork.
 ## The competition card slot only accepts the exact source role for this ID.
@@ -1101,8 +1122,8 @@ func _list_content(root: Node2D, out: Dictionary, suffix: String) -> Variant:
 	return node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 
 ## A row of a horizontal ListView (left to right, vertically centred).
-func _add_column(content: Node2D, member: String, row: Node2D, i: int, list_size: Vector2, gap: float) -> void:
-	var panel: Dictionary=_tree.row_panel(member)
+func _add_column(content: Node2D, member: String, row: Node2D, i: int, list_size: Vector2, gap: float, reads: Dictionary={}) -> void:
+	var panel: Dictionary=_tree.row_panel(member,reads)
 	var w: float=float(panel.size[0])
 	var h: float=float(panel.size[1])
 	var left: float=(w+gap)*float(i)

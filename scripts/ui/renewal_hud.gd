@@ -4239,7 +4239,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	var view = _window_script("res://scripts/dungeons/source_dungeon_view.gd").new()
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
-	view.configure(get_parent(),6 if tab=="world" else 0)
+	var fallback_family: int = 6 if tab=="world" else 0
+	view.configure(get_parent(),fallback_family,false)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
 		var world: Node = get_parent()
@@ -4253,6 +4254,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			_sync_screen_focus()
 			return
 		_report_original_fallback(title,native)
+	view.family.select(fallback_family)
+	view._refresh()
 	if focus>0:
 		view.hide()
 		var service: RefCounted=get_parent().content523

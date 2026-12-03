@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Game menu view for verified dungeon declarations; actions expose actual readiness.
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
+const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 var world: Node
 var family: OptionButton
 var listing: ItemList
@@ -23,7 +24,7 @@ var play_settings_text: TextEdit
 var orim_hero: OptionButton
 const FAMILIES: Array = [["tower",false],["tower",true],["orim",false],["orim",true],["special",false],["rechargers",false],["world",false],["master",false]]
 
-func configure(controller: Node, initial_family: int=0) -> void:
+func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=true) -> void:
 	world = controller
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -106,7 +107,7 @@ func configure(controller: Node, initial_family: int=0) -> void:
 		execution_buttons[action] = button
 		actions.add_child(button)
 	_build_play_panel()
-	_refresh()
+	if refresh_on_open: _refresh()
 
 func _build_play_panel() -> void:
 	play_panel=VBoxContainer.new();play_panel.name="DungeonExtendedPlay";add_child(play_panel)
@@ -115,10 +116,7 @@ func _build_play_panel() -> void:
 	for pair: Array in [["settings","자체 실행 설정"],["begin","현재 지역에서 시작"],["claim","보상 받기"],["stop","종료 / 정산 폐기"],["recharge","충전석 사용"],["buy_charge","자체 충전석 구입"],["retry","저장 재시도"],["cancel","미실행 저장 취소"]]:
 		var action:=str(pair[0]);var button:=Button.new();button.text=str(pair[1]);button.name="DungeonPlay_"+action;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_play_action.bind(action));row.add_child(button);play_buttons[action]=button
-	# OrimsTrailCharacter heroes (hidden heroes stay locked: no unlock rule in the tables).
 	orim_hero=OptionButton.new();orim_hero.name="OrimHero";play_panel.add_child(orim_hero)
-	for hero: Dictionary in preload("res://scripts/orim523/orim523_run.gd").selectable(world.dungeon_play.orim_model()):
-		orim_hero.add_item("%s · HP %d · %s" % [str(hero.title) if not str(hero.title).is_empty() else str(hero.name),int(hero.hp),str(hero.subtitle)],int(hero.id))
 	var buffs:=HBoxContainer.new();buffs.name="OrimPreparation";play_panel.add_child(buffs)
 	for pair: Array in [[71672,"가속 20만"],[71682,"용기 30만"],[71692,"진주 50만"],[72362,"증표 강화 20다이아"],[0,"스킬 다시 고르기"]]:
 		var button:=Button.new();button.text=str(pair[1]);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -145,11 +143,19 @@ func _update_play() -> void:
 	play_buttons.stop.disabled=service.state.active.is_empty() or service.save_blocked
 	play_buttons.retry.disabled=service.pending.is_empty() or service.save_blocked
 	play_buttons.cancel.visible=not service.pending.is_empty();play_buttons.cancel.disabled=service.save_blocked
-	play_panel.get_node("OrimPreparation").visible=_kind()=="orim"
-	orim_hero.visible=_kind()=="orim";orim_hero.disabled=not service.state.active.is_empty()
-	for button: Button in play_panel.get_node("OrimPreparation").get_children():
-		button.disabled=service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
-		_set_orim_buff_icon(button,service)
+	var orim: bool = _kind()=="orim"
+	var preparation: Node = play_panel.get_node("OrimPreparation")
+	preparation.visible = orim
+	orim_hero.visible = orim
+	if orim:
+		if orim_hero.item_count == 0:
+			for hero: Dictionary in ORIM_RUN.selectable({"characters":ORIM_RUN.MODEL.menu_characters()}):
+				var title: String = hero.title if not hero.title.is_empty() else hero.name
+				orim_hero.add_item("%s · HP %d · %s" % [title,int(hero.hp),str(hero.subtitle)],int(hero.id))
+		orim_hero.disabled = not service.state.active.is_empty()
+		for button: Button in preparation.get_children():
+			button.disabled = service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
+			_set_orim_buff_icon(button,service)
 	if _kind()=="special" and selected>=0:
 		for target: Dictionary in rows[selected].destinations:
 			for group: Dictionary in target.place.time_groups:
