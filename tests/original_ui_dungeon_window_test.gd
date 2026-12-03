@@ -85,19 +85,26 @@ func _lazy_cards() -> void:
 	var content := Node2D.new()
 	var rows: Array[Node2D] = []
 	rows.resize(22)
-	var build := func(index: int, _reads: Dictionary) -> Dictionary:
+	var batches: Array = []
+	var prepare := func(indices: Array[int], reads: Dictionary) -> void:
+		batches.append(indices.duplicate())
+		reads["fixture_ready"] = indices
+	var build := func(index: int, reads: Dictionary) -> Dictionary:
+		if not index in reads.get("fixture_ready", []): return {"ok":false}
 		var row := Node2D.new()
 		row.position.x = index * 100.0
 		content.add_child(row)
 		return {"ok":true,"scene":row}
 	var scroll := WINDOW.Scroller.new()
-	check(scroll.bind(content, rows, 100.0, 525.0, true, build).get("ok", false), "the first viewport can be built on demand")
+	check(scroll.bind(content, rows, 100.0, 525.0, true, build, prepare).get("ok", false), "the first viewport can be built on demand")
+	check(batches == [[0, 1, 2, 3, 4, 5]], "only the first six rows share one preparation")
 	check(scroll.items.size() == 22 and content.get_child_count() == 6 and rows[4].visible and not rows[5].visible and rows[6] == null, "first open builds five whole cards plus one neighbour and retains all destinations")
 	var first: Node2D = rows[0]
 	scroll.at = scroll.minimum
 	check(scroll._apply().get("ok", false) and rows[21].visible and not rows[0].visible, "the last destination builds and becomes visible when scrolled into view")
 	scroll.at = 0.0
 	check(scroll._apply().get("ok", false) and rows[0] == first and first.visible and not rows[21].visible, "returning to the first viewport reuses the same cards")
+	check(batches.size() == 2 and batches[1] == [16, 17, 18, 19, 20, 21], "scroll prepares only newly built rows and skips reevaluation on a revisit")
 	content.free()
 
 func _sources() -> void:

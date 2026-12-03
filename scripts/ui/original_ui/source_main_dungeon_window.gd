@@ -125,14 +125,17 @@ class Scroller extends RefCounted:
 	var moved: float=0.0
 	var visible_row: Callable
 	var build_row: Callable
+	var prepare_rows: Callable
 
-	func bind(list_content: Node2D, row_nodes: Array[Node2D], row_pitch: float, view_size: float, along_x: bool, builder: Callable=Callable()) -> Dictionary:
+	func bind(list_content: Node2D, row_nodes: Array[Node2D], row_pitch: float, view_size: float,
+			along_x: bool, builder: Callable=Callable(), prepare: Callable=Callable()) -> Dictionary:
 		content=list_content
 		items=row_nodes
 		pitch=maxf(1.0,row_pitch)
 		view=view_size
 		horizontal=along_x
 		build_row=builder
+		prepare_rows=prepare
 		minimum=minf(0.0,view-pitch*float(items.size()))
 		at=clampf(at,minimum,0.0)
 		return _apply()
@@ -165,10 +168,13 @@ class Scroller extends RefCounted:
 			# Keep mounted cards attached for the current tab's drag and tap input.
 			var first: int=maxi(0,ceili((-at-0.5)/pitch)-1)
 			var end: int=mini(items.size(),floori((view-at+0.5)/pitch)+1)
-			var added: Array[int]=[]
-			var reads: Dictionary={}
+			var pending: Array[int] = []
 			for i: int in range(first,end):
-				if is_instance_valid(items[i]):continue
+				if not is_instance_valid(items[i]): pending.append(i)
+			var reads: Dictionary = {}
+			if not pending.is_empty() and prepare_rows.is_valid(): prepare_rows.call(pending, reads)
+			var added: Array[int] = []
+			for i: int in pending:
 				var built: Dictionary=build_row.call(i,reads)
 				if not built.get("ok",false):
 					for rollback: int in added:
@@ -227,6 +233,7 @@ func close() -> void:
 	_scene=null
 	_special.content=null
 	_special.build_row=Callable()
+	_special.prepare_rows=Callable()
 	_special.visible_row=Callable()
 	_time.content=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
@@ -837,13 +844,22 @@ func _fill_special(root: Node2D, out: Dictionary, world: Node) -> Dictionary:
 	var cards: Array[Node2D]=[]
 	cards.resize(rows.size())
 	var now: int=int(Time.get_unix_time_from_system())
-	return _special.bind(content,cards,width+SPECIAL_GAP,size.x,true,_build_special_card.bind(content,size,world,now))
+	return _special.bind(content,cards,width+SPECIAL_GAP,size.x,true,
+		_build_special_card.bind(content,size,world,now), _prepare_special_cards.bind(world))
+
+func _prepare_special_cards(indices: Array[int], reads: Dictionary, world: Node) -> void:
+	var entries: Array[Dictionary] = []
+	for index: int in indices: entries.append(rows[index])
+	var blocks: Array[String] = world.dungeon_play.special_preview_blocks(entries)
+	var by_index: Dictionary = {}
+	for i: int in indices.size(): by_index[indices[i]] = blocks[i]
+	reads["special_preview_blocks"] = by_index
 
 func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vector2, world: Node, now: int) -> Dictionary:
 	var entry: Dictionary=rows[i]
 	var level: int=special_level(entry)
-	# A dungeon whose map is unavailable displays the same entry refusal.
-	var blocked: String=world.dungeon_play.special_block(entry)
+	# The current row batch uses the originally declared refusal for each map.
+	var blocked: String=reads["special_preview_blocks"][i]
 	var locked: bool=int(world.level)<level or not blocked.is_empty()
 	var groups: Array[int]=special_groups(entry)
 	var seconds: int=0

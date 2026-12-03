@@ -1238,11 +1238,26 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 ## for that Land. "" when it can; otherwise the reason shown to the player.
 ## Reads only the already loaded catalog; nothing is moved or saved.
 func source_land_ready(land_id: int) -> String:
-	var world: Node=_world()
-	if not active or not source_owned or not is_instance_valid(world) or str(settings.get("navigation_profile",""))!=OPTIONS.GENERIC:
-		return "원본 지도에서만 입장할 수 있습니다."
-	var catalog: RefCounted=_catalog_for(settings)
-	if catalog==null: return "지도 자료를 읽을 수 없어 입장할 수 없습니다."
+	return source_lands_ready([land_id])[land_id]
+
+## A synchronous menu preview can authenticate the catalog once for all its
+## visible destinations. Actual entry still checks the current catalog.
+func source_lands_ready(land_ids: Array[int]) -> Dictionary:
+	var results: Dictionary = {}
+	if land_ids.is_empty(): return results
+	var world: Node = _world()
+	var catalog: RefCounted
+	var unavailable: String = ""
+	if not active or not source_owned or not is_instance_valid(world) or str(settings.get("navigation_profile","")) != OPTIONS.GENERIC:
+		unavailable = "원본 지도에서만 입장할 수 있습니다."
+	else:
+		catalog = _catalog_for(settings)
+		if catalog == null: unavailable = "지도 자료를 읽을 수 없어 입장할 수 없습니다."
+	for land_id: int in land_ids:
+		results[land_id] = unavailable if catalog == null else _land_ready_reason(catalog, land_id)
+	return results
+
+func _land_ready_reason(catalog: RefCounted, land_id: int) -> String:
 	var land: Dictionary=catalog.call("land_record",land_id)
 	if land.is_empty(): return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
 	if land.policy_status!="classified" or not land.excluded_content.is_empty():
