@@ -10,6 +10,11 @@ func check(ok: bool,label: String) -> void:
 	checks+=1
 	if not ok:errors.append(label);push_error(label)
 func run() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--late-source="):continue
+		_check_late_original(argument.trim_prefix("--late-source="))
+		_finish(false)
+		return
 	var expected_missing: bool="--expect-missing" in OS.get_cmdline_user_args()
 	check(Data.installed()!=expected_missing,"explicit verified support pack availability")
 	var catalog: Dictionary=API.apply_catalog({});var total: int=0
@@ -30,4 +35,20 @@ func run() -> void:
 	else:
 		check(Data.new_cards.skill_cards.size()==16 and Data.relic_card_keys().size()==147,"only reviewed support profiles and147 exact relic keys")
 		check(Unlock.source_rules_valid(),"verified typed unlock contract loaded")
+	_finish(expected_missing)
+
+func _finish(expected_missing: bool) -> void:
 	print("PATCH523_SLOT_PACK ",JSON.stringify({"checks":checks,"errors":errors,"missing_fixture":expected_missing}));quit(0 if errors.is_empty() else 1)
+
+## Start with TWILIGHT_PATCH523_CONTENT empty and supply the verified original
+## ZIP after the script was preloaded, as the first installed launch does.
+func _check_late_original(path: String) -> void:
+	check(Data.pack.is_empty(),"preload happened before the original was selected")
+	Data.prepare_original()
+	check(Data.pack.is_empty(),"missing original exposes no slot or acquisition data")
+	OS.set_environment("TWILIGHT_PATCH523_CONTENT",path)
+	Data.prepare_original()
+	var prepared: Dictionary=Data.pack
+	check(not prepared.is_empty() and Data.relic_acquisition.has("box") and Data.card_acquisition.has("guaranteed_nemesis"),"late original refreshes both acquisition views")
+	Data.prepare_original()
+	check(is_same(prepared,Data.pack),"subsequent catalog registration reuses the prepared slot data")
