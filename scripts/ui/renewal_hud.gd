@@ -2019,10 +2019,7 @@ func toggle_menu() -> void:
 			original_main_ui_status["full_menu"]=_inventory_status_summary(menu_original_shell)
 	# Build the menu tiles once and re-mount them; _park_shared_panels moves the
 	# page out of the workspace before it is cleared, so it is never freed.
-	if not is_instance_valid(menu_page):
-		_build_menu_page()
-		if menu_original_shell.get("ok",false) and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("finish_full_menu_art"):
-			original_main_ui_controller.finish_full_menu_art()
+	if not is_instance_valid(menu_page): _build_menu_page()
 	workspace.mount(menu_page)
 	var shell: Node2D=menu_original_shell.get("scene")
 	var native: bool=is_instance_valid(shell)

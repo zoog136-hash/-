@@ -4650,7 +4650,8 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 			(state as Dictionary).merge(updates, true)
 			if refresh_bag and is_instance_valid(bag): bag.set_character_state(state)
 	_counted_bag_debit = {}
-	if blessing_charge and not counted_name.is_empty() and not hud.inventory_panel.visible and hud.has_method("publish_counted_item_debit"):
+	if blessing_charge and not counted_name.is_empty() and hud.has_method("publish_counted_item_debit") \
+			and not hud.inventory_panel.visible and not hud.original_inventory_is_open():
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
 		FRAME_HITCH.count("item.charge_hud_delta")
 	else:

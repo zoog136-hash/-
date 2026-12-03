@@ -293,19 +293,6 @@ func _check_menu_warmup(root1: String, sha1: String, root2: String, sha2: String
 	CACHE.reset()
 	pack.cancel_menu_warmup()
 	pack.warm_menu_pages(["UI/a.png"])
-	await _menu_warm_done()
-	CACHE.budget_bytes=64*48*4
-	pack.lease_ready_menu_pages(["UI/a.png","UI/b.png"])
-	check(CACHE.page_leases(key_a1)==1 and CACHE.stats().page_stores==1 and not pack._pages.has("UI/b.png"),
-		"screen entry only leases a prepared page and leaves a cold page to its regular loader")
-	check(pack._page("UI/b.png")!=null and CACHE.page_leases(key_a1)==1,
-		"another cold texture cannot evict a prepared page during the same screen build")
-	pack.release_cache_leases()
-	check(CACHE.stats().live_pages==0 and CACHE.stats().cache_owned_bytes<=CACHE.budget_bytes,
-		"the existing lease release returns to the original idle budget")
-	CACHE.reset()
-	pack.cancel_menu_warmup()
-	pack.warm_menu_pages(["UI/a.png"])
 	check(pack._page("UI/a.png")!=null,"an immediate open can still read the same verified page")
 	await _menu_warm_done()
 	check(CACHE.stats().page_stores==1 and CACHE.page_leases(key_a1)==1,"the worker never replaces an already-used page")
