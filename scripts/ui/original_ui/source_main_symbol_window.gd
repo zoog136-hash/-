@@ -29,6 +29,7 @@ const PARTS: int=30
 const ROMAN: Array[String]=["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ","Ⅵ","Ⅶ","Ⅷ","Ⅸ","Ⅹ"]
 const ATTEMPT_LIMIT: int=20
 const OPTION_LIST="Symbol_Listview_Buff/Nd_Buff/ListView"
+const OPTION_OVERSCAN: int=1
 const GRADE_PART="Symbol_Listview_Buff/Symbol_Grade"
 const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -36,8 +37,8 @@ var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
 var _shown_options: Array=[]
-var _option_scenes: Array[Node2D]=[]
-var _option_bindings: Array[Dictionary]=[]
+var _option_views: Dictionary={}
+var _option_scroll: String=""
 var _reveal_stages: Array[int]=[]
 var _revealed_stage: int=0
 var _reveal_message: String=""
@@ -65,8 +66,8 @@ func close() -> void:
 	_next_spec.clear()
 	_shown_spec.clear()
 	_shown_options.clear()
-	_option_scenes.clear()
-	_option_bindings.clear()
+	_option_views.clear()
+	_option_scroll=""
 	super.close()
 
 func refresh() -> Dictionary:
@@ -134,13 +135,67 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			clips+=1
 	if stage>=3 and _play(root,out,GRADE_PART,"Grade_%d" % (mini(stage,30)/3*3),false)!=null:clips+=1
 	var rows: Array=_option_rows(runtime,stage,p.get("absolute_grades",[]))
-	var listed: Dictionary=_fill_list(root,out,OPTION_LIST,rows)
+	var listed: Dictionary=_mount_options(root,out,rows)
 	if not listed.get("ok",false):return listed
 	_shown_spec=_next_spec
-	_shown_options=rows
-	_option_scenes=listed.scenes
-	_option_bindings=listed.outs
 	return {"ok":true,"selected":selected,"stage":stage,"attempts":int(p.attempts),"rows":rows.size(),"clips":clips}
+
+func _mount_options(root: Node2D, out: Dictionary, rows: Array) -> Dictionary:
+	var list: Dictionary=_list(root,out,OPTION_LIST)
+	if not list.get("ok",false):return list
+	var geometry: Dictionary=_row_geometry(ROW)
+	var height: float=geometry.size.y
+	var pitch: float=height+float(_node_options(out,OPTION_LIST).get("itemMargin",0))
+	if height<=0.0 or pitch<=0.0:return _fail("source_symbol_option_row_geometry_invalid")
+	var used: float=float(rows.size()-1)*pitch+height if not rows.is_empty() else 0.0
+	_option_scroll=list.key
+	_option_views={}
+	_shown_options=rows
+	_scrolls[_option_scroll]={"content":list.content,"min":minf(0.0,list.size.y-used),"value":0.0,
+		"size":list.size,"geometry":geometry,"pitch":pitch}
+	return _sync_option_rows()
+
+## Option rows are copies of the same authored list item. Keep the full list
+## extent and row order while mounting only the viewport and its neighbors.
+func _sync_option_rows() -> Dictionary:
+	var list: Dictionary=_scrolls[_option_scroll]
+	var size: Vector2=list.size
+	var geometry: Dictionary=list.geometry
+	var extent: Vector2=geometry.size
+	var pitch: float=list.pitch
+	var top: float=-float(list.value)
+	var first: int=maxi(0,floori(top/pitch)-OPTION_OVERSCAN)
+	var end: int=mini(_shown_options.size(),ceili((top+size.y)/pitch)+OPTION_OVERSCAN)
+	for index: int in range(first,end):
+		if _option_views.has(index):continue
+		var out: Dictionary={}
+		var built: Dictionary=_scene_of(ROW,_shown_options[index].spec,out,_option_scroll)
+		if not built.get("ok",false):return built
+		var row: Node2D=built.scene
+		_forward_row_drags(row,_option_scroll,"",Callable(self,"_option_row_input").bind(index))
+		_place(list.content,row,geometry,Vector2((size.x-extent.x)*0.5,size.y-extent.y-float(index)*pitch))
+		_option_views[index]={"scene":row,"out":out}
+	for index: int in _option_views.keys():
+		if (index>=first and index<end) or index==int(list.get("pressed_row",-1)):continue
+		var row: Node2D=_option_views[index].scene
+		row.hide()
+		row.queue_free()
+		_option_views.erase(index)
+	return {"ok":true}
+
+func _option_row_input(event: InputEvent, index: int) -> void:
+	var list: Dictionary=_scrolls.get(_option_scroll,{})
+	if list.is_empty():return
+	if event is InputEventScreenTouch and event.pressed and not event.canceled:list.pressed_row=index
+	_list_input(event,_option_scroll)
+	if event is InputEventScreenTouch and (not event.pressed or event.canceled):
+		list.erase("pressed_row")
+		_scrolled(_option_scroll)
+
+func _scrolled(key: String) -> void:
+	if key!=_option_scroll or not _scrolls.has(key):return
+	var synced: Dictionary=_sync_option_rows()
+	if not synced.get("ok",false):last_result=synced
 
 ## The selected god's tree and option rows have fixed geometry. After a
 ## transaction update the changed bindings on those nodes. Tab changes
@@ -159,12 +214,12 @@ func _update_progress_bindings() -> bool:
 	var stage: int=int(progress.stage)
 	var previous: int=int(rendered.stage)
 	var rows: Array=_option_rows(runtime,stage,progress.get("absolute_grades",[]))
-	if rows.size()!=_option_scenes.size():return false
+	if rows.size()!=_shown_options.size():return false
 	var updated: Dictionary=_spec()
 	if not _apply_changed_bindings(_scene,_out,_shown_spec,updated):return false
-	for index: int in rows.size():
-		if rows[index].member!=_shown_options[index].member:return false
-		if not _apply_changed_bindings(_option_scenes[index],_option_bindings[index],_shown_options[index].spec,rows[index].spec):return false
+	for index: int in _option_views:
+		var view: Dictionary=_option_views[index]
+		if not _apply_changed_bindings(view.scene,view.out,_shown_options[index].spec,rows[index].spec):return false
 	for index: int in range(mini(previous,stage)+1,maxi(previous,stage)+1):
 		var active: bool=index<=stage
 		var part: String="Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [GODS[selected],index]

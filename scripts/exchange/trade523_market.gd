@@ -145,16 +145,21 @@ func _load_categories() -> void:
 			children[parent].append({"id":id,"name":_names[id],"parent":parent})
 	for top: Dictionary in _categories:
 		top.children=children.get(int(top.id),[])
-	for row: Dictionary in SOURCE.rows("UITradeMarketCategoryMappingView"):
-		var item: int=int(row.get("ItemClassID",0))
-		var category: int=int(row.get("UITradeMarketCategoryID",0))
-		if item<=0 or not _names.has(category):continue
-		_mapping[item]=category
+	var items: Variant=SOURCE.column("UITradeMarketCategoryMappingView","ItemClassID")
+	var categories: Variant=SOURCE.column("UITradeMarketCategoryMappingView","UITradeMarketCategoryID")
+	if items.size()==categories.size() and not items.is_empty():
+		for index: int in items.size():_add_category_mapping(int(items[index]),int(categories[index]))
+	else:
+		for row: Dictionary in SOURCE.rows("UITradeMarketCategoryMappingView"):
+			_add_category_mapping(int(row.get("ItemClassID",0)),int(row.get("UITradeMarketCategoryID",0)))
 	# Build each category only after the final exact-ID mapping is selected.
 	for item: int in _mapping:
 		var category: int=_mapping[item]
 		if not _by_category.has(category):_by_category[category]=[]
 		_by_category[category].append(item)
+
+func _add_category_mapping(item: int, category: int) -> void:
+	if item>0 and _names.has(category):_mapping[item]=category
 
 func categories() -> Array:
 	return _categories.duplicate(true)

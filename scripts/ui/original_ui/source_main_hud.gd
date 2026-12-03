@@ -408,7 +408,7 @@ func _input(event: InputEvent) -> void:
 			if is_instance_valid(name_hint.get("scene")):_collect_native_buttons(name_hint.scene,candidates)
 		var inventory: Dictionary=_inventory_view.presentation()
 		if is_instance_valid(inventory.get("scene")):_collect_native_buttons(inventory.scene,candidates)
-	else:
+	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
 	if routed.get("handled",false) or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
@@ -504,7 +504,20 @@ static func _collect_native_buttons(node: Node, found: Array) -> void:
 func _cancel_native_buttons() -> void:
 	if _native_buttons!=null:_native_buttons.cancel()
 
+## The router uses candidates only to acquire a new finger. An existing
+## capture receives its release/drag directly, even after its node vanished.
+func _native_button_candidates_needed(event: InputEvent) -> bool:
+	return event is InputEventScreenTouch and event.pressed and not event.canceled and not _native_buttons.is_capturing()
+
 func _route_workspace_source_actions(event: InputEvent, point: Vector2) -> bool:
+	var buttons: Array=_workspace_source_buttons() if _native_button_candidates_needed(event) else []
+	var routed: Dictionary=_native_buttons.route(event,point,buttons)
+	if routed.get("handled",false):
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
+func _workspace_source_buttons() -> Array:
 	var buttons: Array=[]
 	if is_instance_valid(_full_menu_shell) and _full_menu_shell.is_visible_in_tree():
 		_collect_native_buttons(_full_menu_shell,buttons)
@@ -521,11 +534,7 @@ func _route_workspace_source_actions(event: InputEvent, point: Vector2) -> bool:
 	if _inventory_lock_view!=null:
 		var shown: Dictionary=_inventory_lock_view.presentation()
 		if is_instance_valid(shown.get("scene")):_collect_native_buttons(shown.scene,buttons)
-	var routed: Dictionary=_native_buttons.route(event,point,buttons)
-	if routed.get("handled",false):
-		get_viewport().set_input_as_handled()
-		return true
-	return false
+	return buttons
 
 func _source_input_captured(hud: Node) -> bool:
 	var pointer: Variant=hud.get("pointer_transfer")
@@ -2388,6 +2397,8 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
+			var guardian: RefCounted=feature_window("guardians")
+			if guardian!=null:guardian.discard_parked_graph()
 			MENU_TRACE.lifecycle("paused")
 		NOTIFICATION_APPLICATION_RESUMED:MENU_TRACE.lifecycle("resumed")
 		NOTIFICATION_APPLICATION_FOCUS_IN:MENU_TRACE.lifecycle("focus_in")

@@ -99,8 +99,9 @@ func configure_project(pack: RefCounted, parent_member: String, project_offset: 
 		set_meta("original_parent_project",{"member":parent_member,"sha256":parent.get("_source_sha256",""),"offset":project_offset})
 	return result
 
-func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary) -> Dictionary:
+func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary, clip: String="") -> Dictionary:
 	_requested_source_nodes=source_nodes_scope.duplicate()
+	_playback_clip=clip
 	return configure(pack,member,false,bindings)
 
 static func _node_at_offset(node: Dictionary, offset: int) -> Dictionary:

@@ -73,7 +73,7 @@ var _shown_duplicates: Dictionary={}
 var last_result: Dictionary={}
 ## The recipe list builds only the rows near its visible part (a tab holds
 ## hundreds of recipes; building every row stalled and ran out of memory).
-const ITEM_WINDOW: int=10
+const ITEM_WINDOW_OVERSCAN: int=1
 ## Recipe rows another stage may keep (index -> [recipe id, row scene]):
 ## a selection or amount change rebuilds only the rows whose state changed.
 var _reusable: Dictionary={}
@@ -265,10 +265,10 @@ func _max_count(world: Node) -> int:
 
 ## Material rows: every fixed material, then one row per candidate slot (the
 ## chosen candidate, or the first one while none is chosen).
-func _material_rows(world: Node, quote: Dictionary) -> Array[Dictionary]:
+func _material_rows(world: Node, quote: Dictionary, prepared_recipe: Variant=null) -> Array[Dictionary]:
 	var rows: Array[Dictionary]=[]
 	if _selected.is_empty():return rows
-	var recipe: Dictionary=Craft.recipe_of(world,_selected)
+	var recipe: Dictionary=prepared_recipe if prepared_recipe is Dictionary else Craft.recipe_of(world,_selected)
 	var slot_rows: Dictionary={}
 	for slot: Dictionary in recipe.get("material_slots",[]):
 		if (slot.candidates as Array).size()<2:continue
@@ -296,7 +296,7 @@ func _material_rows(world: Node, quote: Dictionary) -> Array[Dictionary]:
 		matched["picked"]=picked
 		rows.append(matched)
 	var recipe_cost: int=int(quote.get("cost",0)) if _selected.begins_with("patch523:") else int(recipe.get("adena",0))*_count
-	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":world._craft_item_index().get("아데나",{}),"source_id":"","material":{}})
+	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":_record(world,"아데나",""),"source_id":"","material":{}})
 	return rows
 
 ## --- Stage ------------------------------------------------------------------
@@ -349,8 +349,8 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	if not ids.has(_selected):_selected=ids[0] if not ids.is_empty() else ""
 	_count=clampi(_count,1,_max_count(world))
 	var quote: Dictionary=_quote(world,_selected,_count) if not _selected.is_empty() else {}
-	var materials: Array[Dictionary]=_material_rows(world,quote)
 	var recipe: Dictionary=Craft.recipe_of(world,_selected) if not _selected.is_empty() else {}
+	var materials: Array[Dictionary]=_material_rows(world,quote,recipe)
 	var product: Dictionary=recipe.get("result",{})
 	var quantity: Dictionary=_quantity_spec(int(product.get("quantity",0))*_count,_max_count(world),bool(quote.get("ok",false)))
 	started=FRAME_HITCH.detail_next("craft.recipe_detail",started)
@@ -363,7 +363,9 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 		_reuse_by_state=true
 	var spec: Dictionary=_spec(world,ids,recipe,quantity)
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	# Root projects and rows can share read-only source geometry this stage.
+	var reads: Dictionary={}
+	var built: Dictionary=_tree.scene_of(ROOT,spec,out,reads)
 	if not built.get("ok",false):
 		last_result=built
 		return built
@@ -373,9 +375,6 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	if not _selected.is_empty():
 		if _picture(next,out,"Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample",_record(world,str(product.get("item","")),str(product.get("source_id",""))),str(product.get("item",""))):pictures+=1
 	var list_started: int=FRAME_HITCH.detail_next("craft.window_root",started)
-	# The visible list rows all use the same few authored members. Geometry
-	# and bindings can read those records once during this synchronous build.
-	var reads: Dictionary={}
 	var lists: Array=[
 		_fill(next,out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads),
 		_fill_items(next,out,ids,reads),
@@ -645,8 +644,9 @@ func _sync_item_rows(reads: Dictionary={}) -> Dictionary:
 	if world==null:return _fail("source_production_window_host_unavailable")
 	var row_height: float=_item_height(reads)
 	if row_height<=0.0:return _fail("source_production_item_geometry_missing")
-	var first: int=maxi(0,floori(-(_scrolls.items as ListScroll).y/row_height)-2)
-	var last: int=mini(_item_ids.size(),first+ITEM_WINDOW)
+	var top: float=-(_scrolls.items as ListScroll).y
+	var first: int=maxi(0,floori(top/row_height)-ITEM_WINDOW_OVERSCAN)
+	var last: int=mini(_item_ids.size(),ceili((top+_item_size.y)/row_height)+ITEM_WINDOW_OVERSCAN)
 	for index: Variant in _item_rows.keys():
 		if int(index)<first or int(index)>=last:
 			var old: Node2D=_item_rows[index]
