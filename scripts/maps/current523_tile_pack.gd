@@ -280,10 +280,10 @@ func prefetch(tile_id: int) -> bool:
 
 ## A shared pack may service the active map and a covered arrival at once.
 ## Attach each block's demand to the existing decode, without owning the node.
-func prefetch_for_block(tile_id: int, renderer: Node, cell: Vector2i) -> bool:
-	return _offer_atlas(tile_id, renderer.get_instance_id(), cell)
+func prefetch_for_block(tile_id: int, renderer: Node, cell: Vector2i, arrival: bool = false) -> bool:
+	return _offer_atlas(tile_id, renderer.get_instance_id(), cell, arrival)
 
-func _offer_atlas(tile_id: int, owner: int, cell: Vector2i) -> bool:
+func _offer_atlas(tile_id: int, owner: int, cell: Vector2i, arrival: bool = false) -> bool:
 	if _cache.has(tile_id) or _held.has(tile_id): return true
 	# Ready means the request finished, including a verified read failure.
 	# The block assembler can then report it and skip only the failed tiles.
@@ -291,7 +291,9 @@ func _offer_atlas(tile_id: int, owner: int, cell: Vector2i) -> bool:
 	if not _jobs.has(tile_id):
 		if not has_tile(tile_id) or _jobs.size() >= MAX_DECODE_JOBS: return false
 		var decode: Dictionary = _new_job(tile_id)
-		var task: int = WorkerThreadPool.add_task(_decode_job.bind(decode), false, "TI2 atlas decode")
+		# Visible ground gates an arrival. Give those decodes priority over
+		# read-ahead and scenery while keeping the same decode and upload caps.
+		var task: int = WorkerThreadPool.add_task(_decode_job.bind(decode), arrival, "TI2 atlas decode")
 		_jobs[tile_id] = {"task": task, "decode": decode}
 		if owner != 0: _jobs[tile_id].claims = {}
 	var pending: Dictionary = _jobs[tile_id]

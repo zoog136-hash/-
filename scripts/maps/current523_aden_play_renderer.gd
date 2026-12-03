@@ -1184,7 +1184,7 @@ func _drop_block_jobs(retire: bool = false) -> void:
 
 func _prefetch_atlas(tile_id: int, cell: Vector2i) -> bool:
 	if _background_atlases and _tile_pack.has_method("prefetch_for_block"):
-		return _tile_pack.prefetch_for_block(tile_id, self, cell)
+		return _tile_pack.prefetch_for_block(tile_id, self, cell, _arrival_view.has_area())
 	return _tile_pack.call("prefetch", tile_id)
 
 
