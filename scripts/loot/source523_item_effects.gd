@@ -648,14 +648,14 @@ static func _try_use_plain_impl(world: Node, item_name: String, known_record: Va
 	if prepared.has("patch523_transaction_rng"):
 		world.rng.seed = int(prepared.patch523_transaction_rng.seed)
 		world.rng.state = int(prepared.patch523_transaction_rng.state)
-	var blessing_only: bool = kind=="ain" and not prepared.has("experience")
+	var blessing_charge: bool = kind=="ain"
 	# Blessing controls also show the balance of the item just spent.
-	if blessing_only: world.inventory = inventory
-	commit(world, prepared)
-	if not blessing_only: world.inventory = inventory
+	if blessing_charge: world.inventory = inventory
+	var leveled_up: bool = commit(world, prepared)
+	if not blessing_charge: world.inventory = inventory
 	if payload.has("item_use_cooldowns"): world.item_use_cooldowns = payload.item_use_cooldowns
 	world.deferred_save.cancel()
-	if blessing_only: world.publish_hud(world.HUD_ITEMS, true)
+	if blessing_charge and not leveled_up: world.publish_ain_use_hud(prepared.has("experience"))
 	else:
 		world.hud.refresh_inventory(world.inventory)
 		world._update_hud()
@@ -670,9 +670,9 @@ static func landing_rng_current(world: Node, prepared: Dictionary) -> bool:
 	if not prepared.has("patch523_transaction_rng"): return true
 	return world.rng.state==prepared.landing_rng_state_before and str(world.rng.seed)==prepared.patch523_transaction_rng.seed
 
-## Applies a saved prepare() result to the running game (the position of a
-## teleport is already applied before its save).
-static func commit(world: Node, prepared: Dictionary) -> void:
+## Applies the saved effect and reports whether EXP changed the level. The
+## item entry point publishes its stock and EXP together after this returns.
+static func commit(world: Node, prepared: Dictionary) -> bool:
 	if prepared.has("ainhasad_state"):
 		world.ain_service.import_state(prepared.ainhasad_state)
 		world._update_ain_hud()
@@ -682,5 +682,7 @@ static func commit(world: Node, prepared: Dictionary) -> void:
 		world.experience = int(prepared.experience)
 		var level_before: int = int(world.level)
 		world._check_level_up()
-		if int(world.level)!=level_before: world.call_deferred("_save_game", true)
-		world._update_hud()
+		if int(world.level)!=level_before:
+			world.call_deferred("_save_game", true)
+			return true
+	return false

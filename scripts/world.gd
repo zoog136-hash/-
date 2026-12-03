@@ -5595,7 +5595,8 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 				var hud_started: int = FRAME_HITCH.now()
 				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
-				if native_stack.get("blessing_only",false):publish=_refresh_inventory_hud.bind(true,true)
+				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
+					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
 				if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
 				else: publish.call()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
@@ -8365,8 +8366,13 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 ## commit. Its remaining publication is the bag, weight and quickslot counts.
 func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
 	if result.get("blessing_only",false):return HUD_ITEMS
+	if result.get("blessing_experience",false):return HUD_ITEMS | HUD_VITALS
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
 	return HUD_FULL
+
+func publish_ain_use_hud(refresh_experience: bool) -> void:
+	_refresh_inventory_hud(true,true)
+	if refresh_experience: _refresh_combat_hud()
 
 func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void:
 	var domains: int = native_use_hud_domains(result, buffs_before)
@@ -8377,7 +8383,8 @@ func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void
 	# Project the new counts and physical rows together, once. This also
 	# refreshes any open production view with the final bag, as before.
 	var publish: Callable = publish_hud.bind(domains, true)
-	if result.get("blessing_only",false):publish=_refresh_inventory_hud.bind(true,true)
+	if result.get("blessing_only",false) or result.get("blessing_experience",false):
+		publish=publish_ain_use_hud.bind(result.get("blessing_experience",false))
 	if hud.has_method("publish_committed_ticket_hud"):
 		hud.publish_committed_ticket_hud(publish)
 	else:
@@ -8735,7 +8742,7 @@ static func _run_background_save(job: Dictionary) -> void:
 	# lifecycle there: changing which thread releases the large flat graph
 	# regressed a matched legacy completion benchmark.
 	var account_job: bool=not account.session.is_empty() and account.session.get("path")==job.path
-	var stage: Dictionary = account.stage_compact_write(str(job.path),job.data) if account_job else account.stage_save(str(job.path),job.data)
+	var stage: Dictionary = account.stage_compact_write(str(job.path),job.data,true) if account_job else account.stage_save(str(job.path),job.data)
 	# This input belongs to the worker. Release the frozen snapshot here,
 	# not when the main loop drops the completed job after publication.
 	if account_job:job.erase("data")
