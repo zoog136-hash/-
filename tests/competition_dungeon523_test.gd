@@ -157,8 +157,13 @@ func _main() -> void:
 		check(not world.competition523_enter(314,q.ticket).ok and world.gold==300000,"repeat inside lobby cannot charge")
 		check(world.competition523_return().ok and recorder.here.land_id==4 and world.gold==300000,"confirmed return uses the save owner with no charge")
 		world.level=120
+		world.inventory["명예 코인"]=999
+		var refused_preview: Dictionary=DUNGEON.preview(world,284)
+		check(not refused_preview.get("ok",false) and str(refused_preview.get("reason","")).contains("부족") and refused_preview.get("reason")==world.competition523_quote(284).get("reason"),"the card and live quote report the same unavailable coin fee")
 		world.inventory["명예 코인"]=1200
 		var coin_quote: Dictionary=world.competition523_quote(284)
+		var preview: Dictionary=DUNGEON.preview(world,284)
+		check(preview.get("ok",false)==coin_quote.get("ok",false) and not preview.has("ticket") and not preview.has("changes") and int(world.inventory.get("명예 코인",0))==1200,"browse checks the same coin fee without preparing an arrival or payment")
 		if check(coin_quote.get("ok",false),"original ClanCoin cost quoted: "+str(coin_quote.get("reason",""))):
 			var paid: Dictionary=world.competition523_enter(284,coin_quote.ticket)
 			var paid_save: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))

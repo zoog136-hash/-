@@ -148,7 +148,7 @@ static func _currency_wallet(id: int) -> String:
 	if row.get("UnitID")!=4 or row.get("ClassID")!=3631: return ""
 	return ITEM_WALLETS.coin_wallet(3631)
 
-static func _payment(world: Node,row: Dictionary) -> Dictionary:
+static func _payment(world: Node, row: Dictionary, prepare: bool) -> Dictionary:
 	var amount: int=int(row.tariff.TeleportCost)
 	if int(row.tariff.CurrencyID)==GOLD: return PAYMENT.quote(world,amount)
 	var permitted: Dictionary=PAYMENT.quote(world,0)
@@ -158,6 +158,7 @@ static func _payment(world: Node,row: Dictionary) -> Dictionary:
 	if key.is_empty() or not bag is Dictionary: return {"ok":false,"reason":"원본 이동 재화 결제 미연결"}
 	var have: Variant=bag.get(key,0)
 	if not _whole(have,0,9007199254740991) or have<amount: return {"ok":false,"reason":"이동 비용 %s 부족 (%d 필요)" % [key,amount]}
+	if not prepare: return {"ok":true}
 	var next: Dictionary=bag.duplicate(true)
 	next[key]=int(have)-amount
 	if int(next[key])==0:next.erase(key)
@@ -208,6 +209,14 @@ static func level_problem(level: int,levels: Dictionary) -> String:
 	return ""
 
 static func quote(world: Node, id: int) -> Dictionary:
+	return _quote(world,id,true)
+
+## A list card needs the eligibility result, not a copy of the inventory or
+## an arrival ticket. A card tap still requests the full current quote.
+static func preview(world: Node, id: int) -> Dictionary:
+	return _quote(world,id,false)
+
+static func _quote(world: Node, id: int, prepare: bool) -> Dictionary:
 	var row: Dictionary = entry(id)
 	if row.is_empty(): return {"ok": false, "reason": "원본 월드·마스터 던전 정의 없음"}
 	if not str(row.local_block).is_empty(): return {"ok": false, "reason": str(row.local_block), "row": row}
@@ -219,8 +228,9 @@ static func quote(world: Node, id: int) -> Dictionary:
 	if not reason.is_empty(): return {"ok": false, "reason": reason, "row": row}
 	if world.has_method("orim_current_land") and int(world.call("orim_current_land").get("land_id", -1)) == land_id:
 		return {"ok": false, "reason": "이미 이 입구 지도에 있습니다", "row": row}
-	var paid: Dictionary = _payment(world,row)
+	var paid: Dictionary = _payment(world,row,prepare)
 	if not paid.ok: return paid.merged({"row": row})
+	if not prepare: return {"ok":true}
 	var ticket: Dictionary = {"id": id, "arrival": row.arrival.duplicate(true),
 		"tariff": row.tariff.duplicate(true), "generation": SRC.cache_generation()}
 	return {"ok": true, "row": row, "changes": paid.changes, "ticket": ticket}

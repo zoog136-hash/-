@@ -4257,7 +4257,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
 		var world: Node = get_parent()
-		if is_instance_valid(world) and world.has_method("_release_idle_original_models"): world._release_idle_original_models())
+		if is_instance_valid(world) and world.has_method("_release_idle_dungeon_model"): world._release_idle_dungeon_model())
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_dungeon_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_dungeon_window(view,tab,focus)
 		original_main_ui_status["dungeon_window"] = native
@@ -4301,9 +4301,11 @@ func refresh_source_dungeon_progress() -> void:
 func _refresh_source_dungeon_progress_deferred() -> void:
 	dungeon_progress_refresh_pending = false
 	if active_section not in ["source_dungeons","content523"] or not is_instance_valid(workspace): return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.dungeon_window_is_open():
+		original_main_ui_controller.refresh_dungeon_window()
+		return
 	var view: Node = workspace.find_child("SourceDungeonView",true,false)
 	if is_instance_valid(view) and not view.is_queued_for_deletion(): view._select(int(view.selected))
-	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_dungeon_window"): original_main_ui_controller.refresh_dungeon_window()
 
 func _request_halphas_star_enchant() -> void:
 	open_halphas_star_enchant(catalog_category, CARD_RULES.card_id(selected_catalog_record))

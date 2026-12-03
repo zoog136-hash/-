@@ -85,7 +85,7 @@ func _lazy_cards() -> void:
 	var content := Node2D.new()
 	var rows: Array[Node2D] = []
 	rows.resize(22)
-	var build := func(index: int) -> Dictionary:
+	var build := func(index: int, _reads: Dictionary) -> Dictionary:
 		var row := Node2D.new()
 		row.position.x = index * 100.0
 		content.add_child(row)

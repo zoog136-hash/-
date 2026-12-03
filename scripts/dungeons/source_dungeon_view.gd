@@ -109,6 +109,33 @@ func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=tr
 	_build_play_panel()
 	if refresh_on_open: _refresh()
 
+## The authored window draws its own rows and details. Keep only the action
+## selection here while it owns the screen.
+func bind_native_family(index: int) -> void:
+	family.select(index)
+	var kind: String = _kind()
+	var hard: bool = bool(FAMILIES[index][1])
+	if kind == "tower":
+		# The floor picker only reads the verified rows. Copying every floor's
+		# rewards here is unnecessary. The action owner still reads its stage.
+		var floors: Array = world.source_dungeons.data.get("tower", [])
+		rows = floors.filter(func(entry: Dictionary) -> bool: return bool(entry.stage.IsHard) == hard)
+	else: rows = world.source_dungeon_entries(kind, hard)
+	selected = -1 if rows.is_empty() else 0
+	notice.text = _missing_declarations_text() if rows.is_empty() else ""
+	if kind == "orim": _fill_orim_heroes()
+
+func _missing_declarations_text() -> String:
+	var text: String = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
+	var reason: String = str(world.source_dungeons.last_error)
+	return text if reason.is_empty() else text + " " + reason
+
+func _fill_orim_heroes() -> void:
+	if orim_hero.item_count != 0: return
+	for hero: Dictionary in ORIM_RUN.selectable({"characters":ORIM_RUN.MODEL.menu_characters()}):
+		var title: String = hero.title if not hero.title.is_empty() else hero.name
+		orim_hero.add_item("%s · HP %d · %s" % [title,int(hero.hp),str(hero.subtitle)],int(hero.id))
+
 func _build_play_panel() -> void:
 	play_panel=VBoxContainer.new();play_panel.name="DungeonExtendedPlay";add_child(play_panel)
 	play_status=Label.new();play_status.name="DungeonPlayStatus";play_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;play_panel.add_child(play_status)
@@ -148,10 +175,7 @@ func _update_play() -> void:
 	preparation.visible = orim
 	orim_hero.visible = orim
 	if orim:
-		if orim_hero.item_count == 0:
-			for hero: Dictionary in ORIM_RUN.selectable({"characters":ORIM_RUN.MODEL.menu_characters()}):
-				var title: String = hero.title if not hero.title.is_empty() else hero.name
-				orim_hero.add_item("%s · HP %d · %s" % [title,int(hero.hp),str(hero.subtitle)],int(hero.id))
+		_fill_orim_heroes()
 		orim_hero.disabled = not service.state.active.is_empty()
 		for button: Button in preparation.get_children():
 			button.disabled = service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
@@ -263,8 +287,7 @@ func _refresh() -> void:
 	condition_button.text = "입구 이동 조건" if COMPETITION.FAMILY.has(_kind()) else "입장 조건 확인"
 	for button: Button in execution_buttons.values(): button.visible = _kind() == "tower"; button.disabled = true
 	if rows.is_empty():
-		notice.text = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
-		if not str(world.source_dungeons.last_error).is_empty(): notice.text += " " + str(world.source_dungeons.last_error)
+		notice.text = _missing_declarations_text()
 		_update_play();return
 	notice.text = "%d개 항목 · %s" % [rows.size(),"시간 충전 연결 준비 중" if _kind() == "rechargers" else "입장·전투 연결 준비 중"]
 	for entry: Dictionary in rows:

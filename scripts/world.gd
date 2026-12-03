@@ -14605,6 +14605,9 @@ func _release_idle_original_models() -> void:
 	# storage; a later query reads them again with the same values).
 	BOOT_LOG.mark("definition_caches_released", preload("res://scripts/resources/current523_definition_rows.gd").release_caches())
 	source_shop.release_catalog()
+	_release_idle_dungeon_model()
+
+func _release_idle_dungeon_model() -> void:
 	# A dungeon in progress keeps its model.
 	for service: Variant in [source_dungeon_runs, dungeon_play]:
 		var running: Variant = service.get("state")
