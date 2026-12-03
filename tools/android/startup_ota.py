@@ -12,7 +12,7 @@ import re
 import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 from update_pack import ROOT, sha256
 
@@ -25,6 +25,7 @@ from build_startup_bakes import HEX, MAX_BUILD_ARCHIVES, MAX_FILES, MAX_INDEX, M
 
 PROOF = "startup_bake_reuse.json"
 SEED = "prepared_startup/source523_seed.json"
+SEED_PIN_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
 BUILD_INFO = "build_info.json"
 PROJECT = "project.binary"
 PIN = "startup_bake_pin.json"
@@ -41,6 +42,16 @@ EXPORTED_SCENE = re.compile(r"\.godot/exported/[0-9]+/export-[a-f0-9]{32}-[^/]+\
 class Pack:
     members: dict[str, tuple[int, str]]
     metadata: dict[str, bytes]
+
+
+@dataclass(frozen=True)
+class PrivateSeedInputs:
+    previous_feed: Path
+    previous_pack: Path
+    previous_install: Path
+    source523_pack: Path
+    source: str
+    timeout: int
 
 
 def encode(value) -> bytes:
@@ -309,6 +320,10 @@ def compile_ota_cache(args, candidate: Pack, source_key: str, work: Path):
     source = args.source523_pack.resolve()
     if (source / "startup_bakes").exists():
         raise ValueError("compile the candidate from unpacked original inputs without an installed startup seed")
+    try:
+        selection = make_options(source)
+    except (KeyError, TypeError) as error:
+        raise ValueError("invalid original resource selection descriptor") from error
     candidate_path = args.candidate_pack.resolve()
     candidate_sha = sha256(candidate_path)
     stage = pack_build(candidate)
@@ -326,7 +341,7 @@ def compile_ota_cache(args, candidate: Pack, source_key: str, work: Path):
     if f"STARTUP_OTA_STAGED {candidate_sha}\n" not in messages:
         raise ValueError("the shipped Updater did not accept the candidate SHA")
     options = work / "options.json"
-    options.write_bytes(encode(make_options(source)))
+    options.write_bytes(encode(selection))
     receipt = work / "startup.json"
     env.update(TWILIGHT_ENTRY_OPTIONS=str(options), TWILIGHT_ENTRY_RESULT=str(receipt),
                TWILIGHT_FULLSTARTUP_CONDITION="first", TWILIGHT_BAKE_DISK_REQUIRED="1",
@@ -343,7 +358,7 @@ def compile_ota_cache(args, candidate: Pack, source_key: str, work: Path):
     return caches[0], result["startup_engine"], result["phases_us"]["first_movement_engine_us"] // 1000
 
 
-def make_installed_ticket(args) -> dict:
+def make_installed_ticket(args, *, require_intact_seed=False) -> dict:
     previous = official_identity(args.previous_feed, args.previous_pack)
     previous_pack = read_pack(args.previous_pack)
     pin = previous_pack.metadata.get(SEED, b"")
@@ -359,7 +374,7 @@ def make_installed_ticket(args) -> dict:
     with TemporaryDirectory(prefix="installed-seed-ota-", dir=args.output.parent) as temp:
         cache, engine, first_move_ms = compile_ota_cache(args, candidate, source, Path(temp))
         proof = build_installed_reuse(args.previous_install.resolve(), pin, cache, source, engine,
-                                      digest(candidate.metadata[BUILD_INFO]))
+                                      digest(candidate.metadata[BUILD_INFO]), require_intact_seed=require_intact_seed)
     if sha256(args.previous_pack) != previous["pck_sha256"]:
         raise ValueError("previous PCK changed while building the proof")
     raw = proof_bytes(proof)
@@ -390,41 +405,92 @@ def summary(ticket: dict, raw: bytes) -> dict:
     }
 
 
-def export_godot(root: Path, godot: str, target: Path) -> None:
+def export_godot(root: Path, godot: str, target: Path, *, ordinary: bool) -> None:
+    env = os.environ.copy()
+    if ordinary:
+        env.pop(SEED_PIN_ENV, None)
     subprocess.run([godot, "--headless", "--path", str(root), "--export-pack", "AndroidUpdatePack", str(target)],
-                   cwd=root, stdout=sys.stderr, check=True)
+                   cwd=root, env=env, stdout=sys.stderr, check=True)
 
 
-def export_ota(root: Path, godot: str, output: Path, ticket_path: Path) -> dict:
+def prepare_release_proof(root: Path, godot: str, plain: Path, inputs: PrivateSeedInputs) -> tuple[dict, int]:
+    staging = Path(gettempdir()).resolve()
+    if staging.is_relative_to(root):
+        raise ValueError("private startup verification needs temporary storage outside the checkout")
+    with TemporaryDirectory(prefix="private-startup-proof-", dir=staging) as temp:
+        ticket_path = Path(temp) / "ticket.json"
+        args = argparse.Namespace(**vars(inputs), godot=godot, candidate_pack=plain, output=ticket_path)
+        receipt = make_installed_ticket(args, require_intact_seed=True)
+        return ticket_from_file(ticket_path), receipt["unseeded_headless_first_move_ms"]
+
+
+def export_ota(root: Path, godot: str, output: Path, ticket_path: Path | None = None, *,
+               private: PrivateSeedInputs | None = None, missing: list[str] | None = None,
+               ordinary: bool = False) -> dict:
     source = root / PROOF
     if os.path.lexists(source):
         raise ValueError(f"staging root already contains {PROOF}; use a clean release checkout")
     with TemporaryDirectory(prefix=".startup-ota-", dir=output.parent) as temp:
         plain_path = Path(temp) / "plain.pck"
-        export_godot(root, godot, plain_path)
+        export_godot(root, godot, plain_path, ordinary=ordinary)
+        plain_sha = sha256(plain_path)
         plain = read_pack(plain_path)
         runtime_identity(plain)
+        if ordinary and not is_plain_seed(plain):
+            raise ValueError("ordinary OTA export did not clear the private startup seed pin")
         status = {"status": "omitted", "reason": "ticket_missing"}
+        if missing:
+            status = {"status": "omitted", "reason": "private_inputs_missing", "missing_inputs": missing}
         selected = plain_path
-        if os.path.lexists(ticket_path):
+        selected_sha = plain_sha
+        if private is not None or (ticket_path is not None and os.path.lexists(ticket_path)):
+            stage = "prepare_private_proof" if private is not None else "read_ticket"
             try:
-                ticket = ticket_from_file(ticket_path)
+                first_move_ms = None
+                if private is not None:
+                    ticket, first_move_ms = prepare_release_proof(root, godot, plain_path, private)
+                else:
+                    ticket = ticket_from_file(ticket_path)
+                stage = "verify_ticket"
                 raw = validate_ticket(ticket, plain)
+                if sha256(plain_path) != plain_sha:
+                    raise ValueError("plain OTA changed while preparing the proof")
+                stage = "export_proof"
                 variant = Path(temp) / "with-proof.pck"
                 handle = source.open("xb")
                 try:
                     with handle:
                         handle.write(raw)
-                    export_godot(root, godot, variant)
+                    export_godot(root, godot, variant, ordinary=ordinary)
                 finally:
                     source.unlink(missing_ok=True)
+                stage = "verify_final_ota"
+                if private is not None and ticket["previous"] != official_identity(private.previous_feed, private.previous_pack):
+                    raise ValueError("the previous release changed during final export")
+                variant_sha = sha256(variant)
                 verify_included(plain, read_pack(variant), raw)
+                if variant_sha != sha256(variant):
+                    raise ValueError("final PCK changed during verification")
                 status = {"status": "included", **summary(ticket, raw)}
+                if first_move_ms is not None:
+                    status["unseeded_headless_first_move_ms"] = first_move_ms
                 selected = variant
-            except (ValueError, OSError, subprocess.CalledProcessError) as error:
-                status = {"status": "rejected", "reason": str(error)}
+                selected_sha = variant_sha
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                if isinstance(error, subprocess.TimeoutExpired):
+                    reason = "exact candidate verification timed out"
+                elif isinstance(error, subprocess.CalledProcessError):
+                    reason = f"Godot export failed with exit code {error.returncode}"
+                elif isinstance(error, OSError):
+                    reason = error.strerror or "startup proof input or artifact is unavailable"
+                else:
+                    reason = str(error)
+                status = {"status": "rejected", "stage": stage, "reason": reason}
+        if selected == plain_path and sha256(plain_path) != plain_sha:
+            raise ValueError("plain OTA changed before it could be exported")
+        status["plain_pck_sha256"] = plain_sha
         status["pck_bytes"] = selected.stat().st_size
-        status["pck_sha256"] = sha256(selected)
+        status["pck_sha256"] = selected_sha
         os.replace(selected, output)
     return status
 
@@ -440,6 +506,34 @@ def verify_ota(args) -> dict:
     verify_included(plain, read_pack(args.pack), raw)
     return {"status": "verified", **summary(ticket, raw), "pck_bytes": args.pack.stat().st_size,
             "pck_sha256": sha256(args.pack)}
+
+
+def release_ota(args) -> dict:
+    root = args.root.resolve()
+    output = args.output.resolve()
+    destinations = [output]
+    if args.status is not None:
+        status = args.status.resolve()
+        if status == output:
+            raise ValueError("OTA output and verification receipt need separate paths")
+        destinations.append(status)
+    paths = {name: getattr(args, name) for name in (
+        "previous_feed", "previous_pack", "previous_install", "source523_pack",
+    )}
+    missing = []
+    for name, path in paths.items():
+        if path is None or not path.exists():
+            missing.append(name)
+            continue
+        path = paths[name] = path.resolve()
+        if path.is_relative_to(root):
+            raise ValueError("keep private startup inputs outside the export checkout")
+        if any(target.is_relative_to(path) for target in destinations):
+            raise ValueError("keep OTA output and receipts outside private startup inputs")
+    if not args.source:
+        missing.append("source")
+    inputs = None if missing else PrivateSeedInputs(**paths, source=args.source, timeout=args.timeout)
+    return export_ota(root, args.godot, output, private=inputs, missing=missing, ordinary=True)
 
 
 def main(argv=None) -> int:
@@ -462,11 +556,17 @@ def main(argv=None) -> int:
     for name in ("ticket", "plain", "pack", "previous-feed", "previous-pack"):
         verify.add_argument("--" + name, type=Path, required=True)
     export = sub.add_parser("export")
-    export.add_argument("--root", type=Path, default=ROOT)
-    export.add_argument("--godot", default="godot")
-    export.add_argument("--output", type=Path, required=True)
+    release = sub.add_parser("release", help="Export an OTA and prepare a fresh proof when private inputs are supplied.")
+    for exporter in (export, release):
+        exporter.add_argument("--root", type=Path, default=ROOT)
+        exporter.add_argument("--godot", default="godot")
+        exporter.add_argument("--output", type=Path, required=True)
+        exporter.add_argument("--status", type=Path)
     export.add_argument("--ticket", type=Path)
-    export.add_argument("--status", type=Path)
+    for name in ("previous-feed", "previous-pack", "previous-install", "source523-pack"):
+        release.add_argument("--" + name, type=Path)
+    release.add_argument("--source", help="Verified original selection key from the previous pin.")
+    release.add_argument("--timeout", type=int, default=1200)
     args = parser.parse_args(argv)
     try:
         if args.command == "prepare":
@@ -475,14 +575,16 @@ def main(argv=None) -> int:
             result = make_installed_ticket(args)
         elif args.command == "verify":
             result = verify_ota(args)
+        elif args.command == "release":
+            result = release_ota(args)
         else:
             root = args.root.resolve()
             ticket = (args.ticket or root / DEFAULT_TICKET).resolve()
             if ticket.is_relative_to(root) and ticket != root / DEFAULT_TICKET:
                 raise ValueError("keep an explicit ticket outside the project or use the excluded default path")
             result = export_ota(root, args.godot, args.output.resolve(), ticket)
-            if args.status:
-                args.status.write_bytes(encode(result) + b"\n")
+        if args.command in {"export", "release"} and args.status:
+            args.status.write_bytes(encode(result) + b"\n")
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"startup OTA: {error}\n")
     print(json.dumps(result))

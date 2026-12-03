@@ -133,30 +133,34 @@ def payload_matches(path, length, expected):
         return hashlib.file_digest(stream, "sha256").hexdigest() == expected
 
 
-def build_installed_reuse(seed, previous_pin, candidate_cache, source, engine, build_sha256):
+def build_installed_reuse(seed, previous_pin, candidate_cache, source, engine, build_sha256, *, require_intact_seed=False):
     """Use the current build's verified product bytes and the installed pin of the old PCK."""
     candidate = collect(candidate_cache)
     indexes = {}
     seen = set()
     for index in sorted(approved_indexes(previous_pin, source)):
         old = installed_index(seed, index)
+        if require_intact_seed and not old:
+            raise ValueError("a pinned installed startup shard is missing")
         authorized = {}
         for name, previous in old.items():
             if name in seen:
                 raise ValueError(f"duplicate startup entry across pinned shards: {name}")
             seen.add(name)
-            if name not in candidate:
+            current, path = candidate.get(name, ({}, None))
+            equivalent = (previous["sha256"], previous["bytes"]) == (current.get("sha256"), current.get("bytes"))
+            if not equivalent and not require_intact_seed:
                 continue
-            current, path = candidate[name]
-            if (previous["sha256"], previous["bytes"]) != (current["sha256"], current["bytes"]):
-                continue
-            if not payload_matches(path, current["bytes"], current["sha256"]):
+            if equivalent and not payload_matches(path, current["bytes"], current["sha256"]):
                 raise ValueError(f"candidate cache does not match its generated metadata: {name}")
             installed = seed / "startup_bakes" / index / (name + ".bin")
             if not payload_matches(installed, previous.get("stored_bytes", previous["bytes"]),
                                    previous.get("stored_sha256", previous["sha256"])):
+                if require_intact_seed:
+                    raise ValueError(f"installed startup payload does not match its pinned index: {name}")
                 continue
-            authorized[name] = {**current, "previous_key": previous["key"]}
+            if equivalent:
+                authorized[name] = {**current, "previous_key": previous["key"]}
         if authorized:
             indexes[index] = authorized
     return {"schema": INSTALLED_REUSE_SCHEMA, "source": source, "engine": engine,

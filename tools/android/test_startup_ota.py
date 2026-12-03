@@ -1,6 +1,9 @@
 """Synthetic AndroidUpdatePack fixtures for release-only startup proof staging."""
+from contextlib import redirect_stdout
 import hashlib
+from io import StringIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -39,6 +42,7 @@ class StartupOtaTest(unittest.TestCase):
             "data/original.json": b"{}",
             ota.PROJECT: b"project settings",
             ota.PIN: b'{"index_sha256":"unchanged"}',
+            ota.SEED: b"{}\n",
             ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **self.info}),
         }
         self.plain = self.root / "baseline.pck"
@@ -56,8 +60,8 @@ class StartupOtaTest(unittest.TestCase):
             "proof_sha256": ota.digest(ota.encode(self.proof)), "proof": self.proof,
         }
 
-    def export(self, modify_selected=False):
-        def exporter(root, godot, target):
+    def exporter(self, modify_selected=False):
+        def exporter(root, godot, target, *, ordinary):
             members = self.runtime.copy()
             path = root / ota.PROOF
             if path.exists():
@@ -65,8 +69,10 @@ class StartupOtaTest(unittest.TestCase):
                 if modify_selected:
                     members["data/original.json"] = b'{"changed":true}'
             write_pack(target, members)
+        return exporter
 
-        with patch.object(ota, "export_godot", side_effect=exporter):
+    def export(self, modify_selected=False):
+        with patch.object(ota, "export_godot", side_effect=self.exporter(modify_selected)):
             return ota.export_ota(self.root, "godot", self.final, self.ticket_path)
 
     def test_includes_exact_approved_json_and_preserves_members(self):
@@ -171,9 +177,7 @@ class StartupOtaTest(unittest.TestCase):
         })})
         self.assertEqual(ota.validate_ticket(self.ticket, ota.read_pack(self.final)), ota.encode(self.proof))
 
-    def test_installed_proof_binds_the_previous_pin_and_exact_candidate(self):
-        self.runtime[ota.SEED] = b"{}\n"
-        write_pack(self.plain, self.runtime)
+    def installed_fixture(self, *, corrupt_first=False):
         source = "d" * 64
         installed = self.root / "selection"
         cache = self.root / "cache"
@@ -196,7 +200,7 @@ class StartupOtaTest(unittest.TestCase):
             (shard / "startup_bakes.json").write_bytes(manifest)
             for name in rows:
                 # Same size, different bytes are ineligible even with a pinned index.
-                body = b"x" * len(name) if name == names[0] else name.encode()
+                body = b"x" * len(name) if corrupt_first and name == names[0] else name.encode()
                 (shard / (name + ".bin")).write_bytes(body)
             archives.append({"archive_sha256": str(index) * 64, "index_sha256": index_sha, "archive_bytes": 100})
         previous_members = {**self.runtime,
@@ -209,6 +213,10 @@ class StartupOtaTest(unittest.TestCase):
                                      "size": previous.stat().st_size, "sha256": ota.sha256(previous)}))
         args = SimpleNamespace(previous_feed=feed, previous_pack=previous, previous_install=installed,
                                candidate_pack=self.plain, source=source, output=self.ticket_path)
+        return args, cache, previous_members
+
+    def test_installed_proof_binds_the_previous_pin_and_exact_candidate(self):
+        args, cache, previous_members = self.installed_fixture(corrupt_first=True)
         with patch.object(ota, "compile_ota_cache", return_value=(cache, self.proof["engine"], 50)) as compile_cache:
             self.assertEqual(ota.make_installed_ticket(args)["entries"], len(REQUIRED) - 1)
             with self.assertRaisesRegex(ValueError, "current original selection"):
@@ -219,11 +227,11 @@ class StartupOtaTest(unittest.TestCase):
         self.assertEqual(final.metadata[ota.SEED], b"{}\n")
         receipt = json.loads(final.metadata[ota.PROOF])
         rows = {name: row for group in receipt["indexes"].values() for name, row in group.items()}
-        self.assertNotIn(names[0], rows)
+        self.assertNotIn(min(REQUIRED), rows)
         self.assertTrue(any(row["key"] == row["previous_key"] for row in rows.values()))
         self.assertTrue(any(row["key"] != row["previous_key"] for row in rows.values()))
         verify_args = SimpleNamespace(ticket=self.ticket_path, plain=self.plain, pack=self.final,
-                                      previous_feed=feed, previous_pack=previous)
+                                      previous_feed=args.previous_feed, previous_pack=args.previous_pack)
         self.assertEqual(ota.verify_ota(verify_args)["status"], "verified")
         wrong = self.root / "wrong-previous.pck"
         write_pack(wrong, {**previous_members, "data/original.json": b"[]"})
@@ -233,6 +241,119 @@ class StartupOtaTest(unittest.TestCase):
                                                   "version_code": 947, "version_name": "523.947"})
         self.assertIn("exact ordinary OTA build", self.export()["reason"])
         self.assertNotIn(ota.PROOF, ota.read_pack(self.final).members)
+
+    def release(self, inputs=None, *, change_export=False):
+        checkout = self.root / "checkout"
+        checkout.mkdir(exist_ok=True)
+        status = self.root / "status.json"
+        cmd = ["release", "--root", str(checkout), "--output", str(self.final), "--status", str(status)]
+        if inputs is not None:
+            sources = self.root / "original-selection"
+            sources.mkdir(exist_ok=True)
+            cmd += ["--previous-feed", str(inputs.previous_feed), "--previous-pack", str(inputs.previous_pack),
+                    "--previous-install", str(inputs.previous_install), "--source523-pack", str(sources),
+                    "--source", inputs.source]
+        with patch.object(ota, "export_godot", side_effect=self.exporter(change_export)) as exporter, redirect_stdout(StringIO()):
+            self.assertEqual(ota.main(cmd), 0)
+        self.assertTrue(all(call.kwargs["ordinary"] for call in exporter.call_args_list))
+        receipt = json.loads(status.read_bytes())
+        self.assertEqual(receipt["pck_sha256"], ota.sha256(self.final))
+        self.assertEqual(receipt["pck_bytes"], self.final.stat().st_size)
+        self.assertEqual(receipt["plain_pck_sha256"], ota.sha256(self.plain))
+        self.assertFalse((checkout / ota.PROOF).exists())
+        self.assertEqual(exporter.call_count, 2 if receipt["status"] == "included" or change_export else 1)
+        return receipt
+
+    def test_public_release_ignores_the_checked_in_ticket(self):
+        checked_in = self.root / "checkout" / ota.DEFAULT_TICKET
+        checked_in.parent.mkdir(parents=True)
+        checked_in.write_bytes(ota.encode(self.ticket))
+        with patch.object(ota, "compile_ota_cache") as compile_cache:
+            receipt = self.release()
+        compile_cache.assert_not_called()
+        self.assertEqual(receipt["reason"], "private_inputs_missing")
+        self.assertEqual(self.final.read_bytes(), self.plain.read_bytes())
+
+    def test_ordinary_export_does_not_inherit_a_private_seed_pin(self):
+        with patch.dict(os.environ, {ota.SEED_PIN_ENV: "private-pin.json"}):
+            with patch.object(ota.subprocess, "run") as run:
+                ota.export_godot(self.root, "godot", self.final, ordinary=True)
+                self.assertNotIn(ota.SEED_PIN_ENV, run.call_args.kwargs["env"])
+                ota.export_godot(self.root, "godot", self.final, ordinary=False)
+                self.assertEqual(run.call_args.kwargs["env"][ota.SEED_PIN_ENV], "private-pin.json")
+
+    def test_invalid_original_selection_keeps_the_plain_ota(self):
+        args, _, _ = self.installed_fixture()
+        original = self.root / "original-selection"
+        original.mkdir()
+        (original / "source523_pack.json").write_text("{}")
+        with patch.object(ota, "run_startup_tool") as run_godot:
+            receipt = self.release(args)
+        run_godot.assert_not_called()
+        self.assertEqual(receipt["stage"], "prepare_private_proof")
+        self.assertEqual(receipt["reason"], "invalid original resource selection descriptor")
+        self.assertEqual(self.final.read_bytes(), self.plain.read_bytes())
+
+    def test_release_makes_a_fresh_proof_from_each_exact_candidate(self):
+        args, cache, _ = self.installed_fixture()
+
+        def compile_candidate(options, candidate, source, work):
+            self.assertEqual(options.candidate_pack.read_bytes(), self.plain.read_bytes())
+            self.assertEqual(ota.pack_build(candidate), self.info)
+            self.assertEqual(source, args.source)
+            self.assertFalse(work.is_relative_to(self.root / "checkout"))
+            return cache, self.proof["engine"], 50
+
+        with patch.object(ota, "compile_ota_cache", side_effect=compile_candidate) as compile_cache:
+            first = self.release(args)
+            self.assertEqual(first["status"], "included")
+            self.assertEqual(first["entries"], len(REQUIRED))
+            self.assertEqual(first["unseeded_headless_first_move_ms"], 50)
+            final = ota.read_pack(self.final)
+            proof = final.metadata[ota.PROOF]
+            self.assertEqual(first["proof_sha256"], ota.digest(proof))
+            self.assertEqual(json.loads(proof)["build_sha256"], ota.digest(self.runtime[ota.BUILD_INFO]))
+            ota.verify_included(ota.read_pack(self.plain), final, proof)
+            self.info.update(version_code=947, version_name="523.947")
+            self.runtime[ota.BUILD_INFO] = ota.encode({"schema": "twilight-build-info-v1", **self.info})
+            write_pack(self.plain, self.runtime)
+            second = self.release(args)
+            self.assertEqual(second["status"], "included")
+            self.assertNotEqual(second["proof_sha256"], first["proof_sha256"])
+            self.assertEqual(compile_cache.call_count, 2)
+
+    def test_missing_or_modified_predecessor_keeps_the_plain_ota(self):
+        args, _, previous_members = self.installed_fixture()
+        with patch.object(ota, "compile_ota_cache") as compile_cache:
+            args.previous_pack.unlink()
+            receipt = self.release(args)
+            self.assertEqual(receipt["missing_inputs"], ["previous_pack"])
+            write_pack(args.previous_pack, {**previous_members, "data/original.json": b"[]"})
+            receipt = self.release(args)
+        compile_cache.assert_not_called()
+        self.assertEqual(receipt["stage"], "prepare_private_proof")
+        self.assertIn("official feed", receipt["reason"])
+        self.assertEqual(self.final.read_bytes(), self.plain.read_bytes())
+
+    def test_modified_or_missing_seed_rejects_the_whole_fresh_proof(self):
+        args, cache, _ = self.installed_fixture(corrupt_first=True)
+        with patch.object(ota, "compile_ota_cache", return_value=(cache, self.proof["engine"], 50)):
+            receipt = self.release(args)
+            self.assertIn("payload does not match", receipt["reason"])
+            self.assertEqual(self.final.read_bytes(), self.plain.read_bytes())
+            for manifest in args.previous_install.glob("startup_bakes/*/startup_bakes.json"):
+                manifest.unlink()
+            receipt = self.release(args)
+            self.assertIn("pinned installed startup shard is missing", receipt["reason"])
+            self.assertEqual(self.final.read_bytes(), self.plain.read_bytes())
+
+    def test_changed_proof_export_falls_back_to_the_verified_plain_bytes(self):
+        args, cache, _ = self.installed_fixture()
+        with patch.object(ota, "compile_ota_cache", return_value=(cache, self.proof["engine"], 50)):
+            receipt = self.release(args, change_export=True)
+        self.assertEqual(receipt["stage"], "verify_final_ota")
+        self.assertEqual(receipt["status"], "rejected")
+        self.assertEqual(self.final.read_bytes(), self.plain.read_bytes())
 
     def test_corrupt_pck_fails_member_scan(self):
         data = bytearray(self.plain.read_bytes())

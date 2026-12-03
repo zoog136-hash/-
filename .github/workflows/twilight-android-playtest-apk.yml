@@ -20,6 +20,8 @@ on:
       - 'addons/source84_export/raw_pack_export.gd'
       - 'scripts/boot/updater.gd'
       - 'tools/android/update_pack.py'
+      - 'tools/android/startup_ota.py'
+      - 'tools/boot/build_startup_bake_reuse.py'
       - 'export_presets.cfg'
   workflow_dispatch:
 
@@ -192,13 +194,9 @@ jobs:
           set -euo pipefail
           engine=/tmp/Godot_v4.7.2-stable_linux.x86_64
           export_log=/tmp/export-update-pack.txt
-          ticket=tools/android/startup_ota_ticket.json
-          export_update=("$engine" --headless --path . --export-pack AndroidUpdatePack build/twilight-update.pck)
-          if [[ -f "$ticket" ]]; then
-            export_update=(python3 tools/android/startup_ota.py export --godot "$engine" --output build/twilight-update.pck --status build/startup-ota-status.json)
-          fi
-          timeout 3600 "${export_update[@]}" > "$export_log" 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
-          if [[ -f "$ticket" ]]; then cat build/startup-ota-status.json; fi
+          # An authorized private build can supply inputs to the same command.
+          timeout 3600 python3 tools/android/startup_ota.py release --godot "$engine" --output build/twilight-update.pck --status build/startup-ota-status.json > "$export_log" 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
+          cat build/startup-ota-status.json
           if grep -F "SOURCE84_RAW_EXPORT files=" "$export_log"; then echo "::error::raw map bytes leaked into the update pack"; exit 1; fi
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest"
           apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/playtest-latest"
@@ -211,6 +209,15 @@ jobs:
             echo "::notice::APK is over the 2 GB release asset limit; it stays a workflow artifact"
           fi
           python3 tools/android/update_pack.py feed --pack build/twilight-update.pck --base-url "$base" --apk-url "$apk_url" --output build/update.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          status = json.loads(Path("build/startup-ota-status.json").read_text())
+          feed = json.loads(Path("build/update.json").read_text())
+          if (status["pck_sha256"], status["pck_bytes"]) != (feed["sha256"], feed["size"]):
+              raise SystemExit("OTA feed does not match the verified export")
+          PY
           ls -lh build/twilight-update.pck build/TWILIGHT.apk 2>/dev/null || true
       - name: Upload update pack
         uses: actions/upload-artifact@v4
@@ -244,6 +251,7 @@ jobs:
             /tmp/export-android-debug.txt
             /tmp/export-update-pack.txt
             build/update.json
+            build/startup-ota-status.json
             /tmp/android-settings.txt
             /tmp/alignment-android.txt
             build/android-validation/
