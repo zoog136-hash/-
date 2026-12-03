@@ -7,7 +7,47 @@ can use them after the update. A fresh profile still builds missing data from
 its installed originals. An absent, unreadable or inapplicable proof uses the
 usual regeneration path.
 
-## Generate the release metadata offline
+## Export an OTA
+
+The Android Playtest workflow runs `startup_ota.py release` with public build
+inputs. Its receipt records `omitted` and `private_inputs_missing`, with the
+size and SHA-256 of the ordinary OTA. It checks those values against the
+generated update feed.
+
+In the authorized private build, run the release command from the same
+imported, version-stamped checkout used to export the OTA. Supply the retained
+previous release feed and PCK whose pin authorized the actual installed seed,
+the verified installation directory from the resource chooser, and the exact
+original selection used to build it. Keep those inputs and temporary storage
+outside the export checkout.
+
+```sh
+python3 tools/android/startup_ota.py release \
+  --godot "$GODOT" --output "$OUT/twilight-update.pck" \
+  --status "$OUT/startup-ota-status.json" \
+  --previous-feed "$PREVIOUS_FEED" --previous-pack "$PREVIOUS_PCK" \
+  --previous-install "$VERIFIED_INSTALL" --source523-pack "$ORIGINAL_PACK" \
+  --source "$VERIFIED_SOURCE_KEY"
+```
+
+The command exports a plain candidate, compiles its cache in an isolated
+profile through the shipped Updater, and compares it with the verified
+installed shards. The original selection for the candidate comes from the
+unpacked original pack with no installed `startup_bakes`. Every pinned shard
+and its stored payload must verify. Only matching product bytes are included
+in the fresh proof. The second export is accepted when every plain member
+matches and the embedded proof bytes match their SHA-256. The receipt records
+both PCK digests and the proof digest. The release command uses only a proof
+generated during that invocation and clears any inherited private APK seed pin
+from both OTA exports.
+
+Incomplete inputs produce `omitted`, and incompatible or damaged inputs or
+exports produce `rejected` with the stage and reason in the receipt. Both
+select the same plain PCK. A previous public OTA with an empty seed pin has
+no installed shards to authorize under this path. Keep the original files,
+prepared archives, temporary profiles and saves in the private builder.
+
+## Generate device-cache metadata for a standalone audit
 
 1. Export the previous and candidate versions with the production Godot and
    AndroidUpdatePack preset. Run each compiled version against the same verified
@@ -51,15 +91,12 @@ be reusable, the separate seed workflow uses the sealed outputs of
 `build_startup_bakes.py` with `build_startup_bake_reuse.py`. The Android OTA
 ticket here covers device caches. It cannot change the keys of an installed seed.
 
-## Validate an unpublished OTA
+## Validate an unpublished OTA with an explicit ticket
 
-The Android release workflow accepts a reviewed SHA-only ticket at
-`tools/android/startup_ota_ticket.json`. With no ticket, the workflow uses the
-plain export. A rejected ticket keeps the verified plain PCK from the same
-export. Run the packaging tool in an isolated checkout with the regular
-Android export preset and its normal `build_info.json` to validate a ticket
-before review. Pass its external path with `--ticket`. Keep originals, saves
-and generated cache files in the approved build environment.
+The separate `export --ticket` command can audit a previously generated
+SHA-only ticket. Run it in an isolated checkout with the regular Android
+export preset and its normal `build_info.json`. Keep originals, saves and
+generated cache files in the approved build environment.
 
 Use the same staged project and build identity for the plain export, for the
 ticket preparation above, and for the no-publish test below. Use a staging URL
