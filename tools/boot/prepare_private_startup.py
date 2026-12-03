@@ -2,6 +2,7 @@
 """Build optional static 523 startup data against the exact Android export."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -89,6 +90,7 @@ def run_game(godot, pack, script, source, work, env, timeout):
     messages = log.read_text()
     if status.returncode or re.search(r"^\s*(?:SCRIPT )?ERROR:", messages, re.M):
         failures = re.findall(r"^(?:FULLSTARTUP|PRIVATE_STARTUP_INSTALL)_FAIL .*", messages, re.M)
+        failures += re.findall(r"\bev=end stage=(\S+) ok=false\b", messages)
         raise ValueError(f"{script.stem} did not pass: {failures[:6]}")
     return messages, elapsed_ms
 
@@ -103,16 +105,33 @@ def installed_selection(source):
     return selection
 
 
-def verify_delivery(godot, runtime, source, work, bundle, launch, required, timeout):
-    installed = work / "installed-source"
-    installed.mkdir()
+def stage_selection(source, installed):
+    def link_or_copy(path, target):
+        try:
+            os.link(path, target)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            shutil.copyfile(path, target)
+
+    installed.mkdir(mode=0o700)
     for entry in source.iterdir():
-        # The production chooser writes the staged root. Its existing large
-        # resource trees are read in place and are never part of the seed.
+        # Preserve path types: the map and image readers refuse symlinks.
+        # The chooser adds only new files below startup_bakes and incoming.
+        # Copy writable selection metadata rather than sharing its inode.
+        if entry.name.startswith("incoming-"):
+            continue
+        if entry.is_symlink():
+            raise ValueError("use extracted resources for the private installation check")
         if entry.is_dir():
-            (installed / entry.name).symlink_to(entry, target_is_directory=True)
+            shutil.copytree(entry, installed / entry.name, symlinks=True, copy_function=link_or_copy)
         elif entry.is_file():
             shutil.copyfile(entry, installed / entry.name)
+
+
+def verify_delivery(godot, runtime, source, work, bundle, launch, required, timeout):
+    installed = work / "installed-source"
+    stage_selection(source, installed)
     before = installed_selection(installed)
     install_receipt = work / "install.json"
     pin = json.loads((bundle / "source523_seed.json").read_bytes())
