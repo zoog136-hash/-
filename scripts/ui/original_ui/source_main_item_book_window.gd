@@ -497,7 +497,8 @@ func _close_effect_filter() -> Dictionary:
 
 func _apply_effect_filter() -> Dictionary:
 	if _draft_effect_ids.is_empty():return {"ok":false}
-	_effect_ids=_draft_effect_ids.duplicate() if _draft_effect_ids.size()!=_filter_data.effects.size() else []
+	_effect_ids.clear()
+	if _draft_effect_ids.size()!=_filter_data.effects.size():_effect_ids.assign(_draft_effect_ids)
 	_close_effect_filter()
 	_selected_slot.clear()
 	_reset_collection_scroll()

@@ -159,7 +159,15 @@ func _filters_and_scroll() -> bool:
 		await process_frame
 	ck(not is_instance_valid(book._filter_panel) and book._effect_ids==[41,44] and book._shown.size()==filtered_rows,
 		"closing an edited draft leaves the applied filter unchanged")
-	if not await tap(_root_button("Nd_SearchBar/Btn_Reset_All"),"reset restored filters"):return false
+	if not await tap(_root_button("Btn_Sort2"),"reopen to select every effect"):return false
+	if not await tap(_filter_button("Nd_All/Btn_Off"),"select every original effect"):return false
+	if not await tap(_filter_button("Btn_Apply"),"apply all effects"):return false
+	if not ck(book._effect_ids.is_empty() and not is_instance_valid(book._filter_panel) and book._shown.size()==original_rows,
+		"applying every effect returns to the full original list"):return false
+	if not await tap(_root_button("ListView_Tab/Btn_Identified"),"the authored 각인 tab after effect changes"):return false
+	if not ck(book.tab=="Btn_Identified" and not book._shown.is_empty() and book._shown.all(func(row: Dictionary) -> bool:
+		return row.get("tab")=="Identified"),"changing tabs uses the original sources after clearing the filter"):return false
+	if not await tap(_root_button("ListView_Tab/Btn_All"),"return to the authored 전체 tab"):return false
 	return true
 
 func _collection_list() -> Dictionary:
