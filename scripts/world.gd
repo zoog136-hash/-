@@ -15402,17 +15402,19 @@ func use_current523_aden_source_portal(id: int) -> bool:
 	current523_aden_play_changed.emit(current523_aden_play_active,"원문 포탈로 이동했습니다." if result else current523_aden_play_problem)
 	return result
 
-func return_current523_source_to_aden(save_changes: Dictionary={}, departure_waive: Array=[]) -> Dictionary:
-	return call("_return_current523_source_to_aden_impl",save_changes,departure_waive,false)
+func return_current523_source_to_aden(save_changes: Dictionary={}, departure_waive: Array=[], item_id: int=0) -> Dictionary:
+	return call("_return_current523_source_to_aden_impl",save_changes,departure_waive,false,item_id)
 
-func return_current523_source_to_aden_loading(save_changes: Dictionary={}, departure_waive: Array=[]) -> Dictionary:
-	return await _return_current523_source_to_aden_impl(save_changes,departure_waive,true)
+func return_current523_source_to_aden_loading(save_changes: Dictionary={}, departure_waive: Array=[], item_id: int=0) -> Dictionary:
+	return await _return_current523_source_to_aden_impl(save_changes,departure_waive,true,item_id)
 
-func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool) -> Dictionary:
+func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int) -> Dictionary:
 	var controller: RefCounted=_aden_play_controller()
+	var arguments: Array = [save_changes,departure_waive]
+	if item_id > 0: arguments.append(item_id)
 	var result: Dictionary
-	if loading: result=await controller.call("return_to_aden_loading",save_changes,departure_waive)
-	else: result=controller.call("return_to_aden",save_changes,departure_waive)
+	if loading: result=await controller.callv("return_to_aden_loading",arguments)
+	else: result=controller.callv("return_to_aden",arguments)
 	current523_aden_play_active=bool(controller.get("active"))
 	current523_aden_play_problem=str(result.get("reason","")) if not result.get("ok",false) else ""
 	current523_aden_play_changed.emit(current523_aden_play_active,str(result.get("reason","아덴 귀환 보류")))

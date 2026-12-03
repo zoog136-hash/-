@@ -11,6 +11,7 @@ const CONTROLLER = preload("res://scripts/maps/current523_aden_play_controller.g
 const TUTORIAL = preload("res://scripts/content523/tutorial523.gd")
 const RELOCATION = preload("res://scripts/maps/old_map_save_relocation523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const RETURN_DESTINATION = preload("res://scripts/maps/current523_return_destination.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -61,6 +62,17 @@ func derived() -> void:
 		if rows.size() == 1 and str(rows[0].Name).begins_with("[기란]") and maxi(absi(int(rows[0].X) - START_VILLAGE.LOCATION.X), absi(int(rows[0].Y) - START_VILLAGE.LOCATION.Y)) <= 20: near += 1
 	evidence["giran_npc_locations_within_20"] = near
 	check(near == 6, "six original Giran NPC Locations within 20 cells (%d)" % near)
+	for route: Array in [
+		[239,4,Vector2i(32634,32829),467,4],
+		[239,4,Vector2i(33918,33349),477,4],
+		[282783,4,Vector2i(33623,33242),474,4],
+		[239,22701,Vector2i(32635,32981),11241,4],
+		[239,51191,Vector2i.ZERO,473,4],
+		[126424,44544,Vector2i(32700,32930),43004,44624],
+	]:
+		var destination: Dictionary = RETURN_DESTINATION.for_scroll(route[0],route[1],route[2]).get("location",{})
+		check(int(destination.get("ID",-1))==route[3] and int(destination.get("LandID",-1))==route[4],
+			"scroll %d from Land %d selects Location %d" % [route[0],route[1],route[3]])
 
 func run() -> void:
 	synthetic()
