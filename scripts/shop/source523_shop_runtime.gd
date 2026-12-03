@@ -257,14 +257,14 @@ const CLAN_GOODS_BOX: String = "clan_merchant_box"
 func _clan_merchant_goods() -> Dictionary:
 	var out: Dictionary = {}
 	if npc_definitions.loaded_sha256.is_empty() or not CashPackages.available(): return out
-	var waived: Dictionary = {}
+	var waived: Dictionary = npc_definitions.merchant_ids_matching_label(clan_conditions_waived)
+	if waived.is_empty(): return out
+	var goods: Array = catalog.merchant_goods_matching(waived) if catalog.get_script() == Catalog else catalog.rows("MerchantGoods")
 	var seen: Dictionary = {}
 	var lookup = null
-	for row: Dictionary in catalog.rows("MerchantGoods"):
+	for row: Dictionary in goods:
 		if int(row.get("DialogActionTypeID", 0)) != 1: continue
-		var merchant: int = int(row.get("MerchantsID", 0))
-		if not waived.has(merchant): waived[merchant] = clan_conditions_waived(npc_label(merchant))
-		if not waived[merchant]: continue
+		if not waived.has(int(row.get("MerchantsID", 0))): continue
 		var id: int = int(row.get("ItemClassID", 0))
 		var key: String = "4:%d" % id
 		if _bindings.has(key) or out.has(key) or RETIRED_ITEMS.item(id): continue
