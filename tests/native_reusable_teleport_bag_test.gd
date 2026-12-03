@@ -52,9 +52,13 @@ func _use(world: TwilightWorld, reference: String) -> void:
 	var hud: Node = world.hud
 	hud._close_workspace()
 	hud.toggle_inventory()
+	# The original bag publishes the visible rows on the next UI frame.
+	await process_frame
+	await process_frame
 	if not check(hud.original_inventory_is_open() and hud.original_inventory_select(reference).get("ok",false),"original bag selects "+reference):
 		return
-	check(hud.lineage_inventory_ui.item_action_label(reference)=="사용","selected scroll shows use")
+	var action: String = hud.lineage_inventory_ui.item_action_label(reference)
+	check(action=="사용","selected scroll shows use: "+reference+" ("+action+")")
 	check(hud.original_inventory_activate_selected(reference).get("emitted",false),"selected scroll emits the original bag action")
 	for frame: int in range(900):
 		if not world.MAP_LOADING.busy(world): return
