@@ -302,6 +302,13 @@ func _input(event: InputEvent) -> void:
 		_native_buttons.route(event,event.position,modal)
 		get_viewport().set_input_as_handled()
 		return
+	if acquisition_is_open():
+		var modal: Array=[]
+		_collect_native_buttons(_acquisition_popup.get("_scene"),modal)
+		if _native_buttons.route(event,event.position,modal).get("handled",false):
+			get_viewport().set_input_as_handled()
+		# The popup's GUI handles list drags and taps outside its panel.
+		return
 	var refine_modal: Node2D=_refine_window.modal_input_scene() if _refine_window!=null else null
 	if refine_modal!=null:
 		var modal: Array=[]

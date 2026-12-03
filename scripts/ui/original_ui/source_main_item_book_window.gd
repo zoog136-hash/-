@@ -36,6 +36,8 @@ const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.
 const QueryEdit=preload("res://scripts/ui/native_touch_line_edit.gd")
 const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const Tooltip=preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
+const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
+const AcquisitionPopup=preload("res://scripts/ui/original_ui/source_main_acquisition_popup.gd")
 const FilterData=preload("res://scripts/ui/original_ui/source_main_item_book_filters.gd")
 const FAVORITES_KEY="item_book_favorites"
 const EFFECTS_KEY="item_book_effect_filter"
@@ -215,23 +217,22 @@ func _toggle_favorite(key: String) -> Dictionary:
 ## The collections the sort state shows (진행 중: started, not complete).
 static func filtered(collections: Array, state_index: int, favorites: Dictionary={}) -> Array:
 	var found: Array=[]
-	var order: Dictionary={}
 	for row: Dictionary in collections:
-		var key: String="%s:%s" % [str(row.get("owner","")),str(row.id)]
 		var done: bool=bool(row.get("complete",false))
 		if state_index==1 and (done or int(row.get("registered",0))==0):continue
 		if state_index==2 and not done:continue
 		if state_index==3 and done:continue
-		if state_index==4 and not favorites.get(key,false):continue
-		if state_index==1:order[key]=found.size()
+		if state_index==4:
+			var id: String=str(row.get("id",""))
+			if id.is_empty() or not favorites.get("%s:%s" % [str(row.get("owner","")),id],false):continue
 		found.append(row)
-	if state_index==1:
-		found.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			var left: int=int(a.required)-int(a.registered)
-			var right: int=int(b.required)-int(b.registered)
-			if left!=right:return left<right
-			return int(order["%s:%s" % [str(a.get("owner","")),str(a.id)]])<int(order["%s:%s" % [str(b.get("owner","")),str(b.id)]]))
-	return found
+	if state_index!=1:return found
+	var order: Array[Vector2i]=[]
+	for index: int in found.size():
+		var row: Dictionary=found[index]
+		order.append(Vector2i(int(row.get("required",0))-int(row.get("registered",0)),index))
+	order.sort_custom(func(a: Vector2i,b: Vector2i) -> bool:return a.y<b.y if a.x==b.x else a.x<b.x)
+	return order.map(func(entry: Vector2i) -> Dictionary:return found[entry.y])
 
 func _cycle_state() -> Dictionary:
 	state=(state+1)%STATES.size()
@@ -677,10 +678,39 @@ func _item_detail_spec() -> Dictionary:
 		INFO+"Btn_Replace":{"visible":can_replace,"activate":Callable(self,"_open_replacement")},
 		INFO+"Btn_Register":{"visible":not detail.registered,"displaystate":can_register,"activate":Callable(self,"_register_item_detail")},
 		INFO+"Btn_Register/Normal":{"visible":can_register},INFO+"Btn_Register/Disabled":{"visible":not can_register}}
-	for leaf: String in ["Enchant_Info","Node_MarketPrice","ND_ItemSlot/Btn_ItemDrop","ND_ItemSlot/Btn_Production","Btn_Trade","Nd_Btn_Trade","CheckBox_Trade"]:
+	for leaf: String in ["Enchant_Info","Node_MarketPrice","Btn_Trade","Nd_Btn_Trade","CheckBox_Trade"]:
 		spec[INFO+leaf]={"exclude":true}
+	var drop_button: String=INFO+"ND_ItemSlot/Btn_ItemDrop"
+	var craft_button: String=INFO+"ND_ItemSlot/Btn_Production"
+	var sources_available: bool=AcquisitionPopup.supported(_pack) and Acquisition.available()
+	if sources_available:
+		var crafts_available: bool=not Acquisition.connected_crafts(id,world().crafting.recipes,true).is_empty()
+		spec[drop_button]={"visible":true,"activate":Callable(self,"_open_item_sources").bind(id,false)}
+		spec[craft_button]={"visible":true,"displaystate":crafts_available,"activate":Callable(self,"_open_item_sources").bind(id,true)}
+		spec[craft_button+"/Normal"]={"visible":crafts_available}
+		spec[craft_button+"/Disabled"]={"visible":not crafts_available}
+	else:
+		spec[drop_button]={"exclude":true}
+		spec[craft_button]={"exclude":true}
 	for leaf: String in UNUSED_SLOT_NODES:spec[INFO+"ND_ItemSlot/Slot/"+leaf]={"exclude":true}
 	return spec
+
+func _open_item_sources(id: int, crafts_only: bool) -> Dictionary:
+	if _detail.is_empty() or int(_detail.option.item_class_id)!=id or _choosing_replacement:
+		return _fail("source_item_book_selection_changed")
+	var name_value: String=_book().source.item_name(id)
+	var opened: Dictionary
+	if crafts_only:
+		var links: Array[Dictionary]=Acquisition.connected_crafts(id,world().crafting.recipes,true)
+		if links.is_empty():
+			_message("현재 열 수 있는 제작식이 없습니다.")
+			return _fail("source_item_book_crafts_unavailable")
+		opened=hud().open_item_acquisition523(id,name_value,"",links)
+	else:
+		opened=hud().open_item_acquisition523(id,name_value)
+	if not opened.get("handled",false):
+		_message("제작식 목록을 열 수 없습니다." if crafts_only else "원본 획득처를 열 수 없습니다.")
+	return opened
 
 func _open_replacement() -> Dictionary:
 	if _detail.is_empty() or _detail.registered or _detail.alternatives.size()<2 or not _focus_item_uid.is_empty():return {"ok":false}

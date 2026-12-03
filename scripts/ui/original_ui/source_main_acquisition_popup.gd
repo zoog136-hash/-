@@ -48,6 +48,11 @@ var _moved: float=0.0
 var last_result: Dictionary={}
 var last_navigation: Dictionary={}
 
+static func supported(pack: RefCounted) -> bool:
+	if pack==null:return false
+	var scenes: Dictionary=pack.manifest.get("scenes",{})
+	return REQUIRED.all(func(member: String) -> bool:return scenes.has(member))
+
 func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_acquisition_popup_member_missing","member":member}
@@ -66,7 +71,8 @@ func open(parent: Node, world: Node, item_class_id: int, item_name: String="", b
 	if RETIRED.item(item_class_id):return _fail("source_acquisition_rows_unavailable")
 	var data: Dictionary
 	if recipe_links.is_empty():
-		data=Acquisition.sources(item_class_id)
+		var hud: Object=_hud.get_ref() if _hud!=null else null
+		data=Acquisition.sources(item_class_id,hud!=null and hud.has_method("open_trial_dungeon"))
 	else:
 		data={"ok":true,"item_class_id":item_class_id,"crafts":recipe_links,"crafts_total":recipe_links.size(),"drops":[],"acquirements":[]}
 	if not data.get("ok",false):return {"ok":false,"handled":false,"code":"source_acquisition_rows_unavailable","problem":str(data.get("problem",""))}
