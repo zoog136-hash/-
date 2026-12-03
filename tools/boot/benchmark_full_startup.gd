@@ -104,7 +104,10 @@ func _run() -> void:
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE")=="1":await _probe_movement(world)
 	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
 		var begin: int=Time.get_ticks_usec()
-		var market: Script = preload("res://scripts/exchange/trade523_market.gd")
+		# Optional producers must resolve from the mounted PCK. Preloading
+		# here also loads their dependencies before the Updater autoload.
+		var market := load("res://scripts/exchange/trade523_market.gd") as Script
+		if not _check(market != null, "mounted_market_producer_available"): _write();return
 		while not world.skill_cards523.build_index_step(12000): await process_frame
 		while not market.build_index_step(world, 12000): await process_frame
 		_check(world.skill_cards523.index_ready() and market.index_ready(),"prepared_skill_and_market_indexes")
@@ -117,7 +120,9 @@ func _run() -> void:
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
 	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
 		var begin: int = Time.get_ticks_usec()
-		var regions: Dictionary = preload("res://scripts/npc/source523_town_npc_inputs.gd").prepare()
+		var town_npcs := load("res://scripts/npc/source523_town_npc_inputs.gd") as Script
+		if not _check(town_npcs != null, "mounted_town_npc_producer_available"): _write();return
+		var regions: Dictionary = town_npcs.prepare()
 		phases.build_town_npc_regions_us = Time.get_ticks_usec() - begin
 		_check(regions.ok, "prepared_town_npc_regions:" + str(regions.get("reason", "")))
 	_write()
