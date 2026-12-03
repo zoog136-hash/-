@@ -47,6 +47,14 @@ const EXP_PROJECT=23080
 const HEADER="UI/HUDScene.csb"
 const HEADER_SHA="969fbd4afc2897f7f6f19dc19abafc5960fb982abb4d24c7aa5c0576e8e16b09"
 const HEADER_PROJECT=1800
+# The UI49 first-paint trace identifies Common2 and Shop as the shared menu
+# pages and SkillTree as the slowest guardian page. They fit the existing
+# decoded-page cache, with no prepared textures or private files in the game.
+const FULL_MENU_WARM_PAGES: Array[String] = [
+	"UI/UI_Resource/Atlas_Common2.png",
+	"UI/UI_Resource/Atlas_Shop.png",
+	"UI/UI_Resource/Atlas_SkillTree.png",
+]
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -153,6 +161,10 @@ var _legacy_chrome: Array[Dictionary]=[]
 
 func map_loading_art_pack() -> RefCounted:
 	return _pack
+
+func warm_full_menu_pages() -> void:
+	if _pack!=null and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256 and _pack.has_method("warm_menu_pages"):
+		_pack.warm_menu_pages(FULL_MENU_WARM_PAGES)
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")
@@ -420,7 +432,7 @@ func _input(event: InputEvent) -> void:
 			if is_instance_valid(name_hint.get("scene")):_collect_native_buttons(name_hint.scene,candidates)
 		var inventory: Dictionary=_inventory_view.presentation()
 		if is_instance_valid(inventory.get("scene")):_collect_native_buttons(inventory.scene,candidates)
-	else:
+	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
 	if routed.get("handled",false) or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
@@ -516,7 +528,20 @@ static func _collect_native_buttons(node: Node, found: Array) -> void:
 func _cancel_native_buttons() -> void:
 	if _native_buttons!=null:_native_buttons.cancel()
 
+## The router uses candidates only to acquire a new finger. An existing
+## capture receives its release/drag directly, even after its node vanished.
+func _native_button_candidates_needed(event: InputEvent) -> bool:
+	return event is InputEventScreenTouch and event.pressed and not event.canceled and not _native_buttons.is_capturing()
+
 func _route_workspace_source_actions(event: InputEvent, point: Vector2) -> bool:
+	var buttons: Array=_workspace_source_buttons() if _native_button_candidates_needed(event) else []
+	var routed: Dictionary=_native_buttons.route(event,point,buttons)
+	if routed.get("handled",false):
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
+func _workspace_source_buttons() -> Array:
 	var buttons: Array=[]
 	if is_instance_valid(_full_menu_shell) and _full_menu_shell.is_visible_in_tree():
 		_collect_native_buttons(_full_menu_shell,buttons)
@@ -533,11 +558,7 @@ func _route_workspace_source_actions(event: InputEvent, point: Vector2) -> bool:
 	if _inventory_lock_view!=null:
 		var shown: Dictionary=_inventory_lock_view.presentation()
 		if is_instance_valid(shown.get("scene")):_collect_native_buttons(shown.scene,buttons)
-	var routed: Dictionary=_native_buttons.route(event,point,buttons)
-	if routed.get("handled",false):
-		get_viewport().set_input_as_handled()
-		return true
-	return false
+	return buttons
 
 func _source_input_captured(hud: Node) -> bool:
 	var pointer: Variant=hud.get("pointer_transfer")
@@ -2399,7 +2420,10 @@ func _notification(what: int) -> void:
 	if not is_inside_tree() or _pack==null:return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
+			if _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
+			var guardian: RefCounted=feature_window("guardians")
+			if guardian!=null:guardian.discard_parked_graph()
 			MENU_TRACE.lifecycle("paused")
 		NOTIFICATION_APPLICATION_RESUMED:MENU_TRACE.lifecycle("resumed")
 		NOTIFICATION_APPLICATION_FOCUS_IN:MENU_TRACE.lifecycle("focus_in")
@@ -2408,6 +2432,7 @@ func _notification(what: int) -> void:
 
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
+	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)

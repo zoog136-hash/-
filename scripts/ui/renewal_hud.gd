@@ -2000,6 +2000,8 @@ func toggle_menu() -> void:
 	if active_section=="menu" and workspace.visible:
 		_close_workspace()
 		return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("warm_full_menu_pages"):
+		original_main_ui_controller.warm_full_menu_pages()
 	_open_window("menu","전체 메뉴","")
 	var controller_id: int=original_main_ui_controller.get_instance_id() if is_instance_valid(original_main_ui_controller) else 0
 	if controller_id!=_menu_shell_controller_id:

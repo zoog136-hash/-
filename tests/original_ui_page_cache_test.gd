@@ -266,6 +266,57 @@ func _init() -> void:
 	print("CACHE_STATS ",p7.cache_stats())
 	t7.clear(); p7=null
 	CACHE.reset()
+	call_deferred("_check_menu_warmup",root1,sha1,root2,sha2,legacy_fp,key_a1)
+
+func _menu_warm_done() -> void:
+	for frame: int in 180:
+		if not PACK._warming_menu_pages: return
+		await process_frame
+	check(false,"menu PNG workers complete within the test budget")
+
+func _check_menu_warmup(root1: String, sha1: String, root2: String, sha2: String, expected: Dictionary, key_a1: String) -> void:
+	var pack := PACK.new()
+	check(pack.open(root1,sha1).ok,"warmup opens its verified pack")
+	pack.warm_menu_pages(["UI/a.png","UI/b.png"])
+	check(PACK._warming_menu_pages and CACHE.stats().page_stores==0,"a menu hint returns before decode and publication")
+	await _menu_warm_done()
+	var warm: Dictionary = CACHE.stats()
+	check(warm.idle_pages==2 and warm.live_leases==0 and warm.frame_registrations==0,
+		"background preparation leaves only the existing idle CPU pages")
+	var result: Dictionary = _all(pack)
+	var equal: bool = true
+	for ref: String in expected:
+		equal = equal and result[ref]!=null and _fingerprint(result[ref])==expected[ref]
+	check(equal and CACHE.stats().page_stores==2,"prepared pages give identical RGBA, rotation, trim and PMA pixels without a second decode")
+	result.clear()
+	pack.release_cache_leases()
+	CACHE.reset()
+	pack.cancel_menu_warmup()
+	pack.warm_menu_pages(["UI/a.png"])
+	check(pack._page("UI/a.png")!=null,"an immediate open can still read the same verified page")
+	await _menu_warm_done()
+	check(CACHE.stats().page_stores==1 and CACHE.page_leases(key_a1)==1,"the worker never replaces an already-used page")
+	pack.release_cache_leases()
+	CACHE.reset()
+	pack.cancel_menu_warmup()
+	pack.warm_menu_pages(["UI/a.png"])
+	check(pack.open(root2,sha2).ok,"a second original pack can be selected during preparation")
+	await _menu_warm_done()
+	check(CACHE.stats().page_stores==0,"retired pack work never enters the current cache")
+	var path: String = root2.path_join("originals/UI/a.png")
+	var original: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	var damaged: PackedByteArray = original.duplicate()
+	damaged[damaged.size()-5] ^= 1
+	var file := FileAccess.open(path,FileAccess.WRITE)
+	file.store_buffer(damaged)
+	file.close()
+	pack.warm_menu_pages(["UI/a.png"])
+	await _menu_warm_done()
+	check(CACHE.stats().page_stores==0,"same-sized bytes that fail the pinned SHA are never published")
+	file = FileAccess.open(path,FileAccess.WRITE)
+	file.store_buffer(original)
+	file.close()
+	CACHE.reset()
 	print("PROBE_RESULT passes=%d failures=%d"%[passes,failures.size()])
 	print("ORIGINAL_UI_PAGE_CACHE_RESULT "+JSON.stringify({"checks":passes,"failures":failures}))
 	for f: String in failures: print("  failed: ",f)

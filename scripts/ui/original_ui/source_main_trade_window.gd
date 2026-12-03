@@ -318,20 +318,21 @@ func _fit_reclaim_label(root: Node2D, out: Dictionary) -> void:
 
 func _fill_tree(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
-	var actions: Array=[]
+	# A category tap restages the tree. Only its currently shown authored
+	# face needs a texture, label and hit target in this stage.
 	for top: Dictionary in market.categories():
 		var on: bool=int(top.id)==open_top
 		var label: String=str(top.name)
-		rows.append({"member":TOP_ROW,"spec":{"Panel/Btn_Normal":{"visible":not on,"activate":Callable(self,"_top_pressed").bind(int(top.id))},
-			"Panel/Btn_Pressed":{"visible":on,"activate":Callable(self,"_top_pressed").bind(int(top.id))},
+		rows.append({"member":TOP_ROW,"spec":{"Panel/Btn_Normal":{"visible":not on,"exclude":on,"activate":Callable(self,"_top_pressed").bind(int(top.id))},
+			"Panel/Btn_Pressed":{"visible":on,"exclude":not on,"activate":Callable(self,"_top_pressed").bind(int(top.id))},
 			"Panel/Btn_Normal/Label":{"role":"source_text","text":label},"Panel/Btn_Pressed/Label":{"role":"source_text","text":label},
 			"Panel/Btn_Pressed/Img_World":{"visible":false},"Panel/Nd_Star":{"visible":false}}})
 		if on:
 			for child: Dictionary in top.children:
 				var picked: bool=int(child.id)==category
 				var name: String=str(child.name)
-				rows.append({"member":SUB_ROW,"spec":{"Panel/Btn_Normal":{"visible":not picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
-					"Panel/Btn_Pressed":{"visible":picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
+				rows.append({"member":SUB_ROW,"spec":{"Panel/Btn_Normal":{"visible":not picked,"exclude":picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
+					"Panel/Btn_Pressed":{"visible":picked,"exclude":not picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
 					"Panel/Btn_Normal/Label":{"role":"source_text","text":name},"Panel/Btn_Pressed/Label":{"role":"source_text","text":name}}})
 	var listed: Dictionary=_fill_list(root,out,SEARCH+"ListView_Button",rows)
 	if not listed.get("ok",false):return listed

@@ -8,6 +8,10 @@ const SETTINGS_FRAMES = preload("res://scripts/ui/original_ui/source_settings_fr
 # Cap the same-byte buffer so unusually large/non-PNG pages retain the
 # existing streaming verification path instead of increasing memory unboundedly.
 const BUFFERED_PNG_MAX_BYTES: int=8*1024*1024
+const MENU_WARM_MAX_EDGE: int = 2048
+const MENU_WARM_MAX_PAGES: int = 3
+const MENU_WARM_PARALLEL_PAGES: int = 2
+static var _warming_menu_pages: bool = false
 ## Decoded CPU pages and reconstructed frames are shared across instances that
 ## opened the same verified pack; see source_pack_page_cache.gd for identity,
 ## leases and the idle byte budget. This instance leases pages during
@@ -53,6 +57,8 @@ var _fonts: Dictionary={}
 var _bitmap_fonts: Dictionary={}
 var _page_leases: Dictionary={}
 var _page_release_scheduled: bool = false
+var _menu_warm_generation: int = 0
+var _menu_warm_requested: bool = false
 # Captured at construction: a RefCounted cannot call its own methods during
 # NOTIFICATION_PREDELETE, so the lease owner id must already be stored.
 var _lease_owner: int=0
@@ -72,6 +78,74 @@ func release_cache_leases() -> void:
 	_settings_frames = null
 	_settings_frames_checked = false
 	_release_decoded_pages()
+
+## Optional first-open preparation for authored menu pages. A tap keeps the
+## normal synchronous miss path even if the background read is still running.
+func warm_menu_pages(members: Array[String]) -> void:
+	if _menu_warm_requested or _warming_menu_pages or _scoped_loading_fx or not PAGE_CACHE.enabled: return
+	if manifest_sha256.length()!=64 or not Engine.get_main_loop() is SceneTree: return
+	var plans: Array[Dictionary] = []
+	for member: String in members:
+		var entry: Dictionary = manifest.get("files",{}).get(member,{})
+		var length: int = int(entry.get("bytes",0))
+		var digest: String = str(entry.get("sha256",""))
+		if member.get_extension().to_lower()!="png" or not _safe_member(member) or digest.length()!=64 or length<33 or length>BUFFERED_PNG_MAX_BYTES: continue
+		var key: String = PAGE_CACHE.page_key(manifest_sha256,root,member,digest)
+		if PAGE_CACHE.page_leases(key)>=0: continue
+		var path: String = root.path_join("originals").path_join(member)
+		plans.append({"key":key,"path":path,"bytes":length,"sha":digest,"modified":FileAccess.get_modified_time(path)})
+		if plans.size()>=MENU_WARM_MAX_PAGES: break
+	_menu_warm_requested = true
+	if not plans.is_empty(): _warm_menu_pages(weakref(self),_menu_warm_generation,plans)
+
+func cancel_menu_warmup() -> void:
+	_menu_warm_generation += 1
+	_menu_warm_requested = false
+
+static func _warm_menu_pages(pack_ref: WeakRef, generation: int, plans: Array[Dictionary]) -> void:
+	_warming_menu_pages = true
+	var tree: SceneTree = Engine.get_main_loop()
+	var next: int = 0
+	var jobs: Array[Dictionary] = []
+	while next<plans.size() or not jobs.is_empty():
+		var pack: RefCounted = pack_ref.get_ref()
+		var current: bool = pack!=null and pack._menu_warm_generation==generation and PAGE_CACHE.enabled
+		if not current: next = plans.size()
+		while next<plans.size() and jobs.size()<MENU_WARM_PARALLEL_PAGES:
+			var work: Dictionary = plans[next].duplicate()
+			var task: int = WorkerThreadPool.add_task(_decode_menu_page.bind(work),false,"Original menu PNG")
+			if task>=0: jobs.append({"id":task,"work":work})
+			next += 1
+		for index: int in range(jobs.size()-1,-1,-1):
+			var job: Dictionary = jobs[index]
+			if not WorkerThreadPool.is_task_completed(job.id): continue
+			WorkerThreadPool.wait_for_task_completion(job.id)
+			jobs.remove_at(index)
+			var work: Dictionary = job.work
+			var image: Image = work.get("image")
+			if not current or image==null or PAGE_CACHE.page_leases(work.key)>=0: continue
+			if image.get_data_size()>PAGE_CACHE.budget_bytes or FileAccess.get_modified_time(work.path)!=work.modified or FileAccess.get_size(work.path)!=work.bytes: continue
+			image.set_meta(PIXELS.OPAQUE_CROPS,{})
+			PAGE_CACHE.store_page(work.key,pack._lease_owner,image)
+			PAGE_CACHE.release(pack._lease_owner,[work.key])
+		pack = null
+		if not jobs.is_empty() or next<plans.size(): await tree.process_frame
+	_warming_menu_pages = false
+
+## Each worker owns its input/result and never touches the pack, scene tree,
+## verified-file memo, shared cache or rendering server.
+static func _decode_menu_page(work: Dictionary) -> void:
+	var file := FileAccess.open(work.path,FileAccess.READ)
+	if file==null or file.get_length()!=work.bytes: return
+	var raw: PackedByteArray = file.get_buffer(work.bytes)
+	file.close()
+	if raw.size()!=work.bytes: return
+	# Bound native PNG allocations before invoking the decoder. IHDR is big-endian.
+	for offset: int in [16,20]:
+		var edge: int = (int(raw[offset])<<24)|(int(raw[offset+1])<<16)|(int(raw[offset+2])<<8)|int(raw[offset+3])
+		if edge<=0 or edge>MENU_WARM_MAX_EDGE: return
+	if _sha256(raw)!=work.sha: return
+	work["image"] = _decode_rgba_png(raw)
 
 func _release_decoded_pages() -> void:
 	var keys: Array=_page_leases.values()
@@ -300,6 +374,7 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 }
 
 func _adopt(value: Dictionary, pack_root: String, expected_sha256: String) -> void:
+	cancel_menu_warmup()
 	var external: Dictionary=value.get("externally_bound_texture_nodes",{}).duplicate(true) if value.get("externally_bound_texture_nodes") is Dictionary else {}
 	for member: String in CODE_EXTERNAL_TEXTURE_NODES:
 		if not value.get("files",{}).has(member):continue
@@ -455,7 +530,9 @@ func _page(member: String) -> Image:
 			_schedule_decoded_page_release()
 			return shared
 	var path: String=root.path_join("originals").path_join(member)
+	var started: int=FRAME_HITCH.now()
 	var original: Image=_read_verified_page(path, str(manifest.files[member].sha256), member)
+	FRAME_HITCH.detail("ui.page_verified_decode",started)
 	if original==null: return null
 	original.set_meta(PIXELS.OPAQUE_CROPS, {})
 	if not cache_key.is_empty():
@@ -486,12 +563,7 @@ func _read_verified_page(path: String, expected_sha: String, member: String) -> 
 					VERIFIED.forget(path)
 					last_error="source_hash_or_size:"+member; return null
 				VERIFIED.remember(path,expected_sha)
-			original=Image.new()
-			if original.load_png_from_buffer(raw)!=OK or original.is_empty(): return null
-			pma=_png_bytes_premultiplies(raw)
-			original.convert(Image.FORMAT_RGBA8)
-			original.set_meta("cocos_png_pma",pma)
-			return original
+			return _decode_rgba_png(raw)
 		file.close()
 	if not FileAccess.file_exists(path):
 		last_error="source_hash_or_size:"+member; return null
@@ -505,6 +577,13 @@ func _read_verified_page(path: String, expected_sha: String, member: String) -> 
 	original.convert(Image.FORMAT_RGBA8)
 	original.set_meta("cocos_png_pma",_png_premultiplies(path))
 	return original
+
+static func _decode_rgba_png(raw: PackedByteArray) -> Image:
+	var decoded := Image.new()
+	if decoded.load_png_from_buffer(raw)!=OK or decoded.is_empty(): return null
+	decoded.convert(Image.FORMAT_RGBA8)
+	decoded.set_meta("cocos_png_pma",_png_bytes_premultiplies(raw))
+	return decoded
 
 static func _png_bytes_premultiplies(raw: PackedByteArray) -> bool:
 	if raw.size()<33 or raw.decode_u64(0)!=0x0a1a0a0d474e5089: return false

@@ -14,7 +14,7 @@ extends RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
-const MAX_STAGE_TREES: int=8
+const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 signal closed
 var _pack: RefCounted
 var _hud: WeakRef
@@ -124,12 +124,7 @@ func _build_stage() -> Dictionary:
 ## --- Original-tree binding ---------------------------------------------------
 
 func _read_stage_tree(member: String) -> Dictionary:
-	if _stage_trees == null: return _pack.scene(member).get("nodeTree",{})
-	var trees: Dictionary=_stage_trees
-	if trees.has(member): return trees[member]
-	var tree: Dictionary=_pack.scene(member).get("nodeTree",{})
-	if trees.size()<MAX_STAGE_TREES: trees[member]=tree
-	return tree
+	return StageReads.node_tree(_pack,member,_stage_trees if _stage_trees!=null else {})
 
 ## {scope, bindings} for `member` mounted under `key`. `out` maps each node
 ## key to {chain, offset, kind, member}. `list_key` makes touch panels of a
@@ -240,9 +235,12 @@ func _card_effect_extent(located: Dictionary, out: Dictionary, panel: String) ->
 	return _node_size(out,panel)
 
 func _scene_of(member: String, spec: Dictionary, out: Dictionary, list_key: String="") -> Dictionary:
+	return _scene_with_clip(member,spec,out,list_key,"")
+
+func _scene_with_clip(member: String, spec: Dictionary, out: Dictionary, list_key: String, clip: String) -> Dictionary:
 	var bound: Dictionary=_bind(member,"",[],spec,out,list_key)
 	var scene:=Scene.new()
-	var result: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings)
+	var result: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,clip)
 	if not result.get("ok",false):
 		scene.free()
 		result["member"]=member
@@ -398,17 +396,18 @@ func _scrolled(_key: String) -> void:
 ## buttons could not be dragged on a phone.
 const ROW_LIST_META="source_window_list_row"
 
-func _forward_row_drags(node: Node, key: String, outer: String="") -> void:
+func _forward_row_drags(node: Node, key: String, outer: String="", forward: Callable=Callable()) -> void:
+	if not forward.is_valid():
+		forward=Callable(self,"_list_input").bind(key) if outer.is_empty() else Callable(self,"_nested_list_input").bind(key,outer)
 	for meta: String in ["source_button","source_checkbox"]:
 		if node.has_meta(meta):
 			var button: Variant=node.get_meta(meta)
 			# A list's default forward (sprite_scene, any ListView row) yields
 			# to the window's own (a nested list's row hands vertical drags out).
 			if is_instance_valid(button) and (not (button as Object).has_meta(Router.DRAG_META) or (button as Object).has_meta(Scene.LIST_DRAG_AUTO_META)):
-				var forward: Callable=Callable(self,"_list_input").bind(key) if outer.is_empty() else Callable(self,"_nested_list_input").bind(key,outer)
 				(button as Object).set_meta(Router.DRAG_META,forward)
 				(button as Object).remove_meta(Scene.LIST_DRAG_AUTO_META)
-	for child: Node in node.get_children():_forward_row_drags(child,key,outer)
+	for child: Node in node.get_children():_forward_row_drags(child,key,outer,forward)
 
 ## The list whose row `node` sits in ("" when it is no list row).
 static func _outer_list_key(node: Node) -> String:
