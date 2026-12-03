@@ -25,20 +25,42 @@ var orim_hero: OptionButton
 const FAMILIES: Array = [["tower",false],["tower",true],["orim",false],["orim",true],["special",false],["rechargers",false],["world",false],["master",false]]
 
 func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=true) -> void:
+	prepare_native(controller, initial_family)
+	_build_fallback_controls()
+	if refresh_on_open: _refresh()
+
+## Selection and action state used by the authored Special, World and Orim
+## windows. The separate fallback controls are built only if they are shown.
+func prepare_native(controller: Node, initial_family: int) -> void:
 	world = controller
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var tools := HBoxContainer.new()
-	add_child(tools)
 	family = OptionButton.new()
 	family.name = "DungeonFamily"
 	family.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for caption: String in ["시련의 탑 · 일반","시련의 탑 · 하드","오림의 흔적 · 일반","오림의 흔적 · 하드","특수던전","시간 충전석"]:
+	for caption: String in ["시련의 탑 · 일반","시련의 탑 · 하드","오림의 흔적 · 일반","오림의 흔적 · 하드","특수던전","시간 충전석","",""]:
 		family.add_item(caption)
-	for kind: String in ["world", "master"]: family.add_item(COMPETITION.title(kind))
 	family.select(clampi(initial_family,0,FAMILIES.size()-1))
+	family.hide()
+	add_child(family)
+	notice = Label.new()
+	notice.name = "DungeonNotice"
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice.hide()
+	add_child(notice)
+	orim_hero = OptionButton.new()
+	orim_hero.name = "OrimHero"
+	orim_hero.hide()
+	add_child(orim_hero)
+
+func _build_fallback_controls() -> void:
+	var tools := HBoxContainer.new()
+	add_child(tools)
+	family.set_item_text(6, COMPETITION.title("world"))
+	family.set_item_text(7, COMPETITION.title("master"))
 	family.item_selected.connect(func(_index: int) -> void: _refresh())
-	tools.add_child(family)
+	family.reparent(tools, false)
+	family.show()
 	var load_button := Button.new()
 	load_button.name = "DungeonLoadPack"
 	load_button.text = "자료 불러오기"
@@ -63,10 +85,8 @@ func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=tr
 	adaptation.add_child(local_time_scale)
 	local_toggle.toggled.connect(func(_value: bool) -> void: _save_local_settings())
 	local_time_scale.value_changed.connect(func(_value: float) -> void: _save_local_settings())
-	notice = Label.new()
-	notice.name = "DungeonNotice"
-	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(notice)
+	move_child(notice, -1)
+	notice.show()
 	listing = preload("res://scripts/ui/native_touch_list.gd").new()
 	listing.name = "DungeonEntries"
 	listing.custom_minimum_size.y = 100
@@ -107,7 +127,6 @@ func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=tr
 		execution_buttons[action] = button
 		actions.add_child(button)
 	_build_play_panel()
-	if refresh_on_open: _refresh()
 
 ## The authored window draws its own rows and details. Keep only the action
 ## selection here while it owns the screen.
@@ -143,7 +162,7 @@ func _build_play_panel() -> void:
 	for pair: Array in [["settings","자체 실행 설정"],["begin","현재 지역에서 시작"],["claim","보상 받기"],["stop","종료 / 정산 폐기"],["recharge","충전석 사용"],["buy_charge","자체 충전석 구입"],["retry","저장 재시도"],["cancel","미실행 저장 취소"]]:
 		var action:=str(pair[0]);var button:=Button.new();button.text=str(pair[1]);button.name="DungeonPlay_"+action;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_play_action.bind(action));row.add_child(button);play_buttons[action]=button
-	orim_hero=OptionButton.new();orim_hero.name="OrimHero";play_panel.add_child(orim_hero)
+	orim_hero.reparent(play_panel, false)
 	var buffs:=HBoxContainer.new();buffs.name="OrimPreparation";play_panel.add_child(buffs)
 	for pair: Array in [[71672,"가속 20만"],[71682,"용기 30만"],[71692,"진주 50만"],[72362,"증표 강화 20다이아"],[0,"스킬 다시 고르기"]]:
 		var button:=Button.new();button.text=str(pair[1]);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -154,6 +173,7 @@ func _build_play_panel() -> void:
 		buffs.add_child(button)
 
 func _update_play() -> void:
+	if play_panel == null: return
 	play_panel.visible=_kind() in ["orim","special","rechargers"]
 	if not play_panel.visible:return
 	var service: RefCounted=world.dungeon_play
@@ -275,6 +295,7 @@ func _kind() -> String:
 	return str(FAMILIES[family.selected][0])
 
 func _refresh() -> void:
+	if listing == null: _build_fallback_controls()
 	selected = -1
 	local_toggle.get_parent().visible=_kind()=="tower"
 	listing.clear()
@@ -346,6 +367,7 @@ func _deletion_lines(item: Dictionary) -> Array[String]:
 func _select(index: int) -> void:
 	if index < 0 or index >= rows.size(): return
 	selected = index
+	if listing == null: return
 	var entry: Dictionary = rows[index]
 	var lines: Array[String] = []
 	if COMPETITION.FAMILY.has(_kind()):

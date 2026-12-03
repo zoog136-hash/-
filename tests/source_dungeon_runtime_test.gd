@@ -3,11 +3,23 @@ const RULES = preload("res://scripts/dungeons/source_dungeon_runtime.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
+class ReloadProbe extends "res://scripts/dungeons/source_dungeon_runtime.gd":
+	var configured: Variant = null
+	var reloads: int = 0
+
+	func _configured_manifest() -> Variant:
+		return configured
+
+	func load_configured() -> Dictionary:
+		reloads += 1
+		return {"ok": false}
+
 func check(condition: bool, label: String) -> void:
 	checks += 1
 	if not condition: failures.append(label)
 
 func _initialize() -> void:
+	_check_projected_special()
 	var runtime = RULES.new()
 	check(not runtime.load_pack("user://missing/manifest.json").ok,"missing optional data")
 	check(runtime.entries("tower").is_empty(),"no fabricated tower data")
@@ -69,6 +81,39 @@ func _initialize() -> void:
 	var restored = RULES.new()
 	check(restored.load_pack().ok,"installed pack restored after restart")
 	_finish()
+
+func _check_projected_special() -> void:
+	var runtime := ReloadProbe.new()
+	var candidate := {
+		"tower": [{"stage": {"ID": 4}}],
+		"orim": [],
+		"special": [{"row": {"ID": 41}}],
+		"time_groups": [{"row": {"ID": 9}}],
+		"land_times": [],
+		"rechargers": [],
+	}
+	runtime._activate(candidate)
+	runtime._special_projection_generation = RULES.ORIGINAL_PROJECTION.SOURCE.cache_generation()
+	runtime.release()
+	var visible: Array = runtime.entries("special")
+	check(runtime._data.is_empty() and runtime._tower_by_id.is_empty() and visible == candidate.special,
+		"Special reuses only its verified rows after the rest of the model is released")
+	visible[0].row.ID = 42
+	check(runtime.special_by_id.has(41) and runtime.time_by_id.has(9) and runtime.reloads == 0,
+		"Special copies, entry and timers require no full reload")
+	runtime.configured = "user://new_dungeon/manifest.json"
+	check(runtime.entries("special").is_empty() and runtime.special_by_id.is_empty() and runtime.reloads == 1,
+		"a newly configured pack goes through normal validation and cannot use stale rows")
+	runtime.configured = null
+	runtime._activate(candidate)
+	runtime._special_projection_generation = RULES.ORIGINAL_PROJECTION.SOURCE.cache_generation()
+	runtime.release()
+	runtime._special_projection_generation += 1
+	check(runtime.time_by_id.is_empty() and runtime.reloads == 2, "a changed original selection makes the idle slice invalid")
+	runtime._activate(candidate)
+	runtime.release()
+	check(runtime.entries("special").is_empty() and runtime.reloads == 3,
+		"an explicitly loaded pack retains the previous reload behavior")
 
 func _finish() -> void:
 	for failure: String in failures: push_error(failure)
