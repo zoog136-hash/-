@@ -1137,11 +1137,11 @@ func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
-func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}) -> bool:
+func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}, prioritize_atlases: bool=false) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
-	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true)
+	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1270,7 +1270,7 @@ func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
 
-func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool) -> bool:
+func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool, prioritize_atlases: bool=false) -> bool:
 	problem=""
 	if not valid_landing_bounds(bounds):
 		problem="도착 범위 오류: "+str(bounds); return false
@@ -1287,7 +1287,7 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
 			if landing.get("ok",false):
 				if loading:
-					var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog)
+					var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,prioritize_atlases)
 					if is_instance_valid(candidate): completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate)
 					else: proposed.close()
 				else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes)
@@ -1440,7 +1440,7 @@ var arrival_timeout_msec: int = 60000
 
 ## No save/fee/map ownership change until visible ground has actually rendered.
 ## Only the loading UI opts into yielding; synchronous fixtures/API stay intact.
-func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dictionary, destination: Vector2i, catalog: RefCounted) -> Node:
+func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dictionary, destination: Vector2i, catalog: RefCounted, prioritize_atlases: bool=false) -> Node:
 	var loader = preload("res://scripts/boot/dungeon_loading.gd")
 	# Check the chosen cell before allocating destination render targets. The
 	# commit still evaluates the rules and time at the end of preparation.
@@ -1471,6 +1471,7 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	camera.limit_right=ceili(proposed.bounds.end.x); camera.limit_bottom=ceili(proposed.bounds.end.y)
 	camera.reset_smoothing(); camera.force_update_scroll()
 	var candidate = RENDERER.new()
+	candidate.prioritize_arrival_atlases = prioritize_atlases
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
 	candidate.hide()
 	world.add_child(candidate)

@@ -45,6 +45,7 @@ class MinimapOverlay extends Control:
 
 func configure(controller: Node, value: PlayableField) -> void:
 	world = controller
+	var previous_field: PlayableField = field
 	field = value
 	bounds = field.bounds if field != null else Rect2(Vector2.ZERO,world.world_size)
 	overview_world_rect = Rect2()
@@ -54,6 +55,8 @@ func configure(controller: Node, value: PlayableField) -> void:
 		source_overview = original_picture.texture
 		overview_world_rect = original_picture.world_rect
 	else:
+		if field != null and field.has_method("adopt_fallback_overview"):
+			field.call("adopt_fallback_overview", previous_field)
 		source_overview = (field as OriginalPlayableField).overview_texture() if field is OriginalPlayableField else null
 	if field is NativePngField: source_overview = field.overview_texture()
 	_prepare_static_geometry()

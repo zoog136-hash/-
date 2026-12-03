@@ -132,6 +132,7 @@ var _raw_chunks: Dictionary = {}
 var _raw_recent: Array[String] = []
 var _frame_commands: Dictionary = {}
 var _built_view := Rect2() # World rect the current frame commands cover.
+var prioritize_arrival_atlases: bool = false
 var _arrival_view := Rect2()
 var _arrival_keep: Array[Vector2i] = []
 var _arrival_problem: String = ""
@@ -1184,7 +1185,7 @@ func _drop_block_jobs(retire: bool = false) -> void:
 
 func _prefetch_atlas(tile_id: int, cell: Vector2i) -> bool:
 	if _background_atlases and _tile_pack.has_method("prefetch_for_block"):
-		return _tile_pack.prefetch_for_block(tile_id, self, cell)
+		return _tile_pack.prefetch_for_block(tile_id, self, cell, prioritize_arrival_atlases and _arrival_view.has_area())
 	return _tile_pack.call("prefetch", tile_id)
 
 
@@ -1680,6 +1681,7 @@ func arrival_readiness() -> Dictionary:
 ## Called once the prepared field owns the player and its collision body.
 func publish_prepared_arrival() -> void:
 	_arrival_view = Rect2()
+	prioritize_arrival_atlases = false
 	_refresh_clock = 0.0
 	_refresh_markers_if_moved(true)
 

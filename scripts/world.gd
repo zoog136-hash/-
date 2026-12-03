@@ -15125,7 +15125,7 @@ func _item523_teleport_land_impl(land_id: int, bounds: Array, save_changes: Dict
 	if save_changes.is_empty(): return {"ok":false,"reason":"이동 저장 변경 없음"}
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
-	if loading: moved = await controller.call("enter_source_land_loading",land_id,bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),save_changes)
+	if loading: moved = await controller.call("enter_source_land_loading",land_id,bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),save_changes,true)
 	else: moved = controller.call("enter_source_land",land_id,bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),save_changes)
 	var transition: Dictionary = controller.call("last_source_transition")
 	current523_aden_play_active = bool(controller.get("active"))
