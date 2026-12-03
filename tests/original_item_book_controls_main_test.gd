@@ -22,6 +22,7 @@ func exact(_archive: String) -> void:
 	if not await tap(tile,"actual collection menu"):return
 	book=controller.feature_window("item_book")
 	if not ck(book!=null and book.is_open(),"the original ItemBook_All opens"):return
+	if not await _filters_and_scroll():return
 	var label: String="일반 벨트 모음"
 	if not await _search(label):return
 	if not ck(book._shown.any(func(r: Dictionary)->bool:return r.id==COLLECTION),"the authenticated collection id appears in name results"):return
@@ -72,6 +73,111 @@ func exact(_archive: String) -> void:
 		"reload keeps the registered slot without completing the remaining requirements")
 	await _replacement()
 	h._close_workspace()
+
+func _filters_and_scroll() -> bool:
+	var original_rows: int=book._shown.size()
+	var original_list: Dictionary=_collection_list()
+	if not ck(original_rows>100 and original_list.mounted.size()<12,"the long original collection list mounts only visible rows and neighbors"):return false
+	var first: Node2D=original_list.mounted[0]
+	var star: Control=area(first.find_child("BookMark_Off",true,false))
+	if not ck(is_instance_valid(star) and star.is_visible_in_tree(),"an original row button owns the first scroll gesture"):return false
+	var point: Vector2=star.get_global_transform_with_canvas()*(star.size*0.5)
+	var press:=InputEventScreenTouch.new()
+	press.index=7
+	press.position=point
+	press.pressed=true
+	root.push_input(press,true)
+	await process_frame
+	var scale_y: float=absf(original_list.content.get_global_transform_with_canvas().get_scale().y)
+	for step: int in range(4):
+		var move:=InputEventScreenDrag.new()
+		move.index=7
+		move.relative=Vector2(0,-90*scale_y)
+		point+=move.relative
+		move.position=point
+		root.push_input(move,true)
+		await process_frame
+	var release:=InputEventScreenTouch.new()
+	release.index=7
+	release.position=point
+	root.push_input(release,true)
+	await frames()
+	var scrolled: Dictionary=_collection_list()
+	ck(scrolled.value<-345 and scrolled.span.x>0 and scrolled.mounted.size()<14
+		and not scrolled.mounted.has(0) and book._favorites().is_empty(),
+		"native drag keeps scrolling after its first row leaves the clip without activating its star (offset %.1f, rows %s)" %
+		[scrolled.value,str(scrolled.mounted.keys())])
+	if not await tap(_row_action("_select_category",[1]),"authored sidebar 일반"):return false
+	var by_grade: int=book._shown.size()
+	if not ck(by_grade>0 and by_grade<original_rows and book._shown.all(func(row: Dictionary) -> bool:
+		return int(w.item_book523.source.collection(str(row.id)).get("grade_id",0))==1),
+		"sidebar applies the authenticated subcategory table to the full list and returns to its start"):return false
+	if not await tap(_row_action("_select_category",[0]),"authored sidebar 전체"):return false
+	ck(book._shown.size()==original_rows and _collection_list().value==0.0,"전체 restores the full list at the top")
+	var unfiltered_inventory: Dictionary=w.inventory.duplicate()
+	var unfiltered_progress: Dictionary=w.item_book523.export_state()
+	if not await tap(_root_button("Btn_Sort2"),"authored 모든 효과"):return false
+	if not ck(is_instance_valid(book._filter_panel) and book._draft_effect_ids.size()==94 and book._effect_ids.is_empty(),
+			"the authored popup opens with the original 94 ItemBook effect filters and all selected"):return false
+	if not await tap(_filter_button("Nd_All/Btn_On"),"authored effect select all toggle"):return false
+	if not ck(book._draft_effect_ids.is_empty() and book._shown.size()==original_rows,"unchecking all changes only the popup"):return false
+	for effect: int in [41,44]:
+		if not await tap(_row_action("_toggle_effect",[effect]),"authored effect checkbox"):return false
+	w.deferred_save_enabled=true
+	var prior_hash: String=hash_file()
+	if not await tap(_filter_button("Btn_Save"),"authored save effect selections"):return false
+	w._tick_automatic_save(w.DEFERRED_SAVE_SECONDS+0.1)
+	await frames()
+	w.deferred_save_enabled=false
+	if not ck(hash_file()!=prior_hash and w.ui_preferences.get(WINDOW.EFFECTS_KEY,[])==[41,44],"the actual filter save button schedules a durable preference write"):return false
+	if not await tap(_filter_button("Btn_Apply"),"authored apply effect filters"):return false
+	var filtered_rows: int=book._shown.size()
+	if not ck(book._effect_ids==[41,44] and filtered_rows>0 and filtered_rows<original_rows and _effects_match_rows(),
+			"multiple effects match the unchanged original bonus table by either effect"):return false
+	ck(w.inventory==unfiltered_inventory and w.item_book523.export_state()==unfiltered_progress,
+		"filtering never changes collection progress or inventory")
+	if not await tap(_root_button("Nd_SearchBar/Btn_Reset_All"),"authored reset filters"):return false
+	ck(book._shown.size()==original_rows and book._effect_ids.is_empty(),"reset restores every collection")
+	w._load_game(true)
+	if not book.is_open():h.open_item_book()
+	if not await tap(_root_button("Btn_Sort2"),"reopen effect filter after reload"):return false
+	if not await tap(_filter_button("Btn_Back"),"authored import saved effects"):return false
+	if not ck(book._draft_effect_ids==[41,44] and book._effect_ids.is_empty(),"saved filters can be restored after reload without applying"):return false
+	if not await tap(_filter_button("Btn_Apply"),"apply restored filters"):return false
+	ck(book._shown.size()==filtered_rows and _effects_match_rows(),"restored effect selections filter the same rows")
+	if not await tap(_root_button("Btn_Sort2"),"reopen the applied effect filter"):return false
+	if not await tap(_row_action("_toggle_effect",[41]),"edit a draft effect before closing"):return false
+	var dismiss: Control=_filter_button("Btn_Close")
+	if not ck(is_instance_valid(dismiss) and dismiss.is_visible_in_tree(),"authored outside close area"):return false
+	var outside: Vector2=dismiss.get_global_transform_with_canvas()*(dismiss.size*Vector2(0.81,0.52))
+	for pressed: bool in [true,false]:
+		var touch:=InputEventScreenTouch.new()
+		touch.index=7
+		touch.position=outside
+		touch.pressed=pressed
+		root.push_input(touch,true)
+		await process_frame
+	ck(not is_instance_valid(book._filter_panel) and book._effect_ids==[41,44] and book._shown.size()==filtered_rows,
+		"closing an edited draft leaves the applied filter unchanged")
+	if not await tap(_root_button("Nd_SearchBar/Btn_Reset_All"),"reset restored filters"):return false
+	return true
+
+func _collection_list() -> Dictionary:
+	for key: String in book._scrolls:
+		if key.ends_with("/"+WINDOW.COLLECTION_LIST):return book._scrolls[key]
+	return {}
+
+func _filter_button(path: String) -> Control:
+	var shown: Dictionary=book._locate(book._filter_panel,book._filter_nodes,path)
+	return area(shown.player.source_nodes.get(shown.offset)) if shown.get("ok",false) else null
+
+func _effects_match_rows() -> bool:
+	for row: Dictionary in book._shown:
+		if row.owner=="growth96":continue
+		var links: Array=w.item_book523.source.collection(str(row.id)).get("effect_links",[])
+		if not links.any(func(link: Dictionary) -> bool:
+			return int(SOURCE.row("Bonus",int(link.bonus_id)).get("BonusTypeID",0)) in [41,44]):return false
+	return true
 
 func _replacement() -> void:
 	const CID: String="612"

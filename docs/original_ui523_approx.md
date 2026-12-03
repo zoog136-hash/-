@@ -24,11 +24,16 @@
 
 | 창 | 버튼 | TWILIGHT 근사(근거 약함) |
 |---|---|---|
-| 아이템 컬렉션 (ItemBook_Tab_Collection Btn_Sort) | 전체 | 전체 / 진행 중 / 미완성 / 완성. 같은 원본 버튼에 카드 컬렉션 창이 이미 쓰는 선택지 |
 | 몬스터 도감 (MonsterBook_CollectionView Btn_Sort) | 모두 보기 | 모두 보기 / 진행 중 / 완료. 완료는 모든 단계 보상을 받은 도감 |
 | 제작 목록 (Production_Tab_List Btn_Sort) | 아이콘 토글 | 제작 가능 우선. 기존 quote가 허용하는 제작이 먼저 오고, 각 묶음은 원래 순서를 유지 |
 | 변신·인형·성물 목록 (Change_DetailView Btn_Sort2) | 전체 | 전체(원래 순서) / 등급순(높은 등급 먼저) / 이름순 |
 | 스킬 카드 강화 재료 (SkillCard_Popup_Enchant Btn_Sort) | 전체 | 전체(기능 순서) / 수량순(많은 것 먼저) / 이름순 |
+
+## 아이템 컬렉션 (ItemBook_All)
+
+- 분류는 ItemBookCollectionSubCategory와 UIItemBookDisplayTabCategory의 연결·표시 우선순위를 따른다. ‘진행 중’은 남은 슬롯이 적은 컬렉션을 먼저 보여 준다. 상단 상태 버튼은 한 번 누를 때마다 상태를 바꾼다.
+- ‘모든 효과’는 ItemBook_Tab_Filter를 열고, CollectionBonusFilter에서 UseItemBook인 항목을 우선순위대로 표시한다. 효과를 선택하고 적용하거나, 선택을 저장해 다시 불러올 수 있다. 선택 저장은 TWILIGHT의 기존 캐릭터별 UI 설정을 사용한다. [리니지M 컬렉션 조회 기능 개선 안내](https://lounge.plaync.com/feed/51721)
+- 획득처와 제작 이동, 거래소 시세와 일괄 구매, 상세 강화 비교, 별도 효과 상세 패널은 연결되지 않았다.
 
 ## 보류한 것
 
