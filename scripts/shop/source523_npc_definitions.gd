@@ -129,6 +129,22 @@ func rule_for(merchant_id: int) -> Dictionary:
 		if int(row.merchant_id)==merchant_id:return row
 	return default_rule(merchant_id)
 
+## Resolve a rule label once per merchant, preserving explicit overrides.
+func merchant_ids_matching_label(matches: Callable) -> Dictionary:
+	var selected: Dictionary = {}
+	if not validate_rules(rules).is_empty() or not rules.enabled: return selected
+	var overrides: Dictionary = {}
+	for row: Dictionary in rules.merchants:
+		var id: int = int(row.merchant_id)
+		overrides[id] = true
+		if matches.call(str(row.label)): selected[id] = true
+	if rules.get("default_placed_merchants") == true:
+		for key: String in records:
+			var id: int = int(key)
+			if not overrides.has(id) and matches.call(str(default_rule(id).get("label", ""))):
+				selected[id] = true
+	return selected
+
 ## Every merchant of a town NPC the game places (source523_town_npcs: its
 ## original EarthObject with a SellList action, a spawn of no test/unused tag
 ## and a local server set) sells there with the same offline reading as the

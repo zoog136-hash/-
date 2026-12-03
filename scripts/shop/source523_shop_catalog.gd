@@ -328,6 +328,15 @@ func market_purchases_matching(ids: Dictionary) -> Array:
 		if ids.has(int(row.ID)): result.append(row)
 	return result
 
+func merchant_goods_matching(ids: Dictionary) -> Array:
+	if ids.is_empty(): return []
+	if _shared.get("MerchantGoods") == true:
+		return Definitions.rows_matching("MerchantGoods", "MerchantsID", ids)
+	var result: Array[Dictionary] = []
+	for row: Dictionary in rows("MerchantGoods"):
+		if ids.has(int(row.get("MerchantsID", 0))): result.append(row)
+	return result
+
 func record(table: String, id: int) -> Dictionary:
 	if _shared.has(table):
 		if _shared[table] is PackedInt32Array and not _selected_has(table, id): return {}

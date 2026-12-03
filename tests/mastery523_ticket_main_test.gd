@@ -57,6 +57,13 @@ func run() -> void:
 	var record: Dictionary = runtime.reset_ticket.record()
 	if record.is_empty(): quit(1); return
 	check(world._find_catalog_item_record(record.name,record.sourceId) == record,"existing Main catalog lookup resolves exact native ID")
+	var catalog: Array = world.catalog_db["아이템"]
+	for conflict: Dictionary in [{ "name": record.name }, {"sourceId": record.sourceId}]:
+		catalog.push_front(conflict)
+		check(runtime.install_reset_ticket().get("reason") == "ticket_catalog_conflict",
+			"first same-name or same-ID conflict is retained before a later exact match")
+		check(is_same(catalog[0], conflict), "conflicting record remains untouched")
+		catalog.pop_front()
 	var bad_operation: Dictionary = runtime.core.operations.reset_ticket.duplicate(true)
 	bad_operation.definition.item.MaxStackAmount = 1
 	var rejected = preload("res://scripts/mastery/mastery_reset_ticket.gd").new()
