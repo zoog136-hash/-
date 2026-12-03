@@ -4,6 +4,7 @@ const ACQ=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const CRAFT_ITEM: int=5461
 const CRAFT_RECIPE: String="patch523:1002"
 const TRIAL_COIN: int=3242
+const TRIAL_MAP: int=8371
 const SOURCE_BUTTON: String="ItemInfo/ND_ItemSlot/Btn_ItemDrop"
 const CRAFT_BUTTON: String="ItemInfo/ND_ItemSlot/Btn_Production"
 
@@ -112,29 +113,49 @@ func _same_name_ids() -> bool:
 	return true
 
 func _trial_source() -> void:
-	if not ck(grant(TRIAL_COIN,1,"ordinary trial source lookup"),"the shared bag route receives one genuine transform coin"):return
-	var uid: String=_held_uid(TRIAL_COIN)
-	if not ck(not uid.is_empty(),"physical source coin is available for the bag touch"):return
+	var before: Array=_ownership()
+	if not ck(h.open_item_acquisition523(TRIAL_COIN).get("handled",false),"shared source popup can show the exact transform currency"):return
+	var coin: Dictionary=controller._acquisition_popup.data()
+	var original: Dictionary=ACQ.sources(TRIAL_COIN)
+	var trial_open: bool=h.has_method("open_trial_dungeon")
+	if trial_open:
+		ck(coin==original and coin.acquirements.any(func(row: Dictionary) -> bool:return row.get("row_id")==71),
+			"the independent main still shows the authored trial acquisition text")
+	else:
+		ck(coin.retired_acquirements.any(func(row: Dictionary) -> bool:return row.get("row_id")==71)
+			and coin.retired_drops.size()>0 and coin.acquirements.all(func(row: Dictionary) -> bool:return row.get("row_id")!=71)
+			and coin.drops.all(func(row: Dictionary) -> bool:return row.location!="시련 던전")
+			and coin.drop_rows_total>0 and original.drop_rows_total>coin.drop_rows_total,
+			"the retired path keeps the raw coin evidence while the popup still lists other sources")
+		ck(ACQ.sources(75234,false)==ACQ.sources(75234,true),"Orim evidence remains usable")
+	controller.close_acquisition()
+	if not ck(_ownership()==before,"browsing currency sources preserves gameplay state"):return
+	if not ck(grant(TRIAL_MAP,1,"ordinary trial source lookup"),"the bag receives one genuine source map with trial drop evidence"):return
+	var uid: String=_held_uid(TRIAL_MAP)
+	if not ck(not uid.is_empty(),"the exact map has a physical source identity"):return
 	var reference: String="%s@@@%s" % [str(w.item_instances[uid].name),uid]
 	h.toggle_inventory()
 	await frames()
 	view=controller._inventory_view
-	if not await select_reference(reference) or not await tap(view._detail_area,"original coin details"):return
-	var before: Array=_ownership()
-	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/ItemDrop_On/Button"),"open the coin's original acquisition popup"):return
-	if not ck(controller.acquisition_is_open(),"the actual bag-to-source gesture opens the shared popup"):return
+	if not view._hits.has(reference):
+		if view._native_capacity!=8 and not await tap(native_button(Chrome.EXTENSION_BUTTON),"open the expanded original bag"):return
+		if not await tap(native_button(Chrome.SEARCH_BUTTON),"authored bag search for the currency"):return
+		var search: RefCounted=view._search
+		var label: String=bag._display_item_name(bag._find_item_record(reference),reference)
+		if not await type_query(search.input_control(),label):return
+		if not await tap(area(search._renderer.source_nodes.get(5072)),"apply the bound coin search"):return
+		if not await tap(area(search._renderer.source_nodes.get(2808)),"close the coin search"):return
+	if not await select_reference(reference) or not await tap(view._detail_area,"original treasure map details"):return
+	before=_ownership()
+	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/ItemDrop_On/Button"),"open the treasure map's original acquisition popup"):return
+	if not ck(controller.acquisition_is_open() and controller._acquisition_popup.data().get("item_class_id")==TRIAL_MAP,
+			"the actual bag-to-source gesture resolves the exact treasure map ID"):return
 	var data: Dictionary=controller._acquisition_popup.data()
-	var original: Dictionary=ACQ.sources(TRIAL_COIN)
-	if h.has_method("open_trial_dungeon"):
-		ck(data==original and data.acquirements.any(func(row: Dictionary) -> bool:return row.get("row_id")==71),
-			"the independent main still recognizes the original trial path")
+	if trial_open:
+		ck(data==ACQ.sources(TRIAL_MAP),"the independent main still recognizes the original trial spots")
 	else:
-		ck(data.retired_acquirements.any(func(row: Dictionary) -> bool:return row.get("row_id")==71)
-			and data.retired_drops.size()>0 and data.acquirements.all(func(row: Dictionary) -> bool:return row.get("row_id")!=71)
-			and data.drops.all(func(row: Dictionary) -> bool:return row.location!="시련 던전")
-			and data.drop_rows_total>0 and original.drop_rows_total>data.drop_rows_total,
-			"the retired branch keeps original evidence but shows only live drop and acquisition rows")
-		ck(ACQ.sources(75234,false)==ACQ.sources(75234,true),"Orim evidence remains usable")
+		ck(data.retired_drops.size()>0 and data.drops.all(func(row: Dictionary) -> bool:return row.location!="시련 던전"),
+			"the displayed map sources exclude retired trial spots and keep their original evidence")
 	ck(_ownership()==before and bag.selected_item==reference,"source browsing leaves the bag, currency and save unchanged")
 
 func _select(query: String,collection: String,card: String,id: int) -> bool:
