@@ -11745,9 +11745,6 @@ func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
-	if field_map is OriginalPlayableField and field_map.uses_original_gameplay_rules() and not bool((field_map as OriginalPlayableField).definition.rules.get("teleportable",0)) and not item_possession523.ignores_no_teleport():
-		hud.show_message("원본 규칙상 순간이동 제한 지역입니다")
-		return false
 	for _attempt: int in range(100):
 		var candidate: Vector2 = player.global_position + Vector2(rng.randf_range(-700.0, 700.0), rng.randf_range(-500.0, 500.0))
 		var safe_only: bool = bool(skill.get("safe_zone_only", false))
@@ -15162,7 +15159,8 @@ func content523_enter_land_loading(land_id: int, bounds: Array, waive: Array, sa
 ## Common arrival allowances for the explicitly declared teleport routes.
 ## Their destination still judges MinLevel. TurnOffAutoForTeleport is handled
 ## by turning auto hunting off after arrival.
-const ITEM523_TELEPORT_WAIVE: Array[String] = ["NoTeleport","TurnOffAutoForTeleport","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand"]
+const ITEM523_TELEPORT_WAIVE: Array[String] = CURRENT523_ADEN_PLAY.TELEPORT_AREA_WAIVE + [
+	"TurnOffAutoForTeleport","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand"]
 ## A fixed-destination scroll (이동 주문서 · 보물지도) arrives in the Land the
 ## original row names. Besides ITEM523_TELEPORT_WAIVE these in-Land
 ## declarations do not gate that arrival (user report 2026-11-26 "이동 주문서
@@ -15170,8 +15168,8 @@ const ITEM523_TELEPORT_WAIVE: Array[String] = ["NoTeleport","TurnOffAutoForTelep
 ## DUNGEON523_ENTRY_WAIVE): BlockLoginEnter is a login rule; AlwaysWakeNpc,
 ## NoSpell, NoBuffGroup, NoHellVirtuePoint, WeaponDisable and GivenSpellClassID
 ## describe play inside the Land; NoReusableSoloLand limits a server re-entry
-## (TWILIGHT 근사: single player, not counted). MinLevel/MaxLevel and every other
-## declaration (NoTeleportCome, CloseTime, ...) still hold.
+## (TWILIGHT 근사: single player, not counted). MinLevel/MaxLevel and CloseTime
+## still apply.
 const ITEM523_SCROLL_ARRIVAL_WAIVE: Array[String] = ITEM523_TELEPORT_WAIVE + [
 	"BlockLoginEnter","AlwaysWakeNpc","NoSpell","NoBuffGroup","NoHellVirtuePoint","WeaponDisable","GivenSpellClassID","NoReusableSoloLand"]
 

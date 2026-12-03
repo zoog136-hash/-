@@ -109,8 +109,6 @@ static func arrival_refusal(problem: String) -> String:
 		return "목적지에 확인된 보행 위치가 없습니다."
 	if problem.contains("actor_level_requirement_not_met"):
 		return "이 지역의 입장 레벨 조건에 맞지 않습니다."
-	if problem.contains(":NoTeleportCome"):
-		return "목적지에 순간이동 입장 제한이 있습니다."
 	return "이동 보류: "+problem
 
 ## {"ok", "reason", "price", "changes"} for the move to `id` now.

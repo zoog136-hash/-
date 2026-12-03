@@ -548,8 +548,6 @@ func _use_source_aden_return(item_name: String) -> void:
 func _use_source_aden_return_impl(item_name: String, loading: bool) -> void:
 	var stack: Dictionary=world.regional_return_stack(item_name)
 	var count: int=int(world.inventory.get(item_name,0))
-	if int(stack.get("item_class_id",0))==126424 and not REGIONAL_RETURN.DATA.data.lands.has(str(world._regional_return_land())):
-		_message("잊혀진 귀환 주문서는 원본 지정 지역에서만 사용할 수 있습니다 · 주문서 보존");return
 	if stack.is_empty() or count<1 or _player_busy_for_travel() or world._item_locked(item_name,"") or not world._patch523_item_allowed() or world.patch523_npc_spells.blocks("CannotTeleport"):
 		_message("현재 귀환 주문서의 소지·잠금·이동 조건이 맞지 않아 보존합니다.");return
 	var changes: Dictionary={}
@@ -571,7 +569,6 @@ func _random_destination(candidate_rng: RandomNumberGenerator = null) -> Vector2
 	var start: Vector2 = world.player.global_position
 	var rng: RandomNumberGenerator = candidate_rng if candidate_rng != null else world.rng
 	if field is OriginalPlayableField:
-		if field.uses_original_gameplay_rules() and not bool(field.definition.rules.get("teleportable",0)) and not (world.get("item_possession523") != null and world.item_possession523.ignores_no_teleport()): return Vector2.INF
 		return field.random_landing(rng,start)
 	if field is NativePngField:
 		# A PNG canvas can be almost entirely closed terrain. Sample the cached,
@@ -1125,9 +1122,6 @@ func _use_regional_return(item_name: String) -> void:
 		_message("현재 상태에서는 귀환할 수 없습니다")
 		return
 	var land: int = world._regional_return_land()
-	if not REGIONAL_RETURN.DATA.data.lands.has(str(land)):
-		_message("잊혀진 귀환 주문서는 잊혀진 섬에서만 사용할 수 있습니다")
-		return
 	var field: Variant = world.field_map
 	var binding: Dictionary = REGIONAL_RETURN.DATA.data.host_bindings.get(world.active_map_id, {})
 	if field == null or binding.is_empty() or int(binding.get("land_id", 0)) != land or str(binding.get("return_mode", "")) != "spawn" or str(binding.get("return_map", "")) != str(world.active_map_id):

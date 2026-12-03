@@ -20,11 +20,15 @@ const IN_LAND := ["BlockLoginEnter","AlwaysWakeNpc","NoSpell","NoBuffGroup","NoH
 func constants() -> void:
 	var scroll: Array = WORLD.ITEM523_SCROLL_ARRIVAL_WAIVE
 	var map: Array = WORLD.ITEM523_TELEPORT_WAIVE
+	for name: String in ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]:
+		check(map.has(name) and scroll.has(name), "map and item travel waive geographic rule " + name)
+	for name: String in ["NoTeleportCome", "NeverTeleport", "CannotEscape"]:
+		check(not WORLD.DUNGEON523_ENTRY_WAIVE.has(name), "dedicated dungeon entry keeps its policy for " + name)
 	for name: String in map: check(scroll.has(name), "scroll arrival keeps the teleport waive " + name)
 	for name: String in IN_LAND:
 		check(scroll.has(name), "in-Land rule does not gate a scroll arrival " + name)
 		check(not map.has(name), "map teleport list unchanged " + name)
-	for name: String in ["MinLevel","MaxLevel","NoTeleportCome","CloseTime","OpenTime"]:
+	for name: String in ["MinLevel","MaxLevel","CloseTime","OpenTime"]:
 		check(not scroll.has(name), "entry gate still judged " + name)
 	var source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
 	var start: int = source.find("func _item523_teleport_land_impl")

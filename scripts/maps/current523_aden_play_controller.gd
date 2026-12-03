@@ -184,10 +184,11 @@ func _with_map_time_quote(context: Dictionary, actor_state: Dictionary, policy: 
 	result.source_travel_hold="native_definition_conditions_require_policy" if not holds.is_empty() else ""
 	return result
 
-func _entry_context(land_id: int, asset: String, source_cell: Vector2i, actor_state: Dictionary, time_policy: String="") -> Dictionary:
+func _entry_context(land_id: int, asset: String, source_cell: Vector2i, actor_state: Dictionary, time_policy: String="", arrival_waive: Array=[]) -> Dictionary:
 	if _source_portal_provider==null or not _source_portal_provider.has_method("land_entry_context_for_actor_state"):
 		return {"source_travel_hold":"map_entry_definition_provider_required"}
-	var waive: Array=_content_entry_waive if land_id==_content_entry_land else []
+	var waive: Array=arrival_waive
+	if waive.is_empty() and land_id==_content_entry_land: waive=_content_entry_waive
 	# The in-Land re-check (level up, policy change) keeps the declarations the
 	# arrival into this same Land already passed; MinLevel is never waived.
 	if waive.is_empty() and land_id==int(_active_entry_context.get("Land",{}).get("ID",-1)):
@@ -1111,10 +1112,10 @@ var _content_entry_land: int=-1
 var _content_entry_waive: Array=[]
 ## Resuming at the character's saved spot in this Land (see resume_saved_spot).
 var _resume_land: int=-1
-## A saved spot inside a "no teleporting in" Territory (Aden hunting grounds
-## have them) must still reopen: the character is standing there, it does
-## not arrive by teleport. Every other hold is kept.
+## A saved point can be inside a NoTeleportCome territory.
 const RESUME_WAIVE := ["NoTeleportCome"]
+## Geographic restrictions ignored during normal teleport and return.
+const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Source cell of the start village (Giran, the return destination), for
 ## resuming a character whose saved spot cannot reopen.
 static func village_source_position() -> Array:
@@ -1319,9 +1320,8 @@ func _village_return_point(field: OriginalPlayableField, radius: int) -> Diction
 				if field.point_clear(position,4.0):return {"ok":true,"source_cell":cell,"position":position,"ring":ring}
 	return {"ok":false,"reason":"기란 마을 원문 리스타트 좌표 주변에 자체 통행에서 확인된 착지 셀이 없습니다."}
 
-## `departure_waive`: in-Land rule names whose departure hold does not stop
-## this return (a 특수 던전 sends the player out of its own Land, e.g. under
-## NoTeleport, when its time is over or on 나가기). Empty: every hold stops it.
+## Special dungeon exits may waive their own in-Land rules in addition to
+## the geographic teleport rules shared by normal returns.
 func return_to_aden(save_changes: Dictionary={}, departure_waive: Array=[]) -> Dictionary:
 	return call("_return_to_aden_impl",save_changes,departure_waive,false)
 
@@ -1342,10 +1342,11 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	if settings.navigation_profile==OPTIONS.GENERIC:
 		var current_cell: Vector2i=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
 		var departure: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),current_cell,_actor_state(world))
-		if not departure_waive.is_empty() and departure.get("source_travel_holds") is Array:
+		var allowed_departure: Array=TELEPORT_AREA_WAIVE + departure_waive
+		if departure.get("source_travel_holds") is Array:
 			var kept: Array=[]
 			for hold: Variant in departure.source_travel_holds:
-				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in departure_waive):kept.append(hold)
+				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in allowed_departure):kept.append(hold)
 			if kept.is_empty():departure.source_travel_hold=""
 		if not str(departure.get("source_travel_hold","missing")).is_empty():
 			problem="현재 원문 지역의 이동 제한으로 귀환을 보류합니다."
@@ -1361,9 +1362,9 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 					if loading:
 						var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog)
 						if is_instance_valid(candidate):
-							completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate)
+							completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate,TELEPORT_AREA_WAIVE)
 						else: proposed.close()
-					else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes)
+					else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,null,TELEPORT_AREA_WAIVE)
 				else:problem=str(landing.reason);proposed.close()
 			else:problem=str(proposed.get("problem"));proposed.close()
 	elif loading:
@@ -1525,7 +1526,7 @@ func _explain_arrival_hold(entry: Dictionary) -> void:
 		holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
 	if not holds.is_empty(): problem += " " + ", ".join(holds)
 
-func _commit_source_destination(world: Node,proposed: OriginalPlayableField,options: Dictionary,destination: Vector2i,catalog: RefCounted,context: Dictionary={},id: int=-1,save_changes: Dictionary={},prepared_candidate: Node=null) -> bool:
+func _commit_source_destination(world: Node,proposed: OriginalPlayableField,options: Dictionary,destination: Vector2i,catalog: RefCounted,context: Dictionary={},id: int=-1,save_changes: Dictionary={},prepared_candidate: Node=null,arrival_waive: Array=[]) -> bool:
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	var target_id: int=int(proposed.get("native_land").ID)
 	var position: Vector2=proposed.coordinates.to_world(Vector2(destination))
@@ -1571,7 +1572,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		final_context=_with_map_time_quote(final_context,actor_state)
 		if not str(final_context.get("source_travel_hold","missing")).is_empty():
 			problem="이동 직전 원문 조건 또는 잔여시간이 보류되었습니다.";candidate.queue_free();proposed.close();return false
-	var entry_context: Dictionary=_entry_context(target_id,str(proposed.get("source_asset")),destination,actor_state)
+	var entry_context: Dictionary=_entry_context(target_id,str(proposed.get("source_asset")),destination,actor_state,"",arrival_waive)
 	if not _prepare_map_session(entry_context,actor_state):
 		# Keep the evaluated entry reasons before closing the proposed field
 		# clears its source asset identity.
