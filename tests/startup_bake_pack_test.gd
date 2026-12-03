@@ -202,6 +202,50 @@ func check_reuse(base: String, index_sha: String, original: PackedByteArray) -> 
 	SEED.select(base, index_sha)
 	check(BAKE.read(NAME, current_key) == null and BAKE.read(NAME, KEY) != null, "selection clears proof and keeps the exact-key path")
 
+func check_template_predecessors() -> void:
+	var name := "native_item_templates"
+	var earlier := "1".repeat(64)
+	var previous := "2".repeat(64)
+	var current := "3".repeat(64)
+	var source := "4".repeat(64)
+	var value := {"item":523}
+	var bytes := var_to_bytes(value)
+	var row := {"previous_key":previous, "earlier_key":earlier, "key":current,
+		"sha256":SEED._hash(bytes), "bytes":bytes.size()}
+	var receipt := {"schema":SEED.ITEM_TEMPLATE_REUSE_SCHEMA, "engine":BAKE.engine_key(),
+		"source":source, "index_sha256":"", "build_sha256":"5".repeat(64), "files":{name:row}}
+	var proof := JSON.stringify(receipt).to_utf8_buffer()
+	check(SEED._decode_reuse(proof, "6".repeat(64)).is_empty(), "two-version proof is bound to the original input")
+	SEED._reuse = SEED._decode_reuse(proof, source)
+	for allowed: String in [earlier, previous]:
+		check(BAKE.write(name, allowed, value), "write an independently allowed predecessor")
+		var before: Dictionary = BAKE._meta_value(name)
+		check(BAKE.read(name, current) == value and BAKE._meta_value(name) == before,
+			"both exact predecessors reuse the file without rewriting its metadata")
+	check(BAKE.write(name, "7".repeat(64), value) and BAKE.read(name, current) == null,
+		"identical data under an unlisted predecessor key is refused")
+	check(BAKE.write(name, earlier, value), "write the verified older cache for a same-length change")
+	var path := BAKE.verified_file(name, current)
+	var corrupt := FileAccess.open(path, FileAccess.READ_WRITE)
+	check(corrupt != null, "two-version proof resolves the older cache")
+	if corrupt != null:
+		corrupt.store_8(0xff)
+		corrupt.close()
+	check(BAKE.read(name, current) == null, "both allowed keys still require the exact payload SHA")
+	BAKE.clear(name)
+	row.earlier_key = previous
+	check(SEED._decode_reuse(JSON.stringify(receipt).to_utf8_buffer(), source).is_empty(), "duplicate predecessor rejected")
+	row.earlier_key = earlier
+	row["third_key"] = "8".repeat(64)
+	check(SEED._decode_reuse(JSON.stringify(receipt).to_utf8_buffer(), source).is_empty(), "additional unbounded keys rejected")
+	row.erase("third_key")
+	receipt.files = {NAME:row}
+	check(SEED._decode_reuse(JSON.stringify(receipt).to_utf8_buffer(), source).is_empty(), "extra predecessor cannot authorize other files")
+	receipt.files = {name:row}
+	receipt.schema = SEED.REUSE_SCHEMA
+	receipt.erase("build_sha256")
+	check(SEED._decode_reuse(JSON.stringify(receipt).to_utf8_buffer(), source).is_empty(), "legacy proof refuses an extra predecessor")
+
 func check_installed_reuse(base: String, index_sha: String, original: PackedByteArray) -> void:
 	var source := "c".repeat(64)
 	var new_key := "d".repeat(64)
@@ -266,6 +310,7 @@ func run() -> void:
 	check(BAKE.present(NAME, KEY) and BAKE.read(NAME, KEY) == bytes_to_var(bytes), "real cache fallback matches exact payload")
 	check(not BAKE.present(NAME, "b".repeat(64)), "different producer key is still a miss")
 	check_reuse(base, index_sha, bytes)
+	check_template_predecessors()
 	check_installed_reuse(base, index_sha, bytes)
 	check(BAKE.write(NAME, "b".repeat(64), {"local":true}), "ordinary local cache published")
 	check(BAKE.read(NAME, "b".repeat(64)) == {"local":true}, "local generation retained beside seed")

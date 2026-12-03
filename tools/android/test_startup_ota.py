@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -192,7 +193,7 @@ class StartupOtaTest(unittest.TestCase):
         old_feed.write_bytes(ota.encode({"schema": "twilight-update-feed-v1", **self.previous,
                                         "sha256": ota.sha256(old_file), "size": old_file.stat().st_size}))
         shell_file = self.root / "shell.pck"
-        shell_build = {**self.previous, "version_code": 944, "version_name": "523.944"}
+        shell_build = {**self.previous, "version_code": 943, "version_name": "523.943"}
         write_pack(shell_file, {**old, "data/shell_only.json": b"{}",
                                 ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **shell_build})})
         shell = ota.read_pack(shell_file)
@@ -216,6 +217,68 @@ class StartupOtaTest(unittest.TestCase):
                                base_pack=shell_file, source523_pack=source, source=self.proof["source"],
                                output=self.ticket_path)
         return args, caches
+
+    def two_template_predecessors(self):
+        args, caches = self.item_template_fixture()
+        args.earlier_feed = self.root / "earlier-feed.json"
+        args.earlier_pack = self.root / "earlier.pck"
+        info = {**self.previous, "version_code": 944, "version_name": "523.944", "commit": "f" * 40}
+        write_pack(args.earlier_pack, {**self.runtime, "scripts/ui/renewal_hud.gdc": b"earlier UI",
+                                      ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **info})})
+        args.earlier_feed.write_bytes(ota.encode({
+            "schema": "twilight-update-feed-v1", **info,
+            "sha256": ota.sha256(args.earlier_pack), "size": args.earlier_pack.stat().st_size,
+        }))
+        compiled = {944: self.root / "earlier-cache", 945: caches[0], 946: caches[1]}
+        compiled[944].mkdir()
+        name = "native_item_templates"
+        shutil.copyfile(caches[0] / (name + ".bin"), compiled[944] / (name + ".bin"))
+        row = json.loads((caches[0] / (name + ".json")).read_bytes())
+        members = ota.read_pack(args.base_pack).members | ota.read_pack(args.earlier_pack).members
+        row["key"] = ota.template_runtime_key(members, ota.template_original_key(args.source523_pack))
+        (compiled[944] / (name + ".json")).write_bytes(ota.encode(row))
+
+        def compile_cache(options, candidate, source, work):
+            self.assertEqual(options.previous_pack, args.base_pack)
+            self.assertEqual(source, args.source)
+            self.assertFalse(any(work.iterdir()))
+            return compiled[ota.pack_build(candidate)["version_code"]], self.proof["engine"], 50
+
+        return args, compiled, compile_cache
+
+    def test_two_predecessors_require_independently_verified_equal_bytes(self):
+        args, caches, compile_cache = self.two_template_predecessors()
+        with patch.object(ota, "compile_startup_cache", side_effect=compile_cache) as compiler:
+            ota.make_template_ticket(args)
+        self.assertEqual(compiler.call_count, 3)
+        ticket = ota.ticket_from_file(args.output)
+        self.assertEqual(ticket["proof"]["schema"], ota.ITEM_TEMPLATE_REUSE_SCHEMA)
+        self.assertEqual(ticket["earlier"], ota.official_identity(args.earlier_feed, args.earlier_pack))
+        self.assertEqual(ticket["proof"]["build_sha256"], ota.digest(self.runtime[ota.BUILD_INFO]))
+        row = ticket["proof"]["files"]["native_item_templates"]
+        self.assertEqual(row["earlier_key"], json.loads((caches[944] / "native_item_templates.json").read_bytes())["key"])
+        self.assertEqual(len({row["previous_key"], row["earlier_key"], row["key"]}), 3)
+        self.assertEqual(self.export()["status"], "included")
+        verify = SimpleNamespace(**{**vars(args), "ticket": args.output, "plain": self.plain, "pack": self.final})
+        self.assertEqual(ota.verify_ota(verify)["status"], "verified")
+        verify.earlier_feed, verify.earlier_pack = None, None
+        with self.assertRaisesRegex(ValueError, "additional release does not match"):
+            ota.verify_ota(verify)
+
+        row["earlier_key"] = row["previous_key"]
+        with self.assertRaisesRegex(ValueError, "invalid startup proof row"):
+            ota.proof_bytes(ticket["proof"])
+
+    def test_two_predecessors_do_not_approve_same_size_changed_output(self):
+        args, caches, compile_cache = self.two_template_predecessors()
+        path = caches[944] / "native_item_templates.bin"
+        path.write_bytes(path.read_bytes().upper())
+        pointer = path.with_suffix(".json")
+        pointer.write_bytes(ota.encode({**json.loads(pointer.read_bytes()), "sha256": ota.sha256(path)}))
+        with patch.object(ota, "compile_startup_cache", side_effect=compile_cache), self.assertRaisesRegex(
+                ValueError, "did not produce identical item template bytes"):
+            ota.make_template_ticket(args)
+        self.assertFalse(args.output.exists())
 
     def test_private_release_can_prove_templates_with_no_previous_seed(self):
         args, caches = self.item_template_fixture()

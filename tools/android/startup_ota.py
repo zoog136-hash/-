@@ -38,6 +38,7 @@ BUILD_FIELDS = ("version_code", "version_name", "commit", "compat_key")
 EXPORTED_SCENE = re.compile(r"\.godot/exported/[0-9]+/export-[a-f0-9]{32}-[^/]+\.scn")
 EXACT_ITEM_TEMPLATE_SCOPE = "exact_native_item_templates"
 ITEM_TEMPLATE_SCHEMA = "twilight.current523.native-item-templates.v3"
+ITEM_TEMPLATE_REUSE_SCHEMA = "twilight.current523.item-template-reuse.v2"
 ITEM_TEMPLATE_NAME = next(iter(ITEM_TEMPLATES))
 
 
@@ -56,6 +57,8 @@ class PrivateStartupInputs:
     source: str
     timeout: int
     base_pack: Path | None
+    earlier_feed: Path | None
+    earlier_pack: Path | None
 
 
 def encode(value) -> bytes:
@@ -190,15 +193,21 @@ def official_identity(feed_path: Path, pck_path: Path) -> dict:
     return {**info, "pck_sha256": feed["sha256"]}
 
 
-def check_rows(rows, names, *, allow_equal=False) -> int:
+def check_rows(rows, names, *, allow_equal=False, earlier=False) -> int:
     if not isinstance(rows, dict) or not 0 < len(rows) <= MAX_FILES or names.intersection(rows):
         raise ValueError("invalid startup proof row count")
+    if earlier and rows.keys() != ITEM_TEMPLATES:
+        raise ValueError("two-version proof must prove exactly the native item template")
+    fields = {"previous_key", "key", "sha256", "bytes"}
+    if earlier:
+        fields.add("earlier_key")
     total = 0
     for name, row in rows.items():
         if (not IDENTIFIER.fullmatch(name) or not isinstance(row, dict)
-                or set(row) != {"previous_key", "key", "sha256", "bytes"}
+                or set(row) != fields
                 or not all(is_sha(row[field]) for field in ("previous_key", "key", "sha256"))
                 or (not allow_equal and row["previous_key"] == row["key"])
+                or (earlier and (not is_sha(row["earlier_key"]) or row["earlier_key"] in (row["previous_key"], row["key"])))
                 or type(row["bytes"]) is not int or not 0 < row["bytes"] <= MAX_PAYLOAD):
             raise ValueError(f"invalid startup proof row: {name}")
         total += row["bytes"]
@@ -220,22 +229,39 @@ def proof_bytes(proof) -> bytes:
             raise ValueError("invalid installed-seed proof indexes")
         total = sum(check_rows(rows, names, allow_equal=True) for rows in indexes.values())
     else:
-        if (set(proof) != {"schema", "source", "engine", "index_sha256", "files"}
-                or proof["schema"] != REUSE_SCHEMA or proof["index_sha256"] != ""):
+        fields = {"schema", "source", "engine", "index_sha256", "files"}
+        earlier = proof.get("schema") == ITEM_TEMPLATE_REUSE_SCHEMA
+        if earlier:
+            fields.add("build_sha256")
+        if (set(proof) != fields or proof["schema"] not in (REUSE_SCHEMA, ITEM_TEMPLATE_REUSE_SCHEMA)
+                or proof["index_sha256"] != "" or (earlier and not is_sha(proof["build_sha256"]))):
             raise ValueError("invalid device-cache proof schema or source")
-        total = check_rows(proof["files"], names)
+        total = check_rows(proof["files"], names, earlier=earlier)
     data = encode(proof)
     if total > MAX_PAYLOAD or len(names) > MAX_FILES or len(data) > MAX_INDEX:
         raise ValueError("startup proof exceeds game bounds")
     return data
 
 
+def prior_release(value):
+    release = build_fields(value)
+    if not is_sha(value.get("pck_sha256")) or release["version_name"] != f"523.{release['version_code']}":
+        raise ValueError("invalid ticket previous release identity")
+    return release
+
+
+def earlier_inputs(args):
+    feed = getattr(args, "earlier_feed", None)
+    pack = getattr(args, "earlier_pack", None)
+    if (feed is None) != (pack is None):
+        raise ValueError("an earlier release requires both its official feed and PCK")
+    return (feed, pack) if feed is not None else ()
+
+
 def validate_ticket(ticket, plain: Pack) -> bytes:
     if not isinstance(ticket, dict) or ticket.get("schema") != SCHEMA:
         raise ValueError("invalid startup OTA ticket")
-    previous = build_fields(ticket.get("previous"))
-    if not is_sha(ticket["previous"].get("pck_sha256")) or previous["version_name"] != f"523.{previous['version_code']}":
-        raise ValueError("invalid ticket previous release identity")
+    previous = prior_release(ticket.get("previous"))
     candidate = pack_build(plain)
     if candidate["version_code"] <= previous["version_code"] or candidate["compat_key"] != previous["compat_key"]:
         raise ValueError("ticket does not target a compatible newer OTA")
@@ -246,6 +272,14 @@ def validate_ticket(ticket, plain: Pack) -> bytes:
     if scope not in ("full", "native_item_templates", "installed_seed", EXACT_ITEM_TEMPLATE_SCOPE):
         raise ValueError("invalid startup OTA ticket scope")
     proof = ticket["proof"]
+    if proof["schema"] == ITEM_TEMPLATE_REUSE_SCHEMA:
+        earlier = prior_release(ticket.get("earlier"))
+        if (scope != EXACT_ITEM_TEMPLATE_SCOPE or earlier["version_code"] >= previous["version_code"]
+                or earlier["compat_key"] != previous["compat_key"]
+                or proof["build_sha256"] != digest(plain.metadata[BUILD_INFO])):
+            raise ValueError("two-version template proof does not match the exact OTA or previous releases")
+    elif "earlier" in ticket:
+        raise ValueError("an earlier release is only valid for the two-version item template proof")
     if scope == "installed_seed":
         if (proof["schema"] != INSTALLED_REUSE_SCHEMA or not is_sha(ticket.get("previous_seed_pin_sha256"))
                 or not is_plain_seed(plain) or proof["build_sha256"] != digest(plain.metadata[BUILD_INFO])):
@@ -253,7 +287,7 @@ def validate_ticket(ticket, plain: Pack) -> bytes:
         if exact_runtime_identity(plain) != ticket.get("candidate"):
             raise ValueError("candidate PCK contents differ from the verified ticket")
         return raw
-    if proof["schema"] != REUSE_SCHEMA:
+    if proof["schema"] not in (REUSE_SCHEMA, ITEM_TEMPLATE_REUSE_SCHEMA):
         raise ValueError("invalid device-cache proof for ticket scope")
     templates_only = scope in ("native_item_templates", EXACT_ITEM_TEMPLATE_SCOPE)
     if templates_only and ticket["proof"]["files"].keys() != ITEM_TEMPLATES:
@@ -425,6 +459,10 @@ def build_template_for_ota(args, shell: Pack, original: str, path: Path, candida
 def make_template_ticket(args) -> dict:
     previous = official_identity(args.previous_feed, args.previous_pack)
     previous_pack = read_pack(args.previous_pack)
+    earlier_paths = earlier_inputs(args)
+    earlier = official_identity(*earlier_paths) if earlier_paths else None
+    if earlier and (earlier["version_code"] >= previous["version_code"] or earlier["compat_key"] != previous["compat_key"]):
+        raise ValueError("the additional release must be older than the immediate previous release and compatible")
     candidate = read_pack(args.candidate_pack)
     current = pack_build(candidate)
     if (current["version_code"] <= previous["version_code"] or current["compat_key"] != previous["compat_key"]
@@ -435,22 +473,37 @@ def make_template_ticket(args) -> dict:
     shell_sha = sha256(args.base_pack)
     shell = read_pack(args.base_pack)
     builtin = pack_build(shell)
-    if builtin["compat_key"] != previous["compat_key"] or builtin["version_code"] >= previous["version_code"]:
-        raise ValueError("a compatible Playtest shell older than both OTA releases is required")
+    if builtin["compat_key"] != previous["compat_key"] or builtin["version_code"] >= (earlier or previous)["version_code"]:
+        raise ValueError("a compatible Playtest shell older than the supplied OTA releases is required")
     original = template_original_key(args.source523_pack)
     old, old_engine, _ = build_template_for_ota(args, shell, original, args.previous_pack, previous_pack)
     new, engine, first_move_ms = build_template_for_ota(args, shell, original, args.candidate_pack, candidate)
-    if old_engine != engine or template_original_key(args.source523_pack) != original:
-        raise ValueError("original item tables or engine changed during verification")
-    if sha256(args.base_pack) != shell_sha or sha256(args.previous_pack) != previous["pck_sha256"]:
-        raise ValueError("Playtest shell or previous PCK changed while building the proof")
+    if old_engine != engine:
+        raise ValueError("engine changed during item template verification")
     if old["key"] == new["key"] or (old["bytes"], old["sha256"]) != (new["bytes"], new["sha256"]):
         raise ValueError("expected distinct keys with identical native item template bytes")
+    row = {**new, "previous_key": old["key"]}
     proof = {"schema": REUSE_SCHEMA, "source": args.source, "engine": engine, "index_sha256": "",
-             "files": {ITEM_TEMPLATE_NAME: {**new, "previous_key": old["key"]}}}
-    raw = proof_bytes(proof)
+             "files": {ITEM_TEMPLATE_NAME: row}}
     ticket = {"schema": SCHEMA, "scope": EXACT_ITEM_TEMPLATE_SCOPE, "previous": previous,
-              "candidate": exact_runtime_identity(candidate), "proof_sha256": digest(raw), "proof": proof}
+              "candidate": exact_runtime_identity(candidate)}
+    if earlier:
+        earlier_pack = earlier_paths[1]
+        older, older_engine, _ = build_template_for_ota(args, shell, original, earlier_pack, read_pack(earlier_pack))
+        if older_engine != engine or (older["bytes"], older["sha256"]) != (new["bytes"], new["sha256"]):
+            raise ValueError("the additional release did not produce identical item template bytes with the same engine")
+        if sha256(earlier_pack) != earlier["pck_sha256"]:
+            raise ValueError("the additional release PCK changed while building the proof")
+        if older["key"] not in (old["key"], new["key"]):
+            proof.update(schema=ITEM_TEMPLATE_REUSE_SCHEMA, build_sha256=digest(candidate.metadata[BUILD_INFO]))
+            row["earlier_key"] = older["key"]
+            ticket["earlier"] = earlier
+    if template_original_key(args.source523_pack) != original:
+        raise ValueError("original item tables changed during verification")
+    if sha256(args.base_pack) != shell_sha or sha256(args.previous_pack) != previous["pck_sha256"]:
+        raise ValueError("Playtest shell or previous PCK changed while building the proof")
+    raw = proof_bytes(proof)
+    ticket.update(proof_sha256=digest(raw), proof=proof)
     return {**save_ticket(args.output, candidate, ticket), "unseeded_headless_first_move_ms": first_move_ms}
 
 
@@ -564,6 +617,8 @@ def export_ota(root: Path, godot: str, output: Path, ticket_path: Path | None = 
                 stage = "verify_final_ota"
                 if private is not None and ticket["previous"] != official_identity(private.previous_feed, private.previous_pack):
                     raise ValueError("the previous release changed during final export")
+                if private is not None and "earlier" in ticket and ticket["earlier"] != official_identity(*earlier_inputs(private)):
+                    raise ValueError("the additional release changed during final export")
                 variant_sha = sha256(variant)
                 verify_included(plain, read_pack(variant), raw)
                 if variant_sha != sha256(variant):
@@ -598,6 +653,9 @@ def verify_ota(args) -> dict:
     raw = validate_ticket(ticket, plain)
     if ticket["previous"] != official_identity(args.previous_feed, args.previous_pack):
         raise ValueError("ticket previous release does not match the supplied official PCK")
+    earlier_paths = earlier_inputs(args)
+    if "earlier" in ticket and (not earlier_paths or ticket["earlier"] != official_identity(*earlier_paths)):
+        raise ValueError("ticket additional release does not match the supplied official PCK")
     if ticket.get("scope") == "installed_seed":
         verify_previous_seed(ticket, read_pack(args.previous_pack))
     verify_included(plain, read_pack(args.pack), raw)
@@ -617,6 +675,11 @@ def release_ota(args) -> dict:
     paths = {name: getattr(args, name) for name in (
         "previous_feed", "previous_pack", "previous_install", "source523_pack", "base_pack",
     )}
+    earlier_paths = earlier_inputs(args)
+    if earlier_paths and not args.prove_item_templates:
+        raise ValueError("an earlier release requires --prove-item-templates")
+    if earlier_paths:
+        paths.update(earlier_feed=earlier_paths[0], earlier_pack=earlier_paths[1])
     missing = []
     for name, path in paths.items():
         if ((name == "previous_install" and args.prove_item_templates)
@@ -634,6 +697,8 @@ def release_ota(args) -> dict:
             raise ValueError("keep OTA output and receipts outside private startup inputs")
     if not args.source:
         missing.append("source")
+    paths.setdefault("earlier_feed", None)
+    paths.setdefault("earlier_pack", None)
     inputs = None if missing else PrivateStartupInputs(**paths, source=args.source, timeout=args.timeout)
     return export_ota(root, args.godot, output, private=inputs, missing=missing, ordinary=True)
 
@@ -654,7 +719,7 @@ def main(argv=None) -> int:
     installed.add_argument("--source", required=True, help="Verified original selection key from the previous pin.")
     installed.add_argument("--godot", default="godot")
     installed.add_argument("--timeout", type=int, default=1200)
-    templates = sub.add_parser("prepare-item-templates", help="Verify the native item cache from two isolated release boots.")
+    templates = sub.add_parser("prepare-item-templates", help="Verify the native item cache from isolated release boots.")
     for name in ("previous-feed", "previous-pack", "candidate-pack", "base-pack", "source523-pack", "output"):
         templates.add_argument("--" + name, type=Path, required=True)
     templates.add_argument("--source", required=True, help="Verified original selection key.")
@@ -673,6 +738,9 @@ def main(argv=None) -> int:
     export.add_argument("--ticket", type=Path)
     for name in ("previous-feed", "previous-pack", "previous-install", "source523-pack", "base-pack"):
         release.add_argument("--" + name, type=Path)
+    for command in (templates, release, verify):
+        command.add_argument("--earlier-feed", type=Path, help="Official feed for one additional older OTA.")
+        command.add_argument("--earlier-pack", type=Path, help="Exact PCK for the additional older OTA.")
     release.add_argument("--source", help="Verified original selection key.")
     release.add_argument("--prove-item-templates", action="store_true",
                          help="Verify native item templates instead of reusing an installed startup seed.")
