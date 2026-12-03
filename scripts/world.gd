@@ -12001,8 +12001,11 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	if not equipped_catalog.has(category):return false
 	if BASE508.native(record):
 		record=BASE508.canonical(record)
+		if record.is_empty():
+			hud.show_message("카드의 원본 정의를 확인할 수 없습니다")
+			return false
 		if record.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,record):
-			hud.show_message("카드 보유·원본 서버·기간 조건 확인이 필요합니다")
+			hud.show_message("카드 보유 및 원본 종류를 확인하세요" if category in ["변신","마법인형"] else "카드 보유·원본 서버·기간 조건 확인이 필요합니다")
 			return false
 	var rule: Dictionary = {}
 	if not scroll.is_empty():
@@ -12077,7 +12080,12 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	return true
 
 func _patch523_card_available(category: String,record: Dictionary) -> bool:
-	if not card_draw_fusion.owned.get(category,{}).get(CARD_DRAW_FUSION.card_id(record),false):return false
+	var deck: int = int({"변신":1,"마법인형":2,"성물":98}.get(category,0))
+	if deck == 0 or record.get("source_deck_id") != deck: return false
+	if card_draw_fusion.owned.get(category,{}).get(CARD_DRAW_FUSION.card_id(record),false) != true: return false
+	# Ownership admits an already acquired transformation or doll for use.
+	# Acquisition and awakening materials keep their own source conditions.
+	if category in ["변신","마법인형"]: return true
 	option_awakening._sync_native_context()
 	return option_awakening.core.native_material_available(record)
 
