@@ -8,7 +8,6 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 ## Local 523 coordinates drive the view as in the client presentation audit.
 ## The camera scale is local presentation policy, in world units per panel pixel.
 const LOCAL_UNITS_PER_PIXEL: float = 10.0
-const LOCAL_OVERLAY_INTERVAL: float = 0.10
 const BOSS_MARKER_COLOR := Color("dd7762")
 const BOSS_MARKER_RADIUS: float = 3.0
 var source_overview: Texture2D
@@ -23,6 +22,7 @@ var boss_region_mesh: MultiMesh
 var world: Node
 var field: PlayableField
 var bounds := Rect2(0,0,1,1)
+var overlay_interval_seconds: float = 1.0
 var clock: float = 0.0
 var area := Rect2(9,27,204,136)
 var follow_local_player: bool = true
@@ -74,6 +74,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 		_prepare_static_geometry()
 		_cache_boss_markers()
 	_drawn_world_rect = Rect2()
+	clock = overlay_interval_seconds
 	static_generation += 1
 	raster_cache.invalidate()
 	queue_redraw()
@@ -140,18 +141,16 @@ func _ready() -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clock = overlay_interval_seconds
 	tooltip_text = "클릭: 이동 경로 · 청록: 이동석 · 금색: 마을 · 빨강: 보스"
 	resized.connect(_prepare_raster)
 	get_viewport().size_changed.connect(_prepare_raster)
 
-## The legacy overview keeps its old update rate. The local crop follows
-## movement without rebuilding a terrain texture or an offscreen viewport.
-const OVERLAY_INTERVAL: float = .25
-
+## The HUD minimap updates once per second. The local crop reuses its terrain texture.
 func _process(delta: float) -> void:
 	clock -= delta
 	if clock <= 0.0:
-		clock = LOCAL_OVERLAY_INTERVAL if _tracks_local_field() else OVERLAY_INTERVAL
+		clock = overlay_interval_seconds
 		if is_instance_valid(overlay): overlay.queue_redraw()
 		else: queue_redraw()
 

@@ -45,6 +45,11 @@ func _initialize() -> void:
 	map.field = native
 	native.set_meta("current523_source_field",true)
 	map.bounds = Rect2(0,0,8192,4096)
+	map._process(0.0)
+	map._process(0.99)
+	check(map.clock > 0.0 and map.clock < 0.02,"the source minimap waits a full second between redraws")
+	map._process(0.02)
+	check(is_equal_approx(map.clock,1.0),"the source minimap schedules one refresh per second")
 	var initial_span: Vector2 = map._display_world_rect().size
 	for point: Vector2 in [Vector2(0,2048),Vector2(8192,2048),Vector2(4096,0),Vector2(4096,4096)]:
 		world.player.position = point
