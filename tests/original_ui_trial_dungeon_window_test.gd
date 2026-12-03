@@ -1,14 +1,7 @@
 extends SceneTree
-## The original 523 시련 던전 window (source_main_trial_dungeon_window.gd) over
-## the existing Challenge feature, and the 던전 window's 시련 tab list.
-## Without arguments (no original files): working Challenge rows group by
-## MiniAssetID in DisplayPriority order, the group title drops the step
-## number, the page's own action requests run through the HUD confirmation
-## and runtime.execute("challenge", ...) with the state revision and
-## fingerprint, and the 시련 던전 row routes to the window. Real input:
-## -- --pack=<private original main UI pack directory>: Dungeon_Trial_All
-## mounts its ThumbNail and Detail tabs, and the 던전 window's 시련 tab mounts
-## Mission_Dungeon_Trial with 시련의 탑 / 시련 던전.
+## Preserve the archived 523 Challenge presenter and verify its old dungeon
+## route stays disabled. With -- --pack=<private UI pack>, exercise both the
+## archived member in isolation and the still-active TrialTower list.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trial_dungeon_window.gd")
 const DUNGEON=preload("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
@@ -123,10 +116,9 @@ func _run() -> void:
 	check(trial_text.contains("\"Panel/Label_Info\":{\"visible\":false}") and trial_text.contains("\"Btn_Disabled/Label_Info\":{\"visible\":false}"),"the 200x46 thumbnail Label_Info stays hidden (no short group text in the tables)")
 	var dungeon=DUNGEON.new()
 	dungeon._hud=weakref(host.hud)
-	dungeon._trial_pressed("dungeon")
-	check(host.hud.routed==["open_trial_dungeon"],"the 시련 던전 row opens the window")
+	check(not dungeon._trial_pressed("dungeon").get("ok",false) and host.hud.routed.is_empty(),"the retired dungeon callback never opens the archived window")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
-	check(renewal.contains("func open_trial_dungeon") and renewal.contains("_open_original_feature(\"trial_dungeon\")"),"the HUD opens the original window")
+	check(not renewal.contains("func open_trial_dungeon"),"the HUD does not expose a retired trial-dungeon shortcut")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
@@ -163,6 +155,8 @@ func _real_pack(pack_dir: String) -> void:
 	dungeon._view=weakref(view)
 	var trial: Dictionary=dungeon._set_tab("tower")
 	check(trial.get("handled",false) and trial.get("trial_list",false),"the 시련 tab mounts Mission_Dungeon_Trial: "+str(trial).left(300))
+	var rows: Variant=dungeon._list_content(dungeon._scene,dungeon._last_out,dungeon.P_TRIAL+"ListView_Daily")
+	check(rows is Node2D and rows.get_child_count()==1,"the authored 시련 tab contains only one tower row")
 	dungeon.close()
 	await process_frame
 	parent.queue_free()
