@@ -202,6 +202,37 @@ func check_reuse(base: String, index_sha: String, original: PackedByteArray) -> 
 	SEED.select(base, index_sha)
 	check(BAKE.read(NAME, current_key) == null and BAKE.read(NAME, KEY) != null, "selection clears proof and keeps the exact-key path")
 
+func check_installed_reuse(base: String, index_sha: String, original: PackedByteArray) -> void:
+	var source := "c".repeat(64)
+	var new_key := "d".repeat(64)
+	var row := {"previous_key":KEY, "key":new_key, "sha256":SEED._hash(original), "bytes":original.size()}
+	var proof := {"schema":SEED.INSTALLED_REUSE_SCHEMA, "engine":BAKE.engine_key(), "source":source,
+		"build_sha256":"e".repeat(64), "indexes":{index_sha:{NAME:row}}}
+	var raw := JSON.stringify(proof).to_utf8_buffer()
+	check(SEED._decode_installed_reuse(raw, "b".repeat(64)).is_empty(), "installed proof rejects changed source")
+	var decoded := SEED._decode_installed_reuse(raw, source)
+	SEED.select(base, "", source)
+	SEED._installed_reuse = SEED._select_installed_reuse(base, decoded)
+	check(BAKE.read(NAME, new_key) == bytes_to_var(original), "pinned installed bytes serve the authorized current key")
+	check(BAKE.read(NAME, KEY) == null, "an unapproved key cannot open the carried entry")
+	var path := BAKE.verified_file(NAME, new_key)
+	var damaged := FileAccess.open(path, FileAccess.READ_WRITE)
+	damaged.store_8(0xff)
+	damaged.close()
+	check(BAKE.read(NAME, new_key) == null, "carried payload still verifies same-size corruption")
+	var restored := FileAccess.open(path, FileAccess.WRITE)
+	restored.store_buffer(original)
+	restored.close()
+	row.previous_key = "3".repeat(64)
+	check(SEED._select_installed_reuse(base, proof).is_empty(), "different prior key cannot relabel the index row")
+	row.previous_key = KEY
+	row.key = KEY
+	SEED._installed_reuse = SEED._select_installed_reuse(base, proof)
+	check(BAKE.read(NAME, KEY) == bytes_to_var(original), "an unchanged producer key can be carried")
+	SEED.select(base, "", source)
+	check(BAKE.read(NAME, KEY) == null, "without a current OTA proof the previous shard is not authorized")
+	SEED.select(base, index_sha)
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -235,6 +266,7 @@ func run() -> void:
 	check(BAKE.present(NAME, KEY) and BAKE.read(NAME, KEY) == bytes_to_var(bytes), "real cache fallback matches exact payload")
 	check(not BAKE.present(NAME, "b".repeat(64)), "different producer key is still a miss")
 	check_reuse(base, index_sha, bytes)
+	check_installed_reuse(base, index_sha, bytes)
 	check(BAKE.write(NAME, "b".repeat(64), {"local":true}), "ordinary local cache published")
 	check(BAKE.read(NAME, "b".repeat(64)) == {"local":true}, "local generation retained beside seed")
 	check(BAKE.read(NAME, KEY) == bytes_to_var(bytes), "different local key does not mask seed")
