@@ -2,9 +2,9 @@ extends RefCounted
 ## Offline 523 서버 거래소 (the original Trade window's data and rules).
 ## - 검색 분류: the original UITradeMarketCategory tree (DescData_Korean names)
 ##   and UITradeMarketCategoryMappingView (ItemClass -> category).
-## - 구매: one locally restocked offer per exact installed TWILIGHT catalog
-##   item. Captured unit prices inform estimates where available. Listings,
-##   quantities, price estimates and stock are local.
+## - 구매: locally restocked offers for the installed TWILIGHT catalog.
+##   The original 스킬카드 category lists each card separately. Captured unit
+##   prices inform local estimates and the stock restocks daily.
 ## - 기존 매물: no new listings. Previously saved escrow can be cancelled,
 ##   recovered after expiry or settled using its original recorded sale time.
 ## All transfers use game currency and one atomic save, never a server.
@@ -33,6 +33,7 @@ const HERO_GRADE: int=4
 const HIGH_GRADE_MULTIPLIERS: Dictionary={32:10,52:100}
 const DEFAULT_ESTIMATED_UNIT: Dictionary={1:0.1,2:1.0,3:10.0,4:500.0,5:5000.0}
 const STACKABLE_LOT_SIZE: int=100
+const SKILL_CARD_CATEGORY: int=31
 ## History rows kept (최근 한달, the original Trade_Tab_CalculateList message).
 const HISTORY_DAYS: int=30
 const LIMIT: int=9007199254740991
@@ -316,16 +317,32 @@ static func local_lot(max_stack: int, unit: float) -> Dictionary:
 	var total: float=minf(unit*float(size),float(MAX_SALE_AMOUNT))
 	return {"size":size,"price":maxi(MIN_SALE_AMOUNT,ceili(total))}
 
-func _local_listing(item_class_id: int, used: Dictionary) -> Dictionary:
-	var key: String="local:%d"%item_class_id
-	if used.has(key):return {}
+func _single_card_offers(item_class_id: int) -> bool:
+	return top_of(int(_mapping.get(item_class_id,0)))==SKILL_CARD_CATEGORY
+
+static func _listing_key(item_class_id: int, ordinal: int=0) -> String:
+	return "local:%d:%d" % [item_class_id,ordinal] if ordinal>0 else "local:%d" % item_class_id
+
+static func _listing_parts(key: String) -> PackedInt64Array:
+	if not key.begins_with("local:"):return []
+	var parts: PackedStringArray=key.trim_prefix("local:").split(":",true,2)
+	if parts.size()>2:return []
+	var numbers:=PackedInt64Array()
+	for part: String in parts:
+		if not part.is_valid_int() or int(part)<=0 or str(int(part))!=part:return []
+		numbers.append(int(part))
+	return numbers
+
+static func _daily_units(info: Dictionary) -> int:
+	return mini(int(info.max_stack),STACKABLE_LOT_SIZE)
+
+func _live_item(item_class_id: int) -> Dictionary:
 	var info: Dictionary=item(item_class_id)
 	if info.is_empty() or not D.deadline_problem(info.record,_source_clock_offset()).is_empty():return {}
-	var ref: Dictionary=price_reference(item_class_id)
-	return {} if ref.is_empty() else _price_listing(item_class_id,key,info,ref)
+	return info
 
-func _price_listing(item_class_id: int, key: String, info: Dictionary, ref: Dictionary) -> Dictionary:
-	var lot: Dictionary=local_lot(int(info.max_stack),float(ref.unit))
+func _price_listing(item_class_id: int, key: String, info: Dictionary, ref: Dictionary, single: bool) -> Dictionary:
+	var lot: Dictionary=local_lot(1 if single else int(info.max_stack),float(ref.unit))
 	if lot.is_empty():return {}
 	var paid_unit: float=float(lot.price)/float(lot.size)
 	return {"key":key,"name":str(info.name),"item_class_id":item_class_id,"bundle_size":int(lot.size),"bundle_price":int(lot.price),"unit_price":paid_unit,"unit_price_display":maxi(1,ceili(paid_unit)),"available":1,"enchant":0,"approx":true,"price_basis":str(ref.basis),"grade":int(info.grade),"local":true}
@@ -433,6 +450,13 @@ func search(category: int, query: String="") -> Array:
 	var source_clock_offset: int=_source_clock_offset()
 	var found: Array=[]
 	var indexed: bool=index_ready()
+	# Group today's spent single offers once for the category summary.
+	var spent_by_item: Dictionary={}
+	for key: String in used:
+		var parts: PackedInt64Array=_listing_parts(key)
+		if parts.size()!=2:continue
+		if not spent_by_item.has(parts[0]):spent_by_item[parts[0]]=[]
+		spent_by_item[parts[0]].append(parts[1])
 	for id: int in ids:
 		var info: Dictionary={}
 		var name: String=""
@@ -452,27 +476,57 @@ func search(category: int, query: String="") -> Array:
 			info=item(id)
 			if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
 		var reference: Dictionary=_price_reference(id,int(info.grade))
-		var key: String="local:%d"%id
+		var key: String=_listing_key(id)
+		var count: int=0
 		var row: Dictionary={}
-		if not reference.is_empty() and not used.has(key):row=_price_listing(id,key,info,reference)
+		if not reference.is_empty() and not used.has(key):
+			var single: bool=_single_card_offers(id)
+			count=1
+			if single:
+				var units: int=_daily_units(info)
+				count=units
+				for ordinal: int in spent_by_item.get(id,[]):
+					if ordinal<=units:count-=1
+			if count>0:
+				row=_price_listing(id,key,info,reference,single)
+				if row.is_empty():count=0
 		var basis: String=str(reference.get("basis",""))
-		found.append({"item_class_id":id,"name":name,"min_price":int(row.get("unit_price_display",0)),"unit_price":float(row.get("unit_price",0.0)),"count":int(not row.is_empty()),"approx":not basis.is_empty(),"grade":int(info.grade),"local":true,"price_basis":basis})
+		found.append({"item_class_id":id,"name":name,"min_price":int(row.get("unit_price_display",0)),"unit_price":float(row.get("unit_price",0.0)),"count":count,"approx":not basis.is_empty(),"grade":int(info.grade),"local":true,"price_basis":basis})
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.grade)>int(b.grade) if int(a.grade)!=int(b.grade) else (str(a.name)<str(b.name) if str(a.name)!=str(b.name) else int(a.item_class_id)<int(b.item_class_id)))
 	FRAME_HITCH.detail("market.search",started)
 	return found
 
 func listings(item_class_id: int) -> Array:
 	var used: Variant=_stock_view()
-	if not used is Dictionary:return []
-	var row: Dictionary=_local_listing(item_class_id,used)
-	return [row] if not row.is_empty() else []
+	var base: String=_listing_key(item_class_id)
+	# An already purchased pre-update lot used up this item's daily stock.
+	if not used is Dictionary or used.has(base):return []
+	var info: Dictionary=_live_item(item_class_id)
+	if info.is_empty():return []
+	var ref: Dictionary=price_reference(item_class_id)
+	if ref.is_empty():return []
+	var single: bool=_single_card_offers(item_class_id)
+	var offer: Dictionary=_price_listing(item_class_id,base,info,ref,single)
+	if offer.is_empty():return []
+	if not single:return [offer]
+	var rows: Array=[]
+	for ordinal: int in range(1,_daily_units(info)+1):
+		var key: String=_listing_key(item_class_id,ordinal)
+		if not used.has(key):rows.append(offer.merged({"key":key},true))
+	return rows
 
 func listing(key: String) -> Dictionary:
-	if not key.begins_with("local:"):return {}
-	var suffix: String=key.trim_prefix("local:")
-	if not suffix.is_valid_int() or str(int(suffix))!=suffix or int(suffix)<=0:return {}
-	var rows: Array=listings(int(suffix))
-	return rows[0] if rows.size()==1 else {}
+	var parts: PackedInt64Array=_listing_parts(key)
+	if parts.is_empty():return {}
+	var id: int=parts[0]
+	var used: Variant=_stock_view()
+	if not used is Dictionary or used.has(_listing_key(id)) or used.has(key):return {}
+	var single: bool=_single_card_offers(id)
+	if single!=(parts.size()==2):return {}
+	var info: Dictionary=_live_item(id)
+	if info.is_empty() or (single and parts[1]>_daily_units(info)):return {}
+	var ref: Dictionary=price_reference(id)
+	return {} if ref.is_empty() else _price_listing(id,key,info,ref,single)
 
 func diamonds() -> int:
 	return int(world.inventory.get(DIAMOND,0)) if world!=null else 0
