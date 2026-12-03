@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import startup_ota as ota
-from build_startup_bakes import BAKE_SCHEMA
+from build_startup_bakes import BAKE_SCHEMA, BUILD_SCHEMA, REQUIRED
 
 
 def write_pack(path, members):
@@ -170,6 +170,69 @@ class StartupOtaTest(unittest.TestCase):
             "schema": "twilight-build-info-v1", **self.info, "version_code": 947, "version_name": "523.947",
         })})
         self.assertEqual(ota.validate_ticket(self.ticket, ota.read_pack(self.final)), ota.encode(self.proof))
+
+    def test_installed_proof_binds_the_previous_pin_and_exact_candidate(self):
+        self.runtime[ota.SEED] = b"{}\n"
+        write_pack(self.plain, self.runtime)
+        source = "d" * 64
+        installed = self.root / "selection"
+        cache = self.root / "cache"
+        cache.mkdir()
+        archives = []
+        names = sorted(REQUIRED)
+        for index, group in enumerate((names[::2], names[1::2])):
+            rows = {}
+            for name in group:
+                body = name.encode()
+                meta = {"key": "1" * 64, "sha256": ota.digest(body), "bytes": len(body)}
+                old_key = "2" * 64 if index == 0 else meta["key"]
+                rows[name] = {**meta, "key": old_key}
+                (cache / (name + ".bin")).write_bytes(body)
+                (cache / (name + ".json")).write_bytes(ota.encode({"schema": BAKE_SCHEMA, **meta}))
+            manifest = ota.encode({"schema": "twilight.current523.startup-bakes.v1", "files": rows})
+            index_sha = ota.digest(manifest)
+            shard = installed / "startup_bakes" / index_sha
+            shard.mkdir(parents=True)
+            (shard / "startup_bakes.json").write_bytes(manifest)
+            for name in rows:
+                # Same size, different bytes are ineligible even with a pinned index.
+                body = b"x" * len(name) if name == names[0] else name.encode()
+                (shard / (name + ".bin")).write_bytes(body)
+            archives.append({"archive_sha256": str(index) * 64, "index_sha256": index_sha, "archive_bytes": 100})
+        previous_members = {**self.runtime,
+                            ota.BUILD_INFO: ota.encode({"schema": "twilight-build-info-v1", **self.previous}),
+                            ota.SEED: ota.encode({"schema": BUILD_SCHEMA, "source": source, "archives": archives})}
+        previous = self.root / "previous.pck"
+        write_pack(previous, previous_members)
+        feed = self.root / "feed.json"
+        feed.write_bytes(ota.encode({"schema": "twilight-update-feed-v1", **self.previous,
+                                     "size": previous.stat().st_size, "sha256": ota.sha256(previous)}))
+        args = SimpleNamespace(previous_feed=feed, previous_pack=previous, previous_install=installed,
+                               candidate_pack=self.plain, source=source, output=self.ticket_path)
+        with patch.object(ota, "compile_ota_cache", return_value=(cache, self.proof["engine"], 50)) as compile_cache:
+            self.assertEqual(ota.make_installed_ticket(args)["entries"], len(REQUIRED) - 1)
+            with self.assertRaisesRegex(ValueError, "current original selection"):
+                ota.make_installed_ticket(SimpleNamespace(**{**vars(args), "source": "0" * 64}))
+            compile_cache.assert_called_once()
+        self.assertEqual(self.export()["status"], "included")
+        final = ota.read_pack(self.final)
+        self.assertEqual(final.metadata[ota.SEED], b"{}\n")
+        receipt = json.loads(final.metadata[ota.PROOF])
+        rows = {name: row for group in receipt["indexes"].values() for name, row in group.items()}
+        self.assertNotIn(names[0], rows)
+        self.assertTrue(any(row["key"] == row["previous_key"] for row in rows.values()))
+        self.assertTrue(any(row["key"] != row["previous_key"] for row in rows.values()))
+        verify_args = SimpleNamespace(ticket=self.ticket_path, plain=self.plain, pack=self.final,
+                                      previous_feed=feed, previous_pack=previous)
+        self.assertEqual(ota.verify_ota(verify_args)["status"], "verified")
+        wrong = self.root / "wrong-previous.pck"
+        write_pack(wrong, {**previous_members, "data/original.json": b"[]"})
+        with self.assertRaisesRegex(ValueError, "official feed"):
+            ota.verify_ota(SimpleNamespace(**{**vars(verify_args), "previous_pack": wrong}))
+        self.runtime[ota.BUILD_INFO] = ota.encode({"schema": "twilight-build-info-v1", **self.info,
+                                                  "version_code": 947, "version_name": "523.947"})
+        self.assertIn("exact ordinary OTA build", self.export()["reason"])
+        self.assertNotIn(ota.PROOF, ota.read_pack(self.final).members)
 
     def test_corrupt_pck_fails_member_scan(self):
         data = bytearray(self.plain.read_bytes())

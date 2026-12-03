@@ -7,6 +7,10 @@ const BUILD_PIN_SCHEMA := "twilight.current523.startup-build.v1"
 const MAX_BUILD_PINS := 12
 const REUSE_PATH := "res://startup_bake_reuse.json"
 const REUSE_SCHEMA := "twilight.current523.startup-bake-reuse.v1"
+const INSTALLED_REUSE_SCHEMA := "twilight.current523.installed-seed-reuse.v1"
+const BUILD_INFO_PATH := "res://build_info.json"
+const ACTIVE_UPDATE_PATH := "user://update/active.json"
+const MAX_UPDATE_BYTES := 2_000_000_000
 const FOLDER := "startup_bakes"
 const INDEX := "startup_bakes.json"
 const SCHEMA := "twilight.current523.startup-bakes.v1"
@@ -21,6 +25,7 @@ static var _files: Dictionary = {}
 static var _installed_index := ""
 static var _prepared_files: Dictionary = {}
 static var _reuse: Dictionary = {}
+static var _installed_reuse: Dictionary = {}
 
 var _zip: ZIPReader
 var _target := ""
@@ -82,7 +87,10 @@ static func installation_pin(source: String, length: int, digest: String = "") -
 	return {}
 
 static func _size_ok(value: Variant) -> bool:
-	return (value is float or value is int) and is_finite(float(value)) and value == floorf(float(value)) and value > 0 and value <= MAX_PAYLOAD
+	return _positive_int(value, MAX_PAYLOAD)
+
+static func _positive_int(value: Variant, limit: int) -> bool:
+	return (value is float or value is int) and is_finite(float(value)) and value == floorf(float(value)) and value > 0 and value <= limit
 
 static func storage_size(meta: Dictionary) -> int:
 	return int(meta.get("stored_bytes", meta.get("bytes", -1)))
@@ -150,11 +158,15 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	_installed_index = ""
 	_prepared_files = {}
 	_reuse = {}
+	_installed_reuse = {}
 	if base.is_empty(): return
 	# Device caches can be proven independently of the optional seed pin.
-	var proof := FileAccess.open(REUSE_PATH, FileAccess.READ)
-	if proof != null and proof.get_length() <= MAX_INDEX:
-		_reuse = _decode_reuse(proof.get_buffer(proof.get_length()), source)
+	var proof := _bounded_bytes(REUSE_PATH, MAX_INDEX)
+	_reuse = _decode_reuse(proof, source)
+	if _reuse.is_empty():
+		var installed_proof := _decode_installed_reuse(proof, source)
+		if not installed_proof.is_empty() and _selected_ota_matches(installed_proof.build_sha256):
+			_installed_reuse = _select_installed_reuse(base, installed_proof)
 	for candidate: Dictionary in build_pins(source):
 		var directory: String = base.path_join(FOLDER).path_join(candidate.index_sha256)
 		var installed := _read_index(directory, candidate.index_sha256)
@@ -172,12 +184,80 @@ static func _read_index(directory: String, expected: String) -> Dictionary:
 	if file == null or file.get_length() > MAX_INDEX: return {}
 	return _decode(file.get_buffer(file.get_length()), expected)
 
+## An installed-seed proof belongs to one exact OTA. The existing downloader
+## records the release SHA after checking it. Recheck that file before letting
+## this optional proof authorize any installed data on a later start.
+static func _selected_ota_matches(build_sha256: String) -> bool:
+	var build := _bounded_bytes(BUILD_INFO_PATH, 4096)
+	if build.is_empty() or _hash(build) != build_sha256: return false
+	var active_bytes := _bounded_bytes(ACTIVE_UPDATE_PATH, 4096)
+	if active_bytes.is_empty(): return false
+	var info: Variant = JSON.parse_string(build.get_string_from_utf8())
+	var active: Variant = JSON.parse_string(active_bytes.get_string_from_utf8())
+	if not info is Dictionary or info.get("schema") != "twilight-build-info-v1" or not active is Dictionary: return false
+	var version: Variant = info.get("version_code")
+	if not _size_ok(version) or info.get("version_name") != "523.%d" % int(version) or not _sha(info.get("compat_key")): return false
+	for field: String in ["version_code", "version_name", "compat_key"]:
+		if info.get(field) != active.get(field): return false
+	var name: Variant = active.get("file")
+	var length: Variant = active.get("size")
+	if not name is String or not name.is_valid_filename() or not name.ends_with(".pck") or not _sha(active.get("sha256")): return false
+	if not _positive_int(length, MAX_UPDATE_BYTES): return false
+	var path := "user://update/".path_join(name)
+	return FileAccess.file_exists(path) and FileAccess.get_size(path) == int(length) and FileAccess.get_sha256(path) == active.sha256
+
+static func _bounded_bytes(path: String, limit: int) -> PackedByteArray:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() < 2 or file.get_length() > limit: return PackedByteArray()
+	return file.get_buffer(file.get_length())
+
+## Authorizes individual entries of already installed, previously pinned
+## shards. Unlike a build pin, this cannot authorize installing a ZIP.
+static func _decode_installed_reuse(bytes: PackedByteArray, source: String) -> Dictionary:
+	if bytes.is_empty() or bytes.size() > MAX_INDEX or not _sha(source): return {}
+	var value: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	if not value is Dictionary or value.get("schema") != INSTALLED_REUSE_SCHEMA or value.get("source") != source: return {}
+	var version: Dictionary = Engine.get_version_info()
+	var engine := str(version.get("string", "")) + "|" + str(version.get("hash", ""))
+	if value.get("engine") != engine or not _sha(value.get("build_sha256")): return {}
+	var indexes: Variant = value.get("indexes")
+	if not indexes is Dictionary or indexes.is_empty() or indexes.size() > MAX_BUILD_PINS: return {}
+	var names: Dictionary = {}
+	var total: int = 0
+	for index: String in indexes:
+		if not _sha(index) or not indexes[index] is Dictionary or indexes[index].is_empty(): return {}
+		for name: String in indexes[index]:
+			var row: Variant = indexes[index][name]
+			if not name.is_valid_identifier() or name.length() > 180 or names.has(name) or not row is Dictionary: return {}
+			if not _sha(row.get("previous_key")) or not _sha(row.get("key")) or not _sha(row.get("sha256")) or not _size_ok(row.get("bytes")): return {}
+			names[name] = true
+			total += int(row.bytes)
+			if names.size() > MAX_FILES or total > MAX_PAYLOAD: return {}
+	return value
+
+static func _select_installed_reuse(base: String, proof: Dictionary) -> Dictionary:
+	var selected: Dictionary = {}
+	for index: String in proof.indexes:
+		var directory := base.path_join(FOLDER).path_join(index)
+		var original := _read_index(directory, index)
+		for name: String in proof.indexes[index]:
+			var row: Dictionary = proof.indexes[index][name]
+			var meta: Variant = original.get(name)
+			if not meta is Dictionary or meta.key != row.previous_key or meta.sha256 != row.sha256 or meta.bytes != row.bytes:
+				continue
+			selected[name] = {"entry": {"meta": meta, "path": directory.path_join(name + ".bin"), "reused": true},
+				"key": row.key}
+	return selected
+
 static func entry(name: String, key: String) -> Dictionary:
 	var prepared: Variant = _prepared_files.get(name)
 	# A fresh runtime request still supplies its original producer key. Return
 	# a new entry because the caller annotates it with lookup diagnostics.
 	if prepared is Dictionary and prepared.meta.key == key:
 		return prepared.duplicate()
+	var carried: Variant = _installed_reuse.get(name)
+	if carried is Dictionary and carried.key == key:
+		return carried.entry.duplicate()
 	if _root.is_empty(): return {}
 	var meta: Variant = _files.get(name)
 	if not meta is Dictionary: return {}
