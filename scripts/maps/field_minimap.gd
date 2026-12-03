@@ -6,6 +6,9 @@ const REGION_GEOMETRY = preload("res://scripts/maps/map_region_geometry.gd")
 const RASTER_CACHE = preload("res://scripts/maps/minimap_raster_cache.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 var source_overview: Texture2D
+# Two small S32 fallback images keep terrain available for a trip and return.
+const RECENT_SOURCE_OVERVIEWS: int = 2
+var _recent_source_overviews: Array[Dictionary] = []
 ## World rectangle of an original map picture (current523 UIMapImageInfo);
 ## empty when source_overview simply fills the minimap area.
 var overview_world_rect := Rect2()
@@ -45,7 +48,6 @@ class MinimapOverlay extends Control:
 
 func configure(controller: Node, value: PlayableField) -> void:
 	world = controller
-	var previous_field: PlayableField = field
 	field = value
 	bounds = field.bounds if field != null else Rect2(Vector2.ZERO,world.world_size)
 	overview_world_rect = Rect2()
@@ -55,9 +57,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 		source_overview = original_picture.texture
 		overview_world_rect = original_picture.world_rect
 	else:
-		if field != null and field.has_method("adopt_fallback_overview"):
-			field.call("adopt_fallback_overview", previous_field)
-		source_overview = (field as OriginalPlayableField).overview_texture() if field is OriginalPlayableField else null
+		source_overview = _fallback_overview() if field is OriginalPlayableField else null
 	if field is NativePngField: source_overview = field.overview_texture()
 	_prepare_static_geometry()
 	_cache_boss_markers()
@@ -66,6 +66,27 @@ func configure(controller: Node, value: PlayableField) -> void:
 	queue_redraw()
 	if is_instance_valid(overlay): overlay.queue_redraw()
 	call_deferred("_prepare_raster")
+
+func _fallback_overview() -> Texture2D:
+	if not field.has_method("adopt_fallback_overview"):
+		return (field as OriginalPlayableField).overview_texture()
+	for index: int in range(_recent_source_overviews.size()):
+		var snapshot: Dictionary = _recent_source_overviews[index]
+		if not field.call("adopt_fallback_overview", snapshot): continue
+		_recent_source_overviews.remove_at(index)
+		_recent_source_overviews.push_front(snapshot)
+		return (field as OriginalPlayableField).overview_texture()
+	var texture: Texture2D = (field as OriginalPlayableField).overview_texture()
+	var generated: Dictionary = field.call("fallback_overview_snapshot")
+	if not generated.is_empty():
+		for index: int in range(_recent_source_overviews.size()):
+			if _recent_source_overviews[index].identity != generated.identity: continue
+			_recent_source_overviews.remove_at(index)
+			break
+		_recent_source_overviews.push_front(generated)
+		if _recent_source_overviews.size() > RECENT_SOURCE_OVERVIEWS: _recent_source_overviews.pop_back()
+	return texture
+
 
 func set_static_cache_enabled(enabled: bool) -> void:
 	static_cache_enabled = enabled

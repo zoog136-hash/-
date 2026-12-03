@@ -1483,7 +1483,15 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 		camera.limit_left=limits[0]; camera.limit_top=limits[1]; camera.limit_right=limits[2]; camera.limit_bottom=limits[3]
 		camera.reset_smoothing(); camera.force_update_scroll()
 	if valid:
+		# The opaque loading cover has already painted. Skip submitting the
+		# departing terrain behind it; keep its scene and collision for rollback.
+		var cover: Node = tree.get_first_node_in_group(loader.GROUP)
+		var departure: Node2D = _renderer
+		var hide_departure: bool = cover != null and cover.visible and cover.painted \
+			and is_instance_valid(departure) and departure.visible
+		if hide_departure: departure.hide()
 		valid = await _wait_arrival(world,candidate)
+		if hide_departure and is_instance_valid(departure) and not departure.is_queued_for_deletion(): departure.show()
 	else:
 		problem = "도착 화면 확인 실패: " + str(candidate.arrival_readiness().get("reason",""))
 	if not valid:

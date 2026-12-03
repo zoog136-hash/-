@@ -2,7 +2,7 @@ extends RefCounted
 ## The existing stored-pixel coverage hypothesis, decoded without a PNG file.
 ## Native M geometry, alpha flags and compositing remain unverified.
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024
-const ATLAS_BYTES = 384 * 384 * 4
+const ATLAS_PIXELS = 384 * 384
 const SECTION_NAMES = ["header", "palette", "flags", "descriptors", "indices"]
 var problem: String = ""
 
@@ -62,8 +62,10 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 	if position != int(row.raw_sections.descriptors.offset): return _fail("TI2 descriptor start mismatch")
 	var blocks: Array[Dictionary] = []
 	var stored_pixels: int = 0
+	var has_display_alpha: bool = false
 	for frame: int in range(physical_count):
 		var flag: int = flags[frame]
+		if (flag & 52) != 0: has_display_alpha = true
 		var x_origin: int = 0
 		var y_origin: int = 0
 		var commands := PackedInt32Array()
@@ -86,20 +88,23 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 		blocks.append({"flag":flag, "x":x_origin, "y":y_origin, "commands":commands, "pixels":pixel_count})
 	if position != descriptor_end or position != int(row.raw_sections.indices.offset) or stored_pixels != int(row.stored_pixels) or position + stored_pixels != decoded.size():
 		return _fail("TI2 descriptors/index boundary or consumption mismatch")
-	var rgba := PackedByteArray()
-	rgba.resize(ATLAS_BYTES)
+	# One packed word per pixel avoids an encode_u32 call for each draw.
+	# The byte view on the supported targets is the same little-endian RGBA8.
+	var rgba := PackedInt32Array()
+	rgba.resize(ATLAS_PIXELS)
 	rgba.fill(0)
-	# The display copy is written in the same pass (one palette table per
-	# flag rule), so the coverage pin is still checked on untouched bytes.
-	var shown := PackedByteArray()
+	# Opaque atlases only need the coverage buffer. For alpha variants, write
+	# the display palette in the same pass and check untouched coverage bytes.
+	var shown := PackedInt32Array()
 	var tables: Array[PackedInt64Array] = []
-	if display:
-		shown.resize(ATLAS_BYTES)
+	var needs_display_copy: bool = display and has_display_alpha
+	if needs_display_copy:
+		shown.resize(ATLAS_PIXELS)
 		shown.fill(0)
 		tables = display_tables(colors)
 	for frame: int in range(physical_count):
 		var block: Dictionary = blocks[frame]
-		var table: PackedInt64Array = tables[display_rule(int(block.flag))] if display else colors
+		var table: PackedInt64Array = tables[display_rule(int(block.flag))] if needs_display_copy else colors
 		var atlas_x: int = (frame % 16) * 24
 		var atlas_y: int = (frame >> 4) * 24
 		var pixel_end: int = position + int(block.pixels)
@@ -107,13 +112,13 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 			for y: int in range(23):
 				var width: int = (y + 1) * 2 if y < 12 else (23 - y) * 2
 				var x_start: int = 0 if (int(block.flag) & 1) != 0 else 24 - width
-				var destination: int = ((atlas_y + y) * 384 + atlas_x + x_start) * 4
+				var destination: int = (atlas_y + y) * 384 + atlas_x + x_start
 				for x: int in range(width):
 					var palette_index: int = decoded[position]
 					position += 1
 					if palette_index >= palette_count: return _fail("TI2 stored index exceeds unsigned palette")
-					rgba.encode_u32(destination + x * 4, colors[palette_index])
-					if display: shown.encode_u32(destination + x * 4, table[palette_index])
+					rgba[destination + x] = colors[palette_index]
+					if needs_display_copy: shown[destination + x] = table[palette_index]
 		else:
 			var x_origin: int = int(block.x)
 			var x_base: int = x_origin
@@ -127,7 +132,7 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 				var x: int = x_base + (word & 31)
 				if count > 0:
 					if x + count > 24 or y >= 24: return _fail("Candidate TI2 span exceeds the existing24x24 coverage canvas")
-					var destination: int = ((atlas_y + y) * 384 + atlas_x + x) * 4
+					var destination: int = (atlas_y + y) * 384 + atlas_x + x
 					for column: int in range(count):
 						var location: int = y * 24 + x + column
 						if occupied[location] != 0: return _fail("Duplicate candidate TI2 canvas write")
@@ -135,8 +140,8 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 						var palette_index: int = decoded[position]
 						position += 1
 						if palette_index >= palette_count: return _fail("TI2 stored index exceeds unsigned palette")
-						rgba.encode_u32(destination + column * 4, colors[palette_index])
-						if display: shown.encode_u32(destination + column * 4, table[palette_index])
+						rgba[destination + column] = colors[palette_index]
+						if needs_display_copy: shown[destination + column] = table[palette_index]
 				# Each command advances from its own x/count. Positive row_step
 				# resets x to the raw origin; commands are never grouped as RLE rows.
 				if row_step > 0:
@@ -146,8 +151,12 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 					x_base = x + count
 		if position != pixel_end: return _fail("TI2 span/index consumption mismatch")
 	if position != decoded.size(): return _fail("Unconsumed decoded TI2 bytes")
-	if _hash(rgba) != row.atlas_rgba_sha256: return _fail("Runtime TI2 coverage RGBA differs from the pinned interpretation")
-	return shown if display else rgba
+	var coverage: PackedByteArray = rgba.to_byte_array()
+	rgba.clear()
+	if _hash(coverage) != row.atlas_rgba_sha256: return _fail("Runtime TI2 coverage RGBA differs from the pinned interpretation")
+	if not needs_display_copy: return coverage
+	coverage.clear()
+	return shown.to_byte_array()
 
 ## Which display rule a block flag selects: 0 opaque, 1 half (bit 4),
 ## 2 brightness (bit 16), 3 darkness (bit 32, wins over bit 16).
