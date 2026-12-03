@@ -179,6 +179,7 @@ class Part extends RefCounted:
 	var make: Callable
 	var take: Callable
 	var finish: Callable
+	var whole_entry: bool = false
 	var count: int = 0
 const SKIP := &"twilight.patch523.part.skip"
 const FAIL := &"twilight.patch523.part.fail"
@@ -909,9 +910,15 @@ func _item_entry(key: String) -> Variant:
 ## set) when its rows are unusable.
 func _item_runtime(key: String) -> Variant:
 	if _excluded.has(key): return SKIP
+	var handle: int = _plan[key]
+	# The private compiler already validates all item relations in _plan_items().
+	# Only equipment has a rank model. Read its slot without rehydrating the
+	# original row or its effects for the other catalog records.
+	if _runtime_reuse != null and not _equipment._slot_has_runtime(_records.field(handle,"slot")):
+		return SKIP
 	var item: Dictionary = _items.row(key)
 	if item.get("TestItem") == true: return SKIP
-	var value: Variant = _runtime_value({"catalog_record":_rec(_plan[key]),"item_class":item,"enchant_effects":_effects(key)})
+	var value: Variant = _runtime_value({"catalog_record":_rec(handle),"item_class":item,"enchant_effects":_effects(key)})
 	if not str(_equipment.problem).is_empty():
 		problem = str(_equipment.problem)
 		return FAIL
@@ -1103,6 +1110,7 @@ static func _stream_part(part: Part, hash: HashingContext, depth: int, size: Arr
 	keys.sort_custom(_key_order)
 	var started: int = BOOT_LOG.begin("rules_stream",{"part":part.name,"keys":keys.size()})
 	var result: Dictionary = {}
+	var entry_depth: int = 0 if part.whole_entry else depth - 1
 	part.count = 0
 	size[0] += _hash_text(hash,"{")
 	for key: Variant in keys:
@@ -1114,7 +1122,7 @@ static func _stream_part(part: Part, hash: HashingContext, depth: int, size: Arr
 			BOOT_LOG.end("rules_stream",started,{"part":part.name,"ok":false})
 			return null
 		size[0] += _hash_text(hash,_stream_member(name,part.count!=0,member_text))
-		var copy: Variant = _stream_value(made,hash,depth-1,size,member_text)
+		var copy: Variant = _stream_value(made,hash,entry_depth,size,member_text)
 		made = null
 		part.count += 1
 		var kept: Variant = part.take.call(name,copy) if part.take.is_valid() else copy
@@ -1225,6 +1233,10 @@ func _build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_s
 	runtime_part.name = "equipment_runtime"
 	runtime_part.keys = _plan.keys()
 	runtime_part.make = _item_runtime
+	# A runtime entry has a fixed small set of String keys. Let the native
+	# serializer hash and normalize that one entry at once; the part still
+	# streams one equipment ID at a time with the same sorted JSON bytes.
+	runtime_part.whole_entry = true
 	# The grouped craft rows are the verbatim ItemCraftID groups;
 	# patch523_rules.recipe_evidence() reads them from the shared reader.
 	# The selected Bonus rows are verbatim original rows: the model keeps their

@@ -329,7 +329,9 @@ func _boot() -> void:
 		await get_tree().process_frame
 		var prepare_started: int = BOOT_LOG.begin("main_scene_prepare", {"scene": MAIN})
 		_prepare_main_consumables()
+		var resource_started: int = BOOT_LOG.begin("main_scene_resource")
 		_prepared_main = load(MAIN) as PackedScene
+		BOOT_LOG.end("main_scene_resource", resource_started, {"ok": _prepared_main != null})
 		BOOT_LOG.end("main_scene_prepare", prepare_started, {"ok": _prepared_main != null})
 		_progress.complete_task("main_prepare")
 	_progress.begin_task("scene_load", "게임 장면을 불러오는 중…")
