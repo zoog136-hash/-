@@ -4644,6 +4644,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false) -> void:
 ## next save. Returns how many bag slots were folded away.
 func _merge_native_stacks() -> int:
 	var stock: Script=preload("res://scripts/loot/current523_native_stack.gd")
+	const Pearl=preload("res://scripts/loot/dragon_pearl_stock523.gd")
 	if stock.busy or source_ground_acquisitions.get("_busy")==true or not patch523_owner_state_problem.is_empty() or source_item_save_blocked: return 0
 	if quest_service==null or quest_service.save_blocked or consumable_service==null or warehouse==null or ground_loot==null: return 0
 	# The original shop's former plain material balances can also arrive from
@@ -4651,15 +4652,29 @@ func _merge_native_stacks() -> int:
 	source_shop.reconcile_material_stacks()
 	# Only repeated receipted names can reach the expensive proof/grouping pass.
 	var merge: Script=preload("res://scripts/loot/native_stack_merge.gd")
-	var repeated: Dictionary=merge.possible_names(item_instances)
-	if repeated.is_empty():return 0
+	var watch: Array[String]=[]
+	if inventory.has(Pearl.KEY) or inventory.has(Pearl.LEGACY):watch.assign([Pearl.KEY,Pearl.LEGACY])
+	var scan: Dictionary=merge.scan_names(item_instances,watch)
+	var repeated: Dictionary=scan.repeated
+	var pearl_pending: bool=inventory.has(Pearl.LEGACY)
+	var tracked: Array=scan.watched.get(Pearl.KEY,[])
+	if not pearl_pending and not tracked.is_empty():
+		var units: int=0
+		for uid: String in tracked:units+=int(item_instances[uid].get(stock.QUANTITY,0))
+		pearl_pending=int(inventory.get(Pearl.KEY,0))>units
+	if repeated.is_empty() and not pearl_pending:return 0
 	# Keep floor expiry and its transactional save at the previous boundary.
 	# An expiry save can change live owner state; take the attempt's inputs
 	# afterwards and fail closed if it blocked ownership.
 	var started: int=FRAME_HITCH.now()
+	var saved_revision: int=ownership_revision
 	ground_loot.prune()
 	FRAME_HITCH.detail("loot.fold_prune",started)
 	if stock.busy or quest_service.save_blocked or not patch523_owner_state_problem.is_empty() or source_item_save_blocked: return 0
+	if ownership_revision!=saved_revision:
+		scan=merge.scan_names(item_instances,watch)
+		repeated=scan.repeated
+		tracked=scan.watched.get(Pearl.KEY,[])
 	var owner_inputs: Array=[]
 	var snapshot := func() -> Dictionary:
 		var snapshot_started: int=FRAME_HITCH.now()
@@ -4675,18 +4690,31 @@ func _merge_native_stacks() -> int:
 		FRAME_HITCH.detail("loot.fold_owner_snapshot",snapshot_started)
 		return {"state":state,"reserved":reserved}
 	started=FRAME_HITCH.now()
-	var planned: Dictionary=merge.plan(item_instances,{},ui_preferences.get("item_locks",{}),{},repeated,snapshot)
+	var pearl: Dictionary=Pearl.stage(self,scan.watched) if pearl_pending else {}
+	var candidate_instances: Dictionary=pearl.get("item_instances",item_instances)
+	var candidate_bag: Dictionary=pearl.get("inventory",inventory)
+	if not pearl.is_empty() and not tracked.is_empty():repeated[Pearl.KEY]=true
+	var planned: Dictionary=merge.plan(candidate_instances,{},ui_preferences.get("item_locks",{}),{},repeated,snapshot)
 	FRAME_HITCH.detail("loot.fold_plan",started)
-	if not planned.get("changed",false): return 0
+	if not planned.get("changed",false):
+		if pearl.is_empty():return 0
+		var owners: Dictionary=snapshot.call()
+		planned={"item_instances":candidate_instances,"consumable_state":owners.state,"item_locks":ui_preferences.get("item_locks",{}),"merged_slots":0}
 	started=FRAME_HITCH.now()
-	var issue: String=stock.state_error(inventory,planned.item_instances,planned.consumable_state,warehouse.snapshot(),owner_inputs[0],owner_inputs[1])
+	var issue: String=stock.state_error(candidate_bag,planned.item_instances,planned.consumable_state,warehouse.snapshot(),owner_inputs[0],owner_inputs[1])
 	FRAME_HITCH.detail("loot.fold_validate",started)
 	# A plan the full ownership check rejects is not adopted; the bag stays as
 	# it is (still valid) and nothing is saved.
 	if not issue.is_empty(): return 0
 	item_instances=planned.item_instances
+	if not is_same(inventory,candidate_bag):inventory=candidate_bag
 	consumable_service.import_state(planned.consumable_state)
 	ui_preferences["item_locks"]=planned.item_locks
+	if pearl.get("rename",false):
+		var renamed: Dictionary={Pearl.LEGACY:Pearl.KEY}
+		quickslots=Pearl.MIGRATION._rename_refs(quickslots,renamed)
+		if ui_preferences.has("quickslot_pages"):
+			ui_preferences["quickslot_pages"]=Pearl.MIGRATION._rename_refs(ui_preferences.quickslot_pages,renamed)
 	_request_deferred_save()
 	return int(planned.merged_slots)
 

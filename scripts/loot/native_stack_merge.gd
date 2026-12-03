@@ -99,6 +99,10 @@ static func stack_identity(entry: Dictionary) -> Dictionary:
 		# label, dropped only while they agree with the record's identity.
 		if record.has("source_m_item_id") and _int(record.source_m_item_id) and int(record.source_m_item_id)==int(record.get("source_item_class_id",-1)):record.erase("source_m_item_id")
 		if record.get("bless_state")==BLESS_LABELS.get(int(record.get("source_bless_raw",0)),null):record.erase("bless_state")
+		# Pearl balances adopted from old saves kept the catalog's description.
+		# Box grants omit this display copy. The planner has already proved
+		# each receipt; the item's effect, lifetime and variant stay in its key.
+		if record.get("source_item_class_id")==887:record.erase("desc")
 		result["record"]=record
 	return _canonical(result)
 
@@ -123,15 +127,24 @@ const BLESS_LABELS: Dictionary={1:"normal",2:"blessed",3:"cursed"}
 ## only the shell here, before opening the original definition/cache or
 ## validating a receipt. Use exactly the planner's name and level semantics.
 static func possible_names(instances: Dictionary) -> Dictionary:
+	return scan_names(instances).repeated
+
+static func scan_names(instances: Dictionary, watch: Array[String]=[]) -> Dictionary:
 	var seen: Dictionary={}
 	var repeated: Dictionary={}
+	var watched: Dictionary={}
+	for name_value: String in watch:watched[name_value]=[]
 	for uid: Variant in instances:
 		var entry: Variant=instances[uid]
-		if not entry is Dictionary or not entry.has(RECEIPT) or entry.get("level")!=0:continue
+		if not entry is Dictionary:continue
+		var receipted: bool=entry.has(RECEIPT) and entry.get("level")==0
+		if not receipted and watched.is_empty():continue
 		var name_value: String=str(entry.get("name",""))
+		if watched.has(name_value):watched[name_value].append(str(uid))
+		if not receipted:continue
 		if seen.has(name_value):repeated[name_value]=true
 		else:seen[name_value]=true
-	return repeated
+	return {"repeated":repeated,"watched":watched}
 
 ## Plans the bag merge. Pure: returns new copies, never edits its inputs.
 ## {changed, item_instances, consumable_state, item_locks, merged_slots}
