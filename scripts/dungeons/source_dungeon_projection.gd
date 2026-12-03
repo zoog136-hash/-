@@ -93,6 +93,10 @@ func _grouped(table: String, field: String) -> Dictionary:
 	return _groups[key]
 
 func _related(table: String, field: String, id: int) -> Array:
+	# This large relation already has a verified, row-ordered index. The
+	# dungeon needs the links of selected items, not a second full join map.
+	if table == "ItemBonus" and field == "ItemClassID" and SOURCE.integer_field(table,field):
+		return SOURCE.related(table,field,id)
 	return _grouped(table,field).get(id,[])
 
 func _text(id: int) -> String:
@@ -273,7 +277,11 @@ func build() -> Dictionary:
 	# optional empty relations. Description values still use selected IDs only.
 	_metadata("DescData_Korean")
 	for table: String in ["Land","Territories","ItemClass","RewardType","Reward","LandAttribute","LandAttributeType","LandTimeLimitGroup","LandTimeLimit","ContentsResetScheduleType","DateTimes_Korean","Currency","CurrencyUnitClass","Unit","Bonus","BonusType","ItemBonus","Goal","GoalType","TrialTowerGoal","TrialTowerReward","TrialTowerImmediateReward","MarketPurchase_Korean","MarketPayment_Korean","MarketPurchaseProduct","MarketProduct","TrialTowerStageType","OrimsTrailReward","OrimsTrailLuckyReward","OrimsTrailBossKillRewardSection","OrimsTrailCareReward","OrimsTrailSpawn","OrimsTrailStageMessage","LandTeleport","LandTeleportTerritories","LandTeleportPrerequisite","Prerequisite","PrerequisiteType","SpecialDungeonType"]:
-		_rows(table)
+		if table in SHARED_TABLES:
+			_metadata(table)
+			_require(SOURCE.row_count(table) == int(_provenance.get(table,{}).get("row_count",-1)),"던전 원본 행을 읽을 수 없습니다: "+table)
+		else:
+			_rows(table)
 	if not problem.is_empty(): return {}
 	var tower: Array = _tower()
 	var orim: Array = _orim()

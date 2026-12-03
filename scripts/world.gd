@@ -2879,6 +2879,9 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 	if not TOWN_NPCS.allowed_action(self,npc_id,node_id,action):
 		hud.show_message("대화 조건 또는 NPC 접근 거리가 맞지 않습니다")
 		return
+	if action=="teleport" and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
+		return
 	match action:
 		"shop": hud.open_npc_shop(npc_id)
 		"warehouse": hud.call("open_warehouse")
@@ -2895,6 +2898,9 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
+	if TOWN_NPCS.is_placed_portal(npc):
+		await _open_placed_portal(npc_id)
+		return
 	match TOWN_NPCS.primary_action(self,npc_id):
 		"shop": hud.open_npc_shop(npc_id)
 		"warehouse": hud.call("open_warehouse")
@@ -2905,13 +2911,35 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
+func _open_placed_portal(npc_id: String) -> void:
+	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
+	if not result.get("busy",false): hud.show_message(str(result.reason))
+
+func _use_placed_portal(npc_id: String) -> Dictionary:
+	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
+	if death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport") or player.movement_locked or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty() or portal_cooldown>0.0:
+		return {"ok":false,"reason":"현재 이동 상태에서는 포털을 사용할 수 없습니다."}
+	var quote: Dictionary = TOWN_NPCS.portal_quote(self,npc_id)
+	if not quote.get("ok",false): return quote
+	var route: Dictionary = quote.route
+	var controller: RefCounted = _aden_play_controller()
+	var waive: Array = MAP523_ARRIVAL_WAIVE + CURRENT523_ADEN_PLAY.WALK_IN_WAIVE
+	var moved: bool = await controller.call("enter_source_land_loading",int(route.land_id),route.box,waive,quote.changes)
+	current523_aden_play_active = bool(controller.get("active"))
+	if not moved: return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(str(controller.get("problem")))}
+	if player.auto_enabled: player.set_auto_enabled(false)
+	return {"ok":true,"reason":"포털 이동 · %s" % str(route.land_name)}
+
+func _near_placed_town_npc(npc: Dictionary) -> bool:
+	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.is_placed_portal(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
+
 ## Opens the visited town NPC's window once the walk brings the player within
 ## its interaction distance; a walk that ends (or was replaced) farther away
 ## drops the visit without opening anything.
 func _tick_town_npc_visit() -> void:
 	var npc: Dictionary = TOWN_NPCS.record(self, town_npc_visit)
 	if npc.is_empty(): town_npc_visit = ""; return
-	if TOWN_NPCS.nearby(self, npc):
+	if _near_placed_town_npc(npc):
 		town_npc_visit = ""
 		player.clear_click_path()
 		player.velocity = Vector2.ZERO
@@ -2921,7 +2949,7 @@ func _tick_town_npc_visit() -> void:
 
 func _visit_placed_town_npc(npc: Dictionary) -> void:
 	town_npc_visit=str(npc.id)
-	if TOWN_NPCS.nearby(self,npc):
+	if _near_placed_town_npc(npc):
 		_tick_town_npc_visit()
 		return
 	var feet: Vector2=COORD.array_vector(npc.position)
@@ -2931,9 +2959,13 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 		# Some feet lie on a blocked tile. The service needs a reachable
 		# spot within interaction distance, not a route through that tile.
 		var toward: Vector2=feet.direction_to(player.global_position)*TOWN_NPCS.INTERACT_DISTANCE*0.75
-		for angle: float in [0.0,-PI/4.0,PI/4.0]:
-			destination=feet+toward.rotated(angle)
-			path=find_world_path(player.global_position,destination)
+		var portal: bool = TOWN_NPCS.is_placed_portal(npc)
+		for scale: float in ([1.0,0.5] if portal else [1.0]):
+			for angle: float in [0.0,-PI/4.0,PI/4.0]:
+				destination=feet+toward.rotated(angle)*scale
+				if portal and not TOWN_NPCS.portal_in_range(field_map,npc,destination): continue
+				path=find_world_path(player.global_position,destination)
+				if not path.is_empty():break
 			if not path.is_empty():break
 	if not path.is_empty():
 		player.set_manual_click_path(path,destination)
@@ -4644,6 +4676,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false) -> void:
 ## next save. Returns how many bag slots were folded away.
 func _merge_native_stacks() -> int:
 	var stock: Script=preload("res://scripts/loot/current523_native_stack.gd")
+	const Pearl=preload("res://scripts/loot/dragon_pearl_stock523.gd")
 	if stock.busy or source_ground_acquisitions.get("_busy")==true or not patch523_owner_state_problem.is_empty() or source_item_save_blocked: return 0
 	if quest_service==null or quest_service.save_blocked or consumable_service==null or warehouse==null or ground_loot==null: return 0
 	# The original shop's former plain material balances can also arrive from
@@ -4651,15 +4684,29 @@ func _merge_native_stacks() -> int:
 	source_shop.reconcile_material_stacks()
 	# Only repeated receipted names can reach the expensive proof/grouping pass.
 	var merge: Script=preload("res://scripts/loot/native_stack_merge.gd")
-	var repeated: Dictionary=merge.possible_names(item_instances)
-	if repeated.is_empty():return 0
+	var watch: Array[String]=[]
+	if inventory.has(Pearl.KEY) or inventory.has(Pearl.LEGACY):watch.assign([Pearl.KEY,Pearl.LEGACY])
+	var scan: Dictionary=merge.scan_names(item_instances,watch)
+	var repeated: Dictionary=scan.repeated
+	var pearl_pending: bool=inventory.has(Pearl.LEGACY)
+	var tracked: Array=scan.watched.get(Pearl.KEY,[])
+	if not pearl_pending and not tracked.is_empty():
+		var units: int=0
+		for uid: String in tracked:units+=int(item_instances[uid].get(stock.QUANTITY,0))
+		pearl_pending=int(inventory.get(Pearl.KEY,0))>units
+	if repeated.is_empty() and not pearl_pending:return 0
 	# Keep floor expiry and its transactional save at the previous boundary.
 	# An expiry save can change live owner state; take the attempt's inputs
 	# afterwards and fail closed if it blocked ownership.
 	var started: int=FRAME_HITCH.now()
+	var saved_revision: int=ownership_revision
 	ground_loot.prune()
 	FRAME_HITCH.detail("loot.fold_prune",started)
 	if stock.busy or quest_service.save_blocked or not patch523_owner_state_problem.is_empty() or source_item_save_blocked: return 0
+	if ownership_revision!=saved_revision:
+		scan=merge.scan_names(item_instances,watch)
+		repeated=scan.repeated
+		tracked=scan.watched.get(Pearl.KEY,[])
 	var owner_inputs: Array=[]
 	var snapshot := func() -> Dictionary:
 		var snapshot_started: int=FRAME_HITCH.now()
@@ -4675,18 +4722,31 @@ func _merge_native_stacks() -> int:
 		FRAME_HITCH.detail("loot.fold_owner_snapshot",snapshot_started)
 		return {"state":state,"reserved":reserved}
 	started=FRAME_HITCH.now()
-	var planned: Dictionary=merge.plan(item_instances,{},ui_preferences.get("item_locks",{}),{},repeated,snapshot)
+	var pearl: Dictionary=Pearl.stage(self,scan.watched) if pearl_pending else {}
+	var candidate_instances: Dictionary=pearl.get("item_instances",item_instances)
+	var candidate_bag: Dictionary=pearl.get("inventory",inventory)
+	if not pearl.is_empty() and not tracked.is_empty():repeated[Pearl.KEY]=true
+	var planned: Dictionary=merge.plan(candidate_instances,{},ui_preferences.get("item_locks",{}),{},repeated,snapshot)
 	FRAME_HITCH.detail("loot.fold_plan",started)
-	if not planned.get("changed",false): return 0
+	if not planned.get("changed",false):
+		if pearl.is_empty():return 0
+		var owners: Dictionary=snapshot.call()
+		planned={"item_instances":candidate_instances,"consumable_state":owners.state,"item_locks":ui_preferences.get("item_locks",{}),"merged_slots":0}
 	started=FRAME_HITCH.now()
-	var issue: String=stock.state_error(inventory,planned.item_instances,planned.consumable_state,warehouse.snapshot(),owner_inputs[0],owner_inputs[1])
+	var issue: String=stock.state_error(candidate_bag,planned.item_instances,planned.consumable_state,warehouse.snapshot(),owner_inputs[0],owner_inputs[1])
 	FRAME_HITCH.detail("loot.fold_validate",started)
 	# A plan the full ownership check rejects is not adopted; the bag stays as
 	# it is (still valid) and nothing is saved.
 	if not issue.is_empty(): return 0
 	item_instances=planned.item_instances
+	if not is_same(inventory,candidate_bag):inventory=candidate_bag
 	consumable_service.import_state(planned.consumable_state)
 	ui_preferences["item_locks"]=planned.item_locks
+	if pearl.get("rename",false):
+		var renamed: Dictionary={Pearl.LEGACY:Pearl.KEY}
+		quickslots=Pearl.MIGRATION._rename_refs(quickslots,renamed)
+		if ui_preferences.has("quickslot_pages"):
+			ui_preferences["quickslot_pages"]=Pearl.MIGRATION._rename_refs(ui_preferences.quickslot_pages,renamed)
 	_request_deferred_save()
 	return int(planned.merged_slots)
 
@@ -12001,8 +12061,11 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	if not equipped_catalog.has(category):return false
 	if BASE508.native(record):
 		record=BASE508.canonical(record)
+		if record.is_empty():
+			hud.show_message("카드의 원본 정의를 확인할 수 없습니다")
+			return false
 		if record.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,record):
-			hud.show_message("카드 보유·원본 서버·기간 조건 확인이 필요합니다")
+			hud.show_message("카드 보유 및 원본 종류를 확인하세요" if category in ["변신","마법인형"] else "카드 보유·원본 서버·기간 조건 확인이 필요합니다")
 			return false
 	var rule: Dictionary = {}
 	if not scroll.is_empty():
@@ -12077,7 +12140,12 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	return true
 
 func _patch523_card_available(category: String,record: Dictionary) -> bool:
-	if not card_draw_fusion.owned.get(category,{}).get(CARD_DRAW_FUSION.card_id(record),false):return false
+	var deck: int = int({"변신":1,"마법인형":2,"성물":98}.get(category,0))
+	if deck == 0 or record.get("source_deck_id") != deck: return false
+	if card_draw_fusion.owned.get(category,{}).get(CARD_DRAW_FUSION.card_id(record),false) != true: return false
+	# Ownership admits an already acquired transformation or doll for use.
+	# Acquisition and awakening materials keep their own source conditions.
+	if category in ["변신","마법인형"]: return true
 	option_awakening._sync_native_context()
 	return option_awakening.core.native_material_available(record)
 
@@ -15125,7 +15193,7 @@ func _item523_teleport_land_impl(land_id: int, bounds: Array, save_changes: Dict
 	if save_changes.is_empty(): return {"ok":false,"reason":"이동 저장 변경 없음"}
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
-	if loading: moved = await controller.call("enter_source_land_loading",land_id,bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),save_changes)
+	if loading: moved = await controller.call("enter_source_land_loading",land_id,bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),save_changes,true)
 	else: moved = controller.call("enter_source_land",land_id,bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),save_changes)
 	var transition: Dictionary = controller.call("last_source_transition")
 	current523_aden_play_active = bool(controller.get("active"))

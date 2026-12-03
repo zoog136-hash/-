@@ -15,6 +15,29 @@ extends RefCounted
 ## world/UI scripts and many run-time built load() paths, so a static closure
 ## is not a reliable input list for them.
 const PRODUCERS := {
+	"totem523_input": {
+		"roots": ["res://scripts/progression/totem_runtime.gd"],
+		"ignore": [],
+		"files": [
+			"res://scripts/boot/boot_progress_log.gd",
+			"res://scripts/boot/startup_bake_pack.gd",
+			"res://scripts/content523/tutorial523.gd",
+			"res://scripts/loot/current523_native_fields.gd",
+			"res://scripts/loot/item_label_exclusions523.gd",
+			"res://scripts/loot/retired_enhancement_items523.gd",
+			"res://scripts/maps/current523_start_village.gd",
+			"res://scripts/progression/current523_totem_input.gd",
+			"res://scripts/progression/totem_runtime.gd",
+			"res://scripts/quests/retired_quest_items523.gd",
+			"res://scripts/quests/source_dummy523.gd",
+			"res://scripts/resources/current523_bake_cache.gd",
+			"res://scripts/resources/current523_boot_row_spans.gd",
+			"res://scripts/resources/current523_cut_tables.gd",
+			"res://scripts/resources/current523_definition_rows.gd",
+			"res://scripts/resources/reference_sp2_manifest_index.gd",
+			"res://scripts/resources/retired_assets.gd",
+		],
+	},
 	"source523_town_npc_regions": {
 		"roots": ["res://scripts/npc/source523_town_npc_inputs.gd"],
 		"ignore": [],

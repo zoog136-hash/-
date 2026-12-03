@@ -5,6 +5,8 @@ const SCROLL = preload("res://scripts/cards/native_primary_card_scroll.gd")
 const SECONDARY = preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
 const CHANGE = preload("res://scripts/ui/original_ui/source_main_change_window.gd")
+const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const DOLL_SLOT = preload("res://scripts/cards/native_doll_subslot.gd")
 const OFFERS := {421:1946, 844:1950, 245768:38428}
 var outcomes: Dictionary = {}
 
@@ -18,6 +20,14 @@ func run() -> void:
 		and SECONDARY.spec(421).is_empty() and SECONDARY.spec(844).is_empty() and SECONDARY.spec(245768).is_empty(),
 		"primary and infinite secondary scroll IDs cannot cross owners")
 	var args := OS.get_cmdline_user_args()
+	if "--owned-conditions" in args:
+		root.size=Vector2i(2048,919)
+		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and not FileAccess.file_exists(ACCOUNT.DEFAULT_PATH)
+				and SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA,"isolated Main with authenticated 523 definitions") and await start_main():
+			await _owned_conditions()
+		if is_instance_valid(world):
+			world.queue_free()
+			await process_frame
 	if "--runtime" in args:
 		var previous: bool = "--pre-upgrade" in args
 		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and FileAccess.file_exists(ACCOUNT.DEFAULT_PATH)==previous,
@@ -33,6 +43,68 @@ func run() -> void:
 	ACCOUNT.session.clear()
 	print("NATIVE_PRIMARY_CARD_SCROLL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"outcomes":outcomes}))
 	quit(0 if failures.is_empty() else 1)
+
+func _owned_conditions() -> void:
+	var chosen: Dictionary={}
+	for category: String in ["변신","마법인형"]:
+		for record: Dictionary in world.catalog_db[category]:
+			if record.get("source_snapshot")!="patch523" or world.option_awakening.core.native_material_available(record):continue
+			chosen[category]=record
+			break
+		if not check(chosen.has(category),"original condition blocks a candidate for material use in "+category):return
+		var record: Dictionary=chosen[category]
+		var id: String=CARDS.card_id(record)
+		check(not world._select_catalog_card(category,record),"unowned card keeps its ownership guard")
+		world.card_draw_fusion.owned[category][id]=true
+		world._update_hud()
+		hud.open_catalog(category)
+		if not check(hud.original_main_ui_controller.change_window_is_open(),"original owned card list in "+category):return
+		var window: RefCounted=hud.original_main_ui_controller._change_window
+		if not check(window._selected==id,"the original list selects the single owned card"):return
+		if not await _press_button(CHANGE.APPLY):return
+		check(CARDS.card_id(world.equipped_catalog[category])==id and not world._verified_catalog_record(category,record).is_empty(),"actual Apply activates the owned card in "+category)
+		hud._close_workspace()
+		await process_frame
+	check(chosen.has_all(["변신","마법인형"]) and not world.equipped_catalog["변신"].is_empty() and not world.equipped_catalog["마법인형"].is_empty(),"both owned primary cards remain active together")
+	if not check(INV.commit(world,[{"item_class_id":421,"amount":2,"bless_raw":1,"enchant":0},
+			{"item_class_id":844,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"issue both exact scrolls"):return
+	await _check_territory(ref_for(421))
+	hud._close_workspace()
+	var reference: String=ref_for(844)
+	hud.quickslot_assignment_requested.emit(hud.quickslot_index(5),"item",reference)
+	if not await _open_scroll(reference,"마법인형",true):return
+	if not await _press_button(CHANGE.APPLY):return
+	check(quantity(reference)==1 and world.equipped_catalog["마법인형"].has(SCROLL.EXPIRES),"the original quickslot pays one unit and applies the timed doll")
+	world._load_game(true)
+	for category: String in chosen:
+		check(CARDS.card_id(world.equipped_catalog[category])==CARDS.card_id(chosen[category]),"the chosen card remains after save and reload in "+category)
+	_owned_secondary()
+
+func _owned_secondary() -> void:
+	var dated: Dictionary={}
+	var primary: Dictionary={}
+	for record: Dictionary in world.catalog_db["마법인형"]:
+		var row: Dictionary=DOLL_SLOT.subslot_row(CARDS.card_id(record))
+		if row.is_empty() or not row.effects.any(func(effect: Dictionary)->bool:return effect.type.Name=="DeleteTime"):continue
+		for peer: Dictionary in world.catalog_db["마법인형"]:
+			if peer.get("source_card_id")==record.get("source_card_id") or peer.get("source_grade_id")!=record.get("source_grade_id"):continue
+			primary=peer;dated=record;break
+		if not dated.is_empty():break
+	if not check(not dated.is_empty(),"a dated original secondary doll has a distinct same-grade primary"):return
+	var extra: String=CARDS.card_id(dated)
+	var main: String=CARDS.card_id(primary)
+	world.card_draw_fusion.owned["마법인형"][main]=true
+	check(world._select_catalog_card("마법인형",primary),"the primary admits the different exact same-grade card")
+	world.level=95
+	world.active_skill_buffs["qa_original_eva"]={"source_snapshot":"base508","source_buff_class_id":91531}
+	check(not world.option_awakening.select_subslot(extra).get("ok",false),"unowned secondary remains unavailable after unlock")
+	world.card_draw_fusion.owned["마법인형"][extra]=true
+	world._on_secondary_doll_requested(extra)
+	check(world.option_awakening.subslot_view().active and world.option_awakening.subslot_view().identity==extra,
+		"the Main summon owner activates the owned formerly dated doll beside its same-grade peer")
+	check(not world.option_awakening.select_subslot(main).get("ok",false),"one physical card identity cannot occupy both doll slots")
+	world.level=94
+	check(not world.option_awakening.subslot_view().active,"the extra-slot unlock remains a separate character progression rule")
 
 func _runtime(previous: bool) -> void:
 	world._clear_drops()
@@ -246,7 +318,7 @@ func _exercise(id: int, reference: String, quickslot: bool) -> void:
 func _check_territory(reference: String) -> void:
 	var spec: Dictionary=SCROLL.spec(421)
 	if not check(not spec.is_empty(),"original transform scroll rules available"):return
-	var regions: Variant=SCROLL.EFFECTS.forbidden_areas(spec)
+	var regions: Variant=EFFECTS.forbidden_areas(spec)
 	if not check(regions is Array and regions.size()==14,"original transform denial set resolves 14 map rectangles"):return
 	var area: Dictionary=regions[0]
 	var rect: Rect2i=area.rect
@@ -256,15 +328,16 @@ func _check_territory(reference: String) -> void:
 	var field: PlayableField=world.field_map
 	var position: Vector2=world.player.global_position
 	var before: String=FileAccess.get_sha256(world.save_path())
-	await _visible_item(reference,421)
 	world.field_map=map
 	world.player.global_position=map.coordinates.to_world(Vector2(rect.position))
 	check(world._regional_return_land()==int(area.land),"runtime uses the original restricted land")
 	await bag_use(reference)
 	world.field_map=field
 	world.player.global_position=position
-	check(hud.message_label.text.contains("이 지역") and quantity(reference)==2 and FileAccess.get_sha256(world.save_path())==before,
-		"actual bag refuses the forbidden region without debit or save")
+	var window: RefCounted=hud.original_main_ui_controller._change_window
+	check(window!=null and window.is_open() and quantity(reference)==2 and FileAccess.get_sha256(world.save_path())==before,
+		"actual bag opens the transform chooser in the previously forbidden region without spending on open")
+	if window!=null:window.close()
 
 
 func _check_reconnect_and_expiry(previous: bool) -> void:

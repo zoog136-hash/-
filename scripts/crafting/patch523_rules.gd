@@ -1373,17 +1373,19 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	var craft_world: Variant = context.get("awakening_world")
 	var stock_slots: Array[Dictionary] = alternatives.duplicate()
 	var automatic_slots: Dictionary = preferred.duplicate()
-	# An original fixed row may now be covered by an exact permanent receipt.
-	# Keep the fixed row out of the alternate material choice search below.
+	# Review the complete original recipe for native stock. Fixed inputs
+	# still participate in the debit even though they have no alternate.
 	for slot: Dictionary in recipe.material_slots:
 		var candidates: Array = slot.candidates
-		if candidates.size()!=1 or not PERIOD.MAP.has(int(candidates[0].source_id)):continue
+		if candidates.size()!=1:continue
 		stock_slots.append(slot)
 		automatic_slots[str(int(slot.slot_index))]=int(candidates[0].row_id)
 	var stock: Dictionary = QUEST_MATERIALS.automatic_stock(craft_world,stock_slots) if craft_world is Node else {}
 	var alternate_context: Dictionary = context.merged({"automatic_native_stock":stock,"automatic_slots":automatic_slots})
 	check_choice = _quote_choice.bind(recipe_id,count,inventory,gold,items,physical,equipped,current_weight,capacity,locks,alternate_context)
 	var groups: Array[Dictionary] = []
+	var display_choices: Dictionary = preferred.duplicate()
+	var can_supply_all: bool = true
 	var allow_smelt_loss: bool = int(recipe.get("popup_text_id",0)) != 0
 	for slot: Dictionary in alternatives:
 		var key: String = str(int(slot.slot_index))
@@ -1395,14 +1397,31 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 			var row_id: int = int(material.row_id)
 			if preferred[key] == row_id: eligible.push_front(row_id)
 			else: eligible.append(row_id)
-		if eligible.is_empty(): return first
+		if eligible.is_empty():
+			can_supply_all=false
+			continue
+		display_choices[key]=eligible[0]
 		groups.append({"key":key,"rows":eligible})
 	# Most recipes have one alternative slot. When individually viable
 	# candidates share a stack or instance, only the complete quote can
 	# approve their combined debit. Bound retries in unusually large recipes.
-	var attempt: Dictionary = {"left":128}
-	var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},attempt)
-	return found if not found.is_empty() else first
+	if can_supply_all:
+		var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},{"left":128})
+		if not found.is_empty():return found
+	# The panel can still show an owned alternate when another required
+	# material or the wallet blocks the whole transaction.
+	var preview_stock: Dictionary={}
+	for slot: Dictionary in stock_slots:
+		var key: String = str(int(slot.slot_index))
+		var displayed: int = int(display_choices.get(key,automatic_slots[key]))
+		for material: Dictionary in slot.candidates:
+			if int(material.row_id)!=displayed:continue
+			var amount: int=QUEST_MATERIALS.automatic_units(material,stock,automatic_slots)
+			if amount>0:preview_stock[displayed]=amount
+			break
+	first["material_choices"]=display_choices
+	first["preview_native_stock"]=preview_stock
+	return first
 
 static func _quote_alternatives(check_choice: Callable, groups: Array[Dictionary], index: int, choices: Dictionary, attempt: Dictionary) -> Dictionary:
 	if int(attempt.left) <= 0: return {}

@@ -3,6 +3,7 @@ extends RefCounted
 const SOURCE_SHA256: String = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const MAX_FILE_BYTES: int = 32 * 1024 * 1024
 const CUT_CONDITION_TABLES: Array[String] = ["DateTimes_Taiwanese", "DateTimes_Japanese", "DateTimes_Chinese"]
+const SPAWN_HOLD_TABLES: Array[String] = ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]
 const CHECKED_BYTES = preload("res://scripts/resources/checked_resource_bytes.gd")
 var problem: String = ""
 var loaded: bool = false
@@ -16,6 +17,7 @@ var territories: Dictionary = {}
 var npcs: Dictionary = {}
 var views_by_pack: Dictionary = {}
 var _scoped_land_attributes: Variant = null
+var _spawn_holds: Dictionary = {}
 
 func _fail(message: String) -> bool:
 	problem = message
@@ -158,6 +160,7 @@ func load_land(path: String, land_id: int, asset_path: String, expected_manifest
 	manifest_sha256 = ""
 	shard = {}; contexts = {}; land = {}; territories = {}; npcs = {}; views_by_pack = {}
 	_scoped_land_attributes = null
+	_spawn_holds.clear()
 	root = path
 	var manifest_path: String = root.path_join("manifest.json")
 	var checked: Dictionary = _checked_object(manifest_path, {"sha256":expected_manifest_sha256}, false)
@@ -201,6 +204,11 @@ func load_land(path: String, land_id: int, asset_path: String, expected_manifest
 	for key: String in ["NpcCategory", "ServerLimit", "WeeklyOpenTimeGroup", "WeeklyOpenTimeGroupSet", "WeeklyOpenTime", "WeeklyOpenTimeEntity", "LandAttribute", "LandAttributeType", "LandTimeLimit", "LandTimeLimitGroup", "LandWeeklyOpenTime", "DateTimes", "DateTimes_Korean", "CompetitionDungeon", "CompetitionDungeonLand", "CompetitionDungeonView", "LandTeleport", "LandTeleportTerritories", "LandTeleportPrerequisite", "Prerequisite", "PrerequisiteType", "WorldBossRaidPrerequisite", "WorldBossRaidPrerequisiteView"]:
 		var table_value: Variant = condition_data.tables.get(key)
 		if not table_value is ColdRows and not _rows(table_value): return _fail("Invalid condition table: " + key)
+	for table: String in SPAWN_HOLD_TABLES:
+		for row: Dictionary in candidate.pack_context[table]:
+			var pack_id: Variant = row.get("NpcSpawnPackID")
+			if not _integer(pack_id): return _fail("Invalid spawn condition pack identity: " + table)
+			_spawn_holds[int(pack_id)] = true
 	shard = candidate
 	land = candidate.land
 	contexts = condition_data.tables
@@ -261,6 +269,11 @@ func pack_conditions(pack_id: int) -> Dictionary:
 		result.world_boss_prerequisites.append_array(_matching("WorldBossRaidPrerequisite", "WorldBossRaidID", boss.ID))
 		result.world_boss_prerequisites.append_array(_matching("WorldBossRaidPrerequisiteView", "BossRaidID", boss.ID))
 	return result
+
+## The field only needs to know whether the original pack is conditional.
+## Calendar, server and prerequisite details remain available to the inspector.
+func has_spawn_hold(pack_id: int) -> bool:
+	return loaded and _spawn_holds.has(pack_id)
 
 func context_rows(table: String) -> Array:
 	# Includes date/prerequisite/category definitions without assigning new semantics.

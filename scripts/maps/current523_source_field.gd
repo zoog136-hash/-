@@ -3,6 +3,7 @@ extends "res://scripts/maps/current523_aden_source_field.gd"
 ## Logical identity is never inferred from a numeric physical folder name.
 const GEOGRAPHIC_CONTRACT="CURRENT523_S32_OWN_SOURCE_FIELD_V1"
 const SOURCE_PACK = preload("res://scripts/maps/current523_source_pack.gd")
+const CHECKED_BYTES = preload("res://scripts/resources/checked_resource_bytes.gd")
 const MAP_IMAGES = preload("res://scripts/maps/current523_map_images.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const MAP_BACKGROUND = preload("res://scripts/maps/current523_map_background.gd")
@@ -101,6 +102,38 @@ func source_background_binding() -> Dictionary:
 	if not loaded or not has_meta("current523_generic_field"):
 		return {"ok": false, "reason": "background_requires_current523_field", "draw_ready": false}
 	return MAP_BACKGROUND.describe(int(native_land.get("ID", -1)))
+
+## The minimap may retain this small display copy after the field is closed.
+## No live field, navigation cache, or previous verdict is retained.
+func fallback_overview_snapshot() -> Dictionary:
+	if not loaded or overview == null or not _raw_failures.is_empty(): return {}
+	return {"identity": _fallback_overview_identity().duplicate(true), "texture": overview}
+
+func _fallback_overview_identity() -> Array:
+	return [catalog_root, catalog_sha256, source_asset, source_bounds, policy, source_origins]
+
+func adopt_fallback_overview(snapshot: Dictionary) -> bool:
+	if not loaded or not snapshot.get("texture") is ImageTexture or snapshot.get("identity") != _fallback_overview_identity(): return false
+	# Confirm the same stored bytes without decoding/validating the sections a
+	# second time for display. Navigation still verifies its own reads.
+	var asset_root: String = SOURCE_PACK._asset_root(source_asset).trim_suffix("/")
+	if asset_root.is_empty(): return false
+	var source_directory: String = catalog_root.path_join("originals").path_join(asset_root)
+	if not SOURCE_PACK._no_links(source_directory): return false
+	var directory := DirAccess.open(source_directory)
+	if directory == null: return false
+	for member: String in source_origins:
+		var metadata: Dictionary = _raw.source_metadata(member)
+		var storage: Dictionary = SOURCE_PACK._storage(metadata)
+		if storage.is_empty() or metadata.get("path") != storage.path: return false
+		var path: String = catalog_root.path_join(storage.path)
+		if path.get_base_dir() != source_directory or directory.is_link(path.get_file()): return false
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null or file.get_length() != int(storage.bytes): return false
+		if CHECKED_BYTES.read(file, int(storage.bytes), storage.sha256).is_empty(): return false
+	overview = snapshot.texture
+	return true
+
 
 func region_at(point: Vector2) -> Dictionary:
 	# Original UIMapArea zone name (e.g. 기란 마을) when the player stands in

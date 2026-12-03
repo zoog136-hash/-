@@ -11,6 +11,8 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
 const LINKS_PATH: String = "res://data/npc/source523_npc_dialog_links.json"
 const INPUTS = preload("res://scripts/npc/source523_town_npc_inputs.gd")
+const LAND_TRAVEL = preload("res://scripts/content523/escaros523.gd")
+const TRAVEL_PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const ID_PREFIX: String = INPUTS.ID_PREFIX
 const PLACEMENT: String = INPUTS.PLACEMENT
 const ACTIONS: Dictionary = INPUTS.ACTIONS
@@ -22,6 +24,9 @@ const APPROX_CATEGORIES: Array[String] = INPUTS.APPROX_CATEGORIES
 ## several, the shop first.
 const PRIMARY_ORDER: Array[String] = ["shop", "warehouse", "teleport", "craft", "buyback", "restore", "quest"]
 const INTERACT_DISTANCE: float = 190.0
+## Original placeable portal visuals used by RequestTeleport. The same
+## action on a character sprite must keep that NPC's service window.
+const PORTAL_SPRITES: Array[int] = [16044,16046,16048,16050,16051,16052,16053,16054,16980,19099,19710,25849,28852]
 static var _links: Dictionary = {}
 static var _links_loaded: bool = false
 
@@ -128,6 +133,54 @@ static func nearby(world: Node, npc: Dictionary) -> bool:
 	if npc.is_empty() or not is_instance_valid(world.get("player")): return false
 	var p: Array = npc.get("position", [])
 	return p.size() == 2 and world.player.global_position.distance_to(Vector2(float(p[0]), float(p[1]))) <= INTERACT_DISTANCE
+
+static func is_placed_portal(npc: Dictionary) -> bool:
+	return int(npc.get("source523_sprite_id",0)) in PORTAL_SPRITES and "teleport" in npc.get("source523_actions",[])
+
+## The ordinary interaction radius is still required. A portal with an
+## authored Range (type 15, cells) also checks the exact same-Land cell.
+static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> bool:
+	var placed: Array = npc.source_position
+	var pos: Vector2 = field.coordinates.to_source(point)
+	if placed.size()!=2 or not pos.is_finite(): return false
+	for row: Dictionary in DEF.related("EarthObjectAttribute","EarthObjectClassID",int(npc.source523_earth_object_class_id)):
+		if int(row.EarthObjectAttributeTypeID)==15:
+			return LAND_TRAVEL.cell_distance([floori(pos.x),floori(pos.y)],placed)<=int(row.Value)
+	return true
+
+## An EarthObject's RequestTeleport has its own tariff and destination.
+## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
+static func portal_quote(world: Node, npc_id: String) -> Dictionary:
+	var npc: Dictionary = record(world,npc_id)
+	if not is_placed_portal(npc): return {"ok":false,"reason":"현재 지도에 연결된 원본 포털이 없습니다."}
+	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
+		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
+	var class_id: int = int(npc.source523_earth_object_class_id)
+	if DEF.row_count("EarthObjectAttribute")<=0:
+		return {"ok":false,"reason":"포털의 원본 접근 조건을 확인할 수 없습니다."}
+	var actions: Array[Dictionary] = DEF.related("EarthObjectDialogActions","EarthObjectClassID",class_id)
+	if not actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == 19) or actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == 5):
+		return {"ok":false,"reason":"포털의 원본 이동 동작을 확인할 수 없습니다."}
+	var units: Array[Dictionary] = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id)
+	var targets: Array[Dictionary] = units.filter(func(row: Dictionary) -> bool: return row.UnitID == 32)
+	if targets.size()!=1: return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
+	if int(route.get("targets",0))>1:
+		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
+	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
+		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다."}
+	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level)}
+	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level)}
+	var price: int = int(route.cost)
+	if int(route.currency)!=TRAVEL_PAYMENT.CURRENCY_ID and (int(route.currency)!=0 or price!=0):
+		return {"ok":false,"reason":"포털의 원본 이동 화폐를 지원하지 않습니다."}
+	var missing: String = world.dungeon523_land_ready(int(route.land_id))
+	if not missing.is_empty(): return {"ok":false,"reason":missing}
+	var paid: Dictionary = TRAVEL_PAYMENT.quote(world,price)
+	if not paid.get("ok",false): return paid
+	var changes: Dictionary = paid.changes if price>0 else {"gold":world.gold}
+	return {"ok":true,"route":route,"changes":changes}
 
 ## One talk page: {ok, npc_id, npc_name, node_id, text, choices}. Page i links
 ## to page i+1; the last page carries the NPC's original function (if any).

@@ -219,6 +219,7 @@ func _sprite(id: int) -> Dictionary:
 	if _sprites.size() >= MAX_SPRITES: return {"ok":false,"error":"map_object_sprite_cache_full"}
 	var started: int = FRAME_HITCH.now()
 	BANK.background_loading = sprite_load_budget_usec >= 0 and LOADER.enabled
+	_bank.defer_running_inputs = BANK.background_loading
 	var result: Dictionary = _load_sprite(id)
 	BANK.background_loading = false
 	FRAME_HITCH.detail("map.object_sprite_load", started)

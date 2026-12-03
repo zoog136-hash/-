@@ -25,6 +25,17 @@ func run() -> void:
 	check(not npc.context(28,433).ok,"numeric EarthObject ID collision cannot authorize another merchant")
 	check(not npc.context(372,37738).ok,"event merchant with no configured source spawn remains inactive")
 	check(not npc.context(13,433).ok,"another merchant goods ID cannot use Serin's availability")
+	var matches_clan := func(label: String) -> bool: return label.contains("혈맹 상인")
+	var chosen: Dictionary=npc.merchant_ids_matching_label(matches_clan)
+	var expected_goods: Array[Dictionary]=[]
+	for row: Dictionary in source.rows("MerchantGoods"):
+		if matches_clan.call(str(npc.rule_for(int(row.MerchantsID)).get("label",""))): expected_goods.append(row)
+	check(chosen.has(91) and not chosen.has(13) and source.merchant_goods_matching(chosen)==expected_goods,
+		"merchant selection keeps all original goods and their order")
+	var override: Dictionary=npc.rules.duplicate(true)
+	npc.rules.merchants.append({"merchant_id":999999,"earth_object_id":1,"spawn_id":1,"label":"혈맹 상인"})
+	check(npc.merchant_ids_matching_label(matches_clan).has(999999),"a valid explicit label does not require a default placement")
+	npc.rules=override
 	var original: Dictionary=npc.rules.duplicate(true)
 	var serin_hash: String=npc.rule_hash(13)
 	npc.rules.merchants.append({"merchant_id":52,"earth_object_id":28,"spawn_id":5,"label":"테르"})

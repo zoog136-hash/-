@@ -680,6 +680,7 @@ static func material_status(game: Node, id: String, count: int, quote: Dictionar
 	var items: Dictionary = game._patch523_craft_items_for_recipe(id) if id.begins_with("patch523:") else game._craft_item_index()
 	var context: Dictionary = game._patch523_craft_context(id,count) if source_recipe else {}
 	if quote.has("auto_native_material_review"):context["quest_material_review"]=quote.auto_native_material_review
+	var preview_stock: Dictionary=quote.get("preview_native_stock",{})
 	var rows: Array = []
 	for raw: Variant in recipe.get("materials",[]):
 		if not raw is Dictionary: continue
@@ -688,6 +689,7 @@ static func material_status(game: Node, id: String, count: int, quote: Dictionar
 		var available: int
 		if source_recipe:
 			available = game.patch523_equipment.available_material(material, game.inventory, items, game.item_instances, game.equipped_items, game.ui_preferences.get("item_locks", {}), int(recipe.get("popup_text_id", 0)) != 0, int(game.gold),context)
+			available+=int(preview_stock.get(int(material.get("row_id",0)),0))
 		else:
 			available = available_material_of(game,item_name,items)
 		rows.append({"item":item_name,"available":available,"required":int(material.get("quantity",0))*count,"record":items.get(item_name,{}),"source_id":str(material.get("source_id","")),"material":material.duplicate(true)})

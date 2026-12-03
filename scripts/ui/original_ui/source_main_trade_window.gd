@@ -7,7 +7,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   (Trade_List_Button_List). Tab_Search_Category lists the items
 ##   (Trade_List_Search_Category: lowest unit price, listing count);
 ##   판매 목록 opens Tab_Search_Result (Trade_List_Search_Result rows: bundle
-##   price, unit price); a row opens Trade_Popup_Buy, 확 인 buys.
+##   price, unit price); the item icon and name show details. The purchase
+##   area opens Trade_Popup_Buy and its confirmation buys.
 ##   Btn_Search opens Trade_Popup_Keypad (its TextField) for a name search;
 ##   전체 초기화 clears the category and the query.
 ## - 기존 매물 회수: the authored Trade_Tab_Sell list only shows previous
@@ -16,13 +17,15 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   Trade_Tab_CalculateList (the last 30 days).
 ## Local estimates are marked "TWILIGHT 근사". The server-only world market,
 ## 일괄 구매 / 일괄 수정 / 재등록 / check boxes, 검색 조건
-## filter, class filter, sort, favorites, tooltips, 컬렉션 / 제작 이동,
+## filter, class filter, sort, favorites, 컬렉션 / 제작 이동,
 ## Trade_Popup_Purchase_Batch (its Atlas_Hud frame is absent from the 523
 ## client) and the loading popup.
 const Market=preload("res://scripts/exchange/trade523_market.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
+const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ROOT="UI/Trade/Trade_All.csb"
 const TOP_ROW="UI/Trade/Trade_List_Button.csb"
 const SUB_ROW="UI/Trade/Trade_List_Button_List.csb"
@@ -49,6 +52,7 @@ var popup_key: String=""
 var _editor: LineEdit
 var _field: Variant
 var _view: Dictionary={}
+var _detail_reference: String=""
 
 func required_members() -> Array[String]:
 	return [ROOT,TOP_ROW,SUB_ROW,ITEM_ROW,RESULT_ROW,SELL_ROW,CALC_ROW,BUY_POPUP]
@@ -72,6 +76,7 @@ func open(parent: Node, first_tab: String="search") -> Dictionary:
 
 func close() -> void:
 	_release_editor()
+	_close_item_details()
 	super.close()
 
 ## --- View model ----------------------------------------------------------------
@@ -344,6 +349,7 @@ func _fill_items(root: Node2D, out: Dictionary) -> Dictionary:
 
 func _item_spec(row: Dictionary) -> Dictionary:
 	var spec: Dictionary=_slot_spec("Common_Slim_ItemSlot/")
+	spec["Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(int(row.item_class_id))}
 	spec["Panel/Btn_SellList"]={"activate":Callable(self,"_item_pressed").bind(int(row.item_class_id))}
 	var count: int=int(row.count)
 	var label: String="TWILIGHT 매물 %d건 · %s" % [count,_price_basis(str(row.get("price_basis","")))]
@@ -359,6 +365,7 @@ func _fill_results(root: Node2D, out: Dictionary) -> Dictionary:
 
 func _result_spec(row: Dictionary) -> Dictionary:
 	var spec: Dictionary=_slot_spec("Common_Slim_ItemSlot/")
+	spec["Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(int(row.item_class_id))}
 	spec["Panel/Btn_Normal"]={"activate":Callable(self,"_listing_pressed").bind(str(row.key))}
 	spec["Panel/Btn_Pressed"]={"visible":false}
 	spec["Panel/Btn_CheckBox"]={"visible":false}
@@ -418,6 +425,7 @@ func _mount_market_rows(key: String, state: Dictionary, scroll: float) -> Dictio
 			return built
 		var scene: Node2D=built.scene
 		if _class_picture(scene,row_out,"Common_Slim_ItemSlot/Sp_IconSample",int(row.item_class_id)):pictures+=1
+		_bind_item_details(scene,row_out,int(row.item_class_id))
 		prepared[index]=scene
 	# Keep the committed rows and hit targets on a failed scroll build.
 	for index: int in mounted.keys():
@@ -435,6 +443,42 @@ func _mount_market_rows(key: String, state: Dictionary, scroll: float) -> Dictio
 		mounted[index]=scene
 	state.span=span
 	return {"ok":true,"pictures":pictures}
+
+func _bind_item_details(scene: Node2D, out: Dictionary, item_class_id: int) -> void:
+	var icon: Dictionary=_locate(scene,out,"Common_Slim_ItemSlot/Btn")
+	if icon.get("ok",false):
+		var slot: Node=icon.player.source_nodes[icon.offset]
+		while is_instance_valid(slot) and slot!=scene:
+			if slot.get_meta("original_ui_source",{}).get("scene")=="UI/CommonUi/Common_Slot.csb":
+				slot.set_meta("source_slot_routed",true)
+			slot=slot.get_parent()
+	# The name is an authored Text node. Reuse its hit rectangle and the
+	# native gesture router, with no additional visual state or pixels.
+	var title: Dictionary=_locate(scene,out,"Panel/Text__ItemName")
+	if not title.get("ok",false):return
+	var node: Node2D=title.player.source_nodes[title.offset]
+	var extent: Array=node.get_meta("source_size",[])
+	if extent.size()!=2:return
+	var target: SourceButton=SourceButton.new()
+	node.get_node("SourceContentOrigin").add_child(target)
+	node.set_meta("source_button",target)
+	target.bind_activation(Callable(self,"_item_details").bind(item_class_id),Vector2(extent[0],extent[1]),true)
+
+func _item_details(item_class_id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if not popup.is_empty():return {"ok":false}
+	var result: Dictionary=ItemInfo.toggle(hud(),item_class_id)
+	if result.get("ok",false):_detail_reference="" if result.get("closed",false) else str(result.get("reference",""))
+	return result
+
+func _close_item_details() -> void:
+	if _detail_reference.is_empty():return
+	var host: Object=hud()
+	if host!=null:
+		var controller: Object=host.get("original_main_ui_controller")
+		if is_instance_valid(controller) and controller.item_tooltip_is_open() and controller.item_tooltip().reference==_detail_reference:
+			controller.close_item_tooltip()
+	_detail_reference=""
 
 func _scroll_to(key: String, value: float) -> void:
 	var state: Dictionary=_scrolls.get(key,{})
@@ -642,6 +686,7 @@ func _close_popup() -> Dictionary:
 
 func _listing_pressed(key: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	_close_item_details()
 	popup="buy"
 	popup_key=key
 	return _stage()

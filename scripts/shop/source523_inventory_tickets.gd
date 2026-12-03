@@ -114,16 +114,23 @@ func _accept_input(data:Dictionary,actual_sha:String,input_identity:Dictionary) 
 	if data.get("schema") not in SCHEMAS or data.get("source_sha256")!=runtime.Catalog.SOURCE_SHA256 or not data.get("tickets") is Dictionary or data.tickets.is_empty() or data.tickets.size()>100000 or not data.get("pools") is Dictionary or data.get("owned_use_policy")!="twilight_one_owned_ticket_for_linked_products" or not data.get("redeem_owned_when_market_not_on_sale") is bool:return _reject("티켓 확장팩 원본·정책 불일치")
 	var legacy:bool=data.schema==SCHEMAS[0]
 	if legacy and data.tickets.size()!=IDS.size():return _reject("티켓 확장팩 원본·정책 불일치")
+	# Tickets may share a purchase. Read its immutable source products once
+	# during validation, then compare every ticket's own grant rows.
+	var rewards_by_offer: Dictionary = {}
 	for key:Variant in data.tickets:
 		if not key is String or not key.is_valid_int() or str(int(key))!=key:return _reject("티켓 원본 아이템·결과 연결 오류")
 		var id:int=int(key);var ticket:Variant=data.tickets[key];var item:Dictionary=runtime.catalog.record("ItemClass",id)
 		if legacy and id not in IDS:return _reject("티켓 원본 아이템·결과 연결 오류")
 		if not ticket is Dictionary or item.is_empty() or item.get("TestItem",true) or (legacy and ticket.get("original_item")!=item) or (not legacy and int(ticket.get("item_id",0))!=id) or ticket.get("name")!=runtime.catalog.label(int(item.DescID)) or not ticket.get("grants") is Array or ticket.grants.is_empty():return _reject("티켓 원본 아이템·결과 연결 오류")
-		var actual:Array=[]
-		for relation:Dictionary in runtime.catalog._related("MarketPurchaseProduct",int(ticket.get("market_id",0)))+runtime.catalog._related("MarketBonusForPurchase",int(ticket.get("market_id",0))):
-			var product:Dictionary=runtime.catalog.record("MarketProduct",int(relation.MarketProductID))
-			if int(product.get("UnitID",0))!=35:return _reject("미지원 티켓 결과 단위")
-			actual.append({"product_id":int(product.ID),"pool_id":int(product.ClassID),"count":int(product.Amount)})
+		var market_id: int = int(ticket.get("market_id",0))
+		if not rewards_by_offer.has(market_id):
+			var rewards: Array[Dictionary] = []
+			for relation: Dictionary in runtime.catalog._related("MarketPurchaseProduct",market_id) + runtime.catalog._related("MarketBonusForPurchase",market_id):
+				var product: Dictionary = runtime.catalog.record("MarketProduct",int(relation.MarketProductID))
+				if int(product.get("UnitID",0))!=35:return _reject("미지원 티켓 결과 단위")
+				rewards.append({"product_id":int(product.ID),"pool_id":int(product.ClassID),"count":int(product.Amount)})
+			rewards_by_offer[market_id] = rewards
+		var actual: Array = rewards_by_offer[market_id]
 		if actual.size()!=ticket.grants.size():return _reject("티켓 원본 지급량 불일치")
 		for position:int in range(actual.size()):
 			var grant:Variant=ticket.grants[position]

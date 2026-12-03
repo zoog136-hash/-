@@ -64,14 +64,11 @@ const LAYOUT_POSITION=Vector2(600.0,-337.5)
 ## Tab order: UIDungeonCategory ViewOrder (특수 0, 시련 1), then 오림.
 const TABS: Array=[["special","특수 던전"],["tower","시련"],["orim","오림의 흔적"],["world","월드 던전"],["master","마스터 던전"]]
 ## 시련 tab (user decision 2026-11-16): the original 시련 page
-## Mission_Dungeon_Trial lists 시련의 탑 (this window's TrialTower page, whose
-## Btn_Back returns here) and 시련 던전 (the Dungeon_Trial_All window over the
-## existing Challenge feature) as Mission_DungeonTrial_Btn rows. Without those
-## members the tab opens the TrialTower page as before.
+## Mission_Dungeon_Trial links to 시련의 탑. Without the list members the tab
+## opens the TrialTower page directly.
 const TRIAL="UI/Mission/Mission_Dungeon_Trial.csb"
 const TRIAL_ROW="UI/Mission/Mission_DungeonTrial_Btn.csb"
 const P_TRIAL="Mission_Dungeon_Trial/"
-const TRIAL_ROWS: Array=[["tower","시련의 탑"],["dungeon","시련 던전"]]
 const TRIAL_GAP: float=4.0
 const PAGES={"special":"Mission_Dungeon_Special","tower":"Mission_Dungeon_TrialTower","orim":"Mission_Dungeon_TracesOrim"}
 ## Pages of Mission_Dungeon_All this window never mounts (party excluded).
@@ -362,7 +359,7 @@ func _stage() -> Dictionary:
 	var pictures: int=0
 	if filled.get("ok",false):
 		match tab:
-			"tower" when _trial_mode():filled=_fill_trial(next,out,world)
+			"tower" when _trial_mode():filled=_fill_trial(next,out)
 			"tower":
 				filled=_fill_slots(next,out,P_TOWER+"Nd_TowerInfo_All/Nd_Reward/ListView",TOWER,reward_slots(_rewards(rows[index] if index<rows.size() else {})))
 				if filled.get("ok",false) and _has(BUFF_ROW) and world.dungeon_play.has_method("tower_buff_offers") and not ranking_open:
@@ -964,40 +961,29 @@ func _trial_spec(_world: Node) -> Dictionary:
 	spec[P_TRIAL+"ListView_Daily"]={"input":Callable(self,"_ignore_input")}
 	return spec
 
-## 시련의 탑 and 시련 던전 as Mission_DungeonTrial_Btn rows (name; 시련 던전
-## locked below the ordinary Challenge level 40).
-func _fill_trial(root: Node2D, out: Dictionary, world: Node) -> Dictionary:
+func _fill_trial(root: Node2D, out: Dictionary) -> Dictionary:
 	var content: Variant=_list_content(root,out,P_TRIAL+"ListView_Daily")
 	if not content is Node2D:return _fail("source_dungeon_window_trial_list_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,TRIAL,"ListView_Daily")
-	for i: int in range(TRIAL_ROWS.size()):
-		var id: String=str(TRIAL_ROWS[i][0])
-		var locked: bool=id=="dungeon" and int(world.level)<40
-		var spec: Dictionary={
-			"Panel":{"input":Callable(self,"_ignore_input")},
-			"Panel/Img_Daily":{"visible":false},
-			"Panel/Button":{"activate":Callable(self,"_trial_pressed").bind(id)},
-			"Panel/Label_Dungeon":{"role":"source_text","text":str(TRIAL_ROWS[i][1])},
-			"Panel/Nd_Lock":{"visible":locked},
-			"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"Lv 40","visible":locked},
-		}
-		for name: String in ["Panel/Nd_Event_Reward","Panel/Sp_Power","Panel/Label_Power","Panel/Sp_Infinity","Panel/Sp_Event","Panel/Nd_Buy","Panel/Btn_Recovery_Free","Panel/Common_Slot_Layout","Panel/Label_Retry"]:spec[name]={"exclude":true}
-		var built: Dictionary=_tree.scene_of(TRIAL_ROW,spec,{})
-		if not built.get("ok",false):return built
-		_add_column(content,TRIAL_ROW,built.scene,i,size,TRIAL_GAP)
-	return {"ok":true,"pictures":0,"trial_rows":TRIAL_ROWS.size()}
+	var spec: Dictionary={
+		"Panel":{"input":Callable(self,"_ignore_input")},
+		"Panel/Img_Daily":{"visible":false},
+		"Panel/Button":{"activate":Callable(self,"_trial_pressed").bind("tower")},
+		"Panel/Label_Dungeon":{"role":"source_text","text":"시련의 탑"},
+		"Panel/Nd_Lock":{"visible":false},
+	}
+	for name: String in ["Panel/Nd_Event_Reward","Panel/Sp_Power","Panel/Label_Power","Panel/Sp_Infinity","Panel/Sp_Event","Panel/Nd_Buy","Panel/Btn_Recovery_Free","Panel/Common_Slot_Layout","Panel/Label_Retry"]:spec[name]={"exclude":true}
+	var built: Dictionary=_tree.scene_of(TRIAL_ROW,spec,{})
+	if not built.get("ok",false):return built
+	_add_column(content,TRIAL_ROW,built.scene,0,size,TRIAL_GAP)
+	return {"ok":true,"pictures":0,"trial_rows":1}
 
 func _trial_pressed(id: String) -> Dictionary:
-	if id=="tower":
-		trial_list=false
-		index=0
-		hard=false
-		return _stage()
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if hud==null or not hud.has_method("open_trial_dungeon"):return _fail("source_dungeon_window_trial_route_unavailable")
-	close()
-	hud.call("open_trial_dungeon")
-	return {"ok":true,"routed":"open_trial_dungeon"}
+	if id!="tower":return _fail("source_dungeon_window_trial_route_unavailable")
+	trial_list=false
+	index=0
+	hard=false
+	return _stage()
 
 func _trial_back() -> Dictionary:
 	trial_list=true

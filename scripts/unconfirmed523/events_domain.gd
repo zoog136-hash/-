@@ -169,19 +169,23 @@ func setup(source: Object) -> void:
 	var bonus_ids: Variant = _shared_column("ItemBonus", "BonusID")
 	var link_items: Variant = _shared_column("ItemBonus", "ItemClassID") if bonus_ids != null else null
 	var possessions: Variant = _shared_column("ItemBonus", "IsPossession") if link_items != null else null
+	var consumable_bonus_ids: Variant = _consumable_bonus_ids() if link_items != null else null
 	var links: Array = _rows("ItemBonus") if link_items == null else []
 	var link_count: int = links.size() if link_items == null else (link_items as Variant).size()
 	for link_index: int in link_count:
 		var link: Dictionary = links[link_index] if link_items == null else {}
-		var bonus := _row("Bonus", int(link.get("BonusID", 0)) if link_items == null else int(bonus_ids[link_index]))
-		var item_id := int(link.get("ItemClassID", 0)) if link_items == null else int(link_items[link_index])
+		var bonus_id := int(link.get("BonusID", 0)) if link_items == null else int(bonus_ids[link_index])
+		if consumable_bonus_ids != null and not consumable_bonus_ids.has(bonus_id): continue
+		# Keep the unique-row lookup for admitted IDs, including duplicate checks.
+		var bonus := _row("Bonus", bonus_id)
 		var type_id := int(bonus.get("BonusTypeID", 0))
+		if type_id not in [110, 5031, 5774]: continue
 		var possession: bool
 		if link_items == null: possession = bool(link.get("IsPossession", false))
 		elif possessions != null: possession = bool(possessions[link_index])
 		else: possession = bool(_source.call("shared_row_at", "ItemBonus", link_index).get("IsPossession", false))
-		if possession or type_id not in [110, 5031, 5774]:
-			continue
+		if possession: continue
+		var item_id := int(link.get("ItemClassID", 0)) if link_items == null else int(link_items[link_index])
 		var item := _row("ItemClass", item_id)
 		var category := _row("ItemCategory", int(item.get("CategoryID", 0)))
 		if not bool(category.get("IsConsumable", false)):
@@ -195,6 +199,19 @@ func setup(source: Object) -> void:
 		contracts.append(type_id)
 		contracts.append(int(bonus.get("Value", 0)))
 		_item_contracts[str(item_id)] = contracts
+
+## A small candidate set from the verified shared columns keeps the common
+## loader from expanding every Bonus row referenced by ItemBonus at startup.
+func _consumable_bonus_ids() -> Variant:
+	var columns: Array = _shared_columns("Bonus", ["ID", "BonusTypeID"])
+	if columns.is_empty(): return null
+	var ids: Variant = columns[0]
+	var types: Variant = columns[1]
+	if ids.size() != types.size(): return null
+	var admitted: Dictionary = {}
+	for index: int in ids.size():
+		if int(types[index]) in [110, 5031, 5774]: admitted[int(ids[index])] = true
+	return admitted
 
 func initial_state() -> Dictionary:
 	return {"schema": 1, "attendance": {}, "passes": {}, "rng_state": "52338039", "roulette_pool": 0, "uses": {}, "quest_progress": {}, "quest_claims": {}, "latest_at": 0, "final_progress": {}}

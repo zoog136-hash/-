@@ -72,6 +72,13 @@ func setup(source: Object) -> void:
 		for link: Dictionary in _rows("NpcClassForNpcGroup"):
 			_append(_npc_groups, int(link.get("NpcClassID", 0)), link)
 
+func setup_for_saved_progress(source: Object, progress: Dictionary) -> void:
+	if _source == source: return
+	var days: Variant = progress.get("days")
+	var active: Variant = progress.get("active")
+	if (days is Dictionary and not days.is_empty()) or (active is Dictionary and not active.is_empty()):
+		setup(source)
+
 func initial_state() -> Dictionary:
 	return {"version": 1, "latest_at": 0, "next_run_id": 1,
 		"reset_offset_minutes": 1441, "days": {}, "active": {}}

@@ -150,13 +150,22 @@ character selection, and Main in an isolated profile. It packages only
 allowlisted static cache outputs. The build has to produce the required item,
 equipment, skills, shop, crafting, dungeon, UI-image and map caches. The
 command checks the same pin and compiled producers in both Android preset
-outputs. The temporary profile and test save do not leave the build workspace.
+outputs. It exercises the resource chooser and installer on a staging copy of
+the selected pack. A fresh process with an empty device cache verifies that the
+installed seed supplies core startup bakes and the player can move. The
+temporary profile and test save do not leave the build workspace. This smoke
+test uses desktop Godot and the compiled Android PCK.
 
-Set `TWILIGHT_PRIVATE_STARTUP_SEED_PIN` to the resulting
-`source523_seed.json` when exporting the same staged revision. The pin is
-the only part embedded by this option. The ZIP files each stay below
-100,000,000 bytes and go through the existing private resource installer
-after the original pack has been selected. Restart after installation. Local
+The private output contains `twilight-private-android.pck`,
+`twilight-private-update.pck`, the ZIP files, `source523_seed.json`, and a
+size, digest and smoke-test receipt in `verification.json`. An APK still
+needs the usual Android export and signing steps. Set
+`TWILIGHT_PRIVATE_STARTUP_SEED_PIN` to that exact pin when exporting the APK
+from the same staged revision. The build embeds only the pin. Install the
+separate ZIP files from the title or settings resource chooser after selecting
+the matching original pack. Each part is smaller than 100,000,000 bytes.
+The installer preserves the original, UI and cooked actor selection. Restart
+after installation. Local
 cache generations still take precedence. Missing, mismatched or damaged
 entries use the normal storage-cache path and retain the original validation.
 

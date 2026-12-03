@@ -4,6 +4,7 @@ extends SceneTree
 ## adds metadata and every available original S32 read, with no render claim.
 const PACK = preload("res://scripts/maps/current523_source_pack.gd")
 const FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
+const FIELD = preload("res://scripts/maps/current523_source_field.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var actual_evidence: Dictionary = {}
@@ -61,6 +62,22 @@ func argument(prefix: String) -> String:
 		if value.begins_with(prefix): return value.trim_prefix(prefix)
 	return ""
 
+func fixture_field(pack: FixturePack, member: String) -> OriginalPlayableField:
+	var field := FIELD.new()
+	field.loaded = true
+	field._raw = pack
+	field.catalog_root = pack._root
+	field.catalog_sha256 = "1".repeat(64)
+	field.source_asset = pack.source_asset
+	field.source_origins[member] = Vector2i(32768, 32768)
+	field._source_chunks[Vector2i(32768, 32768)] = member
+	field.coordinates.configure([32768, 32768], [64, 64], {})
+	field.width = 64
+	field.height = 64
+	field.source_bounds = Rect2i(32768, 32768, 64, 64)
+	field.policy = {"attribute_rule": FIELD.CLIENT_RULE}
+	return field
+
 func _initialize() -> void:
 	var empty = PACK.new()
 	check(not empty.load_catalog("/missing/source-pack",""),"catalog requires caller manifest SHA")
@@ -108,11 +125,29 @@ func _initialize() -> void:
 	check(zipped.read_member(zipped_member).is_empty() and zipped.problem.contains("metadata"),"noncanonical gzip path denies before file access")
 	zipped._members[zipped_member] = original_meta.duplicate(true)
 	var gz_path: String = "user://generic_fixture_gzip/"+str(original_meta.path)
+	var prior = fixture_field(zipped, zipped_member)
+	var same = fixture_field(zipped, zipped_member)
+	var old_overview: Texture2D = prior.overview_texture()
+	var snapshot: Dictionary = prior.fallback_overview_snapshot()
+	prior.close()
+	check(same.adopt_fallback_overview(snapshot), "fallback display outlives the source field without keeping its navigation")
+	check(is_same(same.overview, old_overview) and same.cache_metrics().raw_reads == 0, "verified terrain reuses only the fallback minimap pixels")
+	var different = fixture_field(zipped, zipped_member)
+	different.policy.attribute_rule = FIELD.OWN_RULE
+	check(not different.adopt_fallback_overview(snapshot) and different.overview == null, "different movement rules rebuild the fallback minimap")
+	var changed_pin = fixture_field(zipped, zipped_member)
+	changed_pin.catalog_sha256 = "2".repeat(64)
+	check(not changed_pin.adopt_fallback_overview(snapshot), "a different source pin cannot reuse the retained minimap")
+	var shifted = fixture_field(zipped, zipped_member)
+	shifted.source_origins[zipped_member] += Vector2i(64,0)
+	check(not shifted.adopt_fallback_overview(snapshot), "a changed chunk placement cannot reuse the retained minimap")
 	var stored_gzip: PackedByteArray = FileAccess.get_file_as_bytes(gz_path)
 	stored_gzip[0] = 0
 	var bad_gzip := FileAccess.open(gz_path,FileAccess.WRITE)
 	bad_gzip.store_buffer(stored_gzip)
 	bad_gzip.close()
+	var stale = fixture_field(zipped, zipped_member)
+	check(not stale.adopt_fallback_overview(snapshot) and stale.overview == null, "same-size corrupted original cannot reuse the fallback minimap")
 	check(zipped.read_member(zipped_member).is_empty() and zipped.problem.contains("Stored source SHA"),"same-size corrupted gzip payload denies its stored pin")
 	var root: String = argument("--pack-root=")
 	var pin: String = argument("--manifest-sha=")

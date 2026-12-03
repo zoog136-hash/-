@@ -17,10 +17,14 @@ from tempfile import TemporaryDirectory
 from update_pack import ROOT, sha256
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "boot"))
-from build_startup_bake_reuse import IDENTIFIER, ITEM_TEMPLATES, REUSE_SCHEMA, build
-from build_startup_bakes import HEX, MAX_FILES, MAX_INDEX, MAX_PAYLOAD
+from build_startup_bake_reuse import (
+    IDENTIFIER, INSTALLED_REUSE_SCHEMA, ITEM_TEMPLATES, REUSE_SCHEMA,
+    approved_indexes, build, build_installed_reuse,
+)
+from build_startup_bakes import HEX, MAX_BUILD_ARCHIVES, MAX_FILES, MAX_INDEX, MAX_PAYLOAD
 
 PROOF = "startup_bake_reuse.json"
+SEED = "prepared_startup/source523_seed.json"
 BUILD_INFO = "build_info.json"
 PROJECT = "project.binary"
 PIN = "startup_bake_pin.json"
@@ -90,7 +94,7 @@ def read_pack(path: Path) -> Pack:
             stream.seek(base + offset)
             sha = hashlib.sha256()
             md5 = hashlib.md5(usedforsecurity=False)
-            save_bytes = name in {BUILD_INFO, PIN, PROOF}
+            save_bytes = name in {BUILD_INFO, PIN, PROOF, SEED}
             if save_bytes and size > MAX_INDEX:
                 raise ValueError(f"oversized Godot PCK metadata: {name}")
             selected = bytearray() if save_bytes else None
@@ -149,6 +153,14 @@ def runtime_identity(pack: Pack, *, native_item_templates_only=False) -> dict:
     return {"compat_key": pack_build(pack)["compat_key"], "content_sha256": digest(encode(runtime))}
 
 
+def exact_runtime_identity(pack: Pack) -> dict:
+    return {**runtime_identity(pack), "content_sha256": digest(encode(pack.members))}
+
+
+def is_plain_seed(pack: Pack) -> bool:
+    return json.loads(pack.metadata.get(SEED, b"null")) == {}
+
+
 def official_identity(feed_path: Path, pck_path: Path) -> dict:
     feed = json.loads(feed_path.read_bytes())
     if not isinstance(feed, dict) or feed.get("schema") != "twilight-update-feed-v1":
@@ -163,26 +175,42 @@ def official_identity(feed_path: Path, pck_path: Path) -> dict:
     return {**info, "pck_sha256": feed["sha256"]}
 
 
-def proof_bytes(proof) -> bytes:
-    if (not isinstance(proof, dict) or set(proof) != {"schema", "source", "engine", "index_sha256", "files"}
-            or proof["schema"] != REUSE_SCHEMA or proof["index_sha256"] != "" or not is_sha(proof["source"])):
-        raise ValueError("invalid device-cache proof schema or source")
-    if not isinstance(proof["engine"], str) or not re.fullmatch(r"4\.7\.2[^|]+\|[a-f0-9]{40}", proof["engine"]):
-        raise ValueError("invalid proof engine identity")
-    rows = proof["files"]
-    if not isinstance(rows, dict) or not 0 < len(rows) <= MAX_FILES:
+def check_rows(rows, names, *, allow_equal=False) -> int:
+    if not isinstance(rows, dict) or not 0 < len(rows) <= MAX_FILES or names.intersection(rows):
         raise ValueError("invalid startup proof row count")
     total = 0
     for name, row in rows.items():
         if (not IDENTIFIER.fullmatch(name) or not isinstance(row, dict)
                 or set(row) != {"previous_key", "key", "sha256", "bytes"}
                 or not all(is_sha(row[field]) for field in ("previous_key", "key", "sha256"))
-                or row["previous_key"] == row["key"]
+                or (not allow_equal and row["previous_key"] == row["key"])
                 or type(row["bytes"]) is not int or not 0 < row["bytes"] <= MAX_PAYLOAD):
             raise ValueError(f"invalid startup proof row: {name}")
         total += row["bytes"]
+    names.update(rows)
+    return total
+
+
+def proof_bytes(proof) -> bytes:
+    if not isinstance(proof, dict) or not is_sha(proof.get("source")):
+        raise ValueError("invalid startup proof schema or source")
+    if not isinstance(proof.get("engine"), str) or not re.fullmatch(r"4\.7\.2[^|]+\|[a-f0-9]{40}", proof["engine"]):
+        raise ValueError("invalid proof engine identity")
+    names = set()
+    if proof.get("schema") == INSTALLED_REUSE_SCHEMA:
+        if set(proof) != {"schema", "source", "engine", "build_sha256", "indexes"} or not is_sha(proof["build_sha256"]):
+            raise ValueError("invalid installed-seed proof build")
+        indexes = proof["indexes"]
+        if not isinstance(indexes, dict) or not 0 < len(indexes) <= MAX_BUILD_ARCHIVES or not all(map(is_sha, indexes)):
+            raise ValueError("invalid installed-seed proof indexes")
+        total = sum(check_rows(rows, names, allow_equal=True) for rows in indexes.values())
+    else:
+        if (set(proof) != {"schema", "source", "engine", "index_sha256", "files"}
+                or proof["schema"] != REUSE_SCHEMA or proof["index_sha256"] != ""):
+            raise ValueError("invalid device-cache proof schema or source")
+        total = check_rows(proof["files"], names)
     data = encode(proof)
-    if total > MAX_PAYLOAD or len(data) > MAX_INDEX:
+    if total > MAX_PAYLOAD or len(names) > MAX_FILES or len(data) > MAX_INDEX:
         raise ValueError("startup proof exceeds game bounds")
     return data
 
@@ -200,8 +228,18 @@ def validate_ticket(ticket, plain: Pack) -> bytes:
     if digest(raw) != ticket.get("proof_sha256"):
         raise ValueError("ticket proof SHA-256 does not match")
     scope = ticket.get("scope", "full")
-    if scope not in ("full", "native_item_templates"):
+    if scope not in ("full", "native_item_templates", "installed_seed"):
         raise ValueError("invalid startup OTA ticket scope")
+    proof = ticket["proof"]
+    if scope == "installed_seed":
+        if (proof["schema"] != INSTALLED_REUSE_SCHEMA or not is_sha(ticket.get("previous_seed_pin_sha256"))
+                or not is_plain_seed(plain) or proof["build_sha256"] != digest(plain.metadata[BUILD_INFO])):
+            raise ValueError("installed-seed proof does not match the exact ordinary OTA build")
+        if exact_runtime_identity(plain) != ticket.get("candidate"):
+            raise ValueError("candidate PCK contents differ from the verified ticket")
+        return raw
+    if proof["schema"] != REUSE_SCHEMA:
+        raise ValueError("invalid device-cache proof for ticket scope")
     templates_only = scope == "native_item_templates"
     if templates_only and ticket["proof"]["files"].keys() != ITEM_TEMPLATES:
         raise ValueError("native item template ticket must prove exactly that cache")
@@ -232,10 +270,104 @@ def make_ticket(args) -> dict:
     }
     if args.native_item_templates_only:
         ticket["scope"] = "native_item_templates"
-    validate_ticket(ticket, candidate)
-    with args.output.open("xb") as handle:
+    return save_ticket(args.output, candidate, ticket)
+
+
+def save_ticket(path: Path, candidate: Pack, ticket: dict) -> dict:
+    raw = validate_ticket(ticket, candidate)
+    with path.open("xb") as handle:
         handle.write(encode(ticket) + b"\n")
     return summary(ticket, raw)
+
+
+def verify_previous_seed(ticket: dict, previous: Pack) -> None:
+    proof = ticket["proof"]
+    pin = previous.metadata.get(SEED, b"")
+    if digest(pin) != ticket.get("previous_seed_pin_sha256"):
+        raise ValueError("proof does not match the previous PCK's startup pin")
+    if not proof["indexes"].keys() <= approved_indexes(pin, proof["source"]):
+        raise ValueError("proof lists an index not pinned by the previous PCK")
+
+
+def run_startup_tool(godot, pack, script, arguments, work, env, timeout):
+    log = work / (script + ".log")
+    with log.open("w") as out:
+        result = subprocess.run([godot, "--headless", "--main-pack", pack, "--script",
+                                 ROOT / "tools/boot" / (script + ".gd"), "--", *arguments],
+                                cwd=work, env=env, timeout=timeout, stdout=out, stderr=subprocess.STDOUT)
+    messages = log.read_text()
+    errors = re.findall(r"^\s*(?:SCRIPT )?ERROR: ([^\n]+)", messages, re.M)
+    if result.returncode or errors:
+        failures = re.findall(r"^FULLSTARTUP_FAIL (.*)", messages, re.M) or errors
+        raise ValueError(f"{script} failed for the exact OTA: {failures[:6]}")
+    return messages
+
+
+def compile_ota_cache(args, candidate: Pack, source_key: str, work: Path):
+    from prepare_private_startup import make_options
+
+    source = args.source523_pack.resolve()
+    if (source / "startup_bakes").exists():
+        raise ValueError("compile the candidate from unpacked original inputs without an installed startup seed")
+    candidate_path = args.candidate_pack.resolve()
+    candidate_sha = sha256(candidate_path)
+    stage = pack_build(candidate)
+    stage.update(file=f"twilight-update-{stage['version_code']}.pck", size=candidate_path.stat().st_size,
+                 sha256=candidate_sha, url="https://example.invalid/twilight-update.pck")
+    feed = work / "candidate-feed.json"
+    feed.write_bytes(encode(stage))
+    profile = work / "profile"
+    env = {name: value for name, value in os.environ.items() if not name.startswith("TWILIGHT_")}
+    env.update(XDG_DATA_HOME=str(profile / "data"), XDG_CONFIG_HOME=str(profile / "config"),
+               XDG_CACHE_HOME=str(profile / "cache"))
+    Path(env["XDG_CACHE_HOME"]).mkdir(parents=True)
+    apk = args.previous_pack.resolve()
+    messages = run_startup_tool(args.godot, apk, "stage_startup_ota", [feed, candidate_path], work, env, args.timeout)
+    if f"STARTUP_OTA_STAGED {candidate_sha}\n" not in messages:
+        raise ValueError("the shipped Updater did not accept the candidate SHA")
+    options = work / "options.json"
+    options.write_bytes(encode(make_options(source)))
+    receipt = work / "startup.json"
+    env.update(TWILIGHT_ENTRY_OPTIONS=str(options), TWILIGHT_ENTRY_RESULT=str(receipt),
+               TWILIGHT_FULLSTARTUP_CONDITION="first", TWILIGHT_BAKE_DISK_REQUIRED="1",
+               TWILIGHT_BUILD_PREPARED_STARTUP="1", TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE="1",
+               TWILIGHT_EXPECT_STARTUP_OTA_SHA=candidate_sha, TWILIGHT_EXPECT_STARTUP_SOURCE=source_key)
+    messages = run_startup_tool(args.godot, apk, "benchmark_full_startup", [f"--source523-pack={source}"], work, env, args.timeout)
+    result = json.loads(receipt.read_bytes())
+    caches = list(profile.glob("data/godot/app_userdata/*/current523_bake"))
+    if (not result.get("ok") or result.get("startup_source_key") != source_key or len(caches) != 1
+            or re.search(r"\bseed=true\b[^\n]*\bresult=hit\b", messages)):
+        raise ValueError("candidate did not produce an independent cache for the verified original selection")
+    if read_pack(candidate_path).members != candidate.members or sha256(candidate_path) != candidate_sha:
+        raise ValueError("candidate PCK changed while building its cache")
+    return caches[0], result["startup_engine"], result["phases_us"]["first_movement_engine_us"] // 1000
+
+
+def make_installed_ticket(args) -> dict:
+    previous = official_identity(args.previous_feed, args.previous_pack)
+    previous_pack = read_pack(args.previous_pack)
+    pin = previous_pack.metadata.get(SEED, b"")
+    source = args.source
+    approved_indexes(pin, source)
+    candidate = read_pack(args.candidate_pack)
+    current = pack_build(candidate)
+    if current["version_code"] <= previous["version_code"] or current["compat_key"] != previous["compat_key"]:
+        raise ValueError("candidate must be a compatible newer OTA")
+    candidate_identity = exact_runtime_identity(candidate)
+    if not is_plain_seed(candidate):
+        raise ValueError("installed-seed reuse requires an ordinary OTA with an empty build pin")
+    with TemporaryDirectory(prefix="installed-seed-ota-", dir=args.output.parent) as temp:
+        cache, engine, first_move_ms = compile_ota_cache(args, candidate, source, Path(temp))
+        proof = build_installed_reuse(args.previous_install.resolve(), pin, cache, source, engine,
+                                      digest(candidate.metadata[BUILD_INFO]))
+    if sha256(args.previous_pack) != previous["pck_sha256"]:
+        raise ValueError("previous PCK changed while building the proof")
+    raw = proof_bytes(proof)
+    ticket = {"schema": SCHEMA, "scope": "installed_seed", "previous": previous,
+              "previous_seed_pin_sha256": digest(pin), "candidate": candidate_identity,
+              "proof_sha256": digest(raw), "proof": proof}
+    verify_previous_seed(ticket, previous_pack)
+    return {**save_ticket(args.output, candidate, ticket), "unseeded_headless_first_move_ms": first_move_ms}
 
 
 def verify_included(plain: Pack, final: Pack, proof: bytes) -> None:
@@ -246,11 +378,14 @@ def verify_included(plain: Pack, final: Pack, proof: bytes) -> None:
 
 
 def summary(ticket: dict, raw: bytes) -> dict:
+    proof = ticket["proof"]
+    installed = proof["schema"] == INSTALLED_REUSE_SCHEMA
     return {
         "previous_version": ticket["previous"]["version_name"],
         "previous_pck_sha256": ticket["previous"]["pck_sha256"],
-        "source_sha256": ticket["proof"]["source"], "engine": ticket["proof"]["engine"],
-        "entries": len(ticket["proof"]["files"]), "proof_bytes": len(raw),
+        "source_sha256": proof["source"], "engine": proof["engine"],
+        "entries": sum(map(len, proof["indexes"].values())) if installed else len(proof["files"]),
+        "proof_bytes": len(raw),
         "proof_sha256": ticket["proof_sha256"],
     }
 
@@ -300,6 +435,8 @@ def verify_ota(args) -> dict:
     raw = validate_ticket(ticket, plain)
     if ticket["previous"] != official_identity(args.previous_feed, args.previous_pack):
         raise ValueError("ticket previous release does not match the supplied official PCK")
+    if ticket.get("scope") == "installed_seed":
+        verify_previous_seed(ticket, read_pack(args.previous_pack))
     verify_included(plain, read_pack(args.pack), raw)
     return {"status": "verified", **summary(ticket, raw), "pck_bytes": args.pack.stat().st_size,
             "pck_sha256": sha256(args.pack)}
@@ -315,6 +452,12 @@ def main(argv=None) -> int:
         prepare.add_argument("--" + name, required=True)
     prepare.add_argument("--native-item-templates-only", action="store_true",
                          help="Require and compare only the independently built native item templates.")
+    installed = sub.add_parser("prepare-installed", help="Prove reuse of installed seed entries in an exact ordinary OTA.")
+    for name in ("previous-feed", "previous-pack", "previous-install", "candidate-pack", "source523-pack", "output"):
+        installed.add_argument("--" + name, type=Path, required=True)
+    installed.add_argument("--source", required=True, help="Verified original selection key from the previous pin.")
+    installed.add_argument("--godot", default="godot")
+    installed.add_argument("--timeout", type=int, default=1200)
     verify = sub.add_parser("verify")
     for name in ("ticket", "plain", "pack", "previous-feed", "previous-pack"):
         verify.add_argument("--" + name, type=Path, required=True)
@@ -328,6 +471,8 @@ def main(argv=None) -> int:
     try:
         if args.command == "prepare":
             result = make_ticket(args)
+        elif args.command == "prepare-installed":
+            result = make_installed_ticket(args)
         elif args.command == "verify":
             result = verify_ota(args)
         else:

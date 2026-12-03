@@ -1,7 +1,7 @@
 extends SceneTree
 const LOADER_PATH = "res://scripts/boot/loading_screen.gd"
-const PROFILE = preload("res://scripts/characters/save_profile.gd")
-const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
+var PROFILE: Script
+var OPTIONS: Script
 var failures: Array[String] = []
 var phases: Dictionary = {}
 var bag_probe: Dictionary = {}
@@ -36,6 +36,17 @@ func _wait_pass() -> bool:
 	return _check(pass_ok and last_percent==100,"finished_"+phase)
 func _run() -> void:
 	started=Time.get_ticks_usec()
+	var expected_ota := OS.get_environment("TWILIGHT_EXPECT_STARTUP_OTA_SHA")
+	if not expected_ota.is_empty():
+		var updater := root.get_node_or_null("Updater")
+		if not _check(updater != null and updater.active.get("sha256") == expected_ota,"verified_startup_ota_mounted"): _write();return
+	var expected_source := OS.get_environment("TWILIGHT_EXPECT_STARTUP_SOURCE")
+	if not expected_source.is_empty():
+		var source_pack := root.get_node_or_null("Source523Pack")
+		if not _check(source_pack != null and source_pack.get("startup_source_key") == expected_source,"same_verified_source_for_ota"): _write();return
+	# Resolve the code only after the existing autoload has mounted the OTA.
+	PROFILE = load("res://scripts/characters/save_profile.gd")
+	OPTIONS = load("res://scripts/maps/current523_aden_play_options.gd")
 	if not _check(PROFILE.allows_roster(),"production_roster_gate"): _write();return
 	var value: Variant=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("TWILIGHT_ENTRY_OPTIONS")))
 	if not _check(value is Dictionary and OPTIONS.write(value)==OK,"production_options"): _write();return
@@ -123,6 +134,7 @@ func _probe_movement(world: Node) -> void:
 			moved = true
 			break
 	phases.first_movement_us = Time.get_ticks_usec() - begin
+	phases.first_movement_engine_us = Time.get_ticks_usec()
 	_check(moved, "first_player_movement")
 
 func _probe_bag(world: Node) -> void:
@@ -164,6 +176,8 @@ func _write() -> void:
 	var selected := root.get_node_or_null("Source523Pack")
 	if selected != null and selected.get("configured") == true:
 		record.startup_source_key = str(selected.get("startup_source_key"))
+	var version := Engine.get_version_info()
+	record.startup_engine = str(version.get("string", "")) + "|" + str(version.get("hash", ""))
 	var file:=FileAccess.open(OS.get_environment("TWILIGHT_ENTRY_RESULT"),FileAccess.WRITE)
 	if file==null:printerr("FULLSTARTUP_FAIL result_write");quit(2);return
 	file.store_string(JSON.stringify(record,"  "));file.close()

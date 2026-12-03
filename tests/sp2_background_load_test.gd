@@ -24,6 +24,11 @@ const EFFECT = preload("res://scripts/resources/current523_source_effect_selecti
 
 var measured: Dictionary = {}
 
+class SlowJson extends LOADER.Job:
+	func run() -> void:
+		OS.delay_msec(800)
+		super.run()
+
 func _reset() -> void:
 	LOADER.reset_for_tests()
 	PREPARED.clear()
@@ -300,8 +305,18 @@ func run() -> void:
 	objects.manifest_path = data.path
 	objects.manifest_sha256 = data.sha
 	objects.sprite_load_budget_usec = objects.FRAME_SPRITE_LOAD_BUDGET_USEC
+	var slow := SlowJson.new()
+	slow.kind = "json"
+	slow.path = data.path.get_base_dir().path_join("actors/%d/action-3.json" % ACTOR)
+	slow.sha256 = FileAccess.get_sha256(slow.path)
+	slow.key = LOADER.json_key(slow.path, slow.sha256)
+	slow.max_bytes = BANK.MAX_MANIFEST_JSON
+	check(LOADER._dispatch(slow), "a slow original map-object input is in flight")
+	var deadline_key: String = var_to_str([data.path,data.sha,ACTOR,"idle",3,ACTOR,objects.SCOPE])
+	BANK._background_since[deadline_key] = Time.get_ticks_msec() - BANK.BACKGROUND_WAIT_MAX_MSEC - 1
 	var first_sprite: Dictionary = objects._sprite(ACTOR)
 	check(first_sprite.get("background_pending", false) and not objects._sprites.has(ACTOR) and LOADER.busy(), "a cold map object sprite waits for its worker tasks and is not cached")
+	check(LOADER.waited == 0, "map objects do not join a running input after the fallback deadline")
 	var object_sprite: Dictionary = first_sprite
 	frames = 0
 	while object_sprite.get("background_pending", false) and frames < 600:

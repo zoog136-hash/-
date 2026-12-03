@@ -381,16 +381,20 @@ func _teleport_requested_impl(loading: bool) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or _selected.is_empty():return _fail("source_teleport_window_destination_required")
 	var target: String=_selected
-	var quote: Dictionary=_quote(world,target)
-	if not quote.get("ok",false):
-		if hud.has_method("show_message"):hud.call("show_message",str(quote.get("reason","")))
-		return {"ok":false,"reason":str(quote.get("reason",""))}
-	if MAP_TELEPORT.is_destination_id(target):
-		# Original 523 map teleport: the world rechecks, moves and saves the debit.
+	var original: bool = MAP_TELEPORT.is_destination_id(target)
+	var use_travel_owner: bool = original and loading and world.has_method("current523_map_teleport_loading")
+	if not use_travel_owner:
+		var quote: Dictionary=_quote(world,target)
+		if not quote.get("ok",false):
+			if hud.has_method("show_message"):hud.call("show_message",str(quote.get("reason","")))
+			return {"ok":false,"reason":str(quote.get("reason",""))}
+	if original:
+		# The original travel owner reads the fresh quote on confirmation and
+		# saves the debit with arrival. Selection still supplies the preview.
 		_travel_pending=true
 		var previous: Node2D=_scene
 		var result: Dictionary
-		if loading and world.has_method("current523_map_teleport_loading"): result = await world.call("current523_map_teleport_loading",target)
+		if use_travel_owner: result = await world.call("current523_map_teleport_loading",target)
 		else: result = world.call("current523_map_teleport",target)
 		_travel_pending=false
 		if is_instance_valid(hud) and hud.has_method("show_message"):hud.call("show_message",str(result.get("reason","")))

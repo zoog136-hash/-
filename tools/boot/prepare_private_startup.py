@@ -2,13 +2,17 @@
 """Build optional static 523 startup data against the exact Android export."""
 
 import argparse
+import errno
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 from build_startup_bakes import HEX, REQUIRED, build_release
 
@@ -23,6 +27,10 @@ REQUIRED_AT_BOOT = REQUIRED | {
     "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
     "source523_consumable_territories", "source523_craft_input_ids", "source523_town_npc_regions",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top",
+}
+WORLD_HITS = {
+    "native_item_templates", "equipment_rules_runtime", "equipment_rules_catalog_records",
+    "world_initial_item_weights", "player_original_profiles523",
 }
 
 
@@ -71,6 +79,99 @@ def verify_seed_exports(built, android, ota, pin):
         raise ValueError("the APK or its OTA overlay changed the compiled seed producers")
 
 
+def run_game(godot, pack, script, source, work, env, timeout):
+    log = work / (script.stem + ".log")
+    began = time.monotonic_ns()
+    with log.open("w") as stream:
+        status = subprocess.run([godot, "--headless", "--main-pack", pack, "--script", script, "--",
+                                 f"--source523-pack={source}"], cwd=work, env=env, timeout=timeout,
+                                stdout=stream, stderr=subprocess.STDOUT)
+    elapsed_ms = (time.monotonic_ns() - began) // 1_000_000
+    messages = log.read_text()
+    if status.returncode or re.search(r"^\s*(?:SCRIPT )?ERROR:", messages, re.M):
+        failures = re.findall(r"^(?:FULLSTARTUP|PRIVATE_STARTUP_INSTALL)_FAIL .*", messages, re.M)
+        failures += re.findall(r"\bev=end stage=(\S+) ok=false\b", messages)
+        raise ValueError(f"{script.stem} did not pass: {failures[:6]}")
+    return messages, elapsed_ms
+
+
+def installed_selection(source):
+    """The seed must not replace the original pack or its add-on/cooked state."""
+    selection = {}
+    for name in ("source523_pack.json", "source523_addons.json", "installed_parts.json", "cooked_actors.json"):
+        target = source / name
+        if target.is_file():
+            selection[name] = digest(target.read_bytes())
+    return selection
+
+
+def stage_selection(source, installed):
+    def link_or_copy(path, target):
+        try:
+            os.link(path, target)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            shutil.copyfile(path, target)
+
+    installed.mkdir(mode=0o700)
+    for entry in source.iterdir():
+        # Preserve path types: the map and image readers refuse symlinks.
+        # The chooser adds only new files below startup_bakes and incoming.
+        # Copy writable selection metadata rather than sharing its inode.
+        if entry.name.startswith("incoming-"):
+            continue
+        if entry.is_symlink():
+            raise ValueError("use extracted resources for the private installation check")
+        if entry.is_dir():
+            shutil.copytree(entry, installed / entry.name, symlinks=True, copy_function=link_or_copy)
+        elif entry.is_file():
+            shutil.copyfile(entry, installed / entry.name)
+
+
+def verify_delivery(godot, runtime, source, work, bundle, launch, required, timeout):
+    installed = work / "installed-source"
+    stage_selection(source, installed)
+    before = installed_selection(installed)
+    install_receipt = work / "install.json"
+    pin = json.loads((bundle / "source523_seed.json").read_bytes())
+    archives = sorted(bundle.glob("twilight523-startup-*.zip"))
+    verify_env = {**launch, "TWILIGHT_ENTRY_RESULT": str(install_receipt),
+                  "TWILIGHT_PREPARED_ARCHIVES": json.dumps([str(path) for path in archives]),
+                  "TWILIGHT_PREPARED_SOURCE_KEY": pin["source"]}
+    run_game(godot, runtime, ROOT / "tools/boot/verify_private_startup_install.gd",
+             installed, work, verify_env, timeout)
+    result = json.loads(install_receipt.read_bytes())
+    if (not result.get("ok") or result.get("archives") != len(pin["archives"])
+            or not required.issubset(result.get("models", []))
+            or installed_selection(installed) != before or installed_selection(source) != before):
+        raise ValueError("actual resource installer did not preserve the selected pack and install all required models")
+
+    # A different process with no device cache or save from preparation. The
+    # installed seed is found through the packaged pin and normal selection.
+    receipt = work / "verified_first_move.json"
+    settings = work / "verify_options.json"
+    settings.write_text(json.dumps(make_options(installed)))
+    profile = work / "profile-after-install"
+    restart = {**launch, "XDG_DATA_HOME": str(profile / "data"),
+               "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
+               "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
+               "TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE": "1", "TWILIGHT_FULLSTARTUP_BAG_PROBE": "1"}
+    messages, elapsed_ms = run_game(godot, runtime, ROOT / "tools/boot/benchmark_full_startup.gd",
+                                    installed, work, restart, timeout)
+    boot = json.loads(receipt.read_bytes())
+    hits = set(re.findall(r"\bev=cache stage=(\S+)[^\n]*\bseed=true[^\n]*\bresult=hit\b", messages))
+    if not boot.get("ok") or boot.get("startup_source_key") != pin["source"] or not WORLD_HITS.issubset(hits):
+        raise ValueError(f"installed first launch did not use all core prepared models: {sorted(WORLD_HITS - hits)}")
+    return {
+        "installer_ms": result["elapsed_ms"], "installed_models": len(result["models"]),
+        "first_move_ms": boot["phases_us"]["first_movement_engine_us"] // 1000,
+        "first_bag_two_frames_ms": boot["phases_us"]["bag_two_frames_us"] // 1000,
+        "original_bag": boot["bag_probe"]["original_inventory_route"], "smoke_process_ms": elapsed_ms,
+        "verified_world_hits": sorted(WORLD_HITS), "scope": "desktop headless Godot, compiled Android PCK",
+    }
+
+
 def prepare(godot, source, output, timeout, compact=False):
     if output.is_relative_to(ROOT) or output.exists():
         raise ValueError("use a new private output directory outside the repository")
@@ -87,33 +188,41 @@ def prepare(godot, source, output, timeout, compact=False):
         settings.write_text(json.dumps(options))
         receipt = work / "startup.json"
         profile = work / "profile"
-        launch = {**env, "XDG_DATA_HOME": str(profile / "data"),
-                  "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
-                  "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
-                  "TWILIGHT_FULLSTARTUP_CONDITION": "first", "TWILIGHT_BAKE_DISK_REQUIRED": "1",
-                  "TWILIGHT_BUILD_PREPARED_STARTUP": "1"}
-        log = work / "startup.log"
-        with log.open("w") as stream:
-            status = subprocess.run([godot, "--headless", "--main-pack", runtime,
-                                     "--script", ROOT / "tools/boot/benchmark_full_startup.gd", "--",
-                                     f"--source523-pack={source}"], cwd=work, env=launch, timeout=timeout,
-                                    stdout=stream, stderr=subprocess.STDOUT)
-        result = json.loads(receipt.read_bytes()) if receipt.is_file() else {}
-        if status.returncode or not result.get("ok") or re.search(r"^\s*(?:SCRIPT )?ERROR:", log.read_text(), re.M):
-            raise ValueError(f"compiled startup did not pass: {result.get('failures', [])}")
+        launch = {**env, "TWILIGHT_FULLSTARTUP_CONDITION": "first", "TWILIGHT_BAKE_DISK_REQUIRED": "1"}
+        build = {**launch, "XDG_DATA_HOME": str(profile / "data"),
+                 "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
+                 "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
+                 "TWILIGHT_BUILD_PREPARED_STARTUP": "1"}
+        run_game(godot, runtime, ROOT / "tools/boot/benchmark_full_startup.gd", source, work, build, timeout)
+        result = json.loads(receipt.read_bytes())
         source_key = result.get("startup_source_key", "")
         caches = list(profile.glob("data/godot/app_userdata/*/current523_bake"))
-        if not HEX.fullmatch(source_key) or len(caches) != 1:
+        if not result.get("ok") or not HEX.fullmatch(source_key) or len(caches) != 1:
             raise ValueError("startup produced neither a verified source selection nor a unique cache")
         bundle = work / "bundle"
-        summary = build_release(caches[0], bundle, source_key, required=preparation_scope(options),
+        required = preparation_scope(options)
+        summary = build_release(caches[0], bundle, source_key, required=required,
                                 compact_godot=godot if compact else None, timeout=timeout)
+        shutil.rmtree(profile)
         pin = bundle / "source523_seed.json"
         selected = {**env, SEED_ENV: str(pin)}
         android = export(godot, "Android", work / "pinned.pck", selected, timeout)
         ota = export(godot, "AndroidUpdatePack", work / "update.pck", selected, timeout)
         verify_seed_exports(compiled, android, ota, pin.read_bytes())
-        # Only static verified outputs leave the isolated test profile.
+        installer = work / "profile-install"
+        launch = {**launch, "XDG_DATA_HOME": str(installer / "data"),
+                  "XDG_CONFIG_HOME": str(installer / "config"), "XDG_CACHE_HOME": str(installer / "cache")}
+        summary["verification"] = verify_delivery(godot, work / "pinned.pck", source, work,
+                                                  bundle, launch, required, timeout)
+        summary["exports"] = {}
+        for existing, name in (("pinned.pck", "twilight-private-android.pck"),
+                               ("update.pck", "twilight-private-update.pck")):
+            path = work / existing
+            with path.open("rb") as stream:
+                summary["exports"][name] = {"bytes": path.stat().st_size,
+                                            "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+            path.rename(bundle / name)
+        (bundle / "verification.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n")
         bundle.rename(output)
     return summary
 
