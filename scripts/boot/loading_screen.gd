@@ -290,6 +290,13 @@ func _boot() -> void:
 			await get_tree().process_frame
 			result = PREBAKE.run_result(step)
 		_job = null
+		if step.id == "sp2_manifest" and not PREBAKE.publish_bank(result):
+			# Preserve the existing on-demand bank checks and display fallback
+			# when the optional metadata preparation cannot be adopted.
+			BOOT_LOG.mark("sp2_manifest_handoff_skipped", {"verified":result.get("ok", false)})
+			_progress.complete_task(str(step.id))
+			_render("원본 스프라이트 목록을 미리 준비하지 못했습니다. 게임 준비를 계속합니다.")
+			continue
 		if not result.get("ok", false):
 			_fail("%s 준비 실패 · 파일과 저장 공간을 확인한 뒤 다시 시도하세요." % str(step.label))
 			return

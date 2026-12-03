@@ -22,6 +22,7 @@ STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index"}
 REQUIRED_AT_BOOT = REQUIRED | {
     "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
     "source523_consumable_territories", "source523_craft_input_ids", "source523_town_npc_regions",
+    "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top",
 }
 
 
