@@ -211,11 +211,19 @@ func runtime() -> void:
 	world._load_game(true)
 	check(int(world.inventory.get(oman2,0))==2 and not world.inventory.has(oman3), "reload keeps 2 / 0")
 	# 해적의 무덤 retains the same destination from both sides of the old use region.
+	await QA.wait_for_aden_source(self,world)
+	var village: Vector2i = preload("res://scripts/maps/current523_start_village.gd").cell()
+	var at_village: Dictionary = world.content523_enter_land(4,[village.x,village.y,village.x,village.y],SETUP_WAIVE)
+	if not check(at_village.get("ok",false) and land(world)==4,"start the outside-region comparison at the verified Giran village"):
+		world.queue_free()
+		await process_frame
+		return
 	var tomb: String = grant(world,PIRATE_TOMB,2)
 	if not tomb.is_empty():
 		world.level = 90
 		var outside_island: Dictionary = await use(world,tomb)
-		check(outside_island.get("ok",false) and land(world)==47661 and int(world.inventory.get(tomb,0))==1, "해적의 무덤 scroll outside 해적섬 travels and consumes one")
+		evidence["tomb_from_giran"] = {"ok":outside_island.get("ok",false),"reason":outside_island.get("reason",outside_island.get("message","")),"land":land(world),"stock":int(world.inventory.get(tomb,0))}
+		check(outside_island.get("ok",false) and land(world)==47661 and int(world.inventory.get(tomb,0))==1, "해적의 무덤 scroll from Giran travels and consumes one")
 		var island: Dictionary = world.content523_enter_land(PIRATE_ISLAND_LAND,[32319,33027,32327,33035],SETUP_WAIVE) # near Territories 172413 "[해적섬] 기란 텔레포트 위치"
 		evidence["setup_island"] = island
 		if check(island.get("ok",false), "test setup: on 해적섬"):
