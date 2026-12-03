@@ -10,7 +10,7 @@ extends SceneTree
 ## expedition shows its reason and preserves this menu instead).
 const QA = preload("res://tests/qa_class_selection.gd")
 const SCREENS: Array = [[Vector2i(2408,1080),null],[Vector2i(1280,720),null],[Vector2i(1920,1080),null],[Vector2i(2400,1080),Rect2(60,0,1160,720)],[Vector2i(1280,720),Rect2(0,40,1280,640)]]
-const TWILIGHT_ONLY: Array[String] = ["character","inventory","skills","quests","map","shop","enhance","warehouse","auto"]
+const TWILIGHT_ONLY: Array[String] = ["character","inventory","skills","quests","map","shop","enhance","warehouse"]
 const GONE: Array[String] = ["spell_groups","protection523","clan_emblem523","growth96","sell"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -113,7 +113,7 @@ func order_and_retired(hud: Node) -> void:
 	var source: Dictionary={
 		0:"crafting",1:"exchange",2:"변신",3:"마법인형",4:"성물",
 		5:"source_dungeons",8:"skill_card523",9:"equipment_collections",10:"clan523",12:"memory_places",
-		16:"refine523",18:"guardians",19:"emblems",20:"half_elixir",22:"weapon_mastery",
+		16:"refine523",18:"guardians",19:"emblems",20:"half_elixir",21:"auto",22:"weapon_mastery",
 		23:"totems",24:"domination_stone",25:"titles",28:"settings",29:"restart",
 	}
 	var original: bool=hud.menu_original_shell.get("ok",false)
@@ -121,7 +121,7 @@ func order_and_retired(hud: Node) -> void:
 	if original:
 		var controller: Node=hud.original_main_ui_controller
 		var source_shop: Dictionary=controller.menu_action_art("shop")
-		var shop_art: TextureRect=grid.get_node("MenuTile_shop/SourceActionIcon")
+		var shop_art: TextureRect=hud.menu_page.find_child("MenuTile_shop",true,false).get_node("SourceActionIcon")
 		check(source_shop.get("texture")!=null and shop_art.texture==source_shop.texture and shop_art.material==source_shop.material,"the menu shop tile uses the authored HUD shop icon")
 		for index: int in 35:
 			var cell: Control=visible_cells[index]
@@ -143,8 +143,9 @@ func order_and_retired(hud: Node) -> void:
 	check(shown.has("save"), "the 저장 tile stays")
 	for id: String in GONE: check(not shown.has(id), id + " stays out of the menu")
 	for id: String in TWILIGHT_ONLY:
-		var cell: Node=grid.get_node_or_null("MenuTile_"+id)
-		check(cell!=null and cell.get_index()>=35,id+" is below the seven original rows")
+		var cell: Node=hud.menu_page.find_child("MenuTile_"+id,true,false)
+		var extra: bool=cell!=null and (cell.get_parent().name=="MenuExtraGrid" if original else cell.get_index()>=35)
+		check(extra,id+" is below the seven original rows")
 
 func scrolling(hud: Node) -> void:
 	await open_menu(hud)

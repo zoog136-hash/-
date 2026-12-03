@@ -1937,6 +1937,11 @@ const MENU_HUD_ACTIONS: Dictionary={"inventory":MainMenu.INVENTORY,"skills":Main
 func menu_action_art(section: String) -> Dictionary:
 	if section == "auto":
 		return _auto_pad_art()
+	if section == "schedule" and _pack!=null:
+		const SCHEDULE_ICON: Dictionary={"path":"Hud_Menu_Schedule0.png","plistFile":"UI_Resource/Atlas_Hud.plist","resourceType":1}
+		var texture: Texture2D=_pack.texture(SCHEDULE_ICON,true)
+		if texture!=null:
+			return {"texture":texture,"material":preload("res://scripts/ui/original_ui/source_material.gd").original_default(texture)}
 	if not MENU_HUD_ACTIONS.has(section) or not is_instance_valid(_menu_scene) or _menu_scene.get("source_member")!=MainMenu.MEMBER:return {}
 	var authored:Variant=_menu_scene.source_nodes.get(MENU_HUD_ACTIONS[section])
 	if not is_instance_valid(authored) or not authored.has_meta("source_button"):return {}
