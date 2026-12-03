@@ -32,6 +32,7 @@ const GEM_ICON={"path":"Com_Icn_Gem.png","plistFile":"UI_Resource/Atlas_Common.p
 ## Map_Tab_Teleport's opening clip (frames 5-45).
 const INTRO_CLIP: String="NPC_On"
 const OTHER_TABS: Array[String]=["Btn_World","Btn_Island","Btn_Aden","Btn_Dungeon","Btn_Siege"]
+const ROW_OVERSCAN: int = 1
 signal closed
 var _pack: RefCounted
 var _tree: RefCounted
@@ -41,10 +42,15 @@ var _parent: WeakRef
 var _scene: Node2D
 var _selected: String=""
 var _content: Node2D
+var _rows: Array[Dictionary] = []
+var _row_scenes: Dictionary = {}
+var _list_size: Vector2
+var _row_height: float = 0.0
 var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
 var _moved: float=0.0
+var _travel_pending: bool = false
 var _last_out: Dictionary={}
 var last_result: Dictionary={}
 
@@ -72,12 +78,14 @@ func open(parent: Node, world: Node) -> Dictionary:
 	return _stage()
 
 func refresh() -> Dictionary:
-	return _stage() if is_open() else {"ok":true,"handled":false}
+	return _stage() if is_open() and not _travel_pending else {"ok":true,"handled":false}
 
 func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_content=null
+	_rows.clear()
+	_row_scenes.clear()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -141,14 +149,18 @@ func _stage() -> Dictionary:
 		next.free()
 		return _fail("source_teleport_window_list_content_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,TAB,"Map_Tab_Teleport/ListView_Button")
-	var height: float=0.0
-	for index: int in range(rows.size()):
-		var row: Dictionary=_row(world,rows[index])
-		if not row.get("ok",false):
-			next.free()
-			last_result=row
-			return row
-		height+=_tree.add_row(content,ROW,row.scene,index,size)
+	var row_height: float = float(_tree.row_panel(ROW).size[1])
+	if size.y <= 0.0 or row_height <= 0.0:
+		next.free()
+		return _fail("source_teleport_window_list_geometry_missing")
+	var scroll_min: float = minf(0.0,size.y-row_height*rows.size())
+	var scroll: float = clampf(_scroll,scroll_min,0.0)
+	var row_scenes: Dictionary = {}
+	var mounted: Dictionary = _mount_rows(world,content,rows,row_scenes,size,_visible_rows(rows.size(),scroll,size.y,row_height))
+	if not mounted.get("ok",false):
+		next.free()
+		last_result=mounted
+		return mounted
 	var previous: Node2D=_scene
 	_intro(next,out,not is_instance_valid(previous) or previous.is_queued_for_deletion())
 	next.position=LAYOUT_POSITION
@@ -157,14 +169,44 @@ func _stage() -> Dictionary:
 	_scene=next
 	_last_out=out
 	_content=content
-	_scroll_min=minf(0.0,size.y-height)
-	_scroll=clampf(_scroll,_scroll_min,0.0)
+	_rows=rows
+	_row_scenes=row_scenes
+	_list_size=size
+	_row_height=row_height
+	_scroll_min=scroll_min
+	_scroll=scroll
 	content.position.y=_scroll
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
 	last_result={"ok":true,"handled":true,"member":ALL,"destinations":rows.size(),"selected":_selected,"quote_ok":quote.get("ok",false),"quote_reason":str(quote.get("reason","")),"adena_icon":paid}
 	return last_result
+
+static func _visible_rows(count: int, scroll: float, height: float, row_height: float) -> Vector2i:
+	var top: float = -scroll
+	return Vector2i(maxi(0,floori(top/row_height)-ROW_OVERSCAN),mini(count,ceili((top+height)/row_height)+ROW_OVERSCAN))
+
+## Keep the authored row index, clipping and bindings while mounting only
+## the viewport range. A bad row leaves the previous view and hits in place.
+func _mount_rows(world: Node, content: Node2D, rows: Array[Dictionary], mounted: Dictionary, size: Vector2, span: Vector2i) -> Dictionary:
+	var prepared: Dictionary = {}
+	for index: int in range(span.x,span.y):
+		if mounted.has(index): continue
+		var built: Dictionary = _row(world,rows[index])
+		if not built.get("ok",false):
+			for unused: Node2D in prepared.values(): unused.free()
+			return built
+		prepared[index]=built.scene
+	for index: int in mounted.keys():
+		if index >= span.x and index < span.y: continue
+		var previous: Node2D = mounted[index]
+		mounted.erase(index)
+		previous.hide()
+		previous.queue_free()
+	for index: int in prepared:
+		_tree.add_row(content,ROW,prepared[index],index,size)
+		mounted[index]=prepared[index]
+	return {"ok":true}
 
 func _spec(world: Node, chosen: Dictionary, quote: Dictionary) -> Dictionary:
 	var spec: Dictionary={}
@@ -248,7 +290,7 @@ func _price_icon(root: Node2D, out: Dictionary, icon: Dictionary) -> bool:
 ## --- Actions -----------------------------------------------------------------
 
 func _list_input(event: InputEvent) -> void:
-	if not is_instance_valid(_content):return
+	if _travel_pending or not is_instance_valid(_content):return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
 		_drag=event.pressed
 		if event.pressed:_moved=0.0
@@ -262,7 +304,12 @@ func _list_input(event: InputEvent) -> void:
 	var scale_y: float=absf(_content.get_global_transform_with_canvas().get_scale().y)
 	if scale_y>0.0 and not event is InputEventMouseButton:delta/=scale_y
 	_moved+=absf(delta)
-	_scroll=clampf(_scroll+delta,_scroll_min,0.0)
+	var scroll: float = clampf(_scroll+delta,_scroll_min,0.0)
+	var span: Vector2i = _visible_rows(_rows.size(),scroll,_list_size.y,_row_height)
+	if span != _visible_rows(_rows.size(),_scroll,_list_size.y,_row_height):
+		var world: Node = _world.get_ref() if _world!=null else null
+		if world==null or not _mount_rows(world,_content,_rows,_row_scenes,_list_size,span).get("ok",false): return
+	_scroll=scroll
 	_content.position.y=_scroll
 
 func _controller() -> Object:
@@ -315,7 +362,7 @@ func _source_oman_selected(map_id: String) -> Dictionary:
 	return _fail("source_oman_tower_destination_required")
 
 func _select(map_id: String) -> Dictionary:
-	if _moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if _travel_pending or _moved>12.0:return {"ok":true,"ignored_after_drag":true}
 	_selected=map_id
 	return _stage()
 
@@ -329,24 +376,29 @@ func _teleport_requested() -> Dictionary:
 
 
 func _teleport_requested_impl(loading: bool) -> Dictionary:
+	if _travel_pending: return {"ok":false,"busy":true}
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or _selected.is_empty():return _fail("source_teleport_window_destination_required")
-	var quote: Dictionary=_quote(world,_selected)
+	var target: String=_selected
+	var quote: Dictionary=_quote(world,target)
 	if not quote.get("ok",false):
 		if hud.has_method("show_message"):hud.call("show_message",str(quote.get("reason","")))
 		return {"ok":false,"reason":str(quote.get("reason",""))}
-	if MAP_TELEPORT.is_destination_id(_selected):
+	if MAP_TELEPORT.is_destination_id(target):
 		# Original 523 map teleport: the world rechecks, moves and saves the debit.
+		_travel_pending=true
+		var previous: Node2D=_scene
 		var result: Dictionary
-		if loading and world.has_method("current523_map_teleport_loading"): result = await world.call("current523_map_teleport_loading",_selected)
-		else: result = world.call("current523_map_teleport",_selected)
-		if hud.has_method("show_message"):hud.call("show_message",str(result.get("reason","")))
-		if result.get("ok",false):_close_requested()
-		elif is_open():_stage()
-		return {"ok":true,"requested":_selected,"moved":bool(result.get("ok",false)),"result":result}
+		if loading and world.has_method("current523_map_teleport_loading"): result = await world.call("current523_map_teleport_loading",target)
+		else: result = world.call("current523_map_teleport",target)
+		_travel_pending=false
+		if is_instance_valid(hud) and hud.has_method("show_message"):hud.call("show_message",str(result.get("reason","")))
+		if is_open() and _scene==previous:
+			if result.get("ok",false):_close_requested()
+			else:_stage()
+		return {"ok":true,"requested":target,"moved":bool(result.get("ok",false)),"result":result}
 	# The existing move: the world rechecks, moves and debits.
-	var target: String=_selected
 	hud.emit_signal("npc_teleport_requested",target)
 	var moved: bool=str(world.get("active_map_id"))==target
 	# Arrived: the window closes like the existing panel's move; refused or

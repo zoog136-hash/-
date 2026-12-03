@@ -17,6 +17,7 @@ const QA = preload("res://tests/qa_class_selection.gd")
 ## 오만의 탑 2층 이동 주문서: Locations 21272 (Land 22802), ConsumeTerritoryClass 10442.
 const OMAN2 := 19352
 const SUMMIT := 160413
+const SUMMIT_BOUNDS: Array = [32626,32801,32650,32816]
 ## 오만과 신념의 탑 입구 (Land 46952) inside ConsumeTerritory 10442 (Territories 160312).
 const ENTRANCE_LAND := 46952
 ## 윈다우드성 던전 이동 주문서 (각인): Life row (clock unknown) -> kept.
@@ -61,7 +62,7 @@ func table() -> void:
 	var areas: Variant = EFFECTS.consume_areas([10442])
 	check(areas is Array and (areas as Array).size()==11, "ConsumeTerritory 10442 = entrance + 10 floors")
 	var summit: Dictionary = EFFECTS.location_teleport(record(SUMMIT))
-	check(summit.get("land_id")==22901 and summit.get("bounds")==[32626,32801,32626,32801] and summit.get("source")=={"table":"Locations","id":43603},"summit scroll uses the original named entrance coordinate")
+	check(summit.get("land_id")==22901 and summit.get("bounds")==SUMMIT_BOUNDS and summit.get("source")=={"table":"Territories","id":162972},"summit scroll uses the original summit entrance teleport bounds")
 	check(summit.get("min_level")==68 and summit.get("usable_classes")==[10442,10581] and STACK.profile(record(SUMMIT)).get("kind")=="teleport_location","summit scroll adopts the level and tower origin restriction")
 	var summit_areas: Variant = EFFECTS.consume_areas([10442,10581])
 	check(summit_areas is Array and summit_areas.size()==16 and not summit_areas.any(func(area: Dictionary)->bool:return area.land==4),"combined authored origin areas omit Aden")
@@ -102,9 +103,14 @@ const OMAN2_AMULET := 19372
 const OMAN2_RULER := 122424
 
 func grant(world: Node, id: int, amount: int) -> String:
+	var native: Dictionary = D.definition_id(str(id)).get("native_record",{})
+	if not check(not native.is_empty(),"verified original grant definition #%d" % id): return ""
+	if world._catalog_item_from_source_id(str(native.sourceId)).is_empty():
+		world.catalog_db["아이템"].append(native)
+		world._index_catalog_item_sources()
 	var staged: Dictionary = INVENTORY.stage(world,[{"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
 	if not check(staged.get("ok",false), "physical grant #%d: %s" % [id,str(staged.get("error",""))]): return ""
-	check(world._save_game(true,staged.overrides)==OK, "grant save #%d" % id)
+	if not check(world._save_game(true,staged.overrides)==OK,"grant save #%d" % id): return ""
 	world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
 	return str(record(id).name)
 
@@ -158,7 +164,9 @@ func runtime() -> void:
 		check(not early.get("ok",false) and int(world.inventory.get(summit,0))==2 and land(world)==ENTRANCE_LAND,"summit scroll refuses a level 67 character")
 		world.level = 68
 		var arrived: Dictionary = await use(world,summit)
-		check(arrived.get("ok",false) and int(world.inventory.get(summit,0))==1 and land(world)==22901,"summit scroll admits level 68 and pays only after arrival")
+		var cell: Array = world.orim_current_land().get("cell",[])
+		var in_entrance: bool = cell.size()==2 and cell[0]>=SUMMIT_BOUNDS[0] and cell[1]>=SUMMIT_BOUNDS[1] and cell[0]<=SUMMIT_BOUNDS[2] and cell[1]<=SUMMIT_BOUNDS[3]
+		check(arrived.get("ok",false) and int(world.inventory.get(summit,0))==1 and land(world)==22901 and in_entrance,"summit scroll admits level 68 inside the original teleport area and pays only after arrival")
 		world.content523_enter_land(ENTRANCE_LAND,[32787,32715,32787,32715],SETUP_WAIVE)
 	world.level = 60
 	var low: Dictionary = await use(world,oman2)

@@ -231,7 +231,7 @@ func _ready() -> void:
 	set_process(false)
 
 
-func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_root: String, visual_delta: Vector2, tile_manifest_sha256: String = "", verified_catalog: RefCounted = null, verified_tiles: RefCounted = null) -> bool:
+func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_root: String, visual_delta: Vector2, tile_manifest_sha256: String = "", verified_catalog: RefCounted = null, verified_tiles: RefCounted = null, prepare_arrival: bool = false) -> bool:
 	if _configured:
 		return false
 	problem = ""
@@ -351,12 +351,16 @@ func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_r
 			map_objects_problem=objects.problem
 			objects.free()
 	_force_objects_refresh = true
+	# The controller is still validating the hidden field. Limit its first
+	# build to the arrival view while the old renderer is needed for rollback.
+	if prepare_arrival: _arrival_view = _view_rect()
 	if not _build_frame(): return false
 	_configured = true
 	y_sort_enabled = true
 	_last_actor_cell = field.world_to_cell(player.global_position)
-	_refresh_markers()
-	_refresh_collision()
+	if not prepare_arrival:
+		_refresh_markers()
+		_refresh_collision()
 	set_process(true)
 	return true
 
@@ -589,9 +593,14 @@ func atlas_request_bounds() -> Rect2i:
 	if not _configured or not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(player):
 		return Rect2i()
 	var screen: Rect2 = _view_rect()
-	var view: Rect2 = _built_view if _built_view.encloses(_motion_coverage(screen)) else screen.grow(BUILD_MARGIN)
-	# Decodes queued by _read_ahead() stay wanted while they are on the path.
-	view = view.merge(_read_ahead_path(screen))
+	var view: Rect2 = screen
+	# A trimmed departure still owns the visible blocks until a move commits.
+	# If the move is refused, the first visible request can publish before the
+	# renderer has rebuilt its wider view.
+	if not _arrival_view.has_area() and _built_view.has_area():
+		view = _built_view if _built_view.encloses(_motion_coverage(screen)) else screen.grow(BUILD_MARGIN)
+		# Decodes queued by _read_ahead() stay wanted while they are on the path.
+		view = view.merge(_read_ahead_path(screen))
 	var first := Vector2i(floori(view.position.x / BLOCK), floori(view.position.y / BLOCK))
 	var last := Vector2i(floori(view.end.x / BLOCK), floori(view.end.y / BLOCK))
 	return Rect2i(first, last - first + Vector2i.ONE)
@@ -1340,6 +1349,9 @@ func _release_baked() -> void:
 		(pair[0] as Dictionary).erase("atlases")
 		if is_instance_valid(pair[1]): (pair[1] as Node).queue_free()
 	_unreleased.clear()
+	# The presented viewports own their pixels. Neither the frame nor the
+	# next map needs to keep the uploaded atlases in addition to the tile LRU.
+	_frame_atlases.clear()
 
 
 func _draw_block(canvas: Node2D, cell: Vector2i, block: Dictionary) -> void:
@@ -1443,11 +1455,35 @@ func _clear_blocks(retire: bool = false) -> void:
 	for cell: Vector2i in _blocks.keys(): _free_block(cell)
 	_block_recent.clear()
 	_visible_blocks.clear()
+	_clear_pending_blocks()
+
+
+func _clear_pending_blocks() -> void:
 	_screen_wait.clear()
 	_pending_blocks.clear()
 	_pending_retry.clear()
 	_pending_tiles.clear()
 	_pending_tile_members.clear()
+
+
+## The source view stays visible while the destination is prepared. Keep its
+## screen targets for a refused move, and let the paused renderer stop holding
+## work and textures for margins it no longer needs.
+func trim_departure_cache() -> void:
+	var screen: Rect2 = _view_rect()
+	for cell: Vector2i in _blocks.keys():
+		if _block_rect(cell).intersects(screen): continue
+		_free_block(cell)
+		_visible_blocks.erase(cell)
+		_frame_commands.erase(cell)
+	_drop_chunk_jobs(true)
+	_drop_block_jobs(true)
+	_clear_pending_blocks()
+	_frame_atlases.clear()
+	if _tile_pack != null and _tile_pack.has_method("release_held"): _tile_pack.release_held()
+	_built_view = Rect2()
+	_refresh_clock = 0.0
+	if is_instance_valid(_tile_ground): _tile_ground.queue_redraw()
 
 
 # The camera follows the actor with smoothing. Prefer where movement is
@@ -1468,7 +1504,7 @@ func _trim_block_cache(needed: Array[Vector2i]) -> void:
 
 func _build_frame() -> bool:
 	var screen: Rect2 = _view_rect()
-	var view: Rect2 = screen.grow(BUILD_MARGIN)
+	var view: Rect2 = screen if _arrival_view.has_area() else screen.grow(BUILD_MARGIN)
 	var ahead: Rect2 = _motion_coverage(screen)
 	for cell: Vector2i in _block_jobs.keys():
 		if _view_has_cell(view, cell): continue
@@ -1639,6 +1675,13 @@ func _refresh_static_objects() -> void:
 func arrival_readiness() -> Dictionary:
 	if not _arrival_problem.is_empty(): return {"ready":false,"failed":true,"reason":_arrival_problem}
 	return _ground_readiness(_view_rect())
+
+
+## Called once the prepared field owns the player and its collision body.
+func publish_prepared_arrival() -> void:
+	_arrival_view = Rect2()
+	_refresh_clock = 0.0
+	_refresh_markers_if_moved(true)
 
 
 func _ground_readiness(screen: Rect2) -> Dictionary:

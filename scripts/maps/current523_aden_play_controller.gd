@@ -1244,6 +1244,8 @@ func source_land_ready(land_id: int) -> String:
 	if catalog==null: return "지도 자료를 읽을 수 없어 입장할 수 없습니다."
 	var land: Dictionary=catalog.call("land_record",land_id)
 	if land.is_empty(): return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
+	if land.policy_status!="classified" or not land.excluded_content.is_empty():
+		return "현재 이동 대상에서 제외된 지역입니다."
 	var declaration: Variant=land.get("declaration",{})
 	var asset_path: String=str(declaration.get("AssetPath","")) if declaration is Dictionary else ""
 	var asset: Dictionary=catalog.call("asset_record",asset_path) if not asset_path.is_empty() else {}
@@ -1440,9 +1442,26 @@ var arrival_timeout_msec: int = 60000
 ## Only the loading UI opts into yielding; synchronous fixtures/API stay intact.
 func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dictionary, destination: Vector2i, catalog: RefCounted) -> Node:
 	var loader = preload("res://scripts/boot/dungeon_loading.gd")
+	# Check the chosen cell before allocating destination render targets. The
+	# commit still evaluates the rules and time at the end of preparation.
+	var entry: Dictionary = _entry_context(int(proposed.get("native_land").ID),str(proposed.get("source_asset")),destination,_actor_state(world))
+	var hold: String = str(entry.get("source_travel_hold","map_entry_definition_missing"))
+	if not hold.is_empty():
+		problem = "원문 지역 조건 보류: " + hold
+		_explain_arrival_hold(entry)
+		return null
 	loader.report(world,"도착 지역의 바닥을 준비하는 중")
 	var tiles: RefCounted = _tiles_for(options)
 	if tiles == null: return null
+	var tree: SceneTree = world.get_tree()
+	if tree.paused and is_instance_valid(_renderer) and _renderer is RENDERER:
+		_renderer.trim_departure_cache()
+		# Let queued buffers go before starting the destination uploads. The
+		# source's visible blocks and its gameplay state still belong to it.
+		await tree.process_frame
+		if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
+			problem = "도착 화면 준비가 취소되었습니다."
+			return null
 	var player: Node2D = world.player
 	var position: Vector2 = player.global_position
 	var camera: Camera2D = player.camera
@@ -1455,20 +1474,17 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
 	candidate.hide()
 	world.add_child(candidate)
-	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles)
+	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles,true)
 	# Configuration still validates the real destination projection. Restore
 	# the source actor before yielding; the candidate streams that saved view.
-	var screen: Rect2 = candidate._view_rect()
 	if is_instance_valid(player): player.global_position=position
 	if is_instance_valid(camera):
 		camera.limit_left=limits[0]; camera.limit_top=limits[1]; camera.limit_right=limits[2]; camera.limit_bottom=limits[3]
 		camera.reset_smoothing(); camera.force_update_scroll()
 	if valid:
-		candidate._arrival_view = screen
 		valid = await _wait_arrival(world,candidate)
-		if is_instance_valid(candidate): candidate._arrival_view = Rect2()
 	else:
-		problem = "도착 화면 확인 실패: " + str(candidate.problem)
+		problem = "도착 화면 확인 실패: " + str(candidate.arrival_readiness().get("reason",""))
 	if not valid:
 		if problem.is_empty(): problem="도착 화면 확인 실패"
 		if is_instance_valid(candidate): candidate.queue_free()
@@ -1492,6 +1508,13 @@ func _wait_arrival(world: Node, candidate: Node) -> bool:
 		if is_instance_valid(world) and world.is_inside_tree() and not world.is_queued_for_deletion() and is_instance_valid(candidate): candidate._process_step(0.0)
 	problem="도착 화면 준비가 취소되었습니다."
 	return false
+
+func _explain_arrival_hold(entry: Dictionary) -> void:
+	if not problem.ends_with("native_definition_conditions_require_policy"): return
+	var holds: Array[String] = []
+	for hold: Variant in entry.get("source_travel_holds",[]):
+		holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
+	if not holds.is_empty(): problem += " " + ", ".join(holds)
 
 func _commit_source_destination(world: Node,proposed: OriginalPlayableField,options: Dictionary,destination: Vector2i,catalog: RefCounted,context: Dictionary={},id: int=-1,save_changes: Dictionary={},prepared_candidate: Node=null) -> bool:
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
@@ -1543,11 +1566,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if not _prepare_map_session(entry_context,actor_state):
 		# Keep the evaluated entry reasons before closing the proposed field
 		# clears its source asset identity.
-		if id<0 and problem.ends_with("native_definition_conditions_require_policy"):
-			var holds: Array[String]=[]
-			for hold: Variant in entry_context.get("source_travel_holds",[]):
-				holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
-			if not holds.is_empty():problem+=" "+", ".join(holds)
+		if id<0: _explain_arrival_hold(entry_context)
 		candidate.queue_free()
 		proposed.close()
 		return false
@@ -1605,6 +1624,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if payment.get("ok",false) and save_changes.has("gold"):world.set("gold",int(save_changes.gold))
 	physics.collision_layer=4; physics.process_mode=Node.PROCESS_MODE_INHERIT
 	_wire_renderer(candidate)
+	if prepared_candidate != null: candidate.publish_prepared_arrival()
 	candidate.process_mode=Node.PROCESS_MODE_INHERIT; candidate.show()
 	world.field_minimap.configure(world,proposed); world.region_id=""; world.hud.set_map_name(str(proposed.data.map_name))
 	_attach_source_population(world,proposed)
