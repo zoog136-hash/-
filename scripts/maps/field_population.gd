@@ -11,12 +11,14 @@ const MAP_CHANGE_POOL_TARGET: int = 8
 const IDLE_POOL_AGE_MS: int = 30000
 const SOURCE_M_PORT = preload("res://scripts/monsters/base508_monster_spawn_port.gd")
 const SOURCE_M_ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
+const SOURCE_DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const AI_POLICY = preload("res://scripts/monsters/monster_ai_policy.gd")
 const SPAWN_POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 var world: Node
 var field: PlayableField
 var slots: Array[Dictionary] = []
 var records: Dictionary = {}
+var _previous_source_record_scope: Dictionary = {}
 var boss_director: TwilightBossDirector = DIRECTOR.new()
 var wake_clock: float = 0.0
 var generation: int = 0
@@ -69,6 +71,7 @@ func _ready() -> void:
 func configure(controller: Node, value: PlayableField) -> void:
 	_capture_bosses()
 	_clear_summons()
+	var previous_world: Node = world
 	var previous_map: String=str(field.data.map_id) if field!=null else ""
 	var next_map: String=str(value.data.map_id) if value!=null else ""
 	if previous_map!=next_map:
@@ -90,8 +93,17 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_build_tokens = BUILD_BURST
 	_build_clock_usec = -1
 	set_process(field != null)
-	if field == null: return
-	records.clear()
+	if field == null:
+		if controller != previous_world: _previous_source_record_scope.clear()
+		return
+	var scope: Dictionary = _source_record_scope_for(field)
+	var previous_records: Dictionary = {}
+	if controller == previous_world and not scope.is_empty() and scope == _previous_source_record_scope:
+		previous_records = records
+		records = {}
+	else:
+		records.clear()
+	_previous_source_record_scope = scope
 	var reviewed:Dictionary={}
 	for record: Dictionary in world.monster_db:
 		if not bool(record.get("catalog_only", false)): records[str(record.name)] = record
@@ -100,7 +112,11 @@ func configure(controller: Node, value: PlayableField) -> void:
 	for region: Dictionary in field.data["monster_spawn"]:
 		if region.has("source_m_key"):
 			var source_key: String = str(region.source_m_key)
-			var native_record: Dictionary = SOURCE_M_ROSTER.for_spawn(source_key, next_map, "", bool(region.get("source_m_allow_contextual", false)))
+			var allow_contextual: bool = bool(region.get("source_m_allow_contextual", false))
+			var native_record: Dictionary = previous_records.get(source_key, {})
+			if native_record.get("source_m_current523_final") != true or native_record.get("source_m_catalog_key") != source_key \
+				or native_record.get("source_m_runtime_host_map") != next_map or native_record.get("source_m_allow_contextual") != allow_contextual:
+				native_record = SOURCE_M_ROSTER.for_spawn(source_key, next_map, "", allow_contextual)
 			if native_record.is_empty() or region.monster_types != [source_key]: continue
 			records[source_key] = native_record
 		if region.has("source_game_id"):
@@ -118,6 +134,20 @@ func configure(controller: Node, value: PlayableField) -> void:
 					pending_spawn_ids[int(slot.slot_id)]=true
 				else:_spawn_slot(slot)
 	_preadmit_active_kinds()
+
+## A source record joins one authored spawn tuple and its host map. Reuse it
+## only from the preceding population of the same verified Land. The actor
+## cleanup calls configure(null) between these two populations and keeps the
+## existing records throughout. Slots, boss state and pre-admission rebuild.
+func _source_record_scope_for(value: PlayableField) -> Dictionary:
+	if not value.get_meta("current523_generic_field", false): return {}
+	var spawns: Dictionary = value.get_meta("current523_spawn_summary", {})
+	var link_pin: String = str(spawns.get("manifest_sha256", ""))
+	var terrain_pin: String = str(value.get("catalog_sha256"))
+	if not spawns.get("ok", false) or link_pin.is_empty() or terrain_pin.is_empty(): return {}
+	var definitions: Dictionary = SOURCE_DEFINITIONS.identity()
+	if definitions.is_empty(): return {}
+	return {"map_id": str(value.data.map_id), "definitions": definitions, "generation": SOURCE_DEFINITIONS.cache_generation(), "links": link_pin, "terrain": terrain_pin}
 
 ## The first actor of a monster kind admits that kind's original NPC closure
 ## (patch523_npc_catalog.project_actor_record, ~0.25 s on the phone), which
