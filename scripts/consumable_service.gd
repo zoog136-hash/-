@@ -159,7 +159,7 @@ func export_state() -> Dictionary:
 func native_stack_validation_state() -> Dictionary:
 	return _export_state(false)
 
-## The synchronous timed-use owner calls this only after its saved override
+## The native use owner calls this only after its checked or saved override
 ## proved the selected receipt and the single committed ledger row.
 func publish_native_stack_use(physical_id: String, row: Dictionary) -> void:
 	source_native_stack_uses_present = true

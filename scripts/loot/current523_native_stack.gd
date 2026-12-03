@@ -1247,11 +1247,12 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if effect.kind in ["hp","mp"] and before>=maximum:return _failure("HP가 가득 찼습니다" if effect.kind=="hp" else "MP가 가득 찼습니다")
 	if effect.kind=="hp" and float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,0.0))>0:return _failure("HP 물약 재사용 대기")
 	var is_buff: bool=effect.kind=="buff"
+	var blessing_only: bool=effect.kind=="ain" and not prepared.has("experience")
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
-	var selective_journal: bool=is_buff and not reusable_buff and world.consumable_service.has_method("publish_native_stack_use")
-	var retained_buff_debit: bool=selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
+	var selective_journal: bool=(is_buff or blessing_only) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
+	var retained_buff_debit: bool=is_buff and selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
 	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("기존 원본 물리 소비 장부 형식 보존")
@@ -1269,9 +1270,9 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		amount=int(spec.base)
 		for die: int in range(int(spec.dice_number)):amount+=candidate_rng.randi_range(1,int(spec.dice_spot_count))
 	var after: int=mini(maximum,before+amount)
-	# A buff or potion edits only the selected physical's two scalar counters
-	# in a synchronous commit. The authorization and writer still detach it.
-	var scalar_use: bool = is_buff or effect.kind in ["hp", "mp"]
+	# These uses replace only the selected physical's two scalar counters.
+	# The save boundary independently proves the debit and detaches the write.
+	var scalar_use: bool = is_buff or blessing_only or effect.kind in ["hp", "mp"]
 	var bag: Dictionary=world.inventory.duplicate(not scalar_use)
 	var instances: Dictionary=world.item_instances.duplicate(not scalar_use)
 	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
@@ -1331,9 +1332,11 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
 	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
-	var atomic_heal: bool=not checked_only and effect.kind in ["hp","mp"]
-	var before_save_sync_key: int=world._instance_sync_key if atomic_heal else 0
-	busy=true;_candidate=payload if checked_only else payload.duplicate(true)
+	var counted_save: bool=blessing_only or (not checked_only and effect.kind in ["hp","mp"])
+	var before_save_sync_key: int=world._instance_sync_key if counted_save else 0
+	# The charge has no intervening await. Like check-only uses its staged
+	# payload stays read-only through validation; the save detaches the job.
+	busy=true;_candidate=payload if checked_only or blessing_only else payload.duplicate(true)
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_stage",buff_phase)
 	var saved: Error=OK
 	var potion_deferred: bool=false
@@ -1367,11 +1370,11 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if prepared.has("destination"):world.consumable_service._teleport_player(previous_position)
 		world.patch523_owner_state_problem="원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
 		busy=false;return _failure(world.patch523_owner_state_problem)
-	if potion_deferred or (atomic_heal and before_save_sync_key==world._instance_sync_key):
-		# A committed long-cooldown heal has the same authenticated one-stack
-		# delta as a coalesced potion if saving kept the normalized state.
+	if potion_deferred or (counted_save and before_save_sync_key==world._instance_sync_key):
+		# A committed save can keep the same one-stack delta when saving kept
+		# the normalized state and the selected physical still has units.
 		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
-			item_name if speed_only or effect.kind in ["hp","mp"] else "",uid)
+			item_name if speed_only or blessing_only or effect.kind in ["hp","mp"] else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
 	world.item_use_cooldowns=cooldowns
@@ -1397,6 +1400,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if is_buff:FRAME_HITCH.detail("item.buff_apply",buff_phase)
 	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
 	if speed_only:result["speed_only"]=true
+	if blessing_only:result["blessing_only"]=true
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.try_use")
 
 ## Check both the added effect and any effect displaced by the original group.

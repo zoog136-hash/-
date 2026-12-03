@@ -6983,8 +6983,7 @@ func _use_legacy_ain_charge(item_name: String) -> void:
 	deferred_save.cancel()
 	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
 	_update_ain_hud()
-	hud.refresh_inventory(inventory)
-	_update_hud()
+	publish_hud(HUD_ITEMS, true)
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
@@ -8357,9 +8356,10 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 
 ## Identity of the NPC-cast buffs/debuffs on the player: healing can erase
 ## some (IsEraseOnHealed), which changes stats and needs the full publish.
-## What a committed native-stack use changed: an HP/MP potion only its
-## vitals and the bag (unless healing erased a buff); anything else is full.
+## A blessing-only charge already published the new blessing in the effect
+## commit. Its remaining publication is the bag, weight and quickslot counts.
 func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
+	if result.get("blessing_only",false):return HUD_ITEMS
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
 	return HUD_FULL
 
