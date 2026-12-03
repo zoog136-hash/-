@@ -333,11 +333,31 @@ var special_return_land := -1
 ## "" when a special dungeon row can be entered now (apart from the level,
 ## the time pool and the cost, which begin() judges), else the reason.
 func special_block(entry: Dictionary) -> String:
-	var lands: Array=special_lands(entry)
+	return _special_block_from(special_lands(entry), {})
+
+## One preview per batch of newly visible cards. Discard it before returning to
+## input processing, so opening the confirmation and entering both recheck.
+func special_preview_blocks(entries: Array[Dictionary]) -> Array[String]:
+	var destinations: Array[Array] = []
+	var unique_lands: Array[int] = []
+	for entry: Dictionary in entries:
+		var lands: Array = special_lands(entry)
+		destinations.append(lands)
+		for land_id: int in lands:
+			if not unique_lands.has(land_id): unique_lands.append(land_id)
+	var checked: Dictionary = {}
+	if not unique_lands.is_empty() and world.has_method("dungeon523_preview_land_readiness"):
+		checked = world.dungeon523_preview_land_readiness(unique_lands)
+	var blocks: Array[String] = []
+	for lands: Array in destinations:
+		blocks.append(_special_block_from(lands, checked))
+	return blocks
+
+func _special_block_from(lands: Array, checked: Dictionary) -> String:
 	if lands.is_empty():return "입장 지역 정보가 없어 입장할 수 없습니다."
 	if not world.has_method("dungeon523_land_ready"):return "원본 지도에서만 입장할 수 있습니다."
 	for land_id: int in lands:
-		var reason: String=world.dungeon523_land_ready(land_id)
+		var reason: String = checked[land_id] if checked.has(land_id) else world.dungeon523_land_ready(land_id)
 		if not reason.is_empty():return reason
 	return ""
 

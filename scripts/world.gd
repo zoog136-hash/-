@@ -14631,6 +14631,9 @@ func _release_idle_original_models() -> void:
 	# storage; a later query reads them again with the same values).
 	BOOT_LOG.mark("definition_caches_released", preload("res://scripts/resources/current523_definition_rows.gd").release_caches())
 	source_shop.release_catalog()
+	_release_idle_dungeon_model()
+
+func _release_idle_dungeon_model() -> void:
 	# A dungeon in progress keeps its model.
 	for service: Variant in [source_dungeon_runs, dungeon_play]:
 		var running: Variant = service.get("state")
@@ -15117,6 +15120,10 @@ func orim_current_land() -> Dictionary:
 ## active, its map bundle in the installed pack), else the reason.
 func dungeon523_land_ready(land_id: int) -> String:
 	return str(_aden_play_controller().call("source_land_ready", land_id))
+
+func dungeon523_preview_land_readiness(land_ids: Array[int]) -> Dictionary:
+	var controller: RefCounted = _aden_play_controller()
+	return controller.call("source_lands_ready", land_ids) if controller.has_method("source_lands_ready") else {}
 
 ## 특수 던전 entry waive (TWILIGHT 근사, 2026-11-22): the dungeon's own
 ## SpecialDungeon LandTeleport is the way in, so besides the map-teleport list

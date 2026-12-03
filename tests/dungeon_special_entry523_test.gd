@@ -44,8 +44,16 @@ class Host extends Node:
 	var moves: Array = []
 	var returns: int = 0
 	var messages: Array = []
+	var readiness_batches: Array = []
+	var readiness_checks: Array[int] = []
 	func dungeon523_land_ready(land_id: int) -> String:
+		readiness_checks.append(land_id)
 		return str(land_ready_map.get(land_id, ""))
+	func dungeon523_preview_land_readiness(ids: Array[int]) -> Dictionary:
+		readiness_batches.append(ids.duplicate())
+		var out: Dictionary = {}
+		for id: int in ids: out[id] = str(land_ready_map.get(id, ""))
+		return out
 	func dungeon523_enter_land(land_id: int, bounds: Array, save: Dictionary) -> Dictionary:
 		moves.append([land_id, bounds])
 		if not move_ok: return {"ok": false, "reason": "도착 셀 없음"}
@@ -165,6 +173,18 @@ func fixture() -> void:
 	var r999: Dictionary = play.begin("special", 999, now)
 	check(not r999.ok and str(r999.reason).contains("지도가 없어") and host.gold == gold3 and host.moves.size() == moves and play.state.active.is_empty() and not play.state.pools.has("999"), "a dungeon without its map is refused with the reason, nothing charged")
 	check(not play.special_block(rules.special_by_id[999]).is_empty() and play.special_block(rules.special_by_id[41]).is_empty(), "the window lock reads the same reason")
+	host.readiness_checks.clear()
+	var cards: Array[Dictionary] = [rules.special_by_id[41], rules.special_by_id[999], rules.special_by_id[41], {}]
+	var preview: Array[String] = play.special_preview_blocks(cards)
+	var blocked_land: int = int(PLAY.special_lands(cards[1])[0])
+	check(preview == ["", host.land_ready_map[blocked_land], "", play.special_block({})]
+		and host.readiness_batches == [[22701, blocked_land]] and host.readiness_checks.is_empty(),
+		"visible cards validate each unique destination once and preserve refusal order")
+	host.land_ready_map[22701] = "지도가 없어 입장할 수 없습니다."
+	var after_preview: Dictionary = play.begin("special", 41, now)
+	check(not after_preview.get("ok", false) and host.readiness_checks == [22701] and host.gold == gold3
+		and host.moves.size() == moves and play.state.active.is_empty(), "entry rechecks after its preview and a new refusal leaves the save and wallet alone")
+	host.land_ready_map.erase(22701)
 	host.level = 85
 	var r324: Dictionary = play.begin("special", 324, now)
 	check(not r324.ok and host.gold == gold3 and host.moves.size() == moves, "MaxLevel 84 refuses Lv85, nothing charged")

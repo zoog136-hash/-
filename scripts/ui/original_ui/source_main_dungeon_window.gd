@@ -125,14 +125,17 @@ class Scroller extends RefCounted:
 	var moved: float=0.0
 	var visible_row: Callable
 	var build_row: Callable
+	var prepare_rows: Callable
 
-	func bind(list_content: Node2D, row_nodes: Array[Node2D], row_pitch: float, view_size: float, along_x: bool, builder: Callable=Callable()) -> Dictionary:
+	func bind(list_content: Node2D, row_nodes: Array[Node2D], row_pitch: float, view_size: float,
+			along_x: bool, builder: Callable=Callable(), prepare: Callable=Callable()) -> Dictionary:
 		content=list_content
 		items=row_nodes
 		pitch=maxf(1.0,row_pitch)
 		view=view_size
 		horizontal=along_x
 		build_row=builder
+		prepare_rows=prepare
 		minimum=minf(0.0,view-pitch*float(items.size()))
 		at=clampf(at,minimum,0.0)
 		return _apply()
@@ -165,10 +168,14 @@ class Scroller extends RefCounted:
 			# Keep mounted cards attached for the current tab's drag and tap input.
 			var first: int=maxi(0,ceili((-at-0.5)/pitch)-1)
 			var end: int=mini(items.size(),floori((view-at+0.5)/pitch)+1)
-			var added: Array[int]=[]
+			var pending: Array[int] = []
 			for i: int in range(first,end):
-				if is_instance_valid(items[i]):continue
-				var built: Dictionary=build_row.call(i)
+				if not is_instance_valid(items[i]): pending.append(i)
+			var reads: Dictionary = {}
+			if not pending.is_empty() and prepare_rows.is_valid(): prepare_rows.call(pending, reads)
+			var added: Array[int] = []
+			for i: int in pending:
+				var built: Dictionary=build_row.call(i,reads)
 				if not built.get("ok",false):
 					for rollback: int in added:
 						items[rollback].free()
@@ -200,7 +207,7 @@ func is_open() -> bool:
 ## `view` is the existing dungeon screen (source_dungeon_view) mounted in the
 ## hidden workspace: its rows, checks and actions are the window's.
 func open(parent: Node, view: Object, initial_tab: String="special", focus: int=0) -> Dictionary:
-	if not is_instance_valid(parent) or not is_instance_valid(view) or not view.has_method("_refresh"):return _fail("source_dungeon_window_host_unavailable")
+	if not is_instance_valid(parent) or not is_instance_valid(view) or not view.has_method("bind_native_family"):return _fail("source_dungeon_window_host_unavailable")
 	_parent=weakref(parent)
 	_view=weakref(view)
 	tab=initial_tab if initial_tab in FAMILY and initial_tab not in ["rechargers","tower_hard","orim_hard"] else "special"
@@ -226,6 +233,8 @@ func close() -> void:
 	_scene=null
 	_special.content=null
 	_special.build_row=Callable()
+	_special.prepare_rows=Callable()
+	_special.visible_row=Callable()
 	_time.content=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
@@ -244,18 +253,15 @@ func _family() -> String:
 func _competition_page() -> bool:
 	return COMPETITION.FAMILY.has(tab)
 
-## The existing view on this window's family (its _refresh reads the rows
-## from world.source_dungeon_entries), with `row` selected.
+## Bind the authored page to the shared action owner without drawing its
+## fallback list or opening its default item's details.
 func _bind_view(family: String, row: int=-1) -> Object:
 	var view: Object=_view.get_ref() if _view!=null else null
 	if not is_instance_valid(view):return null
 	var wanted: int=int(FAMILY[family])
 	if view.family.selected!=wanted or view.rows.is_empty():
-		view.family.select(wanted)
-		view._refresh()
-	if row>=0 and row<view.rows.size() and view.selected!=row:
-		view.listing.select(row)
-		view._select(row)
+		view.bind_native_family(wanted)
+	if row>=0 and row<view.rows.size():view.selected=row
 	return view
 
 static func clock_text(seconds: int) -> String:
@@ -323,10 +329,15 @@ static func best_floor(clears: Dictionary, tower_rows: Array) -> int:
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
-	var view: Object=_bind_view("special" if time_open else _family())
-	if parent==null or hud==null or view==null:return _fail("source_dungeon_window_host_unavailable")
+	var view: Object=_view.get_ref() if _view!=null else null
+	if parent==null or hud==null or not is_instance_valid(view):return _fail("source_dungeon_window_host_unavailable")
 	var world: Node=hud.get_parent()
-	rows=view.rows.duplicate()
+	# The authored trial list only links to the tower. Its floors and live
+	# entry state belong to the detail page reached by that link.
+	if _trial_mode():rows=[]
+	else:
+		_bind_view("special" if time_open else _family())
+		rows=view.rows.duplicate()
 	if _focused_escaros:
 		rows=rows.filter(func(row: Dictionary) -> bool:return int(row.get("id",0))==ESCAROS_ID)
 		if rows.is_empty():return _fail("source_dungeon_escaros_declaration_unavailable")
@@ -610,21 +621,22 @@ func _ignore_input(_event: InputEvent) -> void:
 func _fill_tabs(root: Node2D, out: Dictionary) -> Dictionary:
 	var content: Variant=_list_content(root,out,"ListView_Button")
 	if not content is Node2D:return _fail("source_dungeon_window_tab_list_missing")
-	var size: Vector2=NamedTree.list_size(out,_pack,ROOT,"ListView_Button")
+	var reads: Dictionary={}
+	var size: Vector2=NamedTree.list_size(out,_pack,ROOT,"ListView_Button",reads)
 	for i: int in range(TABS.size()):
 		var id: String=str(TABS[i][0])
 		var on: bool=id==tab
 		var caption: String=COMPETITION.title(id) if COMPETITION.FAMILY.has(id) else str(TABS[i][1])
 		var built: Dictionary=_tree.scene_of(TAB,{
 			"Panel":{"input":Callable(self,"_ignore_input")},
-			"Panel/Btn_Normal":{"visible":not on,"activate":Callable(self,"_set_tab").bind(id)},
-			"Panel/Btn_Pressed":{"visible":on,"activate":Callable(self,"_set_tab").bind(id)},
+			"Panel/Btn_Normal":{"exclude":on,"visible":true,"activate":Callable(self,"_set_tab").bind(id)},
+			"Panel/Btn_Pressed":{"exclude":not on,"visible":true,"activate":Callable(self,"_set_tab").bind(id)},
 			"Btn_Normal/Label":{"role":"source_text","text":caption},
 			"Btn_Pressed/Label":{"role":"source_text","text":caption},
-			"Panel/Sp_RedDot":{"visible":false},
-		},{})
+			"Panel/Sp_RedDot":{"exclude":true},
+		},{},reads)
 		if not built.get("ok",false):return built
-		_tree.add_row(content,TAB,built.scene,i,size)
+		_tree.add_row(content,TAB,built.scene,i,size,0.0,reads)
 	return {"ok":true}
 
 ## --- 시련의 탑 ------------------------------------------------------------------
@@ -642,7 +654,7 @@ func _tower_state(world: Node, entry: Dictionary) -> Dictionary:
 	var tries: int=0
 	var limit: int=1
 	if not host.is_empty() and runs.has_method("_cycle_key"):
-		var cycle: Dictionary=runs.state.cycles.get(runs._cycle_key(runs.rules.stage("tower",stage_id),host),{"tries":0,"purchases":0})
+		var cycle: Dictionary=runs.state.cycles.get(runs._cycle_key(entry,host),{"tries":0,"purchases":0})
 		tries=int(cycle.tries)
 		limit=1+int(cycle.purchases)
 	var counted: String="도전 (%d/%d)" % [maxi(0,limit-tries),limit] if not host.is_empty() else "도전"
@@ -712,8 +724,9 @@ func _tower_spec(world: Node, view: Object) -> Dictionary:
 	spec[i+"Nd_StageInfo/Text_Dis02"]={"role":"source_text","text":"·제한 시간 : %d분" % (seconds/60) if seconds%60==0 else "·제한 시간 : %d분 %d초" % [seconds/60,seconds%60]}
 	spec[i+"Nd_StageInfo/Text_Dis04"]={"visible":false}
 	var state: Dictionary=_tower_state(world,entry) if not entry.is_empty() else {"action":"","caption":"도전","ok":false,"reasons":[str(view.notice.text)]}
-	var immediate: Dictionary=world.source_dungeon_runs.check(int(entry.stage.ID),true) if not entry.is_empty() else {"ok":false}
-	var again: bool=immediate.get("ok",false) and state.action=="begin"
+	var stage_id: int=int(entry.get("stage",{}).get("ID",0))
+	var runs: RefCounted=world.source_dungeon_runs
+	var again: bool=state.action=="begin" and runs.state.clears.has(str(stage_id)) and runs.check(stage_id,true).get("ok",false)
 	var reasons: Array=state.get("reasons",[])
 	spec[i+"Text_Reason"]={"role":"source_text","text":str(reasons[0]) if not reasons.is_empty() else ""}
 	var cost: int=int(world.source_dungeon_tower_cost(hard).get("BaseTryCurrencyCost",0))
@@ -736,10 +749,10 @@ func _tower_spec(world: Node, view: Object) -> Dictionary:
 
 ## --- 오림의 흔적 ----------------------------------------------------------------
 
-func _heroes(view: Object) -> Array:
-	var out: Array=[]
-	for i: int in range(view.orim_hero.item_count):out.append({"id":view.orim_hero.get_item_id(i),"text":view.orim_hero.get_item_text(i)})
-	return out
+func _hero_card(view: Object) -> Dictionary:
+	var chosen: bool=hero>=0 and hero<view.orim_hero.item_count
+	var title: String=view.orim_hero.get_item_text(hero) if chosen else ""
+	return {"chosen":chosen,"name":title.get_slice(" · ",0),"skill":title.get_slice(" · ",2) if title.get_slice_count(" · ")>2 else ""}
 
 func _orim_state(world: Node, entry: Dictionary) -> Dictionary:
 	var service: Object=world.dungeon_play
@@ -791,15 +804,13 @@ func _orim_spec(world: Node, view: Object) -> Dictionary:
 	spec[p+"Nd_Chapter/Btn_NextChapter/Normal"]={"visible":after}
 	spec[p+"Nd_Chapter/Btn_NextChapter/Disabled"]={"visible":not after}
 	spec[p+"Nd_Chapter/Label_ChapterTitle"]={"role":"source_text","text":orim_title(int(entry.stage.StageIndex)) if not entry.is_empty() else "-"}
-	var heroes: Array=_heroes(view)
-	var chosen: bool=hero>=0 and hero<heroes.size()
-	spec[i+"Nd_CardInfo/Nd_CardOff"]={"visible":not chosen}
-	spec[i+"Nd_CardInfo/Nd_CardOn"]={"visible":chosen}
+	var card: Dictionary=_hero_card(view)
+	spec[i+"Nd_CardInfo/Nd_CardOff"]={"visible":not card.chosen}
+	spec[i+"Nd_CardInfo/Nd_CardOn"]={"visible":card.chosen}
 	spec[i+"Nd_CardInfo/Nd_CardOff/Panel_Card/Btn_Plus"]={"activate":Callable(self,"_next_hero")}
 	spec[i+"Nd_CardInfo/Nd_CardOn/Panel_Card/Btn_Clear"]={"activate":Callable(self,"_clear_hero")}
-	var title: String=str(heroes[hero].text) if chosen else ""
-	spec[i+"Nd_CardInfo/Nd_CardOn/Text_Card_Name"]={"role":"source_text","text":title.get_slice(" · ",0)}
-	spec[i+"Nd_CardInfo/Nd_CardOn/Text_SkillInfo"]={"role":"source_text","text":title.get_slice(" · ",2) if title.get_slice_count(" · ")>2 else ""}
+	spec[i+"Nd_CardInfo/Nd_CardOn/Text_Card_Name"]={"role":"source_text","text":card.name}
+	spec[i+"Nd_CardInfo/Nd_CardOn/Text_SkillInfo"]={"role":"source_text","text":card.skill}
 	var state: Dictionary=_orim_state(world,entry)
 	spec[i+"Text_Reason"]={"role":"source_text","text":str(state.get("reason",""))}
 	spec[i+"Nd_Challenge"]={"visible":not hard}
@@ -833,13 +844,22 @@ func _fill_special(root: Node2D, out: Dictionary, world: Node) -> Dictionary:
 	var cards: Array[Node2D]=[]
 	cards.resize(rows.size())
 	var now: int=int(Time.get_unix_time_from_system())
-	return _special.bind(content,cards,width+SPECIAL_GAP,size.x,true,_build_special_card.bind(content,size,world,now))
+	return _special.bind(content,cards,width+SPECIAL_GAP,size.x,true,
+		_build_special_card.bind(content,size,world,now), _prepare_special_cards.bind(world))
 
-func _build_special_card(i: int, content: Node2D, size: Vector2, world: Node, now: int) -> Dictionary:
+func _prepare_special_cards(indices: Array[int], reads: Dictionary, world: Node) -> void:
+	var entries: Array[Dictionary] = []
+	for index: int in indices: entries.append(rows[index])
+	var blocks: Array[String] = world.dungeon_play.special_preview_blocks(entries)
+	var by_index: Dictionary = {}
+	for i: int in indices.size(): by_index[indices[i]] = blocks[i]
+	reads["special_preview_blocks"] = by_index
+
+func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vector2, world: Node, now: int) -> Dictionary:
 	var entry: Dictionary=rows[i]
 	var level: int=special_level(entry)
-	# A dungeon whose map is unavailable displays the same entry refusal.
-	var blocked: String=world.dungeon_play.special_block(entry)
+	# The current row batch uses the originally declared refusal for each map.
+	var blocked: String=reads["special_preview_blocks"][i]
 	var locked: bool=int(world.level)<level or not blocked.is_empty()
 	var groups: Array[int]=special_groups(entry)
 	var seconds: int=0
@@ -853,21 +873,20 @@ func _build_special_card(i: int, content: Node2D, size: Vector2, world: Node, no
 	var cost: String=number_text(int(entry.teleport.TeleportCost))+("" if adena else " "+str(entry.get("currency",{}).get("name","")))
 	var spec: Dictionary={
 		"Panel":{"input":Callable(_special,"input")},
-		"Panel/Img_Special":{"visible":false},
+		"Panel/Img_Special":{"exclude":true},
 		"Panel/Button":{"activate":Callable(self,"_special_pressed").bind(i)},
 		"Panel/Label_Dungeon":{"role":"source_text","text":special_name(entry)},
 		"Panel/Label_Charge":{"role":"source_text","text":cost},
-		"Panel/Sp_Adena":{"visible":adena},
-		"Panel/Nd_Timebar":{"visible":not groups.is_empty()},
+		"Panel/Sp_Adena":{"exclude":not adena,"visible":true},
+		"Panel/Nd_Timebar":{"exclude":groups.is_empty(),"visible":true},
 		"Panel/Nd_Timebar/Label_Time":{"role":"source_text","text":clock_text(seconds)},
 		"Panel/Nd_Timebar/Bar":{"role":"source_percent","percent":clampf(100.0*float(seconds)/float(maxi(1,limit)),0.0,100.0)},
 		"Panel/Nd_Timebar/Btn_Recharge":{"activate":Callable(self,"_open_time").bind(groups[0] if not groups.is_empty() else 0)},
-		"Panel/Nd_Lock":{"visible":locked},
+		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
 		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"Lv %d" % level if blocked.is_empty() else "입장 불가"},
 	}
 	for name: String in ["Panel/Btn_Fix","Panel/Btn_Item","Panel/Btn_Notice","Panel/Btn_Share","Panel/Btn_HelpBox","Panel/Nd_Penalty","Panel/Nd_Round","Panel/Nd_Closed","Panel/Nd_Timebar_Share","Panel/Nd_Time","Panel/Sp_New","Panel/Sp_Event","Panel/Label_Retry"]:spec[name]={"exclude":true}
 	var row_out: Dictionary={}
-	var reads: Dictionary={}
 	var built: Dictionary=_tree.scene_of(SPECIAL_ROW,spec,row_out,reads)
 	if not built.get("ok",false):return built
 	_add_column(content,SPECIAL_ROW,built.scene,i,size,SPECIAL_GAP,reads)
@@ -881,58 +900,63 @@ func _fill_competition(root: Node2D, out: Dictionary, world: Node) -> Dictionary
 	if not content is Node2D:return _fail("source_dungeon_window_competition_list_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,SPECIAL,"ListView_Daily")
 	var width: float=float(_tree.row_panel(SPECIAL_ROW).size[0])
-	var list: Array[Node2D]=[]
 	var here: int=int(world.orim_current_land().get("land_id",-1))
-	var lobby: Dictionary=COMPETITION.lobby(here)
-	for i: int in range(rows.size()):
-		var entry: Dictionary=rows[i]
-		var id: int=int(entry.id)
-		var focused: bool=_focused_escaros and id==ESCAROS_ID
-		var can_return: bool=not focused and id in lobby.get("ids",[])
-		var quote: Dictionary=world.content523.escaros_entry_quote() if focused else world.competition523_quote(id)
-		var label: String=str(entry.name)
-		if rows.any(func(v: Dictionary) -> bool: return v.id!=id and v.name==entry.name):label+=" #%d" % id
-		var price: String=number_text(int(entry.tariff.get("TeleportCost",0)))
-		var adena: bool=int(entry.tariff.get("CurrencyID",0))==1
-		var spec: Dictionary={
-			"Panel":{"input":Callable(_special,"input")},
-			# NamedTree supplies the external slot role when the installed
-			# source manifest declares it; older packs keep a working list.
-			"Panel/Img_Special":{"visible":false},
-			"Panel/Button":{"activate":Callable(self,"_competition_pressed").bind(id)},
-			"Panel/Label_Dungeon":{"role":"source_text","text":label},
-			"Panel/Label_Charge":{"role":"source_text","text":"기란으로 귀환" if can_return else (price if adena else price+" "+str(entry.currency_name))},
-			"Panel/Sp_Adena":{"visible":adena and not can_return},
-			"Panel/Nd_Lock":{"visible":not can_return and not quote.get("ok",false)},
-			"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":("Lv %d" % int(quote.get("route",{}).get("min_level",0))) if focused and int(quote.get("route",{}).get("min_level",0))>int(world.level) else "이동 보류 · 눌러서 이유 확인"},
-		}
-		for name: String in ["Btn_Fix","Btn_Item","Btn_Notice","Btn_Share","Btn_HelpBox","Nd_Penalty","Nd_Round","Nd_Closed","Nd_Timebar","Nd_Timebar_Share","Nd_Time","Sp_New","Sp_Event","Label_Retry"]:spec["Panel/"+name]={"exclude":true}
-		# This exact CSB uses an ImageView with Mission_Dummy.png, not a
-		# declared dynamic Sprite slot. Bind the verified world entrance
-		# pixels through the existing ImageView owner at its authored geometry.
-		var painting: Dictionary=COMPETITION.picture(entry) if focused else {}
-		if painting.get("ok",false):
-			var raw: Array[Dictionary]=Rows.related("AssetView","AssetId",int(entry.asset_id))
-			var type: Dictionary=Rows.row("AssetType",int(entry.asset_type))
-			if raw.size()==1 and not type.is_empty():
-				spec["Panel/Img_Special"]={"role":"source_asset","visible":true,"asset_ref":{"AssetView":raw[0],"AssetType":type,"asset_id":int(entry.asset_id),"declared_path":str(entry.asset_path)}}
-		var row_out: Dictionary={}
-		var built: Dictionary=_tree.scene_of(SPECIAL_ROW,spec,row_out)
-		if not built.get("ok",false):return built
-		var node: Node2D=built.scene
-		node.set_meta("competition523_dungeon_id",id)
-		if focused and painting.get("ok",false):
-			var slot: Dictionary=NamedTree.locate(node,row_out,"Panel/Img_Special")
-			var image: Node2D=slot.player.source_nodes.get(slot.offset) if slot.get("ok",false) else null
-			var pixels: Variant=image.get_meta("source_image") if is_instance_valid(image) and image.has_meta("source_image") else null
-			node.set_meta("competition523_art_loaded",is_instance_valid(image) and image.visible and pixels is TextureRect and pixels.texture!=null and spec["Panel/Img_Special"].get("role")=="source_asset")
-		else:node.set_meta("competition523_art_tree",row_out)
-		_add_column(content,SPECIAL_ROW,node,i,size,SPECIAL_GAP)
-		list.append(node)
-		Storage_forward(node,row_out,"Panel/Button",_special)
+	var lobby_ids: Array=COMPETITION.lobby(here).get("ids",[])
+	var name_counts: Dictionary={}
+	for row: Dictionary in rows:name_counts[row.name]=int(name_counts.get(row.name,0))+1
+	var list: Array[Node2D]=[]
+	list.resize(rows.size())
 	_special.visible_row=Callable(self,"_competition_picture")
-	_special.bind(content,list,width+SPECIAL_GAP,size.x,true)
-	return {"ok":true,"pictures":list.filter(func(n: Node2D) -> bool: return n.get_meta("competition523_art_loaded",false)).size()}
+	var opened: Dictionary=_special.bind(content,list,width+SPECIAL_GAP,size.x,true,
+		_build_competition_card.bind(content,size,world,lobby_ids,name_counts))
+	if not opened.get("ok",false):return opened
+	return {"ok":true,"pictures":list.filter(func(n: Node2D) -> bool: return is_instance_valid(n) and n.get_meta("competition523_art_loaded",false)).size()}
+
+func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: Vector2, world: Node, lobby_ids: Array, name_counts: Dictionary) -> Dictionary:
+	var entry: Dictionary=rows[i]
+	var id: int=int(entry.id)
+	var focused: bool=_focused_escaros and id==ESCAROS_ID
+	var can_return: bool=not focused and id in lobby_ids
+	var quote: Dictionary=world.content523.escaros_entry_quote() if focused else COMPETITION.preview(world,id)
+	var label: String=str(entry.name)
+	if int(name_counts[label])>1:label+=" #%d" % id
+	var price: String=number_text(int(entry.tariff.get("TeleportCost",0)))
+	var adena: bool=int(entry.tariff.get("CurrencyID",0))==1
+	var locked: bool=not can_return and not quote.get("ok",false)
+	var spec: Dictionary={
+		"Panel":{"input":Callable(_special,"input")},
+		# NamedTree supplies the external slot role when the installed
+		# source manifest declares it; older packs keep a working list.
+		"Panel/Img_Special":{"visible":false},
+		"Panel/Button":{"activate":Callable(self,"_competition_pressed").bind(id)},
+		"Panel/Label_Dungeon":{"role":"source_text","text":label},
+		"Panel/Label_Charge":{"role":"source_text","text":"기란으로 귀환" if can_return else (price if adena else price+" "+str(entry.currency_name))},
+		"Panel/Sp_Adena":{"exclude":not adena or can_return,"visible":true},
+		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":("Lv %d" % int(quote.get("route",{}).get("min_level",0))) if focused and int(quote.get("route",{}).get("min_level",0))>int(world.level) else "이동 보류 · 눌러서 이유 확인"},
+	}
+	for name: String in ["Btn_Fix","Btn_Item","Btn_Notice","Btn_Share","Btn_HelpBox","Nd_Penalty","Nd_Round","Nd_Closed","Nd_Timebar","Nd_Timebar_Share","Nd_Time","Sp_New","Sp_Event","Label_Retry"]:spec["Panel/"+name]={"exclude":true}
+	# The focused Escaros card binds its verified ImageView at the authored geometry.
+	var painting: Dictionary=COMPETITION.picture(entry) if focused else {}
+	if painting.get("ok",false):
+		var raw: Array[Dictionary]=Rows.related("AssetView","AssetId",int(entry.asset_id))
+		var type: Dictionary=Rows.row("AssetType",int(entry.asset_type))
+		if raw.size()==1 and not type.is_empty():
+			spec["Panel/Img_Special"]={"role":"source_asset","visible":true,"asset_ref":{"AssetView":raw[0],"AssetType":type,"asset_id":int(entry.asset_id),"declared_path":str(entry.asset_path)}}
+	var row_out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(SPECIAL_ROW,spec,row_out,reads)
+	if not built.get("ok",false):return built
+	var node: Node2D=built.scene
+	node.set_meta("competition523_dungeon_id",id)
+	if focused and painting.get("ok",false):
+		var slot: Dictionary=NamedTree.locate(node,row_out,"Panel/Img_Special")
+		var image: Node2D=slot.player.source_nodes.get(slot.offset) if slot.get("ok",false) else null
+		var pixels: Variant=image.get_meta("source_image") if is_instance_valid(image) and image.has_meta("source_image") else null
+		node.set_meta("competition523_art_loaded",is_instance_valid(image) and image.visible and pixels is TextureRect and pixels.texture!=null and spec["Panel/Img_Special"].get("role")=="source_asset")
+	else:node.set_meta("competition523_art_tree",row_out)
+	_add_column(content,SPECIAL_ROW,node,i,size,SPECIAL_GAP,reads)
+	Storage_forward(node,row_out,"Panel/Button",_special)
+	return built
 
 func _competition_picture(node: Node2D, _index: int) -> void:
 	if not node.has_meta("competition523_art_tree"):return
@@ -1171,11 +1195,23 @@ func _next_hero() -> Dictionary:
 	if view==null:return _fail("source_dungeon_window_host_unavailable")
 	var count: int=view.orim_hero.item_count
 	hero=(hero+1)%count if count>0 else -1
-	return _stage()
+	return _refresh_hero_card(view)
 
 func _clear_hero() -> Dictionary:
 	hero=-1
-	return _stage()
+	return _refresh_hero_card(_view.get_ref() if _view!=null else null)
+
+func _refresh_hero_card(view: Object) -> Dictionary:
+	if not is_open() or tab!="orim" or not is_instance_valid(view):return _stage()
+	var card: Dictionary=_hero_card(view)
+	var prefix: String=P_ORIM+"Nd_OrimInfo_All/Nd_CardInfo/"
+	for part: Array in [["Nd_CardOff", not card.chosen], ["Nd_CardOn", card.chosen],
+			["Nd_CardOn/Text_Card_Name", card.name], ["Nd_CardOn/Text_SkillInfo", card.skill]]:
+		var target: Dictionary=NamedTree.locate(_scene,_last_out,prefix+str(part[0]))
+		if not target.get("ok",false):return _stage()
+		var changed: Dictionary=target.player.set_bound_visible(target.offset,part[1]) if part[1] is bool else target.player.set_bound_text(target.offset,part[1])
+		if not changed.get("ok",false):return _stage()
+	return last_result
 
 func _open_time(group_id: int) -> Dictionary:
 	if _special.moved>12.0:return {"ok":true,"ignored_after_drag":true}
