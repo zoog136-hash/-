@@ -234,7 +234,10 @@ func _card_effect_extent(located: Dictionary, out: Dictionary, panel: String) ->
 		if node.get("classname")=="Panel":return _authored_extent(node)
 	return _node_size(out,panel)
 
-func _scene_of(member: String, spec: Dictionary, out: Dictionary, list_key: String="", clip: String="") -> Dictionary:
+func _scene_of(member: String, spec: Dictionary, out: Dictionary, list_key: String="") -> Dictionary:
+	return _scene_with_clip(member,spec,out,list_key,"")
+
+func _scene_with_clip(member: String, spec: Dictionary, out: Dictionary, list_key: String, clip: String) -> Dictionary:
 	var bound: Dictionary=_bind(member,"",[],spec,out,list_key)
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,clip)

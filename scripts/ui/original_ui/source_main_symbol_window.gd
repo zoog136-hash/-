@@ -33,6 +33,7 @@ const OPTION_OVERSCAN: int=1
 const GRADE_PART="Symbol_Listview_Buff/Symbol_Grade"
 const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
@@ -88,6 +89,12 @@ func _spec() -> Dictionary:
 		spec["ListView_Tab/Btn_"+god]={"activate":Callable(self,"_select").bind(id)}
 		spec["ListView_Tab/Btn_"+god+"/On"]={"visible":on}
 		spec["ListView_Tab/Btn_"+god+"/Off"]={"visible":not on}
+	# A pinned component can begin on only the clip the current stage shows.
+	# An upgrade still uses the same part, enters On, then switches to On_Loop.
+	if _pack!=null and _pack.manifest_sha256==PACK_VERSION.EXPECTED_SHA256:
+		var parts: String="Symbol_Tap_"+str(GODS[selected])+"/Nd_Symbol/Nd_Parts/Enchant_"
+		for index: int in range(1,PARTS+1):
+			spec[parts+str(index)]={"playback_clip":"On_Loop" if index<=stage else "Off","switch_playback_clip":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_TopMenu/Nd_Point/Label"]={"role":"source_text","text":_number(int(runtime.state.get("points",0)))}
 	spec["Nd_Clear"]={"visible":stage>=runtime.symbol_stage_limit()}

@@ -223,7 +223,7 @@ func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative:
 		spec[button_name]={"activate":Callable(self,"_slot_pressed").bind(id)}
 		var slot_nodes: Dictionary={}
 		var member: String=ICON_SKILL if skill else ICON_BONUS
-		var built: Dictionary=_scene_of(member,spec,slot_nodes,"",clip)
+		var built: Dictionary=_scene_with_clip(member,spec,slot_nodes,"",clip)
 		# Older packs could show a slot even when that animation was absent.
 		if built.get("error")=="source_playback_clip_missing_or_invalid":built=_scene_of(member,spec,slot_nodes)
 		if not built.get("ok",false):return built

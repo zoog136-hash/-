@@ -113,6 +113,15 @@ func _real_pack(pack_dir: String) -> void:
 	check(int(filled.get("clips",0))==WINDOW.PARTS+1,"every enchant part and the grade play their original clip: "+str(filled.get("clips")))
 	check(int(filled.get("rows",0))>5,"option rows are listed: "+str(filled.get("rows")))
 	var mounted: Node2D=window._scene
+	var eighth: String="Symbol_Tap_Eva/Nd_Symbol/Nd_Parts/Enchant_8"
+	var part: Node2D=window._play(mounted,window._out,eighth,"Off",false)
+	check(part!=null and part.playback_status().clip=="Off","an inactive part starts on its authored Off clip")
+	if part!=null:
+		var rising: Node2D=window._play(mounted,window._out,eighth,"On",false)
+		check(rising==part and rising.playback_status().clip=="On","enhancement enters the authored On clip in place")
+		var running: Node2D=window._play(mounted,window._out,eighth,"On_Loop",true)
+		check(running==part and running.playback_status().loop,"the upgraded part keeps its original loop on the same node")
+		check(window._play(mounted,window._out,eighth,"Off",false)==part,"the same part can return to Off on reset")
 	var list_key: String=window._list(mounted,window._out,WINDOW.OPTION_LIST).key
 	window._scroll_to(list_key,-100.0)
 	var scroll: float=window._scrolls[list_key].value

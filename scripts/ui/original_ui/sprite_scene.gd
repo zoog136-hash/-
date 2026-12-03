@@ -42,6 +42,7 @@ var _build_error: String=""
 var _project_ancestry: Array[String]=[]
 var _project_root_options: Dictionary={}
 var _playback_clip: String=""
+var _switch_playback_clip: bool=false
 var _clip_start: float=0.0
 var _clip_end: float=0.0
 var _clip_entry_textures: Dictionary={}
@@ -170,9 +171,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			if candidate.name==_playback_clip:
 				clip=candidate
 				break
-		if not _whole(clip.get("startIndex")) or not _whole(clip.get("endIndex")):
-			return {"ok":false,"error":"source_playback_clip_missing_or_invalid"}
-		if clip.startIndex<0 or clip.endIndex<clip.startIndex or clip.endIndex>int(tree.get("action",{}).get("duration",-1)):
+		if not _valid_playback_span(clip,tree.get("action",{})):
 			return {"ok":false,"error":"source_playback_clip_missing_or_invalid"}
 		_clip_start=float(clip.startIndex)
 		_clip_end=float(clip.endIndex)
@@ -237,7 +236,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		for frame_index: int in frames.size():
 			var value: Dictionary=_frame_value(frames[frame_index])
 			if value.get("_type")=="TextureFrame":
-				var required: bool=not scoped_texture_track or frame_index==entry_key or (value.frameIndex>_clip_start and value.frameIndex<=_clip_end)
+				var required: bool=not scoped_texture_track or _in_texture_span(frame_index,entry_key,value.frameIndex,_clip_start,_clip_end)
 				if required and source_pack.texture(value.textureFile,true)==null:
 					source_tree={}; return {"ok":false,"error":"source_texture_missing"}
 			if ordered!=null:
@@ -487,7 +486,9 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	nested._project_ancestry.append(source_member)
 	nested._project_root_options=widget.duplicate(true)
 	if project_binding.has("visible"):nested._project_root_options.visible=project_binding.visible
-	if not inspection_only:nested._playback_clip=str(project_binding.get("playback_clip",""))
+	if not inspection_only:
+		nested._playback_clip=str(project_binding.get("playback_clip",""))
+		nested._switch_playback_clip=project_binding.get("switch_playback_clip")==true
 	# Keep the same partial scope, original transform and strict renderer
 	# checks for both eager and deferred projects.
 	if project_binding.get("source_node_offsets") is Array:
@@ -872,16 +873,43 @@ func _node_texture(source: Dictionary, original_reference: Dictionary) -> Textur
 	return resolved.texture
 
 func play(source_clip: String, repeat: bool=false) -> Dictionary:
-	if not _playback_clip.is_empty() and source_clip!=_playback_clip:
+	var change_scope: bool=not _playback_clip.is_empty() and source_clip!=_playback_clip
+	if change_scope and not _switch_playback_clip:
 		return {"ok":false,"error":"source_clip_outside_playback_scope"}
 	for clip: Dictionary in source_tree.get("animationList",[]):
 		if clip.name==source_clip:
+			if change_scope:
+				var action: Dictionary=source_tree.get("action",{})
+				if not _valid_playback_span(clip,action):return {"ok":false,"error":"source_playback_clip_missing_or_invalid"}
+				if not _load_clip_textures(action,clip.startIndex,clip.endIndex):return {"ok":false,"error":"source_texture_missing"}
+				_playback_clip=source_clip
+				_clip_start=float(clip.startIndex)
+				_clip_end=float(clip.endIndex)
 			_clip=clip.duplicate(true)
 			_loop=repeat
 			_playing=true
 			seek_frame(float(clip.startIndex))
 			return {"ok":true}
 	return {"ok":false,"error":"source_clip_missing"}
+
+static func _valid_playback_span(clip: Dictionary, action: Dictionary) -> bool:
+	return _whole(clip.get("startIndex")) and _whole(clip.get("endIndex")) and clip.startIndex>=0 \
+		and clip.endIndex>=clip.startIndex and clip.endIndex<=int(action.get("duration",-1))
+
+static func _in_texture_span(index: int, entry_key: int, frame: float, start: float, end: float) -> bool:
+	return index==entry_key or (frame>start and frame<=end)
+
+## An opted-in component can change clips after mounting. Verify the new
+## clip's actual texture dependencies before changing its visible pose.
+func _load_clip_textures(action: Dictionary, start: float, end: float) -> bool:
+	for timeline: Dictionary in action.get("timeLines",[]):
+		if timeline.property!="FileData":continue
+		var frames: Array=timeline.get("frames",[])
+		var entry_key: int=_texture_key_at(frames,start)
+		for index: int in frames.size():
+			var frame: Dictionary=_frame_value(frames[index])
+			if _in_texture_span(index,entry_key,frame.frameIndex,start,end) and source_pack.texture(frame.textureFile,true)==null:return false
+	return true
 
 func stop() -> void:
 	# Freeze the current original frame; do not clear or replace its pixels.

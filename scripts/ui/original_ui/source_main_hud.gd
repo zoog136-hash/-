@@ -47,6 +47,14 @@ const EXP_PROJECT=23080
 const HEADER="UI/HUDScene.csb"
 const HEADER_SHA="969fbd4afc2897f7f6f19dc19abafc5960fb982abb4d24c7aa5c0576e8e16b09"
 const HEADER_PROJECT=1800
+# The UI49 first-paint trace identifies Common2 and Shop as the shared menu
+# pages and SkillTree as the slowest guardian page. They fit the existing
+# decoded-page cache, with no prepared textures or private files in the game.
+const FULL_MENU_WARM_PAGES: Array[String] = [
+	"UI/UI_Resource/Atlas_Common2.png",
+	"UI/UI_Resource/Atlas_Shop.png",
+	"UI/UI_Resource/Atlas_SkillTree.png",
+]
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -153,6 +161,10 @@ var _legacy_chrome: Array[Dictionary]=[]
 
 func map_loading_art_pack() -> RefCounted:
 	return _pack
+
+func warm_full_menu_pages() -> void:
+	if _pack!=null and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256 and _pack.has_method("warm_menu_pages"):
+		_pack.warm_menu_pages(FULL_MENU_WARM_PAGES)
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")
@@ -2396,6 +2408,7 @@ func _notification(what: int) -> void:
 	if not is_inside_tree() or _pack==null:return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
+			if _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
 			var guardian: RefCounted=feature_window("guardians")
 			if guardian!=null:guardian.discard_parked_graph()
@@ -2407,6 +2420,7 @@ func _notification(what: int) -> void:
 
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
+	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)
