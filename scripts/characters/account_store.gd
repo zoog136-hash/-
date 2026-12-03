@@ -47,20 +47,31 @@ static func name_problem(value: String) -> String:
 		if code<32 or code==127 or code in [47,92]: return "이름에는 제어 문자나 경로 구분자를 사용할 수 없습니다."
 	return ""
 
-static func _shared_fields(payload: Dictionary, private_options: Array) -> Dictionary:
+## Validation can compare projections without cloning the nested save data.
+## Callers that retain the projection use the detached public methods below.
+static func _shared_view(payload: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	for key: String in SHARED:
-		if payload.has(key): result[key] = _copy(payload[key])
+		if payload.has(key): result[key] = payload[key]
 	if result.get("card_option_awakening") is Dictionary:
-		for key: String in private_options: result.card_option_awakening.erase(key)
+		var options: Dictionary = result.card_option_awakening.duplicate(false)
+		for key: String in PRIVATE_OPTION: options.erase(key)
+		result["card_option_awakening"] = options
 	var proofs: Dictionary = {}
 	if payload.get("consumable_state") is Dictionary:
 		for key: String in SHARED_PROOFS:
-			if payload.consumable_state.has(key): proofs[key] = _copy(payload.consumable_state[key])
+			if payload.consumable_state.has(key): proofs[key] = payload.consumable_state[key]
 	if not proofs.is_empty(): result["consumable_state"] = proofs
+	# Retain unknown canonical shared namespaces without reclassifying old
+	# unknown flat fields, which remain with their original character.
+	var account: Variant = payload.get(KEY,{})
+	if account is Dictionary and account.get("schema")==SCHEMA and account.get("shared") is Dictionary:
+		for key: String in account.shared:
+			if key not in SHARED and key!="consumable_state" and key!=KEY:
+				result[key]=payload.get(key,account.shared[key])
 	return result
 
-static func _private_fields(payload: Dictionary, private_options: Array) -> Dictionary:
+static func _private_fields(payload: Dictionary, private_options: Array, detached: bool = true) -> Dictionary:
 	# Filter first. The discarded account can hold several complete characters,
 	# and the shared quantity journals may be larger than the active character.
 	var result: Dictionary = payload.duplicate(false)
@@ -76,26 +87,21 @@ static func _private_fields(payload: Dictionary, private_options: Array) -> Dict
 		for key: String in SHARED_PROOFS: private_consumables.erase(key)
 		if private_consumables.is_empty(): result.erase("consumable_state")
 		else: result["consumable_state"] = private_consumables
-	return result.duplicate(true)
+	return result.duplicate(true) if detached else result
 
-static func shared_fields(payload: Dictionary) -> Dictionary:
-	var result: Dictionary = _shared_fields(payload, PRIVATE_OPTION)
-	# Retain unknown canonical shared namespaces without reclassifying old
-	# unknown flat fields, which remain with their original character.
-	var account: Variant = payload.get(KEY,{})
-	if account is Dictionary and account.get("schema")==SCHEMA and account.get("shared") is Dictionary:
-		for key: String in account.shared:
-			if key not in SHARED and key!="consumable_state" and key!=KEY:
-				result[key]=_copy(payload.get(key,account.shared[key]))
-	return result
-
-static func private_fields(payload: Dictionary) -> Dictionary:
-	var result: Dictionary = _private_fields(payload, PRIVATE_OPTION)
+static func _private_view(payload: Dictionary) -> Dictionary:
+	var result: Dictionary = _private_fields(payload,PRIVATE_OPTION,false)
 	var account: Variant = payload.get(KEY,{})
 	if account is Dictionary and account.get("schema")==SCHEMA and account.get("shared") is Dictionary:
 		for key: String in account.shared:
 			if key not in ["card_option_awakening","consumable_state"]: result.erase(key)
 	return result
+
+static func shared_fields(payload: Dictionary) -> Dictionary:
+	return _shared_view(payload).duplicate(true)
+
+static func private_fields(payload: Dictionary) -> Dictionary:
+	return _private_view(payload).duplicate(true)
 
 static func _same(left: Variant, right: Variant) -> bool:
 	return JSON.stringify(left,"",true,true)==JSON.stringify(right,"",true,true)
@@ -201,10 +207,9 @@ static func _seal(data: Dictionary, compact_consumer: bool = false) -> Dictionar
 static func reseal_migration(payload: Dictionary) -> Dictionary:
 	return seal_payload(payload)
 
-## For the private compact writers only, both arguments are detached owned
-## dictionaries from _seal. The writer reads the projection and immediately
-## replaces the selected state with its file marker. Ordinary callers still
-## get independent state and projection copies that can be mutated separately.
+## Validation reads the shared nested data immediately. Compact writers may
+## also share it because their arguments already belong to the writer.
+## Ordinary callers get independent state and projection copies.
 static func _project(shared: Dictionary, state: Dictionary, compact_consumer: bool = false) -> Dictionary:
 	var result: Dictionary = state.duplicate(not compact_consumer)
 	for key: String in shared:
@@ -343,7 +348,7 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 	for key: String in ["card_option_awakening","consumable_state"]:
 		if payload.has(key) and not payload[key] is Dictionary: return "공유/캐릭터 상태 분리 형식 오류"
 	if legacy:
-		if not _same(_private_fields(payload,LEGACY_PRIVATE_OPTION),selected.state): return "선택 캐릭터 상태와 저장 본문이 일치하지 않습니다."
+		if not _same(_private_fields(payload,LEGACY_PRIVATE_OPTION,false),selected.state): return "선택 캐릭터 상태와 저장 본문이 일치하지 않습니다."
 	else:
 		var shared: Dictionary=account.shared
 		if shared.get("card_option_awakening") is Dictionary:
@@ -353,9 +358,9 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 			for key: String in shared.consumable_state:
 				if key not in SHARED_PROOFS: return "개별 소비 상태가 계정 공유 상태에 중복되어 있습니다."
 		if not projection_built:
-			if not _same(shared_fields(payload),shared) or not _same(private_fields(payload),selected.state): return "계정 공유·캐릭터 상태와 저장 본문이 일치하지 않습니다."
-			var flat: Dictionary=payload.duplicate(true);flat.erase(KEY)
-			if not _same(flat,_project(shared,selected.state)): return "계정 정본과 선택 캐릭터 호환 저장이 일치하지 않습니다."
+			if not _same(_shared_view(payload),shared) or not _same(_private_view(payload),selected.state): return "계정 공유·캐릭터 상태와 저장 본문이 일치하지 않습니다."
+			var flat: Dictionary=payload.duplicate(false);flat.erase(KEY)
+			if not _same(flat,_project(shared,selected.state,true)): return "계정 정본과 선택 캐릭터 호환 저장이 일치하지 않습니다."
 		if not _whole(shared.get("next_item_instance_id"),1): return "계정 물리 아이템 할당자 형식 오류"
 	var warehouse: Variant=payload.get("warehouse",{})
 	if not warehouse is Dictionary or not warehouse.get("instances",{}) is Dictionary or not warehouse.get("stacks",{}) is Dictionary: return "공유 창고 저장 형식 오류"
@@ -366,24 +371,33 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 func open() -> Dictionary:
 	_loaded.clear(); _opened=false
 	if DirAccess.dir_exists_absolute(path): return fail("저장 경로가 파일이 아닙니다.")
-	_hash=FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
-	if not _hash.is_empty():
+	_hash=""
+	if FileAccess.file_exists(path):
 		var file:=FileAccess.open(path,FileAccess.READ)
 		if file==null or file.get_length()>128*1024*1024: return fail("저장 파일을 읽을 수 없거나 허용 크기를 초과했습니다.")
+		var size: int=file.get_length()
+		var bytes: PackedByteArray=file.get_buffer(size)
+		if bytes.size()!=size: return fail("저장 파일을 끝까지 읽을 수 없습니다. 기존 파일을 보존합니다.")
+		# The stale-write guard identifies the same bytes that are parsed here.
+		var digest := HashingContext.new()
+		digest.start(HashingContext.HASH_SHA256)
+		if not bytes.is_empty(): digest.update(bytes)
+		_hash=digest.finish().hex_encode()
+		var text: String=bytes.get_string_from_utf8()
+		bytes=PackedByteArray()
 		var parser:=JSON.new()
-		if parser.parse(file.get_as_text())!=OK or not parser.data is Dictionary: return fail("저장 파일이 손상되었습니다. 기존 파일을 보존합니다.")
+		if parser.parse(text)!=OK or not parser.data is Dictionary: return fail("저장 파일이 손상되었습니다. 기존 파일을 보존합니다.")
 		_loaded=parser.data
 		expand(_loaded)
 		var error: String=validate(_loaded)
 		if not error.is_empty(): return fail(error)
-	elif FileAccess.file_exists(path): return fail("저장 파일 무결성을 확인하지 못했습니다.")
 	_opened=true
 	var account: Dictionary=_loaded.get(KEY,{})
 	var characters: Array=[]
 	for entry: Dictionary in account.get("characters",[]):
-		var brief: Dictionary=entry.duplicate(true); brief.erase("state")
+		var brief: Dictionary=entry.duplicate(false); brief.erase("state")
 		brief["level"]=entry.state.get("level",1)
-		characters.append(brief)
+		characters.append(brief.duplicate(true))
 	return {"ok":true,"legacy":not _loaded.is_empty() and not _loaded.has(KEY),"upgrade":account.get("schema")==LEGACY_SCHEMA,"characters":characters,"selected":account.get("selected",""),"revision":account.get("revision",0)}
 
 func _commit(payload: Dictionary) -> Dictionary:
@@ -479,8 +493,8 @@ func upgrade_account() -> Dictionary:
 		if not options.is_empty(): record.state["card_option_awakening"]=options
 	if has_timer:
 		account["legacy_relic_timer_migration"]={"source_schema":LEGACY_SCHEMA,"source_save_sha256":_hash,"historical_timer":timer.duplicate(true),"unresolved_character_ids":unresolved.duplicate()}
+	account.shared=shared_fields(data)
 	account.schema=SCHEMA
-	account.shared=_shared_fields(data,PRIVATE_OPTION)
 	account.revision=int(account.revision)+1
 	var selected: Dictionary=selected_record(data)
 	data=_project(account.shared,selected.state);data[KEY]=account

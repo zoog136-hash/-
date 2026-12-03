@@ -198,7 +198,9 @@ func export_state() -> Dictionary:
 	return out
 
 func _read_state(data: Dictionary) -> Dictionary:
-	return data.get(SAVE_KEY,Core.fresh_state()).duplicate(true) if data.get(SAVE_KEY,Core.fresh_state()) is Dictionary else {}
+	if not data.has(SAVE_KEY): return Core.fresh_state()
+	var saved: Variant = data[SAVE_KEY]
+	return saved if saved is Dictionary else {}
 
 func check_load(data: Dictionary) -> String:
 	if not problem.is_empty(): return problem
@@ -225,10 +227,10 @@ func accept_load(data: Dictionary) -> bool:
 			save_blocked = true
 			world.hud.show_message("컬렉션 저장 이전 백업 실패 · 기존 저장 보존")
 			return false
-	progress = _read_state(data)
-	extra_save_fields = data.duplicate(true)
-	# Only unknown top-level fields are retained, not old map hashes or live state.
-	for key: String in KNOWN_SAVE_KEYS: extra_save_fields.erase(key)
+	progress = _read_state(data).duplicate(true)
+	var extra: Dictionary = data.duplicate(false)
+	for key: String in KNOWN_SAVE_KEYS: extra.erase(key)
+	extra_save_fields = extra.duplicate(true)
 	save_blocked = false
 	_disk_path = path
 	_disk_hash = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
