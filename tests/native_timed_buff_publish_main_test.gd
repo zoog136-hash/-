@@ -101,6 +101,11 @@ func live(archive:String)->void:
 				control=h.original_quickslot_control(0)
 				if not ck(is_instance_valid(control),"actual original quickslot #"+str(id)):w.queue_free();return
 				await process_frame
+			# An ordinary monster drop has no physical principal. Add this
+			# between two verified uses while keeping the real bag/HUD input.
+			if trips==1:
+				w.ground_loot.records["ordinary_buff_fixture"]={"item_name":"일반 드롭",
+					"expires_at":Time.get_unix_time_from_system()+60.0}
 			var old_hash:String=FileAccess.get_sha256(w.save_path())
 			var left:int=int(w.inventory[name]);var speed:int=w.hud_publish_counts.speed_refreshes
 			var stock:Dictionary=w.item_instances.duplicate(true)
@@ -113,7 +118,8 @@ func live(archive:String)->void:
 			var snapshots:int=w.hud_publish_counts.stat_snapshots
 			var untouched: Dictionary=h._buff_views.duplicate()
 			tap(control)
-			ck(STACK.ownership_proofs-proofs==int(trips==0),"only the first debit proves the whole unchanged ownership state")
+			ck(STACK.ownership_proofs-proofs==int(trips==0),"only the first debit proves the native ownership state despite unrelated floor loot")
+			w.ground_loot.records.erase("ordinary_buff_fixture")
 			ck(w.hud_publish_counts.stat_snapshots==snapshots, "retained original speed buff skips the full HUD snapshot")
 			for key: Variant in untouched:
 				if h._buff_views.has(key) and h._buff_views[key].identity.get("source_item_class_id")!=id:
@@ -165,6 +171,16 @@ func validate_refusals(w: Node, name: String, uid: String) -> void:
 	var effects: Dictionary = w.active_item_buffs.duplicate(true)
 	var uses: Dictionary = w.consumable_service.source_native_stack_uses
 	w.item_use_cooldowns.clear()
+	# A real physical ID on the floor still changes ownership, even if the
+	# last potion use already checked its bag position.
+	w.ground_loot.records["duplicate_buff_fixture"]={"physical_item":{"id":uid,"data":stock[uid]},
+		"quantity":stock[uid][STACK.QUANTITY],"item_name":name,"item_record":stock[uid].record,
+		"player_dropped":true,"expires_at":Time.get_unix_time_from_system()+60.0}
+	var before_duplicate: int = STACK.ownership_proofs
+	tap(control)
+	ck(w.item_instances==stock and w.active_item_buffs==effects and STACK.ownership_proofs==before_duplicate+1
+		and not w.deferred_save.pending(),"a duplicate native floor receipt forces validation and preserves the drink")
+	w.ground_loot.records.erase("duplicate_buff_fixture")
 	# This intentionally bypasses a revision counter. The preceding checked
 	# debit cannot cover a newly inconsistent unrelated owner.
 	uses["broken_fixture"]= {"remaining_quantity": 1}

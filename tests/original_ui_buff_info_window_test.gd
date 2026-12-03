@@ -39,6 +39,25 @@ class FakeHud extends Node:
 	func show_message(_text: String) -> void:
 		pass
 
+class BuffStripHud extends "res://scripts/ui/renewal_hud.gd":
+	var calls: Array[String] = []
+	var original_available: bool = true
+
+	func _ready() -> void:
+		buff_row = HBoxContainer.new()
+		add_child(buff_row)
+		set_process(false)
+
+	func _source523_buff_image(_effect: Dictionary) -> Dictionary:
+		return {"handled":false}
+
+	func _open_original_feature(key: String, _args: Array = []) -> bool:
+		calls.append(key)
+		return original_available
+
+	func open_character() -> void:
+		calls.append("character")
+
 func check(ok: bool, label: String) -> void:
 	checks+=1
 	if not ok:failures.append(label)
@@ -49,6 +68,7 @@ func _initialize() -> void:
 func _host() -> Dictionary:
 	var world:=FakeWorld.new()
 	var hud:=FakeHud.new()
+	world.add_child(world.player)
 	world.add_child(hud)
 	root.add_child(world)
 	return {"world":world,"hud":hud}
@@ -71,13 +91,23 @@ func _run() -> void:
 	host.world.player.stun_remaining=0.0
 	host.world.player.poison_remaining=0.0
 	host.world.patch523_npc_spells=null
-	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
-	check(renewal.contains("UI.button(\"\",open_buff_info,") and renewal.contains("_open_original_feature(\"buff_info\")"),"the active effect row opens the original window first")
+	var strip: Node = load("res://scenes/ui/HUD.tscn").instantiate()
+	strip.set_script(BuffStripHud)
+	host.world.add_child(strip)
+	strip._publish_active_buffs(host.world.buffs)
+	var effect: Button = strip.buff_row.get_child(0) as Button
+	if effect != null: effect.pressed.emit()
+	check(strip.calls == ["buff_info"], "the live effect button opens the original window first")
+	strip.calls.clear()
+	strip.original_available = false
+	if effect != null: effect.pressed.emit()
+	check(strip.calls == ["buff_info", "character"], "the live effect button uses the character fallback when the original screen is unavailable")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	host.world.queue_free()
+	await process_frame
 	print("ORIGINAL_UI_BUFF_INFO_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 

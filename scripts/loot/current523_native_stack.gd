@@ -1625,15 +1625,25 @@ static func _retained_buff_debit_error(world: Node,payload: Dictionary,item_name
 	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
 		journals[key]=state.get(key,{})
 	var warehouse: Dictionary=_validation_warehouse(world)
-	var floor: Array=_validation_floor(world)
+	var floor: Array=[]
+	for entry: Variant in _validation_floor(world):
+		# A floor row with no physical item cannot affect a receipt. Keep all
+		# physical rows in order, including legacy ones that can shadow an ID.
+		if not entry is Dictionary or entry.has("physical_item"):floor.append(entry)
 	var dormant: Dictionary=world.call("dormant_character_items") if world.has_method("dormant_character_items") else {}
-	# Non-native entries only reserve their physical IDs here. Their equipment
-	# records do not participate in the native receipt proof.
 	var principals: Dictionary={}
+	var counts: Dictionary={}
 	for id: String in world.item_instances:
 		var entry: Variant=world.item_instances[id]
-		principals[id]=entry if entry is Dictionary and entry.has(RECEIPT) else null
-	var inputs: Array=[world.get_instance_id(),world.inventory,principals,journals,warehouse,floor,dormant,SOURCE.identity()]
+		# Ordinary equipment only reserves its UID. Inventory counts are used
+		# by this proof only for names with a native receipt.
+		if entry is Dictionary and entry.has(RECEIPT):
+			principals[id]=entry
+			var name_value: String=str(entry.get("name",""))
+			counts[name_value]=world.inventory.get(name_value)
+		else:
+			principals[id]=null
+	var inputs: Array=[world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,SOURCE.identity()]
 	var row: Dictionary=payload.consumable_state[USES][uid]
 	if _timed_debit_proof==inputs:
 		_timed_debit_proof[1][item_name]=payload.inventory[item_name]
@@ -1644,10 +1654,10 @@ static func _retained_buff_debit_error(world: Node,payload: Dictionary,item_name
 	var issue: String=override_error(world,payload)
 	if not issue.is_empty():return issue
 	journals[USES]=payload.consumable_state[USES]
-	var rows: int=payload.inventory.size()+payload.item_instances.size()+warehouse.stacks.size()+warehouse.instances.size()+floor.size()+dormant.size()
+	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+floor.size()+dormant.size()
 	for journal: Dictionary in journals.values():rows+=journal.size()
 	if rows<=TIMED_DEBIT_PROOF_LIMIT:
-		inputs[1]=payload.inventory
+		counts[item_name]=payload.inventory[item_name]
 		principals[uid]=payload.item_instances[uid]
 		_timed_debit_proof=inputs.duplicate(true)
 	return ""
