@@ -50,11 +50,16 @@ const HEADER_PROJECT=1800
 # The UI49 first-paint trace identifies Common2 and Shop as the shared menu
 # pages and SkillTree as the slowest guardian page. They fit the existing
 # decoded-page cache, with no prepared textures or private files in the game.
+const MENU_COMMON_PAGE="UI/UI_Resource/Atlas_Common2.png"
+const MENU_SHOP_PAGE="UI/UI_Resource/Atlas_Shop.png"
+const MENU_GUARDIAN_PAGE="UI/UI_Resource/Atlas_SkillTree.png"
 const FULL_MENU_WARM_PAGES: Array[String] = [
-	"UI/UI_Resource/Atlas_Common2.png",
-	"UI/UI_Resource/Atlas_Shop.png",
-	"UI/UI_Resource/Atlas_SkillTree.png",
+	MENU_COMMON_PAGE,MENU_SHOP_PAGE,MENU_GUARDIAN_PAGE,
 ]
+const FEATURE_WARM_PAGES={
+	"emblems":[MENU_COMMON_PAGE,MENU_SHOP_PAGE],"guardians":[MENU_GUARDIAN_PAGE],
+	"production":[MENU_COMMON_PAGE],"trade":[MENU_SHOP_PAGE],
+}
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -165,6 +170,15 @@ func map_loading_art_pack() -> RefCounted:
 func warm_full_menu_pages() -> void:
 	if _pack!=null and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256 and _pack.has_method("warm_menu_pages"):
 		_pack.warm_menu_pages(FULL_MENU_WARM_PAGES)
+
+## The built shell and tiles now own their textures. The CPU atlas pages
+## can return to the idle budget before the next screen's warmup completes.
+func finish_full_menu_art() -> void:
+	_release_menu_page_leases()
+
+func _lease_feature_pages(key: String) -> void:
+	if FEATURE_WARM_PAGES.has(key) and _pack!=null and _pack.has_method("lease_ready_menu_pages") and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256:
+		_pack.lease_ready_menu_pages(FEATURE_WARM_PAGES[key])
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")
@@ -1394,6 +1408,7 @@ func try_open_feature_window(key: String, args: Array=[]) -> Dictionary:
 	if not configured.get("ok",false):return configured
 	close_feature_windows(key)
 	_cancel_native_buttons()
+	_lease_feature_pages(key)
 	var trace: int=MENU_TRACE.begin(key)
 	var result: Dictionary=_feature_windows[key].callv("open",[_coordinates]+args)
 	MENU_TRACE.end(trace,result.get("ok",false))
@@ -1456,6 +1471,10 @@ func feature_window_available(key: String) -> bool:
 
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
+
+func discard_parked_symbol() -> void:
+	var symbol: RefCounted=feature_window("emblems")
+	if symbol!=null:symbol.discard_parked_scene()
 
 func feature_window_is_open(key: String="") -> bool:
 	for name: String in _feature_windows:
@@ -1710,6 +1729,7 @@ func try_open_production_window(world: Node) -> Dictionary:
 			_production_window=window
 	if _production_window==null or not is_instance_valid(_coordinates):return _window_problem("production_window")
 	_cancel_native_buttons()
+	_lease_feature_pages("production")
 	return _production_window.open(_coordinates,world)
 
 func production_window() -> RefCounted:
@@ -2424,6 +2444,7 @@ func _notification(what: int) -> void:
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
 			var guardian: RefCounted=feature_window("guardians")
 			if guardian!=null:guardian.discard_parked_graph()
+			discard_parked_symbol()
 			MENU_TRACE.lifecycle("paused")
 		NOTIFICATION_APPLICATION_RESUMED:MENU_TRACE.lifecycle("resumed")
 		NOTIFICATION_APPLICATION_FOCUS_IN:MENU_TRACE.lifecycle("focus_in")
@@ -2433,6 +2454,7 @@ func _notification(what: int) -> void:
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
+	discard_parked_symbol()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)

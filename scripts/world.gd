@@ -4621,7 +4621,7 @@ func _flush_inventory_hud() -> void:
 ## the whole character sheet (all derived stats, card/awakening state, portrait,
 ## a deep copy for the side panel) on every pickup stalled the frame; publish just
 ## what changed. Equipment, stats and buffs still go through _update_hud.
-func _refresh_inventory_hud(refresh_bag: bool = false) -> void:
+func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = false) -> void:
 	hud_publish_counts.items += 1
 	var started: int=FRAME_HITCH.now()
 	_merge_native_stacks()
@@ -4650,20 +4650,23 @@ func _refresh_inventory_hud(refresh_bag: bool = false) -> void:
 			(state as Dictionary).merge(updates, true)
 			if refresh_bag and is_instance_valid(bag): bag.set_character_state(state)
 	_counted_bag_debit = {}
-	if hud.has_method("set_quick_items"):
-		hud.call("set_quick_items", inventory)
-	if not counted_name.is_empty() and hud.has_method("set_quickslot_count_state"):
-		hud.call("set_quickslot_count_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled, counted_name)
-	elif hud.has_method("set_quickslot_state"):
-		# Re-renders quickslot counts and hands the bag its new inventory (the bag
-		# rebuilds its slots only while open).
-		hud.call("set_quickslot_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
-	elif hud.has_method("set_quickslot_entries"):
-		hud.call("set_quickslot_entries", effective_quickslots())
-	if refresh_bag or hud.inventory_panel.visible:
-		hud.refresh_inventory(inventory)
-	if bag is Object and is_instance_valid(bag) and (bag as Object).has_method("_refresh_weight"):
-		(bag as Object).call("_refresh_weight")
+	if blessing_charge and not counted_name.is_empty() and not hud.inventory_panel.visible and hud.has_method("publish_counted_item_debit"):
+		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
+		FRAME_HITCH.count("item.charge_hud_delta")
+	else:
+		if hud.has_method("set_quick_items"):
+			hud.call("set_quick_items", inventory)
+		if not counted_name.is_empty() and hud.has_method("set_quickslot_count_state"):
+			hud.call("set_quickslot_count_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled, counted_name)
+		elif hud.has_method("set_quickslot_state"):
+			# The ordinary path also publishes the bag's new inventory model.
+			hud.call("set_quickslot_state", effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
+		elif hud.has_method("set_quickslot_entries"):
+			hud.call("set_quickslot_entries", effective_quickslots())
+		if refresh_bag or hud.inventory_panel.visible:
+			hud.refresh_inventory(inventory)
+		if bag is Object and is_instance_valid(bag) and (bag as Object).has_method("_refresh_weight"):
+			(bag as Object).call("_refresh_weight")
 	# An open character sheet shows weight-derived values; refresh it fully once.
 	if str(hud.get("active_section")) == "character":
 		stat_hud_refresh_pending = true
@@ -5591,6 +5594,7 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 				var hud_started: int = FRAME_HITCH.now()
 				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
+				if native_stack.get("blessing_only",false):publish=_refresh_inventory_hud.bind(true,true)
 				if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
 				else: publish.call()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
@@ -8372,6 +8376,7 @@ func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void
 	# Project the new counts and physical rows together, once. This also
 	# refreshes any open production view with the final bag, as before.
 	var publish: Callable = publish_hud.bind(domains, true)
+	if result.get("blessing_only",false):publish=_refresh_inventory_hud.bind(true,true)
 	if hud.has_method("publish_committed_ticket_hud"):
 		hud.publish_committed_ticket_hud(publish)
 	else:
@@ -8464,7 +8469,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	_refresh_speed_modifiers()
 	_stat_memo_end()
 	if debited:
-		hud.publish_buff_quickslot_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
+		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
 	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
 	FRAME_HITCH.detail("item.buff_hud",started)
 	return true

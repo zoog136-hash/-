@@ -513,6 +513,23 @@ func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:
 	if not shared_key.is_empty():PAGE_CACHE.register_frame(shared_key,result)
 	return result
 
+## A screen has been selected. Protect only its already prepared pages
+## from eviction by that same screen's other cold dependencies.
+func lease_ready_menu_pages(members: Array) -> void:
+	if not PAGE_CACHE.enabled or _scoped_loading_fx:return
+	for member: String in members:
+		if _pages.has(member) or not manifest.files.has(member):continue
+		var key: String=PAGE_CACHE.page_key(manifest_sha256,root,member,str(manifest.files[member].sha256))
+		if PAGE_CACHE.page_leases(key)>=0:_acquire_decoded_page(member,key)
+
+func _acquire_decoded_page(member: String, key: String) -> Image:
+	var shared: Image=PAGE_CACHE.acquire_page(key,_lease_owner)
+	if shared!=null:
+		_page_leases[member]=key
+		_pages[member]=shared
+		_schedule_decoded_page_release()
+	return shared
+
 func _page(member: String) -> Image:
 	if _pages.has(member):
 		# A page borrowed once can supply many later frames in the same
@@ -523,12 +540,8 @@ func _page(member: String) -> Image:
 	var cache_key: String=""
 	if PAGE_CACHE.enabled:
 		cache_key=PAGE_CACHE.page_key(manifest_sha256,root,member,str(manifest.files[member].sha256))
-		var shared: Image=PAGE_CACHE.acquire_page(cache_key,_lease_owner)
-		if shared!=null:
-			_page_leases[member]=cache_key
-			_pages[member]=shared
-			_schedule_decoded_page_release()
-			return shared
+		var shared: Image=_acquire_decoded_page(member,cache_key)
+		if shared!=null:return shared
 	var path: String=root.path_join("originals").path_join(member)
 	var started: int=FRAME_HITCH.now()
 	var original: Image=_read_verified_page(path, str(manifest.files[member].sha256), member)
