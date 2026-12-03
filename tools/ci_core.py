@@ -953,6 +953,7 @@ ISOLATED_CHECKS = frozenset({
     'promo_code_menu_main_test',
     'quest_only_retirement_main_test',
     'retired_enhancement_items_main_test',
+    'retired_menu_sections_test',
     'source523_shop_startup_scope_test',
     'source_bag_detail_entry_main_test',
     'source_full_menu_shell_main_test',
