@@ -54,6 +54,7 @@ var card_owner: Dictionary = {}
 var excluded: Dictionary = {"clan":0,"server":0,"growth96":0,"empty":0}
 var _item_names: Dictionary = {}
 var _server_allowed: Dictionary = {}
+var _item_rows: Dictionary = {}
 
 static func sid(value: Variant) -> String:
 	return str(int(value))
@@ -70,6 +71,7 @@ func load_source(source_reader: RefCounted = null) -> bool:
 	card_owner.clear()
 	_item_names.clear()
 	_server_allowed.clear()
+	_item_rows.clear()
 	excluded = {"clan":0,"server":0,"growth96":0,"empty":0}
 	# The verified archive's collection rows never change for one archive:
 	# read them back from the bake instead of walking the seven tables
@@ -240,6 +242,21 @@ func tab_rows(tab_button: String) -> Array:
 	for cid: String in active_order:
 		var row: Dictionary = registration(cid)
 		if tab_button == "Btn_All" or str(row.tab_button) == tab_button: found.append(row)
+	return found
+
+## Active collection rows that reference one canonical ItemClass. Keep the
+## original collection order and reuse the resolved rows on repeat visits.
+func item_rows(item_class_id: int) -> Array:
+	if _item_rows.has(item_class_id):return _item_rows[item_class_id]
+	var found: Array=[]
+	var matches:=func(option: Dictionary) -> bool: return int(option.item_class_id)==item_class_id
+	for cid: String in active_order:
+		var row: Dictionary=registration(cid)
+		for card: Dictionary in row.cards:
+			if card.items.any(matches):
+				found.append(row)
+				break
+	_item_rows[item_class_id]=found
 	return found
 
 ## The original display name of one ItemClass (IdentifiedDescID, else DescID).

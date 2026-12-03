@@ -2354,9 +2354,9 @@ func open_item_acquisition523(item_class_id: int, item_name: String = "", blessi
 	original_main_ui_status["acquisition_popup"] = native
 	return native
 
-func open_bag_item_collection(item_class_id: int, uid: String) -> Dictionary:
+func open_bag_item_collection(item_class_id: int, uid: String, register: bool=false) -> Dictionary:
 	if not is_instance_valid(original_main_ui_controller): return {"ok":false,"handled":false}
-	var native: Dictionary=original_main_ui_controller.try_open_overlay_window("item_book",[item_class_id,uid])
+	var native: Dictionary=original_main_ui_controller.try_open_overlay_window("item_book",[item_class_id,uid,register])
 	original_main_ui_status["item_book_window"]=_inventory_status_summary(native)
 	if native.get("handled",false):
 		original_main_ui_controller.close_inventory()
@@ -2365,7 +2365,7 @@ func open_bag_item_collection(item_class_id: int, uid: String) -> Dictionary:
 		active_section="item_book"
 		_sync_screen_focus()
 	else:
-		show_message("이 아이템의 원본 컬렉션을 열 수 없습니다.")
+		show_message("현재 등록할 수 있는 컬렉션이 없습니다." if native.get("code")=="source_item_book_has_no_registration" else "이 아이템의 원본 컬렉션을 열 수 없습니다.")
 	return native
 
 ## Opens the original 523 feature window `key` (source_main_hud

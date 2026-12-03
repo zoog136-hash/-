@@ -73,6 +73,10 @@ func capture_spec() -> void:
 	popup._detail_available = false
 	popup.open(parent, "held@@@1", "장검", 702, 0, {"small_damage":8,"large_damage":12}, {"acquisition":action}, null, true)
 	check(capture.member == TOOLTIP.MEMBER, "a header-only pack keeps the common popup")
+	check(capture.spec.get("Nd_Btn",{}).get("exclude",false), "the common popup has no registration without a bag action")
+	popup.open(parent, "held@@@1", "장검", 702, 0, {}, {"registration":action}, null, true)
+	check(capture.member == TOOLTIP.MEMBER and capture.spec.get("Nd_Btn/Registration_On/Button",{}).get("activate") == action, "the original common registration button binds the real bag action")
+	check(capture.spec.get("Nd_Btn/Registration_Off",{}).get("exclude",false) and capture.spec.get("Nd_Btn/ItemDrop_On",{}).get("exclude",false), "unrelated common button states remain excluded")
 	popup._detail_available = true
 	popup.open(parent, "m523:item:702", "장검", 702, 0, {}, {"acquisition":action})
 	check(capture.member == TOOLTIP.MEMBER, "a reward/other caller keeps the common popup")
