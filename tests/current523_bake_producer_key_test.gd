@@ -133,6 +133,8 @@ func shipped() -> void:
 		check((scan.unreadable as PackedStringArray).is_empty(), producer + ": sources readable in tests")
 		check(scan.files == PackedStringArray(value.files), producer + ": manifest current (run tools/current523_bake_producers_update.gd) " + str(scan.files))
 		check(not PackedStringArray(value.files).has("res://scripts/world.gd") and not PackedStringArray(value.files).has("res://Main.tscn"), producer + ": unrelated game code is not an input")
+		if producer == "source523_shop_input":
+			check(not PackedStringArray(value.files).has("res://scripts/shop/source523_shop_catalog.gd") and not PackedStringArray(value.files).has("res://scripts/maps/field_minimap.gd"), "commerce UI and minimap changes keep verified shop input")
 		check(not PackedStringArray(value.files).has(DEPENDENCIES.MANIFEST) and not PackedStringArray(value.files).has(DEPENDENCIES.SELF), producer + ": key machinery is not an input")
 		check(PackedStringArray(value.files).has("res://scripts/resources/current523_bake_cache.gd"), producer + ": bake format code is an input")
 		var hashed: String = BAKE.producer_code_key(producer)
