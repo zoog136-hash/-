@@ -5,6 +5,8 @@ const TWO := "qa_craft_lookup_leather"
 const HELMET_ID := "patch523:13"
 const HELMET := "해골 투구 (각인) · 원본#4891"
 const IRON := "철 · 원본#379"
+const STAFF_RECIPE := "patch523:1002"
+const AURA_RECIPE := "patch523:38064"
 
 var production: RefCounted
 
@@ -30,6 +32,10 @@ func exact(archive: String) -> void:
 	if not await tap(tile,"actual crafting menu entry"):return
 	if not ck(controller.production_window_is_open() and not h.workspace.visible,"the original Production window owns crafting"):return
 	production=controller.production_window()
+	if "--alternatives" in OS.get_cmdline_user_args():
+		await _actual_alternatives()
+		h._close_workspace()
+		return
 	var before: String=hash_file()
 	var items: Dictionary=w.inventory.duplicate()
 	var gold: int=w.gold
@@ -125,3 +131,61 @@ func _actual_recipe(archive: String) -> void:
 			await tap(review.cancel_button,"original craft cancel")
 			ck(w.gold==10500 and w.inventory.get(IRON)==20 and original==hash_file(),"cancelling an actual craft from search spends nothing")
 	ck(w.gold==500 and int(w.inventory.get(IRON,0))==0 and int(w.inventory.get(HELMET,0))==1 and original!=hash_file(),"confirmed original recipe spends the exact cost and saves one helmet")
+
+func _seed(id: int, amount: int) -> bool:
+	return SUPPLY.commit(w,[{"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}],
+		{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+
+func _stock(id: int) -> int:
+	var key: String=w._catalog_item_from_source_id("m523:item:%d" % id).get("name","")
+	return int(w.inventory.get(key,0))
+
+func _craft_confirm(block_save: bool) -> bool:
+	if not await tap(_button("Production_Tab_List/Nd_Production/Btn_Production"),"authored craft button"):return false
+	var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
+	if not ck(is_instance_valid(review),"original recipe confirmation"):return false
+	w.source_save_blocked=block_save
+	for _page: int in review._pages.size():
+		if not await tap(review.confirm_button,"authored craft confirmation"):break
+	w.source_save_blocked=false
+	return true
+
+func _actual_alternatives() -> void:
+	if not ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and w.crafting.recipes.has(STAFF_RECIPE),"authenticated sources were mounted before Main boot"):return
+	for grant: Array in [[3672,8],[3732,400],[8321,2]]:
+		if not ck(_seed(grant[0],grant[1]),"owned receipted original material #%d" % grant[0]):return
+	w.gold=0
+	if not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"authored production search tab"):return
+	if not await tap(_button("Nd_SearchBar/Btn_Select/Btn_Material"),"authored search target control"):return
+	if not await tap(_button("Nd_SearchBar/Nd_Popup_Select/Btn_Premium_Off"),"authored recipe result search"):return
+	if not await _search_for("마족의 지팡이",true):return
+	if production.selected()!=STAFF_RECIPE and not await tap(_row_action(STAFF_RECIPE,"_select"),"original staff recipe row"):return
+	var quote: Dictionary=w._craft_quote(STAFF_RECIPE,1)
+	var material_rows: Array=production._material_rows(w,quote)
+	ck(not quote.get("ok",false) and material_rows.any(func(r: Dictionary)->bool:return r.source_id=="8321" and r.available==2),
+		"the owned alternative is selected and displayed while Adena blocks the craft")
+	w.gold=1000000
+	production.refresh()
+	quote=w._craft_quote(STAFF_RECIPE,1)
+	if not ck(quote.get("ok",false) and quote.get("material_rows",[]).any(func(r: Dictionary)->bool:return r.source_id=="8321"),
+		"the original quote chooses the held alternate and both fixed receipted inputs"):return
+	ck(not w._craft_quote(STAFF_RECIPE,2).get("ok",false),"the original random payout retains one attempt per confirmation")
+	var previous: String=hash_file()
+	if not await _craft_confirm(true):return
+	ck(_stock(3672)==8 and _stock(3732)==400 and _stock(8321)==2 and _stock(5461)==0 and w.gold==1000000 and hash_file()==previous,
+		"protected save rejects the real confirmation and preserves inputs, result and wallet")
+	if not await _craft_confirm(false):return
+	ck(_stock(3672)==4 and _stock(3732)==200 and _stock(8321)==1 and _stock(5461)==1 and w.gold==500000,"the original confirm spends each selected input once and creates one staff")
+	if not ck(_seed(754,1),"default recipe book issued"):return
+	var both: Dictionary=w._craft_quote(STAFF_RECIPE,1)
+	ck(both.get("ok",false) and both.get("material_rows",[]).any(func(r: Dictionary)->bool:return r.source_id=="754"),"default remains preferred when both original books are available")
+	production.refresh()
+	if not await _craft_confirm(false):return
+	w._load_game(true)
+	ck(_stock(8321)==1 and _stock(754)==0 and _stock(5461)==2 and _stock(3672)==0 and not w._craft_quote(STAFF_RECIPE,1).get("ok",false),
+		"reload retains both exact results; depleted required stock disables further crafting")
+	# The reported fragment recipe accepts the original unengraved aura book.
+	# The identically named engraved book is outside this authored slot.
+	ck(_seed(5831,1) and not w._craft_quote(AURA_RECIPE,1).get("ok",false),"an unlisted engraved item is not treated as the same recipe input")
+	ck(_seed(1581,2) and w._craft_quote(AURA_RECIPE,2).get("ok",false) and not w._craft_quote(AURA_RECIPE,3).get("ok",false),
+		"the original guaranteed fragment uses exact aura stock for the whole batch and refuses a larger request")

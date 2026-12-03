@@ -13,12 +13,11 @@ const FIELD="source_quest_craft_receipts"
 
 static func fail(reason: String) -> Dictionary:return {"ok":false,"reason":reason}
 
-## An alternative slot may spend a receipted native stack after its original
-## item, blessing and row have been matched. Quest rewards still require the
-## player's explicit selection.
-static func automatic_stock(world: Node, alternatives: Array[Dictionary]) -> Dictionary:
+## Collect native stacks for the original input rows of a recipe with
+## alternatives. Quest rewards still require the player's explicit choice.
+static func automatic_stock(world: Node, slots: Array[Dictionary]) -> Dictionary:
 	var possible: Dictionary={}
-	for slot: Dictionary in alternatives:
+	for slot: Dictionary in slots:
 		for material: Dictionary in slot.candidates:
 			var key: String=_automatic_key(material)
 			if not key.is_empty():possible[key]=true

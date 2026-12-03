@@ -972,7 +972,7 @@ func _replace(slot_key: String) -> Dictionary:
 		var effective: Dictionary=quote.get("material_choices",{})
 		var current: int=-1
 		for index: int in range(candidates.size()):
-			if int(candidates[index].row_id)==int(chosen.get(slot_key,effective.get(slot_key,-3))):current=index
+			if int(candidates[index].row_id)==int(effective.get(slot_key,chosen.get(slot_key,-3))):current=index
 		chosen[slot_key]=int(candidates[(current+1)%candidates.size()].row_id)
 		world.patch523_material_choices[_selected]=chosen
 		_reuse_except=[_selected]
