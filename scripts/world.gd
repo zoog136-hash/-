@@ -14510,8 +14510,13 @@ func source_dungeon_entries(kind: String, hard: bool = false) -> Array:
 
 ## Entry UIs share one overlay/duplicate-input gate; transactional owners
 ## retain level, tariff, ticket, save and current-game access policy checks.
-func run_dungeon_loading(operation: Callable) -> Dictionary:
-	return await preload("res://scripts/boot/dungeon_loading.gd").run(self,operation)
+func run_dungeon_loading(operation: Callable, on_entered: Callable = Callable()) -> Dictionary:
+	var enter := func() -> Dictionary:
+		if not operation.is_valid(): return {"ok":false,"reason":"입장 요청을 사용할 수 없습니다."}
+		var result: Dictionary = await operation.call()
+		if result.get("ok",false) and on_entered.is_valid(): on_entered.call(result)
+		return result
+	return await MAP_LOADING.run(self, enter, "던전 입장 준비", true, true)
 
 func run_map_loading(operation: Callable, title: String = "지도 이동 준비") -> Dictionary:
 	return await MAP_LOADING.run(self, operation, title)
@@ -15027,6 +15032,12 @@ func content523_enter_land(land_id: int, bounds: Array, waive: Array) -> Diction
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool = controller.call("enter_source_land", land_id, bounds, waive)
 	return {"ok": moved, "reason": str(controller.get("problem"))}
+
+func content523_enter_land_loading(land_id: int, bounds: Array, waive: Array, save_changes: Dictionary) -> Dictionary:
+	var controller: RefCounted = _aden_play_controller()
+	var moved: bool = await controller.call("enter_source_land_loading", land_id, bounds, waive, save_changes)
+	var transition: Dictionary = controller.call("last_source_transition")
+	return {"ok":moved,"reason":str(controller.get("problem")),"uncertain":bool(transition.get("uncertain",false))}
 
 ## Common arrival allowances for the explicitly declared teleport routes.
 ## Their destination still judges MinLevel. TurnOffAutoForTeleport is handled

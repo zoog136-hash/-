@@ -31,7 +31,7 @@ static func busy(world: Node) -> bool:
 	return world.is_inside_tree() and world.get_tree().get_first_node_in_group(GROUP) != null
 
 
-static func run(world: Node, operation: Callable, title: String = "던전 이동 준비", show_cover: bool = true) -> Dictionary:
+static func run(world: Node, operation: Callable, title: String = "던전 이동 준비", show_cover: bool = true, paint_cover_first: bool = false) -> Dictionary:
 	if not is_instance_valid(world) or not world.is_inside_tree() or not operation.is_valid(): return {"ok":false,"reason":"이동 요청을 사용할 수 없습니다."}
 	var tree: SceneTree = world.get_tree()
 	if tree.get_first_node_in_group(GROUP) != null: return {"ok":false,"busy":true,"reason":"다른 이동을 준비하고 있습니다."}
@@ -49,17 +49,15 @@ static func run(world: Node, operation: Callable, title: String = "던전 이동
 	tree.paused = true
 	var art_status: Dictionary = {}
 	if show_cover:
-		if world.has_method("map_loading_art_pack"):
-			var pack: RefCounted = world.map_loading_art_pack()
-			if pack != null:
-				var art := SOURCE_ART.new()
-				art_status = art.mount(overlay, pack)
-				if not art_status.get("ok", false): art.free()
-				elif not str(art_status.get("world_layout", "")).is_empty():
-					overlay._labels_at_bottom()
-		if DisplayServer.get_name() == "headless": await tree.process_frame
-		else: await RenderingServer.frame_post_draw
-		overlay.first_paint_usec = Time.get_ticks_usec() - overlay.started_usec
+		# Confirmed dungeon entry presents a small cover before any art I/O.
+		if paint_cover_first:
+			await _wait_for_draw(tree)
+			overlay.first_paint_usec = Time.get_ticks_usec() - started
+		if is_instance_valid(world) and world.is_inside_tree():
+			art_status = overlay._mount_source_art(world)
+		if not paint_cover_first or art_status.get("ok", false):
+			await _wait_for_draw(tree)
+		if not paint_cover_first: overlay.first_paint_usec = Time.get_ticks_usec() - started
 	var result: Dictionary = {"ok":false,"reason":"이동 요청이 취소되었습니다."}
 	if is_instance_valid(world) and world.is_inside_tree() and operation.is_valid():
 		if show_cover: overlay._label.text = "이동 조건과 도착 지역을 확인하는 중"
@@ -71,8 +69,7 @@ static func run(world: Node, operation: Callable, title: String = "던전 이동
 	# after this draw; the destination paint and input-return clocks are separate.
 	if show_cover:
 		overlay.hide()
-		if DisplayServer.get_name() == "headless": await tree.process_frame
-		else: await RenderingServer.frame_post_draw
+		await _wait_for_draw(tree)
 		var destination_paint_usec: int = Time.get_ticks_usec()-overlay.started_usec
 		result["loading"] = {"destination_paint_usec":destination_paint_usec,"first_paint_usec":overlay.first_paint_usec,"operation_usec":overlay.operation_usec,"total_usec":Time.get_ticks_usec()-overlay.started_usec,"arrival_ready_usec":overlay.arrival_ready_usec,"painted":overlay.painted}
 		if not art_status.is_empty(): result.loading["source_art"] = art_status
@@ -82,6 +79,20 @@ static func run(world: Node, operation: Callable, title: String = "던전 이동
 	overlay.completed.emit(result)
 	layer.queue_free()
 	return result
+
+static func _wait_for_draw(tree: SceneTree) -> void:
+	if DisplayServer.get_name() == "headless": await tree.process_frame
+	else: await RenderingServer.frame_post_draw
+
+func _mount_source_art(world: Node) -> Dictionary:
+	if not world.has_method("map_loading_art_pack"): return {}
+	var pack: RefCounted = world.map_loading_art_pack()
+	if pack == null: return {}
+	var art := SOURCE_ART.new()
+	var status: Dictionary = art.mount(self, pack)
+	if not status.get("ok", false): art.free()
+	elif not str(status.get("world_layout", "")).is_empty(): _labels_at_bottom()
+	return status
 
 func _ready() -> void:
 	add_to_group(GROUP)

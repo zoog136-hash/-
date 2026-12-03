@@ -192,6 +192,17 @@ func _set_orim_buff_icon(button: Button, service: RefCounted) -> void:
 	button.set_meta("source523_image_provenance",provenance)
 	button.set_meta("source523_image_status",str(image.get("status",image.get("reason",""))))
 
+func _entry_operation(hero_id: int = 0) -> Callable:
+	if selected < 0 or selected >= rows.size(): return Callable()
+	var entry: Dictionary = rows[selected]
+	match _kind():
+		"tower": return Callable(world,"source_dungeon_action").bind("begin",int(entry.stage.ID))
+		"special": return Callable(world.dungeon_play,"begin_loading").bind("special",int(entry.row.ID))
+		"orim":
+			if hero_id <= 0 and orim_hero.item_count > 0: hero_id = orim_hero.get_selected_id()
+			return Callable(world.dungeon_play,"begin_loading").bind("orim",int(entry.stage.ID),-1,hero_id)
+	return Callable()
+
 func _play_action(action: String) -> Dictionary:
 	if action=="settings":
 		if not is_instance_valid(play_settings_dialog):
@@ -208,7 +219,7 @@ func _play_action(action: String) -> Dictionary:
 	if selected<0 or selected>=rows.size():return {}
 	var service: RefCounted=world.dungeon_play;var result: Dictionary
 	match action:
-		"begin":result=await world.run_dungeon_loading(Callable(service,"begin_loading").bind(_kind(),int(rows[selected].stage.ID) if _kind()=="orim" else int(rows[selected].row.ID),-1,orim_hero.get_selected_id() if _kind()=="orim" and orim_hero.item_count>0 else 0))
+		"begin":result=await world.run_dungeon_loading(_entry_operation())
 		"claim":result=service.claim()
 		"stop":result=await service.stop_loading()
 		"recharge":result=service.recharge(int(rows[selected].item.row.ID))
@@ -482,7 +493,7 @@ func _update_actions(entry: Dictionary) -> void:
 func _perform(action: String) -> void:
 	if selected < 0 or selected >= rows.size() or _kind() != "tower": return
 	var result: Dictionary
-	if action == "begin": result = await world.run_dungeon_loading(Callable(world,"source_dungeon_action").bind(action,int(rows[selected].stage.ID)))
+	if action == "begin": result = await world.run_dungeon_loading(_entry_operation())
 	else: result = world.source_dungeon_action(action,int(rows[selected].stage.ID))
 	_select(selected)
 	notice.text = "처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))

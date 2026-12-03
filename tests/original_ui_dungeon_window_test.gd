@@ -106,7 +106,8 @@ func _sources() -> void:
 	for method: String in ["func try_open_dungeon_window","func dungeon_window_is_open","func refresh_dungeon_window","func close_dungeon_window"," or dungeon_window_is_open() or "]:
 		check(main_text.contains(method),"the original UI controller exposes "+method)
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
-	check(text.contains("bound._perform(action)") and text.contains("bound._play_action(action)") and text.contains("bound._play_action(\"begin\")"),"every action is the existing dungeon screen's")
+	check(text.contains("bound._perform(action)") and text.contains("bound._play_action(action)") and text.contains("view._entry_operation()"),"existing dungeon actions and entry operations are shared with the fallback view")
+	check(text.contains("await run.call()\n\t\tif is_open(): refresh()") and text.contains("world.run_dungeon_loading(operation,_finish_entry)"),"entry confirms before starting its loading cover and closes the menu before revealing a successful arrival")
 	check(text.contains("hud.confirm_source_action(title,body,button,accept)"),"actions ask the HUD to open the original confirmation")
 	check(text.contains("\"Panel/Img_Special\":{\"visible\":false}"),"dungeon thumbnails without an original picture stay empty")
 	check(not text.contains("Image.create") and not text.contains("draw_rect") and not text.contains("PartyDungeon_Btn"),"no picture is drawn and no party dungeon row is built")

@@ -1218,10 +1218,23 @@ func _confirm(title: String, body: String, button: String, run: Callable) -> Dic
 	if hud==null:return _fail("source_dungeon_window_host_unavailable")
 	var accept := func(_count: int) -> void:
 		if not is_open():return
-		run.call()
-		refresh()
+		await run.call()
+		if is_open(): refresh()
 	hud.confirm_source_action(title,body,button,accept)
 	return {"ok":true,"confirming":title}
+
+func _confirm_entry(title: String, body: String, button: String, operation: Callable, success_message: String = "") -> Dictionary:
+	var hud: Node = _hud.get_ref() if _hud!=null else null
+	if hud==null or not operation.is_valid(): return _fail("source_dungeon_window_entry_unavailable")
+	var world: Node = hud.get_parent()
+	return _confirm(title,body,button,func() -> void:
+		var result: Dictionary = await world.run_dungeon_loading(operation,_finish_entry)
+		var message: String = str(result.get("reason",""))
+		if result.get("ok",false) and not success_message.is_empty(): message = success_message
+		if is_instance_valid(hud) and not message.is_empty(): hud.show_message(message))
+
+func _finish_entry(result: Dictionary) -> void:
+	if result.get("travel",true) and is_open(): _close_requested()
 
 func _notice(view: Object) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -1256,24 +1269,19 @@ func _orim_pressed(action: String) -> Dictionary:
 	if index>=rows.size():return {"ok":true,"empty":true}
 	var view: Object=_bind_view(_family(),index)
 	if view==null:return _fail("source_dungeon_window_host_unavailable")
-	if action=="begin" and hero<0:
+	if action=="begin" and (hero<0 or hero>=view.orim_hero.item_count):
 		var hud: Node=_hud.get_ref() if _hud!=null else null
 		if hud!=null:hud.show_message("캐릭터를 선택하세요.")
 		return {"ok":true,"hero_required":true}
 	var entry: Dictionary=rows[index]
 	var stage: String=orim_title(int(entry.stage.StageIndex))
-	var chosen: int=hero
 	var run: Callable=func() -> void:
 		var bound: Object=_bind_view(_family(),index)
 		if bound==null:return
-		if action=="begin" and chosen>=0 and chosen<bound.orim_hero.item_count:bound.orim_hero.select(chosen)
-		var result: Dictionary=await bound._play_action(action)
-		if action=="begin" and result.get("ok",false) and result.get("travel",false):
-			call_deferred("_close_requested")
-			return
+		await bound._play_action(action)
 		_notice(bound)
 	match action:
-		"begin":return _confirm("오림의 흔적 · 도전",stage+"\n캐릭터: "+str(view.orim_hero.get_item_text(chosen)).get_slice(" · ",0),"도전",run)
+		"begin":return _confirm_entry("오림의 흔적 · 도전",stage+"\n캐릭터: "+str(view.orim_hero.get_item_text(hero)).get_slice(" · ",0),"도전",view._entry_operation(view.orim_hero.get_item_id(hero)))
 		"stop":return _confirm("오림의 흔적 · 종료",stage+"\n진행 중인 도전을 종료하고 정산을 폐기합니다.","종료",run)
 		_:
 			run.call()
@@ -1292,25 +1300,14 @@ func _special_pressed(i: int) -> Dictionary:
 		var current: Dictionary=play.rules.special_by_id.get(int(play.state.active.stage_id),{})
 		return _confirm("특수 던전 · 나가기","%s\n남은 이용 시간: %s\n던전에서 나가 마을로 귀환합니다." % [special_name(current) if not current.is_empty() else special_name(entry),clock_text(play.special_left())],"나가기",func() -> void:
 			var result: Dictionary=await play.stop_loading()
-			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason","")))
-			if is_open():refresh())
+			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
 	# A dungeon that cannot be entered says why; nothing is charged.
 	var blocked: String=play.special_block(entry) if play!=null else ""
 	if not blocked.is_empty():
 		if hud!=null:hud.show_message(blocked)
 		return {"ok":true,"blocked":blocked}
 	var body: String="%s\n이동 비용: %s %s\n필요 레벨: %d" % [special_name(entry),number_text(int(entry.teleport.TeleportCost)),str(entry.currency.name),special_level(entry)]
-	var title: String=special_name(entry)
-	return _confirm("특수 던전 · 입장",body,"입장",func() -> void:
-		var bound: Object=_bind_view("special",i)
-		if bound==null:return
-		await bound._play_action("begin")
-		if play!=null and str(play.state.active.get("kind",""))=="special":
-			# Entered: the window closes over the dungeon Land.
-			call_deferred("_close_requested")
-			if hud!=null:hud.show_message("%s에 입장했습니다." % title)
-			return
-		_notice(bound))
+	return _confirm_entry("특수 던전 · 입장",body,"입장",view._entry_operation(),"%s에 입장했습니다." % special_name(entry))
 
 func _escaros_pressed(world: Node, hud: Node) -> Dictionary:
 	# Native card is presentation only; quote and execution stay with the
@@ -1320,12 +1317,7 @@ func _escaros_pressed(world: Node, hud: Node) -> Dictionary:
 		hud.show_message(str(quote.get("reason","에스카로스 입장 불가")))
 		return {"ok":false,"handled":true,"blocked":str(quote.get("reason",""))}
 	var route: Dictionary=quote.route
-	return _confirm("에스카로스 · 입장","%s\n필요 레벨 %d · 아데나 %s" % [str(route.land_name),int(route.min_level),number_text(int(route.cost))],"입장",func() -> void:
-		var entered: Dictionary=world.content523.enter_escaros()
-		if entered.get("ok",false):
-			hud.show_message("에스카로스에 입장했습니다.")
-			call_deferred("_close_requested")
-		else:hud.show_message(str(entered.get("reason","에스카로스 입장 불가"))))
+	return _confirm_entry("에스카로스 · 입장","%s\n필요 레벨 %d · 아데나 %s" % [str(route.land_name),int(route.min_level),number_text(int(route.cost))],"입장",Callable(world.content523,"enter_escaros_loading"),"에스카로스에 입장했습니다.")
 
 func _competition_pressed(id: int) -> Dictionary:
 	if _special.moved>12.0:return {"ok":true,"ignored_after_drag":true}
@@ -1344,10 +1336,7 @@ func _competition_pressed(id: int) -> Dictionary:
 		hud.show_message(str(quote.get("reason","입구 이동 보류")))
 		return {"ok":false,"handled":true,"blocked":str(quote.get("reason",""))}
 	var entry: Dictionary=quote.row
-	return _confirm("원본 입구 이동 · 오프라인","%s\n이동 비용: %s %s\n원본 서버·전투 입장이 아닌 입구 탐방입니다." % [str(entry.name),number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name)],"입구 이동",func() -> void:
-		var result: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
-		hud.show_message(str(result.get("reason","입구 이동 보류")))
-		if result.get("ok",false):call_deferred("_close_requested"))
+	return _confirm_entry("원본 입구 이동 · 오프라인","%s\n이동 비용: %s %s\n원본 서버·전투 입장이 아닌 입구 탐방입니다." % [str(entry.name),number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name)],"입구 이동",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 
 func _recharge_pressed(i: int) -> Dictionary:
 	if _time.moved>12.0:return {"ok":true,"ignored_after_drag":true}
