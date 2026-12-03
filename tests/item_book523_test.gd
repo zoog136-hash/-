@@ -273,12 +273,16 @@ func _legacy() -> void:
 	host.queue_free()
 
 func _window() -> void:
-	var rows: Array = []
-	for index: int in range(WINDOW.PAGE*2+5): rows.append({"id":str(index),"complete":index % 2 == 0,"registered":1})
-	var first: Dictionary = WINDOW.page_of(rows, 0)
-	var last: Dictionary = WINDOW.page_of(rows, 9)
-	check(first.pages == 3 and (first.rows as Array).size() == WINDOW.PAGE and last.page == 2 and (last.rows as Array).size() == 5, "pages of PAGE rows, clamped")
-	check(WINDOW.page_of([], 0).pages == 1, "an empty tab has one page")
+	check(WINDOW._list_span(100,0,400,100)==Vector2i(0,5) and WINDOW._list_span(100,-9600,400,100)==Vector2i(95,100),
+		"the scroll covers the first and last rows while mounting only neighboring rows")
+	check(WINDOW._list_span(0,0,400,100)==Vector2i.ZERO, "the empty tab mounts no rows")
+	var rows: Array = [{"id":"1","owner":"item_book523","complete":false,"registered":1,"required":5},
+		{"id":"2","owner":"item_book523","complete":false,"registered":2,"required":3},
+		{"id":"3","owner":"item_book523","complete":true,"registered":4,"required":4},
+		{"id":"4","owner":"item_book523","complete":false,"registered":1,"required":2}]
+	check(WINDOW.filtered(rows,1)==[rows[1],rows[3],rows[0]], "in-progress rows put the fewest remaining slots first and preserve ties")
+	check(WINDOW.filtered(rows,2)==[rows[2]] and WINDOW.filtered(rows,3)==[rows[0],rows[1],rows[3]] and
+		WINDOW.filtered(rows,4,{"item_book523:4":true})==[rows[3]], "complete, incomplete and bookmarked filters use exact rows")
 	check(WINDOW.TABS == ["Btn_All","Btn_UnIdentified","Btn_Identified","Btn_Dungeon","Btn_Event","Btn_Level","Btn_Alchemy"] and Source.TAB_BUTTONS.values().all(func(b: String) -> bool: return WINDOW.TABS.has(b)), "every original tab button has a source tab")
 	var host := _host()
 	var window := WINDOW.new()

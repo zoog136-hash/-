@@ -794,6 +794,7 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 	state.active.issued[token]={"row":row.duplicate(true),"source_id":source_id,"hp":monster.hp,"mp":monster.mp}
 	monster.set_meta("dungeon_play_role",role);monster.set_meta("declared_npc",source_id)
 	monster.name_label.text=str(definition.get("name","오림"))+("" if view!=null else " · 자체 외형")
+	if monster.is_boss: monster._attach_boss_overhead(source_id)
 	monster.died.connect(world._on_monster_died);monster.player_hit.connect(actor_hit)
 	actors[token]=monster
 	return true

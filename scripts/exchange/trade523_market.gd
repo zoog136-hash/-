@@ -145,16 +145,21 @@ func _load_categories() -> void:
 			children[parent].append({"id":id,"name":_names[id],"parent":parent})
 	for top: Dictionary in _categories:
 		top.children=children.get(int(top.id),[])
-	for row: Dictionary in SOURCE.rows("UITradeMarketCategoryMappingView"):
-		var item: int=int(row.get("ItemClassID",0))
-		var category: int=int(row.get("UITradeMarketCategoryID",0))
-		if item<=0 or not _names.has(category):continue
-		_mapping[item]=category
+	var items: Variant=SOURCE.column("UITradeMarketCategoryMappingView","ItemClassID")
+	var categories: Variant=SOURCE.column("UITradeMarketCategoryMappingView","UITradeMarketCategoryID")
+	if items.size()==categories.size() and not items.is_empty():
+		for index: int in items.size():_add_category_mapping(int(items[index]),int(categories[index]))
+	else:
+		for row: Dictionary in SOURCE.rows("UITradeMarketCategoryMappingView"):
+			_add_category_mapping(int(row.get("ItemClassID",0)),int(row.get("UITradeMarketCategoryID",0)))
 	# Build each category only after the final exact-ID mapping is selected.
 	for item: int in _mapping:
 		var category: int=_mapping[item]
 		if not _by_category.has(category):_by_category[category]=[]
 		_by_category[category].append(item)
+
+func _add_category_mapping(item: int, category: int) -> void:
+	if item>0 and _names.has(category):_mapping[item]=category
 
 func categories() -> Array:
 	return _categories.duplicate(true)
@@ -309,6 +314,17 @@ func _item_name(id: int) -> String:
 		if not title.is_empty():_item_names[id]=title
 	return str(_item_names.get(id,""))
 
+## Only the title is needed to reject most rows in a text search without
+## the prepared index. Use the same unique source IDs as _item_name(),
+## without unpacking every field of each non-matching ItemClass.
+func _search_item_name(id: int, desc_ids: Variant) -> String:
+	if _item_names.has(id):return str(_item_names[id])
+	var positions: PackedInt32Array=SOURCE.related_indices("ItemClass","ID",id)
+	if positions.size()!=1 or positions[0]>=desc_ids.size():return _item_name(id)
+	var title: String=_desc(int(desc_ids[positions[0]]))
+	if not title.is_empty():_item_names[id]=title
+	return title
+
 ## The equipment ceiling is one. Stackable listings use one 100-unit lot
 ## within the item's original stack ceiling and the existing sale limits.
 static func local_lot(max_stack: int, unit: float) -> Dictionary:
@@ -450,6 +466,8 @@ func search(category: int, query: String="") -> Array:
 	var source_clock_offset: int=_source_clock_offset()
 	var found: Array=[]
 	var indexed: bool=index_ready()
+	var desc_ids: Variant=SOURCE.column("ItemClass","DescID") if not indexed and not needle.is_empty() else []
+	if not (desc_ids is Array or desc_ids is PackedFloat64Array or desc_ids is PackedInt64Array or desc_ids is PackedInt32Array):desc_ids=[]
 	# Group today's spent single offers once for the category summary.
 	var spent_by_item: Dictionary={}
 	for key: String in used:
@@ -471,7 +489,7 @@ func search(category: int, query: String="") -> Array:
 				if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
 			else:info={"name":name,"grade":int(entry[1]),"max_stack":int(entry[2])}
 		else:
-			name=_item_name(id)
+			name=_search_item_name(id,desc_ids) if not desc_ids.is_empty() else _item_name(id)
 			if name.is_empty() or (not needle.is_empty() and not name.replace(" ","").contains(needle)):continue
 			info=item(id)
 			if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue

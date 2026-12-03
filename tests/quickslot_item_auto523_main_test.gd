@@ -4,6 +4,7 @@ const SOURCE := preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY := preload("res://scripts/loot/patch523_item_inventory.gd")
 const STOCK := preload("res://scripts/loot/current523_native_stack.gd")
 const EFFECTS := preload("res://scripts/loot/source523_item_effects.gd")
+const WRITER := preload("res://scripts/skills/save_writer.gd")
 const MATERIAL := 366
 const DIAMOND := 549
 const SECOND_DIAMOND := 2692
@@ -91,7 +92,8 @@ func _source() -> void:
 		var record: Dictionary = world.source_item_definition(id).get("native_record",{})
 		if not check(not record.is_empty(),"real original ItemClass #%d" % id): return
 		if world._catalog_item_from_source_id(str(record.sourceId)).is_empty(): world.catalog_db["아이템"].append(record)
-		grants.append({"item_class_id":id,"amount":1 if id == WEAPON else 3,"bless_raw":1,"enchant":0})
+		var amount: int=1 if id == WEAPON else (5 if id == DIAMOND else 3)
+		grants.append({"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0})
 	world._index_catalog_item_sources()
 	if not check(SUPPLY.commit(world,grants,{"kind":"quickslot_item_auto523_test"}),"exact source grants and durable initial ownership"): return
 	for uid: String in world.item_instances:
@@ -103,6 +105,7 @@ func _source() -> void:
 	if not check(hud.original_inventory_is_open(),"original bag opens"): return
 	for pair: Array in [[MATERIAL,8],[DIAMOND,6],[SECOND_DIAMOND,0],[ELIXIR,1],[HASTE,7],[FOOD,4],[HOLY_WATER,2],[WEAPON,9]]:
 		if not await _register(pair[0],pair[1]): return
+	await _bag_diamond()
 	hud.toggle_inventory()
 	await frames()
 	if not check(not hud.original_inventory_is_open(),"bag is closed before quickslot tap"): return
@@ -123,10 +126,12 @@ func _source() -> void:
 	await _pull(2,1.0)
 	check(not _auto(2) and _remaining(HOLY_WATER) == 3,"EXP-granting holy water stays manual")
 	await _charges()
+	await _busy_save_diamond()
 	await _global_charge_overlap()
 	await _buffs()
+	await _plain_diamond()
 
-func _register(id: int, visible: int) -> bool:
+func _visible_bag_item(id: int) -> Control:
 	var reference: String = str(references.get(id,""))
 	var view: RefCounted = hud.original_main_ui_controller._inventory_view
 	var control: Control = view._hits.get(reference,{}).get("control")
@@ -138,7 +143,11 @@ func _register(id: int, visible: int) -> bool:
 			view.scroll_by((target-view._scroll_content.position.y)*scale)
 			break
 		control = view._hits.get(reference,{}).get("control")
-	if not check(is_instance_valid(control) and view._inside_scroll_view(center(control)),"visible exact bag row #%d" % id): return false
+	return control if is_instance_valid(control) and view._inside_scroll_view(center(control)) else null
+
+func _register(id: int, visible: int) -> bool:
+	var control: Control = _visible_bag_item(id)
+	if not check(is_instance_valid(control),"visible exact bag row #%d" % id): return false
 	var to: Vector2 = center(slot_control(hud,visible))
 	if not check(root.get_visible_rect().has_point(to),"visible original quickslot %d" % visible): return false
 	var before: int = _remaining(id)
@@ -186,6 +195,92 @@ func _poll() -> void:
 func _charge_window() -> void:
 	await create_timer(TwilightWorld.SLOW_TICK_SECONDS + 0.03).timeout
 
+func _bag_diamond() -> void:
+	var slot: Control = _visible_bag_item(DIAMOND)
+	if not check(is_instance_valid(slot),"exact diamond visible in original bag"):return
+	var before: int = _remaining(DIAMOND)
+	var full: int = world.hud_publish_counts.full
+	var exp: int = world.experience
+	world.ain_service.blessing = 201
+	world.background_transactions_enabled = true
+	hud.lineage_inventory_ui.disarm_item_action()
+	hud.pointer_transfer.reset_tap_history()
+	await tap(center(slot))
+	check(hud.lineage_inventory_ui.item_action_label(references[DIAMOND]) == "사용","bag touch arms the original diamond")
+	slot = _visible_bag_item(DIAMOND)
+	await tap(center(slot))
+	check(world.background_save_pending(),"bag charge keeps its existing background transaction")
+	check(world.ain_service.blessing == 301 and _remaining(DIAMOND) == before-1 and world.experience == exp,"bag touch applies one exact debit and the blessing without EXP")
+	check(hud.v20_ain_state.blessing == 301 and world.hud_publish_counts.full == full,"blessing HUD updates without a new character snapshot")
+	world._finish_background_save(true)
+	world.background_transactions_enabled = false
+	world._load_game(true)
+	await frames()
+	check(_remaining(DIAMOND) == before-1 and world.ain_service.blessing == 301,"reload keeps the background transaction's matched blessing and debit")
+
+func _plain_diamond() -> void:
+	var entry: String = _item(DIAMOND)
+	if not check(_remaining(DIAMOND) == 0,"physical diamond is already spent before testing old stock"):return
+	world.inventory[entry] = 2
+	world.mark_ownership_changed()
+	world.ain_service.blessing = 200
+	world.item_use_cooldowns.clear()
+	if not check(world._save_game(true) == OK,"persist an older name-count diamond without a physical receipt"):return
+	world._load_game(true)
+	await frames()
+	hud.quickslot_assignment_requested.emit(hud.quickslot_index(6),"item",entry)
+	await _settle_view()
+	var exp: int = world.experience
+	var full: int = world.hud_publish_counts.full
+	await tap(center(slot_control(hud,6)))
+	check(world.inventory.get(entry,0) == 1 and world.ain_service.blessing == 300 and world.experience == exp,"exact original old-stock diamond uses once from its quickslot")
+	check(hud.v20_ain_state.blessing == 300 and world.hud_publish_counts.full == full,"name-count diamond publishes blessing without rebuilding the full HUD")
+	world._load_game(true)
+	await frames()
+	check(world.inventory.get(entry,0) == 1 and world.ain_service.blessing == 300,"name-count stack and blessing both survive reload")
+
+func _busy_save_diamond() -> void:
+	var point: Vector2 = center(slot_control(hud,6))
+	var before: int = _remaining(DIAMOND)
+	world.ain_service.blessing = 200
+	if not check(world._save_game(true) == OK,"save the exact pre-charge state before the pending writer"):return
+	for succeed: bool in [false,true]:
+		var path: String = world.save_path()
+		var payload: String = FileAccess.get_file_as_string(path)
+		var sha: String = FileAccess.get_sha256(path)
+		var job: Dictionary = {"path":path,"error":ERR_BUSY,"prior_hash":sha,"payload_hash":sha,"payload":{}}
+		world._background_save_job = job
+		world._background_save_transaction = true
+		# A deliberately slow previous writer. The actual touch must return
+		# before the worker, including on its error path.
+		world._background_save_task = WorkerThreadPool.add_task(func() -> void:
+			OS.delay_msec(240)
+			job.error = WRITER.write_text_if_unchanged(path,payload,sha) if succeed else ERR_CANT_CREATE)
+		var task: int = world._background_save_task
+		touch(point,true)
+		var started: int = Time.get_ticks_usec()
+		touch(point,false)
+		evidence["busy_writer_tap_usec"] = Time.get_ticks_usec()-started
+		check(not WorkerThreadPool.is_task_completed(task) and _remaining(DIAMOND) == before
+			and world.ain_service.blessing == 200,"manual touch returns without joining or charging while a writer is busy")
+		touch(point,true)
+		touch(point,false)
+		check(world._queued_native_blessing == references[DIAMOND],"repeated touch keeps one exact physical intent")
+		for frame: int in 90:
+			if WorkerThreadPool.is_task_completed(task):break
+			await process_frame
+		world._tick_automatic_save(0.0)
+		await frames()
+		check(world._queued_native_blessing.is_empty(),"finishing the writer resolves the queued intent")
+		if succeed:
+			check(_remaining(DIAMOND) == before-1 and world.ain_service.blessing == 300,"the queued native diamond consumes exactly once after the writer succeeds")
+		else:
+			check(_remaining(DIAMOND) == before and world.ain_service.blessing == 200
+				and FileAccess.get_sha256(path) == sha,"failure cancels the intent and preserves stock, blessing and prior bytes")
+	world._load_game(true)
+	await frames()
+	check(world.ain_service.blessing == 300 and _remaining(DIAMOND) == before-1,"reload proves the one queued debit and blessing persisted together")
+
 func _charges() -> void:
 	var before: int = _remaining(DIAMOND)
 	var other_diamonds: int = _remaining(SECOND_DIAMOND)
@@ -200,6 +295,14 @@ func _charges() -> void:
 	await _poll()
 	check(world.ain_service.blessing == world.ain_service.charge_cap() and _remaining(DIAMOND) == before,"a capped balance cannot consume a diamond")
 	world.ain_service.blessing = 200
+	if not check(world._save_game(true) == OK,"save exact diamond stock before a write failure"):return
+	var prior: String = FileAccess.get_sha256(world.save_path())
+	world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
+	await _poll()
+	world.equipment_collections.test_save_writer = Callable()
+	check(world.ain_service.blessing == 200 and _remaining(DIAMOND) == before and FileAccess.get_sha256(world.save_path()) == prior,"failed diamond write preserves the exact receipt, blessing and save")
+	world._load_game(true)
+	await frames()
 	await _poll()
 	check(world.ain_service.blessing == 300 and _remaining(DIAMOND) == before-1,"200 charges one original diamond for 100")
 	check(_remaining(SECOND_DIAMOND) == other_diamonds and _remaining(ELIXIR) == elixir_before,"200 only debits the AUTO slot among owned charges")

@@ -9,10 +9,9 @@ extends RefCounted
 ## (e.g. 265 통합 창고지기 노딤 33433,32817 · 703 변신술사 라윈 33441,32808 ·
 ## 814 텔레포터 멀린 33430,32825).
 ##
-## The original tables hold one restart Location per village but no table that
-## maps a field Territory to its restart village, so choosing one village for
-## the new-character start, the blocked-position fallback, the tutorial and
-## old-map relocations and the 523 return scroll stays the user's own policy.
+## The new-character start, blocked-position fallback, tutorial migration
+## and explicit Giran return use this village. Scrolls resolve their own
+## destination in current523_return_destination.gd.
 ## The landing is the first clear cell in rings around this point (see
 ## current523_aden_play_controller._village_return_point).
 

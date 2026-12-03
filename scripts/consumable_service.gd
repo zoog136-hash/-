@@ -63,15 +63,15 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 			if int(source_inventory[item_name])==0:source_inventory.erase(item_name)
 			source_overrides["inventory"]=source_inventory
 		var returned: Dictionary
-		if loading: returned = await world.return_current523_source_to_aden_loading(source_overrides)
-		else: returned = world.return_current523_source_to_aden(source_overrides)
+		if loading: returned = await world.return_current523_source_to_aden_loading(source_overrides,[],239)
+		else: returned = world.return_current523_source_to_aden(source_overrides,[],239)
 		if not returned.get("ok",false):result.merge(returned,true);return result
 		world.inventory=source_overrides.inventory
 		if source_overrides.has("item_instances"):world.item_instances=source_overrides.item_instances
 		if source_overrides.has("quest_state"):world.quest_service.import_state(source_overrides.quest_state)
 		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
 		result.merge(returned,true)
-		result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"source_item_id":239,"message":"기란 마을로 귀환했습니다 · 자체 지정 목적지"},true)
+		result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"source_item_id":239,"message":str(returned.reason)},true)
 		if is_quest:result["physical_id"]=physical_id;result["ownership_origin"]="quest523_receipt"
 		return result
 	if str(world.active_map_id)!="aden_world" or world.field_map==null:
@@ -159,7 +159,7 @@ func export_state() -> Dictionary:
 func native_stack_validation_state() -> Dictionary:
 	return _export_state(false)
 
-## The synchronous timed-use owner calls this only after its saved override
+## The native use owner calls this only after its checked or saved override
 ## proved the selected receipt and the single committed ledger row.
 func publish_native_stack_use(physical_id: String, row: Dictionary) -> void:
 	source_native_stack_uses_present = true
@@ -550,17 +550,18 @@ func _use_source_aden_return_impl(item_name: String, loading: bool) -> void:
 	var count: int=int(world.inventory.get(item_name,0))
 	if stack.is_empty() or count<1 or _player_busy_for_travel() or world._item_locked(item_name,"") or not world._patch523_item_allowed() or world.patch523_npc_spells.blocks("CannotTeleport"):
 		_message("현재 귀환 주문서의 소지·잠금·이동 조건이 맞지 않아 보존합니다.");return
-	var changes: Dictionary={}
+	# Save the new cursor for unlimited scrolls too, with their count unchanged.
+	var inventory: Dictionary=world.inventory.duplicate(true)
 	if not bool(stack.get("infinite",false)):
-		var inventory: Dictionary=world.inventory.duplicate(true)
 		inventory[item_name]=count-1
 		if int(inventory[item_name])==0:inventory.erase(item_name)
-		changes["inventory"]=inventory
+	var changes: Dictionary={"inventory":inventory}
+	var item_id: int = int(stack.item_class_id)
 	var result: Dictionary
-	if loading: result = await world.return_current523_source_to_aden_loading(changes)
-	else: result = world.return_current523_source_to_aden(changes)
+	if loading: result = await world.return_current523_source_to_aden_loading(changes,[],item_id)
+	else: result = world.return_current523_source_to_aden(changes,[],item_id)
 	if result.get("ok",false):
-		if changes.has("inventory"):world.inventory=changes.inventory
+		world.inventory=inventory
 		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
 	_message(str(result.get("reason","아덴 귀환 결과 확인 필요")))
 

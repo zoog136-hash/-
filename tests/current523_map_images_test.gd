@@ -44,7 +44,7 @@ func _initialize() -> void:
 	check(not IMAGES.world_rect(field.coordinates, {"Ratio": 0.0, "BaseLocX": 1, "BaseLocY": 1, "BasePixelX": 1, "BasePixelY": 1}, Vector2(10, 10)).has_area(), "Ratio 0 has no placement")
 	check(not IMAGES.minimap_image(RefCounted.new()).get("ok", true), "only current523 source fields")
 	var minimap: String = FileAccess.get_file_as_string("res://scripts/maps/field_minimap.gd")
-	check(minimap.contains("MAP_IMAGES.minimap_image(field)") and minimap.contains("draw_texture_rect_region(source_overview, shown, source)") and minimap.contains("overview_world_rect = owner.overview_world_rect"), "minimap draws the original picture by its rectangle (also in the raster copy)")
+	check(minimap.contains("MAP_IMAGES.minimap_image(field)") and minimap.contains("canvas.draw_texture_rect_region(source_overview,target,source)") and minimap.contains("view.intersection(picture).intersection(bounds)") and minimap.contains("overview_world_rect = owner.overview_world_rect"), "minimap clips the original picture to its moving view and field rectangle")
 	var hud: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud.contains("_select_current_world_map()") and hud.contains("\"select_offered_world\""), "world map selects the current Land's offered World on open")
 	# Map window copy: shrunk storage, original pixel size reported to the window.
@@ -61,5 +61,9 @@ func _initialize() -> void:
 		check(IMAGES.korean_name(4) == "아덴대륙" and IMAGES.korean_name(0) == "말하는 섬", "original Korean Land names")
 		check(int(IMAGES.world_row(4).get("ID", -1)) == 5 and int(IMAGES.world_row(4).get("MapImageInfoID", -1)) == 19, "Aden World 5 -> W_aden image info 19")
 		check(str(IMAGES.area_at(4, Vector2i(33465, 32658)).get("name", "")) == "기란 마을", "original zone name at a Giran cell")
+	if OS.get_environment("TWILIGHT_TEST_MINIMAP_ORIGINAL_IMAGE") == "1":
+		var original: Dictionary = IMAGES.minimap_image(field)
+		check(original.get("ok", false) and original.get("path") == "Image/Map/W_aden.png" and original.get("world_rect") == rect,
+			"the authenticated original image pack supplies W_aden with the same world registration: " + str(original.get("reason", "")))
 	print("CURRENT523_MAP_IMAGES_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "original": evidence}))
 	quit(0 if failures.is_empty() else 1)

@@ -113,17 +113,27 @@ func _real_pack(pack_dir: String) -> void:
 	check(int(filled.get("clips",0))==WINDOW.PARTS+1,"every enchant part and the grade play their original clip: "+str(filled.get("clips")))
 	check(int(filled.get("rows",0))>5,"option rows are listed: "+str(filled.get("rows")))
 	var mounted: Node2D=window._scene
-	var rows: Array=window._option_scenes.duplicate()
+	var eighth: String="Symbol_Tap_Eva/Nd_Symbol/Nd_Parts/Enchant_8"
+	var part: Node2D=window._play(mounted,window._out,eighth,"Off",false)
+	check(part!=null and part.playback_status().clip=="Off","an inactive part starts on its authored Off clip")
+	if part!=null:
+		var rising: Node2D=window._play(mounted,window._out,eighth,"On",false)
+		check(rising==part and rising.playback_status().clip=="On","enhancement enters the authored On clip in place")
+		var running: Node2D=window._play(mounted,window._out,eighth,"On_Loop",true)
+		check(running==part and running.playback_status().loop,"the upgraded part keeps its original loop on the same node")
+		check(window._play(mounted,window._out,eighth,"Off",false)==part,"the same part can return to Off on reset")
 	var list_key: String=window._list(mounted,window._out,WINDOW.OPTION_LIST).key
 	window._scroll_to(list_key,-100.0)
 	var scroll: float=window._scrolls[list_key].value
+	var rows: Dictionary=window._option_views.duplicate()
+	check(rows.size()<int(filled.rows),"only visible option rows and neighbors are mounted")
 	growth.state.emblems["eva"]={"stage":2,"attempts":1,"spent":20}
 	growth.state.points=1214
 	growth.refuse["enhance"]="fixture exhausted"
 	var lowered: Dictionary=window._refresh_progress()
 	check(lowered.filled.stage==2 and lowered.filled.attempts==1 and lowered.filled.clips==WINDOW.PARTS,
 		"resetting updates parts, grade and attempts")
-	check(window._scene==mounted and window._option_scenes==rows and window._scrolls[list_key].value==scroll,
+	check(window._scene==mounted and window._option_views==rows and window._scrolls[list_key].value==scroll,
 		"the original page and each scrolled row stay mounted")
 	var upgrade: Dictionary=window._locate(mounted,window._out,"Nd_Button/Btn_Upgrade")
 	var button: Node=upgrade.player.source_nodes[upgrade.offset].get_meta("source_button")
@@ -132,6 +142,10 @@ func _real_pack(pack_dir: String) -> void:
 	growth.refuse.clear()
 	check(window._refresh_progress().filled.clips==WINDOW.PARTS+1 and window._scene==mounted
 		and button.current_state=="normal","crossing into a new grade and restoring the button keep the page")
+	window._scroll_to(list_key,float(window._scrolls[list_key].min))
+	var last: Dictionary=window._option_views.get(int(filled.rows)-1,{})
+	check(not last.is_empty() and window._locate(last.scene,last.out,"Panel_List/Nd_On_MaxOption/Label_Buff").get("ok",false),
+		"scrolling to the end mounts the final authored absolute option")
 	for id: String in WINDOW.GODS:
 		var shown: Dictionary=window._select(id)
 		check(id=="eva" or shown.get("handled",false),"god page mounts: "+id+" "+str(shown.get("code",shown.get("error",""))))

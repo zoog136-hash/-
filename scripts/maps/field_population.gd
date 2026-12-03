@@ -407,6 +407,8 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		slot.patch523_spawn_hold = monster.get_meta("patch523_spawn_hold", "source_setup_rejected")
 		slot.remaining = INF
 		return
+	monster.field_boss_presentation = boss
+	if boss and not monster.is_boss: monster._attach_boss_overhead()
 	# setup/_setup_animation writes collision_radius and collision_offset.
 	# Apply the source foot LAST so monsters and the player really use 4px.
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,field is RemakePlayableField or field is NativePngField)

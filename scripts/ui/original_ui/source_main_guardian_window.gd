@@ -30,6 +30,8 @@ const EFFECT_ROW="UI/SkillTree/SkillTree_Text_Buff01.csb"
 const POPUP="SkillTree_Popup_SkillInfo_Layout"
 const GrowthView=preload("res://scripts/growth/growth_view.gd")
 const LAYOUT_PATH="res://data/growth/guardian_window_layout.json"
+const GRAPH_REUSE_SECONDS: float=8.0
+const GRAPH_CLIP_META: StringName=&"guardian_graph_clip"
 ## growth guardian id -> original tab button (SkillTreeCategory.Name).
 const STARS={"joe":"Zoewoo","atun":"Atune","gillian":"Zillian","christ":"Crister","isilote":"Ecilote","kerenis":"Kerenis"}
 var selected: String="joe"
@@ -43,6 +45,8 @@ var _graph_summary: Dictionary={}
 var _graph_x: float=0.0
 var _graph_min: float=0.0
 var _graph_drag: bool=false
+var _graph_parked: bool=false
+var _graph_lease: int=0
 
 func required_members() -> Array[String]:
 	return [ROOT,ICON_SKILL,ICON_BONUS,LINE]
@@ -67,6 +71,33 @@ func open(parent: Node, id: String="") -> Dictionary:
 	_graph_x=0.0
 	info=""
 	return open_window(parent)
+
+func close() -> void:
+	if is_open() and is_instance_valid(_graph):
+		var parent: Node=_scene.get_parent()
+		if is_instance_valid(parent) and parent.is_inside_tree():
+			# Keep only the last graph for a quick reopen. The panel, its
+			# actions and quotes are always created from the current state.
+			_graph.hide()
+			_graph.process_mode=Node.PROCESS_MODE_DISABLED
+			_graph.reparent(parent,false)
+			_graph_drag=false
+			_graph_parked=true
+			_graph_lease+=1
+			parent.get_tree().create_timer(GRAPH_REUSE_SECONDS).timeout.connect(_expire_graph.bind(_graph_lease))
+	super.close()
+
+func _expire_graph(lease: int) -> void:
+	if lease==_graph_lease:discard_parked_graph()
+
+func discard_parked_graph() -> void:
+	if not _graph_parked:return
+	if is_instance_valid(_graph):_graph.queue_free()
+	_graph=null
+	_graph_parked=false
+	_graph_rows=[]
+	_graph_inputs=[]
+	_graph_summary={}
 
 func _group(runtime: Object) -> Dictionary:
 	for group: Dictionary in runtime.config.guardians:
@@ -122,8 +153,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	for row: Dictionary in rows:
 		if owned.has(row.id):opened[row.id]=true
 	var representative: String=runtime.guardian_representative(int(group.get("category_id",0)))
-	var inputs: Array=[selected,opened,representative,_layout,_pack.get_instance_id()]
-	var reuse: bool=is_open() and is_instance_valid(_graph) and is_same(_graph_rows,rows) and _graph_inputs==inputs
+	var inputs: Array=[selected,opened,representative,_layout,_pack.get_instance_id(),_pack.manifest_sha256,_pack.root]
+	var reuse: bool=(is_open() or _graph_parked) and is_instance_valid(_graph) and is_same(_graph_rows,rows) and _graph_inputs==inputs
+	if reuse and _graph_parked:reuse=_graph.get_parent()==_parent.get_ref()
 	var graph: Node2D=_graph
 	var summary: Dictionary=_graph_summary
 	if not reuse:
@@ -142,7 +174,18 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			if not lines_info.get("ok",false):return lines_info
 	# A slot popup changes the details, not the graph. Keep the live
 	# scroll position and move the existing graph after the new detail bound.
-	if reuse:graph.reparent(content,false)
+	if reuse:
+		graph.reparent(content,false)
+		if _graph_parked:
+			_graph_parked=false
+			graph.process_mode=Node.PROCESS_MODE_INHERIT
+			# The same authored first frame as a fresh graph on entry.
+			for slot: Node2D in graph.get_children():
+				if not slot.has_meta(GRAPH_CLIP_META):continue
+				var clip: String=slot.get_meta(GRAPH_CLIP_META)
+				slot.play(clip,clip!="Fx_Slot_Off")
+			graph.show()
+	else:discard_parked_graph()
 	_graph=graph
 	_graph_rows=rows
 	_graph_inputs=inputs
@@ -174,11 +217,15 @@ func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative:
 		var id: String=str(node.id)
 		var skill: bool=str(node.get("kind",""))!="stat"
 		var open_now: bool=opened.has(id)
+		var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else "Fx_Slot_Off")
 		var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true}}
 		var button_name: String="Btn_Icon_Skill" if skill else "Btn_Icon_Bonus"
 		spec[button_name]={"activate":Callable(self,"_slot_pressed").bind(id)}
 		var slot_nodes: Dictionary={}
-		var built: Dictionary=_scene_of(ICON_SKILL if skill else ICON_BONUS,spec,slot_nodes)
+		var member: String=ICON_SKILL if skill else ICON_BONUS
+		var built: Dictionary=_scene_with_clip(member,spec,slot_nodes,"",clip)
+		# Older packs could show a slot even when that animation was absent.
+		if built.get("error")=="source_playback_clip_missing_or_invalid":built=_scene_of(member,spec,slot_nodes)
 		if not built.get("ok",false):return built
 		var located_button: Dictionary=_locate(built.scene,slot_nodes,button_name)
 		if located_button.get("ok",false):
@@ -191,8 +238,9 @@ func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative:
 		graph.add_child(built.scene)
 		# The slot's own clips: Fx_Represent (분류 발동 스킬), Fx_Loop_Yellow
 		# (opened) or Fx_Slot_Off (closed).
-		var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else "Fx_Slot_Off")
-		if built.scene.play(clip,clip!="Fx_Slot_Off").get("ok",false):clips+=1
+		if built.scene.play(clip,clip!="Fx_Slot_Off").get("ok",false):
+			built.scene.set_meta(GRAPH_CLIP_META,clip)
+			clips+=1
 		slots+=1
 	return {"ok":true,"slots":slots,"clips":clips,"lines":lines,"width":width}
 
@@ -280,7 +328,10 @@ static func cell_centre(values: Dictionary, x: int, y: int) -> Vector2:
 
 ## The original 32x8 line piece stretched and turned from `from` to `to`.
 func _line(from: Vector2, to: Vector2, opened: bool) -> Dictionary:
-	var built: Dictionary=_scene_of(LINE,{"Nd_Normal":{"visible":opened},"Nd_Disable":{"visible":not opened},"Sprite_1":{"exclude":true}},{},"")
+	# State changes replace the graph. A line needs only its shown static face.
+	var face: String="Nd_Normal" if opened else "Nd_Disable"
+	var hidden: String="Nd_Disable" if opened else "Nd_Normal"
+	var built: Dictionary=_scene_of(LINE,{face:{"visible":true},hidden:{"exclude":true},"Sprite_1":{"exclude":true}},{})
 	if not built.get("ok",false):return built
 	var delta: Vector2=to-from
 	var scene: Node2D=built.scene
