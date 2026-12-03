@@ -106,21 +106,24 @@ func _run() -> void:
 	var main: bool=false
 	var targeted: bool=false
 	var economy: bool=false
+	var skill_rows: bool=false
 	var fallback: bool=false
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 		if value=="--main":main=true
 		if value=="--targeted":targeted=true
 		if value=="--targeted-economy":economy=true
+		if value=="--skill-rows":skill_rows=true
 		if value=="--fallback":fallback=true
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	if main:await _real_main()
 	if targeted or economy:await _targeted_main(targeted)
+	if skill_rows:await _skill_rows_main()
 	if fallback:await _fallback_main()
-	if main or targeted or economy:
+	if main or targeted or economy or skill_rows:
 		for pack: RefCounted in ICON_REGISTRY.packs_by_manifest.values():pack.release_cache_leases()
 	for failure: String in failures:printerr("ORIGINAL_UI_TRADE_WINDOW_FAIL ",failure)
-	print("ORIGINAL_UI_TRADE_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty(),"main_checked":main or targeted or economy,"animated_icons_checked":targeted}))
+	print("ORIGINAL_UI_TRADE_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty() or skill_rows,"main_checked":main or targeted or economy or skill_rows,"animated_icons_checked":targeted}))
 	quit(0 if failures.is_empty() else 1)
 
 func _rules() -> void:
@@ -417,6 +420,104 @@ static func _image_scenes(node: Node, found: Dictionary) -> void:
 		if evidence.get("member","").contains("_Myth_Alice.csb"):
 			found[evidence.member]={"target":evidence.target,"playback":evidence.playback,"node":node,"player":node.get_meta("source_asset_scene")}
 	for child: Node in node.get_children():_image_scenes(child,found)
+
+func _market_row_area(window: RefCounted, member: String, index: int, suffix: String) -> Control:
+	var rows: Dictionary=window._scrolls.get(_list_key(window,member),{}).get("mounted",{})
+	var scene: Node2D=rows.get(index)
+	if not is_instance_valid(scene):return null
+	for node: Node in scene.find_children("*","Node2D",true,false):
+		if node.name!=suffix or not node.has_meta("source_button"):continue
+		return node.get_meta("source_button")._input_area
+	return null
+
+func _skill_rows_main() -> void:
+	root.size=Vector2i(2048,919)
+	var w: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
+	root.add_child(w);current_scene=w;w.set_process(false);w.save_timer=-100000
+	check(load("res://tests/qa_class_selection.gd").enter_game(w),"checkout Main enters with the original definitions")
+	w.player.set_physics_process(false);w.field_population.set_process(false)
+	await process_frame
+	await _tap_menu_trade(w.hud)
+	var controller: Node=w.hud.original_main_ui_controller
+	var window: RefCounted=controller.feature_window("trade")
+	if not is_instance_valid(window) or not window.is_open():
+		check(false,"actual HUD opens the original market");w.queue_free();await process_frame;return
+	var market: RefCounted=window.market
+	var id: int=241
+	var first: Array=market.listings(id)
+	var name_value: String=market.item(id).get("record",{}).get("name","")
+	var before: int=int(w.inventory.get(name_value,0))
+	w.inventory["다이아"]=100000
+	var saved: Error=w._save_game(true)
+	check(saved==OK and first.size()==100 and not name_value.is_empty(),"100 existing daily units become 100 single-card offers")
+	if saved!=OK or first.size()!=100:
+		w.queue_free();await process_frame;return
+	var unit: Dictionary=MARKET.local_lot(1,market.reference_unit_price(id))
+	check(first.all(func(r: Dictionary)->bool:return r.bundle_size==1 and r.bundle_price==unit.price),"every offer prices one exact card at the existing rounded unit policy")
+	check(market.listing("local:241").is_empty() and market.listing("local:241:101").is_empty(),"invalid and obsolete purchase keys cannot spend")
+	check(market.listings(137).size()==1 and market.listings(137)[0].bundle_size==100,"non-card scroll remains a regular lot")
+	window.query=first[0].name
+	window.refresh()
+	var previous: String=FileAccess.get_sha256(w.save_path())
+	var title: Control=_market_row_area(window,WINDOW.ITEM_ROW,0,"Text__ItemName")
+	if is_instance_valid(title):await _touch(title)
+	check(controller.item_tooltip_is_open() and controller.item_tooltip().last_result.get("item_class_id")==id and window.popup.is_empty() and FileAccess.get_sha256(w.save_path())==previous,
+		"actual title tap opens the displayed skill's original detail without purchasing")
+	controller.close_item_tooltip()
+	var open_list: Control=_market_row_area(window,WINDOW.ITEM_ROW,0,"Btn_SellList")
+	if is_instance_valid(open_list):await _touch(open_list)
+	check(window.result_item==id and window._view.get("listings",[]).size()==100,"original sell-list button opens every separate offer")
+	var icon: Control=_market_row_area(window,WINDOW.RESULT_ROW,0,"Btn")
+	if is_instance_valid(icon):await _touch(icon)
+	check(controller.item_tooltip_is_open() and controller.item_tooltip().last_result.get("item_class_id")==id and window.popup.is_empty(),"original listing icon opens details separately from purchase")
+	controller.close_item_tooltip()
+	var wallet_before: int=100000
+	for pass_no: int in range(3):
+		var row: Control=_market_row_area(window,WINDOW.RESULT_ROW,0,"Btn_Normal")
+		if not is_instance_valid(row):check(false,"native purchase row is visible");break
+		await _touch(row)
+		var yes: Control
+		for button: Node in window._scene.find_children("Btn_Yes","Node2D",true,false):
+			if button.has_meta("source_button") and button.is_visible_in_tree():
+				yes=button.get_meta("source_button")._input_area
+				break
+		if not is_instance_valid(yes):check(false,"native purchase confirmation is visible");break
+		w.source_shop.save_blocked=pass_no==0
+		await _touch(yes)
+		w.source_shop.save_blocked=false
+		if pass_no>0:wallet_before-=int(unit.price)
+		check(market.listings(id).size()==100-pass_no and int(w.inventory.get(name_value,0))==before+pass_no and market.diamonds()==wallet_before,
+			"actual purchase confirms independent stock, currency and one exact unit")
+	check(market.listing(first[0].key).is_empty() and market.listing(first[1].key).is_empty() and market.listing(first[2].key).bundle_size==1,
+		"two bought keys are exhausted and the next offer remains")
+	w._load_game(true)
+	check(market.listings(id).size()==98 and market.diamonds()==wallet_before and int(w.inventory.get(name_value,0))==before+2,"the exact two independent buys survive reload")
+	var legacy: Dictionary=market.state()
+	legacy.approx_day=market._stock_day()
+	legacy.approx_used={"local:241":1}
+	w.source_shop.state[MARKET.STATE_KEY]=legacy
+	check(market.listings(id).is_empty(),"the already bought legacy whole lot remains unavailable for that day")
+	legacy.approx_day=int(legacy.approx_day)-1
+	check(market.listings(id).size()==100,"the next day restocks the same total number of cards")
+	var equipment: Array=market.search(1)
+	if not equipment.is_empty():
+		var before_detail: String=FileAccess.get_sha256(w.save_path())
+		for detail_id: int in [137,int(equipment[0].item_class_id)]:
+			var info: Dictionary=market.item(detail_id)
+			if info.is_empty():check(false,"the exact ordinary item and weapon can be selected");continue
+			window.result_item=0
+			window.query=str(info.name)
+			window.refresh()
+			var slot_at: int=window._view.get("items",[]).find_custom(func(r: Dictionary)->bool:return int(r.item_class_id)==detail_id)
+			var detail: Control=_market_row_area(window,WINDOW.ITEM_ROW,slot_at,"Btn")
+			if not is_instance_valid(detail):check(false,"ordinary and equipment detail touch target");continue
+			await _touch(detail)
+			check(controller.item_tooltip_is_open() and controller.item_tooltip().last_result.get("item_class_id")==detail_id and window.result_item==0 and window.popup.is_empty(),
+				"the original tooltip switches to the exact SKU from each icon")
+			controller.close_item_tooltip()
+		check(FileAccess.get_sha256(w.save_path())==before_detail,"opening both details leaves the file and wallet unchanged")
+	window._close_requested()
+	w.queue_free();await process_frame
 
 func _targeted_main(require_animated_icons: bool) -> void:
 	var archive: String=OS.get_environment("TWILIGHT_EXACT_TRADE_DEFINITIONS")
