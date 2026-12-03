@@ -1381,7 +1381,7 @@ func _open_acquisition() -> void:
 		if not blessing.is_empty():
 			controller.open_crafting(blessing)
 			return
-	var data: Dictionary = ACQUISITION523.sources(id)
+	var data: Dictionary = ACQUISITION523.sources(id,controller.has_method("open_trial_dungeon"))
 	var lines: PackedStringArray = ACQUISITION523.summary_lines(data)
 	if lines.is_empty(): lines.append(str(data.get("problem","원본 표에 획득처 행이 없습니다")))
 	last_acquisition["lines"] = lines

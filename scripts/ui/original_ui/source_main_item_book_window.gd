@@ -11,40 +11,68 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 추천 badges, effect text) with one ItemBook_Slot per card (the original
 ## item's own icon (no name: the original Text_ItemName stays hidden), Item_Own
 ## when registered, Item_Possible when the bag holds it; an unregistered card's
-## icon is gray and softly blurred). Tapping a slot registers it: the owner's quote ->
-## confirmation -> execute consumes the bag item and saves (rules stay in the
-## owners). The right side is the shown rows' effects (ItemBook_List_Effect)
-## or 컬렉션 현황. Btn_Sort cycles 전체 / 진행 중 / 미완성 / 완성 (TWILIGHT
-## 근사, the options of the same ItemBook_Tab_Collection button in the card
-## collection window); Btn_Sort2 turns pages of PAGE rows (TWILIGHT 근사: the
-## client scrolls one long list; a page keeps the phone's frame time). The
-## trade purchase popup (Trade_Popup_Purchase_Batch, whose Atlas_Hud frame is
-## absent from the 523 client), filter, keypad, replace, search, bookmark,
-## grade sidebar and the item/trade/drop detail panels are not connected.
+## icon is gray and softly blurred). A slot opens its authored detail pane;
+## its registration button uses the existing quote, confirmation and save.
+## The right side shows the rows' effects (ItemBook_List_Effect) or 컬렉션 현황.
+## The 523 category and effect tables feed the original sidebar and filter
+## popup. Large lists mount just the rows in and around the authored clip.
 const ROOT="UI/ItemBook/ItemBook_All.csb"
 const ROW="UI/ItemBook/ItemBook_List_Button.csb"
 const SLOT="UI/ItemBook/ItemBook_Slot.csb"
 const EFFECT_ROW="UI/ItemBook/ItemBook_List_Effect.csb"
+const REPLACE="UI/ItemBook/ItemBook_Popup_Replace.csb"
+const REPLACE_PROJECT=444
+const REPLACE_ROOT=148
+const FILTER="UI/ItemBook/ItemBook_Tab_Filter.csb"
+const FILTER_PROJECT=2320
+const FILTER_ROOT=212
+const FILTER_CHECKBOX="Nd_All/"
+const GRADES="UI/CommonUi/Common_ButtonSet_Grade.csb"
 const NOTICE_ATLAS="UI/UI_Resource/Atlas_Common.plist"
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
 const Growth96Source=preload("res://scripts/progression/growth96_source.gd")
+const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
+const QueryEdit=preload("res://scripts/ui/native_touch_line_edit.gd")
+const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
+const Tooltip=preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
+const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
+const AcquisitionPopup=preload("res://scripts/ui/original_ui/source_main_acquisition_popup.gd")
+const FilterData=preload("res://scripts/ui/original_ui/source_main_item_book_filters.gd")
+const FAVORITES_KEY="item_book_favorites"
+const EFFECTS_KEY="item_book_effect_filter"
 const T="ItemBook_Tab_Collection/"
+const INFO=T+"Nd_Info_Set/ItemInfo/"
+const COLLECTION_LIST=T+"Nd_Collection/ListView_Button"
+const EFFECT_LIST=T+"Nd_Info_Set/Nd_Info_Effect/ListView_Effect"
+const GRADE_LIST=T+"Nd_Tab/ListView_Class"
+const KEY_FILTER="/ItemBookEffectFilter/ListView"
 const TABS: Array[String]=["Btn_All","Btn_UnIdentified","Btn_Identified","Btn_Dungeon","Btn_Event","Btn_Level","Btn_Alchemy"]
 const GROWTH96_TABS: Array[String]=["Btn_All","Btn_Level"]
-const PAGE: int=12
 ## Common_Slot nodes hidden as authored that a collection slot never turns on.
 const UNUSED_SLOT_NODES: Array[String]=["Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 var showing_status: bool=false
-const STATES: Array[String]=["전체","진행 중","미완성","완성"]
+const STATES: Array[String]=["전체","진행 중","완성","미완성","즐겨찾기"]
 var state: int=0
 var tab: String="Btn_All"
-var page: int=0
 var _shown: Array=[]
 var _tab_rows: Array=[]
-var _pages: int=1
+var _filter_data: RefCounted
+var _category: int=0
+var _categories: Array[Dictionary]=[]
+var _effect_ids: Array[int]=[]
+var _draft_effect_ids: Array[int]=[]
+var _filter_panel: Node2D
+var _filter_nodes: Dictionary={}
 var _focus_item_class_id: int=0
 var _focus_item_uid: String=""
+var _query: String=""
+var _search: RefCounted
+var _search_editor: LineEdit
+var _selected_slot: Array[String]=[]
+var _detail: Dictionary={}
+var _choosing_replacement: bool=false
+var _replacement_id: int=0
 
 func required_members() -> Array[String]:
 	return [ROOT,ROW,SLOT,EFFECT_ROW]
@@ -77,43 +105,147 @@ func open(parent: Node, item_class_id: int=0, uid: String="") -> Dictionary:
 	_focus_item_uid=uid
 	showing_status=false
 	state=0
-	page=0
 	tab="Btn_All"
+	_query=""
+	_category=0
+	_effect_ids.clear()
+	_filter_data=null
+	_selected_slot.clear()
+	_choosing_replacement=false
 	return open_window(parent)
 
+func close() -> void:
+	_close_search()
+	_close_effect_filter()
+	if is_instance_valid(_search_editor):_search_editor.queue_free()
+	_search_editor=null
+	super.close()
+
+func search_is_open() -> bool:
+	return _search!=null and _search.is_open()
+
+func search_presentation() -> Dictionary:
+	return _search.presentation() if search_is_open() else {}
+
+func focus_search_at(point: Vector2) -> bool:
+	return search_is_open() and _search.focus_input_at(point)
+
+func _close_search() -> void:
+	if _search!=null:_search.close()
+	_search=null
+
+func _open_search() -> Dictionary:
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if not is_instance_valid(parent) or not Search.supports_item_book(_pack):return _fail("source_item_book_keypad_unavailable")
+	if search_is_open():return {"ok":true}
+	if not is_instance_valid(_search_editor):
+		_search_editor=QueryEdit.new()
+		_search_editor.name="ItemBookSearchInput"
+		_search_editor.hide()
+		parent.add_child(_search_editor)
+		_search_editor.text_submitted.connect(_submit_search)
+	_search_editor.text=_query
+	_search=Search.new()
+	var configured: Dictionary=_search.configure_item_book(_pack,self,_search_editor)
+	var opened: Dictionary=_search.open(parent) if configured.get("ok",false) else configured
+	if not opened.get("ok",false):_close_search()
+	return opened
+
+func _submit_search(_text: String) -> void:
+	if search_is_open():_search.apply_query()
+
+func apply_search_query(text: String) -> Dictionary:
+	if not is_open() or not search_is_open():return _fail("source_item_book_search_closed")
+	_close_search()
+	_query=text.strip_edges()
+	_selected_slot.clear()
+	_reset_collection_scroll()
+	return _stage()
+
+func _reset_search() -> Dictionary:
+	if _query.is_empty() and _focus_item_class_id==0 and _effect_ids.is_empty() and _category==0:return {"ok":true}
+	_query=""
+	_focus_item_class_id=0
+	_focus_item_uid=""
+	_selected_slot.clear()
+	_effect_ids.clear()
+	_category=0
+	_reset_collection_scroll()
+	return _stage()
+
+func _reset_collection_scroll() -> void:
+	for key: String in _scrolls:
+		if key.ends_with("/"+COLLECTION_LIST) or key.ends_with("/"+EFFECT_LIST):
+			_scrolls[key].value=0.0
+
+func _search_matches(row: Dictionary) -> bool:
+	if str(row.name).containsn(_query):return true
+	var book: Object=_book()
+	if str(row.get("owner",""))!="item_book523" or book==null:return false
+	# Match the original names of every valid alternative, including one
+	# that is neither the default icon nor currently owned.
+	var owner: Object=world()
+	for card: Dictionary in book.source.registration(str(row.id)).get("cards",[]):
+		for option: Dictionary in card.items:
+			var item_id: int=int(option.item_class_id)
+			var record: Dictionary=ItemInfo.record_of(owner,item_id)
+			var name_value: String=str(record.get("name","")).get_slice(" · 원본#",0)
+			if name_value.is_empty():name_value=book.source.item_name(item_id)
+			if name_value.containsn(_query):return true
+	return false
+
+func _favorite_key(row: Dictionary) -> String:
+	return "%s:%s" % [str(row.get("owner","")),str(row.id)]
+
+func _favorites() -> Dictionary:
+	var owner: Object=world()
+	var preferences: Variant=owner.get("ui_preferences") if owner!=null else null
+	var saved: Variant=preferences.get(FAVORITES_KEY) if preferences is Dictionary else null
+	return saved if saved is Dictionary else {}
+
+func _toggle_favorite(key: String) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var owner: Object=world()
+	if owner==null or not owner.has_method("_request_deferred_save"):return _fail("source_item_book_favorite_unavailable")
+	var favorites: Dictionary=_favorites().duplicate()
+	if favorites.get(key,false):favorites.erase(key)
+	else:favorites[key]=true
+	owner.ui_preferences[FAVORITES_KEY]=favorites
+	owner._request_deferred_save()
+	return _stage()
+
 ## The collections the sort state shows (진행 중: started, not complete).
-static func filtered(collections: Array, state_index: int) -> Array:
+static func filtered(collections: Array, state_index: int, favorites: Dictionary={}) -> Array:
 	var found: Array=[]
 	for row: Dictionary in collections:
 		var done: bool=bool(row.get("complete",false))
 		if state_index==1 and (done or int(row.get("registered",0))==0):continue
-		if state_index==2 and done:continue
-		if state_index==3 and not done:continue
+		if state_index==2 and not done:continue
+		if state_index==3 and done:continue
+		if state_index==4:
+			var id: String=str(row.get("id",""))
+			if id.is_empty() or not favorites.get("%s:%s" % [str(row.get("owner","")),id],false):continue
 		found.append(row)
-	return found
-
-## Rows of page `index` (clamped) of `rows`, `size` per page.
-static func page_of(rows: Array, index: int, size: int=PAGE) -> Dictionary:
-	var pages: int=maxi(1,ceili(float(rows.size())/float(size)))
-	var at: int=clampi(index,0,pages-1)
-	return {"rows":rows.slice(at*size,mini(rows.size(),(at+1)*size)),"page":at,"pages":pages}
+	if state_index!=1:return found
+	var order: Array[Vector2i]=[]
+	for index: int in found.size():
+		var row: Dictionary=found[index]
+		order.append(Vector2i(int(row.get("required",0))-int(row.get("registered",0)),index))
+	order.sort_custom(func(a: Vector2i,b: Vector2i) -> bool:return a.y<b.y if a.x==b.x else a.x<b.x)
+	return order.map(func(entry: Vector2i) -> Dictionary:return found[entry.y])
 
 func _cycle_state() -> Dictionary:
-	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	state=(state+1)%STATES.size()
-	page=0
-	return _stage()
-
-func _next_page() -> Dictionary:
-	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	page=(page+1)%maxi(1,_pages)
+	_selected_slot.clear()
+	_reset_collection_scroll()
 	return _stage()
 
 func _select_tab(button: String) -> Dictionary:
-	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	if button==tab:return {"ok":true,"unchanged":true}
 	tab=button
-	page=0
+	_category=0
+	_selected_slot.clear()
+	_reset_collection_scroll()
 	return _stage()
 
 func _tokens() -> int:
@@ -136,6 +268,8 @@ func _rows_of(button: String) -> Array:
 
 func _spec() -> Dictionary:
 	_tab_rows=_rows_of(tab)
+	if _filter_data==null and _book_ready():_filter_data=FilterData.new(_book().source)
+	_categories=_available_categories()
 	var registered: int=0
 	var required: int=0
 	var complete: int=0
@@ -144,12 +278,10 @@ func _spec() -> Dictionary:
 		required+=int(row.required)
 		if bool(row.complete):complete+=1
 	var spec: Dictionary={}
-	# Not connected and left out of the scope: the trade / filter / keypad /
-	# replace popups, the filter bar (its labels carry a client "textid"),
-	# and the item, effect, trade and drop detail panels.
-	for absent: String in ["Trade_Popup_Purchase_Batch_Layout","Trade_Popup_Loading_Layout","ItemBook_Popup_Replace_Layout","ItemBook_Tab_Filter","ItemBook_Popup_Keypad","Nd_Filter"]:
+	# Popups mount only on demand. The original trade/drop panels need their own owners.
+	for absent: String in ["Trade_Popup_Purchase_Batch_Layout","Trade_Popup_Loading_Layout","ItemBook_Popup_Replace_Layout","ItemBook_Tab_Filter","ItemBook_Popup_Keypad"]:
 		spec[absent]={"exclude":true}
-	for absent: String in ["Nd_Info_Set/TradeInfo","Nd_Info_Set/ItemInfo","Nd_Info_Set/EffectInfo","Nd_Info_Set/Nd_Info_ItemDrop"]:
+	for absent: String in ["Nd_Info_Set/TradeInfo","Nd_Info_Set/EffectInfo","Nd_Info_Set/Nd_Info_ItemDrop"]:
 		spec[T+absent]={"exclude":true}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for button: String in TABS:
@@ -158,26 +290,36 @@ func _spec() -> Dictionary:
 		spec["ListView_Tab/%s/On" % button]={"visible":on}
 		spec["ListView_Tab/%s/Off" % button]={"visible":not on}
 	# Nd_Amount stays hidden as authored; 컬렉션 현황 shows the same counts.
-	# Not connected: sidebar, search, trade info, item detail panels.
-	for hidden: String in ["Nd_Tab","Nd_SearchBar","Nd_Message"]:
-		spec[T+hidden]={"visible":false}
-	var paged: Dictionary=page_of(filtered(_tab_rows,state),page)
-	_shown=[]
-	for row: Dictionary in paged.rows:_shown.append(_book().detail(row) if str(row.get("owner",""))=="item_book523" else row)
-	page=int(paged.page)
-	_pages=int(paged.pages)
+	spec[T+"Nd_Tab"]={"visible":not _categories.is_empty()}
+	spec[T+"Nd_Message"]={"visible":false}
+	var search_supported: bool=Search.supports_item_book(_pack)
+	spec[T+"Nd_SearchBar"]={"visible":search_supported}
+	spec[T+"Nd_SearchBar/Btn_Search"]={"activate":Callable(self,"_open_search")}
+	if not _query.is_empty():spec[T+"Nd_SearchBar/Btn_Search/Text"]={"role":"source_text","text":_query}
+	var can_reset: bool=not _query.is_empty() or _focus_item_class_id>0 or not _effect_ids.is_empty() or _category>0
+	spec[T+"Nd_SearchBar/Btn_Reset_All"]={"activate":Callable(self,"_reset_search"),"displaystate":can_reset}
+	spec[T+"Nd_SearchBar/Btn_Reset_All/Normal"]={"visible":can_reset}
+	spec[T+"Nd_SearchBar/Btn_Reset_All/Disabled"]={"visible":not can_reset}
+	var pool: Array=filtered(_tab_rows,state,_favorites())
+	if _category>0:pool=pool.filter(func(row: Dictionary) -> bool:return _category_of(row)==_category)
+	if not _effect_ids.is_empty():pool=pool.filter(func(row: Dictionary) -> bool:return _filter_data.matches_effect(row,_effect_ids))
+	if not _query.is_empty():pool=pool.filter(_search_matches)
+	_shown=pool
+	_detail=_selected_item_detail()
 	spec[T+"Btn_Sort"]={"visible":true,"activate":Callable(self,"_cycle_state")}
 	spec[T+"Btn_Sort/Text_Sort"]={"role":"source_text","text":STATES[state]}
-	spec[T+"Btn_Sort2"]={"visible":_pages>1,"activate":Callable(self,"_next_page")}
-	spec[T+"Btn_Sort2/Normal"]={"visible":true}
-	spec[T+"Btn_Sort2/Enable"]={"visible":false}
-	spec[T+"Btn_Sort2/Normal/Text_Sort"]={"role":"source_text","text":"%d/%d" % [page+1,_pages]}
-	# The search-miss message (a client "linespacing" number) does not apply:
-	# a tab lists its collections whole.
-	spec[T+"Nd_Collection/Text_Message"]={"exclude":true}
-	spec[T+"Nd_Info_Set/Text_Title"]={"role":"source_text","text":"컬렉션 현황" if showing_status else "컬렉션 효과"}
-	spec[T+"Nd_Info_Set/Nd_Info_Effect"]={"visible":not showing_status}
-	spec[T+"Nd_Info_Set/Nd_Info_Condition"]={"visible":showing_status}
+	var filtering: bool=not _effect_ids.is_empty()
+	spec[T+"Btn_Sort2"]={"visible":_effect_filter_available(),"activate":Callable(self,"_open_effect_filter")}
+	spec[T+"Btn_Sort2/Normal"]={"visible":not filtering}
+	spec[T+"Btn_Sort2/Enable"]={"visible":filtering}
+	spec["Nd_Filter"]={"visible":filtering}
+	spec["Nd_Filter/Btn_Filter"]={"activate":Callable(self,"_open_effect_filter")}
+	spec["Nd_Filter/Text_Filter"]={"role":"source_text","text":_effect_filter_summary()}
+	spec[T+"Nd_Collection/Text_Message"]={"role":"source_text","visible":pool.is_empty(),"text":"표시할 컬렉션이 없습니다."}
+	spec[T+"Nd_Info_Set/Text_Title"]={"role":"source_text","text":"아이템 정보" if not _detail.is_empty() else ("컬렉션 현황" if showing_status else "컬렉션 효과")}
+	spec[T+"Nd_Info_Set/Nd_Info_Effect"]={"visible":not showing_status and _detail.is_empty()}
+	spec[T+"Nd_Info_Set/Nd_Info_Condition"]={"visible":showing_status and _detail.is_empty()}
+	spec.merge(_item_detail_spec())
 	spec[T+"Nd_Info_Set/Nd_Info_Effect/Btn_Collection_Condition"]={"activate":Callable(self,"_toggle_status")}
 	spec[T+"Nd_Info_Set/Nd_Info_Condition/Btn_Collection_Effect"]={"activate":Callable(self,"_toggle_status")}
 	# The authored ListView_Effect title is the editor sample.
@@ -193,23 +335,432 @@ func _spec() -> Dictionary:
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
-	var collections: Array=_shown
-	var rows: Array=[]
-	for row: Dictionary in collections:rows.append(_collection_row(row))
-	var listed: Dictionary=_fill_list(root,out,T+"Nd_Collection/ListView_Button",rows)
+	var geometry: Dictionary=_row_geometry(ROW)
+	var listed: Dictionary=_virtual_list(root,out,COLLECTION_LIST,_shown,geometry.size,_build_collection)
 	if not listed.get("ok",false):return listed
+	if not _categories.is_empty():
+		var grades: Dictionary=_virtual_list(root,out,GRADE_LIST,_categories,Vector2(130,40),_build_category)
+		if not grades.get("ok",false):return grades
+	if not _detail.is_empty():
+		var icon: Dictionary=_locate(root,out,INFO+"ND_ItemSlot/Slot/Sp_IconSample")
+		if icon.get("ok",false) and Images.selected():
+			_show_item_icon(icon.player,icon.offset,Images.describe_item_class_row(_item_row(int(_detail.option.item_class_id))))
+		if _choosing_replacement:
+			var replacement: Dictionary=_mount_replacement(root)
+			if not replacement.get("ok",false):return replacement
+	if not showing_status and _detail.is_empty():
+		var lines: Dictionary=_virtual_list(root,out,EFFECT_LIST,_shown,_row_geometry(EFFECT_ROW).size,_build_effect)
+		if not lines.get("ok",false):return lines
+	return {"ok":true,"tab":tab,"state":STATES[state],"shown":_shown.size(),"collections":_tab_rows.size(),
+		"slots":listed.slots,"slot_pictures":listed.pictures,"mounted":listed.mounted,"tokens":_tokens(),"status":showing_status}
+
+func _category_of(row: Dictionary) -> int:
+	if row.owner=="growth96":
+		var raw: Dictionary=_runtime().source.collections.get(str(row.id),{}).get("raw",{})
+		return _filter_data.category("Level",int(raw.get("GradeID",0)))
+	return _filter_data.category(str(row.tab),int(_book().source.collection(str(row.id)).get("grade_id",0)))
+
+func _available_categories() -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	if _filter_data==null or _pack==null or not _pack.manifest.get("scenes",{}).has(GRADES):return result
+	var used: Dictionary={}
+	for row: Dictionary in _tab_rows:used[_category_of(row)]=true
+	for option: Dictionary in _filter_data.categories:
+		if used.has(option.id):result.append(option)
+	if not result.is_empty():result.push_front({"id":0,"name":"전체"})
+	return result
+
+func _select_category(id: int) -> Dictionary:
+	if id==_category:return {"ok":true}
+	_category=id
+	_selected_slot.clear()
+	_reset_collection_scroll()
+	return _stage()
+
+func _build_category(row: Dictionary, key: String) -> Dictionary:
+	return _selector_pair(GRADES,"Nd_ButtonSet/Btn_All_",str(row.name),int(row.id)==_category,
+		Callable(self,"_select_category").bind(int(row.id)),key)
+
+func _selector_pair(member: String,prefix: String,label: String,selected: bool,activate: Callable,key: String) -> Dictionary:
+	var spec: Dictionary={prefix+"Off":{"visible":not selected,"activate":activate},prefix+"On":{"visible":selected,"activate":activate},
+		prefix+"Off/Label":{"role":"source_text","text":label},prefix+"On/Label":{"role":"source_text","text":label},
+		prefix+"On/Fx_CheckBox":{"exclude":true},prefix+"On/Img_Light":{"exclude":true}}
+	var out: Dictionary={}
+	var bound: Dictionary=_bind(member,"",[],spec,out,key)
+	var off: int=int(out["/"+prefix+"Off"].offset)
+	var on: int=int(out["/"+prefix+"On"].offset)
+	var scope: Array[int]=[]
+	var tree: Dictionary=_read_stage_tree(member)
+	_collect_subtree(Scene._node_at_offset(tree,off),scope)
+	_collect_subtree(Scene._node_at_offset(tree,on),scope)
+	var selected_scope: Array[int]=[]
+	for offset: int in scope:
+		if offset in bound.scope:selected_scope.append(offset)
+	var scene:=Scene.new()
+	var configured: Dictionary=scene.configure_nodes(_pack,member,selected_scope,bound.bindings)
+	if not configured.get("ok",false):
+		scene.free()
+		return configured
+	var area: Control=scene.source_nodes[off].get_meta("source_button").get("_input_area")
+	var bottom: Vector2=area.global_position+Vector2(0,area.size.y)
+	scene.set_meta("item_book_filter_off",off)
+	scene.set_meta("item_book_filter_on",on)
+	return {"ok":true,"scene":scene,"origin":Vector2(bottom.x,-bottom.y)}
+
+func _effect_filter_available() -> bool:
+	return _filter_data!=null and _pack!=null and not _filter_data.effects.is_empty() and _pack.manifest.get("scenes",{}).has(FILTER)
+
+func _effect_filter_summary() -> String:
+	var names: PackedStringArray=[]
+	for id: int in _effect_ids.slice(0,4):names.append(_filter_data.name_of_effect(id))
+	if _effect_ids.size()>names.size():names.append("외 %d개" % (_effect_ids.size()-names.size()))
+	return ", ".join(names)
+
+func _all_effect_ids() -> Array[int]:
+	var ids: Array[int]=[]
+	for entry: Dictionary in _filter_data.effects:ids.append(int(entry.id))
+	return ids
+
+func _open_effect_filter() -> Dictionary:
+	if is_instance_valid(_filter_panel):return {"ok":true}
+	if not is_open() or not _effect_filter_available():return _fail("source_item_book_filter_unavailable")
+	_draft_effect_ids=_all_effect_ids() if _effect_ids.is_empty() else _effect_ids.duplicate()
+	var spec: Dictionary={"Btn_Close":{"activate":Callable(self,"_close_effect_filter")},
+		"Nd_All/Btn_On":{"activate":Callable(self,"_toggle_all_effects")},
+		"Nd_All/Btn_Off":{"activate":Callable(self,"_toggle_all_effects")},
+		"Nd_All/Btn_On/Fx_CheckBox":{"exclude":true},
+		"Btn_Apply":{"activate":Callable(self,"_apply_effect_filter")},
+		"Btn_Save":{"activate":Callable(self,"_save_effect_filter")},
+		"Btn_Back":{"activate":Callable(self,"_load_effect_filter")},
+		"ListView":{"input":Callable(self,"_list_input").bind(KEY_FILTER)}}
+	var out: Dictionary={}
+	var bound: Dictionary=_bind(FILTER,"",[],spec,out)
+	bound.bindings[FILTER_ROOT]={"visible":true}
+	var panel:=Scene.new()
+	var opened: Dictionary=panel.configure_project(_pack,ROOT,FILTER_PROJECT,bound.bindings,bound.scope)
+	if opened.get("ok",false):opened=panel.activate_authored_component_opacity()
+	if not opened.get("ok",false):
+		panel.free()
+		return opened
+	var listed: Dictionary=_virtual_list(panel,out,"ListView",_filter_data.effects,Vector2(176,48),_build_effect_choice,3,KEY_FILTER)
+	if not listed.get("ok",false):
+		panel.free()
+		return listed
+	_filter_panel=panel
+	_filter_nodes=out
+	panel.z_index=1
+	_scene.add_child(panel)
+	_update_effect_filter()
+	return {"ok":true}
+
+func _build_effect_choice(row: Dictionary,key: String) -> Dictionary:
+	var id: int=int(row.id)
+	var pair: Dictionary=_selector_pair(FILTER,FILTER_CHECKBOX+"Btn_",str(row.name),id in _draft_effect_ids,
+		Callable(self,"_toggle_effect").bind(id),key)
+	if pair.get("ok",false):pair.scene.set_meta("item_book_effect_id",id)
+	return pair
+
+func _update_effect_filter() -> void:
+	if not is_instance_valid(_filter_panel):return
+	var all: bool=_draft_effect_ids.size()==_filter_data.effects.size()
+	_filter_panel.source_nodes[_filter_nodes["/Nd_All/Btn_On"].offset].visible=all
+	_filter_panel.source_nodes[_filter_nodes["/Nd_All/Btn_Off"].offset].visible=not all
+	var apply_enabled: bool=not _draft_effect_ids.is_empty()
+	_filter_panel.source_nodes[_filter_nodes["/Btn_Apply"].offset].get_meta("source_button").set_source_state("normal" if apply_enabled else "disabled")
+	_filter_panel.source_nodes[_filter_nodes["/Btn_Apply/Normal"].offset].visible=apply_enabled
+	_filter_panel.source_nodes[_filter_nodes["/Btn_Apply/Disabled"].offset].visible=not apply_enabled
+	for scene: Node2D in _scrolls.get(KEY_FILTER,{}).get("mounted",{}).values():
+		var selected: bool=int(scene.get_meta("item_book_effect_id")) in _draft_effect_ids
+		scene.source_nodes[scene.get_meta("item_book_filter_on")].visible=selected
+		scene.source_nodes[scene.get_meta("item_book_filter_off")].visible=not selected
+
+func _toggle_all_effects() -> Dictionary:
+	if _draft_effect_ids.size()==_filter_data.effects.size():_draft_effect_ids.clear()
+	else:_draft_effect_ids=_all_effect_ids()
+	_update_effect_filter()
+	return {"ok":true}
+
+func _toggle_effect(id: int) -> Dictionary:
+	if id in _draft_effect_ids:_draft_effect_ids.erase(id)
+	else:_draft_effect_ids.append(id)
+	_update_effect_filter()
+	return {"ok":true}
+
+func _close_effect_filter() -> Dictionary:
+	if is_instance_valid(_filter_panel):
+		_filter_panel.hide()
+		_filter_panel.queue_free()
+	_filter_panel=null
+	_filter_nodes.clear()
+	_scrolls.erase(KEY_FILTER)
+	_draft_effect_ids.clear()
+	return {"ok":true}
+
+func _apply_effect_filter() -> Dictionary:
+	if _draft_effect_ids.is_empty():return {"ok":false}
+	_effect_ids.clear()
+	if _draft_effect_ids.size()!=_filter_data.effects.size():_effect_ids.assign(_draft_effect_ids)
+	_close_effect_filter()
+	_selected_slot.clear()
+	_reset_collection_scroll()
+	return _stage()
+
+func _save_effect_filter() -> Dictionary:
+	var owner: Object=world()
+	if owner==null or _draft_effect_ids.is_empty():return {"ok":false}
+	owner.ui_preferences[EFFECTS_KEY]=_draft_effect_ids.duplicate()
+	owner._request_deferred_save()
+	return {"ok":true}
+
+func _load_effect_filter() -> Dictionary:
+	var owner: Object=world()
+	var saved: Variant=owner.ui_preferences.get(EFFECTS_KEY) if owner!=null else null
+	if not saved is Array:return {"ok":false}
+	var selected: Dictionary={}
+	for value: Variant in saved:
+		if value is int or (value is float and is_finite(value) and value==floorf(value)):
+			selected[int(value)]=true
+	var ids: Array[int]=[]
+	for id: int in _all_effect_ids():
+		if selected.has(id):ids.append(id)
+	if ids.is_empty():return {"ok":false}
+	_draft_effect_ids=ids
+	_update_effect_filter()
+	return {"ok":true}
+
+func _build_collection(row: Dictionary,key: String) -> Dictionary:
+	var view: Dictionary=_book().detail(row) if row.owner=="item_book523" else row
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(ROW,_collection_row(view).spec,out,key)
+	if not built.get("ok",false):return built
+	built.scene.set_meta(ROW_LIST_META,key)
+	var slots: Dictionary=_fill_slots(built.scene,out,view)
+	if not slots.get("ok",false):
+		built.scene.free()
+		return slots
+	built.merge(slots)
+	built["origin"]=_row_geometry(ROW).origin
+	return built
+
+func _build_effect(row: Dictionary,key: String) -> Dictionary:
+	var view: Dictionary=_book().detail(row) if row.owner=="item_book523" else row
+	var built: Dictionary=_scene_of(EFFECT_ROW,_effect_row(view).spec,{},key)
+	built["origin"]=_row_geometry(EFFECT_ROW).origin
+	return built
+
+## Indices cover one row of overscan on each side of the authored view.
+static func _list_span(count: int,scroll: float,height: float,pitch: float) -> Vector2i:
+	return Vector2i(maxi(0,floori(-scroll/pitch)-1),mini(count,ceili((-scroll+height)/pitch)+1))
+
+func _virtual_list(root: Node2D,out: Dictionary,suffix: String,rows: Array,extent: Vector2,build: Callable,columns: int=1,scroll_key: String="") -> Dictionary:
+	var list: Dictionary=_list(root,out,suffix)
+	if not list.get("ok",false):return list
+	var key: String=list.key if scroll_key.is_empty() else scroll_key
+	var size: Vector2=list.size
+	var gap: float=float(_node_options(out,suffix).get("itemMargin",0))
+	var pitch: float=extent.y+gap
+	if pitch<=0.0 or size.y<=0.0:return _fail("source_item_book_list_geometry_invalid")
+	var count: int=ceili(float(rows.size())/float(columns))
+	var view: Dictionary={"content":list.content,"value":0.0,"min":minf(0.0,size.y-count*pitch+gap),
+		"size":size,"rows":rows,"extent":extent,"pitch":pitch,"columns":columns,"count":count,
+		"build":build,"mounted":{},"span":Vector2i(-1,-1),"held_line":-1}
+	var result: Dictionary=_mount_list_rows(key,view,0.0)
+	if result.get("ok",false):_scrolls[key]=view
+	return result
+
+func _mount_list_rows(key: String,view: Dictionary,at: float) -> Dictionary:
+	var span: Vector2i=_list_span(view.count,at,view.size.y,view.pitch)
+	if span==view.span and not view.get("prune",false):return {"ok":true}
+	var entries: Array=view.rows
+	var columns: int=view.columns
+	var size: Vector2=view.size
+	var extent: Vector2=view.extent
+	var mounted: Dictionary=view.mounted
+	var ready: Dictionary={}
 	var slots: int=0
 	var pictures: int=0
-	for index: int in range((listed.scenes as Array).size()):
-		var placed: Dictionary=_fill_slots(listed.scenes[index],listed.outs[index],collections[index])
-		if not placed.get("ok",false):return placed
-		slots+=int(placed.slots)
-		pictures+=int(placed.pictures)
-	var effects: Array=[]
-	for row: Dictionary in collections:effects.append(_effect_row(row))
-	var lines: Dictionary=_fill_list(root,out,T+"Nd_Info_Set/Nd_Info_Effect/ListView_Effect",effects)
-	if not lines.get("ok",false):return lines
-	return {"ok":true,"tab":tab,"state":STATES[state],"page":page,"pages":_pages,"shown":collections.size(),"collections":_tab_rows.size(),"slots":slots,"slot_pictures":pictures,"effects":effects.size(),"tokens":_tokens(),"status":showing_status}
+	for i: int in range(span.x*columns,mini(span.y*columns,entries.size())):
+		if mounted.has(i):continue
+		var row: Dictionary=view.build.call(entries[i],key)
+		if not row.get("ok",false):
+			for pending: Dictionary in ready.values():pending.scene.free()
+			return row
+		ready[i]=row
+		slots+=int(row.get("slots",0))
+		pictures+=int(row.get("pictures",0))
+	for i: int in mounted.keys():
+		var line: int=i/columns
+		if (line>=span.x and line<span.y) or line==view.held_line:continue
+		var previous: Node2D=mounted[i]
+		mounted.erase(i)
+		if previous.has_meta("item_book_cards_scroll"):_scrolls.erase(previous.get_meta("item_book_cards_scroll"))
+		previous.hide()
+		previous.queue_free()
+	for i: int in ready:
+		var row: Dictionary=ready[i]
+		var position: Vector2=Vector2((size.x/columns-extent.x)*0.5+float(i%columns)*size.x/columns,
+			size.y-extent.y-view.pitch*float(i/columns))
+		_place(view.content,row.scene,{"origin":row.origin},position)
+		row.scene.set_meta(ROW_LIST_META,key)
+		_forward_row_drags(row.scene,key)
+		mounted[i]=row.scene
+	view.span=span
+	view.prune=false
+	return {"ok":true,"slots":slots,"pictures":pictures,"mounted":mounted.size()}
+
+func _scroll_to(key: String,value: float) -> void:
+	var view: Dictionary=_scrolls.get(key,{})
+	if view.has("mounted") and is_instance_valid(view.content):
+		if not _mount_list_rows(key,view,clampf(value,float(view.min),0.0)).get("ok",false):return
+	super._scroll_to(key,value)
+
+func _list_input(event: InputEvent,key: String) -> void:
+	var view: Dictionary=_scrolls.get(key,{})
+	if event is InputEventScreenTouch and view.has("mounted") and is_instance_valid(view.content):
+		if event.pressed:
+			var local: Vector2=view.content.get_global_transform_with_canvas().affine_inverse()*event.position
+			view.held_line=floori((local.y+float(view.size.y))/float(view.pitch))
+		else:
+			view.held_line=-1
+			view.prune=true
+			_mount_list_rows(key,view,view.value)
+	super._list_input(event,key)
+
+func _selected_item_detail() -> Dictionary:
+	if _selected_slot.size()!=2:return {}
+	var book: Object=_book()
+	for row: Dictionary in _shown:
+		if str(row.id)!=_selected_slot[0] or row.get("owner")!="item_book523":continue
+		for card: Dictionary in row.cards:
+			if str(card.id)!=_selected_slot[1]:continue
+			var focus: Dictionary={}
+			if _focus_item_class_id>0:focus={"item_class_id":_focus_item_class_id,"uid":_focus_item_uid}
+			var alternatives: Array=[]
+			for requirement: Dictionary in book.source.registration(str(row.id)).get("cards",[]):
+				if str(requirement.id)==str(card.id):
+					alternatives=requirement.items
+					break
+			var option: Dictionary=card
+			if _choosing_replacement:
+				for candidate: Dictionary in alternatives:
+					if int(candidate.get("book_item_id",0))!=_replacement_id:continue
+					option=candidate
+					focus["book_item_id"]=_replacement_id
+					break
+			var offer: Dictionary=book.quote(str(row.id),str(card.id),focus) if not card.registered else {}
+			return {"collection":str(row.id),"card":str(card.id),"option":offer.get("option",option),"alternatives":alternatives,
+				"focus":focus,"offer":offer,"registered":card.registered}
+	return {}
+
+func _item_detail_spec() -> Dictionary:
+	if _detail.is_empty():return {INFO.trim_suffix("/") : {"exclude":true}}
+	var detail: Dictionary=_detail
+	var option: Dictionary=detail.option
+	var id: int=int(option.item_class_id)
+	var record: Dictionary=ItemInfo.record_of(world(),id)
+	var stats: Array=Tooltip.stat_rows(record)
+	var stat_text: PackedStringArray=[]
+	for row: Array in stats:stat_text.append("%s %s" % [str(row[0]),str(row[1])])
+	var about: String=Tooltip.description(id) if stat_text.is_empty() else ", ".join(stat_text)
+	var can_register: bool=detail.offer.get("ok",false)
+	var can_replace: bool=not detail.registered and _focus_item_uid.is_empty() and detail.alternatives.size()>1 \
+		and _pack.manifest.get("scenes",{}).has(REPLACE)
+	var spec: Dictionary={INFO.trim_suffix("/") : {"visible":true},
+		INFO+"Text_1":{"visible":false},INFO+"Img_Title":{"visible":false},
+		INFO+"Btn_Tooltip_Close":{"activate":Callable(self,"_close_item_detail")},
+		INFO+"ND_ItemSlot/Label_Title":{"role":"source_text","text":_book().source.option_label(option)},
+		INFO+"ListView_BasicInfo/Panel_set/Text_Title":{"role":"source_text","text":"설명","visible":not about.is_empty()},
+		INFO+"ListView_BasicInfo/Panel_set/Text_Desc":{"role":"source_text","text":about,"visible":not about.is_empty()},
+		INFO+"ND_ItemSlot/Nd_Amount":{"visible":false},
+		INFO+"ND_ItemSlot/Nd_Amount_Registration":{"visible":detail.registered},
+		INFO+"ND_ItemSlot/Nd_Amount_Registration/Label_Amount":{"role":"source_text","text":"%d/%d" % [int(option.amount),int(option.amount)]},
+		INFO+"ND_ItemSlot/Label_Info":{"visible":not detail.registered},
+		INFO+"Btn_Replace":{"visible":can_replace,"activate":Callable(self,"_open_replacement")},
+		INFO+"Btn_Register":{"visible":not detail.registered,"displaystate":can_register,"activate":Callable(self,"_register_item_detail")},
+		INFO+"Btn_Register/Normal":{"visible":can_register},INFO+"Btn_Register/Disabled":{"visible":not can_register}}
+	for leaf: String in ["Enchant_Info","Node_MarketPrice","Btn_Trade","Nd_Btn_Trade","CheckBox_Trade"]:
+		spec[INFO+leaf]={"exclude":true}
+	var drop_button: String=INFO+"ND_ItemSlot/Btn_ItemDrop"
+	var craft_button: String=INFO+"ND_ItemSlot/Btn_Production"
+	var sources_available: bool=AcquisitionPopup.supported(_pack) and Acquisition.available()
+	if sources_available:
+		var crafts_available: bool=not Acquisition.connected_crafts(id,world().crafting.recipes,true).is_empty()
+		spec[drop_button]={"visible":true,"activate":Callable(self,"_open_item_sources").bind(id,false)}
+		spec[craft_button]={"visible":true,"displaystate":crafts_available,"activate":Callable(self,"_open_item_sources").bind(id,true)}
+		spec[craft_button+"/Normal"]={"visible":crafts_available}
+		spec[craft_button+"/Disabled"]={"visible":not crafts_available}
+	else:
+		spec[drop_button]={"exclude":true}
+		spec[craft_button]={"exclude":true}
+	for leaf: String in UNUSED_SLOT_NODES:spec[INFO+"ND_ItemSlot/Slot/"+leaf]={"exclude":true}
+	return spec
+
+func _open_item_sources(id: int, crafts_only: bool) -> Dictionary:
+	if _detail.is_empty() or int(_detail.option.item_class_id)!=id or _choosing_replacement:
+		return _fail("source_item_book_selection_changed")
+	var name_value: String=_book().source.item_name(id)
+	var opened: Dictionary
+	if crafts_only:
+		var links: Array[Dictionary]=Acquisition.connected_crafts(id,world().crafting.recipes,true)
+		if links.is_empty():
+			_message("현재 열 수 있는 제작식이 없습니다.")
+			return _fail("source_item_book_crafts_unavailable")
+		opened=hud().open_item_acquisition523(id,name_value,"",links)
+	else:
+		opened=hud().open_item_acquisition523(id,name_value)
+	if not opened.get("handled",false):
+		_message("제작식 목록을 열 수 없습니다." if crafts_only else "원본 획득처를 열 수 없습니다.")
+	return opened
+
+func _open_replacement() -> Dictionary:
+	if _detail.is_empty() or _detail.registered or _detail.alternatives.size()<2 or not _focus_item_uid.is_empty():return {"ok":false}
+	_choosing_replacement=true
+	_replacement_id=int(_detail.option.get("book_item_id",_detail.alternatives[0].book_item_id))
+	var mounted: Dictionary=_stage()
+	if mounted.get("ok",false):return mounted
+	_close_replacement()
+	_message("원본 대체 아이템 선택창을 열 수 없습니다.")
+	return mounted
+
+func _close_replacement() -> Dictionary:
+	_choosing_replacement=false
+	_replacement_id=0
+	return _stage()
+
+func _select_replacement(id: int) -> Dictionary:
+	if _dragged() or not _choosing_replacement:return {"ok":false}
+	_replacement_id=id
+	return _stage()
+
+func _mount_replacement(root: Node2D) -> Dictionary:
+	var ready: bool=_detail.offer.get("ok",false) and _detail.focus.get("book_item_id",0)==_replacement_id
+	var spec: Dictionary={"Btn_Close":{"activate":Callable(self,"_close_replacement")},
+		"Btn_Cancel":{"activate":Callable(self,"_close_replacement")},
+		"Btn_Registration":{"activate":Callable(self,"_register_item_detail"),"displaystate":ready},
+		"Btn_Registration/Normal":{"visible":ready},"Btn_Registration/Disabled":{"visible":not ready},
+		"Btn_Registration/Normal/Fx_Btn_Activation":{"exclude":true},
+		"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true}}
+	var out: Dictionary={}
+	var bound: Dictionary=_bind(REPLACE,"",[],spec,out)
+	bound.bindings[REPLACE_ROOT]={"visible":true}
+	var panel:=Scene.new()
+	var opened: Dictionary=panel.configure_project(_pack,ROOT,REPLACE_PROJECT,bound.bindings,bound.scope)
+	if opened.get("ok",false):opened=panel.activate_authored_component_opacity()
+	if not opened.get("ok",false):panel.free();return opened
+	root.add_child(panel)
+	var rows: Array=[]
+	for option: Dictionary in _detail.alternatives:
+		var id: int=int(option.book_item_id)
+		var chosen: bool=id==_replacement_id
+		var slot: Dictionary=slot_spec(false,chosen and ready,false,int(option.amount),Callable(self,"_select_replacement").bind(id))
+		slot["Panel/Text_ItemName"]={"role":"source_text","text":_book().source.option_label(option),"visible":true}
+		slot["CommonSlot/Sp_Select"]={"visible":chosen}
+		rows.append({"member":SLOT,"spec":slot})
+	var placed: Dictionary=_fill_list(panel,out,"ListView",rows)
+	if not placed.get("ok",false):return placed
+	for index: int in placed.scenes.size():
+		_item_picture(placed.scenes[index],placed.outs[index],_item_row(int(_detail.alternatives[index].item_class_id)))
+	return {"ok":true}
 
 static func _effect_text(row: Dictionary) -> String:
 	var names: PackedStringArray=[]
@@ -229,9 +780,13 @@ func _collection_row(row: Dictionary) -> Dictionary:
 	var recommend: bool=bool(row.get("recommend",false)) and not done
 	var can_register: bool=not done and (row.get("cards",[]) as Array).any(func(card: Dictionary)->bool:return not card.get("registered",false) and card.get("possible",false))
 	var notice_available: bool=_pack!=null and _pack.manifest.get("atlases",{}).get(NOTICE_ATLAS,{}).get("frames",{}).has("Icn_Slot_New.png")
+	var key: String=_favorite_key(row)
+	var bookmarked: bool=_favorites().get(key,false)==true
 	var spec: Dictionary={"Panel_Itembook/Bg":{"visible":not done and not recommend},"Panel_Itembook/Bg_Complete":{"visible":done},
 		"Panel_Itembook/Bg_Recommend":{"visible":recommend},"Panel_Itembook/Bg_Recommend_01":{"exclude":true},
-		"Panel_Itembook/Fx_Select":{"exclude":true},"Panel_Itembook/Icn_BookMark":{"exclude":true},"Panel_Itembook/Icon_New":{"exclude":true},
+		"Panel_Itembook/Fx_Select":{"exclude":true},"Panel_Itembook/Icon_New":{"exclude":true},
+		"Panel_Itembook/Icn_BookMark/BookMark_Off":{"visible":not bookmarked,"activate":Callable(self,"_toggle_favorite").bind(key)},
+		"Panel_Itembook/Icn_BookMark/BookMark_On":{"visible":bookmarked,"activate":Callable(self,"_toggle_favorite").bind(key)},
 		"ListView_Title/Label_Title":{"role":"source_text","text":"%s (%d/%d)" % [str(row.name),int(row.registered),int(row.required)]},
 		"Panel_Badge/Image_Complete":{"visible":done},"Panel_Badge/Image_Recommend":{"visible":recommend},"Panel_Badge/Image_Recommend_01":{"exclude":true},
 		"ListView_Title/Label_Lv":{"visible":false},
@@ -262,11 +817,13 @@ func _fill_slots(scene: Node2D, out: Dictionary, row: Dictionary) -> Dictionary:
 		var registered: bool=bool(card.registered)
 		var possible: bool=not registered and (tokens>0 if growth else bool(card.get("possible",false)))
 		var amount: int=int(card.get("amount",1))
-		var press: Callable=Callable(self,"_slot_pressed").bind(str(card.id),registered) if growth else Callable(self,"_card_pressed").bind(str(row.id),str(card.id),registered)
+		var press: Callable=Callable(self,"_slot_pressed").bind(str(card.id),registered) if growth else Callable(self,"_card_pressed").bind(str(row.id),str(card.id),registered,int(card.item_class_id))
 		if not card.get("focus_match",true):press=Callable()
 		specs.append({"member":SLOT,"spec":slot_spec(registered,possible,growth,amount,press)})
-	var placed: Dictionary=_fill_list(scene,out,"Panel_Itembook/CardListView",specs,NAN,true)
+	var key: String=_card_scroll_key(row)
+	var placed: Dictionary=_fill_list(scene,out,"Panel_Itembook/CardListView",specs,NAN,true,1,key)
 	if not placed.get("ok",false):return placed
+	scene.set_meta("item_book_cards_scroll",key)
 	var pictures: int=0
 	var cards: Array=row.get("cards",[])
 	var dimmed: int=0
@@ -277,6 +834,9 @@ func _fill_slots(scene: Node2D, out: Dictionary, row: Dictionary) -> Dictionary:
 		# Not yet registered: the icon in gray, softly blurred (shader only).
 		if not bool(cards[index].registered) and _dim_picture(placed.scenes[index],placed.outs[index]):dimmed+=1
 	return {"ok":true,"slots":specs.size(),"pictures":pictures,"dimmed":dimmed}
+
+func _card_scroll_key(row: Dictionary) -> String:
+	return "/ItemBookCards/"+_favorite_key(row)
 
 ## The slot icon of an unregistered card: gray + soft blur material
 ## (source_material.gray_blur, TWILIGHT 근사 of the client's gray UI shader).
@@ -320,24 +880,49 @@ func _toggle_status() -> Dictionary:
 	return _stage()
 
 ## An original ItemBook card: item_book523 quote -> confirmation -> execute.
-func _card_pressed(collection_id: String, card_id: String, registered: bool) -> Dictionary:
+func _card_pressed(collection_id: String, card_id: String, registered: bool, item_class_id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	if registered:
-		_message("이미 등록한 칸입니다")
-		return {"ok":true,"registered":true}
+	_selected_slot.assign([collection_id,card_id])
+	var showing: Dictionary=_stage()
+	if showing.get("ok",false):return showing
+	# Older configured packs can omit the authored detail's textures.
+	_selected_slot.clear()
+	_stage()
+	if registered:return ItemInfo.toggle(hud(),item_class_id)
+	return _register_card(collection_id,card_id,item_class_id)
+
+func _close_item_detail() -> Dictionary:
+	_selected_slot.clear()
+	_choosing_replacement=false
+	return _stage()
+
+func _register_item_detail() -> Dictionary:
+	if _detail.is_empty() or _detail.registered:return {"ok":false}
+	if _choosing_replacement and _detail.focus.get("book_item_id",0)!=_replacement_id:return {"ok":false}
+	return _register_card(str(_detail.collection),str(_detail.card),int(_detail.option.item_class_id),_detail.offer,int(_detail.focus.get("book_item_id",0)))
+
+func _register_card(collection_id: String, card_id: String, item_class_id: int, last_offer: Dictionary={}, option_id: int=0) -> Dictionary:
 	var book: Object=_book()
 	if book==null:return _fail("source_item_book_runtime_unavailable")
 	var focus: Dictionary={}
 	if _focus_item_class_id>0:focus={"item_class_id":_focus_item_class_id,"uid":_focus_item_uid}
+	if option_id>0:focus["book_item_id"]=option_id
 	var offer: Dictionary=book.quote(collection_id,card_id,focus)
 	if not offer.get("ok",false):
 		_message(str(offer.get("message","등록할 수 없습니다")))
+		if offer.get("code")=="missing":
+			var details: Dictionary=ItemInfo.toggle(hud(),item_class_id)
+			if details.get("ok",false):return details
 		return {"ok":false,"code":"item_book_register_refused","reason":str(offer.get("code",""))}
+	if not last_offer.is_empty() and offer!=last_offer:
+		_message("등록 재료가 변경되었습니다. 다시 확인하세요.")
+		return _stage()
 	var revision: int=int(offer.revision)
-	if not focus.is_empty():focus["offer"]=offer.duplicate(true)
+	focus["offer"]=offer.duplicate(true)
 	var review: Control=hud().confirm_item_collection_registration("컬렉션 등록",str(offer.get("message","")),func(_count: int=1) -> void:
 		var result: Dictionary=book.execute(collection_id,card_id,revision,focus)
 		_message(str(result.get("message","")))
+		if result.get("ok",false):_choosing_replacement=false
 		if is_open():_stage())
 	if review==null:
 		_message("원본 컬렉션 등록 확인창을 열 수 없습니다.")
