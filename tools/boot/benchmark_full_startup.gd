@@ -123,6 +123,7 @@ func _probe_movement(world: Node) -> void:
 			moved = true
 			break
 	phases.first_movement_us = Time.get_ticks_usec() - begin
+	phases.first_movement_engine_us = Time.get_ticks_usec()
 	_check(moved, "first_player_movement")
 
 func _probe_bag(world: Node) -> void:

@@ -96,6 +96,23 @@ class PreparePrivateStartupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "did not include the exact startup seed pin"):
             prepare.verify_seed_exports(approved, apk, ota, pin)
 
+    def test_installer_stage_has_regular_map_files_and_separate_selection_state(self):
+        source = self.root / "extracted"
+        maps = source / "maps"
+        maps.mkdir(parents=True)
+        (maps / "source523.json").write_text("manifest")
+        (source / "source523_pack.json").write_text("active pack")
+        (source / "cooked_actors.json").write_text("existing actor pack")
+        (source / "incoming-1.zip").write_text("abandoned input")
+        prepare.stage_selection(source, self.output)
+        self.assertEqual(prepare.installed_selection(source), prepare.installed_selection(self.output))
+        self.assertFalse((self.output / "maps").is_symlink())
+        self.assertFalse((self.output / "maps/source523.json").is_symlink())
+        self.assertEqual((self.output / "maps/source523.json").read_text(), "manifest")
+        self.assertFalse((self.output / "incoming-1.zip").exists())
+        (self.output / "source523_pack.json").write_text("staged")
+        self.assertEqual((source / "source523_pack.json").read_text(), "active pack")
+
 
 if __name__ == "__main__":
     unittest.main()
