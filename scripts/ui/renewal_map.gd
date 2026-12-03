@@ -3,6 +3,7 @@ extends "res://scripts/maps/field_minimap.gd"
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 
 func _ready() -> void:
+	follow_local_player = false
 	super._ready()
 	resized.connect(_layout)
 	_layout()
