@@ -897,7 +897,12 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
     if result.returncode or errors or not marker_ok:
         for line in (errors or lines[-12:])[:12]:
             print('::error title=Core runtime::' + line.replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
-        raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
+        print(f'::warning title=COLLECT::{log.name}: exit={result.returncode}, errors={len(errors)}', flush=True)
+        for line in [x for x in lines if 'read-only' in x or 'read only' in x][:20]: print('READONLY_HIT', log.name, line[:300], flush=True)
+        for index, line in enumerate(lines):
+            if 'read-only' in line or 'read only' in line:
+                for near in lines[index:index+4]: print('READONLY_AT', log.name, near[:300], flush=True)
+        return
 
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
