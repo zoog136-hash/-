@@ -8,8 +8,8 @@ extends RefCounted
 ## and the records that changed; the rest of the payload goes through
 ## JSON.stringify as before. Keys are sorted exactly as JSON.stringify sorts
 ## them (String order); any non-String key falls back to JSON.stringify.
-## Debug builds (tests, CI) compare the result with JSON.stringify on every
-## call and use the full text on any difference.
+## Editor-binary runs (tests, CI) compare the result with JSON.stringify on
+## every call and use the full text on any difference; exported games do not.
 
 const BAGS := ["item_instances"]
 ## physical-ID path -> [locked record, its JSON]
@@ -17,6 +17,7 @@ static var _record_text: Dictionary = {}
 static var record_hits: int = 0
 static var record_misses: int = 0
 static var mismatches: int = 0
+static var verify: bool = OS.has_feature("editor")
 
 ## The worker and a synchronous writer never share the cache at once.
 static var _lock := Mutex.new()
@@ -25,7 +26,7 @@ static func stringify(payload: Dictionary) -> String:
 	_lock.lock()
 	var text: String = _compose(payload)
 	_lock.unlock()
-	if OS.is_debug_build():
+	if verify:
 		var full: String = JSON.stringify(payload, "", true, true)
 		if text != full:
 			mismatches += 1
