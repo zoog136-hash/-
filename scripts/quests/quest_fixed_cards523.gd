@@ -110,9 +110,11 @@ static func use(world: Node,record: Dictionary,physical_id: String="")->Dictiona
  payload["card_draw_fusion"]=candidate.export_state()
  payload["item_use_cooldowns"]=USE.next_cooldowns(world,canonical,spec)
  if not prepared.is_empty() and not OWN.current(world,prepared):return fail(world,"소지 증명 변경")
- var previous: String=FileAccess.get_sha256(world.save_path())
+ var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+ var previous: String="" if deferred else FileAccess.get_sha256(world.save_path())
  var error: Error=world._save_game(true,payload)
  if error!=OK:
+  if deferred:return fail(world,"지정 카드 확인 실패 · 아이템 보존")
   var durable: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
   var expected: Dictionary=preload("res://scripts/loot/save_provenance_trim.gd").durable(payload);var confirmed: bool=durable is Dictionary
   if confirmed:
@@ -131,4 +133,4 @@ static func use(world: Node,record: Dictionary,physical_id: String="")->Dictiona
  world.card_collections.invalidate()
  world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
  world.hud.show_message("원본 지정 카드 획득 · "+str(exact.record.name)+(" · 중복" if duplicate else " · 신규"))
- return {"handled":true,"ok":true,"saved":true,"consumed":1,"category":exact.category,"identity":exact.identity,"duplicate":duplicate,"results":outcome.get("results",[])}
+ return {"handled":true,"ok":true,"saved":not deferred,"save_pending":deferred,"consumed":1,"category":exact.category,"identity":exact.identity,"duplicate":duplicate,"results":outcome.get("results",[])}

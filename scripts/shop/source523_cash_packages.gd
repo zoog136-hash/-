@@ -742,6 +742,7 @@ static func try_use(world, item_name: String) -> bool:
 		return true
 	if spec.kind == "gotcha":
 		var skill_draw: bool = false
+		if world.has_method("can_start_save_result") and not world.can_start_save_result(): return true
 		for entry: Dictionary in spec.entries:
 			var spell_card: int = int(entry.get("spell_card_id",0))
 			skill_draw = skill_draw or spell_card > 0
@@ -754,7 +755,9 @@ static func try_use(world, item_name: String) -> bool:
 		var next_rng := RandomNumberGenerator.new()
 		next_rng.state = rng.state
 		var drawn: Dictionary = open(world, item_name, roll_gotcha(spec,next_rng))
-		if drawn.get("ok",false): rng.state = next_rng.state
+		if drawn.get("ok",false):
+			rng.state = next_rng.state
+			if world.has_method("request_result_save"): world.request_result_save()
 		world.hud.show_message(str(drawn.get("message", drawn.get("reason", ""))))
 		return true
 	var next_rng := RandomNumberGenerator.new()
@@ -924,7 +927,6 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			skill_results.append(result)
 			received.append(str(result.name))
 	var skill_draw: bool = not skill_results.is_empty() and rewards.all(func(entry: Dictionary) -> bool: return int(entry.get("spell_card_id",0)) > 0)
-	# Skill draws follow the ticket path: persist the exact cards before reveal.
 	var batched: bool = skill_cards.is_empty() and world.has_method("_request_general_save")
 	busy = true
 	var checked: Error = world._save_game(true, staged, {}, true) if batched else world._save_game(true, staged)
@@ -955,14 +957,16 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 		world.hud.present_skill_card_draw(skill_results,box_title if not box_title.is_empty() else item_name)
 	return {"ok":true, "message":message, "received":received}
 
-## The opened box's save: the next frame's general save (one per frame).
 static func _request_save(world) -> void:
-	if not world.is_inside_tree() or not world.has_method("_request_general_save"):
+	if world.has_method("_request_play_save"):
+		world._request_play_save()
+	elif world.is_inside_tree():
+		var tree: SceneTree = world.get_tree()
+		var request := Callable(world, "_request_general_save")
+		if not tree.process_frame.is_connected(request): tree.process_frame.connect(request, CONNECT_ONE_SHOT)
+	else:
 		world._save_game(true)
-		return
-	var tree: SceneTree = world.get_tree()
-	var request: Callable = Callable(world, "_request_general_save")
-	if not tree.process_frame.is_connected(request): tree.process_frame.connect(request, CONNECT_ONE_SHOT)
+
 
 ## Items only: the bag and quickslot counts and the carried weight, next
 ## frame (as a pickup). Cards change the character sheet (collections,

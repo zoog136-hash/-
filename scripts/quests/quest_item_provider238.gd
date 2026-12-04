@@ -349,7 +349,8 @@ func try_use(world: Node, record: Dictionary) -> bool:
 	if world._item_locked(str(record.name),""):
 		world.hud.show_message("잠긴 원본 아이템은 소비하지 않습니다")
 		return true
-	var before: String=FileAccess.get_sha256(world.save_path())
+	var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+	var before: String="" if deferred else FileAccess.get_sha256(world.save_path())
 	var handled: bool=true
 	if int(record.get("source_item_class_id",0))==239:
 		var result: Dictionary=world.consumable_service.use_owned_native_return(str(record.name))
@@ -361,7 +362,7 @@ func try_use(world: Node, record: Dictionary) -> bool:
 	elif int(record.get("source_item_class_id",0))==369002:handled=CHOICE.open(world,record)
 	elif int(record.get("source_item_class_id",0))==233:handled=HP233.use(world,record)
 	else:handled=USE.try_use(world,record)
-	if FileAccess.get_sha256(world.save_path())!=before:
+	if not deferred and FileAccess.get_sha256(world.save_path())!=before:
 		var durable: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 		var aligned: bool=durable is Dictionary
 		if aligned:
@@ -433,7 +434,7 @@ func try_use_held(world: Node, id: String) -> bool:
 		if native_ammo.call("native_ammo",native_record):
 			var equipped: Dictionary=native_ammo.call("equip_ammo",world,str(original_owned.inventory_key),id)
 			world.hud.show_message(str(equipped.get("message",equipped.get("reason","퀘스트 탄약의 실제 소지 개체 착용 연결 대기"))))
-			if equipped.get("ok",false) and equipped.get("saved",false):world.hud.refresh_inventory(world.inventory);world._update_hud()
+			if equipped.get("ok",false) and (equipped.get("saved",false) or equipped.get("save_pending",false)):world.hud.refresh_inventory(world.inventory);world._update_hud()
 			return true
 		# A held card (변신·인형·성물 카드) or event holy water (축복 포인트) uses
 		# the same native owner as a bag-issued one; the reviewed fixed quest
@@ -443,7 +444,7 @@ func try_use_held(world: Node, id: String) -> bool:
 			var used: Dictionary=stock.call("use_owned_original",world,original_owned.source_item,{"physical_id":id,"quantity":1,"expected_quantity":original_owned.quantity,"expected_remaining":int(original_owned.quantity)-1,"quest_reward_receipt":world.item_instances[id].quest_reward_receipt.duplicate(true)})
 			if used.get("requires_original_selection",false) and world.consumable_service.open_owned_original_selection(str(original_owned.get("inventory_key","")),used):return true
 			world.hud.show_message(str(used.get("message",used.get("reason","원본 상자 수령·사용 소유자 연결 대기"))))
-			if used.get("ok",false) and used.get("saved",false) and used.get("consumed")==1:
+			if used.get("ok",false) and (used.get("saved",false) or used.get("save_pending",false)) and used.get("consumed")==1:
 				world.quest_auto.refresh_context(world)
 				world.hud.refresh_inventory(world.inventory)
 				# The original bag resolves actions from the physical item snapshot.
@@ -471,7 +472,7 @@ func try_use_held(world: Node, id: String) -> bool:
 	if int(owned.item_class_id)==239:
 		var outcome: Dictionary=world.consumable_service.use_owned_quest_return(id)
 		world.hud.show_message(str(outcome.get("message",outcome.get("reason","귀환 결과 확인 필요"))))
-		if outcome.get("ok",false) and outcome.get("saved",false) and int(outcome.get("consumed",0))==1:world.quest_auto.refresh_context(world)
+		if outcome.get("ok",false) and (outcome.get("saved",false) or outcome.get("save_pending",false)) and int(outcome.get("consumed",0))==1:world.quest_auto.refresh_context(world)
 		return bool(outcome.get("handled",false))
 	var prepared: Dictionary=OWN.prepare_debit(world,id,1)
 	if not prepared.ok:

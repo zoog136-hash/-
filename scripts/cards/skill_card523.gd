@@ -516,7 +516,8 @@ func learn_pending() -> Array:
 	var taught: Array = _learn_into(learned, state)
 	if taught.is_empty(): return []
 	finish_cards({"original_skill_state":learned, "taught":taught})
-	if world.has_method("_request_general_save"): world.call("_request_general_save")
+	if world.has_method("_request_play_save"): world.call("_request_play_save")
+	elif world.has_method("_request_general_save"): world.call("_request_general_save")
 	return taught
 
 ## Saves `card_ids` as acquired cards with `payload` in one save:

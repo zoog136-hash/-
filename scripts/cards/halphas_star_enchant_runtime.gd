@@ -132,6 +132,7 @@ func attempt(identity: String, selected: Dictionary, expected_revision: int, ope
 	if identity!=IDENTITY or _record(identity).is_empty():return fail("not_halphas","할파스 성급 강화 대상이 아닙니다")
 	if operation.is_empty() or operation.length()>160:return fail("operation","강화 거래 번호 오류")
 	if operation==str(progress.last_operation):return {"ok":true,"replayed":true,"success":bool(progress.last_result.get("success",false)),"level":int(progress.level)}
+	if world.has_method("can_start_save_result") and not world.can_start_save_result():return fail("busy","앞선 뽑기·강화 결과를 저장 중입니다")
 	if expected_revision!=int(progress.revision):return fail("stale_revision","강화 정보가 변경됐습니다. 다시 확인하세요")
 	var snapshot: Dictionary = view(identity)
 	if not snapshot.can_attempt:return fail("unavailable",snapshot.blocked_reason)
@@ -167,6 +168,7 @@ func attempt(identity: String, selected: Dictionary, expected_revision: int, ope
 	world.card_draw_fusion.import_state(cards);world.set("equipment_records_dirty",true);world.set("equipment_effects_dirty",true)
 	_effect_stage=-1;busy=false
 	if world.has_method("_update_hud"):world.call_deferred("_update_hud")
+	if world.has_method("request_result_save"):world.request_result_save()
 	return {"ok":true,"success":success,"level":int(progress.level),"consumed_gold":paid_gold,"consumed_cards":paid_cards,"estimated":true}
 func active() -> bool:
 	return world!=null and not save_blocked and int(progress.level)>0 and technical_problem().is_empty() and world.card_draw_fusion.owned.get(CATEGORY,{}).get(IDENTITY,false)==true and Cards.card_id(world.equipped_catalog.get(CATEGORY,{}))==IDENTITY

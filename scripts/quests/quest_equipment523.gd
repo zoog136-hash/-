@@ -290,11 +290,13 @@ func commit(world: Node,quoted: Dictionary)->Dictionary:
  # the selected proof/state stamp, never silently switch the selected input.
  if not fresh.get("ok",false):return fresh
  cancel(str(fresh.token))
- var payload: Dictionary=quoted.payload;var previous: String=FileAccess.get_sha256(world.save_path())
+ var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+ var payload: Dictionary=quoted.payload;var previous: String="" if deferred else FileAccess.get_sha256(world.save_path())
  saving_payload=payload.duplicate(true)
  var error: Error=world._save_game(true,payload)
  saving_payload.clear()
  if error!=OK:
+  if deferred:return fail("장비 확인 실패 · 소지 상태 보존")
   if world.get("patch523_owner_state_problem") is String and not world.patch523_owner_state_problem.is_empty():
    world.quest_service.save_blocked=true;return fail("공동 장비 저장 결과 미확정 · 재사용 중지")
   var parser:=JSON.new();var parsed: Error=parser.parse(FileAccess.get_file_as_string(world.save_path()))
@@ -309,7 +311,7 @@ func commit(world: Node,quoted: Dictionary)->Dictionary:
  world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.equipped_items=payload.equipped_items;world.hp=payload.hp;world.mp=payload.mp
  if payload.has("quest_state"):world.quest_service.import_state(payload.quest_state)
  world.consumable_service.import_state(payload.consumable_state);world.deferred_save.cancel();world._invalidate_equipment_static();world._refresh_speed_modifiers();world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
- return {"ok":true,"saved":true,"consumed":int(quoted.consumed),"physical_id":str(quoted.output_id),"slot":str(quoted.target_slot),"source_effect_scope":"verified +0 base AC/HP/MP/MR/STR, weapon bounds/hit and rank0 XP; enhancement/proc/other effects not activated"}
+ return {"ok":true,"saved":not deferred,"save_pending":deferred,"consumed":int(quoted.consumed),"physical_id":str(quoted.output_id),"slot":str(quoted.target_slot),"source_effect_scope":"verified +0 base AC/HP/MP/MR/STR, weapon bounds/hit and rank0 XP; enhancement/proc/other effects not activated"}
 static func mp_contribution(world: Node,record: Dictionary)->int:
  var typed: int=int(record.get("mpFlat",record.get("max_mp_bonus",0)))
  var total: int=typed

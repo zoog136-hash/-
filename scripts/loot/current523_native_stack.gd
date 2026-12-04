@@ -1250,12 +1250,19 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var is_buff: bool=effect.kind=="buff"
 	var is_blessing: bool=effect.kind=="ain"
 	var blessing_only: bool=is_blessing and not prepared.has("experience")
-	if blessing_only and world.has_method("queue_native_blessing_after_save") and world.queue_native_blessing_after_save(item_name,uid):
+	var batch_gameplay: bool = world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+	if batch_gameplay and world._known_save_blocked(): return _failure("원본 소비 저장 보호 중 · 물리 수량 보존")
+	if not batch_gameplay and blessing_only and world.has_method("queue_native_blessing_after_save") and world.queue_native_blessing_after_save(item_name,uid):
 		return {"handled":true,"silent":true}
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
-	var selective_journal: bool=(is_buff or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
+	var recovery: bool = effect.kind in ["hp", "mp"]
+	var reuse_delay: float = float(details.get("source_reuse_delay_seconds", 0)) if effect.kind == "hp" else (float(spec.get("reuse_delay_seconds", 0)) if effect.kind == "mp" else 0.0)
+	var checked_only: bool = is_buff or (recovery and (reuse_delay <= 0.0 or batch_gameplay)) or (is_blessing and batch_gameplay)
+	# A checked recovery item changes the same one ledger row as a timed buff.
+	# Stage and publish that row through the existing single-debit path.
+	var selective_journal: bool = (checked_only or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
 	var retained_debit: bool=selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
 	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
@@ -1276,7 +1283,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var after: int=mini(maximum,before+amount)
 	# These uses replace only the selected physical's two scalar counters.
 	# The save boundary independently proves the debit and detaches the write.
-	var scalar_use: bool = is_buff or is_blessing or effect.kind in ["hp", "mp"]
+	var scalar_use: bool = is_buff or is_blessing or recovery
 	var bag: Dictionary=world.inventory.duplicate(not scalar_use)
 	var instances: Dictionary=world.item_instances.duplicate(not scalar_use)
 	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
@@ -1293,7 +1300,6 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		ledger[uid]=ledger_row(owned,int(owned.used)+1,int(owned.remaining)-1)
 		state[USES]=ledger
 	var cooldowns: Dictionary=world.item_use_cooldowns.duplicate(true)
-	var reuse_delay: float=float(details.get("source_reuse_delay_seconds",0)) if effect.kind=="hp" else (float(spec.get("reuse_delay_seconds",0)) if effect.kind=="mp" else 0.0)
 	var delay: float=maxf(float(details.get("source_consume_delay_ms",spec.get("consume_delay_ms",0)))/1000.0,reuse_delay)
 	if delay>0:cooldowns[cooldown_key]=delay;cooldowns[item_name]=delay
 	if effect.kind=="hp":cooldowns[str(parameters.cooldown_key)]=float(parameters.cooldown_seconds)
@@ -1335,8 +1341,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# nothing changes the payload before that check: the sealed candidate is
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
-	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
-	var counted_save: bool=is_blessing or (not checked_only and effect.kind in ["hp","mp"])
+	var counted_save: bool = not checked_only and (is_blessing or recovery)
 	var before_save_sync_key: int=world._instance_sync_key if counted_save else 0
 	# A blessing charge (including the variant with EXP) has no intervening
 	# await. The staged override is read-only until the writer detaches it.
@@ -1380,7 +1385,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# A committed save can keep the same one-stack delta when saving kept
 		# the normalized state and the selected physical still has units.
 		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
-			item_name if speed_only or is_blessing or effect.kind in ["hp","mp"] else "",uid)
+			item_name if speed_only or is_blessing or recovery else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
 	world.item_use_cooldowns=cooldowns
@@ -1405,7 +1410,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.option_awakening.combat.emit_committed_item_sprite(sprite,world.player,D.item_definition(record).get("original_item",{}))
 	var message: String=str(prepared.get("message","")) if not prepared.is_empty() else "%s · 원본 버프 %s" % [str(NATIVE_FIELDS.field(record,"source_display_name")),world._format_seconds_short(float(spec.get("duration_seconds",0)))] if effect.kind=="buff" else "%s · %s %d 회복" % [str(NATIVE_FIELDS.field(record,"source_display_name")),"HP" if effect.kind=="hp" else "MP",after-before]
 	if is_buff:FRAME_HITCH.detail("item.buff_apply",buff_phase)
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
+	var result: Dictionary={"handled":true,"ok":true,"saved":not batch_gameplay,"save_pending":batch_gameplay,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
 	if speed_only:result["speed_only"]=true
 	if blessing_only:result["blessing_only"]=true
 	elif is_blessing and not leveled_up:result["blessing_experience"]=true
@@ -1664,30 +1669,9 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 ## validated predecessor, the other owners and journal rows are unchanged;
 ## a retained stack keeps its identity, original receipt and transfer links.
 static func _retained_debit_error(world: Node,payload: Dictionary,item_name: String,uid: String) -> String:
-	var state: Dictionary=_validation_consumables(world)
-	var journals: Dictionary={}
-	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
-		journals[key]=state.get(key,{})
 	var warehouse: Dictionary=_validation_warehouse(world)
-	var floor: Array=[]
-	for entry: Variant in _validation_floor(world):
-		# A floor row with no physical item cannot affect a receipt. Keep all
-		# physical rows in order, including legacy ones that can shadow an ID.
-		if not entry is Dictionary or entry.has("physical_item"):floor.append(entry)
-	var dormant: Dictionary=world.call("dormant_character_items") if world.has_method("dormant_character_items") else {}
-	var principals: Dictionary={}
-	var counts: Dictionary={}
-	for id: String in world.item_instances:
-		var entry: Variant=world.item_instances[id]
-		# Ordinary equipment only reserves its UID. Inventory counts are used
-		# by this proof only for names with a native receipt.
-		if entry is Dictionary and entry.has(RECEIPT):
-			principals[id]=entry
-			var name_value: String=str(entry.get("name",""))
-			counts[name_value]=world.inventory.get(name_value)
-		else:
-			principals[id]=null
-	var inputs: Array=[world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,SOURCE.identity(),SOURCE.cache_generation()]
+	var inputs: Array=_play_ownership_inputs(world,_validation_consumables(world),warehouse,_validation_floor(world),
+		world.call("dormant_character_items") if world.has_method("dormant_character_items") else {},SOURCE.identity())
 	var row: Dictionary=payload.consumable_state[USES][uid]
 	if _timed_debit_proof==inputs:
 		_timed_debit_proof[1][item_name]=payload.inventory[item_name]
@@ -1697,14 +1681,49 @@ static func _retained_debit_error(world: Node,payload: Dictionary,item_name: Str
 	_timed_debit_proof.clear()
 	var issue: String=_full_override_error(world,payload)
 	if not issue.is_empty():return issue
+	var counts: Dictionary=inputs[1]
+	var principals: Dictionary=inputs[2]
+	var journals: Dictionary=inputs[3]
 	journals[USES]=payload.consumable_state[USES]
-	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+floor.size()+dormant.size()
+	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+inputs[5].size()+inputs[6].size()
 	for journal: Dictionary in journals.values():rows+=journal.size()
 	if rows<=TIMED_DEBIT_PROOF_LIMIT:
 		counts[item_name]=payload.inventory[item_name]
 		principals[uid]=payload.item_instances[uid]
 		_timed_debit_proof=inputs.duplicate(true)
 	return ""
+
+## Detached witnesses use the same native owners as state_error.
+static func _play_ownership_inputs(world: Node,state: Dictionary,warehouse: Dictionary,ground: Array,dormant: Dictionary,identity: Variant) -> Array:
+	var journals: Dictionary={}
+	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
+		journals[key]=state.get(key,{})
+	var floor: Array=[]
+	for entry: Variant in ground:
+		# A floor row with no physical item cannot affect a receipt. Keep all
+		# physical rows in order, including legacy ones that can shadow an ID.
+		if not entry is Dictionary or entry.has("physical_item"):floor.append(entry)
+	var uses: Variant=journals[USES]
+	var stored: Variant=warehouse.get("instances",{})
+	var independent_bag_ids: bool=floor.is_empty() and uses is Dictionary and stored is Dictionary
+	for key: String in [AMMO_EQUIPPED,MERGES,PARTITIONS]:
+		var links: Variant=journals[key]
+		if not links is Dictionary or not links.is_empty():
+			independent_bag_ids=false
+			break
+	var principals: Dictionary={}
+	var counts: Dictionary={}
+	for id: String in world.item_instances:
+		var entry: Variant=world.item_instances[id]
+		if entry is Dictionary and entry.has(RECEIPT):
+			principals[id]=entry
+			var name_value: String=str(entry.get("name",""))
+			counts[name_value]=world.inventory.get(name_value)
+		elif not independent_bag_ids or uses.has(id) or stored.has(id) or dormant.has(id):
+			# Unlinked legacy items only affect the proof if their IDs can
+			# collide with another owner or a journal row. Keep those reserves.
+			principals[id]=null
+	return [world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,identity,SOURCE.cache_generation()]
 
 ## Borrowed views are private to this synchronous validator. Keep source
 ## expiry at the same boundary; the proof memo still stores an owned copy.
@@ -1776,6 +1795,13 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 		unchanged=_last_valid_owner.size()==5 and _last_valid_owner[0]==world.get_instance_id() and int(_last_valid_owner[1])==int(world.ownership_revision) \
 			and is_same(_last_valid_owner[2],inventory) and is_same(_last_valid_owner[3],instances) and _revision_checks<REVISION_FULL_EVERY and _last_valid_owner[4]==rest
 		if unchanged: _revision_checks+=1
+		elif not _timed_debit_proof.is_empty() and state is Dictionary and warehouse is Dictionary and floor is Array \
+				and _play_ownership_inputs(world,state,warehouse,floor,dormant,inputs[6])==_timed_debit_proof:
+			# A retained-use owner already checked this exact state. Avoid a
+			# second full proof and ledger copy just to take a file snapshot.
+			_last_valid_owner=[]
+			_last_valid_inputs=[]
+			_revision_checks=0
 		else:
 			ownership_proofs+=1
 			var tracked_issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
@@ -3502,6 +3528,6 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 # The existing one call site remains the sole dispatch owner until the visual
 # owner publishes its exact compatible source-item API.
 static func committed_use_context(result: Dictionary,record: Dictionary,sprite: int,dispatch_attempted: bool,dispatch_owner: String) -> Dictionary:
-	if not result.get("ok",false) or not result.get("saved",false) or int(result.get("consumed",0))<1:return result
+	if not result.get("ok",false) or (not result.get("saved",false) and not result.get("save_pending",false)) or int(result.get("consumed",0))<1:return result
 	result["source_use_context"]={"original_item":NATIVE_FIELDS.full(record).get("source_original_item",{}).duplicate(true),"source_definition_archive":SOURCE.identity(),"physical_id":str(result.get("physical_id","")),"remaining_quantity":result.get("remaining_quantity"),"effect_sprite_id":sprite,"commit_key":JSON.stringify([str(result.get("physical_id","")),result.get("remaining_quantity"),str(result.get("source_bag_receipt_id",""))]).sha256_text(),"visual_dispatch_owner":dispatch_owner,"visual_dispatch_attempted":dispatch_attempted,"render_observed":false}
 	return result

@@ -13,6 +13,37 @@ func total_cards(world:Node) -> int:
 		for count:Variant in world.card_draw_fusion.spare[category].values():total+=int(count)
 	return total
 
+func coalesced_result(world: Node, name: String) -> void:
+	var runtime = world.source_shop
+	var quoted: Dictionary = runtime.quote_inventory_ticket(name)
+	check(quoted.ok, "known owned ticket has its verified pool")
+	if not quoted.ok: return
+	world.deferred_save_enabled = true
+	world.gameplay_save_coalescing_enabled = true
+	world.background_save_enabled = true
+	var old_hash: String = FileAccess.get_sha256(world.save_path())
+	var before: int = total_cards(world)
+	var writes: int = world.equipment_collections.save_writes
+	world.equipment_collections.test_save_writer = func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE
+	var used: Dictionary = runtime.use_inventory_ticket(name)
+	check(used.ok and int(world.inventory.get(name,0))==1 and total_cards(world)==before+int(quoted.draw_count), "draw applies the verified ticket and result together")
+	check(world.hud.is_card_reveal_busy() and world.result_save_pending and not world.background_save_pending() \
+		and FileAccess.get_sha256(world.save_path())==old_hash, "the actual reveal starts with the previous save intact")
+	var rng_after: int = runtime.inventory_tickets.random.state
+	await close_reveal(world)
+	check(world.result_save_pending and world.deferred_save.pending(), "write failure keeps the draw locked and reserves a retry")
+	check(not runtime.use_inventory_ticket(name).ok and total_cards(world)==before+int(quoted.draw_count) \
+		and runtime.inventory_tickets.random.state==rng_after and FileAccess.get_sha256(world.save_path())==old_hash, "closed reveal cannot reroll or double award")
+	world.equipment_collections.test_save_writer = Callable()
+	world._tick_automatic_save(5.0)
+	await frames()
+	world._finish_background_save(true)
+	check(not world.result_save_pending and world.equipment_collections.save_writes==writes+1, "one successful checkpoint unlocks the next draw")
+	world._load_game(true)
+	freeze(world)
+	check(int(world.inventory.get(name,0))==1 and total_cards(world)==before+int(quoted.draw_count) \
+		and int(runtime.state.ticket_redemption.rng_state)==rng_after, "cost, result and source RNG survive reload")
+
 func run() -> void:
 	if OS.get_environment("TWILIGHT_TICKET_CONTRACT_TEST")!="1" or OS.get_environment("XDG_DATA_HOME").is_empty():printerr("REQUIRES_ISOLATED_TICKET_CONTRACT_PROFILE");quit(2);return
 	for arg:String in OS.get_cmdline_user_args():
@@ -34,6 +65,10 @@ func run() -> void:
 		world.catalog_db["아이템"].append({"name":name,"source":"lineagem_patch523","source_snapshot":"patch523","sourceId":"m523:expedition:"+key,"source_item_class_id":id,"source_item":original.duplicate(true),"expedition_key":key,"slot":"material","type":"탐험 보상","grade":"일반","weight":0})
 	world._index_item_weights()
 	check(world._save_game(true)==OK,"controlled owned-ticket and issuer proof baseline saved")
+	if "--coalesced-result" in OS.get_cmdline_user_args():
+		await coalesced_result(world, str(keys[166744]))
+		print("SOURCE523_COALESCED_TICKET_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+		world.queue_free();await frames();quit(1 if failures else 0);return
 	var blocked:Dictionary=runtime.quote_inventory_ticket(str(keys[254088]))
 	check(not blocked.ok and blocked.get("missing_card_ids",[])==[25162] and int(world.inventory[str(keys[254088])])==2,"positive-weight missing native card25162 blocks entire original relic pool without shrinking or free registration")
 	var received:int=0

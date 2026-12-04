@@ -314,6 +314,8 @@ func _candidates(grants:Array,materialize_pool:bool=true) -> Dictionary:
 	return {"ok":true,"pools":pools,"category":category,"count":count}
 
 func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Dictionary:
+	if runtime.world.has_method("can_start_save_result") and not runtime.world.can_start_save_result():
+		return runtime.fail("앞선 뽑기·강화 결과를 저장 중입니다")
 	# Validate before starting a transaction, but only build the drawable pool
 	# after _start(): it may flush a map save, so revalidation is still required.
 	var measure:int=HITCH.now()
@@ -386,10 +388,12 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		runtime.world.hud.refresh_inventory(runtime.world.inventory)
 		runtime.world.hud.append_log(str(outcome.message))
 		if runtime.world.hud.has_method("present_skill_card_draw"): runtime.world.hud.present_skill_card_draw(results,name)
+		if runtime.world.has_method("request_result_save"): runtime.world.request_result_save()
 		return outcome
 	runtime.world.hud.set_card_draw_fusion_result(str(prepared.category),str(outcome.message))
 	measure=HITCH.now()
 	runtime.world.hud.present_card_reveal(str(prepared.category),outcome,false)
+	if runtime.world.has_method("request_result_save"): runtime.world.request_result_save()
 	HITCH.detail("card.ticket_reveal_setup",measure)
 	return outcome
 
@@ -484,10 +488,12 @@ func market_draw_presented(plan:Dictionary,outcome:Dictionary,name:String) -> St
 		var line:String="%s · 원본 스킬 카드 %d회 추첨 · 스킬 카드 획득: %s" % [name,results.size(),", ".join(names)]
 		runtime.world.hud.append_log(line)
 		if runtime.world.hud.has_method("present_skill_card_draw"): runtime.world.hud.present_skill_card_draw(results,name)
+		if runtime.world.has_method("request_result_save"): runtime.world.request_result_save()
 		return line
 	var message:String="%s · 원본 가중치 %d회 추첨" % [name,results.size()]
 	runtime.world.hud.set_card_draw_fusion_result(str(plan.category),message)
 	runtime.world.hud.present_card_reveal(str(plan.category),{"ok":true,"category":plan.category,"results":results,"count":results.size(),"message":message},false)
+	if runtime.world.has_method("request_result_save"): runtime.world.request_result_save()
 	return message
 
 ## Select the exact physical slot before staging a draw. A missing or locked

@@ -17,7 +17,7 @@ class SaveWorld extends TwilightWorld:
 	func _save_game(_quiet: bool, _collection_override: Dictionary = {}, _movement_override: Dictionary = {}, _validate_only: bool = false, _background: bool = false) -> Error:
 		save_attempts += 1
 		saved_gold = gold
-		deferred_save.cancel()
+		deferred_save.cancel(true)
 		return OK
 
 var checks: int = 0
@@ -49,8 +49,8 @@ func run() -> void:
 	await process_frame
 	check(world.save_attempts == 1 and world.saved_gold == 130, "one save carries every use of the window")
 	world._request_play_save()
-	world._save_game(true)
-	check(not world.deferred_save.pending(), "a transactional save in between carries pending spending")
+	world._flush_save()
+	check(not world.deferred_save.pending(), "an explicit flush carries pending spending")
 	world.deferred_save_enabled = false
 	world._request_play_save()
 	check(world.general_save_pending, "headless keeps the next-frame reservation")

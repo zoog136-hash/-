@@ -99,8 +99,13 @@ static func commit(world: Node,quote: Dictionary)->Dictionary:
 	var fresh: Dictionary=prepare(world,quote.get("record",{}),str(quote.get("physical_id","")))
 	if not fresh.get("ok",false) or not C.same(fresh,quote):return fail("현재 해독 사용 후보 불일치")
 	if not quote.source_step.is_empty() and not C.matches_payload(world,quote.source_step,quote.payload):return fail("선택 해독제의 최종 소유 후보 불일치")
-	var payload: Dictionary=quote.payload;var path: String=world.save_path();var prior: String=FileAccess.get_sha256(path);var error: Error=world._save_game(true,payload)
+	var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+	var payload: Dictionary=quote.payload
+	var path: String="" if deferred else world.save_path()
+	var prior: String="" if deferred else FileAccess.get_sha256(path)
+	var error: Error=world._save_game(true,payload)
 	if error!=OK:
+		if deferred: return fail("해독 확인 실패 · 독·소유 수량 보존")
 		if world.get("patch523_owner_state_problem") is String and not world.patch523_owner_state_problem.is_empty():
 			world.quest_service.save_blocked=true
 			var blocked: Dictionary=fail("공동 저장 결과 미확정 · 해독 재사용 중지");blocked["uncertain"]=true;return blocked
@@ -123,13 +128,13 @@ static func commit(world: Node,quote: Dictionary)->Dictionary:
 	# Existing valid-load behavior clears these transient player statuses too.
 	# No persisted source DOT/curse namespace is inferred or erased by name.
 	world.player.clear_poison();world.deferred_save.cancel();world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
-	var result: Dictionary={"ok":true,"saved":true,"handled":true,"consumed":1,"physical_id":str(quote.physical_id),"source_item_class_id":310,"source_buff_class_id":27,"cleared_owner":"Player.clear_poison","message":"원본 해독제 · 기존 플레이어 독 해제"}
+	var result: Dictionary={"ok":true,"saved":not deferred,"save_pending":deferred,"handled":true,"consumed":1,"physical_id":str(quote.physical_id),"source_item_class_id":310,"source_buff_class_id":27,"cleared_owner":"Player.clear_poison","message":"원본 해독제 · 기존 플레이어 독 해제"}
 	result["source_use_context"]={"original_item":NATIVE_FIELDS.full(quote.record).get("source_original_item",{}).duplicate(true),"source_definition_archive":preload("res://scripts/resources/current523_definition_rows.gd").identity(),"physical_id":str(quote.physical_id),"effect_sprite_id":192,"commit_key":JSON.stringify([KIND,quote.get("base_stamp","")]).sha256_text(),"visual_dispatch_owner":"quest_cure310.perform","visual_dispatch_attempted":false,"render_observed":false}
 	return result
 static func perform(world: Node,record: Dictionary,physical_id: String="")->Dictionary:
 	var quote: Dictionary=prepare(world,record,physical_id);var result: Dictionary=commit(world,quote) if quote.get("ok",false) else quote
 	world.hud.show_message(str(result.get("message",result.get("reason","해독 결과 확인 필요"))))
-	if result.get("ok",false) and result.get("saved",false) and result.get("consumed")==1 and is_instance_valid(world.option_awakening):
+	if result.get("ok",false) and (result.get("saved",false) or result.get("save_pending",false)) and result.get("consumed")==1 and is_instance_valid(world.option_awakening):
 		world.option_awakening.combat.emit_sprite(192,world.player,result.get("source_use_context",{}).get("original_item",{}))
 		if result.get("source_use_context") is Dictionary:result.source_use_context.visual_dispatch_attempted=true
 	return result

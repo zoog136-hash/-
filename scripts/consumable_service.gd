@@ -71,7 +71,7 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 		if source_overrides.has("quest_state"):world.quest_service.import_state(source_overrides.quest_state)
 		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
 		result.merge(returned,true)
-		result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"source_item_id":239,"message":str(returned.reason)},true)
+		result.merge({"ok":true,"handled":true,"consumed":1,"source_item_id":239,"message":str(returned.reason)},true)
 		if is_quest:result["physical_id"]=physical_id;result["ownership_origin"]="quest523_receipt"
 		return result
 	if str(world.active_map_id)!="aden_world" or world.field_map==null:
@@ -87,11 +87,18 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 		if int(inventory[item_name])==0:inventory.erase(item_name)
 		overrides["inventory"]=inventory
 	var old_position: Vector2=world.player.global_position
-	var path: String=world.save_path()
-	var prior_sha: String=FileAccess.get_sha256(path)
+	var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+	var path: String="" if deferred else world.save_path()
+	var prior_sha: String="" if deferred else FileAccess.get_sha256(path)
 	_teleport_player(destination)
 	var save_error: Error=world._save_game(true,overrides)
 	if save_error!=OK:
+		if deferred:
+			_teleport_player(old_position)
+			world._update_hud()
+			result["save_error"]=save_error
+			result["reason"]="귀환 확인 실패 · 위치와 정확한 원본 주문서 보존"
+			return result
 		# Confirm the complete debit/receipt AND movement candidate. An error
 		# after the atomic write must not expose stale ownership for a retry.
 		var durable: Variant=JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -114,7 +121,7 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 	if overrides.has("quest_state"):world.quest_service.import_state(overrides.quest_state)
 	world.deferred_save.cancel()
 	world.hud.refresh_inventory(world.inventory);world._update_hud()
-	result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"map_id":str(world.active_map_id),"position":[destination.x,destination.y],"message":"아덴 마을로 귀환했습니다 · TWILIGHT 기존 목적지"},true)
+	result.merge({"ok":true,"saved":not deferred,"save_pending":deferred,"handled":true,"consumed":1,"map_id":str(world.active_map_id),"position":[destination.x,destination.y],"message":"아덴 마을로 귀환했습니다 · TWILIGHT 기존 목적지"},true)
 	if is_quest:result["physical_id"]=physical_id;result["ownership_origin"]="quest523_receipt"
 	return result
 
