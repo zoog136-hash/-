@@ -139,14 +139,15 @@ func complete(cid: String) -> bool:
 	return not row.is_empty() and registered_count(cid) == (row.cards as Array).size()
 
 ## The window's rows of one tab (same shape as growth96.snapshot()).
-func rows(tab_button: String, item_class_id: int = 0, uid: String = "") -> Array:
+func rows(tab_button: String, item_class_id: int = 0, uid: String = "", registration_only: bool = false) -> Array:
 	var result: Array = []
 	var available: Array = []
 	if RETIRED_ITEMS.item(item_class_id) or not ready(): return result
 	item_class_id=PERIOD.canonical(item_class_id)
-	_index_bag()
-	for raw: Dictionary in source.tab_rows(tab_button):
-		if item_class_id > 0 and not _contains_collection_item(raw,item_class_id): continue
+	if not registration_only: _index_bag()
+	var rows_for_tab: Array = source.item_rows(item_class_id) if item_class_id > 0 else source.tab_rows(tab_button)
+	for raw: Dictionary in rows_for_tab:
+		if tab_button != "Btn_All" and raw.tab_button != tab_button: continue
 		var cid: String = str(raw.id)
 		var cards: Array = []
 		var count: int = 0
@@ -156,8 +157,11 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "") -> Array
 			var done: bool = card_registered(cid, id)
 			if done: count += 1
 			var option: Dictionary = _shown_option(card, cid)
-			var possible: Dictionary = _cheap_option(card,item_class_id,uid) if not done else {}
 			var focus_match: bool = item_class_id == 0 or _card_has_item(card,item_class_id)
+			var possible: Dictionary = {}
+			if not done and focus_match:
+				possible = _held_option(card.items,item_class_id,uid) if registration_only else _cheap_option(card,item_class_id,uid)
+			if registration_only: focus_match = not possible.is_empty()
 			if item_class_id > 0 and not possible.is_empty():option=possible; matches_held=true
 			cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":state.legacy_links.get(cid, {}).has(id),
 				"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount)})
@@ -165,21 +169,38 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "") -> Array
 			"registered":count,"required":cards.size(),"complete":count == cards.size(),"cards":cards,"effects":[],
 			"approximations":raw.approximations.duplicate()}
 		if matches_held:available.append(projected)
-		else:result.append(projected)
+		elif not registration_only:result.append(projected)
 	available.append_array(result)
 	return available
 
-func has_collection_item(item_class_id: int) -> bool:
-	if item_class_id<=0 or RETIRED_ITEMS.item(item_class_id) or not ready():return false
+func _held_option(options: Array, item_class_id: int, uid: String) -> Dictionary:
+	if uid.is_empty():return {}
+	for option: Dictionary in options:
+		if int(option.item_class_id)==item_class_id and _prove(option,uid).ok:return option
+	return {}
+
+func has_bag_registration(item_class_id: int, uid: String) -> bool:
+	if uid.is_empty() or RETIRED_ITEMS.item(item_class_id) or not ready():return false
 	item_class_id=PERIOD.canonical(item_class_id)
-	for row: Dictionary in source.tab_rows("Btn_All"):
-		if _contains_collection_item(row,item_class_id):return true
+	for row: Dictionary in source.item_rows(item_class_id):
+		for card: Dictionary in row.cards:
+			if not card_registered(str(row.id),str(card.id)) and not _held_option(card.items,item_class_id,uid).is_empty():return true
 	return false
 
-static func _contains_collection_item(row: Dictionary, item_class_id: int) -> bool:
-	for card: Dictionary in row.cards:
-		if _card_has_item(card,item_class_id):return true
+## The detail popup may be the first collection action in this process. Check
+## the exact held item against its original requirements without opening the
+## whole collection table. The window validates active rows and progress.
+func can_offer_bag_registration(item_class_id: int, uid: String, requirements: Array) -> bool:
+	if uid.is_empty() or preserved_raw != null or RETIRED_ITEMS.item(item_class_id):return false
+	if source.ready:return has_bag_registration(item_class_id,uid)
+	for row: Dictionary in requirements:
+		var option: Dictionary={"item_class_id":item_class_id,"enchant":int(row.Enchant),"bless":int(row.BlessCode),"amount":int(row.Amount)}
+		if _prove(option,uid).ok:return true
 	return false
+
+func has_collection_item(item_class_id: int) -> bool:
+	if item_class_id<=0 or RETIRED_ITEMS.item(item_class_id) or not ready():return false
+	return not source.item_rows(PERIOD.canonical(item_class_id)).is_empty()
 
 static func _card_has_item(card: Dictionary, item_class_id: int) -> bool:
 	for option: Dictionary in card.items:
@@ -310,8 +331,7 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 	if int(option.enchant) == 0:
 		var stacks: Array = []
 		var total: int = 0
-		for stack: Dictionary in REFINE.stacks_of(world, id).stacks:
-			if not expected_uid.is_empty() and stack.uid!=expected_uid:continue
+		for stack: Dictionary in REFINE.stacks_of(world, id, expected_uid).stacks:
 			if int(stack.owned.record.get("source_bless_raw", 1)) != int(option.bless): continue
 			stacks.append(stack)
 			total += int(stack.owned.remaining)

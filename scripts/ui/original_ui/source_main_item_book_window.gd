@@ -66,6 +66,7 @@ var _filter_panel: Node2D
 var _filter_nodes: Dictionary={}
 var _focus_item_class_id: int=0
 var _focus_item_uid: String=""
+var _focus_registration_only: bool=false
 var _query: String=""
 var _search: RefCounted
 var _search_editor: LineEdit
@@ -96,13 +97,16 @@ func _book_ready() -> bool:
 	var book: Object=_book()
 	return book!=null and bool(book.prepare())
 
-func open(parent: Node, item_class_id: int=0, uid: String="") -> Dictionary:
+func open(parent: Node, item_class_id: int=0, uid: String="", registration_only: bool=false) -> Dictionary:
 	if _runtime()==null and _book()==null:return _fail("source_item_book_runtime_unavailable")
 	if not _book_ready() and not _growth96_ready():return _fail("source_item_book_source_unavailable")
 	if item_class_id>0 and (_book()==null or not _book().has_collection_item(item_class_id)):
 		return _fail("source_item_book_has_no_matching_collection")
+	if registration_only and not _book().has_bag_registration(item_class_id,uid):
+		return _fail("source_item_book_has_no_registration")
 	_focus_item_class_id=item_class_id
 	_focus_item_uid=uid
+	_focus_registration_only=registration_only
 	showing_status=false
 	state=0
 	tab="Btn_All"
@@ -167,6 +171,7 @@ func _reset_search() -> Dictionary:
 	_query=""
 	_focus_item_class_id=0
 	_focus_item_uid=""
+	_focus_registration_only=false
 	_selected_slot.clear()
 	_effect_ids.clear()
 	_category=0
@@ -257,7 +262,7 @@ func _tokens() -> int:
 func _rows_of(button: String) -> Array:
 	var rows: Array=[]
 	if _focus_item_class_id>0:
-		return _book().rows(button,_focus_item_class_id,_focus_item_uid) if _book_ready() else rows
+		return _book().rows(button,_focus_item_class_id,_focus_item_uid,_focus_registration_only) if _book_ready() else rows
 	if _book_ready():rows.append_array(_book().rows(button))
 	if button in GROWTH96_TABS and _growth96_ready():
 		for row: Dictionary in _runtime().snapshot().get("collections",[]):

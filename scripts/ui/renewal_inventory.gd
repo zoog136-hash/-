@@ -4,6 +4,7 @@ const ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_stock.gd"
 const EMPTY_ITEM_ROWS: Array = []
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const SOURCE_ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NATIVE_BUTTON = preload("res://scripts/ui/native_touch_button.gd")
@@ -379,6 +380,7 @@ func _source_info_record(record: Dictionary) -> Dictionary:
 
 const SOURCE_DISSOLVE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const SOURCE_DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const INVENTORY_DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 
 ## Long press or the selected original detail button.
@@ -425,9 +427,16 @@ func open_item_info(reference: String) -> bool:
 		actions["acquisition"]=Callable(self,"_tooltip_acquisition").bind(reference)
 		if owned and not ACQUISITION523.connected_crafts(item_id,world.crafting.recipes).is_empty():
 			actions["craft"]=Callable(self,"_tooltip_craft").bind(reference,item_id)
-		if not physical.is_empty() and information.get("source_m_native_item",false) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("item_book") and not SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",item_id).is_empty():
-			var access: String="registration" if not restricted and not world._is_instance_equipped(uid) and held_record.get("source_m_native_item",false) else "collection"
-			actions[access]=Callable(self,"_tooltip_registration").bind(reference,item_id,uid)
+	var held_class_id: int=_item_class_id(held_record)
+	if held_class_id>0 and held_record.get("source_m_native_item",false) and original_hud.has_method("feature_window_available"):
+		var book: RefCounted=world.item_book523
+		var requirements: Array=[]
+		for id: int in PERIOD_ITEMS.source_ids(held_class_id):
+			requirements.append_array(SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",id))
+		if not requirements.is_empty() and original_hud.feature_window_available("item_book"):
+			var register: bool=not restricted and book.can_offer_bag_registration(held_class_id,uid,requirements)
+			var access: String="registration" if register else "collection"
+			actions[access]=Callable(self,"_tooltip_registration").bind(reference,held_class_id,uid,register)
 	if BOX_PROBABILITY.has_probability(information) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("box_probability"):
 		var host: Node=controller.get_parent()
 		if BOX_PROBABILITY.disclosed(information,int(host.BASE508.source_class_id(str(host.job_class)))):
@@ -468,9 +477,9 @@ func _tooltip_enhance(reference: String) -> Dictionary:
 	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(),reference): return {"ok":false}
 	return controller.open_bag_item_enhancement(reference)
 
-func _tooltip_registration(reference: String, item_class_id: int, uid: String) -> Dictionary:
+func _tooltip_registration(reference: String, item_class_id: int, uid: String, register: bool) -> Dictionary:
 	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(),reference):return {"ok":false}
-	var native: Dictionary=controller.open_bag_item_collection(item_class_id,uid)
+	var native: Dictionary=controller.open_bag_item_collection(item_class_id,uid,register)
 	if native.get("handled",false):close_item_info()
 	return native
 
@@ -1130,22 +1139,34 @@ func sort_inventory_source(field: String, descending: bool) -> bool:
 	var order: Array[String]=_acquisition_order(_inventory_entries())
 	var keys: Dictionary={}
 	var positions: Dictionary={}
+	var source_clock: int=int(_order_store().get("patch523_source_clock_offset_minutes",540))
 	for reference: String in order:
 		positions[reference]=positions.size()
-		var record: Dictionary=_source_info_record(_find_item_record(reference))
+		var held: Dictionary=_item_visual_record(reference,_find_item_record(reference))
+		var record: Dictionary=_source_info_record(held)
 		var key: Variant
 		match field:
 			"expiry":
-				key=NATIVE_FIELDS.field(record,"source_delete_time_raw",null)
-				if (not key is int and not key is float) or not is_finite(float(key)):key=null
-				elif str(int(key)).length() not in [10,12]:key=null
-				elif str(int(key)).length()==10:key=int(key)*100
-			"weight":key=NATIVE_FIELDS.field(record,"source_weight",record.get("source_weight_raw"))
+				var raw: Variant=NATIVE_FIELDS.field(held,"source_delete_time_raw",NATIVE_FIELDS.field(record,"source_delete_time_raw",null))
+				if (raw is int or raw is float) and is_finite(float(raw)) and raw==floorf(float(raw)):
+					key=SOURCE_ITEMS.source_deadline_unix(int(raw),source_clock)
+			"weight":
+				var units: Variant=NATIVE_FIELDS.field(held,"source_weight",NATIVE_FIELDS.field(record,"source_weight",record.get("source_weight_raw")))
+				if (units is int or units is float) and is_finite(float(units)) and units>=0:
+					# Sort the weight of each displayed slot, including the
+					# current amount of a merged stack or a separate receipt.
+					key=float(units)*_bag_display_amount(reference)
 			"category":key=_catalog_sort_key(record,reference)
 		if key is Vector2i or ((key is int or key is float) and is_finite(float(key)) and float(key)>=0.0):keys[reference]=key
 	order.sort_custom(func(a: String,b: String) -> bool:
 		if keys.has(a)!=keys.has(b):return keys.has(a)
 		if keys.has(a) and keys[a]!=keys[b]:return keys[a]>keys[b] if descending else keys[a]<keys[b]
+		# Equal ItemClass IDs keep their physical acquisition order even
+		# after a weight sort moved separate stacks of different sizes.
+		if field=="category" and keys.has(a) and keys[a].y<2147483647:
+			var uid_a: String=_ref_instance_id(a)
+			var uid_b: String=_ref_instance_id(b)
+			if uid_a!=uid_b:return _instance_before(uid_a,uid_b)
 		return int(positions[a])<int(positions[b]))
 	var store: Dictionary = _order_store()
 	if order == store.get("inventory_order", []): return false
