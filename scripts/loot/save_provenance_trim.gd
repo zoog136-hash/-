@@ -206,6 +206,8 @@ static func payload(data: Dictionary) -> Dictionary:
 ## items keep one identical receipt form.
 static func loaded_save(data: Dictionary) -> void:
 	_expand_in_place(data)
+	lock_records(data.get("item_instances"))
+	if data.get("warehouse") is Dictionary: lock_records(data.warehouse.get("instances"))
 	var account_value: Variant = data.get("character_account")
 	if account_value is Dictionary:
 		if account_value.get("shared") is Dictionary: _expand_in_place(account_value.shared)
@@ -247,6 +249,43 @@ const ABSENT := &"__twilight_heavy_absent__"
 
 static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
 	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
+	# A locked record (lock_records) cannot change in place: the same record
+	# object is the same content, so its earlier on-disk form is reused as is
+	# (no HEAVY comparison, no copy). Only a replaced record is trimmed again.
+	var locked_hit: Variant = _locked_slim.get(uid)
+	if value.is_read_only() and locked_hit is Array and is_same(locked_hit[0], value) and is_same(locked_hit[2], NATIVE_FIELDS._store):
+		seen[uid] = true
+		return locked_hit[1]
+	var trimmed: Dictionary = _slim_decided(uid, value, seen)
+	if value.is_read_only() and seen.has(uid):
+		if not is_same(trimmed, value): trimmed.make_read_only()
+		_locked_slim[uid] = [value, trimmed, NATIVE_FIELDS._store]
+	return trimmed
+
+## Per physical ID: [locked live record, its on-disk form, template store].
+static var _locked_slim: Dictionary = {}
+
+## Locks every item record of `instances` (deep, read-only): a record is then
+## changed only by replacing it, so savers can skip records that are the same
+## object as last time. An in-place edit is refused by the engine (and fails
+## the core gate), never silently missed.
+static func lock_records(instances: Variant) -> void:
+	if not instances is Dictionary: return
+	for uid: Variant in instances:
+		var entry: Variant = instances[uid]
+		if entry is Dictionary and entry.get("record") is Dictionary and not (entry.record as Dictionary).is_read_only(): _lock(entry.record)
+
+static func _lock(value: Variant) -> void:
+	if value is Dictionary:
+		if value.is_read_only(): return
+		for child: Variant in value.values(): _lock(child)
+		value.make_read_only()
+	elif value is Array:
+		if value.is_read_only(): return
+		for child: Variant in value: _lock(child)
+		value.make_read_only()
+
+static func _slim_decided(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
 	# Same item class from the same template store, every HEAVY value the
 	# same object: the earlier decision stands without asking the template
 	# store again (its 512-entry LRU is cycled by play between saves, so the
@@ -375,6 +414,8 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reu
 	if memo:
 		for uid: Variant in _slim_memo.keys():
 			if not seen.has(uid): _slim_memo.erase(uid)
+		for uid: Variant in _locked_slim.keys():
+			if not seen.has(uid): _locked_slim.erase(uid)
 	return result
 
 ## What a world save writes: trimmed history and template-shortened records.
