@@ -7,10 +7,14 @@ extends SceneTree
 ##  - cooldown: the reuse delay written is the skill's (original CastDelay when
 ##    the record is bound to an original row, × the cooldown factor), the quick
 ##    slot shows it, a press just before the end waits and one after casts;
-##  - presentation: the cast requests its effect; a skill bound to an original
-##    row that selects an original effect shows no TWILIGHT effect beside it.
+##  - presentation: observe each source phase from the cast and independently
+##    test each declared SpellClass phase up to its first drawable frame.
 ## With `-- --source523-pack=<root>` (local, private pack) the original rows,
 ## CastDelay and effect selection are checked for every bound skill too.
+## `--android-effect-renderer --twilight-cooked-actors=<cooked root>` tests with
+## Android's cooked-only, copy-free effect settings. `--probe-spell-effects=ID,ID`
+## runs just the per-phase resource check. Add `--require-source-effect-frames`
+## when all phases of the named fixture spells should have drawable frames.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
@@ -18,6 +22,9 @@ const RULES := preload("res://scripts/skill_rules.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
+const PRESENTATION = preload("res://scripts/animation/source_presentation_policy.gd")
+const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 ## Modes whose press must change the game (or say why).
 const DAMAGE_MODES := ["attack"]
 const SELF_MODES := ["buff","counter","stealth","local_buff"]
@@ -28,6 +35,7 @@ var user_files: Dictionary = {}
 var world: Node
 var service
 var with_pack: bool = false
+var checked_source_phases: Dictionary = {}
 
 func _initialize() -> void: run.call_deferred()
 
@@ -102,6 +110,95 @@ func reference_live(id: String) -> int:
 func source_overlays() -> int:
 	return (world.player.original_source_preview._overlay_nodes as Array).size()
 
+func spell_views() -> Array:
+	var views: Array = world.player.original_source_preview._overlay_nodes.duplicate()
+	views.append_array(world.combat_flights.get_children())
+	return views.filter(func(view: Variant) -> bool:
+		return is_instance_valid(view) and view is PREVIEW and view._reference_overlay_parent.get("consumer") == "spell_effect")
+
+func observe_spell_views(before: Array, observations: Dictionary) -> void:
+	for view: Node2D in spell_views():
+		if view in before: continue
+		var identity: Dictionary = view._reference_overlay_parent.source_reference
+		var frame: Dictionary = view.reference_source_frame_status()
+		var state: Dictionary = {"sprite":frame.get("source_actor_id",-1),"action":frame.get("source_action_id",-1),"drawable":drawable_effect(view)}
+		var key: String = "%d:%s" % [int(identity.row.ID),str(identity.stage)]
+		if not observations.get(key,{}).get("drawable",false): observations[key] = state
+
+func drawable_effect(view: Node2D) -> bool:
+	if view.cooked_actor():
+		return view._cooked_state >= 0 and view._sprite_bounds(view._cooked_sprites).has_area()
+	return view._sprite_bounds(view._layers + view._effect_nodes.values() + view._composite_nodes.values()).has_area()
+
+func unavailable_overlay(preview: Node2D, selected: Dictionary, reason: String) -> Dictionary:
+	if reason == "strict_source_effect_timing_unresolved":
+		return {"state":"timing_unresolved","reason":reason}
+	if reason != "current523_item_effect_cooked_overlay_missing":
+		return {"state":"renderer_failed","reason":reason}
+	var inputs: Dictionary = COOKED.request_inputs(selected.manifest_path,selected.manifest_sha256,selected.sprite_id,selected.role_actions,selected.loop_policy,"overlay",{},preview.playback_mode_override)
+	var path: String = COOKED.root().path_join(COOKED.file_for(inputs))
+	if not FileAccess.file_exists(path):
+		return {"state":"cooked_sprite_bundle_missing","reason":reason}
+	var bundle: Dictionary = COOKED.load_actor(path)
+	if not bundle.ok:
+		return {"state":"renderer_failed","reason":bundle.error}
+	if not bundle.actor.entries.has(COOKED.entry_key(inputs)):
+		return {"state":"cooked_action_entry_missing","reason":reason}
+	return {"state":"renderer_failed","reason":reason}
+
+func probe_spell_phase(preview: Node2D, row: Dictionary, phase: String, facing: int, selected: Dictionary) -> Dictionary:
+	if not selected.get("ok",false):
+		return {"state":"selection_unavailable","reason":str(selected.get("reason",""))}
+	var result: Dictionary = {"action":int(selected.action_id)}
+	if not preview.notify_current_source_spell_event(row,phase,Vector2.INF,facing):
+		result.merge(unavailable_overlay(preview,selected,str(preview.source_effect_status.get("reason",""))))
+		return result
+	var view: Node2D = preview._overlay_nodes.pop_back()
+	var source_direction: int = view.source_facing
+	var frames_in_direction: Array = view._playback_tracks.idle.directions[source_direction]
+	# A valid source track may start on an intentionally empty pose. Use its
+	# own frame timing and stop as soon as the same renderer has a drawable pose.
+	var elapsed: float = 0.0
+	var position_in_track: float = 0.0
+	var leading_frames: int = 0
+	for frame: Dictionary in frames_in_direction:
+		if drawable_effect(view): break
+		leading_frames += 1
+		if leading_frames == frames_in_direction.size(): break
+		elapsed += PRESENTATION.duration(frame)
+		var next_frame: Dictionary = frames_in_direction[leading_frames]
+		var next_sample: float = elapsed + PRESENTATION.duration(next_frame)*0.5
+		view.advance_reference_source(next_sample-position_in_track,"idle",source_direction)
+		position_in_track = next_sample
+	var status: Dictionary = view.reference_source_frame_status()
+	var matching: bool = status.get("source_actor_id") == selected.sprite_id and status.get("source_action_id") == selected.action_id
+	var correct_backend: bool = EFFECT.raw_effects_in_play or view.cooked_actor()
+	if drawable_effect(view) and matching and correct_backend:
+		result.merge({"state":"drawable","lead_in_frames":leading_frames,"first_frame":view.last_source_frame,"cooked":view.cooked_actor()})
+	else:
+		result.merge({"state":"renderer_failed","reason":"source_frame_identity_or_backend_differs" if not matching or not correct_backend else "no_drawable_source_frame"})
+	view.free()
+	return result
+
+func audit_source_phases(preview: Node2D, row: Dictionary, facing: int) -> Dictionary:
+	var phases: Dictionary = {}
+	var id: int = int(row.get("ID",0))
+	if id <= 0: return phases
+	for phase: String in EFFECT.STAGES:
+		var field: String = EFFECT.STAGES[phase]
+		var sprite: int = int(row.get(field,0))
+		if sprite <= 0: continue
+		var key: String = "%d:%s" % [id,phase]
+		if not checked_source_phases.has(key):
+			var selected: Dictionary = EFFECT.select_spell_row(row,phase,"patch523",preview._reference_request_context)
+			var evidence: Dictionary = probe_spell_phase(preview,row,phase,facing,selected)
+			evidence.merge({"spell":id,"field":field,"sprite":sprite})
+			if phase == "effect": evidence["declared_action"] = row.get("EffectSpriteActionNo")
+			checked_source_phases[key] = evidence
+			check(evidence.state == "drawable" or (evidence.state != "renderer_failed" and not str(evidence.get("reason","")).is_empty()), "%s first source frame or specific unavailable reason: %s" % [key,evidence])
+		phases[phase] = checked_source_phases[key]
+	return phases
+
 ## One quick slot touch with a fresh target beside the player.
 func press(record: Dictionary) -> Dictionary:
 	world.player.cancel_attack()
@@ -119,14 +216,21 @@ func press(record: Dictionary) -> Dictionary:
 	world._update_hud()
 	await frames(1)
 	var factor: float = world._skill_cooldown_factor()
+	var previous_views: Array = spell_views() if with_pack else []
+	var observed: Dictionary = {}
 	await tap(center(slot_control()))
 	var r := {"cooldown":float(world.skill_cooldowns.get(str(record.name),0)),"factor":factor,"mp":int(before.mp)-world.mp,"msg":str(world.hud.message_label.text),"pending":not world.pending_attack.is_empty()}
+	if with_pack: observe_spell_views(previous_views,observed)
 	if r.pending:
 		var id: int = int(world.pending_attack.get("id",-1))
 		world._release_player_attack(id)
 		world._release_player_attack(id)
-	for f: int in 12: world.combat_flights._physics_process(1.0/30.0)
+	if with_pack: observe_spell_views(previous_views,observed)
+	for f: int in 12:
+		world.combat_flights._physics_process(1.0/30.0)
+		if with_pack: observe_spell_views(previous_views,observed)
 	await frames(2)
+	if with_pack: observe_spell_views(previous_views,observed)
 	r["damage"] = int(before.thp) - (int(target.hp) if is_instance_valid(target) else 0)
 	r["heal"] = world.hp - int(before.hp)
 	r["status"] = statuses(target)
@@ -137,6 +241,7 @@ func press(record: Dictionary) -> Dictionary:
 	r["window"] = world.hud.workspace.visible
 	r["reference"] = reference_live(str(record.id)) - int(before.ref)
 	r["source"] = source_overlays() - int(before.src)
+	r["source_phases"] = observed
 	# The HUD refreshes its quick slot readout every 0.15 s of its own clock.
 	world._update_hud()
 	if world.hud.get("refresh_clock") != null: world.hud.refresh_clock = 0.0
@@ -241,7 +346,7 @@ func sweep(job: String) -> void:
 	for pass_i: int in 2:
 		for r: Dictionary in records:
 			if not c.owned(r): learn(r)
-	var stats := {"active":0,"cast":0,"reflected":0,"refused":0,"cooldown_checked":0,"source_delay":0,"source_effect":0,"reference_effect":0}
+	var stats := {"active":0,"cast":0,"reflected":0,"refused":0,"cooldown_checked":0,"source_delay":0,"source_effect":0,"reference_effect":0,"observed_source_phases":{},"no_source_phases":{}}
 	var no_effect: Array = []
 	for r: Dictionary in records:
 		if not c.owned(r): continue
@@ -249,6 +354,15 @@ func sweep(job: String) -> void:
 		var mode: String = str(resolved.get("mode",""))
 		if RULES.is_passive(resolved) or mode == "teleport": continue
 		stats.active += 1
+		var effect_row: Dictionary = service._current_source_effect_row(resolved) if with_pack else {}
+		var phases: Dictionary = {}
+		if with_pack:
+			var preview: Node2D = world.player.original_source_preview
+			var facing: int = world.player.motion.facing8
+			var own_row: Dictionary = service._own_source_effect_row(resolved)
+			if own_row != effect_row: audit_source_phases(preview,own_row,facing)
+			phases = audit_source_phases(preview,effect_row,facing)
+			if phases.is_empty(): stats.no_source_phases[str(r.id)] = "source_row_missing" if effect_row.is_empty() else "no_spellclass_sprite_declared"
 		world.hud._emit_quickslot_assignment(world.hud.quickslot_index(0),"skill",str(r.id))
 		var entry: Dictionary = world.quickslots[world.hud.quickslot_index(0)]
 		if str(entry.get("skill_id",entry.get("id",""))) not in [str(r.id),str(r.name)]: continue
@@ -293,12 +407,28 @@ func sweep(job: String) -> void:
 			stats.source_effect += 1
 			check(int(result.reference) == 0, label + ": no TWILIGHT effect beside the original")
 		elif int(result.reference) > 0: stats.reference_effect += 1
+		if with_pack:
+			if not result.source_phases.is_empty(): stats.observed_source_phases[str(r.id)] = result.source_phases
+			if result.damage > 0 and service.self_area_effect_pair(resolved,effect_row):
+				for phase: String in ["effect","impact"]:
+					var expected_phase: Dictionary = phases.get(phase,{})
+					if expected_phase.get("state") != "drawable": continue
+					var actual: Dictionary = result.source_phases.get("%d:%s" % [int(effect_row.ID),phase],{})
+					check(actual.get("drawable",false) and actual.get("sprite") == expected_phase.sprite and actual.get("action") == expected_phase.action, label + ": renders the original " + phase + " on the quick slot cast")
 	stats["no_effect"] = no_effect
 	metrics[job] = stats
 	check(stats.cast > 0, job + " casts from the quick slot")
 
 func run() -> void:
-	snapshot_user("user://")
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var probes := PackedStringArray()
+	if "--android-effect-renderer" in args:
+		EFFECT.raw_effects_in_play = false
+		COOKED.COMPOSITOR.screen_copy_available = false
+		COOKED.reset_for_tests()
+	for v: String in args:
+		if v.begins_with("--probe-spell-effects="): probes = v.trim_prefix("--probe-spell-effects=").split(",",false)
+	if probes.is_empty(): snapshot_user("user://")
 	var base: String = ""
 	for v: String in OS.get_cmdline_user_args():
 		if v.begins_with("--source523-pack="): base = v.trim_prefix("--source523-pack=")
@@ -307,6 +437,9 @@ func run() -> void:
 		PACK.apply(PACK.selections(base, read.descriptor, PACK.read_addons(base)))
 		HOST.refresh()
 		with_pack = true
+	if not probes.is_empty():
+		run_effect_probe(probes,"--require-source-effect-frames" in args)
+		return
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.save_timer = -100000.0
@@ -324,5 +457,21 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("SKILL_EFFECT_COOLDOWN_SWEEP_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"pack":with_pack,"metrics":metrics}))
+	print("SKILL_EFFECT_COOLDOWN_SWEEP_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"pack":with_pack,"metrics":metrics,"source_phases":checked_source_phases}))
+	quit(0 if failures.is_empty() else 1)
+
+func run_effect_probe(ids: PackedStringArray, require_frames: bool) -> void:
+	var preview: Node2D = PREVIEW.new()
+	root.add_child(preview)
+	var source: Dictionary = EFFECT.SOURCE.source_tables({})
+	if check(source.get("ok",false),"pinned source spell definitions available: " + str(source.get("reason",""))):
+		for id: String in ids:
+			var row: Dictionary = EFFECT.SOURCE.table_row("SpellClass",int(id))
+			var phases: Dictionary = audit_source_phases(preview,row,0)
+			if not check(not phases.is_empty(), "known spell has declared phases: " + id): continue
+			if require_frames:
+				for phase: String in phases:
+					check(phases[phase].state == "drawable","%s:%s has a drawable source frame: %s" % [id,phase,phases[phase]])
+	preview.free()
+	print("SKILL_EFFECT_PHASE_PROBE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"source_phases":checked_source_phases,"raw_effects":EFFECT.raw_effects_in_play}))
 	quit(0 if failures.is_empty() else 1)
