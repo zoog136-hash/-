@@ -248,7 +248,7 @@ static var _slim_memo: Dictionary = {}
 const ABSENT := &"__twilight_heavy_absent__"
 
 static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
-	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
+	if value.has(SAVED_TEMPLATE): return value
 	# A locked record (lock_records) cannot change in place: the same record
 	# object is the same content, so its earlier on-disk form is reused as is
 	# (no HEAVY comparison, no copy). Only a replaced record is trimmed again.
@@ -286,6 +286,9 @@ static func _lock(value: Variant) -> void:
 		value.make_read_only()
 
 static func _slim_decided(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
+	if NATIVE_FIELDS.lazy(value):
+		seen[uid] = true
+		return _lazy_saved_form(value)
 	# Same item class from the same template store, every HEAVY value the
 	# same object: the earlier decision stands without asking the template
 	# store again (its 512-entry LRU is cycled by play between saves, so the
@@ -333,9 +336,19 @@ static func _without(value: Dictionary, dropped: Array) -> Dictionary:
 	result[SAVED_TEMPLATE] = true
 	return result
 
+## A lazy record (template fields left with the template) is written in the
+## file's shortened form: the same fields, SAVED_TEMPLATE instead of MARK.
+static func _lazy_saved_form(value: Dictionary) -> Dictionary:
+	if value.get("source_m_native_item") != true or not _whole(value.get("source_item_class_id")): return value
+	var result: Dictionary = value.duplicate(false)
+	result.erase(NATIVE_FIELDS.MARK)
+	result[SAVED_TEMPLATE] = true
+	return result
+
 ## The on-disk form of one item record.
 static func slim_record(value: Dictionary) -> Dictionary:
-	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
+	if value.has(SAVED_TEMPLATE): return value
+	if NATIVE_FIELDS.lazy(value): return _lazy_saved_form(value)
 	var template: Dictionary = _record_template(value)
 	if template.is_empty(): return value
 	var dropped: Array = []
@@ -349,17 +362,19 @@ static func slim_record(value: Dictionary) -> Dictionary:
 	result[SAVED_TEMPLATE] = true
 	return result
 
-## The memory form of a record read from disk (template values put back).
+## The memory form of a record read from disk: the lazy form
+## (NATIVE_FIELDS.MARK). Template fields the file left out stay with the
+## template and are read through NATIVE_FIELDS.field()/full(); they are no
+## longer copied into every bag record (about 8.7 KB a record, user decision
+## 2026-12-04: keep only what differs). Own values (a field that differs from
+## the template) stay in the record.
 static func expand_record(value: Dictionary) -> Dictionary:
 	if not value.has(SAVED_TEMPLATE): return value
 	var template: Dictionary = _record_template(value)
 	if template.is_empty(): return value
 	var result: Dictionary = value.duplicate(false)
 	result.erase(SAVED_TEMPLATE)
-	for key: String in NATIVE_FIELDS.HEAVY:
-		if template.has(key) and not result.has(key):
-			var field: Variant = template[key]
-			result[key] = field.duplicate(true) if field is Dictionary or field is Array else field
+	result[NATIVE_FIELDS.MARK] = true
 	return result
 
 static func _map_records(entry_value: Dictionary, map: Callable) -> Dictionary:

@@ -40,10 +40,12 @@ func rules() -> void:
 	check(full == before, "slim_record never edits its input")
 	check(slim.get(TRIM.SAVED_TEMPLATE) == true and not slim.has("source_original_item") and not slim.has("source_use_spec") and slim.level_note == "x" and slim.name == "가죽", "template-equal heavy fields left out, light fields kept")
 	check(JSON.stringify(slim).length() < JSON.stringify(full).length(), "shorter on disk")
-	check(TRIM.expand_record(slim) == full, "load puts back the exact record")
+	# Loaded records keep the lazy form (user decision 2026-12-04); their
+	# full form is exactly the record that was saved.
+	check(FIELDS.lazy(TRIM.expand_record(slim)) and FIELDS.full(TRIM.expand_record(slim)) == full, "load keeps the lazy form whose full form is the exact record")
 	var changed: Dictionary = full.duplicate(true); changed.source_use_spec = {"kind":"edited"}
 	var changed_slim: Dictionary = TRIM.slim_record(changed)
-	check(changed_slim.source_use_spec == {"kind":"edited"} and TRIM.expand_record(changed_slim) == changed, "a value differing from the template is kept")
+	check(changed_slim.source_use_spec == {"kind":"edited"} and FIELDS.full(TRIM.expand_record(changed_slim)) == changed, "a value differing from the template is kept")
 	var missing: Dictionary = full.duplicate(true); missing.erase("source_weight")
 	check(is_same(TRIM.slim_record(missing), missing), "a record lacking a template field is not shortened (round trip would add it)")
 	var other: Dictionary = {"name":"검","source_m_native_item":false,"source_item_class_id":9,"source_original_item":{"ID":9.0}}
@@ -57,7 +59,7 @@ func rules() -> void:
 	check(on_disk.item_instances.u1.record.has(TRIM.SAVED_TEMPLATE) and on_disk.warehouse.instances.w1.record.has(TRIM.SAVED_TEMPLATE) and on_disk.ground_drops[0].item_record.has(TRIM.SAVED_TEMPLATE) and on_disk.ground_drops[0].physical_item.data.record == on_disk.ground_drops[0].item_record, "bag, warehouse and floor records shortened alike")
 	var parsed: Dictionary = JSON.parse_string(JSON.stringify(on_disk))
 	TRIM.loaded_save(parsed)
-	check(parsed.item_instances.u1.record.source_original_item == row and not parsed.item_instances.u1.record.has(TRIM.SAVED_TEMPLATE) and parsed.warehouse.instances.w1.record.source_use_spec == {"kind":"none"}, "loaded records are full again")
+	check(FIELDS.field(parsed.item_instances.u1.record, "source_original_item") == row and not parsed.item_instances.u1.record.has(TRIM.SAVED_TEMPLATE) and FIELDS.field(parsed.warehouse.instances.w1.record, "source_use_spec") == {"kind":"none"}, "loaded records read their template fields through the lazy form")
 	check(int(parsed.item_instances.u1.source_native_stack_quantity) == 3, "quantity kept")
 	var again: Dictionary = TRIM.for_file(parsed)
 	check(JSON.stringify(again, "", true, true) == JSON.stringify(JSON.parse_string(JSON.stringify(on_disk)), "", true, true), "save -> load -> save writes the same form")
