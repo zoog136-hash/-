@@ -1192,6 +1192,19 @@ static func scalar_values(profile: Dictionary, name: String, unit: String) -> Ar
 		result.append(bonus.Value)
 	return result
 
+## A moving cast can use its direct, base/rule-independent visual ammunition.
+## A conditional replacement or another AmmoClassID needs its own resolver.
+static func visual_ammo_id(profile: Dictionary) -> int:
+	var choices: int = 0
+	for entry: Dictionary in profile.get("bonuses", []):
+		match str(entry.type.Name):
+			"AmmoClassID": choices += 1
+			"FirstOfAllAmmoClassID", "ChangeAttackChangeAmmoClassID": return 0
+	if choices != 1: return 0
+	var candidates: Array = scalar_values(profile, "AmmoClassID", "ItemClassID")
+	if candidates.size() != 1 or not _source_integer(candidates[0]): return 0
+	return maxi(0, int(candidates[0]))
+
 static func status_confirmed(profile: Dictionary, kind: String) -> bool:
 	# Only direct main-buff flags support this narrow projection. Side effects,
 	# chained spells and "cannot move" alone cannot establish a stun/hold/fear.

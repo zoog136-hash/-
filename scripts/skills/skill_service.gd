@@ -662,7 +662,13 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var kind := str(action.kind) if str(action.kind) in ["magic","ranged"] else "timed"
 	var origin: Vector2=world.player.combat_projectile_origin()
 	var heart: Dictionary=_heart_seeker_source_projectile(skill) if kind!="timed" and skill.get("id")==HEART_SEEKER else {}
-	var source_flight: Dictionary=source_projectile_row(skill,_current_source_effect_row(skill)) if kind!="timed" and heart.is_empty() else {}
+	var spell_row: Dictionary=_current_source_effect_row(skill) if kind!="timed" and heart.is_empty() else {}
+	var source_flight: Dictionary=source_projectile_row(skill,spell_row)
+	var ammo: Dictionary = {}
+	if not spell_row.is_empty() and source_flight.is_empty():
+		var own: Dictionary = catalog.source523.profiles.get(str(skill.id),{})
+		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
+		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
 	var landed_skill: Dictionary = skill
 	if hits > 1 and PUBLIC_COMBAT.uses_local_effect(skill):
 		landed_skill = skill.duplicate(false)
@@ -673,7 +679,9 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}
 		if visual_options.is_empty() and not source_flight.is_empty(): visual_options=AMMO_FLIGHT.source_spell_flight_options(world,origin,target,source_flight)
+		if visual_options.is_empty() and not ammo.is_empty(): visual_options=AMMO_FLIGHT.spell_ammo_options(world,origin,target,ammo)
 		if visual_options.is_empty(): visual_options=vfx.flight_options(visual_id)
+		if not ammo.is_empty(): visual_options["source_spell_ammo_id"]=ammo.item_class_id
 		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":world._has_line_of_sight_world})
 		world.combat_flights.launch(origin, target, kind, world._impact_player_attack.bind(shot_action), 1050, hit * .08, visual_options)
 
