@@ -8769,7 +8769,7 @@ static func _run_background_save(job: Dictionary) -> void:
 		payload=account.compact(payload)
 	job["has_source_shop"] = payload.has(SOURCE_SHOP.SAVE_KEY)
 	account.forget_durable()
-	var text: String = JSON.stringify(payload, "", true, true)
+	var text: String = preload("res://scripts/save/save_json.gd").stringify(payload)
 	job["payload_hash"] = text.sha256_text()
 	# Only these fields must be published separately after disk verification.
 	# Do not transfer the entire compact save back to the main thread merely
