@@ -655,8 +655,7 @@ static func _try_use_plain_impl(world: Node, item_name: String, known_record: Va
 	if not blessing_charge: world.inventory = inventory
 	if payload.has("item_use_cooldowns"): world.item_use_cooldowns = payload.item_use_cooldowns
 	world.deferred_save.cancel()
-	if blessing_charge:
-		if not leveled_up: world.publish_ain_use_hud(prepared.has("experience"))
+	if blessing_charge and not leveled_up: world.publish_ain_use_hud(prepared.has("experience"))
 	else:
 		world.hud.refresh_inventory(world.inventory)
 		world._update_hud()
@@ -671,8 +670,8 @@ static func landing_rng_current(world: Node, prepared: Dictionary) -> bool:
 	if not prepared.has("patch523_transaction_rng"): return true
 	return world.rng.state==prepared.landing_rng_state_before and str(world.rng.seed)==prepared.patch523_transaction_rng.seed
 
-## Applies the saved effect. A level-up publishes the new stats and bag once;
-## otherwise the item entry point publishes just the changed values.
+## Applies the saved effect and reports whether EXP changed the level. The
+## item entry point publishes the committed stats and bag after use finishes.
 static func commit(world: Node, prepared: Dictionary) -> bool:
 	if prepared.has("ainhasad_state"):
 		world.ain_service.import_state(prepared.ainhasad_state)
@@ -682,7 +681,9 @@ static func commit(world: Node, prepared: Dictionary) -> bool:
 		# that save and saved again once the current use has finished.
 		world.experience = int(prepared.experience)
 		var level_before: int = int(world.level)
-		world._check_level_up(false, true)
+		# The item owner publishes after the debit is installed and its busy
+		# guard is released, so the ordinary bag normalization also runs.
+		world._check_level_up(false, false)
 		if int(world.level)!=level_before:
 			world.call_deferred("_save_game", true)
 			return true
