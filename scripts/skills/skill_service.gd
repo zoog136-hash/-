@@ -390,13 +390,18 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	# geometry. The bag only needs a quote once a victim is reachable.
 	var defer_materials: bool = area_only and not manual and not bool(record.get("local_design", false))
 	if not ready(record, manual, not defer_materials): return false
-	var skill := catalog.resolve(record)
-	var area: bool = is_area_cast(skill)
-	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
-	var targeted_area: bool = local_effect and str(skill.get("shape", "")) == "target_circle"
+	var resolved: Dictionary = catalog._resolved_reference(record)
+	var area: bool = is_area_cast(resolved)
+	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(resolved)
+	var targeted_area: bool = local_effect and str(resolved.get("shape", "")) == "target_circle"
 	var ground_area: bool = area and not targeted_area
-	if area_only and (not area or bool(skill.get("spell_move523", {}).get("ok", false)) \
-		or progression.is_toggle(skill) or stackable.handles(skill)): return false
+	if area_only:
+		if not area or bool(resolved.get("spell_move523", {}).get("ok", false)) \
+				or progression.is_toggle(resolved) or stackable.handles(resolved): return false
+		# The ordinary AUTO miss only needs the read-only shape. Keep local
+		# skill owners on their own dispatch path.
+		if ground_area and not manual and not _has_custom_cast_owner(resolved) and not _has_area_target(resolved): return false
+	var skill: Dictionary = resolved.duplicate(true)
 	# TWILIGHT 근사 "스킬 대체": a learned passive's SpellTransformID replaces this cast.
 	var transform: Dictionary = catalog.approx_transform_for(str(skill.get("id","")))
 	if not transform.is_empty():
@@ -412,7 +417,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
 	if progression.is_toggle(skill):return progression.toggle(skill)
-	if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return local_runtime.cast(skill)
+	if _has_custom_cast_owner(skill): return local_runtime.cast(skill)
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
@@ -423,7 +428,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		return false # Selection has not cast or spent anything yet.
 	var target: TwilightMonster = null
 	var dash_only := false
-	if ground_area and not manual and not _has_area_target(skill): return false
+	if ground_area and not manual and not area_only and not _has_area_target(skill): return false
 	if mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
 			target = world._skill_target(float(skill.get("range", 240)))
@@ -483,6 +488,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		var outcome: Dictionary = await world.travel_map_point(teleport_landing,commit)
 		return outcome.get("ok",false)
 	return _commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing,area_quote)
+
+static func _has_custom_cast_owner(skill: Dictionary) -> bool:
+	return bool(skill.get("local_design", false)) and str(skill.get("local_kind", "")) != "generic"
 
 
 func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash_only: bool, dash_end: Vector2, teleport_landing: Vector2, area_quote: Dictionary = {}) -> bool:
@@ -810,13 +818,16 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 	var can_remember := false
 	var geometry: Array = []
 	var bounds := Rect2()
-	if first_only:
+	if first_only or _auto_area_targets.tracks(world.monsters_root):
 		if line: bounds = Rect2(origin, end - origin).abs().grow(radius)
 		elif cone: bounds = Rect2(origin, Vector2.ZERO).grow(maxf(0.0, reach))
 		else: bounds = Rect2(center, Vector2.ZERO).grow(radius)
 		bounds = bounds.grow(1.0)
 		if not bounds.position.is_finite() or not bounds.size.is_finite(): return result
 		actors = _auto_area_targets.candidates(world.monsters_root, bounds)
+	else:
+		actors = world.monsters_root.get_children()
+	if first_only:
 		if actors.is_empty(): return result
 		_auto_area_targets.prepare_sight(world, origin)
 		can_remember = _auto_area_targets.can_remember_geometry()
@@ -828,7 +839,7 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 		FRAME_HITCH.count("skill.area_auto_scans")
 		FRAME_HITCH.count("skill.area_candidate_rows", actors.size())
 	else:
-		actors = world.monsters_root.get_children()
+		FRAME_HITCH.count("skill.area_release_candidate_rows", actors.size())
 	for child: Node in actors:
 		if not child is TwilightMonster: continue
 		if child.dead or child.is_queued_for_deletion():
