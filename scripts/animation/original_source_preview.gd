@@ -848,19 +848,6 @@ var _applied_hash: int = 0
 var _applied_body_material: Material = null
 
 ## Forget the applied frame so the next advance re-applies every layer.
-## Verification-only pass for the body layers of an already applied reference
-## frame: the same _source_texture() call per drawn layer as the full path
-## (pins and member bytes are rechecked on every use), without recomputing
-## styles, metas or materials. Returns false after aborting the source.
-func _verify_unchanged_layers(selected: Dictionary) -> bool:
-	for index: int in range(mini(_layers.size(), selected.layers.size())):
-		var layer: Dictionary = selected.layers[index]
-		if layer.has("client_null"): continue
-		var texture: Texture2D = _source_texture(layer)
-		if texture == null: return false
-		if _layers[index].texture != texture: _layers[index].texture = texture
-	return true
-
 ## --- Cached frame plans and composited draw groups (2026-11-16) -----------
 ## Production actors (the player, current523 monsters and their independent
 ## source children) set cached_frames. A reference frame is then planned ONCE
@@ -921,7 +908,9 @@ func _advance_cached_frame(selected: Dictionary, applied_hash: int, track: Dicti
 		_frame_plans[applied_hash] = plan
 		fresh = true
 		FRAME_HITCH.count("preview.plan_built")
-	if not fresh:
+	# The plan already on screen was checked when it was applied; only a frame
+	# change (another plan) rechecks its pins and member stamps.
+	if not fresh and not is_same(plan, _cached_applied_plan):
 		var checked: Dictionary = _reference_bank.recheck_layers(plan.stamps)
 		if not checked.ok:
 			_abort_reference_source(checked)
@@ -1314,11 +1303,9 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 	# clock, events and child sources advance. The host calls this every
 	# physics tick (30/s) while frames change far less often (2026-11-15 phone:
 	# player 136 ms of CPU per second).
-	# Reference banks keep their per-draw byte verification (a changed or
-	# deleted original is rejected on the very next advance): see
-	# _verify_unchanged_layers(). Actors with cached_frames use the frame plan
-	# below instead: one recheck_layers() per advance (file checks shared within
-	# one rendered frame, so a change is rejected on the next rendered frame).
+	# Reference banks verify bytes when a frame is applied, not on every tick
+	# of the same frame. Actors with cached_frames use the frame plan below:
+	# one recheck_layers() when the shown plan changes.
 	# Contents too, not only identities: frame and parent data can be edited in
 	# place. Dictionary.hash() is one native call over the whole frame.
 	var hash_started: int = FRAME_HITCH.now()
@@ -1351,10 +1338,14 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		body_attributes = body_input.attributes
 		body_attributes_unresolved = body_input.unresolved
 		body_projection_verified = body_input.verified
-	# Reference effects always take the full path (their style depends on
-	# per-effect attributes); reference body layers re-run only the per-draw
-	# byte checks when the frame is unchanged (_verify_unchanged_layers).
-	var skip_effects: bool = unchanged and not is_reference
+	# An unchanged frame (same token, same selected objects and the same deep
+	# hash of the frame, parent attachment, body style and mode) is already on
+	# screen exactly: its effects, styles and textures were verified when the
+	# frame was applied. Nothing is re-read or re-verified until the frame
+	# changes (user decision 2026-12-04: verify changed frames only; a changed
+	# or deleted original is rejected when the next frame that reads it is
+	# applied).
+	var skip_effects: bool = unchanged
 	if not skip_effects:
 		for effect_node: Sprite2D in _effect_nodes.values(): effect_node.hide()
 	for effect: Dictionary in ([] if skip_effects else selected.get("effect_layers", [])):
@@ -1417,7 +1408,6 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 	if _is_overlay and not bool(track.loop) and not static_track and _clock >= total:
 		queue_free()
 	var layers_started: int = FRAME_HITCH.now()
-	if unchanged and is_reference and not _verify_unchanged_layers(selected): return
 	for index: int in range(0 if unchanged else _layers.size()):
 		_layers[index].visible = index < selected.layers.size()
 		if not _layers[index].visible: continue

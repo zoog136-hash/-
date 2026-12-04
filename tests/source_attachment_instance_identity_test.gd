@@ -92,7 +92,10 @@ func run() -> void:
 	check(operation(first) == 1 and operation(second) == 2 and first.get_instance_id() == first_id and second.get_instance_id() == second_id,"reused instance restores its own style without changing sibling")
 	check(budget.used == 64 and view.fixture_textures.size() == 2,"multiplicity does not multiply texture budget or texture creation")
 	(view._reference_bank as Bank).accept = false
-	check(not view.advance_reference_source(0.0,"idle",0),"existing member invalidation still rejects frame")
+	# The frame already on screen is not verified again (user decision
+	# 2026-12-04); the next applied frame (another direction) is, and rejects.
+	check(view.advance_reference_source(0.0,"idle",0),"the unchanged frame keeps drawing without re-verification")
+	check(not view.advance_reference_source(0.0,"idle",1),"existing member invalidation still rejects the next applied frame")
 	check(view._effect_nodes.is_empty() and not is_instance_valid(first) and not is_instance_valid(second),"invalidation clears every instance exactly through existing owner lifecycle")
 	check(budget.used == 48 and view.reference_source_frame_status().is_empty(),"invalidation releases shared charge once and removes stale provenance")
 	view.clear()
