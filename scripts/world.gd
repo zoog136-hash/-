@@ -8708,8 +8708,9 @@ func _flush_save(quiet: bool = true) -> Error:
 
 func _flush_on_exit() -> Error:
 	_finish_background_save(true)
-	if deferred_save_enabled and not deferred_save.pending() and not general_save_pending \
-			and not result_save_pending and _passive_save_state() == _last_passive_save_state:
+	if defers_gameplay_save() and not deferred_save.pending() and not general_save_pending \
+			and not result_save_pending and not _known_save_blocked() \
+			and _passive_save_state() == _last_passive_save_state:
 		return OK
 	return _flush_save()
 

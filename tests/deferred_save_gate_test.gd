@@ -98,6 +98,11 @@ func run() -> void:
 		failures.append("pause notification did not flush pending changes")
 	world._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	if writer.save_writes != baseline_writes + 3: failures.append("a second clean pause rewrote the save")
+	var clean_hash: String = FileAccess.get_sha256(world.save_path())
+	world.source_save_blocked = true
+	if world._flush_on_exit() == OK or FileAccess.get_sha256(world.save_path()) != clean_hash:
+		failures.append("the clean exit skipped source save protection")
+	world.source_save_blocked = false
 	if FileAccess.file_exists(world.save_path() + ".tmp"): failures.append("atomic writer left a temporary save")
 	print("DEFERRED_SAVE_GATE_RESULT ", JSON.stringify({"failures":failures, "writes":writer.save_writes}))
 	world.queue_free()
