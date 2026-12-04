@@ -4690,6 +4690,8 @@ func _merge_native_stacks() -> int:
 	var merge: Script=preload("res://scripts/loot/native_stack_merge.gd")
 	var watch: Array[String]=[]
 	if inventory.has(Pearl.KEY) or inventory.has(Pearl.LEGACY):watch.assign([Pearl.KEY,Pearl.LEGACY])
+	for name_value: String in PATCH523_ENHANCE_STOCK.LEGACY_SEAL_SCROLLS:
+		if inventory.has(name_value):watch.append(name_value)
 	var scan: Dictionary=merge.scan_names(item_instances,watch)
 	var repeated: Dictionary=scan.repeated
 	var pearl_pending: bool=inventory.has(Pearl.LEGACY)
@@ -4698,7 +4700,8 @@ func _merge_native_stacks() -> int:
 		var units: int=0
 		for uid: String in tracked:units+=int(item_instances[uid].get(stock.QUANTITY,0))
 		pearl_pending=int(inventory.get(Pearl.KEY,0))>units
-	if repeated.is_empty() and not pearl_pending:return 0
+	var seal_pending: Array[String]=PATCH523_ENHANCE_STOCK.unreceipted_seal_balances(self,scan.watched)
+	if repeated.is_empty() and not pearl_pending and seal_pending.is_empty():return 0
 	# Keep floor expiry and its transactional save at the previous boundary.
 	# An expiry save can change live owner state; take the attempt's inputs
 	# afterwards and fail closed if it blocked ownership.
@@ -4711,6 +4714,7 @@ func _merge_native_stacks() -> int:
 		scan=merge.scan_names(item_instances,watch)
 		repeated=scan.repeated
 		tracked=scan.watched.get(Pearl.KEY,[])
+		seal_pending=PATCH523_ENHANCE_STOCK.unreceipted_seal_balances(self,scan.watched)
 	var owner_inputs: Array=[]
 	var snapshot := func() -> Dictionary:
 		var snapshot_started: int=FRAME_HITCH.now()
@@ -4730,10 +4734,15 @@ func _merge_native_stacks() -> int:
 	var candidate_instances: Dictionary=pearl.get("item_instances",item_instances)
 	var candidate_bag: Dictionary=pearl.get("inventory",inventory)
 	if not pearl.is_empty() and not tracked.is_empty():repeated[Pearl.KEY]=true
+	for name_value: String in seal_pending:
+		var adopted: Dictionary=PATCH523_ENHANCE_STOCK.stage_seal_balance(self,name_value,candidate_instances)
+		if not adopted.get("ok",false):continue
+		candidate_instances=adopted.item_instances
+		repeated[name_value]=true
 	var planned: Dictionary=merge.plan(candidate_instances,{},ui_preferences.get("item_locks",{}),{},repeated,snapshot)
 	FRAME_HITCH.detail("loot.fold_plan",started)
 	if not planned.get("changed",false):
-		if pearl.is_empty():return 0
+		if is_same(candidate_instances,item_instances):return 0
 		var owners: Dictionary=snapshot.call()
 		planned={"item_instances":candidate_instances,"consumable_state":owners.state,"item_locks":ui_preferences.get("item_locks",{}),"merged_slots":0}
 	started=FRAME_HITCH.now()
