@@ -2,6 +2,9 @@ extends RefCounted
 ## UNVERIFIED: current523 definitions are the final input, never an old pack.
 ## Only the existing public build_collections numeric adapters are reproduced.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
+const BAKE_NAME := "card_collection523_projection"
 const CATEGORIES = {1:"변신",2:"마법인형",98:"성물"}
 const TABLES = ["BuffCardCollection","BuffCardForCollection","BuffCardCollectionBonus","BuffCard","BuffCardDeck","Bonus","BonusType","BonusApplicationType","Unit","UIUnit","Grade","ServerLimit","IntervalBonusCategory","IntervalBonus","SpecialResistanceType","SpellClass","SpellTag","DescData_Korean"]
 const TARGET_TABLES = ["SpecialResistanceType","SpellClass","SpellTag","IntervalBonusCategory","IntervalBonus"]
@@ -254,6 +257,40 @@ static func _group(rows: Array, field: String) -> Dictionary:
 	return result
 
 func build(catalog: Dictionary) -> Dictionary:
+	problem = ""
+	if SOURCE.identity().get("source_sha256") != SOURCE.SOURCE_SHA:
+		return _project(catalog)
+	# Bind the ordered catalog inputs actually used by the projection, including
+	# the full verified card row. Ownership and awakening never enter the bake.
+	var inputs: Array = []
+	for category: String in CATEGORIES.values():
+		var rows: Variant = catalog.get(category)
+		if not rows is Array:
+			return _project(catalog)
+		var bound: Array = []
+		for record: Variant in rows:
+			if not record is Dictionary:
+				return _project(catalog)
+			bound.append([record.get("source"), record.get("sourceId"), record.get("source_card_id"),
+				record.get("source_deck_id"), record.get("source_original_card"), record.get("name"), record.get("grade")])
+		inputs.append([category, bound])
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(var_to_bytes(inputs))
+	var input_sha := digest.finish().hex_encode()
+	var bake_key := BAKE.producer_key(BAKE_NAME, BAKE_NAME, "v1", BAKE.key([SOURCE.SOURCE_SHA, input_sha]))
+	var started := BOOT_LOG.begin(BAKE_NAME)
+	var cached: Variant = BAKE.read(BAKE_NAME, bake_key)
+	if cached is Dictionary and cached.get("source_snapshot") == "patch523" and cached.get("source_zip_sha256") == SOURCE.SOURCE_SHA and cached.get("collections") is Array:
+		BOOT_LOG.end(BAKE_NAME, started, {"hit": true, "rows": cached.collections.size()})
+		return cached
+	var result := _project(catalog)
+	if not result.is_empty() and OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP") == "1":
+		BAKE.write(BAKE_NAME, bake_key, result)
+	BOOT_LOG.end(BAKE_NAME, started, {"hit": false, "rows": result.get("collections", []).size()})
+	return result
+
+func _project(catalog: Dictionary) -> Dictionary:
 	problem = ""
 	_tables.clear(); _indexes.clear(); _by_id.clear(); _hashes.clear(); _descriptions.clear(); _records.clear(); _ui.clear(); _exclusions.clear()
 	if not _read() or not _bind_catalog(catalog): return {}

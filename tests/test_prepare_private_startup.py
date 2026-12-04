@@ -68,9 +68,10 @@ class PreparePrivateStartupTest(unittest.TestCase):
 
     def test_build_requires_and_delivers_static_indexes(self):
         names = {"skill_card523_index", "trade523_market_index", "sp2_manifest_actors",
-                 "sp2_manifest_members", "sp2_manifest_top"}
+                 "sp2_manifest_members", "sp2_manifest_top", "card_collection523_projection"}
         source = {"source_manifest_sha256": "a" * 64, "tile_manifest_sha256": "b" * 64}
         self.assertTrue(names.issubset(prepare.preparation_scope(source)))
+        self.assertIn("card_collection523_projection", prepare.WORLD_HITS)
         with self.assertRaisesRegex(ValueError, "incomplete original startup"):
             builder.build_release(self.cache, self.output, "c" * 64, required=names)
         for name in names:
