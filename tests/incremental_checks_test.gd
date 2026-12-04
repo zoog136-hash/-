@@ -117,5 +117,7 @@ func _initialize() -> void:
 	probe.free()
 	var adapter_source: String = FileAccess.get_file_as_string("res://scripts/cards/halphas_combat_adapter.gd")
 	check(adapter_source.find("func frozen(actor: Node) -> bool:return not states.is_empty() and") >= 0, "ice check answers at once with no states")
+	var hud_source: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")
+	check(hud_source.find("var window: Variant=_feature_windows.get(key)") >= 0, "a named feature window is looked up directly")
 	print("INCREMENTAL_CHECKS_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

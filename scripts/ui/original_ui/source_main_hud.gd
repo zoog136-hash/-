@@ -1462,6 +1462,10 @@ func discard_parked_symbol(slice_release: bool=false) -> void:
 	if symbol!=null:symbol.discard_parked_scene(slice_release)
 
 func feature_window_is_open(key: String="") -> bool:
+	# One named window: look it up instead of walking every window.
+	if not key.is_empty():
+		var window: Variant=_feature_windows.get(key)
+		return window!=null and window.is_open()
 	for name: String in _feature_windows:
 		if (key.is_empty() or name==key) and _feature_windows[name].is_open():return true
 	return false
