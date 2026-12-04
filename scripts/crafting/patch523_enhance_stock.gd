@@ -10,6 +10,46 @@ const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const QUEST_OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const QUEST_CONSUME = preload("res://scripts/quests/quest_reward_consumption.gd")
 const SEAL_BOX_SCROLL_ID := "320802"
+const LEGACY_SEAL_SCROLLS := {
+	"빛나는 장비 강화 주문서 · 원본#320802": 320802,
+	"빛나는 장비 보호 주문서 · 원본#166044": 166044,
+}
+
+## Old flat quantities under these two exact keys can survive receipt-era
+## grants. The bag only shows the physical rows once it has both forms.
+static func unreceipted_seal_balances(world: Node, watched: Dictionary) -> Array[String]:
+	var pending: Array[String] = []
+	for name: String in LEGACY_SEAL_SCROLLS:
+		var ids: Array = watched.get(name,[])
+		if ids.is_empty() or world._item_locked(name): continue
+		var rest: Variant = world.inventory.get(name,0)
+		if not STACK.integer(rest): continue
+		for uid: String in ids:
+			var entry: Dictionary = world.item_instances[uid]
+			var quantity: Variant = entry.get(STACK.QUANTITY,0)
+			var receipt: Variant = entry.get(STACK.RECEIPT)
+			if not receipt is Dictionary or receipt.get("item_class_id")!=LEGACY_SEAL_SCROLLS[name] or receipt.get("bless_raw")!=1 \
+					or not STACK.integer(quantity) or int(quantity)<1 or int(quantity)>int(rest):
+				rest=0
+				break
+			rest=int(rest)-int(quantity)
+		if int(rest)>0: pending.append(name)
+	return pending
+
+## Stage the existing quantity in the normal receipt format. Only exact
+## registered ordinary scrolls with no per-instance lifetime can be adopted.
+static func stage_seal_balance(world: Node, name: String, instances: Dictionary) -> Dictionary:
+	var id: int = int(LEGACY_SEAL_SCROLLS.get(name,0))
+	if id==0 or int(world.catalog_item_variant_count.get(name,0))!=1 or world._item_locked(name): return {}
+	var definition: Dictionary = DROPS.definition_id(str(id))
+	var record: Dictionary = DROPS.variant_item(definition.get("native_record",{}),1)
+	var registered: Dictionary = world._catalog_item_from_source_id("m523:item:"+str(id))
+	if record.get("name")!=name or not DROPS.matches(registered,record) \
+			or not SOURCE.declares_scroll(record) or world.item_life523.has_life_row(record): return {}
+	var rest: int = STACK.plain_balance_remaining(world,name)
+	var cap: int = int(definition.get("original_item",{}).get("MaxStackAmount",0))
+	if rest<1 or rest>cap: return {}
+	return STACK.stage_grant(record,rest,instances,STACK.LEGACY_PLAIN_ORIGIN,true)
 
 static func select_owned(world: Node, name: String, selected: String, count: int, require_physical: bool=false) -> Dictionary:
 	var ids: Array = world.item_instances.keys()
