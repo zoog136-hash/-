@@ -1411,8 +1411,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
 	if speed_only:result["speed_only"]=true
 	if blessing_only:result["blessing_only"]=true
-	elif leveled_up:result["level_up_hud_published"]=true
-	elif is_blessing:result["blessing_experience"]=true
+	elif is_blessing and not leveled_up:result["blessing_experience"]=true
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.try_use")
 
 ## Check both the added effect and any effect displaced by the original group.
