@@ -249,8 +249,11 @@ func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_r
 	if generic:
 		if verified_catalog!=null:
 			if verified_catalog.get_script()!=GENERIC_RAW or verified_catalog.catalog_directory()!=raw_root or verified_catalog.catalog_identity().get("manifest_sha256")!=str(value.get("catalog_sha256")): return _fail("표시 카탈로그의 원문 identity가 다릅니다.")
-			originals=verified_catalog.fork_catalog()
-			if not originals.select_asset(str(value.get("source_asset"))): return _fail(originals.problem)
+			if value.has_method("selected_source_reader"):
+				originals = value.selected_source_reader(raw_root, str(value.get("catalog_sha256")))
+			if originals == null:
+				originals = verified_catalog.fork_catalog()
+				if not originals.select_asset(str(value.get("source_asset"))): return _fail(originals.problem)
 		else:
 			originals=GENERIC_RAW.new()
 			if not originals.load_pack(raw_root,str(value.get("catalog_sha256")),str(value.get("source_asset"))): return _fail(originals.problem)

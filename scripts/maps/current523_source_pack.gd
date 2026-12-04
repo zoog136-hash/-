@@ -4,6 +4,7 @@ extends RefCounted
 ## manifest validation are unchanged and are never called with another member.
 const TUTORIAL = preload("res://scripts/content523/tutorial523.gd")
 const S32_FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
+const VERIFIED = preload("res://scripts/io/verified_source_bytes.gd")
 const LAND_SHA256 = "8778d18d8c23a0ccb0a555f495e056987796232c616dec805dfb4c4d633b0ef9"
 const MANIFEST_NAME = "source523.json"
 const MAX_METADATA_BYTES = 24 * 1024 * 1024
@@ -272,22 +273,33 @@ func select_asset(asset_path: String) -> bool:
 	_members.clear(); _supported.clear(); _logical_lands.clear(); _asset.clear()
 	source_asset=""; problem=""
 	if not catalog_loaded: return _fail("A verified catalog is required before selecting an asset")
-	var directory: String=_root
-	if _asset_root(asset_path).is_empty() or not _assets.has(asset_path): return _fail("Exact native AssetPath not present in this pack")
+	var asset_root: String = _asset_root(asset_path)
+	if asset_root.is_empty() or not _assets.has(asset_path): return _fail("Exact native AssetPath not present in this pack")
 	var ordinary: int = 0
 	for id: int in _assets[asset_path].land_ids:
 		var land: Dictionary = _lands[id]
 		_logical_lands.append(land.duplicate(true))
 		if land.policy_status == "classified" and land.excluded_content.is_empty(): ordinary += 1
 	if ordinary == 0: return _fail("Selected AssetPath has no classified ordinary logical Land")
+	# All members of this asset sit immediately under the same pinned directory.
+	# Walk its ancestors once for this selection, then check every leaf and size.
+	# Actual source reads still check the full path, bytes and section digests.
+	var source_directory: String = _root.path_join("originals").path_join(asset_root.trim_suffix("/"))
+	var directory_safe: bool = _no_links(source_directory)
+	var directory: DirAccess = DirAccess.open(source_directory) if directory_safe else null
 	var listed: Dictionary = _asset_members(asset_path)
 	for member: String in listed:
 		var metadata: Dictionary = listed[member]
 		if metadata.asset_path != asset_path: continue
-		_members[member] = metadata.duplicate(true)
+		# Runtime status is the only field written here. Public accessors copy
+		# the nested source metadata before handing it to another consumer.
+		_members[member] = metadata.duplicate()
 		if metadata.status != "ready": continue
-		var path: String = directory.path_join(str(metadata.path))
-		if not _no_links(path): _members[member].runtime_status = "symlink_rejected"; continue
+		var path: String = _root.path_join(str(metadata.path))
+		if path.get_base_dir() != source_directory: continue
+		if not directory_safe or (directory != null and directory.is_link(path.get_file())):
+			_members[member].runtime_status = "symlink_rejected"
+			continue
 		var file := FileAccess.open(path,FileAccess.READ)
 		if file == null or file.get_length() != int(_storage(metadata).bytes): _members[member].runtime_status = "missing_or_wrong_size"; continue
 		_supported[member] = true
@@ -348,9 +360,11 @@ func matches_manifest(directory: String, expected_sha256: String) -> bool:
 	var path: String=directory.path_join(MANIFEST_NAME)
 	if not _no_links(path): return false
 	var file:=FileAccess.open(path,FileAccess.READ)
-	if file==null or file.get_length()<1 or file.get_length()>MAX_METADATA_BYTES: return false
+	if file == null: return false
+	var length: int = file.get_length()
+	if length < 1 or length > MAX_METADATA_BYTES: return false
 	# Recheck bytes without reparsing the immutable catalog for every new field.
-	return _hash(file.get_buffer(file.get_length()))==expected_sha256
+	return VERIFIED.matches_sha256(file, length, expected_sha256)
 
 func format_root() -> String:
 	return str(_asset.get("source_root","")) if loaded else ""
