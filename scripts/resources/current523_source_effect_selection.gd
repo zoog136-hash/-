@@ -394,23 +394,22 @@ static func select_global(event_name: String, legacy_definition: Dictionary = {}
 		{"table":"ConstantData","row":row.duplicate(true),"field":"Value","event":event_name,
 		"gameplay_admission":"existing_apply_event_only; no_new_game_event"},"patch523" if current_card else "base508")
 
-## One direct (IsPossession false, Character/0) ItemBonus row of `bonus_name`
-## with unit SpriteID on the complete ItemClass row: {sprite, chain}; sprite 0
-## when the item has no such row, -1 when the row is conditional/ambiguous.
-static func _item_sprite(native: Dictionary, bonus_name: String) -> Dictionary:
-	var found: Array[Dictionary] = []
+## A direct (IsPossession false, Character/0) typed item bonus. Zero is absent
+## or explicitly empty, and -1 indicates an unresolved rule.
+static func _item_value(native: Dictionary, bonus_name: String, unit_name: String, minimum: int = 1) -> int:
+	var values: Dictionary = {}
 	for link: Dictionary in SOURCE.table_where("ItemBonus","ItemClassID",int(native.ID)):
 		var bonus: Dictionary = SOURCE.table_row("Bonus",int(link.get("BonusID",-1)))
 		var kind: Dictionary = SOURCE.table_row("BonusType",int(bonus.get("BonusTypeID",-1)))
 		if kind.get("Name") != bonus_name: continue
 		var unit: Dictionary = SOURCE.table_row("Unit",int(kind.get("UnitID",-1)))
-		if link.get("IsPossession") != false or not BANK.integer(bonus.get("BonusApplicationTypeID")) or int(bonus.BonusApplicationTypeID) != 0 or not BANK.integer(bonus.get("BonusApplicationTargetID")) or int(bonus.BonusApplicationTargetID) != 0 or unit.get("Name") != "SpriteID": return {"sprite":-1}
-		found.append({"ItemBonus":link.duplicate(true),"Bonus":bonus.duplicate(true),"BonusType":kind.duplicate(true)})
-	if found.is_empty(): return {"sprite":0}
-	var sprites: Dictionary = {}
-	for chain: Dictionary in found: sprites[_source_integer(chain.Bonus.get("Value"))] = true
-	if sprites.size() != 1 or int(sprites.keys()[0]) <= 0: return {"sprite":-1}
-	return {"sprite":int(sprites.keys()[0]),"chains":found}
+		if link.get("IsPossession") != false or bonus.get("BonusApplicationTypeID") != 0 \
+				or bonus.get("BonusApplicationTargetID") != 0 or unit.get("Name") != unit_name: return -1
+		var value: int = _source_integer(bonus.get("Value"))
+		if value < minimum: return -1
+		values[value] = true
+	if values.is_empty(): return 0
+	return int(values.keys()[0]) if values.size() == 1 else -1
 
 const AMMO_STAGES = {"flight":["AmmoEffectSpriteIDByWeapon","AmmoEffectSpriteID","DefaultAmmoEffectSpriteID"],"explosion":["","AmmoExplosionSpriteID","DefaultAmmoExplosionSpriteID"]}
 ## Original sprite of a normal ranged attack's projectile, from tables only:
@@ -430,18 +429,28 @@ static func ammo_sprite(weapon_item: Dictionary, ammo_items: Array, stage: Strin
 	var reference: Dictionary = {"stage":stage,"weapon_item_class_id":int(weapon.ID),"gameplay_admission":"existing_normal_ranged_attack_flight_only; no_damage_ammo_or_bonus_change_by_visual_loader"}
 	var sprite: int = 0
 	if not str(fields[0]).is_empty():
-		var own: Dictionary = _item_sprite(weapon,str(fields[0]))
-		if int(own.sprite) < 0: return fail("current523_ammo_effect_weapon_row_unresolved",reference)
-		if int(own.sprite) > 0: sprite = int(own.sprite); reference["field"] = fields[0]
+		sprite = _item_value(weapon,str(fields[0]),"SpriteID")
+		if sprite < 0: return fail("current523_ammo_effect_weapon_row_unresolved",reference)
+		if sprite > 0: reference["field"] = fields[0]
+	var implicit_ammo: int = _item_value(weapon,"ShotWithoutArrow","ItemClassID") if sprite == 0 else 0
+	if implicit_ammo > 0:
+		var original: Dictionary = SOURCE.table_row("ItemClass",implicit_ammo)
+		if original.get("TestItem") == false:
+			sprite = _item_value(original,str(fields[1]),"SpriteID",0)
+			if sprite < 0: return fail("current523_ammo_effect_ammo_row_unresolved",reference)
+			if sprite > 0:
+				reference.merge({"field":fields[1],"ammo_item_class_id":implicit_ammo,"weapon_field":"ShotWithoutArrow"})
+		# This shot never uses the physical arrow the player happens to own.
+		ammo_items = []
 	if sprite == 0:
 		for value: Variant in ammo_items:
 			if not value is Dictionary or not BANK.integer(value.get("ID"),1): continue
 			var native: Dictionary = SOURCE.table_row("ItemClass",int(value.ID))
 			if native.is_empty() or native != value or native.get("TestItem") != false: return fail("current523_ammo_effect_complete_ammo_definition_differs",reference)
-			var row: Dictionary = _item_sprite(native,str(fields[1]))
-			if int(row.sprite) < 0: return fail("current523_ammo_effect_ammo_row_unresolved",reference)
-			if int(row.sprite) > 0:
-				sprite = int(row.sprite); reference["field"] = fields[1]; reference["ammo_item_class_id"] = int(native.ID)
+			var item_sprite: int = _item_value(native,str(fields[1]),"SpriteID")
+			if item_sprite < 0: return fail("current523_ammo_effect_ammo_row_unresolved",reference)
+			if item_sprite > 0:
+				sprite = item_sprite; reference["field"] = fields[1]; reference["ammo_item_class_id"] = int(native.ID)
 				break
 	if sprite == 0:
 		var weapon_type: Dictionary = _item_sprite_type(weapon)
@@ -450,6 +459,21 @@ static func ammo_sprite(weapon_item: Dictionary, ammo_items: Array, stage: Strin
 		reference["field"] = "WeaponType."+str(fields[2]); reference["weapon_type_id"] = int(weapon_type.ID)
 	if sprite <= 0: return fail("current523_ammo_effect_source_sprite_absent",reference)
 	return {"ok":true,"sprite_id":sprite,"stage":stage,"source_reference":reference,"options":supplied.options}
+
+## Only the presentation of a typed ammunition ItemClass selected by the
+## existing cast. The caller owns the spell relationship and its execution.
+static func spell_ammo(ammo_id: int, context: Dictionary = {}) -> Dictionary:
+	if ammo_id<=0: return fail("current523_spell_ammo_absent")
+	var supplied: Dictionary = SOURCE.source_tables(context,["ItemClass","ItemCategory","ItemBonus"])
+	if not supplied.ok: return supplied
+	var ammo: Dictionary = SOURCE.table_row("ItemClass",ammo_id)
+	var category: Dictionary = SOURCE.table_row("ItemCategory",int(ammo.get("CategoryID",0)))
+	if ammo.get("TestItem")!=false or category.get("Name") not in ["Arrow","Bullet","Sting"]:
+		return fail("current523_spell_ammo_wrong_item")
+	var flight: int = _item_value(ammo,"AmmoEffectSpriteID","SpriteID",0)
+	var explosion: int = _item_value(ammo,"AmmoExplosionSpriteID","SpriteID",0)
+	if flight<0 or explosion<0: return fail("current523_spell_ammo_sprite_unresolved")
+	return {"ok":true,"item_class_id":ammo_id,"flight":flight,"explosion":explosion,"options":supplied.options}
 
 ## The weapon's sole direct WeaponType row (unit WeaponTypeID) -> WeaponType row.
 static func _item_sprite_type(native: Dictionary) -> Dictionary:

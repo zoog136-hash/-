@@ -31,6 +31,15 @@ func _run() -> void:
 		)
 	manager._physics_process(0.02)
 	check(callbacks == 1 and manager.flights.is_empty(), "respawn/map-clear reentrancy ran stale callback")
+	var visual_hits: Array[Vector2] = []
+	var impacts := {"visual_impact": func(point: Vector2) -> void: visual_hits.append(point)}
+	var hit_at := Vector2(0,-24)
+	manager.launch(hit_at,target,"magic",func() -> void: callbacks += 1,1100.0,0.0,impacts)
+	manager.clear()
+	check(visual_hits.is_empty(), "retiring a cancelled shot at its target does not play an arrival effect")
+	manager.launch(hit_at,target,"magic",func() -> void: callbacks += 1,1100.0,0.0,impacts)
+	manager._physics_process(0.02)
+	check(visual_hits == [hit_at] and callbacks == 2, "a real arrival plays exactly one visual and gameplay impact")
 	manager.queue_free()
 	target.queue_free()
 	await process_frame
