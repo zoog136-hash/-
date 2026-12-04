@@ -860,7 +860,7 @@ func reset_new_items_notice() -> void:
 	acknowledge_new_items()
 
 func set_character_state(value: Dictionary) -> void:
-	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),value.get("item_instances",{}),value.get("item_locks",{})])
+	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{})),value.get("item_locks",{})])
 	character_state = value
 	gold_label.text = "아데나  "+_format_number(int(value.get("gold",0)))
 	_refresh_weight()

@@ -322,7 +322,7 @@ func write_save(path: String, data: Dictionary, retain_typed_snapshot: bool = tr
 	payload_json_builds+=1
 	# Keep the serialised text: the writer below stores these exact bytes, so a
 	# changed save is stringified once instead of once for the hash and again to write.
-	var payload_json: String=JSON.stringify(data,"",true,true)
+	var payload_json: String=preload("res://scripts/save/save_json.gd").stringify(data)
 	var payload_hash: String=payload_json.sha256_text()
 	if _disk_path==path and not current_hash.is_empty() and payload_hash==_last_payload_hash and current_hash==payload_hash:
 		_last_payload_revision=payload_revision
