@@ -321,7 +321,9 @@ static func refresh_published(base: String) -> void:
 	_installed_reuse = _select_installed_reuse(base, _published, installed)
 
 static func pending_downloads(source: String) -> Array[Dictionary]:
-	return _downloads.duplicate(true) if source == _published.get("source") else []
+	var pending: Array[Dictionary] = []
+	if source == _published.get("source"): pending = _downloads.duplicate(true)
+	return pending
 
 static func _select_installed_reuse(base: String, proof: Dictionary, installed: Variant = null) -> Dictionary:
 	var selected: Dictionary = {}
