@@ -1233,6 +1233,8 @@ func _sync_screen_focus() -> void:
 	if not is_instance_valid(screen_backdrop):return
 	var shown: bool=is_instance_valid(workspace) and workspace.visible
 	screen_backdrop.visible=shown
+	if is_instance_valid(original_main_ui_controller) and is_instance_valid(menu_original_shell.get("scene")):
+		original_main_ui_controller.sync_full_menu_header(shown and workspace.current_section == "menu")
 	if not shown:return
 	var browsing: bool=workspace.current_section not in ["inventory","quickbind","character","stats","warehouse","sell","dialogue"]
 	screen_backdrop.color=Color(.015,.013,.01,.54 if browsing else .17)
@@ -2027,7 +2029,7 @@ func toggle_menu() -> void:
 	menu_category_filter.visible=not native
 	menu_scroll_view.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER if native else ScrollContainer.SCROLL_MODE_AUTO
 	if native:
-		workspace.use_original_menu_frame(menu_original_shell.size)
+		workspace.use_original_menu_frame(menu_original_shell.source_rect,menu_original_shell.coordinates)
 		if shell.get_parent()==null:workspace.content.add_child(shell)
 		else:shell.reparent(workspace.content,false)
 		shell.show()
@@ -2035,6 +2037,7 @@ func toggle_menu() -> void:
 		menu_page.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		menu_page.position=list.position
 		menu_page.size=list.size
+		original_main_ui_controller.sync_full_menu_header(true)
 	menu_page.show()
 	# A freshly opened menu always starts on "전체" at the top, as before.
 	_select_menu_category(0)
@@ -2123,8 +2126,9 @@ func _build_menu_page() -> void:
 	menu_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
 	menu_scroll.scroll_deadzone=8
 	# No panel inset: the 470-high original list shows exactly seven 67 rows.
-	menu_scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	menu_scroll.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+	var transparent := StyleBoxEmpty.new()
+	menu_scroll.add_theme_stylebox_override("panel",transparent)
+	menu_scroll.add_theme_stylebox_override("focus",transparent)
 	col.add_child(menu_scroll)
 	# 원본 그리드: Hud_TopMenu ListView 350x470, MainMenu_* Panel 70x67, item
 	# margin 0, MainMenuUIButtons FixedColumn 1-5 / FixedRow 1-7 (5열, 7행 표시).
@@ -2138,6 +2142,8 @@ func _build_menu_page() -> void:
 	var extra_grid: GridContainer=grid
 	menu_extra_heading=null
 	if native:
+		# Reserved cells have no button, but a finger can start scrolling there.
+		workspace.register_scroll_drag(menu_scroll,grid_center)
 		var sections:=VBoxContainer.new()
 		sections.mouse_filter=Control.MOUSE_FILTER_PASS
 		sections.add_theme_constant_override("separation",6)
@@ -2191,11 +2197,14 @@ func _build_menu_page() -> void:
 			button.scroll_area = menu_scroll
 		button.name = "MenuTile_"+section_id
 		button.set_meta("menu_category", "캐릭터·성장" if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"] else ("사냥·모험" if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"] else "상점·생활"))
-		button.add_theme_stylebox_override("normal",UI.slot_frame())
+		var source_cell: bool = native and index < ORIGINAL_MENU_CELLS.size()
+		# The authored main-menu panels are transparent between tiles.
+		button.add_theme_stylebox_override("normal",transparent if source_cell else UI.slot_frame())
 		button.add_theme_stylebox_override("hover",UI.slot_frame(UI.GOLD,true))
 		button.add_theme_stylebox_override("pressed",UI.slot_frame(UI.GOLD,true))
 		var artwork := TextureRect.new()
-		if section_id=="auto" and native:
+		var source_schedule: bool = native and section_id == "auto"
+		if source_schedule:
 			artwork.name="SourceScheduleIcon"
 			_set_menu_source_action_art("schedule",artwork)
 		elif section_id in ["inventory","skills","quests","auto","shop"]:
@@ -2207,6 +2216,10 @@ func _build_menu_page() -> void:
 		artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		artwork.position = Vector2(19,4)
 		artwork.size = Vector2(32,32)
+		if source_schedule and artwork.texture != null:
+			# The atlas frame has transparent margins like the other source tiles.
+			artwork.size = artwork.texture.get_size()
+			artwork.position = (MENU_TILE_SIZE - artwork.size) * 0.5
 		artwork.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(artwork)
 		# A tile without a client MainMenu_* scene: picture on top, the caption
@@ -2215,6 +2228,9 @@ func _build_menu_page() -> void:
 		caption.anchor_right=1
 		caption.offset_left=1;caption.offset_right=-1
 		caption.offset_top=37;caption.offset_bottom=66
+		if source_schedule and artwork.texture != null:
+			caption.offset_top = 48
+			caption.offset_bottom = 62
 		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

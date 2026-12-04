@@ -1899,12 +1899,12 @@ func full_menu_shell(on_close: Callable) -> Dictionary:
 	const BG: int=39228
 	const DECOR: int=38104
 	const LIST: int=35788
-	const CLOSE: int=36572
+	const CLOSE: int=MainMenu.ALL_OFF
 	var scene:=Scene.new()
 	var scope: Array[int]=[BG,DECOR,LIST,CLOSE]
-	var built: Dictionary=scene.configure_nodes(_pack,MainMenu.MEMBER,scope,{
+	var built: Dictionary=scene.configure_project(_pack,MAIN,MainMenu.MAIN_PROJECT,{
 		LIST:{"role":"source_list","row_offsets":[],"visible":true},
-		CLOSE:{"role":"button","activate":on_close,"visible":true}})
+		CLOSE:{"role":"button","activate":on_close,"visible":true}},scope)
 	if not built.get("ok",false) or not scene.play("Ani_On").get("ok",false):
 		scene.free()
 		return _fail(str(built.get("error","source_full_menu_original_open_clip_missing")))
@@ -1923,7 +1923,21 @@ func full_menu_shell(on_close: Callable) -> Dictionary:
 	scene.name="OriginalFullMenuShell"
 	scene.z_index=-1
 	scene.position=-shell.position
-	return {"ok":true,"member":MainMenu.MEMBER,"scene":scene,"size":shell.size,"list_rect":Rect2(list.position-shell.position,list.size)}
+	return {"ok":true,"member":MainMenu.MEMBER,"scene":scene,"source_rect":shell,
+		"coordinates":_coordinates,"list_rect":Rect2(list.position-shell.position,list.size)}
+
+func sync_full_menu_header(opened: bool) -> void:
+	if not is_instance_valid(_menu_scene) or not is_instance_valid(_full_menu_shell): return
+	var into_tray: bool = opened and _full_menu_shell.is_visible_in_tree()
+	var trigger: Node2D = _full_menu_shell.source_nodes.get(MainMenu.ALL_OFF) if into_tray else _menu_scene.source_nodes.get(MainMenu.ALL)
+	if not is_instance_valid(trigger): return
+	var header: Node = trigger.get_parent()
+	# In Hud_TopMenu these four groups are siblings above MenuBG. Move the
+	# already bound nodes with their local transforms and live notice/status.
+	for offset: int in MainMenu.HEADER_GROUPS:
+		var icon: Node2D = _menu_scene.source_nodes.get(offset)
+		if is_instance_valid(icon) and icon.get_parent() != header:
+			icon.reparent(header,false)
 
 static func _full_menu_node_rect(scene: Node2D, offset: int) -> Rect2:
 	var node: Node2D=scene.source_nodes.get(offset)
@@ -2262,7 +2276,7 @@ func _mount_core_controls() -> void:
 		_menu=MainMenu.new()
 		var configured: Dictionary=_menu.configure(_pack,hud)
 		if configured.get("ok",false):
-			_menu_result=_mount_main_project(13420,_menu.build_core())
+			_menu_result=_mount_main_project(MainMenu.MAIN_PROJECT,_menu.build_core())
 			if _menu_result.get("ok",false):
 				_menu_scene=_menu_result.scene
 				_menu_result.erase("scene")
@@ -2442,6 +2456,7 @@ func _notification(what: int) -> void:
 
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
+	if not restore_legacy: sync_full_menu_header(false)
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	discard_parked_symbol()
 	set_process(false)
