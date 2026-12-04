@@ -247,10 +247,23 @@ const ABSENT := &"__twilight_heavy_absent__"
 
 static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
 	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
+	# Same item class from the same template store, every HEAVY value the
+	# same object: the earlier decision stands without asking the template
+	# store again (its 512-entry LRU is cycled by play between saves, so the
+	# per-save template read was a store read for most of a large bag).
+	var hit: Variant = _slim_memo.get(uid)
+	if hit is Array and hit.size() == 5 and is_same(hit[4], NATIVE_FIELDS._store) and value.get("source_m_native_item") == true \
+			and _whole(value.get("source_item_class_id")) and int(value.source_item_class_id) == int(hit[3]):
+		var same: bool = true
+		var kept_heavy: Array = hit[1]
+		for index: int in NATIVE_FIELDS.HEAVY.size():
+			if not is_same(value.get(NATIVE_FIELDS.HEAVY[index], ABSENT), kept_heavy[index]): same = false; break
+		if same:
+			seen[uid] = true
+			return _without(value, hit[2])
 	var template: Dictionary = _record_template(value)
 	if template.is_empty(): return value
 	seen[uid] = true
-	var hit: Variant = _slim_memo.get(uid)
 	var dropped: Array = []
 	var fresh: bool = true
 	if hit is Array and is_same(hit[0], template):
@@ -269,7 +282,12 @@ static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dicti
 		if kept: dropped = []
 		var heavy: Array = []
 		for key: String in NATIVE_FIELDS.HEAVY: heavy.append(value.get(key, ABSENT))
-		_slim_memo[uid] = [template, heavy, dropped]
+		_slim_memo[uid] = [template, heavy, dropped, int(value.source_item_class_id), NATIVE_FIELDS._store]
+	elif hit is Array and hit.size() == 3:
+		_slim_memo[uid] = [template, hit[1], dropped, int(value.source_item_class_id), NATIVE_FIELDS._store]
+	return _without(value, dropped)
+
+static func _without(value: Dictionary, dropped: Array) -> Dictionary:
 	if dropped.is_empty(): return value
 	var result: Dictionary = value.duplicate(false)
 	for key: String in dropped: result.erase(key)

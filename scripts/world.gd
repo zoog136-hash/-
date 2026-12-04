@@ -35,6 +35,7 @@ var monsterbook523_runtime = MONSTERBOOK523_RUNTIME.new()
 var monsterbook523 = monsterbook523_runtime.catalog
 
 const PROTECTION523 = preload("res://scripts/protection/protection523_runtime.gd")
+const ACCEPTED_SAVE_CHECKS = preload("res://scripts/save/accepted_memo.gd")
 var protection523 = PROTECTION523.new()
 
 signal regional_return_settings_updated
@@ -8797,6 +8798,8 @@ func _finish_background_save(wait: bool) -> void:
 			# Only these verified bytes can prove the previous file already has shop state.
 			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
 			if job.get("envelope") is Dictionary:
+				# The stamp taken with the publication hash above (not later).
+				job["written_stamp"] = equipment_collections.get("_disk_stamp")
 				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(path, job, verified_sha)
 			if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==path: CHARACTER_ACCOUNT.session["initialized"]=true
 			if job.has("extras"):
@@ -8940,11 +8943,16 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if death_recovery.save_blocked or (not death_recovery.pending.is_empty() and not staged_death): return ERR_UNAVAILABLE
 	if staged_death: death_recovery.now()
 	var death_state: Variant = collection_override[death_recovery.KEY] if staged_death else death_recovery.export_state()
+	# Not memoized: this check reads only a few bag entries, while hashing its
+	# bag argument would serialize the whole bag (measured 30 ms vs 0.05 ms).
 	if not death_recovery.validate(death_state,collection_override.get("item_instances",item_instances)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_death", save_stage_usec)
-	if dungeon_play.save_blocked or not dungeon_play.valid(collection_override.get("source_dungeon_play",dungeon_play.state)).is_empty():return ERR_INVALID_DATA
-	if source_dungeon_runs.save_blocked or not source_dungeon_runs.validate(collection_override.get("source_dungeon523",source_dungeon_runs.state)).is_empty(): return ERR_INVALID_DATA
-	if titles.blocked or not titles.validate(collection_override.get("title523",titles.state)).is_empty(): return ERR_INVALID_DATA
+	var dungeon_play_state: Variant = collection_override.get("source_dungeon_play",dungeon_play.state)
+	if dungeon_play.save_blocked or not ACCEPTED_SAVE_CHECKS.problem("dungeon_play",[dungeon_play_state],func() -> Variant: return dungeon_play.valid(dungeon_play_state)).is_empty():return ERR_INVALID_DATA
+	var dungeon_runs_state: Variant = collection_override.get("source_dungeon523",source_dungeon_runs.state)
+	if source_dungeon_runs.save_blocked or not ACCEPTED_SAVE_CHECKS.problem("source_dungeon_runs",[dungeon_runs_state],func() -> Variant: return source_dungeon_runs.validate(dungeon_runs_state)).is_empty(): return ERR_INVALID_DATA
+	var title_state: Variant = collection_override.get("title523",titles.state)
+	if titles.blocked or not ACCEPTED_SAVE_CHECKS.problem("titles",[title_state],func() -> Variant: return titles.validate(title_state)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_dungeon_titles", save_stage_usec)
 	if totem_combat.settings_blocked or not totem_combat.check_settings_load({"ui_preferences":ui_preferences}).is_empty():return ERR_INVALID_DATA
 	if collection_override.has("totem_combat_settings") and not totem_combat.valid_settings(collection_override.totem_combat_settings):return ERR_INVALID_DATA
@@ -8968,13 +8976,14 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		return ERR_UNAVAILABLE
 	var staged_protection: bool = collection_override.has("protection523")
 	var protection_snapshot: Dictionary = {} if staged_protection else protection523.snapshot()
-	if not PROTECTION523.validate(collection_override.get("protection523",protection_snapshot)).is_empty(): return ERR_INVALID_DATA
+	var protection_state: Variant = collection_override.get("protection523",protection_snapshot)
+	if not ACCEPTED_SAVE_CHECKS.problem("protection523",[protection_state],func() -> Variant: return PROTECTION523.validate(protection_state)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_book_coupon_protection", save_stage_usec)
 	# Shop validation reads the live or staged state. The save payload will
 	# take ownership of its own snapshot after the checks finish.
 	var staged_shop: bool = collection_override.has(SOURCE_SHOP.SAVE_KEY)
 	var shop_to_validate: Variant = collection_override.get(SOURCE_SHOP.SAVE_KEY, source_shop.state)
-	if source_shop.save_blocked or not source_shop.validate(shop_to_validate).is_empty(): return ERR_INVALID_DATA
+	if source_shop.save_blocked or not ACCEPTED_SAVE_CHECKS.problem("source_shop",[shop_to_validate],func() -> Variant: return source_shop.validate(shop_to_validate)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_shop", save_stage_usec)
 	if not patch523_owner_state_problem.is_empty():return ERR_UNAVAILABLE
 	var owner_boundary=preload("res://scripts/crafting/patch523_owner_transactions.gd")
@@ -9006,7 +9015,8 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if collection_override.has("growth96") and not growth96.validate(collection_override.growth96).is_empty(): return ERR_INVALID_DATA
 	if combinations.save_blocked:return ERR_UNAVAILABLE
 	if collection_override.has("combination523") and not combinations.check_load(collection_override).is_empty():return ERR_INVALID_DATA
-	if half_elixir.save_blocked or not half_elixir.validate(collection_override.get("half_elixir523", half_elixir.state)).is_empty(): return ERR_INVALID_DATA
+	var half_elixir_state: Variant = collection_override.get("half_elixir523", half_elixir.state)
+	if half_elixir.save_blocked or not ACCEPTED_SAVE_CHECKS.problem("half_elixir",[half_elixir_state],func() -> Variant: return half_elixir.validate(half_elixir_state)).is_empty(): return ERR_INVALID_DATA
 	if spell_group_conversion.save_blocked:
 		if not quiet:hud.show_message("계열 전환 저장 손상 · 기존 파일을 보존합니다. 정상 백업을 불러오세요.")
 		return ERR_FILE_CORRUPT
@@ -9294,7 +9304,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var retain_typed_snapshot: bool=not checkpoint_only
 	var result: Error = equipment_collections.write_save(save_path(), data, retain_typed_snapshot, owns_payload)
 	if result == OK and owns_payload:
-		CHARACTER_ACCOUNT.adopt_verified_envelope(save_path(), written_envelope, equipment_collections.verified_payload_sha(save_path()))
+		var verified_sha: String = equipment_collections.verified_payload_sha(save_path())
+		CHARACTER_ACCOUNT.adopt_verified_envelope(save_path(), written_envelope, verified_sha,
+			equipment_collections.get("_disk_stamp") if equipment_collections.get("_disk_stamp") is Array and str(equipment_collections.get("_disk_hash")) == verified_sha else [])
 	FRAME_HITCH.detail("save.write", save_stage_usec)
 	if result!=OK and not equipment_collections.save_blocked and equipment_collections.problem.is_empty():
 		if owner_boundary.committed(self,save_path(),data):

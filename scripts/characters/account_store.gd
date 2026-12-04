@@ -622,7 +622,8 @@ static func _stage_save(path: String, payload: Dictionary, compact_consumer: boo
 	# The file this process last wrote and validated, unchanged on disk (same
 	# SHA-256), needs no second parse + full validate per save.
 	var prior_envelope: Variant=null
-	var trusted: bool=_durable.get("path")==path and not str(_durable.get("sha","")).is_empty() and FileAccess.get_sha256(path)==_durable.sha
+	var trusted: bool=_durable.get("path")==path and not str(_durable.get("sha","")).is_empty() \
+		and preload("res://scripts/save/disk_stamp.gd").current_hash(path,_durable.get("stamp",[]),_durable.sha)==_durable.sha
 	if trusted:
 		prior_envelope=_durable.envelope
 	else:
@@ -686,11 +687,14 @@ static func remember_verified_durable(path: String, envelope: Variant, payload_s
 ## Consumes the envelope from an exclusive compact writer. All of its roots
 ## were detached from live state in _stage_save/_seal. The disk view may
 ## share these roots while writing, so both views are read-only.
-static func adopt_verified_envelope(path: String, envelope: Variant, payload_sha: String) -> void:
+## `stamp`: DISK_STAMP.of(path) taken together with the hash that proved
+## `payload_sha` on disk (never later): while the file keeps that stamp the
+## next save trusts it without hashing the whole file again.
+static func adopt_verified_envelope(path: String, envelope: Variant, payload_sha: String, stamp: Array = []) -> void:
 	if not envelope is Dictionary or payload_sha.is_empty():
 		forget_durable()
 		return
-	_durable={"path":path,"sha":payload_sha,"envelope":envelope}
+	_durable={"path":path,"sha":payload_sha,"envelope":envelope,"stamp":stamp}
 
 ## Only the finished background job can hand off its private sealed graph:
 ## the scene never exposed its data, the worker is joined, and commit_written
@@ -701,7 +705,7 @@ static func adopt_verified_worker_envelope(path: String, job: Dictionary, verifi
 	if verified_sha!=job.get("payload_hash"):
 		forget_durable()
 		return
-	adopt_verified_envelope(path, owned, verified_sha)
+	adopt_verified_envelope(path, owned, verified_sha, job.get("written_stamp",[]) if job.get("written_stamp") is Array else [])
 
 static func forget_durable() -> void:
 	_durable = {}

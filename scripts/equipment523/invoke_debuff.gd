@@ -208,6 +208,8 @@ static func healing_weight(actor: Node, potion: bool = false) -> int:
 	return clampi(maximum,0,1000000)
 
 static func control_active(actor: Node, kind: String) -> bool:
+	# Asked per actor per frame (stun/hold gates); nothing is held most of the time.
+	if _active.is_empty(): return false
 	if kind not in ["stun","hold"] or not is_instance_valid(actor) or _world_ref == null: return false
 	var world: Node = _world_ref.get_ref()
 	var entry: Dictionary = _active.get(actor.get_instance_id(),{})
