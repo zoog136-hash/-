@@ -897,6 +897,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
     if result.returncode or errors or not marker_ok:
         for line in (errors or lines[-12:])[:12]:
             print('::error title=Core runtime::' + line.replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
+        if not os.environ.get('TWILIGHT_CI_COLLECT'):
+            raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
         print(f'::warning title=COLLECT::{log.name}: exit={result.returncode}, errors={len(errors)}', flush=True)
         for line in [x for x in lines if 'read-only' in x or 'read only' in x][:20]: print('READONLY_HIT', log.name, line[:300], flush=True)
         for index, line in enumerate(lines):
