@@ -541,7 +541,11 @@ func _background_role(role_actor_id: int, action_id: int, waiting: Array) -> boo
 	var key: String = LOADER.json_key(actor_path, str(entry.sha256))
 	var state: String = LOADER.state(key)
 	if state != "ready":
-		if state == "none": LOADER.request_json(actor_path, str(entry.sha256), MAX_JSON, Callable(load(SELF_PATH), "_background_follow").bind(_index, _root, _manifest_sha))
+		if state == "none":
+			# A missing file produces no stamp, so its worker result cannot
+			# become ready. Let the normal reader report the missing input.
+			if not FileAccess.file_exists(actor_path): return true
+			LOADER.request_json(actor_path, str(entry.sha256), MAX_JSON, Callable(load(SELF_PATH), "_background_follow").bind(_index, _root, _manifest_sha))
 		waiting.append(key)
 		return false
 	var prepared: Dictionary = LOADER.take(key, false, true)
