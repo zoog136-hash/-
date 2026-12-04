@@ -1,0 +1,111 @@
+extends SceneTree
+## Work proportional to what changed, with the same answers:
+## - a save file this process wrote is trusted by its [mtime, length] stamp
+##   (any other stamp hashes the file again, as before);
+## - a pure save check is not re-run on byte-identical accepted arguments,
+##   and is re-run on any change, rejection or definitions generation;
+## - the save trim reuses its per-item decision without reading the template;
+## - per-frame status checks answer false at once when nothing is held.
+##   godot --headless --path <repo> --script res://tests/incremental_checks_test.gd
+const STAMP = preload("res://scripts/save/disk_stamp.gd")
+const ACCEPTED = preload("res://scripts/save/accepted_memo.gd")
+const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
+const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const DEBUFF = preload("res://scripts/equipment523/invoke_debuff.gd")
+var checks: int = 0
+var failures: Array[String] = []
+
+func check(value: bool, label: String) -> void:
+	checks += 1
+	if not value:
+		failures.append(label)
+		printerr("INCREMENTAL_CHECKS_FAIL: " + label)
+
+class TemplateStore extends RefCounted:
+	var reads: int = 0
+	var template: Dictionary = {}
+	func record(_id: String) -> Variant:
+		reads += 1
+		return template
+
+func _write(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+func _initialize() -> void:
+	# Disk stamp.
+	var path: String = "user://incremental_stamp_test.json"
+	_write(path, "{\"a\":1}")
+	var hash: String = FileAccess.get_sha256(path)
+	var stamp: Array = STAMP.of(path)
+	check(stamp.size() == 2 and int(stamp[1]) == 7, "stamp is [mtime, length]")
+	check(STAMP.current_hash(path, stamp, "recorded") == "recorded", "an unchanged stamp keeps the recorded hash without hashing")
+	_write(path, "{\"a\":12}")
+	check(STAMP.current_hash(path, stamp, hash) == FileAccess.get_sha256(path) and FileAccess.get_sha256(path) != hash, "a different length hashes the file again")
+	check(STAMP.current_hash(path, [], hash) == FileAccess.get_sha256(path), "no stamp hashes the file")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	check(STAMP.current_hash(path, stamp, hash) == "" and STAMP.of(path).is_empty(), "a missing file has no hash")
+	var runtime_source: String = FileAccess.get_file_as_string("res://scripts/collections/equipment_collection_runtime.gd")
+	check(runtime_source.count("var current_hash: String = _current_disk_hash(path)") == 2, "precheck and write use the stamped disk hash")
+	check(runtime_source.find("_disk_stamp = written_stamp if not written_hash.is_empty() else DISK_STAMP.of(path)") >= 0, "a worker write keeps the stamp taken with its own hash")
+	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
+	check(world_source.find("job[\"written_hash\"] = FileAccess.get_sha256(str(job.path))") >= 0, "the written file is hashed on the worker")
+
+	# Accepted memo.
+	ACCEPTED.clear()
+	var calls: Array = [0]
+	var state: Dictionary = {"x": 1, "list": [1, 2]}
+	var validator: Callable = func() -> Variant:
+		calls[0] += 1
+		return "" if int(state.x) > 0 else "bad"
+	check(ACCEPTED.problem("t", [state], validator) == "" and calls[0] == 1, "first check runs")
+	check(ACCEPTED.problem("t", [state], validator) == "" and calls[0] == 1, "same accepted arguments do not run again")
+	state.list.append(3)
+	check(ACCEPTED.problem("t", [state], validator) == "" and calls[0] == 2, "a nested change runs again")
+	state.x = 0
+	check(ACCEPTED.problem("t", [state], validator) == "bad" and calls[0] == 3, "a rejection is returned")
+	check(ACCEPTED.problem("t", [state], validator) == "bad" and calls[0] == 4, "a rejection is never remembered")
+	state.x = 1
+	ACCEPTED.problem("t", [state], validator)
+	var before: int = calls[0]
+	check(ACCEPTED.problem("t", [{"x": 1.0, "list": [1, 2, 3]}], validator) == "" and calls[0] == before + 1, "int and float spellings differ")
+	check(ACCEPTED.problem("other", [state], validator) == "" and calls[0] == before + 2, "each check has its own memo")
+	check(world_source.count("ACCEPTED_SAVE_CHECKS.problem(") == 7, "seven save checks use the memo")
+
+	# Trim memo without a template read.
+	var store := TemplateStore.new()
+	store.template = {"source_item_class_id": 5, "heavy_probe": 1}
+	var saved_store: Object = NATIVE_FIELDS._store
+	NATIVE_FIELDS.bind(store)
+	var heavy: Dictionary = {}
+	for key: String in NATIVE_FIELDS.HEAVY: heavy[key] = [key]
+	var template: Dictionary = heavy.duplicate()
+	template["source_item_class_id"] = 5
+	store.template = template
+	var record: Dictionary = heavy.duplicate()
+	record.merge({"source_m_native_item": true, "source_item_class_id": 5, "name": "a"})
+	var data: Dictionary = {"item_instances": {"u1": {"name": "a", "record": record}}}
+	TRIM._slim_memo.clear()
+	var first: Dictionary = TRIM.for_file(data)
+	var reads_after_first: int = store.reads
+	NATIVE_FIELDS._cache.clear()
+	NATIVE_FIELDS._order.clear()
+	var second: Dictionary = TRIM.for_file(data)
+	check(reads_after_first == 1, "first save reads the template once (%d)" % reads_after_first)
+	check(store.reads == reads_after_first, "a later save with the same item reuses the decision without a template read")
+	check(first.item_instances.u1.record == second.item_instances.u1.record and second.item_instances.u1.record.get(TRIM.SAVED_TEMPLATE) == true, "the same slimmed record")
+	var changed: Dictionary = record.duplicate()
+	changed[NATIVE_FIELDS.HEAVY[0]] = ["edited"]
+	var third: Dictionary = TRIM.for_file({"item_instances": {"u1": {"name": "a", "record": changed}}})
+	check(store.reads == reads_after_first + 1 and third.item_instances.u1.record.has(NATIVE_FIELDS.HEAVY[0]), "a replaced heavy value decides again and keeps the edited value")
+	NATIVE_FIELDS.bind(saved_store)
+
+	# Early exits.
+	var probe := Node.new()
+	check(DEBUFF._active.is_empty() and not DEBUFF.control_active(probe, "stun"), "nothing held: no stun")
+	probe.free()
+	var adapter_source: String = FileAccess.get_file_as_string("res://scripts/cards/halphas_combat_adapter.gd")
+	check(adapter_source.find("func frozen(actor: Node) -> bool:return not states.is_empty() and") >= 0, "ice check answers at once with no states")
+	print("INCREMENTAL_CHECKS_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)
