@@ -200,8 +200,11 @@ func _run() -> void:
 		for id: String in window._item_ids.slice(0,12):
 			for count: int in [1,2]:
 				check(preview.call(id,count)==world._craft_quote(id,count),"synchronous preview uses the same rules and result as a fresh quote")
+		var initial_scene: Node2D=window._scene
+		var initial_rows: Dictionary=window._item_rows.duplicate()
 		var again: Dictionary=window.refresh()
-		check(again.get("handled",false) and int(again.reused_rows)>0,"a refresh moves unchanged item rows: "+str(again.get("reused_rows")))
+		check(again.get("handled",false) and int(again.reused_rows)>0 and window._scene==initial_scene and window._item_rows==initial_rows,
+			"unchanged status refresh keeps the original root and all mounted rows")
 		for key: String in ["recipes","selected","count","materials","quote_ok","tab","category"]:
 			check(str(again.get(key))==str(fresh.get(key)),"the refreshed window shows the same "+key)
 		window._reuse_except.clear()

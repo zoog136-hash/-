@@ -41,8 +41,10 @@ func exact(archive: String) -> void:
 	var gold: int=w.gold
 	if not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"original crafting search tab"):return
 	ck(production.tab()=="search" and production._item_ids.is_empty(),"empty searches do not scan or display a recipe list")
+	ck(not TREE.locate(production._scene,production.node_keys(),"Production_Tab_List/Nd_Production/Btn_Production").get("ok",false),"empty search does not mount the hidden product panel")
 	if not await _search_for("검증 철 조각",false):return
 	ck(production._item_ids==[ONE] and production.selected()==ONE,"material search chooses the matching recipe ID")
+	ck(is_instance_valid(_button("Production_Tab_List/Nd_Production/Btn_Production")),"selecting a result mounts the original product panel")
 	if not await tap(_button("Nd_SearchBar/Btn_Select/Btn_Material"),"original search kind chooser"):return
 	if not await tap(_button("Nd_SearchBar/Nd_Popup_Select/Btn_Premium_Off"),"authored result search kind"):return
 	if not await _search_for(heading,true):return
