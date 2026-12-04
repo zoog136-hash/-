@@ -13,7 +13,25 @@ static func freeze(data: Dictionary, owned: Dictionary) -> Dictionary:
 		var value: Variant = data[key]
 		if owned.has(key) and is_same(value, owned[key]): continue
 		if value is Dictionary or value is Array:
-			result[key] = value.duplicate(true)
+			result[key] = copy_sharing_locked(value)
 		elif typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
 			result[key] = value.duplicate()
 	return result
+
+## A deep copy that shares read-only containers (locked item records and
+## their on-disk forms) instead of copying them: nothing can change them, so
+## the worker reads the same bytes the main thread saw.
+static func copy_sharing_locked(value: Variant) -> Variant:
+	if value is Dictionary:
+		if (value as Dictionary).is_read_only(): return value
+		var out: Dictionary = {}
+		for key: Variant in value: out[key] = copy_sharing_locked(value[key])
+		return out
+	if value is Array:
+		if (value as Array).is_read_only(): return value
+		var list: Array = (value as Array).duplicate(false)
+		for index: int in list.size(): list[index] = copy_sharing_locked(list[index])
+		return list
+	if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
+		return value.duplicate()
+	return value
