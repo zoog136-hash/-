@@ -3,16 +3,19 @@ extends RefCounted
 ## No new menu layout, inventory ownership, skills or shop logic is implemented.
 const MEMBER="UI/Main/Hud_TopMenu.csb"
 const SHA256="0b0fd7d02b604924dfb1a16f9ef35d71c0e1cfd19e634028b72837499a75ae85"
+const MAIN_PROJECT=13420
 const INVENTORY=31392
 const INVENTORY_NOTICE=31076
 const HUD_ATLAS="UI/UI_Resource/Atlas_Hud.plist"
 const SKILL=29848
 const STORE=35008
 const ALL=37304
+const ALL_OFF=36572
 const QUEST=27996
 const WEIGHT_TEXT=32360
 const WEIGHT_BACKGROUND=33104
 const CORE_ROOT_OFFSETS: Array[int]=[37304,31392,29848,35008,34596,29528]
+const HEADER_GROUPS: Array[int]=[33604,30624,28768,26572]
 var _pack: RefCounted
 var _hud: WeakRef
 

@@ -217,6 +217,15 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	if not detail:spec["ItemInfo/Img_Title"]={"visible":false}
 	spec["ItemInfo/Text_1"]={"visible":false}
 	spec["ItemInfo/Text_1_0"]={"visible":false}
+	if not detail:
+		var register: Callable=actions.get("registration",Callable())
+		if register.is_valid():
+			spec["Nd_Btn"]={"visible":true}
+			for group: String in ["Registration_Off","ItemDrop_On","ItemDrop_Off"]:
+				spec["Nd_Btn/"+group]={"exclude":true}
+			spec["Nd_Btn/Registration_On"]={"visible":true}
+			spec["Nd_Btn/Registration_On/Button"]={"activate":register,"touch_enabled":true}
+			spec["Nd_Btn/Registration_On/Label_Num"]={"visible":false}
 	if detail:
 		var lock_action: Callable = actions.get("lock", Callable())
 		var locked: bool = actions.get("locked", false) == true

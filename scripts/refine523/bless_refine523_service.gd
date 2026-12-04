@@ -119,8 +119,9 @@ static func dissolve(world: Node, uids: Array, expected_quote: Dictionary = {}) 
 	return {"ok":true,"kind":"dissolve","dissolved":ledger,"output_item_class_id":RULES.BLESS_POWDER_ITEM,"amount":int(quote.total),"detail":"용해 %d개 → 축복의 가루 %d" % [ledger.size(),int(quote.total)]}
 
 ## Proven physical stacks of one original ItemClass (normal bless), in ID order.
-static func stacks_of(world: Node, item_class_id: int) -> Dictionary:
-	var ids: Array = world.item_instances.keys(); ids.sort()
+static func stacks_of(world: Node, item_class_id: int, expected_uid: String = "") -> Dictionary:
+	var ids: Array = world.item_instances.keys() if expected_uid.is_empty() else [expected_uid]
+	ids.sort()
 	var stacks: Array = []; var total: int = 0
 	for uid: Variant in ids:
 		var owned: Dictionary = STACK.proof(world,str(uid))

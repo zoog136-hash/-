@@ -1353,23 +1353,28 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	if not context.get("auto_materials",false) or not recipe.get("requires_material_selection",false):
 		return check_choice.call(choices)
 	var preferred: Dictionary = {}
+	var manual: Dictionary = {}
 	var alternatives: Array[Dictionary] = []
 	for slot: Dictionary in recipe.material_slots:
 		var candidates: Array = slot.candidates
 		if candidates.size() < 2: continue
 		var key: String = str(int(slot.slot_index))
-		var wanted: int = int(choices.get(key,candidates[0].row_id))
+		var wanted: int = int(choices.get(key,-1))
 		preferred[key] = int(candidates[0].row_id)
 		for candidate: Dictionary in candidates:
 			if int(candidate.row_id) == wanted:
 				preferred[key] = wanted
+				manual[key] = wanted
 				break
 		alternatives.append(slot)
 	var first: Dictionary = check_choice.call(preferred)
-	if first.get("ok",false):
+	var first_ok: bool = first.get("ok",false)
+	if first_ok:
 		first["material_choices"] = preferred
-		return first
-	if not first.get("material_unavailable",false): return first
+		if manual.size()==alternatives.size():return first
+	# Qualification, output and other non-material errors still block the
+	# transaction. The original material cells can show owned choices anyway.
+	var can_retry: bool=first_ok or first.get("material_unavailable",false)
 	var craft_world: Variant = context.get("awakening_world")
 	var stock_slots: Array[Dictionary] = alternatives.duplicate()
 	var automatic_slots: Dictionary = preferred.duplicate()
@@ -1390,24 +1395,30 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	for slot: Dictionary in alternatives:
 		var key: String = str(int(slot.slot_index))
 		var eligible: Array[int] = []
-		for material: Dictionary in slot.candidates:
+		# Keep explicit user choices. Otherwise try the authored alternatives
+		# in order before falling back to the base material.
+		var candidates: Array = slot.candidates.slice(1)
+		candidates.append(slot.candidates[0])
+		for material: Dictionary in candidates:
+			var row_id: int = int(material.row_id)
+			if manual.has(key) and row_id!=int(manual[key]):continue
 			var backed: int = QUEST_MATERIALS.automatic_units(material,stock,preferred)
 			var available: int = available_material(material,inventory,items,physical,equipped,locks,allow_smelt_loss,gold,context)
 			if int(material.quantity) * count > available+backed: continue
-			var row_id: int = int(material.row_id)
-			if preferred[key] == row_id: eligible.push_front(row_id)
-			else: eligible.append(row_id)
+			eligible.append(row_id)
 		if eligible.is_empty():
 			can_supply_all=false
 			continue
 		display_choices[key]=eligible[0]
 		groups.append({"key":key,"rows":eligible})
+	if first_ok and display_choices==preferred:return first
 	# Most recipes have one alternative slot. When individually viable
 	# candidates share a stack or instance, only the complete quote can
 	# approve their combined debit. Bound retries in unusually large recipes.
-	if can_supply_all:
+	if can_retry and can_supply_all:
 		var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},{"left":128})
 		if not found.is_empty():return found
+	if first_ok:return first
 	# The panel can still show an owned alternate when another required
 	# material or the wallet blocks the whole transaction.
 	var preview_stock: Dictionary={}

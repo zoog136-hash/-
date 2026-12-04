@@ -7,6 +7,7 @@ const BUILD_PIN_SCHEMA := "twilight.current523.startup-build.v1"
 const MAX_BUILD_PINS := 12
 const REUSE_PATH := "res://startup_bake_reuse.json"
 const REUSE_SCHEMA := "twilight.current523.startup-bake-reuse.v1"
+const ITEM_TEMPLATE_REUSE_SCHEMA := "twilight.current523.item-template-reuse.v2"
 const INSTALLED_REUSE_SCHEMA := "twilight.current523.installed-seed-reuse.v1"
 const BUILD_INFO_PATH := "res://build_info.json"
 const ACTIVE_UPDATE_PATH := "user://update/active.json"
@@ -132,22 +133,33 @@ static func _decode_reuse(bytes: PackedByteArray, source: String) -> Dictionary:
 	var value: Variant = JSON.parse_string(bytes.get_string_from_utf8())
 	var version: Dictionary = Engine.get_version_info()
 	var engine := str(version.get("string", "")) + "|" + str(version.get("hash", ""))
-	if not value is Dictionary or value.get("schema") != REUSE_SCHEMA or value.get("engine") != engine: return {}
+	if not value is Dictionary or value.get("engine") != engine: return {}
+	var two_versions: bool = value.get("schema") == ITEM_TEMPLATE_REUSE_SCHEMA
+	if value.get("schema") != REUSE_SCHEMA and not two_versions: return {}
 	if value.get("source") != source or not value.get("files") is Dictionary: return {}
 	var index: Variant = value.get("index_sha256")
 	if not index is String or (not index.is_empty() and not _sha(index)): return {}
 	var files: Dictionary = value.files
 	if files.size() > MAX_FILES: return {}
+	if two_versions and (value.size() != 6 or not index.is_empty() or not _sha(value.get("build_sha256")) \
+		or files.size() != 1 or not files.has("native_item_templates")): return {}
 	for name: String in files:
 		var row: Variant = files[name]
 		if not name.is_valid_identifier() or name.length() > 180 or not row is Dictionary: return {}
 		if not _sha(row.get("previous_key")) or not _sha(row.get("key")) or row.previous_key == row.key: return {}
 		if not _sha(row.get("sha256")) or not _size_ok(row.get("bytes")): return {}
-	return {"index_sha256": index, "files": files}
+		if two_versions:
+			if row.size() != 5 or not _sha(row.get("earlier_key")) or row.earlier_key in [row.previous_key, row.key]: return {}
+		elif row.has("earlier_key"): return {}
+	var decoded := {"index_sha256": index, "files": files}
+	if two_versions: decoded["build_sha256"] = value.build_sha256
+	return decoded
 
 static func reusable(name: String, previous: Dictionary, current_key: String) -> bool:
 	var row: Variant = (_reuse.get("files", {}) as Dictionary).get(name)
-	return row is Dictionary and row.key == current_key and row.previous_key == previous.get("key") \
+	var stored_key: Variant = previous.get("key")
+	return row is Dictionary and row.key == current_key \
+		and (row.previous_key == stored_key or (row.has("earlier_key") and row.earlier_key == stored_key)) \
 		and row.sha256 == previous.get("sha256") and row.bytes == previous.get("bytes")
 
 ## The installed pack selection owns this path. Nothing is extracted
@@ -163,6 +175,8 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	# Device caches can be proven independently of the optional seed pin.
 	var proof := _bounded_bytes(REUSE_PATH, MAX_INDEX)
 	_reuse = _decode_reuse(proof, source)
+	if _reuse.has("build_sha256") and not _selected_ota_matches(_reuse.build_sha256):
+		_reuse = {}
 	if _reuse.is_empty():
 		var installed_proof := _decode_installed_reuse(proof, source)
 		if not installed_proof.is_empty() and _selected_ota_matches(installed_proof.build_sha256):
@@ -184,7 +198,7 @@ static func _read_index(directory: String, expected: String) -> Dictionary:
 	if file == null or file.get_length() > MAX_INDEX: return {}
 	return _decode(file.get_buffer(file.get_length()), expected)
 
-## An installed-seed proof belongs to one exact OTA. The existing downloader
+## Installed-seed and two-version proofs belong to one exact OTA. The downloader
 ## records the release SHA after checking it. Recheck that file before letting
 ## this optional proof authorize any installed data on a later start.
 static func _selected_ota_matches(build_sha256: String) -> bool:
