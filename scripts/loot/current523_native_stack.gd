@@ -1669,17 +1669,41 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 ## validated predecessor, the other owners and journal rows are unchanged;
 ## a retained stack keeps its identity, original receipt and transfer links.
 static func _retained_debit_error(world: Node,payload: Dictionary,item_name: String,uid: String) -> String:
-	var state: Dictionary=_validation_consumables(world)
+	var warehouse: Dictionary=_validation_warehouse(world)
+	var inputs: Array=_play_ownership_inputs(world,_validation_consumables(world),warehouse,_validation_floor(world),
+		world.call("dormant_character_items") if world.has_method("dormant_character_items") else {},SOURCE.identity())
+	var row: Dictionary=payload.consumable_state[USES][uid]
+	if _timed_debit_proof==inputs:
+		_timed_debit_proof[1][item_name]=payload.inventory[item_name]
+		_timed_debit_proof[2][uid]=payload.item_instances[uid].duplicate(true)
+		_timed_debit_proof[3][USES][uid]=row.duplicate(true)
+		return ""
+	_timed_debit_proof.clear()
+	var issue: String=_full_override_error(world,payload)
+	if not issue.is_empty():return issue
+	var counts: Dictionary=inputs[1]
+	var principals: Dictionary=inputs[2]
+	var journals: Dictionary=inputs[3]
+	journals[USES]=payload.consumable_state[USES]
+	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+inputs[5].size()+inputs[6].size()
+	for journal: Dictionary in journals.values():rows+=journal.size()
+	if rows<=TIMED_DEBIT_PROOF_LIMIT:
+		counts[item_name]=payload.inventory[item_name]
+		principals[uid]=payload.item_instances[uid]
+		_timed_debit_proof=inputs.duplicate(true)
+	return ""
+
+## Detached witnesses use the same native owners as state_error. A legacy bag
+## row still reserves its ID, and a non-physical floor record cannot own one.
+static func _play_ownership_inputs(world: Node,state: Dictionary,warehouse: Dictionary,ground: Array,dormant: Dictionary,identity: Variant) -> Array:
 	var journals: Dictionary={}
 	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
 		journals[key]=state.get(key,{})
-	var warehouse: Dictionary=_validation_warehouse(world)
 	var floor: Array=[]
-	for entry: Variant in _validation_floor(world):
+	for entry: Variant in ground:
 		# A floor row with no physical item cannot affect a receipt. Keep all
 		# physical rows in order, including legacy ones that can shadow an ID.
 		if not entry is Dictionary or entry.has("physical_item"):floor.append(entry)
-	var dormant: Dictionary=world.call("dormant_character_items") if world.has_method("dormant_character_items") else {}
 	var principals: Dictionary={}
 	var counts: Dictionary={}
 	for id: String in world.item_instances:
@@ -1692,24 +1716,7 @@ static func _retained_debit_error(world: Node,payload: Dictionary,item_name: Str
 			counts[name_value]=world.inventory.get(name_value)
 		else:
 			principals[id]=null
-	var inputs: Array=[world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,SOURCE.identity(),SOURCE.cache_generation()]
-	var row: Dictionary=payload.consumable_state[USES][uid]
-	if _timed_debit_proof==inputs:
-		_timed_debit_proof[1][item_name]=payload.inventory[item_name]
-		_timed_debit_proof[2][uid]=payload.item_instances[uid].duplicate(true)
-		_timed_debit_proof[3][USES][uid]=row.duplicate(true)
-		return ""
-	_timed_debit_proof.clear()
-	var issue: String=_full_override_error(world,payload)
-	if not issue.is_empty():return issue
-	journals[USES]=payload.consumable_state[USES]
-	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+floor.size()+dormant.size()
-	for journal: Dictionary in journals.values():rows+=journal.size()
-	if rows<=TIMED_DEBIT_PROOF_LIMIT:
-		counts[item_name]=payload.inventory[item_name]
-		principals[uid]=payload.item_instances[uid]
-		_timed_debit_proof=inputs.duplicate(true)
-	return ""
+	return [world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,identity,SOURCE.cache_generation()]
 
 ## Borrowed views are private to this synchronous validator. Keep source
 ## expiry at the same boundary; the proof memo still stores an owned copy.
@@ -1781,6 +1788,13 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 		unchanged=_last_valid_owner.size()==5 and _last_valid_owner[0]==world.get_instance_id() and int(_last_valid_owner[1])==int(world.ownership_revision) \
 			and is_same(_last_valid_owner[2],inventory) and is_same(_last_valid_owner[3],instances) and _revision_checks<REVISION_FULL_EVERY and _last_valid_owner[4]==rest
 		if unchanged: _revision_checks+=1
+		elif not _timed_debit_proof.is_empty() and state is Dictionary and warehouse is Dictionary and floor is Array \
+				and _play_ownership_inputs(world,state,warehouse,floor,dormant,inputs[6])==_timed_debit_proof:
+			# A retained-use owner already checked this exact state. Avoid a
+			# second full proof and ledger copy just to take a file snapshot.
+			_last_valid_owner=[]
+			_last_valid_inputs=[]
+			_revision_checks=0
 		else:
 			ownership_proofs+=1
 			var tracked_issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)

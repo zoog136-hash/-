@@ -25,6 +25,13 @@ func _gate_checks(failures: Array[String]) -> void:
 	if not gate.pending(): failures.append("a queued owner cancelled unwritten state")
 	gate.cancel(true)
 	if gate.pending(): failures.append("a captured state left a pending save")
+	var wall = GATE.new(5.0, true)
+	wall.request(true)
+	var deadline: int = wall._deadline_usec
+	wall.request(true)
+	if wall._deadline_usec != deadline or wall.tick(60.0): failures.append("the wall deadline followed simulation time or moved on a later request")
+	wall._deadline_usec = Time.get_ticks_usec()
+	if not wall.tick(0.0): failures.append("the wall deadline needs no simulation progress to fire")
 
 func run() -> void:
 	var failures: Array[String] = []

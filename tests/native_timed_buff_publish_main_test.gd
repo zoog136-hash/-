@@ -149,6 +149,13 @@ func live(archive:String)->void:
 				ck(h.quickslot_captions[0].text==str(left-1),"the selected original quickslot receives the updated quantity")
 				tap(control)
 				ck(w.inventory[name]==left-1 and FileAccess.get_sha256(w.save_path())==old_hash,"real second touch while cooling does not debit or write")
+			if trips==0:
+				var saved_proofs: int = STACK.ownership_proofs
+				ck(STACK.override_error(w,{}).is_empty() and STACK.ownership_proofs==saved_proofs,"save reuses exact live ownership already proved by the source use")
+				var live_uses: Dictionary = w.consumable_service.native_stack_validation_state()[STACK.USES]
+				live_uses["invalid_checkpoint_receipt"] = {}
+				ck(not STACK.override_error(w,{}).is_empty() and STACK.ownership_proofs==saved_proofs+1,"an in-place journal edit forces validation before the writer can use the proof")
+				live_uses.erase("invalid_checkpoint_receipt")
 			flush_play_save(w)
 			ck(FileAccess.get_sha256(w.save_path())!=old_hash,"the unchanged real checkpoint durably saves the debit")
 			trips+=1

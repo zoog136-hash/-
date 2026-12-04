@@ -13,15 +13,19 @@ var remaining: float = -1.0
 var requests: int = 0
 var fires: int = 0
 var accepted_commit: bool = false
+var _wall_clock: bool
+var _deadline_usec: int = 0
 
-func _init(seconds: float = 10.0) -> void:
+func _init(seconds: float = 10.0, wall_clock: bool = false) -> void:
 	interval = seconds
+	_wall_clock = wall_clock
 
 func request(commit_pending: bool = false) -> void:
 	requests += 1
 	accepted_commit = accepted_commit or commit_pending
 	if remaining < 0.0:
 		remaining = maxf(0.0, interval)
+		if _wall_clock: _deadline_usec = Time.get_ticks_usec() + int(remaining * 1000000.0)
 
 func pending() -> bool:
 	return remaining >= 0.0
@@ -30,9 +34,11 @@ func pending() -> bool:
 func tick(delta: float) -> bool:
 	if remaining < 0.0:
 		return false
-	remaining -= delta
-	if remaining > 0.0:
-		return false
+	if _wall_clock:
+		remaining = float(_deadline_usec - Time.get_ticks_usec()) / 1000000.0
+	else:
+		remaining -= delta
+	if remaining > 0.0: return false
 	remaining = -1.0
 	accepted_commit = false
 	fires += 1

@@ -515,8 +515,7 @@ var general_save_pending: bool = false
 # warehouse) save after a quiet window rather than one synchronous disk write per
 # action. Transactions and the pause/quit notifications still save immediately.
 const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
-# General autosave interval. A save costs ~25 ms since the source-map
-# verification cache; pause/quit and transactions still save immediately.
+# Legacy/headless heartbeat and the gameplay write window.
 const AUTOSAVE_SECONDS: float = 60.0
 const DEFERRED_SAVE_SECONDS: float = 5.0
 var _last_passive_save_state: Array = []
@@ -525,7 +524,7 @@ var _shop_key_saved_sha: String = ""
 ## Full re-reads of the previous save file for the shop migration (diagnostics/tests).
 var previous_save_parses: int = 0
 const PERF_LOG_THRESHOLD_USEC: int = 30000
-var deferred_save: DEFERRED_SAVE_GATE = DEFERRED_SAVE_GATE.new(DEFERRED_SAVE_SECONDS)
+var deferred_save: DEFERRED_SAVE_GATE = DEFERRED_SAVE_GATE.new(DEFERRED_SAVE_SECONDS, DisplayServer.get_name() != "headless")
 # Automated suites run headless and assert durable state right after each action.
 var deferred_save_enabled: bool = DisplayServer.get_name() != "headless"
 ## Headless tests can exercise the direct writer and gameplay windows independently.
@@ -8694,6 +8693,7 @@ func commit_source_travel_save(changes: Dictionary) -> Error:
 	return _save_game(true, changes)
 
 func _passive_save_state() -> Array:
+	if not is_instance_valid(player): return []
 	return [active_map_id, player.global_position, hp, mp, experience, gold, ain_service.blessing]
 
 func _mark_save_snapshot() -> void:
