@@ -9,6 +9,8 @@ extends SceneTree
 ## the per-second refresh follows the live times and a changed effect set.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_buff_info_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
+const PASSIVE_KEY="passive:fixture"
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -36,12 +38,16 @@ class FakeWorld extends Node:
 		return buffs.duplicate(true)
 
 class FakeHud extends Node:
+	var passives: Dictionary={}
+	func passive_buff_rows() -> Dictionary:
+		return passives
 	func show_message(_text: String) -> void:
 		pass
 
 class BuffStripHud extends "res://scripts/ui/renewal_hud.gd":
 	var calls: Array[String] = []
 	var original_available: bool = true
+	var passives: Dictionary = {}
 
 	func _ready() -> void:
 		buff_row = HBoxContainer.new()
@@ -50,6 +56,9 @@ class BuffStripHud extends "res://scripts/ui/renewal_hud.gd":
 
 	func _source523_buff_image(_effect: Dictionary) -> Dictionary:
 		return {"handled":false}
+
+	func passive_buff_rows() -> Dictionary:
+		return passives
 
 	func _open_original_feature(key: String, _args: Array = []) -> bool:
 		calls.append(key)
@@ -102,6 +111,16 @@ func _run() -> void:
 	strip.original_available = false
 	if effect != null: effect.pressed.emit()
 	check(strip.calls == ["buff_info", "character"], "the live effect button uses the character fallback when the original screen is unavailable")
+	strip.passives[PASSIVE_KEY]={"display_name":"리덕션 아머","passive":true}
+	strip._publish_active_buffs(host.world.buffs)
+	var passive: Dictionary=strip._buff_views[PASSIVE_KEY]
+	check(passive.remaining.text.is_empty() and passive.button.tooltip_text=="리덕션 아머 · 패시브","the HUD passive has a name and no countdown")
+	host.world.buffs["헤이스트"].remaining=32.0
+	strip._publish_active_buffs(host.world.buffs)
+	check(strip._buff_views[PASSIVE_KEY].button==passive.button,"a timed update reuses the permanent icon")
+	strip.passives.clear()
+	strip._publish_active_buffs(host.world.buffs)
+	check(not strip._buff_views.has(PASSIVE_KEY) and host.world.buffs.size()==2,"passives do not alter active effects")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
@@ -135,6 +154,25 @@ func _real_pack(pack_dir: String) -> void:
 	host.world.buffs.erase("민첩 강화 물약")
 	window._tick()
 	check(window._scene!=before and int(window.last_result.filled.rows)==1,"a changed effect set rebuilds the list")
+	host.hud.passives[PASSIVE_KEY]={"passive":true,"display_name":"리덕션 아머","desc":"받는 피해 감소\n지속적으로 적용됩니다."}
+	window._tick()
+	check(int(window.last_result.filled.rows)==2 and window._times.size()==1,"a learned passive is listed without a timer")
+	before=window._scene
+	var buff_list: Dictionary=window._list(window._scene,window._out,"Nd_Tab_Buff/ListView_Buff")
+	if buff_list.get("ok",false):
+		var row_out: Dictionary={}
+		window._bind(WINDOW.ROW,"",[],{},row_out)
+		_tap_button(window._locate(buff_list.content.get_child(-1),row_out,"Panel/Btn_Normal"))
+	check(window._selected==PASSIVE_KEY,"the passive row can be selected with a touch")
+	check(_tap_button(window._locate(window._scene,window._out,"Btn_ToolTip")) and window._detail_open,"original 상세보기 touch opens the authored buff tooltip")
+	var title: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/Title/Label")
+	var title_node: Node2D=title.player.source_nodes.get(title.offset) if title.get("ok",false) else null
+	check(title_node!=null and title_node.get_meta("source_text").original_options.text=="리덕션 아머","the tooltip uses the selected passive's name")
+	var remaining: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/ItemInfo/Text_Time")
+	check(remaining.get("ok",false) and not remaining.player.source_nodes[remaining.offset].visible,"the original detail leaves the passive timer hidden")
+	check(_tap_button(window._locate(window._scene,window._out,window._tooltip_path()+"/Btn_Close")) and not window._detail_open and window._scene==before,"closing the detail keeps the existing list")
+	host.hud.passives.clear()
+	window._tick()
 	var shown: Dictionary=window._tab("spell")
 	check(shown.get("handled",false) and int(shown.filled.rows)==0,"발동 마법 without a worn invoke mounts empty with its notice")
 	check(window._tab("debuff").get("handled",false) and int(window.last_result.filled.rows)==0,"디버프 with none mounts empty with its notice")
@@ -151,3 +189,19 @@ func _real_pack(pack_dir: String) -> void:
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+
+func _tap_button(located: Dictionary) -> bool:
+	if not located.get("ok",false):return false
+	var node: Node2D=located.player.source_nodes.get(located.offset)
+	if node==null or not node.has_meta("source_button"):return false
+	var button: Node=node.get_meta("source_button")
+	var area: Control=button.get("_input_area")
+	if area==null:return false
+	var at: Vector2=area.get_global_rect().get_center()
+	var router=ROUTER.new()
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.position=at
+		event.pressed=pressed
+		router.route(event,at,[button])
+	return true
