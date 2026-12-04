@@ -45,6 +45,10 @@ var _combat_record_learned: Dictionary = {}
 var _proc_records: Array[Dictionary] = []
 var _possible_owned_records: Array[Dictionary] = []
 var _combat_record_job: String = ""
+var _passive_buff_source: Array = []
+var _passive_buff_source_revision: int = -1
+var _passive_buff_rows: Dictionary = {}
+var _passive_card_buff_rows: Dictionary = {}
 var _class_records: Array[Dictionary] = []
 var _class_records_key: Array = []
 
@@ -154,6 +158,41 @@ func combat_proc_records() -> Array[Dictionary]:
 func possible_owned_records() -> Array[Dictionary]:
 	_ensure_combat_record_index()
 	return _possible_owned_records
+
+## Presentation only. Use the original passive's declared, visible BuffClass
+## icon, without registering a timed effect or changing combat/save state.
+func passive_buff_rows() -> Dictionary:
+	var candidates: Array[Dictionary] = possible_owned_records()
+	if not is_same(candidates, _passive_buff_source) or _passive_buff_source_revision != source523.revision:
+		_passive_buff_source = candidates
+		_passive_buff_source_revision = source523.revision
+		_passive_buff_rows = {}
+		_passive_card_buff_rows.clear()
+		for record: Dictionary in candidates:
+			if record.get("activation") != "passive" or record.get("runtime_blocked", false): continue
+			var id: String = str(record.get("id", ""))
+			if int(learned.get(id, 0)) <= 0 or not source_learning_status(record).is_empty(): continue
+			var profile: Dictionary = source523.profiles.get(id, {})
+			var spell: Dictionary = profile.get("row", {})
+			if int(spell.get("SpellTypeID", 0)) != 3 or spell.get("TestSpell") != false: continue
+			var ids: Array = SOURCE523.scalar_values(profile, "BuffClassID", "BuffClassID")
+			if ids.size() != 1 or profile.get("buffs", []).size() != 1: continue
+			var buff: Dictionary = profile.buffs[0].get("row", {})
+			if buff.get("ID") != ids[0] or buff.get("IsShownBuffIcon") != true or buff.get("IsHide") != false or int(buff.get("OnIconID", 0)) <= 0: continue
+			var key: String = "passive:" + id
+			var effect: Dictionary = {"passive":true, "display_name":str(record.name), "desc":str(record.get("desc", "")),
+				"skill_id":id, "source_snapshot":"patch523", "source_buff_class":buff}
+			if int(record.get("approx_required_card", 0)) > 0:
+				_passive_card_buff_rows[key] = {"record":record, "effect":effect}
+			else:
+				_passive_buff_rows[key] = effect
+	if _passive_card_buff_rows.is_empty(): return _passive_buff_rows
+	# Card possession can change independently of the learned skills.
+	var result: Dictionary = _passive_buff_rows.duplicate()
+	for key: String in _passive_card_buff_rows:
+		var entry: Dictionary = _passive_card_buff_rows[key]
+		if owned(entry.record): result[key] = entry.effect
+	return result
 
 func _ensure_combat_record_index() -> void:
 	var job: String = str(world.get("job_class")) if world != null else ""
