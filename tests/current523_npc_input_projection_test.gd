@@ -81,8 +81,29 @@ func _check_direct_test_spell() -> void:
 	var grown: Dictionary = projection.extend([70102,384,59501])
 	check(not grown.is_empty() and _canonical(grown) == _canonical(PROJECTION.new().build([70102,384,59501])), "test-spell exclusions survive incremental and full projection")
 
+func _check_basic_damage() -> void:
+	var basic: Dictionary={"IsSpell":false,"IsAbsoluteAtk":false,"SpellID":0,"NextAttack":0,
+		"FixedDelayTime":0,"ChangeTarget":0,"WeaponType":0,"AttackType":0,"DiceBonus":2,"DiceCount":2,"DiceSpots":4}
+	var spell: Dictionary={"IsSpell":true}
+	var expected: Dictionary={"base":2,"count":2,"spots":4}
+	check(CATALOG.common_physical_dice([basic,spell,basic.duplicate()])==expected,"matching ordinary physical dice are independent of the spell graph")
+	for field: String in ["NextAttack","FixedDelayTime","ChangeTarget","WeaponType","AttackType","DiceBonus","DiceCount","DiceSpots"]:
+		var variant: Dictionary=basic.duplicate()
+		variant[field]+=1
+		check(CATALOG.common_physical_dice([basic,variant]).is_empty(),"a different "+field+" leaves the host's existing strike")
+	var absolute: Dictionary=basic.duplicate()
+	absolute.IsAbsoluteAtk=true
+	check(CATALOG.common_physical_dice([absolute]).is_empty(),"absolute attacks do not replace a regular host strike")
+	var rng := RandomNumberGenerator.new()
+	rng.seed=523
+	var rolls: Dictionary={}
+	for sample: int in 40:
+		rolls[CATALOG.roll_damage(expected,rng)]=true
+	check(rolls.size()>3 and rolls.keys().all(func(value: int)->bool:return value>=4 and value<=10),"the existing source dice roll stays within the original range")
+
 func _run() -> void:
 	_check_ordered_id_lookup()
+	_check_basic_damage()
 	var projection = PROJECTION.new()
 	# Positions: every identical row of the group, 1-based, in table order.
 	var a: Dictionary = {"ID": 7.0, "Value": 1.0}
@@ -100,6 +121,9 @@ func _run() -> void:
 		evidence.original = "installed"
 		_check_original_bonus_ids()
 		_check_direct_test_spell()
+		check(CATALOG.common_physical_dice(SOURCE.related("NpcAttack","NpcClassID",257))=={"base":0,"count":5,"spots":3},"the pinned orc's two basic attacks agree")
+		check(CATALOG.common_physical_dice(SOURCE.related("NpcAttack","NpcClassID",252))=={"base":0,"count":7,"spots":3},"the pinned archer's two damage rows agree regardless of different reach")
+		check(CATALOG.common_physical_dice(SOURCE.related("NpcAttack","NpcClassID",707)).is_empty(),"a drake with different source rolls has no single replacement")
 		var ids: Array = []
 		for row: Dictionary in SOURCE.rows("NpcClass"):
 			if CATALOG.definition_eligible(row) and not SOURCE.related("NpcAttack", "NpcClassID", int(row.ID)).is_empty(): ids.append(int(row.ID))
