@@ -22,7 +22,9 @@ from startup_ota import digest, read_pack
 
 SEED_MEMBER = "prepared_startup/source523_seed.json"
 SEED_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
-STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index"}
+# item_book523_collections: built when the 장비 컬렉션 window first opens; the
+# build opens the feature windows once (benchmark_full_startup.gd).
+STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index", "item_book523_collections"}
 REQUIRED_AT_BOOT = REQUIRED | {
     "card_collection523_projection", "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
     "source523_consumable_territories", "source523_craft_input_ids", "source523_town_npc_regions",

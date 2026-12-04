@@ -25,7 +25,7 @@ HEX = re.compile(r"[a-f0-9]{64}")
 NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_(?:pack|loading)_)[a-zA-Z_0-9]+")
 MODELS = {
     "source523_town_npc_regions",
-    "card_collection523_projection", "card_slot_relic523_records", "content523_models", "equipment_rules",
+    "card_collection523_projection", "card_slot_relic523_records", "item_book523_collections", "content523_models", "equipment_rules",
     "equipment_rules_catalog_records", "equipment_rules_cold", "equipment_rules_runtime",
     "expedition523_records", "monsterbook523_payload", "monsterbook523_stored_rows",
     "native_item_templates", "option_combat523_records", "player_original_profiles523", "protection523_original",

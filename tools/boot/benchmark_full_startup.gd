@@ -1,5 +1,7 @@
 extends SceneTree
 const LOADER_PATH = "res://scripts/boot/loading_screen.gd"
+## Feature windows whose first opening builds device bakes (Twm diag bag sweep).
+const PREPARED_WINDOWS: Array[String] = ["inventory","equipment_collections","card_collections","monsterbook523","map","skills","status_board","quests","crafting","growth96","titles","guardians"]
 var PROFILE: Script
 var OPTIONS: Script
 var failures: Array[String] = []
@@ -112,6 +114,24 @@ func _run() -> void:
 		while not market.build_index_step(world, 12000): await process_frame
 		_check(world.skill_cards523.index_ready() and market.index_ready(),"prepared_skill_and_market_indexes")
 		phases.build_static_indexes_us=Time.get_ticks_usec()-begin
+		# First openings of the original feature windows read their tables and
+		# build their projections (e.g. 장비 컬렉션 1.5 s on PC, ~6 s on a phone).
+		# Open each once here so those device bakes are produced by the build
+		# and shipped in the seed (user decision 2026-12-04: move first-use work
+		# into the build). Only the windows' own data producers run; nothing is
+		# saved from this pass.
+		var windows_begin: int=Time.get_ticks_usec()
+		var hud: Node=world.get("hud")
+		var opened: Array=[]
+		if hud!=null and hud.has_method("_navigate") and hud.has_method("_close_workspace"):
+			for section: String in PREPARED_WINDOWS:
+				hud.call("_navigate",section)
+				for _frame: int in 4: await process_frame
+				hud.call("_close_workspace")
+				await process_frame
+				opened.append(section)
+		phases.build_window_bakes_us=Time.get_ticks_usec()-windows_begin
+		_check(opened.size()==PREPARED_WINDOWS.size(),"prepared_feature_windows")
 	phases.first_character_save_setup_us=0
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
 		var save_started: int=Time.get_ticks_usec()
