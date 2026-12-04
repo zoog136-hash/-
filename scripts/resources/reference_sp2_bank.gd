@@ -325,12 +325,15 @@ func _reference_binding(source: Dictionary, instances: Dictionary, layer: Dictio
 		ordered.append(instance.duplicate(true))
 	return {"ok":true,"instances":ordered}
 
+static func _member_input_limit(verified_sha_declared: bool) -> int:
+	return DECODER.MAX_INPUT_BYTES if verified_sha_declared else DECODER.LEGACY_INPUT_BYTES
+
 func _member(member: String) -> Dictionary:
 	var spec: Variant = _index.lookup("members", member) if _index != null else null
 	if not spec is Dictionary or spec.get("member") != member or spec.get("path") != "raw/" + member or not INSTALL.safe_relative(str(spec.get("path", ""))): return fail("Invalid exact raw member path: " + member)
 	var supplied_sha: bool = valid_sha(spec.get("sha256"))
 	var received: bool = spec.has("sha256") and spec.sha256 == null and spec.get("stage") == "received_not_additionally_validated"
-	if not integer(spec.get("bytes"), 1, DECODER.MAX_INPUT_BYTES) or (not supplied_sha and not received): return fail("Invalid raw member identity: " + member)
+	if not integer(spec.get("bytes"), 1, _member_input_limit(supplied_sha)) or (not supplied_sha and not received): return fail("Invalid raw member identity: " + member)
 	if received:
 		var identity: Variant = spec.get("source_identity")
 		if not valid_crc(spec.get("crc32")) or spec.get("source_receipt_id") != member or not identity is Dictionary or identity.get("source_snapshot") != "patch523" or identity.get("basis") != "supplied_exact_current523_member_archive_bytes_crc_domain": return fail("Missing explicit received current523 identity: " + member)
@@ -501,7 +504,7 @@ static func _background_member(index: RefCounted, root: String, manifest_sha: St
 	var spec: Variant = index.lookup("members", member) if index != null else null
 	if not spec is Dictionary or spec.get("member") != member or spec.get("path") != "raw/" + member or not INSTALL.safe_relative(str(spec.get("path", ""))): return ""
 	var supplied_sha: bool = valid_sha(spec.get("sha256"))
-	if not integer(spec.get("bytes"), 1, DECODER.MAX_INPUT_BYTES) or (not supplied_sha and not valid_crc(spec.get("crc32"))): return ""
+	if not integer(spec.get("bytes"), 1, _member_input_limit(supplied_sha)) or (not supplied_sha and not valid_crc(spec.get("crc32"))): return ""
 	var file_path: String = root.path_join(str(spec.path))
 	if not FileAccess.file_exists(file_path) or int(FileAccess.get_size(file_path)) != int(spec.bytes): return ""
 	var identity_key: String = ("sha256:" + str(spec.sha256)) if supplied_sha else ("crc32:" + str(spec.crc32))

@@ -333,11 +333,15 @@ var special_return_land := -1
 ## "" when a special dungeon row can be entered now (apart from the level,
 ## the time pool and the cost, which begin() judges), else the reason.
 func special_block(entry: Dictionary) -> String:
+	if world.has_method("source_travel_landing_readiness"):
+		return special_preview_blocks([entry])[0]
 	return _special_block_from(special_lands(entry), {})
 
 ## One preview per batch of newly visible cards. Discard it before returning to
 ## input processing, so opening the confirmation and entering both recheck.
 func special_preview_blocks(entries: Array[Dictionary]) -> Array[String]:
+	if world.has_method("source_travel_landing_readiness"):
+		return _special_landing_blocks(entries)
 	var destinations: Array[Array] = []
 	var unique_lands: Array[int] = []
 	for entry: Dictionary in entries:
@@ -353,13 +357,36 @@ func special_preview_blocks(entries: Array[Dictionary]) -> Array[String]:
 		blocks.append(_special_block_from(lands, checked))
 	return blocks
 
+func _special_landing_blocks(entries: Array[Dictionary]) -> Array[String]:
+	var destinations: Array[Dictionary] = []
+	var end_indices := PackedInt32Array()
+	for entry: Dictionary in entries:
+		for box: Dictionary in entry.get("destinations", []):
+			var t: Dictionary = box.place.territory
+			destinations.append({"land":int(t.LandID), "bounds":[t.StartX, t.StartY, t.EndX, t.EndY]})
+		end_indices.append(destinations.size())
+	var reasons: Array[String] = world.call("source_travel_landing_readiness", destinations)
+	var blocks: Array[String] = []
+	var start: int = 0
+	for end: int in end_indices:
+		var reason: String = reasons[start] if start < end else "입장 지역 정보가 없어 입장할 수 없습니다."
+		for i: int in range(start, end):
+			if reasons[i].is_empty():
+				reason = ""
+				break
+		blocks.append(reason)
+		start = end
+	return blocks
+
 func _special_block_from(lands: Array, checked: Dictionary) -> String:
 	if lands.is_empty():return "입장 지역 정보가 없어 입장할 수 없습니다."
 	if not world.has_method("dungeon523_land_ready"):return "원본 지도에서만 입장할 수 있습니다."
+	var first_problem: String = ""
 	for land_id: int in lands:
 		var reason: String = checked[land_id] if checked.has(land_id) else world.dungeon523_land_ready(land_id)
-		if not reason.is_empty():return reason
-	return ""
+		if reason.is_empty(): return ""
+		if first_problem.is_empty(): first_problem = reason
+	return first_problem
 
 ## The original Lands of a special dungeon's LandTeleportTerritories boxes.
 static func special_lands(entry: Dictionary) -> Array:

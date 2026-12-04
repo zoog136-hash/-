@@ -101,7 +101,7 @@ func _ready() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
 	var effect_note := Label.new()
-	effect_note.text = "원본 효과 팩 %d종 · 픽셀 해석·합성·기본 속도는 추정 설정입니다.\n명시된 SPR 속도가 있으면 우선하며 전투 시간·피해에는 영향을 주지 않습니다." % service.source_effects.records.size()
+	effect_note.text = "기존 미리보기 목록 %d종 · 전투의 원본 효과는 기술별 리소스를 확인합니다.\n명시된 SPR 속도가 있으면 우선하며 전투 시간·피해에는 영향을 주지 않습니다." % service.source_effects.records.size()
 	effect_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; column.add_child(effect_note)
 	var effect_toggle := CheckButton.new(); effect_toggle.name = "SourceEffectToggle"
 	effect_toggle.text = "원본 효과 표시 · 추정 재생"; effect_toggle.button_pressed = service.source_effects.enabled

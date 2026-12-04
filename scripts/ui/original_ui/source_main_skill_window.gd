@@ -60,6 +60,7 @@ var _moved: float=0.0
 var last_result: Dictionary={}
 var tab: String="all"
 var _timer: Timer
+var _search_parts: Dictionary={}
 var _detail: RefCounted
 var _detail_restore: Callable
 var _detail_pack: RefCounted
@@ -103,6 +104,7 @@ func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_content=null
+	_search_parts.clear()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -171,10 +173,10 @@ func _stage() -> Dictionary:
 	var scroll_name: String=str(TABS[tab][3])
 	var spec: Dictionary={
 		"Btn_Close":{"activate":Callable(self,"_close_requested")},
-		"ScrollView_All":{"visible":false},
-		"ScrollView_Special":{"visible":false},
-		"ScrollView_MythSkill":{"visible":false},
-		"Nd_ItempEquip":{"visible":tab=="equip"},
+		"ScrollView_All":{"exclude":true},
+		"ScrollView_Special":{"exclude":true},
+		"ScrollView_MythSkill":{"exclude":true},
+		"Nd_ItempEquip":{"exclude":tab!="equip","visible":true},
 		"Nd_ItempEquip/Label_Notice":{"visible":tab=="equip" and _records.is_empty()},
 		"Tab/ListView":{"role":"source_list","row_offsets":[],"input":Callable(_tree,"_ignore_input")},
 		"Menu_Button/Btn_Search":{"activate":Callable(self,"_detail_requested"),"displaystate":not _selected.is_empty()},
@@ -194,7 +196,8 @@ func _stage() -> Dictionary:
 		spec["Menu_Button/"+group+"/Normal"]={"visible":ready}
 		spec["Menu_Button/"+group+"/Disabled"]={"visible":not ready}
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	var reads: Dictionary={}
+	var built: Dictionary=_tree.scene_of(ROOT,spec,out,reads)
 	if not built.get("ok",false):
 		last_result=built
 		return built
@@ -205,7 +208,7 @@ func _stage() -> Dictionary:
 	if content==null:
 		next.free()
 		return _fail("source_skill_window_scroll_content_missing")
-	var view: Vector2=NamedTree.list_size(out,_pack,ROOT,scroll_name)
+	var view: Vector2=NamedTree.list_size(out,_pack,ROOT,scroll_name,reads)
 	_view=view
 	# Four 78-wide Slot_Skill buttons centred in the 326-wide view, rows top-down.
 	_left=(view.x-PITCH*float(COLUMNS))*0.5
@@ -220,17 +223,17 @@ func _stage() -> Dictionary:
 		var name: String=shown_tabs[index]
 		var tab_spec: Dictionary={}
 		for other: String in TABS:
-			if other!=name:tab_spec[str(TABS[other][0])]={"visible":false}
+			if other!=name:tab_spec[str(TABS[other][0])]={"exclude":true}
 		var panel: String=str(TABS[name][0])
-		tab_spec[panel+"/"+str(TABS[name][1])]={"visible":name==tab,"activate":Callable(self,"_tab_requested").bind(name)}
-		tab_spec[panel+"/"+str(TABS[name][2])]={"visible":name!=tab,"activate":Callable(self,"_tab_requested").bind(name)}
-		tab_spec[panel+"/Sp_New"]={"visible":false}
+		tab_spec[panel+"/"+str(TABS[name][1])]={"exclude":name!=tab,"visible":true,"activate":Callable(self,"_tab_requested").bind(name)}
+		tab_spec[panel+"/"+str(TABS[name][2])]={"exclude":name==tab,"visible":true,"activate":Callable(self,"_tab_requested").bind(name)}
+		tab_spec[panel+"/Sp_New"]={"exclude":true}
 		if name=="equip":
 			# Panel_EquipSkill's authored captions read 특수 (the MythSkill text).
 			tab_spec[panel+"/"+str(TABS[name][1])+"/Label"]={"role":"source_text","text":"착용"}
 			tab_spec[panel+"/"+str(TABS[name][2])+"/Label"]={"role":"source_text","text":"착용"}
 		var tab_out: Dictionary={}
-		var tab_scene: Dictionary=_tree.scene_of(TAB,tab_spec,tab_out)
+		var tab_scene: Dictionary=_tree.scene_of(TAB,tab_spec,tab_out,reads)
 		if not tab_scene.get("ok",false):continue
 		if tab_content is Node2D:
 			tab_scene.scene.position=Vector2(35.0+TAB_PITCH*float(index),-23.0)
@@ -244,11 +247,16 @@ func _stage() -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_content=content
+	_search_parts={
+		"button":NamedTree.locate(next,out,"Menu_Button/Btn_Search"),
+		"normal":NamedTree.locate(next,out,"Menu_Button/Btn_Search/Normal"),
+		"disabled":NamedTree.locate(next,out,"Menu_Button/Btn_Search/Disabled"),
+	}
 	var rows: int=ceili(float(_records.size())/float(COLUMNS))
 	_scroll_min=minf(0.0,view.y-PITCH*float(rows))
 	_scroll=clampf(_scroll,_scroll_min,0.0)
 	_content.position.y=_scroll_base+_scroll
-	_ensure_visible_rows()
+	_ensure_visible_rows(reads)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -357,7 +365,7 @@ func visible_row_range() -> Vector2i:
 	var last: int=mini(rows-1,ceili((-_scroll+_view.y)/PITCH)+ROW_MARGIN)
 	return Vector2i(first,last)
 
-func _ensure_visible_rows() -> void:
+func _ensure_visible_rows(reads: Dictionary={}) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_content):return
 	var rows: Vector2i=visible_row_range()
@@ -371,7 +379,7 @@ func _ensure_visible_rows() -> void:
 		for column: int in COLUMNS:
 			var index: int=row*COLUMNS+column
 			if index>=_records.size() or _slots.has(index):continue
-			var slot: Dictionary=_slot(hud,_records[index])
+			var slot: Dictionary=_slot(hud,_records[index],reads)
 			if not slot.get("ok",false):continue
 			if slot.get("picture",false):_pictures+=1
 			# Content-local: the view's top edge is -view.y in the ScrollView and
@@ -391,7 +399,7 @@ func _scroll_content(scroll_node: Variant) -> Node2D:
 		return found
 	return null
 
-func _slot(hud: Node, record: Dictionary) -> Dictionary:
+func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
 	var world: Node=hud.get_parent()
 	var catalog: Object=world.original_skills.catalog
 	var learned: bool=bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
@@ -409,11 +417,11 @@ func _slot(hud: Node, record: Dictionary) -> Dictionary:
 		"Sp_slot_select":{"visible":id==_selected},
 	}
 	for mark: String in ["Sp_Inven_Slot_Icon_Equip","Sp_Inven_Slot_Icon_Aura","Sp_Inven_Slot_Icon_Target","Sp_Inven_Slot_Repair","Sp_Inven_Slot_Icon_Auto","Sp_Inven_Slot_Icon_Self","Sp_Inven_Slot_Icon_Party","Sp_Inven_Slot_Icon_Increase","Sp_Item_Equip_Spell_Icon","Sp_Item_Infinity_Icon","Nd_Grace"]:
-		spec["Nd_Icon/"+mark]={"visible":false}
-	spec["Nd_Icon/Sp_Inven_Slot_Icon_Passive"]={"visible":passive}
-	spec["Nd_Icon/Sp_Item_Equip_Spell_Icon"]={"visible":record.has("equipment_spell523")}
+		spec["Nd_Icon/"+mark]={"exclude":true}
+	spec["Nd_Icon/Sp_Inven_Slot_Icon_Passive"]={"exclude":not passive,"visible":true}
+	spec["Nd_Icon/Sp_Item_Equip_Spell_Icon"]={"exclude":not record.has("equipment_spell523"),"visible":true}
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(SLOT,spec,out)
+	var built: Dictionary=_tree.scene_of(SLOT,spec,out,reads)
 	if not built.get("ok",false):return built
 	var picture: bool=false
 	var image: Dictionary=Images.describe_skill(record)
@@ -492,11 +500,20 @@ func _slot_pressed(id: String) -> Dictionary:
 	if id==_selected:return {"ok":true,"selected":id}
 	var first_selection: bool=_selected.is_empty()
 	_selected=id
-	# The search button changes state only on the first selection; later taps
-	# move the highlight without rebuilding the window.
-	if first_selection or not _move_highlight():return _stage()
+	if (first_selection and not _enable_detail_button()) or not _move_highlight():return _stage()
 	last_result["selected"]=_selected
 	return last_result
+
+func _enable_detail_button() -> bool:
+	if _search_parts.is_empty():return false
+	for part: Dictionary in _search_parts.values():
+		if not part.get("ok",false) or not is_instance_valid(part.player):return false
+	var button: Dictionary=_search_parts.button
+	var normal: Dictionary=_search_parts.normal
+	var disabled: Dictionary=_search_parts.disabled
+	return button.player.set_bound_displaystate(button.offset,true).get("ok",false) \
+		and normal.player.set_bound_visible(normal.offset,true).get("ok",false) \
+		and disabled.player.set_bound_visible(disabled.offset,false).get("ok",false)
 
 func _move_highlight() -> bool:
 	for index: int in _slots:

@@ -88,11 +88,39 @@ func _real_pack(pack_dir: String) -> void:
 	check(opened.get("handled",false) and int(opened.get("filled",{}).get("cards",0))==3,"SkillTreeRandomOpenScene mounts the three cards in play: "+str(opened).left(300))
 	var refused: Dictionary=window._pick(1)
 	check(not refused.get("ok",true) and world.growth.executed.is_empty(),"a failed card is refused by the existing quote")
-	var picked: Dictionary=window._pick(0)
-	check(hud.confirmed==["수호성 찾기"] and world.growth.executed==[["choose","",0,7,-1]],"a tap confirms the cost and chooses through execute: "+str(world.growth.executed))
+	var button: Node2D=_drag_button(window._scene,0)
+	check(is_instance_valid(button),"authored original button forwards its own captured drag")
+	if button==null:
+		window.close();parent.queue_free();world.queue_free()
+		return
+	var forward: Callable=button.get_meta(WINDOW.Router.DRAG_META)
+	var target: Node2D=forward.get_bound_arguments()[1]
+	var area: Control=button.get("_input_area")
+	var start: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	var stop: Vector2=target.get_global_transform_with_canvas().origin
+	var router: RefCounted=WINDOW.Router.new()
+	var down:=InputEventScreenTouch.new()
+	down.pressed=true;down.position=start;down.index=0
+	var motion:=InputEventScreenDrag.new()
+	motion.position=stop;motion.relative=stop-start;motion.index=0
+	var up:=InputEventScreenTouch.new()
+	up.pressed=false;up.position=stop;up.index=0
+	router.route(down,start,[button]);router.route(motion,stop,[button]);router.route(up,stop,[button])
+	await process_frame
+	var picked: Dictionary=window.last_result
+	check(hud.confirmed==["수호성 찾기"] and world.growth.executed==[["choose","",0,7,-1]],"an actual-layout drag to Sp_DragLine confirms and executes once: "+str(world.growth.executed))
 	check(window.stage=="result" and not window.won and window.is_open(),"the 실패 result shows: "+str(picked).left(200))
 	var back: Dictionary=window._back()
 	check(back.get("closed",false) and not window.is_open(),"without the 수호성 window, the close closes")
 	await process_frame
 	parent.queue_free()
 	world.queue_free()
+
+func _drag_button(node: Node, wanted: int) -> Node2D:
+	if node.has_meta(WINDOW.Router.DRAG_META):
+		var forward: Variant=node.get_meta(WINDOW.Router.DRAG_META)
+		if forward is Callable and forward.get_method()==&"_drag_card" and int(forward.get_bound_arguments()[-1])==wanted:return node as Node2D
+	for child: Node in node.get_children():
+		var found: Node2D=_drag_button(child,wanted)
+		if found!=null:return found
+	return null

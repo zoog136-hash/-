@@ -10,7 +10,10 @@ extends RefCounted
 ## end exactly on its stored end under one of the two readings and keep every
 ## sample inside; anything else is rejected. The canvas covers the samples.
 ## RGB expansion, alpha and overwrite compositing remain configurable estimates.
-const MAX_INPUT_BYTES = 2 * 1024 * 1024
+const LEGACY_INPUT_BYTES = 2 * 1024 * 1024
+# Original 523 boss roles reference pinned members up to 14,398,067 bytes.
+# The input guard stays independent of the decompressed body and raster caps.
+const MAX_INPUT_BYTES = 16 * 1024 * 1024
 const MAX_BODY_BYTES = 32 * 1024 * 1024
 const MAX_DIMENSION = 4096
 const MAX_CANVAS_PIXELS = 16 * 1024 * 1024

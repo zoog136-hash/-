@@ -91,6 +91,24 @@ func actual_main() -> void:
 	if "--legacy-smith" in OS.get_cmdline_user_args():
 		await select_period_reward(365351,223772,2)
 	if "--craft" in OS.get_cmdline_user_args():test_craft()
+	if "--active-rewards" in OS.get_cmdline_user_args():await active_reward_routes()
+
+func active_reward_routes() -> void:
+	var cases: Array = [[361142,133593,1],[361142,302121,1],[364244,134633,1],[364244,254078,1],[366164,231772,1]]
+	for family: Array in SMITH_FAMILIES:
+		cases.append([365301,family[0],1])
+		cases.append([365351,family[0],2])
+	for test: Array in cases:
+		await select_period_reward(test[0],test[1],test[2])
+		world.hud._close_workspace()
+		await process_frame
+	var before: Array[int] = []
+	for test: Array in cases:
+		before.append(selection_stock(test[1],test[2]))
+	world._load_game(true)
+	for index: int in cases.size():
+		check(selection_stock(cases[index][1],cases[index][2])==before[index] and before[index]>0,
+			"the exact permanent reward and blessing survive reload #%d / %d" % [cases[index][1],cases[index][2]])
 
 func count(id: int, inventory: Dictionary) -> int:
 	var total: int = 0
@@ -272,11 +290,20 @@ func select_period_reward(parent: int=183801, target: int=171514, bless: int=1) 
 	for candidate: Dictionary in chooser.original_rows():
 		if candidate.item_class_id==target:row=candidate;break
 	if not check(not row.is_empty() and row.blessing==bless and not str(row.name).contains("(기간)"),"selection keeps original row and presents canonical name and icon ID"):return
-	var before: int = amount_of(target,bless,world.item_instances)
+	var before: int = selection_stock(target,bless)
 	var previous_rng: int = world.rng.state
-	check(chooser.claim_entity(int(row.entity_id)) and amount_of(target,bless,world.item_instances)==before+int(row.amount)
-		and not world.item_instances.has(ref.get_slice("@@@",1)) and world.rng.state==previous_rng,"selected original row pays the canonical units and consumes no RNG")
+	check(chooser.claim_entity(int(row.entity_id)) and selection_stock(target,bless)==before+int(row.amount)
+		and not world.item_instances.has(ref.get_slice("@@@",1)) and world.rng.state==previous_rng,
+		"selected original row #%d pays #%d / %d and consumes no RNG" % [parent,target,bless])
 	await process_frame
+
+func selection_stock(id: int, bless: int) -> int:
+	if id!=231772:return amount_of(id,bless,world.item_instances)
+	var units: int = 0
+	for physical: Dictionary in world.item_instances.values():
+		if physical.get("record",{}).get("source_item_class_id")==id and world.growth.source523.material(physical):
+			units+=1
+	return units
 
 func test_craft() -> void:
 	var id := "patch523:262208"

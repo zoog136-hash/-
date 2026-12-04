@@ -32,6 +32,7 @@ func run() -> void:
 		world.gold=1000000
 		await exercise_accessories(world)
 		await exercise_armor(world)
+		await exercise_mixed_scroll_balances(world)
 	world.hud._close_workspace()
 	await frames()
 	world.queue_free()
@@ -45,6 +46,69 @@ func instance_id(world: Node, item_id: int, bless: int=1) -> String:
 		if int(owned.get("receipt",{}).get("item_class_id",0))==item_id and int(owned.receipt.bless_raw)==bless:
 			return uid
 	return ""
+
+func exercise_mixed_scroll_balances(world: Node) -> void:
+	world.hud._close_workspace()
+	await frames()
+	var mixed: Dictionary={}
+	for id: int in [SHINING,166044]:
+		var uid: String=instance_id(world,id)
+		if not check(not uid.is_empty(),"mixed inventory retains the real scroll #"+str(id)):continue
+		var owned: Dictionary=STACK.proof(world,uid)
+		var name: String=str(owned.record.name)
+		var count: int=int(owned.remaining)
+		check(int(world.inventory.get(name,0))==count,"the baseline has one exact current scroll lot #"+str(id))
+		mixed[uid]={"name":name,"physical":count,"total":count+2}
+		world.inventory[name]=count+2
+	# One receipt carries a lock. The old balance is unprotected and must stay
+	# usable without unlocking or spending those independently held units.
+	for uid: String in mixed:
+		if int(world.item_instances[uid].record.source_item_class_id)==166044:
+			world.ui_preferences.item_locks[mixed[uid].name+"@@@"+uid]=true
+	if not check(world._save_game(true)==OK,"pre-receipt balances and protected receipt can be saved together"):return
+	world._load_game(true)
+	await frames()
+	await open_bag(world)
+	var entries: Array=world.hud.lineage_inventory_ui._inventory_entries()
+	var combined_uid: String=""
+	for uid: String in mixed:
+		var expected: Dictionary=mixed[uid]
+		var rows: Array=entries.filter(func(row: Dictionary) -> bool:return row.name==expected.name)
+		var displayed: int=0
+		for row: Dictionary in rows:displayed+=int(row.amount)
+		check(displayed==expected.total and world.inventory.get(expected.name)==expected.total,
+			"the original bag displays all owned units of "+expected.name)
+		var protected: bool=world._item_locked(expected.name,uid)
+		if expected.name.ends_with("#166044"):
+			check(rows.size()==2 and protected and STACK.proof(world,uid).get("remaining")==expected.physical,
+				"the protected lot stays separate from the old unprotected stock")
+		else:
+			if check(rows.size()==1 and STACK.proof(world,uid).get("remaining")==expected.total,
+					"the same unlocked original stock folds into the existing lot: "+str(rows.map(func(row: Dictionary) -> int:return int(row.amount)))):
+				combined_uid=uid
+	if combined_uid.is_empty():return
+	var scroll: Dictionary=mixed[combined_uid]
+	world.deferred_save.cancel()
+	var original_save: String=FileAccess.get_sha256(world.save_path())
+	world.equipment_collections.test_save_writer=func(_path: String,_payload: Dictionary) -> Error:return ERR_CANT_CREATE
+	var refused: Error=world._save_game(true)
+	world.equipment_collections.test_save_writer=Callable()
+	check(refused!=OK and FileAccess.get_sha256(world.save_path())==original_save
+		and STACK.proof(world,combined_uid).get("remaining")==scroll.total,"refused save preserves the old file and the combined live quantity")
+	if not await use(world,scroll.name+"@@@"+combined_uid):return
+	var forge: RefCounted=world.hud.original_main_ui_controller.enchant_window()
+	var target: Dictionary=candidates_by_id(world).get(2401,{})
+	if not check(is_instance_valid(forge) and forge.is_open() and not target.is_empty(),
+			"the combined original bag slot opens the real accessory chooser"):return
+	seed_success(world,float(target.success_chance))
+	await tap_enchant(forge,target.target_id)
+	check(STACK.proof(world,combined_uid).get("remaining")==scroll.total-1 and world.inventory.get(scroll.name)==scroll.total-1,
+		"the actual enhancement spends exactly one from the combined stock")
+	world.hud._close_workspace()
+	world._load_game(true)
+	await frames()
+	check(STACK.proof(world,combined_uid).get("remaining")==scroll.total-1 and world.inventory.get(scroll.name)==scroll.total-1,
+		"reloading the combined stock keeps the applied debit")
 
 func candidates_by_id(world: Node) -> Dictionary:
 	var rows: Dictionary={}
@@ -61,6 +125,17 @@ func exercise_accessories(world: Node) -> void:
 	var source_scroll: Dictionary=world.source_item_record(SHINING)
 	var equipment: Dictionary={}
 	for id: int in SHINING_GROUPS.keys()+[394]:
+		if id==289062:
+			# The legacy "힘의 카탈리스트" label has no exact current name.
+			# Exercise the issued 523 카탈리스트 through its own ID instead.
+			if not check(SUPPLY.commit(world,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}],
+					{"kind":"qa_accessory_scroll_inventory","initial_level_origin":"twilight_debug_default_zero"}),"current catalyst granted"):return
+			for uid: String in world.item_instances:
+				if world.item_instances[uid].get("record",{}).get("source_item_class_id")==id:
+					equipment[id]=uid
+					break
+			if not check(equipment.has(id),"current catalyst has a physical target"):return
+			continue
 		var record: Dictionary=world._catalog_item_from_source_id(str(id))
 		if not check(record.get("source")=="inven","registered old catalog equipment #"+str(id)):return
 		var uid: String=str(world.next_item_instance_id)
@@ -93,9 +168,10 @@ func exercise_accessories(world: Node) -> void:
 	check(world.inventory==before_inventory and STACK.proof(world,fresh_uid).remaining==2,"entry does not consume either scroll stack")
 	var shown: Dictionary=candidates_by_id(world)
 	for id: int in SHINING_GROUPS:
-		var physical: Dictionary=world.item_instances[equipment[id]]
+		var physical: Dictionary=world.item_instances.get(equipment[id],{})
+		if not check(not physical.is_empty(),"saved physical target is still present #"+str(id)):continue
 		var quote: Dictionary=world._source_enhancement_rule(physical.record,0,"normal",old_name,physical,source_scroll)
-		check(shown.get(id,{}).get("instance_id")==equipment[id] and int(quote.get("group",0))==SHINING_GROUPS[id],"the old physical target is eligible in its own 523 group #"+str(id)+" "+str(quote.get("reason","")))
+		check(shown.get(id,{}).get("instance_id")==equipment[id] and int(quote.get("group",0))==SHINING_GROUPS[id],"the physical target is eligible in its own 523 group #"+str(id)+" "+str(quote.get("reason","")))
 	check(not shown.has(394),"shining scroll does not list an ordinary necklace")
 	if not check(shown.has(629),"old red earring is selectable for a real transaction"):return
 	var target: Dictionary=shown[629]
@@ -152,11 +228,15 @@ func exercise_seal_box_balance(world: Node, name: String, ring: String) -> void:
 	if not await use(world,name):return
 	var forge: RefCounted=world.hud.original_main_ui_controller.enchant_window()
 	var roll: Dictionary=candidates_by_id(world).get(2401,{})
-	if not check(is_instance_valid(forge) and forge.is_open() and forge._scroll_row.get("reference")==name
+	var adopted_uid: String=str(world._enhancement_scroll_selection.get("uid",""))
+	var owned: Dictionary=STACK.proof(world,adopted_uid)
+	if not check(is_instance_valid(forge) and forge.is_open() and forge._scroll_row.get("reference")==name+"@@@"+adopted_uid
+			and owned.get("receipt",{}).get("item_class_id")==SHINING and owned.get("remaining")==1
 			and roll.get("instance_id")==ring and world.inventory.get(name)==1,"an old box scroll also opens a non-seal target in the original chooser"):return
 	seed_success(world,float(roll.success_chance))
 	await tap_enchant(forge,roll.target_id)
-	check(not world.inventory.has(name) and world.item_instances[ring].level==1,"the last plain box scroll applies to its exact old physical ring")
+	check(not world.inventory.has(name) and not world.item_instances.has(adopted_uid) and world.item_instances[ring].level==1,
+		"the last plain box scroll applies to its exact old physical ring")
 	world.hud._close_workspace()
 	await frames()
 

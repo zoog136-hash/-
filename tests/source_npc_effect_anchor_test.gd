@@ -118,35 +118,64 @@ func run() -> void:
 	check(effect.get_parent() == actor and effect.is_set_as_top_level(),"NPC retains lifetime ownership while event snapshots world transform")
 	check(effect.global_transform.is_equal_approx(Transform2D(0.0,point)),"initial transformed NPC does not distort event world point or basis")
 	check(int(effect.get_meta("patch523_owner_id")) == actor.get_instance_id(),"existing owner identity metadata retained")
-	check(int(effect.get_meta("patch523_frame_bytes")) == BUDGET and service.remaining_effect_bytes() == 0,"existing conservative texture budget remains reserved")
 	check(selected.manifest_path == context.current523_source_bank.manifest_path and selected.manifest_sha256 == context.current523_source_bank.manifest_sha256,"NPC's selected bank path and pin preserved")
 	check(selected.source_reference.row == spell and selected.source_reference.field == "EffectSpriteID" and selected.action_id == 0,"complete typed spell field and exact action preserved")
 	check(effect._overlay_facing == 5 and effect.source_facing == 5 and is_zero_approx(effect._clock),"existing facing conversion and initial source clock preserved")
 	check(effect._playback_tracks.idle.loop == false and effect._playback_tracks.idle.fps == 24,"source one-shot timing remains unchanged")
 	var frame: Dictionary = effect.reference_source_frame_status()
-	check(effect.last_source_frame == 0 and frame.get("selected_layers",[]).size() == 1 and effect._layers[0].texture != null,"production first frame decodes and assigns synthetic pixels")
+	check(effect.last_source_frame == 0 and frame.get("selected_layers",[]).size() == 1 and not effect._layers.is_empty() and effect._layers[0].texture != null,"production first frame decodes and assigns synthetic pixels")
+	var texture: Texture2D = effect._layers[0].texture if not effect._layers.is_empty() else null
+	var frame_bytes: int = texture.get_width() * texture.get_height() * 4 if texture != null else 0
+	check(frame_bytes > 0 and service.remaining_effect_bytes() == BUDGET - frame_bytes,"single effect charges its decoded RGBA frame")
 	actor.position += Vector2(27,-43)
 	actor.rotation = -0.8
 	actor.scale = Vector2(0.75,3)
 	check(effect.global_transform.is_equal_approx(Transform2D(0.0,point)),"event remains fixed as NPC moves rotates and scales")
 	check(effect.advance_reference_source(0.25,"idle",5) and is_equal_approx(effect._clock,0.25),"existing source clock advances independently")
 	check(effect.global_transform.is_equal_approx(Transform2D(0.0,point)),"advancing source animation retains world snapshot")
-	check(not service.emit_effect(actor,spell,"SuccessEffectSpriteID",Vector2(12,34)) and service.effects.size() == 1,"budget rejection creates no extra node")
+	var second_point := Vector2(12,34)
+	check(service.emit_effect(actor,spell,"SuccessEffectSpriteID",second_point) and service.effects.size() == 2,"two anchored effects coexist within the shared budget")
+	var second: Node2D = service.effects[1] if service.effects.size() == 2 else null
+	if second != null:
+		check(second.global_transform.is_equal_approx(Transform2D(0.0,second_point)),"the overlapping effect has its own world anchor")
+		check(service.remaining_effect_bytes() == BUDGET - 2 * frame_bytes,"each active effect reserves its own decoded frame")
+	var other_reservation := Node2D.new()
+	world.add_child(other_reservation)
+	other_reservation.set_meta("patch523_frame_bytes",service.remaining_effect_bytes())
+	service.effects.append(other_reservation)
+	var effect_count: int = service.effects.size()
+	check(not service.emit_effect(actor,spell,"EffectSpriteID",point) and service.effects.size() == effect_count,"a fully reserved budget rejects a new effect without creating a node")
+	service.effects.erase(other_reservation)
+	other_reservation.free()
 	service.forget(actor)
 	check(service.effects.is_empty() and effect.is_queued_for_deletion(),"forget still retires actor-owned snapshot effect")
 	check(service.remaining_effect_bytes() == BUDGET,"forget releases existing tracked budget")
 	await process_frame
-	check(not is_instance_valid(effect),"forgotten effect is freed")
+	check(not is_instance_valid(effect) and not is_instance_valid(second),"both forgotten effects are freed")
 	var changed: Dictionary = spell.duplicate(true)
 	changed["Name"] = "different row"
 	check(not service.emit_effect(actor,changed,"EffectSpriteID",point) and service.effects.is_empty(),"complete source-row disagreement still rejects")
 	check(service.emit_effect(actor,spell,"CasterEffectSpriteID",point),"new event can be emitted after owner forget")
+	if service.effects.is_empty():
+		world.free()
+		finish()
+		return
 	var cleared: Node2D = service.effects[0]
 	service.clear()
 	check(service.effects.is_empty() and cleared.is_queued_for_deletion() and service.remaining_effect_bytes() == BUDGET,"service clear retains cleanup and budget release")
 	await process_frame
 	check(not is_instance_valid(cleared),"cleared source node is freed")
-	check(service.emit_effect(actor,spell,"EffectSpriteID",point),"source event remains reusable after clear")
+	var selection: Dictionary = actor.get_meta("current523_source_bank_selection")
+	var missing: Dictionary = selection.duplicate(true)
+	missing.source_bank_context.current523_source_bank.manifest_path = data.path_join("missing/manifest.json")
+	actor.set_meta("current523_source_bank_selection",missing)
+	check(not service.emit_effect(actor,spell,"EffectSpriteID",point) and service.effects.is_empty() and service.remaining_effect_bytes() == BUDGET,"missing source bank creates no effect and reserves no bytes")
+	actor.set_meta("current523_source_bank_selection",selection)
+	check(service.emit_effect(actor,spell,"EffectSpriteID",point),"source event remains reusable after clear and a missing bank")
+	if service.effects.is_empty():
+		world.free()
+		finish()
+		return
 	var child: Node2D = service.effects[0]
 	actor.free()
 	check(not is_instance_valid(child) and service.remaining_effect_bytes() == BUDGET,"scene parent free still releases top-level child and budget")

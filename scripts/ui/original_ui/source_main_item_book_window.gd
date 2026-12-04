@@ -38,6 +38,8 @@ const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd"
 const Tooltip=preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
 const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const AcquisitionPopup=preload("res://scripts/ui/original_ui/source_main_acquisition_popup.gd")
+const EffectRowInput=preload("res://scripts/ui/original_ui/source_button.gd")
+const TradeWindow=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const FilterData=preload("res://scripts/ui/original_ui/source_main_item_book_filters.gd")
 const FAVORITES_KEY="item_book_favorites"
 const EFFECTS_KEY="item_book_effect_filter"
@@ -72,6 +74,10 @@ var _search: RefCounted
 var _search_editor: LineEdit
 var _selected_slot: Array[String]=[]
 var _detail: Dictionary={}
+var _effect_focus: String=""
+var _effect_detail: Dictionary={}
+const EFFECT_DETAIL="Nd_Info_Set/EffectInfo/"
+const EFFECT_DETAIL_LIST=T+EFFECT_DETAIL+"ListView_EffectList"
 var _choosing_replacement: bool=false
 var _replacement_id: int=0
 
@@ -115,6 +121,7 @@ func open(parent: Node, item_class_id: int=0, uid: String="", registration_only:
 	_effect_ids.clear()
 	_filter_data=null
 	_selected_slot.clear()
+	_effect_focus=""
 	_choosing_replacement=false
 	return open_window(parent)
 
@@ -286,7 +293,7 @@ func _spec() -> Dictionary:
 	# Popups mount only on demand. The original trade/drop panels need their own owners.
 	for absent: String in ["Trade_Popup_Purchase_Batch_Layout","Trade_Popup_Loading_Layout","ItemBook_Popup_Replace_Layout","ItemBook_Tab_Filter","ItemBook_Popup_Keypad"]:
 		spec[absent]={"exclude":true}
-	for absent: String in ["Nd_Info_Set/TradeInfo","Nd_Info_Set/EffectInfo","Nd_Info_Set/Nd_Info_ItemDrop"]:
+	for absent: String in ["Nd_Info_Set/TradeInfo","Nd_Info_Set/Nd_Info_ItemDrop"]:
 		spec[T+absent]={"exclude":true}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for button: String in TABS:
@@ -311,6 +318,13 @@ func _spec() -> Dictionary:
 	if not _query.is_empty():pool=pool.filter(_search_matches)
 	_shown=pool
 	_detail=_selected_item_detail()
+	_effect_detail={}
+	if _detail.is_empty() and not _effect_focus.is_empty() and not showing_status:
+		for row: Dictionary in _shown:
+			if _favorite_key(row)==_effect_focus:
+				_effect_detail=_book().detail(row) if row.owner=="item_book523" else row
+				break
+	if _effect_detail.get("effects",[]).is_empty():_effect_detail={}
 	spec[T+"Btn_Sort"]={"visible":true,"activate":Callable(self,"_cycle_state")}
 	spec[T+"Btn_Sort/Text_Sort"]={"role":"source_text","text":STATES[state]}
 	var filtering: bool=not _effect_ids.is_empty()
@@ -321,8 +335,13 @@ func _spec() -> Dictionary:
 	spec["Nd_Filter/Btn_Filter"]={"activate":Callable(self,"_open_effect_filter")}
 	spec["Nd_Filter/Text_Filter"]={"role":"source_text","text":_effect_filter_summary()}
 	spec[T+"Nd_Collection/Text_Message"]={"role":"source_text","visible":pool.is_empty(),"text":"표시할 컬렉션이 없습니다."}
-	spec[T+"Nd_Info_Set/Text_Title"]={"role":"source_text","text":"아이템 정보" if not _detail.is_empty() else ("컬렉션 현황" if showing_status else "컬렉션 효과")}
-	spec[T+"Nd_Info_Set/Nd_Info_Effect"]={"visible":not showing_status and _detail.is_empty()}
+	spec[T+"Nd_Info_Set/Text_Title"]={"role":"source_text","text":"아이템 정보" if not _detail.is_empty() else (str(_effect_detail.get("name","컬렉션 효과")) if not _effect_detail.is_empty() else ("컬렉션 현황" if showing_status else "컬렉션 효과"))}
+	spec[T+"Nd_Info_Set/Nd_Info_Effect"]={"visible":not showing_status and _detail.is_empty() and _effect_detail.is_empty()}
+	if _effect_detail.is_empty():
+		spec[T+EFFECT_DETAIL.trim_suffix("/")]={"exclude":true}
+	else:
+		spec[T+EFFECT_DETAIL.trim_suffix("/")]={"visible":true}
+		spec[T+EFFECT_DETAIL+"Btn_Back"]={"activate":Callable(self,"_close_effect_detail")}
 	spec[T+"Nd_Info_Set/Nd_Info_Condition"]={"visible":showing_status and _detail.is_empty()}
 	spec.merge(_item_detail_spec())
 	spec[T+"Nd_Info_Set/Nd_Info_Effect/Btn_Collection_Condition"]={"activate":Callable(self,"_toggle_status")}
@@ -353,7 +372,10 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if _choosing_replacement:
 			var replacement: Dictionary=_mount_replacement(root)
 			if not replacement.get("ok",false):return replacement
-	if not showing_status and _detail.is_empty():
+	if not _effect_detail.is_empty():
+		var detail_lines: Dictionary=_virtual_list(root,out,EFFECT_DETAIL_LIST,_effect_detail.effects,_row_geometry(EFFECT_ROW).size,_build_effect_detail)
+		if not detail_lines.get("ok",false):return detail_lines
+	elif not showing_status and _detail.is_empty():
 		var lines: Dictionary=_virtual_list(root,out,EFFECT_LIST,_shown,_row_geometry(EFFECT_ROW).size,_build_effect)
 		if not lines.get("ok",false):return lines
 	return {"ok":true,"tab":tab,"state":STATES[state],"shown":_shown.size(),"collections":_tab_rows.size(),
@@ -549,9 +571,42 @@ func _build_collection(row: Dictionary,key: String) -> Dictionary:
 
 func _build_effect(row: Dictionary,key: String) -> Dictionary:
 	var view: Dictionary=_book().detail(row) if row.owner=="item_book523" else row
-	var built: Dictionary=_scene_of(EFFECT_ROW,_effect_row(view).spec,{},key)
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(EFFECT_ROW,_effect_row(view).spec,out,key)
+	if built.get("ok",false) and not view.get("effects",[]).is_empty():
+		var located: Dictionary=_locate(built.scene,out,"Panel_Effect")
+		if located.get("ok",false):
+			var host: Node2D=located.player.source_nodes.get(located.offset)
+			var origin: Node2D=host.get_node_or_null("SourceContentOrigin") if host!=null else null
+			if origin!=null:
+				# Input only over the authored touch-enabled panel. The
+				# original row renders its own textures and states.
+				var button:=EffectRowInput.new()
+				button.bind_activation(Callable(self,"_effect_pressed").bind(_favorite_key(row)),_node_size(out,"Panel_Effect"),true)
+				button.set_meta(Router.DRAG_META,Callable(self,"_list_input").bind(key))
+				origin.add_child(button)
+				host.set_meta("source_button",button)
 	built["origin"]=_row_geometry(EFFECT_ROW).origin
 	return built
+
+func _build_effect_detail(effect: Dictionary,key: String) -> Dictionary:
+	var spec: Dictionary={"Panel_Effect/Label_Title":{"role":"source_text","text":str(effect.get("display",""))},
+		"Panel_Effect/ListView_Effect":{"exclude":true}}
+	var built: Dictionary=_scene_of(EFFECT_ROW,spec,{},key)
+	built["origin"]=_row_geometry(EFFECT_ROW).origin
+	return built
+
+func _effect_pressed(row_id: String) -> Dictionary:
+	if _dragged() or not is_open() or showing_status or not _detail.is_empty():
+		return {"ok":true,"ignored":true}
+	if not _shown.any(func(row: Dictionary)->bool:return _favorite_key(row)==row_id):
+		return _fail("source_item_book_collection_changed")
+	_effect_focus=row_id
+	return _stage()
+
+func _close_effect_detail() -> Dictionary:
+	_effect_focus=""
+	return _stage()
 
 ## Indices cover one row of overscan on each side of the authored view.
 static func _list_span(count: int,scroll: float,height: float,pitch: float) -> Vector2i:
@@ -667,6 +722,9 @@ func _item_detail_spec() -> Dictionary:
 	var stat_text: PackedStringArray=[]
 	for row: Array in stats:stat_text.append("%s %s" % [str(row[0]),str(row[1])])
 	var about: String=Tooltip.description(id) if stat_text.is_empty() else ", ".join(stat_text)
+	var requirements: String=item_requirement_text(option)
+	if not requirements.is_empty():
+		about=requirements if about.is_empty() else about+"\n"+requirements
 	var can_register: bool=detail.offer.get("ok",false)
 	var can_replace: bool=not detail.registered and _focus_item_uid.is_empty() and detail.alternatives.size()>1 \
 		and _pack.manifest.get("scenes",{}).has(REPLACE)
@@ -683,8 +741,12 @@ func _item_detail_spec() -> Dictionary:
 		INFO+"Btn_Replace":{"visible":can_replace,"activate":Callable(self,"_open_replacement")},
 		INFO+"Btn_Register":{"visible":not detail.registered,"displaystate":can_register,"activate":Callable(self,"_register_item_detail")},
 		INFO+"Btn_Register/Normal":{"visible":can_register},INFO+"Btn_Register/Disabled":{"visible":not can_register}}
-	for leaf: String in ["Enchant_Info","Node_MarketPrice","Btn_Trade","Nd_Btn_Trade","CheckBox_Trade"]:
+	for leaf: String in ["Enchant_Info","Node_MarketPrice","CheckBox_Trade"]:
 		spec[INFO+leaf]={"exclude":true}
+	var show_trade: bool=not detail.registered and supports_local_offer(option) and _trade_members_available()
+	spec[INFO+"Nd_Btn_Trade"]={"exclude":true}
+	var action: Dictionary={"visible":true,"activate":Callable(self,"_open_item_trade").bind(id,int(option.get("book_item_id",0)))} if show_trade else {"exclude":true}
+	spec[INFO+"Btn_Trade"]=action
 	var drop_button: String=INFO+"ND_ItemSlot/Btn_ItemDrop"
 	var craft_button: String=INFO+"ND_ItemSlot/Btn_Production"
 	var sources_available: bool=AcquisitionPopup.supported(_pack) and Acquisition.available()
@@ -699,6 +761,38 @@ func _item_detail_spec() -> Dictionary:
 		spec[craft_button]={"exclude":true}
 	for leaf: String in UNUSED_SLOT_NODES:spec[INFO+"ND_ItemSlot/Slot/"+leaf]={"exclude":true}
 	return spec
+
+## Offline Trade.buy only grants normal +0, so no offer shortcut can present
+## an enhanced/blessed requirement as satisfied by a different variant.
+static func supports_local_offer(option: Dictionary) -> bool:
+	return int(option.get("item_class_id",0))>0 and int(option.get("enchant",-1))==0 and int(option.get("bless",-1))==1
+
+static func item_requirement_text(option: Dictionary) -> String:
+	if int(option.get("item_class_id",0))<=0:return ""
+	var kind: Dictionary={1:"일반",2:"축복",3:"저주"}
+	return "등록 조건: +%d · %s · %d개" % [int(option.get("enchant",0)),str(kind.get(int(option.get("bless",0)),"원본 조건")),int(option.get("amount",1))]
+
+func _trade_members_available() -> bool:
+	var owner: Object=world()
+	if _pack==null or owner==null or owner.get("source_shop")==null:return false
+	var scenes: Dictionary=_pack.manifest.get("scenes",{})
+	return TradeWindow.REQUIRED_MEMBERS.all(func(member: String)->bool:return scenes.has(member))
+
+func _open_item_trade(id: int, book_item_id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _detail.is_empty() or _detail.registered or _choosing_replacement:return _fail("source_item_book_selection_changed")
+	var option: Dictionary=_detail.option
+	if int(option.item_class_id)!=id or int(option.get("book_item_id",0))!=book_item_id or not supports_local_offer(option):
+		return _fail("source_item_book_selection_changed")
+	var owner: Object=hud()
+	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+	if not _trade_members_available() or not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window") or not controller.has_method("close_feature_windows"):
+		return _fail("source_item_book_trade_unavailable")
+	# Do not dismiss the chosen collection until the new scene is mounted.
+	var inspected: Dictionary=controller.try_open_overlay_window("trade",["search",id])
+	if inspected.get("ok",false):controller.close_feature_windows("trade")
+	else:_message("원본 거래소 화면을 열 수 없습니다.")
+	return inspected
 
 func _open_item_sources(id: int, crafts_only: bool) -> Dictionary:
 	if _detail.is_empty() or int(_detail.option.item_class_id)!=id or _choosing_replacement:
@@ -881,12 +975,14 @@ func _effect_row(row: Dictionary) -> Dictionary:
 	return {"member":EFFECT_ROW,"spec":spec}
 
 func _toggle_status() -> Dictionary:
+	_effect_focus=""
 	showing_status=not showing_status
 	return _stage()
 
 ## An original ItemBook card: item_book523 quote -> confirmation -> execute.
 func _card_pressed(collection_id: String, card_id: String, registered: bool, item_class_id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	_effect_focus=""
 	_selected_slot.assign([collection_id,card_id])
 	var showing: Dictionary=_stage()
 	if showing.get("ok",false):return showing

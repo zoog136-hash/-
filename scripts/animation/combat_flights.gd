@@ -77,8 +77,10 @@ func _physics_process(delta: float) -> void:
 			if flight.has("aim") and end.distance_to(target.combat_hit_position())>float(flight.get("hit_radius",28.)):
 				_retire(i)
 				continue
+			var visual_impact: Callable = flight.get("visual_impact",Callable())
 			var callback: Callable = _retire(i)
 			resolved_count += 1
+			if visual_impact.is_valid(): visual_impact.call(end)
 			if callback.is_valid(): callback.call()
 	if not original_visuals_only: queue_redraw()
 	if flights.is_empty(): set_physics_process(false)

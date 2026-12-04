@@ -245,6 +245,12 @@ func check_automatic_index() -> void:
 	monster.position = origin
 	field.monsters_root.add_child(monster)
 	check(service._has_area_target(skill), "the returned actor is indexed through its new tree entry")
+	var release_rows: int = int(HITCH._counters.get("skill.area_release_candidate_rows", 0))
+	check(service.targets(skill, null) == [monster] \
+		and int(HITCH._counters.get("skill.area_release_candidate_rows", 0)) - release_rows < 5,
+		"a cast's release reuses the live AUTO buckets instead of scanning the 81 actors")
+	monster.global_position += Vector2(600, 600)
+	check(service.targets(skill, null).is_empty(), "an actor that leaves after admission takes no hit")
 	service.clear_auto_area_targets()
 	check(monster.auto_area_tracker == null and not monster.is_local_transform_notification_enabled(), "disabling AUTO releases tracking")
 	field.free()

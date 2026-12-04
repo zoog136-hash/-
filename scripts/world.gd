@@ -4691,6 +4691,8 @@ func _merge_native_stacks() -> int:
 	var merge: Script=preload("res://scripts/loot/native_stack_merge.gd")
 	var watch: Array[String]=[]
 	if inventory.has(Pearl.KEY) or inventory.has(Pearl.LEGACY):watch.assign([Pearl.KEY,Pearl.LEGACY])
+	for name_value: String in PATCH523_ENHANCE_STOCK.LEGACY_SEAL_SCROLLS:
+		if inventory.has(name_value):watch.append(name_value)
 	var scan: Dictionary=merge.scan_names(item_instances,watch)
 	var repeated: Dictionary=scan.repeated
 	var pearl_pending: bool=inventory.has(Pearl.LEGACY)
@@ -4699,7 +4701,8 @@ func _merge_native_stacks() -> int:
 		var units: int=0
 		for uid: String in tracked:units+=int(item_instances[uid].get(stock.QUANTITY,0))
 		pearl_pending=int(inventory.get(Pearl.KEY,0))>units
-	if repeated.is_empty() and not pearl_pending:return 0
+	var seal_pending: Array[String]=PATCH523_ENHANCE_STOCK.unreceipted_seal_balances(self,scan.watched)
+	if repeated.is_empty() and not pearl_pending and seal_pending.is_empty():return 0
 	# Keep floor expiry and its transactional save at the previous boundary.
 	# An expiry save can change live owner state; take the attempt's inputs
 	# afterwards and fail closed if it blocked ownership.
@@ -4712,6 +4715,7 @@ func _merge_native_stacks() -> int:
 		scan=merge.scan_names(item_instances,watch)
 		repeated=scan.repeated
 		tracked=scan.watched.get(Pearl.KEY,[])
+		seal_pending=PATCH523_ENHANCE_STOCK.unreceipted_seal_balances(self,scan.watched)
 	var owner_inputs: Array=[]
 	var snapshot := func() -> Dictionary:
 		var snapshot_started: int=FRAME_HITCH.now()
@@ -4731,10 +4735,15 @@ func _merge_native_stacks() -> int:
 	var candidate_instances: Dictionary=pearl.get("item_instances",item_instances)
 	var candidate_bag: Dictionary=pearl.get("inventory",inventory)
 	if not pearl.is_empty() and not tracked.is_empty():repeated[Pearl.KEY]=true
+	for name_value: String in seal_pending:
+		var adopted: Dictionary=PATCH523_ENHANCE_STOCK.stage_seal_balance(self,name_value,candidate_instances)
+		if not adopted.get("ok",false):continue
+		candidate_instances=adopted.item_instances
+		repeated[name_value]=true
 	var planned: Dictionary=merge.plan(candidate_instances,{},ui_preferences.get("item_locks",{}),{},repeated,snapshot)
 	FRAME_HITCH.detail("loot.fold_plan",started)
 	if not planned.get("changed",false):
-		if pearl.is_empty():return 0
+		if is_same(candidate_instances,item_instances):return 0
 		var owners: Dictionary=snapshot.call()
 		planned={"item_instances":candidate_instances,"consumable_state":owners.state,"item_locks":ui_preferences.get("item_locks",{}),"merged_slots":0}
 	started=FRAME_HITCH.now()
@@ -8025,9 +8034,11 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		return
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
 	if not source_restriction.is_empty() or _item_locked(item_name,instance_id):hud.show_message(source_restriction if not source_restriction.is_empty() else "잠긴 아이템은 이동할 수 없습니다");return
-	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").transfer_warehouse(self,item_name,quantity,direction,instance_id)
+	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
+	var native_stack: Dictionary=native_owner.transfer_warehouse(self,item_name,quantity,direction,instance_id)
 	if native_stack.get("handled",false):
 		if native_stack.get("ok",false):
+			if direction=="deposit": native_owner.fold_warehouse(self,item_name)
 			_update_hud()
 			hud.refresh_service()
 			hud.show_message("창고 %s 완료 · %s ×%d" % ["맡기기" if direction=="deposit" else "찾기",item_name,quantity])
@@ -15172,6 +15183,9 @@ func dungeon523_land_ready(land_id: int) -> String:
 func dungeon523_preview_land_readiness(land_ids: Array[int]) -> Dictionary:
 	var controller: RefCounted = _aden_play_controller()
 	return controller.call("source_lands_ready", land_ids) if controller.has_method("source_lands_ready") else {}
+
+func source_travel_landing_readiness(destinations: Array[Dictionary]) -> Array[String]:
+	return _aden_play_controller().call("source_landing_readiness", destinations)
 
 ## 특수 던전 entry waive (TWILIGHT 근사, 2026-11-22): the dungeon's own
 ## SpecialDungeon LandTeleport is the way in, so besides the map-teleport list

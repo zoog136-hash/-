@@ -313,6 +313,29 @@ func run() -> void:
 	preview_a.free()
 	preview_b.free()
 	check(int(ASSETS.stats().texture.stale_live_count) == 0, "stale entries drop when their last lease is released")
+	# Two active source effects debit one ledger. Clearing one and freeing
+	# the other release only their own rendered texture charges.
+	var service = preload("res://scripts/monsters/patch523_npc_combat.gd").new()
+	var ledger: Dictionary = service._effect_texture_budget
+	var first_fx := PREVIEW.new()
+	var second_fx := PREVIEW.new()
+	first_fx._reference_texture_budget = ledger
+	second_fx._reference_texture_budget = ledger
+	first_fx._reference_texture_charges["first"] = 8
+	second_fx._reference_texture_charges["second"] = 12
+	ledger.used = 20
+	check(service.remaining_effect_bytes() == int(ledger.limit) - 20, "active effects share the remaining budget")
+	first_fx.clear()
+	first_fx.free()
+	check(service.remaining_effect_bytes() == int(ledger.limit) - 12, "clearing and freeing one effect returns its charge only once")
+	second_fx.free()
+	check(service.remaining_effect_bytes() == int(ledger.limit), "freeing the second effect returns the full budget")
+	var caster := Node2D.new()
+	caster.set_meta("current523_source_only_visual", {"required":true})
+	ledger.used = ledger.limit
+	check(not service.emit_effect(caster, {"ID":9,"EffectSpriteID":1}, "EffectSpriteID", Vector2.ZERO), "an exhausted effect owner refuses a new view")
+	check(service.effects.is_empty() and service.effect_status["9:EffectSpriteID"].state == "source_effect_texture_budget_exhausted", "budget refusal is reported without adding an effect")
+	caster.free()
 	var summary: Dictionary = ASSETS.stats()
 	check_accounting("after the preview and bank integration cases")
 	print("REFERENCE_SP2_ASSET_SHARING_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"stats":summary}))
