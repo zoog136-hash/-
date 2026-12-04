@@ -5198,7 +5198,7 @@ func original_boss_overhead(npc_class_id: int) -> Node2D:
 	if not is_instance_valid(controller) or not controller.has_method("boss_overhead"): return null
 	return controller.boss_overhead(npc_class_id,true)
 
-func _check_level_up(quiet: bool=false) -> void:
+func _check_level_up(quiet: bool=false, refresh_bag: bool=false) -> void:
 	var gained_stat_points: bool = false
 	var reached: Array = []
 	while experience >= exp_need:
@@ -5224,10 +5224,15 @@ func _check_level_up(quiet: bool=false) -> void:
 	# Held skill cards whose original learning level is now reached teach their skill.
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
-	if gained_stat_points and not quiet:
-		_update_hud()
+	if not quiet and (gained_stat_points or (refresh_bag and not reached.is_empty())):
+		if refresh_bag and hud.has_method("publish_committed_ticket_hud"):
+			hud.publish_committed_ticket_hud(_publish_player_hud.bind(true, false, true))
+		elif refresh_bag:
+			_publish_player_hud(true, false, true)
+		else:
+			_update_hud()
 		_level_up_hud_frame = Engine.get_process_frames()
-		hud.call_deferred("open_character")
+		if gained_stat_points: hud.call_deferred("open_character")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty(): _play_original_level_up(reached)
 	FRAME_HITCH.detail("level.presentation", level_stage)
@@ -5597,7 +5602,7 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 		# 선택 상자: the original selection window (patch523_reward_choice).
 		if native_stack.get("requires_original_selection",false) and consumable_service.open_owned_original_selection(item_name,native_stack):return
 		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요"))))
-		if native_stack.get("ok",false):
+		if native_stack.get("ok",false) and not native_stack.get("level_up_hud_published",false):
 			if native_stack.get("effect_kind")=="buff":
 				if not native_stack.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
 					_publish_timed_buff_hud()
@@ -8387,6 +8392,7 @@ func publish_ain_use_hud(refresh_experience: bool) -> void:
 	if refresh_experience: _refresh_combat_hud()
 
 func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void:
+	if result.get("level_up_hud_published", false): return
 	var domains: int = native_use_hud_domains(result, buffs_before)
 	if domains == HUD_FULL:
 		hud.refresh_inventory(inventory)
