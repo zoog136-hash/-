@@ -24,17 +24,30 @@ static func digest(arguments: Array) -> PackedByteArray:
 
 ## Runs `check` (returns "" when the arguments are acceptable, else the
 ## problem) unless the same arguments were accepted last time under `name`.
+## A check whose last run took less than this is simply run again: hashing
+## its arguments would cost about as much (small states, PC: tens of us).
+## Long-played saves grow some states (ledgers, histories) until their
+## script validator costs milliseconds; those switch to the memo by themselves.
+const MEMO_FROM_USEC := 1000
+## name -> last measured validator time (usec)
+static var _cost: Dictionary = {}
+
 static func problem(name: String, arguments: Array, check: Callable) -> String:
-	var key: Array = [SOURCE.cache_generation(), digest(arguments)]
-	if _accepted.get(name) == key:
-		hits += 1
-		return ""
+	var key: Array = []
+	if int(_cost.get(name, MEMO_FROM_USEC)) >= MEMO_FROM_USEC:
+		key = [SOURCE.cache_generation(), digest(arguments)]
+		if _accepted.get(name) == key:
+			hits += 1
+			return ""
 	runs += 1
+	var started: int = Time.get_ticks_usec()
 	var found: Variant = check.call()
+	_cost[name] = Time.get_ticks_usec() - started
 	var text: String = found if found is String else ("" if found == true or (found is Dictionary and (found as Dictionary).is_empty()) else str(found))
-	if text.is_empty(): _accepted[name] = key
+	if text.is_empty() and not key.is_empty(): _accepted[name] = key
 	else: _accepted.erase(name)
 	return text
 
 static func clear() -> void:
 	_accepted.clear()
+	_cost.clear()

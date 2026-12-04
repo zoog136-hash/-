@@ -8935,8 +8935,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if death_recovery.save_blocked or (not death_recovery.pending.is_empty() and not staged_death): return ERR_UNAVAILABLE
 	if staged_death: death_recovery.now()
 	var death_state: Variant = collection_override[death_recovery.KEY] if staged_death else death_recovery.export_state()
-	var death_instances: Variant = collection_override.get("item_instances",item_instances)
-	if not ACCEPTED_SAVE_CHECKS.problem("death_recovery",[death_state,death_instances],func() -> Variant: return death_recovery.validate(death_state,death_instances)).is_empty(): return ERR_INVALID_DATA
+	# Not memoized: this check reads only a few bag entries, while hashing its
+	# bag argument would serialize the whole bag (measured 30 ms vs 0.05 ms).
+	if not death_recovery.validate(death_state,collection_override.get("item_instances",item_instances)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_death", save_stage_usec)
 	var dungeon_play_state: Variant = collection_override.get("source_dungeon_play",dungeon_play.state)
 	if dungeon_play.save_blocked or not ACCEPTED_SAVE_CHECKS.problem("dungeon_play",[dungeon_play_state],func() -> Variant: return dungeon_play.valid(dungeon_play_state)).is_empty():return ERR_INVALID_DATA

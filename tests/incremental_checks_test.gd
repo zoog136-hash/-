@@ -54,10 +54,19 @@ func _initialize() -> void:
 
 	# Accepted memo.
 	ACCEPTED.clear()
+	# A cheap check (measured under MEMO_FROM_USEC) is run again without hashing.
+	var cheap_calls: Array = [0]
+	var cheap: Callable = func() -> Variant:
+		cheap_calls[0] += 1
+		return ""
+	ACCEPTED.problem("cheap", [{}], cheap)
+	ACCEPTED.problem("cheap", [{}], cheap)
+	check(cheap_calls[0] == 2 and not ACCEPTED._accepted.has("cheap"), "a cheap check just runs")
 	var calls: Array = [0]
 	var state: Dictionary = {"x": 1, "list": [1, 2]}
 	var validator: Callable = func() -> Variant:
 		calls[0] += 1
+		OS.delay_usec(ACCEPTED.MEMO_FROM_USEC + 200)
 		return "" if int(state.x) > 0 else "bad"
 	check(ACCEPTED.problem("t", [state], validator) == "" and calls[0] == 1, "first check runs")
 	check(ACCEPTED.problem("t", [state], validator) == "" and calls[0] == 1, "same accepted arguments do not run again")
@@ -71,7 +80,8 @@ func _initialize() -> void:
 	var before: int = calls[0]
 	check(ACCEPTED.problem("t", [{"x": 1.0, "list": [1, 2, 3]}], validator) == "" and calls[0] == before + 1, "int and float spellings differ")
 	check(ACCEPTED.problem("other", [state], validator) == "" and calls[0] == before + 2, "each check has its own memo")
-	check(world_source.count("ACCEPTED_SAVE_CHECKS.problem(") == 7, "seven save checks use the memo")
+	check(world_source.count("ACCEPTED_SAVE_CHECKS.problem(") == 6, "six save checks use the memo")
+	check(world_source.find("ACCEPTED_SAVE_CHECKS.problem(\"death_recovery\"") < 0, "the death check (cheap, bag-sized argument) is not hashed")
 
 	# Trim memo without a template read.
 	var store := TemplateStore.new()
