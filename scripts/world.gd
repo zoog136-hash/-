@@ -6736,6 +6736,8 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var result_type: String = "maintain"
 	var result_level: int = current_level
 	var result_message: String = "강화 실패 · 장비 변화 없음"
+	var powder_amount: int = 0
+	var powder_problem: String = ""
 	# randf_range may include100; keep the same draw/state but never let a
 	# confirmed100% success/decrease fall into item destruction at the endpoint.
 	var roll: float = minf(rng.randf_range(0.0,100.0),99.999999)
@@ -6776,6 +6778,14 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = 0
 		result_message = "강화 실패 · %s 소실" % target_name
 		result_log = "강화 실패(소실) · +%d %s" % [current_level, target_name]
+		if not elemental and mode=="normal" and source_rule.get("source_rule",false) and quest_step.is_empty():
+			powder_amount=PATCH523_ENHANCE.observed_vaporize_powder(target_record,current_level,patch523_equipment.bless_code(receipt))
+			if powder_amount>0:
+				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
+					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
+					{"kind":"source523_enchant_vaporize_powder","item_class_id":2872,"enchant":current_level,"destroyed_uid":item_id})
+				if payout.get("ok",false):staged.merge(payout.overrides,true)
+				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
 	_invalidate_equipment_static()
 	hp = mini(hp, _effective_max_hp())
@@ -6788,7 +6798,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		inventory=before.inventory
 		item_instances=before.instances
 	var valid_quest_debit: bool=quest_step.is_empty() or PATCH523_QUEST_MATERIALS.Consume.matches_payload(self,quest_step,staged)
-	if not valid_quest_debit or _save_game(true,staged) != OK:
+	if not powder_problem.is_empty() or not valid_quest_debit or _save_game(true,staged) != OK:
 		inventory = before.inventory
 		item_instances = before.instances
 		equipped_items = before.equipped
@@ -6800,7 +6810,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		unconfirmed523.state = before_content
 		_invalidate_equipment_static()
 		_update_hud()
-		hud.show_message("강화 저장 실패 · 주문서·장비·난수 상태를 보존했습니다")
+		hud.show_message((powder_problem if not powder_problem.is_empty() else "강화 저장 실패")+" · 주문서·장비·난수 상태를 보존했습니다")
 		return
 	if staged.has("quest_state") and not quest_service.import_state(staged.quest_state):
 		quest_service.save_blocked=true
@@ -6812,6 +6822,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	if result_type == "success" and not elemental:routines.record("enchant_success",{"amount":1})
 	hud.append_log(result_log)
+	if powder_amount>0:hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not hud.inventory_panel.visible:
@@ -8770,7 +8781,7 @@ static func _run_background_save(job: Dictionary) -> void:
 		payload=account.compact(payload)
 	job["has_source_shop"] = payload.has(SOURCE_SHOP.SAVE_KEY)
 	account.forget_durable()
-	var text: String = JSON.stringify(payload, "", true, true)
+	var text: String = preload("res://scripts/save/save_json.gd").stringify(payload)
 	job["payload_hash"] = text.sha256_text()
 	# Only these fields must be published separately after disk verification.
 	# Do not transfer the entire compact save back to the main thread merely

@@ -4,6 +4,7 @@ const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
 const Books=preload("res://scripts/shop/source523_skill_books.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const LOOKUP=preload("res://scripts/catalog_item_lookup.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks:=0
 var fails:Array[String]=[]
 func ck(ok:bool,message:String)->bool:
@@ -19,11 +20,48 @@ func old_products(catalog,id:int,bonuses:bool)->PackedInt64Array:
 	return result
 func run()->void:
 	ck(Catalog.new().install_item_products(-1,true).is_empty(),"missing purchase has no products")
+	check_canonical_hash_batches()
 	if not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty():
 		if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"separate user data"):
 			await actual()
+			check_original_row_reader()
 	print("SHOP_STARTUP_SCOPE_RESULT ",JSON.stringify({"checks":checks,"failures":fails}))
 	quit(0 if fails.is_empty() else 1)
+
+func check_canonical_hash_batches() -> void:
+	var limit: int = Catalog.HASH_BATCH_ROWS
+	for count: int in [0, 1, limit - 1, limit, limit + 1, 2 * limit + 1]:
+		var context := HashingContext.new()
+		context.start(HashingContext.HASH_SHA256)
+		var old_text := ""
+		var size := 0
+		var rows := PackedStringArray()
+		for index: int in count:
+			var row := {"ID": index, "Description": "한글, \"따옴표\"\n다음 줄", "Data": [0.125, {"z": true, "a": null}]}
+			var json := JSON.stringify(row, "", false, true)
+			old_text += ("," if index > 0 else "") + json
+			rows.append(json)
+			if rows.size() == limit or index + 1 == count:
+				size += Catalog._hash_rows(context, rows, index + 1 > rows.size())
+				rows.clear()
+		# Empty tables have no row bytes between their brackets.
+		if count == 0: size += Catalog._hash_rows(context, rows, false)
+		ck(size == old_text.to_utf8_buffer().size(), "canonical byte count with %d rows" % count)
+		ck(context.finish().hex_encode() == old_text.sha256_text(), "canonical SHA with %d rows" % count)
+
+func check_original_row_reader() -> void:
+	for table: String in ["Unit", "ItemClass", "DescData_Korean"]:
+		var reader: Dictionary = DEFINITIONS.row_reader(table)
+		var count: int = reader.count
+		var read_row: Callable = reader.row
+		if not ck(count > 0 and count == DEFINITIONS.row_count(table), "%s ordered reader count" % table): continue
+		for position: int in [0, count / 2, count - 1]:
+			var row: Dictionary = read_row.call(position)
+			ck(row == DEFINITIONS.row_at(table, position), "%s same original row at %d" % [table, position])
+			row["ID"] = -1
+			ck(read_row.call(position).get("ID") != -1, "%s query does not mutate table" % table)
+		ck(read_row.call(-1).is_empty() and read_row.call(count).is_empty(), "%s row bounds" % table)
+
 func actual()->void:
 	var world:Node=load("res://Main.tscn").instantiate();root.add_child(world)
 	world.set_process(false);world.field_population.set_process(false)

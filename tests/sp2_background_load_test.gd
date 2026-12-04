@@ -94,6 +94,29 @@ func _sync_build(data: Dictionary) -> Dictionary:
 	var result: Dictionary = shared(BANK.new(), data)
 	return {"result":result,"usec":Time.get_ticks_usec() - started}
 
+func _check_missing_action() -> void:
+	_reset()
+	var data: Dictionary = fixture(scratch.path_join("missing_action"))
+	var action_path: String = data.path.get_base_dir().path_join("actors/%d/action-3.json" % ACTOR)
+	var original: PackedByteArray = FileAccess.get_file_as_bytes(action_path)
+	check(not original.is_empty() and DirAccess.remove_absolute(action_path) == OK, "partial bank fixture is missing its declared action JSON")
+	var owner := BANK.new()
+	owner.defer_running_inputs = true
+	var expected: Dictionary = owner.load_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "current523_map_objects")
+	BANK.background_loading = true
+	var same_rejection: bool = str(expected.get("error", "")).begins_with("Missing or oversized bank JSON:")
+	for _attempt: int in range(6):
+		var result: Dictionary = owner.load_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "current523_map_objects")
+		same_rejection = same_rejection and result == expected
+		await process_frame
+	check(same_rejection and LOADER.requested == 0, "missing action reports the synchronous rejection without requeueing")
+	write_bytes(action_path, original)
+	var restored: Dictionary = await _background_build(data, [])
+	var sync_restored: Dictionary = _sync_build(data).result
+	check(restored.result.get("ok", false) and bytes_equal(restored.result, sync_restored) and LOADER.requested > 0,
+		"restoring the exact action lets the normal verified background path load")
+	_reset()
+
 func _worker_source_clean() -> void:
 	# Static guard: the code that runs on worker threads names no main-thread
 	# only API. (Runtime: Godot reports Node/SceneTree access off the main
@@ -233,6 +256,8 @@ func run() -> void:
 		var rejected: Dictionary = await _background_build(bad, owners)
 		check(not rejected.result.get("ok", true) and rejected.result.get("error") != BANK.ROLE_DEFERRED, "background build rejects %s" % mutation)
 		check(rejected.result.get("error") == sync_rejected.get("error") and (expected.is_empty() or str(rejected.result.get("error")).begins_with(expected)), "same rejection as the synchronous path (%s): %s" % [mutation, str(rejected.result.get("error"))])
+
+	await _check_missing_action()
 
 	# 6. Population: a pending load defers the spawn (no block, no backoff, no
 	# drop); the slot is not set up again until its inputs are ready.

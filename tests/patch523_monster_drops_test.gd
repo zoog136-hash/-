@@ -45,9 +45,49 @@ func source_condition_checks() -> void:
 	]}, "child exclusions and lifetime policy retain their exact paths and order")
 	check(DROPS._current_host_condition_admission({"item_class": {"ServiceRegionCode": ""}, "graph": [null, 0, {"ok": true}]}).is_empty(),
 		"valid source item conditions remain admitted")
+	var document := {"_static_item_conditions": {}}
+	var cached: Dictionary = DROPS._document_item_condition(document, "195371", valid)
+	check(cached == admission and document._static_item_conditions.has("195371"), "static conditions remember the exact rejection and its evidence")
+	cached.evidence[0]["path"] = "changed by caller"
+	cached.evidence.clear()
+	check(DROPS._document_item_condition(document, "195371", valid) == admission, "returned evidence cannot alter the cached condition")
+	var second_npc := {"_static_item_conditions": {"195371": document._static_item_conditions["195371"]}}
+	check(DROPS._document_item_condition(second_npc, "195371", valid) == admission, "NPCs sharing the exact item entry share its static condition")
+	var ordinary := {"item_class": {"ServiceRegionCode":""}}
+	check(DROPS._document_item_condition(document, "2", ordinary).is_empty() and document._static_item_conditions.has("2"),
+		"an admitted condition is also remembered")
+	check(DROPS._document_item_condition({"_static_item_conditions": {}}, "195371", ordinary).is_empty(),
+		"a new source document does not inherit an earlier item's decision")
+
+func drop_index_checks() -> void:
+	const LARGE_ID: int = 4398046511104
+	var sorted_ids := PackedFloat64Array([0, 4, 8, float(LARGE_ID)])
+	check(DROPS._strictly_ordered_drop_ids(sorted_ids), "numeric ordered row IDs qualify for direct search")
+	for ids: Array in [[8, 4], [4, 4], [1.5], [INF], [NAN], [9007199254740992.0]]:
+		check(not DROPS._strictly_ordered_drop_ids(PackedFloat64Array(ids)), "invalid or unordered IDs take the existing validator")
+	var previous: Dictionary = DROPS._current_drop_positions
+	DROPS._current_drop_positions = {"ordered_ids": sorted_ids}
+	check(DROPS._current_drop_position(0) == 1 and DROPS._current_drop_position(8) == 3 and DROPS._current_drop_position(LARGE_ID) == 4,
+		"direct ID search preserves the original 1-based row positions")
+	check(DROPS._current_drop_position(5) == 0 and DROPS._current_drop_position(9007199254740992) == 0, "missing row IDs stay missing")
+	DROPS._current_drop_positions = previous
+	var host: Dictionary = item("523", "weapon")
+	var source := {"name":"native", "sourceId":"m523:item:523","source_m_native_item":true}
+	var conflict := {"name":"conflict", "sourceId":"m523:item:523"}
+	var unique := {host.name: host, source.name: source, conflict.name: conflict}
+	check(DROPS._catalog_index(unique, "host") == {"523":[host]}, "legacy catalog index stays isolated from native items")
+	check(DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:523":[source,conflict]}, "source index keeps all keys and exact ambiguities")
+	unique.erase("conflict")
+	check(DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:523":[source]}, "a resized catalog rebuilds its exact indexes")
+	var replacement: Dictionary = source.duplicate()
+	replacement["sourceId"] = "m523:item:524"
+	unique[source.name] = replacement
+	check(not DROPS._index_current(unique, [source]) and DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:524":[replacement]},
+		"an in-place catalog entry replacement invalidates the previous source binding")
 
 func unit_checks() -> void:
 	source_condition_checks()
+	drop_index_checks()
 	var f: Dictionary = fixtures()
 	var groups: Dictionary = DROPS.resolve(f.document, f.identity, f.catalog)
 	check(groups.size() == 3 and groups["1"].variants.size() == 2, "fixture distinct bless variants preserved; quest blocked")

@@ -16,7 +16,7 @@ func _process(delta: float) -> void:
 	if _refresh_elapsed<.5:return
 	_refresh_elapsed=0
 	var world: Node=hud.get_parent()
-	var signature: int=hash([world.card_draw_fusion.owned,world.inventory,world.item_instances,runtime.context(),runtime.progress])
+	var signature: int=hash([world.card_draw_fusion.owned,world.inventory,preload("res://scripts/loot/bag_digest.gd").of(world.item_instances),runtime.context(),runtime.progress])
 	if signature!=_ownership_signature:
 		_ownership_signature=signature;runtime.invalidate();refresh()
 func _touch_button(label: String,callback: Callable,minimum: Vector2) -> Button:

@@ -20,6 +20,35 @@ class BuffVisualCatalog extends TwilightOriginalSkillCatalog:
 	func enabled(_record: Dictionary) -> bool:
 		return true
 
+class BuffVisualWorld extends Node:
+	var active_skill_buffs: Dictionary = {}
+	var player := Node2D.new()
+	var visible_source_phases: Array[String] = []
+
+	func _refresh_skill_stealth_visual() -> void:
+		pass
+
+	func _refresh_speed_modifiers() -> void:
+		# A pending character body may be rebound, clearing attached overlays.
+		visible_source_phases.clear()
+
+class BuffVisualService extends TwilightOriginalSkillService:
+	func _emit_verified_source_effect(_skill: Dictionary, phase: String, _point: Vector2, _direct_damage_landed: bool = false) -> void:
+		world.visible_source_phases.append(phase)
+
+func _self_buff_survives_body_rebind() -> void:
+	var owner := BuffVisualWorld.new()
+	owner.add_child(owner.player)
+	var service := BuffVisualService.new()
+	service.world = owner
+	service.vfx = service.VFX.new()
+	service.vfx.source_only_policy = func() -> bool: return true
+	service.apply_buff({"id":"shield","name":"실드","mode":"buff","duration":8.0})
+	check(owner.active_skill_buffs["실드"].remaining == 8.0 and owner.visible_source_phases == ["effect","success"],
+		"a body rebind during self-buff stat publication leaves both original event requests available")
+	service.vfx.free()
+	owner.free()
+
 func _retained_buff_visuals() -> void:
 	var world := WORLD.new()
 	var player := Node2D.new()
@@ -52,6 +81,22 @@ func _retained_buff_visuals() -> void:
 	player.free()
 	visuals.free()
 	world.free()
+
+func _original_area_effect_layers() -> void:
+	var skill: Dictionary={"shape":"self_circle","mode":"attack"}
+	var row: Dictionary={"TargettingTypeID":1,"TargetAreaRadius":3,"EffectSpriteID":21749,"EffectExplosionSpriteID":21699}
+	check(TwilightOriginalSkillService.hit_effect_stage(skill,row,"impact"),
+		"self-centred Hell Scythe release requests its declared original effect layer")
+	check(not TwilightOriginalSkillService.hit_effect_stage(skill,row,"success"),
+		"the original source effect layer is requested once at the area release")
+	row.TargettingTypeID=2
+	check(not TwilightOriginalSkillService.hit_effect_stage(skill,row,"impact"),
+		"a targeted effect pair stays on its existing path")
+	var visuals:=TwilightOriginalSkillService.VFX.new()
+	visuals.source_only_policy=func() -> bool:return true
+	visuals.emit_reference_effect("skill_fixture",{"category":"attack"},"impact",Vector2.ZERO)
+	check(not is_instance_valid(visuals.reference_effects),"source-only presentation does not create the local reference effect owner")
+	visuals.free()
 
 func _previous_impact(service: TwilightOriginalSkillService, skill: Dictionary) -> Array[TwilightMonster]:
 	var origin: Vector2 = service.world.player.global_position
@@ -164,6 +209,8 @@ func run() -> void:
 	_ties_and_idle_cast()
 	_cooldowns()
 	_retained_buff_visuals()
+	_self_buff_survives_body_rebind()
+	_original_area_effect_layers()
 	await process_frame
 	var bindings: Dictionary = _spell_binding_reads()
 	print("SKILL_IMPACT_WORK_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "synthetic_s32":rounds, "material_bindings":bindings}))

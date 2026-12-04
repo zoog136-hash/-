@@ -289,7 +289,7 @@ func set_character_state(state: Dictionary) -> void:
 	# rather than copying every item instance again for a vitals change.
 	character_state = state
 	gold_label.text = "● %s" % _format_number(int(character_state.get("gold", 0)))
-	var fingerprint: int = hash([state.get("equipped_items",{}),state.get("enhancement_levels",{}),state.get("item_instances",{}),state.get("item_locks",{})])
+	var fingerprint: int = hash([state.get("equipped_items",{}),state.get("enhancement_levels",{}),preload("res://scripts/loot/bag_digest.gd").of(state.get("item_instances",{})),state.get("item_locks",{})])
 	if fingerprint == state_item_fingerprint:return
 	state_item_fingerprint = fingerprint
 	_grouped_reward_amounts.clear()
