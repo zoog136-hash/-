@@ -3,6 +3,8 @@ extends SceneTree
 ## Pass --current523-source-bank-config=... to select the private bank.
 ## --verify-render additionally compares the OpenGL gameplay viewport.
 ## --copy-free exercises the Android compositor and world render scale.
+## --cooked-only additionally requires cooked overlays; pass a verified cooked
+## subset with --twilight-cooked-actors=<dir> and keep the original body fixture.
 
 const BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
@@ -66,6 +68,8 @@ func has_source_pixels(node: Node2D) -> bool:
 	return false
 
 func check_frames(overlay: Node2D, label: String) -> void:
+	if "--cooked-only" in OS.get_cmdline_user_args():
+		check(overlay.cooked_actor(), label + " uses the cooked original track")
 	var visible_source: bool = false
 	var viewport_changed: bool = false
 	var verify_render: bool = "--verify-render" in OS.get_cmdline_user_args()
@@ -315,6 +319,9 @@ func _run() -> void:
 	if "--copy-free" in OS.get_cmdline_user_args():
 		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
 		TwilightWorldRenderScale.force_mode = 1
+	if "--cooked-only" in OS.get_cmdline_user_args():
+		EFFECT.raw_effects_in_play = false
+		preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
 	var options: Dictionary = BANK.options()
 	if not options.get("ok",false):
 		print("COMBAT_FEEDBACK_PRIVATE_PACK_REQUIRED")
