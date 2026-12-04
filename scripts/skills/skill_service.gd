@@ -704,7 +704,14 @@ static func hit_effect_stage(skill: Dictionary, row: Dictionary, stage: String) 
 	# 하트 시커 already travels with its EffectSpriteID (_heart_seeker_source_projectile).
 	if stage not in ["impact","success"] or row.is_empty() or skill.get("id") == HEART_SEEKER: return false
 	if str(skill.get("mode","")) in ["buff","counter","stealth"]: return false
+	# A verified self-centred area never schedules a projectile. The existing
+	# release point is where both of its own declared visual layers can play.
+	if stage=="impact" and self_area_effect_pair(skill,row): return true
 	return int(row.get("EffectSpriteID",0)) > 0 and source_projectile_row(skill,row).is_empty()
+
+static func self_area_effect_pair(skill: Dictionary, row: Dictionary) -> bool:
+	return skill.get("shape")=="self_circle" and row.get("TargettingTypeID")==1 and int(row.get("TargetAreaRadius",0))>0 \
+		and not source_projectile_row(skill,row).is_empty()
 
 ## One EffectSpriteID per skill, hit point and frame: impact and success of
 ## the same hit, and a heal that also applies its buff (apply_buff requests
@@ -1015,7 +1022,9 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 = Vector2.INF, area_cast: bool = false) -> void:
 	if target.dead: return
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
-	var health_before: int = target.hp if local_effect else 0
+	var single_contact: bool = not area_cast and skill.get("mode")=="attack" and str(skill.get("shape","single"))=="single" \
+		and not skill.has("status") and int(skill.get("hits",1))==1 and not skill.has("reference_extra_hit_chance")
+	var health_before: int = target.hp if local_effect or single_contact else 0
 	var amount: int = int(skill.get("power", 20)) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
 	var source_kind: String=str(skill.get("attack_type","melee"))
 	amount += world._weapon_item_buff_damage(source_kind)
@@ -1037,7 +1046,7 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
 		if target.dead: PUBLIC_COMBAT.reset_on_kill(self, skill)
-	if not area_cast: _emit_verified_source_effect(skill, "impact", target.global_position)
+	if not area_cast: _emit_verified_source_effect(skill, "impact", target.global_position, single_contact and target.hp < health_before)
 	if critical: _emit_verified_source_effect(skill, "critical", target.global_position)
 	if not area_cast and not _is_verified_source_skill(skill):
 		vfx.emit_skill(presentation_id(skill), "impact", target.combat_hit_position(), link_from,
@@ -1662,7 +1671,7 @@ func emit_reference_learning(skill: Dictionary) -> void:
 	if skill.has("reference_visual523"):
 		_emit_verified_source_effect(skill, "learn", world.player.global_position)
 
-func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vector2) -> void:
+func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vector2, direct_damage_landed: bool = false) -> void:
 	var started: int = FRAME_HITCH.now() if str(skill.get("shape", "single")) != "single" else 0
 	if _is_verified_source_skill(skill) and world.player.original_source_preview.notify_source_spell_event(int(skill.source_m_spell_id), stage, point, world.player.motion.facing8, world.player.original_source_manifest):
 		if started != 0: FRAME_HITCH.detail("skill.area_original_effect", started)
@@ -1675,10 +1684,14 @@ func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vecto
 			if stage == "impact" or success_lands_explosion(row, stage): shown = _emit_explosion(skill,row,point)
 			else: shown = world.player.original_source_preview.notify_current_source_spell_event(row,stage,point,world.player.motion.facing8)
 			if hit_effect_stage(skill,row,stage) and _emit_hit_effect(skill,row,point): shown = true
+			# Ordinary direct damage already resolved. Its explicit success
+			# sprite has no status callback to request it.
+			if direct_damage_landed and int(row.get("SuccessEffectSpriteID",0))>0:
+				if world.player.original_source_preview.notify_current_source_spell_event(row,"success",point,world.player.motion.facing8):shown=true
 		# Prepare later effects on worker threads as soon as the cast starts.
 		if stage == "cast":
 			var stages: Array=["impact","success","fail"]
-			if skill.get("id")==HEART_SEEKER: stages.append("effect")
+			if skill.get("id")==HEART_SEEKER or self_area_effect_pair(skill,row): stages.append("effect")
 			world.player.original_source_preview.prefetch_current_source_spell_effects(row,stages)
 	# The original first: a skill whose SpellClass row selects an original
 	# effect never adds a TWILIGHT effect on its other stages (cast/success
