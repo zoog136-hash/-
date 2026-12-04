@@ -33,7 +33,7 @@ const GEM_ICON={"path":"Com_Icn_Gem.png","plistFile":"UI_Resource/Atlas_Common.p
 const INTRO_CLIP: String="NPC_On"
 const OTHER_TABS: Array[String]=["Btn_World","Btn_Island","Btn_Aden","Btn_Dungeon","Btn_Siege"]
 const ROW_OVERSCAN: int = 1
-signal closed
+signal closed(arrived: bool)
 var _pack: RefCounted
 var _tree: RefCounted
 var _hud: WeakRef
@@ -51,6 +51,7 @@ var _scroll_min: float=0.0
 var _drag: bool=false
 var _moved: float=0.0
 var _travel_pending: bool = false
+var _hadin_only: bool = false
 var _last_out: Dictionary={}
 var last_result: Dictionary={}
 
@@ -69,10 +70,12 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
-func open(parent: Node, world: Node) -> Dictionary:
+func open(parent: Node, world: Node, hadin_only: bool=false) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_teleport_window_host_unavailable")
+	if hadin_only and not source523(world):return _fail("source_teleport_window_hadin_requires_original_map")
 	_parent=weakref(parent)
 	_world=weakref(world)
+	_hadin_only=hadin_only
 	_selected=""
 	_scroll=0.0
 	return _stage()
@@ -127,10 +130,11 @@ func _stage() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_teleport_window_host_unavailable")
 	var rows: Array[Dictionary]=destinations(world)
+	if _hadin_only:rows=rows.filter(_gem)
 	var chosen: Dictionary={}
 	for row: Dictionary in rows:
 		if row.id==_selected:chosen=row
-	if chosen.is_empty() and not rows.is_empty():
+	if chosen.is_empty() and not rows.is_empty() and not _hadin_only:
 		chosen=rows[0]
 		_selected=str(chosen.id)
 	var quote: Dictionary=_quote(world,_selected) if not chosen.is_empty() else {}
@@ -219,7 +223,7 @@ func _spec(world: Node, chosen: Dictionary, quote: Dictionary) -> Dictionary:
 		spec["Nd_TabMenu/"+name+"_Off"]={"visible":false}
 	# 오만의 탑 (TWILIGHT 근사): the 던전 tab opens the original 오만의 탑 리스트,
 	# whose floor picks select that destination here.
-	if _oman_available():
+	if not _hadin_only and _oman_available():
 		spec["Nd_TabMenu/Btn_Dungeon_Off"]={"visible":true,"activate":Callable(self,"_open_oman")}
 		spec["Nd_TabMenu/Btn_Dungeon_Off/Label"]={"role":"source_text","text":"오만의 탑"}
 	spec["Map_Tab_Teleport"]={"visible":true}
@@ -346,7 +350,7 @@ func _source_oman_selected(map_id: String) -> Dictionary:
 		hud.confirm_source_action(str(OMAN_TRAVEL.entrance().label),"%s 아데나" % _number(int(quote.row.tariff.TeleportCost)),"입구 이동",func(_amount: int) -> void:
 			var entered: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(OMAN_TRAVEL.ENTRANCE,quote.ticket))
 			hud.show_message(str(entered.get("reason","입구 이동 보류")))
-			if entered.get("ok",false) and is_open():_close_requested())
+			if entered.get("ok",false) and is_open():_close_requested(true))
 		return {"ok":true,"handled":true}
 	for floor: Dictionary in OMAN_TRAVEL.floors():
 		if str(floor.map_id)!=map_id:continue
@@ -357,7 +361,7 @@ func _source_oman_selected(map_id: String) -> Dictionary:
 		var item: String=preload("res://scripts/ui/source523_item_identity.gd").clean_message(str(world._parse_enhancement_target(reference).name))
 		hud.confirm_source_action("오만의 탑 "+str(floor.label),item+" 사용","이동하기",func(_amount: int) -> void:
 			await world._activate_inventory_input(reference)
-			if int(world.orim_current_land().get("land_id",-1))==int(floor.land_id) and is_open():_close_requested())
+			if int(world.orim_current_land().get("land_id",-1))==int(floor.land_id) and is_open():_close_requested(true))
 		return {"ok":true,"handled":true}
 	return _fail("source_oman_tower_destination_required")
 
@@ -399,7 +403,7 @@ func _teleport_requested_impl(loading: bool) -> Dictionary:
 		_travel_pending=false
 		if is_instance_valid(hud) and hud.has_method("show_message"):hud.call("show_message",str(result.get("reason","")))
 		if is_open() and _scene==previous:
-			if result.get("ok",false):_close_requested()
+			if result.get("ok",false):_close_requested(true)
 			else:_stage()
 		return {"ok":bool(result.get("ok",false)),"handled":true,"requested":target,"moved":bool(result.get("ok",false)),"result":result}
 	# The existing move: the world rechecks, moves and debits.
@@ -407,13 +411,13 @@ func _teleport_requested_impl(loading: bool) -> Dictionary:
 	var moved: bool=str(world.get("active_map_id"))==target
 	# Arrived: the window closes like the existing panel's move; refused or
 	# failed: the world's message stays and the window shows the new state.
-	if moved:_close_requested()
+	if moved:_close_requested(true)
 	elif is_open():_stage()
 	return {"ok":true,"requested":target,"moved":moved}
 
-func _close_requested() -> Dictionary:
+func _close_requested(arrived: bool=false) -> Dictionary:
 	close()
-	closed.emit()
+	closed.emit(arrived)
 	return {"ok":true,"closed":true}
 
 static func _number(value: int) -> String:

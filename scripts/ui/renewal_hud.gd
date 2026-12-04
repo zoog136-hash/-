@@ -1046,6 +1046,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if is_enhancement_presenting() or is_option_awakening_busy():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.back_from_hadin_map():
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
 			get_viewport().set_input_as_handled()
 			return
@@ -1648,6 +1651,13 @@ func open_npc_teleport() -> void:
 	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
 	workspace.mount(screen)
 	screen.configure(self)
+
+func open_hadin_from_map() -> Dictionary:
+	if not is_instance_valid(original_main_ui_controller):return {"ok":false,"code":"source_hadin_window_unavailable"}
+	var result: Dictionary=original_main_ui_controller.try_open_teleport_window(get_parent(),true)
+	original_main_ui_status["teleport_window"]=result
+	if not result.get("handled",false):show_message("하딘의 텔레포트 자료를 사용할 수 없습니다.")
+	return result
 
 func open_crafting(recipe_id: String = "") -> void:
 	if not recipe_id.is_empty():
