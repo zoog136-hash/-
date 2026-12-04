@@ -1593,7 +1593,9 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 			proof_archive_selected=true
 		var owned: Dictionary=floor_proofs[uid] if floor_proofs.has(uid) else _proof_entry_readonly(entry,uid)
 		if owned.is_empty():return "원본 물리 개체·최초량·잔량 증명 불일치"
-		if not check_partitions and (owned.receipt.get("schema")==2 or int(owned.transferred)>0): check_partitions=true
+		# The ownership proof validated this physical receipt. Read the schema
+		# from the entry used by the partition validator itself.
+		if not check_partitions and (entry[RECEIPT].get("schema")==2 or int(owned.transferred)>0): check_partitions=true
 		if int(owned.used)+int(owned.transferred)==0 and ledger.has(uid):return "원본 최초 소유와 소비 장부 불일치"
 		if int(owned.used)+int(owned.transferred)>0 and not _ledger_row_matches(ledger.get(uid),owned,int(owned.used),int(owned.remaining)):return "원본 물리 잔량·소비 장부 불일치"
 		if floor_proofs.has(uid) or dormant.has(uid):continue
