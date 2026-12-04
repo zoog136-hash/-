@@ -1605,6 +1605,9 @@ func refresh_service() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_storage_window"): original_main_ui_controller.refresh_storage_window()
 
 func open_warehouse() -> void:
+	var world: Node = get_parent()
+	if is_instance_valid(world) and world.has_method("_warehouse_transfer"):
+		preload("res://scripts/loot/current523_native_stack.gd").fold_warehouse(world)
 	_open_window("warehouse","창고지기","아이템 보관/찾기 · 개별 강화 상태 보존")
 	var screen = _window_script("res://scripts/ui/renewal_warehouse.gd").new()
 	workspace.mount(screen)

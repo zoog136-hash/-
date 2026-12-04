@@ -1999,6 +1999,56 @@ static func _warehouse_same_name(source: Dictionary, item_name: String) -> Dicti
 			receipts = receipts or entry.has(RECEIPT)
 	return {"ids":ids,"receipts":receipts}
 
+## Fold the current character's stored receipts between transfers. An older
+## save can still carry the original, separate receipts until its next save.
+## Acquisition history stays in the existing merge journal.
+static func fold_warehouse(world: Node, item_name: String = "") -> int:
+	if busy or world.background_save_pending() or world.quest_service.save_blocked \
+			or world.source_item_save_blocked or not world.patch523_owner_state_problem.is_empty(): return 0
+	var stored: Dictionary = world.warehouse.instances
+	var repeated: Dictionary = MERGE.possible_names(stored)
+	if not item_name.is_empty():
+		if not repeated.has(item_name): return 0
+		repeated = {item_name:true}
+	if repeated.is_empty(): return 0
+	var candidates: Dictionary = {}
+	var clock_offset: int = int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))
+	for uid: String in stored:
+		var entry: Dictionary = stored[uid]
+		var key: String = str(entry.get("name",""))
+		if not repeated.has(key) or not entry.has(RECEIPT) or entry.has(TOKEN_RANK) \
+				or world._item_locked(key) or world._item_locked(key,uid): continue
+		var owned: Dictionary = proof_entry(entry,uid)
+		if owned.is_empty() or not warehouse_storable(owned) or world.item_life523.has_life_row(owned.record) \
+				or not D.deadline_problem(owned.record,clock_offset).is_empty(): continue
+		candidates[uid] = entry
+	if candidates.size() < 2: return 0
+	var floor: Array = []
+	var dormant: Dictionary = {}
+	var snapshot := func() -> Dictionary:
+		floor.assign(world._ground_drops_snapshot())
+		dormant.merge(world.dormant_character_items())
+		var reserved: Dictionary = {}
+		for uid: String in stored: reserved[uid] = true
+		for uid: String in world.item_instances: reserved[uid] = true
+		for uid: String in dormant: reserved[uid] = true
+		for record: Dictionary in floor:
+			var item: Variant = record.get("physical_item")
+			if item is Dictionary: reserved[str(item.get("id",""))] = true
+		return {"state":world.consumable_service.export_state(),"reserved":reserved}
+	var plan: Dictionary = MERGE.plan(candidates, {}, {}, {}, repeated, snapshot)
+	if not plan.get("changed",false): return 0
+	var next: Dictionary = stored.duplicate()
+	for uid: String in candidates: next.erase(uid)
+	next.merge(plan.item_instances)
+	var warehouse: Dictionary = {"stacks":world.warehouse.stacks,"instances":next}
+	if not state_error(world.inventory,world.item_instances,plan.consumable_state,warehouse,floor,dormant).is_empty(): return 0
+	world.warehouse.instances = next
+	world.consumable_service.import_state(plan.consumable_state)
+	world.mark_ownership_changed()
+	world._request_deferred_save()
+	return int(plan.merged_slots)
+
 static func transfer_warehouse(world: Node,item_name: String,quantity: int,direction: String,uid: String) -> Dictionary:
 	if direction not in ["deposit","withdraw"]:return {"handled":false}
 	var deposit: bool = direction == "deposit"
