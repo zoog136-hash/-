@@ -9,6 +9,12 @@ const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const PREFERENCES = preload("res://scripts/maps/current523_source_definition_preferences.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
+
+class SpawnWorld extends Node:
+	var field_map: PlayableField
+	var active_map_id: String = "aden_world"
+	var current523_aden_play_active: bool = false
+
 var checks: int = 0
 var failures: Array[String] = []
 var world: Node
@@ -32,6 +38,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	_check_spawn_host()
 	var base: String = arg("--source523-pack=")
 	if base.is_empty():
 		_rules()
@@ -76,6 +83,27 @@ func _run() -> void:
 			if alive > 0: break
 	check(alive > 0, "monsters spawn in the region the player stands in: held=" + str(held))
 	_finish({"real_input_checked":true,"alive":alive,"regions":summary.get("regions"),"registered":summary.get("registered"),"bosses":summary.get("bosses"),"slots":summary.get("slots"),"skipped":summary.get("skipped")})
+
+func _check_spawn_host() -> void:
+	var mounting := SpawnWorld.new()
+	check(TwilightMonster.spawn_host_map_id(mounting) == "aden_world", "empty field uses the world identity")
+	var legacy := OriginalPlayableField.new()
+	legacy.data = {"map_id":"legacy_source"}
+	mounting.field_map = legacy
+	check(TwilightMonster.spawn_host_map_id(mounting) == "aden_world", "inactive legacy field uses the world identity")
+	var source := preload("res://scripts/maps/current523_source_field.gd").new()
+	# _open_source installs the verified field before configuring population.
+	# The outer world flag is published only after that call returns.
+	source.data = {"map_id":"m523_land_4"}
+	source.set_meta("current523_source_field",true)
+	mounting.field_map = source
+	check(TwilightMonster.spawn_host_map_id(mounting) == "m523_land_4", "first boss checks the already installed source Land")
+	mounting.current523_aden_play_active = true
+	check(TwilightMonster.spawn_host_map_id(mounting) == "m523_land_4", "spawn identity stays the same after publishing play mode")
+	mounting.current523_aden_play_active = false
+	mounting.field_map = legacy
+	check(TwilightMonster.spawn_host_map_id(mounting) == "aden_world", "restoring the previous field restores its placement identity")
+	mounting.free()
 
 func _rules() -> void:
 	var path: String = PREFERENCES.PATH
