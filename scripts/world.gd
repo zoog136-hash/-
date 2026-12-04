@@ -8024,9 +8024,11 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		return
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
 	if not source_restriction.is_empty() or _item_locked(item_name,instance_id):hud.show_message(source_restriction if not source_restriction.is_empty() else "잠긴 아이템은 이동할 수 없습니다");return
-	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").transfer_warehouse(self,item_name,quantity,direction,instance_id)
+	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
+	var native_stack: Dictionary=native_owner.transfer_warehouse(self,item_name,quantity,direction,instance_id)
 	if native_stack.get("handled",false):
 		if native_stack.get("ok",false):
+			if direction=="deposit": native_owner.fold_warehouse(self,item_name)
 			_update_hud()
 			hud.refresh_service()
 			hud.show_message("창고 %s 완료 · %s ×%d" % ["맡기기" if direction=="deposit" else "찾기",item_name,quantity])
