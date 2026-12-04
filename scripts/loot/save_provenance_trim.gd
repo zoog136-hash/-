@@ -317,11 +317,17 @@ static func expand_record(value: Dictionary) -> Dictionary:
 	if template.is_empty(): return value
 	var result: Dictionary = value.duplicate(false)
 	result.erase(SAVED_TEMPLATE)
+	if lazy_loaded_records:
+		# EXPERIMENT: keep the template fields with the template (lazy form);
+		# readers go through NATIVE_FIELDS.field()/full().
+		result[NATIVE_FIELDS.MARK] = true
+		return result
 	for key: String in NATIVE_FIELDS.HEAVY:
 		if template.has(key) and not result.has(key):
 			var field: Variant = template[key]
 			result[key] = field.duplicate(true) if field is Dictionary or field is Array else field
 	return result
+static var lazy_loaded_records: bool = true
 
 static func _map_records(entry_value: Dictionary, map: Callable) -> Dictionary:
 	if not entry_value.get("record") is Dictionary: return entry_value
