@@ -1084,6 +1084,18 @@ static func row_at(table: String, index: int) -> Dictionary:
 	if index < 0 or index >= int(store.get("count", 0)): return {}
 	return _view(table, _row_at(store, index))
 
+## For a synchronous pass over one verified table. Keep the selected store for
+## the pass so each row does not resolve the archive and table again.
+static func row_reader(table: String) -> Dictionary:
+	var store: Dictionary = _store(table)
+	var count: int = int(store.get("count", 0))
+	var generation: int = _cache_generation
+	var read_row := func(index: int) -> Dictionary:
+		if index < 0 or index >= count or generation != _cache_generation: return {}
+		return _view(table, _row_at(store, index))
+	var fields := PackedStringArray() if store.has("rows") else PackedStringArray(store.get("columns", PackedStringArray()))
+	return {"count": count, "fields": fields, "row": read_row}
+
 ## One column's values in table order (a copy-on-write packed array when the
 ## column is uniform); empty when the field is not a column of every row.
 static func column(table: String, field: String) -> Variant:
