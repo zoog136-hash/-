@@ -553,7 +553,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 				world.pending_attack["original_skill"] = skill
 				world.pending_attack["original_target_life_id"] = target.life_id
 		"buff", "counter", "stealth":
-			apply_buff(skill)
+			apply_buff(skill,false,false)
 			var shield: int = int(skill.get("reference_shield", 0))
 			if shield > 0: shields[id] = {"amount":shield, "remaining":float(skill.duration)}
 			# TWILIGHT 근사 (4): self heal / cleanse actives.
@@ -632,6 +632,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 		world._publish_timed_buff_hud()
 	else:
 		world._update_hud()
+	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
 	return true
@@ -1117,7 +1118,7 @@ func execute_equipment_source_damage(profile: Dictionary,target: TwilightMonster
 	equipment_source_depth-=1
 	return {"ok":true,"hit":true,"spell_class_id":int(raw.ID),"damage":amount}
 
-func apply_buff(skill: Dictionary, force_stealth: bool = false) -> void:
+func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = true) -> void:
 	var stats: Dictionary = skill.get("stats", {})
 	var buff: Dictionary = {"remaining":float(skill.duration),"skill_id":str(skill.id),"skill_stats":stats.duplicate(true),"stealth":force_stealth or skill.mode == "stealth","break_on_damage":bool(skill.get("break_on_damage", false)),"break_on_attack":bool(skill.get("break_on_attack",false)),"drain_mp_percent":float(skill.get("drain_mp_percent", 0)),"speed":float(stats.get("speed", 1))}
 	if skill.has("reference_pulse"):
@@ -1134,6 +1135,9 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false) -> void:
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
 	world._refresh_skill_stealth_visual()
 	world._refresh_speed_modifiers()
+	if present: _present_skill_buff(skill)
+
+func _present_skill_buff(skill: Dictionary) -> void:
 	# Existing self-buff application is the presentation event. No periodic
 	# replay, duration inference or status activation is created by the renderer.
 	# Speed refresh may rebind a pending class body and clear its overlays.
