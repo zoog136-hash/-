@@ -34,14 +34,18 @@ func _check_transfers() -> void:
 			"the first two ordinary potions are stored through the original window"): return
 	world.gold = 100000
 	var npc_before: int = _count("bag",NPC_KEY)
+	var quote: Dictionary = world.source_shop.quote_merchant(NPC_OFFER,3)
+	var shop_uses_receipt: bool = str(quote.get("name","")) == key
 	var bought: Dictionary = world.source_shop.buy_merchant(NPC_OFFER,3,world.source_shop.Delivery.BAG)
-	if not check(bought.get("ok",false) and _count("bag",NPC_KEY) == npc_before + 3,
-			"the NPC purchases use the existing plain-shop key: " + str(bought.get("reason",""))): return
-	# The old shop has a different owner. This test separately checks that a
-	# storage fold only handles identical physical receipts.
-	var reward: Array = [{"item_class_id":REPEAT_POTION,"amount":3,"bless_raw":1,"enchant":0}]
-	if not check(SUPPLY.commit(world,reward,prefs) and _count("bag",key) == 3,
-			"the original supplier stages a second exact receipt after the first deposit"): return
+	if not check(bought.get("ok",false), "the real NPC purchase is delivered: " + str(bought.get("reason",""))): return
+	var npc_count: int = npc_before if shop_uses_receipt else npc_before + 3
+	if not shop_uses_receipt:
+		# Until the NPC uses the physical supplier, separately stage the
+		# receipt needed for this test and leave the plain balance alone.
+		var reward: Array = [{"item_class_id":REPEAT_POTION,"amount":3,"bless_raw":1,"enchant":0}]
+		if not check(SUPPLY.commit(world,reward,prefs), "the verified supplier creates the second exact receipt"): return
+	if not check(_count("bag",key) == 3 and _count("bag",NPC_KEY) == npc_count,
+			"the second deposit starts with exactly three physical units"): return
 	if not await _open_by_npc(): return
 	var incoming: String = str(_ids("bag",key)[0])
 	var previous_disk: String = FileAccess.get_sha256(world.save_path())
@@ -74,7 +78,7 @@ func _check_transfers() -> void:
 		and _store_amounts(zone,key).is_empty(), "the full remaining quantity returns to the bag")
 	check(STACK_OWNER.state_error(world.inventory,world.item_instances,world.consumable_service.export_state(),
 		world.warehouse.snapshot(),world._ground_drops_snapshot()).is_empty(), "the complete ownership journal still validates")
-	check(_count("bag",NPC_KEY) == npc_before + 3, "the depot fold has never touched the plain shop balance")
+	check(_count("bag",NPC_KEY) == npc_count, "the depot fold has never touched the plain shop balance")
 	evidence["final_bag"] = _count("bag",key)
 	await _separate_locked_stock(controller, key)
 
