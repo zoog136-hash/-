@@ -1,13 +1,13 @@
 extends SceneTree
 ## Work proportional to what changed, with the same answers:
-## - a save file this process wrote is trusted by its [mtime, length] stamp
-##   (any other stamp hashes the file again, as before);
+## - worker precheck uses the stamp, and synchronous save verifies the bytes;
 ## - a pure save check is not re-run on byte-identical accepted arguments,
 ##   and is re-run on any change, rejection or definitions generation;
 ## - the save trim reuses its per-item decision without reading the template;
 ## - per-frame status checks answer false at once when nothing is held.
 ##   godot --headless --path <repo> --script res://tests/incremental_checks_test.gd
 const STAMP = preload("res://scripts/save/disk_stamp.gd")
+const COLLECTIONS = preload("res://scripts/collections/equipment_collection_runtime.gd")
 const ACCEPTED = preload("res://scripts/save/accepted_memo.gd")
 const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -33,6 +33,38 @@ func _write(path: String, text: String) -> void:
 	file.store_string(text)
 	file.close()
 
+class SaveHud extends RefCounted:
+	func append_log(_message: String) -> void:
+		pass
+
+class SaveHost extends Node:
+	var hud := SaveHud.new()
+
+func _same_stamp_write_is_refused(next_count: int) -> bool:
+	var host := SaveHost.new()
+	# Retry if a wall-clock second rolls over between writing the two fixtures.
+	for attempt: int in range(6):
+		var path := "user://incremental_sync_%d_%d_%d.json" % [OS.get_process_id(),next_count,attempt]
+		var runtime := COLLECTIONS.new()
+		runtime.world = host
+		var initial: Error = runtime.write_save(path,{"count":1})
+		if initial != OK:
+			host.free()
+			return false
+		var before: Array = STAMP.of(path)
+		var external := "{\"count\":2}"
+		_write(path,external)
+		if STAMP.of(path) != before:
+			DirAccess.remove_absolute(path)
+			continue
+		var result: Error = runtime.write_save(path,{"count":next_count})
+		var preserved: bool = FileAccess.get_file_as_string(path) == external
+		DirAccess.remove_absolute(path)
+		host.free()
+		return result == ERR_BUSY and runtime.save_blocked and preserved
+	host.free()
+	return false
+
 func _initialize() -> void:
 	# Disk stamp.
 	var path: String = "user://incremental_stamp_test.json"
@@ -47,7 +79,9 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	check(STAMP.current_hash(path, stamp, hash) == "" and STAMP.of(path).is_empty(), "a missing file has no hash")
 	var runtime_source: String = FileAccess.get_file_as_string("res://scripts/collections/equipment_collection_runtime.gd")
-	check(runtime_source.count("var current_hash: String = _current_disk_hash(path)") == 2, "precheck and write use the stamped disk hash")
+	check(runtime_source.count("var current_hash: String = _current_disk_hash(path)") == 1, "only worker precheck uses the stamped disk hash")
+	check(_same_stamp_write_is_refused(1), "an unchanged synchronous payload does not acknowledge externally replaced bytes")
+	check(_same_stamp_write_is_refused(3), "a changed synchronous payload preserves a same-size external replacement")
 	check(runtime_source.find("func commit_written(path: String, _data: Dictionary, payload_hash: String) -> Error:\n\tvar actual_hash: String=FileAccess.get_sha256(path)") >= 0, "publication still hashes the file (a competing write after the worker is caught)")
 	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
 

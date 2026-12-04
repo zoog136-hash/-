@@ -298,8 +298,9 @@ func verified_payload_sha(path: String) -> String:
 ## detached from the game and stays read-only after this call.
 func write_save(path: String, data: Dictionary, retain_typed_snapshot: bool = true, owns_payload: bool = false) -> Error:
 	if save_blocked or not problem.is_empty(): return ERR_UNAVAILABLE
-	# Refuse an external/stale save replacement rather than resurrecting consumed gear.
-	var current_hash: String = _current_disk_hash(path)
+	# This path can acknowledge unchanged bytes or write without the worker's
+	# final hash guard. A same-second, same-size replacement must still be refused.
+	var current_hash: String = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
 	if _disk_path == path and current_hash != _disk_hash:
 		save_blocked = true
 		world.hud.append_log("외부 저장 변경 감지 · 다시 불러오기 전 저장 차단")
