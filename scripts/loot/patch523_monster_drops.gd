@@ -603,10 +603,8 @@ static func _document_item_condition(document: Dictionary, id: String, detail: D
 ## they are shared with the cached document instead of deep-copied on every
 ## death; only the containers a resolution writes get their own copy.
 const WORKING_WRITES: Array[String] = ["bindings","unresolved_item_ids","host_binding_problems","binding_provenance","unavailable_source_definitions"]
-## Both sourceId indexes are built in one pass over the catalog items.
-## Rebuilt when the catalog
-## dictionary is replaced or resized, or when an indexed item no longer is
-## that catalog's entry under its name (in-place replacement).
+## Both sourceId indexes are built in one pass. Rebuild for a new or resized
+## catalog, or when an indexed item no longer matches the entry under its name.
 static var _index_catalog: Dictionary = {}
 static var _index_catalog_size: int = -1
 static var _indexes: Dictionary = {}
@@ -622,10 +620,7 @@ static func _catalog_index(unique: Dictionary, kind: String) -> Dictionary:
 		for item: Variant in unique.values():
 			if not item is Dictionary: continue
 			var source_id: String = str(item.get("sourceId",""))
-			if source_id.begins_with("m523:item:"):
-				# Include every matching key, even an invalid or conflicting entry.
-				(source.get_or_add(source_id,[]) as Array).append(item)
-				continue
+			(source.get_or_add(source_id,[]) as Array).append(item)
 			if item.get("source") != "inven" or item.get("source_m_native_item",false) or item.get("source_legacy_catalog_alias",false): continue
 			if not source_id.is_valid_int() or int(source_id) <= 0 or source_id != str(int(source_id)): continue
 			(host.get_or_add(source_id,[]) as Array).append(item)

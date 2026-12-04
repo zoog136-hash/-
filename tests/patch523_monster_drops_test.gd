@@ -76,13 +76,13 @@ func drop_index_checks() -> void:
 	var conflict := {"name":"conflict", "sourceId":"m523:item:523"}
 	var unique := {host.name: host, source.name: source, conflict.name: conflict}
 	check(DROPS._catalog_index(unique, "host") == {"523":[host]}, "legacy catalog index stays isolated from native items")
-	check(DROPS._catalog_index(unique, "source") == {"m523:item:523":[source,conflict]}, "native index preserves ambiguities for the original reject path")
+	check(DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:523":[source,conflict]}, "source index keeps all keys and exact ambiguities")
 	unique.erase("conflict")
-	check(DROPS._catalog_index(unique, "source") == {"m523:item:523":[source]}, "a resized catalog rebuilds its exact indexes")
+	check(DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:523":[source]}, "a resized catalog rebuilds its exact indexes")
 	var replacement: Dictionary = source.duplicate()
 	replacement["sourceId"] = "m523:item:524"
 	unique[source.name] = replacement
-	check(not DROPS._index_current(unique, [source]) and DROPS._catalog_index(unique, "source") == {"m523:item:524":[replacement]},
+	check(not DROPS._index_current(unique, [source]) and DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:524":[replacement]},
 		"an in-place catalog entry replacement invalidates the previous source binding")
 
 func unit_checks() -> void:
