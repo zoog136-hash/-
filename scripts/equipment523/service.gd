@@ -1089,6 +1089,10 @@ func _consume(inventory: Dictionary, physical: Dictionary, info: Dictionary, amo
 	if int(inventory[name]) == 0: inventory.erase(name)
 	return ""
 
+## Quote -> commit change check. The bag goes through BAG_DIGEST (locked
+## records hashed once); the item catalogs only grow by appending
+## registrations, so their sizes stand for them (their every record was
+## deep-hashed on each quote and commit).
 func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) -> int:
 	if native_smith:
 		# Re-quote validates both exact inputs again. The fingerprint only needs
@@ -1100,7 +1104,7 @@ func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) 
 			var name: String=str(entry.get("name",""))
 			inputs.append([entry,world.inventory.get(name,0),world.call("_item_locked",name,id),world.call("_item_locked",name)])
 		return hash([inputs,world.gold,world.equipped_items,world.ui_preferences.get("patch523_source_clock_offset_minutes",540),policy])
-	return hash([world.inventory,world.item_instances,world.gold,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.next_item_instance_id,world.level,world.catalog_db.get("아이템",[]),world.item_db,policy,store.sha256])
+	return hash([world.inventory,preload("res://scripts/loot/bag_digest.gd").of(world.item_instances),world.gold,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.next_item_instance_id,world.level,(world.catalog_db.get("아이템",[]) as Array).size(),world.item_db.size(),policy,store.sha256])
 
 func _weight(world: Node, inventory: Dictionary) -> int:
 	var result: int = 0
