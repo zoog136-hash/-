@@ -228,7 +228,7 @@ func _fill_result_icon(root: Node2D, out: Dictionary, runtime: Object) -> bool:
 	if sprite==null:return false
 	var texture: Texture2D=read.texture
 	var material: ShaderMaterial=preload("res://scripts/ui/original_ui/source_blend.gd").material(texture,host.get_meta("source_blend"))
-	var origin: Node2D=host.get_meta("source_origin",null)
+	var origin: Node2D=host.get_meta("source_origin")
 	var anchor: Array=host.get_meta("source_anchor",[])
 	if material==null or origin==null or anchor.size()!=2:return false
 	sprite.texture=texture
