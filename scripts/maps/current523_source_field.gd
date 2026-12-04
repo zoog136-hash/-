@@ -240,18 +240,37 @@ func choose_source_landing(declared_bounds: Array, selection_policy: String = "E
 	if minimum.x>maximum.x or minimum.y>maximum.y: result.reason="inverted_bounds"; return result
 	if selection_policy not in ["EXACT_POINT_ONLY","OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1"]: result.reason="unknown_landing_policy"; return result
 	if minimum!=maximum and selection_policy=="EXACT_POINT_ONLY": result.reason="area_target_requires_explicit_own_policy"; return result
+	var rows: Dictionary = _landing_chunk_rows(_source_origin(minimum), _source_origin(maximum))
+	var row_origins: Array = rows.keys()
+	row_origins.sort()
 	var inspected: int=0
-	for y: int in range(minimum.y,maximum.y+1):
-		for x: int in range(minimum.x,maximum.x+1):
-			if inspected>=search_budget: result.reason="search_budget_exhausted"; result.inspected_cells=inspected; return result
-			inspected+=1
-			var cell:=Vector2i(x,y)
-			var info: Dictionary=source_cell_info(cell)
-			if info.status=="source_integrity_failure": result.reason="source_integrity_failure"; return result
-			if not info.walkable: continue
-			var position: Vector2=coordinates.to_world(Vector2(cell))
-			if not point_clear(position,4.0): continue
-			result.merge({"ok":true,"reason":"","source_cell":cell,"source_components":[x+0.5,y+0.5],"world_position":position,"source_info":info.duplicate(true),"inspected_cells":inspected,"declared_bounds":declared_bounds.duplicate(),"geographic_contract":source_geographic_contract()},true)
-			return result
+	for row_y: int in row_origins:
+		var columns: Array = rows[row_y]
+		columns.sort()
+		for y: int in range(maxi(minimum.y, row_y), mini(maximum.y, row_y + 63) + 1):
+			for column_x: int in columns:
+				for x: int in range(maxi(minimum.x, column_x), mini(maximum.x, column_x + 63) + 1):
+					if inspected>=search_budget: result.reason="search_budget_exhausted"; result.inspected_cells=inspected; return result
+					inspected+=1
+					var cell:=Vector2i(x,y)
+					var info: Dictionary=source_cell_info(cell)
+					if info.status=="source_integrity_failure": result.reason="source_integrity_failure"; return result
+					if not info.walkable: continue
+					var position: Vector2=coordinates.to_world(Vector2(cell))
+					if not point_clear(position,4.0): continue
+					result.merge({"ok":true,"reason":"","source_cell":cell,"source_components":[x+0.5,y+0.5],"world_position":position,"source_info":info.duplicate(true),"inspected_cells":inspected,"declared_bounds":declared_bounds.duplicate(),"geographic_contract":source_geographic_contract()},true)
+					return result
 	result.reason="no_confirmed_clear_cell"; result.inspected_cells=inspected
 	return result
+
+## An uninstalled chunk cannot supply a landing cell. Keep row-major order
+## within the installed chunks without spending the search budget on holes.
+func _landing_chunk_rows(first: Vector2i, last: Vector2i) -> Dictionary:
+	if first == last:
+		return {first.y:[first.x]} if _source_chunks.has(first) else {}
+	var rows: Dictionary = {}
+	for origin: Vector2i in _source_chunks:
+		if origin.x < first.x or origin.x > last.x or origin.y < first.y or origin.y > last.y: continue
+		var columns: Array = rows.get_or_add(origin.y, [])
+		columns.append(origin.x)
+	return rows

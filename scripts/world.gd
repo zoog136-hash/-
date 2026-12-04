@@ -15161,6 +15161,9 @@ func dungeon523_preview_land_readiness(land_ids: Array[int]) -> Dictionary:
 	var controller: RefCounted = _aden_play_controller()
 	return controller.call("source_lands_ready", land_ids) if controller.has_method("source_lands_ready") else {}
 
+func source_travel_landing_readiness(destinations: Array[Dictionary]) -> Array[String]:
+	return _aden_play_controller().call("source_landing_readiness", destinations)
+
 ## 특수 던전 entry waive (TWILIGHT 근사, 2026-11-22): the dungeon's own
 ## SpecialDungeon LandTeleport is the way in, so besides the map-teleport list
 ## the in-Land rules its Lands declare do not gate that entry: NoDropItem,

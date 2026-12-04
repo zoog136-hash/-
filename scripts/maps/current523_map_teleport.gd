@@ -117,9 +117,13 @@ static func quote(world: Node, id: String) -> Dictionary:
 	if row.is_empty(): return {"ok": false, "reason": "존재하지 않는 이동 목적지입니다"}
 	if not (row.unsupported_prerequisites as Array).is_empty(): return {"ok": false, "reason": "원본 전제조건 미지원 지역입니다", "row": row}
 	if int(world.get("level")) < int(row.min_level): return {"ok": false, "reason": "이 지역은 %d레벨부터 이동 가능합니다" % int(row.min_level), "row": row}
-	if world.has_method("dungeon523_land_ready"):
-		var availability: String = world.call("dungeon523_land_ready", int(row.land_id))
-		if not availability.is_empty(): return {"ok": false, "reason": availability, "row": row}
+	var availability: String = ""
+	if world.has_method("source_travel_landing_readiness"):
+		var destinations: Array[Dictionary] = [{"land":int(row.land_id), "bounds":row.bounds}]
+		availability = world.call("source_travel_landing_readiness", destinations)[0]
+	elif world.has_method("dungeon523_land_ready"):
+		availability = world.call("dungeon523_land_ready", int(row.land_id))
+	if not availability.is_empty(): return {"ok": false, "reason": availability, "row": row}
 	var here: Dictionary = world.call("orim_current_land") if world.has_method("orim_current_land") else {}
 	if int(here.get("land_id", -1)) == int(row.land_id) and here.get("cell") is Array:
 		var cell: Array = here.cell

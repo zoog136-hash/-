@@ -71,6 +71,7 @@ var _last_recovery_notice_msec: int = -100000
 var _portal_definition_generation: int=0
 const GENERIC_CATALOG=preload("res://scripts/maps/current523_source_pack.gd")
 const GENERIC_TILES=preload("res://scripts/maps/current523_tile_pack.gd")
+const LANDING_AVAILABILITY = preload("res://scripts/maps/current523_landing_availability.gd")
 const PREBAKE_HANDOFF=preload("res://scripts/boot/source523_prebake_handoff.gd")
 var _cached_catalog: RefCounted
 var _cached_tiles: RefCounted
@@ -1233,31 +1234,50 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 	last_walk_in_portal={"ok":moved,"id":id,"land_id":int(territory.LandID),"bounds":bounds,"reason":"" if moved else problem}
 	return last_walk_in_portal
 
-## Whether `land_id` can be entered by enter_source_land at all: the 523
-## original field is active and the installed map pack holds a ready bundle
-## for that Land. "" when it can; otherwise the reason shown to the player.
-## Reads only the already loaded catalog; nothing is moved or saved.
+## Availability of the Land as a whole, for callers without an arrival box.
 func source_land_ready(land_id: int) -> String:
 	return source_lands_ready([land_id])[land_id]
 
-## A synchronous menu preview can authenticate the catalog once for all its
-## visible destinations. Actual entry still checks the current catalog.
 func source_lands_ready(land_ids: Array[int]) -> Dictionary:
+	var destinations: Array[Dictionary] = []
+	for land_id: int in land_ids: destinations.append({"land":land_id})
+	var reasons: Array[String] = source_landing_readiness(destinations)
 	var results: Dictionary = {}
-	if land_ids.is_empty(): return results
-	var world: Node = _world()
-	var catalog: RefCounted
-	var unavailable: String = ""
-	if not active or not source_owned or not is_instance_valid(world) or str(settings.get("navigation_profile","")) != OPTIONS.GENERIC:
-		unavailable = "원본 지도에서만 입장할 수 있습니다."
-	else:
-		catalog = _catalog_for(settings)
-		if catalog == null: unavailable = "지도 자료를 읽을 수 없어 입장할 수 없습니다."
-	for land_id: int in land_ids:
-		results[land_id] = unavailable if catalog == null else _land_ready_reason(catalog, land_id)
+	for i: int in land_ids.size(): results[land_ids[i]] = reasons[i]
 	return results
 
-func _land_ready_reason(catalog: RefCounted, land_id: int) -> String:
+## Check exact original arrival boxes for the visible destinations. Reuse the
+## catalog already verified for this session; the travel owner re-verifies it.
+func source_landing_readiness(destinations: Array[Dictionary]) -> Array[String]:
+	var results: Array[String] = []
+	if destinations.is_empty(): return results
+	var catalog: RefCounted
+	var unavailable: String = "원본 지도에서만 입장할 수 있습니다."
+	if active and source_owned and is_instance_valid(_world()) and settings.get("navigation_profile") == OPTIONS.GENERIC:
+		unavailable = "지도 자료를 읽을 수 없어 입장할 수 없습니다."
+		if _cached_catalog != null and _cached_catalog.catalog_directory() == settings.raw_root \
+				and _cached_catalog.catalog_identity().get("manifest_sha256") == settings.source_manifest_sha256:
+			catalog = _cached_catalog
+		else:
+			catalog = _catalog_for(settings)
+	var checked: Dictionary = {}
+	for destination: Dictionary in destinations:
+		if catalog == null:
+			results.append(unavailable)
+			continue
+		var area := Rect2i()
+		if destination.has("bounds"):
+			var bounds: Variant = destination.bounds
+			if not bounds is Array or not valid_landing_bounds(bounds):
+				results.append("원본 도착 범위를 확인할 수 없습니다.")
+				continue
+			var first := Vector2i(int(bounds[0]), int(bounds[1]))
+			var last := Vector2i(int(bounds[2]), int(bounds[3]))
+			area = Rect2i(first, last - first + Vector2i.ONE)
+		results.append(_land_ready_reason(catalog, int(destination.get("land", -1)), area, checked))
+	return results
+
+func _land_ready_reason(catalog: RefCounted, land_id: int, area: Rect2i, checked: Dictionary) -> String:
 	var land: Dictionary=catalog.call("land_record",land_id)
 	if land.is_empty(): return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
 	if land.policy_status!="classified" or not land.excluded_content.is_empty():
@@ -1267,6 +1287,11 @@ func _land_ready_reason(catalog: RefCounted, land_id: int) -> String:
 	var asset: Dictionary=catalog.call("asset_record",asset_path) if not asset_path.is_empty() else {}
 	if asset.is_empty() or str(asset.get("status",""))!="ready" or int(asset.get("ready_count",0))<=0:
 		return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
+	var key: Array = [asset_path, area]
+	if not checked.has(key):
+		checked[key] = LANDING_AVAILABILITY.has_installed_s32(catalog, asset_path, area, bool(settings.get("aden_inferred_placement_enabled", true)))
+	if not checked[key]:
+		return "목적지의 원본 지도 조각이 설치되지 않았습니다." if area.has_area() else "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
 	return ""
 
 ## Result of the last save-carrying transition: {"ok","saved","uncertain"}.
@@ -1279,7 +1304,7 @@ func last_source_transition() -> Dictionary:
 static func valid_landing_bounds(bounds: Array) -> bool:
 	if bounds.size()!=4: return false
 	for value: Variant in bounds:
-		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or float(value)!=floorf(float(value)) or float(value)<0.0: return false
+		if not GENERIC_CATALOG.S32_FORMAT._uint(value, 65535): return false
 	return int(bounds[0])<=int(bounds[2]) and int(bounds[1])<=int(bounds[3])
 
 func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}) -> bool:
