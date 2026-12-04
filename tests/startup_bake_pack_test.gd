@@ -325,6 +325,8 @@ func run() -> void:
 	check(BAKE.read(NAME, "b".repeat(64)) == {"local":true}, "corruption doesn't affect local generation")
 	check(BAKE.write(NAME, KEY, {"local":2}) and BAKE.read(NAME, KEY) == {"local":2}, "ordinary rebuild replaces only its local cache")
 	SEED.select("", "")
+	var pending: Array[Dictionary] = SEED.pending_downloads("8".repeat(64))
+	check(pending.is_empty(), "an unapproved source returns an empty typed download list")
 	BAKE.clear(NAME)
 	check_quest_restore()
 	check_build_shards(base)

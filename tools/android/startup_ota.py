@@ -80,7 +80,7 @@ def read_exact(stream, size: int) -> bytes:
     return data
 
 
-def read_pack(path: Path) -> Pack:
+def read_pack(path: Path, *, capture=None) -> Pack:
     """Read unencrypted, standalone Godot 4.7.2 AndroidUpdatePack v4 members."""
     members = {}
     metadata = {}
@@ -112,7 +112,7 @@ def read_pack(path: Path) -> Pack:
             stream.seek(base + offset)
             sha = hashlib.sha256()
             md5 = hashlib.md5(usedforsecurity=False)
-            save_bytes = name in {BUILD_INFO, PIN, PROOF, SEED}
+            save_bytes = name in {BUILD_INFO, PIN, PROOF, SEED} or (capture is not None and capture(name))
             if save_bytes and size > MAX_INDEX:
                 raise ValueError(f"oversized Godot PCK metadata: {name}")
             selected = bytearray() if save_bytes else None
@@ -554,10 +554,12 @@ def summary(ticket: dict, raw: bytes) -> dict:
     }
 
 
-def export_godot(root: Path, godot: str, target: Path, *, ordinary: bool) -> None:
+def export_godot(root: Path, godot: str, target: Path, *, ordinary: bool, seed_pin: Path | None = None) -> None:
     env = os.environ.copy()
     if ordinary:
         env.pop(SEED_PIN_ENV, None)
+    if seed_pin is not None:
+        env[SEED_PIN_ENV] = str(seed_pin)
     subprocess.run([godot, "--headless", "--path", str(root), "--export-pack", "AndroidUpdatePack", str(target)],
                    cwd=root, env=env, stdout=sys.stderr, check=True)
 

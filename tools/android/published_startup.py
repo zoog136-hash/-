@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Prepare a compatible OTA using the exact startup ZIPs already hosted on Twm."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
+
+import startup_ota as ota
+from build_startup_bake_reuse import approved_indexes, read_pinned_archive, read_verified_cache
+from build_startup_bakes import REQUIRED
+
+SCHEMA = "twilight.current523.published-seed-reuse.v1"
+TAG = re.compile(r"startup-523\.[1-9][0-9]{0,7}")
+
+
+def read_apk_receipt(apk_path, apk_sha, shell):
+    if not ota.is_sha(apk_sha) or ota.sha256(apk_path) != apk_sha:
+        raise ValueError("prepared APK SHA-256 does not match the authorized artifact")
+    with ZipFile(apk_path) as apk:
+        members = {}
+        for item in apk.infolist():
+            if not item.filename.startswith("assets/") or item.is_dir():
+                continue
+            name = item.filename.removeprefix("assets/")
+            if name == "_cl_" or name.startswith("dexopt/"):
+                continue
+            if name in members:
+                raise ValueError("duplicate APK asset")
+            members[name] = item
+        receipt = {}
+        for name, item in members.items():
+            if name in {ota.BUILD_INFO, ota.SEED}:
+                if not 2 <= item.file_size <= 4096:
+                    raise ValueError("invalid prepared APK metadata size")
+                receipt[name] = apk.read(item)
+        if receipt.keys() != {ota.BUILD_INFO, ota.SEED} or shell.members.keys() != members.keys():
+            raise ValueError("Android verification shell is missing the exact prepared APK assets")
+        for name, (size, digest) in shell.members.items():
+            if size != members[name].file_size or ota.digest(apk.read(members[name])) != digest:
+                raise ValueError(f"Android verification shell differs from the prepared APK: {name}")
+    return receipt[ota.SEED]
+
+
+def published_archives(raw, directory, tag):
+    if not TAG.fullmatch(tag):
+        raise ValueError("expected the existing Twm startup-523.N release tag")
+    pin = json.loads(raw)
+    if not isinstance(pin, dict) or set(pin) != {"schema", "source", "archives"}:
+        raise ValueError("expected the receipt embedded in the prepared APK")
+    approved_indexes(raw, pin["source"])
+    indexes = {}
+    names = set()
+    total = 0
+    for position, archive in enumerate(pin["archives"], 1):
+        path = directory / f"twilight523-startup-{position:02d}.zip"
+        index, files = read_pinned_archive(path, archive)
+        if names.intersection(files):
+            raise ValueError("overlapping published startup archives")
+        names.update(files)
+        total += sum(row["bytes"] for row in files.values())
+        indexes[index] = files
+    if len(names) > ota.MAX_FILES or total > ota.MAX_PAYLOAD or not REQUIRED <= names:
+        raise ValueError("incomplete or oversized published startup data")
+    return ota.encode({**pin, "release_tag": tag}), indexes
+
+
+def selection_proof(indexes, candidate):
+    proof = {}
+    for index, previous in indexes.items():
+        rows = {}
+        for name, old in previous.items():
+            new = candidate.get(name)
+            if new is not None and (new["bytes"], new["sha256"]) == (old["bytes"], old["sha256"]):
+                rows[name] = {**new, "previous_key": old["key"]}
+        if rows:
+            proof[index] = rows
+    names = set()
+    for rows in proof.values():
+        ota.check_rows(rows, names, allow_equal=True)
+    if not REQUIRED <= names:
+        raise ValueError("an important startup model differs from the published archive")
+    return proof
+
+
+def verify_final(plain, final, pin, proof):
+    expected = {**plain.members, ota.SEED: (len(pin), ota.digest(pin)), ota.PROOF: (len(proof), ota.digest(proof))}
+    if final.members != expected or final.metadata.get(ota.SEED) != pin or final.metadata.get(ota.PROOF) != proof:
+        raise ValueError("final PCK differs from the tested runtime or verified startup metadata")
+
+
+def resolve_selections(values):
+    selections = {}
+    for item in values:
+        source, _, directory = item.partition("=")
+        if not ota.is_sha(source) or not directory or source in selections:
+            raise ValueError("expected a distinct --selection ORIGINAL_SHA=/path/to/verified/originals")
+        selections[source] = Path(directory).resolve(strict=True)
+    if not 0 < len(selections) <= 2:
+        raise ValueError("verify the exact prepared source and at most one alternate original selection")
+    return selections
+
+
+def export_published(args):
+    root = args.root.resolve()
+    selections = resolve_selections(args.selection)
+    inputs = [args.prepared_apk, args.android_shell, args.previous_feed, args.previous_pack,
+              args.archive_dir, *selections.values()]
+    if any(path.resolve().is_relative_to(root) for path in inputs):
+        raise ValueError("keep APK, ZIPs and original data outside the checkout")
+    if any(target and any(target.resolve().is_relative_to(path.resolve()) for path in inputs)
+           for target in (args.output, args.status)):
+        raise ValueError("keep PCK and receipt output outside input directories")
+    if args.status and args.output.resolve() == args.status.resolve():
+        raise ValueError("use distinct output and status paths")
+    proof_path = root / ota.PROOF
+    if os.path.lexists(proof_path):
+        raise ValueError("use a clean checkout without a staged startup proof")
+    work_parent = args.output.resolve().parent
+    with TemporaryDirectory(prefix=".published-startup-", dir=work_parent) as work:
+        work = Path(work)
+        plain_path = work / "ordinary.pck"
+        ota.export_godot(root, args.godot, plain_path, ordinary=True)
+        plain = ota.read_pack(plain_path)
+        plain_sha = ota.sha256(plain_path)
+        ota.runtime_identity(plain)
+        if not ota.is_plain_seed(plain):
+            raise ValueError("ordinary OTA did not clear the optional receipt")
+        result = {"status": "rejected", "plain_pck_sha256": plain_sha}
+        selected = plain_path
+        try:
+            shell = ota.read_pack(args.android_shell)
+            prepared_raw = read_apk_receipt(args.prepared_apk, args.prepared_apk_sha256, shell)
+            base, current = ota.pack_build(shell), ota.pack_build(plain)
+            previous = ota.official_identity(args.previous_feed, args.previous_pack)
+            if (any(base[name] != previous[name] for name in ota.BUILD_FIELDS)
+                    or current["version_code"] <= base["version_code"] or current["compat_key"] != base["compat_key"]):
+                raise ValueError("candidate must be a compatible OTA newer than the prepared APK")
+            pin, indexes = published_archives(prepared_raw, args.archive_dir, args.release_tag)
+            if json.loads(pin)["source"] not in selections:
+                raise ValueError("the prepared APK's original selection must be compiled")
+            names = set().union(*(files.keys() for files in indexes.values()))
+            engine = ""
+            proofs = {}
+            measurements = {}
+            for source, path in selections.items():
+                with TemporaryDirectory(prefix="selection-", dir=work) as isolated:
+                    supplied = argparse.Namespace(godot=args.godot, previous_pack=args.android_shell,
+                                                  candidate_pack=plain_path, source523_pack=path, timeout=args.timeout)
+                    cache, version, first_move = ota.compile_startup_cache(supplied, plain, source, Path(isolated), prepare_all=True)
+                    if engine and version != engine:
+                        raise ValueError("selection proofs used different engines")
+                    engine = version
+                    # The helper hashes every present payload. An omitted optional
+                    # product is handled by the game's normal cache-miss path.
+                    candidate = read_verified_cache(cache, only=names, required=REQUIRED)
+                    proved = selection_proof(indexes, candidate)
+                    proofs[source] = proved
+                    measurements[source] = {"entries": sum(map(len, proved.values())),
+                                            "first_move_without_seed_ms": first_move}
+            proof = ota.encode({"schema": SCHEMA, "pin_sha256": ota.digest(pin), "engine": engine,
+                                "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO]), "sources": proofs})
+            if len(proof) > ota.MAX_INDEX:
+                raise ValueError("published startup proof exceeds game bounds")
+            embedded_pin = work / "receipt.json"
+            embedded_pin.write_bytes(pin)
+            variant = work / "verified.pck"
+            staged = proof_path.open("xb")
+            try:
+                with staged:
+                    staged.write(proof)
+                ota.export_godot(root, args.godot, variant, ordinary=True, seed_pin=embedded_pin)
+            finally:
+                proof_path.unlink(missing_ok=True)
+            variant_sha = ota.sha256(variant)
+            verify_final(plain, ota.read_pack(variant), pin, proof)
+            if ota.sha256(variant) != variant_sha or ota.sha256(plain_path) != plain_sha:
+                raise ValueError("candidate PCK changed during verification")
+            selected = variant
+            result.update(status="included", release_tag=args.release_tag, proof_bytes=len(proof),
+                          proof_sha256=ota.digest(proof), prepared_pin_sha256=ota.digest(pin), selections=measurements)
+        except (ValueError, BadZipFile, OSError, subprocess.SubprocessError) as error:
+            if isinstance(error, (OSError, subprocess.SubprocessError)):
+                result["reason"] = f"startup inputs or build unavailable ({type(error).__name__})"
+            else:
+                result["reason"] = str(error)
+        result.update(pck_sha256=ota.sha256(selected), pck_bytes=selected.stat().st_size)
+        os.replace(selected, args.output)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ota.ROOT)
+    parser.add_argument("--godot", default="godot")
+    parser.add_argument("--timeout", type=int, default=1200)
+    for name in ("prepared-apk", "android-shell", "previous-feed", "previous-pack", "archive-dir", "output", "status"):
+        parser.add_argument("--" + name, type=Path, required=name != "status")
+    parser.add_argument("--prepared-apk-sha256", required=True)
+    parser.add_argument("--release-tag", required=True)
+    parser.add_argument("--selection", action="append", required=True)
+    args = parser.parse_args()
+    if not 0 < args.timeout <= 3600 or (args.status and args.output.resolve() == args.status.resolve()):
+        parser.error("use a bounded timeout and distinct output paths")
+    try:
+        result = export_published(args)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"published startup OTA: {error}\n")
+    if args.status:
+        args.status.write_bytes(ota.encode(result) + b"\n")
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()
