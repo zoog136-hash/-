@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Replay reviewed startup approval metadata in the public Android builder."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import json
+import os
+import re
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+
+import published_startup
+import startup_ota as ota
+from build_startup_bake_reuse import approved_indexes
+from build_startup_bakes import REQUIRED
+
+TICKET = "tools/android/published_startup_ticket.json"
+SCHEMA = "twilight.published-startup-handoff.v1"
+# This generated import is included in the runtime's global producer hash.
+PRODUCER_IMPORT = "data/lineagem_base508/monster_full/monster_missing_members.csv.import"
+UID_CACHE = ".godot/uid_cache.bin"
+VERSION_SETTING = b"application/config/version"
+NODE_IDS = struct.pack("<I9sI", 9, b"node_ids\0", 32)
+ASSET_IMPORTS = {
+    "assets/boot/twilight_icon.png.import", "assets/boot/twilight_icon_192.png.import",
+    "assets/boot/twilight_icon_background.png.import", "assets/boot/twilight_icon_foreground.png.import",
+    "assets/fonts/NotoSansKR.ttf.import",
+}
+EXCLUDED = (b".github/", b"docs/", b"tests/", b"tools/")
+
+
+def source_tree(root):
+    # The packaging files and tests are excluded from the AndroidUpdatePack
+    # preset. A change to the shipped checkout supersedes this attestation.
+    rows = subprocess.check_output(["git", "ls-tree", "-rz", "HEAD"], cwd=root).split(b"\0")
+    return ota.digest(b"\0".join(row for row in rows if row and not row.split(b"\t", 1)[1].startswith(EXCLUDED)))
+
+
+def capture(name):
+    return name in {ota.PROJECT, UID_CACHE, PRODUCER_IMPORT} | ASSET_IMPORTS or bool(ota.EXPORTED_SCENE.fullmatch(name))
+
+
+def read_count(data, offset):
+    if offset + 4 > len(data):
+        raise ValueError("truncated Godot-generated metadata")
+    return ota.INT32.unpack_from(data, offset)[0]
+
+
+def field(data, offset):
+    size = read_count(data, offset)
+    start, end = offset + 4, offset + 4 + size
+    if end > len(data):
+        raise ValueError("invalid Godot-generated field length")
+    return data[start:end], end
+
+
+def project_identity(data, label):
+    if not data.startswith(b"ECFG"):
+        raise ValueError("invalid compiled project settings")
+    offset, keys = 8, set()
+    wanted = label.encode()
+    encoded = struct.pack("<II", 4, len(wanted)) + wanted + bytes(-len(wanted) % 4)
+    replacement = None
+    for _ in range(read_count(data, 4)):
+        key, offset = field(data, offset)
+        start = offset + 4
+        value, offset = field(data, offset)
+        if not key or key in keys:
+            raise ValueError("invalid or duplicate compiled project setting")
+        keys.add(key)
+        if key == VERSION_SETTING:
+            if value != encoded:
+                raise ValueError("project version does not match the release stamp")
+            # Retain every project key and all other Variant bytes as exported.
+            replacement = data[:start - 4] + struct.pack("<III", 8, 4, 0) + data[offset:]
+    if offset != len(data) or replacement is None:
+        raise ValueError("missing version or trailing project settings")
+    return replacement
+
+
+def scene_identity(data):
+    # Godot 4.7 gives text-scene nodes generated IDs while exporting RSRC.
+    # Keep the array header, scene topology and all serialized properties.
+    offset = data.find(NODE_IDS)
+    if not data.startswith(b"RSRC") or offset < 0 or data.count(NODE_IDS) != 1:
+        raise ValueError("unknown exported scene ID layout")
+    count_offset = offset + len(NODE_IDS)
+    count = read_count(data, count_offset)
+    start, end = count_offset + 4, count_offset + 4 + count * 4
+    if not 0 < count <= 4096 or end > len(data):
+        raise ValueError("invalid exported scene ID array")
+    return data[:start] + bytes(count * 4) + data[end:]
+
+
+def uid_identity(data):
+    # Independently imported builds generate resource UIDs and record them
+    # in a cache. Compare its exact set of exported resource paths.
+    offset, paths, ids = 4, set(), set()
+    for _ in range(read_count(data, 0)):
+        uid = data[offset:offset + 8]
+        path, offset = field(data, offset + 8)
+        if uid in ids or path in paths or not path.startswith(b"res://") or b"\0" in path:
+            raise ValueError("invalid or duplicate resource UID cache entry")
+        ids.add(uid)
+        paths.add(path)
+    if offset != len(data):
+        raise ValueError("trailing resource UID cache data")
+    return b"\0".join(sorted(paths))
+
+
+def runtime_identity(pack):
+    build = ota.pack_build(pack)
+    members = {name: value for name, value in pack.members.items() if name not in {ota.BUILD_INFO, ota.PROOF, ota.SEED}}
+    for name in members:
+        if name == ota.PROJECT:
+            data = project_identity(pack.metadata[name], build["version_name"])
+        elif name == UID_CACHE:
+            data = uid_identity(pack.metadata[name])
+        elif ota.EXPORTED_SCENE.fullmatch(name):
+            data = scene_identity(pack.metadata[name])
+        elif name in ASSET_IMPORTS:
+            data, replaced = re.subn(rb'(?m)^uid="uid://[a-z0-9]+"$', b'uid="uid://"', pack.metadata[name])
+            if replaced != 1:
+                raise ValueError(f"unknown generated import UID layout: {name}")
+        else:
+            continue
+        members[name] = len(data), ota.digest(data)
+    return ota.digest(ota.encode(members))
+
+
+def validate_ticket(ticket):
+    fields = {"schema", "source_tree_sha256", "runtime_sha256", "verified_pck_sha256", "reference", "pin", "proof", "producer_import"}
+    if (not isinstance(ticket, dict) or set(ticket) != fields or ticket["schema"] != SCHEMA
+            or not all(ota.is_sha(ticket[k]) for k in ("source_tree_sha256", "runtime_sha256", "verified_pck_sha256"))):
+        raise ValueError("invalid published startup handoff")
+    reference = ota.build_fields(ticket["reference"])
+    if reference["version_name"] != f"523.{reference['version_code']}":
+        raise ValueError("invalid verified release label")
+    pin, proof = ticket["pin"], ticket["proof"]
+    if (not isinstance(pin, dict) or set(pin) != {"schema", "source", "archives", "release_tag"}
+            or not isinstance(pin["release_tag"], str) or not published_startup.TAG.fullmatch(pin["release_tag"])):
+        raise ValueError("invalid published archive receipt")
+    indexes = approved_indexes(ota.encode(pin), pin["source"])
+    if (not isinstance(proof, dict) or set(proof) != {"schema", "pin_sha256", "engine", "build_sha256", "sources"}
+            or proof["schema"] != published_startup.SCHEMA or proof["pin_sha256"] != ota.digest(ota.encode(pin))
+            or not ota.is_sha(proof["build_sha256"]) or not isinstance(proof["engine"], str)
+            or not re.fullmatch(r"4\.7\.2[^|]+\|[a-f0-9]{40}", proof["engine"])
+            or not isinstance(proof["sources"], dict) or not 1 <= len(proof["sources"]) <= 2
+            or pin["source"] not in proof["sources"]):
+        raise ValueError("invalid published cache proof")
+    for source, records in proof["sources"].items():
+        if not ota.is_sha(source) or not isinstance(records, dict) or not records.keys() <= indexes:
+            raise ValueError("invalid proof selection or archive")
+        names = set()
+        total = sum(ota.check_rows(rows, names, allow_equal=True) for rows in records.values())
+        if len(names) > ota.MAX_FILES or total > ota.MAX_PAYLOAD or not REQUIRED <= names:
+            raise ValueError("incomplete or oversized proof selection")
+    import_settings = ticket["producer_import"]
+    if (len(ota.encode(proof)) > ota.MAX_INDEX or not isinstance(import_settings, str)
+            or not 2 <= len(import_settings.encode()) <= 4096 or not import_settings.startswith("[remap]\n")
+            or not re.search(r'(?m)^uid="uid://[a-z0-9]+"$', import_settings)):
+        raise ValueError("oversized published metadata")
+
+
+def ticket_from(root):
+    with (root / TICKET).open("rb") as file:
+        raw = file.read(ota.MAX_INDEX + 8193)
+    if len(raw) > ota.MAX_INDEX + 8192:
+        raise ValueError("published startup handoff is too large")
+    ticket = json.loads(raw)
+    validate_ticket(ticket)
+    return ticket
+
+
+def prepare(root, ticket):
+    if source_tree(root) != ticket["source_tree_sha256"]:
+        return "ordinary"
+    # Reuse the verified editor metadata for this one shipped CSV. Its UID is
+    # inside res://data and contributes to the byte-key of the item template.
+    destination = root / PRODUCER_IMPORT
+    if destination.is_symlink() or not destination.resolve().is_relative_to(root.resolve()):
+        raise ValueError("invalid producer import path")
+    destination.write_text(ticket["producer_import"], encoding="utf-8")
+    return "published"
+
+
+def seal(root, verified, status):
+    pack = ota.read_pack(verified, capture=capture)
+    if (status.get("status") != "included" or status.get("pck_bytes") != verified.stat().st_size
+            or status.get("pck_sha256") != ota.sha256(verified)
+            or status.get("prepared_pin_sha256") != ota.digest(pack.metadata[ota.SEED])
+            or status.get("proof_sha256") != ota.digest(pack.metadata[ota.PROOF])):
+        raise ValueError("expected the verified output of published_startup.py")
+    pin = json.loads(pack.metadata[ota.SEED])
+    proof = json.loads(pack.metadata[ota.PROOF])
+    if proof["build_sha256"] != ota.digest(pack.metadata[ota.BUILD_INFO]):
+        raise ValueError("verified proof does not belong to the PCK build")
+    editor_import = (root / PRODUCER_IMPORT).read_text(encoding="utf-8")
+    uid_line = re.compile(r'(?m)^uid="uid://[a-z0-9]+"$')
+    if len(uid_line.findall(editor_import)) != 1 or uid_line.findall(editor_import) != uid_line.findall(pack.metadata[PRODUCER_IMPORT].decode()):
+        raise ValueError("editor import does not match the verified producer input")
+    ticket = {"schema": SCHEMA, "source_tree_sha256": source_tree(root), "runtime_sha256": runtime_identity(pack),
+              "verified_pck_sha256": status["pck_sha256"], "reference": ota.pack_build(pack),
+              "pin": pin, "proof": proof, "producer_import": editor_import}
+    validate_ticket(ticket)
+    return ticket
+
+
+def proof_for(plain, ticket):
+    current = ota.pack_build(plain)
+    if (not ota.is_plain_seed(plain) or ota.PROOF in plain.members
+            or current["compat_key"] != ticket["reference"]["compat_key"]
+            or current["version_code"] < ticket["reference"]["version_code"]
+            or current["version_name"] != f"523.{current['version_code']}"):
+        raise ValueError("expected a compatible, newly stamped plain OTA")
+    if runtime_identity(plain) != ticket["runtime_sha256"]:
+        raise ValueError("public export differs from the verified startup handoff")
+    return ota.encode(ticket["pin"]), ota.encode({**ticket["proof"], "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO])})
+
+
+def export(root, godot, output, ticket):
+    if source_tree(root) != ticket["source_tree_sha256"]:
+        raise ValueError("this checkout does not match the reviewed startup handoff")
+    with TemporaryDirectory(prefix=".startup-handoff-", dir=output.parent) as temp:
+        temp = Path(temp)
+        plain_path, final_path, pin_path = (temp / name for name in ("plain.pck", "sealed.pck", "pin.json"))
+        ota.export_godot(root, godot, plain_path, ordinary=True)
+        plain = ota.read_pack(plain_path, capture=capture)
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        if ota.pack_build(plain)["commit"] != commit or plain.metadata[ota.BUILD_INFO] != (root / ota.BUILD_INFO).read_bytes():
+            raise ValueError("public export does not match the current checkout and build stamp")
+        pin, proof = proof_for(plain, ticket)
+        pin_path.write_bytes(pin)
+        staged = root / ota.PROOF
+        handle = staged.open("xb")
+        try:
+            with handle:
+                handle.write(proof)
+            ota.export_godot(root, godot, final_path, ordinary=True, seed_pin=pin_path)
+        finally:
+            staged.unlink(missing_ok=True)
+        verified_sha = ota.sha256(final_path)
+        published_startup.verify_final(plain, ota.read_pack(final_path), pin, proof)
+        if ota.sha256(final_path) != verified_sha:
+            raise ValueError("the verified PCK changed before sealing")
+        status = {"status": "included", "release_tag": ticket["pin"]["release_tag"], "pck_sha256": verified_sha,
+                  "pck_bytes": final_path.stat().st_size, "proof_sha256": ota.digest(proof),
+                  "prepared_pin_sha256": ota.digest(pin), "verified_pck_sha256": ticket["verified_pck_sha256"]}
+        os.replace(final_path, output)
+        return status
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ota.ROOT)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("prepare")
+    create = sub.add_parser("seal")
+    create.add_argument("--verified", type=Path, required=True)
+    create.add_argument("--status", type=Path, required=True)
+    create.add_argument("--output", type=Path, required=True)
+    replay = sub.add_parser("export")
+    replay.add_argument("--godot", default="godot")
+    replay.add_argument("--output", type=Path, required=True)
+    replay.add_argument("--status", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "export" and args.output.resolve() == args.status.resolve():
+        parser.error("use distinct PCK and status paths")
+    try:
+        root = args.root.resolve()
+        if args.command == "prepare":
+            print(prepare(root, ticket_from(root)))
+        elif args.command == "seal":
+            args.output.write_bytes(ota.encode(seal(root, args.verified, json.loads(args.status.read_bytes()))) + b"\n")
+        else:
+            status = export(root, args.godot, args.output.resolve(), ticket_from(root))
+            args.status.write_bytes(ota.encode(status) + b"\n")
+            print(json.dumps(status))
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"published startup handoff: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

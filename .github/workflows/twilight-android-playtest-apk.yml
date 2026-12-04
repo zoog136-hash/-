@@ -48,6 +48,10 @@ jobs:
       - name: Restore tracked import settings
         # The PNG cache restores every *.import from an older main; put tracked ones back.
         run: git -c core.quotePath=false ls-files -t -- '*.import' | sed -n 's/^H //p' | tr '\n' '\0' | xargs -0 -r git checkout --
+      - name: Prepare reviewed startup approval
+        run: |
+          mode=$(python3 tools/android/replay_published_startup.py prepare)
+          echo "TWILIGHT_PUBLISHED_SEED=$mode" >> "$GITHUB_ENV"
       - name: Install Godot 4.7.2 and export templates
         shell: bash
         run: |
@@ -135,6 +139,15 @@ jobs:
           for line in data.splitlines():
               if line.startswith('export/android/'):print(line)
           PY
+      - name: Restore verified translation products
+        if: env.TWILIGHT_PUBLISHED_SEED == 'published'
+        # The CSV importer rewrites these tracked files during a cold import.
+        # Restore the exact shipped bytes used by the startup producer proof.
+        run: |
+          git restore --worktree -- \
+            data/lineagem_base508/monster_full/monster_missing_members.name.translation \
+            data/lineagem_base508/monster_full/monster_missing_members.bytes.translation \
+            data/lineagem_base508/monster_full/monster_missing_members.crc32.translation
       - name: Build and inspect APK
         shell: bash
         run: |
@@ -194,8 +207,12 @@ jobs:
           set -euo pipefail
           engine=/tmp/Godot_v4.7.2-stable_linux.x86_64
           export_log=/tmp/export-update-pack.txt
-          # An authorized private build can supply inputs to the same command.
-          timeout 3600 python3 tools/android/startup_ota.py release --godot "$engine" --output build/twilight-update.pck --status build/startup-ota-status.json > "$export_log" 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
+          if [[ "$TWILIGHT_PUBLISHED_SEED" == published ]]; then
+            exporter=(tools/android/replay_published_startup.py export)
+          else
+            exporter=(tools/android/startup_ota.py release)
+          fi
+          timeout 3600 python3 "${exporter[@]}" --godot "$engine" --output build/twilight-update.pck --status build/startup-ota-status.json > "$export_log" 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
           cat build/startup-ota-status.json
           if grep -F "SOURCE84_RAW_EXPORT files=" "$export_log"; then echo "::error::raw map bytes leaked into the update pack"; exit 1; fi
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest"
@@ -211,12 +228,15 @@ jobs:
           python3 tools/android/update_pack.py feed --pack build/twilight-update.pck --base-url "$base" --apk-url "$apk_url" --output build/update.json
           python3 - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           status = json.loads(Path("build/startup-ota-status.json").read_text())
           feed = json.loads(Path("build/update.json").read_text())
           if (status["pck_sha256"], status["pck_bytes"]) != (feed["sha256"], feed["size"]):
               raise SystemExit("OTA feed does not match the verified export")
+          if os.environ["TWILIGHT_PUBLISHED_SEED"] == "published" and status["status"] != "included":
+              raise SystemExit("reviewed startup approval is missing in the release export")
           PY
           ls -lh build/twilight-update.pck build/TWILIGHT.apk 2>/dev/null || true
       - name: Upload update pack

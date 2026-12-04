@@ -19,6 +19,10 @@ on:
       - 'tools/android/test_update_pack.py'
       - 'tools/android/startup_ota.py'
       - 'tools/android/test_startup_ota.py'
+      - 'tools/android/published_startup.py'
+      - 'tools/android/test_published_startup.py'
+      - 'tools/android/replay_published_startup.py'
+      - 'tools/android/published_startup_ticket.json'
       - 'tools/boot/build_startup_bake_reuse.py'
       - 'tools/boot/build_startup_bakes.py'
       - '.github/workflows/client523-source-tool.yml'
@@ -61,4 +65,4 @@ jobs:
         run: python -m pip install -r tools/lineagem_original/requirements.txt
       - name: Run tests
         working-directory: tools/android
-        run: python -m unittest test_client523_resource_pack test_client523_addon test_update_pack test_startup_ota -v
+        run: python -m unittest test_client523_resource_pack test_client523_addon test_update_pack test_startup_ota test_published_startup -v
