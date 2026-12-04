@@ -192,13 +192,14 @@ def prepare(godot, source, output, timeout, compact=False):
         build = {**launch, "XDG_DATA_HOME": str(profile / "data"),
                  "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
                  "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
-                 "TWILIGHT_BUILD_PREPARED_STARTUP": "1"}
+                 "TWILIGHT_BUILD_PREPARED_STARTUP": "1", "TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE": "1"}
         run_game(godot, runtime, ROOT / "tools/boot/benchmark_full_startup.gd", source, work, build, timeout)
         result = json.loads(receipt.read_bytes())
         source_key = result.get("startup_source_key", "")
+        unprepared_movement_us = result.get("phases_us", {}).get("first_movement_engine_us", 0)
         caches = list(profile.glob("data/godot/app_userdata/*/current523_bake"))
-        if not result.get("ok") or not HEX.fullmatch(source_key) or len(caches) != 1:
-            raise ValueError("startup produced neither a verified source selection nor a unique cache")
+        if not result.get("ok") or not HEX.fullmatch(source_key) or len(caches) != 1 or unprepared_movement_us <= 0:
+            raise ValueError("startup requires a verified source, a unique cache and actual first movement")
         bundle = work / "bundle"
         required = preparation_scope(options)
         summary = build_release(caches[0], bundle, source_key, required=required,
@@ -214,6 +215,7 @@ def prepare(godot, source, output, timeout, compact=False):
                   "XDG_CONFIG_HOME": str(installer / "config"), "XDG_CACHE_HOME": str(installer / "cache")}
         summary["verification"] = verify_delivery(godot, work / "pinned.pck", source, work,
                                                   bundle, launch, required, timeout)
+        summary["verification"]["unprepared_first_move_ms"] = unprepared_movement_us // 1000
         summary["exports"] = {}
         for existing, name in (("pinned.pck", "twilight-private-android.pck"),
                                ("update.pck", "twilight-private-update.pck")):

@@ -520,7 +520,7 @@ class TemplateStore extends RefCounted:
 			if own.has(key): result[key] = own[key]
 			# get_var() owns fresh containers on every read; transfer these
 			# uncached fields instead of duplicating their entire nested values.
-			elif key in FIELDS.HEAVY: result[key] = light[key] if light.has(key) else heavy.fields[key]
+			elif FIELDS.is_heavy(key): result[key] = light[key] if light.has(key) else heavy.fields[key]
 		# Preserve empty/missing-template caching through the generic path.
 		if result.is_empty(): return null
 		for key: Variant in own:
@@ -541,12 +541,12 @@ class TemplateStore extends RefCounted:
 		for key: Variant in heavy.keys:
 			if not (key is String or key is StringName): return null
 			if not expandable and (light.has(key) or heavy.fields.has(key)):
-				expandable = own.has(key) or key in FIELDS.HEAVY
+				expandable = own.has(key) or FIELDS.is_heavy(key)
 		if not expandable: return null
 		var result: Dictionary = {}
 		for key: String in fields:
 			if own.has(key): result[key] = own[key]
-			elif key in FIELDS.HEAVY and key in heavy.keys:
+			elif FIELDS.is_heavy(key) and key in heavy.keys:
 				if light.has(key): result[key] = light[key]
 				elif heavy.fields.has(key): result[key] = heavy.fields[key]
 		return result
@@ -574,8 +574,8 @@ class TemplateStore extends RefCounted:
 		return value
 
 ## Streams native records into the template bake one at a time. Every step
-## reports its result: add() is false once a write failed (the writer then
-## stays failed), finish() is {ok, stage} and removes its part file on any
+## reports its result: add() returns the stored light fields, or null after a
+## write failure. finish() is {ok, stage} and removes its part file on any
 ## failure; abort() discards it.
 class TemplateWriter extends RefCounted:
 	var file: FileAccess
@@ -596,17 +596,17 @@ class TemplateWriter extends RefCounted:
 		writer.file=FileAccess.open(writer.part,FileAccess.WRITE)
 		if injected.begins_with("write:"):writer.fault_at=int(injected.trim_prefix("write:"))
 		return writer if writer.file!=null else null
-	func add(id: String,record: Dictionary) -> bool:
-		if not ok or file==null:return false
+	func add(id: String,record: Dictionary) -> Variant:
+		if not ok or file==null:return null
 		var light: Dictionary={};var fields: Dictionary={}
 		for key: Variant in record:
-			if key in FIELDS.HEAVY:fields[key]=record[key]
+			if FIELDS.is_heavy(key):fields[key]=record[key]
 			else:light[key]=record[key]
 		ids.append(id);positions.append(file.get_position())
 		var stored: bool=file.store_var(light)
 		stored=file.store_var({"keys":record.keys(),"fields":fields}) and stored
 		ok=stored and file.get_error()==OK and ids.size()!=fault_at
-		return ok
+		return light if ok else null
 	func abort() -> void:
 		if file!=null:file.close()
 		file=null
@@ -881,7 +881,7 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 	var item_ids: Variant = []
 	var item_names: Variant = []
 	var test_flags: Variant = []
-	if templates != null and register_inputs == null:
+	if register_inputs == null:
 		item_ids = SOURCE.column("ItemClass", "ID")
 		item_names = SOURCE.column("ItemClass", "Name")
 		test_flags = SOURCE.column("ItemClass", "TestItem")
@@ -897,7 +897,7 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 		if RETIRED_ITEMS.DISPLAY_IDS.item(raw.ID) or preload("res://scripts/loot/item_period_aliases523.gd").MAP.has(int(raw.ID)): continue
 		var id: String=str(int(raw.ID));var cached: bool=bool(owner.call("has_definition",id)) if indexed else (references.has(id) or definitions.has(id))
 		var current: Dictionary={}
-		var built: bool=false
+		var cold_light: Variant = null
 		var baked: Variant=(templates.light(id) if lazy else templates.record(id)) if templates!=null else null
 		if baked is Dictionary:
 			current=baked
@@ -913,15 +913,20 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 			definition={}
 			if not cached and not indexed:
 				references.erase(id);definitions.erase(id)
-			if writer!=null and not writer.add(id,current):
-				if lazy:return _template_stop("write",writer,src.identity(),value_key)
-				# Eager comparison mode keeps full records anyway; it only
-				# loses the bake, as before.
-				writer.abort();writer=null
-			built=writer!=null and lazy
+			if writer != null:
+				var stored: Variant = writer.add(id,current)
+				if stored == null:
+					if lazy: return _template_stop("write",writer,src.identity(),value_key)
+					writer.abort()
+					writer = null
+				elif lazy: cold_light = stored
 		if current.is_empty():pending[id]="current_native_dto_unavailable";continue
 		# Retain the canonical template for old receipts, never register it as playable.
 		if RETIRED_ITEMS.item(raw.ID):continue
+		# Reuse the light dictionary that just went to disk. Only the live
+		# record receives the marker, leaving the serialized bytes identical.
+		var placed_record: Dictionary = current if cold_light == null else cold_light
+		if cold_light != null: placed_record[FIELDS.MARK] = true
 		var key: String=str(current.sourceId);var previous: Array=positions.get(key,[])
 		if previous.size()>1:pending[id]="ambiguous_registered_source_identity";continue
 		if previous.size()==1:
@@ -932,13 +937,13 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 			var saved_display: Variant=staged_display[int(previous[0])] if staged_display.has(int(previous[0])) else FIELDS.field(saved,"source_display_name")
 			if saved.get("source")!="lineagem_patch523" or saved.get("source_snapshot")!="patch523" or saved.get("source_item_class_id")!=raw.ID or saved.get("source_m_native_item")!=true or saved.get("name")!=current.name or saved_display!=FIELDS.field(current,"source_display_name"):
 				pending[id]="unverified_registered_source_identity_preserved";continue
-			records[int(previous[0])]=_placed(current,cached,built)
-			if built:staged_display[int(previous[0])]=FIELDS.field(current,"source_display_name")
+			records[int(previous[0])]=placed_record.duplicate(true) if cached else placed_record
+			if cold_light != null:staged_display[int(previous[0])]=FIELDS.field(current,"source_display_name")
 			else:staged_display.erase(int(previous[0]))
 			placed.append(int(previous[0]))
 		else:
-			records.append(_placed(current,cached,built));positions[key]=[records.size()-1]
-			if built:staged_display[records.size()-1]=FIELDS.field(current,"source_display_name")
+			records.append(placed_record.duplicate(true) if cached else placed_record);positions[key]=[records.size()-1]
+			if cold_light != null:staged_display[records.size()-1]=FIELDS.field(current,"source_display_name")
 			placed.append(records.size()-1)
 		admitted.append(id)
 		current={}
@@ -982,15 +987,6 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 	catalog["patch523_crafting_catalog_contract"]={"mode":"current_original_native_projection","source_definition_archive":identity,"registered_definition_ids":admitted.duplicate(),"normal_ids":admitted.size(),"pending":pending.duplicate(),"full_native_coverage_observed":false}
 	document["native_item_ids"]=admitted.duplicate();document["current_registration_pending"]=pending.duplicate();document["current_native_registered_count"]=admitted.size()
 	return {"ok":true,"registered_count":admitted.size(),"pending":pending,"source_definition_archive":identity,"ownership_changed":false,"executed_gameplay":false}
-
-## The record registration places in the catalog: a cold-built record is
-## reduced to its light form at once (FIELDS.slim(), as the former end-of-loop
-## pass did); a cached owner definition is never shared with the catalog.
-static func _placed(current: Dictionary,cached: bool,built: bool) -> Dictionary:
-	if built:
-		var light: Dictionary=FIELDS.slim(current)
-		return light.duplicate(true) if cached else light
-	return current.duplicate(true) if cached else current
 
 # Existing equipment stat consumer, evaluated from the same current original
 # ItemEnchantBonus/Bonus/BonusType/Unit rows as the public compiler. Saved item

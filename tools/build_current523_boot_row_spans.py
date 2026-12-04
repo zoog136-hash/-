@@ -16,6 +16,10 @@ TABLES = (
     # craft/acquisition references. Keep their payload in the installed ZIP.
     "DescData_Korean", "ItemBonus", "ItemCraftInput", "ItemCraftOutputView",
     "DateTimes_Korean", "LuckyBagEntityView",
+    # The largest remaining conversions on an empty first-launch profile.
+    "NpcSpawnPackNpcClassView", "Reward", "Territories", "NpcItemDropView",
+    "AssetView", "MerchantGoods", "GotChaEntityView", "ItemEnchantBonus",
+    "MarketPurchase_Korean", "UIStaticTextData_Korean",
 )
 MAX_ROWS, MAX_BYTES = 512, 1048576
 
