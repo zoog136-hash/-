@@ -67,6 +67,20 @@ func _check_original_bonus_ids() -> void:
 	check(not SOURCE._relations.has("Bonus:ID"), "World cache release drops the column index")
 	check(SOURCE.row("Bonus", int(ids[0])) == expected_rows[0], "original row can be read again after release")
 
+func _check_direct_test_spell() -> void:
+	var projection = PROJECTION.new()
+	var result: Dictionary = projection.build([70102])
+	if not result.has("tables"):
+		check(false, "Tectus admits with an excluded direct test spell: " + projection.problem)
+		return
+	var attacks: Dictionary = result.tables.get("NpcAttack", {})
+	check(attacks.size() == 9 and attacks.has("254672") and not attacks.has("254862"), "Tectus retains nine attacks and omits the direct test attack")
+	var spells: Dictionary = result.tables.get("SpellClass", {})
+	check(spells.has("58412") and not spells.has("58692"), "the approved Tectus spell stays in the catalog and the test spell stays out")
+	check(projection.exclusions.any(func(row: Dictionary) -> bool: return row.table == "SpellClass" and int(row.id) == 58692), "the original test-spell exclusion is recorded")
+	var grown: Dictionary = projection.extend([70102,384,59501])
+	check(not grown.is_empty() and _canonical(grown) == _canonical(PROJECTION.new().build([70102,384,59501])), "test-spell exclusions survive incremental and full projection")
+
 func _run() -> void:
 	_check_ordered_id_lookup()
 	var projection = PROJECTION.new()
@@ -85,6 +99,7 @@ func _run() -> void:
 	if not identity.is_empty() and identity.get("source_sha256") == PROJECTION.SOURCE_SHA:
 		evidence.original = "installed"
 		_check_original_bonus_ids()
+		_check_direct_test_spell()
 		var ids: Array = []
 		for row: Dictionary in SOURCE.rows("NpcClass"):
 			if CATALOG.definition_eligible(row) and not SOURCE.related("NpcAttack", "NpcClassID", int(row.ID)).is_empty(): ids.append(int(row.ID))

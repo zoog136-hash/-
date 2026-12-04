@@ -146,7 +146,20 @@ func _grow(fresh: Array[int]) -> bool:
 		if npc.is_empty(): return false
 		if _by_id("NpcCategory",npc.get("Category")).is_empty(): return false
 		for attack: Dictionary in _owned("NpcAttack","NpcClassID",npc_id):
-			if attack.get("IsSpell") is bool and attack.IsSpell and not _queue(queue,"Spell",attack.get("SpellID")): return false
+			if attack.get("IsSpell") != true: continue
+			var spell_id: Variant = attack.get("SpellID")
+			if not integer(spell_id):
+				problem = "non_integral_typed_dependency:Spell"
+				return false
+			if spell_id == 0: continue
+			# A source test spell excludes its direct attack without invalidating the actor.
+			# Other references still pass through the full typed closure.
+			var direct_spell: Array[Dictionary] = SOURCE.related("SpellClass", "ID", int(spell_id))
+			if direct_spell.size() == 1 and direct_spell[0].get("TestSpell") == true:
+				_excluded("SpellClass", direct_spell[0])
+				(_selected["NpcAttack"] as Dictionary).erase(str(int(attack.ID)))
+				continue
+			if not _queue(queue,"Spell",spell_id): return false
 		if not problem.is_empty(): return false
 		_owned("NpcAttribute","NpcClassID",npc_id)
 		_owned("NpcRace","NpcClassID",npc_id)
