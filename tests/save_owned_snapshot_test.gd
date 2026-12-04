@@ -1,6 +1,7 @@
 extends SceneTree
 const SNAP = preload("res://scripts/save/owned_snapshot.gd")
 const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
+const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 var failures: Array[String] = []
 var checks: int = 0
 func check(ok: bool, label: String) -> void:
@@ -36,5 +37,15 @@ func _initialize() -> void:
 	var unrelated: Dictionary = {"ground_drops":captured}
 	var borrowed: Dictionary = TRIM.for_file({"ground_drops":floor},unrelated)
 	check(not is_same(SNAP.freeze(borrowed,unrelated).ground_drops,borrowed.ground_drops),"trimming a replacement live root does not establish ownership")
+	var proofs: Dictionary = {"source_native_stack_uses":{"u1":{"used_quantity":1,"remaining_quantity":3}}}
+	var job: Dictionary = SNAP.freeze({"consumable_state":proofs},{})
+	var copied: Dictionary = ACCOUNT.shared_fields(job)
+	var transferred: Dictionary = ACCOUNT._writer_shared_fields(job,true)
+	check(var_to_bytes(copied)==var_to_bytes(transferred),"the shared account journal's serialized values are identical")
+	check(is_same(transferred.consumable_state.source_native_stack_uses,job.consumable_state.source_native_stack_uses)
+		and not is_same(copied.consumable_state.source_native_stack_uses,job.consumable_state.source_native_stack_uses),
+		"only the frozen worker graph can hand over the same journal")
+	proofs.source_native_stack_uses.u1.used_quantity=9
+	check(transferred.consumable_state.source_native_stack_uses.u1.used_quantity==1,"a live mutation cannot change the worker's journal")
 	print("SAVE_OWNED_SNAPSHOT_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

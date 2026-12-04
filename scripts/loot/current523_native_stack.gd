@@ -39,6 +39,7 @@ const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 static var busy: bool=false
 static var _candidate: Dictionary={}
 static var _candidate_kind: String=""
+static var _retained_charge: Array=[]
 static var _floor_record: Dictionary={}
 static var _floor_commit_confirmed: bool=false
 static var _partition_parent: String=""
@@ -1003,25 +1004,25 @@ class ReceiptDefinitions:
 		if _rows.size() < MAX_ROWS: _rows[id] = row
 		return row
 
-## Verdicts of receipt_valid() for a whole receipt, by physical ID and the
-## receipt's hash, kept with an exact copy of that receipt. Every save proved
-## every receipt again, including the spent ledger rows and the merge and
-## partition history, which only grow with play. A verdict is a pure function
-## of the receipt, the ID and the pinned original (SOURCE); it is reused only
-## for an equal receipt (deep ==) of the same definition-cache generation.
+## Verdicts for exact receipts of the pinned original. Comparing the stored
+## copy also detects changes under the same physical ID without hashing every
+## receipt again. A completed three-field use may also keep its two validated
+## quantity values here, with no second receipt copy.
 const RECEIPT_MEMO_LIMIT := 4096
 static var _receipt_memo: Dictionary = {}
 static var _receipt_memo_generation: int = -1
 static var receipt_memo_hits: int = 0
 
-static func receipt_valid(receipt: Dictionary,uid: String,depth: int=0,definitions: ReceiptDefinitions=null) -> bool:
-	if depth != 0: return _receipt_valid_uncached(receipt,uid,depth,definitions)
+static func _refresh_receipt_memo() -> void:
 	var generation: int = SOURCE.cache_generation()
 	if generation != _receipt_memo_generation:
 		_receipt_memo.clear()
 		_receipt_memo_generation = generation
-	var key: String = uid + "|" + str(receipt.hash())
-	var hit: Variant = _receipt_memo.get(key)
+
+static func receipt_valid(receipt: Dictionary,uid: String,depth: int=0,definitions: ReceiptDefinitions=null) -> bool:
+	if depth != 0: return _receipt_valid_uncached(receipt,uid,depth,definitions)
+	_refresh_receipt_memo()
+	var hit: Variant = _receipt_memo.get(uid)
 	if hit is Array and hit[0] == receipt:
 		receipt_memo_hits += 1
 		return bool(hit[1])
@@ -1029,7 +1030,7 @@ static func receipt_valid(receipt: Dictionary,uid: String,depth: int=0,definitio
 	# Without an open pinned original a verdict may change once it opens.
 	if SOURCE.identity().is_empty(): return verdict
 	if _receipt_memo.size() >= RECEIPT_MEMO_LIMIT: _receipt_memo.clear()
-	_receipt_memo[key] = [receipt.duplicate(true), verdict]
+	_receipt_memo[uid] = [receipt.duplicate(true), verdict]
 	return verdict
 
 static func _receipt_valid_uncached(receipt: Dictionary,uid: String,depth: int=0,definitions: ReceiptDefinitions=null) -> bool:
@@ -1247,14 +1248,15 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if effect.kind in ["hp","mp"] and before>=maximum:return _failure("HP가 가득 찼습니다" if effect.kind=="hp" else "MP가 가득 찼습니다")
 	if effect.kind=="hp" and float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,0.0))>0:return _failure("HP 물약 재사용 대기")
 	var is_buff: bool=effect.kind=="buff"
-	var blessing_only: bool=effect.kind=="ain" and not prepared.has("experience")
+	var is_blessing: bool=effect.kind=="ain"
+	var blessing_only: bool=is_blessing and not prepared.has("experience")
 	if blessing_only and world.has_method("queue_native_blessing_after_save") and world.queue_native_blessing_after_save(item_name,uid):
 		return {"handled":true,"silent":true}
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
-	var selective_journal: bool=(is_buff or blessing_only) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
-	var retained_buff_debit: bool=is_buff and selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
+	var selective_journal: bool=(is_buff or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
+	var retained_debit: bool=selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
 	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("기존 원본 물리 소비 장부 형식 보존")
@@ -1274,7 +1276,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var after: int=mini(maximum,before+amount)
 	# These uses replace only the selected physical's two scalar counters.
 	# The save boundary independently proves the debit and detaches the write.
-	var scalar_use: bool = is_buff or blessing_only or effect.kind in ["hp", "mp"]
+	var scalar_use: bool = is_buff or is_blessing or effect.kind in ["hp", "mp"]
 	var bag: Dictionary=world.inventory.duplicate(not scalar_use)
 	var instances: Dictionary=world.item_instances.duplicate(not scalar_use)
 	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
@@ -1303,7 +1305,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		var value: Dictionary=spec.typed_effects.duplicate(true)
 		value.merge({"remaining":float(spec.duration_seconds),"duration":float(spec.duration_seconds),"source_buff_class":source.duplicate(true),"source_buff_group":group.duplicate(true),"source_item_class_id":int(record.source_item_class_id),"source_snapshot":"patch523"})
 		buff_runtime_fields(world,spec,value)
-		speed_only=retained_buff_debit and speed_only_buff(value)
+		speed_only=retained_debit and speed_only_buff(value)
 		var buffs: Dictionary=world.active_item_buffs.duplicate(true)
 		for key: String in buffs.keys():
 			var previous: Dictionary=buffs[key]
@@ -1334,11 +1336,11 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
 	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
-	var counted_save: bool=blessing_only or (not checked_only and effect.kind in ["hp","mp"])
+	var counted_save: bool=is_blessing or (not checked_only and effect.kind in ["hp","mp"])
 	var before_save_sync_key: int=world._instance_sync_key if counted_save else 0
-	# The charge has no intervening await. Like check-only uses its staged
-	# payload stays read-only through validation; the save detaches the job.
-	busy=true;_candidate=payload if checked_only or blessing_only else payload.duplicate(true)
+	# A blessing charge (including the variant with EXP) has no intervening
+	# await. The staged override is read-only until the writer detaches it.
+	busy=true;_candidate=payload if checked_only or is_blessing else payload.duplicate(true)
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_stage",buff_phase)
 	var saved: Error=OK
 	var potion_deferred: bool=false
@@ -1360,12 +1362,14 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# background save; a full save per use was ~0.4 s on the phone). A
 		# buff draws no random number; teleports and moves keep their save.
 		potion_deferred=true
-		var issue: String=_retained_buff_debit_error(world,payload,item_name,uid) if retained_buff_debit else override_error(world,payload)
+		var issue: String=_retained_debit_error(world,payload,item_name,uid) if retained_debit else override_error(world,payload)
 		if not issue.is_empty():
 			_candidate={};busy=false
 			return _failure("원본 물약 사용 후보 확인 실패 · 물약 보존")
 	else:
+		if is_blessing and retained_debit: _retained_charge=[world.get_instance_id(),item_name,uid]
 		saved=world._save_game(true,payload)
+		_retained_charge=[]
 	_candidate={}
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_save",buff_phase)
 	if saved!=OK:
@@ -1376,7 +1380,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# A committed save can keep the same one-stack delta when saving kept
 		# the normalized state and the selected physical still has units.
 		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
-			item_name if speed_only or blessing_only or effect.kind in ["hp","mp"] else "",uid)
+			item_name if speed_only or is_blessing or effect.kind in ["hp","mp"] else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
 	world.item_use_cooldowns=cooldowns
@@ -1385,9 +1389,10 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	elif not reusable_buff:
 		world.consumable_service.import_state(state)
 	world.rng.seed=candidate_rng.seed;world.rng.state=candidate_rng.state
+	var leveled_up: bool=false
 	if effect.kind=="hp":world.hp=after;world._source_hp_potion_committed(amount)
 	elif effect.kind=="mp":world.mp=after
-	elif effect.kind in ["teleport","ain","teleport_location"]:EFFECTS.commit(world,prepared)
+	elif effect.kind in ["teleport","ain","teleport_location"]:leveled_up=EFFECTS.commit(world,prepared)
 	else:
 		world.active_item_buffs=payload.active_item_buffs;world.hp=int(payload.hp);world.mp=int(payload.mp)
 		if update_buff_speed_now:
@@ -1403,6 +1408,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
 	if speed_only:result["speed_only"]=true
 	if blessing_only:result["blessing_only"]=true
+	elif is_blessing and not leveled_up:result["blessing_experience"]=true
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.try_use")
 
 ## Check both the added effect and any effect displaced by the original group.
@@ -1574,6 +1580,9 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 	if not ammo_rng.is_empty() and (ammo_rng.size()!=3 or ammo_rng.get("schema")!=1 or not ammo_rng.get("seed") is String or not ammo_rng.get("state") is String or not str(ammo_rng.seed).is_valid_int() or not str(ammo_rng.state).is_valid_int()):return "원본 탄약 독립 난수 저장 증명 불일치"
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return "원본 물리 사용 장부 형식 확인 필요"
+	var partitions: Variant = state.get(PARTITIONS,{})
+	var merges: Variant = state.get(MERGES,{})
+	var check_partitions: bool = not partitions is Dictionary or not partitions.is_empty()
 	stage=FRAME_HITCH.detail_next("save.own_inputs",stage)
 	var totals: Dictionary={};var stored_totals: Dictionary={}
 	for uid: String in all:
@@ -1584,6 +1593,9 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 			proof_archive_selected=true
 		var owned: Dictionary=floor_proofs[uid] if floor_proofs.has(uid) else _proof_entry_readonly(entry,uid)
 		if owned.is_empty():return "원본 물리 개체·최초량·잔량 증명 불일치"
+		# The ownership proof validated this physical receipt. Read the schema
+		# from the entry used by the partition validator itself.
+		if not check_partitions and (entry[RECEIPT].get("schema")==2 or int(owned.transferred)>0): check_partitions=true
 		if int(owned.used)+int(owned.transferred)==0 and ledger.has(uid):return "원본 최초 소유와 소비 장부 불일치"
 		if int(owned.used)+int(owned.transferred)>0 and not _ledger_row_matches(ledger.get(uid),owned,int(owned.used),int(owned.remaining)):return "원본 물리 잔량·소비 장부 불일치"
 		if floor_proofs.has(uid) or dormant.has(uid):continue
@@ -1597,27 +1609,53 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 	for name_value: String in stored_totals:
 		if not integer(stored_counts.get(name_value,0)) or int(stored_counts.get(name_value,0))<int(stored_totals[name_value]) or int(stored_counts.get(name_value,0))>1000000:return "원본 창고 물리 수량·저장 범위 불일치"
 	stage=FRAME_HITCH.detail_next("save.own_proofs",stage)
+	if not ledger.is_empty() and not proof_archive_selected: _select_proof_archive()
+	_refresh_receipt_memo()
+	var memo_source_ready: bool = _proof_identity is Dictionary and not _proof_identity.is_empty()
 	var receipt_definitions: ReceiptDefinitions
 	for uid: String in ledger:
 		var entry: Variant=ledger[uid]
+		# The active entry pass above already checked this exact receipt,
+		# positive remaining quantity, and the entire matching ledger row.
+		var physical: Variant=all.get(uid)
+		if physical is Dictionary and physical.has(RECEIPT): continue
+		var has_physical: bool = all.has(uid)
+		var memo: Variant = _receipt_memo.get(uid) if memo_source_ready else null
+		if not has_physical and memo is Array and memo.size()==4 and entry is Dictionary and entry.size()==3 \
+				and is_same(entry.get("used_quantity"),memo[2]) and is_same(entry.get("remaining_quantity"),memo[3]) \
+				and entry.get("receipt")==memo[0]:
+			if not check_partitions and memo[0].get("schema")==2: check_partitions=true
+			continue
 		if not entry is Dictionary or not entry.get("receipt") is Dictionary or not integer(entry.get("used_quantity")) or not integer(entry.get("remaining_quantity")):return "원본 소비 장부 행 형식 확인 필요"
 		var receipt: Dictionary=entry.receipt
-		# An exact active native match above already proved this receipt for
-		# the same uid and archive. Ledger-only rows still prove independently.
-		var physical: Variant=all.get(uid)
-		if not (physical is Dictionary and physical.has(RECEIPT)):
-			if receipt_definitions==null:receipt_definitions=ReceiptDefinitions.new()
-			if not receipt_valid(receipt,uid,0,receipt_definitions):return "원본 소비 장부 출처 확인 필요"
+		if receipt_definitions==null:receipt_definitions=ReceiptDefinitions.new()
+		if not receipt_valid(receipt,uid,0,receipt_definitions):return "원본 소비 장부 출처 확인 필요"
 		var disposed: Variant=entry.get("discarded_quantity",0);var transferred: Variant=entry.get("transferred_quantity",0)
 		if not integer(disposed) or not integer(transferred) or int(entry.used_quantity)+int(disposed)+int(transferred)<1 or int(entry.used_quantity)>int(receipt.granted_quantity)-int(disposed)-int(transferred) or int(entry.remaining_quantity)!=int(receipt.granted_quantity)-int(entry.used_quantity)-int(disposed)-int(transferred):return "원본 장부 최초량·사용량·잔량·분할량·소멸량 불일치"
+		if not check_partitions and (receipt.get("schema")==2 or int(transferred)>0): check_partitions=true
 		if int(disposed)>0 and (entry.get("discard_reason") not in DISCARD_REASONS or int(entry.remaining_quantity)!=0):return "원본 바닥 소멸 출처·잔량 확인 필요"
-		if int(entry.remaining_quantity)>0 and not all.has(uid):return "남은 원본 물리 개체가 없습니다 · 소비 장부 보존"
-		if int(entry.remaining_quantity)==0 and all.has(uid):return "소비 완료 원본 개체의 중복 소유 보존 중지"
+		if int(entry.remaining_quantity)>0 and not has_physical:return "남은 원본 물리 개체가 없습니다 · 소비 장부 보존"
+		if int(entry.remaining_quantity)==0 and has_physical:return "소비 완료 원본 개체의 중복 소유 보존 중지"
+		if not has_physical and entry.size()==3:
+			memo = _receipt_memo.get(uid)
+			if memo is Array and memo.size()==2:
+				memo.append(entry.used_quantity)
+				memo.append(entry.remaining_quantity)
 	stage=FRAME_HITCH.detail_next("save.own_ledger",stage)
-	var merged: String=MERGE.merges_error(all,ledger,state.get(MERGES,{}),state.get(PARTITIONS,{}))
+	var merged: String=MERGE.merges_error(all,ledger,merges,partitions)
 	stage=FRAME_HITCH.detail_next("save.own_merges",stage)
 	if not merged.is_empty():return merged
-	var partitioned: String=partition_error(all,ledger,state.get(PARTITIONS,{}),state.get(MERGES,{}),receipt_definitions)
+	# With no partition events, the checks above already visited every live
+	# and spent receipt that could require one. Include the absorbed receipts
+	# accepted by the merge validator before skipping the extra full index.
+	if not check_partitions:
+		for event: Dictionary in merges.values():
+			for component: Dictionary in event.components:
+				if component.physical_id!=event.into and (component.receipt.get("schema")==2 or int(component.transferred_quantity)>0):
+					check_partitions=true
+					break
+			if check_partitions: break
+	var partitioned: String=partition_error(all,ledger,partitions,merges,receipt_definitions) if check_partitions else ""
 	FRAME_HITCH.detail("save.own_partitions",stage)
 	return partitioned
 
@@ -1625,7 +1663,7 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 ## row before constructing the one-unit delta. With an exact, previously
 ## validated predecessor, the other owners and journal rows are unchanged;
 ## a retained stack keeps its identity, original receipt and transfer links.
-static func _retained_buff_debit_error(world: Node,payload: Dictionary,item_name: String,uid: String) -> String:
+static func _retained_debit_error(world: Node,payload: Dictionary,item_name: String,uid: String) -> String:
 	var state: Dictionary=_validation_consumables(world)
 	var journals: Dictionary={}
 	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
@@ -1649,7 +1687,7 @@ static func _retained_buff_debit_error(world: Node,payload: Dictionary,item_name
 			counts[name_value]=world.inventory.get(name_value)
 		else:
 			principals[id]=null
-	var inputs: Array=[world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,SOURCE.identity()]
+	var inputs: Array=[world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,SOURCE.identity(),SOURCE.cache_generation()]
 	var row: Dictionary=payload.consumable_state[USES][uid]
 	if _timed_debit_proof==inputs:
 		_timed_debit_proof[1][item_name]=payload.inventory[item_name]
@@ -1657,7 +1695,7 @@ static func _retained_buff_debit_error(world: Node,payload: Dictionary,item_name
 		_timed_debit_proof[3][USES][uid]=row.duplicate(true)
 		return ""
 	_timed_debit_proof.clear()
-	var issue: String=override_error(world,payload)
+	var issue: String=_full_override_error(world,payload)
 	if not issue.is_empty():return issue
 	journals[USES]=payload.consumable_state[USES]
 	var rows: int=counts.size()+principals.size()+warehouse.stacks.size()+warehouse.instances.size()+floor.size()+dormant.size()
@@ -1701,6 +1739,13 @@ static func _authorized_once(memo: Array,overrides: Dictionary) -> bool:
 	return bool(memo[0])
 
 static func override_error(world: Node,overrides: Dictionary) -> String:
+	# A retained charge goes through the ordinary save, after this owner has
+	# checked the exact one-unit transition. Unrelated saves cannot use it.
+	if not _retained_charge.is_empty() and _retained_charge[0]==world.get_instance_id() and is_same(overrides,_candidate):
+		return _retained_debit_error(world,overrides,_retained_charge[1],_retained_charge[2])
+	return _full_override_error(world,overrides)
+
+static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	var stages_consumables: bool=overrides.has("consumable_state")
 	var stages_ownership: bool=(stages_consumables or overrides.has("inventory") or overrides.has("item_instances")
 		or overrides.has("warehouse") or overrides.has("ground_drops"))
