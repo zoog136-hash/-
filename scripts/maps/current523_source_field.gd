@@ -36,6 +36,13 @@ func configure_catalog(directory: String, expected_manifest_sha256: String, land
 	if not originals.load_catalog(directory,expected_manifest_sha256): return _fail(originals.problem)
 	return configure_verified_catalog(originals,expected_manifest_sha256,land_id,interpretation)
 
+## Each admission selects its own verified reader. The renderer uses its
+## read-only job API and keeps a reference even when the field is retired.
+func selected_source_reader(root: String, manifest_sha256: String) -> RefCounted:
+	if not loaded or _raw.get_script() != SOURCE_PACK or root != catalog_root or manifest_sha256 != catalog_sha256:
+		return null
+	return _raw
+
 func configure_verified_catalog(catalog: RefCounted, expected_manifest_sha256: String, land_id: int, interpretation: Dictionary = {}) -> bool:
 	close()
 	problem = ""
@@ -60,17 +67,17 @@ func configure_verified_catalog(catalog: RefCounted, expected_manifest_sha256: S
 	var supported: Dictionary = {}
 	for member: String in originals.supported_s32_members(): supported[member]=true
 	for member: String in originals.source_members():
-		var metadata: Dictionary = originals.source_metadata(member)
+		var ready: bool = supported.has(member)
 		var origin: Variant = SOURCE_PACK.candidate_origin(member)
-		if origin==null and supported.has(member): origin=_inferred_origin(member,metadata)
+		if origin == null and ready: origin = _inferred_origin(member, originals.source_metadata(member))
 		if origin==null:
-			if supported.has(member): unplaced_members.append(member)
-			else: unavailable_sources[member]=str(metadata.get("status","unsupported"))
+			if ready: unplaced_members.append(member)
+			else: unavailable_sources[member]=str(originals.source_metadata(member).get("status","unsupported"))
 			continue
 		# Missing expected chunks contribute only to declared extent, never floor.
 		minimum = minimum.min(origin)
 		maximum = maximum.max(origin+Vector2i(64,64))
-		if not supported.has(member): unavailable_sources[member]=str(metadata.get("status","unavailable")); continue
+		if not ready: unavailable_sources[member]=str(originals.source_metadata(member).get("status","unavailable")); continue
 		if _source_chunks.has(origin): return _fail("서로 다른 원문이 같은 후보 청크에 대응합니다.")
 		source_origins[member]=origin
 		_source_chunks[origin]=member
