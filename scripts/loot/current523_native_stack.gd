@@ -1250,14 +1250,16 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var is_buff: bool=effect.kind=="buff"
 	var is_blessing: bool=effect.kind=="ain"
 	var blessing_only: bool=is_blessing and not prepared.has("experience")
-	if blessing_only and world.has_method("queue_native_blessing_after_save") and world.queue_native_blessing_after_save(item_name,uid):
+	var batch_gameplay: bool = world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+	if batch_gameplay and world._known_save_blocked(): return _failure("원본 소비 저장 보호 중 · 물리 수량 보존")
+	if not batch_gameplay and blessing_only and world.has_method("queue_native_blessing_after_save") and world.queue_native_blessing_after_save(item_name,uid):
 		return {"handled":true,"silent":true}
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
 	var recovery: bool = effect.kind in ["hp", "mp"]
 	var reuse_delay: float = float(details.get("source_reuse_delay_seconds", 0)) if effect.kind == "hp" else (float(spec.get("reuse_delay_seconds", 0)) if effect.kind == "mp" else 0.0)
-	var checked_only: bool = not prepared.has("travel") and not prepared.has("destination") and (is_buff or (recovery and reuse_delay <= 0.0))
+	var checked_only: bool = is_buff or (recovery and (reuse_delay <= 0.0 or batch_gameplay)) or (is_blessing and batch_gameplay)
 	# A checked recovery item changes the same one ledger row as a timed buff.
 	# Stage and publish that row through the existing single-debit path.
 	var selective_journal: bool = (checked_only or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
@@ -1339,7 +1341,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# nothing changes the payload before that check: the sealed candidate is
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
-	var counted_save: bool = is_blessing or (not checked_only and recovery)
+	var counted_save: bool = not checked_only and (is_blessing or recovery)
 	var before_save_sync_key: int=world._instance_sync_key if counted_save else 0
 	# A blessing charge (including the variant with EXP) has no intervening
 	# await. The staged override is read-only until the writer detaches it.
@@ -1408,7 +1410,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.option_awakening.combat.emit_committed_item_sprite(sprite,world.player,D.item_definition(record).get("original_item",{}))
 	var message: String=str(prepared.get("message","")) if not prepared.is_empty() else "%s · 원본 버프 %s" % [str(NATIVE_FIELDS.field(record,"source_display_name")),world._format_seconds_short(float(spec.get("duration_seconds",0)))] if effect.kind=="buff" else "%s · %s %d 회복" % [str(NATIVE_FIELDS.field(record,"source_display_name")),"HP" if effect.kind=="hp" else "MP",after-before]
 	if is_buff:FRAME_HITCH.detail("item.buff_apply",buff_phase)
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
+	var result: Dictionary={"handled":true,"ok":true,"saved":not batch_gameplay,"save_pending":batch_gameplay,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
 	if speed_only:result["speed_only"]=true
 	if blessing_only:result["blessing_only"]=true
 	elif is_blessing and not leveled_up:result["blessing_experience"]=true
@@ -3505,6 +3507,6 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 # The existing one call site remains the sole dispatch owner until the visual
 # owner publishes its exact compatible source-item API.
 static func committed_use_context(result: Dictionary,record: Dictionary,sprite: int,dispatch_attempted: bool,dispatch_owner: String) -> Dictionary:
-	if not result.get("ok",false) or not result.get("saved",false) or int(result.get("consumed",0))<1:return result
+	if not result.get("ok",false) or (not result.get("saved",false) and not result.get("save_pending",false)) or int(result.get("consumed",0))<1:return result
 	result["source_use_context"]={"original_item":NATIVE_FIELDS.full(record).get("source_original_item",{}).duplicate(true),"source_definition_archive":SOURCE.identity(),"physical_id":str(result.get("physical_id","")),"remaining_quantity":result.get("remaining_quantity"),"effect_sprite_id":sprite,"commit_key":JSON.stringify([str(result.get("physical_id","")),result.get("remaining_quantity"),str(result.get("source_bag_receipt_id",""))]).sha256_text(),"visual_dispatch_owner":dispatch_owner,"visual_dispatch_attempted":dispatch_attempted,"render_observed":false}
 	return result

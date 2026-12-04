@@ -260,12 +260,12 @@ func _switch_map_session(land_id: int, context: Dictionary, actor_state: Diction
 	var groups: Dictionary=_time_groups(context)
 	if not groups.get("ok",false) or _map_time==null:
 		problem="맵 시간 전환 입력을 사용할 수 없습니다."
-		if OPTIONS.write(previous_options)!=OK:problem+=" · 이전 위치 설정 복원 실패"
+		if not previous_options.is_empty() and OPTIONS.write(previous_options)!=OK:problem+=" · 이전 위치 설정 복원 실패"
 		return false
 	_last_map_time=_map_time.switch_session(land_id,groups.get("groups",[]),actor_state.get("server_profile",{}))
 	if not _last_map_time.get("ok",false):
 		problem="맵 시간 세션 전환 보류: "+str(_last_map_time.get("reason","unknown"))
-		if OPTIONS.write(previous_options)!=OK:problem+=" · 이전 위치 설정 복원도 실패했습니다. 현재 필드는 보존합니다."
+		if not previous_options.is_empty() and OPTIONS.write(previous_options)!=OK:problem+=" · 이전 위치 설정 복원도 실패했습니다. 현재 필드는 보존합니다."
 		return false
 	_active_entry_context=context.duplicate(true)
 	_session_condition_identity=_condition_identity(actor_state)
@@ -873,7 +873,7 @@ func save_source_progress(quiet: bool, collection_override: Dictionary) -> Error
 	world.field_map = _source_field; world.field_physics = _source_physics; world.field_renderer = _renderer
 	world.player.global_position = position
 	if result == OK:
-		if OPTIONS.write(checkpoint) == OK: settings = checkpoint
+		if (world.has_method("defers_source_progress_save") and world.defers_source_progress_save()) or OPTIONS.write(checkpoint) == OK: settings = checkpoint
 		else:
 			problem = "진행도는 저장했지만 원문 위치 설정은 저장하지 못했습니다."
 			world.hud.show_message(problem)
@@ -1436,7 +1436,8 @@ func _return_within_aden(world: Node,save_changes: Dictionary) -> bool:
 	var landing: Dictionary=_village_return_point(_source_field,int(settings.get("aden_return_radius",8)))
 	if not landing.get("ok",false):problem=str(landing.reason);return false
 	var old_position: Vector2=world.player.global_position
-	var previous_options: Dictionary=OPTIONS.read()
+	var save_device_cursor: bool = not world.has_method("defers_source_progress_save") or not world.defers_source_progress_save()
+	var previous_options: Dictionary=OPTIONS.read() if save_device_cursor else {}
 	world.player.global_position=landing.position
 	world.player.camera.reset_smoothing();world.player.camera.force_update_scroll()
 	_renderer.refresh_visible()
@@ -1444,7 +1445,7 @@ func _return_within_aden(world: Node,save_changes: Dictionary) -> bool:
 		world.player.global_position=old_position;world.player.camera.reset_smoothing();world.player.camera.force_update_scroll()
 		problem="아덴 귀환 화면을 준비하지 못했습니다.";return false
 	var checkpoint: Dictionary=_source_checkpoint()
-	if OPTIONS.write(checkpoint)!=OK:
+	if save_device_cursor and OPTIONS.write(checkpoint)!=OK:
 		world.player.global_position=old_position;world.player.camera.reset_smoothing();world.player.camera.force_update_scroll()
 		_renderer.refresh_visible();problem="아덴 귀환 위치를 저장하지 못했습니다.";return false
 	var payment: Dictionary={"ok":true,"saved":false,"uncertain":false}
@@ -1453,9 +1454,10 @@ func _return_within_aden(world: Node,save_changes: Dictionary) -> bool:
 	if not payment.get("ok",false) and not payment.get("uncertain",false):
 		world.player.global_position=old_position;world.player.camera.reset_smoothing();world.player.camera.force_update_scroll()
 		_renderer.refresh_visible()
-		if OPTIONS.write(previous_options)!=OK:_renderer_problem("귀환 저장 실패 후 위치 복원이 미확정이라 안전 복귀합니다.",_renderer)
+		if save_device_cursor and OPTIONS.write(previous_options)!=OK:_renderer_problem("귀환 저장 실패 후 위치 복원이 미확정이라 안전 복귀합니다.",_renderer)
 		problem=str(payment.get("reason","귀환 저장 실패"));return false
 	settings=checkpoint
+	if not save_device_cursor and save_changes.is_empty(): world._request_deferred_save()
 	world.player.clear_click_path();world.player.set_touch_vector(Vector2.ZERO);world.player.velocity=Vector2.ZERO
 	if is_instance_valid(world.world_interactions):world.world_interactions.cancel_gesture()
 	world.portal_cooldown=2.0
@@ -1638,11 +1640,12 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	var physics: StaticBody2D=proposed.build_physics(world)
 	physics.collision_layer=0; physics.process_mode=Node.PROCESS_MODE_DISABLED
 	options.native_land_id=target_id; options.source_position=[destination.x+0.5,destination.y+0.5]
-	var previous_options: Dictionary=OPTIONS.read()
+	var save_device_cursor: bool = not world.has_method("defers_source_progress_save") or not world.defers_source_progress_save()
+	var previous_options: Dictionary=OPTIONS.read() if save_device_cursor else {}
 	var previous_settings: Dictionary=settings.duplicate(true)
 	var previous_entry: Dictionary=_active_entry_context.duplicate(true)
 	var previous_state: Dictionary=_actor_state(world)
-	if OPTIONS.write(options)!=OK:
+	if save_device_cursor and OPTIONS.write(options)!=OK:
 		problem="목적지 위치를 저장하지 못해 현재 원문 필드를 보존합니다."
 		candidate.queue_free(); physics.queue_free(); proposed.close(); return false
 	if not _switch_map_session(target_id,entry_context,actor_state,previous_options):
@@ -1679,7 +1682,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		previous_physics.collision_layer=previous_display.layer;previous_physics.process_mode=previous_display.physics_mode
 		candidate.queue_free();physics.queue_free();proposed.close()
 		var saved_problem: String=problem
-		var restored: bool=OPTIONS.write(previous_options)==OK
+		var restored: bool=not save_device_cursor or OPTIONS.write(previous_options)==OK
 		if not previous_entry.is_empty() and _prepare_map_session(previous_entry,previous_state):
 			restored=_switch_map_session(int(previous_settings.native_land_id),previous_entry,previous_state,previous_options) and restored
 		else:restored=false
@@ -1687,6 +1690,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		if not restored:_renderer_problem("이동 저장 복원 중 시간/위치 상태를 계속할 수 없어 안전 복귀합니다.",previous_renderer)
 		return false
 	if payment.get("ok",false) and save_changes.has("gold"):world.set("gold",int(save_changes.gold))
+	if not save_device_cursor and save_changes.is_empty(): world._request_deferred_save()
 	physics.collision_layer=4; physics.process_mode=Node.PROCESS_MODE_INHERIT
 	_wire_renderer(candidate)
 	if prepared_candidate != null: candidate.publish_prepared_arrival()

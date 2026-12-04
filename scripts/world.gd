@@ -518,7 +518,8 @@ const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
 # verification cache; pause/quit and transactions still save immediately.
 const AUTOSAVE_SECONDS: float = 60.0
-const DEFERRED_SAVE_SECONDS: float = 10.0
+const DEFERRED_SAVE_SECONDS: float = 5.0
+var _last_passive_save_state: Array = []
 ## SHA-256 of the save file this session last wrote with the shop state in it.
 var _shop_key_saved_sha: String = ""
 ## Full re-reads of the previous save file for the shop migration (diagnostics/tests).
@@ -690,6 +691,7 @@ func _show_boot_stage(completed: int, status: String) -> bool:
 
 func _finish_boot_loading() -> void:
 	_boot_loading_finished = true
+	_last_passive_save_state = _passive_save_state()
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 func _ready() -> void:
@@ -1047,7 +1049,7 @@ func _process_frame(delta: float) -> void:
 	if Input.is_action_just_pressed("quick_potion"):
 		_use_potion()
 	if Input.is_action_just_pressed("save_game"):
-		_save_game(false)
+		_flush_save(false)
 	if Input.is_action_just_pressed("load_game"):
 		_load_game(false)
 	if Input.is_action_just_pressed("toggle_collision_debug"):
@@ -1135,9 +1137,14 @@ func _process_slow(delta: float) -> void:
 	if not item_buff_refreshed: _publish_item_buff_tick(item_buff_update)
 	FRAME_HITCH.add("items", hitch_9)
 	save_timer += delta
-	if save_timer >= AUTOSAVE_SECONDS:
+	var save_interval: float = DEFERRED_SAVE_SECONDS if deferred_save_enabled else AUTOSAVE_SECONDS
+	if save_timer >= save_interval:
 		save_timer = 0.0
-		_request_general_save()
+		# Movement and vitals can change without an item or UI transaction.
+		# Read these scalars at the existing timer, leaving an idle file alone.
+		if not deferred_save_enabled or (not deferred_save.pending() and not general_save_pending \
+				and not background_save_pending() and _passive_save_state() != _last_passive_save_state):
+			_request_general_save()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if death_recovery.blocked(): return
@@ -2368,7 +2375,7 @@ func _connect_signals() -> void:
 	hud.weapon_mastery_requested.connect(weapon_mastery.show_panel)
 	hud.map_pressed.connect(hud.toggle_map)
 	hud.map_selected.connect(_on_map_selected)
-	hud.save_pressed.connect(func() -> void: _save_game(false))
+	hud.save_pressed.connect(func() -> void: _flush_save(false))
 	hud.load_pressed.connect(func() -> void: _load_game(false))
 	hud.catalog_equip_requested.connect(_equip_catalog)
 	if hud.has_signal("quest_complete_requested"):
@@ -4601,7 +4608,9 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	# queued quickslot redraw above); no full character-sheet rebuild.
 	if not wallet_item.is_empty(): _refresh_combat_hud()
 	_perf_log("습득 HUD 갱신", pickup_hud_started_usec)
-	if bool(record.get("player_dropped",false)): _request_deferred_save()
+	if defers_gameplay_save():
+		if not deferred_save.pending(): _request_deferred_save()
+	elif bool(record.get("player_dropped",false)): _request_deferred_save()
 	return true
 
 var _inventory_hud_queued: bool = false
@@ -5925,6 +5934,7 @@ func _use_timed_item_buff(record: Dictionary) -> bool:
 	if cooldown > 0.0:
 		item_use_cooldowns[item_name] = cooldown
 	hp = mini(hp, _effective_max_hp())
+	if defers_gameplay_save(): _request_play_save()
 	hud.refresh_inventory(inventory)
 	hud.show_message("%s 사용 · %s" % [item_name, _format_seconds_short(float(buff.get("duration", 0.0)))])
 	hud.append_log("%s 버프 활성화 · %s" % [item_name, str(record.get("desc", ""))])
@@ -6599,6 +6609,7 @@ func _is_item_equipped(item_name: String) -> bool:
 	return false
 
 func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
+	if not can_start_save_result(): return
 	if not _patch523_item_allowed(): return
 	if dungeon_play.try_enhancement(scroll_name,target_name):return
 	if hud.has_method("is_enhancement_presenting") and bool(hud.call("is_enhancement_presenting")):
@@ -6702,6 +6713,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result,current_level,int(outcome.level),chance):
 			hud.show_enhancement_result(result,target_name,current_level,int(outcome.level))
 		else:hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
+		request_result_save()
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
@@ -6818,7 +6830,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.refresh_inventory(inventory)
 	_update_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
-	# Persist first. Presentation/skip/close must never commit or reroll a result.
+	# Presentation owns no changes to the committed roll.
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name}
 		return
@@ -6826,6 +6838,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level)
 	else:
 		hud.show_message(result_message)
+	request_result_save()
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -6842,6 +6855,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
 func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
+	if not can_start_save_result(): return {"ok":false,"reason":"앞선 결과 저장 중"}
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
@@ -6883,6 +6897,7 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
 	hud.show_message(message)
 	hud.append_log(message)
+	if rolls > 0: request_result_save()
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
 	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message}
 
@@ -7678,6 +7693,7 @@ func patch523_seal_quote(item_id: String, scroll_id: String, scroll_uid: String 
 	return quote
 
 func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: String = "", forge_scroll_name: String = "") -> void:
+	if not can_start_save_result(): return
 	if hud.has_method("is_enhancement_presenting") and bool(hud.call("is_enhancement_presenting")): return
 	if not _patch523_item_allowed(): return
 	var quote: Dictionary = patch523_seal_quote(item_id,scroll_id,scroll_uid)
@@ -7749,6 +7765,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		return
 	if forge_scroll_name.is_empty(): hud.open_patch523_equipment_info(scroll_id,scroll_uid)
 	hud.show_enhancement_result(result_type,target_name,int(quote.level),result_level)
+	request_result_save()
 	if not forge_scroll_name.is_empty():
 		hud.open_enhancement(forge_scroll_name,_enhancement_candidates("source",_scroll_mode(forge_scroll_name),forge_scroll_name) if int(inventory.get(forge_scroll_name,0))>0 else [])
 
@@ -8651,24 +8668,84 @@ func save_path() -> String:
 	return migrated_save_path if not migrated_save_path.is_empty() else base_save_path()
 
 func _request_general_save() -> void:
-	# Autosave requests in one frame share one commit. Transactions and explicit
-	# saves still call _save_game directly and complete before returning.
+	# Coalesce elapsed deadlines and result requests while a writer is busy.
 	if general_save_pending:return
 	general_save_pending=true
 	if not background_save_pending(): _commit_general_save.call_deferred()
 
-## Saves for high-frequency play spending (HP/MP potions, arrows, skill ammo,
-## a consumed counter-magic shield). Each of these used to reserve a full save
-## for the very next frame, so auto-hunting saved almost every frame (each
-## 0.25-0.5 s of main-thread checks and snapshot on the phone). They are
-## checked and committed in memory at the moment of use, then ride the
-## existing quiet window (DEFERRED_SAVE_SECONDS, never extended): one save per
-## window instead of one per shot. Any transactional save in between already
-## contains them; leaving or pausing the app flushes them (_notification).
-## Headless runs keep the next-frame reservation unchanged.
+## Admit gameplay changes immediately and reserve one snapshot per window.
 func _request_play_save() -> void:
-	if deferred_save_enabled: deferred_save.request()
+	if deferred_save_enabled: deferred_save.request(true)
 	else: _request_general_save()
+
+func defers_gameplay_save() -> bool:
+	return deferred_save_enabled and pending_map_save_record.is_empty() and (not _boot_overlay_active or _boot_loading_finished) \
+		and not current523_aden_review_active and not CURRENT523_ADEN_REVIEW.requested() and not BASE508_TEST.enabled()
+
+func defers_source_progress_save() -> bool:
+	# In a selected character, the account save owns both the position and
+	# the payment. Older standalone saves still restore the device cursor.
+	return defers_gameplay_save() and not CHARACTER_ACCOUNT.session.is_empty()
+
+func commit_source_travel_save(changes: Dictionary) -> Error:
+	_flush_from_outer = not defers_source_progress_save()
+	return _save_game(true, changes)
+
+func _passive_save_state() -> Array:
+	return [active_map_id, player.global_position, hp, mp, experience, gold, ain_service.blessing]
+
+func _mark_save_snapshot() -> void:
+	deferred_save.cancel(true)
+	general_save_pending = false
+	save_timer = 0.0
+	_last_passive_save_state = _passive_save_state()
+
+func _flush_save(quiet: bool = true) -> Error:
+	_flush_from_outer = true
+	return _save_game(quiet)
+
+func _flush_on_exit() -> Error:
+	_finish_background_save(true)
+	if deferred_save_enabled and not deferred_save.pending() and not general_save_pending \
+			and not result_save_pending and _passive_save_state() == _last_passive_save_state:
+		return OK
+	return _flush_save()
+
+func _known_save_blocked() -> bool:
+	return source_save_blocked or source_item_save_blocked or equipment_collections.save_blocked or equipment523.save_blocked \
+		or quest_service.save_blocked or death_recovery.save_blocked or not death_recovery.pending.is_empty() \
+		or unconfirmed523.save_blocked or protection523.save_blocked or expedition_local.save_blocked \
+		or dungeon_play.save_blocked or source_dungeon_runs.save_blocked or titles.blocked or totems.save_blocked \
+		or source_shop.save_blocked or halphas_star.save_blocked or growth96.save_blocked or combinations.save_blocked \
+		or half_elixir.save_blocked or spell_group_conversion.save_blocked or monsterbook523_runtime.save_blocked \
+		or option_awakening.save_blocked or not option_awakening.problem.is_empty() or skill_awakening.blocks_save() \
+		or tj_coupons.core.blocked or totem_combat.settings_blocked or not equipment_collections.problem.is_empty() \
+		or not patch523_owner_state_problem.is_empty() or not migration_pointer_error.is_empty() \
+		or "--png-review" in OS.get_cmdline_user_args()
+
+var result_save_pending: bool = false
+var _result_save_ready: bool = false
+var _result_save_generation: int = 0
+var _result_save_warned: bool = false
+
+func can_start_save_result() -> bool:
+	if not result_save_pending: return true
+	hud.show_message("앞선 뽑기·강화 결과를 저장 중입니다")
+	return false
+
+## Called by a draw or enhancement owner after it commits the live result and
+## starts its presentation. Give the new scene a frame before save preparation.
+func request_result_save() -> void:
+	if not defers_gameplay_save() or result_save_pending: return
+	result_save_pending = true
+	_result_save_generation += 1
+	var generation: int = _result_save_generation
+	await get_tree().process_frame
+	if not is_inside_tree() or not result_save_pending or generation != _result_save_generation: return
+	await get_tree().process_frame
+	if not is_inside_tree() or not result_save_pending or generation != _result_save_generation: return
+	_result_save_ready = true
+	_request_general_save()
 
 func _tick_automatic_save(delta: float) -> void:
 	_finish_background_save(false)
@@ -8689,11 +8766,21 @@ func _tick_automatic_save(delta: float) -> void:
 
 func _commit_general_save() -> void:
 	if not general_save_pending or background_save_pending(): return
+	if result_save_pending and not _result_save_ready: return
 	general_save_pending = false
 	var started: int = FRAME_HITCH.now()
 	var nested: int = FRAME_HITCH.nested()
-	_save_game(true,{},{},false,true)
+	if _save_game(true,{},{},false,true) != OK:
+		if result_save_pending: _warn_result_save_failure()
+		if deferred_save_enabled and not _known_save_blocked(): deferred_save.request(true)
 	FRAME_HITCH.add_self("save", started, nested)
+
+func _warn_result_save_failure() -> void:
+	if _result_save_warned: return
+	_result_save_warned = true
+	var message: String = "결과를 아직 저장하지 못했습니다 · 재시도 중"
+	if _known_save_blocked(): message = "결과 저장이 보호 상태입니다 · 이전 저장을 보존합니다"
+	hud.show_message(message)
 
 var background_save_enabled: bool = DisplayServer.get_name() != "headless"
 ## Transactions written by the worker (user decision 2026-11-30). Separate
@@ -8701,6 +8788,7 @@ var background_save_enabled: bool = DisplayServer.get_name() != "headless"
 ## keep their direct transaction writes; the game enables both.
 var background_transactions_enabled: bool = DisplayServer.get_name() != "headless"
 var _background_from_outer: bool = false
+var _flush_from_outer: bool = false
 var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
 var _background_save_transaction: bool = false
@@ -8741,9 +8829,10 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	var frozen: Dictionary = SAVE_SNAPSHOT.freeze(data, owned_fields)
 	FRAME_HITCH.detail("save.freeze", freeze_started)
 	var job: Dictionary = {"path":save_path(),"data":frozen,"prior_hash":prior_hash,"error":ERR_BUSY}
+	if result_save_pending: job["result_save"] = true
 	if collect_closed_uses: job["collect_closed_uses"] = true
 	# Everything changed so far is in this save; later changes queue a new one.
-	deferred_save.cancel()
+	_mark_save_snapshot()
 	_background_save_job = job
 	# Main-thread copy: the worker writes into `job` while it runs.
 	_background_save_transaction = transaction
@@ -8801,6 +8890,10 @@ func _finish_background_save(wait: bool) -> void:
 	if int(job.get("error",ERR_BUG)) == OK:
 		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
+			if job.get("result_save",false):
+				result_save_pending = false
+				_result_save_ready = false
+				_result_save_warned = false
 			if job.has("closed_uses"): _consumable_save_memo["closed_rows"] = job.closed_uses
 			var verified_sha: String = equipment_collections.verified_payload_sha(path)
 			# Only these verified bytes can prove the previous file already has shop state.
@@ -8827,7 +8920,8 @@ func _finish_background_save(wait: bool) -> void:
 	if FileAccess.file_exists(path) and FileAccess.get_sha256(path) != str(job.prior_hash):
 		patch523_owner_state_problem="원본 거래 저장 결과 확인 필요 · 다시 불러오기 전 소모/지급 중지"
 	else:
-		deferred_save.request()
+		deferred_save.request(true)
+	if job.get("result_save",false): _warn_result_save_failure()
 
 ## Ask for a save after DEFERRED_SAVE_SECONDS of quiet. Use only for state that
 ## is consistent if the last few seconds are lost; RNG outcomes and item/skill
@@ -8851,7 +8945,7 @@ func _request_deferred_save() -> void:
 	if not deferred_save_enabled:
 		_save_game(true)
 		return
-	deferred_save.request()
+	deferred_save.request(true)
 
 ## Debug builds log any step slower than 30 ms to the engine log (logcat on
 ## Android). It is no longer written into the in-game chat (user: the game
@@ -8921,13 +9015,20 @@ func set_field_camera_zoom(value: float, persist: bool = true) -> Error:
 ## too (see the background_transaction note below).
 func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_override: Dictionary = {}, validate_only: bool = false, background: bool = false) -> Error:
 	var want_background: bool = background or _background_from_outer
+	var must_write: bool = _flush_from_outer
 	_background_from_outer = false
-	if background_save_pending():
+	_flush_from_outer = false
+	var queue_only: bool = not validate_only and not want_background and not must_write and defers_gameplay_save()
+	if not validate_only and not queue_only and background_save_pending():
 		var wait_started: int = FRAME_HITCH.now()
 		_finish_background_save(true)
 		FRAME_HITCH.detail("save.wait", wait_started)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
+	if queue_only and collection_override.is_empty() and movement_override.is_empty():
+		if _known_save_blocked(): return ERR_UNAVAILABLE
+		deferred_save.request(true)
+		return OK
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
 	if not BONUS_STAT_CAP.valid_extension(bonus_stat_cap_extension):return ERR_INVALID_DATA
 	if not EVA_AUTO_POTION.valid_unlocks(eva_auto_potion_unlocks): return ERR_INVALID_DATA
@@ -8942,10 +9043,13 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# Native source cursors cannot authorize the host auto-movement save override.
 		if not movement_override.is_empty(): return ERR_UNAVAILABLE
 		# A check-only call writes nothing, so it needs no source-map snapshot swap.
-		if not validate_only:
+		if not validate_only and not queue_only:
 			_background_from_outer = want_background
+			_flush_from_outer = must_write
 			var delegated: Error = _current523_aden_play_controller.call("save_source_progress",quiet,collection_override)
 			_background_from_outer = false
+			_flush_from_outer = false
+			if delegated == OK: _last_passive_save_state = _passive_save_state()
 			return delegated
 	var staged_death: bool = collection_override.has(death_recovery.KEY)
 	if death_recovery.save_blocked or (not death_recovery.pending.is_empty() and not staged_death): return ERR_UNAVAILABLE
@@ -9034,16 +9138,17 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		return ERR_UNAVAILABLE
 	FRAME_HITCH.detail("save.check", save_stage_usec)
 	save_stage_usec = FRAME_HITCH.now()
-	var source_backup_error: Error = _prepare_patch523_item_save_backup()
-	if source_backup_error != OK:
-		source_item_save_blocked = true
-		hud.show_message("전체 원본 아이템 이전 백업 실패 · 기존 저장 보존")
-		return source_backup_error
+	if not queue_only:
+		var source_backup_error: Error = _prepare_patch523_item_save_backup()
+		if source_backup_error != OK:
+			source_item_save_blocked = true
+			hud.show_message("전체 원본 아이템 이전 백업 실패 · 기존 저장 보존")
+			return source_backup_error
 	if expedition_local.save_blocked:return ERR_INVALID_DATA
 	var staged_expedition: bool = collection_override.has(EXPEDITION_LOCAL.KEY)
 	# The owner boundary already validated a staged expedition.
 	if not staged_expedition and not expedition_local.validate(expedition_local.state).is_empty():return ERR_INVALID_DATA
-	if not expedition_local.before_save(): return ERR_CANT_CREATE
+	if not queue_only and not expedition_local.before_save(): return ERR_CANT_CREATE
 	if collection_override.has("card_skill_awakening") and not skill_awakening.check_load({"card_skill_awakening":collection_override.card_skill_awakening}).is_empty():return ERR_INVALID_DATA
 	if collection_override.has("quest_state") and not quest_service.has_method("validate_saved_state"): return ERR_INVALID_DATA
 	if not migration_pointer_error.is_empty():
@@ -9090,8 +9195,20 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		if not quiet: hud.show_message("원본 맵 팩이 없어 기존 저장을 보존합니다. 팩 설치 후 다시 불러오세요")
 		return ERR_UNAVAILABLE
 	if validate_only: return OK
+	if queue_only:
+		# Owners publish their validated candidate synchronously on OK. Capture
+		# the combined live state once at the end of the dirty window.
+		var observed: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
+		if not observed.get("ok",false): return ERR_INVALID_DATA
+		if observed.has("state"): unconfirmed523.state = observed.state
+		deferred_save.request(true)
+		return OK
 	# Transactions supply validated staged state. Commit it before mutating live resources.
 	if collection_override.is_empty(): _sync_item_instances()
+	# A plain worker flush can read the journal on this thread long enough
+	# to freeze its open rows and reuse the verified closed receipts.
+	var borrow_journal: bool = want_background and background_save_enabled and movement_override.is_empty() \
+		and collection_override.is_empty() and pending_map_save_record.is_empty() and not equipment_collections.test_save_writer.is_valid()
 	# Preserve exporter order. Capture only audited, independently owned roots.
 	var owned_save_fields: Dictionary = {}
 	var data: Dictionary = {
@@ -9177,7 +9294,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# A staged transaction already supplied and validated its replacement
 		# journal. The staged merge below detaches it; don't export the old
 		# live ledger just to discard that copy.
-		"consumable_state": {} if collection_override.has("consumable_state") else SAVE_SNAPSHOT.capture(owned_save_fields,"consumable_state",consumable_service.call("export_state")),
+		"consumable_state": {} if borrow_journal or collection_override.has("consumable_state") else SAVE_SNAPSHOT.capture(owned_save_fields,"consumable_state",consumable_service.call("export_state")),
 		"ainhasad_state": ain_service.export_state(),
 		"equipped_catalog": equipped_catalog,
 		"combination523":combinations.export_state(),
@@ -9245,7 +9362,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var use_save_worker: bool = ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) \
 		and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") \
 		and not equipment_collections.test_save_writer.is_valid()
-	var prepare_consumables: bool = use_save_worker and collection_override.get("consumable_state") is Dictionary
+	var prepare_consumables: bool = use_save_worker and (borrow_journal or collection_override.get("consumable_state") is Dictionary)
 	var staged_instances: bool = collection_override.get("item_instances") is Dictionary
 	var staged_overrides := collection_override.duplicate(false)
 	if staged_instances: staged_overrides.erase("item_instances")
@@ -9264,8 +9381,11 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	data.merge(staged_overrides, true)
 	if staged_instances: data.item_instances = collection_override.item_instances
 	if prepare_consumables:
-		var journal: Dictionary = SAVE_TRIM.consumable_snapshot(collection_override.consumable_state, _consumable_save_memo)
+		var live_journal: Dictionary = consumable_service.native_stack_validation_state() if borrow_journal else collection_override.consumable_state
+		var journal: Dictionary = SAVE_TRIM.consumable_snapshot(live_journal, _consumable_save_memo)
 		data.consumable_state = SAVE_SNAPSHOT.capture(owned_save_fields, "consumable_state", journal)
+	elif borrow_journal:
+		data.consumable_state = SAVE_SNAPSHOT.capture(owned_save_fields, "consumable_state", consumable_service.export_state())
 	if observed_content.has("state"):
 		data["unconfirmed523"] = observed_content.state
 	# The live exporter already filtered its replay keys. Staged replacements
@@ -9355,10 +9475,11 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		pending_map_save_record.clear()
 	if observed_content.has("state"):
 		unconfirmed523.state = observed_content.state.duplicate(true)
-	# This save already holds every earlier change, so a queued one is redundant.
-	# A failed deferred write is not re-queued here; the 60 s general autosave in
-	# _process keeps retrying, and pause/quit still attempt a final save.
-	if collection_override.is_empty(): deferred_save.cancel()
+	# The durable snapshot includes every earlier accepted live change.
+	_mark_save_snapshot()
+	result_save_pending = false
+	_result_save_ready = false
+	_result_save_warned = false
 	if not quiet:
 		hud.show_message("저장 완료")
 	return OK
@@ -9367,6 +9488,9 @@ func _load_game(quiet: bool) -> void:
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)
+	if result_save_pending and not _known_save_blocked() and _flush_save() != OK:
+		_warn_result_save_failure()
+		return
 	if CURRENT523_ADEN_REVIEW.requested() or current523_aden_review_active: return
 	if BASE508_TEST.enabled():return
 	if not migration_pointer_error.is_empty():migration_path_checked=false
@@ -9819,6 +9943,11 @@ func _load_game(quiet: bool) -> void:
 	patch523_owner_state_problem=""
 	# Reject missing/corrupt saves and failed migration backups before retiring
 	# any live combat, summons or shields. Only an accepted load may reset them.
+	deferred_save.cancel(true)
+	general_save_pending = false
+	result_save_pending = false
+	_result_save_ready = false
+	_result_save_warned = false
 	source_save_blocked = false
 	_clear_combat_actions()
 	warehouse.restore(data.get("warehouse", {}))
@@ -10062,6 +10191,8 @@ func _load_game(quiet: bool) -> void:
 	if data.has("patch523_transaction_rng"):
 		rng.seed=int(data.patch523_transaction_rng.seed)
 		rng.state=int(data.patch523_transaction_rng.state)
+	save_timer = 0.0
+	_last_passive_save_state = _passive_save_state()
 	if not quiet:
 		hud.show_message("불러오기 완료")
 
@@ -10773,8 +10904,8 @@ func _manual_item_input_pending() -> bool:
 
 func _automatic_charge_ready() -> bool:
 	return ain_service.blessing <= AIN_SERVICE.AUTO_RECHARGE_THRESHOLD and Time.get_ticks_usec() >= _automatic_charge_ready_at_usec \
-		and ain_service.blessing < AIN_SERVICE.charge_cap() and not background_save_pending() and _queued_native_blessing.is_empty() and not source_save_blocked \
-		and not quest_service.save_blocked and patch523_owner_state_problem.is_empty()
+		and ain_service.blessing < AIN_SERVICE.charge_cap() and (defers_gameplay_save() or (not background_save_pending() and _queued_native_blessing.is_empty())) \
+		and not _known_save_blocked()
 
 ## A small charge can leave blessing below the threshold. A manual item,
 ## hunt-after-kill charge and the slot poll share one automatic refill window.
@@ -11924,11 +12055,14 @@ func _on_class_selected(value: int) -> void:
 func _on_card_pack_draw_requested(category: String) -> void:
 	if not preload("res://scripts/boot/build_flags.gd").playtest():
 		return
+	if not can_start_save_result(): return
 	if _option_awakening_busy(): return
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")):
 		return
-	var cards_before: Dictionary = card_draw_fusion.export_state()
-	var roll_before: int = card_draw_fusion.rng.state
+	if not card_draw_fusion.can_draw(category):
+		hud.show_message("추첨할 등급 카드가 부족합니다")
+		return
+	var cards_before: Dictionary = card_draw_fusion.draw_checkpoint(category)
 	var result: Dictionary = card_draw_fusion.draw_pack(category)
 	if not bool(result.get("ok", false)):
 		hud.show_message(str(result.get("error", "뽑기 실패")))
@@ -11944,8 +12078,7 @@ func _on_card_pack_draw_requested(category: String) -> void:
 		int(grades["영웅"]), int(grades["전설"])
 	]
 	if _save_game(true) != OK:
-		card_draw_fusion.import_state(cards_before)
-		card_draw_fusion.rng.state = roll_before
+		card_draw_fusion.restore_draw_checkpoint(category, cards_before)
 		_invalidate_equipment_static()
 		hud.show_message("뽑기 저장 실패 · 카드 획득 내역을 복구했습니다")
 		return
@@ -11954,6 +12087,7 @@ func _on_card_pack_draw_requested(category: String) -> void:
 	hud.append_log(message)
 	hud.call("set_card_draw_fusion_result", category, message)
 	hud.call("present_card_reveal", category, result, false)
+	request_result_save()
 
 const SOURCE_FUSION_POINTS=preload("res://scripts/cards/source_fusion_points523.gd")
 
@@ -13195,7 +13329,7 @@ func _consume_weapon_ammo() -> bool:
 	inventory[ammo_name] = count-1
 	# One full save per arrow was ~0.4 s on the phone: the shot commits in
 	# memory and joins the coalesced background save (option A).
-	if is_source: _request_play_save()
+	_request_play_save()
 	# One arrow per shot used to rebuild the whole HUD (equipment, cards,
 	# collections, inventory) on every bow attack, which stuttered combat.
 	# Only the counters that show ammo need refreshing.
@@ -14477,7 +14611,7 @@ func _notification(what: int) -> void:
 		# save still belongs to the loader until the complete world is ready.
 		if _boot_overlay_active and not _boot_loading_finished: return
 		# Leaving the app flushes anything still waiting out its quiet window.
-		_save_game(true)
+		_flush_on_exit()
 
 func constrain_original_motion(actor: CharacterBody2D) -> void:
 	if field_map is NativePngField and actor.velocity!=Vector2.ZERO:
@@ -14814,7 +14948,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 	else: moved = controller.call("enter_source_land",int(row.arrival.land_id),row.arrival.bounds,[policy],fresh.changes)
 	var state: Dictionary=controller.call("last_source_transition")
 	current523_aden_play_active=bool(controller.get("active"))
-	if not moved or not state.get("saved",false):
+	if not moved or (not state.get("saved",false) and not state.get("save_pending",false)):
 		var detail: String=str(controller.get("problem"))
 		return {"ok":false,"reason":"입구 이동 보류 · "+(detail if not detail.is_empty() else "지도 또는 저장 확인 필요"),"uncertain":bool(state.get("uncertain",false))}
 	if fresh.changes.has("inventory"):
@@ -14822,7 +14956,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 		hud.refresh_inventory(inventory)
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
-	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
+	return {"ok":true,"saved":state.get("saved",false),"save_pending":state.get("save_pending",false),"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
 		"reason":str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
 
 func competition523_return() -> Dictionary:
@@ -15190,7 +15324,7 @@ func _orim_enter_land_impl(land_id: int, bounds: Array, save_changes: Dictionary
 	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
 	else: moved = controller.call("enter_source_land", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
 	var transition: Dictionary=controller.call("last_source_transition")
-	return {"ok":moved,"reason":str(controller.get("problem")),"saved":transition.get("saved",false),"uncertain":transition.get("uncertain",false)}
+	return {"ok":moved,"reason":str(controller.get("problem")),"saved":transition.get("saved",false),"save_pending":transition.get("save_pending",false),"uncertain":transition.get("uncertain",false)}
 
 func orim_current_land() -> Dictionary:
 	return _aden_play_controller().call("current_source_land")
@@ -15250,7 +15384,7 @@ func _dungeon523_enter_land_impl(land_id: int, bounds: Array, save_changes: Dict
 	var transition: Dictionary = controller.call("last_source_transition")
 	current523_aden_play_active = bool(controller.get("active"))
 	if moved and player.auto_enabled: player.set_auto_enabled(false)
-	return {"ok": moved, "reason": str(controller.get("problem")), "saved": bool(transition.get("saved",false)), "uncertain": bool(transition.get("uncertain",false))}
+	return {"ok": moved, "reason": str(controller.get("problem")), "saved": bool(transition.get("saved",false)), "save_pending":transition.get("save_pending",false), "uncertain": bool(transition.get("uncertain",false))}
 
 func content523_spawn_metrics() -> Dictionary:
 	return _aden_play_controller().call("source_spawn_metrics")
@@ -15320,7 +15454,7 @@ func _item523_teleport_land_impl(land_id: int, bounds: Array, save_changes: Dict
 	# The player sees the original refusal, not the internal hold name; the
 	# remaining holds are entry gates such as MinLevel (closed event Lands).
 	if not moved and reason.contains("native_definition_conditions_require_policy"): reason = "원본 지역 입장 조건(레벨 등)에 맞지 않습니다"
-	return {"ok": moved, "reason": reason, "saved": bool(transition.get("saved",false)), "uncertain": bool(transition.get("uncertain",false)), "auto_turned_off": auto_off}
+	return {"ok": moved, "reason": reason, "saved": bool(transition.get("saved",false)), "save_pending":transition.get("save_pending",false), "uncertain": bool(transition.get("uncertain",false)), "auto_turned_off": auto_off}
 
 ## Original 523 map teleport (텔레포터 NPC / 지역 이동 창): UIMapArea row `id`
 ## (current523_map_teleport.gd). Entry rules are judged at the tariff's own
@@ -15346,14 +15480,13 @@ func _current523_map_teleport_impl(id: String, loading: bool) -> Dictionary:
 	var transition: Dictionary = controller.call("last_source_transition")
 	current523_aden_play_active = bool(controller.get("active"))
 	if not moved: return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(str(controller.get("problem"))),"uncertain":bool(transition.get("uncertain",false))}
-	# A 하딘 (다이아) price was saved with the arrival as the bag after the
-	# debit; the live bag takes it now (the controller adopts only gold).
-	if (quote.changes as Dictionary).has("inventory") and bool(transition.get("saved",false)):
+	# The controller adopts gold; apply the validated diamond debit here.
+	if (quote.changes as Dictionary).has("inventory") and (transition.get("saved",false) or transition.get("save_pending",false)):
 		inventory = (quote.changes.inventory as Dictionary).duplicate(true)
 		if is_instance_valid(hud): hud.refresh_inventory(inventory)
 	if player.auto_enabled: player.set_auto_enabled(false)
 	_update_hud()
-	return {"ok":true,"reason":"텔레포트 완료 · %s · %d %s" % [str(row.name), int(row.price), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false))}
+	return {"ok":true,"reason":"텔레포트 완료 · %s · %d %s" % [str(row.name), int(row.price), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false)),"save_pending":transition.get("save_pending",false)}
 
 func _aden_play_controller() -> RefCounted:
 	if _current523_aden_play_controller == null:
@@ -15818,7 +15951,7 @@ func return_to_character_lobby() -> bool:
 	if current523_aden_review_active or not CHARACTER_PROFILE.allows_roster():
 		hud.show_message("검수·개발 저장에서는 일반 캐릭터 목록으로 이동할 수 없습니다.")
 		return false
-	if _save_game(true)!=OK:
+	if _flush_on_exit()!=OK:
 		hud.show_message("저장에 실패해 현재 캐릭터를 유지합니다. 저장 문제를 해결한 뒤 다시 시도하세요.")
 		return false
 	returning_to_character_lobby=true

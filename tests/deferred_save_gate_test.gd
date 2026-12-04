@@ -20,6 +20,11 @@ func _gate_checks(failures: Array[String]) -> void:
 	gate.request()
 	gate.cancel()
 	if gate.pending() or gate.tick(100.0): failures.append("cancel left a pending save")
+	gate.request(true)
+	gate.cancel()
+	if not gate.pending(): failures.append("a queued owner cancelled unwritten state")
+	gate.cancel(true)
+	if gate.pending(): failures.append("a captured state left a pending save")
 
 func run() -> void:
 	var failures: Array[String] = []
@@ -41,33 +46,50 @@ func run() -> void:
 	if world.deferred_save_enabled: failures.append("headless suites must keep synchronous saves")
 	# Exercise the on-device behaviour explicitly.
 	world.deferred_save_enabled = true
-	if world._save_game(true) != OK: failures.append("baseline durable save")
+	if world._flush_save() != OK: failures.append("baseline durable save")
 	var baseline_writes: int = writer.save_writes
+	var baseline_hash: String = FileAccess.get_sha256(world.save_path())
 	world.gold += 17
-	for index: int in range(5): world._request_deferred_save()
+	for index: int in range(5):
+		world._save_game(true)
+		world.deferred_save.cancel()
 	if writer.save_writes != baseline_writes: failures.append("deferred request wrote synchronously")
 	if not world.deferred_save.pending(): failures.append("deferred request was not queued")
-	if world.deferred_save.tick(world.DEFERRED_SAVE_SECONDS - 0.5): failures.append("deferred save fired early")
-	if world.deferred_save.tick(1.0): world._save_game(true)
+	world._tick_automatic_save(4.5)
+	world.gold += 1
+	world._save_game(true,{"gold":world.gold})
+	if FileAccess.get_sha256(world.save_path()) != baseline_hash: failures.append("deferred save fired early")
+	world._tick_automatic_save(0.5)
+	await process_frame
 	var disk: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	if writer.save_writes != baseline_writes + 1 or int(disk.get("gold", -1)) != world.gold:
-		failures.append("five deferred requests did not make exactly one durable write")
-	# An immediate (transaction) save already contains queued changes.
-	world.gold += 5
-	world._request_deferred_save()
-	if world._save_game(true) != OK: failures.append("immediate save failed")
-	if world.deferred_save.pending(): failures.append("immediate save left a redundant deferred save")
-	# A staged override does not commit live state, so the queued save must survive it.
+		failures.append("the fixed five-second window did not make one durable write")
+	world._tick_automatic_save(10.0)
+	await process_frame
+	if writer.save_writes != baseline_writes + 1: failures.append("idle window wrote again")
+	var before_failure: String = FileAccess.get_sha256(world.save_path())
 	world.gold += 3
 	world._request_deferred_save()
-	if world._save_game(true, {"gold": world.gold}) != OK: failures.append("staged save failed")
-	if not world.deferred_save.pending(): failures.append("staged override cancelled a live-state save")
+	writer.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
+	world._tick_automatic_save(5.0)
+	await process_frame
+	if FileAccess.get_sha256(world.save_path()) != before_failure or not world.deferred_save.pending():
+		failures.append("a failed flush lost the previous file or did not reserve a retry")
+	writer.test_save_writer = Callable()
+	world._tick_automatic_save(5.0)
+	await process_frame
+	disk = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	if int(disk.get("gold",-1)) != world.gold or writer.save_writes != baseline_writes + 2:
+		failures.append("retry did not persist the accepted state once")
 	# Backgrounding the app flushes the queue.
 	world.gold += 9
+	world._request_deferred_save()
 	world._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	disk = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	if int(disk.get("gold", -1)) != world.gold or world.deferred_save.pending():
 		failures.append("pause notification did not flush pending changes")
+	world._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	if writer.save_writes != baseline_writes + 3: failures.append("a second clean pause rewrote the save")
 	if FileAccess.file_exists(world.save_path() + ".tmp"): failures.append("atomic writer left a temporary save")
 	print("DEFERRED_SAVE_GATE_RESULT ", JSON.stringify({"failures":failures, "writes":writer.save_writes}))
 	world.queue_free()

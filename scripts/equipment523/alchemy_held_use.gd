@@ -228,13 +228,15 @@ func commit_view(view: Node, overrides: Dictionary) -> Error:
 		if mp<world.mp or mp>world._effective_max_mp(payload.get("active_item_buffs")): return ERR_INVALID_DATA
 		payload["mp"]=mp
 	_candidate=payload.duplicate(true)
-	var path: String=world.save_path();var before_sha: String=FileAccess.get_sha256(path)
+	var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+	var path: String="" if deferred else world.save_path()
+	var before_sha: String="" if deferred else FileAccess.get_sha256(path)
 	var saved: Error=world._save_game(true,payload)
 	_candidate.clear()
 	if saved!=OK:
 		# The shared writer already confirms its entire save after an uncertain
 		# response. Do not fall back to a subset comparison of our own payload.
-		if FileAccess.get_sha256(path)!=before_sha or not world.patch523_owner_state_problem.is_empty():
+		if (not deferred and FileAccess.get_sha256(path)!=before_sha) or not world.patch523_owner_state_problem.is_empty():
 			blocked=true;view.uncertain=true;world.equipment523.save_blocked=true
 		return saved
 	world.inventory=inventory;world.item_instances=instances

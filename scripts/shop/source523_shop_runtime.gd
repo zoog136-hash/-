@@ -867,6 +867,9 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	var next_instance: int = int(world.next_item_instance_id)
 	var delivered: bool = false
 	var plan: Dictionary = prepared.get("draw", {})
+	if not plan.is_empty() and world.has_method("can_start_save_result") and not world.can_start_save_result():
+		_busy = false
+		return fail("앞선 뽑기·강화 결과를 저장 중입니다")
 	var extra: Dictionary = paid_extra
 	var drawn: Dictionary = {}
 	# A draw is never left in the 보관함 (its result is drawn now, in this save).

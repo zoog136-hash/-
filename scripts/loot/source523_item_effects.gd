@@ -677,14 +677,14 @@ static func commit(world: Node, prepared: Dictionary) -> bool:
 		world.ain_service.import_state(prepared.ainhasad_state)
 		world._update_ain_hud()
 	if prepared.has("experience"):
-		# Saved with the item debit; a level-up it reaches is applied after
-		# that save and saved again once the current use has finished.
+		# Ordinary play snapshots the debit and the final experience/level
+		# together. Explicit writers still checkpoint the level-up once.
 		world.experience = int(prepared.experience)
 		var level_before: int = int(world.level)
 		# The item owner publishes after the debit is installed and its busy
 		# guard is released, so the ordinary bag normalization also runs.
 		world._check_level_up(false, false)
 		if int(world.level)!=level_before:
-			world.call_deferred("_save_game", true)
+			if not world.defers_gameplay_save(): world.call_deferred("_save_game", true)
 			return true
 	return false

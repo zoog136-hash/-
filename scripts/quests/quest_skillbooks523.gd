@@ -144,9 +144,11 @@ func use(world: Node,record: Dictionary,physical_id: String="")->Dictionary:
  if not prepared.is_empty() and not OWN.current(world,prepared):return fail(world,"소지 영수증 변경")
  if not source_step.is_empty() and not CONSUMPTION.matches_payload(world,source_step,payload):return fail(world,"최종 학습·선택 개체·사용 영수증 불일치")
  if not CONSUMPTION.same(identity(canonical,world),target):return fail(world,"학습 후보 생성 후 원본 주문 공급 정체 변경")
- var prior: String=FileAccess.get_sha256(world.save_path())
+ var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+ var prior: String="" if deferred else FileAccess.get_sha256(world.save_path())
  var saved: Error=world._save_game(true,payload)
  if saved!=OK:
+  if deferred:return fail(world,"학습 확인 실패 · 소지 상태 보존")
   if not world.patch523_owner_state_problem.is_empty():
    world.quest_service.save_blocked=true
    return fail(world,"공동 학습 저장 결과 미확정 · 재사용 중지")
@@ -174,4 +176,4 @@ func use(world: Node,record: Dictionary,physical_id: String="")->Dictionary:
  world.deferred_save.cancel();world._refresh_speed_modifiers()
  world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
  world.hud.show_message(str(skill.name)+" 원본 학습 완료 · 실행 대기" if learning_only else str(skill.name)+" 습득 · 원본 주문 #"+str(int(spec.spell_class_id)))
- return {"handled":true,"ok":true,"saved":true,"consumed":1,"local_skill_id":key,"physical_id":physical_id,"learning_only":learning_only,"execution_allowed":not learning_only}
+ return {"handled":true,"ok":true,"saved":not deferred,"save_pending":deferred,"consumed":1,"local_skill_id":key,"physical_id":physical_id,"learning_only":learning_only,"execution_allowed":not learning_only}

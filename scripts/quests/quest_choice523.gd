@@ -32,9 +32,10 @@ static func claim_selection(world: Node, saved: Dictionary, entity_id: int)->boo
 	var physical: String=str(saved.get("quest_selected_physical_id",""))
 	if physical.is_empty():
 		if world._item_locked(str(canonical.name),""):return false
-		var before: String=FileAccess.get_sha256(world.save_path())
+		var deferred: bool=world.has_method("defers_gameplay_save") and world.defers_gameplay_save()
+		var before: String="" if deferred else FileAccess.get_sha256(world.save_path())
 		var result: bool=USE.claim_selection(world,canonical,entity_id)
-		if not result and FileAccess.get_sha256(world.save_path())!=before:
+		if not result and not deferred and FileAccess.get_sha256(world.save_path())!=before:
 			world.quest_service.save_blocked=true;world.hud.show_message("선택 저장 결과 확인 필요 · 정상 저장 다시 불러오기")
 		return result
 	# Quote actual selected ownership NOW, never keep a stale native grant or

@@ -74,6 +74,10 @@ static func commit(world: Node, changes: Dictionary) -> Dictionary:
 				return _failure("저장할 아데나 정수 상태 확인 필요", ERR_INVALID_DATA)
 		elif not changes[key] is Dictionary:
 			return _failure("준비된 이동 소지·퀘스트 저장 형식 확인 필요", ERR_INVALID_DATA)
+	if world.has_method("defers_source_progress_save") and world.defers_source_progress_save():
+		var accepted: int = world.commit_source_travel_save(changes)
+		if accepted != OK: return _failure("이동 확인 실패 · 이전 위치와 소지 상태를 복원합니다", accepted)
+		return {"ok":true,"saved":false,"save_pending":true,"uncertain":false,"save_error":OK,"rollback_allowed":false}
 	var path_value: Variant = world.call("save_path")
 	if not path_value is String or path_value.is_empty():
 		return _failure("이동 저장 경로 확인 필요", ERR_FILE_BAD_PATH)
@@ -83,7 +87,7 @@ static func commit(world: Node, changes: Dictionary) -> Dictionary:
 		return _failure("기존 저장 파일 확인 실패 · 이동 저장 중지", ERR_FILE_CANT_READ)
 	var prepared: Dictionary = changes.duplicate(true)
 	# No direct writer, host spatial override, journal or live debit is added.
-	var save_result: Variant = world.call("_save_game", true, prepared)
+	var save_result: Variant = world.commit_source_travel_save(prepared) if world.has_method("commit_source_travel_save") else world.call("_save_game", true, prepared)
 	var save_error: int = ERR_BUG
 	if save_result is int: save_error = save_result
 	if save_error == OK:

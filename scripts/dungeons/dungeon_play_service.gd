@@ -500,7 +500,7 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	var moved: Dictionary
 	if loading: moved=await world.orim_enter_land_loading(land_id,bounds,save)
 	else: moved=world.orim_enter_land(land_id,bounds,save)
-	if moved.get("uncertain",false) or (moved.get("ok",false) and not moved.get("saved",false)):
+	if moved.get("uncertain",false) or (moved.get("ok",false) and not moved.get("saved",false) and not moved.get("save_pending",false)):
 		save_blocked=true
 		problem="오림 입장 저장 결과가 확정되지 않았습니다. 저장을 다시 불러오세요."
 		return {"ok":false,"reason":problem}
@@ -1176,7 +1176,9 @@ func try_enhancement(scroll_name: String, target_reference: String) -> bool:
 	var changes: Dictionary={"inventory":inventory,"item_instances":instances}
 	var result:=commit(next,changes)
 	if not result.get("ok",false):defer_candidate(next,changes);world.hud.show_message(str(result.reason))
-	else:world.hud.show_enhancement_result(outcome,str(target.name),level,after)
+	else:
+		world.hud.show_enhancement_result(outcome,str(target.name),level,after)
+		if world.has_method("request_result_save"): world.request_result_save()
 	return true
 
 func stop(now: int = -1, return_home: bool = true) -> Dictionary:
