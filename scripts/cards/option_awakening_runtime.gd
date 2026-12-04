@@ -27,7 +27,7 @@ var problem: String = ""
 var load_error: String = ""
 var save_blocked: bool = false
 var _busy: bool = false
-var _bonus_signature: String = ""
+var _bonus_signature: Array = []
 var _bonus_records: Array[Dictionary] = []
 var _totals: Dictionary = {}
 var _prepared_load_fingerprint: String = ""
@@ -49,7 +49,7 @@ func configure(host: Node) -> bool:
 		return false
 	problem = ""
 	save_blocked = false
-	_bonus_signature = ""
+	_bonus_signature.clear()
 	return true
 
 func _json(path: String) -> Dictionary:
@@ -105,7 +105,7 @@ func accept_load(data: Dictionary) -> bool:
 	var rng_text: String = str(progress.get("rng_state", ""))
 	if not rng_text.is_empty(): rng.state = int(rng_text)
 	save_blocked = false
-	_bonus_signature = ""
+	_bonus_signature.clear()
 	return true
 
 func view(category: String, target_id: String) -> Dictionary:
@@ -185,7 +185,7 @@ func _transact(category: String, target_id: String, materials: Dictionary, is_at
 	world.gold = int(result.gold)
 	progress = next.duplicate(true)
 	rng.state = staged_rng.state
-	_bonus_signature = ""
+	_bonus_signature.clear()
 	_busy = false
 	result.erase("state")
 	result.erase("card_state")
@@ -209,18 +209,36 @@ func _ensure_bonus_cache() -> void:
 	if world == null or not problem.is_empty():
 		_bonus_records.clear()
 		_totals.clear()
-		_bonus_signature = ""
+		_bonus_signature.clear()
 		return
-	var key: String = str(_active_summon_timers())+":"+str(hash([progress.get(Subslot.FIELD,""),_world_property("level",0),Subslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress),RelicSubslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress)]))+":"+str(progress.get("revision", 0))+":"+str(hash(core.source_server_context))+":"+str(hash(world.card_draw_fusion.owned))
+	var ownership: Dictionary = {"owned": world.card_draw_fusion.owned}
+	# Only equipped cards, occupied extra slots and collection requirements
+	# can affect these bonuses. Read their ownership directly on every check.
+	var key: Array = [progress.get("revision", 0), core.native_mode, hash(core.source_server_context)]
 	for category: String in Core.CATEGORIES:
 		var record: Variant = world.equipped_catalog.get(category, {})
-		key += "|" + category + ":" + (Cards.card_id(record) if record is Dictionary else "")
-	# Only the small, explicitly listed collection membership set is inspected;
-	# there is no per-frame scan through all cards or mutations of source options.
-	var ownership: Dictionary = {"owned": world.card_draw_fusion.owned}
+		var identity: String = Cards.card_id(record) if record is Dictionary else ""
+		key.append(identity)
+		key.append(not identity.is_empty() and core.owned(ownership, category, identity))
+	if core.native_mode:
+		var doll: String = str(progress.get(Subslot.FIELD, ""))
+		var relic: String = str(progress.get(RelicSubslot.FIELD, ""))
+		key.append(doll)
+		key.append(relic)
+		if not doll.is_empty() or not relic.is_empty():
+			var level: int = int(_world_property("level", 0))
+			var buffs: Dictionary = _world_property("active_skill_buffs", {})
+			if not doll.is_empty():
+				key.append(core.owned(ownership, "마법인형", doll))
+				key.append(Subslot.unlocked(level, buffs, progress))
+				key.append(_source_summon_time_active(SummonScroll.DOLL))
+			if not relic.is_empty():
+				key.append(core.owned(ownership, "성물", relic))
+				key.append(RelicSubslot.unlocked(level, buffs, progress))
+				key.append(not save_blocked and _source_summon_time_active(SummonScroll.RELIC))
 	for collection: Dictionary in core.collections:
 		for requirement: Dictionary in collection.requirements:
-			key += "1" if core.owned(ownership, str(requirement.category), str(requirement.id)) else "0"
+			key.append(core.owned(ownership, str(requirement.category), str(requirement.id)))
 	if key == _bonus_signature: return
 	_bonus_signature = key
 	_bonus_records.clear()
@@ -360,7 +378,7 @@ func use_native_unlock_item(item_name: String,selected_instance: String="") -> D
 	if not CurrentMaterial.publish(world,paid):
 		save_blocked=true;_busy=false
 		return {"handled":true,"ok":false,"committed":true,"outcome_uncertain":true,"error":"저장 후 영수증 채택 확인 필요 · 재접속 전 재시도 차단"}
-	_bonus_signature="";world.set("equipment_records_dirty",true);_busy=false
+	_bonus_signature.clear();world.set("equipment_records_dirty",true);_busy=false
 	return {"handled":true,"ok":true,"consumed_item_class_id":UnlockItem.ITEM,"consumed_quantity":1,"consumed":paid.consumed,"message":"추가 인형 해금 완료"}
 
 func active_source_status_references() -> Dictionary:
@@ -422,7 +440,7 @@ func _commit_secondary_summon(next: Dictionary) -> Error:
 	# deadline and derived vitals. The authorized selection save has three keys.
 	var error: Error=world._save_card_selection(true,staged) if world.has_method("_save_card_selection") else world._save_game(true,staged)
 	if error!=OK:return error
-	progress=next;_bonus_signature="";world.set("equipment_records_dirty",true)
+	progress=next;_bonus_signature.clear();world.set("equipment_records_dirty",true)
 	for key: String in ["hp","mp"]:
 		if staged.has(key):world.set(key,staged[key])
 	return OK
@@ -463,7 +481,7 @@ func use_nemesis_ticket(item_name: String,selected_instance: String="") -> Dicti
 	result.handled=true
 	if not result.ok:_busy=false;return result
 	if world._save_game(true,{"inventory":result.inventory,"item_instances":result.item_instances,"card_draw_fusion":result.card_state})!=OK:_busy=false;return {"handled":true,"ok":false,"code":"save_failed","error":"저장 실패 · 카드권과 보유 카드 보존"}
-	world.inventory=result.inventory;world.item_instances=result.item_instances;world.card_draw_fusion.import_state(result.card_state);world.set("equipment_records_dirty",true);_bonus_signature="";_busy=false
+	world.inventory=result.inventory;world.item_instances=result.item_instances;world.card_draw_fusion.import_state(result.card_state);world.set("equipment_records_dirty",true);_bonus_signature.clear();_busy=false
 	result.erase("inventory");result.erase("item_instances");result.erase("card_state")
 	return result
 
@@ -508,7 +526,7 @@ func use_relic_unlock_item(item_name: String,selected_instance: String="") -> Di
 	var saved: Error=world._save_game(true,{SAVE_KEY:result.state,"inventory":result.inventory,"item_instances":result.item_instances})
 	if saved!=OK:_busy=false;return {"handled":true,"ok":false,"code":"save_failed","error":"저장 실패 · 해금 아이템·기존 성물 해금 상태 보존"}
 	world.inventory=result.inventory;world.item_instances=result.item_instances;progress=result.state
-	_bonus_signature="";world.set("equipment_records_dirty",true);_busy=false
+	_bonus_signature.clear();world.set("equipment_records_dirty",true);_busy=false
 	result.erase("state");result.erase("inventory");result.erase("item_instances")
 	return result
 
@@ -614,7 +632,7 @@ func use_source_awakening_item(item_name: String,selected: String="") -> Diction
 	if not Supply.matches_payload(world,paid,staged):_busy=false;return {"handled":true,"ok":false,"error":"원본 선택 아이템의 물리 잔량·최종 사용 영수증 불일치 · 보유 보존"}
 	if world._save_game(true,staged)!=OK:_busy=false;return {"handled":true,"ok":false,"error":"저장 실패 · 원본 아이템·카드·해금·지급 영수증 보존"}
 	Supply.publish(world,staged)
-	if staged.has(SAVE_KEY):progress=next;_bonus_signature="";world.set("equipment_records_dirty",true)
+	if staged.has(SAVE_KEY):progress=next;_bonus_signature.clear();world.set("equipment_records_dirty",true)
 	if item_id==370562:world.card_draw_fusion.import_state(cards)
 	_busy=false
 	return {"handled":true,"ok":true,"item_class_id":item_id,"message":"원본 상자 보상 각 1개 획득" if item_id==346921 else ("추가 성물 해금 완료" if item_id==365748 else "네메시스 카드 1장 획득")}
@@ -639,7 +657,7 @@ func refresh_summon_timers() -> void:
 	var active: int=_active_summon_timers()
 	if active==_last_active_summon_timers:return
 	var expired: bool=active!=3 and (active & _last_active_summon_timers)!=_last_active_summon_timers
-	_last_active_summon_timers=active;_bonus_signature="";world._invalidate_equipment_static()
+	_last_active_summon_timers=active;_bonus_signature.clear();world._invalidate_equipment_static()
 	if expired:
 		world.hp=mini(world.hp,world._effective_max_hp());world.mp=mini(world.mp,world._effective_max_mp())
 		world._request_deferred_save()

@@ -43,6 +43,8 @@ var missing: Dictionary = {} ## npc id -> reason (no original body)
 var _deferrals: Dictionary = {}
 var _queue: Array[int] = []
 var _scan_clock: float = 0.0
+var _record_positions: PackedVector2Array = []
+var _settled_scan_position: Vector2 = Vector2.INF
 var _action_memo: Dictionary = {} ## sprite id -> working action id, or -1
 var loads: int = 0
 var released: int = 0
@@ -58,6 +60,8 @@ func configure(controller: Node, field: Object) -> void:
 	world = controller
 	records = field.data.get("npc_spawn", []) if field != null and field.get("data") is Dictionary else []
 	records = records.filter(func(record: Dictionary) -> bool: return TOWN.is_town_npc_id(str(record.get("id", ""))))
+	for record: Dictionary in records:
+		_record_positions.append(record_position(record))
 	_scan_clock = 0.0
 
 func clear() -> void:
@@ -71,6 +75,8 @@ func clear() -> void:
 	missing.clear()
 	_deferrals.clear()
 	_queue.clear()
+	_record_positions.clear()
+	_settled_scan_position = Vector2.INF
 	records = []
 
 func _player_position() -> Vector2:
@@ -83,14 +89,13 @@ static func record_position(record: Dictionary) -> Vector2:
 
 func _scan() -> void:
 	var at: Vector2 = _player_position()
-	if not at.is_finite(): return
+	if not at.is_finite() or at == _settled_scan_position: return
 	_queue.clear()
 	var wanted: Array = []
 	for index: int in records.size():
 		var record: Dictionary = records[index]
 		var id: String = str(record.id)
-		var point: Vector2 = record_position(record)
-		var distance: float = point.distance_to(at)
+		var distance: float = _record_positions[index].distance_to(at)
 		if bodies.has(id):
 			if distance > RELEASE_RADIUS: _release(id)
 			continue
@@ -98,8 +103,12 @@ func _scan() -> void:
 		wanted.append([distance, index])
 	wanted.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for entry: Array in wanted: _queue.append(int(entry[1]))
+	# A deferred admission can leave the queue empty before the body exists.
+	# Only a scan with no remaining candidates can settle this position.
+	_settled_scan_position = at if wanted.is_empty() else Vector2.INF
 
 func _release(id: String) -> void:
+	_settled_scan_position = Vector2.INF
 	var holder: Node = bodies.get(id)
 	bodies.erase(id)
 	_body_order.erase(holder)
@@ -141,6 +150,7 @@ const ADVANCE_EVERY_FRAMES: int = 2
 const ANIMATE_RADIUS: float = 1000.0
 var _advance_cursor: int = 0
 func _register_body(id: String, holder: Node2D) -> void:
+	_settled_scan_position = Vector2.INF
 	holder.set_meta("last_idle_clock",_idle_clock)
 	bodies[id]=holder
 	_body_order.append(holder)

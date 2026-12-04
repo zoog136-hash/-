@@ -44,12 +44,21 @@ func _run() -> void:
 	check(bodies.records.size() == 3, "only original town npc_spawn records")
 	check(bodies.y_sort_enabled and bodies.name == "Current523TownNpcs", "Y-sorted body layer")
 	world.player.global_position = Vector2(110, 100)
+	bodies._scan()
+	check(bodies._queue == [0, 1], "the nearest candidates keep their original distance order")
+	# The streaming attempt can consume its queue position before it is ready.
+	bodies._queue.clear()
+	bodies._scan()
+	check(bodies._queue == [0, 1], "stationary player still retries unfinished body admission")
 	for frame: int in 6: await process_frame
 	var metrics: Dictionary = bodies.metrics()
 	check(bodies.missing.get("m523npc:1") == "earth_object_sprite_missing", "sprite 0 -> no body, recorded")
 	# The test profile has no installed current523 source bank: nothing is drawn.
 	check(bodies.bodies.is_empty() and bodies.missing.has("m523npc:2"), "no bank -> no body, recorded")
 	check(not bodies.missing.has("m523npc:3") and not bodies.bodies.has("m523npc:3"), "far NPC is not loaded")
+	bodies._scan()
+	check(bodies._queue.is_empty() and bodies._settled_scan_position == world.player.global_position,
+		"only finished work settles an unchanged position")
 	check(world.monsters_root.get_child_count() == 0, "bodies never join monsters_root")
 	check(int(metrics.records) == 3 and int(metrics.bodies) == 0, "metrics report records/bodies")
 	var images: int = 0
@@ -63,8 +72,12 @@ func _run() -> void:
 	world.player.global_position = Vector2(100000, 5000)
 	bodies._scan()
 	check(not bodies.bodies.has("m523npc:2") and bodies.released == 1, "far body is released")
+	world.player.global_position = Vector2(89990, 100)
+	bodies._scan()
+	check(bodies._queue == [2], "a new position immediately queues the now-near NPC")
 	bodies.configure(world, null)
-	check(bodies.records.is_empty() and bodies.bodies.is_empty(), "clear on field change")
+	check(bodies.records.is_empty() and bodies.bodies.is_empty() and bodies._record_positions.is_empty()
+		and not bodies._settled_scan_position.is_finite(), "field change clears bodies and the placement cache")
 	# Placement rows keep the original facing for the body.
 	var source: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npc_inputs.gd")
 	check(source.contains("\"source523_direction_id\": int(spawn.get(\"DirectionID\""), "original DirectionID kept on placement")

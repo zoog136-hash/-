@@ -5,7 +5,10 @@ class Draw extends RefCounted:
 	var owned: Dictionary={}
 class Context extends RefCounted:
 	var profile: Dictionary={}
-	func source_server_context() -> Dictionary:return profile
+	var reads: int=0
+	func source_server_context() -> Dictionary:
+		reads+=1
+		return profile
 	func set_source_server_context(value: Dictionary) -> bool:profile=value;return true
 class Host extends Node:
 	var catalog_db: Dictionary={"아이템":[]}
@@ -60,6 +63,11 @@ func run() -> void:
 	var accepted: bool=runtime.accept_catalog(data)
 	check(accepted,"full private catalog accepted")
 	if not accepted:host.free();quit(1);return
+	runtime.reconcile()
+	var context_reads: int=host.card_collections.reads
+	host.card_collections.set_source_server_context({"source_snapshot":"base508","ServiceRegionCode":"KR","WorldNo":1})
+	check(runtime.amount("MeleeDamage")==0.0 and runtime.stat_record().is_empty()
+		and host.card_collections.reads==context_reads,"empty selection skips context reads when only the profile changes")
 	for combo: Dictionary in data.combinations:
 		fixture(host,combo);choose_context(runtime,combo)
 		check(runtime.evaluate(int(combo.id)).ok,"all slots eligible "+str(combo.id))
@@ -104,6 +112,16 @@ func run() -> void:
 	check(restored.accept_load(loaded) and restored.export_state()==runtime.export_state(),"JSON state survives new runtime instance")
 	host.item_instances.clear();restored.invalidate();check(restored.stat_record().is_empty() and int(restored.progress.selected_id)==int(combo.id),"condition loss suspends without erasing selection")
 	fixture(host,combo);restored.invalidate();check(not restored.stat_record().is_empty(),"restored conditions resume only the saved selection")
+	var scoped: Dictionary = data.combinations.filter(func(row: Dictionary) -> bool: return int(row.source.ServerLimitSetID)>0)[0]
+	fixture(host,scoped);choose_context(restored,scoped)
+	var scoped_profile: Dictionary = host.card_collections.profile
+	var scoped_save: Dictionary = restored.export_state()
+	scoped_save.selected_id=int(scoped.id)
+	check(restored.accept_load({Runtime.SAVE_KEY:scoped_save}) and not restored.stat_record().is_empty(),"admitted server scope activates a saved selection")
+	host.card_collections.set_source_server_context({})
+	check(restored.stat_record().is_empty() and restored.progress.selected_id==int(scoped.id),"removing the server scope suspends an active selection")
+	host.card_collections.set_source_server_context(scoped_profile)
+	check(not restored.stat_record().is_empty(),"restoring the same scope resumes the saved selection")
 	var damaged: Dictionary=runtime.export_state();damaged.selected_id="64"
 	check(not restored.accept_load({Runtime.SAVE_KEY:damaged}) and restored.save_blocked,"corrupt state blocked without coercion")
 	check(req_checks==272 and effect_checks==91,"full source coverage rather than samples")
