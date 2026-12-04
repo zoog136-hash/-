@@ -8770,11 +8770,6 @@ static func _run_background_save(job: Dictionary) -> void:
 		job["extras"] = extras
 	else:job["payload"]=payload
 	job["error"] = preload("res://scripts/skills/save_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
-	# Hash the written file here, off the main thread; the main thread only
-	# compares it with the payload hash when it publishes the result.
-	if int(job.error) == OK:
-		job["written_hash"] = FileAccess.get_sha256(str(job.path))
-		job["written_stamp"] = preload("res://scripts/save/disk_stamp.gd").of(str(job.path))
 
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return
@@ -8786,12 +8781,14 @@ func _finish_background_save(wait: bool) -> void:
 	_background_save_job = {}
 	var path: String = str(job.path)
 	if int(job.get("error",ERR_BUG)) == OK:
-		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash), str(job.get("written_hash","")), job.get("written_stamp",[]))
+		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
 			var verified_sha: String = equipment_collections.verified_payload_sha(path)
 			# Only these verified bytes can prove the previous file already has shop state.
 			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
 			if job.get("envelope") is Dictionary:
+				# The stamp taken with the publication hash above (not later).
+				job["written_stamp"] = equipment_collections.get("_disk_stamp")
 				CHARACTER_ACCOUNT.adopt_verified_worker_envelope(path, job, verified_sha)
 			if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==path: CHARACTER_ACCOUNT.session["initialized"]=true
 			if job.has("extras"):

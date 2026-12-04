@@ -269,18 +269,17 @@ func precheck_write(path: String) -> Error:
 	return OK
 
 ## Background save finished writing `payload_hash` bytes of `data` to path.
-## `written_hash`: the file's SHA-256 the worker took right after writing it
-## (empty: hash the file here).
-func commit_written(path: String, _data: Dictionary, payload_hash: String, written_hash: String = "", written_stamp: Array = []) -> Error:
-	var actual_hash: String=written_hash if not written_hash.is_empty() else FileAccess.get_sha256(path)
+## The published file is hashed here, at publication, so bytes another writer
+## put there after the worker finished are caught now (even at equal length).
+func commit_written(path: String, _data: Dictionary, payload_hash: String) -> Error:
+	var actual_hash: String=FileAccess.get_sha256(path)
 	if actual_hash != payload_hash:
 		save_blocked=true
 		world.hud.append_log("저장 완료 전 외부 변경 감지 · 파일 보존 · 다시 불러오기 전 저장 차단")
 		return ERR_BUSY
 	_disk_path = path
 	_disk_hash = actual_hash
-	# The stamp taken with the worker's hash: a replacement after it differs.
-	_disk_stamp = written_stamp if not written_hash.is_empty() else DISK_STAMP.of(path)
+	_disk_stamp = DISK_STAMP.of(path)
 	_last_payload_hash = payload_hash if _disk_hash==payload_hash else ""
 	# No revision can be reused without a typed snapshot (invalid below).
 	# Hashing this entire payload on the main thread served no consumer.

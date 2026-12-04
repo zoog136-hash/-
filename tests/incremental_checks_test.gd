@@ -48,9 +48,8 @@ func _initialize() -> void:
 	check(STAMP.current_hash(path, stamp, hash) == "" and STAMP.of(path).is_empty(), "a missing file has no hash")
 	var runtime_source: String = FileAccess.get_file_as_string("res://scripts/collections/equipment_collection_runtime.gd")
 	check(runtime_source.count("var current_hash: String = _current_disk_hash(path)") == 2, "precheck and write use the stamped disk hash")
-	check(runtime_source.find("_disk_stamp = written_stamp if not written_hash.is_empty() else DISK_STAMP.of(path)") >= 0, "a worker write keeps the stamp taken with its own hash")
+	check(runtime_source.find("func commit_written(path: String, _data: Dictionary, payload_hash: String) -> Error:\n\tvar actual_hash: String=FileAccess.get_sha256(path)") >= 0, "publication still hashes the file (a competing write after the worker is caught)")
 	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	check(world_source.find("job[\"written_hash\"] = FileAccess.get_sha256(str(job.path))") >= 0, "the written file is hashed on the worker")
 
 	# Accepted memo.
 	ACCEPTED.clear()

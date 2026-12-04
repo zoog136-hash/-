@@ -705,8 +705,7 @@ static func adopt_verified_worker_envelope(path: String, job: Dictionary, verifi
 	if verified_sha!=job.get("payload_hash"):
 		forget_durable()
 		return
-	var stamp: Variant=job.get("written_stamp",[])
-	adopt_verified_envelope(path, owned, verified_sha, stamp if stamp is Array and job.get("written_hash")==verified_sha else [])
+	adopt_verified_envelope(path, owned, verified_sha, job.get("written_stamp",[]) if job.get("written_stamp") is Array else [])
 
 static func forget_durable() -> void:
 	_durable = {}
