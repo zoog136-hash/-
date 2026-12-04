@@ -46,6 +46,7 @@ func run() -> void:
 	if world.deferred_save_enabled: failures.append("headless suites must keep synchronous saves")
 	# Exercise the on-device behaviour explicitly.
 	world.deferred_save_enabled = true
+	world.gameplay_save_coalescing_enabled = true
 	if world._flush_save() != OK: failures.append("baseline durable save")
 	var baseline_writes: int = writer.save_writes
 	var baseline_hash: String = FileAccess.get_sha256(world.save_path())

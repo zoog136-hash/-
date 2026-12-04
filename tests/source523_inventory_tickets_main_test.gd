@@ -19,6 +19,7 @@ func coalesced_result(world: Node, name: String) -> void:
 	check(quoted.ok, "known owned ticket has its verified pool")
 	if not quoted.ok: return
 	world.deferred_save_enabled = true
+	world.gameplay_save_coalescing_enabled = true
 	world.background_save_enabled = true
 	var old_hash: String = FileAccess.get_sha256(world.save_path())
 	var before: int = total_cards(world)

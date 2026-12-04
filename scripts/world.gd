@@ -528,6 +528,8 @@ const PERF_LOG_THRESHOLD_USEC: int = 30000
 var deferred_save: DEFERRED_SAVE_GATE = DEFERRED_SAVE_GATE.new(DEFERRED_SAVE_SECONDS)
 # Automated suites run headless and assert durable state right after each action.
 var deferred_save_enabled: bool = DisplayServer.get_name() != "headless"
+## Headless tests can exercise the direct writer and gameplay windows independently.
+var gameplay_save_coalescing_enabled: bool = DisplayServer.get_name() != "headless"
 var hp_recovery_elapsed: float = 0.0
 var mp_recovery_elapsed: float = 0.0
 var source_item_regen_elapsed: float = 0.0
@@ -8679,7 +8681,7 @@ func _request_play_save() -> void:
 	else: _request_general_save()
 
 func defers_gameplay_save() -> bool:
-	return deferred_save_enabled and pending_map_save_record.is_empty() and (not _boot_overlay_active or _boot_loading_finished) \
+	return gameplay_save_coalescing_enabled and deferred_save_enabled and pending_map_save_record.is_empty() and (not _boot_overlay_active or _boot_loading_finished) \
 		and not current523_aden_review_active and not CURRENT523_ADEN_REVIEW.requested() and not BASE508_TEST.enabled()
 
 func defers_source_progress_save() -> bool:
@@ -8945,7 +8947,7 @@ func _request_deferred_save() -> void:
 	if not deferred_save_enabled:
 		_save_game(true)
 		return
-	deferred_save.request(true)
+	deferred_save.request(defers_gameplay_save())
 
 ## Debug builds log any step slower than 30 ms to the engine log (logcat on
 ## Android). It is no longer written into the in-game chat (user: the game

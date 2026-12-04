@@ -67,7 +67,7 @@ func _run() -> void:
 		check(false,"at-risk enhancement opens its dedicated presentation")
 		quit(1)
 		return
-	check(stage.result == "destroy" and stage.item_texture != null,"actual loss retains item image for dissolution")
+	check(stage.result == "destroy" and stage.item_name == "낡은 장검","the actual loss identifies the exact item in the reveal")
 	check(hud.blocks_keyboard_input() and hud.blocks_world_input(Vector2.ZERO),"modal blocks the world")
 	var surviving: String = "낡은 장검@@@" + str(ids[1])
 	var rng_state: int = world.rng.state
@@ -89,6 +89,7 @@ func _run() -> void:
 			break
 	check(world._save_game(true) == OK,"the selected +7 starting point is durable")
 	world.deferred_save_enabled = true
+	world.gameplay_save_coalescing_enabled = true
 	world.background_save_enabled = true
 	var old_hash: String = FileAccess.get_sha256(world.save_path())
 	var writes: int = world.equipment_collections.save_writes
