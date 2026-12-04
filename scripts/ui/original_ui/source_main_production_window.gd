@@ -150,14 +150,11 @@ func open(parent: Node, world: Node) -> Dictionary:
 	(_scrolls.items as ListScroll).on_move=Callable(self,"_sync_item_rows")
 	return _stage()
 
-## After a craft (or any inventory change) with the same selection.
-## After a game change (craft, bag): rows whose shown state (recipe, selection,
-## 제작 가능) is unchanged are moved into the new tree instead of rebuilt
-## (2026-11-19 measure: ~16 ms per row, ~0.4 s per refresh of ten rows).
+## A fresh quote drives the post-craft refresh. Retain the original scene
+## when the recipe list and selected recipe still show the same state.
 func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
-	_reuse_by_state=true
-	return _stage()
+	return _stage(true)
 
 func close() -> void:
 	close_search()
@@ -378,8 +375,9 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	var lists: Array=[
 		_fill(next,out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads),
 		_fill_items(next,out,ids,reads),
-		_fill(next,out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials),reads),
 	]
+	if not _selected.is_empty():
+		lists.append(_fill(next,out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials),reads))
 	var reused: int=int(lists[1].get("reused",0))
 	for filled: Dictionary in lists:
 		if not filled.get("ok",false):
@@ -395,6 +393,13 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_last_out=out
+	if _selected.is_empty():
+		_fill_rows.erase("materials")
+		var scroll: ListScroll=_scrolls.materials
+		scroll.content=null
+		scroll.y=0.0
+		scroll.drag=false
+		scroll.moved=0.0
 	_shown_recipe=recipe.duplicate(true)
 	_shown_quantity=quantity
 	_shown_duplicates=duplicates
@@ -412,18 +417,22 @@ func _publish_stage(recipes: int, materials: int, quote: Dictionary, pictures: i
 ## definition changed. A count edit alone does not need another scene.
 func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) -> bool:
 	if not is_open() or _selected.is_empty() or last_result.get("selected")!=_selected or _shown_quantity.is_empty():return false
+	if last_result.get("tab")!=_tab or last_result.get("category")!=_category:return false
 	if ids!=_item_ids or recipe!=_shown_recipe or not is_instance_valid(_item_content):return false
 	var row_height: float=_item_height()
 	var top: float=-row_height*float(ids.find(_selected))
 	var scroll: ListScroll=_scrolls.items
 	if scroll.y<top or scroll.y>top+_item_size.y-row_height:return false
+	var favorites: Dictionary=_favorites(world)
 	for index: int in _item_rows:
 		var row: Node2D=_item_rows[index]
 		if index>=ids.size() or not is_instance_valid(row) or bool(row.get_meta("row_ok",false))!=_craftable(world,ids[index]):return false
+		if bool(row.get_meta("row_favorite",false))!=(favorites.get(ids[index])==true):return false
 	return true
 
 func _refresh_quantity(world: Node, quantity: Dictionary, materials: Array[Dictionary]) -> Dictionary:
-	if not _write_quantity_fields(quantity):
+	var quantity_changed: bool=quantity!=_shown_quantity
+	if quantity_changed and not _write_quantity_fields(quantity):
 		_write_quantity_fields(_shown_quantity)
 		return {"ok":false}
 	var rows: Array=_material_set_rows(world,materials)
@@ -431,7 +440,7 @@ func _refresh_quantity(world: Node, quantity: Dictionary, materials: Array[Dicti
 	if not _update_material_amounts(rows):
 		filled=_fill(_scene,_last_out,P_PROD+"Material/ListView_Material","materials",rows)
 	if not filled.get("ok",false):
-		_write_quantity_fields(_shown_quantity)
+		if quantity_changed:_write_quantity_fields(_shown_quantity)
 		return filled
 	_shown_quantity=quantity
 	return filled
@@ -458,17 +467,17 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec[P_ALL+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for name: String in TABS:
 		var tab_name: String="Btn_Equip" if name=="equip" else "Btn_Other"
-		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_On"]={"visible":_tab==name}
-		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_Off"]={"visible":_tab!=name,"activate":Callable(self,"_set_tab").bind(name)}
+		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_On"]={"visible":true,"exclude":_tab!=name}
+		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_Off"]={"visible":true,"exclude":_tab==name,"activate":Callable(self,"_set_tab").bind(name)}
 	for name: String in SOURCE_TABS:
-		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_On"]={"visible":_tab==name}
-		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_Off"]={"visible":_tab!=name,"activate":Callable(self,"_set_tab").bind(name)}
+		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_On"]={"visible":true,"exclude":_tab!=name}
+		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_Off"]={"visible":true,"exclude":_tab==name,"activate":Callable(self,"_set_tab").bind(name)}
 	for key: String in LOOKUP_TABS:
 		var tab_name: String=P_ALL+"Nd_TabMenu/"+str(LOOKUP_TABS[key])
 		var available: bool=key!="search" or _search_supported
-		spec[tab_name+"_On"]={"visible":available and _tab==key}
-		spec[tab_name+"_Off"]={"visible":available and _tab!=key,"activate":Callable(self,"_set_tab").bind(key)}
-	spec[P_ALL+"Nd_TabMenu/Btn_Event_On"]={"visible":false}
+		spec[tab_name+"_On"]={"visible":true,"exclude":not available or _tab!=key}
+		spec[tab_name+"_Off"]={"visible":true,"exclude":not available or _tab==key,"activate":Callable(self,"_set_tab").bind(key)}
+	spec[P_ALL+"Nd_TabMenu/Btn_Event_On"]={"exclude":true}
 	spec[P_ALL+"Nd_TabMenu/Btn_Event_Off"]={"activate":Callable(self,"_notice").bind("이 탭은 원본 규칙이 없어 열 수 없습니다")}
 	# 비법서 제작 (TWILIGHT 근사): the original has no GachaCraft entry here, so
 	# the 이벤트 tab opens the existing 비법서 제작 panel (renewal_crafting).
@@ -479,7 +488,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	if _tab=="search" and _search_supported:spec.merge(_search_spec())
 	else:spec[P_ALL+"Nd_SearchBar"]={"exclude":true}
 	spec[P_ALL+"Production_Popup_Keypad_Layout"]={"exclude":true}
-	spec[P_ALL+"Nd_Notice"]={"visible":ids.is_empty()}
+	spec[P_ALL+"Nd_Notice"]={"visible":true,"exclude":not ids.is_empty()}
 	# Tab_List: lists.
 	for name: String in ["Nd_Block","Btn_Back","Nd_List/Nd_Button_List","Nd_ItemList/Common_ButtonSet_Class"]:spec[P_LIST+name]={"exclude":true}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort"]={"activate":Callable(self,"_toggle_ready_first")}
@@ -490,8 +499,10 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec[P_LIST+"Nd_ItemList/ListView"]={"input":Callable(_scrolls.items,"input")}
 	spec[P_LIST+"Label_Notice"]={"visible":_selected.is_empty() and not ids.is_empty()}
 	# Nd_Production: the selected recipe.
-	var has: bool=not _selected.is_empty()
-	spec[P_LIST+"Nd_Production"]={"visible":has}
+	if _selected.is_empty():
+		spec[P_LIST+"Nd_Production"]={"exclude":true}
+		return spec
+	spec[P_LIST+"Nd_Production"]={"visible":true}
 	for name: String in ["Panel_Limited","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_Collection","Btn_DetailInfo","Btn_Production_Cancel","ProgressBar/ProgressBar","ProgressBar/Label_Loading"]:spec[P_PROD+name]={"exclude":true}
 	# Fx_Slot_Gauge holds the product slot (its glow is an effect layer).
 	spec[P_PROD+"Fx_Slot_Gauge"]={"visible":true}
@@ -520,7 +531,7 @@ func _search_spec() -> Dictionary:
 		bar+"Btn_Reset_All/Disabled":{"visible":_query.is_empty()},
 		bar+"Btn_Select/Btn_Material":{"visible":_search_kind=="material","activate":Callable(self,"_toggle_search_kind")},
 		bar+"Btn_Select/Btn_Result":{"visible":_search_kind=="result","activate":Callable(self,"_toggle_search_kind")},
-		bar+"Nd_Popup_Select":{"visible":_search_picker},
+		bar+"Nd_Popup_Select":{"visible":true,"exclude":not _search_picker},
 		picker+"Btn_All_On":{"visible":_search_kind=="material","activate":Callable(self,"_set_search_kind").bind("material")},
 		picker+"Btn_All_Off":{"visible":_search_kind!="material","activate":Callable(self,"_set_search_kind").bind("material")},
 		picker+"Btn_Premium_On":{"visible":_search_kind=="result","activate":Callable(self,"_set_search_kind").bind("result")},
