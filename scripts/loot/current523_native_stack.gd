@@ -1693,8 +1693,7 @@ static func _retained_debit_error(world: Node,payload: Dictionary,item_name: Str
 		_timed_debit_proof=inputs.duplicate(true)
 	return ""
 
-## Detached witnesses use the same native owners as state_error. A legacy bag
-## row still reserves its ID, and a non-physical floor record cannot own one.
+## Detached witnesses use the same native owners as state_error.
 static func _play_ownership_inputs(world: Node,state: Dictionary,warehouse: Dictionary,ground: Array,dormant: Dictionary,identity: Variant) -> Array:
 	var journals: Dictionary={}
 	for key: String in [USES,AMMO_EQUIPPED,AMMO_RNG,MERGES,PARTITIONS]:
@@ -1704,17 +1703,25 @@ static func _play_ownership_inputs(world: Node,state: Dictionary,warehouse: Dict
 		# A floor row with no physical item cannot affect a receipt. Keep all
 		# physical rows in order, including legacy ones that can shadow an ID.
 		if not entry is Dictionary or entry.has("physical_item"):floor.append(entry)
+	var uses: Variant=journals[USES]
+	var stored: Variant=warehouse.get("instances",{})
+	var independent_bag_ids: bool=floor.is_empty() and uses is Dictionary and stored is Dictionary
+	for key: String in [AMMO_EQUIPPED,MERGES,PARTITIONS]:
+		var links: Variant=journals[key]
+		if not links is Dictionary or not links.is_empty():
+			independent_bag_ids=false
+			break
 	var principals: Dictionary={}
 	var counts: Dictionary={}
 	for id: String in world.item_instances:
 		var entry: Variant=world.item_instances[id]
-		# Ordinary equipment only reserves its UID. Inventory counts are used
-		# by this proof only for names with a native receipt.
 		if entry is Dictionary and entry.has(RECEIPT):
 			principals[id]=entry
 			var name_value: String=str(entry.get("name",""))
 			counts[name_value]=world.inventory.get(name_value)
-		else:
+		elif not independent_bag_ids or uses.has(id) or stored.has(id) or dormant.has(id):
+			# Unlinked legacy items only affect the proof if their IDs can
+			# collide with another owner or a journal row. Keep those reserves.
 			principals[id]=null
 	return [world.get_instance_id(),counts,principals,journals,warehouse,floor,dormant,identity,SOURCE.cache_generation()]
 

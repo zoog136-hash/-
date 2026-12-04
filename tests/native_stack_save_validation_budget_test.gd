@@ -61,6 +61,7 @@ func seed_fixture(owner: Node,native: int,legacy: int) -> void:
 func run() -> void:
 	check_shared_definition_receipts()
 	check_coupon_history()
+	check_legacy_pickup_proof_scope()
 	var owner := WorldFixture.new()
 	seed_fixture(owner,6,4)
 	var before: Array=owner.ground_loot.snapshot()
@@ -128,6 +129,27 @@ func run() -> void:
 	if "--main" in OS.get_cmdline_user_args(): await main_write()
 	print("NATIVE_STACK_SAVE_VALIDATION_BUDGET_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+func check_legacy_pickup_proof_scope() -> void:
+	var owner := WorldFixture.new()
+	var legacy: Dictionary = {"name":"ordinary equipment"}
+	var take_inputs := func(state: Dictionary, stored: Dictionary, floor: Array, dormant: Dictionary) -> Array:
+		return STACK._play_ownership_inputs(owner,state,{"instances":stored},floor,dormant,{"fixture":true})
+	var before: Array = take_inputs.call({},{},[],{}).duplicate(true)
+	owner.item_instances["pickup"] = legacy
+	check(take_inputs.call({},{},[],{}) == before,"an unlinked legacy pickup does not invalidate native ownership")
+	var ledger: Dictionary = {STACK.USES:{"pickup":{"remaining_quantity":0}}}
+	check(take_inputs.call(ledger,{},[],{})[2].has("pickup"),"a legacy bag ID shadowing the use ledger stays in the proof")
+	check(take_inputs.call({},{"pickup":legacy},[],{})[2].has("pickup"),"a possible warehouse collision stays in the proof")
+	check(take_inputs.call({},{},[],{"pickup":legacy})[2].has("pickup"),"a possible offline-account collision stays in the proof")
+	var on_floor: Array = [{"physical_item":{"id":"pickup","data":legacy}}]
+	check(take_inputs.call({},{},on_floor,{})[2].has("pickup"),"a physical floor row keeps bag ID reservations")
+	for key: String in [STACK.AMMO_EQUIPPED,STACK.MERGES,STACK.PARTITIONS]:
+		check(take_inputs.call({key:{"link":{}}},{},[],{})[2].has("pickup"),"a journal linking owner IDs keeps legacy reservations for "+key)
+	owner.item_instances["pickup"] = {"name":"ordinary equipment",STACK.RECEIPT:{}}
+	check(take_inputs.call({},{},[],{}) != before,"a newly receipted bag item still invalidates the witness")
+	owner.consumable_service.free()
+	owner.free()
 
 func check_coupon_history() -> void:
 	var service := TJ.new()
