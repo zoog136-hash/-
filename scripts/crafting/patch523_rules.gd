@@ -1350,9 +1350,9 @@ func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaul
 func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, items: Dictionary, physical: Dictionary, equipped: Dictionary, current_weight: int, capacity: int, locks: Dictionary = {}, choices: Dictionary = {}, context: Dictionary = {}) -> Dictionary:
 	var check_choice: Callable = _quote_choice.bind(recipe_id,count,inventory,gold,items,physical,equipped,current_weight,capacity,locks,context)
 	var recipe: Dictionary = recipes.get(recipe_id,{})
-	# The skull helmet has a fixed original iron slot. Its issued stacks need
+	# These three original recipes have fixed iron slots. Their issued stacks need
 	# the same exact receipt review and debit used by alternative recipes.
-	var fixed_iron_recipe: bool = recipe_id == "patch523:13" and recipe.has("material_slots")
+	var fixed_iron_recipe: bool = recipe_id in ["patch523:13","patch523:18","patch523:19"] and recipe.has("material_slots")
 	if not context.get("auto_materials",false) or (not recipe.get("requires_material_selection",false) and not fixed_iron_recipe):
 		return check_choice.call(choices)
 	var preferred: Dictionary = {}

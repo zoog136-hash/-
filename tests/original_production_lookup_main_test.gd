@@ -35,7 +35,8 @@ func exact(_archive: String) -> void:
 	if not ck(controller.production_window_is_open() and not h.workspace.visible,"the original Production window owns crafting"):return
 	production=controller.production_window()
 	if actual_recipe:
-		await _actual_recipe()
+		for recipe_index: int in [18,19,13]:
+			await _actual_recipe(recipe_index)
 		h._close_workspace()
 		return
 	if "--alternatives" in OS.get_cmdline_user_args():
@@ -105,17 +106,22 @@ func _search_for(query: String, enter: bool) -> bool:
 		if not await tap(area(modal.renderer.source_nodes.get(5072)),"authored keypad search button"):return false
 	return ck(not production.search_is_open() and production._query==query,"submitting returns to the original results list")
 
-func _actual_recipe() -> void:
-	var recipe: Dictionary=w.crafting.recipes.get(HELMET_ID,{})
+func _actual_recipe(recipe_index: int) -> void:
+	var recipe_id: String="patch523:%d" % recipe_index
+	var output_id: int={13:4891,18:5321,19:5311}[recipe_index]
+	var recipe: Dictionary=w.crafting.recipes.get(recipe_id,{})
 	if not ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and not recipe.is_empty(),"the pinned archive is mounted before Main builds the helmet recipe"):return
-	for id: int in [379,4891]:
+	for id: int in [379,output_id]:
 		var item: Dictionary=w._catalog_item_from_source_id("m523:item:%d" % id)
 		if not ck(w.patch523_equipment.catalog_identity_matches(item,str(id)) and w.catalog_item_variant_count.get(item.get("name"),0)==1,
 			"normal startup indexes original item once: "+str(id)):return
 	var output: Dictionary=recipe.result
-	if not ck(output.source_id=="4891" and w.patch523_equipment.ownership_key(output)==HELMET,"the original recipe has the exact helmet payout key"):return
+	if not ck(output.source_id==str(output_id) and w.patch523_equipment.ownership_key(output)==w._catalog_item_from_source_id("m523:item:%d" % output_id).get("name"),"the recipe has the exact original payout key"):return
 	w.gold=10000
-	if not ck(_seed(379,20) and _stock(379)==20 and _stock(4891)==0,"start with owned and receipted original iron, no helmet"):return
+	w.inventory["철"]=20
+	ck(not w._craft_quote(recipe_id,1).get("ok",false),"an unqualified legacy iron name cannot fund this exact recipe")
+	w.inventory.erase("철")
+	if not ck(_seed(379,20) and _stock(379)==20 and _stock(output_id)==0,"start with owned and receipted original iron, no helmet"):return
 	var iron_uid: String=""
 	for uid: String in w.item_instances:
 		var entry: Dictionary=w.item_instances[uid]
@@ -125,27 +131,29 @@ func _actual_recipe() -> void:
 	if not ck(not iron_uid.is_empty() and STACK.proof(w,iron_uid).get("remaining")==20,"the iron has one verified physical stack"):return
 	var iron_reference: String=IRON+"@@@"+iron_uid
 	w._set_item_locked(iron_reference,true)
-	ck(not w._craft_quote(HELMET_ID,1).get("ok",false),"the fixed slot refuses the same iron while locked")
+	ck(not w._craft_quote(recipe_id,1).get("ok",false),"the fixed slot refuses the same iron while locked")
 	w._set_item_locked(iron_reference,false)
 	w.deferred_save.cancel()
-	if not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"original crafting search tab"):return
-	if not await tap(_button("Nd_SearchBar/Btn_Select/Btn_Material"),"original search kind chooser"):return
-	if not await tap(_button("Nd_SearchBar/Nd_Popup_Select/Btn_Premium_Off"),"original result search kind"):return
-	if not await _search_for("해골 투구",true):return
-	if not ck(production._item_ids.has(HELMET_ID),"the actual source recipe appears in the native search list"):return
-	if production.selected()!=HELMET_ID and not await tap(_row_action(HELMET_ID,"_select"),"actual result row"):return
-	if not ck(production.selected()==HELMET_ID and production.last_result.get("quote_ok",false),
-		"original helmet is craftable: "+str(production.last_result.get("quote_reason",""))):return
+	if production.tab()!="search" and not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"original crafting search tab"):return
+	if production._search_kind=="material":
+		if not await tap(_button("Nd_SearchBar/Btn_Select/Btn_Material"),"original search kind chooser"):return
+		if not await tap(_button("Nd_SearchBar/Nd_Popup_Select/Btn_Premium_Off"),"original result search kind"):return
+	if not await _search_for(str(output.item).get_slice(" · 원본#",0),true):return
+	if not ck(production._item_ids.has(recipe_id),"the actual source recipe appears in the native search list"):return
+	if production.selected()!=recipe_id and not await tap(_row_action(recipe_id,"_select"),"actual result row"):return
+	if not ck(production.selected()==recipe_id and production.last_result.get("quote_ok",false),
+		"original equipment is craftable: "+str(production.last_result.get("quote_reason",""))):return
 	var original: String=hash_file()
 	if not await _craft_confirm(false,true):return
-	ck(w.gold==10000 and _stock(379)==20 and _stock(4891)==0 and original==hash_file(),"cancel preserves the original stock and save")
+	ck(w.gold==10000 and _stock(379)==20 and _stock(output_id)==0 and original==hash_file(),"cancel preserves the original stock and save")
 	if not await _craft_confirm(true):return
-	ck(w.gold==10000 and _stock(379)==20 and _stock(4891)==0 and original==hash_file(),"blocked save preserves the original stock and save")
+	ck(w.gold==10000 and _stock(379)==20 and _stock(output_id)==0 and original==hash_file(),"blocked save preserves the original stock and save")
 	if not await _craft_confirm(false):return
-	if not ck(w.gold==0 and int(w.inventory.get(IRON,0))==0 and _stock(4891)==1 and original!=hash_file(),"confirmation spends 20 original iron and 10,000 Adena for one helmet"):return
+	if not ck(w.gold==0 and int(w.inventory.get(IRON,0))==0 and _stock(output_id)==1 and original!=hash_file(),"confirmation spends 20 original iron and 10,000 Adena for one original equipment item"):return
 	var debit: Dictionary=w.consumable_service.export_state().get(STACK.USES,{}).get(iron_uid,{})
 	ck(not w.item_instances.has(iron_uid) and debit.get("used_quantity")==20 and debit.get("remaining_quantity")==0,
 		"the exact iron receipt is debited once and closed")
+	if recipe_index!=13:return
 	var helmet_uid: String=""
 	for uid: String in w.item_instances:
 		var entry: Dictionary=w.item_instances[uid]
