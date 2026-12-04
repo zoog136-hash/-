@@ -57,11 +57,14 @@ static func _safe_relative(path: String) -> bool:
 		if path.unicode_at(index) < 32: return false
 	return true
 
+const UNSAFE_CATALOG_PATH := r"[\x00-\x1f:\\]|^/|/$|//|(?:^|/)\.{1,2}(?:/|$)"
+
+static func _safe_catalog_path(unsafe_path: RegEx, path: String) -> bool:
+	return not path.is_empty() and unsafe_path.search(path) == null
+
 static func _sha_valid(value: String) -> bool:
-	if value.length() != 64: return false
-	for index: int in value.length():
-		if not value.substr(index,1) in "0123456789abcdef": return false
-	return true
+	return value.length() == 64 and not value.begins_with("+") and not value.begins_with("-") \
+		and value == value.to_lower() and value.is_valid_hex_number(false)
 
 static func _integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floor(float(value))
@@ -248,11 +251,16 @@ func _open_verified() -> Dictionary:
 	if not catalog.ok: return catalog
 	if not decoder_summary.value is Dictionary or decoder_summary.value.get("strict_failure_count") != 0 or decoder_summary.value.get("catalog_sha256") != _manifest.decoder_catalog.sha256 or decoder_summary.value.get("catalog_bytes") != _manifest.decoder_catalog.bytes:
 		return _failure("decoder_contract","Decoder summary/catalog identity differs.")
+	# The catalog can contain hundreds of thousands of paths. Scan each
+	# path in the regex engine instead of walking its characters in GDScript.
+	var unsafe_path := RegEx.new()
+	if unsafe_path.compile(UNSAFE_CATALOG_PATH) != OK:
+		return _failure("invalid_member", "Original path validator unavailable.")
 	var catalog_members: Dictionary = {}
 	var catalog_bytes: PackedByteArray = catalog.bytes
 	for line: String in catalog_bytes.get_string_from_utf8().split("\n",false):
 		var record: Variant = JSON.parse_string(line)
-		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or catalog_members.has(record.path): return _failure("decoder_contract","Invalid/duplicate verified decoder member.")
+		if not record is Dictionary or not _safe_catalog_path(unsafe_path, str(record.get("path",""))) or catalog_members.has(record.path): return _failure("decoder_contract","Invalid/duplicate verified decoder member.")
 		catalog_members[record.path] = record
 	if catalog_members.size() != int(decoder_summary.value.get("verified_original_members",-1)) or _manifest.metrics.get("actual_game_consumption_observed") != 0:
 		return _failure("decoder_contract","Catalog count or load/use accounting differs.")
@@ -268,7 +276,7 @@ func _open_verified() -> Dictionary:
 		return _failure("decoder_contract","Partial catalog cannot claim a whole current denominator.")
 	var folded: Dictionary = {}
 	for record: Variant in _manifest.members:
-		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or not _safe_relative(str(record.get("file",""))): return _failure("invalid_member","Unsafe original member.")
+		if not record is Dictionary or not _safe_catalog_path(unsafe_path, str(record.get("path",""))) or not _safe_catalog_path(unsafe_path, str(record.get("file",""))): return _failure("invalid_member","Unsafe original member.")
 		var path: String = str(record.path)
 		if _members.has(path) or folded.has(path.to_lower()): return _failure("duplicate_member_path","Ambiguous original member path.")
 		folded[path.to_lower()] = true
@@ -298,7 +306,7 @@ func _open_verified() -> Dictionary:
 		var path: String = ORIGINAL_ASSETS.join_path(str(typed.Path), str(row.FilePath))
 		if asset.get("asset_id") != row.AssetId or asset.get("asset_type_id") != row.AssetTypeId or asset.get("path") != path or int(asset.get("asset_view_row_index_zero",-1)) != index or asset.get("asset_type_row_index_zero") != type_indexes[int(row.AssetTypeId)]:
 			return _failure("asset_contract","Literal AssetType.Path + AssetView.FilePath identity differs.")
-		if int(row.AssetId) != 0 and not str(row.FilePath).is_empty() and not _safe_relative(path): return _failure("asset_contract","Unsafe literal asset path.")
+		if int(row.AssetId) != 0 and not str(row.FilePath).is_empty() and not _safe_catalog_path(unsafe_path, path): return _failure("asset_contract","Unsafe literal asset path.")
 		var expected_status: String = "zero_sentinel" if int(row.AssetId) == 0 or str(row.FilePath).is_empty() else "unsupported_csb" if int(row.AssetTypeId) == 101 else "unsupported_asset_type" if not int(row.AssetTypeId) in IMAGE_TYPES else "verified_original" if _members.has(path) else "missing_current_member"
 		if asset.get("status") != expected_status: return _failure("asset_contract","Asset status differs from verified members.")
 		_assets[int(row.AssetId)] = asset

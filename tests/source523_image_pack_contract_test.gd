@@ -16,6 +16,20 @@ func _initialize() -> void:
 	for path: String in ["../opaque","/opaque","opaque//value","opaque/./value","opaque\\value","user://opaque"]:
 		check(not PACK._safe_relative(path),"unsafe path " + path)
 	check(PACK._safe_relative("opaque/value"),"literal path preserved")
+	var unsafe_catalog_path := RegEx.new()
+	check(unsafe_catalog_path.compile(PACK.UNSAFE_CATALOG_PATH) == OK, "catalog path validator compiles")
+	for path: String in ["", "/", "a/", "a//b", ".", "..", "a/.", "a/../b", "a\\b", "a:b", "한글/a..b.png", " a /b ", "a/.../b", "a/😀.png"]:
+		check(PACK._safe_catalog_path(unsafe_catalog_path, path) == PACK._safe_relative(path), "catalog path parity " + path)
+	for code: int in range(1, 32):
+		var path := "a/" + String.chr(code) + "/b"
+		check(PACK._safe_catalog_path(unsafe_catalog_path, path) == PACK._safe_relative(path), "catalog control character parity %d" % code)
+	var hex_digits := "0123456789abcdef"
+	for code: int in range(1, 128):
+		var character := String.chr(code)
+		for position: int in [0, 31, 63]:
+			var digest := "a".repeat(position) + character + "a".repeat(63 - position)
+			check(PACK._sha_valid(digest) == hex_digits.contains(character), "digest character parity %d at %d" % [code, position])
+	check(not PACK._sha_valid("0x" + "a".repeat(62)) and not PACK._sha_valid("가" + "a".repeat(63)), "digest prefix and non-ASCII refused")
 	check(not PACK._integer(true),"bool is not integer identity")
 	check(PACK.open("/tmp/opaque","invalid").status == "invalid_manifest_pin","manifest pin required")
 	var reader := PACK.new()
