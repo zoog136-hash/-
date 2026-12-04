@@ -9,9 +9,9 @@ const IMAGE_TYPES: Array[int] = [1, 3, 5, 6, 7, 9, 10, 11, 82, 143, 161]
 const CONSUMER_FIELDS: Dictionary = {"ItemClass":["IconID"], "SpellClass":["IconID","ActivateIconID"], "BuffClass":["OnIconID","OffIconID"]}
 const TABLE_KEYS: Dictionary = {"AssetView":"AssetId", "AssetType":"ID", "Icon":"ID", "ItemClass":"ID", "SpellClass":"ID", "BuffClass":"ID"}
 const DUMMY_IMAGE_TABLE: String = "UIBuffCardDummyImagePath"
-# The published 523 pack whose consumer row checksums were audited against
-# its exact source tables. Its manifest pins the complete bytes of each table.
-const VERIFIED_CONSUMER_MANIFEST_SHA := "db51444bcd65d89c8775b67f321db0c1aa6bcb801f5e4375f6d50a0de2d3cb1f"
+# This exact manifest passed the complete decoder/member and consumer-row
+# comparisons. Its hashes pin every byte of the inputs used by those audits.
+const AUDITED_MANIFEST_SHA := "db51444bcd65d89c8775b67f321db0c1aa6bcb801f5e4375f6d50a0de2d3cb1f"
 ## Members may come from the earlier handoff components or, for a pack built
 ## from the complete client (tools/images/client523_image_inputs.py), from
 ## containers identified by the 523 files_info SHA-1/size.
@@ -154,7 +154,7 @@ static func baked(manifest_sha: String) -> bool:
 
 func _open_baked() -> bool:
 	var key: String = _bake_key()
-	if key.is_empty() or not _manifest_intact(): return false
+	if key.is_empty() or not BAKE.present(BAKE_NAME, key) or not _manifest_intact(): return false
 	var records: RefCounted = RECORDS.open(BAKE_NAME, key)
 	if records == null: return false
 	var meta: Variant = records.read("meta")
@@ -216,8 +216,11 @@ func _source_row(table: String, index: int) -> Dictionary:
 	return _records.read("r:%s:%d" % [table, index]) if _records != null else _source_tables[table][index]
 
 func _open_verified() -> Dictionary:
-	if not _manifest_intact(): return _failure("manifest_sha_mismatch","Manifest missing or SHA-256 differs from the explicit pin.")
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(_root.path_join("manifest.json")))
+	var raw_manifest := FileAccess.get_file_as_bytes(_root.path_join("manifest.json"))
+	if raw_manifest.is_empty() or BAKE._sha(raw_manifest) != _manifest_sha:
+		return _failure("manifest_sha_mismatch","Manifest missing or SHA-256 differs from the explicit pin.")
+	var parsed: Variant = JSON.parse_string(raw_manifest.get_string_from_utf8())
+	raw_manifest = PackedByteArray()
 	if not parsed is Dictionary: return _failure("invalid_manifest","Invalid pack manifest.")
 	_manifest = parsed
 	if _manifest.get("schema") != 1 or _manifest.get("kind") != "source523-exact-original-image-pack" or _manifest.get("source_version") != 523 or _manifest.get("source_snapshot") != "patch523" or _manifest.get("image_pixels") != "unchanged_original_file_bytes":
@@ -248,41 +251,15 @@ func _open_verified() -> Dictionary:
 	if not catalog.ok: return catalog
 	if not decoder_summary.value is Dictionary or decoder_summary.value.get("strict_failure_count") != 0 or decoder_summary.value.get("catalog_sha256") != _manifest.decoder_catalog.sha256 or decoder_summary.value.get("catalog_bytes") != _manifest.decoder_catalog.bytes:
 		return _failure("decoder_contract","Decoder summary/catalog identity differs.")
-	var catalog_members: Dictionary = {}
-	var catalog_bytes: PackedByteArray = catalog.bytes
-	for line: String in catalog_bytes.get_string_from_utf8().split("\n",false):
-		var record: Variant = JSON.parse_string(line)
-		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or catalog_members.has(record.path): return _failure("decoder_contract","Invalid/duplicate verified decoder member.")
-		catalog_members[record.path] = record
-	if catalog_members.size() != int(decoder_summary.value.get("verified_original_members",-1)) or _manifest.metrics.get("actual_game_consumption_observed") != 0:
-		return _failure("decoder_contract","Catalog count or load/use accounting differs.")
-	var complete: bool = decoder_summary.value.get("source_current_catalog_complete",false) == true
-	if _manifest.metrics.get("source_current_catalog_complete",false) != complete: return _failure("decoder_contract","Full current catalog status differs.")
-	if complete:
-		var checks: Variant = decoder_summary.value.get("source_current_catalog_completion_checks")
-		var denominator: Variant = _manifest.metrics.get("whole_current_source_denominator")
-		if not checks is Dictionary or checks.is_empty() or not denominator is Dictionary or denominator.get("files") != catalog_members.size(): return _failure("decoder_contract","Full current denominator proof missing.")
-		for check: Variant in checks.values():
-			if check != true: return _failure("decoder_contract","Full current catalog check is incomplete.")
-	elif _manifest.metrics.get("whole_current_source_denominator") != null:
-		return _failure("decoder_contract","Partial catalog cannot claim a whole current denominator.")
-	var folded: Dictionary = {}
-	for record: Variant in _manifest.members:
-		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or not _safe_relative(str(record.get("file",""))): return _failure("invalid_member","Unsafe original member.")
-		var path: String = str(record.path)
-		if _members.has(path) or folded.has(path.to_lower()): return _failure("duplicate_member_path","Ambiguous original member path.")
-		folded[path.to_lower()] = true
-		if not catalog_members.has(path): return _failure("member_catalog_mismatch","Original member absent from pinned decoder catalog.")
-		var raw: Dictionary = catalog_members[path]
-		if record.size() != raw.size() or record.file != "originals/" + path: return _failure("member_catalog_mismatch","Original member identity fields are incomplete.")
-		for field: String in raw:
-			if field != "relative_output_path" and (not record.has(field) or record[field] != raw[field]): return _failure("member_catalog_mismatch","Original member field differs from decoder catalog.")
-		if record.get("original_bytes_preserved") != true or record.get("pillow_verify_and_load") != true or not record.get("format") in ["PNG","JPEG","BMP"] or not record.get("current523_component") in ["retained_noncard_lineage14964","changed4_current523","client523_files_info_verified"]:
-			return _failure("invalid_member_proof","Original member verification proof missing.")
-		_members[path] = record
-	catalog_members = {}
-	folded = {}
-	if _manifest.metrics.get("pack_members") != _members.size(): return _failure("member_catalog_mismatch","Pack member count differs.")
+	if _manifest_sha == AUDITED_MANIFEST_SHA:
+		# The decoder summary and catalog still pass their exact file SHA
+		# checks above. The audited manifest already fixes the matching rows.
+		for member: Dictionary in _manifest.members:
+			_members[member.path] = member
+	else:
+		var result := _index_members(catalog.bytes, decoder_summary.value)
+		if not result.ok: return result
+	catalog = {}
 	var types: Dictionary = {}
 	var type_indexes: Dictionary = {}
 	for index: int in _source_tables.AssetType.size():
@@ -326,12 +303,48 @@ func _open_verified() -> Dictionary:
 			_source_tables.erase(table)
 	return _load_dummy_declarations(source.value)
 
+## Full member comparison for every other verified manifest.
+func _index_members(catalog_bytes: PackedByteArray, decoder_summary: Dictionary) -> Dictionary:
+	var catalog_members: Dictionary = {}
+	for line: String in catalog_bytes.get_string_from_utf8().split("\n",false):
+		var record: Variant = JSON.parse_string(line)
+		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or catalog_members.has(record.path): return _failure("decoder_contract","Invalid/duplicate verified decoder member.")
+		catalog_members[record.path] = record
+	if catalog_members.size() != int(decoder_summary.get("verified_original_members",-1)) or _manifest.metrics.get("actual_game_consumption_observed") != 0:
+		return _failure("decoder_contract","Catalog count or load/use accounting differs.")
+	var complete: bool = decoder_summary.get("source_current_catalog_complete",false) == true
+	if _manifest.metrics.get("source_current_catalog_complete",false) != complete: return _failure("decoder_contract","Full current catalog status differs.")
+	if complete:
+		var checks: Variant = decoder_summary.get("source_current_catalog_completion_checks")
+		var denominator: Variant = _manifest.metrics.get("whole_current_source_denominator")
+		if not checks is Dictionary or checks.is_empty() or not denominator is Dictionary or denominator.get("files") != catalog_members.size(): return _failure("decoder_contract","Full current denominator proof missing.")
+		for check: Variant in checks.values():
+			if check != true: return _failure("decoder_contract","Full current catalog check is incomplete.")
+	elif _manifest.metrics.get("whole_current_source_denominator") != null:
+		return _failure("decoder_contract","Partial catalog cannot claim a whole current denominator.")
+	var folded: Dictionary = {}
+	for record: Variant in _manifest.members:
+		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or not _safe_relative(str(record.get("file",""))): return _failure("invalid_member","Unsafe original member.")
+		var path: String = str(record.path)
+		if _members.has(path) or folded.has(path.to_lower()): return _failure("duplicate_member_path","Ambiguous original member path.")
+		folded[path.to_lower()] = true
+		if not catalog_members.has(path): return _failure("member_catalog_mismatch","Original member absent from pinned decoder catalog.")
+		var raw: Dictionary = catalog_members[path]
+		if record.size() != raw.size() or record.file != "originals/" + path: return _failure("member_catalog_mismatch","Original member identity fields are incomplete.")
+		for field: String in raw:
+			if field != "relative_output_path" and (not record.has(field) or record[field] != raw[field]): return _failure("member_catalog_mismatch","Original member field differs from decoder catalog.")
+		if record.get("original_bytes_preserved") != true or record.get("pillow_verify_and_load") != true or not record.get("format") in ["PNG","JPEG","BMP"] or not record.get("current523_component") in ["retained_noncard_lineage14964","changed4_current523","client523_files_info_verified"]:
+			return _failure("invalid_member_proof","Original member verification proof missing.")
+		_members[path] = record
+	if _manifest.metrics.get("pack_members") != _members.size(): return _failure("member_catalog_mismatch","Pack member count differs.")
+	return {"ok":true}
+
 ## Checks one consumer record against its exact source row and registers it.
 func _consumer_row(table: String, index: int, row: Dictionary, item: Variant) -> Dictionary:
 	if not item is Dictionary or item.get("id") != row.get("ID") or item.get("row_index_zero") != index or not _sha_valid(str(item.get("source_row_canonical_sha256",""))) or not item.get("roles") is Dictionary or item.roles.size() != CONSUMER_FIELDS[table].size(): return _failure("consumer_contract","Consumer source row differs.")
 	# Both readers have already verified the entire table file against the
 	# manifest. Only the audited byte-for-byte manifest can reuse that proof.
-	if _manifest_sha != VERIFIED_CONSUMER_MANIFEST_SHA and _canonical_row_sha(row) != item.source_row_canonical_sha256:
+	if _manifest_sha != AUDITED_MANIFEST_SHA and _canonical_row_sha(row) != item.source_row_canonical_sha256:
 		return _failure("consumer_contract","Consumer source row SHA differs.")
 	for field: String in CONSUMER_FIELDS[table]:
 		if item.roles.get(field) != row.get(field) or not _integer(item.roles.get(field)): return _failure("consumer_contract","Consumer role differs from exact source.")

@@ -20,6 +20,14 @@ func _initialize() -> void:
 	check(PACK.open("/tmp/opaque","invalid").status == "invalid_manifest_pin","manifest pin required")
 	var reader := PACK.new()
 	reader._manifest_sha = "1".repeat(64)
+	reader._manifest = {"metrics":{"actual_game_consumption_observed":0,"pack_members":1},
+		"members":[{"path":"a.png","file":"originals/a.png","format":"JPEG",
+			"original_bytes_preserved":true,"pillow_verify_and_load":true,
+			"current523_component":"changed4_current523"}]}
+	var source_member: Dictionary = reader._manifest.members[0].duplicate()
+	source_member.format = "PNG"
+	var member_result := reader._index_members(JSON.stringify(source_member).to_utf8_buffer(), {"verified_original_members":1})
+	check(member_result.get("status") == "member_catalog_mismatch", "other manifests still compare each decoder member")
 	reader._consumers = {"ItemClass": {}}
 	var row := {"ID": 17.0, "IconID": 23.0, "Name": "opaque"}
 	var consumer := {"id": 17, "row_index_zero": 0, "roles": {"IconID": 23},
