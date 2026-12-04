@@ -8918,8 +8918,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			var delegated: Error = _current523_aden_play_controller.call("save_source_progress",quiet,collection_override)
 			_background_from_outer = false
 			return delegated
-	if death_recovery.save_blocked or (not death_recovery.pending.is_empty() and not collection_override.has(death_recovery.KEY)): return ERR_UNAVAILABLE
-	var death_state: Dictionary = collection_override.get(death_recovery.KEY,death_recovery.export_state())
+	var staged_death: bool = collection_override.has(death_recovery.KEY)
+	if death_recovery.save_blocked or (not death_recovery.pending.is_empty() and not staged_death): return ERR_UNAVAILABLE
+	if staged_death: death_recovery.now()
+	var death_state: Variant = collection_override[death_recovery.KEY] if staged_death else death_recovery.export_state()
 	if not death_recovery.validate(death_state,collection_override.get("item_instances",item_instances)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_death", save_stage_usec)
 	if dungeon_play.save_blocked or not dungeon_play.valid(collection_override.get("source_dungeon_play",dungeon_play.state)).is_empty():return ERR_INVALID_DATA
@@ -8929,7 +8931,8 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if totem_combat.settings_blocked or not totem_combat.check_settings_load({"ui_preferences":ui_preferences}).is_empty():return ERR_INVALID_DATA
 	if collection_override.has("totem_combat_settings") and not totem_combat.valid_settings(collection_override.totem_combat_settings):return ERR_INVALID_DATA
 	if collection_override.has("totem_state") and not totems.check_state(collection_override.totem_state).is_empty(): return ERR_INVALID_DATA
-	if totems.save_blocked or not totems.check_state(totems.export_state()).is_empty():
+	var totem_snapshot: Dictionary = {} if totems.save_blocked else totems.export_state()
+	if totems.save_blocked or not totems.check_state(totem_snapshot).is_empty():
 		if not quiet: hud.show_message("토템 저장 보호 중 · 정상 저장을 다시 불러오세요")
 		return ERR_UNAVAILABLE
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_totems", save_stage_usec)
@@ -8945,10 +8948,13 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if protection523.save_blocked:
 		if not quiet: hud.show_message("가호 저장 보호 중 · 정상 저장을 다시 불러오세요")
 		return ERR_UNAVAILABLE
-	if not PROTECTION523.validate((collection_override["protection523"] if collection_override.has("protection523") else protection523.snapshot())).is_empty(): return ERR_INVALID_DATA
+	var staged_protection: bool = collection_override.has("protection523")
+	var protection_snapshot: Dictionary = {} if staged_protection else protection523.snapshot()
+	if not PROTECTION523.validate(collection_override.get("protection523",protection_snapshot)).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_book_coupon_protection", save_stage_usec)
 	# Shop validation reads the live or staged state. The save payload will
 	# take ownership of its own snapshot after the checks finish.
+	var staged_shop: bool = collection_override.has(SOURCE_SHOP.SAVE_KEY)
 	var shop_to_validate: Variant = collection_override.get(SOURCE_SHOP.SAVE_KEY, source_shop.state)
 	if source_shop.save_blocked or not source_shop.validate(shop_to_validate).is_empty(): return ERR_INVALID_DATA
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_shop", save_stage_usec)
@@ -8965,7 +8971,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		if not quiet:hud.show_message(owner_error)
 		return ERR_INVALID_DATA
 	if quest_service.save_blocked:return ERR_UNAVAILABLE
-	if collection_override.has("quest_state") and not QUEST_SERVICE.validate_saved_state(collection_override.quest_state).is_empty():return ERR_INVALID_DATA
+	# The owner boundary above already ran this validator for the normal service.
+	# Other providers must also satisfy the canonical save format.
+	if collection_override.has("quest_state") and quest_service.get_script()!=QUEST_SERVICE and not QUEST_SERVICE.validate_saved_state(collection_override.quest_state).is_empty():return ERR_INVALID_DATA
 	if BASE508_TEST.enabled():return ERR_UNAVAILABLE
 	if collection_override.has("inventory_automation") and not INVENTORY_AUTOMATION.valid(collection_override.inventory_automation): return ERR_INVALID_DATA
 	if halphas_star.save_blocked:return ERR_UNAVAILABLE
@@ -8995,11 +9003,13 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		source_item_save_blocked = true
 		hud.show_message("전체 원본 아이템 이전 백업 실패 · 기존 저장 보존")
 		return source_backup_error
-	if expedition_local.save_blocked or not expedition_local.validate((collection_override[EXPEDITION_LOCAL.KEY] if collection_override.has(EXPEDITION_LOCAL.KEY) else expedition_local.export_state())).is_empty():return ERR_INVALID_DATA
+	if expedition_local.save_blocked:return ERR_INVALID_DATA
+	var staged_expedition: bool = collection_override.has(EXPEDITION_LOCAL.KEY)
+	# The owner boundary already validated a staged expedition.
+	if not staged_expedition and not expedition_local.validate(expedition_local.state).is_empty():return ERR_INVALID_DATA
 	if not expedition_local.before_save(): return ERR_CANT_CREATE
 	if collection_override.has("card_skill_awakening") and not skill_awakening.check_load({"card_skill_awakening":collection_override.card_skill_awakening}).is_empty():return ERR_INVALID_DATA
-	if collection_override.has("quest_state"):
-		if not quest_service.has_method("validate_saved_state") or not str(quest_service.call("validate_saved_state",collection_override.quest_state)).is_empty(): return ERR_INVALID_DATA
+	if collection_override.has("quest_state") and not quest_service.has_method("validate_saved_state"): return ERR_INVALID_DATA
 	if not migration_pointer_error.is_empty():
 		if not quiet:hud.show_message("이전된 저장 파일 확인 실패 · 원본 저장 보존 중")
 		return ERR_FILE_CORRUPT
@@ -9049,7 +9059,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# Preserve exporter order. Capture only audited, independently owned roots.
 	var owned_save_fields: Dictionary = {}
 	var data: Dictionary = {
-		"unconfirmed523":unconfirmed523.snapshot(),
+		"unconfirmed523":SAVE_SNAPSHOT.capture(owned_save_fields,"unconfirmed523",unconfirmed523.snapshot()),
 		# The staged dungeon candidate already captured actors' HP/MP; it is
 		# still detached by staged_overrides below. Do not rebuild the live copy.
 		"source_dungeon_play":{} if collection_override.has("source_dungeon_play") else SAVE_SNAPSHOT.capture(owned_save_fields,"source_dungeon_play",dungeon_play.snapshot()),
@@ -9061,7 +9071,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"experience": experience,
 		"exp_need": exp_need,
 		"experience_progression_version": EXP_PROGRESSION.CURVE_VERSION,
-		"death_recovery523": death_state,
+		"death_recovery523": death_state if staged_death else SAVE_SNAPSHOT.capture(owned_save_fields,death_recovery.KEY,death_state),
 		"hp": hp,
 		"max_hp": max_hp,
 		"mp": mp,
@@ -9086,9 +9096,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"quest_state": SAVE_SNAPSHOT.capture(owned_save_fields,"quest_state",quest_service.export_state()),
 		"monsterbook523": SAVE_SNAPSHOT.capture(owned_save_fields,"monsterbook523",monsterbook523.export_state()),
 		"tj_coupons523": {} if collection_override.has("tj_coupons523") else SAVE_SNAPSHOT.capture(owned_save_fields,"tj_coupons523",tj_coupons.core.export_state()),
-		"protection523": protection523.snapshot(),
+		"protection523": {} if staged_protection else SAVE_SNAPSHOT.capture(owned_save_fields,"protection523",protection_snapshot),
 		"equipment_collections": SAVE_SNAPSHOT.capture(owned_save_fields,"equipment_collections",equipment_collections.export_state()),
-		"totem_state": totems.export_state(),
+		"totem_state": {} if collection_override.has("totem_state") else SAVE_SNAPSHOT.capture(owned_save_fields,"totem_state",totem_snapshot),
 		"growth": {} if collection_override.has("growth") else growth.state.duplicate(true),
 		"growth96": growth96.state.duplicate(true),
 		"half_elixir523": half_elixir.state.duplicate(true),
@@ -9157,25 +9167,25 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		data["native_png_review_sha256"] = NATIVE_PNG.review_hash(active_map_id)
 	if field_map is RemakePlayableField and field_map.png_game_pack!=null and not bool(field_map.get_meta("source_map84",false)):
 		data["oman_png_index_sha256"]=FileAccess.get_sha256(SOURCE_PNG_GAME.root_path()+"/index.json")
-	if expedition_local.namespace_present:
-		data[EXPEDITION_LOCAL.KEY] = expedition_local.export_state()
 	if peer_shop!=null:
-		var staged_shop: bool = collection_override.has(SOURCE_SHOP.SAVE_KEY)
-		var peer_state: Dictionary = collection_override[SOURCE_SHOP.SAVE_KEY] if staged_shop else peer_shop.export_state()
-		if not peer_shop.validate(peer_state).is_empty():return ERR_UNAVAILABLE
+		var same_shop: bool = is_same(peer_shop, source_shop)
+		var peer_input: Dictionary
+		if staged_shop: peer_input = collection_override[SOURCE_SHOP.SAVE_KEY]
+		elif same_shop: peer_input = source_shop.state
+		else: peer_input = peer_shop.export_state()
+		if (not same_shop or not is_same(peer_input,shop_to_validate)) and not peer_shop.validate(peer_input).is_empty():return ERR_UNAVAILABLE
 		if FileAccess.file_exists(save_path()):
-			# prepare_load only acts on a save that has no shop state yet. A file
-			# whose SHA-256 is the one this session last wrote with that state
-			# already has it: skip re-reading and parsing the whole previous
-			# save on every write (the largest single part of a phone save).
-			if preload("res://scripts/save/previous_save_check.gd").needs_reading(save_path(),_shop_key_saved_sha):
+			# When both owners recorded the same verified save, the writer's
+			# disk precheck also protects this proof of the previous shop key.
+			var shop_already_verified: bool = not _shop_key_saved_sha.is_empty() and _shop_key_saved_sha == equipment_collections.verified_payload_sha(save_path())
+			if not shop_already_verified and preload("res://scripts/save/previous_save_check.gd").needs_reading(save_path(),_shop_key_saved_sha):
 				previous_save_parses+=1
 				var previous:Variant=JSON.parse_string(FileAccess.get_file_as_string(save_path()))
 				if not previous is Dictionary or not peer_shop.prepare_load(previous,save_path(),FileAccess.get_sha256(save_path())).is_empty():return ERR_UNAVAILABLE
-		# The local shop exporter already deep-copied the exact state. An
-		# alternate owner or staged transaction still needs its own copy.
-		var shop_snapshot: Dictionary = peer_state if not staged_shop and is_same(peer_shop, source_shop) else peer_state.duplicate(true)
-		data[SOURCE_SHOP.SAVE_KEY] = SAVE_SNAPSHOT.capture(owned_save_fields, SOURCE_SHOP.SAVE_KEY, shop_snapshot)
+		# Staged overrides are detached together below. The live shop needs its
+		# own copy here before the worker can use it.
+		if not staged_shop:
+			data[SOURCE_SHOP.SAVE_KEY] = SAVE_SNAPSHOT.capture(owned_save_fields,SOURCE_SHOP.SAVE_KEY,peer_input.duplicate(true))
 	data["source_map84_layouts"]=SOURCE_MAP84.saved_layouts()
 	data["source_map84_doors"]=SOURCE_MAP84.saved_doors(field_map)
 	if not movement_override.is_empty(): data.merge(AUTO_HUNTING_LOCAL.save_fields(self, movement_override), true)
@@ -9187,14 +9197,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if eva_auto_potion_unlocks != 0: data[EVA_AUTO_POTION.SAVE_KEY] = eva_auto_potion_unlocks
 	data.merge(weapon_mastery.save_fields(),true)
 	data["patch523_transaction_rng"]={"schema":1,"seed":str(rng.seed),"state":str(rng.state)}
-	if expedition_local!=null:
-		var expedition_state: Dictionary=expedition_local.call("export_state")
-		if not owner_boundary.expedition_error(self,expedition_state).is_empty():return ERR_INVALID_DATA
-		data["expedition523_local"]=expedition_state
-	if protection523!=null and protection523.has_method("snapshot"):
-		var protection_state: Variant=protection523.call("snapshot")
-		if not owner_boundary.protection_error(self,protection_state).is_empty():return ERR_INVALID_DATA
-		data["protection523"]=protection_state
+	if staged_expedition and not owner_boundary.expedition_error(self,expedition_local.state).is_empty():return ERR_INVALID_DATA
+	data[EXPEDITION_LOCAL.KEY] = {} if staged_expedition else SAVE_SNAPSHOT.capture(owned_save_fields,EXPEDITION_LOCAL.KEY,expedition_local.export_state())
+	if staged_protection and not owner_boundary.protection_error(self,protection523.snapshot()).is_empty():return ERR_INVALID_DATA
+	if not staged_protection and protection523.get_script()!=PROTECTION523 and not owner_boundary.protection_error(self,protection_snapshot).is_empty():return ERR_INVALID_DATA
 	data.merge(equipment_collections.extra_save_fields, false)
 	data.erase("source_item_catalog_history") # retired history, also not carried as an unknown field
 	var staged_instances: bool = collection_override.get("item_instances") is Dictionary
@@ -9218,8 +9224,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
 	if observed_content.has("state"):
 		data["unconfirmed523"] = observed_content.state
-	# Live-event replay keys are session-only (unconfirmed523/runtime.gd).
-	data["unconfirmed523"] = UNCONFIRMED523.saved_form(data.get("unconfirmed523"))
+	# The live exporter already filtered its replay keys. Staged replacements
+	# may have their own keys to strip before committing.
+	if collection_override.has("unconfirmed523") or observed_content.has("state"):
+		data["unconfirmed523"] = UNCONFIRMED523.saved_form(data.get("unconfirmed523"))
 	FRAME_HITCH.detail("save.snapshot", save_stage_usec)
 	save_stage_usec = FRAME_HITCH.now()
 	var save_started_usec: int = Time.get_ticks_usec()
@@ -9376,7 +9384,8 @@ func _load_game(quiet: bool) -> void:
 	SAVE_TRIM.loaded_save(value)
 	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
 	# The validated file just read: the next save needs no second parse of it.
-	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()): CHARACTER_ACCOUNT.remember_durable(save_path(), value[CHARACTER_ACCOUNT.KEY])
+	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()):
+		CHARACTER_ACCOUNT.remember_verified_durable(save_path(),value[CHARACTER_ACCOUNT.KEY],loaded_save_sha)
 	character_dormant_physical = CHARACTER_ACCOUNT.dormant_items(value)
 	var data: Dictionary = value as Dictionary
 	var extra_error: String=unconfirmed523.check_load(data)
@@ -9505,11 +9514,12 @@ func _load_game(quiet: bool) -> void:
 		patch523_owner_state_problem=owner_error
 		hud.show_message(owner_error)
 		return
-	var quest_error: String = QUEST_SERVICE.validate_saved_state(data.get("quest_state",{}))
-	if not quest_error.is_empty():
-		quest_service.save_blocked = true
-		hud.show_message(quest_error+" · 기존 저장 보존")
-		return
+	if quest_service.get_script()!=QUEST_SERVICE:
+		var quest_error: String = QUEST_SERVICE.validate_saved_state(data.get("quest_state",{}))
+		if not quest_error.is_empty():
+			quest_service.save_blocked = true
+			hud.show_message(quest_error+" · 기존 저장 보존")
+			return
 	var map_migration: Dictionary=SOURCE_MAP84.prepare_migrations(data,loaded_save_sha)
 	if not map_migration.ok:
 		source_save_blocked=true;hud.show_message(str(map_migration.error));return
@@ -9711,7 +9721,13 @@ func _load_game(quiet: bool) -> void:
 		if not staged_map_save.ok:
 			source_save_blocked=true;hud.show_message(str(staged_map_save.error));return
 		migrated_save_path=str(staged_map_save.target_path)
-	if not equipment_collections.accept_load(data):
+	var collection_payload: Dictionary = data
+	if data.has(CHARACTER_ACCOUNT.KEY):
+		# Keep the namespace marker for the writer's missing-session guard.
+		# The account writer rereads its own envelope from the verified save.
+		collection_payload = data.duplicate(false)
+		collection_payload[CHARACTER_ACCOUNT.KEY] = {}
+	if not equipment_collections.accept_load(collection_payload):
 		migrated_save_path=prior_save_path
 		return
 	if not option_awakening.accept_load(data):
