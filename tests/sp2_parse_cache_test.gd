@@ -74,6 +74,15 @@ func _run() -> void:
 	# Decoder output is unchanged by the block palette check.
 	var reference: Dictionary = DECODER.parse(raw)
 	check(reference.ok and var_to_str(reference).sha256_text().begins_with(REFERENCE_PARSE_SHA_PREFIX), "decoder parse equals the previous decoder's output")
+	# Pinned source members can exceed the legacy transport cap. The same
+	# decoder still rejects a truncated body and an input beyond its hard cap.
+	var large := build(8, 250, 36, 0)
+	check(large.size() > DECODER.LEGACY_INPUT_BYTES and DECODER.parse(large).ok, "valid large SP2 parses")
+	large.resize(large.size() - 1)
+	check(not DECODER.parse(large).ok, "truncated large body is refused")
+	var too_large := PackedByteArray()
+	too_large.resize(DECODER.MAX_INPUT_BYTES + 1)
+	check(not DECODER.parse(too_large).ok, "absolute SP2 input limit still applies")
 	# Miss, write, then a hit equal to the fresh parse.
 	var started: int = Time.get_ticks_usec()
 	var first: Dictionary = CACHE.parse(raw)

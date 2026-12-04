@@ -18,7 +18,10 @@ var effect_status: Dictionary = {}
 var player_buffs: Dictionary = {}
 var last_event: Dictionary = {}
 var generation: int = -1
+const EFFECT_TEXTURE_LIMIT: int = 64 * 1024 * 1024
 var effects: Array[Node2D] = []
+# Active source effects and their child layers share one texture ledger.
+var _effect_texture_budget: Dictionary = {"limit":EFFECT_TEXTURE_LIMIT,"used":0,"reserved":0}
 var effect_manifest: String = ""
 var effect_manifest_sha: String = ""
 var input_status: Dictionary = {}
@@ -355,10 +358,11 @@ func blocks(name: String) -> bool:
 	return modifier(name) > 0
 
 func remaining_effect_bytes() -> int:
-	var result: int = 64*1024*1024
+	var reserved: int = 0
 	for effect: Node2D in effects:
-		if is_instance_valid(effect) and not effect.is_queued_for_deletion(): result -= int(effect.get_meta("patch523_frame_bytes",0))
-	return maxi(0,result)
+		if is_instance_valid(effect) and not effect.is_queued_for_deletion(): reserved += int(effect.get_meta("patch523_frame_bytes",0))
+	_effect_texture_budget["reserved"] = reserved
+	return maxi(0,EFFECT_TEXTURE_LIMIT - reserved - int(_effect_texture_budget.used))
 
 func emit_effect(actor: Node, spell: Dictionary, field: String, point: Vector2) -> bool:
 	var sprite: int = int(spell.get(field,0))
@@ -379,6 +383,7 @@ func emit_effect(actor: Node, spell: Dictionary, field: String, point: Vector2) 
 			effect_status[key].state = "candidate_disabled_budget_or_frame_rejected"; return false
 		candidate.set_meta("patch523_owner_id",actor.get_instance_id())
 		world.add_child(candidate); candidate.global_position = point; effects.append(candidate)
+		remaining_effect_bytes()
 		effect_status[key].state = "M_source_pixels_candidate_raster_timing_blend; native_runtime_not_verified"
 		return true
 	# Keep the existing renderer first. Only presentation construction falls
@@ -413,7 +418,9 @@ func _emit_legacy_source_overlay(actor: Node, sprite: int, requested_action: int
 func _emit_source_bank_visual(actor: Node, spell: Dictionary, field: String, point: Vector2, key: String) -> bool:
 	if effects.size() >= 16: return false
 	var budget: int = remaining_effect_bytes()
-	if budget <= 0: return false
+	if budget <= 0:
+		effect_status[key]["state"] = "source_effect_texture_budget_exhausted"
+		return false
 	var stage: String = ""
 	for name: String in preload("res://scripts/resources/current523_source_effect_selection.gd").STAGES:
 		if preload("res://scripts/resources/current523_source_effect_selection.gd").STAGES[name] == field:
@@ -433,14 +440,11 @@ func _emit_source_bank_visual(actor: Node, spell: Dictionary, field: String, poi
 	if selected_visual is Dictionary and selected_visual.get("consumer") == "npc" and selected_visual.get("source_snapshot") == "patch523":
 		var selected_context: Variant = selected_visual.get("source_bank_context",{})
 		if selected_context is Dictionary: source_context = selected_context.duplicate(true)
-	var candidate: Node2D = factory.make_current_source_spell_effect(spell,stage,facing,source_context,budget)
+	var candidate: Node2D = factory.make_current_source_spell_effect(spell,stage,facing,source_context,_effect_texture_budget)
 	var result: Dictionary = factory.source_effect_status.duplicate(true)
 	factory.free()
 	effect_status[key]["source_bank"] = result
 	if candidate == null: return false
-	# Conservatively reserve the available existing budget for this source view.
-	# Its shared texture-cache limit also covers independent source children.
-	candidate.set_meta("patch523_frame_bytes",budget)
 	candidate.set_meta("patch523_owner_id",actor.get_instance_id())
 	actor.add_child(candidate)
 	# The existing event supplies a world snapshot; the NPC still owns lifetime.

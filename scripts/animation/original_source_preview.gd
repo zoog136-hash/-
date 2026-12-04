@@ -1625,7 +1625,7 @@ func _source_texture(layer: Dictionary) -> Texture2D:
 			var charge: int = SHARED_ASSETS.entry_bytes("texture",verified_key) if shared else int(result.image.get_width())*int(result.image.get_height())*4
 			var used: int = int(_reference_texture_budget.get("used",0))
 			var limit: int = int(_reference_texture_budget.get("limit",0))
-			if limit > 0 and charge > limit-used:
+			if limit > 0 and charge > limit-used-int(_reference_texture_budget.get("reserved",0)):
 				var problem: Dictionary = {"ok":false,"reason":"source_texture_budget_exceeded","error":"Source effect texture cache would exceed its shared owner budget.","texture_budget_limit_bytes":limit,"texture_budget_used_bytes":used,"texture_allocation_bytes":charge}
 				_abort_reference_source(problem)
 				return null
@@ -2124,13 +2124,14 @@ func notify_current_source_death_pose(world_point: Vector2, facing: int) -> bool
 	var selected: Dictionary = CURRENT523_EFFECT.select_player_death(request_key,_reference_request_context)
 	return _spawn_current523_source_effect(selected,world_point,facing,true)
 
-func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: int, context: Dictionary = {}, texture_budget_bytes: int = 0) -> Node2D:
+func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: int, context: Dictionary = {}, shared_texture_budget: Dictionary = {}) -> Node2D:
 	# The existing owner adopts/positions/advances the returned node. This factory
 	# does not parent it, render its first frame or create a gameplay trigger.
 	var supplied_context: Dictionary = _reference_request_context.duplicate(true)
 	supplied_context.merge(context,true)
 	var selected: Dictionary = CURRENT523_EFFECT.select_spell_row(spell,stage,"patch523",supplied_context)
-	return _make_selected_current_source_effect(selected,facing,texture_budget_bytes)
+	_reference_texture_budget = shared_texture_budget
+	return _make_selected_current_source_effect(selected,facing)
 
 func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2, facing: int, fixed_world_point: bool = false, align_above: bool = false) -> bool:
 	var overlay: Variant = _make_selected_current_source_effect(selected,facing)
@@ -2207,6 +2208,21 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		var current_limit: int = int(shared_budget.get("limit",0))
 		if current_limit <= 0 or texture_budget_bytes < current_limit: shared_budget["limit"] = texture_budget_bytes
 	overlay._reference_texture_budget = shared_budget
+	# Cooked atlas pages bypass the raw frame cache. Reserve their full
+	# decoded size for the effect lifetime, including pages loaded later.
+	if overlay._cooked != null and int(shared_budget.get("limit",0)) > 0:
+		var atlas_bytes: int = 0
+		for page: Dictionary in overlay._cooked.index.pages:
+			atlas_bytes += int(page.w) * int(page.h) * 4
+		var available: int = int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0))
+		if atlas_bytes > available:
+			source_effect_status["ok"] = false
+			source_effect_status["status"] = "selection_pending"
+			source_effect_status["reason"] = "source_effect_texture_budget_exhausted"
+			overlay.free()
+			return null
+		shared_budget["used"] = int(shared_budget.used) + atlas_bytes
+		overlay._reference_texture_charges["cooked_atlas"] = atlas_bytes
 	overlay._reference_request_context = selected.get("source_bank_context",{}).duplicate(true)
 	overlay._reference_overlay_parent = {"request_key":selected.request_key,"consumer":selected.consumer,"manifest_sha256":selected.manifest_sha256,"source_snapshot":"patch523","request_source_snapshot":selected.get("request_source_snapshot"),"source_reference":selected.source_reference.duplicate(true),"host_policy":selected.host_policy,"ancestor_actor_ids":[]}
 	overlay._is_overlay = true
