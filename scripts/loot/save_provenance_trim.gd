@@ -35,8 +35,85 @@ const AWAKENING := "source_awakening_supply"
 const DROP := "source_m_drop_proof"
 const GROUND := "source_ground_acquisitions"
 const STRUCTURAL := ["owned_quantity_partition","owned_quantity_merge"]
+const USES := "source_native_stack_uses"
 const RECEIPT_STATES := ["source_native_stack_uses","source_native_stack_partitions","source_native_stack_merges","source_native_ammo_equipped"]
 const GRANT_KIND := "owned_quantity_grant"
+
+## Detached file snapshots for background transactions. A closed receipt can
+## only share a previous snapshot after exact row equality. The worker reads
+## immutable copies, never the live ledger or the memo.
+const MIN_CACHED_USES := 128
+const MAX_CACHED_USES := 4096
+
+static func can_reuse_closed_uses(state: Dictionary) -> bool:
+	var uses: Variant = state.get(USES)
+	return uses is Dictionary and uses.size() >= MIN_CACHED_USES and uses.size() <= MAX_CACHED_USES
+
+static func consumable_snapshot(state: Dictionary, memo: Dictionary) -> Dictionary:
+	if not can_reuse_closed_uses(state):
+		memo.clear()
+	if not memo.has("closed_rows"):
+		return consumables(state.duplicate(true))
+	var uses: Dictionary = state[USES]
+	var remaining: Dictionary = state.duplicate(false)
+	remaining.erase(USES)
+	var result: Dictionary = consumables(remaining).duplicate(true)
+	var previous_rows: Dictionary = memo.get("closed_rows", {})
+	var ledger: Dictionary = {}
+	var closed: Dictionary = {}
+	for id: Variant in uses:
+		var row: Variant = uses[id]
+		var previous: Variant = previous_rows.get(id)
+		if previous != null and row == previous:
+			ledger[id] = previous
+			closed[id] = previous
+			continue
+		var compact: Variant
+		if _simple_closed_row(row):
+			compact = row.duplicate(true)
+			_lock_closed_row(compact)
+			closed[id] = compact
+		else:
+			compact = _trim_row(row, ["receipt"])
+			if compact is Dictionary or compact is Array: compact = compact.duplicate(true)
+		ledger[id] = compact
+	memo["closed_rows"] = closed
+	result[USES] = ledger
+	return result
+
+## Runs once on an already detached, compacted payload after a successful
+## write. The next save can share these rows without copying live journals.
+static func closed_uses_from_written_snapshot(state: Dictionary) -> Dictionary:
+	var closed: Dictionary = {}
+	if not can_reuse_closed_uses(state): return closed
+	for id: Variant in state[USES]:
+		var row: Variant = state[USES][id]
+		if not _simple_closed_row(row): continue
+		_lock_closed_row(row)
+		closed[id] = row
+	return closed
+
+static func _lock_closed_row(row: Dictionary) -> void:
+	row.receipt.origin.make_read_only()
+	row.receipt.make_read_only()
+	row.make_read_only()
+
+## Restrict shared rows to scalar receipts with one scalar origin. Legacy
+## fields, active balances, partitions, and merges keep the detached copy.
+static func _simple_closed_row(row: Variant) -> bool:
+	if not row is Dictionary or row.size() != 3 or row.get("remaining_quantity") != 0:
+		return false
+	var used: Variant = row.get("used_quantity")
+	if not (used is int or used is float) or used <= 0: return false
+	var proof: Variant = row.get("receipt")
+	if not proof is Dictionary or proof.size() != 8: return false
+	var item_id: Variant = proof.get("item_class_id")
+	var bless: Variant = proof.get("bless_raw")
+	return (item_id is int or item_id is float) and proof.get("schema") == 1 and proof.get("source_item_class_id") == item_id \
+		and proof.get("issued_physical_id") is String and (bless is int or bless is float) \
+		and proof.get("granted_quantity") == used and proof.get(NATIVE_FIELDS.MARK) == true \
+		and proof.get("origin") is Dictionary and proof.origin.size() == 1 and proof.origin.get("kind") == GRANT_KIND
+
 
 static func _whole(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=1.0 and float(value)<=9007199254740991.0
@@ -119,30 +196,35 @@ static func _rows(rows: Variant, keys: Array) -> Variant:
 	var result: Dictionary = rows
 	for id: Variant in rows:
 		var row: Variant = rows[id]
-		if not row is Dictionary: continue
-		var next: Dictionary = row
-		for key: String in keys:
-			if next.get(key) is Dictionary:
-				var trimmed: Dictionary = receipt(next[key])
-				if not is_same(trimmed, next[key]):
-					if is_same(next, row): next = row.duplicate(false)
-					next[key] = trimmed
-		if next.get("components") is Array:
-			var parts: Array = next.components
-			for index: int in parts.size():
-				var part: Variant = parts[index]
-				if part is Dictionary and part.get("receipt") is Dictionary:
-					var trimmed_part: Dictionary = receipt(part.receipt)
-					if not is_same(trimmed_part, part.receipt):
-						if is_same(parts, next.components):
-							if is_same(next, row): next = row.duplicate(false)
-							parts = parts.duplicate(false); next.components = parts
-						var copy: Dictionary = part.duplicate(false); copy.receipt = trimmed_part
-						parts[index] = copy
+		var next: Variant = _trim_row(row, keys)
 		if is_same(next, row): continue
 		if is_same(result, rows): result = rows.duplicate(false)
 		result[id] = next
 	return result
+
+static func _trim_row(row: Variant, keys: Array) -> Variant:
+	if not row is Dictionary: return row
+	var next: Dictionary = row
+	for key: String in keys:
+		var original: Variant = next.get(key)
+		if not original is Dictionary: continue
+		var trimmed: Dictionary = receipt(original)
+		if not is_same(trimmed, original):
+			if is_same(next, row): next = row.duplicate(false)
+			next[key] = trimmed
+	if next.get("components") is Array:
+		var parts: Array = next.components
+		for index: int in parts.size():
+			var part: Variant = parts[index]
+			if part is Dictionary and part.get("receipt") is Dictionary:
+				var trimmed_part: Dictionary = receipt(part.receipt)
+				if not is_same(trimmed_part, part.receipt):
+					if is_same(parts, next.components):
+						if is_same(next, row): next = row.duplicate(false)
+						parts = parts.duplicate(false); next.components = parts
+					var copy: Dictionary = part.duplicate(false); copy.receipt = trimmed_part
+					parts[index] = copy
+	return next
 
 static func consumables(state: Variant) -> Variant:
 	if not state is Dictionary: return state
@@ -150,7 +232,7 @@ static func consumables(state: Variant) -> Variant:
 	if state.has(GROUND):
 		result = state.duplicate(false); result.erase(GROUND)
 	var updates: Dictionary = {
-		"source_native_stack_uses": _rows(state.get("source_native_stack_uses"), ["receipt"]),
+		USES: _rows(state.get(USES), ["receipt"]),
 		"source_native_stack_partitions": _rows(state.get("source_native_stack_partitions"), ["parent_receipt","child_receipt"]),
 		"source_native_stack_merges": _rows(state.get("source_native_stack_merges"), []),
 	}
@@ -184,11 +266,11 @@ static func floor_entries(values: Variant) -> Variant:
 	return result
 
 ## One world payload (flat save body or one character's state).
-static func payload(data: Dictionary) -> Dictionary:
+static func payload(data: Dictionary, consumables_prepared: bool = false) -> Dictionary:
 	var result: Dictionary = data
 	var updates: Dictionary = {}
 	if data.has("item_instances"): updates["item_instances"] = entries(data.item_instances)
-	if data.has("consumable_state"): updates["consumable_state"] = consumables(data.consumable_state)
+	if data.has("consumable_state") and not consumables_prepared: updates["consumable_state"] = consumables(data.consumable_state)
 	if data.has("ground_drops"): updates["ground_drops"] = floor_entries(data.ground_drops)
 	if data.get("warehouse") is Dictionary and data.warehouse.has("instances"):
 		var stored: Variant = entries(data.warehouse.instances)
@@ -419,8 +501,8 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reu
 	return result
 
 ## What a world save writes: trimmed history and template-shortened records.
-static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true) -> Dictionary:
-	var result: Dictionary = _records_in(payload(data), slim_record, true, reuse_item_decisions)
+static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true, consumables_prepared: bool = false) -> Dictionary:
+	var result: Dictionary = _records_in(payload(data, consumables_prepared), slim_record, true, reuse_item_decisions)
 	# These trims only remove fields or build new containers from the same
 	# root's children. A root already detached from live state stays detached.
 	if not detached.is_empty():
