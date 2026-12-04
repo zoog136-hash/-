@@ -133,9 +133,13 @@ func _real_pack(pack_dir: String) -> void:
 	drag.relative=Vector2(0.0,-100000.0)
 	window._list_input(drag)
 	check(window._slots.has(202),"the last (203rd) skill is built after scrolling")
+	var scene: Node2D=window._scene
 	window._moved=0.0
 	window._slot_pressed(str(window._records[202].id))
-	check(window.selected()==str(window._records[202].id),"the last skill is selectable")
+	check(window.selected()==str(window._records[202].id) and window._scene==scene,"the first selection on the last row keeps the original scene and scroll position")
+	var search: Dictionary=window._search_parts.get("button",{})
+	var button_node: Node2D=search.player.source_nodes.get(search.offset) if search.get("ok",false) else null
+	check(is_instance_valid(button_node) and button_node.get_meta("source_button").current_state=="normal","the original detail button becomes available on the same scene")
 	for name: String in ["spirit","myth","equip"]:
 		var shown: Dictionary=window._tab_requested(name)
 		check(shown.get("handled",false) and int(shown.skills)==1 and str(shown.tab)==name,name+" tab lists its one skill: "+str(shown).left(200))
