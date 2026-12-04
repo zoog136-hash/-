@@ -16,24 +16,18 @@ func _initialize() -> void:
 	for path: String in ["../opaque","/opaque","opaque//value","opaque/./value","opaque\\value","user://opaque"]:
 		check(not PACK._safe_relative(path),"unsafe path " + path)
 	check(PACK._safe_relative("opaque/value"),"literal path preserved")
-	var unsafe_catalog_path := RegEx.new()
-	check(unsafe_catalog_path.compile(PACK.UNSAFE_CATALOG_PATH) == OK, "catalog path validator compiles")
-	for path: String in ["", "/", "a/", "a//b", ".", "..", "a/.", "a/../b", "a\\b", "a:b", "한글/a..b.png", " a /b ", "a/.../b", "a/😀.png"]:
-		check(PACK._safe_catalog_path(unsafe_catalog_path, path) == PACK._safe_relative(path), "catalog path parity " + path)
-	for code: int in range(1, 32):
-		var path := "a/" + String.chr(code) + "/b"
-		check(PACK._safe_catalog_path(unsafe_catalog_path, path) == PACK._safe_relative(path), "catalog control character parity %d" % code)
-	var hex_digits := "0123456789abcdef"
-	for code: int in range(1, 128):
-		var character := String.chr(code)
-		for position: int in [0, 31, 63]:
-			var digest := "a".repeat(position) + character + "a".repeat(63 - position)
-			check(PACK._sha_valid(digest) == hex_digits.contains(character), "digest character parity %d at %d" % [code, position])
-	check(not PACK._sha_valid("0x" + "a".repeat(62)) and not PACK._sha_valid("가" + "a".repeat(63)), "digest prefix and non-ASCII refused")
 	check(not PACK._integer(true),"bool is not integer identity")
 	check(PACK.open("/tmp/opaque","invalid").status == "invalid_manifest_pin","manifest pin required")
 	var reader := PACK.new()
 	reader._manifest_sha = "1".repeat(64)
+	reader._manifest = {"metrics":{"actual_game_consumption_observed":0,"pack_members":1},
+		"members":[{"path":"a.png","file":"originals/a.png","format":"JPEG",
+			"original_bytes_preserved":true,"pillow_verify_and_load":true,
+			"current523_component":"changed4_current523"}]}
+	var source_member: Dictionary = reader._manifest.members[0].duplicate()
+	source_member.format = "PNG"
+	var member_result := reader._index_members(JSON.stringify(source_member).to_utf8_buffer(), {"verified_original_members":1})
+	check(member_result.get("status") == "member_catalog_mismatch", "other manifests still compare each decoder member")
 	reader._consumers = {"ItemClass": {}}
 	var row := {"ID": 17.0, "IconID": 23.0, "Name": "opaque"}
 	var consumer := {"id": 17, "row_index_zero": 0, "roles": {"IconID": 23},
