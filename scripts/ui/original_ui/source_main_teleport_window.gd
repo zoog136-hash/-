@@ -401,7 +401,7 @@ func _teleport_requested_impl(loading: bool) -> Dictionary:
 		if is_open() and _scene==previous:
 			if result.get("ok",false):_close_requested()
 			else:_stage()
-		return {"ok":true,"requested":target,"moved":bool(result.get("ok",false)),"result":result}
+		return {"ok":bool(result.get("ok",false)),"handled":true,"requested":target,"moved":bool(result.get("ok",false)),"result":result}
 	# The existing move: the world rechecks, moves and debits.
 	hud.emit_signal("npc_teleport_requested",target)
 	var moved: bool=str(world.get("active_map_id"))==target
