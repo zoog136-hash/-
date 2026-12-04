@@ -38,7 +38,7 @@ static var _current_reference_data: Dictionary = {}
 static var _current_input_problem: String = ""
 ## Item definitions (Lineage M style): every definition is a pure function of
 ## the verified original and this code, so it is built on demand and only a
-## small LRU of built [reference, definition] pairs stays resident (the whole
+## small LRU of built item entries stays resident (the whole
 ## original ItemData descriptions were ~264 KB each, >1 MB for boxes, and the
 ## former unbounded cache held ~78 MB at boot and grew with every kill).
 ## _definition_ids is the stable index: exactly the IDs (in the same order)
@@ -168,7 +168,7 @@ static func _current_item_reference(item_id: int) -> Dictionary:
 	var entry: Array = _current_item_entry(item_id)
 	return entry[0] if not entry.is_empty() else {}
 
-## [reference, definition] for an item, remembering it in the stable index
+## [reference, definition, static drop checks] for an item, remembering it in the stable index
 ## (what the former cache did on first read); [] when ItemData is unavailable.
 static func _current_item_entry(item_id: int) -> Array:
 	var document: Dictionary = data()
@@ -177,12 +177,12 @@ static func _current_item_entry(item_id: int) -> Array:
 	if _definition_ids.has(id): return _known_entry(id)
 	var detail: Dictionary = _describe_item(item_id)
 	if detail.is_empty(): return []
-	var entry: Array = [detail,_current_raw_definition(detail)]
+	var entry: Array = [detail,_current_raw_definition(detail),{}]
 	_definition_ids[id] = true
 	_remember_entry(id,entry)
 	return entry
 
-## A known ID's pair: from the LRU, else shared from a cached NPC document
+## A known ID's entry: from the LRU, else shared from a cached NPC document
 ## (same objects, no rebuild), else rebuilt from the verified original. The
 ## build is deterministic for one source identity (all caches reset with it),
 ## so a rebuild equals what the former cache kept.
@@ -194,12 +194,12 @@ static func _known_entry(id: String) -> Array:
 		return hit
 	for document: Dictionary in _current_documents.values():
 		if document.source_item_references.has(id) and document.item_definitions.has(id) and not document.source_item_references[id].is_empty():
-			var shared: Array = [document.source_item_references[id],document.item_definitions[id]]
+			var shared: Array = [document.source_item_references[id],document.item_definitions[id],document._static_item_conditions[id]]
 			_remember_entry(id,shared)
 			return shared
 	var detail: Dictionary = _describe_item(int(id))
 	if detail.is_empty(): return []
-	var built: Array = [detail,_current_raw_definition(detail)]
+	var built: Array = [detail,_current_raw_definition(detail),{}]
 	_remember_entry(id,built)
 	return built
 
@@ -342,11 +342,19 @@ static func _current_raw_definition(reference: Dictionary,native_only: bool = fa
 		definition.unresolved_source_reference=""
 	return definition
 
-## 1-based table position of each NpcItemDropView row ID. Kept as one sorted
-## packed array of (ID << 20 | row) instead of a Dictionary of ~47k strings
-## (~6 MB), built from the ID column without materializing every row.
+## 1-based table positions. The pinned drop table is already ordered by ID,
+## so its verified numeric column can serve as the index without a copy.
+## Unordered or nonuniform inputs keep the general position index below.
 const POSITION_ROW_LIMIT: int = 1048576
 const POSITION_ID_LIMIT: int = 4398046511104
+
+static func _strictly_ordered_drop_ids(column: PackedFloat64Array) -> bool:
+	var previous: float = -INF
+	for id: float in column:
+		if not is_finite(id) or id != floorf(id) or absf(id) > 9007199254740991.0 or id <= previous:
+			return false
+		previous = id
+	return true
 
 static func _current_source_positions() -> bool:
 	if not _current_drop_positions.is_empty(): return true
@@ -357,6 +365,9 @@ static func _current_source_positions() -> bool:
 		return false
 	if count == 0: return true
 	var column: Variant = CURRENT_SOURCE.column("NpcItemDropView","ID")
+	if column is PackedFloat64Array and column.size() == count and _strictly_ordered_drop_ids(column):
+		_current_drop_positions = {"ordered_ids":column}
+		return true
 	var values: Array = []
 	if (column is Array or column is PackedFloat64Array or column is PackedInt64Array or column is PackedInt32Array) and column.size() == count:
 		values = Array(column)
@@ -391,6 +402,10 @@ static func _current_source_positions() -> bool:
 
 ## 0 when `id` is not a row ID of the verified NpcItemDropView.
 static func _current_drop_position(id: int) -> int:
+	if _current_drop_positions.has("ordered_ids"):
+		var ids: PackedFloat64Array = _current_drop_positions.ordered_ids
+		var at: int = ids.bsearch(float(id))
+		return at + 1 if at < ids.size() and int(ids[at]) == id else 0
 	if _current_drop_positions.has("ids"): return int(_current_drop_positions.ids.get(id,0))
 	var composite: PackedInt64Array = _current_drop_positions.get("composite",PackedInt64Array())
 	if composite.is_empty() or absi(id) >= POSITION_ID_LIMIT: return 0
@@ -435,6 +450,7 @@ static func _current_source_document(value: Dictionary) -> Dictionary:
 		"npcs":{},"drops":{},"bindings":{},"item_definitions":{},"bless_codes":{},
 		"source_tables":{},"source_item_references":{},"raw_drop_rows":[],"unavailable_source_definitions":[],
 		"source_exclusion_evidence":[],"unresolved_item_ids":{},"host_binding_problems":{},"binding_provenance":{},"native_item_ids":[],
+		"_static_item_conditions":{},
 		"remaining_contract":"New native_record/game item projection and typed reward activation belong to their existing supplier/effect owner; host DTOs are not full original numeric projections"}
 	var description: Dictionary = CURRENT_SOURCE.row("DescData_Korean",int(npc.DescId))
 	document.npcs[id] = {"sprite_id":npc.Sprite,"source_name":npc.Name,"display_name":str(description.get("Description","")),"test_npc":npc.TestNPC,
@@ -445,7 +461,8 @@ static func _current_source_document(value: Dictionary) -> Dictionary:
 		var valid: bool = true
 		for field: String in ["ID","NpcClassID","ItemClassID","Bless","RequiredQuestID"]:
 			if not _source_integer(raw.get(field)) or raw[field] < 0: valid = false
-		if not valid or raw.get("NpcClassID") != npc_id or _current_drop_position(int(raw.get("ID",-1))) == 0:
+		var position: int = _current_drop_position(int(raw.ID)) if valid and raw.NpcClassID == npc_id else 0
+		if position == 0:
 			document.unavailable_source_definitions.append({"table":"NpcItemDropView","row":raw,"reason":"invalid_original_drop_reference"})
 			continue
 		var exclusion: Dictionary = CURRENT_SOURCE.declared_exclusion("NpcItemDropView",raw)
@@ -459,6 +476,7 @@ static func _current_source_document(value: Dictionary) -> Dictionary:
 			var entry: Array = _current_item_entry(int(raw.ItemClassID))
 			document.source_item_references[item_id] = entry[0] if not entry.is_empty() else {}
 			document.item_definitions[item_id] = entry[1] if not entry.is_empty() else {}
+			document._static_item_conditions[item_id] = entry[2] if not entry.is_empty() else {}
 		var detail: Dictionary = document.source_item_references[item_id]
 		var item: Dictionary = detail.get("item_class",{})
 		if item.get("ID") != raw.ItemClassID or detail.get("source") != source_identity:
@@ -474,7 +492,7 @@ static func _current_source_document(value: Dictionary) -> Dictionary:
 			continue
 		document.bless_codes[str(int(raw.Bless))] = str(bless.Name).to_lower()
 		var row: Dictionary = raw.duplicate(true)
-		row["source_row_1based"] = _current_drop_position(int(raw.ID))
+		row["source_row_1based"] = position
 		active.append(row)
 	document.drops[id] = active
 	for table: String in ["NpcClass","NpcCategory","NpcItemDropView","ItemClass","ItemBlessCode","DescData_Korean"]:
@@ -563,15 +581,30 @@ static func _current_host_condition_admission(detail: Dictionary) -> Dictionary:
 	if not evidence.is_empty(): return {"reason":"unsupported_source_item_condition","evidence":evidence,"item_data_ok":detail.get("ok",false)}
 	return {}
 
+## Share the immutable source-graph check wherever the same item entry is
+## retained by the bounded caches. Host catalog matches, clock and ownership
+## are still checked by the caller. Own the diagnostic containers on return.
+static func _document_item_condition(document: Dictionary, id: String, detail: Dictionary) -> Dictionary:
+	var conditions: Variant = document.get("_static_item_conditions")
+	if not conditions is Dictionary: return _current_host_condition_admission(detail)
+	var memo: Dictionary = conditions.get_or_add(id,{})
+	if not memo.has("admission"): memo.admission = _current_host_condition_admission(detail)
+	var result: Dictionary = memo.admission
+	if result.is_empty(): return {}
+	var evidence: Array = []
+	for row: Dictionary in result.evidence: evidence.append(row.duplicate(false))
+	var snapshot: Dictionary = result.duplicate(false)
+	snapshot.evidence = evidence
+	return snapshot
+
 ## The same values as original.duplicate(true) for this resolution. The item
 ## references (whole original ItemData descriptions, up to MBs per box item),
 ## definitions, rows and NPC entries are only read here and by resolve(), so
 ## they are shared with the cached document instead of deep-copied on every
 ## death; only the containers a resolution writes get their own copy.
 const WORKING_WRITES: Array[String] = ["bindings","unresolved_item_ids","host_binding_problems","binding_provenance","unavailable_source_definitions"]
-## The two sourceId indexes of the item catalog the bindings read. Each kill
-## used to rebuild them from every catalog item (tens of thousands): ~40 ms
-## of the ~70 ms an auto-hunt kill took on a PC. Rebuilt when the catalog
+## Both sourceId indexes are built in one pass over the catalog items.
+## Rebuilt when the catalog
 ## dictionary is replaced or resized, or when an indexed item no longer is
 ## that catalog's entry under its name (in-place replacement).
 static var _index_catalog: Dictionary = {}
@@ -583,17 +616,20 @@ static func _catalog_index(unique: Dictionary, kind: String) -> Dictionary:
 		_index_catalog = unique
 		_index_catalog_size = unique.size()
 		_indexes.clear()
-	if not _indexes.has(kind):
-		var built: Dictionary = {}
+	if _indexes.is_empty():
+		var host: Dictionary = {}
+		var source: Dictionary = {}
 		for item: Variant in unique.values():
 			if not item is Dictionary: continue
 			var source_id: String = str(item.get("sourceId",""))
-			if kind == "host":
-				if item.get("source") != "inven" or item.get("source_m_native_item",false) or item.get("source_legacy_catalog_alias",false): continue
-				if not source_id.is_valid_int() or int(source_id) <= 0 or source_id != str(int(source_id)): continue
-			if not built.has(source_id): built[source_id] = []
-			built[source_id].append(item)
-		_indexes[kind] = built
+			if source_id.begins_with("m523:item:"):
+				# Include every matching key, even an invalid or conflicting entry.
+				(source.get_or_add(source_id,[]) as Array).append(item)
+				continue
+			if item.get("source") != "inven" or item.get("source_m_native_item",false) or item.get("source_legacy_catalog_alias",false): continue
+			if not source_id.is_valid_int() or int(source_id) <= 0 or source_id != str(int(source_id)): continue
+			(host.get_or_add(source_id,[]) as Array).append(item)
+		_indexes = {"host":host,"source":source}
 	return _indexes[kind]
 
 ## False when a listed item's name now maps to another catalog entry;
@@ -634,7 +670,7 @@ static func _current_host_bindings(original: Dictionary, catalog: Dictionary, ad
 		# Keep explicit Test/dummy exclusion distinct from missing references
 		# and unsupported conditions; no unsupported effect becomes a dummy.
 		if detail.get("excluded",false): continue
-		var admission: Dictionary = _current_host_condition_admission(detail)
+		var admission: Dictionary = _document_item_condition(original,id,detail)
 		admissions[id] = admission
 		if not admission.is_empty():
 			document.unresolved_item_ids[id] = admission.reason
@@ -690,8 +726,7 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		var detail: Dictionary=document.source_item_references[id]
 		var current: Dictionary=definition_id(id).get("native_record",{})
 		if current.is_empty() or detail.get("excluded",false):continue
-		# The host phase already walked this same immutable ItemData tree.
-		# Cache only for this resolution, never across clock/catalog changes.
+		# The host phase already checked the immutable ItemData tree.
 		var condition: Dictionary=admissions[id] if admissions.has(id) else _current_host_condition_admission(detail)
 		if not condition.is_empty():
 			var unresolved: bool=false
