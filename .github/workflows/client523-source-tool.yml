@@ -21,6 +21,8 @@ on:
       - 'tools/android/test_startup_ota.py'
       - 'tools/android/published_startup.py'
       - 'tools/android/test_published_startup.py'
+      - 'tools/android/replay_published_startup.py'
+      - 'tools/android/published_startup_ticket.json'
       - 'tools/boot/build_startup_bake_reuse.py'
       - 'tools/boot/build_startup_bakes.py'
       - '.github/workflows/client523-source-tool.yml'

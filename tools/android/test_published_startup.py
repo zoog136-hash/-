@@ -1,11 +1,14 @@
 import copy
 import json
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import published_startup as published
+import replay_published_startup as replay
 import startup_ota as ota
 from build_startup_bakes import BUILD_SCHEMA, REQUIRED, write_archive
 
@@ -74,3 +77,62 @@ class PublishedStartupTests(unittest.TestCase):
         final.members["scripts/runtime.gdc"] = changed.members["scripts/runtime.gdc"]
         with self.assertRaisesRegex(ValueError, "differs from the tested runtime"):
             published.verify_final(build, final, pin, proof)
+
+
+class ReplayPublishedStartupTests(unittest.TestCase):
+    def pack(self, code, *, uid=1, option=b"expected", imported_uid="old", producer_uid="fixed", compat="d" * 64):
+        version = f"523.{code}"
+        text = version.encode()
+        value = struct.pack("<II", 4, len(text)) + text + bytes(-len(text) % 4)
+
+        def field(data):
+            return struct.pack("<I", len(data)) + data
+
+        build = ota.encode({"schema": "twilight-build-info-v1", "version_code": code,
+                            "version_name": version, "commit": f"{code:040x}", "compat_key": compat})
+        path = b"res://Main.tscn"
+        sha = {ota.BUILD_INFO: build, ota.SEED: b"{}\n",
+               ota.PROJECT: b"ECFG\x02\x00\x00\x00" + field(replay.VERSION_SETTING) + field(value)
+               + field(b"application/ordinary_option") + field(option),
+               ".godot/exported/133200997/export-" + "0" * 32 + "-Main.scn": b"RSRC" + replay.NODE_IDS
+               + struct.pack("<II", 1, uid) + b"scene content",
+               replay.UID_CACHE: struct.pack("<IQ", 1, uid) + field(path),
+               replay.PRODUCER_IMPORT: f'uid="uid://{producer_uid}"\n'.encode(),
+               "assets/fonts/NotoSansKR.ttf.import": f'uid="uid://{imported_uid}"\n'.encode(),
+               "scripts/item.producer.gdc": b"unchanged runtime code"}
+        return ota.Pack({name: (len(data), ota.digest(data)) for name, data in sha.items()}, sha)
+
+    def test_version_and_generated_ids_are_normalized_only_in_known_fields(self):
+        original = self.pack(1191)
+        later = self.pack(10001, uid=17, imported_uid="different")
+        self.assertEqual(replay.runtime_identity(original), replay.runtime_identity(later))
+        self.assertNotEqual(replay.runtime_identity(original), replay.runtime_identity(self.pack(1192, option=b"tampered")))
+        self.assertNotEqual(replay.runtime_identity(original), replay.runtime_identity(self.pack(1192, producer_uid="different")))
+        scene = next(name for name in later.members if ota.EXPORTED_SCENE.fullmatch(name))
+        later.metadata[scene] += b"different scene content"
+        self.assertNotEqual(replay.runtime_identity(original), replay.runtime_identity(later))
+
+    def test_proof_is_rebound_to_actual_stamp_and_refuses_drift(self):
+        original = self.pack(1191)
+        later = self.pack(1192)
+        ticket = {"reference": ota.pack_build(original), "runtime_sha256": replay.runtime_identity(original),
+                  "pin": {"fixture": True}, "proof": {"build_sha256": ota.digest(original.metadata[ota.BUILD_INFO])}}
+        _, proof = replay.proof_for(later, ticket)
+        self.assertEqual(json.loads(proof)["build_sha256"], ota.digest(later.metadata[ota.BUILD_INFO]))
+        with self.assertRaisesRegex(ValueError, "compatible"):
+            replay.proof_for(self.pack(1192, compat="c" * 64), ticket)
+        with self.assertRaisesRegex(ValueError, "differs from the verified startup handoff"):
+            replay.proof_for(self.pack(1192, producer_uid="different"), ticket)
+
+    def test_unrelated_future_checkout_does_not_install_editor_metadata(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / replay.PRODUCER_IMPORT
+            target.parent.mkdir(parents=True)
+            ticket = {"source_tree_sha256": "c" * 64, "producer_import": "source metadata"}
+            with patch.object(replay, "source_tree", return_value="d" * 64):
+                self.assertEqual(replay.prepare(root, ticket), "ordinary")
+                self.assertFalse(target.exists())
+            with patch.object(replay, "source_tree", return_value="c" * 64):
+                self.assertEqual(replay.prepare(root, ticket), "published")
+                self.assertEqual(target.read_text(), "source metadata")

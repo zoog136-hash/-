@@ -255,3 +255,15 @@ The OTA adds only approval metadata. Don't add original inputs, user saves,
 ZIPs or credentials to the repository or public workflow. The standard
 public workflow still produces an ordinary OTA when private verification
 inputs are unavailable.
+
+The public Android workflow replays the checked-in `published_startup_ticket.json`
+for the exact shipped checkout it certifies. The ticket carries hashes, keys,
+lengths and one generated import setting. It contains no prepared archive or
+original resource data. Before import, the workflow restores the verified UID
+for the CSV metadata included in the global producer key, then restores the
+tracked translation products that a cold import rewrites. It verifies the
+compiled runtime against the ticket before binding the proof to the workflow's
+current version and commit. Only the version stamp and the known generated
+Godot IDs can vary. A mismatch during the matched build fails the export before
+publication. A later checkout with different shipped sources uses the ordinary
+path until a new independently verified ticket is available.
