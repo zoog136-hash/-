@@ -2048,6 +2048,7 @@ func world_map_is_open() -> bool:
 
 func toggle_world_map() -> Dictionary:
 	if not is_instance_valid(_world_map):return _fail("source_world_map_not_configured")
+	if _teleport_over_world_map:return close_world_map()
 	_cancel_native_buttons()
 	return _world_map.toggle()
 
