@@ -6777,12 +6777,13 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = 0
 		result_message = "강화 실패 · %s 소실" % target_name
 		result_log = "강화 실패(소실) · +%d %s" % [current_level, target_name]
-		if not elemental and mode=="normal" and source_rule.get("source_rule",false) and quest_step.is_empty():
-			powder_amount=PATCH523_ENHANCE.observed_vaporize_powder(target_record,current_level,patch523_equipment.bless_code(receipt))
+		if not elemental and source_rule.get("source_rule",false):
+			var source_class_id: int = int(PATCH523_ENHANCE.item_id(target_record))
+			powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
-					{"kind":"source523_enchant_vaporize_powder","item_class_id":2872,"enchant":current_level,"destroyed_uid":item_id})
+					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
 				if payout.get("ok",false):staged.merge(payout.overrides,true)
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
