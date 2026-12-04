@@ -700,18 +700,19 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	BOOT_LOG.step("world_npc_spells")
-	if patch523_npc_spells.configure(self):
-		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
-		source_panel.service = patch523_npc_spells
-		add_child(source_panel)
-	# Apply after resource import. A project-level custom_font is loaded before
-	# first import on clean checkouts and would report a missing font loader.
+	# Set the Korean font before mounting the NPC inspector. Building it with
+	# the engine default font triggers system glyph lookup for its Korean labels.
+	# Keep this after resource import for clean checkouts.
 	var korean_font := FontVariation.new()
 	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
 	korean_font.variation_opentype = {"wght":500.0}
 	ThemeDB.get_default_theme().default_font = korean_font
 	ThemeDB.fallback_font = korean_font
+	BOOT_LOG.step("world_npc_spells")
+	if patch523_npc_spells.configure(self):
+		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
+		source_panel.service = patch523_npc_spells
+		add_child(source_panel)
 	BOOT_LOG.step("world_aden_review_check")
 	if _boot_current523_aden_review():
 		BOOT_LOG.step("")
