@@ -44,7 +44,7 @@ func exact(source:String)->void:
 	if not ck(profile.get("kind")=="hp" and meta.get("auto_use_registrable")==true and meta.get("source_consume_delay_ms")==1000 and meta.get("consume_effect_sprite_id")==16007 and dice.get("HPRestoration")==20 and dice.get("HPRestorationDiceNumber")==2 and dice.get("HPRestorationDiceSpotCount")==6,"original 20+2d6 HP, 1000ms, original effect, and auto flag"):
 		w.queue_free();await process_frame;return
 	w.catalog_db["아이템"].append(item);w._index_catalog_item_sources()
-	if not ck(INV.commit(w,[{"item_class_id":ID,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"qa_auto_hp_potion"}),"two physical units through the original supply owner"):
+	if not ck(INV.commit(w,[{"item_class_id":ID,"amount":3,"bless_raw":1,"enchant":0}],{"kind":"qa_auto_hp_potion"}),"three physical units through the original supply owner"):
 		w.queue_free();await process_frame;return
 	var uid:String=""
 	for candidate:String in w.item_instances:
@@ -54,18 +54,30 @@ func exact(source:String)->void:
 	var name:String=str(item.name);var ref:String=name+"@@@"+uid
 	w.hp=w._effective_max_hp()
 	w.hud.inventory_item_activated.emit(ref)
-	ck(STACK.proof(w,uid).get("remaining")==2,"full HP refuses without wasting the original bottle")
+	ck(STACK.proof(w,uid).get("remaining")==3,"full HP refuses without wasting the original bottle")
 	w.hp=10
 	var expected:int=expected_hp(w)
 	var before_hud:Dictionary=w.hud_publish_counts.duplicate()
 	w.hud.inventory_item_activated.emit(ref)
-	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1 and w.item_use_cooldowns.get("m523:item:19473")==1.0,"actual manual bag use keeps source roll, consumes one and starts 1s cooldown: "+w.hud.message_label.text)
+	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==2 and w.item_use_cooldowns.get("m523:item:19473")==1.0,"actual manual bag use keeps source roll, consumes one and starts 1s cooldown: "+w.hud.message_label.text)
 	ck(w.hud_publish_counts.items==before_hud.items+1 and w.hud_publish_counts.vitals==before_hud.vitals+1 and w.hud_publish_counts.full==before_hud.full,"manual potion refreshes the bag and vitals without a full rebuild")
-	ck(w.hud.character_state.get("hp")==expected and w.hud.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==1,"manual potion shows the committed HP and remaining quantity")
+	ck(w.hud.character_state.get("hp")==expected and w.hud.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==2,"manual potion shows the committed HP and remaining quantity")
 	var bag: Control = w.hud.lineage_inventory_ui
-	ck(bag.inventory.get(name)==1 and bag.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==1 and bag._state_publish_depth==0,"bag model receives paired committed quantity and receipt")
+	ck(bag.inventory.get(name)==2 and bag.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==2 and bag._state_publish_depth==0,"bag model receives paired committed quantity and receipt")
 	w.hud.inventory_item_activated.emit(ref)
-	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1,"immediate second press preserves remaining copy")
+	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==2,"immediate second press preserves remaining bottles")
+	w.hp = 10
+	w.item_use_cooldowns.clear()
+	var ledger: Dictionary = w.consumable_service.native_stack_validation_state()[STACK.USES]
+	var rng_before: int = w.rng.state
+	ledger["invalid_closed_row"] = {}
+	w.hud.inventory_item_activated.emit(ref)
+	ck(w.hp==10 and w.rng.state==rng_before and w.item_use_cooldowns.is_empty()
+		and STACK.proof(w,uid).get("remaining")==2, "an unrelated invalid ledger row forces a new proof and preserves healing, stock, and RNG")
+	ledger.erase("invalid_closed_row")
+	expected = expected_hp(w)
+	w.hud.inventory_item_activated.emit(ref)
+	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1,"restoring the journal allows one exact debit")
 	ck(w._save_game(true)==OK,"ordinary coalesced adjustment persists at normal save")
 	w._load_game(true)
 	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1,"durable actual HP and debit after reload")

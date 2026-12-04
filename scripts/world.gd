@@ -5198,7 +5198,7 @@ func original_boss_overhead(npc_class_id: int) -> Node2D:
 	if not is_instance_valid(controller) or not controller.has_method("boss_overhead"): return null
 	return controller.boss_overhead(npc_class_id,true)
 
-func _check_level_up(quiet: bool=false) -> void:
+func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	var gained_stat_points: bool = false
 	var reached: Array = []
 	while experience >= exp_need:
@@ -5225,8 +5225,9 @@ func _check_level_up(quiet: bool=false) -> void:
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
 	if gained_stat_points and not quiet:
-		_update_hud()
-		_level_up_hud_frame = Engine.get_process_frames()
+		if publish_hud:
+			_update_hud()
+			_level_up_hud_frame = Engine.get_process_frames()
 		hud.call_deferred("open_character")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty(): _play_original_level_up(reached)
