@@ -24,6 +24,9 @@ var _sight: Dictionary[Vector2, bool] = {}
 var _stationary_misses: Dictionary = {}
 var _miss_coverage := Rect2i()
 
+func tracks(root: Node2D) -> bool:
+	return is_instance_valid(_root) and _root == root
+
 func candidates(root: Node2D, bounds: Rect2) -> Array:
 	if not is_instance_valid(root): return []
 	if root != _root: _watch(root)

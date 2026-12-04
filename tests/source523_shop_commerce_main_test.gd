@@ -149,7 +149,12 @@ func _run() -> void:
 	panel._build_entries()
 	for index: int in range(panel.listing.item_count):
 		if int(panel.listing.get_item_metadata(index))==1952:panel._select(index)
-	check(panel.purchase.disabled and panel.detail.text.contains("TWILIGHT 자체 최종가") and panel.detail.text.find("1회 가격: 300")<panel.detail.text.find("구매 횟수"),"actual NPC screen prioritizes local price provenance while technical activation remains independent")
+	var local_quote: Dictionary=world.source_shop.quote_merchant(1952,1)
+	check(local_quote.get("ok",false) and not panel.purchase.disabled and int(local_quote.payment.amount)==300
+		and str(local_quote.get("rule_origin","")).contains("오프라인 가정")
+		and panel.detail.text.contains("TWILIGHT 자체 최종가") and panel.detail.text.contains("1회 가격: 300")
+		and panel.detail.text.find("1회 가격: 300")<panel.detail.text.find("구매 횟수"),
+		"the actual NPC screen shows local price provenance and the separate offline availability rule")
 	await capture("npc-price-and-condition")
 	# Explicit QA availability for this one original row, not a production default.
 	world.source_shop.merchant_prices={"1952":{"goods_sha256":world.source_shop.merchant_signature(1952),"time_unrestricted":true}}

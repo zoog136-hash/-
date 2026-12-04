@@ -5,6 +5,7 @@ extends SceneTree
 const PACK = preload("res://scripts/maps/current523_source_pack.gd")
 const FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
 const FIELD = preload("res://scripts/maps/current523_source_field.gd")
+const LANDING = preload("res://scripts/maps/current523_landing_availability.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var actual_evidence: Dictionary = {}
@@ -112,6 +113,23 @@ func _initialize() -> void:
 	zipped.prepare_fixture("user://generic_fixture_gzip","fixture_gzip/",zipped_member,true)
 	var original_meta: Dictionary = zipped.source_metadata(zipped_member)
 	check(not zipped.read_member(zipped_member).is_empty(),"authored gzip fixture preserves valid raw S32 sections")
+	zipped.catalog_loaded = true
+	zipped._catalog_members[zipped_member] = original_meta
+	var in_chunk := Rect2i(32768, 32768, 2, 2)
+	var absent_chunk := Rect2i(32832, 32768, 2, 2)
+	check(LANDING.has_installed_s32(zipped, "fixture_gzip/", in_chunk, false), "the installed gzip chunk covers the exact arrival box")
+	check(not LANDING.has_installed_s32(zipped, "fixture_gzip/", absent_chunk, false), "an installed Land does not make an uncovered arrival box ready")
+	var sparse := fixture_field(zipped, zipped_member)
+	sparse.native_land = {"ID":1}
+	var small: Dictionary = sparse.choose_source_landing([32768,32768,32776,32776], "OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1")
+	var large: Dictionary = sparse.choose_source_landing([0,0,32776,32776], "OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1")
+	check(small.get("ok", false) and large.get("ok", false) and large.source_cell == small.source_cell \
+		and large.inspected_cells == small.inspected_cells, "holes in a large arrival box do not spend its search budget or change the first verified cell")
+	check(not sparse.choose_source_landing([32832,32768,32832,32768]).ok, "an exact missing cell cannot relocate to a nearby chunk")
+	sparse.close()
+	# Closing a field is allowed to release its reader; reuse the original
+	# fixture identity for the remaining codec checks.
+	check(not zipped.read_member(zipped_member).is_empty(), "a landing probe leaves the selected pack readable")
 	zipped._members[zipped_member].stored_sha256 = "0".repeat(64)
 	check(zipped.read_member(zipped_member).is_empty() and zipped.problem.contains("Stored source SHA"),"wrong gzip stored hash denies before decoder")
 	zipped._members[zipped_member] = original_meta.duplicate(true)
