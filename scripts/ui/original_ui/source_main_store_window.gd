@@ -197,6 +197,7 @@ func _merchant_goods(world: Object) -> Array:
 	var wanted: Dictionary={}
 	for merchant: int in _merchants:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
+	var stock: Dictionary=world.get("inventory")
 	var rows: Array=[]
 	for row: Dictionary in catalog.rows("MerchantGoods"):
 		if not wanted.has(int(row.ID)) or int(row.get("DialogActionTypeID",0))!=1:continue
@@ -206,8 +207,11 @@ func _merchant_goods(world: Object) -> Array:
 		var title: String=catalog.label(int(item.get("DescID",0)))
 		var quote: Dictionary=runtime.call("quote_merchant",int(row.ID),1)
 		var payment: Dictionary=quote.get("payment",{}) if quote.get("payment") is Dictionary else {}
-		rows.append({"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
-			"price":int(payment.get("amount",-1)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))})
+		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
+			"price":int(payment.get("amount",-1)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))}
+		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
+			entry["owned_count"]=runtime.restoration_stock_count(class_id,stock)
+		rows.append(entry)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
 	return rows
 
@@ -297,7 +301,7 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 		var row_built: Dictionary=_tree.scene_of(ROW,{
 			"Panel":{"input":Callable(_list,"input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
-			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(owned.get(name,0)))},
+			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",owned.get(name,0))))},
 			"Panel/Label_Amount_On":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 else "-"},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},

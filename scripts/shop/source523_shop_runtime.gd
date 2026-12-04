@@ -12,6 +12,8 @@ const Economy = preload("res://scripts/shop/source523_shop_economy.gd")
 const NpcDefinitions = preload("res://scripts/shop/source523_npc_definitions.gd")
 const NpcConsumables = preload("res://scripts/shop/source523_npc_consumables.gd")
 const InventoryTickets = preload("res://scripts/shop/source523_inventory_tickets.gd")
+const Restoration = preload("res://scripts/shop/source523_restoration.gd")
+const SHARED_RESTORATION := [236,237]
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 const SkillBooks = preload("res://scripts/shop/source523_skill_books.gd")
 const NpcResets = preload("res://scripts/shop/source523_npc_resets.gd")
@@ -47,6 +49,7 @@ var _bindings: Dictionary = {}
 ## installed original supplier can issue the same ItemClass as a physical stack.
 var legacy_powder_key: String = ""
 var legacy_material_keys: Dictionary = {}
+var legacy_restoration_keys: Dictionary = {}
 ## Explicit adapters only. Missing server/calendar/price knowledge never grants access.
 var server_context: Dictionary = {}
 ## Default calendar: Korea time with the 05:00 reset used everywhere else in
@@ -187,6 +190,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	_bindings.clear()
 	legacy_powder_key = ""
 	legacy_material_keys.clear()
+	legacy_restoration_keys.clear()
 	if catalog == null or not catalog.available(): return
 	for row: Dictionary in world.catalog_db.get("아이템", []):
 		var raw_id: String = str(row.get("sourceId", ""))
@@ -220,7 +224,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	if during_boot: BOOT_LOG.end("shop_skill_bind", books_started, {"rows":books.size()})
 	_bindings.merge(preload("res://scripts/shop/source523_wisdom.gd").install(world,catalog))
 	_bindings.merge(preload("res://scripts/shop/source523_ammo.gd").install(world,catalog))
-	_bindings.merge(preload("res://scripts/shop/source523_restoration.gd").install(world,catalog))
+	_bindings.merge(Restoration.install(world,catalog))
 	var boxes_started: int = BOOT_LOG.begin("shop_cash_bind") if during_boot else 0
 	var boxes: Dictionary = CashPackages.install(world,catalog)
 	_bindings.merge(boxes)
@@ -230,6 +234,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	_bindings.merge(inventory_tickets.install())
 	_bind_advanced_powder()
 	_bind_shared_material_stacks()
+	_bind_shared_restoration_stacks()
 	if during_boot: BOOT_LOG.end("shop_ticket_bind", tickets_started)
 	var npc_started: int = BOOT_LOG.begin("shop_npc_bind") if during_boot else 0
 	npc_definitions.configure(catalog)
@@ -314,46 +319,97 @@ func _bind_shared_material_stacks() -> void:
 		legacy_material_keys[id] = name
 		_bindings.erase(key)
 
+## The old NPC's normal potion and the original physical potion use the
+## same verified heal, dice and cooldown. The starter #233 has its own owner.
+func _bind_shared_restoration_stacks() -> void:
+	if not world.has_method("_catalog_item_from_source_id"): return
+	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
+	for id: int in SHARED_RESTORATION:
+		var key: String = "4:%d" % id
+		var old: Dictionary = _bindings.get(key,{}).get("record",{})
+		if old.get("source") != "twilight-shop523-restoration" or old.get("source523_shop_item_id") != id \
+				or old.get("source_item_class_id") != id or old.get("source_bless_raw") != 1: continue
+		var name: String = str(old.get("name",""))
+		# Restoration.install can add the shop-only row after the source ID
+		# index was built. The bound row identifies it even in that first boot.
+		if name.is_empty() or world.catalog_item_variant_count.get(name,0) > 1: continue
+		var record: Dictionary = CashPackages.native_record(world,id)
+		if record.get("name") != "%s · 원본#%d" % [name,id] or not stack.restoration_metadata(record).get("ok",false) \
+				or world.item_life523.has_life_row(record): continue
+		legacy_restoration_keys[id] = name
+		_bindings.erase(key)
+
+func restoration_stock_count(id: int, inventory: Dictionary) -> int:
+	var legacy_name: String = str(legacy_restoration_keys.get(id,""))
+	if legacy_name.is_empty(): return 0
+	var original_name: String = "%s · 원본#%d" % [legacy_name,id]
+	return int(inventory.get(original_name,0)) + int(inventory.get(legacy_name,0))
+
 ## Reconcile an older aggregate only when the original shop bound that exact
 ## name and item ID. Existing physical ownership, locks or enhancement markers
 ## require their corresponding owners instead of a name-key translation.
 func reconcile_material_stacks() -> bool:
 	var stock: Script = preload("res://scripts/loot/current523_native_stack.gd")
-	if stock.busy or legacy_material_keys.is_empty(): return false
-	var inventory: Dictionary = world.inventory
-	var instances: Dictionary = world.item_instances
+	if stock.busy or (legacy_material_keys.is_empty() and legacy_restoration_keys.is_empty()): return false
+	var keys: Dictionary = legacy_material_keys.duplicate()
+	keys.merge(legacy_restoration_keys)
+	var bag: Dictionary = _stage_legacy_balances(world.inventory,world.item_instances,keys,stock)
+	var depot: Dictionary = _stage_legacy_balances(world.warehouse.stacks,world.warehouse.instances,legacy_restoration_keys,stock,true)
+	if bag.renamed.is_empty() and depot.renamed.is_empty(): return false
+	var legacy: Script = preload("res://scripts/loot/legacy_item_migration523.gd")
+	var old_slots: Array = world.quickslots
+	var old_pages: Variant = world.ui_preferences.get("quickslot_pages")
+	var slots: Array = legacy._rename_refs(old_slots,bag.renamed)
+	var pages: Variant = legacy._rename_refs(old_pages,bag.renamed)
+	var overrides: Dictionary = {"inventory":bag.counts,"item_instances":bag.instances}
+	if not depot.renamed.is_empty(): overrides["warehouse"] = {"stacks":depot.counts,"instances":depot.instances}
+	var restoration: bool = not depot.renamed.is_empty() \
+		or legacy_restoration_keys.values().any(func(key: Variant) -> bool: return bag.renamed.has(key))
+	if restoration:
+		# The normal save reads the player's quickslots directly. Include the
+		# remap in the same write and restore those references on failure.
+		world.quickslots = slots
+		if old_pages != null: world.ui_preferences.quickslot_pages = pages
+		if world._save_game(true,overrides) != OK:
+			world.quickslots = old_slots
+			if old_pages != null: world.ui_preferences.quickslot_pages = old_pages
+			return false
+	elif world._save_game(true,overrides,{},true) != OK: return false
+	world.inventory = bag.counts
+	world.item_instances = bag.instances
+	world.warehouse.stacks = depot.counts
+	world.warehouse.instances = depot.instances
+	world.quickslots = slots
+	if old_pages != null: world.ui_preferences.quickslot_pages = pages
+	if not restoration: world._request_deferred_save()
+	return true
+
+func _stage_legacy_balances(counts: Dictionary, instances: Dictionary, keys: Dictionary, stock: Script, warehouse: bool = false) -> Dictionary:
 	var renamed: Dictionary = {}
-	for id: int in legacy_material_keys:
-		var old: String = legacy_material_keys[id]
-		var amount: Variant = inventory.get(old, 0)
+	for id: int in keys:
+		var old: String = keys[id]
+		var amount: Variant = counts.get(old, 0)
 		if not integer(amount) or int(amount) <= 0 or int(amount) > LIMIT or world.enhancement_levels.has(old) or world._item_locked(old): continue
 		var record: Dictionary = CashPackages.native_record(world, id)
 		var name: String = str(record.get("name", ""))
 		if name != "%s · 원본#%d" % [old, id] or world._item_locked(name): continue
 		var original: Dictionary = preload("res://scripts/loot/patch523_monster_drops.gd").item_definition(record).get("original_item", {})
+		if warehouse and original.get("IsStorable") != true: continue
 		if int(amount) > int(original.get("MaxStackAmount", 0)): continue
-		var before: Variant = inventory.get(name, 0)
-		if not integer(before) or int(before) > LIMIT - int(amount) or instances.has(old): continue
+		var before: Variant = counts.get(name, 0)
+		var owner_limit: int = 1000000 if warehouse else LIMIT
+		if not integer(before) or int(before) > owner_limit - int(amount) or instances.has(old): continue
 		if instances.values().any(func(entry: Variant) -> bool: return entry is Dictionary and entry.get("name") == old): continue
 		var locks: Dictionary = world.ui_preferences.get("item_locks", {})
 		if locks.keys().any(func(ref: Variant) -> bool: return str(ref).begins_with(old + "@@@") and bool(locks[ref])): continue
 		var granted: Dictionary = stock.stage_grant(record, int(amount), instances, {"kind":"source523_existing_shop_material", "item_class_id":id, "inventory_key":old}, true)
 		if not granted.get("ok", false): continue
-		if renamed.is_empty(): inventory = inventory.duplicate()
-		inventory.erase(old)
-		inventory[name] = int(before) + int(amount)
+		if renamed.is_empty(): counts = counts.duplicate()
+		counts.erase(old)
+		counts[name] = int(before) + int(amount)
 		instances = granted.item_instances
 		renamed[old] = name
-	if renamed.is_empty(): return false
-	if world._save_game(true, {"inventory":inventory,"item_instances":instances}, {}, true) != OK: return false
-	world.inventory = inventory
-	world.item_instances = instances
-	var legacy: Script = preload("res://scripts/loot/legacy_item_migration523.gd")
-	world.quickslots = legacy._rename_refs(world.quickslots, renamed)
-	if world.ui_preferences.has("quickslot_pages"):
-		world.ui_preferences.quickslot_pages = legacy._rename_refs(world.ui_preferences.quickslot_pages, renamed)
-	world._request_deferred_save()
-	return true
+	return {"counts":counts,"instances":instances,"renamed":renamed}
 
 func item_references(item_id: int) -> Dictionary:
 	var source = catalog if catalog != null else Catalog.session()
@@ -998,6 +1054,9 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if balance<int(payment.amount):return fail("NPC 구매 재화 부족")
 	if not binding.get("gold",false) and (world._item_locked(str(binding.name),"") or not world._enhancement_kind_for_record(binding.get("record",{})).is_empty()):return fail("잠긴 재료·장비를 결제에 사용할 수 없습니다")
 	var token: Dictionary=_token(4,int(row.ItemClassID),int(count.value))
+	var old_restoration_name: String = str(legacy_restoration_keys.get(int(row.ItemClassID),""))
+	if not old_restoration_name.is_empty() and (row.get("ItemBlessCodeID") != 1 or row.get("Enchant") != 0):
+		return fail("NPC 회복제의 축복·강화 상태 확인 필요")
 	var target: Dictionary=_resolve(token,true,world.inventory,int(world.gold))
 	if not target.ok or (int(row.ItemClassID) == 117544 and target.binding.get("native_supply",false)):
 		# An original 523 item the game owns as a physical stack (e.g. the
@@ -1011,7 +1070,11 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 		var repeat: Dictionary=SkillBooks.native_repeat_qualification(world,row,target.binding.get("record",{}))
 		if not repeat.ok:return fail(str(repeat.reason))
 	var stack_limit: int=int(target.binding.get("record",{}).get("source_max_stack",0))
-	if stack_limit>0 and int(world.inventory.get(str(target.binding.get("name","")),0))>stack_limit-int(count.value):return fail("원본 단일 스택 수량 한도 초과")
+	var stocked: int = int(world.inventory.get(str(target.binding.get("name","")),0))
+	if not old_restoration_name.is_empty():
+		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
+		stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
+	if stack_limit>0 and stocked>stack_limit-int(count.value):return fail("원본 단일 스택 수량 한도 초과")
 	if target.binding.get("name")=="드래곤의 용옥":return fail("드래곤의 용옥은 기존 전용 상점의 월 1회·가격 규칙을 이용하세요")
 	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
 		var record: Dictionary=target.binding.get("record",{})
@@ -1235,7 +1298,8 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 		# Older pending orders can predate the physical binding. Resolve their
 		# actual item at claim time as well as honoring already quoted variants.
 		var received_id: int = int(binding.get("record",{}).get("source_item_class_id", 0))
-		var old_material_order: bool = binding.get("native_supply",false) and ((received_id == 117544 and not legacy_powder_key.is_empty()) or legacy_material_keys.has(received_id))
+		var old_material_order: bool = binding.get("native_supply",false) and ((received_id == 117544 and not legacy_powder_key.is_empty()) \
+			or legacy_material_keys.has(received_id) or (int(token.unit_id) == 4 and legacy_restoration_keys.has(received_id)))
 		var period_order: bool = binding.get("native_supply",false) and PERIOD.TARGETS.has(received_id)
 		var shared_box: bool = market_order and int(token.unit_id) == 4 and received_id == int(token.class_id) \
 			and binding.get("record",{}).get("source") == CashPackages.TAG \
@@ -1243,6 +1307,11 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 			and not CashPackages.shared_inventory_package(world,received_id).is_empty()
 		if token.get("native_supply",false) or old_material_order or period_order or shared_box:
 			var item_id: int = received_id if old_material_order or (period_order and int(token.unit_id)!=4) else int(token.class_id)
+			if legacy_restoration_keys.has(item_id):
+				if token.get("bless_raw",1) != 1 or token.get("enchant",0) != 0: return fail("회복제 주문의 축복·강화 상태 확인 필요 · 보관함 주문 유지")
+				var original: Dictionary = Restoration.SOURCE.row("ItemClass",item_id)
+				if restoration_stock_count(item_id,inventory) > int(original.get("MaxStackAmount",0)) - int(token.amount):
+					return fail("원본 단일 스택 수량 한도 초과 · 보관함 주문 유지")
 			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id})
 			if not issued.get("ok",false):return fail(str(issued.get("error","원본 지급 실패")))
 			inventory=issued.overrides.inventory;instances=issued.overrides.item_instances;gold=int(issued.overrides.gold)
