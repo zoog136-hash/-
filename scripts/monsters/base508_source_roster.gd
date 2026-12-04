@@ -36,6 +36,7 @@ static func _current_record(source_key: String,host: Dictionary) -> Dictionary:
 static func record(source_key: String, _manifest_path: String="",compatibility: Dictionary={}) -> Dictionary:
 	var host: Dictionary={"atk":8,"speed":70.0,"attack_interval":1.25,"attack_range":58.0,"collision_radius":19.0,"grade":"일반"}
 	host.merge(compatibility,true)
+	host["source_m_default_basic_attack"]=not compatibility.has("atk")
 	return _current_record(source_key,host)
 
 static func for_spawn(source_key: String,host_map_id: String,_manifest_path: String="",allow_contextual: bool=false) -> Dictionary:

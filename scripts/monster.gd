@@ -124,6 +124,8 @@ var max_hp: int:
 		return source523.extensions.remaining.maximum_hp(self,base) if source523 != null else base
 	set(value): _guardian_base_max_hp = value
 var attack_power: int = 8
+var _source_basic_dice: Dictionary = {}
+const SOURCE_NPC_CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
 var melee_accuracy: int = 12
 var ranged_accuracy: int = 12
 var magic_accuracy: int = 12
@@ -456,6 +458,9 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	mp = max_mp
 	hp = max_hp
 	attack_power = maxi(3, int(record.get("atk", record.get("attack", record.get("공격력", 8)))))
+	_source_basic_dice = {}
+	if record.get("source_m_default_basic_attack")==true and current_catalog!=null:
+		_source_basic_dice=current_catalog.default_physical_dice(source_m_npc_id)
 	var default_accuracy: int = monster_level + 10 + int(round(float(attack_power) * 0.25))
 	melee_accuracy = maxi(1, int(record.get("melee_accuracy", record.get("accuracy", record.get("hit", record.get("명중", default_accuracy))))))
 	ranged_accuracy = maxi(1, int(record.get("ranged_accuracy", record.get("원거리 명중", melee_accuracy))))
@@ -1610,7 +1615,10 @@ func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., c
 	if dead or (born!=-1 and born!=life_id) or not _target_attackable(): return
 	if kind=="melee" and (id!=motion.sequence or global_position.distance_to(target_player.global_position)>current_attack_range()): return
 	if not world_controller._has_line_of_sight_world(global_position,target_player.global_position): return
-	_emit_symbol_hit(maxi(1,int(attack_power*ratio)),kind,context,kind=="magic" and context.is_empty())
+	var raw: int = maxi(1,int(attack_power*ratio))
+	if not _source_basic_dice.is_empty() and context.is_empty() and is_equal_approx(ratio,1.0) and kind in ["melee","ranged"]:
+		raw=SOURCE_NPC_CATALOG.roll_damage(_source_basic_dice,world_controller.rng)
+	_emit_symbol_hit(raw,kind,context,kind=="magic" and context.is_empty())
 
 func _emit_symbol_hit(amount: int, kind: String, context: Dictionary, ordinary_magic: bool = false) -> void:
 	var previous: Dictionary=symbol_hit_context
