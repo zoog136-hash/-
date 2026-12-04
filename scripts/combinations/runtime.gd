@@ -98,18 +98,22 @@ func evaluate(id: int) -> Dictionary:
 	view.code="eligible" if view.ok else "requirements";view.error=view.reason;return view
 func reconcile() -> void:
 	if world==null:return
+	var id: int=int(progress.selected_id)
+	# With no selection, no server context can activate an effect. A selection
+	# and a reload both invalidate the cache before their next read.
+	if id==0 and not _dirty and _active.is_empty():return
 	var current_context: int=hash(context())
 	if current_context!=_context_hash:_dirty=true;_context_hash=current_context
 	if not _dirty:return
 	_dirty=false;rebuilds+=1
 	var before: int=hash(_record);_active={};_record={}
-	var id: int=int(progress.selected_id)
 	if id>0 and rows.has(id) and evaluate(id).ok:_active=rows[id];_record=Effects.record(_active.effects)
 	if hash(_record)!=before:
 		world.set("equipment_records_dirty",true);world.set("equipment_effects_dirty",true);_regen_elapsed=0
 func stat_record() -> Dictionary:reconcile();return _record
 func amount(kind: String,target: int=0) -> float:
-	reconcile();return Effects.amount(_active.get("effects",[]),kind,target)
+	reconcile()
+	return 0.0 if _active.is_empty() else Effects.amount(_active.effects,kind,target)
 func charge_step_duration(seconds: float) -> float:
 	reconcile();return Effects.charge_step(seconds,_active.get("effects",[]))
 func catalog_bonus(key: String) -> int:
