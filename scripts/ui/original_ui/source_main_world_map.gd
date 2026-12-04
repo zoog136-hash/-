@@ -96,7 +96,9 @@ func open() -> Dictionary:
 	# A dynamic call gets no typed literal from another script's constant.
 	var row_path: Array[int]=[Bindings.AREA_AUTHORED_ROW]
 	var map_row: Dictionary=child.player.project_player(row_path)
-	if map_all.get("ok",false):_register_native_button(map_all.player,29552)
+	if map_all.get("ok",false):
+		_register_native_button(map_all.player,29552)
+		_register_native_button(map_all.player,Bindings.HADIN_TAB_BUTTON)
 	if map_row.get("ok",false):
 		_register_native_button(map_row.player,7440)
 		_register_native_button(map_row.player,4508)
@@ -275,6 +277,11 @@ func close() -> Dictionary:
 	if _bindings!=null:_bindings.close_map()
 	_clear_presented()
 	return _remember({"ok":true,"closed":true,"game_state_written":false})
+
+func set_hadin_open(opened: bool) -> void:
+	if not is_open():return
+	_cancel_native_input()
+	_scene.visible=not opened
 
 func _clear_presented() -> void:
 	_cancel_native_input()

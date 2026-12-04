@@ -19,13 +19,41 @@ func run() -> void:
 		world.inventory["다이아"] = 100
 		world.mark_ownership_changed()
 		check(world._save_game(true) == OK,"save the isolated test funds")
-		await _exercise_hadin()
+		if "--from-map" in OS.get_cmdline_user_args(): await _exercise_world_map_tab()
+		else: await _exercise_hadin()
 	elif is_instance_valid(world):
 		evidence["startup"] = [world.loading_readiness(),world.current523_aden_play_problem]
 	if is_instance_valid(world): world.queue_free()
 	await frames()
 	print("HADIN_TRANSITION_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"trips":trips,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+func _exercise_world_map_tab() -> void:
+	var initial: Array = _wallet_and_land()
+	var minimap: Control = world.field_minimap
+	await tap(minimap.get_global_transform_with_canvas() * world.field_minimap.area.get_center())
+	var map: Node = ui.get("_world_map")
+	if not check(is_instance_valid(map) and map.is_open(),"touching the minimap opens the original world map"): return
+	var source_map: Node2D = map.get("_scene")
+	var map_tab: Control = _button_for(source_map,"open_hadin_from_map",[])
+	if not await _hit(map_tab,"original 하딘의 텔레포트 map tab"): return
+	var window: RefCounted = ui.teleport_window()
+	if not check(window!=null and window.is_open() and not source_map.visible,"the original Hadin pane covers the existing world map"): return
+	check(not window._rows.is_empty() and window._rows.all(func(row: Dictionary) -> bool:return int(row.currency_id)==TRAVEL.GEM),"the map's Hadin tab lists the original diamond destinations")
+	check(window.selected().is_empty() and not LOADER.busy(world) and _wallet_and_land()==initial,"opening the list neither selects a landing nor starts a move or spends currency")
+	var back := InputEventKey.new()
+	back.keycode=KEY_ESCAPE
+	back.pressed=true
+	root.push_input(back,true)
+	await frames()
+	check(not window.is_open() and map.get("_scene")==source_map and source_map.visible and _wallet_and_land()==initial,"Back restores the same map and wallet")
+	if not await _hit(map_tab,"reopen the original Hadin tab"): return
+	world.equipment_collections.test_save_writer = func(_path: String,_body: Dictionary) -> Error: return ERR_CANT_CREATE
+	await _pay_at_hadin(913,true)
+	world.equipment_collections.test_save_writer = Callable()
+	if not check(window.is_open(),"a save refusal leaves the Hadin selection open for retry"): return
+	await _pay_at_hadin(913)
+	check(not window.is_open() and not ui.world_map_is_open(),"successful travel closes the map and Hadin pane")
 
 func _exercise_hadin() -> void:
 	var cases: Array[int] = [913,913,873,853,962]

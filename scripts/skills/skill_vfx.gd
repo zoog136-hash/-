@@ -200,6 +200,7 @@ func _source_only() -> bool:
 	return source_only_policy.is_valid() and bool(source_only_policy.call())
 
 func emit_reference_effect(id: String, style: Dictionary, stage: String, point: Vector2) -> void:
+	if _source_only(): return
 	if not is_instance_valid(reference_effects):
 		reference_effects = REFERENCE_VFX523.new()
 		add_child(reference_effects)
