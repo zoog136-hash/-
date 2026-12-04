@@ -1132,13 +1132,15 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false) -> void:
 		buff["reference_kill_stacks"] = skill.reference_kill_stacks
 	world.active_skill_buffs[str(skill.name)] = buff
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
+	world._refresh_skill_stealth_visual()
+	world._refresh_speed_modifiers()
 	# Existing self-buff application is the presentation event. No periodic
 	# replay, duration inference or status activation is created by the renderer.
+	# Speed refresh may rebind a pending class body and clear its overlays.
+	# Attach the spell after that owner has completed its work.
 	if str(skill.get("mode","")) in ["buff","counter","stealth"] or (skill.get("local_design",false) and skill.has("reference_visual523")):
 		_emit_verified_source_effect(skill, "effect", world.player.global_position)
 		_emit_verified_source_effect(skill, "success", world.player.global_position)
-	world._refresh_skill_stealth_visual()
-	world._refresh_speed_modifiers()
 
 func dispel_active_buff(name: String) -> bool:
 	if not world.active_skill_buffs.has(name): return false

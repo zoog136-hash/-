@@ -409,12 +409,16 @@ func sweep(job: String) -> void:
 		elif int(result.reference) > 0: stats.reference_effect += 1
 		if with_pack:
 			if not result.source_phases.is_empty(): stats.observed_source_phases[str(r.id)] = result.source_phases
+			var required: Array[String] = []
 			if result.damage > 0 and service.self_area_effect_pair(resolved,effect_row):
-				for phase: String in ["effect","impact"]:
-					var expected_phase: Dictionary = phases.get(phase,{})
-					if expected_phase.get("state") != "drawable": continue
-					var actual: Dictionary = result.source_phases.get("%d:%s" % [int(effect_row.ID),phase],{})
-					check(actual.get("drawable",false) and actual.get("sprite") == expected_phase.sprite and actual.get("action") == expected_phase.action, label + ": renders the original " + phase + " on the quick slot cast")
+				required.assign(["effect","impact"])
+			elif result.buff and mode in ["buff","counter","stealth"] and not service._has_custom_cast_owner(resolved) and not service.stackable.handles(resolved) and not service.progression.is_toggle(resolved):
+				required.append("effect")
+			for phase: String in required:
+				var expected_phase: Dictionary = phases.get(phase,{})
+				if expected_phase.get("state") != "drawable": continue
+				var actual: Dictionary = result.source_phases.get("%d:%s" % [int(effect_row.ID),phase],{})
+				check(actual.get("drawable",false) and actual.get("sprite") == expected_phase.sprite and actual.get("action") == expected_phase.action, label + ": renders the original " + phase + " on the quick slot cast")
 	stats["no_effect"] = no_effect
 	metrics[job] = stats
 	check(stats.cast > 0, job + " casts from the quick slot")
