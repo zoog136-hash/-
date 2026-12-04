@@ -17,12 +17,14 @@ func fallback() -> void:
 	await frames()
 	ck(h.workspace.is_visible_in_tree() and h.active_section=="crafting","an unconfigured game keeps its offline crafting route")
 
-func exact(archive: String) -> void:
+func exact(_archive: String) -> void:
 	controller=h.original_main_ui_controller
 	if not ck(is_instance_valid(controller),"pinned original UI is selected"):return
+	var actual_recipe: bool="--actual-recipes" in OS.get_cmdline_user_args()
 	var heading: String="검증용 철제 투구"
-	w.crafting.recipes[ONE]={"name":heading,"category":"방어구","result":{"item":heading,"quantity":1},"materials":[{"item":"검증 철 조각","quantity":1}]}
-	w.crafting.recipes[TWO]={"name":heading,"category":"방어구","result":{"item":heading,"quantity":1},"materials":[{"item":"검증 가죽 조각","quantity":1}]}
+	if not actual_recipe:
+		w.crafting.recipes[ONE]={"name":heading,"category":"방어구","result":{"item":heading,"quantity":1},"materials":[{"item":"검증 철 조각","quantity":1}]}
+		w.crafting.recipes[TWO]={"name":heading,"category":"방어구","result":{"item":heading,"quantity":1},"materials":[{"item":"검증 가죽 조각","quantity":1}]}
 	h.toggle_menu()
 	await frames()
 	var tile: Control=h.workspace.find_child("MenuTile_crafting",true,false)
@@ -32,6 +34,10 @@ func exact(archive: String) -> void:
 	if not await tap(tile,"actual crafting menu entry"):return
 	if not ck(controller.production_window_is_open() and not h.workspace.visible,"the original Production window owns crafting"):return
 	production=controller.production_window()
+	if actual_recipe:
+		await _actual_recipe()
+		h._close_workspace()
+		return
 	if "--alternatives" in OS.get_cmdline_user_args():
 		await _actual_alternatives()
 		h._close_workspace()
@@ -64,7 +70,6 @@ func exact(archive: String) -> void:
 	await frames()
 	if not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"search tab remains reachable at compact size"):return
 	if not await _search_for(heading,false):return
-	if "--actual-recipes" in OS.get_cmdline_user_args():await _actual_recipe(archive)
 	h._close_workspace()
 
 func _button(suffix: String) -> Control:
@@ -100,37 +105,80 @@ func _search_for(query: String, enter: bool) -> bool:
 		if not await tap(area(modal.renderer.source_nodes.get(5072)),"authored keypad search button"):return false
 	return ck(not production.search_is_open() and production._query==query,"submitting returns to the original results list")
 
-func _actual_recipe(archive: String) -> void:
-	OS.set_environment("TWILIGHT_PATCH523_CONTENT",archive)
-	SOURCE.reset()
-	w.skill_awakening=w.SKILL_AWAKENING.new()
-	w.skill_awakening.configure(w)
+func _actual_recipe() -> void:
+	var recipe: Dictionary=w.crafting.recipes.get(HELMET_ID,{})
+	if not ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and not recipe.is_empty(),"the pinned archive is mounted before Main builds the helmet recipe"):return
 	for id: int in [379,4891]:
-		var item: Dictionary=w.source_item_definition(id).get("native_record",{})
-		if not ck(not item.is_empty(),"the source defines the exact recipe input or output "+str(id)):return
-		w.catalog_db["아이템"].append(item)
-	w._index_catalog_item_sources()
-	w._load_patch523_equipment()
-	if not ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and w.crafting.recipes.has(HELMET_ID),"the verified rules install the real helmet recipe (%s)" % w.patch523_equipment.problem):return
-	w.inventory[IRON]=20
-	w.gold=10500
-	h.refresh_inventory(w.inventory)
+		var item: Dictionary=w._catalog_item_from_source_id("m523:item:%d" % id)
+		if not ck(w.patch523_equipment.catalog_identity_matches(item,str(id)) and w.catalog_item_variant_count.get(item.get("name"),0)==1,
+			"normal startup indexes original item once: "+str(id)):return
+	var output: Dictionary=recipe.result
+	if not ck(output.source_id=="4891" and w.patch523_equipment.ownership_key(output)==HELMET,"the original recipe has the exact helmet payout key"):return
+	w.gold=10000
+	if not ck(_seed(379,20) and _stock(379)==20 and _stock(4891)==0,"start with owned and receipted original iron, no helmet"):return
+	var iron_uid: String=""
+	for uid: String in w.item_instances:
+		var entry: Dictionary=w.item_instances[uid]
+		if int(entry.get("record",{}).get("source_item_class_id",0))==379:
+			iron_uid=uid
+			break
+	if not ck(not iron_uid.is_empty() and STACK.proof(w,iron_uid).get("remaining")==20,"the iron has one verified physical stack"):return
+	var iron_reference: String=IRON+"@@@"+iron_uid
+	w._set_item_locked(iron_reference,true)
+	ck(not w._craft_quote(HELMET_ID,1).get("ok",false),"the fixed slot refuses the same iron while locked")
+	w._set_item_locked(iron_reference,false)
+	w.deferred_save.cancel()
+	if not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"original crafting search tab"):return
+	if not await tap(_button("Nd_SearchBar/Btn_Select/Btn_Material"),"original search kind chooser"):return
+	if not await tap(_button("Nd_SearchBar/Nd_Popup_Select/Btn_Premium_Off"),"original result search kind"):return
 	if not await _search_for("해골 투구",true):return
 	if not ck(production._item_ids.has(HELMET_ID),"the actual source recipe appears in the native search list"):return
 	if production.selected()!=HELMET_ID and not await tap(_row_action(HELMET_ID,"_select"),"actual result row"):return
-	if not ck(production.selected()==HELMET_ID and w._craft_quote(HELMET_ID,1).get("ok",false),"the search selection uses the real craft quote"):return
+	if not ck(production.selected()==HELMET_ID and production.last_result.get("quote_ok",false),
+		"original helmet is craftable: "+str(production.last_result.get("quote_reason",""))):return
 	var original: String=hash_file()
-	for accept: bool in [false,true]:
-		if not await tap(_button("Production_Tab_List/Nd_Production/Btn_Production"),"actual recipe's authored craft button"):return
-		var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
-		if not ck(is_instance_valid(review) and review.get_script().resource_path=="res://scripts/ui/original_ui/source_main_awakening_review.gd","the actual craft asks for the original confirmation"):return
-		if accept:
-			for _page: int in review._pages.size():
-				if not await tap(review.confirm_button,"original craft confirm"):return
-		else:
-			await tap(review.cancel_button,"original craft cancel")
-			ck(w.gold==10500 and w.inventory.get(IRON)==20 and original==hash_file(),"cancelling an actual craft from search spends nothing")
-	ck(w.gold==500 and int(w.inventory.get(IRON,0))==0 and int(w.inventory.get(HELMET,0))==1 and original!=hash_file(),"confirmed original recipe spends the exact cost and saves one helmet")
+	if not await _craft_confirm(false,true):return
+	ck(w.gold==10000 and _stock(379)==20 and _stock(4891)==0 and original==hash_file(),"cancel preserves the original stock and save")
+	if not await _craft_confirm(true):return
+	ck(w.gold==10000 and _stock(379)==20 and _stock(4891)==0 and original==hash_file(),"blocked save preserves the original stock and save")
+	if not await _craft_confirm(false):return
+	if not ck(w.gold==0 and int(w.inventory.get(IRON,0))==0 and _stock(4891)==1 and original!=hash_file(),"confirmation spends 20 original iron and 10,000 Adena for one helmet"):return
+	var debit: Dictionary=w.consumable_service.export_state().get(STACK.USES,{}).get(iron_uid,{})
+	ck(not w.item_instances.has(iron_uid) and debit.get("used_quantity")==20 and debit.get("remaining_quantity")==0,
+		"the exact iron receipt is debited once and closed")
+	var helmet_uid: String=""
+	for uid: String in w.item_instances:
+		var entry: Dictionary=w.item_instances[uid]
+		if int(entry.get("record",{}).get("source_item_class_id",0))==4891:
+			helmet_uid=uid
+			break
+	if not ck(not helmet_uid.is_empty(),"crafted helmet has a physical UID and its original class"):return
+	await _equip_crafted_helmet(helmet_uid)
+
+func _equip_crafted_helmet(uid: String) -> void:
+	h._close_workspace()
+	h.toggle_inventory()
+	await frames()
+	if not ck(h.original_inventory_is_open(),"original bag owns the equipment interaction"):return
+	view=controller._inventory_view
+	var reference: String=HELMET+"@@@"+uid
+	h.original_inventory_scroll_by(4096.0)
+	for attempt: int in 6:
+		var slot: Control=view._hits.get(reference,{}).get("control")
+		if is_instance_valid(slot) and view._inside_scroll_view(slot.get_global_transform_with_canvas()*(slot.size*0.5)):break
+		h.original_inventory_scroll_by(-164.0)
+		await frames()
+	bag.disarm_item_action()
+	if not await select_reference(reference):return
+	if not ck(bag.item_action_label(reference)=="장착","the crafted original item has its equip action"):return
+	if not await tap(view._hits.get(reference,{}).get("control"),"equip the exact crafted original item"):return
+	if not ck(w.equipped_items.get("helmet",{}).get("instance_id")==uid,"the crafted UID occupies the helmet slot"):return
+	w.deferred_save.cancel()
+	if not ck(w._save_game(true)==OK,"the equipped helmet is saved through the normal owner"):return
+	w._load_game(true)
+	await frames()
+	ck(_stock(379)==0 and _stock(4891)==1 and w.gold==0 and w.item_instances.has(uid)
+		and w.equipped_items.get("helmet",{}).get("instance_id")==uid,"reload restores the same equipped UID and exact debit")
 
 func _seed(id: int, amount: int) -> bool:
 	return SUPPLY.commit(w,[{"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}],
@@ -143,7 +191,7 @@ func _stock(id: int) -> int:
 func _craft_confirm(block_save: bool, cancel: bool=false) -> bool:
 	if not await tap(_button("Production_Tab_List/Nd_Production/Btn_Production"),"authored craft button"):return false
 	var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
-	if not ck(is_instance_valid(review),"original recipe confirmation"):return false
+	if not ck(is_instance_valid(review) and review.get_script().resource_path=="res://scripts/ui/original_ui/source_main_awakening_review.gd","original recipe confirmation"):return false
 	if cancel:return await tap(review.cancel_button,"cancel original craft confirmation")
 	w.source_save_blocked=block_save
 	for _page: int in review._pages.size():

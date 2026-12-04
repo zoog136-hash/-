@@ -1350,7 +1350,10 @@ func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaul
 func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, items: Dictionary, physical: Dictionary, equipped: Dictionary, current_weight: int, capacity: int, locks: Dictionary = {}, choices: Dictionary = {}, context: Dictionary = {}) -> Dictionary:
 	var check_choice: Callable = _quote_choice.bind(recipe_id,count,inventory,gold,items,physical,equipped,current_weight,capacity,locks,context)
 	var recipe: Dictionary = recipes.get(recipe_id,{})
-	if not context.get("auto_materials",false) or not recipe.get("requires_material_selection",false):
+	# The skull helmet has a fixed original iron slot. Its issued stacks need
+	# the same exact receipt review and debit used by alternative recipes.
+	var fixed_iron_recipe: bool = recipe_id == "patch523:13" and recipe.has("material_slots")
+	if not context.get("auto_materials",false) or (not recipe.get("requires_material_selection",false) and not fixed_iron_recipe):
 		return check_choice.call(choices)
 	var preferred: Dictionary = {}
 	var manual: Dictionary = {}
@@ -1372,6 +1375,7 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	if first_ok:
 		first["material_choices"] = preferred
 		if manual.size()==alternatives.size():return first
+	if fixed_iron_recipe and not first.get("material_unavailable",false):return first
 	# Qualification, output and other non-material errors still block the
 	# transaction. The original material cells can show owned choices anyway.
 	var can_retry: bool=first_ok or first.get("material_unavailable",false)
