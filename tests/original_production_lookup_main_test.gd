@@ -140,10 +140,11 @@ func _stock(id: int) -> int:
 	var key: String=w._catalog_item_from_source_id("m523:item:%d" % id).get("name","")
 	return int(w.inventory.get(key,0))
 
-func _craft_confirm(block_save: bool) -> bool:
+func _craft_confirm(block_save: bool, cancel: bool=false) -> bool:
 	if not await tap(_button("Production_Tab_List/Nd_Production/Btn_Production"),"authored craft button"):return false
 	var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
 	if not ck(is_instance_valid(review),"original recipe confirmation"):return false
+	if cancel:return await tap(review.cancel_button,"cancel original craft confirmation")
 	w.source_save_blocked=block_save
 	for _page: int in review._pages.size():
 		if not await tap(review.confirm_button,"authored craft confirmation"):break
@@ -152,7 +153,7 @@ func _craft_confirm(block_save: bool) -> bool:
 
 func _actual_alternatives() -> void:
 	if not ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and w.crafting.recipes.has(STAFF_RECIPE),"authenticated sources were mounted before Main boot"):return
-	for grant: Array in [[3672,8],[3732,400],[8321,2]]:
+	for grant: Array in [[3672,8],[3732,400],[8321,3]]:
 		if not ck(_seed(grant[0],grant[1]),"owned receipted original material #%d" % grant[0]):return
 	w.gold=0
 	if not await tap(_button("Nd_TabMenu/Btn_Search_Off"),"authored production search tab"):return
@@ -162,7 +163,7 @@ func _actual_alternatives() -> void:
 	if production.selected()!=STAFF_RECIPE and not await tap(_row_action(STAFF_RECIPE,"_select"),"original staff recipe row"):return
 	var quote: Dictionary=w._craft_quote(STAFF_RECIPE,1)
 	var material_rows: Array=production._material_rows(w,quote)
-	ck(not quote.get("ok",false) and material_rows.any(func(r: Dictionary)->bool:return r.source_id=="8321" and r.available==2),
+	ck(not quote.get("ok",false) and material_rows.any(func(r: Dictionary)->bool:return r.source_id=="8321" and r.available==3),
 		"the owned alternative is selected and displayed while Adena blocks the craft")
 	w.gold=1000000
 	production.refresh()
@@ -172,20 +173,64 @@ func _actual_alternatives() -> void:
 	ck(not w._craft_quote(STAFF_RECIPE,2).get("ok",false),"the original random payout retains one attempt per confirmation")
 	var previous: String=hash_file()
 	if not await _craft_confirm(true):return
-	ck(_stock(3672)==8 and _stock(3732)==400 and _stock(8321)==2 and _stock(5461)==0 and w.gold==1000000 and hash_file()==previous,
+	ck(_stock(3672)==8 and _stock(3732)==400 and _stock(8321)==3 and _stock(5461)==0 and w.gold==1000000 and hash_file()==previous,
 		"protected save rejects the real confirmation and preserves inputs, result and wallet")
 	if not await _craft_confirm(false):return
-	ck(_stock(3672)==4 and _stock(3732)==200 and _stock(8321)==1 and _stock(5461)==1 and w.gold==500000,"the original confirm spends each selected input once and creates one staff")
+	ck(_stock(3672)==4 and _stock(3732)==200 and _stock(8321)==2 and _stock(5461)==1 and w.gold==500000,"the original confirm spends each selected input once and creates one staff")
 	if not ck(_seed(754,1),"default recipe book issued"):return
 	var both: Dictionary=w._craft_quote(STAFF_RECIPE,1)
-	ck(both.get("ok",false) and both.get("material_rows",[]).any(func(r: Dictionary)->bool:return r.source_id=="754"),"default remains preferred when both original books are available")
+	ck(both.get("ok",false) and both.get("material_rows",[]).any(func(r: Dictionary)->bool:return r.source_id=="8321"),"a sufficient original substitute takes priority when the default is also owned")
+	var blocked: Dictionary=w._craft_quote(STAFF_RECIPE,2)
+	ck(not blocked.get("ok",false) and str(blocked.get("reason","")).contains("1회씩") and production._material_rows(w,blocked).any(func(r: Dictionary) -> bool:return r.source_id=="8321"),"a non-material limit still blocks execution while the owned substitute is shown")
+	var slot_index: int=-1
+	var choice_count: int=0
+	for item: Dictionary in w.crafting.recipes[STAFF_RECIPE].material_slots:
+		if item.candidates.size()>1 and item.candidates[0].source_id=="754":
+			slot_index=int(item.slot_index)
+			choice_count=item.candidates.size()
+	if not ck(slot_index>=0,"located the original material choice slot"):return
+	var locked: String=""
+	for uid: String in w.item_instances:
+		var item: Dictionary=w.item_instances[uid]
+		if int(item.get("record",{}).get("source_item_class_id",0))==8321:
+			locked=str(item.name)+"@@@"+uid
+			break
+	if not ck(not locked.is_empty(),"located the exact remaining substitute stack"):return
+	w._set_item_locked(locked,true)
+	ck(_uses_material(w._craft_quote(STAFF_RECIPE,1),"754"),"a locked substitute falls back to the owned default")
+	w._set_item_locked(locked,false)
+	production.refresh()
+	var before: String=hash_file()
+	var materials: Array[Dictionary]=production._material_rows(w,w._craft_quote(STAFF_RECIPE,1))
+	ck(materials.any(func(r: Dictionary) -> bool:return r.source_id=="8321" and r.required==1 and r.available>=r.required),"the original material cell shows the substitute allocated to this craft")
+	for index: int in range(choice_count-1):
+		if not await tap(_replace_button(str(slot_index)),"original material replacement button"):return
+		if index==0:ck(not w._craft_quote(STAFF_RECIPE,1).get("ok",false),"an explicitly selected absent option stays selected without spending another item")
+	ck(_uses_material(w._craft_quote(STAFF_RECIPE,1),"754"),"an explicit original default selection survives the automatic preference")
+	if not await _craft_confirm(false,true):return
+	ck(_stock(8321)==2 and _stock(754)==1 and _stock(5461)==1 and w.gold==500000 and hash_file()==before,"cancelling the manual selection's confirmation spends nothing")
+	if not await tap(_replace_button(str(slot_index)),"cycle back to the original substitute"):return
+	ck(_uses_material(w._craft_quote(STAFF_RECIPE,1),"8321"),"the substitute can be selected again from the same original cell")
+	# Begin the confirmation case with no manual override, as on first open.
+	w.patch523_material_choices.erase(STAFF_RECIPE)
 	production.refresh()
 	if not await _craft_confirm(false):return
 	w._load_game(true)
-	ck(_stock(8321)==1 and _stock(754)==0 and _stock(5461)==2 and _stock(3672)==0 and not w._craft_quote(STAFF_RECIPE,1).get("ok",false),
-		"reload retains both exact results; depleted required stock disables further crafting")
+	ck(_stock(8321)==1 and _stock(754)==1 and _stock(5461)==2 and _stock(3672)==0 and not w._craft_quote(STAFF_RECIPE,1).get("ok",false),
+		"reload retains the default and both exact results; depleted required stock disables another craft")
 	# The reported fragment recipe accepts the original unengraved aura book.
 	# The identically named engraved book is outside this authored slot.
 	ck(_seed(5831,1) and not w._craft_quote(AURA_RECIPE,1).get("ok",false),"an unlisted engraved item is not treated as the same recipe input")
 	ck(_seed(1581,2) and w._craft_quote(AURA_RECIPE,2).get("ok",false) and not w._craft_quote(AURA_RECIPE,3).get("ok",false),
 		"the original guaranteed fragment uses exact aura stock for the whole batch and refuses a larger request")
+
+func _uses_material(quote: Dictionary, item_id: String) -> bool:
+	return quote.get("ok",false) and quote.get("material_rows",[]).any(func(row: Dictionary) -> bool:return row.source_id==item_id)
+
+func _replace_button(slot: String) -> Control:
+	for node: Node in production._scene.find_children("*","Node2D",true,false):
+		if not node.has_meta("source_button"):continue
+		var owner: Node=node.get_meta("source_button")
+		var action: Callable=owner._activation
+		if action.get_method()==&"_replace" and action.get_bound_arguments()==[slot] and owner._input_available():return area(node)
+	return null

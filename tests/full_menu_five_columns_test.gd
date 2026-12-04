@@ -83,7 +83,11 @@ func layout(hud: Node, size: Vector2i, safe: Variant) -> void:
 	var view: Rect2 = scroll.get_global_rect()
 	var window: Rect2 = hud.workspace.get_global_rect()
 	var screen: Rect2 = root.get_visible_rect()
-	check(screen.encloses(window), tag + ": the menu window is on screen " + str(window))
+	if hud.menu_original_shell.get("ok",false) and safe == null:
+		# The authored background bleeds past the viewport edge above the list.
+		check(screen.encloses(view), tag + ": the entire original list is on screen " + str(view))
+	else:
+		check(screen.encloses(window), tag + ": the menu window is on screen " + str(window))
 	var unit: float = hud.workspace.get_global_transform().get_scale().y
 	var rows: float = view.size.y / (67.0 * unit)
 	check(rows >= 7.0 - 0.01 and rows < 8.0, tag + ": seven full rows on screen (%.2f)" % rows)

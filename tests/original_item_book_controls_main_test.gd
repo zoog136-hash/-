@@ -73,6 +73,121 @@ func exact(_archive: String) -> void:
 		"reload keeps the registered slot without completing the remaining requirements")
 	await _replacement()
 	h._close_workspace()
+	await _from_bag()
+	await _from_stack()
+
+func _from_bag() -> void:
+	# An ordinary +2 guarder belongs to more than one original collection. Two
+	# copies catch any attempt to substitute a same-ID piece for the selection.
+	var item_id: int=607
+	var other_id: int=247428
+	if not ck(grant(item_id,2,"bag detail guarders",2) and grant(item_id,1,"mismatched enhancement") and grant(other_id,1,"distinct same-name guarder",2) and grant(237,1,"unrelated potion"),"issue original bag candidates"):return
+	var guarders: Array[String]=[]
+	var wrong_level: String=""
+	var same_name: String=""
+	var potion: String=""
+	for uid: String in w.item_instances:
+		var entry: Dictionary=w.item_instances[uid]
+		var reference: String=str(entry.name)+"@@@"+uid
+		var id: int=int(entry.get("record",{}).get("source_item_class_id",0))
+		if id==item_id:
+			if int(entry.level)==2:guarders.append(reference)
+			elif int(entry.level)==0:wrong_level=reference
+		elif id==other_id:same_name=reference
+		elif id==237:potion=reference
+	if not ck(guarders.size()==2 and not wrong_level.is_empty() and not same_name.is_empty() and not potion.is_empty(),"distinct UIDs, a mismatched level, a same-name item and an unrelated potion in the bag"):return
+	h.toggle_inventory();await frames()
+	view=controller._inventory_view
+	potion=str(bag._grouped_bag_references.get(potion,potion))
+	if not await select_reference(potion) or not await tap(view._detail_area,"unrelated potion details"):return
+	var popup: RefCounted=controller.item_tooltip()
+	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"unrelated original item has no registration action")
+	if not await tap(popup_button(popup,"Btn_Close"),"close the potion details"):return
+	if not await select_reference(wrong_level) or not await tap(view._detail_area,"ineligible guarder details"):return
+	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"same original ID at the wrong enhancement does not offer registration")
+	if not await tap(popup_button(popup,"Btn_Close"),"close the ineligible guarder details"):return
+	if not await select_reference(same_name) or not await tap(view._detail_area,"same displayed name from a different ItemClass"):return
+	ck(controller.item_tooltip_is_open() and popup.last_result.item_class_id==other_id and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"another ItemClass cannot register the ordinary guarder's collection by name")
+	if not await tap(popup_button(popup,"Btn_Close"),"close the same-name details"):return
+	var ref: String=guarders[1]
+	var uid: String=ref.get_slice("@@@",1)
+	var other_uid: String=guarders[0].get_slice("@@@",1)
+	if not await select_reference(ref) or not await tap(native_button(Chrome.LOCK_BUTTON),"lock this exact guarder"):return
+	if not await tap(view._detail_area,"locked guarder details"):return
+	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"locked eligible gear has no registration button")
+	if not await tap(popup_button(popup,"Btn_Close"),"close locked details") or not await tap(native_button(Chrome.LOCK_BUTTON),"unlock this exact guarder"):return
+	w._equip_reference_in_slot(ref,"")
+	if not ck(w._is_instance_equipped(uid),"the exact guarder is equipped in the isolated profile"):return
+	if not await tap(view._detail_area,"details of the equipped guarder"):return
+	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"equipped eligible gear has no registration button")
+	if not await tap(popup_button(popup,"Btn_Close"),"close equipped details"):return
+	w._unequip_item_reference(ref)
+	if not await tap(view._detail_area,"selected guarder details"):return
+	ck(controller.item_tooltip_is_open() and is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"the whole original bag tooltip has registration for this exact UID")
+	if not await tap(popup_button(popup,"Btn_Close"),"close the full tooltip"):return
+	# Recreate the supported header-only admission on the same original UI
+	# archive. The normal bag gesture now opens the authored CommonType scene.
+	popup._detail_available=false
+	if not await tap(view._detail_area,"selected guarder common details"):return
+	if not ck(controller.item_tooltip_is_open() and popup.member==popup.MEMBER,"header-only admission uses the original common tooltip"):return
+	if not await tap(popup_button(popup,"Nd_Btn/Registration_On/Button"),"register from the common bag tooltip"):return
+	if not ck(book.is_open() and book._focus_item_class_id==item_id and book._focus_item_uid==uid and book._shown.size()>1,"the bag opens multiple targets for the exact selected guarder"):return
+	var target: Dictionary={}
+	for row: Dictionary in book._shown:
+		var options: Array=row.cards.filter(func(card: Dictionary) -> bool:return card.get("focus_match",false) and card.get("possible",false) and not card.registered)
+		ck(not options.is_empty(),"every focused row offers an eligible unregistered slot")
+		if target.is_empty() and not options.is_empty():target={"id":str(row.id),"card":str(options[0].id)}
+	if not ck(not target.is_empty(),"found a native target for the selected guarder"):return
+	var before: String=hash_file()
+	for condition: String in ["cancel","save_blocked","confirm"]:
+		if not await tap(_row_action("_card_pressed",[target.id,target.card,false,item_id]),"the focused original slot"):return
+		if not await tap(_root_button("ItemInfo/Btn_Register"),"selected bag item's original registration"):return
+		var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
+		if not ck(is_instance_valid(review),"registration still requires confirmation"):return
+		if condition=="cancel":
+			if not await tap(review.cancel_button,"cancel bag registration"):return
+		else:
+			w.source_save_blocked=condition=="save_blocked"
+			for _page: int in review._pages.size():
+				if not await tap(review.confirm_button,"confirm bag registration"):return
+			w.source_save_blocked=false
+		if condition!="confirm":
+			ck(w.item_instances.has(uid) and not w.item_book523.card_registered(target.id,target.card) and hash_file()==before,"cancel or save failure preserves the selected UID and progress")
+	ck(not w.item_instances.has(uid) and w.item_instances.has(other_uid) and w.item_book523.card_registered(target.id,target.card),"only the selected guarder is consumed once")
+	w._load_game(true)
+	ck(not w.item_instances.has(uid) and w.item_instances.has(other_uid) and w.item_book523.card_registered(target.id,target.card),"reload preserves the exact debit and progress")
+	popup._detail_available=true
+	h._close_workspace()
+
+func _from_stack() -> void:
+	var id: int=224132
+	var collection_id: String="32572"
+	var card_id: String="91102"
+	if not ck(grant(id,4,"exact receipted collection material"),"issue four native pieces for a three-piece requirement"):return
+	var ref: String=""
+	var uid: String=""
+	for value: String in w.item_instances:
+		var entry: Dictionary=w.item_instances[value]
+		if int(entry.get("record",{}).get("source_item_class_id",0))!=id:continue
+		uid=value
+		ref=str(entry.name)+"@@@"+uid
+		break
+	if not ck(not uid.is_empty() and STACK.proof(w,uid).get("remaining")==4,"exact native receipt proves all four pieces"):return
+	h.toggle_inventory();await frames()
+	view=controller._inventory_view
+	if not await select_reference(ref) or not await tap(view._detail_area,"receipted stack details"):return
+	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/Registration_On/Button"),"register a receipted stack from the full original details"):return
+	if not ck(book.is_open() and book._focus_item_uid==uid,"full detail opens only for the selected receipt"):return
+	if not await tap(_row_action("_card_pressed",[collection_id,card_id,false,id]),"the exact original stack requirement"):return
+	if not await tap(_root_button("ItemInfo/Btn_Register"),"register the required three pieces"):return
+	var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
+	if not ck(is_instance_valid(review),"the stack debit uses the same confirmation"):return
+	for _page: int in review._pages.size():
+		if not await tap(review.confirm_button,"confirm the receipt debit"):return
+	ck(STACK.proof(w,uid).get("remaining")==1 and w.item_book523.card_registered(collection_id,card_id),"exactly three units are debited from the one receipt")
+	w._load_game(true)
+	ck(STACK.proof(w,uid).get("remaining")==1 and w.item_book523.card_registered(collection_id,card_id),"remaining unit and progress survive reload")
+	h._close_workspace()
 
 func _filters_and_scroll() -> bool:
 	var original_rows: int=book._shown.size()

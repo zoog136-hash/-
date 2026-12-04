@@ -4,6 +4,8 @@ const WALLET_ID := 3631
 const WEAPON_ID := 326
 const POTION_ID := 237
 const MATERIAL_ID := 366
+const EARLY_DEADLINE := 117534
+const LATE_DEADLINE := 122814
 
 func result_marker() -> String:
 	return "SOURCE_INVENTORY_SORT_MAIN_RESULT"
@@ -33,13 +35,14 @@ func run() -> void:
 func _check_sort() -> void:
 	if not ck(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA, "pinned 523 definitions active at boot"): return
 	var installed: Array = w.catalog_db.get("아이템", [])
-	for id: int in [WEAPON_ID, MATERIAL_ID, POTION_ID]:
+	for id: int in [WEAPON_ID, MATERIAL_ID, POTION_ID, EARLY_DEADLINE, LATE_DEADLINE]:
 		var original: Dictionary = w.source_item_definition(id).get("native_record", {})
 		if not ck(not original.is_empty(), "pinned original item %d" % id): return
 		if w._catalog_item_from_source_id(str(original.sourceId)).is_empty(): installed.append(original)
 	w._index_catalog_item_sources()
 	if not ck(grant(MATERIAL_ID, 4, "stable first") and grant(MATERIAL_ID, 3, "stable second") \
-			and grant(POTION_ID, 6, "potion") and grant(WEAPON_ID, 1, "weapon", 3) and grant(WALLET_ID, 4, "wallet"), "real owned items issued"): return
+			and grant(POTION_ID, 6, "potion") and grant(WEAPON_ID, 1, "weapon", 3) and grant(WALLET_ID, 4, "wallet") \
+			and grant(EARLY_DEADLINE, 1, "earlier original deadline") and grant(LATE_DEADLINE, 1, "later original deadline"), "real owned items issued"): return
 	# Make the bag long enough to scroll in both layouts using ordinary catalog stock.
 	var occupied: int = 0
 	for row: Dictionary in installed:
@@ -59,6 +62,8 @@ func _check_sort() -> void:
 	view = controller._inventory_view
 	var weapon: String = ""
 	var potion: String = ""
+	var earlier: String = ""
+	var later: String = ""
 	var materials: Array[String] = []
 	for uid: String in w.item_instances:
 		var entry: Dictionary = w.item_instances[uid]
@@ -67,9 +72,12 @@ func _check_sort() -> void:
 			WEAPON_ID: weapon = reference
 			POTION_ID: potion = reference
 			MATERIAL_ID: materials.append(reference)
+			EARLY_DEADLINE: earlier = reference
+			LATE_DEADLINE: later = reference
 	potion = str(bag._grouped_bag_references.get(potion, potion))
 	var wallet: String = SUPPLY.coin_wallet(WALLET_ID)
 	if not ck(not weapon.is_empty() and not potion.is_empty() and materials.size() == 2 and bag.sorted_references.has(wallet), "exact gear, potion, same-name stacks and wallet listed"): return
+	if not ck(not earlier.is_empty() and not later.is_empty(),"two genuine items have different original deletion dates"):return
 	w._set_item_locked(materials[1], true)
 	w.quickslots[0] = {"kind": "item", "id": potion.get_slice("@@@", 0), "instance_id": potion.get_slice("@@@", 1)}
 	w.deferred_save.cancel()
@@ -93,9 +101,19 @@ func _check_sort() -> void:
 			await frames()
 		if not ck(view._native_capacity == columns and await _scroll_bag_down(), "scrolled in the %d-column bag" % columns): return
 		if not await tap(native_button(Chrome.SORT_BUTTON), "sort menu"): return
+		if not await tap(native_button(Chrome.SORT_KEYS.expiry), "sort by deletion time"): return
+		var dates: Array=bag.sorted_references
+		ck(dates.find(earlier)>=0 and dates.find(earlier)<dates.find(later) and dates.find(later)<dates.find(weapon),"earliest original date first and undated gear after known dates")
+		if not await tap(native_button(Chrome.SORT_KEYS.expiry), "reverse deletion time"): return
+		dates=bag.sorted_references
+		ck(dates.find(later)>=0 and dates.find(later)<dates.find(earlier) and dates.find(earlier)<dates.find(weapon),"deletion date reverses while undated gear stays last")
 		if not await tap(native_button(Chrome.SORT_KEYS.weight), "sort by weight"): return
 		ck(view._scroll_content.position.y == view._scroll_top and _found_first_slot(bag.sorted_references[0]), "weight sort shows the new top row in the %d-column bag" % columns)
+		var sorted_heavy: Array=bag.sorted_references
+		ck(sorted_heavy.find(potion)<sorted_heavy.find(weapon),"six original potions weigh more than the sword in the visible stack order")
 		if not await tap(native_button(Chrome.SORT_KEYS.weight), "reverse weight"): return
+		var sorted_light: Array=bag.sorted_references
+		ck(sorted_light.find(weapon)<sorted_light.find(potion),"repeat reverses the exact pair by the displayed stack weight")
 		if not await tap(native_button(Chrome.SORT_KEYS.category), "sort by item category"): return
 		var order: Array = bag.sorted_references
 		ck(order.has(potion) and order.find(wallet) < order.find(weapon) and order.find(weapon) < order.find(potion) and order.find(potion) < order.find(materials[0]), "currency, gear, consumable and materials appear in that order")
