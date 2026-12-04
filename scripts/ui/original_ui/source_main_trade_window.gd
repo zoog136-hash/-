@@ -34,6 +34,7 @@ const RESULT_ROW="UI/Trade/Trade_List_Search_Result.csb"
 const SELL_ROW="UI/Trade/Trade_List_Sell.csb"
 const CALC_ROW="UI/Trade/Trade_List_Calculate.csb"
 const BUY_POPUP="UI/Trade/Trade_Popup_Buy.csb"
+const REQUIRED_MEMBERS: Array[String]=[ROOT,TOP_ROW,SUB_ROW,ITEM_ROW,RESULT_ROW,SELL_ROW,CALC_ROW,BUY_POPUP]
 const APPROX="TWILIGHT 근사"
 const S="Nd_Server/"
 const SEARCH="Nd_Server/Trade_Tab_Search/"
@@ -55,12 +56,12 @@ var _view: Dictionary={}
 var _detail_reference: String=""
 
 func required_members() -> Array[String]:
-	return [ROOT,TOP_ROW,SUB_ROW,ITEM_ROW,RESULT_ROW,SELL_ROW,CALC_ROW,BUY_POPUP]
+	return REQUIRED_MEMBERS.duplicate()
 
 func _root_member() -> String:
 	return ROOT
 
-func open(parent: Node, first_tab: String="search") -> Dictionary:
+func open(parent: Node, first_tab: String="search", focus_item_class_id: int=0) -> Dictionary:
 	var owner: Object=world()
 	if owner==null or owner.get("source_shop")==null:return _fail("source_trade_window_runtime_unavailable")
 	if market==null:
@@ -71,7 +72,14 @@ func open(parent: Node, first_tab: String="search") -> Dictionary:
 			return {"ok":false,"handled":false,"code":"source_trade_window_tables_unavailable","problem":str(configured.get("problem",""))}
 	tab=first_tab if TABS.has(first_tab) else "search"
 	popup=""
-	result_item=0
+	popup_key=""
+	# A collection shortcut opens the same exact-ID offer list as a manual
+	# selection. Opening the page neither quotes nor commits a purchase.
+	result_item=focus_item_class_id if tab=="search" and focus_item_class_id>0 else 0
+	if result_item>0:
+		query=""
+		category=0
+		open_top=0
 	return open_window(parent)
 
 func close() -> void:
