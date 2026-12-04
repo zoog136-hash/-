@@ -171,7 +171,26 @@ func _real_pack(pack_dir: String) -> void:
 	var remaining: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/ItemInfo/Text_Time")
 	check(remaining.get("ok",false) and not remaining.player.source_nodes[remaining.offset].visible,"the original detail leaves the passive timer hidden")
 	check(_tap_button(window._locate(window._scene,window._out,window._tooltip_path()+"/Btn_Close")) and not window._detail_open and window._scene==before,"closing the detail keeps the existing list")
+	for i: int in 11: host.world.buffs["효과 %d" % i]={"remaining":float(i+10)}
+	var last_passive: String="passive:overflow"
+	host.hud.passives[last_passive]={"passive":true,"display_name":"스킬 내성"}
+	window._tick()
+	check(int(window.last_result.filled.rows)==14 and window._times.size()==12,"the original list shows twelve timed effects and two untimed passives past the HUD limit")
+	buff_list=window._list(window._scene,window._out,"Nd_Tab_Buff/ListView_Buff")
+	var scroll: Dictionary=window._scrolls.get(buff_list.get("key",""),{})
+	check(float(scroll.get("min",0.0))<0.0,"overflowing the original list creates a scroll range")
+	if not scroll.is_empty():
+		window._scroll_to(buff_list.key,float(scroll.min))
+		var row_out: Dictionary={}
+		window._bind(WINDOW.ROW,"",[],{},row_out)
+		_tap_button(window._locate(buff_list.content.get_child(-1),row_out,"Panel/Btn_Normal"))
+	check(window._selected==last_passive and _tap_button(window._locate(window._scene,window._out,"Btn_ToolTip")) and window._detail_open,"the last passive past the HUD limit opens the original details")
+	title=window._locate(window._scene,window._out,window._tooltip_path()+"/Title/Label")
+	title_node=title.player.source_nodes.get(title.offset) if title.get("ok",false) else null
+	check(title_node!=null and title_node.get_meta("source_text").original_options.text=="스킬 내성","overflow details show the selected passive")
+	window._hide_details()
 	host.hud.passives.clear()
+	for i: int in 11: host.world.buffs.erase("효과 %d" % i)
 	window._tick()
 	var shown: Dictionary=window._tab("spell")
 	check(shown.get("handled",false) and int(shown.filled.rows)==0,"발동 마법 without a worn invoke mounts empty with its notice")
