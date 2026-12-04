@@ -9261,6 +9261,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var save_started_usec: int = Time.get_ticks_usec()
 	# Trim the validated staged bag before copying it. The trimmer reads the
 	# borrowed graph and decides from the staged records' exact current values.
+	SAVE_TRIM.lock_records(item_instances)
 	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
 	if staged_instances:
 		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", data.item_instances.duplicate(true))

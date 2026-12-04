@@ -204,8 +204,28 @@ static func payload(data: Dictionary) -> Dictionary:
 ## A parsed save file, in place: flat body, account shared state and every
 ## character's state, so shared quantity journals and offline characters'
 ## items keep one identical receipt form.
+## EXPERIMENT (exp/locked-records): lock every bag record so an in-place
+## edit reports its script line in CI.
+static func lock_records(instances: Variant) -> void:
+	if not instances is Dictionary: return
+	for uid: Variant in instances:
+		var entry: Variant = instances[uid]
+		if entry is Dictionary and entry.get("record") is Dictionary: _lock(entry.record)
+
+static func _lock(value: Variant) -> void:
+	if value is Dictionary:
+		if value.is_read_only(): return
+		for child: Variant in value.values(): _lock(child)
+		value.make_read_only()
+	elif value is Array:
+		if value.is_read_only(): return
+		for child: Variant in value: _lock(child)
+		value.make_read_only()
+
 static func loaded_save(data: Dictionary) -> void:
 	_expand_in_place(data)
+	lock_records(data.get("item_instances"))
+	if data.get("warehouse") is Dictionary: lock_records(data.warehouse.get("instances"))
 	var account_value: Variant = data.get("character_account")
 	if account_value is Dictionary:
 		if account_value.get("shared") is Dictionary: _expand_in_place(account_value.shared)
