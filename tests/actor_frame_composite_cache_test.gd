@@ -275,10 +275,12 @@ func run() -> void:
 			check(view._composite_nodes.body.visible and layers_shown == 0, "opaque again: composite restored")
 			same_output(view, translucent_plain, "opaque after translucency")
 	translucent_plain.free()
-	# 2. A planned frame skips the per-layer work; its recheck runs once per advance.
+	# 2. A planned frame skips the per-layer work. The frame already on screen
+	#    is not rechecked again while it stays (user decision 2026-12-04:
+	#    verify changed frames only); a frame change rechecks once.
 	bank.reset_counts()
 	for index: int in range(10): check(view.advance_reference_source(0.0, "idle", 0), "warm advance %d" % index)
-	check(bank.validations == 0 and bank.pixel_requests == 0 and bank.rechecks == 10, "warm frame: no render_layer, one recheck per advance: " + str([bank.validations, bank.pixel_requests, bank.rechecks]))
+	check(bank.validations == 0 and bank.pixel_requests == 0 and bank.rechecks == 0, "unchanged frame: no render_layer and no recheck: " + str([bank.validations, bank.pixel_requests, bank.rechecks]))
 	# Revisiting an already planned frame also costs one recheck only.
 	view.advance_reference_source(0.1, "idle", 0)
 	bank.reset_counts()
@@ -341,8 +343,9 @@ func run() -> void:
 	same_output(lru, lru_plain, "rebuilt after eviction")
 	lru.free(); lru_plain.free()
 	COMPOSITES.reset_for_tests()
-	# 5. Integrity: a cached frame still rejects changed or deleted originals
-	#    and a changed manifest on the very next advance.
+	# 5. Integrity: a changed or deleted original or a changed manifest is
+	#    rejected when the next frame is applied. The frame already on screen
+	#    keeps drawing its verified textures without re-reading the files.
 	for mutation: String in ["changed_size", "deleted", "same_size_bytes", "manifest", "hidden_effect_member"]:
 		var trial_info: Dictionary = write_bank(directory.path_join("trial_" + mutation))
 		BANK.forget_verified_members()
@@ -369,7 +372,9 @@ func run() -> void:
 		BANK.expire_recheck_memo()
 		var frame: int = Engine.get_process_frames()
 		while Engine.get_process_frames() == frame: await process_frame
-		check(not trial.advance_reference_source(0.0, "idle", 0), mutation + ": next frame's advance rejects")
+		trial_bank.reset_counts()
+		check(trial.advance_reference_source(0.0, "idle", 0) and trial_bank.rechecks == 0, mutation + ": the unchanged frame keeps drawing without a recheck")
+		check(not trial.advance_reference_source(0.0, "idle", 1), mutation + ": the next applied frame rejects")
 		check(trial._reference_bank == null and trial._layers.is_empty() and trial._composite_nodes.is_empty(), mutation + ": rejection releases the actor's frame state")
 		check(not str(trial.reference_bank_status.get("error", "")).is_empty(), mutation + ": rejection reason kept: " + str(trial.reference_bank_status.get("error", "")))
 		trial.free()
@@ -392,7 +397,9 @@ func run() -> void:
 	check(companion.cached_frame_status().plans == 16, "companion plans stay at their own cap")
 	check(companion.cached_frame_status().groups == {"body":"nodes","effects":"nodes"} and companion._composite_nodes.is_empty(), "companion keeps layer textures without composite uploads")
 	companion_bank.reset_counts()
-	check(companion.advance_reference_source(0.0,"idle",7) and companion_bank.rechecks == 1 and companion_bank.validations == 0, "warm companion pose uses the existing pin/member recheck")
+	check(companion.advance_reference_source(0.0,"idle",7) and companion_bank.rechecks == 0 and companion_bank.validations == 0, "the companion pose already shown is not rechecked")
+	companion_bank.reset_counts()
+	check(companion.advance_reference_source(0.0,"idle",6) and companion_bank.rechecks == 1 and companion_bank.validations == 0, "a warm companion pose shown again uses one pin/member recheck")
 	# Direction 0's plan has fallen out of the 16-pose cache, but its local
 	# textures are still owned by this view. Recheck each exact layer once
 	# before using them, without repeating the same check during texture bind.

@@ -77,7 +77,10 @@ func run() -> void:
 		var first_calls: int = 2 if visibility == "visible" else 1
 		check(sample.bank.validations == first_calls,visibility+" initial validation preserves shared texture priming")
 		check(view.advance_reference_source(0.02,"idle",0),visibility+" repeated advance succeeds")
-		check(sample.bank.validations == first_calls+1,visibility+" repeated frame verifies exactly once")
+		# User decision 2026-12-04: the frame already on screen is not verified
+		# again; the next applied frame (here another direction) is, once.
+		check(sample.bank.validations == first_calls,visibility+" repeated unchanged frame is not verified again")
+		check(view.advance_reference_source(0.0,"idle",1) and sample.bank.validations == first_calls+1,visibility+" the next applied frame verifies exactly once")
 		if visibility == "visible":
 			var texture: Texture2D = view._effect_nodes.values()[0].texture
 			check(texture != null and image_sha(texture.get_image()) == unshared_hash(sample.raw_path,0),"drawn effect retains exact decoded pixels")
@@ -91,7 +94,7 @@ func run() -> void:
 				if mutation == "deleted": DirAccess.remove_absolute(trial.raw_path)
 				else: write_bytes(trial.raw_path,FileAccess.get_file_as_bytes(trial.raw_path)+PackedByteArray([0]))
 				var before: int = trial.bank.validations
-				check(not trial.preview.advance_reference_source(0.02,"idle",0),"reject "+visibility+" "+mutation+" warm="+str(warm))
+				check(not trial.preview.advance_reference_source(0.02,"idle",1),"reject "+visibility+" "+mutation+" warm="+str(warm)+" on the next applied frame")
 				check(trial.bank.validations == before+1,"failure validated once and aborted")
 				check(trial.preview._reference_bank == null and trial.preview._effect_nodes.is_empty(),"failed effect releases preview state")
 				trial.preview.free()
@@ -104,10 +107,10 @@ func run() -> void:
 			for node: Node in retained.preview._effect_nodes.values(): node.free()
 			retained.preview._effect_nodes.clear()
 		var before: int = retained.bank.validations
-		check(retained.preview.advance_reference_source(0.01,"idle",0) and retained.bank.validations == before+1,"warm hidden/missing node validates once")
+		check(retained.preview.advance_reference_source(0.01,"idle",1) and retained.bank.validations == before+1,"warm hidden/missing node validates once on the next applied frame")
 		if hidden: check(not retained.preview._effect_nodes.values()[0].visible,"warm unresolved effect hides its retained texture")
 		DirAccess.remove_absolute(retained.raw_path)
-		check(not retained.preview.advance_reference_source(0.01,"idle",0) and retained.bank.validations == before+2,"warm hidden/missing node rejects deletion")
+		check(not retained.preview.advance_reference_source(0.01,"idle",2) and retained.bank.validations == before+2,"warm hidden/missing node rejects deletion on the next applied frame")
 		retained.preview.free()
 	# Existing texture budget failure still aborts before a cold allocation.
 	var budget: Dictionary = effect_fixture(directory.path_join("budget"),"visible")
