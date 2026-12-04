@@ -391,7 +391,7 @@ func _input(event: InputEvent) -> void:
 				var overlay: Variant=hud.get(property)
 				if overlay is Control and overlay.is_visible_in_tree() and Rect2(Vector2.ZERO,overlay.size).has_point(overlay.get_global_transform_with_canvas().affine_inverse()*event.position):obscured=true
 			if not obscured and _route_workspace_source_actions(event,event.position):return
-	if world_map_is_open() or hud.get("class_picker_initial")==true or (hud.has_method("blocks_keyboard_input") and hud.call("blocks_keyboard_input")):
+	if (world_map_is_open() and not _teleport_over_world_map) or hud.get("class_picker_initial")==true or (hud.has_method("blocks_keyboard_input") and hud.call("blocks_keyboard_input")):
 		_cancel_native_buttons()
 		return
 	if feature_window_is_open("emblems") and feature_window("emblems").handle_reveal_input(event):
@@ -1676,20 +1676,39 @@ func close_stat_detail_window() -> void:
 ## --- Original 523 텔레포트 tab for 지역 이동 (source_main_teleport_window;
 ## destinations, prices and the move stay with the existing owners)
 var _teleport_window: RefCounted
+var _teleport_over_world_map: bool=false
 
-func try_open_teleport_window(world: Node) -> Dictionary:
+func try_open_teleport_window(world: Node, from_world_map: bool=false) -> Dictionary:
+	if from_world_map and not world_map_is_open():return _fail("source_hadin_world_map_not_open")
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if _teleport_window==null and _pack!=null and hud!=null:
 		var window=(load("res://scripts/ui/original_ui/source_main_teleport_window.gd") as Script).new()
 		var configured: Dictionary=window.configure(_pack,hud)
 		_window_problems["teleport_window"]=configured
 		if configured.get("ok",false):
-			window.closed.connect(func() -> void:
-				if hud.has_method("_close_workspace"):hud.call("_close_workspace"))
+			window.closed.connect(_teleport_closed)
 			_teleport_window=window
 	if _teleport_window==null or not is_instance_valid(_coordinates):return _window_problem("teleport_window")
 	_cancel_native_buttons()
-	return _teleport_window.open(_coordinates,world)
+	var opened: Dictionary=_teleport_window.open(_coordinates,world,from_world_map)
+	if from_world_map and opened.get("handled",false):
+		_teleport_over_world_map=true
+		_world_map.set_hadin_open(true)
+	return opened
+
+func _teleport_closed(arrived: bool) -> void:
+	if _teleport_over_world_map:
+		_teleport_over_world_map=false
+		if arrived:close_world_map()
+		elif world_map_is_open():_world_map.set_hadin_open(false)
+		return
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("_close_workspace"):hud.call("_close_workspace")
+
+func back_from_hadin_map() -> bool:
+	if not _teleport_over_world_map:return false
+	close_teleport_window()
+	return true
 
 func teleport_window() -> RefCounted:
 	return _teleport_window
@@ -1701,6 +1720,7 @@ func close_teleport_window() -> void:
 	if teleport_window_is_open():
 		_cancel_native_buttons()
 		_teleport_window.close()
+	if _teleport_over_world_map:_teleport_closed(false)
 
 ## --- Original 523 제작 window (source_main_production_window; recipes,
 ## quotes, the confirmation and the craft stay with the existing owners)
@@ -2033,6 +2053,9 @@ func toggle_world_map() -> Dictionary:
 
 func close_world_map() -> Dictionary:
 	if not is_instance_valid(_world_map):return {"ok":true,"closed":true}
+	if _teleport_over_world_map:
+		_teleport_over_world_map=false
+		close_teleport_window()
 	var result: Dictionary=_world_map.close()
 	_release_menu_page_leases()
 	return result
