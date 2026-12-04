@@ -26,7 +26,10 @@ ITEM_TEMPLATES = frozenset({"native_item_templates"})
 
 def read_pinned_bundle(directory):
     pin = json.loads((directory / "startup_bake_pin.json").read_bytes())
-    archive = directory / "twilight523-startup-bakes.zip"
+    return read_pinned_archive(directory / "twilight523-startup-bakes.zip", pin)
+
+
+def read_pinned_archive(archive, pin):
     if (not isinstance(pin, dict) or type(pin.get("archive_bytes")) is not int
             or not 0 < pin["archive_bytes"] <= MAX_PAYLOAD
             or archive.stat().st_size != pin["archive_bytes"]):
@@ -61,8 +64,8 @@ def read_pinned_bundle(directory):
     return index_sha, files
 
 
-def read_verified_cache(directory, *, only=None):
-    entries = collect(directory, only=only)
+def read_verified_cache(directory, *, only=None, required=None):
+    entries = collect(directory, only=only, required=required)
     for name, (meta, payload) in entries.items():
         with payload.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()

@@ -225,3 +225,33 @@ runtime operations. A regular export embeds a blank optional pin. Older
 single-archive seeds and the OTA equivalence proof retain their own rules.
 Private build outputs and original input packs must stay out of the public
 build and repository.
+
+### Reuse already published ZIPs from a compatible OTA
+
+An authorized build can use `tools/android/published_startup.py` instead of
+an ordinary optional-proof export. It takes the exact prepared APK with its
+expected SHA-256, a Godot verification shell made from that APK's assets, the
+prior official feed and PCK, and the two or more existing ZIPs from the given
+Twm release tag. The command verifies those inputs and compiles each explicit
+original selection from scratch through the existing APK updater and first
+world movement. Each reusable entry must match the archive's canonical length
+and SHA-256. The proof records the exact current producer key for that
+selection. Each alternate selection needs its own independent build.
+
+Pass `--prepared-apk`, `--prepared-apk-sha256`, `--android-shell`,
+`--previous-feed`, `--previous-pack`, `--archive-dir`, `--release-tag`, and
+`--selection ORIGINAL_SHA=/verified/originals` for each selection. Use
+`--output` and `--status` outside all input directories. A compatible higher
+version and the existing Android update preset are required. The final export
+must differ from the tested ordinary PCK by exactly the two authenticated
+metadata members. A rejected optional proof leaves an ordinary PCK.
+
+On Android, the matching mounted OTA can download any missing authorized
+shard directly from the existing Twm release. The preparation screen can be
+skipped. The download uses the game's private directory and the same ZIP,
+index, canonical payload, and producer checks as the manual installer. A
+missing, corrupt or unavailable shard falls back to the normal game boot.
+The OTA adds only approval metadata. Don't add original inputs, user saves,
+ZIPs or credentials to the repository or public workflow. The standard
+public workflow still produces an ordinary OTA when private verification
+inputs are unavailable.

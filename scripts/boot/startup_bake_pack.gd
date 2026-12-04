@@ -9,6 +9,8 @@ const REUSE_PATH := "res://startup_bake_reuse.json"
 const REUSE_SCHEMA := "twilight.current523.startup-bake-reuse.v1"
 const ITEM_TEMPLATE_REUSE_SCHEMA := "twilight.current523.item-template-reuse.v2"
 const INSTALLED_REUSE_SCHEMA := "twilight.current523.installed-seed-reuse.v1"
+const PUBLISHED_REUSE_SCHEMA := "twilight.current523.published-seed-reuse.v1"
+const RELEASE_DOWNLOAD := "https://github.com/zoog136-hash/Twm/releases/download/"
 const BUILD_INFO_PATH := "res://build_info.json"
 const ACTIVE_UPDATE_PATH := "user://update/active.json"
 const MAX_UPDATE_BYTES := 2_000_000_000
@@ -27,6 +29,8 @@ static var _installed_index := ""
 static var _prepared_files: Dictionary = {}
 static var _reuse: Dictionary = {}
 static var _installed_reuse: Dictionary = {}
+static var _published: Dictionary = {}
+static var _downloads: Array[Dictionary] = []
 
 var _zip: ZIPReader
 var _target := ""
@@ -57,18 +61,24 @@ static func pin() -> Dictionary:
 	if not _size_ok(value.get("archive_bytes")): return {}
 	return value
 
-## The private build adds this small pin to the same APK/PCK that produced
-## the bakes. An ordinary export carries an empty pin to clear older layers.
+## Private APKs require an exact source match. A published OTA receipt is
+## usable only after select() validates the mounted build and the source proof.
 static func build_pins(source: String) -> Array:
 	if not _sha(source): return []
-	var file := FileAccess.open(BUILD_PIN_PATH, FileAccess.READ)
-	if file == null or file.get_length() < 2 or file.get_length() > 4096: return []
-	var parsed := JSON.new()
-	if parsed.parse(file.get_as_text()) != OK: return []
-	var value: Variant = parsed.data
-	if not value is Dictionary or value.get("schema") != BUILD_PIN_SCHEMA or value.get("source") != source: return []
+	if source == _published.get("source"): return _published.pins.duplicate(true)
+	var value := _build_receipt(_bounded_bytes(BUILD_PIN_PATH, 4096))
+	if value.has("release_tag") or value.get("source") != source: return []
+	return _build_pin_entries(value)
+
+static func _build_receipt(bytes: PackedByteArray) -> Dictionary:
+	if bytes.is_empty(): return {}
+	var parsed: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	if not parsed is Dictionary or parsed.get("schema") != BUILD_PIN_SCHEMA or not _sha(parsed.get("source")): return {}
+	return parsed
+
+static func _build_pin_entries(value: Dictionary) -> Array:
 	var archives: Variant = value.get("archives")
-	if not archives is Array or archives.size() > MAX_BUILD_PINS: return []
+	if not archives is Array or archives.is_empty() or archives.size() > MAX_BUILD_PINS: return []
 	var indexes: Dictionary = {}
 	var digests: Dictionary = {}
 	for archive: Variant in archives:
@@ -86,6 +96,16 @@ static func installation_pin(source: String, length: int, digest: String = "") -
 		if candidate.get("archive_bytes") == length and (digest.is_empty() or candidate.get("archive_sha256") == digest):
 			return candidate
 	return {}
+
+## Called after no pin matched the file length. Only display bounded
+## receipt metadata. This path never authorizes the selected file.
+static func installation_preflight_issue(source: String) -> String:
+	if not _sha(source): return "source_unconfigured"
+	if not build_pins(source).is_empty(): return "archive_size_mismatch"
+	var receipt := _build_receipt(_bounded_bytes(BUILD_PIN_PATH, 4096))
+	if not receipt.is_empty() and not receipt.has("release_tag") and receipt.source != source:
+		return "source_mismatch"
+	return "receipt_unavailable"
 
 static func _size_ok(value: Variant) -> bool:
 	return _positive_int(value, MAX_PAYLOAD)
@@ -171,9 +191,17 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	_prepared_files = {}
 	_reuse = {}
 	_installed_reuse = {}
+	_published = {}
+	_downloads.clear()
 	if base.is_empty(): return
-	# Device caches can be proven independently of the optional seed pin.
 	var proof := _bounded_bytes(REUSE_PATH, MAX_INDEX)
+	var receipt_bytes := _bounded_bytes(BUILD_PIN_PATH, 4096)
+	var receipt := _build_receipt(receipt_bytes)
+	if receipt.has("release_tag"):
+		_published = _published_selection(proof, receipt, _hash(receipt_bytes), source)
+		if not _published.is_empty(): refresh_published(base)
+		return
+	# Device caches can be proven independently of the optional seed pin.
 	_reuse = _decode_reuse(proof, source)
 	if _reuse.has("build_sha256") and not _selected_ota_matches(_reuse.build_sha256):
 		_reuse = {}
@@ -234,26 +262,72 @@ static func _decode_installed_reuse(bytes: PackedByteArray, source: String) -> D
 	var version: Dictionary = Engine.get_version_info()
 	var engine := str(version.get("string", "")) + "|" + str(version.get("hash", ""))
 	if value.get("engine") != engine or not _sha(value.get("build_sha256")): return {}
-	var indexes: Variant = value.get("indexes")
-	if not indexes is Dictionary or indexes.is_empty() or indexes.size() > MAX_BUILD_PINS: return {}
+	return value if _valid_proof_indexes(value.get("indexes")) else {}
+
+static func _valid_proof_indexes(indexes: Variant) -> bool:
+	if not indexes is Dictionary or indexes.is_empty() or indexes.size() > MAX_BUILD_PINS: return false
 	var names: Dictionary = {}
 	var total: int = 0
 	for index: String in indexes:
-		if not _sha(index) or not indexes[index] is Dictionary or indexes[index].is_empty(): return {}
+		if not _sha(index) or not indexes[index] is Dictionary or indexes[index].is_empty(): return false
 		for name: String in indexes[index]:
 			var row: Variant = indexes[index][name]
-			if not name.is_valid_identifier() or name.length() > 180 or names.has(name) or not row is Dictionary: return {}
-			if not _sha(row.get("previous_key")) or not _sha(row.get("key")) or not _sha(row.get("sha256")) or not _size_ok(row.get("bytes")): return {}
+			if not name.is_valid_identifier() or name.length() > 180 or names.has(name) or not row is Dictionary: return false
+			if not _sha(row.get("previous_key")) or not _sha(row.get("key")) or not _sha(row.get("sha256")) or not _size_ok(row.get("bytes")): return false
 			names[name] = true
 			total += int(row.bytes)
-			if names.size() > MAX_FILES or total > MAX_PAYLOAD: return {}
-	return value
+			if names.size() > MAX_FILES or total > MAX_PAYLOAD: return false
+	return true
 
-static func _select_installed_reuse(base: String, proof: Dictionary) -> Dictionary:
+static func _published_selection(bytes: PackedByteArray, receipt: Dictionary, receipt_sha: String, source: String) -> Dictionary:
+	if not _sha(source) or bytes.is_empty(): return {}
+	var tag: Variant = receipt.get("release_tag")
+	if not tag is String or not tag.begins_with("startup-523."): return {}
+	var number: String = tag.trim_prefix("startup-523.")
+	if number.is_empty() or number.length() > 8 or not number.is_valid_int() or str(int(number)) != number or int(number) <= 0: return {}
+	var pins := _build_pin_entries(receipt)
+	if pins.is_empty(): return {}
+	var value: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	if not value is Dictionary or value.get("schema") != PUBLISHED_REUSE_SCHEMA or value.get("pin_sha256") != receipt_sha: return {}
+	var version := Engine.get_version_info()
+	if value.get("engine") != str(version.get("string", "")) + "|" + str(version.get("hash", "")): return {}
+	var sources: Variant = value.get("sources")
+	if not sources is Dictionary or sources.size() > 2 or not sources.has(receipt.source) or not sources.has(source): return {}
+	var indexes: Variant = sources[source]
+	if not _valid_proof_indexes(indexes) or not _sha(value.get("build_sha256")): return {}
+	for index: String in indexes:
+		if not pins.any(func(row: Dictionary) -> bool: return row.index_sha256 == index): return {}
+	if not _selected_ota_matches(value.build_sha256): return {}
+	return {"source": source, "tag": tag, "pins": pins, "indexes": indexes}
+
+## The installer only calls this after authenticating a complete shard.
+## Do not hash the entire OTA again or make a partial index visible.
+static func refresh_published(base: String) -> void:
+	if _published.is_empty(): return
+	_downloads.clear()
+	var installed: Dictionary = {}
+	for part: int in range(_published.pins.size()):
+		var row: Dictionary = _published.pins[part]
+		var index: String = row.index_sha256
+		if not _published.indexes.has(index): continue
+		var directory := base.path_join(FOLDER).path_join(index)
+		var entries := _read_index(directory, index)
+		if entries.is_empty():
+			var filename := "twilight523-startup-%02d.zip" % (part + 1)
+			_downloads.append({"name": filename, "bytes": int(row.archive_bytes),
+				"url": RELEASE_DOWNLOAD + _published.tag + "/" + filename})
+		else:
+			installed[index] = entries
+	_installed_reuse = _select_installed_reuse(base, _published, installed)
+
+static func pending_downloads(source: String) -> Array[Dictionary]:
+	return _downloads.duplicate(true) if source == _published.get("source") else []
+
+static func _select_installed_reuse(base: String, proof: Dictionary, installed: Variant = null) -> Dictionary:
 	var selected: Dictionary = {}
 	for index: String in proof.indexes:
 		var directory := base.path_join(FOLDER).path_join(index)
-		var original := _read_index(directory, index)
+		var original: Dictionary = _read_index(directory, index) if installed == null else installed.get(index, {})
 		for name: String in proof.indexes[index]:
 			var row: Dictionary = proof.indexes[index][name]
 			var meta: Variant = original.get(name)
@@ -283,15 +357,24 @@ static func entry(name: String, key: String) -> Dictionary:
 
 ## The caller hashes the installer-owned ZIP copy before opening it.
 func begin(path: String, base: String, installed_pin: Dictionary, archive_sha: String) -> bool:
-	if not _sha(archive_sha) or installed_pin.get("archive_sha256") != archive_sha or not _sha(installed_pin.get("index_sha256")): return false
+	problem = ""
+	if not _sha(archive_sha) or installed_pin.get("archive_sha256") != archive_sha or not _sha(installed_pin.get("index_sha256")):
+		problem = "archive_sha_mismatch"
+		return false
 	_zip = ZIPReader.new()
-	if _zip.open(path) != OK: return false
+	if _zip.open(path) != OK:
+		problem = "archive_open_failed"
+		return false
 	_manifest = _zip.read_file(INDEX)
 	var expected: String = installed_pin.index_sha256
 	_entries = _decode(_manifest, expected)
-	if _entries.is_empty(): return false
+	if _entries.is_empty():
+		problem = "archive_index_invalid"
+		return false
 	_target = base.path_join(FOLDER).path_join(expected)
-	if DirAccess.make_dir_recursive_absolute(_target) != OK: return false
+	if DirAccess.make_dir_recursive_absolute(_target) != OK:
+		problem = "install_directory_failed"
+		return false
 	_names = _entries.keys()
 	for row: Dictionary in _entries.values():
 		_total += storage_size(row) + (int(row.bytes) if row.get("encoding") == COMPACT else 0)

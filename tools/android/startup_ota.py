@@ -554,10 +554,12 @@ def summary(ticket: dict, raw: bytes) -> dict:
     }
 
 
-def export_godot(root: Path, godot: str, target: Path, *, ordinary: bool) -> None:
+def export_godot(root: Path, godot: str, target: Path, *, ordinary: bool, seed_pin: Path | None = None) -> None:
     env = os.environ.copy()
     if ordinary:
         env.pop(SEED_PIN_ENV, None)
+    if seed_pin is not None:
+        env[SEED_PIN_ENV] = str(seed_pin)
     subprocess.run([godot, "--headless", "--path", str(root), "--export-pack", "AndroidUpdatePack", str(target)],
                    cwd=root, env=env, stdout=sys.stderr, check=True)
 
