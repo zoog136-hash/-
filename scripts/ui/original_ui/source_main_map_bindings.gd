@@ -26,6 +26,8 @@ const OwnerPixels=preload("res://scripts/ui/original_ui/source_asset_pixels.gd")
 const AreaTab=preload("res://scripts/ui/original_ui/source_main_map_area_tab.gd")
 ## Map_All Btn_AreaInfo (지역 정보) and its two label states.
 const AREA_INFO_SCOPE: Array[int]=[2032,3856,4612,4280,3916,2084,3300,2864,2528,2148]
+const HADIN_TAB_BUTTON: int=15584
+const HADIN_TAB_SCOPE: Array[int]=[9052,HADIN_TAB_BUTTON,15980,15636]
 var area_tab: RefCounted
 var _displayed_world_id: int=0
 var _displayed_texture: Texture2D
@@ -244,6 +246,12 @@ func build_map_scene(field_map: Object, offered_world_id: int, world_label: Stri
 		# Aden tab IDs, category types or preview On variants are guessed.
 		31656:{"role":"project","visible":true,"source_node_offsets":area.source_node_offsets,"bindings":area.bindings}
 	}
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var supplied_scope: Variant=_pack.manifest.get("node_scopes",{}).get(MAP_ALL)
+	if hud!=null and hud.has_method("open_hadin_from_map") and (not supplied_scope is Array or HADIN_TAB_SCOPE.all(func(offset: int) -> bool:return supplied_scope.has(offset))):
+		all_scope.append_array(HADIN_TAB_SCOPE)
+		all_bindings[HADIN_TAB_BUTTON]={"role":"button","activate":Callable(hud,"open_hadin_from_map")}
+		all_bindings[15636]={"role":"static_source_text"}
 	if area_tab!=null:
 		all_scope.append_array(AREA_INFO_SCOPE)
 		all_bindings[AREA_INFO_SCOPE[0]]=area_tab.area_info_binding()

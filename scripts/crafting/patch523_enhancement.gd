@@ -3,6 +3,7 @@ extends RefCounted
 const NATIVE_FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const OPTIONS=preload("res://scripts/inven_option_adapter.gd")
 const POLICY="res://data/crafting/patch523_enhancement_policy.json"
+const POWDER_RULES=preload("res://scripts/refine523/bless_refine523_rules.gd")
 static var _settings: Dictionary={}
 static var _policy_digest: String=""
 static var _invoke_tables: Dictionary={}
@@ -127,6 +128,16 @@ static func safe_success(result: String, from_level: int, to_level: int, chance:
 	return (result == "success" and to_level > from_level and from_level < int(chance.get("safe_level",0))
 		and float(chance.get("success",0.0)) == 100.0 and float(chance.get("no_change",0.0)) == 0.0
 		and float(chance.get("destroy",0.0)) == 0.0 and float(chance.get("decrease",0.0)) == 0.0)
+
+## The original mobile capture shows +4 보호 망토 (각인) vaporizing and
+## awarding five ordinary powder. The 523 definitions corroborate that exact
+## identity and GradeID 1 / Enchant 4 amount. Other destruction awards are
+## not inferred from the dissolution table.
+## https://www.inven.co.kr/board/lineagem/5056/5324
+static func observed_vaporize_powder(record: Dictionary, level: int, bless: int) -> int:
+	if record.get("source")!="lineagem_patch523" or item_id(record)!="2872" or level!=4 or bless!=1:return 0
+	var amount: Dictionary=POWDER_RULES.dissolve_yield(2872,4,0)
+	return int(amount.amount) if amount.get("ok",false) and amount.grade_id==1 and amount.amount==5 else 0
 
 static func rule(book: Object, record: Dictionary, scroll_id: String, level: int, blessing: int, scroll_bless: int) -> Dictionary:
 	var id: String=item_id(record)

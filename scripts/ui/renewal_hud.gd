@@ -847,7 +847,9 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 		_buff_views.clear()
 		_empty_buff_label = null
 		_buff_view_context = context
+	var passives: Dictionary = passive_buff_rows()
 	var keys: Array = buffs.keys().slice(0, 8)
+	if keys.size() < 8: keys.append_array(passives.keys().slice(0, 8 - keys.size()))
 	for key: Variant in _buff_views.keys():
 		if keys.has(key): continue
 		var button: Button = _buff_views[key].button
@@ -864,8 +866,10 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 		_empty_buff_label = null
 	for index: int in keys.size():
 		var key: Variant = keys[index]
-		var effect: Dictionary = buffs[key] if buffs[key] is Dictionary else {}
-		var time: int = int(ceil(float(effect.get("remaining", 0))))
+		var entry: Variant = buffs.get(key, passives.get(key))
+		var effect: Dictionary = entry if entry is Dictionary else {}
+		var passive: bool = effect.get("passive", false)
+		var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
 		var identity: Dictionary = effect.duplicate()
 		identity.erase("remaining")
 		var row: Dictionary = _buff_views.get(key, {})
@@ -873,17 +877,22 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 			if not row.is_empty():
 				buff_row.remove_child(row.button)
 				row.button.queue_free()
-			row = _add_active_buff_view(identity)
+			row = _add_active_buff_view(str(key), identity)
 			_buff_views[key] = row
 		if row.button.get_index() != index: buff_row.move_child(row.button, index)
-		if row.get("time", -1) != time:
+		if not row.has("time") or row.time != time:
 			row.time = time
-			row.remaining.text = "%ds" % time
-			row.button.tooltip_text = str(key) + " · %d초" % time + row.missing_hint
+			row.remaining.text = "" if passive else "%ds" % time
+			var label: String = str(effect.get("display_name", key))
+			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
 	_buff_view_context[1] = images.original_ui_revision()
 
-func _add_active_buff_view(identity: Dictionary) -> Dictionary:
-	var button := UI.button("", open_buff_info, Vector2(36, 42))
+func passive_buff_rows() -> Dictionary:
+	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
+	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+
+func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
+	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))
 	var icon := TextureRect.new()
 	var source_image: Dictionary = _source523_buff_image(identity)
 	if source_image.handled:
@@ -909,8 +918,8 @@ func _add_active_buff_view(identity: Dictionary) -> Dictionary:
 
 ## A tap on the active effect row: the original 523 버프 정보 window
 ## (source_main_buff_info_window); the character window without it.
-func open_buff_info() -> void:
-	if _open_original_feature("buff_info"):return
+func open_buff_info(key: String = "") -> void:
+	if _open_original_feature("buff_info", [key]):return
 	open_character()
 
 func _source523_buff_image(effect: Dictionary) -> Dictionary:
@@ -1037,6 +1046,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if is_enhancement_presenting() or is_option_awakening_busy():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.back_from_hadin_map():
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
 			get_viewport().set_input_as_handled()
 			return
@@ -1639,6 +1651,13 @@ func open_npc_teleport() -> void:
 	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
 	workspace.mount(screen)
 	screen.configure(self)
+
+func open_hadin_from_map() -> Dictionary:
+	if not is_instance_valid(original_main_ui_controller):return {"ok":false,"code":"source_hadin_window_unavailable"}
+	var result: Dictionary=original_main_ui_controller.try_open_teleport_window(get_parent(),true)
+	original_main_ui_status["teleport_window"]=result
+	if not result.get("handled",false):show_message("하딘의 텔레포트 자료를 사용할 수 없습니다.")
+	return result
 
 func open_crafting(recipe_id: String = "") -> void:
 	if not recipe_id.is_empty():

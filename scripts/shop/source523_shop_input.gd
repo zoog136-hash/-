@@ -13,6 +13,7 @@ const REQUIRED_TABLES: Array[String] = [
 	"Class", "BuffCard", "Reward", "RewardType", "DescData_Korean"]
 const MAX_PACK_BYTES: int = 128 * 1024 * 1024
 const MAX_EXACT_INTEGER: int = 9007199254740991
+const HASH_BATCH_ROWS: int = 128
 const FIELDS: Dictionary = {
 	"MarketPurchase_Korean":["ID", "MarketPaymentID", "DescID", "DescriptionDescID", "EffectiveFromId", "EffectiveToId", "OnSale"],
 	"MarketPayment_Korean":["ID", "UnitID", "ClassID", "Amount", "MarketPaymentTypeID", "ClassChangeDiscount"],
@@ -115,7 +116,7 @@ func load_original() -> bool:
 	var provenance: Dictionary = {}
 	var shared: Dictionary = {}
 	var indices: Dictionary = {}
-	var label_ids: Dictionary = {"0":true,"1":true}
+	var label_ids: Dictionary = {0:true,1:true}
 	# Fold label discovery, row validation/indexing, and the canonical JSON
 	# digest into one traversal. DescData is last, after all its references.
 	# The digest and provenance still describe the full canonical shop payload.
@@ -131,21 +132,22 @@ func load_original() -> bool:
 			return _fail("원본 상점 표 정체 누락: "+table)
 		if int(metadata.bytes)<0 or int(metadata.row_count)<0 or digest.length()!=64 or not digest.is_valid_hex_number(false):
 			return _fail("원본 상점 표 정체 오류: "+table)
-		var count: int = Definitions.row_count(table)
+		var table_reader: Dictionary = Definitions.row_reader(table)
+		var count: int = table_reader.count
 		if count!=int(metadata.row_count): return _fail("원본 상점 표 행수 불일치: "+table)
 		provenance[table] = {"member":member,"bytes":metadata.bytes,"sha256":digest,"source_rows":count,"packed_rows":count}
 		var labels := table == "DescData_Korean"
 		var stream: bool = count >= SHARED_ROW_THRESHOLD or not JOINS.has(table)
+		var selected := PackedInt32Array()
 		size += _hash_text(hash_context, ("" if tables.is_empty() else ",") + JSON.stringify(table) + ":[")
 		if labels:
 			var ids: Variant = Definitions.column(table,"ID")
 			if ids.size() != count: return _fail("원본 상점 라벨 ID 오류")
 			# The selected label rows stay in the shared reader; only their
 			# positions are kept (rows are read back in the same order).
-			var selected := PackedInt32Array()
 			for index: int in count:
 				if not _integer(ids[index]): return _fail("원본 상점 라벨 ID 오류")
-				if label_ids.has(str(int(ids[index]))): selected.append(index)
+				if label_ids.has(int(ids[index])): selected.append(index)
 			tables[table] = []
 			shared[table] = selected
 			provenance[table].packed_rows = selected.size()
@@ -158,15 +160,34 @@ func load_original() -> bool:
 		var indexed: Dictionary = {}
 		var fields: Array = FIELDS.get(table, ["ID"])
 		var borrowed := shared.has(table)
-		for index: int in int(provenance[table].packed_rows):
-			var row: Dictionary = _row_of(table,index,tables,shared)
+		var row_reader: Callable = table_reader.row
+		# Fixed-schema rows can reuse the label column names. Irregular rows
+		# still need their own field check, including any additional labels.
+		var uniform_fields: PackedStringArray = table_reader.fields
+		var label_fields := PackedStringArray()
+		for key: String in uniform_fields:
+			if _label_field(key): label_fields.append(key)
+		var packed_rows: int = int(provenance[table].packed_rows)
+		var json_rows := PackedStringArray()
+		for index: int in packed_rows:
+			var row: Dictionary
+			if borrowed:
+				row = row_reader.call(selected[index] if labels else index)
+			else:
+				row = tables[table][index]
 			if not labels:
-				for key: String in row:
-					if key.ends_with("DescID") or key.ends_with("DescId"):
-						if not _integer(row[key]): return _fail("원본 상점 라벨 참조 오류: "+table+"."+key)
-						label_ids[str(int(row[key]))] = true
+				if uniform_fields.is_empty():
+					label_fields.clear()
+					for key: String in row:
+						if _label_field(key): label_fields.append(key)
+				for key: String in label_fields:
+					if not _integer(row.get(key)): return _fail("원본 상점 라벨 참조 오류: "+table+"."+key)
+					label_ids[int(row[key])] = true
 			if not _index_record(table,row,fields,indexed,borrowed): return false
-			size += _hash_text(hash_context, ("" if index == 0 else ",") + JSON.stringify(row,"",false,true))
+			json_rows.append(JSON.stringify(row,"",false,true))
+			if json_rows.size() == HASH_BATCH_ROWS or index + 1 == packed_rows:
+				size += _hash_rows(hash_context, json_rows, index + 1 > json_rows.size())
+				json_rows.clear()
 		indices[table] = _sorted_ids(indexed) if labels else ({} if borrowed else indexed)
 		size += _hash_text(hash_context, "]")
 	size += _hash_text(hash_context, '},"provenance":' + JSON.stringify(provenance,"",false,true) + "}")
@@ -181,6 +202,15 @@ static func _hash_text(context: HashingContext, text: String) -> int:
 	var bytes: PackedByteArray = text.to_utf8_buffer()
 	context.update(bytes)
 	return bytes.size()
+
+## Preserve the original compact row bytes and commas across batch boundaries.
+static func _hash_rows(context: HashingContext, rows: PackedStringArray, continued: bool) -> int:
+	if rows.is_empty(): return 0
+	var size := _hash_text(context, ",") if continued else 0
+	return size + _hash_text(context, ",".join(rows))
+
+static func _label_field(key: String) -> bool:
+	return key.ends_with("DescID") or key.ends_with("DescId")
 
 func _load_payload(bytes: PackedByteArray, actual: String, input_identity: Dictionary) -> bool:
 	# Both inputs share the existing JSON/schema/table/row/relationship staging.
@@ -249,16 +279,17 @@ func _index_record(table: String, row: Dictionary, fields: Array, indexed: Dicti
 			return _fail("상점 팩 정수 오류: " + table + "." + field)
 	if not row.has("ID"): return true # Relation tables have composite keys.
 	if not _integer(row.ID) or int(row.ID) < 0: return _fail("상점 팩 ID 오류: " + table)
+	var id: int = int(row.ID)
 	# Korean payment ID0 contains system rows that must not overwrite each other.
-	if table == "MarketPayment_Korean" and int(row.ID) == 0: return true
-	var key := str(int(row.ID))
+	if table == "MarketPayment_Korean" and id == 0: return true
+	var key: Variant = id if borrowed else str(id)
 	if indexed.has(key): return _fail("상점 팩 중복 ID: " + table)
 	indexed[key] = true if borrowed else row
 	return true
 
 static func _sorted_ids(indexed: Dictionary) -> PackedInt64Array:
 	var ids := PackedInt64Array()
-	for key: String in indexed: ids.append(int(key))
+	for id: int in indexed: ids.append(id)
 	ids.sort()
 	return ids
 
