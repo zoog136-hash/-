@@ -135,6 +135,7 @@ var _built_view := Rect2() # World rect the current frame commands cover.
 var prioritize_arrival_atlases: bool = false
 var _arrival_view := Rect2()
 const ARRIVAL_TILES = preload("res://scripts/maps/current523_arrival_tiles.gd")
+const PREPARED_ARRIVAL = preload("res://scripts/maps/current523_prepared_arrival.gd")
 var _arrival_tiles: RefCounted
 var _arrival_keep: Array[Vector2i] = []
 var _arrival_problem: String = ""
@@ -360,6 +361,10 @@ func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_r
 		_arrival_view = _view_rect()
 		if generic and block_jobs_enabled and tiles.get_script() == GENERIC_TILES:
 			_arrival_tiles = ARRIVAL_TILES.new()
+			if int(field.definition.get("source_land_id", -1)) == PREPARED_ARRIVAL.HADIN_LAND:
+				var cell: Vector2i = field.world_to_cell(actor.global_position) + field.coordinates.origin
+				_arrival_tiles.prepared = PREPARED_ARRIVAL.open_hadin(tile_root, str(field.definition.get("source_manifest_sha256", "")),
+					tile_manifest_sha256, PREPARED_ARRIVAL.HADIN_LAND, cell)
 	if not _build_frame(): return false
 	_configured = true
 	y_sort_enabled = true
@@ -1874,6 +1879,7 @@ func _bake_pending(budget_usec: int) -> int:
 		var deadline: int = started + budget_usec if budget_usec >= 0 else 9223372036854775807
 		if not _prepare_arrival_tiles(deadline): return 0
 		compact = _arrival_tiles.view()
+		_metrics["prepared_arrival_batches"] = _arrival_tiles.prepared_batches
 	var now_msec: int = Time.get_ticks_msec()
 	var screen: Rect2 = _view_rect()
 	var keep: Rect2 = _built_view

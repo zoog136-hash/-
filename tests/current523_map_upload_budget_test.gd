@@ -3,6 +3,7 @@ extends SceneTree
 const PACK = preload("res://scripts/maps/current523_tile_pack.gd")
 const GPU = preload("res://scripts/maps/current523_tile_gpu.gd")
 const ARRIVAL = preload("res://scripts/maps/current523_arrival_tiles.gd")
+const PREPARED = preload("res://scripts/maps/current523_prepared_arrival.gd")
 const RETIRED = preload("res://scripts/maps/current523_retired_map_jobs.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -283,11 +284,34 @@ func shared_page_budget() -> void:
 		pack.pump_jobs()
 	check(pack.atlas_loads == 2, "original atlases progress after packed page publication")
 
+func prepared_pages() -> void:
+	var pixels_before: PackedByteArray = pixels(6).get_data()
+	var compressed: PackedByteArray = pixels_before.compress(FileAccess.COMPRESSION_ZSTD)
+	var record := StreamPeerBuffer.new()
+	record.put_u32(1)
+	record.put_u32(compressed.size())
+	record.put_data(compressed)
+	var references := PackedInt64Array([(17 << 8) | 2, (18 << 8) | 6])
+	var prepared: Dictionary = PREPARED.decode_pages(record.data_array, references, {17:true}, {0:true}, 1)
+	check(not prepared.is_empty() and prepared.pages[0].get_data() == pixels_before
+		and prepared.placements == {references[1]:Vector3i(24, 0, 0)},
+		"prepared pages preserve every RGBA byte and leave a resident tile to the native atlas")
+	check(PREPARED.decode_pages(record.data_array.slice(0, -1), references, {}, {0:true}, 1).is_empty(),
+		"a truncated prepared page publishes nothing")
+	check(PREPARED.open_hadin("user://missing", PREPARED.MAP_SHA256, PREPARED.TILES_SHA256, 22701, Vector2i(32627, 32882)).is_empty(),
+		"the prepared pack cannot participate in dungeon arrivals")
+	var source := ArrivalFixture.new()
+	var job := {"inputs":[[source._new_job(17), [references[0]]]], "prepared":{"batches":{}}, "resident":{}}
+	ARRIVAL._assemble(job)
+	check(job.result.placements.has(references[0]) and not job.result.get("prepared", false),
+		"a missing prepared batch still assembles with the same original decoder path")
+
 func _run() -> void:
 	await publish_frames()
 	await fairness_and_time()
 	await swaps()
 	await compact_arrival()
 	await shared_page_budget()
+	prepared_pages()
 	print("MAP_UPLOAD_BUDGET_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"synthetic_only":true}))
 	quit(0 if failures.is_empty() else 1)
