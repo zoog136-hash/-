@@ -49,6 +49,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 	var inventory: Dictionary = world.inventory.duplicate(true) if issue else world.inventory
 	var instances: Dictionary = world.item_instances.duplicate(true) if issue else {}
 	var gold: int = world.gold
+	var acquired_classes: Dictionary = {}
 	for grant: Dictionary in grants:
 		for field: String in ["item_class_id","amount","bless_raw","enchant"]:
 			var value: Variant = grant.get(field)
@@ -132,6 +133,9 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 		var equipment: bool = D.equipment(record)
 		if equipment and amount > 65536: return {"ok":false,"error":"물리 장비 묶음 지급 크기 초과"}
 		if not issue: continue
+		if wallet.is_empty():
+			if not acquired_classes.has(key): acquired_classes[key] = {}
+			acquired_classes[key][int(id)] = true
 		var supplier: Dictionary = origin
 		if canonical_id != requested_id:
 			supplier = origin.duplicate(false)
@@ -150,7 +154,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 				while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 				instances[uid] = {"name":str(record.name),"record":NATIVE_FIELDS.full(record).duplicate(true),"level":enchant,"element":"","element_level":0,"bless_state":state,"source_m_reward_proof":{"source_snapshot":"patch523","item_class_id":int(id),"source_item_class_id":int(id),"bless":bless,"enchant":enchant,"supplier":origin.duplicate(true)}}
 	if not issue: return {"ok":true}
-	return {"ok":true,"overrides":{"inventory":inventory,"item_instances":instances,"gold":gold}}
+	return {"ok":true,"overrides":{"inventory":inventory,"item_instances":instances,"gold":gold},"acquired_classes":acquired_classes}
 
 static func commit(world: Node, grants: Array, origin: Dictionary) -> bool:
 	var result: Dictionary = stage(world,grants,origin)
@@ -159,6 +163,10 @@ static func commit(world: Node, grants: Array, origin: Dictionary) -> bool:
 	world.inventory = result.overrides.inventory
 	world.item_instances = result.overrides.item_instances
 	world.gold = int(result.overrides.gold)
+	if world.hud.has_method("note_bag_acquisition"):
+		for name: String in result.acquired_classes:
+			for item_class: int in result.acquired_classes[name]:
+				world.hud.note_bag_acquisition(name,item_class)
 	world.hud.refresh_inventory(world.inventory)
 	world._update_hud()
 	return true

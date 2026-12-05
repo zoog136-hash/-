@@ -40,6 +40,9 @@ var _inventory_notice_seeded: bool = false
 var _item_notice_pending_update: bool = false
 var _observed_inventory: Dictionary = {}
 var _observed_physical_amounts: Dictionary = {}
+var _bag_return_counts: Dictionary[String, int] = {}
+var _bag_return_ids: Dictionary[String, int] = {}
+var _bag_acquired_classes: Dictionary[String, Dictionary] = {}
 var _unread_items: Dictionary = {}
 var _unread_grouped_rows: Dictionary = {}
 var inventory_fingerprint: int = -1
@@ -780,6 +783,20 @@ func _queue_item_notice_update() -> void:
 	_item_notice_pending_update = true
 	_update_item_notices.call_deferred()
 
+## A committed withdrawal or the player's own drop returns goods they
+## already acquired. Subtract only those units from the next bag publish.
+func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
+	if _inventory_notice_seeded and quantity > 0:
+		_bag_return_counts[item_name] = _bag_return_counts.get(item_name,0) + quantity
+		if not physical_id.is_empty(): _bag_return_ids[physical_id] = _bag_return_ids.get(physical_id,0) + quantity
+
+## Called after the original reward or floor owner commits to the bag.
+func note_bag_acquisition(item_name: String, source_class: int) -> void:
+	if not _inventory_notice_seeded or source_class<=0 or WALLET_ONLY.has(item_name): return
+	if not _bag_acquired_classes.has(item_name): _bag_acquired_classes[item_name] = {}
+	_bag_acquired_classes[item_name][source_class] = true
+	_queue_item_notice_update()
+
 func _update_item_notices() -> void:
 	if not _item_notice_pending_update: return
 	_item_notice_pending_update = false
@@ -788,13 +805,14 @@ func _update_item_notices() -> void:
 	var gains: Dictionary = {}
 	if _inventory_notice_seeded:
 		for name: String in inventory:
-			if not WALLET_ONLY.has(name) and int(inventory[name]) > int(_observed_inventory.get(name,0)):
+			if not WALLET_ONLY.has(name) and int(inventory[name]) - int(_observed_inventory.get(name,0)) > _bag_return_counts.get(name,0):
 				gains[name] = true
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	var instances: Dictionary = host.item_instances if is_instance_valid(host) and host.has_method("_sync_item_instances") else character_state.get("item_instances",{})
 	var physical_amounts: Dictionary = {}
 	var physical_names: Dictionary = {}
 	var changed: bool = false
+	var exact_gain: bool = false
 	for id: String in instances:
 		var physical: Dictionary = instances[id]
 		var name: String = str(physical.get("name",""))
@@ -803,10 +821,18 @@ func _update_item_notices() -> void:
 		var amount: int = _owned_slot_amount(physical)
 		physical_amounts[reference] = amount
 		physical_names[name] = true
-		if gains.has(name) and amount > int(_observed_physical_amounts.get(reference,0)) and not _unread_items.has(reference):
+		var delta: int = amount - int(_observed_physical_amounts.get(reference,0)) - _bag_return_ids.get(id,0)
+		if delta <= 0: continue
+		var acquired: bool = gains.has(name)
+		if _bag_acquired_classes.has(name):
+			var source_class: int = int(physical.get("record",{}).get("source_item_class_id",0))
+			acquired = _bag_acquired_classes[name].has(source_class)
+			exact_gain = exact_gain or acquired
+		if acquired and not _unread_items.has(reference):
 			_unread_items[reference] = true
 			changed = true
 	for name: String in gains:
+		if not (_bag_acquired_classes.has(name) and physical_names.has(name)): exact_gain = true
 		if not physical_names.has(name) and not _unread_items.has(name):
 			_unread_items[name] = true
 			changed = true
@@ -815,13 +841,16 @@ func _update_item_notices() -> void:
 		if not retained and int(physical_amounts.get(reference,0)) <= 0:
 			_unread_items.erase(reference)
 			changed = true
+	_bag_return_counts.clear()
+	_bag_return_ids.clear()
+	_bag_acquired_classes.clear()
 	_observed_inventory = inventory
 	_observed_physical_amounts = physical_amounts
 	_inventory_notice_seeded = true
 	if changed:
 		_project_grouped_item_notices()
 		item_notice_revision += 1
-	if not gains.is_empty() and not new_items_pending:
+	if exact_gain and not new_items_pending:
 		new_items_pending = true
 		new_items_notice_changed.emit()
 
@@ -854,6 +883,9 @@ func reset_new_items_notice() -> void:
 	_inventory_notice_seeded=false
 	_observed_inventory = {}
 	_observed_physical_amounts.clear()
+	_bag_return_counts.clear()
+	_bag_return_ids.clear()
+	_bag_acquired_classes.clear()
 	if not _unread_items.is_empty(): item_notice_revision += 1
 	_unread_items.clear()
 	_unread_grouped_rows.clear()

@@ -4574,7 +4574,12 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
-	if record.get("player_dropped",false) and PERIOD_ITEMS.record_alias(record.get("item_record",{})):PERIOD_STOCK.apply_loaded(self)
+	if record.get("player_dropped",false):
+		if PERIOD_ITEMS.record_alias(record.get("item_record",{})): PERIOD_STOCK.apply_loaded(self)
+		var returned: Variant=record.get("physical_item",{})
+		hud.note_bag_return(wallet_item if not wallet_item.is_empty() else item_name,quantity,str(returned.get("id","")) if returned is Dictionary else "")
+	else:
+		hud.note_bag_acquisition(item_name,UNCONFIRMED523.native_id(record.get("item_record",{})))
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
@@ -8052,6 +8057,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if native_stack.get("handled",false):
 		if native_stack.get("ok",false):
 			if direction=="deposit": native_owner.fold_warehouse(self,item_name)
+			else: hud.note_bag_return(item_name,quantity,str(native_stack.get("physical_id","")))
 			_update_hud()
 			hud.refresh_service()
 			hud.show_message("창고 %s 완료 · %s ×%d" % ["맡기기" if direction=="deposit" else "찾기",item_name,quantity])
@@ -8104,6 +8110,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if _save_game(true,{"inventory":staged_inventory,"item_instances":staged_instances,"warehouse":staged_warehouse.snapshot()})!=OK:
 		hud.show_message("창고 저장 실패 · 소지품·창고 보존");return
 	inventory=staged_inventory;item_instances=staged_instances;warehouse.stacks=staged_warehouse.stacks;warehouse.instances=staged_warehouse.instances
+	if direction=="withdraw": hud.note_bag_return(item_name,quantity,instance_id)
 	_update_hud()
 	hud.append_log("창고 %s · %s ×%d" % ["보관" if direction == "deposit" else "찾기",item_name,quantity])
 	hud.show_message("창고 이용 완료")

@@ -1729,6 +1729,14 @@ func _refresh_open_production() -> void:
 func _refresh_inventory_notice() -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_inventory_notice()
 
+func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_return(item_name,quantity,physical_id)
+
+func note_bag_acquisition(item_name: String, source_class: int) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_acquisition(item_name,source_class)
+
 func reset_inventory_notice() -> void:
 	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.reset_new_items_notice()
 
