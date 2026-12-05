@@ -302,7 +302,14 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 			# The runtime effect selection itself (sole/declared action in the
 			# action domain, compiled inputs present); what it rejects is never
 			# shown at runtime either, so it is not cooked.
-			var action: Dictionary = EFFECT._action(options, int(pair[1]), int(pair[2]))
+			var sprite: int = int(pair[1])
+			var action: Dictionary
+			if pair[0] == "combat_feedback":
+				action = EFFECT._feedback_action(options, sprite)
+				if action.get("ok", false) and not _actor_usable(sprite, [action.action_id]):
+					action = EFFECT.fail("current523_effect_original_action_inputs_unavailable")
+			else:
+				action = EFFECT._action(options, sprite, int(pair[2]))
 			# The runtime's EffectSpriteID fallback (spell_row_action): a declared
 			# EffectSpriteActionNo the sprite does not have plays its sole action.
 			# Without it these sprites were never cooked and the phone composed
@@ -445,7 +452,7 @@ func effect_sprites(context: Dictionary) -> Array:
 		if seen.has(key): return
 		seen[key] = true
 		out.append([stage, sprite, action])
-	SOURCE.source_tables(context, ["InvokeOption","ItemClass","ItemBonus","WeaponType","Class","Gender"])
+	SOURCE.source_tables(context, ["InvokeOption","ItemClass","ItemBonus","WeaponType","Class","Gender","SkipDamageMotionSprite","SpecialSprite"])
 	for row: Dictionary in SOURCE.table_rows("SpellClass"):
 		if row.get("TestSpell") != false: continue
 		for stage: String in EFFECT.STAGES:
@@ -465,6 +472,13 @@ func effect_sprites(context: Dictionary) -> Array:
 	for row: Dictionary in SOURCE.table_rows("WeaponType"):
 		push.call("ammo_flight", EFFECT._source_integer(row.get("DefaultAmmoEffectSpriteID")), -1)
 		push.call("ammo_explosion", EFFECT._source_integer(row.get("DefaultAmmoExplosionSpriteID")), -1)
+		push.call("combat_feedback", EFFECT._source_integer(row.get("CriticalEffectSpriteID")), -1)
+	for row: Dictionary in SOURCE.table_rows("SkipDamageMotionSprite"):
+		push.call("combat_feedback", EFFECT._source_integer(row.get("DamageEffectSpriteID")), -1)
+	for entry: Array in EFFECT.RESULT_SPRITES.values():
+		var row: Dictionary = SOURCE.table_row("SpecialSprite", int(entry[0]))
+		if row.get("Name") == entry[1]:
+			push.call("combat_feedback", EFFECT._source_integer(row.get("SpriteID")), -1)
 	# Player death pose: the unique canonical death action on each class body.
 	var death: Array = []
 	for row: Dictionary in SOURCE.table_rows("ListSprAction"):

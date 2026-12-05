@@ -285,6 +285,7 @@ const PATCH523_ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_
 const PATCH523_ENHANCE_SOURCE = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ELEMENT_MANAGEMENT = preload("res://scripts/equipment523/element_management.gd")
 const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
+const PATCH523_ACCESSORY_INVOKES = preload("res://scripts/crafting/patch523_accessory_rank_invokes.gd")
 const CONSUMABLE_SERVICE = preload("res://scripts/consumable_service.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
 const SOURCE_ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
@@ -6794,12 +6795,13 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = 0
 		result_message = "강화 실패 · %s 소실" % target_name
 		result_log = "강화 실패(소실) · +%d %s" % [current_level, target_name]
-		if not elemental and mode=="normal" and source_rule.get("source_rule",false) and quest_step.is_empty():
-			powder_amount=PATCH523_ENHANCE.observed_vaporize_powder(target_record,current_level,patch523_equipment.bless_code(receipt))
+		if not elemental and source_rule.get("source_rule",false):
+			var source_class_id: int = int(PATCH523_ENHANCE.item_id(target_record))
+			powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
-					{"kind":"source523_enchant_vaporize_powder","item_class_id":2872,"enchant":current_level,"destroyed_uid":item_id})
+					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
 				if payout.get("ok",false):staged.merge(payout.overrides,true)
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
@@ -12910,7 +12912,10 @@ func _physical_enhancement_record(worn: Dictionary) -> Dictionary:
 	var physical: Dictionary=item_instances.get(str(worn.get("instance_id","")),{})
 	var record: Dictionary=physical.get("record",worn)
 	var blessing: int=patch523_equipment.bless_code(physical) if not physical.is_empty() else (2 if EQUIPMENT_BLESSING.is_blessed({},record) else 1)
-	return PATCH523_ENHANCE.prepare(patch523_equipment,record,blessing)
+	var prepared: Dictionary = PATCH523_ENHANCE.prepare(patch523_equipment,record,blessing)
+	if physical.is_empty() or not record.get("source_m_native_item", false) or _enhancement_kind_for_record(record) != "accessory":
+		return prepared
+	return PATCH523_ACCESSORY_INVOKES.for_physical_rank(patch523_equipment, prepared, blessing, int(physical.get("level", 0)))
 
 func _enhancement_stat_for_slots(slots: Array[String], stat: String) -> int:
 	return int(_enhancement_float_for_slots(slots,stat))

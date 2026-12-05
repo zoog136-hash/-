@@ -2,7 +2,7 @@ extends "res://tests/eva_auto_potion523_main_test.gd"
 
 const OPTIONS = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const TOOLTIP = preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
-const PROJECTION = preload("res://scripts/crafting/patch523_enchantment_projection.gd")
+const RANK_INVOKES = preload("res://scripts/crafting/patch523_accessory_rank_invokes.gd")
 
 const EARRING := 630
 const PROC_EARRING := 632
@@ -12,19 +12,23 @@ const BELT := 681
 func run() -> void:
 	check(TOOLTIP.accessory_rows({"mpRecoveryTick":1, "melee_crit":2, "defense":5, "sp":0}) ==
 		[["MP 회복","+1"], ["근거리 치명타","+2%"], ["AC","-5"]], "typed accessory stats are formatted with their units")
-	var projector := PROJECTION.new()
-	var option: Dictionary = JSON.parse_string('{"InvokeOptionTypeID":3,"AttackTypeID":0,"Param1":20,"BySpellAttack":false}')
-	check(typeof(option.AttackTypeID) == TYPE_FLOAT and projector._live_invoke(option,{"UnitID":3},{"Value":20000}),
-		"stored source option with whole JSON IDs retains its on-hit damage effect")
+	var option: Dictionary = JSON.parse_string('{"ID":11,"InvokeOptionTypeID":3,"AttackTypeID":0,"Param1":20,"BySpellAttack":false}')
+	for field: String in ["Param2","Param3","Param4","Param5","Param6","MaterialTypeID","MaterialAmount","IsAmmoAttack","WeaponGroupID","ShieldTypeID","SuccessedInvokeOptionID","TargetKind","SiegeTargetKind"]:
+		option[field] = 0
+	check(typeof(option.AttackTypeID) == TYPE_FLOAT and not RANK_INVOKES.recovered_effect(23652,option,{"UnitID":3},{"Value":20000}).is_empty(),
+		"whole JSON IDs recover an otherwise valid original damage effect")
 	option.AttackTypeID = 0.5
-	check(not projector._live_invoke(option,{"UnitID":3},{"Value":20000}), "a fractional attack type does not become any attack")
+	check(RANK_INVOKES.recovered_effect(23652,option,{"UnitID":3},{"Value":20000}).is_empty(), "a fractional attack type does not become any attack")
 	option.AttackTypeID = 0
 	option.InvokeOptionTypeID = "3"
-	check(not projector._live_invoke(option,{"UnitID":3},{"Value":20000}), "an option type string does not become fixed damage")
+	check(RANK_INVOKES.recovered_effect(23652,option,{"UnitID":3},{"Value":20000}).is_empty(), "an option type string does not become fixed damage")
 	if "--runtime" in OS.get_cmdline_user_args():
 		var isolated: bool = OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and not FileAccess.file_exists(ACCOUNT.DEFAULT_PATH)
 		if check(isolated, "isolated profile") and check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA, "pinned original definitions"):
 			root.size = Vector2i(1280, 574)
+			var source_rank: Array = RANK_INVOKES._read_rank(str(PROC_EARRING), 1, 5)
+			check(source_rank.size() == 1 and source_rank[0].row_id == 23652 and source_rank[0].option.ID == 11,
+				"verified original group selects the exact earring row before Main")
 			if await start_main():
 				await exercise_accessories()
 	if is_instance_valid(world):
@@ -73,15 +77,25 @@ func exercise_item(id: int, slot: String, value: Callable, delta: Variant, expec
 	for pair: Array in expected_rows:
 		check(pair in rows, "visible original-tooltip effect #%d: %s" % [id,str(pair)])
 	if id == PROC_EARRING:
-		check(rows.any(func(row: Array) -> bool: return "적중 추가 피해 20" in str(row[1])),
-			"tooltip describes the exact attack proc")
+		var described: bool = rows.any(func(row: Array) -> bool: return "적중 추가 피해 20" in str(row[1]))
+		check(described, "tooltip describes the exact attack proc")
+		if not described:
+			var raw: Dictionary = world.item_instances[uid].record
+			var prepared: Dictionary = world._physical_enhancement_record({"instance_id":uid})
+			print("ACCESSORY_LIVE_RANK_CONTEXT ", JSON.stringify({"archive":raw.get("source_definition_archive") == SOURCE.identity(),
+				"kind":world._enhancement_kind_for_record(raw),"item":world.PATCH523_ENHANCE.item_id(raw),
+				"basis":prepared.get("patch523_effect_basis",{}).get("selection"),"rank_effects":OPTIONS.level_effects(prepared,5).size()}))
 	hud.original_main_ui_controller.close_item_tooltip()
 	var before: Variant = value.call()
 	if not await use_equipment(ref, "장착"): return
 	var equipped: Dictionary = world.equipped_items.get(slot,{})
 	check(equipped.get("instance_id") == uid, "actual bag action equips exact physical ID #%d" % id)
 	check(value.call() == before + delta, "exact rank-five delta once #%d: %s + %s -> %s" % [id,str(before),str(delta),str(value.call())])
-	if id == PROC_EARRING: check_proc()
+	if id == PROC_EARRING:
+		var baked: Dictionary = world.patch523_equipment.equipment_runtime_of(str(id))
+		check(baked.invokes["1"]["5"].all(func(effect: Dictionary) -> bool: return effect.row_id != 23652),
+			"only selected physical rank recovery adds the omitted effect")
+		check_proc()
 	if not check(world._save_game(true) == OK, "worn rank saved #%d" % id): return
 	world._load_game(true)
 	await process_frame
