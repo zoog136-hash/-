@@ -8717,6 +8717,7 @@ var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
 var _background_save_transaction: bool = false
 var _queued_native_blessing: String = ""
+var _consumable_save_memo: Dictionary = {}
 
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
@@ -8738,7 +8739,8 @@ func queue_native_blessing_after_save(item_name: String, uid: String) -> bool:
 func autosave_pending() -> bool:
 	return _background_save_task >= 0 and not _background_save_transaction
 
-func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}, transaction: bool = false) -> Error:
+func _start_background_save(data: Dictionary, prior_hash: String, started_usec: int, owned_fields: Dictionary = {}, transaction: bool = false,
+		collect_closed_uses: bool = false) -> Error:
 	var precheck_started: int = FRAME_HITCH.now()
 	var pre: Error = equipment_collections.precheck_write(save_path())
 	FRAME_HITCH.detail("save.precheck", precheck_started)
@@ -8751,6 +8753,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	var frozen: Dictionary = SAVE_SNAPSHOT.freeze(data, owned_fields)
 	FRAME_HITCH.detail("save.freeze", freeze_started)
 	var job: Dictionary = {"path":save_path(),"data":frozen,"prior_hash":prior_hash,"error":ERR_BUSY}
+	if collect_closed_uses: job["collect_closed_uses"] = true
 	# Everything changed so far is in this save; later changes queue a new one.
 	deferred_save.cancel()
 	_background_save_job = job
@@ -8763,6 +8766,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 ## Worker thread: no scene/HUD access, only the job's own data and files.
 static func _run_background_save(job: Dictionary) -> void:
 	var account: Script = preload("res://scripts/characters/account_store.gd")
+	var snapshot: Dictionary = job.data.consumable_state if job.get("collect_closed_uses", false) else {}
 	# Flat saves have no account graph to transfer. Retain the original
 	# lifecycle there: changing which thread releases the large flat graph
 	# regressed a matched legacy completion benchmark.
@@ -8794,6 +8798,8 @@ static func _run_background_save(job: Dictionary) -> void:
 		job["extras"] = extras
 	else:job["payload"]=payload
 	job["error"] = preload("res://scripts/skills/save_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
+	if job.error == OK and not snapshot.is_empty():
+		job["closed_uses"] = SAVE_TRIM.closed_uses_from_written_snapshot(snapshot)
 
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return
@@ -8807,6 +8813,7 @@ func _finish_background_save(wait: bool) -> void:
 	if int(job.get("error",ERR_BUG)) == OK:
 		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
+			if job.has("closed_uses"): _consumable_save_memo["closed_rows"] = job.closed_uses
 			var verified_sha: String = equipment_collections.verified_payload_sha(path)
 			# Only these verified bytes can prove the previous file already has shop state.
 			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
@@ -9244,11 +9251,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if not staged_protection and protection523.get_script()!=PROTECTION523 and not owner_boundary.protection_error(self,protection_snapshot).is_empty():return ERR_INVALID_DATA
 	data.merge(equipment_collections.extra_save_fields, false)
 	data.erase("source_item_catalog_history") # retired history, also not carried as an unknown field
+	var observed_content: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
+	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
+	var background_transaction: bool = not collection_override.is_empty()
+	var use_save_worker: bool = ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) \
+		and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") \
+		and not equipment_collections.test_save_writer.is_valid()
+	var prepare_consumables: bool = use_save_worker and collection_override.get("consumable_state") is Dictionary
 	var staged_instances: bool = collection_override.get("item_instances") is Dictionary
-	var staged_overrides := collection_override.duplicate(not staged_instances)
-	if staged_instances:
-		staged_overrides.erase("item_instances")
-		staged_overrides = staged_overrides.duplicate(true)
+	var staged_overrides := collection_override.duplicate(false)
+	if staged_instances: staged_overrides.erase("item_instances")
+	if prepare_consumables: staged_overrides.erase("consumable_state")
+	staged_overrides = staged_overrides.duplicate(true)
 	if staged_overrides.has("totem_combat_settings"):
 		data.ui_preferences = ui_preferences.duplicate(true)
 		data.ui_preferences["totem_combat_settings"] = staged_overrides.totem_combat_settings
@@ -9261,8 +9275,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			owned_save_fields[key] = value
 	data.merge(staged_overrides, true)
 	if staged_instances: data.item_instances = collection_override.item_instances
-	var observed_content: Dictionary = unconfirmed523.observe_staged_owner(collection_override)
-	if not bool(observed_content.get("ok",false)): return ERR_INVALID_DATA
+	if prepare_consumables:
+		var journal: Dictionary = SAVE_TRIM.consumable_snapshot(collection_override.consumable_state, _consumable_save_memo)
+		data.consumable_state = SAVE_SNAPSHOT.capture(owned_save_fields, "consumable_state", journal)
 	if observed_content.has("state"):
 		data["unconfirmed523"] = observed_content.state
 	# The live exporter already filtered its replay keys. Staged replacements
@@ -9277,7 +9292,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# Records saved from now on can only change by replacement.
 	SAVE_TRIM.lock_records(item_instances)
 	if warehouse != null: SAVE_TRIM.lock_records(warehouse.get("instances"))
-	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
+	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances, prepare_consumables)
 	if staged_instances:
 		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", data.item_instances.duplicate(true))
 	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
@@ -9298,9 +9313,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# file and asks for another save of the adopted state. Map-path switches,
 	# auto-hunting moves and staged event-owner states keep the synchronous
 	# write because they adopt more after it.
-	var background_transaction: bool = not collection_override.is_empty()
-	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
-		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction)
+	if use_save_worker:
+		var collect_closed_uses: bool = prepare_consumables and not _consumable_save_memo.has("closed_rows") \
+			and SAVE_TRIM.can_reuse_closed_uses(data.consumable_state)
+		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction, collect_closed_uses)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
 	if not account_stage.ok:
