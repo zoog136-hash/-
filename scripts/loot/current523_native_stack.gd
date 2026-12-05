@@ -33,6 +33,7 @@ const TRANSFERRED="source_native_stack_transferred_quantity"
 ## Bag stacking journal (native_stack_merge.gd): absorbed stacks' receipts.
 const MERGES="source_native_stack_merges"
 const MERGE=preload("res://scripts/loot/native_stack_merge.gd")
+const COMPACT=preload("res://scripts/loot/native_stack_compact.gd")
 const EFFECTS=preload("res://scripts/loot/source523_item_effects.gd")
 const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -1874,7 +1875,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	# Keep the floor and warehouse checks above even when the journal is live.
 	if not stages_consumables:return ""
 	var old_consumables: Dictionary=_validation_consumables(world)
-	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (_authorized_once(auth,overrides) and _candidate_kind in ["ammo_equip","ammo_consume"]):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
+	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (_authorized_once(auth,overrides) and (_candidate_kind in ["ammo_equip","ammo_consume"] or (_candidate_kind in ["partition_warehouse","partition_drop"] and state.get(AMMO_EQUIPPED,{}).get("physical_id")==_partition_parent and old_consumables.get(AMMO_EQUIPPED,{}).get("physical_id")==_partition_parent))):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
 	if old_consumables.get(AMMO_RNG,{})!=state.get(AMMO_RNG,{}) and not (_authorized_once(auth,overrides) and _candidate_kind=="ammo_consume"):return "원본 탄약 독립 난수 변경은 실제 소비 소유자 저장이 필요합니다"
 	# Shot, skill-material and box-result journals are no longer kept
 	# (save_journal_trim: history no rule reads). The debit itself stays in
@@ -2300,17 +2301,16 @@ static func prepare_partition(world: Node,parent: Dictionary,uid: String,quantit
 	if not events is Dictionary or not ledger is Dictionary:return _failure("원본 분할·사용 장부 형식 보존")
 	var child_id: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while world.item_instances.has(child_id) or world.warehouse.instances.has(child_id) or not floor_physical(world.ground_loot.records.values(),child_id).is_empty() or ledger.has(child_id):child_id=Crypto.new().generate_random_bytes(16).hex_encode()
-	var id: String=Crypto.new().generate_random_bytes(16).hex_encode()
-	while events.has(id):id=Crypto.new().generate_random_bytes(16).hex_encode()
-	var receipt: Dictionary=owned.receipt.duplicate(true);receipt.schema=2;receipt.issued_physical_id=child_id;receipt.granted_quantity=quantity
-	receipt.origin={"kind":"owned_quantity_partition","partition_id":id,"parent_physical_id":uid,"parent_receipt":owned.receipt.duplicate(true)}
-	var child: Dictionary=parent.duplicate(true);child[QUANTITY]=quantity;child[RECEIPT]=receipt;child.source_native_stack_used_quantity=0;child.erase(TRANSFERRED)
-	var after: Dictionary=parent.duplicate(true);after[QUANTITY]=int(owned.remaining)-quantity;after[TRANSFERRED]=int(owned.transferred)+quantity
-	var next_owned: Dictionary=owned.duplicate(true);next_owned.transferred=int(owned.transferred)+quantity
-	events=events.duplicate(true);events[id]={"schema":1,"parent_id":uid,"child_id":child_id,"quantity":quantity,"before_remaining":owned.remaining,"after_remaining":after[QUANTITY],"before_transferred":owned.transferred,"after_transferred":after[TRANSFERRED],"used_at_partition":owned.used,"parent_receipt":owned.receipt.duplicate(true),"child_receipt":receipt.duplicate(true)}
-	ledger=ledger.duplicate(true);ledger[uid]=ledger_row(next_owned,int(owned.used),int(after[QUANTITY]))
-	var result: Dictionary=state.duplicate(true);result[PARTITIONS]=events;result[USES]=ledger
-	return {"ok":true,"parent":after,"child":child,"child_id":child_id,"consumable_state":result,"partition_id":id}
+	# 사용자 결정 2026-12-05 (영수증 단순화): both halves hold flat receipts of
+	# what they contain; no partition event and no parent ledger row.
+	var halves: Array=COMPACT.split(parent,uid,child_id,quantity)
+	var after: Dictionary=halves[0];var child: Dictionary=halves[1]
+	ledger=ledger.duplicate(true);ledger.erase(uid)
+	var result: Dictionary=state.duplicate(true);result[USES]=ledger
+	var ammo: Variant=result.get(AMMO_EQUIPPED,{})
+	if ammo is Dictionary and not ammo.has("ownership_kind") and ammo.get("physical_id")==uid:
+		ammo=ammo.duplicate(true);ammo.receipt=after[RECEIPT].duplicate(true);result[AMMO_EQUIPPED]=ammo
+	return {"ok":true,"parent":after,"child":child,"child_id":child_id,"consumable_state":result}
 
 # Exact source-reader -> existing physical native-use boundary. Original raw
 # ItemClass and opaque immutable ownership proof stay separate arguments.

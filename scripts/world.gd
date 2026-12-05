@@ -9471,6 +9471,9 @@ func _load_game(quiet: bool) -> void:
 	# Older saves: drop acquisition history no rule reads (drop proofs, receipt
 	# row copies, per-floor pickup receipts). Owned state is unchanged.
 	SAVE_TRIM.loaded_save(value)
+	# Receipts hold only item ID, bless and count; ledger/merge/partition
+	# history is dropped (user 2026-12-05, native_stack_compact.gd).
+	preload("res://scripts/loot/native_stack_compact.gd").loaded_save(value)
 	preload("res://scripts/loot/current523_native_stack.gd").clear_proof_cache()
 	# The validated file just read: the next save needs no second parse of it.
 	if value.has(CHARACTER_ACCOUNT.KEY) and loaded_save_sha==FileAccess.get_sha256(save_path()):
