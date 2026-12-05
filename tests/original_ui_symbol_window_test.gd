@@ -18,6 +18,8 @@ class FakeGrowth extends RefCounted:
 	var rerolls: Dictionary={"x":1}
 	var source523=SOURCE523.new()
 	var executed: Array=[]
+	var quoted_absolute: Array=[]
+	var development: bool=false
 	var refuse: Dictionary={}
 	func _init() -> void:
 		for id: String in ["eva","paagrio","maphr","sayha","grankain","einhasad","shilen"]:config.emblems.append({"id":id,"name":id})
@@ -28,6 +30,7 @@ class FakeGrowth extends RefCounted:
 	func symbol_stage_limit() -> int:
 		return 30
 	func quote(action: String, id: String="", count: int=1) -> Dictionary:
+		if action in ["absolute","absolute_chance"]: quoted_absolute.append(count)
 		if refuse.has(action):return {"ok":false,"message":str(refuse[action])}
 		return {"ok":true,"message":"%s %s %d" % [action,id,count],"points":100*count,"revision":7}
 	func execute(action: String, id: String, count: int, revision: int, day: int=-1) -> Dictionary:
@@ -115,6 +118,13 @@ func _real_pack(pack_dir: String) -> void:
 	check(int(filled.get("stage",-1))==7 and int(filled.get("attempts",-1))==4,"stage and attempts follow the runtime: "+str(filled))
 	check(int(filled.get("clips",0))==WINDOW.PARTS+1,"every enchant part and the grade play their original clip: "+str(filled.get("clips")))
 	check(int(filled.get("rows",0))>5,"option rows are listed: "+str(filled.get("rows")))
+	check(growth.quoted_absolute.is_empty(),"opening below max stage does not quote disabled absolute buttons")
+	var options: Array = window._option_rows(growth,30,[1,2])
+	check(growth.quoted_absolute==[3,3] and options.size()==int(filled.get("rows")), "only the next unopened grade has live costs without losing any rows")
+	growth.quoted_absolute.clear()
+	window._option_rows(growth,30,[1,2,3,4,5])
+	check(growth.quoted_absolute.is_empty(), "a completed symbol never quotes hidden absolute buttons")
+
 	var mounted: Node2D=window._scene
 	var grade: Node2D=window._play(mounted,window._out,WINDOW.GRADE_PART,"Grade_6",false)
 	check(grade!=null and grade.playback_status().clip=="Grade_6","the settled grade opens on its authored clip")
