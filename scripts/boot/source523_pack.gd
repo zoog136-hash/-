@@ -314,7 +314,6 @@ func _configure_pack() -> void:
 	configured = applied.ok
 	if configured:
 		startup_source_key = _startup_source_key(read.descriptor, addons)
-		STARTUP_BAKES.select(base, str(STARTUP_BAKES.pin().get("index_sha256", "")), startup_source_key)
 	addon_needed = configured and exported and requested.is_empty() and not missing_addons(read.descriptor, addons).is_empty()
 	_missing = missing_addons(read.descriptor, addons)
 	if not configured:
@@ -323,6 +322,9 @@ func _configure_pack() -> void:
 
 func _ready() -> void:
 	set_process(false)
+	if configured:
+		# The Updater autoload is now in the tree and exposes the pack it mounted.
+		STARTUP_BAKES.select(_base, str(STARTUP_BAKES.pin().get("index_sha256", "")), startup_source_key)
 	if needed or addon_needed: _show_installer.call_deferred()
 	elif _failed_on_device(): _show_failure.call_deferred()
 	elif configured and OS.has_feature("android") and _requested_root().is_empty():

@@ -200,12 +200,11 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	var receipt := _build_receipt(receipt_bytes)
 	if receipt.has("release_tag"):
 		var receipt_sha := _hash(receipt_bytes)
-		_published = _published_selection(proof, receipt, receipt_sha, source)
-		if _published.is_empty() and not FileAccess.file_exists(ACTIVE_UPDATE_PATH):
-			# This distinct member is written only into the matched APK. A
-			# mounted OTA must still pass its own file hash and build check.
+		if _running_builtin_apk():
 			var builtin_proof := _bounded_bytes(APK_PROOF_PATH, MAX_INDEX)
 			_published = _published_selection(builtin_proof, receipt, receipt_sha, source, true)
+		else:
+			_published = _published_selection(proof, receipt, receipt_sha, source)
 		if not _published.is_empty(): refresh_published(base)
 		return
 	# Device caches can be proven independently of the optional seed pin.
@@ -227,6 +226,15 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	if not _files.is_empty():
 		_root = directory
 		_installed_index = expected
+
+static func _running_builtin_apk() -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null: return false
+	var updater := tree.root.get_node_or_null("Updater")
+	if updater == null: return false
+	# A marker can be empty or describe a pack that failed to mount.
+	var active: Variant = updater.get("active")
+	return active is Dictionary and active.is_empty()
 
 static func _read_index(directory: String, expected: String) -> Dictionary:
 	var file := FileAccess.open(directory.path_join(INDEX), FileAccess.READ)
