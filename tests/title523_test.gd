@@ -88,7 +88,21 @@ func run() -> void:
 	check(t.check_load(saved).is_empty(),"roundtrip validates")
 	t.restore(saved); check(t.state.achieved==[8],"restore JSON number IDs")
 	var current: Dictionary=t.next_stage(); var q: Dictionary=t.source.quests[current.quests[0]]
-	check(t.start_trial(int(q.id),int(t.state.revision)).ok,"one explicit trial starts")
+	var reads: Array[int]=[0]
+	t.clock=func() -> int:
+		reads[0]+=1
+		return instant+int(reads[0]>=4)
+	var began: bool=t.start_trial(int(q.id),int(t.state.revision)).ok
+	check(began,"one explicit trial starts across a clock tick")
+	var saved_trial: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("user://title523-unit-save.json"))
+	var active: Dictionary=saved_trial.get("title523",{}).get("active",{})
+	check(int(active.get("quest",0))==int(q.id) and int(active.get("expires",0))-int(active.get("started",0))==int(q.limit_seconds),
+		"the exact original trial duration was saved on both sides of the second boundary")
+	t.restore(saved_trial)
+	check(int(t.state.active.get("quest",0))==int(q.id) and int(t.state.active.get("count",-1))==0,"the accepted trial survives JSON reload")
+	instant+=1
+	t.clock=func() -> int: return instant
+	if not began: t.start_trial(int(q.id),int(t.state.revision))
 	check(not t.record_last_hit(int(q.targets[0]),"a",false),"participation is not last hit")
 	check(not t.record_last_hit(-9,"a",true,t.source.trial_npcs[int(q.targets[0])]),"wrong native target rejected")
 	check(t.record_last_hit(int(q.targets[0]),"a",true,t.source.trial_npcs[int(q.targets[0])]),"direct exact native last hit")

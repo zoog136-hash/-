@@ -468,13 +468,21 @@ func hit_at(viewport_point: Vector2) -> Dictionary:
 func gesture_is_live(epoch: int) -> bool:
 	return is_open() and _scene.visible and _scene.get_instance_id()==epoch
 
-func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2) -> Dictionary:
+func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2, detail_parent: Node = null) -> Dictionary:
 	if skill_id.is_empty() or not gesture_is_live(epoch) or str(hit_at(release_point).get("id",""))!=skill_id:
 		return {"ok":false,"handled":false}
 	# This pointer never delivered a press to the native slot's GUI handler.
-	# Do not reuse an old wheel/drag offset as this new tap's movement.
 	_moved=0.0
-	return _slot_pressed(skill_id)
+	var selected: Dictionary = _slot_pressed(skill_id)
+	var hud: Node = _hud.get_ref() if _hud!=null else null
+	if not selected.get("ok",false) or not is_instance_valid(hud): return selected
+	var record: Dictionary = hud.get_parent()._skill_record(skill_id)
+	if record.is_empty(): return selected
+	if detail_parent == null:
+		hud.show_message(str(record.name))
+		return selected
+	var detail: Dictionary = open_original_detail(detail_parent,record,Callable(hud,"_sync_screen_focus"))
+	return detail if detail.get("ok",false) else _open_existing_skill_actions()
 
 func scroll_from_pointer(epoch: int, viewport_delta_y: float) -> void:
 	if not gesture_is_live(epoch) or not is_finite(viewport_delta_y):return

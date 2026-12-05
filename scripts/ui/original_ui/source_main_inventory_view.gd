@@ -596,7 +596,11 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	# Present the authored row on the opening input frame. Further visible
 	# rows are mounted on successive frames using the same source bindings.
 	phase=FRAME_HITCH.detail_next("ui.inventory_bind_slots",phase)
-	var lined: Dictionary=_sync_lines(model,previous_hits,COLD_OPEN_BUILD_LINES if initial_open else BUILD_LINES,0 if initial_open else -1)
+	# A refresh replaces the shown scene in this frame, so every row in view and
+	# the partially visible edge row are built now. The second offscreen row is
+	# not (523.1209: 460-494 ms per refresh after using an item from the bag);
+	# scrolling still builds the full BUILD_LINES margin before it is reached.
+	var lined: Dictionary=_sync_lines(model,previous_hits,COLD_OPEN_BUILD_LINES,0 if initial_open else -1)
 	FRAME_HITCH.detail("ui.inventory_visible_lines",phase)
 	if not lined.get("ok",false):
 		_refreshing=false

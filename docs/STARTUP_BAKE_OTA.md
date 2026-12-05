@@ -252,9 +252,8 @@ skipped. The download uses the game's private directory and the same ZIP,
 index, canonical payload, and producer checks as the manual installer. A
 missing, corrupt or unavailable shard falls back to the normal game boot.
 The OTA adds only approval metadata. Don't add original inputs, user saves,
-ZIPs or credentials to the repository or public workflow. The standard
-public workflow still produces an ordinary OTA when private verification
-inputs are unavailable.
+ZIPs or credentials to the repository or public workflow. Local and PR exports
+can produce an ordinary OTA when private verification inputs are unavailable.
 
 The public Android workflow replays the checked-in `published_startup_ticket.json`
 for the exact shipped checkout it certifies. The ticket carries hashes, keys,
@@ -264,6 +263,20 @@ for the CSV metadata included in the global producer key, then restores the
 tracked translation products that a cold import rewrites. It verifies the
 compiled runtime against the ticket before binding the proof to the workflow's
 current version and commit. Only the version stamp and the known generated
-Godot IDs can vary. A mismatch during the matched build fails the export before
-publication. A later checkout with different shipped sources uses the ordinary
-path until a new independently verified ticket is available.
+Godot IDs can vary. Changes to the shipped runtime require a newly verified
+ticket on main. Before replacing `playtest-latest`, the publish job reads the
+staged PCK, feed and any APKs and verifies the build commit, artifact identity
+and approval for both source selections. A failed check preserves the existing
+public release.
+
+Within the publication lock, the job compares the candidate against the current
+GitHub release feed and its referenced PCK digest before uploading. A lower
+version and a repeat with the same version and PCK digest leave the release
+as it is. The same version with different bytes fails the job. Before the
+first feed exists, an already uploaded PCK also sets a version floor.
+
+The matched release and debug APKs carry the same approval under a dedicated
+APK resource path. The build verifies the APK producer bytes, approval and
+build stamp against the verified OTA. A fresh APK can offer the existing Twm
+shards during first launch. A mounted OTA uses its own approval and file
+verification.

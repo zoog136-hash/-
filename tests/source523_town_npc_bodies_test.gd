@@ -5,6 +5,8 @@ extends SceneTree
 ## creates/clears the layer with the source field.
 const BODIES = preload("res://scripts/npc/source523_town_npc_bodies.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
+const RENDERER = preload("res://scripts/maps/source_renderer.gd")
+const ORIGINAL_FIELD = preload("res://scripts/maps/source_field.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -64,14 +66,32 @@ func _run() -> void:
 	var images: int = 0
 	for node: Node in bodies.find_children("*", "Sprite2D", true, false): images += 1
 	check(images == 0, "no substitute image is created")
-	# A created body releases when the player walks away (holder bookkeeping).
+	var renderer := RENDERER.new()
+	world.add_child(renderer)
+	renderer.player = world.player
+	renderer.source = ORIGINAL_FIELD.new()
+	var original_npc: Dictionary = field.data.npc_spawn[1].duplicate()
+	original_npc["source523_earth_object_class_id"] = 2
+	renderer.source.data = {"npc_spawn":[original_npc],"portal":[]}
+	bodies.name_coverage_changed.connect(renderer.set_town_name_coverage)
+	renderer._refresh_markers()
+	var marker: Node2D = renderer.source_markers["npc_spawn:m523npc:2"]
+	check(marker.is_visible_in_tree(), "an unavailable body leaves the original name visible")
 	var holder := Node2D.new()
+	var body_name := Label.new()
+	body_name.name = "NpcName"
+	body_name.text = original_npc.name
+	holder.add_child(body_name)
 	bodies.add_child(holder)
 	bodies._register_body("m523npc:2",holder)
+	check(body_name.is_visible_in_tree() and not marker.is_visible_in_tree(), "the body name replaces the duplicate map title")
+	renderer._refresh_markers()
+	check(not marker.is_visible_in_tree(), "ordinary map streaming does not re-show the duplicate title")
 	bodies.missing.erase("m523npc:2")
 	world.player.global_position = Vector2(100000, 5000)
 	bodies._scan()
 	check(not bodies.bodies.has("m523npc:2") and bodies.released == 1, "far body is released")
+	check(marker.is_visible_in_tree(), "releasing the body restores its map title")
 	world.player.global_position = Vector2(89990, 100)
 	bodies._scan()
 	check(bodies._queue == [2], "a new position immediately queues the now-near NPC")

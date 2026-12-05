@@ -9,6 +9,9 @@ const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const BOOK_BAKE: String = "shop_skill_book_contracts523"
 const BOOK_SCHEMA: String = "twilight.shop523.skill-book-contracts.v1"
 const ORIGIN: String = "TWILIGHT 기존 스킬 습득 연결 · 원본 각인 스택 보존 · 습득 후 재구매 차단"
+const SKILL_MERCHANT_ID: int = 10 # 마법 상인/수정 상인 shared inventory
+const BOOK_CATEGORY_ID: int = 83 # BuffCardDrawer
+const SPELL_DECK_ID: int = 41 # Spell
 static var source_problem: String = ""
 static var source_identity: Dictionary = {}
 static var _source_books: Dictionary = {}
@@ -57,7 +60,7 @@ static func _contracts() -> Dictionary:
 			return {}
 		reviewed_spells[spell_id] = skill_id
 	var books: Dictionary = {}
-	for sale: Dictionary in SOURCE.related("MerchantGoods","MerchantsID",10):
+	for sale: Dictionary in SOURCE.related("MerchantGoods","MerchantsID",SKILL_MERCHANT_ID):
 		if int(sale.get("DialogActionTypeID",0))!=1 or not SOURCE.declared_exclusion("MerchantGoods",sale).is_empty():continue
 		var item: Dictionary = SOURCE.row("ItemClass",int(sale.get("ItemClassID",-1)))
 		var card: Dictionary = SOURCE.row("BuffCard",int(sale.get("LimitRepeatedBuyCardID",-1)))
@@ -65,19 +68,8 @@ static func _contracts() -> Dictionary:
 		if not SOURCE.declared_exclusion("ItemClass",item).is_empty() or not SOURCE.declared_exclusion("BuffCard",card).is_empty():continue
 		var spell_id: int = int(card.get("SpellClassID",0))
 		if not reviewed_spells.has(spell_id):continue
-		var item_cards: Dictionary = {}
-		var item_card_unavailable: bool = false
-		for link: Dictionary in SOURCE.related("ItemBonus","ItemClassID",int(item.ID)):
-			if link.get("IsPossession")!=false:continue
-			var bonus: Dictionary = SOURCE.row("Bonus",int(link.get("BonusID",-1)))
-			var type: Dictionary = SOURCE.row("BonusType",int(bonus.get("BonusTypeID",-1))) if not bonus.is_empty() else {}
-			if bonus.is_empty() or type.is_empty():item_card_unavailable=true;break
-			if type.get("Name")!="BuffCardID":continue
-			var unit: Dictionary = SOURCE.row("Unit",int(type.get("UnitID",-1)))
-			if unit.get("Name")!="BuffCardID" or not PROFILES._source_integer(bonus.get("Value")) or int(bonus.Value)<=0:item_card_unavailable=true;break
-			if not SOURCE.declared_exclusion("ItemBonus",link).is_empty() or not SOURCE.declared_exclusion("Bonus",bonus).is_empty() or not SOURCE.declared_exclusion("BonusType",type).is_empty() or not SOURCE.declared_exclusion("Unit",unit).is_empty():item_card_unavailable=true;break
-			item_cards[int(bonus.Value)] = true
-		if item_card_unavailable or item_cards.size()!=1 or not item_cards.has(int(card.ID)):continue
+		var item_card_id: int = _item_use_card_id(int(item.ID))
+		if item_card_id <= 0 or item_card_id != int(card.ID):continue
 		# This existing reader supplies current native learn-limit rows. Effects
 		# remain reference-only; learning/debit stay with the existing catalog.
 		var detail: Dictionary = SPELLS.describe(spell_id)
@@ -99,6 +91,38 @@ static func _contracts() -> Dictionary:
 	source_problem = ""
 	if not bake_key.is_empty(): BAKE.write(BOOK_BAKE,bake_key,{"schema":BOOK_SCHEMA,"identity":identity,"signature":signature,"books":books})
 	return _source_books
+
+## The card taught by this item comes from ItemBonus, independently of a
+## merchant's repeated-purchase rule. An absent or ambiguous link returns 0.
+static func _item_use_card_id(item_id: int) -> int:
+	var card_id: int = 0
+	for link: Dictionary in SOURCE.related("ItemBonus", "ItemClassID", item_id):
+		if link.get("IsPossession") != false: continue
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID", -1)))
+		var type: Dictionary = SOURCE.row("BonusType", int(bonus.get("BonusTypeID", -1))) if not bonus.is_empty() else {}
+		if bonus.is_empty() or type.is_empty(): return 0
+		if type.get("Name") != "BuffCardID": continue
+		var unit: Dictionary = SOURCE.row("Unit", int(type.get("UnitID", -1)))
+		if unit.get("Name") != "BuffCardID" or not PROFILES._source_integer(bonus.get("Value")) or int(bonus.Value) <= 0: return 0
+		if not SOURCE.declared_exclusion("ItemBonus", link).is_empty() or not SOURCE.declared_exclusion("Bonus", bonus).is_empty() or not SOURCE.declared_exclusion("BonusType", type).is_empty() or not SOURCE.declared_exclusion("Unit", unit).is_empty(): return 0
+		var candidate: int = int(bonus.Value)
+		if card_id != 0 and card_id != candidate: return 0
+		card_id = candidate
+	return card_id
+
+## Class eligibility for a BuffCardDrawer at a spell book merchant.
+## Level, prerequisites, stock and price are still checked by the quote.
+static func sale_class_problem(item_id: int, class_id: int) -> String:
+	var card_id: int = _item_use_card_id(item_id)
+	var card: Dictionary = SOURCE.row("BuffCard", card_id) if card_id > 0 else {}
+	var deck: Variant = card.get("BuffCardDeckID")
+	if not PROFILES._source_integer(deck) or int(deck) <= 0: return "원본 스킬북의 직업을 확인할 수 없습니다"
+	if int(deck) != SPELL_DECK_ID: return ""
+	var spell_id: int = int(card.get("SpellClassID", 0))
+	if spell_id <= 0: return "원본 스킬북의 직업을 확인할 수 없습니다"
+	for limit: Dictionary in SOURCE.related("SpellLearnLimit", "SpellClassID", spell_id):
+		if class_id > 0 and limit.get("ClassID") == class_id and limit.get("IsTutorialSpell") == false and SOURCE.declared_exclusion("SpellLearnLimit", limit).is_empty(): return ""
+	return "원본 스킬북 직업 조건 불일치"
 
 ## Only successfully constructed contracts are persisted. The bake key checks
 ## the original, binding bytes, every code/data input and engine; BAKE.read()

@@ -112,7 +112,10 @@ static func commit(world: Node,quote: Dictionary)->Dictionary:
 		if not confirmed:
 			var uncertain: bool=FileAccess.get_sha256(path)!=prior
 			if uncertain:world.quest_service.save_blocked=true
-			var failure: Dictionary=fail("해독 저장 결과 미확정 · 재사용 중지" if uncertain else "해독 저장 실패 · 독·소유 수량 보존");failure["uncertain"]=uncertain;return failure
+			var failure: Dictionary=fail("해독 저장 결과 미확정 · 재사용 중지" if uncertain else "해독 저장 실패 · 독·소유 수량 보존")
+			failure["uncertain"]=uncertain
+			failure["retryable_unchanged_write"]=not uncertain and not prior.is_empty() and error in [ERR_BUSY, ERR_CANT_CREATE, ERR_FILE_CANT_WRITE]
+			return failure
 		if not world.equipment_collections.accept_load(durable):
 			world.quest_service.save_blocked=true
 			var failure: Dictionary=fail("해독 저장 복구 확인 필요");failure["uncertain"]=true;return failure

@@ -177,6 +177,7 @@ var transaction_view: Control
 var shop_view: Control
 var catalog_view_state: Dictionary = {}
 var _catalog_restore_id: String = ""
+var catalog_quickslot_button: Button
 var pending_quickslot_binding: Dictionary = {}
 var quickslot_picker_hint: Label
 var catalog_test_toggle: Button
@@ -887,6 +888,10 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
 	_buff_view_context[1] = images.original_ui_revision()
 
+func passive_buff_detail_values(id: String) -> Dictionary:
+	var service: Variant = get_parent().get("original_skills")
+	return service.catalog.passive_detail_values(id) if service is Object and service.get("catalog") is Object else {}
+
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
 	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
@@ -946,7 +951,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 			if absolute>=quickslot_entries.size() or not quickslot_entries[absolute] is Dictionary: continue
 			var entry: Dictionary = quickslot_entries[absolute]
 			if entry.get("kind")!="item" or entry.get("id")!=_counted_quickslot_name: continue
-			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") else int(inventory.get(_counted_quickslot_name,0))
+			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(_counted_quickslot_name,0))
 			if quickslot_captions[index].text == str(count): continue
 			quickslot_captions[index].text=str(count)
 			quickslot_icons[index].modulate=Color.WHITE if count>0 else Color(.4,.4,.4)
@@ -977,9 +982,10 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var id: String = str(entry.get("id",""))
 		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
-			var reference: String = get_parent()._quickslot_item_reference(entry)
-			var count: int = int(inventory.get(id,0)) if not entry.has("instance_id") else get_parent()._quickslot_item_count(entry)
-			UI.apply_item_visual(quickslot_icons[index],lineage_inventory_ui._find_item_record(reference),id,item_image_index.get("아이템",{}),"quickslot")
+			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(id,0))
+			var record: Dictionary = host._quickslot_display_item(entry) if entry.has("catalog_source") \
+				else lineage_inventory_ui._find_item_record(host._quickslot_item_reference(entry))
+			UI.apply_item_visual(quickslot_icons[index],record,id,item_image_index.get("아이템",{}),"quickslot")
 			quickslot_captions[index].text = str(count)
 			quickslot_icons[index].modulate = Color.WHITE if count > 0 else Color(.4,.4,.4)
 		else:
@@ -1333,8 +1339,10 @@ func complete_class_selection() -> void:
 ## TWILIGHT screens taken off the player's screens (user list 2026-11-21:
 ## #1 스킬 계열 전환, #5 불멸·파멸 가호, #6 혈맹 문장). Their saved state stays
 ## in the save file untouched; only the menu tiles and entries are gone.
+## 사용자 결정 2026-12-05: 아이템 도감 ("아이템" catalog browser and its test
+## grant tools) is removed the same way. The original 아이템 컬렉션 stays.
 const MONSTERBOOK_RUNTIME := preload("res://scripts/monsterbook/monsterbook523_runtime.gd")
-const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523"]
+const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523","아이템"]
 
 func _navigate(section: String) -> void:
 	if class_picker_initial:
@@ -1729,8 +1737,20 @@ func _refresh_open_production() -> void:
 func _refresh_inventory_notice() -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_inventory_notice()
 
+func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_return(item_name,quantity,physical_id)
+
+func note_bag_acquisition(item_name: String, source_class: int) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_acquisition(item_name,source_class)
+
 func reset_inventory_notice() -> void:
 	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.reset_new_items_notice()
+	_fresh_collection_rows.card.clear()
+	_fresh_collection_rows.item.clear()
+	_collection_notice_generation += 1
+	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.clear_collection_notice()
 
 func open_patch523_equipment_info(scroll_id: String = "", scroll_uid: String = "") -> void:
 	if not scroll_id.is_empty() and _hold_original_inventory_window("장비 강화",original_main_ui_bind_problem):return
@@ -2498,6 +2518,8 @@ func _open_catalog_browser(category: String) -> void:
 	item_slot_filter = "all"
 	_refresh_item_filter_controls()
 	collection_slot_filter.visible = category=="아이템"
+	catalog_quickslot_button.visible = category == "아이템"
+	catalog_quickslot_button.disabled = true
 	collection_slot_filter.select(0)
 	catalog_search.set_text(str(saved.get("query","")))
 	collection_status.text = "아이템 정보" if category=="아이템" else "현재 적용: "+str(character_state.get("equipped",{}).get(category,{}).get("name","없음"))
@@ -2627,6 +2649,10 @@ func _build_catalog_panel() -> void:
 		collection_slot_filter.add_item(str(pair[1]))
 	collection_slot_filter.item_selected.connect(_select_catalog_group_index)
 	top.add_child(collection_slot_filter)
+	catalog_quickslot_button = UI.button("퀵슬롯 등록", _register_catalog_quickslot, Vector2(90, 40))
+	catalog_quickslot_button.set_script(OptionAwakeningTouchButton)
+	catalog_quickslot_button.name = "CatalogQuickslot"
+	top.add_child(catalog_quickslot_button)
 	collection_status = UI.label("",12,UI.MUTED)
 	collection_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(collection_status)
@@ -3683,6 +3709,8 @@ func _catalog_pinned_instance_id(record: Dictionary) -> String:
 func _on_catalog_item_selected(index: int) -> void:
 	UI.clear_item_visual(catalog_preview)
 	super._on_catalog_item_selected(index)
+	catalog_quickslot_button.disabled = catalog_category != "아이템" or selected_catalog_record.is_empty() \
+		or get_parent()._quickslot_catalog_key(selected_catalog_record).is_empty()
 	if selected_catalog_record.is_empty():
 		if playtest_grant_button != null: playtest_grant_button.disabled = true
 		if playtest_grant_bulk_button != null: playtest_grant_bulk_button.disabled = true
@@ -3920,6 +3948,12 @@ func open_skills_workspace(focus: String="") -> void:
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
 
+func _register_catalog_quickslot() -> void:
+	if catalog_category != "아이템" or selected_catalog_record.is_empty(): return
+	var key: String = get_parent()._quickslot_catalog_key(selected_catalog_record)
+	if not key.is_empty():
+		_open_quickslot_picker("catalog_item", key, str(selected_catalog_record.get("name", "")))
+
 func _open_quickslot_picker(entry_kind: String,entry_id: String,display_name: String) -> void:
 	var reason: String = get_parent()._quickslot_registration_error(entry_kind,entry_id)
 	if not reason.is_empty(): show_message(reason); return
@@ -4139,6 +4173,41 @@ func open_normal_card_collections(category: String,identity: String="") -> void:
 	normal_card_collection_view=preload("res://scripts/cards/collection_view.gd").new()
 	workspace.mount(normal_card_collection_view)
 	normal_card_collection_view.configure(self,category,identity)
+
+var _fresh_collection_rows: Dictionary = {"card":{}, "item":{}}
+var _collection_notice_generation: int = 0
+
+func collection_row_unseen(kind: String, identity: String) -> bool:
+	return _fresh_collection_rows[kind].has(identity)
+
+func acknowledge_collection_row(kind: String, identity: String) -> void:
+	_fresh_collection_rows[kind].erase(identity)
+
+func note_item_collection_registration(identity: String, title: String, completed: bool) -> void:
+	_fresh_collection_rows.item[identity] = true
+	_show_collection_notice(("컬렉션 완성 · " if completed else "등록 완료 · ") + title)
+
+func note_card_collection_completion(identities: Array[String]) -> void:
+	for identity: String in identities: _fresh_collection_rows.card[identity] = true
+	var runtime: Object = get_parent().get("card_collections")
+	var first: String = identities[0]
+	for row: Dictionary in runtime.core.definitions:
+		if str(row.id) != first: continue
+		var title: String = "컬렉션 완성 · " + str(row.name)
+		if identities.size() > 1: title += " 외 %d개" % (identities.size()-1)
+		_show_card_collection_notice.call_deferred(title,_collection_notice_generation)
+		return
+
+func _show_card_collection_notice(title: String, generation: int) -> void:
+	if generation != _collection_notice_generation: return
+	if is_card_reveal_busy():
+		card_reveal_stage.tree_exited.connect(_show_card_collection_notice.bind(title,generation).call_deferred,CONNECT_ONE_SHOT)
+	else:
+		_show_collection_notice(title)
+
+func _show_collection_notice(title: String) -> void:
+	if is_instance_valid(original_main_ui_controller):
+		original_main_ui_controller.show_collection_notice(title)
 
 func refresh_normal_card_collections() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_feature_window"):original_main_ui_controller.refresh_feature_window("card_collection")
@@ -4618,8 +4687,8 @@ func original_skill_window_is_open() -> bool:
 func original_skill_window_gesture_is_live(epoch: int) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.skill_window_gesture_is_live(epoch)
 
-func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2) -> void:
-	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release)
+func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2, open_detail: bool = false) -> void:
+	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release,open_detail)
 
 func original_skill_window_gesture_scroll(epoch: int, delta_y: float) -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_scroll(epoch,delta_y)

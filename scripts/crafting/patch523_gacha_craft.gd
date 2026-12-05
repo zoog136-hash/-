@@ -313,6 +313,7 @@ static func execute(world: Node, item_class_id: int, roll: int = -1, bound_roll:
 	world.item_instances = overrides.item_instances
 	world.gold = int(overrides.gold)
 	world.consumable_service.import_state(overrides.consumable_state)
+	SUPPLY.note_committed_acquisitions(world,staged.acquired_classes)
 	if world.get("hud") != null and world.hud != null:
 		world.hud.refresh_inventory(world.inventory)
 	world._update_hud()

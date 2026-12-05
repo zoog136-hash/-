@@ -29,6 +29,7 @@ var _stat_read_signature: String = ""
 var stat_signature: String = ""
 var static_stat_totals: Dictionary = {}
 var weighted_stat_entries: Dictionary = {}
+var _passive_detail_entries: Dictionary = {}
 var static_speed: float = 1.0
 ## TWILIGHT 근사 invoke options of learned approximated passives (rebuilt with the stat index).
 var approx_invokes: Array = []
@@ -556,17 +557,22 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 static func _can_add_static_stats(fields: Dictionary) -> bool:
 	return fields.get("mode", "") == "stats" or fields.has("stats") or fields.has("source_approx523") or fields.has("id")
 
-func _upgrades_can_add_static_stats() -> bool:
+func _static_stat_upgrade_ancestors() -> Dictionary[String, bool]:
+	var ancestors: Dictionary[String, bool] = {}
 	for relation: Dictionary in relations.values():
-		if _can_add_static_stats(relation.get("patch", {})):
-			return true
-	return false
+		if not _can_add_static_stats(relation.get("patch", {})): continue
+		var parent: String = str(relation.get("upgrades_from", ""))
+		while not parent.is_empty() and not ancestors.has(parent):
+			ancestors[parent] = true
+			parent = str(relations.get(parent, {}).get("upgrades_from", ""))
+	return ancestors
 
 func _ensure_stat_index() -> void:
 	var signature: String = _refresh_resolved_cache()
 	if signature==stat_signature:return
 	stat_signature=signature
 	static_stat_totals.clear();weighted_stat_entries.clear()
+	_passive_detail_entries.clear()
 	static_speed=1.0
 	approx_invokes.clear()
 	approx_transforms.clear()
@@ -576,14 +582,14 @@ func _ensure_stat_index() -> void:
 	var approx_groups: Dictionary = {}
 	var approx_weapon: int = source_weapon_type_id()
 	var job: String = str(world.job_class)
-	var stat_upgrades: bool = _upgrades_can_add_static_stats()
+	var upgrade_ancestors := _static_stat_upgrade_ancestors()
 	for record: Dictionary in possible_owned_records():
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
 		var reference_stats: bool = bool(record.get("reference_approx523", false)) \
 			and record.get("activation") == "passive" and not record.get("stats", {}).is_empty()
-		var may_project_stats: bool = stat_upgrades or record.get("mode", "") == "stats" or reference_stats \
+		var may_project_stats: bool = upgrade_ancestors.has(str(record.id)) or record.get("mode", "") == "stats" or reference_stats \
 			or record.has("source_approx523") or source523.may_project_static_stats(str(record.id)) \
 			or _can_add_static_stats(record.get("class_costs", {}).get(job, {}))
 		if not (local_design or may_project_stats) or not enabled(record): continue
@@ -611,14 +617,16 @@ func _ensure_stat_index() -> void:
 		if str(resolved.mode)!="stats" and not reference_stats:continue
 		static_speed=maxf(static_speed,float(resolved.get("stats",{}).get("speed",1)))
 		var stats: Dictionary=resolved.get("stats",{})
+		var aura_count := 0
 		if record.has("reference_aura_steps"):
-			var aura_count := 0
 			for aura_id: String in record.reference_aura_steps:
 				if owned(record_for(aura_id)): aura_count += 1
 			static_stat_totals["meleeDamage"] = float(static_stat_totals.get("meleeDamage", 0)) + aura_count
 			static_stat_totals["rangedDamage"] = float(static_stat_totals.get("rangedDamage", 0)) + aura_count
 			static_stat_totals["referenceArmor"] = float(static_stat_totals.get("referenceArmor", 0)) - aura_count
 		var conditions: Dictionary=resolved.get("stat_conditions",{})
+		if record.get("activation")=="passive" and not stats.is_empty():
+			_passive_detail_entries[str(record.id)]={"stats":stats,"conditions":conditions,"aura":aura_count}
 		for key: String in stats:
 			var condition: Dictionary=conditions.get(key,{})
 			var value: float=float(stats[key])
@@ -628,6 +636,7 @@ func _ensure_stat_index() -> void:
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
+		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+float(chosen.stats[key])
@@ -653,6 +662,26 @@ func approx_transform_for(id: String) -> Dictionary:
 func approx_invoke_list() -> Array:
 	_ensure_stat_index()
 	return approx_invokes
+
+## Read the selected passive from the same resolved stat index used by
+## combat. Only the details popup needs a copy of this one skill's values.
+func passive_detail_values(id: String) -> Dictionary:
+	_ensure_stat_index()
+	var active: Dictionary = _passive_detail_entries.get(id,{})
+	if active.is_empty(): return {}
+	var stats: Dictionary = active.stats.duplicate()
+	if not active.conditions.is_empty():
+		var weight_percent: float = float(world._inventory_total_weight())/maxf(1.0,float(world._carrying_capacity()))*100.0
+		for key: String in active.conditions:
+			var condition: Dictionary = active.conditions[key]
+			if condition.has("weight_min_percent") and weight_percent<float(condition.weight_min_percent): stats.erase(key)
+	var aura: int=int(active.aura)
+	if aura>0:
+		stats["meleeDamage"]=float(stats.get("meleeDamage",0))+aura
+		stats["rangedDamage"]=float(stats.get("rangedDamage",0))+aura
+		stats["referenceArmor"]=float(stats.get("referenceArmor",0))-aura
+	var speed: float=maxf(float(stats.get("speed",1.0)),1.0+float(stats.get("moveSpeedPct",0))/100.0)
+	return {"skill_stats":stats,"speed":speed if speed>=static_speed else 1.0}
 
 func stat(key: String) -> float:
 	_ensure_stat_index()
