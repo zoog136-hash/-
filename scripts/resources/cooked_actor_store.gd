@@ -61,6 +61,8 @@ static var _live_actors: Dictionary[String,WeakRef] = {}
 static var _new_actor_loads: int = 0
 static var _bytes: int = 0
 static var _missing: Dictionary = {}
+static var _feedback_root: String = ""
+static var _feedback_paths: Dictionary[String,String] = {}
 static var _counters: Dictionary = {}
 
 static func _count(name: String, amount: int = 1) -> void:
@@ -72,6 +74,8 @@ static func reset_for_tests() -> void:
 	_live_actors.clear()
 	_new_actor_loads = 0
 	_missing.clear()
+	_feedback_root = ""
+	_feedback_paths.clear()
 	_counters.clear()
 	_bytes = 0
 	_root = ""
@@ -179,12 +183,27 @@ static func entry_key(inputs: Dictionary) -> String:
 static func lookup(selected: Dictionary, override: String = "") -> Dictionary:
 	return lookup_inputs(selection_inputs(selected, override))
 
+## Published by the optional sidecar after its ZIP and member checks. Keep
+## the original actor directory and effect index independent of the sidecar.
+static func admit_feedback_overlays(folder: String, supplement: String, names: Array) -> void:
+	_feedback_root = folder
+	_feedback_paths.clear()
+	for name: String in names:
+		var relative: String = "actors/" + name
+		if FileAccess.file_exists(folder.path_join(relative)): continue
+		var path: String = supplement.path_join(name)
+		_feedback_paths[relative] = path
+		_missing.erase(path)
+
 ## {actor, entry} cooked from exactly these inputs, or {} (original path).
 static func lookup_inputs(inputs: Dictionary) -> Dictionary:
 	if not cookable_consumer(str(inputs.get("consumer", ""))): return {}
 	var folder: String = root()
 	if folder.is_empty(): return {}
-	var path: String = folder.path_join(file_for(inputs))
+	var relative: String = file_for(inputs)
+	var path: String = folder.path_join(relative)
+	if folder == _feedback_root and inputs.get("consumer") == "overlay" and inputs.get("manifest_sha256") == PINS.SOURCE_BANK_MANIFEST_SHA256:
+		path = _feedback_paths.get(relative,path)
 	var actor: Variant = _cache.get(path)
 	if actor is CookedActor:
 		_cache.erase(path)
