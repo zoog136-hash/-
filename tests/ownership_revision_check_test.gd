@@ -1,9 +1,10 @@
 extends SceneTree
 ## Structure step 2: on a world that counts ownership changes, an unchanged
 ## live bag and physical table skip the deep comparison/copy; any counted
-## change (replacement or mark_ownership_changed) proves again, and every
-## REVISION_FULL_EVERY-th skip proves again regardless. Replacements count
-## automatically. Staged (transaction) checks always prove.
+## change (replacement or mark_ownership_changed) proves again. Since
+## 2026-12-05 (user: no full check when only one or two values change) an
+## unchanged bag is not re-proven on a periodic bound any more. Replacements
+## count automatically. A staged (transaction) check of a new payload proves.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -37,13 +38,15 @@ func run() -> void:
 	check(STACK.override_error(world, {}).is_empty() and proofs() == 2, "a marked edit proves again")
 	world.inventory = world.inventory.duplicate()
 	check(STACK.override_error(world, {}).is_empty() and proofs() == 3, "a replaced bag proves again")
-	for skip: int in STACK.REVISION_FULL_EVERY:
+	check(STACK.REVISION_FULL_EVERY >= 1 << 30, "no periodic full proof of an unchanged bag")
+	for skip: int in 100:
 		STACK.override_error(world, {})
-	check(proofs() == 3, "skips up to the bound")
+	check(proofs() == 3, "repeated saves of an unchanged bag skip the full proof")
+	world.mark_ownership_changed()
 	STACK.override_error(world, {})
-	check(proofs() == 4, "the bound forces a full proof")
+	check(proofs() == 4, "a counted change after many skips proves again")
 	STACK.override_error(world, {"inventory": world.inventory.duplicate()})
-	check(proofs() == 5, "a staged check always proves")
+	check(proofs() == 5, "a staged check of a new payload proves")
 	var source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
 	check(source.contains("var inventory: Dictionary = {}:\n\tset(value):\n\t\tinventory = value\n\t\townership_revision += 1"), "bag setter counts")
 	world.queue_free()
