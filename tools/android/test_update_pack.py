@@ -1,10 +1,14 @@
 """Fixture tests for the over-the-air update identity (no Godot needed)."""
+from dataclasses import replace
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
+import playtest_version_order as order
 import update_pack
 
 
@@ -62,6 +66,67 @@ class UpdatePackTest(unittest.TestCase):
     def test_version_code_must_be_positive(self):
         with self.assertRaises(SystemExit):
             update_pack.main(["--root", str(self.root), "build-info", "--version-code", "0", "--version-name", "x", "--commit", "c", "--godot-version", "4"])
+
+
+class PlaytestVersionOrderTest(unittest.TestCase):
+    def setUp(self):
+        self.raw = json.dumps({"schema": "twilight-update-feed-v1", "version_code": 1225, "version_name": "523.1225",
+                               "commit": "a" * 40, "compat_key": "b" * 64, "file": "twilight-update-1225.pck",
+                               "size": 100, "sha256": "d" * 64}).encode()
+        self.current = order.read_feed(self.raw)
+        self.feed = {"name": "update.json", "state": "uploaded", "id": 71, "size": len(self.raw),
+                     "digest": "sha256:" + hashlib.sha256(self.raw).hexdigest()}
+        self.pack = {"name": self.current.name, "state": "uploaded", "size": self.current.size,
+                     "digest": "sha256:" + self.current.sha}
+        self.release = {"tag_name": order.TAG, "draft": False, "assets": [self.feed, self.pack]}
+
+    def at_version(self, version):
+        return replace(self.current, version=version, name=f"twilight-update-{version}.pck")
+
+    def test_completion_order_cannot_downgrade_live_feed(self):
+        get_asset = Mock(return_value=self.raw)
+        self.assertEqual(order.publication_order(self.at_version(1224), self.release, get_asset), "superseded")
+        self.assertEqual(order.publication_order(self.at_version(1226), self.release, get_asset), "advance")
+        self.assertEqual(get_asset.call_args_list, [call(71), call(71)])
+
+    def test_repeat_is_idempotent_but_same_version_different_bytes_fail(self):
+        get_asset = Mock(return_value=self.raw)
+        self.assertEqual(order.publication_order(self.current, self.release, get_asset), "already_current")
+        with self.assertRaisesRegex(ValueError, "already uses different PCK bytes"):
+            order.publication_order(replace(self.current, sha="e" * 64), self.release, get_asset)
+
+    def test_stale_asset_response_and_inconsistent_live_pack_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "feed does not match its release asset"):
+            order.publication_order(self.at_version(1226), self.release, lambda _id: self.raw.replace(b'"a', b'"c'))
+        for assets in ([self.feed], [self.feed, {**self.pack, "digest": "sha256:" + "0" * 64}]):
+            with self.subTest(assets=assets), self.assertRaisesRegex(ValueError, "does not match its PCK release asset"):
+                order.publication_order(self.at_version(1226), {**self.release, "assets": assets}, Mock(return_value=self.raw))
+
+    def test_interrupted_first_publish_can_finish_without_overwriting_a_newer_pack(self):
+        get_asset = Mock()
+        without_feed = {**self.release, "assets": [self.pack]}
+        self.assertEqual(order.publication_order(self.current, None, get_asset), "create")
+        self.assertEqual(order.publication_order(self.current, {**self.release, "assets": []}, get_asset), "advance")
+        self.assertEqual(order.publication_order(self.at_version(1224), without_feed, get_asset), "superseded")
+        self.assertEqual(order.publication_order(self.current, without_feed, get_asset), "advance")
+        self.assertEqual(order.publication_order(self.at_version(1226), without_feed, get_asset), "advance")
+        with self.assertRaisesRegex(ValueError, "already uses different PCK bytes"):
+            order.publication_order(replace(self.current, sha="e" * 64), without_feed, get_asset)
+        get_asset.assert_not_called()
+
+    def test_release_lookup_distinguishes_not_found_from_api_errors(self):
+        def response(status, returncode, body):
+            stdout = f"HTTP/2.0 {status} result\r\n\r\n".encode() + json.dumps(body).encode()
+            return subprocess.CompletedProcess([], returncode, stdout=stdout)
+
+        with patch.object(order.subprocess, "run", return_value=response(200, 0, self.release)):
+            self.assertEqual(order.read_release("owner/repo"), self.release)
+        with patch.object(order.subprocess, "run", return_value=response(404, 1, {"message": "Not Found"})):
+            self.assertIsNone(order.read_release("owner/repo"))
+        for status in (403, 429, 503):
+            with patch.object(order.subprocess, "run", return_value=response(status, 1, {"message": "failed"})):
+                with self.assertRaisesRegex(ValueError, f"HTTP {status}"):
+                    order.read_release("owner/repo")
 
 
 if __name__ == "__main__":

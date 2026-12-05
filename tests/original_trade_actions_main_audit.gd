@@ -220,6 +220,8 @@ func _message_on_screen() -> String:
 func _verify_warehouse(potion: String, uid: String, boots: String, locked: String) -> void:
 	if not await _open_storage(): return
 	var window: RefCounted = ui.storage_window()
+	var bag: Control = world.hud.lineage_inventory_ui
+	bag.acknowledge_new_items()
 	if not await _storage_tab(window, "bag", "consume") or not await _storage_tab(window, "store", "etc"): return
 	var start: Array = _stock_pair(potion)
 	var contact: Vector2 = center(_slot(window, "bag", potion + "@@@" + uid))
@@ -244,6 +246,7 @@ func _verify_warehouse(potion: String, uid: String, boots: String, locked: Strin
 		if selected and await _warehouse_confirm():
 			await _save_worker()
 			check(_stock_pair(potion) == [start[0] - 1, start[1] + 1], "partial withdrawal of selected exact stock reaches bag")
+			check(not bag.new_items_pending, "returning one owned receipt from storage does not report a new acquisition")
 			var message: String = _message_on_screen()
 			evidence["withdrawal_result"] = {"counts": _stock_pair(potion), "message": message}
 			check(message.contains("창고 찾기 완료") and message.contains("×1"), "release withdrawal success names the action and count: " + message)
@@ -253,6 +256,7 @@ func _verify_warehouse(potion: String, uid: String, boots: String, locked: Strin
 	if await _warehouse_pop_up("store", potion, -1) and await _warehouse_confirm():
 		await _save_worker()
 		check(_stock_pair(potion) == [start[0] + 2, 0], "maximum withdrawal of older count-only stock updates both sides")
+		check(not bag.new_items_pending, "older count-only stock returning from storage does not report an acquisition")
 	if await _warehouse_pop_up("bag", potion, 1):
 		var button: Control = _popup_button(ui.drop_confirm_popup(), "Btn_Yes")
 		var point: Vector2 = center(button)

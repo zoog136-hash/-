@@ -4596,7 +4596,12 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
-	if record.get("player_dropped",false) and PERIOD_ITEMS.record_alias(record.get("item_record",{})):PERIOD_STOCK.apply_loaded(self)
+	if record.get("player_dropped",false):
+		if PERIOD_ITEMS.record_alias(record.get("item_record",{})): PERIOD_STOCK.apply_loaded(self)
+		var returned: Variant=record.get("physical_item",{})
+		hud.note_bag_return(wallet_item if not wallet_item.is_empty() else item_name,quantity,str(returned.get("id","")) if returned is Dictionary else "")
+	else:
+		hud.note_bag_acquisition(item_name,UNCONFIRMED523.native_id(record.get("item_record",{})))
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
@@ -6762,6 +6767,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var result_level: int = current_level
 	var result_message: String = "강화 실패 · 장비 변화 없음"
 	var powder_amount: int = 0
+	var powder_acquisitions: Dictionary={}
 	var powder_problem: String = ""
 	# randf_range may include100; keep the same draw/state but never let a
 	# confirmed100% success/decrease fall into item destruction at the endpoint.
@@ -6810,7 +6816,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
 					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
-				if payout.get("ok",false):staged.merge(payout.overrides,true)
+				if payout.get("ok",false):
+					staged.merge(payout.overrides,true)
+					powder_acquisitions=payout.acquired_classes
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
 	_invalidate_equipment_static()
@@ -6848,7 +6856,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	if result_type == "success" and not elemental:routines.record("enchant_success",{"amount":1})
 	hud.append_log(result_log)
-	if powder_amount>0:hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
+	if powder_amount>0:
+		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+		hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not hud.inventory_panel.visible:
@@ -8077,6 +8087,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if native_stack.get("handled",false):
 		if native_stack.get("ok",false):
 			if direction=="deposit": native_owner.fold_warehouse(self,item_name)
+			else: hud.note_bag_return(item_name,quantity,str(native_stack.get("physical_id","")))
 			_update_hud()
 			hud.refresh_service()
 			hud.show_message("창고 %s 완료 · %s ×%d" % ["맡기기" if direction=="deposit" else "찾기",item_name,quantity])
@@ -8129,6 +8140,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if _save_game(true,{"inventory":staged_inventory,"item_instances":staged_instances,"warehouse":staged_warehouse.snapshot()})!=OK:
 		hud.show_message("창고 저장 실패 · 소지품·창고 보존");return
 	inventory=staged_inventory;item_instances=staged_instances;warehouse.stacks=staged_warehouse.stacks;warehouse.instances=staged_warehouse.instances
+	if direction=="withdraw": hud.note_bag_return(item_name,quantity,instance_id)
 	_update_hud()
 	hud.append_log("창고 %s · %s ×%d" % ["보관" if direction == "deposit" else "찾기",item_name,quantity])
 	hud.show_message("창고 이용 완료")
@@ -8623,6 +8635,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 		var completed_cards: Array[String] = card_collections.reconcile()
 		if not completed_cards.is_empty():
 			hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
+			hud.note_card_collection_completion(completed_cards)
 		if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
 		phase=FRAME_HITCH.detail_next("hud.publish_cards",phase)
 	# Use the loaded physical records and stack counts together. The final

@@ -271,6 +271,7 @@ func _claim(ids: Array) -> Dictionary:
 	var next: Dictionary = state.duplicate(true)
 	for raw: Variant in ids: next.claimed[str(int(raw))] = true
 	var overrides: Dictionary = {SAVE_KEY:next}
+	var acquisitions: Dictionary = {}
 	if not grants.is_empty():
 		var view := STACK.SupplierView.new()
 		view.host = world; view.inventory = world.inventory.duplicate(true); view.item_instances = world.item_instances.duplicate(true); view.gold = int(world.gold)
@@ -278,6 +279,7 @@ func _claim(ids: Array) -> Dictionary:
 		view.free()
 		if not staged.get("ok",false): return _refuse(str(staged.get("error","보상 지급 준비 실패"))+" · 미션 보상 보존")
 		overrides.merge(staged.overrides,true)
+		acquisitions = staged.acquired_classes
 	if not coins.is_empty():
 		if not overrides.has("inventory"):
 			overrides["inventory"] = world.inventory.duplicate(true)
@@ -296,6 +298,7 @@ func _claim(ids: Array) -> Dictionary:
 		world.item_instances = overrides.item_instances
 		world.gold = int(overrides.gold)
 	if not ain.is_empty(): world.ain_service.import_state(ain)
+	SUPPLY.note_committed_acquisitions(world,acquisitions)
 	var hud: Variant = world.get("hud")
 	if hud != null and is_instance_valid(hud) and hud.has_method("refresh_inventory"): hud.refresh_inventory(world.inventory)
 	if world.has_method("_update_hud"): world._update_hud()

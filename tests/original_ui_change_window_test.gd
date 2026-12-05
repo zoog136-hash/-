@@ -38,6 +38,9 @@ class FakeHud extends Node:
 	var catalog_data: Dictionary={}
 	var card_collection_state: Dictionary={}
 	var character_state: Dictionary={}
+	var collections: Array = []
+	func open_normal_card_collections(category: String, identity: String = "") -> void:
+		collections.append([category,identity])
 
 class NativeController extends Node:
 	var handles: bool=true
@@ -362,6 +365,11 @@ func _real_pack(pack_dir: String) -> void:
 	var loaded: Dictionary=pack.open(pack_dir,str(receipt.manifest_sha256))
 	check(loaded.get("ok",false),"pack opens: "+str(loaded))
 	if not loaded.get("ok",false):return
+	var notice: Dictionary=preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(pack,root,"컬렉션 등록 완료","AC -3")
+	check(notice.get("ok",false) and notice.get("clip")=="Fx_Confirm_On","the source pack mounts its original centered collection notice: "+str(notice).left(240))
+	if notice.get("ok",false):
+		check(notice.scene.position==Vector2(600,-337.5),"the original system-message parent is centered")
+		notice.scene.queue_free()
 	var host:=FakeWorld.new()
 	var hud:=FakeHud.new()
 	host.add_child(hud)
@@ -415,6 +423,13 @@ func _real_pack(pack_dir: String) -> void:
 	opened=window.open(parent,"성물")
 	check(opened.get("handled",false) and opened.get("category")=="성물" and opened.get("cards")==1,"성물 lists its owned card in Change_WinTotal: "+str(opened).left(300))
 	check(window._type_label(0)=="" and not window._toggle_type_popup().get("type_popup",false),"성물 has no 모든 유형 popup")
+	check(not str(window._selected).is_empty(), "selected original-window relic is present before opening collections")
+	check(_tap_button(window,WINDOW.COLLECTION_OFF,window._scene).get("existing_collection",false)
+		and hud.collections == [["성물",""]], "the authored relic collection tab shows the whole deck")
+	opened=window.open(parent,"변신")
+	check(opened.get("handled",false) and not str(window._selected).is_empty(), "selected transformation is present before opening collections")
+	check(_tap_button(window,WINDOW.COLLECTION_OFF,window._scene).get("existing_collection",false)
+		and hud.collections == [["성물",""],["변신",""]], "the authored transformation collection tab opens without an implicit member filter")
 	var original: Dictionary=SOURCE_CARDS.cards().get("catalog",{})
 	if not original.is_empty():
 		for example: Array in [["마법인형",13763,6],["성물",21518,5]]:

@@ -51,6 +51,8 @@ func _exercise_powder(world: Node) -> void:
 	if forge==null:return
 	var candidate: Dictionary=_cloak_at(forge,4)
 	if not check(not candidate.is_empty(),"choose the exact +4 engraved cloak in the original window"):return
+	var bag: Control = world.hud.lineage_inventory_ui
+	bag.acknowledge_new_items()
 	var refusal_at: String=FileAccess.get_sha256(world.save_path())
 	var scroll_uid: String=instance_id(world,SCROLL)
 	var old_scroll: int=int(STACK.proof(world,scroll_uid).remaining)
@@ -66,6 +68,7 @@ func _exercise_powder(world: Node) -> void:
 	check(rejected.size()==1 and world.item_instances.has(candidate.instance_id) and int(world.inventory[powder_key])==baseline
 		and int(STACK.proof(world,scroll_uid).remaining)==old_scroll and refused.get("entry",0)==refused.get("exit",1)
 		and FileAccess.get_sha256(world.save_path())==refusal_at,"failed commit preserves the cloak, scroll, powder, RNG and saved bytes")
+	check(not bag.new_items_pending,"a refused award cannot light the bag notice")
 	forge=await open_armor_scroll(world,SCROLL)
 	if forge==null:return
 	var retried: Dictionary=await _touch_at_seed(world,forge,candidate.target_id,destroy_seed)
@@ -73,10 +76,12 @@ func _exercise_powder(world: Node) -> void:
 		"retry uses the same owner RNG entry and consumes the successful transaction roll")
 	if not check(not world.item_instances.has(candidate.instance_id) and int(world.inventory[powder_key])==baseline+5
 		and int(STACK.proof(world,scroll_uid).remaining)==old_scroll-1,"a successful retry removes one cloak and scroll and grants five ordinary powder once"):return
+	check(bag.new_items_pending,"the committed powder award lights the bag notice")
 	world.hud._close_workspace()
 	world._load_game(true)
 	await frames()
 	check(not world.item_instances.has(candidate.instance_id) and int(world.inventory[powder_key])==baseline+5,"reload retains exactly the committed reward")
+	check(not bag.new_items_pending,"reload does not announce the old award again")
 	await open_bag(world)
 	var shown: int=0
 	var rows: int=0

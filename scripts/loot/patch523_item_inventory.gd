@@ -49,6 +49,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 	var inventory: Dictionary = world.inventory.duplicate(true) if issue else world.inventory
 	var instances: Dictionary = world.item_instances.duplicate(true) if issue else {}
 	var gold: int = world.gold
+	var acquired_classes: Dictionary = {}
 	for grant: Dictionary in grants:
 		for field: String in ["item_class_id","amount","bless_raw","enchant"]:
 			var value: Variant = grant.get(field)
@@ -78,6 +79,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 			var typed: Dictionary=SUPPLY.stage_grant(current,int(amount_value),instances,origin)
 			if not typed.get("ok",false):return {"ok":false,"error":"새 원문 각성 공급 영수증 생성 실패"}
 			instances=typed.item_instances;inventory[name_value]=int(previous_amount)+int(amount_value)
+			(acquired_classes.get_or_add(name_value,{}) as Dictionary)[canonical_id] = true
 			continue
 		var summary: Dictionary = D.definition_id(id)
 		if summary.is_empty() or summary.get("original_item",{}).get("TestItem",true): return {"ok":false,"error":"정상 원본 아이템 ID 확인 실패"}
@@ -112,6 +114,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 				while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 				instances[uid] = {"name":key, "level":0, "record":material.duplicate()}
 			inventory[key] = int(previous) + amount
+			(acquired_classes.get_or_add(key,{}) as Dictionary)[canonical_id] = true
 			continue
 		if not D.matches(catalog_row,record): return {"ok":false,"error":"원본 공급 카탈로그 미등록"}
 		if enchant > 0 and not D.equipment(record): return {"ok":false,"error":"비장비 원본 강화값 미지원"}
@@ -132,6 +135,8 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 		var equipment: bool = D.equipment(record)
 		if equipment and amount > 65536: return {"ok":false,"error":"물리 장비 묶음 지급 크기 초과"}
 		if not issue: continue
+		if wallet.is_empty():
+			(acquired_classes.get_or_add(key,{}) as Dictionary)[canonical_id] = true
 		var supplier: Dictionary = origin
 		if canonical_id != requested_id:
 			supplier = origin.duplicate(false)
@@ -150,7 +155,7 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 				while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 				instances[uid] = {"name":str(record.name),"record":NATIVE_FIELDS.full(record).duplicate(true),"level":enchant,"element":"","element_level":0,"bless_state":state,"source_m_reward_proof":{"source_snapshot":"patch523","item_class_id":int(id),"source_item_class_id":int(id),"bless":bless,"enchant":enchant,"supplier":origin.duplicate(true)}}
 	if not issue: return {"ok":true}
-	return {"ok":true,"overrides":{"inventory":inventory,"item_instances":instances,"gold":gold}}
+	return {"ok":true,"overrides":{"inventory":inventory,"item_instances":instances,"gold":gold},"acquired_classes":acquired_classes}
 
 static func commit(world: Node, grants: Array, origin: Dictionary) -> bool:
 	var result: Dictionary = stage(world,grants,origin)
@@ -159,6 +164,17 @@ static func commit(world: Node, grants: Array, origin: Dictionary) -> bool:
 	world.inventory = result.overrides.inventory
 	world.item_instances = result.overrides.item_instances
 	world.gold = int(result.overrides.gold)
+	note_committed_acquisitions(world,result.get("acquired_classes",{}))
 	world.hud.refresh_inventory(world.inventory)
 	world._update_hud()
 	return true
+
+## A stage only proposes ownership changes. Publishers call this once the
+## same transaction has accepted the bag balances and exact item records.
+static func note_committed_acquisitions(world: Node, acquired_classes: Dictionary) -> void:
+	if acquired_classes.is_empty(): return
+	var hud: Variant = world.get("hud")
+	if not is_instance_valid(hud) or not hud.has_method("note_bag_acquisition"): return
+	for name: String in acquired_classes:
+		for item_class: int in acquired_classes[name]:
+			hud.note_bag_acquisition(name,item_class)

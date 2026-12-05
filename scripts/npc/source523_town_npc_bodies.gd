@@ -1,5 +1,7 @@
 extends Node2D
 class_name Source523TownNpcBodies
+
+signal name_coverage_changed(id: String, covered: bool)
 ## Visible bodies of the original 523 town NPCs placed by source523_town_npcs.gd
 ## (field.data.npc_spawn). Pixels come only from the installed original source
 ## bank (the same current523 SP2 bank and shared prepared snapshots the field
@@ -65,10 +67,12 @@ func configure(controller: Node, field: Object) -> void:
 	_scan_clock = 0.0
 
 func clear() -> void:
-	for holder: Node in bodies.values():
+	for id: String in bodies:
+		var holder: Node = bodies[id]
 		if is_instance_valid(holder):
 			remove_child(holder)
 			holder.queue_free()
+		name_coverage_changed.emit(id,false)
 	bodies.clear()
 	_body_order.clear()
 	_idle_clock=0.0
@@ -116,6 +120,7 @@ func _release(id: String) -> void:
 	if is_instance_valid(holder):
 		remove_child(holder)
 		holder.queue_free()
+	name_coverage_changed.emit(id,false)
 
 func _process(delta: float) -> void:
 	if records.is_empty(): return
@@ -154,6 +159,7 @@ func _register_body(id: String, holder: Node2D) -> void:
 	holder.set_meta("last_idle_clock",_idle_clock)
 	bodies[id]=holder
 	_body_order.append(holder)
+	if holder.has_node("NpcName"): name_coverage_changed.emit(id,true)
 
 func _pending_idle(holder: Node2D) -> float:
 	return _idle_clock-float(holder.get_meta("last_idle_clock",_idle_clock))

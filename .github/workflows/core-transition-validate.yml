@@ -15,7 +15,8 @@ jobs:
   core:
     name: Core runtime, save preservation and resource paths
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    # Keep the full Main and save suite when the original UI fixtures run slowly.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
