@@ -977,10 +977,10 @@ func npc_label(merchant_id: int) -> String:
 
 func merchant_book_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if item.get("CategoryID") != SkillBooks.BOOK_CATEGORY_ID or sale.get("DialogActionTypeID") != 1: return ""
-	var seller: Dictionary = npc_definitions.rule_for(int(sale.get("MerchantsID", 0)))
-	if not clan_conditions_waived(str(seller.get("label", ""))): return ""
+	var merchant_id: int = int(sale.get("MerchantsID", 0))
+	if merchant_id != SkillBooks.SKILL_MERCHANT_ID and not clan_conditions_waived(str(npc_definitions.rule_for(merchant_id).get("label", ""))): return ""
 	var class_id: int = world.BASE508.source_class_id(str(world.job_class))
-	return SkillBooks.clan_sale_class_problem(int(sale.get("ItemClassID", 0)), class_id)
+	return SkillBooks.sale_class_problem(int(sale.get("ItemClassID", 0)), class_id)
 
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_ready_for_action(internal)
