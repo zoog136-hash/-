@@ -14,8 +14,10 @@ func row(class_id: int) -> Dictionary:
 	return {"name":ITEM,"record":{"source_item_class_id":class_id,"name":ITEM}}
 
 func publish(bag: Control, count: int, instances: Dictionary) -> void:
-	bag.inventory={ITEM:count} if count>0 else {}
 	bag.character_state={"item_instances":instances}
+	# The isolated fixture supplies the displayed counts alongside the ownership snapshot.
+	bag.inventory={ITEM:count} if count>0 else {}
+	bag.set_inventory({ITEM:count} if count>0 else {})
 	bag._item_notice_pending_update=true
 	bag._update_item_notices()
 
@@ -44,6 +46,22 @@ func run() -> void:
 	check(not bag.new_items_pending and not bag.is_bag_item_new(ITEM+"@@@new"), "reload clears unread state and seeds the current records")
 	publish(bag,2,{"new":row(789),"unrelated":row(123)})
 	check(not bag.new_items_pending, "sorting identical ownership does not set a notice")
+	# The owner may publish bag counts a frame after the save is accepted.
+	# Holding an exact ID until that publish prevents an old count from
+	# swallowing it, including when the successful grant keeps the same sum.
+	bag._item_notice_pending_update=true
+	bag.note_bag_acquisition(ITEM,900)
+	bag.character_state = {"item_instances":{"unrelated":row(123),"queued":row(900)}}
+	bag._update_item_notices()
+	check(not bag.new_items_pending and bag._pending_bag_acquisitions.has(ITEM),
+		"a previous deferred redraw cannot consume the pending exact acquisition")
+	check(not bag._observed_physical_amounts.has(ITEM+"@@@queued"),
+		"a previous redraw cannot record the later ownership with stale counts")
+	bag.set_inventory({ITEM:2})
+	check(bag._item_notice_pending_update, "identical aggregate counts can still publish an exact acquisition")
+	bag._update_item_notices()
+	check(bag.is_bag_item_new(ITEM+"@@@queued") and not bag.is_bag_item_new(ITEM+"@@@unrelated"),
+		"the deferred publish marks only the exact granted row")
 	await process_frame
 	bag.free()
 	print("INVENTORY_ACQUISITION_NOTICE_IDENTITY_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))

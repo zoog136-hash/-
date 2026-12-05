@@ -43,6 +43,8 @@ var _observed_physical_amounts: Dictionary = {}
 var _bag_return_counts: Dictionary[String, int] = {}
 var _bag_return_ids: Dictionary[String, int] = {}
 var _bag_acquired_classes: Dictionary[String, Dictionary] = {}
+var _pending_bag_returns: Array[Array] = []
+var _pending_bag_acquisitions: Dictionary[String, Dictionary] = {}
 var _unread_items: Dictionary = {}
 var _unread_grouped_rows: Dictionary = {}
 var inventory_fingerprint: int = -1
@@ -731,7 +733,9 @@ func set_catalog_data(data: Dictionary, images: Dictionary) -> void:
 	super.set_catalog_data(data,images)
 
 func set_inventory(value: Dictionary) -> void:
-	if not _inventory_notice_seeded or inventory != value: _queue_item_notice_update()
+	var has_acquisition_event: bool = _publish_bag_notice_events()
+	if not _inventory_notice_seeded or inventory != value or has_acquisition_event:
+		_queue_item_notice_update()
 	super.set_inventory(value)
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	_published_ownership_revision = -1
@@ -746,6 +750,7 @@ func set_inventory(value: Dictionary) -> void:
 func publish_counted_debit(state: Dictionary, updates: Dictionary, committed: Dictionary, change: Dictionary) -> bool:
 	if _published_ownership_revision != change.before or _published_instance_sync_key != change.before_sync \
 			or _item_notice_pending_update or not _inventory_notice_seeded \
+			or not _pending_bag_acquisitions.is_empty() or not _pending_bag_returns.is_empty() \
 			or not is_same(character_state, state) or not is_same(state.get("item_instances"), change.before_instances) \
 			or not is_same(_observed_inventory, inventory):
 		return false
@@ -787,19 +792,36 @@ func _queue_item_notice_update() -> void:
 ## already acquired. Subtract only those units from the next bag publish.
 func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
 	if _inventory_notice_seeded and quantity > 0:
-		_bag_return_counts[item_name] = _bag_return_counts.get(item_name,0) + quantity
-		if not physical_id.is_empty(): _bag_return_ids[physical_id] = _bag_return_ids.get(physical_id,0) + quantity
+		_pending_bag_returns.append([item_name,quantity,physical_id])
 
 ## Called after the original reward or floor owner commits to the bag.
 func note_bag_acquisition(item_name: String, source_class: int) -> void:
 	if not _inventory_notice_seeded or source_class<=0 or WALLET_ONLY.has(item_name): return
-	if not _bag_acquired_classes.has(item_name): _bag_acquired_classes[item_name] = {}
-	_bag_acquired_classes[item_name][source_class] = true
-	_queue_item_notice_update()
+	(_pending_bag_acquisitions.get_or_add(item_name,{}) as Dictionary)[source_class] = true
+
+## Pickup schedules the next bag publication. An old deferred redraw may
+## still run first, so it must only consume events from its own publication.
+func _publish_bag_notice_events() -> bool:
+	if _pending_bag_returns.is_empty() and _pending_bag_acquisitions.is_empty(): return false
+	for entry: Array in _pending_bag_returns:
+		var item_name: String = entry[0]
+		var amount: int = entry[1]
+		var physical_id: String = entry[2]
+		_bag_return_counts[item_name] = _bag_return_counts.get(item_name,0) + amount
+		if not physical_id.is_empty(): _bag_return_ids[physical_id] = _bag_return_ids.get(physical_id,0) + amount
+	for item_name: String in _pending_bag_acquisitions:
+		var received: Dictionary = _bag_acquired_classes.get_or_add(item_name,{})
+		received.merge(_pending_bag_acquisitions[item_name],true)
+	_pending_bag_returns.clear()
+	_pending_bag_acquisitions.clear()
+	return true
 
 func _update_item_notices() -> void:
 	if not _item_notice_pending_update: return
 	_item_notice_pending_update = false
+	# Live physical rows may already contain the pickup, while the bag counts
+	# still describe the previous frame. Wait for their common publication.
+	if not _pending_bag_acquisitions.is_empty() or not _pending_bag_returns.is_empty(): return
 	# A committed transaction can publish counts before its full HUD state and
 	# fold native stacks in that same transaction. Compare the final inputs once.
 	var gains: Dictionary = {}
@@ -886,6 +908,8 @@ func reset_new_items_notice() -> void:
 	_bag_return_counts.clear()
 	_bag_return_ids.clear()
 	_bag_acquired_classes.clear()
+	_pending_bag_returns.clear()
+	_pending_bag_acquisitions.clear()
 	if not _unread_items.is_empty(): item_notice_revision += 1
 	_unread_items.clear()
 	_unread_grouped_rows.clear()

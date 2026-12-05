@@ -6742,6 +6742,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var result_level: int = current_level
 	var result_message: String = "강화 실패 · 장비 변화 없음"
 	var powder_amount: int = 0
+	var powder_acquisitions: Dictionary={}
 	var powder_problem: String = ""
 	# randf_range may include100; keep the same draw/state but never let a
 	# confirmed100% success/decrease fall into item destruction at the endpoint.
@@ -6790,7 +6791,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
 					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
-				if payout.get("ok",false):staged.merge(payout.overrides,true)
+				if payout.get("ok",false):
+					staged.merge(payout.overrides,true)
+					powder_acquisitions=payout.acquired_classes
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
 	_invalidate_equipment_static()
@@ -6828,7 +6831,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	if result_type == "success" and not elemental:routines.record("enchant_success",{"amount":1})
 	hud.append_log(result_log)
-	if powder_amount>0:hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
+	if powder_amount>0:
+		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+		hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not hud.inventory_panel.visible:

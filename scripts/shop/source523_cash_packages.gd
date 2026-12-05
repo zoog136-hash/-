@@ -805,6 +805,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	var skill_results: Array[Dictionary] = []
 	var skill_cards: Array = []
 	var received: Array[String] = []
+	var acquisitions: Array[Dictionary] = []
 	var failure: String = ""
 	for entry: Dictionary in rewards:
 		var item_id: int = int(entry.item_class_id)
@@ -873,6 +874,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			else:
 				inventory = issued.overrides.inventory
 				instances = issued.overrides.item_instances
+				acquisitions.append(issued.acquired_classes)
 				received.append("%s ×%d" % [str(target.name), amount])
 		elif target.kind == "native":
 			var native_name: String = str(target.name)
@@ -884,6 +886,8 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 				else:
 					instances = staged.item_instances
 					inventory[native_name] = int(inventory.get(native_name, 0)) + amount
+					var received_class: int = int(target.record.get("source_item_class_id",item_id))
+					acquisitions.append({native_name:{received_class:true}})
 					var label: String = ITEM_LABEL.display_name(target.record, native_name)
 					received.append("%s ×%d" % [label, amount])
 		else:
@@ -939,6 +943,8 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	if not cards_after.is_empty(): world.card_draw_fusion.import_state(cards_after)
 	if batched: _request_save(world)
 	if world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
+	for acquisition: Dictionary in acquisitions:
+		ITEM_INVENTORY.note_committed_acquisitions(world,acquisition)
 	_publish(world, not card_results.is_empty())
 	var message: String = "%s 개봉 · %s" % [item_name, ", ".join(received)]
 	if world.hud.has_method("append_log"): world.hud.append_log(message)
