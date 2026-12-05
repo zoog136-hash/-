@@ -1,6 +1,8 @@
 extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
+const LINKED_EFFECTS = preload("res://scripts/skills/linked_effect_rows523.gd")
+
 var owner_ref: WeakRef
 var service: RefCounted:
 	get: return owner_ref.get_ref()
@@ -139,7 +141,17 @@ func attempt(row: Dictionary, channel: String = "") -> bool:
 	proc_events[str(row.id)] = int(proc_events.get(str(row.id),0))+1
 	return true
 
-func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 = Vector2.INF) -> int:
+## These two rows are peers, not alternate art for the same event. The
+## verified links bind the single-target and area procs to the learned root.
+func _dignity_hit_visual(row: Dictionary, area: bool) -> Dictionary:
+	var id: String = str(row.id)
+	var spell_id: int = 87368 if area else 87338
+	for linked: Dictionary in LINKED_EFFECTS.rows_for(id, service._own_source_effect_row(row)):
+		if int(linked.ID) == spell_id:
+			return {"row":linked, "stage":"impact" if area else "success"}
+	return {}
+
+func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 = Vector2.INF, original_impact: Dictionary = {}) -> int:
 	if not is_instance_valid(target) or target.dead: return 0
 	var before: int = target.hp
 	var amount: int = world._elemental_damage_to_monster(maxi(1,power),str(row.get("element","physical")),target)
@@ -147,9 +159,14 @@ func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 
 	# Direct, tagged proc damage avoids normal-hit/weapon/lifesteal recursion.
 	target.take_damage(amount,false,"local_skill:"+str(row.id))
 	service.vfx.emit_skill(service.presentation_id(row),"impact",target.combat_hit_position(),from)
-	service._emit_verified_source_effect(row,"impact",target.combat_hit_position())
+	var dealt: int = maxi(0,before-target.hp)
+	if original_impact.is_empty():
+		service._emit_verified_source_effect(row,"impact",target.combat_hit_position())
+	elif dealt > 0:
+		world.player.original_source_preview.notify_current_source_spell_event(
+			original_impact.row, original_impact.stage, target.combat_hit_position(), world.player.motion.facing8)
 	service.event_counts[str(row.id)] = int(service.event_counts.get(str(row.id),0))+1
-	return maxi(0,before-target.hp)
+	return dealt
 
 func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if depth > 0 or not source_skill.is_empty() or not is_instance_valid(target) or target.dead: return
@@ -166,8 +183,9 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 				area.shape = "area" if kind != "dignity" or is_on(base) else "single"
 				var victims: Array[TwilightMonster] = service.targets(area,target)
 				var primary_dealt := 0
+				var dignity_visual: Dictionary = _dignity_hit_visual(row, area.shape == "area") if kind == "dignity" else {}
 				for enemy: TwilightMonster in victims:
-					var dealt := damage(row,enemy,int(row.power),world.player.global_position)
+					var dealt := damage(row,enemy,int(row.power),world.player.global_position,dignity_visual)
 					if enemy == target: primary_dealt = dealt
 				if kind=="bloody" and primary_dealt>0: service.heal(row,mini(primary_dealt,int(row.heal_on_hit)))
 			"prison":

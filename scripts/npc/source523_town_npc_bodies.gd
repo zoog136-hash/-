@@ -40,6 +40,7 @@ var world: Node = null
 var records: Array = []
 var bodies: Dictionary = {} ## npc id -> Node2D (holder with preview + label)
 var _body_order: Array[Node2D] = [] # dictionary insertion order; changed on admission/release only
+var _names_visible: bool = true
 var _idle_clock: float = 0.0
 var missing: Dictionary = {} ## npc id -> reason (no original body)
 var _deferrals: Dictionary = {}
@@ -154,7 +155,17 @@ const TOWN_FRAME_PLANS: int = 24
 const ADVANCE_EVERY_FRAMES: int = 2
 const ANIMATE_RADIUS: float = 1000.0
 var _advance_cursor: int = 0
+func set_npc_names_visible(enabled: bool) -> void:
+	if _names_visible == enabled: return
+	_names_visible = enabled
+	for holder: Node2D in _body_order:
+		if not is_instance_valid(holder) or holder.get_meta("source523_placed_portal",false): continue
+		var label := holder.get_node_or_null("NpcName") as Label
+		if label != null: label.visible = enabled
+
 func _register_body(id: String, holder: Node2D) -> void:
+	var label := holder.get_node_or_null("NpcName") as Label
+	if label != null: label.visible = _names_visible or holder.get_meta("source523_placed_portal",false)
 	_settled_scan_position = Vector2.INF
 	holder.set_meta("last_idle_clock",_idle_clock)
 	bodies[id]=holder
@@ -249,6 +260,7 @@ func _create(record: Dictionary) -> void:
 	holder.position = record_position(record)
 	holder.set_meta("source523_npc_id", id)
 	holder.set_meta("source523_sprite_id", sprite_id)
+	holder.set_meta("source523_placed_portal",TOWN.is_placed_portal(record))
 	holder.set_meta("role", "idle")
 	var direction: int = int(record.get("source523_direction_id", 4))
 	holder.set_meta("direction", direction if direction >= 0 and direction <= 7 else 4)
