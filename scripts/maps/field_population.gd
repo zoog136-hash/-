@@ -182,7 +182,10 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF) -> Dictionary:
 	var base508: Script = preload("res://scripts/lineagem_base508.gd")
 	var seen: Dictionary = {}
 	for region: Dictionary in field.data["monster_spawn"]:
-		if not _preadmit_region(region, at): continue
+		# A boss kind is admitted on map entry wherever its region is: its
+		# first appearance otherwise paid the NPC closure projection in a
+		# gameplay frame (user 2026-12-05 "보스가 나올때 지연이 심해").
+		if not _preadmit_region(region, at) and str(region.get("mode","normal")) != "boss": continue
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true

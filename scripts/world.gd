@@ -8437,6 +8437,13 @@ func publish_ain_use_hud(refresh_experience: bool) -> void:
 	if refresh_experience: _refresh_combat_hud()
 
 func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void:
+	# A quickslot buff item takes the same light publish as a bag tap
+	# (_use_inventory_item): a full publish also refolded every native stack
+	# (523.1238 phone log: 4-5 full publishes of 120-575 ms in one frame).
+	if result.get("effect_kind")=="buff":
+		if not result.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
+			_publish_timed_buff_hud()
+		return
 	var domains: int = native_use_hud_domains(result, buffs_before)
 	if domains == HUD_FULL:
 		hud.refresh_inventory(inventory)
@@ -8841,7 +8848,12 @@ static func _run_background_save(job: Dictionary) -> void:
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return
 	if not wait and not WorkerThreadPool.is_task_completed(_background_save_task): return
+	# A waiting caller blocks the main thread until the worker's write ends;
+	# named for the phone log (523.1238: 4-17 s frames with no stage named).
+	var wait_started: int = FRAME_HITCH.now()
+	var still_writing: bool = not WorkerThreadPool.is_task_completed(_background_save_task)
 	WorkerThreadPool.wait_for_task_completion(_background_save_task)
+	if still_writing: FRAME_HITCH.detail("save.wait_worker", wait_started)
 	_background_save_task = -1
 	_background_save_transaction = false
 	var job: Dictionary = _background_save_job
