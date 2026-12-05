@@ -177,6 +177,7 @@ var transaction_view: Control
 var shop_view: Control
 var catalog_view_state: Dictionary = {}
 var _catalog_restore_id: String = ""
+var catalog_quickslot_button: Button
 var pending_quickslot_binding: Dictionary = {}
 var quickslot_picker_hint: Label
 var catalog_test_toggle: Button
@@ -946,7 +947,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 			if absolute>=quickslot_entries.size() or not quickslot_entries[absolute] is Dictionary: continue
 			var entry: Dictionary = quickslot_entries[absolute]
 			if entry.get("kind")!="item" or entry.get("id")!=_counted_quickslot_name: continue
-			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") else int(inventory.get(_counted_quickslot_name,0))
+			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(_counted_quickslot_name,0))
 			if quickslot_captions[index].text == str(count): continue
 			quickslot_captions[index].text=str(count)
 			quickslot_icons[index].modulate=Color.WHITE if count>0 else Color(.4,.4,.4)
@@ -977,9 +978,10 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var id: String = str(entry.get("id",""))
 		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
-			var reference: String = get_parent()._quickslot_item_reference(entry)
-			var count: int = int(inventory.get(id,0)) if not entry.has("instance_id") else get_parent()._quickslot_item_count(entry)
-			UI.apply_item_visual(quickslot_icons[index],lineage_inventory_ui._find_item_record(reference),id,item_image_index.get("아이템",{}),"quickslot")
+			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(id,0))
+			var record: Dictionary = host._quickslot_display_item(entry) if entry.has("catalog_source") \
+				else lineage_inventory_ui._find_item_record(host._quickslot_item_reference(entry))
+			UI.apply_item_visual(quickslot_icons[index],record,id,item_image_index.get("아이템",{}),"quickslot")
 			quickslot_captions[index].text = str(count)
 			quickslot_icons[index].modulate = Color.WHITE if count > 0 else Color(.4,.4,.4)
 		else:
@@ -2498,6 +2500,8 @@ func _open_catalog_browser(category: String) -> void:
 	item_slot_filter = "all"
 	_refresh_item_filter_controls()
 	collection_slot_filter.visible = category=="아이템"
+	catalog_quickslot_button.visible = category == "아이템"
+	catalog_quickslot_button.disabled = true
 	collection_slot_filter.select(0)
 	catalog_search.set_text(str(saved.get("query","")))
 	collection_status.text = "아이템 정보" if category=="아이템" else "현재 적용: "+str(character_state.get("equipped",{}).get(category,{}).get("name","없음"))
@@ -2627,6 +2631,10 @@ func _build_catalog_panel() -> void:
 		collection_slot_filter.add_item(str(pair[1]))
 	collection_slot_filter.item_selected.connect(_select_catalog_group_index)
 	top.add_child(collection_slot_filter)
+	catalog_quickslot_button = UI.button("퀵슬롯 등록", _register_catalog_quickslot, Vector2(90, 40))
+	catalog_quickslot_button.set_script(OptionAwakeningTouchButton)
+	catalog_quickslot_button.name = "CatalogQuickslot"
+	top.add_child(catalog_quickslot_button)
 	collection_status = UI.label("",12,UI.MUTED)
 	collection_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(collection_status)
@@ -3683,6 +3691,8 @@ func _catalog_pinned_instance_id(record: Dictionary) -> String:
 func _on_catalog_item_selected(index: int) -> void:
 	UI.clear_item_visual(catalog_preview)
 	super._on_catalog_item_selected(index)
+	catalog_quickslot_button.disabled = catalog_category != "아이템" or selected_catalog_record.is_empty() \
+		or get_parent()._quickslot_catalog_key(selected_catalog_record).is_empty()
 	if selected_catalog_record.is_empty():
 		if playtest_grant_button != null: playtest_grant_button.disabled = true
 		if playtest_grant_bulk_button != null: playtest_grant_bulk_button.disabled = true
@@ -3919,6 +3929,12 @@ func open_skills_workspace(focus: String="") -> void:
 	workspace.mount(skills_view)
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
+
+func _register_catalog_quickslot() -> void:
+	if catalog_category != "아이템" or selected_catalog_record.is_empty(): return
+	var key: String = get_parent()._quickslot_catalog_key(selected_catalog_record)
+	if not key.is_empty():
+		_open_quickslot_picker("catalog_item", key, str(selected_catalog_record.get("name", "")))
 
 func _open_quickslot_picker(entry_kind: String,entry_id: String,display_name: String) -> void:
 	var reason: String = get_parent()._quickslot_registration_error(entry_kind,entry_id)
