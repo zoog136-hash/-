@@ -62,6 +62,7 @@ const STYLE = preload("res://scripts/boot/boot_style.gd")
 ## cooked-*). Each part is accepted only when its SHA-256 is pinned in
 ## cooked_actor_pins.gd; then its members are extracted like a pack part.
 const COOKED_PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
+const COOKED_FEEDBACK = preload("res://scripts/boot/cooked_feedback_supplement.gd")
 const COOKED_FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const COOKED_STATE := "cooked_actors.json"
 const STARTUP_BAKES := preload("res://scripts/boot/startup_bake_pack.gd")
@@ -72,6 +73,7 @@ var root: String = ROOT
 ## The runtime-pinned tables ZIP; tests substitute their fixture's pin.
 var tables_sha: String = TABLES_SHA
 var configured: bool = false
+var _configured_bank_sha: String = ""
 var startup_source_key: String = ""
 var problem: String = ""
 ## The pack directory this run connected (requested root or the install root).
@@ -313,6 +315,7 @@ func _configure_pack() -> void:
 	var applied: Dictionary = apply(selections(base, read.descriptor, addons))
 	configured = applied.ok
 	if configured:
+		_configured_bank_sha = str(read.descriptor.bank.manifest_sha256).to_lower()
 		startup_source_key = _startup_source_key(read.descriptor, addons)
 		STARTUP_BAKES.select(base, str(STARTUP_BAKES.pin().get("index_sha256", "")), startup_source_key)
 	addon_needed = configured and exported and requested.is_empty() and not missing_addons(read.descriptor, addons).is_empty()
@@ -326,7 +329,16 @@ func _ready() -> void:
 	if needed or addon_needed: _show_installer.call_deferred()
 	elif _failed_on_device(): _show_failure.call_deferred()
 	elif configured and OS.has_feature("android") and _requested_root().is_empty():
-		_start_startup_recovery.call_deferred()
+		_start_optional_resources.call_deferred()
+
+func _start_optional_resources() -> void:
+	if not _start_startup_recovery(): _start_cooked_feedback()
+
+func _start_cooked_feedback() -> void:
+	if not OS.has_feature("android") or not configured or not _requested_root().is_empty(): return
+	var supplement: Node = COOKED_FEEDBACK.new()
+	add_child(supplement)
+	if not supplement.begin(root,_configured_bank_sha): supplement.queue_free()
 
 ## The pack is installed on the device but could not be connected. Before this
 ## the game started silently without it (no pictures, no original UI).
@@ -527,6 +539,7 @@ func _finish_startup_recovery(result: String) -> void:
 	_startup_recovery = false
 	BOOT_LOG.mark("startup_recovery", {"result": result})
 	_close_installer()
+	_start_cooked_feedback()
 
 ## Opens the installer from the settings screen so a newer add-on ZIP
 ## (for example a rebuilt twilight523-addon-ui.zip) can replace the installed
