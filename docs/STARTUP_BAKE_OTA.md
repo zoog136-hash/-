@@ -267,3 +267,9 @@ current version and commit. Only the version stamp and the known generated
 Godot IDs can vary. A mismatch during the matched build fails the export before
 publication. A later checkout with different shipped sources uses the ordinary
 path until a new independently verified ticket is available.
+
+The matched release and debug APKs carry the same approval under a dedicated
+APK resource path. The build verifies the APK producer bytes, approval and
+build stamp against the verified OTA. A fresh APK can offer the existing Twm
+shards during first launch. A mounted OTA uses its own approval and file
+verification.

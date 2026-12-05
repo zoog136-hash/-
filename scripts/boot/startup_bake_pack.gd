@@ -3,6 +3,7 @@ extends RefCounted
 ## No saves, configuration, originals or executable resources are mounted.
 const PIN_PATH := "res://startup_bake_pin.json"
 const BUILD_PIN_PATH := "res://prepared_startup/source523_seed.json"
+const APK_PROOF_PATH := "res://prepared_startup/builtin_startup_proof.json"
 const BUILD_PIN_SCHEMA := "twilight.current523.startup-build.v1"
 const MAX_BUILD_PINS := 12
 const REUSE_PATH := "res://startup_bake_reuse.json"
@@ -61,8 +62,8 @@ static func pin() -> Dictionary:
 	if not _size_ok(value.get("archive_bytes")): return {}
 	return value
 
-## Private APKs require an exact source match. A published OTA receipt is
-## usable only after select() validates the mounted build and the source proof.
+## A published receipt is usable after select() checks the built-in APK or
+## mounted OTA and the selected source. Private APK pins match the source.
 static func build_pins(source: String) -> Array:
 	if not _sha(source): return []
 	if source == _published.get("source"): return _published.pins.duplicate(true)
@@ -184,7 +185,7 @@ static func reusable(name: String, previous: Dictionary, current_key: String) ->
 
 ## The installed pack selection owns this path. Nothing is extracted
 ## at startup. Every consumer still requests its original, code-keyed bake.
-static func select(base: String, expected: String, source: String = "") -> void:
+static func select(base: String, expected: String, source: String = "", builtin_apk: bool = false) -> void:
 	_root = ""
 	_files = {}
 	_installed_index = ""
@@ -198,7 +199,14 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	var receipt_bytes := _bounded_bytes(BUILD_PIN_PATH, 4096)
 	var receipt := _build_receipt(receipt_bytes)
 	if receipt.has("release_tag"):
-		_published = _published_selection(proof, receipt, _hash(receipt_bytes), source)
+		var receipt_sha := _hash(receipt_bytes)
+		# The boot loader supplies the actual mount result. A stale marker can
+		# remain on disk even when the APK is running on its own.
+		if builtin_apk:
+			var builtin_proof := _bounded_bytes(APK_PROOF_PATH, MAX_INDEX)
+			_published = _published_selection(builtin_proof, receipt, receipt_sha, source, true)
+		else:
+			_published = _published_selection(proof, receipt, receipt_sha, source)
 		if not _published.is_empty(): refresh_published(base)
 		return
 	# Device caches can be proven independently of the optional seed pin.
@@ -279,7 +287,7 @@ static func _valid_proof_indexes(indexes: Variant) -> bool:
 			if names.size() > MAX_FILES or total > MAX_PAYLOAD: return false
 	return true
 
-static func _published_selection(bytes: PackedByteArray, receipt: Dictionary, receipt_sha: String, source: String) -> Dictionary:
+static func _published_selection(bytes: PackedByteArray, receipt: Dictionary, receipt_sha: String, source: String, builtin_apk: bool = false) -> Dictionary:
 	if not _sha(source) or bytes.is_empty(): return {}
 	var tag: Variant = receipt.get("release_tag")
 	if not tag is String or not tag.begins_with("startup-523."): return {}
@@ -297,7 +305,9 @@ static func _published_selection(bytes: PackedByteArray, receipt: Dictionary, re
 	if not _valid_proof_indexes(indexes) or not _sha(value.get("build_sha256")): return {}
 	for index: String in indexes:
 		if not pins.any(func(row: Dictionary) -> bool: return row.index_sha256 == index): return {}
-	if not _selected_ota_matches(value.build_sha256): return {}
+	if builtin_apk:
+		if _hash(_bounded_bytes(BUILD_INFO_PATH, 4096)) != value.build_sha256: return {}
+	elif not _selected_ota_matches(value.build_sha256): return {}
 	return {"source": source, "tag": tag, "pins": pins, "indexes": indexes}
 
 ## The installer only calls this after authenticating a complete shard.
