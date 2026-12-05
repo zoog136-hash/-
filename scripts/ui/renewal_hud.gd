@@ -1339,8 +1339,10 @@ func complete_class_selection() -> void:
 ## TWILIGHT screens taken off the player's screens (user list 2026-11-21:
 ## #1 스킬 계열 전환, #5 불멸·파멸 가호, #6 혈맹 문장). Their saved state stays
 ## in the save file untouched; only the menu tiles and entries are gone.
+## 사용자 결정 2026-12-05: 아이템 도감 ("아이템" catalog browser and its test
+## grant tools) is removed the same way. The original 아이템 컬렉션 stays.
 const MONSTERBOOK_RUNTIME := preload("res://scripts/monsterbook/monsterbook523_runtime.gd")
-const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523"]
+const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523","아이템"]
 
 func _navigate(section: String) -> void:
 	if class_picker_initial:
