@@ -2,6 +2,7 @@ import copy
 import json
 from pathlib import Path
 import struct
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -11,9 +12,10 @@ import published_startup as published
 import replay_published_startup as replay
 import startup_ota as ota
 from build_startup_bakes import BUILD_SCHEMA, REQUIRED, write_archive
+from test_startup_ota import write_pack
 
 
-class PublishedStartupTests(unittest.TestCase):
+class PublishedArchiveFixture(unittest.TestCase):
     def setUp(self):
         workspace = TemporaryDirectory()
         self.addCleanup(workspace.cleanup)
@@ -32,6 +34,8 @@ class PublishedStartupTests(unittest.TestCase):
         self.index = write_archive(self.archive, entries)
         self.raw = ota.encode({"schema": BUILD_SCHEMA, "source": self.source, "archives": [self.index]})
 
+
+class PublishedStartupTests(PublishedArchiveFixture):
     def test_existing_archive_and_current_producer_keys(self):
         pin, indexes = published.published_archives(self.raw, self.root, "startup-523.1187")
         self.assertEqual(json.loads(pin)["archives"], [self.index])
@@ -105,8 +109,105 @@ class PublishedStartupTests(unittest.TestCase):
                     replay.verify_apk_startup(apk, update, pin, proof)
 
 
+class PublicationGuardTests(PublishedArchiveFixture):
+    def setUp(self):
+        super().setUp()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                        "commit", "-qm", "Fixture", "--allow-empty"], check=True)
+        self.commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        self.url = "https://github.com/example/game/releases/download/playtest-latest"
+        plain = ReplayPublishedStartupTests().pack(1200, commit=self.commit)
+        raw_pin, indexes = published.published_archives(self.raw, self.root, "startup-523.1187")
+        selection = published.selection_proof(indexes, self.rows)
+        self.ticket = {
+            "schema": replay.SCHEMA,
+            "source_tree_sha256": replay.source_tree(self.root),
+            "runtime_sha256": replay.runtime_identity(plain),
+            "verified_pck_sha256": "e" * 64,
+            "reference": ota.pack_build(plain),
+            "pin": json.loads(raw_pin),
+            "proof": {
+                "schema": published.SCHEMA,
+                "pin_sha256": ota.digest(raw_pin),
+                "engine": "4.7.2-stable (official)|" + "1" * 40,
+                "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO]),
+                "sources": {self.source: selection, "f" * 64: selection},
+            },
+            "producer_import": '[remap]\nuid="uid://fixed"\n',
+        }
+        self.plain = plain.metadata
+        self.members = {**self.plain, ota.SEED: raw_pin, ota.PROOF: ota.encode(self.ticket["proof"])}
+        self.feed_fields = {"schema": "twilight-update-feed-v1", **ota.pack_build(plain),
+                            "file": "twilight-update-1200.pck", "url": self.url + "/twilight-update-1200.pck"}
+        self.update = self.root / "twilight-update.pck"
+        self.feed = self.root / "update.json"
+        self.ticket_path = self.root / replay.TICKET
+        self.ticket_path.parent.mkdir(parents=True)
+        self.ticket_path.write_bytes(ota.encode(self.ticket))
+
+    def write_release(self, members, **feed_changes):
+        write_pack(self.update, members)
+        self.feed.write_bytes(ota.encode({**self.feed_fields, "size": self.update.stat().st_size,
+                                          "sha256": ota.sha256(self.update), **feed_changes}))
+
+    def verify_release(self, *, commit=None, apks=()):
+        replay.verify_publication(self.root, self.update, self.feed, commit or self.commit, self.url, apks)
+
+    def test_downloaded_artifacts_match_both_approved_selections(self):
+        self.write_release(self.members)
+        self.verify_release()
+        apk = self.root / "game.apk"
+        apk_members = {name: data for name, data in self.members.items()
+                       if name.startswith(("scripts/", "data/")) or name in (ota.BUILD_INFO, ota.SEED)}
+        with ZipFile(apk, "w") as zipped:
+            for name, data in {**apk_members, replay.APK_PROOF: self.members[ota.PROOF]}.items():
+                zipped.writestr("assets/" + name, data)
+        self.verify_release(apks=[apk])
+        with ZipFile(apk, "w") as zipped:
+            for name, data in apk_members.items():
+                zipped.writestr("assets/" + name, data)
+        with self.assertRaisesRegex(ValueError, "APK is missing reviewed startup inputs"):
+            self.verify_release(apks=[apk])
+
+    def test_blocks_ordinary_or_stale_approval_even_with_valid_feed(self):
+        for members, reason in (
+            (self.plain, "missing its reviewed startup approval"),
+            ({**self.members, ota.PROOF: b"{}"}, "does not match the reviewed handoff"),
+            ({**self.members, "scripts/item.producer.gdc": b"unchanged runtime c0de"}, "differs from the verified startup handoff"),
+        ):
+            with self.subTest(reason=reason):
+                self.write_release(members)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.verify_release()
+        self.write_release(self.members)
+        self.ticket["proof"]["sources"].pop("f" * 64)
+        self.ticket_path.write_bytes(ota.encode(self.ticket))
+        with self.assertRaisesRegex(ValueError, "both reviewed startup source selections"):
+            self.verify_release()
+
+    def test_blocks_mismatched_feed_and_checkout(self):
+        for key, value in (("sha256", "0" * 64), ("size", 1), ("commit", "0" * 40),
+                           ("file", "other.pck"), ("url", "https://example.com/other.pck")):
+            with self.subTest(key=key):
+                self.write_release(self.members, **{key: value})
+                with self.assertRaisesRegex(ValueError, "feed does not match"):
+                    self.verify_release()
+        self.write_release(self.members)
+        with self.assertRaisesRegex(ValueError, "checkout does not match the workflow commit"):
+            self.verify_release(commit="0" * 40)
+        (self.root / "runtime.gd").write_text("extends Node\n")
+        subprocess.run(["git", "add", "runtime.gd"], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                        "commit", "-qm", "Change runtime"], cwd=self.root, check=True)
+        new_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        with self.assertRaisesRegex(ValueError, "checkout does not match the reviewed startup handoff"):
+            self.verify_release(commit=new_head)
+
+
 class ReplayPublishedStartupTests(unittest.TestCase):
-    def pack(self, code, *, uid=1, option=b"expected", imported_uid="old", producer_uid="fixed", compat="d" * 64):
+    def pack(self, code, *, uid=1, option=b"expected", imported_uid="old", producer_uid="fixed", compat="d" * 64,
+             commit=None):
         version = f"523.{code}"
         text = version.encode()
         value = struct.pack("<II", 4, len(text)) + text + bytes(-len(text) % 4)
@@ -115,7 +216,7 @@ class ReplayPublishedStartupTests(unittest.TestCase):
             return struct.pack("<I", len(data)) + data
 
         build = ota.encode({"schema": "twilight-build-info-v1", "version_code": code,
-                            "version_name": version, "commit": f"{code:040x}", "compat_key": compat})
+                            "version_name": version, "commit": commit or f"{code:040x}", "compat_key": compat})
         path = b"res://Main.tscn"
         sha = {ota.BUILD_INFO: build, ota.SEED: b"{}\n",
                ota.PROJECT: b"ECFG\x02\x00\x00\x00" + field(replay.VERSION_SETTING) + field(value)
