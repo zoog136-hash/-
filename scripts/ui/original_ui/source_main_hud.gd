@@ -1243,8 +1243,8 @@ func skill_window_hit_at(viewport_point: Vector2) -> Dictionary:
 func skill_window_gesture_is_live(epoch: int) -> bool:
 	return _skill_window!=null and _skill_window.gesture_is_live(epoch)
 
-func skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2) -> void:
-	if _skill_window!=null:_skill_window.tap_from_pointer(epoch,skill_id,release)
+func skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2, open_detail: bool = false) -> void:
+	if _skill_window!=null:_skill_window.tap_from_pointer(epoch,skill_id,release,_coordinates if open_detail else null)
 
 func skill_window_gesture_scroll(epoch: int, delta_y: float) -> void:
 	if _skill_window!=null:_skill_window.scroll_from_pointer(epoch,delta_y)
@@ -1472,6 +1472,7 @@ func feature_window_is_open(key: String="") -> bool:
 
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
+	if _skill_window!=null and _skill_window.detail_is_open(): return true
 	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
 	if _refine_window!=null and _refine_window.modal_input_scene()!=null:return true
 	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result"]:
