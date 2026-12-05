@@ -393,17 +393,19 @@ func _card(entry: Dictionary, panel: Object) -> Dictionary:
 			price="%s %d"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),int(quote.total)]
 	var bindings: Dictionary={BUY:{"role":"button","activate":Callable(self,"_buy").bind(id)},PRICE:{"role":"source_text","text":price,"visible":not price.is_empty()},TITLE:{"role":"source_text","text":title}}
 	for offset: int in HIDDEN_TEXTS:bindings[offset]={"role":"static_source_text","visible":false}
-	var picture: Dictionary=panel.call("_entry_image",entry)
-	var has_picture: bool=picture.get("texture") is Texture2D
-	if has_picture:bindings[PICTURE]={"role":"source_asset_slot","visible":false}
-	else:bindings[PICTURE]={"visible":false}
+	# The authored card declares a runtime-owned picture slot. Keep it
+	# pending when the product has no verified image so the rest of the card
+	# and its original purchase button can still be constructed.
+	var picture_slot: bool = PICTURE in _pack.manifest.get("externally_bound_texture_nodes", {}).get(CARD, [])
+	var picture: Dictionary = panel.call("_entry_image", entry) if picture_slot else {}
+	bindings[PICTURE] = {"role":"source_asset_slot","visible":false} if picture_slot else {"visible":false}
 	var tree: Dictionary=_pack.scene(CARD).get("nodeTree",{})
 	var scope: Array[int]=_subtree(tree,CARD_SCOPE)
 	_consume_touch(tree,scope,bindings)
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,CARD,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
-	if has_picture:
+	if picture.get("texture") is Texture2D:
 		var owner: Dictionary=picture.duplicate()
 		owner["ok"]=true
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(PICTURE,owner)

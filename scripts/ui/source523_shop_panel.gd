@@ -492,8 +492,9 @@ func _market_detail(id: int) -> Array[String]:
 	result.append("\n기간: %s ~ %s\n원본 판매 플래그: %s" % [_date_text(offer.effective_from), _date_text(offer.effective_to), "켜짐" if offer.purchase.OnSale else "꺼짐"])
 	result.append("기간의 시간 기준과 서버 활성 여부는 별도 확인합니다.")
 	for limit: Dictionary in offer.server_limits: result.append("서버 조건: Set %d" % int(limit.ServerLimitSetID))
-	result.append("\n구매 제한: %d개" % offer.restrictions.size())
-	for restriction: Dictionary in offer.restrictions:
+	var restrictions: Array = catalog.market_purchase_restrictions(offer)
+	result.append("\n구매 제한: %d개" % restrictions.size())
+	for restriction: Dictionary in restrictions:
 		result.append("유형 %d · %s %d · %s %d" % [int(restriction.MarketRestrictionTypeId), catalog.unit_name(int(restriction.ValueUnitId)), int(restriction.Value), catalog.unit_name(int(restriction.DurationUnitId)), int(restriction.DurationValue)])
 	if runtime != null:
 		var quote: Dictionary = runtime.quote(id, int(quantity.value))
