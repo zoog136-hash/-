@@ -737,7 +737,7 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 		for row: Dictionary in offer.server_limits: sets.append(int(row.ServerLimitSetID))
 		var server: Dictionary = _server(sets)
 		if not server.ok: return server
-	var restrictions: Dictionary = _restrictions(id, offer.restrictions, quantity)
+	var restrictions: Dictionary = _restrictions(id, catalog.market_purchase_restrictions(offer), quantity)
 	if not restrictions.ok: return restrictions
 	var price: Dictionary = catalog.payment_quote(id, quantity)
 	if not price.get("ok", false) or int(price.get("total", 0)) <= 0: return fail(str(price.get("reason", "외부 결제·쿠폰 상품은 구매할 수 없습니다")))
