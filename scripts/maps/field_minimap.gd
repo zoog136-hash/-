@@ -8,9 +8,12 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 ## Local 523 coordinates drive the view as in the client presentation audit.
 ## The camera scale is local presentation policy, in world units per panel pixel.
 const LOCAL_UNITS_PER_PIXEL: float = 10.0
+const NATIVE_CROP_PADDING: int = 48
 const BOSS_MARKER_COLOR := Color("dd7762")
 const BOSS_MARKER_RADIUS: float = 3.0
 var source_overview: Texture2D
+var _native_overview: Image
+var _native_crop_rect := Rect2i()
 # Two small S32 fallback images keep terrain available for a trip and return.
 const RECENT_SOURCE_OVERVIEWS: int = 2
 var _recent_source_overviews: Array[Dictionary] = []
@@ -59,11 +62,21 @@ func configure(controller: Node, value: PlayableField) -> void:
 	field = value
 	bounds = field.bounds if field != null else Rect2(Vector2.ZERO,world.world_size)
 	overview_world_rect = Rect2()
-	var original_picture: Dictionary = MAP_IMAGES.minimap_image(field) if field != null and bool(field.get_meta("current523_source_field", false)) else {}
+	source_overview = null
+	_native_overview = null
+	_native_crop_rect = Rect2i()
+	var local_world_size: Vector2 = area.size * LOCAL_UNITS_PER_PIXEL if _tracks_local_field() else Vector2.ZERO
+	var original_picture: Dictionary = {}
+	if field != null and bool(field.get_meta("current523_source_field", false)):
+		original_picture = MAP_IMAGES.minimap_image(field, local_world_size)
 	if original_picture.get("ok", false):
-		# Original W_*.png of the Land replaces the own S32 walkability blocks.
 		source_overview = original_picture.texture
+		_native_overview = original_picture.native_image
 		overview_world_rect = original_picture.world_rect
+		if _native_overview != null and is_instance_valid(world.get("player")):
+			var shown: Rect2 = _display_world_rect().intersection(overview_world_rect).intersection(bounds)
+			if shown.has_area():
+				_prepare_native_crop(_picture_pixels(shown, overview_world_rect, Vector2(_native_overview.get_size())))
 	else:
 		source_overview = _fallback_overview() if field is OriginalPlayableField else null
 	if field is NativePngField: source_overview = field.overview_texture()
@@ -245,13 +258,30 @@ func _draw_map_crop(canvas: CanvasItem, view: Rect2, picture: Rect2) -> void:
 	var shown: Rect2 = view.intersection(picture).intersection(bounds)
 	if not shown.has_area() or not picture.has_area(): return
 	var target := Rect2(COORD.world_to_minimap(shown.position,view,area),shown.size/view.size*area.size)
-	var texture_size: Vector2 = source_overview.get_size()
-	var source := Rect2((shown.position-picture.position)/picture.size*texture_size,shown.size/picture.size*texture_size)
+	var pixel_size: Vector2 = Vector2(_native_overview.get_size()) if _native_overview != null else source_overview.get_size()
+	var source: Rect2 = _picture_pixels(shown, picture, pixel_size)
+	if _native_overview != null:
+		_prepare_native_crop(source)
+		source.position -= Vector2(_native_crop_rect.position)
 	canvas.draw_texture_rect_region(source_overview,target,source)
+
+static func _picture_pixels(shown: Rect2, picture: Rect2, pixel_size: Vector2) -> Rect2:
+	return Rect2((shown.position - picture.position) / picture.size * pixel_size, shown.size / picture.size * pixel_size)
+
+# Keep a gutter for filtering and a margin for movement. Refreshing the HUD
+# reuses the same upload until the requested source pixels leave this region.
+func _prepare_native_crop(source: Rect2) -> void:
+	var image_bounds := Rect2i(Vector2i.ZERO, _native_overview.get_size())
+	var first := Vector2i(source.position.floor())
+	var last := Vector2i(source.end.ceil())
+	var needed: Rect2i = Rect2i(first, last - first).grow(1).intersection(image_bounds)
+	if not needed.has_area() or _native_crop_rect.encloses(needed): return
+	_native_crop_rect = needed.grow(NATIVE_CROP_PADDING).intersection(image_bounds)
+	source_overview = ImageTexture.create_from_image(_native_overview.get_region(_native_crop_rect))
 
 func _draw_local_map(canvas: CanvasItem, view: Rect2) -> void:
 	canvas.draw_rect(area,Color("202e27"))
-	if source_overview != null:
+	if _native_overview != null or source_overview != null:
 		_draw_map_crop(canvas,view,overview_world_rect if overview_world_rect.has_area() else bounds)
 	for style: Array in [["npc_spawn",2.0,Color("e6c16f")],["portal",3.0,Color("7fddd1")]]:
 		for row: Dictionary in field.data.get(style[0],[]):

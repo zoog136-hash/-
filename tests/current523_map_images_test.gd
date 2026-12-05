@@ -4,6 +4,7 @@ extends SceneTree
 ## registration as the world-map click owner, the minimap draws it clipped to
 ## its area instead of the own S32 blocks, and names come from DescData_Korean.
 const IMAGES = preload("res://scripts/maps/current523_map_images.gd")
+const MINIMAP = preload("res://scripts/maps/field_minimap.gd")
 const CLICK = preload("res://scripts/maps/current523_world_map_coordinates.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
@@ -44,7 +45,8 @@ func _initialize() -> void:
 	check(not IMAGES.world_rect(field.coordinates, {"Ratio": 0.0, "BaseLocX": 1, "BaseLocY": 1, "BasePixelX": 1, "BasePixelY": 1}, Vector2(10, 10)).has_area(), "Ratio 0 has no placement")
 	check(not IMAGES.minimap_image(RefCounted.new()).get("ok", true), "only current523 source fields")
 	var minimap: String = FileAccess.get_file_as_string("res://scripts/maps/field_minimap.gd")
-	check(minimap.contains("MAP_IMAGES.minimap_image(field)") and minimap.contains("canvas.draw_texture_rect_region(source_overview,target,source)") and minimap.contains("view.intersection(picture).intersection(bounds)") and minimap.contains("overview_world_rect = owner.overview_world_rect"), "minimap clips the original picture to its moving view and field rectangle")
+	check(minimap.contains("MAP_IMAGES.minimap_image(field, local_world_size)") and minimap.contains("canvas.draw_texture_rect_region(source_overview,target,source)") and minimap.contains("view.intersection(picture).intersection(bounds)") and minimap.contains("overview_world_rect = owner.overview_world_rect"), "minimap clips the original picture to its moving view and field rectangle")
+	_check_native_crop()
 	var hud: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud.contains("_select_current_world_map()") and hud.contains("\"select_offered_world\""), "world map selects the current Land's offered World on open")
 	# Map window copy: shrunk storage, original pixel size reported to the window.
@@ -62,8 +64,43 @@ func _initialize() -> void:
 		check(int(IMAGES.world_row(4).get("ID", -1)) == 5 and int(IMAGES.world_row(4).get("MapImageInfoID", -1)) == 19, "Aden World 5 -> W_aden image info 19")
 		check(str(IMAGES.area_at(4, Vector2i(33465, 32658)).get("name", "")) == "기란 마을", "original zone name at a Giran cell")
 	if OS.get_environment("TWILIGHT_TEST_MINIMAP_ORIGINAL_IMAGE") == "1":
-		var original: Dictionary = IMAGES.minimap_image(field)
+		var extent := Vector2(2040, 1360)
+		var original: Dictionary = IMAGES.minimap_image(field, extent)
 		check(original.get("ok", false) and original.get("path") == "Image/Map/W_aden.png" and original.get("world_rect") == rect,
 			"the authenticated original image pack supplies W_aden with the same world registration: " + str(original.get("reason", "")))
+		var native: Image = original.get("native_image")
+		check(native != null and native.get_size() == Vector2i(3200, 1974) and original.get("texture") == null,
+			"Aden HUD keeps the native dimensions without uploading the whole texture")
+		var whole: Dictionary = IMAGES.minimap_image(field)
+		var preview: Texture2D = whole.get("texture")
+		check(preview != null and preview.get_width() == IMAGES.MINIMAP_MAX_EDGE and whole.get("world_rect") == rect,
+			"whole-map caller still gets its bounded preview with the same world registration")
+		check(native != null and IMAGES.minimap_image(field, extent).get("native_image") == native and native.get_size() == Vector2i(3200, 1974),
+			"building a whole-map preview does not shrink or evict the HUD's native pixels")
 	print("CURRENT523_MAP_IMAGES_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "original": evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+func _check_native_crop() -> void:
+	var map := MINIMAP.new()
+	var art := Image.create_empty(340, 200, false, Image.FORMAT_RGBA8)
+	art.fill(Color("305582"))
+	art.set_pixel(100, 80, Color("edc674"))
+	art.set_pixel(335, 195, Color("206347"))
+	map._native_overview = art
+	var window := Rect2(100.25, 80.5, 30, 20)
+	map._prepare_native_crop(window)
+	var initial: Rect2i = map._native_crop_rect
+	var texture: Texture2D = map.source_overview
+	check(initial == Rect2i(51, 31, 129, 119) and texture.get_size() == Vector2(initial.size),
+		"crop uploads only the required native pixels plus a filtering gutter and a movement margin")
+	if DisplayServer.get_name() != "headless":
+		check(texture.get_image().get_data() == art.get_region(initial).get_data(), "the HUD crop contains the exact decoded pixels")
+	map._prepare_native_crop(Rect2(window.position + Vector2(12, 4), window.size))
+	check(map.source_overview == texture and map._native_crop_rect == initial, "movement inside the margin keeps the existing upload")
+	map._prepare_native_crop(Rect2(311.5, 179.2, 28.5, 20.8))
+	var edge: Rect2i = map._native_crop_rect
+	check(map.source_overview != texture and edge.end == art.get_size() and edge.has_point(Vector2i(335, 195)),
+		"moving out of the margin replaces the texture and clips its padding at the source edge")
+	if DisplayServer.get_name() != "headless":
+		check(map.source_overview.get_image().get_data() == art.get_region(edge).get_data(), "an edge crop keeps the same native pixels")
+	map.free()
