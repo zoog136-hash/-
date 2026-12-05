@@ -38,9 +38,39 @@ func _run() -> void:
 	check(rows.size()==3 and rows[0]=={"name":"물약","count":30,"instance_id":""},"stacks list once with their count; Adena and empty stacks stay out")
 	check(rows[1].instance_id=="a1" and rows[1].level==3 and rows[2].instance_id=="a2","each physical item is its own slot")
 	check(WINDOW.price_text(1234567)=="1,234,567" and WINDOW.price_text(0)=="0","prices group by thousands")
+	_listed_prices()
 	_sources()
 	print("ORIGINAL_UI_STORE_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
+
+## Fake ShopCatalog lookups (record/label) for currency names.
+class FakeCatalog extends RefCounted:
+	func record(table: String, id: int) -> Dictionary:
+		if table=="Currency" and id==100:return {"ID":100,"Name":"ClanCoin","DescID":7}
+		if table=="ItemClass" and id==3242:return {"ID":3242,"Name":"PolyCoin","DescID":0}
+		return {}
+	func label(desc_id: int) -> String:
+		return "혈맹 코인" if desc_id==7 else ""
+
+## User report 2026-12-05 "혈맹상점에 가격이 안보여": a 혈맹 상인 row whose quote
+## is refused for the buyer (no 혈맹 코인 yet) showed "-". The row lists its
+## merchant price with its currency.
+func _listed_prices() -> void:
+	var refused: Dictionary={"ok":false,"reason":"NPC 구매 재화 부족"}
+	var clan_price: Dictionary={"ok":true,"unit_id":201,"class_id":100,"amount":160000,"origin":"원본 NPC 재화"}
+	var listed: Dictionary=WINDOW.listed_price(refused,clan_price)
+	check(listed=={"amount":160000,"unit_id":201,"class_id":100},"a refused quote still lists the merchant's price")
+	var quoted: Dictionary={"ok":true,"payment":{"unit_id":4,"class_id":26,"amount":500}}
+	check(WINDOW.listed_price(quoted,clan_price).amount==500,"an accepted quote's payment is the listed price")
+	check(WINDOW.listed_price(refused,{"ok":false,"reason":"NPC 판매행 없음"}).amount==-1 and WINDOW.listed_price(refused,null).amount==-1,"no price anywhere stays unlisted")
+	var catalog:=FakeCatalog.new()
+	check(WINDOW.currency_name(catalog,201,100)=="혈맹 코인","a Currency price names its original label")
+	check(WINDOW.currency_name(catalog,4,3242)=="PolyCoin","an item price falls back to its original name")
+	check(WINDOW.currency_name(catalog,4,26)=="" and WINDOW.currency_name(catalog,201,999)=="","아데나 and unknown currencies add no name")
+	check(WINDOW.price_label(160000,"혈맹 코인")=="160,000 혈맹 코인","the 혈맹 상인 row shows amount and currency")
+	check(WINDOW.price_label(1500,"")=="1,500" and WINDOW.price_label(-1,"혈맹 코인")=="-","아데나 rows keep the plain number; no price is -")
+	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
+	check(text.contains("listed_price(quote,runtime.call(\"merchant_price\"") and text.contains("price_label(int(entry.price)"),"the goods rows use the listed price and its currency")
 
 func _sources() -> void:
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")

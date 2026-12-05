@@ -167,6 +167,40 @@ static func rows_of(inventory: Dictionary, instances: Dictionary, world: Node=nu
 		else:rows.append({"name":name,"count":count,"instance_id":""})
 	return rows
 
+## A goods row's one-unit price: the quote's payment, else the merchant's
+## original price (runtime.merchant_price). A quote refused for this buyer
+## (e.g. "NPC 구매 재화 부족": no 혈맹 코인 yet at the 혈맹 상인, a level or
+## stock limit) still lists the row's real price (user report 2026-12-05
+## "혈맹상점에 가격이 안보여": every 혈맹 상인 row showed "-").
+## {amount (-1: no price), unit_id, class_id}.
+static func listed_price(quote: Dictionary, merchant: Variant) -> Dictionary:
+	var payment: Variant=quote.get("payment")
+	if quote.get("ok",false) and payment is Dictionary and int(payment.get("amount",-1))>=0:
+		return {"amount":int(payment.amount),"unit_id":int(payment.get("unit_id",0)),"class_id":int(payment.get("class_id",0))}
+	if merchant is Dictionary and merchant.get("ok",false) and int(merchant.get("amount",-1))>=0:
+		return {"amount":int(merchant.amount),"unit_id":int(merchant.get("unit_id",0)),"class_id":int(merchant.get("class_id",0))}
+	return {"amount":-1,"unit_id":0,"class_id":0}
+
+## 아데나 (ItemClass 26): the 가 격 column shows its plain number as before.
+const ADENA_UNIT: int=4
+const ADENA_CLASS: int=26
+
+## The price's currency name: "" for 아데나, else the original Currency
+## (unit 201) / ItemClass (unit 4) label, e.g. 혈맹 코인 at the 혈맹 상인.
+static func currency_name(catalog: Object, unit: int, class_id: int) -> String:
+	if catalog==null or class_id<=0 or (unit==ADENA_UNIT and class_id==ADENA_CLASS):return ""
+	var table: String="Currency" if unit==201 else ("ItemClass" if unit==ADENA_UNIT else "")
+	if table.is_empty():return ""
+	var record: Variant=catalog.call("record",table,class_id)
+	if not record is Dictionary or record.is_empty():return ""
+	var title: String=str(catalog.call("label",int(record.get("DescID",0))))
+	return title if not title.is_empty() else str(record.get("Name",""))
+
+## The 가 격 column text: the grouped amount, then its currency unless 아데나.
+static func price_label(amount: int, currency: String) -> String:
+	if amount<0:return "-"
+	return price_text(amount) if currency.is_empty() else price_text(amount)+" "+currency
+
 static func price_text(value: int) -> String:
 	var digits: String=str(absi(value))
 	var grouped: String=""
@@ -207,9 +241,9 @@ func _merchant_goods(world: Object) -> Array:
 		if not runtime.merchant_book_class_problem(row, item).is_empty(): continue
 		var title: String=catalog.label(int(item.get("DescID",0)))
 		var quote: Dictionary=runtime.call("quote_merchant",int(row.ID),1)
-		var payment: Dictionary=quote.get("payment",{}) if quote.get("payment") is Dictionary else {}
+		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",int(row.ID)))
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
-			"price":int(payment.get("amount",-1)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))}
+			"price":int(price.amount),"currency":currency_name(catalog,int(price.unit_id),int(price.class_id)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["owned_count"]=runtime.restoration_stock_count(class_id,stock)
 		rows.append(entry)
@@ -303,7 +337,7 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 			"Panel":{"input":Callable(_list,"input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
 			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",owned.get(name,0))))},
-			"Panel/Label_Amount_On":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 else "-"},
+			"Panel/Label_Amount_On":{"role":"source_text","text":price_label(int(entry.price),str(entry.get("currency","")))},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
 			"Panel/Nd_Lock":{"exclude":true},
