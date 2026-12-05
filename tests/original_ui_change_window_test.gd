@@ -365,6 +365,11 @@ func _real_pack(pack_dir: String) -> void:
 	var loaded: Dictionary=pack.open(pack_dir,str(receipt.manifest_sha256))
 	check(loaded.get("ok",false),"pack opens: "+str(loaded))
 	if not loaded.get("ok",false):return
+	var notice: Dictionary=preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(pack,root,"컬렉션 등록 완료","AC -3")
+	check(notice.get("ok",false) and notice.get("clip")=="Fx_Confirm_On","the source pack mounts its original centered collection notice: "+str(notice).left(240))
+	if notice.get("ok",false):
+		check(notice.scene.position==Vector2(600,-337.5),"the original system-message parent is centered")
+		notice.scene.queue_free()
 	var host:=FakeWorld.new()
 	var hud:=FakeHud.new()
 	host.add_child(hud)

@@ -8594,6 +8594,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 		var completed_cards: Array[String] = card_collections.reconcile()
 		if not completed_cards.is_empty():
 			hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
+			hud.note_card_collection_completion(completed_cards)
 		if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
 	# Use the loaded physical records and stack counts together. The final
 	# quickslot feed sees the same inventory and cannot trigger another bag publish.
