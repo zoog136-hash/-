@@ -740,6 +740,7 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 		# Original town NPC bodies: Y-sorted with the player and monsters but
 		# never part of monsters_root (not targetable, not attackable).
 		_town_npc_bodies = TOWN_NPC_BODIES.new()
+		_town_npc_bodies.name_coverage_changed.connect(_set_town_name_coverage)
 		_town_npc_bodies.z_index = _host_monsters.z_index
 		world.add_child(_town_npc_bodies)
 		world.move_child(_town_npc_bodies, _source_monsters.get_index()+1)
@@ -764,6 +765,9 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	# Drops on a source field stay on that field's own map identity.
 	world.ground_loot.activate(str(field.data.map_id))
 	world.loot_pickup.map_changed()
+
+func _set_town_name_coverage(id: String, covered: bool) -> void:
+	if is_instance_valid(_renderer): _renderer.set_town_name_coverage(id,covered)
 
 func _detach_source_population(world: Node) -> void:
 	if is_instance_valid(world) and is_instance_valid(_source_monsters):
