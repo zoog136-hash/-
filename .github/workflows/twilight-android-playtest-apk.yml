@@ -24,6 +24,7 @@ on:
       - 'tools/android/startup_ota.py'
       - 'tools/android/replay_published_startup.py'
       - 'tools/android/published_startup_ticket.json'
+      - 'tools/android/playtest_version_order.py'
       - 'tools/boot/build_startup_bake_reuse.py'
       - 'export_presets.cfg'
   workflow_dispatch:
@@ -342,16 +343,30 @@ jobs:
           python3 tools/android/replay_published_startup.py verify-publication \
             --update build/twilight-update.pck --feed build/update.json --commit "$GITHUB_SHA" \
             --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest" "${apks[@]}"
+      - name: Check Playtest release order
+        id: release_order
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          action=$(python3 tools/android/playtest_version_order.py --repository "$GITHUB_REPOSITORY" --candidate build/update.json)
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "Playtest publication decision: $action"
       - name: Publish to playtest-latest
+        if: steps.release_order.outputs.action == 'create' || steps.release_order.outputs.action == 'advance'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PLAYTEST_RELEASE_ACTION: ${{ steps.release_order.outputs.action }}
         shell: bash
         run: |
           set -euo pipefail
           file=$(python3 -c 'import json;print(json.load(open("build/update.json"))["file"])')
           mv build/twilight-update.pck "build/$file"
-          gh release view playtest-latest >/dev/null 2>&1 || gh release create playtest-latest --prerelease --title "TWILIGHT playtest (latest main)" --notes "Automatic main build. The game downloads update packs from here; the 523 resource pack is not included." --target "$GITHUB_SHA"
+          if [[ "$PLAYTEST_RELEASE_ACTION" == create ]]; then
+            gh release create playtest-latest --prerelease --title "TWILIGHT playtest (latest main)" --notes "Automatic main build. The game downloads update packs from here; the 523 resource pack is not included." --target "$GITHUB_SHA"
+          fi
           assets=("build/$file")
           if [ -f build/TWILIGHT.apk ]; then assets+=("build/TWILIGHT.apk"); fi
           if [ -f build/TWILIGHT_DEBUG_PUBLISH.apk ]; then mv build/TWILIGHT_DEBUG_PUBLISH.apk build/TWILIGHT_DEBUG.apk; assets+=("build/TWILIGHT_DEBUG.apk"); fi

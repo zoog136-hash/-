@@ -269,6 +269,12 @@ staged PCK, feed and any APKs and verifies the build commit, artifact identity
 and approval for both source selections. A failed check preserves the existing
 public release.
 
+Within the publication lock, the job compares the candidate against the current
+GitHub release feed and its referenced PCK digest before uploading. A lower
+version and a repeat with the same version and PCK digest leave the release
+as it is. The same version with different bytes fails the job. Before the
+first feed exists, an already uploaded PCK also sets a version floor.
+
 The matched release and debug APKs carry the same approval under a dedicated
 APK resource path. The build verifies the APK producer bytes, approval and
 build stamp against the verified OTA. A fresh APK can offer the existing Twm
