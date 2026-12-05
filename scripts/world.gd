@@ -285,6 +285,7 @@ const PATCH523_ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_
 const PATCH523_ENHANCE_SOURCE = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ELEMENT_MANAGEMENT = preload("res://scripts/equipment523/element_management.gd")
 const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
+const PATCH523_ACCESSORY_INVOKES = preload("res://scripts/crafting/patch523_accessory_rank_invokes.gd")
 const CONSUMABLE_SERVICE = preload("res://scripts/consumable_service.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
 const SOURCE_ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
@@ -1325,15 +1326,19 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 		if not migrated.is_empty():
 			for key: String in ["instance_id","enhance_level","is_engraved","bless_state","source_m_drop_proof","source_m_reward_proof"]:
 				if saved.has(key): migrated[key] = saved[key]
-			return migrated
-	if BASE508.native(saved): return BASE508.canonical(saved)
+			return _source_native_accessory_extra_record(migrated, saved)
+	if BASE508.native(saved):
+		var canonical: Dictionary = BASE508.canonical(saved)
+		if category == "아이템" and canonical.get("source_m_native_item", false):
+			return _source_native_accessory_extra_record(canonical, saved)
+		return canonical
 	if category == "아이템" and saved.get("source_m_native_item",false):
 		var current: Dictionary = _catalog_item_from_source_id(str(saved.get("sourceId","")))
 		if current.get("source_m_native_item",false) and int(current.get("source_item_class_id",-1)) == int(saved.get("source_item_class_id",-2)) and str(NATIVE_FIELDS.field(current,"source_display_name","")) == str(NATIVE_FIELDS.field(saved,"source_display_name","")) and current.get("source_snapshot") == saved.get("source_snapshot"):
 			var updated: Dictionary = current.duplicate(true)
 			for key: String in ["instance_id","enhance_level","is_engraved","bless_state","source_m_drop_proof","source_m_reward_proof","source_m_item_id"]:
 				if saved.has(key): updated[key] = saved[key]
-			return updated
+			return _source_native_accessory_extra_record(updated, saved)
 	if str(saved.get("name", "")).is_empty():
 		return saved
 	# Exact source IDs are authoritative. Preserve explicitly typed, locally
@@ -1356,6 +1361,18 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 			original[state_key] = saved[state_key]
 	return _source_enhancement_extra_record(original,saved) if category=="아이템" else original
 
+# The native catalog replacement above is only the original +0 record.
+# Reattach the existing exact-rank extras for the owned accessory read.
+func _source_native_accessory_extra_record(base: Dictionary, worn: Dictionary) -> Dictionary:
+	if _enhancement_kind_for_record(base) != "accessory": return base
+	var uid: String = str(worn.get("instance_id", ""))
+	var owned: Dictionary = item_instances.get(uid, {})
+	var physical: Dictionary = owned.get("record", {})
+	var source_id: String = PATCH523_ENHANCE.item_id(base)
+	if source_id.is_empty() or PATCH523_ENHANCE.item_id(physical) != source_id or owned.get("name") != worn.get("name"):
+		return base
+	return _source_enhancement_extra_record(base, worn)
+
 func _source_enhancement_extra_record(base: Dictionary,saved: Dictionary) -> Dictionary:
 	if base.get("_patch523_effective_extras",false): return base
 	var enhanced: Dictionary=_physical_enhancement_record(saved)
@@ -1364,7 +1381,7 @@ func _source_enhancement_extra_record(base: Dictionary,saved: Dictionary) -> Dic
 	var extras: Dictionary=enhanced.get("enhancement_extra_options",{}).get(str(rank),{})
 	if extras.is_empty() or enhanced.get("patch523_effect_basis",{}).get("selection","")!="source_exact_level": return base
 	var output: Dictionary=base.duplicate(true)
-	for key: String in extras: output[key]=float(output.get(key,0))+float(extras[key])
+	for key: String in extras: output[key]=float(NATIVE_FIELDS.field_view(base,key,0))+float(extras[key])
 	output["_patch523_effective_extras"]=true
 	return output
 
@@ -12893,7 +12910,10 @@ func _physical_enhancement_record(worn: Dictionary) -> Dictionary:
 	var physical: Dictionary=item_instances.get(str(worn.get("instance_id","")),{})
 	var record: Dictionary=physical.get("record",worn)
 	var blessing: int=patch523_equipment.bless_code(physical) if not physical.is_empty() else (2 if EQUIPMENT_BLESSING.is_blessed({},record) else 1)
-	return PATCH523_ENHANCE.prepare(patch523_equipment,record,blessing)
+	var prepared: Dictionary = PATCH523_ENHANCE.prepare(patch523_equipment,record,blessing)
+	if physical.is_empty() or not record.get("source_m_native_item", false) or _enhancement_kind_for_record(record) != "accessory":
+		return prepared
+	return PATCH523_ACCESSORY_INVOKES.for_physical_rank(patch523_equipment, prepared, blessing, int(physical.get("level", 0)))
 
 func _enhancement_stat_for_slots(slots: Array[String], stat: String) -> int:
 	return int(_enhancement_float_for_slots(slots,stat))
