@@ -153,6 +153,21 @@ static func stat_rows(record: Dictionary) -> Array:
 		if (value is int or value is float) and int(value)!=0:rows.append([pair[1],str(pair[2]) % int(value)])
 	return rows
 
+static func accessory_rows(stats: Dictionary) -> Array:
+	var rows: Array = []
+	for key: String in stats:
+		var value: float = float(stats[key])
+		if is_zero_approx(value): continue
+		var label: String = TwilightOriginalEnhancement.stat_label(key)
+		var percent: bool = label.ends_with("(%)") or key in ["potion_heal_pct", "xp_pct", "ain_saving_pct", "potion_cooldown_pct", "stun_resistance"]
+		if label.ends_with("(%)"): label = label.trim_suffix("(%)")
+		var text: String = "%+.2f" % value if not is_equal_approx(value, roundf(value)) else "%+d" % int(value)
+		if key == "defense":
+			label = "AC"
+			text = "%+d" % -int(value)
+		rows.append([label, text + ("%" if percent else "")])
+	return rows
+
 static func stats(record: Dictionary) -> String:
 	var lines: PackedStringArray=[]
 	for row: Array in stat_rows(record):lines.append("%s %s" % [row[0],row[1]])
@@ -271,7 +286,9 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	var values: Array=stat_rows(record)
 	if values.is_empty():values=stat_rows(native_record(item_class_id))
 	var story: String=description(item_class_id) if item_class_id>0 else ""
-	var rows: Array=values+text_rows(story,28 if detail else 20)
+	var enhancements: Array = accessory_rows(actions.get("accessory_enhancement", {}))
+	var invokes: String = str(actions.get("accessory_invoke_text", ""))
+	var rows: Array = values + enhancements + text_rows(invokes, 28 if detail else 20) + text_rows(story, 28 if detail else 20)
 	rows=rows.slice(0,DETAIL_MAX_ROWS if detail else MAX_ROWS)
 	var body: String=story
 	spec["ListView_BasicInfo/Panel_set/Text_Compare"]={"visible":false}
