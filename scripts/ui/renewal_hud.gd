@@ -887,6 +887,10 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
 	_buff_view_context[1] = images.original_ui_revision()
 
+func passive_buff_detail_values(id: String) -> Dictionary:
+	var service: Variant = get_parent().get("original_skills")
+	return service.catalog.passive_detail_values(id) if service is Object and service.get("catalog") is Object else {}
+
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
 	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
