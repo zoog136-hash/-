@@ -72,7 +72,10 @@ func _run() -> void:
 	renderer.source = ORIGINAL_FIELD.new()
 	var original_npc: Dictionary = field.data.npc_spawn[1].duplicate()
 	original_npc["source523_earth_object_class_id"] = 2
-	renderer.source.data = {"npc_spawn":[original_npc],"portal":[]}
+	var portal := {"id":"portal", "name":"포털", "position":original_npc.position}
+	var placed := {"id":"placed", "name":"이동", "position":original_npc.position,
+		"source523_earth_object_class_id":3, "source523_sprite_id":16044, "source523_actions":["teleport"]}
+	renderer.source.data = {"npc_spawn":[original_npc,placed],"portal":[portal]}
 	bodies.name_coverage_changed.connect(renderer.set_town_name_coverage)
 	renderer._refresh_markers()
 	var marker: Node2D = renderer.source_markers["npc_spawn:m523npc:2"]
@@ -85,6 +88,16 @@ func _run() -> void:
 	bodies.add_child(holder)
 	bodies._register_body("m523npc:2",holder)
 	check(body_name.is_visible_in_tree() and not marker.is_visible_in_tree(), "the body name replaces the duplicate map title")
+	renderer.set_npc_names_visible(false)
+	bodies.set_npc_names_visible(false)
+	check(holder.is_visible_in_tree() and not body_name.is_visible_in_tree() and not marker.is_visible_in_tree(),
+		"turning NPC names off hides both labels but leaves the body")
+	check(renderer.source_markers["portal:portal"].is_visible_in_tree()
+		and renderer.source_markers["npc_spawn:placed"].is_visible_in_tree(),
+		"the NPC preference leaves both ordinary and exact placed portal titles visible")
+	renderer.set_npc_names_visible(true)
+	bodies.set_npc_names_visible(true)
+	check(body_name.is_visible_in_tree() and not marker.is_visible_in_tree(), "showing names again restores only the body label")
 	renderer._refresh_markers()
 	check(not marker.is_visible_in_tree(), "ordinary map streaming does not re-show the duplicate title")
 	bodies.missing.erase("m523npc:2")
@@ -92,6 +105,10 @@ func _run() -> void:
 	bodies._scan()
 	check(not bodies.bodies.has("m523npc:2") and bodies.released == 1, "far body is released")
 	check(marker.is_visible_in_tree(), "releasing the body restores its map title")
+	renderer.set_npc_names_visible(false)
+	check(not marker.is_visible_in_tree(), "the marker-only fallback follows the same name preference")
+	renderer.set_npc_names_visible(true)
+	check(marker.is_visible_in_tree(), "the marker restores without remounting the field")
 	world.player.global_position = Vector2(89990, 100)
 	bodies._scan()
 	check(bodies._queue == [2], "a new position immediately queues the now-near NPC")

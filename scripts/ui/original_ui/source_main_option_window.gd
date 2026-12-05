@@ -19,8 +19,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   TWILIGHT 근사). The other rows have no TWILIGHT rule and stay out.
 ## - 출력 (Option_Tab_Etc): 오브젝트 간소화 출력 (소환수 및 일부 이펙트
 ##   간소화) is the existing 이펙트 세부 표현 간소화 + 동시 이펙트 수 줄이기
-##   (renewal_settings visual effect_detail / limit_effect_count). The other
-##   rows stay out.
+##   (renewal_settings visual effect_detail / limit_effect_count). NPC 이름
+##   출력 controls the current map marker and body labels.
 ## - 쿠폰 코드 (menu) opens this window on 정보 (its 쿠폰 field).
 ## Left inert (no TWILIGHT rule for their rows): 기본 / 알림 tabs
 ## (tapping says so), 계정 연동, 결제, 로그아웃, 만든 사람들, the help popups.
@@ -119,8 +119,9 @@ const CONTROL_OTHER: Array[String]=["Panel_PotionPvp","Panel_Hp_Minimum","Panel_
 ## ListView_1/Panel_SimpleNPC) by their original node offsets.
 const CONTROL_POTION_ROW: int=223920
 const OUTPUT_SIMPLE_ROW: int=58592
-## Option_Tab_Etc rows other than 오브젝트 간소화 출력.
-const OUTPUT_OTHER: Array[String]=["Panel_CharacterInfo","Panel_CharacterName","Panel_CharacterNickName","Panel_DropItem","Panel_Npc","Panel_MyCharacter","Panel_Target","Panel_NpcWordBalloon","Panel_Dialogue","Panel_BossAlarm","Panel_Low"]
+const OUTPUT_NPC_NAME_ROW: int=67336
+## Option_Tab_Etc rows without a supported local setting.
+const OUTPUT_OTHER: Array[String]=["Panel_CharacterInfo","Panel_CharacterName","Panel_CharacterNickName","Panel_DropItem","Panel_MyCharacter","Panel_Target","Panel_NpcWordBalloon","Panel_Dialogue","Panel_BossAlarm","Panel_Low"]
 
 ## The existing HP 회복제 auto-use setting (World.get_consumable_auto_settings).
 func potion_settings() -> Dictionary:
@@ -158,7 +159,7 @@ static func simple_objects() -> bool:
 func _output_spec(spec: Dictionary) -> void:
 	var list: String="Option_Tab_Etc/ListView_1/"
 	for row: String in OUTPUT_OTHER:spec[list+row]={"exclude":true}
-	spec["Option_Tab_Etc/ListView_1"]={"row_offsets":[OUTPUT_SIMPLE_ROW]}
+	spec["Option_Tab_Etc/ListView_1"]={"row_offsets":[OUTPUT_NPC_NAME_ROW,OUTPUT_SIMPLE_ROW]}
 	# The right list (렌더링 품질, 이펙트 출력 ...) and its two choice popups
 	# have no TWILIGHT rule.
 	for other: String in ["ListView_2","Btn_Popup_Set_Output","Btn_Popup_Set_Quality"]:spec["Option_Tab_Etc/"+other]={"exclude":true}
@@ -166,6 +167,26 @@ func _output_spec(spec: Dictionary) -> void:
 	var box: String=list+"Panel_SimpleNPC/Btn_CheckBox/"
 	spec[box+"Btn_Normal"]={"visible":on,"activate":Callable(self,"_simple_objects_pressed").bind(false)}
 	spec[box+"Btn_Disabled"]={"visible":not on,"activate":Callable(self,"_simple_objects_pressed").bind(true)}
+	var show_names: bool = npc_names()
+	var name_box: String = list + "Panel_Npc/Btn_CheckBox/"
+	spec[name_box+"Btn_Normal"]={"visible":show_names,"activate":Callable(self,"_npc_names_pressed").bind(false)}
+	spec[name_box+"Btn_Disabled"]={"visible":not show_names,"activate":Callable(self,"_npc_names_pressed").bind(true)}
+
+static func npc_names() -> bool:
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS_PATH)
+	return bool(saved.get_value("interface","npc_names",true))
+
+func _npc_names_pressed(enabled: bool) -> Dictionary:
+	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
+	var owner: Object = world()
+	if owner==null or not owner.has_method("set_npc_names_visible"): return _say("NPC 이름 표시를 바꿀 수 없습니다")
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS_PATH)
+	saved.set_value("interface","npc_names",enabled)
+	if saved.save(SETTINGS_PATH)!=OK:return _say("설정을 저장하지 못했습니다")
+	owner.call("set_npc_names_visible",enabled)
+	return _stage()
 
 func _sound_spec(spec: Dictionary) -> void:
 	var p: String="Option_Tab_Sound/"

@@ -10,6 +10,8 @@ extends SceneTree
 ## the 출력 tab's 오브젝트 간소화 출력 (saved, then the file is restored).
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_option_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const SOURCE_HUD=preload("res://scripts/ui/original_ui/source_main_hud.gd")
+const TOUCH=preload("res://scripts/ui/original_ui/source_button_router.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -44,6 +46,9 @@ class FakeWorld extends Node:
 	var character_name: String="시험기사"
 	var job_class: String="기사"
 	var codes: Array[String]=[]
+	var npc_name_changes: Array[bool]=[]
+	func set_npc_names_visible(enabled: bool) -> void:
+		npc_name_changes.append(enabled)
 	var lobby: int=0
 	var consumable: Dictionary={}
 	func get_consumable_auto_settings() -> Dictionary:
@@ -169,7 +174,13 @@ func _real_pack(pack_dir: String) -> void:
 	var stepped_potion: Dictionary=window._potion_percent_pressed()
 	check(stepped_potion.get("handled",false) and bool(host.world.consumable.get("hp_enabled",false)) and int(stepped_potion.potion.hp_percent)==80,"On + the selected On step the existing HP auto-use: "+str(stepped_potion.get("potion")))
 	var output: Dictionary=window._tab_requested("output")
-	check(output.get("handled",false) and window.tab=="output" and _has_key(window,"Panel_SimpleNPC/Btn_CheckBox/Btn_Normal") and not _has_key(window,"ListView_1/Panel_DropItem"),"the 출력 tab mounts its 오브젝트 간소화 row only: "+str(output).left(200))
+	check(output.get("handled",false) and window.tab=="output" and _has_key(window,"Panel_SimpleNPC/Btn_CheckBox/Btn_Normal") and not _has_key(window,"ListView_1/Panel_DropItem"),"the 출력 tab mounts the supported original controls: "+str(output).left(200))
+	var npc_path := "Panel_Npc/Btn_CheckBox/"
+	check(_has_key(window,npc_path+"Btn_Normal") and WINDOW.npc_names(),"the authored NPC name checkbox starts on")
+	check(_tap_source(window,npc_path+"Btn_Normal") and not WINDOW.npc_names() and host.world.npc_name_changes==[false],
+		"touching the authored checked button hides names and saves the setting")
+	check(_tap_source(window,npc_path+"Btn_Disabled") and WINDOW.npc_names() and host.world.npc_name_changes==[false,true],
+		"the original unchecked button restores names and saves the setting")
 	var simple: Dictionary=window._simple_objects_pressed(true)
 	check(simple.get("handled",false) and WINDOW.simple_objects(),"오브젝트 간소화 On saves 간소화 + 동시 이펙트 수 줄이기")
 	window._simple_objects_pressed(false)
@@ -188,3 +199,21 @@ func _real_pack(pack_dir: String) -> void:
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+
+func _tap_source(window: RefCounted, suffix: String) -> bool:
+	var location: Dictionary = window._locate(window._scene,window._out,suffix)
+	if not location.get("ok",false): return false
+	var node: Node2D = location.player.source_nodes.get(location.offset)
+	if not is_instance_valid(node) or not node.has_meta("source_button"): return false
+	var area: Control = node.get_meta("source_button").get("_input_area")
+	var point: Vector2 = area.get_global_transform_with_canvas()*(area.size*0.5)
+	var buttons: Array = []
+	SOURCE_HUD._collect_native_buttons(window._scene,buttons)
+	var router = TOUCH.new()
+	var result: Dictionary={}
+	for pressed: bool in [true,false]:
+		var event := InputEventScreenTouch.new()
+		event.pressed=pressed
+		event.position=point
+		result=router.route(event,point,buttons)
+	return result.get("activated",false)
