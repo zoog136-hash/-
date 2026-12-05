@@ -11,6 +11,7 @@ const PHASE4_DATA_SHA = "45e21a871a09f4ccf2898896adc8cfb1b766890646911d20b5a5b3c
 const FULL_ITEMS = preload("res://scripts/loot/patch523_item_catalog.gd")
 const CURRENT_DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
 const CURRENT_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const CONSUMABLE_QUERIES = preload("res://scripts/resources/current523_consumable_queries.gd")
 const PHASE3_DATA_SHA = "bec901d26a7766f2c77e9781ce636f17c14e7ba1b33617840eb5a5d5123bafd3"
 const PREVIOUS_DATA_SHA = "1d0756f1adc4de14e003af99fa487789f27d954a98e7c7e6ed7152d147164b6f"
 const LEGACY_DATA_SHA = "4455cbbd2e6dc5392ccb2f142d99124ad2b5966e2dbca6d5fd3bb1f7b0cde0a3"
@@ -1183,11 +1184,20 @@ static func candidates(value: Dictionary, catalog: Dictionary, defer_variant_rec
 	diagnostics["original_numeric_projection_complete"] = false
 	return groups
 
+## The original type identifies ordinary crafting materials directly. Earlier
+## resources share StackableItem with currencies, quest objects and other rewards.
+static func is_crafting_material(item: Dictionary) -> bool:
+	if item.get("slot") != "material": return false
+	if item.get("crafting_material", false) or item.get("source_category_name") == "NormalMaterial": return true
+	return item.get("source_m_native_item", false) and item.get("source_category_name") == "StackableItem" \
+		and CONSUMABLE_QUERIES.item_craft_input_declared(int(item.get("source_item_class_id",0)))
+
 static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNumberGenerator) -> Dictionary:
 	var choices: Array = []
 	for group: Dictionary in groups.values():
-		if group.kind != kind: continue
-		# This equality retains the host rarity roll. It is not a separate cap.
+		if kind == "graded_material":
+			if group.kind != "material" or group.item.get("grade") != grade or not is_crafting_material(group.item): continue
+		elif group.kind != kind: continue
 		if kind == "equipment" and str(group.item.get("grade", "일반")) != grade: continue
 		choices.append(group)
 	if choices.is_empty(): return {}

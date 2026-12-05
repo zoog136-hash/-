@@ -412,8 +412,8 @@ static func roll_patch523_lazy(provider: Callable, is_boss: bool, rng: RandomNum
 	return _roll_patch523({}, provider, is_boss, rng)
 
 static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	# Same host chances and number/order of potion/gear/material rolls.
-	# No name fallback, extra chance for duplicate source rows or inferred currency.
+	# Retain the old draws for other rewards. Actual crafting materials
+	# move to their own rolls, with the same grade table and count as gear.
 	var earned: Array[Dictionary] = []
 	var potion_rate: float = BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
 	if rng.randf() < potion_rate:
@@ -435,7 +435,8 @@ static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool
 			groups = provider.call()
 			provider = Callable()
 		var material: Dictionary = PATCH523_DROPS.pick(groups, "material", "", rng)
-		if not material.is_empty(): earned.append(material)
+		if not material.is_empty() and not PATCH523_DROPS.is_crafting_material(material.item_record): earned.append(material)
+	var material_position: int = earned.size()
 	# Same additional currency chance and plain configured-row quantity=1 as
 	# currency_drops.gd. Membership is explicit; no global currency fallback.
 	if rng.randf() < (BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
@@ -444,6 +445,20 @@ static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool
 			provider = Callable()
 		var currency: Dictionary = PATCH523_DROPS.pick(groups, "currency", "", rng)
 		if not currency.is_empty(): earned.append(currency)
+	# Use the same grade table on a separate stream. A crafting-material
+	# roll must not change this monster's later powder or other loot rolls.
+	var material_rng := RandomNumberGenerator.new()
+	material_rng.seed = rng.state ^ 0x6042C4AA3B12D947
+	for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
+		var grade: String = _roll_equipment_grade(is_boss,material_rng)
+		if grade.is_empty(): continue
+		if provider.is_valid():
+			groups = provider.call()
+			provider = Callable()
+		var material: Dictionary = PATCH523_DROPS.pick(groups, "graded_material", grade, material_rng)
+		if not material.is_empty():
+			earned.insert(material_position, material)
+			material_position += 1
 	return earned
 
 static func roll(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "") -> Array[String]:

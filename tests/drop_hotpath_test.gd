@@ -23,7 +23,7 @@ func baseline(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> 
 		if not gear.is_empty(): earned.append(gear)
 	if rng.randf() < (LOOT.BOSS_MATERIAL_DROP_RATE if is_boss else LOOT.MATERIAL_DROP_RATE):
 		var material: Dictionary = DROPS.pick(groups,"material","",rng)
-		if not material.is_empty(): earned.append(material)
+		if not material.is_empty() and not DROPS.is_crafting_material(material.item_record): earned.append(material)
 	if rng.randf() < (LOOT.BOSS_MATERIAL_DROP_RATE if is_boss else LOOT.MATERIAL_DROP_RATE):
 		var currency: Dictionary = DROPS.pick(groups,"currency","",rng)
 		if not currency.is_empty(): earned.append(currency)
@@ -36,6 +36,9 @@ func groups_fixture() -> Dictionary:
 			for index: int in range(2):
 				var id: int = groups.size()+1
 				var item := {"name":"fixture_%d" % id,"grade":grade}
+				if kind == "material" and index == 0:
+					item["slot"] = "material"
+					item["source_category_name"] = "NormalMaterial"
 				var variants: Dictionary = {}
 				for bless: int in [1,2,3]:
 					variants["%d:0" % bless] = {"bless_state":str(bless),"bless_raw":bless,"variant_record":item}
@@ -46,6 +49,13 @@ func _initialize() -> void: call_deferred("run")
 
 func run() -> void:
 	var seeded_groups: Dictionary = groups_fixture()
+	var rarity := RandomNumberGenerator.new()
+	rarity.seed = 6
+	for grade: String in LOOT.EQUIPMENT_GRADES:
+		var pair: Dictionary = DROPS.pick(seeded_groups,"graded_material",grade,rarity)
+		check(not pair.is_empty() and pair.item_record.grade == grade and DROPS.is_crafting_material(pair.item_record), "only a crafting material of the drawn grade may drop: "+grade)
+	check(not DROPS.is_crafting_material({"slot":"material","source_category_name":"GrangKainCoin"}), "other rewards keep their existing draw")
+	check(DROPS.pick(seeded_groups,"graded_material","unknown",rarity).is_empty(), "missing material grade does not substitute another item")
 	var skipped: int = 0
 	var sampled: int = 0
 	for is_boss: bool in [false,true]:
@@ -61,8 +71,12 @@ func run() -> void:
 					return groups
 				var old: Array[Dictionary] = baseline(groups,is_boss,before)
 				var revised: Array[Dictionary] = LOOT.roll_patch523_lazy(provider,is_boss,after)
-				check(old == revised and before.state == after.state,"roll outputs or RNG changed at seed %d" % seed_value)
-				check(calls <= 1 and (old.is_empty() or calls == 1),"provider invoked more than once or skipped a pick")
+				var non_material: Array[Dictionary]=revised.filter(func(row: Dictionary) -> bool:return not DROPS.is_crafting_material(row.item_record))
+				check(old == non_material and before.state == after.state,"other loot or its RNG changed at seed %d" % seed_value)
+				var eager := RandomNumberGenerator.new()
+				eager.seed = seed_value
+				check(revised==LOOT.roll_patch523(groups,is_boss,eager) and eager.state==after.state,"direct and lazy schedules differ at seed %d" % seed_value)
+				check(calls <= 1 and (revised.is_empty() or calls == 1),"provider invoked more than once or skipped a pick")
 				if not is_boss and not groups.is_empty():
 					sampled += 1
 					if calls == 0: skipped += 1
