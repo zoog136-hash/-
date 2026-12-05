@@ -17,10 +17,12 @@ on:
     paths:
       - '.github/workflows/twilight-android-playtest-apk.yml'
       - 'scripts/boot/actor_pack.gd'
+      - 'scripts/boot/startup_bake_pack.gd'
       - 'addons/source84_export/raw_pack_export.gd'
       - 'scripts/boot/updater.gd'
       - 'tools/android/update_pack.py'
       - 'tools/android/startup_ota.py'
+      - 'tools/android/replay_published_startup.py'
       - 'tools/boot/build_startup_bake_reuse.py'
       - 'export_presets.cfg'
   workflow_dispatch:
@@ -171,6 +173,17 @@ jobs:
           PY
           # Build identity for scripts/boot/updater.gd (shipped in APK and pack).
           python3 tools/android/update_pack.py build-info --version-code "$GITHUB_RUN_NUMBER" --version-name "523.$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA" --godot-version "$(/tmp/Godot_v4.7.2-stable_linux.x86_64 --version)"
+          if [[ "$TWILIGHT_PUBLISHED_SEED" == published ]]; then
+            engine=/tmp/Godot_v4.7.2-stable_linux.x86_64
+            temporary=$(mktemp -d)
+            trap 'rm -f prepared_startup/builtin_startup_proof.json; rm -rf "$temporary"' EXIT
+            timeout 3600 python3 tools/android/replay_published_startup.py export --godot "$engine" \
+              --output build/twilight-update.pck --status build/startup-ota-status.json > /tmp/export-update-pack.txt 2>&1 \
+              || { tail -n 80 /tmp/export-update-pack.txt; exit 1; }
+            python3 tools/android/replay_published_startup.py stage-apk --update build/twilight-update.pck \
+              --status build/startup-ota-status.json --pin-out "$temporary/pin.json"
+            export TWILIGHT_PRIVATE_STARTUP_SEED_PIN="$temporary/pin.json"
+          fi
           timeout 3600 /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release "Android" build/TWILIGHT_ANDROID_PLAYTEST.apk > /tmp/export-android.txt 2>&1 || { echo "EXPORT_FAILED"; tail -n 120 /tmp/export-android.txt; exit 1; }
           # The old source84 Aden pack is retired (523 Aden is the starting world).
           if grep -F "SOURCE84_RAW_EXPORT files=" /tmp/export-android.txt; then echo "::error::retired source84 raw map bytes were added to the APK"; exit 1; fi
@@ -191,6 +204,10 @@ jobs:
           timeout 3600 /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-debug "Android" build/TWILIGHT_DEBUG.apk > /tmp/export-android-debug.txt 2>&1 || { echo "DEBUG_EXPORT_FAILED"; tail -n 80 /tmp/export-android-debug.txt; exit 1; }
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify build/TWILIGHT_DEBUG.apk
           ls -lh build/TWILIGHT_DEBUG.apk
+          if [[ "$TWILIGHT_PUBLISHED_SEED" == published ]]; then
+            python3 tools/android/replay_published_startup.py verify-apk --update build/twilight-update.pck \
+              --status build/startup-ota-status.json --apk build/TWILIGHT_ANDROID_PLAYTEST.apk --apk build/TWILIGHT_DEBUG.apk
+          fi
       - name: Check retired legacy art is not in the APK
         # Pre-523 actor, monster, transform and map art no longer ships: the
         # 523 resource pack supplies them (and the old actor pack is retired).
@@ -207,12 +224,12 @@ jobs:
           set -euo pipefail
           engine=/tmp/Godot_v4.7.2-stable_linux.x86_64
           export_log=/tmp/export-update-pack.txt
-          if [[ "$TWILIGHT_PUBLISHED_SEED" == published ]]; then
-            exporter=(tools/android/replay_published_startup.py export)
-          else
-            exporter=(tools/android/startup_ota.py release)
+          if [[ "$TWILIGHT_PUBLISHED_SEED" != published ]]; then
+            timeout 3600 python3 tools/android/startup_ota.py release --godot "$engine" --output build/twilight-update.pck \
+              --status build/startup-ota-status.json > "$export_log" 2>&1 \
+              || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
           fi
-          timeout 3600 python3 "${exporter[@]}" --godot "$engine" --output build/twilight-update.pck --status build/startup-ota-status.json > "$export_log" 2>&1 || { echo "UPDATE_PACK_EXPORT_FAILED"; tail -n 80 "$export_log"; exit 1; }
+          test -s build/twilight-update.pck
           cat build/startup-ota-status.json
           if grep -F "SOURCE84_RAW_EXPORT files=" "$export_log"; then echo "::error::raw map bytes leaked into the update pack"; exit 1; fi
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest"

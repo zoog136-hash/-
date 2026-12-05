@@ -1,5 +1,5 @@
 extends SceneTree
-## Run after stage_startup_ota.gd with one isolated 523 original selection.
+## Run with one isolated 523 original selection and a built-in APK or staged OTA.
 ## Call the Android entry point explicitly on Linux to exercise real HTTP.
 
 func _initialize() -> void:
@@ -22,16 +22,24 @@ func _verify() -> void:
 	var mode := OS.get_environment("TWILIGHT_PUBLISHED_STARTUP_MODE")
 	var updater := root.get_node_or_null("Updater")
 	var pack := root.get_node_or_null("Source523Pack")
-	if updater == null or pack == null or not pack.configured or pack.startup_source_key != source \
-			or updater.active.get("sha256") != expected_sha:
-		_fail("unexpected source or mounted update")
+	if updater == null or pack == null or not pack.configured or pack.startup_source_key != source:
+		_fail("unexpected source or missing updater")
+		return
+	var apk_mode := mode in ["apk_offer", "apk_blocked"]
+	if (apk_mode and not updater.active.is_empty()) \
+			or (not apk_mode and (expected_sha.is_empty() or updater.active.get("sha256") != expected_sha)):
+		_fail("unexpected mounted update")
 		return
 	var seed := load("res://scripts/boot/startup_bake_pack.gd") as Script
 	var cache := load("res://scripts/resources/current523_bake_cache.gd") as Script
 	var pending: Array = seed.pending_downloads(source)
 	pack.root = pack._base
 	pack.child_entered_tree.connect(_configure_test_proxy)
-	if mode == "blocked":
+	if mode == "apk_offer" or mode == "ota_offer":
+		if pending.is_empty() or pending.size() != seed.build_pins(source).size():
+			_fail("the running build did not offer all approved ZIPs")
+			return
+	elif mode == "blocked" or mode == "apk_blocked":
 		if not pending.is_empty() or not seed.build_pins(source).is_empty() or pack._start_startup_recovery():
 			_fail("an unproved selection offered the published ZIPs")
 			return

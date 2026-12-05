@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
 
 import published_startup
 import startup_ota as ota
@@ -17,6 +19,7 @@ from build_startup_bake_reuse import approved_indexes
 from build_startup_bakes import REQUIRED
 
 TICKET = "tools/android/published_startup_ticket.json"
+APK_PROOF = "prepared_startup/builtin_startup_proof.json"
 SCHEMA = "twilight.published-startup-handoff.v1"
 # This generated import is included in the runtime's global producer hash.
 PRODUCER_IMPORT = "data/lineagem_base508/monster_full/monster_missing_members.csv.import"
@@ -252,6 +255,50 @@ def export(root, godot, output, ticket):
         return status
 
 
+def apk_startup_inputs(root, update, status):
+    """The built-in APK consumes the same proof as this release's OTA."""
+    ticket = ticket_from(root)
+    pack = ota.read_pack(update, capture=capture)
+    build = pack.metadata.get(ota.BUILD_INFO, b"")
+    pin = ota.encode(ticket["pin"])
+    proof = ota.encode({**ticket["proof"], "build_sha256": ota.digest(build)})
+    if (status.get("status") != "included" or status.get("pck_bytes") != update.stat().st_size
+            or status.get("pck_sha256") != ota.sha256(update)
+            or status.get("prepared_pin_sha256") != ota.digest(pin)
+            or status.get("proof_sha256") != ota.digest(proof)
+            or source_tree(root) != ticket["source_tree_sha256"]
+            or runtime_identity(pack) != ticket["runtime_sha256"] or APK_PROOF in pack.members
+            or build != (root / ota.BUILD_INFO).read_bytes()
+            or pack.metadata.get(ota.SEED) != pin or pack.metadata.get(ota.PROOF) != proof):
+        raise ValueError("APK input must be the exact reviewed OTA for this checkout and build")
+    return pack, pin, proof
+
+
+def verify_apk_startup(apk, pack, pin, proof):
+    """Read back the actual APK inputs used by the game and its producer keys."""
+    expected = {name: row for name, row in pack.members.items() if name.startswith(("scripts/", "data/"))}
+    expected.update({ota.BUILD_INFO: pack.members[ota.BUILD_INFO], ota.SEED: (len(pin), ota.digest(pin)),
+                     APK_PROOF: (len(proof), ota.digest(proof))})
+    seen = set()
+    with ZipFile(apk) as archive:
+        for member in archive.infolist():
+            if member.is_dir() or not member.filename.startswith("assets/"):
+                continue
+            name = member.filename.removeprefix("assets/")
+            if name == ota.PROOF:
+                raise ValueError("APK includes OTA-only startup approval")
+            if name not in expected and not name.startswith(("scripts/", "data/")):
+                continue
+            if name in seen or name not in expected or member.file_size != expected[name][0]:
+                raise ValueError(f"APK producer member differs from the reviewed OTA: {name}")
+            with archive.open(member) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected[name][1]:
+                    raise ValueError(f"APK producer member differs from the reviewed OTA: {name}")
+            seen.add(name)
+    if seen != expected.keys():
+        raise ValueError("APK is missing reviewed startup inputs")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ota.ROOT)
@@ -265,6 +312,14 @@ def main():
     replay.add_argument("--godot", default="godot")
     replay.add_argument("--output", type=Path, required=True)
     replay.add_argument("--status", type=Path, required=True)
+    apk_inputs = sub.add_parser("stage-apk")
+    apk_inputs.add_argument("--update", type=Path, required=True)
+    apk_inputs.add_argument("--status", type=Path, required=True)
+    apk_inputs.add_argument("--pin-out", type=Path, required=True)
+    verify_apk = sub.add_parser("verify-apk")
+    verify_apk.add_argument("--update", type=Path, required=True)
+    verify_apk.add_argument("--status", type=Path, required=True)
+    verify_apk.add_argument("--apk", type=Path, action="append", required=True)
     args = parser.parse_args()
     if args.command == "export" and args.output.resolve() == args.status.resolve():
         parser.error("use distinct PCK and status paths")
@@ -274,11 +329,24 @@ def main():
             print(prepare(root, ticket_from(root)))
         elif args.command == "seal":
             args.output.write_bytes(ota.encode(seal(root, args.verified, json.loads(args.status.read_bytes()))) + b"\n")
+        elif args.command == "stage-apk":
+            _, pin, proof = apk_startup_inputs(root, args.update, json.loads(args.status.read_bytes()))
+            with args.pin_out.open("xb") as target:
+                target.write(pin)
+            destination = root / APK_PROOF
+            destination.parent.mkdir(exist_ok=True)
+            with destination.open("xb") as target:
+                target.write(proof)
+        elif args.command == "verify-apk":
+            pack, pin, proof = apk_startup_inputs(root, args.update, json.loads(args.status.read_bytes()))
+            for name in args.apk:
+                verify_apk_startup(name, pack, pin, proof)
+                print(f"Verified built-in startup approval in {name.name}")
         else:
             status = export(root, args.godot, args.output.resolve(), ticket_from(root))
             args.status.write_bytes(ota.encode(status) + b"\n")
             print(json.dumps(status))
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, BadZipFile, subprocess.SubprocessError) as error:
         parser.exit(1, f"published startup handoff: {error}\n")
 
 

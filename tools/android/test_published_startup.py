@@ -79,6 +79,32 @@ class PublishedStartupTests(unittest.TestCase):
             published.verify_final(build, final, pin, proof)
 
 
+    def test_built_in_approval_preserves_exact_producers(self):
+        producers = {ota.BUILD_INFO: b"build stamp", "scripts/item.gdc": b"original", "data/table.bin": b"table"}
+        pin, proof = self.raw, b"approved proof"
+        update = ota.Pack({name: (len(data), ota.digest(data)) for name, data in producers.items()}, {})
+        base = {**producers, ota.SEED: pin, replay.APK_PROOF: proof}
+        for label, changes, remove, problem in (
+            ("exact", {}, "", ""),
+            ("build", {ota.BUILD_INFO: b"other stamp"}, "", "producer member differs"),
+            ("producer", {"scripts/item.gdc": b"modified"}, "", "producer member differs"),
+            ("extra", {"data/unproved.json": b"{}"}, "", "producer member differs"),
+            ("missing", {}, replay.APK_PROOF, "missing reviewed startup inputs"),
+            ("ota", {ota.PROOF: proof}, "", "OTA-only startup approval"),
+        ):
+            with self.subTest(label=label):
+                apk = self.root / f"{label}.apk"
+                with ZipFile(apk, "x") as zipped:
+                    for name, data in (base | changes).items():
+                        if name != remove:
+                            zipped.writestr("assets/" + name, data)
+                if problem:
+                    with self.assertRaisesRegex(ValueError, problem):
+                        replay.verify_apk_startup(apk, update, pin, proof)
+                else:
+                    replay.verify_apk_startup(apk, update, pin, proof)
+
+
 class ReplayPublishedStartupTests(unittest.TestCase):
     def pack(self, code, *, uid=1, option=b"expected", imported_uid="old", producer_uid="fixed", compat="d" * 64):
         version = f"523.{code}"
