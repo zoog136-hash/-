@@ -125,6 +125,7 @@ var max_hp: int:
 	set(value): _guardian_base_max_hp = value
 var attack_power: int = 8
 var _source_basic_dice: Dictionary = {}
+var _source_bow_ammo_sprite: int = 0
 const SOURCE_NPC_CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
 var melee_accuracy: int = 12
 var ranged_accuracy: int = 12
@@ -457,8 +458,11 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	hp = max_hp
 	attack_power = maxi(3, int(record.get("atk", record.get("attack", record.get("공격력", 8)))))
 	_source_basic_dice = {}
+	_source_bow_ammo_sprite = 0
 	if record.get("source_m_default_basic_attack")==true and current_catalog!=null:
 		_source_basic_dice=current_catalog.default_physical_dice(source_m_npc_id)
+		if not source_action_contract_required:
+			_source_bow_ammo_sprite=current_catalog.ordinary_bow_ammo_sprite(source_m_npc_id)
 	var default_accuracy: int = monster_level + 10 + int(round(float(attack_power) * 0.25))
 	melee_accuracy = maxi(1, int(record.get("melee_accuracy", record.get("accuracy", record.get("hit", record.get("명중", default_accuracy))))))
 	ranged_accuracy = maxi(1, int(record.get("ranged_accuracy", record.get("원거리 명중", melee_accuracy))))
@@ -913,7 +917,7 @@ func _tick_ai(delta: float) -> void:
 			attack_cooldown = AI_POLICY.attack_interval(attack_interval, enraged)/source_speed
 			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
 			motion.begin_attack(minf(.68,attack_interval*.75)/source_speed,target_player.global_position-global_position,style,motion.profile.marker_for(style))
-			committed_attack_type = kind
+			committed_attack_type = "ranged" if kind=="melee" and _source_bow_ammo_sprite>0 else kind
 		return
 	if is_held():
 		velocity = Vector2.ZERO
@@ -1599,8 +1603,13 @@ func _launch_projectile(id: int, kind: String, delay: float = 0., ratio: float =
 	var aim: Vector2 = target_player.combat_hit_position()
 	var origin: Vector2 = combat_hit_position()+motion.direction*visual_height*.18
 	var color: Color = {"fire":Color(1,.35,.10),"water":Color(.2,.7,1),"wind":Color(.5,1,.75),"earth":Color(.8,.65,.35),"dark":Color(.75,.4,1)}.get(attack_element,Color(1,.87,.5))
-	world_controller.combat_flights.launch(origin,target_player,kind,_resolve_attack.bind(id,kind,life_id,ratio,context.duplicate(true)),800. if kind=="magic" else 1100.,delay,
-		{"aim":aim,"hit_radius":30.,"obstruction":_projectile_clear,"color":color})
+	var options: Dictionary = {"aim":aim,"hit_radius":30.,"obstruction":_projectile_clear,"color":color}
+	if kind=="ranged" and _source_bow_ammo_sprite>0 and context.is_empty() and source_m_view is CURRENT523_SOURCE_M_VIEW:
+		var bank: Dictionary = source_m_view.selection_status.get("source_bank_context",{}).get("current523_source_bank",{})
+		var visual: Dictionary = preload("res://scripts/animation/current523_ammo_flight.gd").npc_arrow_options(
+			world_controller.combat_flights,origin,aim,_source_bow_ammo_sprite,bank)
+		options.merge(visual)
+	world_controller.combat_flights.launch(origin,target_player,kind,_resolve_attack.bind(id,kind,life_id,ratio,context.duplicate(true)),800. if kind=="magic" else 1100.,delay,options)
 
 func _projectile_clear(from: Vector2, to: Vector2) -> bool:
 	if dead: return false
