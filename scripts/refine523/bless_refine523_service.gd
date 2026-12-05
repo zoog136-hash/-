@@ -91,11 +91,12 @@ static func _remove(inventory: Dictionary, instances: Dictionary, info: Dictiona
 	if remaining>0: inventory[info.name] = remaining
 	else: inventory.erase(info.name)
 
-static func _apply(world: Node, overrides: Dictionary) -> void:
+static func _apply(world: Node, overrides: Dictionary, acquisitions: Dictionary) -> void:
 	world.inventory = overrides.inventory
 	world.item_instances = overrides.item_instances
 	if overrides.has("gold"): world.gold = int(overrides.gold)
 	if overrides.has("consumable_state"): world.consumable_service.import_state(overrides.consumable_state)
+	SUPPLY.note_committed_acquisitions(world,acquisitions)
 	if world.hud!=null:
 		world.hud.refresh_inventory(world.inventory)
 	world._update_hud()
@@ -115,7 +116,7 @@ static func dissolve(world: Node, uids: Array, expected_quote: Dictionary = {}) 
 	var staged: Dictionary = _grant(world,inventory,instances,int(world.gold),[{"item_class_id":RULES.BLESS_POWDER_ITEM,"amount":int(quote.total),"bless_raw":1,"enchant":0}],origin)
 	if not staged.get("ok",false): return _fail(str(staged.get("error","축복의 가루 지급 준비 실패")) + " · 장비 보존","grant")
 	if world._save_game(true,staged.overrides)!=OK: return _fail("용해 저장 실패 · 장비 보존","save")
-	_apply(world,staged.overrides)
+	_apply(world,staged.overrides,staged.acquired_classes)
 	return {"ok":true,"kind":"dissolve","dissolved":ledger,"output_item_class_id":RULES.BLESS_POWDER_ITEM,"amount":int(quote.total),"detail":"용해 %d개 → 축복의 가루 %d" % [ledger.size(),int(quote.total)]}
 
 ## Proven physical stacks of one original ItemClass (normal bless), in ID order.
@@ -312,7 +313,7 @@ static func _commit_solvent_dissolve(world: Node, quote: Dictionary, inputs: Dic
 	if not staged.get("ok",false): return _fail(str(staged.get("error","가루 지급 준비 실패")) + " · 장비·용해제 보존","grant")
 	if inputs.has("consumable_state"):staged.overrides["consumable_state"]=inputs.consumable_state
 	if world._save_game(true,staged.overrides)!=OK: return _fail("용해 저장 실패 · 장비·용해제 보존","save")
-	_apply(world,staged.overrides)
+	_apply(world,staged.overrides,staged.acquired_classes)
 	var output_name: String = str(D.definition_id(str(int(quote.output_item_class_id))).get("native_record",{}).get("name",""))
 	var advanced: bool=origin.has("approximation")
 	var detail: String="용해 %d개 (용해제 %d) → %s %d" % [ledger.size(),int(quote.solvent_used),output_name,int(quote.total)]
@@ -397,6 +398,7 @@ static func refine(world: Node, uid: String, mode: String) -> Dictionary:
 	var inventory: Dictionary = overrides.inventory
 	var instances: Dictionary = overrides.item_instances
 	var output: Dictionary = {}
+	var acquisitions: Dictionary = {}
 	var staged: Dictionary = {"inventory":inventory,"item_instances":instances,"gold":gold,"consumable_state":overrides.consumable_state}
 	if success:
 		output = RULES.pick_output(quote.entry,rng)
@@ -405,13 +407,14 @@ static func refine(world: Node, uid: String, mode: String) -> Dictionary:
 		var granted: Dictionary = _grant(world,inventory,instances,gold,[{"item_class_id":int(output.ItemClassID),"amount":1,"bless_raw":int(quote.target.bless),"enchant":int(output.Enchant)}],origin)
 		if not granted.get("ok",false): return _fail(str(granted.get("error","연금 결과 지급 준비 실패")) + " · 재료·장비 보존","grant")
 		staged = granted.overrides
+		acquisitions = granted.acquired_classes
 		staged["consumable_state"] = overrides.consumable_state
 	var before: int = world.rng.state
 	world.rng.state = rng.state
 	if world._save_game(true,staged)!=OK:
 		world.rng.state = before
 		return _fail("질서의 연금 저장 실패 · 재료·아데나·장비 보존","save")
-	_apply(world,staged)
+	_apply(world,staged,acquisitions)
 	var result: Dictionary = {"ok":true,"kind":"refine","success":success,"roll":roll,"probability":int(quote.registration.probability),"registered_amount":int(quote.registration.amount),"cost":int(quote.cost),"target_physical_id":uid}
 	if success:
 		result["output_item_class_id"] = int(output.ItemClassID); result["output_enchant"] = int(output.Enchant)

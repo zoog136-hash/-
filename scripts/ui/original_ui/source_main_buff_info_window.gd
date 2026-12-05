@@ -32,6 +32,36 @@ const PLAYER_STATUS: Array=[["stun_remaining","스턴"],["silence_remaining","�
 const INVOKE_KINDS: Array=["attack_source_spell","attack_fixed_damage","attack_weapon_scale","defence_flat_reduction","defence_fixed_counter"]
 ## The empty notices (the authored text is the 버프 one for all three tabs).
 const NOTICES={"buff":"","debuff":"적용 중인 디버프가 없습니다.","spell":"발동하는 마법이 없습니다."}
+
+## These are the values already consumed by the running character. Timers,
+## icons, and source links are not ability modifiers.
+const ITEM_VALUES := {
+	"hp_flat":["최대 HP",""], "mp_flat":["최대 MP",""], "def":["AC","",-1.0], "mr":["MR",""],
+	"melee_damage":["근거리 대미지",""], "ranged_damage":["원거리 대미지",""],
+	"melee_accuracy":["근거리 명중",""], "ranged_accuracy":["원거리 명중",""], "magic_accuracy":["마법 명중",""], "sp":["SP",""],
+	"damage_reduction":["대미지 리덕션",""], "pve_damage_reduction":["PVE 대미지 리덕션",""],
+	"pvp_damage_reduction":["PVP 대미지 리덕션",""], "pve_damage_reduction_pct":["PVE 대미지 감소","%"],
+	"pvp_damage_reduction_pct":["PVP 대미지 감소","%"], "stun_resistance":["스턴 내성","%"],
+	"melee_evasion_ignore":["근거리 회피력 무시",""], "ranged_evasion":["원거리 회피력",""],
+	"ranged_evasion_ignore":["원거리 회피력 무시",""], "move_speed":["이동 속도","%"], "attack_speed":["공격 속도","%"],
+	"cast_speed":["시전 속도","%"], "hp_regen_tick":["HP 회복 (1회)",""], "mp_regen_tick":["MP 회복 (1회)",""],
+	"potion_heal_pct":["물약 회복량","%"], "carry":["무게 보너스",""], "xp":["경험치 보너스","%"],
+	"ain_saving_pct":["아인하사드 소모 감소","%"], "source_npc_adena_drop_pct":["아데나 획득량","%"],
+}
+const SKILL_VALUES := {
+	"hp":["최대 HP",""], "mp":["최대 MP",""], "hpPct":["최대 HP","%",100.0], "mpPct":["최대 MP","%",100.0],
+	"referenceArmor":["AC",""], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
+	"meleeDamage":["근거리 대미지",""], "rangedDamage":["원거리 대미지",""],
+	"meleeHit":["근거리 명중",""], "rangedHit":["원거리 명중",""], "magicHit":["마법 명중",""],
+	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"],
+	"attackSpeed":["공격 속도","%"], "castSpeed":["시전 속도","%"],
+	"potionPct":["물약 회복량","%"], "potionFlat":["물약 회복량",""], "xpBonus":["경험치 보너스","%"],
+	"magicDamage":["마법 대미지",""], "damageReduction":["대미지 리덕션",""], "pveDamageReduction":["PVE 대미지 리덕션",""], "weight":["무게 보너스",""],
+}
+const NPC_VALUES := {
+	"ArmorClassBonus":["AC","",-1.0], "MagicResist":["MR",""], "MeleeHit":["근거리 명중",""],
+	"RangeHit":["원거리 명중",""], "MagicHit":["마법 명중",""], "DamageReduction":["대미지 리덕션",""],
+}
 ## tab -> [pressed button, released button, list node]
 const TABS={"buff":["Btn_BuffInfo_On","Btn_BuffInfo_Off","Nd_Tab_Buff"],"debuff":["Btn_DebuffInfo_On","Btn_DebuffInfo_Off","Nd_Tab_Debuff"],"spell":["Btn_SpellInfo_On","Btn_SpellInfo_Off","Nd_Tab_Spell"]}
 ## Common_Slot keeps its button, frame and picture.
@@ -103,7 +133,7 @@ func _source_effects(good: bool) -> Array:
 		if title.is_empty():title=str(source.get("Name",id))
 		var key: String=title
 		if found.any(func(r: Dictionary) -> bool: return r.key==key):key="%s #%d" % [title,int(id)]
-		found.append({"key":key,"effect":{"remaining":float((buff as Dictionary).get("remaining",0.0)),"desc":desc(int(source.get("EffectDescID",0))),"source_buff_class":source,"source_snapshot":"patch523","buff_id":int(id)}})
+		found.append({"key":key,"effect":{"remaining":float((buff as Dictionary).get("remaining",0.0)),"desc":desc(int(source.get("EffectDescID",0))),"source_buff_class":source,"source_snapshot":"patch523","buff_id":int(id),"npc_values":buff.get("values",{})}})
 	return found
 
 ## The worn equipment's invokes the combat runtime rolls.
@@ -148,10 +178,35 @@ static func remaining_text(seconds: float) -> String:
 	if total>=3600:return "%d:%02d:%02d" % [total/3600,(total/60)%60,total%60]
 	return "%02d:%02d" % [total/60,total%60]
 
-static func _effect_description(effect: Dictionary) -> String:
+static func _value_text(value: float) -> String:
+	return ("%.4f" % value).rstrip("0").trim_suffix(".")
+
+static func _append_values(lines: PackedStringArray, values: Dictionary, labels: Dictionary) -> void:
+	for key: String in labels:
+		var unit: Array = labels[key]
+		var value: Variant = values.get(key, 0)
+		if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or value == 0: continue
+		var displayed: float = float(value) * float(unit[2] if unit.size() > 2 else 1.0)
+		lines.append("%s %s%s%s" % [unit[0], "+" if displayed > 0 else "", _value_text(displayed), unit[1]])
+
+static func _effect_description(effect: Dictionary, weapon_matches: bool = true) -> String:
 	var source: Dictionary=effect.get("source_buff_class",{})
 	var body: String=desc(int(source.get("EffectDescID",0))) if effect.get("passive",false) else ""
-	return body if not body.is_empty() else str(effect.get("desc",""))
+	if body.is_empty(): body = str(effect.get("desc",""))
+	var lines := PackedStringArray()
+	if not weapon_matches:
+		lines.append("무기 장착 조건을 충족해야 적용됩니다.")
+	elif effect.has("npc_values"):
+		_append_values(lines, effect.npc_values, NPC_VALUES)
+	elif effect.has("skill_id"):
+		_append_values(lines, effect.get("skill_stats", {}), SKILL_VALUES)
+		var multiplier: float = float(effect.get("speed", 1.0))
+		if is_finite(multiplier) and multiplier > 1.0:
+			lines.append("이동 속도 +%s%%" % _value_text((multiplier - 1.0) * 100.0))
+	else:
+		_append_values(lines, effect, ITEM_VALUES)
+	if not body.is_empty(): lines.append(body)
+	return "\n".join(lines)
 
 func _tooltip_path() -> String:
 	return str(TABS[tab][2])+"/ToolTip_HudType_Buff"
@@ -291,7 +346,13 @@ func _show_details() -> Dictionary:
 	var label: Node2D=body.player.source_nodes.get(body.offset)
 	var text: Variant=label.get_meta("source_text",null) if label!=null and label.has_meta("source_text") else null
 	if text==null:return _hide_details()
-	var description: String=_effect_description(effect)
+	var owner: Object = world()
+	var weapon_matches: bool = not effect.has("source_buff_weapon_types") or (is_instance_valid(owner) and owner.has_method("_item_buff_weapon_matches") and owner.call("_item_buff_weapon_matches", effect.source_buff_weapon_types))
+	var receiver: Object = hud()
+	if effect.get("passive",false) and receiver!=null and receiver.has_method("passive_buff_detail_values"):
+		effect=effect.duplicate()
+		effect.merge(receiver.passive_buff_detail_values(str(effect.get("skill_id",""))),true)
+	var description: String=_effect_description(effect, weapon_matches)
 	var wrapped: Dictionary=TEXT_WRAP.lines(text.original_font,description,int(text.original_options.fontSize),text.original_size.x)
 	var lines: PackedStringArray=wrapped.lines if wrapped.get("ok",false) else description.split("\n")
 	if not body.player.set_bound_text(body.offset,"\n".join(lines)).get("ok",false):return _hide_details()

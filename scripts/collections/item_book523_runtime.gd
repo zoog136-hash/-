@@ -417,6 +417,8 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 	if world.get("hud") != null:
 		if world.hud.has_method("refresh_inventory"): world.hud.refresh_inventory(world.inventory)
 		if world.hud.has_method("append_log"): world.hud.append_log("아이템 컬렉션 등록 · %s · %s" % [str(source.collection(cid).name), str(offer.label)])
+		if world.hud.has_method("note_item_collection_registration"):
+			world.hud.note_item_collection_registration(cid,str(source.collection(cid).name),complete(cid))
 	if world.has_method("_update_hud"): world._update_hud()
 	return {"ok":true,"completed":complete(cid),"message":("컬렉션 완성 · " if complete(cid) else "등록 완료 · ") + str(source.collection(cid).name)}
 

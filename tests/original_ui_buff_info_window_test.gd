@@ -83,6 +83,12 @@ func _host() -> Dictionary:
 	return {"world":world,"hud":hud}
 
 func _run() -> void:
+	var item_text: String = WINDOW._effect_description({"move_speed":12.5,"hp_flat":100,"remaining":45,"duration":90})
+	check(item_text.contains("이동 속도 +12.5%") and item_text.contains("최대 HP +100") and not item_text.contains("45"), "the buff names exact live item values and excludes timers")
+	var skill_text: String = WINDOW._effect_description({"skill_id":"real","skill_stats":{"referenceArmor":-3,"meleeHit":5},"speed":1.3})
+	check(skill_text.contains("AC -3") and skill_text.contains("근거리 명중 +5") and skill_text.contains("이동 속도 +30%"), "live skill values include their correct units and signed AC")
+	check(WINDOW._effect_description({"npc_values":{"MagicResist":-5}}).contains("MR -5"), "monster buffs show applied stats")
+	check(not WINDOW._effect_description({"hp_flat":50},false).contains("+50"), "an unmatched equipment condition is not represented as applied")
 	check(WINDOW.remaining_text(299.2)=="05:00" and WINDOW.remaining_text(4000.0)=="1:06:40" and WINDOW.remaining_text(-3.0)=="00:00","remaining time text")
 	var host: Dictionary=_host()
 	var window=WINDOW.new()
@@ -168,6 +174,11 @@ func _real_pack(pack_dir: String) -> void:
 	var title: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/Title/Label")
 	var title_node: Node2D=title.player.source_nodes.get(title.offset) if title.get("ok",false) else null
 	check(title_node!=null and title_node.get_meta("source_text").original_options.text=="리덕션 아머","the tooltip uses the selected passive's name")
+	host.hud.passives[PASSIVE_KEY].merge({"skill_id":"fixture","skill_stats":{"referenceArmor":-3}})
+	window._show_details()
+	var body: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/"+WINDOW.DETAIL_LIST+"/Panel_set/Text_Desc")
+	var body_node: Node2D=body.player.source_nodes.get(body.offset) if body.get("ok",false) else null
+	check(body_node!=null and str(body_node.get_meta("source_text").original_options.text).contains("AC -3"), "the original detail displays the actual modifier and sign")
 	var remaining: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/ItemInfo/Text_Time")
 	check(remaining.get("ok",false) and not remaining.player.source_nodes[remaining.offset].visible,"the original detail leaves the passive timer hidden")
 	check(_tap_button(window._locate(window._scene,window._out,window._tooltip_path()+"/Btn_Close")) and not window._detail_open and window._scene==before,"closing the detail keeps the existing list")

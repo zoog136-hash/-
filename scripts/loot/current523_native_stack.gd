@@ -656,7 +656,8 @@ static func finish_growth_catalyst(world:Node,key:String)->bool:
 	if key!=CATALYST.ACTIVE_KEY or CATALYST.profile(record,D.item_definition(record)).is_empty() or not world._patch523_item_allowed():return false
 	var reward:Dictionary=CATALYST.reward()
 	if reward.is_empty():return false
-	var given:Dictionary=load("res://scripts/loot/patch523_item_inventory.gd").call("stage",world,[reward],{"kind":"source_growth_catalyst523_expiry","input_physical_id":proof_row.uid,"buff_class_id":CATALYST.BUFF_ID})
+	var supplier: Script=load("res://scripts/loot/patch523_item_inventory.gd")
+	var given:Dictionary=supplier.call("stage",world,[reward],{"kind":"source_growth_catalyst523_expiry","input_physical_id":proof_row.uid,"buff_class_id":CATALYST.BUFF_ID})
 	if not given.get("ok",false):return false
 	var payload:Dictionary=given.overrides
 	payload["active_item_buffs"]=world.active_item_buffs.duplicate(true)
@@ -665,6 +666,7 @@ static func finish_growth_catalyst(world:Node,key:String)->bool:
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances
 	world.active_item_buffs=payload.active_item_buffs
 	world.deferred_save.cancel()
+	supplier.call("note_committed_acquisitions",world,given.acquired_classes)
 	world.hud.refresh_inventory(world.inventory)
 	world.hud.append_log("아우라키아 성장 버프 종료 · 명예 주화 15개")
 	return true
@@ -2685,6 +2687,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	if is_quest and not world.quest_service.import_state(payload.quest_state):
 		world.patch523_owner_state_problem="원본 상자 저장 후 퀘스트 영수증 채택 미확정 · 정상 저장 불러오기 필요";busy=false;return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.gold=int(payload.gold);world.item_use_cooldowns=payload.item_use_cooldowns;world.consumable_service.import_state(state)
+	supplier.call("note_committed_acquisitions",world,awarded.get("acquired_classes",{}))
 	if payload.has("card_draw_fusion"):
 		world.card_draw_fusion.import_state(payload.card_draw_fusion);world._invalidate_equipment_static()
 		if world.get("card_collections")!=null:world.card_collections.invalidate()

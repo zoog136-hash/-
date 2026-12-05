@@ -888,6 +888,10 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
 	_buff_view_context[1] = images.original_ui_revision()
 
+func passive_buff_detail_values(id: String) -> Dictionary:
+	var service: Variant = get_parent().get("original_skills")
+	return service.catalog.passive_detail_values(id) if service is Object and service.get("catalog") is Object else {}
+
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
 	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
@@ -1731,8 +1735,20 @@ func _refresh_open_production() -> void:
 func _refresh_inventory_notice() -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_inventory_notice()
 
+func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_return(item_name,quantity,physical_id)
+
+func note_bag_acquisition(item_name: String, source_class: int) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_acquisition(item_name,source_class)
+
 func reset_inventory_notice() -> void:
 	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.reset_new_items_notice()
+	_fresh_collection_rows.card.clear()
+	_fresh_collection_rows.item.clear()
+	_collection_notice_generation += 1
+	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.clear_collection_notice()
 
 func open_patch523_equipment_info(scroll_id: String = "", scroll_uid: String = "") -> void:
 	if not scroll_id.is_empty() and _hold_original_inventory_window("장비 강화",original_main_ui_bind_problem):return
@@ -4156,6 +4172,41 @@ func open_normal_card_collections(category: String,identity: String="") -> void:
 	workspace.mount(normal_card_collection_view)
 	normal_card_collection_view.configure(self,category,identity)
 
+var _fresh_collection_rows: Dictionary = {"card":{}, "item":{}}
+var _collection_notice_generation: int = 0
+
+func collection_row_unseen(kind: String, identity: String) -> bool:
+	return _fresh_collection_rows[kind].has(identity)
+
+func acknowledge_collection_row(kind: String, identity: String) -> void:
+	_fresh_collection_rows[kind].erase(identity)
+
+func note_item_collection_registration(identity: String, title: String, completed: bool) -> void:
+	_fresh_collection_rows.item[identity] = true
+	_show_collection_notice(("컬렉션 완성 · " if completed else "등록 완료 · ") + title)
+
+func note_card_collection_completion(identities: Array[String]) -> void:
+	for identity: String in identities: _fresh_collection_rows.card[identity] = true
+	var runtime: Object = get_parent().get("card_collections")
+	var first: String = identities[0]
+	for row: Dictionary in runtime.core.definitions:
+		if str(row.id) != first: continue
+		var title: String = "컬렉션 완성 · " + str(row.name)
+		if identities.size() > 1: title += " 외 %d개" % (identities.size()-1)
+		_show_card_collection_notice.call_deferred(title,_collection_notice_generation)
+		return
+
+func _show_card_collection_notice(title: String, generation: int) -> void:
+	if generation != _collection_notice_generation: return
+	if is_card_reveal_busy():
+		card_reveal_stage.tree_exited.connect(_show_card_collection_notice.bind(title,generation).call_deferred,CONNECT_ONE_SHOT)
+	else:
+		_show_collection_notice(title)
+
+func _show_collection_notice(title: String) -> void:
+	if is_instance_valid(original_main_ui_controller):
+		original_main_ui_controller.show_collection_notice(title)
+
 func refresh_normal_card_collections() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_feature_window"):original_main_ui_controller.refresh_feature_window("card_collection")
 	if active_section=="card_collections" and is_instance_valid(normal_card_collection_view) and not normal_card_collection_view.is_queued_for_deletion():
@@ -4634,8 +4685,8 @@ func original_skill_window_is_open() -> bool:
 func original_skill_window_gesture_is_live(epoch: int) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.skill_window_gesture_is_live(epoch)
 
-func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2) -> void:
-	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release)
+func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2, open_detail: bool = false) -> void:
+	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release,open_detail)
 
 func original_skill_window_gesture_scroll(epoch: int, delta_y: float) -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_scroll(epoch,delta_y)
