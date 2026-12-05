@@ -8549,7 +8549,9 @@ func _publish_timed_buff_hud() -> void:
 func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh_bag: bool=false, growth_only: bool=false) -> void:
 	# A full publish supersedes a counted debit, such as healing that also removes an NPC buff.
 	_counted_bag_debit = {}
-	var phase:int=FRAME_HITCH.now() if timed_buff else 0
+	# Every full publish records its stages for the phone log (523.1209: an
+	# AUTO area skill's full HUD publish took 1.87 s with no stage named).
+	var phase:int=FRAME_HITCH.now()
 	hud_publish_counts.full += 1
 	stat_hud_refresh_pending = false
 	var content_started: int = FRAME_HITCH.now()
@@ -8565,11 +8567,13 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 		if protection523!=null and not protection523.get("source").is_empty():preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
 		# Equipment and ownership transactions publish through this entry point.
 		_invalidate_equipment_static()
+		phase=FRAME_HITCH.detail_next("hud.publish_titles",phase)
 		if fold_native_stacks:_merge_native_stacks()
+		phase=FRAME_HITCH.detail_next("hud.publish_fold",phase)
 		_sync_item_instances()
 	# A native timed use already committed the selected stack and only its
 	# scalar counters changed. The equipped and collected records still match.
-	if timed_buff:phase=FRAME_HITCH.detail_next("item.buff_hud_prepare",phase)
+	phase=FRAME_HITCH.detail_next("item.buff_hud_prepare" if timed_buff else "hud.publish_prepare",phase)
 	_stat_memo_begin()
 	_refresh_speed_modifiers()
 	var display_max_hp: int = _effective_max_hp()
@@ -8608,9 +8612,9 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	character_state["card_collection_bonuses"] = card_collections.totals.duplicate(true)
 	character_state["item_locks"] = ui_preferences.get("item_locks",{})
 	_stat_memo_end()
-	if timed_buff:phase=FRAME_HITCH.detail_next("item.buff_hud_stats",phase)
+	phase=FRAME_HITCH.detail_next("item.buff_hud_stats" if timed_buff else "hud.publish_stats",phase)
 	hud.set_character_state(character_state)
-	if timed_buff:phase=FRAME_HITCH.detail_next("item.buff_hud_sheet",phase)
+	phase=FRAME_HITCH.detail_next("item.buff_hud_sheet" if timed_buff else "hud.publish_sheet",phase)
 	if not timed_buff and not growth_only:
 		if hud.has_method("set_card_collection_state"):
 			hud.call("set_card_collection_state", card_draw_fusion.export_state())
@@ -8620,13 +8624,14 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 		if not completed_cards.is_empty():
 			hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
 		if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
+		phase=FRAME_HITCH.detail_next("hud.publish_cards",phase)
 	# Use the loaded physical records and stack counts together. The final
 	# quickslot feed sees the same inventory and cannot trigger another bag publish.
 	if timed_buff or refresh_bag or hud.inventory_panel.visible:
 		hud.refresh_inventory(inventory)
-	if timed_buff:phase=FRAME_HITCH.detail_next("item.buff_bag_feed",phase)
+	phase=FRAME_HITCH.detail_next("item.buff_bag_feed" if timed_buff else "hud.publish_bag",phase)
 	_publish_player_quickslot_hud()
-	if timed_buff:FRAME_HITCH.detail("item.buff_hud_final",phase)
+	FRAME_HITCH.detail("item.buff_hud_final" if timed_buff else "hud.publish_quickslots",phase)
 
 func _publish_player_quickslot_hud() -> void:
 	if hud.has_method("set_quickslot_state"):
