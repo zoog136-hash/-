@@ -134,6 +134,7 @@ var _system_message_priority: int=0
 var _system_message_rendered_priority: int=0
 var _system_message_routing: Dictionary={}
 var _system_message_scene: Node2D
+var _collection_notice: Node2D
 var _system_message_result: Dictionary={}
 var _system_message_model: Dictionary={}
 var _legacy_message: WeakRef
@@ -922,6 +923,19 @@ func refresh_system_message() -> Dictionary:
 	if label!=null:label.visible=false
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return _system_message_result.duplicate(true)
+
+func show_collection_notice(title: String, effects: String = "") -> bool:
+	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
+	if not result.get("ok",false): return false
+	clear_collection_notice()
+	_collection_notice = result.scene
+	return true
+
+func clear_collection_notice() -> void:
+	if not is_instance_valid(_collection_notice): return
+	_collection_notice.hide()
+	_collection_notice.queue_free()
+	_collection_notice = null
 
 func _system_message_failed(reason: Dictionary) -> Dictionary:
 	if is_instance_valid(_system_message_scene):_system_message_scene.hide()
