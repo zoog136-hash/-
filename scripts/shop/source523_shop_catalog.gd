@@ -187,6 +187,33 @@ func market_offer(id: int) -> Dictionary:
 		"effective_from":record("DateTimes_Korean", int(purchase.get("EffectiveFromId", 0))),
 		"effective_to":record("DateTimes_Korean", int(purchase.get("EffectiveToId", 0)))}
 
+## Effective limits for local, game-currency purchases in the paid shop.
+## Keep the archived offer exact for receipts, reference screens and audits.
+func market_purchase_restrictions(offer: Dictionary) -> Array:
+	var rows: Array = offer.restrictions
+	if not rows.any(_daily_market_count): return rows
+	var payment: Dictionary = offer.payment
+	var unit: int = int(payment.get("UnitID", 0))
+	if unit == CashMarket.STORE_UNIT:
+		if not CashMarket.listed(int(offer.purchase.ID)): return rows
+	else:
+		if unit not in [4, 34, 201] or payment.get("MarketPaymentTypeID") != 4 or payment.get("ClassChangeDiscount") == true or int(payment.get("Amount", 0)) <= 0:
+			return rows
+		var bm_category: bool = false
+		for display: Dictionary in offer.displays:
+			var category: Dictionary = _definition_record("MarketDisplayCategoryType", int(display.get("DisplayCategoryTypeID", 0)))
+			if category.get("DisplayOnBmShopCategory") == true:
+				bm_category = true
+				break
+		if not bm_category: return rows
+	return rows.filter(func(row: Dictionary) -> bool: return not _daily_market_count(row))
+
+static func _daily_market_count(row: Dictionary) -> bool:
+	# The source Unit #61 is Days. Type #5 is a character-level restriction,
+	# even on some rows that reuse the same Days duration columns.
+	return row.get("MarketRestrictionTypeId") == 3 and row.get("ValueUnitId") == 1 \
+		and row.get("DurationUnitId") == 61 and row.get("DurationValue") == 1
+
 func purchase_group(id: int) -> Array:
 	var result: Array = _related("MarketPurchaseGroup", id)
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Index) < int(b.Index))
@@ -250,7 +277,8 @@ func activation(purchase_id: int, context: Dictionary = {}) -> Dictionary:
 		for server: Dictionary in servers:
 			if context.get("world_no", -1) == int(server.WorldNo) and context.get("region", "") == str(server.ServiceRegionCode): matched = true
 		if not matched: reasons.append("서버 조건 미충족 또는 미확인 · Set %d" % int(limit.ServerLimitSetID))
-	if not offer.restrictions.is_empty(): reasons.append("구매 제한 %d개 · 범위·기간별 판정 미연결" % offer.restrictions.size())
+	var restrictions: Array = market_purchase_restrictions(offer)
+	if not restrictions.is_empty(): reasons.append("구매 제한 %d개 · 범위·기간별 판정 미연결" % restrictions.size())
 	if not payment_quote(purchase_id, 1).get("ok", false): reasons.append("결제 경로 미연결")
 	reasons.append("결제·보관함 수령 경로 검증 필요")
 	return {"state":"blocked", "reasons":reasons, "can_purchase":false}
