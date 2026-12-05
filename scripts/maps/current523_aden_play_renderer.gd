@@ -134,6 +134,8 @@ var _frame_commands: Dictionary = {}
 var _built_view := Rect2() # World rect the current frame commands cover.
 var prioritize_arrival_atlases: bool = false
 var _arrival_view := Rect2()
+const ARRIVAL_TILES = preload("res://scripts/maps/current523_arrival_tiles.gd")
+var _arrival_tiles: RefCounted
 var _arrival_keep: Array[Vector2i] = []
 var _arrival_problem: String = ""
 var _frame_atlases: Dictionary = {}
@@ -354,7 +356,10 @@ func try_configure(value: PlayableField, actor: Node2D, raw_root: String, tile_r
 	_force_objects_refresh = true
 	# The controller is still validating the hidden field. Limit its first
 	# build to the arrival view while the old renderer is needed for rollback.
-	if prepare_arrival: _arrival_view = _view_rect()
+	if prepare_arrival:
+		_arrival_view = _view_rect()
+		if generic and block_jobs_enabled and tiles.get_script() == GENERIC_TILES:
+			_arrival_tiles = ARRIVAL_TILES.new()
 	if not _build_frame(): return false
 	_configured = true
 	y_sort_enabled = true
@@ -1029,7 +1034,7 @@ func _start_block_job(cell: Vector2i, on_screen: bool, resident_only: bool = fal
 		inputs.append([layers, (_chunk_bins[member] as Dictionary).get(cell, {})])
 	if resident_only and inputs.is_empty(): return false
 	var job: Dictionary = {"cell": cell, "inputs": inputs, "include_objects": include_objects, "tiles": _tile_pack,
-		"has_subimage": _tile_pack.has_method("has_subimage")}
+		"has_subimage": _tile_pack.has_method("has_subimage"),"arrival":_arrival_tiles != null}
 	job["task"] = WorkerThreadPool.add_task(_block_job.bind(job), false, "Current523 block draw list")
 	_block_jobs[cell] = job
 	return true
@@ -1086,6 +1091,7 @@ static func _block_job(job: Dictionary) -> void:
 				count += int(owned)
 			if not target.is_empty(): commands[layer] = target
 	job["result"] = {"commands": commands, "tile_ids": tile_ids.keys(), "invalid": invalid, "count": count, "draws": draws, "raw_ff": raw_ff, "unresolved": unresolved}
+	if job.get("arrival", false): job.result.references = PackedInt64Array(valid_refs.keys())
 
 ## Chunks whose records may draw into `cell`, sorted.
 func _block_members(cell: Vector2i) -> Array[String]:
@@ -1311,6 +1317,9 @@ func _bake_block(cell: Vector2i, built: Dictionary) -> Dictionary:
 	canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var block: Dictionary = {"viewport": viewport, "commands": built.commands, "atlases": built.atlases, "atlas_ids": (built.atlases as Dictionary).keys(),
 		"count": int(built.count), "draws": int(built.draws), "raw_ff": int(built.raw_ff), "unresolved": int(built.unresolved)}
+	if built.has("compact"):
+		block.compact = built.compact
+		block.atlas_ids = built.tile_ids
 	var background: Node2D = null
 	if not _dream_background.is_empty() and built.commands.has(-2):
 		var flags: PackedInt64Array = _dream_floor_rects(built.commands[-2])
@@ -1348,6 +1357,7 @@ func _release_baked() -> void:
 	for pair: Array in _unreleased:
 		(pair[0] as Dictionary)["presented"] = true
 		(pair[0] as Dictionary).erase("atlases")
+		(pair[0] as Dictionary).erase("compact")
 		if is_instance_valid(pair[1]): (pair[1] as Node).queue_free()
 	_unreleased.clear()
 	# The presented viewports own their pixels. Neither the frame nor the
@@ -1360,6 +1370,17 @@ func _draw_block(canvas: Node2D, cell: Vector2i, block: Dictionary) -> void:
 	var commands: Dictionary = block.commands
 	var layers: Array = commands.keys()
 	layers.sort()
+	if block.has("compact"):
+		var pages: Array = block.compact.textures
+		var locations: Dictionary = block.compact.placements
+		for layer: int in layers:
+			var lane: PackedInt64Array = commands[layer]
+			for index: int in range(0, lane.size(), 3):
+				var ref: int = lane[index + 2]
+				if block.has("dream_floor_replaced") and MAP_BACKGROUND.dream_floor_background(layer, ref): continue
+				var location: Vector3i = locations[ref]
+				canvas.draw_texture_rect_region(pages[location.z], Rect2(Vector2(lane[index], lane[index + 1]) - origin, Vector2(TILE_PX, TILE_PX)), Rect2(location.x, location.y, TILE_PX, TILE_PX))
+		return
 	var atlases: Dictionary = block.get("atlases", {})
 	if atlases.is_empty(): return
 	for layer: int in layers:
@@ -1460,11 +1481,17 @@ func _clear_blocks(retire: bool = false) -> void:
 
 
 func _clear_pending_blocks() -> void:
+	_drop_arrival_tiles()
 	_screen_wait.clear()
 	_pending_blocks.clear()
 	_pending_retry.clear()
 	_pending_tiles.clear()
 	_pending_tile_members.clear()
+
+func _drop_arrival_tiles() -> void:
+	if _arrival_tiles == null: return
+	_arrival_tiles.cancel()
+	_arrival_tiles = null
 
 
 ## The source view stays visible while the destination is prepared. Keep its
@@ -1552,6 +1579,11 @@ func _build_frame() -> bool:
 	for cell: Vector2i in order:
 		if not _blocks.has(cell):
 			var on_screen: bool = _block_rect(cell).intersects(screen)
+			if _arrival_tiles != null:
+				partial = true
+				screen_waiting = true
+				pending.append(cell)
+				continue
 			if (sliced and Time.get_ticks_usec() - build_started >= BUILD_BAKE_BUDGET_USEC) or (not on_screen and margin_bakes >= MARGIN_BAKES_PER_REFRESH):
 				partial = true
 				screen_waiting = screen_waiting or on_screen
@@ -1681,6 +1713,7 @@ func arrival_readiness() -> Dictionary:
 ## Called once the prepared field owns the player and its collision body.
 func publish_prepared_arrival() -> void:
 	_arrival_view = Rect2()
+	_drop_arrival_tiles()
 	prioritize_arrival_atlases = false
 	_refresh_clock = 0.0
 	_refresh_markers_if_moved(true)
@@ -1800,6 +1833,31 @@ func _refresh_markers_if_moved(force: bool) -> void:
 static func _view_has_cell(view: Rect2, cell: Vector2i) -> bool:
 	return cell.x >= floori(view.position.x / BLOCK) and cell.x <= floori(view.end.x / BLOCK) and cell.y >= floori(view.position.y / BLOCK) and cell.y <= floori(view.end.y / BLOCK)
 
+func _prepare_arrival_tiles(deadline_usec: int) -> bool:
+	if not _arrival_tiles.started:
+		var ready: bool = true
+		for cell: Vector2i in _pending_blocks:
+			if Time.get_ticks_usec() >= deadline_usec: return false
+			if not _block_jobs.has(cell):
+				for member: String in _block_members(cell): _prefetch_chunk(member)
+				if not _start_block_job(cell, true):
+					ready = false
+					continue
+			var job: Dictionary = _block_jobs[cell]
+			if job.has("task"):
+				if not WorkerThreadPool.is_task_completed(int(job.task)):
+					ready = false
+					continue
+				WorkerThreadPool.wait_for_task_completion(int(job.task))
+				job.erase("task")
+		if not ready: return false
+		if not _arrival_tiles.begin(_tile_pack, _block_jobs):
+			_drop_arrival_tiles()
+			return false
+	if _arrival_tiles.pump(_tile_pack): return true
+	if _arrival_tiles.failed: _drop_arrival_tiles()
+	return false
+
 
 ## Bakes pending blocks of the built view, on-screen ones first, until
 ## `budget_usec` of work is spent (< 0 = all ready; 0 = no new work).
@@ -1811,6 +1869,11 @@ static func _view_has_cell(view: Rect2, cell: Vector2i) -> bool:
 func _bake_pending(budget_usec: int) -> int:
 	if _pending_blocks.is_empty(): return 0
 	var started: int = Time.get_ticks_usec()
+	var compact: Dictionary = {}
+	if _arrival_tiles != null:
+		var deadline: int = started + budget_usec if budget_usec >= 0 else 9223372036854775807
+		if not _prepare_arrival_tiles(deadline): return 0
+		compact = _arrival_tiles.view()
 	var now_msec: int = Time.get_ticks_msec()
 	var screen: Rect2 = _view_rect()
 	var keep: Rect2 = _built_view
@@ -1844,7 +1907,7 @@ func _bake_pending(budget_usec: int) -> int:
 			remaining.append(cell)
 			continue
 		var on_screen: bool = _block_rect(cell).intersects(screen)
-		var force_sync: bool = not _pending_tiles_ready(cell)
+		var force_sync: bool = compact.is_empty() and not _pending_tiles_ready(cell)
 		if force_sync:
 			_start_waiting_block_job(cell,on_screen)
 			var waited: bool = false
@@ -1856,7 +1919,14 @@ func _bake_pending(budget_usec: int) -> int:
 				_pending_retry[cell] = now_msec + PENDING_RETRY_MSEC
 				remaining.append(cell)
 				continue
-		var built: Dictionary = _ready_block_commands(cell, on_screen, force_sync)
+		var built: Dictionary
+		if compact.is_empty():
+			built = _ready_block_commands(cell, on_screen, force_sync)
+		else:
+			built = _block_jobs[cell].result
+			_block_jobs.erase(cell)
+			built.atlases = {}
+			built.compact = compact
 		if built.is_empty():
 			remaining.append(cell)
 			continue
@@ -1874,6 +1944,7 @@ func _bake_pending(budget_usec: int) -> int:
 		for tile_id: int in built.get("atlases", {}): _frame_atlases[tile_id] = built.atlases[tile_id]
 		baked += 1
 	_pending_blocks = remaining
+	if _pending_blocks.is_empty(): _drop_arrival_tiles()
 	if baked > 0:
 		FRAME_HITCH.count("map.pending_blocks_baked", baked)
 		_trim_block_cache(_visible_blocks)
