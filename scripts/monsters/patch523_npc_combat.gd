@@ -282,16 +282,14 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 	elif not native_spell or int(spell.get("SpellCategoryID",0)) == 1:
 		var dice: Dictionary = damage_spec(attack,spell)
 		if dice.is_empty(): return true
-		var raw: int = int(dice.base)
-		for i: int in range(int(dice.count)): raw += world.rng.randi_range(1,int(dice.spots))
+		var raw: int = CATALOG.roll_damage(dice,world.rng)
 		var hit_started: int = FRAME_HITCH.now()
 		hit = bool(world.resolve_patch523_npc_hit(actor,raw,spell,str(action.kind)))
 		FRAME_HITCH.detail("npc523.hit", hit_started)
 	else:
 		var dice: Dictionary = damage_spec(attack,spell)
 		if not dice.is_empty():
-			var raw: int = int(dice.base)
-			for n: int in int(dice.count): raw += world.rng.randi_range(1,int(dice.spots))
+			var raw: int = CATALOG.roll_damage(dice,world.rng)
 			hit = bool(world.resolve_patch523_npc_hit(actor,raw,spell,str(action.kind)))
 		else: hit = world._roll_monster_hit(actor,"magic")
 	if not valid_action(actor,action): return true

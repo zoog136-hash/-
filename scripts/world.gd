@@ -5487,7 +5487,7 @@ func _item_requests_map_loading(reference: String) -> bool:
 	return kind == "return" or (kind == "teleport" and not growth.travel.enabled()) or REGIONAL_RETURN.claims_identity(item_name,record)
 
 
-func _activate_inventory_input(reference: String, automatic: bool = false) -> void:
+func _activate_inventory_input(reference: String, automatic: bool = false, observed: Variant = null) -> void:
 	if MAP_LOADING.busy(self): return
 	if not automatic:
 		var frame: int = Engine.get_process_frames()
@@ -5498,7 +5498,7 @@ func _activate_inventory_input(reference: String, automatic: bool = false) -> vo
 		await _run_teleport_preparation(_activate_travel_item.bind(reference))
 	else:
 		var before_blessing: int = ain_service.blessing
-		_on_inventory_item_activated(reference)
+		_on_inventory_item_activated(reference, observed)
 		if not automatic and ain_service.blessing > before_blessing:
 			_delay_automatic_charge()
 	_end_use_refusal(scope)
@@ -5509,8 +5509,8 @@ func _activate_travel_item(reference: String) -> Dictionary:
 	return {}
 
 
-func _on_inventory_item_activated(item_name: String) -> void:
-	call("_activate_inventory_impl",item_name,false)
+func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
+	call("_activate_inventory_impl",item_name,false,observed)
 
 ## Original items whose bag owner needs one physical stack (TJ 쿠폰, 비법서,
 ## 인장·속성·세공·제련 주문서).
@@ -5520,7 +5520,7 @@ func _plain_balance_needs_physical(record: Dictionary) -> bool:
 	if not _seal_scroll_id(record).is_empty() or not ELEMENT_MANAGEMENT.kind(record).is_empty():return true
 	return not EQUIPMENT523_SERVICE.NATIVE_SMITH.input(record).is_empty() or not EQUIPMENT523_SERVICE.NATIVE_SMELT.kind(record).is_empty()
 
-func _activate_inventory_impl(item_name: String, loading: bool) -> void:
+func _activate_inventory_impl(item_name: String, loading: bool, observed: Variant = null) -> void:
 	if death_recovery.blocked(): return
 	var source_reward: Dictionary = _find_catalog_item_record(_parse_enhancement_target(item_name).name)
 	if source_reward.get("monsterbook_source_item",false):
@@ -5599,6 +5599,9 @@ func _activate_inventory_impl(item_name: String, loading: bool) -> void:
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 	if native_stack.get("handled",false):
+		if observed is Dictionary:
+			observed["used"] = native_stack.get("ok",false) and native_stack.get("saved",false)
+			observed["retryable_write"] = native_stack.get("retryable_unchanged_write", false)
 		if native_stack.get("silent",false):return # The owner shows its own chooser or message.
 		# 선택 상자: the original selection window (patch523_reward_choice).
 		if native_stack.get("requires_original_selection",false) and consumable_service.open_owned_original_selection(item_name,native_stack):return
@@ -6783,12 +6786,13 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = 0
 		result_message = "강화 실패 · %s 소실" % target_name
 		result_log = "강화 실패(소실) · +%d %s" % [current_level, target_name]
-		if not elemental and mode=="normal" and source_rule.get("source_rule",false) and quest_step.is_empty():
-			powder_amount=PATCH523_ENHANCE.observed_vaporize_powder(target_record,current_level,patch523_equipment.bless_code(receipt))
+		if not elemental and source_rule.get("source_rule",false):
+			var source_class_id: int = int(PATCH523_ENHANCE.item_id(target_record))
+			powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
-					{"kind":"source523_enchant_vaporize_powder","item_class_id":2872,"enchant":current_level,"destroyed_uid":item_id})
+					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
 				if payout.get("ok",false):staged.merge(payout.overrides,true)
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
@@ -10887,7 +10891,10 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			continue
 		if _item_locked(item): continue
 		var selected_reference: String = _quickslot_item_reference(entry)
-		if selected_reference.is_empty() or _quickslot_direct_refusals.get(selected_reference) == ownership_revision: continue
+		if selected_reference.is_empty(): continue
+		var refusal: Dictionary = _quickslot_direct_refusals.get(selected_reference, {})
+		if refusal.get("revision", -1) == ownership_revision:
+			if not refusal.has("retry_at_usec") or Time.get_ticks_usec() < int(refusal.retry_at_usec): continue
 		var selected: Dictionary = _parse_enhancement_target(selected_reference)
 		if not str(selected.id).is_empty() and (_item_locked(item,selected.id) or QUICK_ITEM_BINDING.count(selected,inventory,item_instances)<=0):continue
 		var record: Dictionary = ITEM_CATALOG_LOOKUP.find_one(sources,item_instances,item) if str(selected.id).is_empty() else _quickslot_item_record(selected)
@@ -10963,19 +10970,34 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			var before_mp: int = mp
 			var previous_buffs: Dictionary = active_item_buffs
 			var reference: String = str(candidate.get("reference", item))
-			_activate_inventory_input(reference, true)
+			var direct: bool = candidate.get("direct_use", false)
+			if direct and background_save_pending(): continue
+			var outcome: Variant = {} if direct else null
+			_activate_inventory_input(reference, true, outcome)
 			# The use owner has applied its existing save/debit contract before
 			# reporting a new effect or changing the live count.
 			var reused: bool = candidate.get("reusable_buff",false) and not is_same(previous_buffs, active_item_buffs)
-			if reused or int(inventory.get(item, 0)) < before or (candidate.get("reusable_mp", false) and mp > before_mp) \
+			if reused or (direct and outcome.get("used", false)) or int(inventory.get(item, 0)) < before or (candidate.get("reusable_mp", false) and mp > before_mp) \
 					or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				_quickslot_direct_refusals.erase(reference)
 				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
-			if candidate.get("direct_use", false):
-				if _quickslot_direct_refusals.size() >= QUICK_LAYOUT.QUICK_CAPACITY: _quickslot_direct_refusals.clear()
-				_quickslot_direct_refusals[reference] = ownership_revision
+			if direct:
+				_remember_direct_auto_refusal(reference, outcome.get("retryable_write", false))
 	return false
+
+## Retry only a write the use owner proved left the old save in place.
+## Attempts are delayed while ownership is unchanged and capped at 8 seconds.
+func _remember_direct_auto_refusal(reference: String, retryable: bool) -> void:
+	var previous: Dictionary = _quickslot_direct_refusals.get(reference, {})
+	var refusal: Dictionary = {"revision":ownership_revision}
+	if retryable:
+		var step: int = mini(int(previous.get("step", -1)) + 1, 3) if previous.get("revision", -1) == ownership_revision else 0
+		refusal["step"] = step
+		refusal["retry_at_usec"] = Time.get_ticks_usec() + (1000000 << step)
+	if not _quickslot_direct_refusals.has(reference) and _quickslot_direct_refusals.size() >= QUICK_LAYOUT.QUICK_CAPACITY:
+		_quickslot_direct_refusals.clear()
+	_quickslot_direct_refusals[reference] = refusal
 
 ## Auto uses an exact unlocked source instance when the stack is physical.
 ## A legacy plain stack still goes through the ordinary name-keyed owner.

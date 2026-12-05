@@ -165,6 +165,10 @@ func verify_box_modes() -> void:
 	await process_frame
 	await pull_down(SLOT)
 	if not check(await flush_worker(), "prior writer completes before polling box AUTO"): return
+	if not check(world._save_game(true, {}, {}, false, true) == OK and world.background_save_pending(), "another write can be in progress with box AUTO armed"): return
+	poll()
+	check(quantity(box) == 2 and not world._quickslot_direct_refusals.has(box), "queued box waits for the writer without caching a refusal")
+	if not check(await flush_worker(), "the same automated box becomes available when the writer finishes"): return
 	poll()
 	var automatic: bool = world.quickslots[slot].get("auto", false)
 	var remaining: int = quantity(box)
@@ -221,10 +225,30 @@ func verify_cure() -> void:
 	check(world.quickslots[slot].get("auto",false) and quantity(reference) == 2, "downward cure AUTO waits without poison")
 	if not check(await flush_worker(), "prior writer completes before polling cure AUTO"): return
 	world.player.apply_poison(20.0,7,1.0)
+	var original_save: String = FileAccess.get_sha256(world.save_path())
+	var original_revision: int = world.ownership_revision
+	var original_slot: Dictionary = world.quickslots[slot].duplicate(true)
+	var attempted: Array[int] = []
+	world.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error:
+		attempted.append(1)
+		return ERR_CANT_CREATE
+	poll()
+	var refusal: Dictionary = world._quickslot_direct_refusals.get(reference, {})
+	var refused: bool = attempted.size() == 1 and FileAccess.get_sha256(world.save_path()) == original_save \
+		and quantity(reference) == 2 and quantity(wrong_ref) == 1 and world.player.is_poisoned()
+	var auto_preserved: bool = world.ownership_revision == original_revision and world.quickslots[slot] == original_slot
+	check(refused and auto_preserved, "transient writer rejection preserves exact quantity, disk, poison and AUTO selection")
+	var deadline: int = int(refusal.get("retry_at_usec", 0))
+	if deadline > Time.get_ticks_usec():
+		poll()
+	check(attempted.size() == 1 and deadline > 0, "automatic retry does not attempt another write during the delay")
+	world.equipment_collections.test_save_writer = Callable()
+	await create_timer(1.1).timeout
 	poll()
 	var remaining: int = quantity(reference)
-	if not check(remaining == 1 and quantity(wrong_ref) == 1 and not world.player.is_poisoned(),
-		"original cure consumes exactly one from the registered ID only when poisoned"):
+	if not check(remaining == 1 and quantity(wrong_ref) == 1 and not world.player.is_poisoned() \
+			and world.quickslots[slot] == original_slot and not world._quickslot_direct_refusals.has(reference),
+		"unchanged AUTO slot recovers and commits exactly one cure once the transient refusal is gone"):
 		print_auto_context(reference, "cure", remaining)
 
 func flush_worker() -> bool:
@@ -242,7 +266,7 @@ func print_auto_context(reference: String, kind: String, remaining: int) -> void
 		"remaining":remaining,"auto":entry.get("auto",false),"matching_reference":world._quickslot_item_reference(entry) == reference,
 		"pending":world.background_save_pending(),"poisoned":world.player.is_poisoned(),"modal":hud.reward_choice_blocks_pointer(),
 		"hp":world.hp,"cooldowns":world.item_use_cooldowns,"manual":world._manual_item_input_pending(),
-		"action_allowed":world._patch523_item_allowed(),"refused_at_revision":world._quickslot_direct_refusals.get(reference) == world.ownership_revision}))
+		"action_allowed":world._patch523_item_allowed(),"refusal":world._quickslot_direct_refusals.get(reference, {})}))
 
 func register_from_catalog(id: int, growth: bool = false) -> bool:
 	hud.open_catalog("아이템")

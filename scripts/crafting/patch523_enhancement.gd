@@ -129,15 +129,13 @@ static func safe_success(result: String, from_level: int, to_level: int, chance:
 		and float(chance.get("success",0.0)) == 100.0 and float(chance.get("no_change",0.0)) == 0.0
 		and float(chance.get("destroy",0.0)) == 0.0 and float(chance.get("decrease",0.0)) == 0.0)
 
-## The original mobile capture shows +4 보호 망토 (각인) vaporizing and
-## awarding five ordinary powder. The 523 definitions corroborate that exact
-## identity and GradeID 1 / Enchant 4 amount. Other destruction awards are
-## not inferred from the dissolution table.
-## https://www.inven.co.kr/board/lineagem/5056/5324
-static func observed_vaporize_powder(record: Dictionary, level: int, bless: int) -> int:
-	if record.get("source")!="lineagem_patch523" or item_id(record)!="2872" or level!=4 or bless!=1:return 0
-	var amount: Dictionary=POWDER_RULES.dissolve_yield(2872,4,0)
-	return int(amount.amount) if amount.get("ok",false) and amount.grade_id==1 and amount.amount==5 else 0
+## The caller has already authorized the original equipment transaction.
+## Trust the grade from ItemClass, never a saved or displayed equipment grade.
+static func vaporize_powder(item_class_id: int, level: int) -> int:
+	var item: Dictionary = POWDER_RULES.item_row(item_class_id)
+	if item.get("TestItem") != false:
+		return 0
+	return POWDER_RULES.destruction_powder(item.get("GradeID"), level)
 
 static func rule(book: Object, record: Dictionary, scroll_id: String, level: int, blessing: int, scroll_bless: int) -> Dictionary:
 	var id: String=item_id(record)

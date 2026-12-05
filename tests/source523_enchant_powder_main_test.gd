@@ -4,11 +4,14 @@ extends "res://tests/source_accessory_enchant_routes_main_test.gd"
 const CLOAK: int = 2872
 const POWDER: int = 3732
 const SCROLL: int = 138
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+const POWDER_RULES = preload("res://scripts/refine523/bless_refine523_rules.gd")
 
 func run() -> void:
 	if OS.get_environment("TWILIGHT_ENCHANT_POWDER_QA")!="1" or OS.get_environment("XDG_DATA_HOME").is_empty():
 		quit(2)
 		return
+	_check_powder_table()
 	root.size=Vector2i(1280,720)
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -24,17 +27,17 @@ func run() -> void:
 		world.gold=5000000
 		if check(world._save_game(true)==OK,"save the disposable knight before staging the test items"):
 			await _exercise_powder(world)
+			await _exercise_grades(world)
 	world.queue_free()
 	await frames()
 	print("SOURCE523_ENCHANT_POWDER_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
 
 func _exercise_powder(world: Node) -> void:
-	var cloak: Dictionary=world._catalog_item_from_source_id("m523:item:2872")
-	check(world.PATCH523_ENHANCE.observed_vaporize_powder(cloak,4,1)==5
-		and world.PATCH523_ENHANCE.observed_vaporize_powder(cloak,3,1)==0
-		and world.PATCH523_ENHANCE.observed_vaporize_powder(cloak,4,2)==0,
-		"the original amount is limited to the observed cloak, enhancement and blessing")
+	check(world.PATCH523_ENHANCE.vaporize_powder(CLOAK, 4) == 5
+		and world.PATCH523_ENHANCE.vaporize_powder(CLOAK, 3) == 4
+		and world.PATCH523_ENHANCE.vaporize_powder(CLOAK, 21) == 0,
+		"the observed cloak still pays five at +4, and uses the distinct +3 row")
 	var stock: Array = [
 		{"item_class_id":CLOAK,"amount":2,"bless_raw":1,"enchant":4},
 		{"item_class_id":CLOAK,"amount":1,"bless_raw":1,"enchant":3},
@@ -122,3 +125,136 @@ func _seed_for_roll(low: float, high: float) -> int:
 		var roll: float=probe.randf_range(0.0,100.0)
 		if roll>=low and roll<high:return seed_value
 	return -1
+
+func _check_powder_table() -> void:
+	var expected := {1:true, 2:true, 3:true, 4:true, 5:true, 32:true, 52:true}
+	var seen: Dictionary = {}
+	var rows: Array[Dictionary] = DEFINITIONS.rows("BlessPowderAmount")
+	check(rows.size() == 147, "exactly seven grades and 21 source levels")
+	for row: Dictionary in rows:
+		var grade: int = int(row.GradeID)
+		var level: int = int(row.Enchant)
+		var key := Vector2i(grade, level)
+		check(expected.has(grade) and level >= 0 and level <= 20 and not seen.has(key)
+			and POWDER_RULES.destruction_powder(grade, level) == int(row.Amount),
+			"exact original powder row %d/+%d" % [grade, level])
+		seen[key] = true
+	check(seen.size() == expected.size() * 21, "complete unique grade/level lookup")
+	check(POWDER_RULES.destruction_powder(0, 0) == 0 and POWDER_RULES.destruction_powder(42, 4) == 0
+		and POWDER_RULES.destruction_powder(null, 4) == 0 and POWDER_RULES.destruction_powder(1.2, 4) == 0
+		and POWDER_RULES.destruction_powder(1, -1) == 0 and POWDER_RULES.destruction_powder(1, 21) == 0,
+		"missing grades, malformed values, and out-of-table levels grant no powder")
+	var path: String = DEFINITIONS.archive_path()
+	if not check(not path.is_empty(), "source archive pinned for runtime checks"):
+		return
+	var had_explicit: bool = OS.has_environment("TWILIGHT_PATCH523_CONTENT")
+	var explicit_path: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
+	OS.set_environment("TWILIGHT_PATCH523_CONTENT", "")
+	check(POWDER_RULES.destruction_powder(1, 4) == 0, "a source loss cannot reuse the previous grade table")
+	if had_explicit:
+		OS.set_environment("TWILIGHT_PATCH523_CONTENT", explicit_path)
+	else:
+		OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
+	check(POWDER_RULES.destruction_powder(1, 4) == 5, "verified source can populate the lookup again")
+
+## The grade-52 weapon's verified original group has no destruction outcome.
+## The same authored button can exercise its actual success and retained failure.
+func _exercise_grades(world: Node) -> void:
+	const CASES := [
+		{"item":230, "grade":2, "level":4, "scroll":138, "fail":"destroy"},
+		{"item":3192, "grade":3, "level":0, "scroll":137, "fail":"destroy"},
+		{"item":663, "grade":4, "level":0, "scroll":226992, "fail":"destroy"},
+		{"item":438, "grade":5, "level":6, "scroll":137, "fail":"destroy"},
+		{"item":450, "grade":32, "level":0, "scroll":137, "fail":"destroy"},
+		{"item":357641, "grade":52, "level":0, "scroll":362518, "fail":"maintain"},
+	]
+	var stock: Array = [
+		{"item_class_id":137, "amount":8, "bless_raw":1, "enchant":0},
+		{"item_class_id":226992, "amount":3, "bless_raw":1, "enchant":0},
+		{"item_class_id":362518, "amount":3, "bless_raw":1, "enchant":0},
+		{"item_class_id":138, "amount":5, "bless_raw":1, "enchant":0},
+		{"item_class_id":27, "amount":1, "bless_raw":1, "enchant":6},
+		{"item_class_id":137, "amount":1, "bless_raw":3, "enchant":0},
+		{"item_class_id":44932, "amount":1, "bless_raw":1, "enchant":6},
+		{"item_class_id":166044, "amount":50, "bless_raw":1, "enchant":0},
+	]
+	for entry: Dictionary in CASES:
+		stock.append({"item_class_id":entry.item, "amount":2, "bless_raw":1, "enchant":entry.level})
+	world.hud._close_workspace()
+	await frames()
+	if not check(SUPPLY.commit(world, stock, {"kind":"qa_enchant_original_grades"}), "supply the original grade fixtures"):
+		return
+	for entry: Dictionary in CASES:
+		var raw: Dictionary = POWDER_RULES.item_row(entry.item)
+		check(raw.get("GradeID") == entry.grade, "verify the raw grade for #%d" % int(entry.item))
+		await _grade_roll(world, entry, str(entry.fail))
+		await _grade_roll(world, entry, "success")
+	await _grade_roll(world, {"item":27,"grade":1,"level":6,"scroll":137,"scroll_bless":3}, "decrease")
+	await _grade_roll(world, {"item":44932,"grade":42,"level":6,"scroll":166044}, "maintain")
+
+func _grade_roll(world: Node, entry: Dictionary, result: String) -> void:
+	var blessing: int = int(entry.get("scroll_bless", 1))
+	var scroll_uid: String = instance_id(world, int(entry.scroll), blessing)
+	if not check(not scroll_uid.is_empty(), "hold the original scroll #%d" % int(entry.scroll)):
+		return
+	var scroll_key: String = str(STACK.proof(world, scroll_uid).record.name)
+	var forge: RefCounted
+	if blessing == 1:
+		forge = await open_armor_scroll(world, int(entry.scroll))
+	else:
+		world.hud._close_workspace()
+		await frames()
+		var reference := scroll_key + "@@@" + scroll_uid
+		if await use(world, reference):
+			forge = world.hud.original_main_ui_controller.enchant_window()
+			check(is_instance_valid(forge) and forge._scroll_row.get("reference") == reference,
+				"the original chooser retains the cursed physical scroll")
+	if not is_instance_valid(forge):
+		return
+	var candidate: Dictionary = candidates_by_id(world).get(entry.item, {})
+	if not check(not candidate.is_empty() and int(candidate.get("level", -1)) == entry.level,
+		"the original EnchantScene offers #%d +%d" % [int(entry.item), int(entry.level)]):
+		return
+	var success: float = float(candidate.success_chance)
+	var low: float = 0.0
+	var high: float = success
+	match result:
+		"destroy":
+			low = 100.0 - float(candidate.destroy_chance)
+			high = 100.0
+		"maintain":
+			low = success
+			high = success + float(candidate.no_change_chance)
+		"decrease":
+			low = success + float(candidate.no_change_chance)
+			high = low + float(candidate.decrease_chance)
+	var seed_value: int = _seed_for_roll(low, high)
+	if not check(seed_value >= 0, "the source chance permits %s for #%d" % [result, int(entry.item)]):
+		return
+	var powder_key: String = world._catalog_item_from_source_id("m523:item:3732").name
+	var before: int = int(world.inventory.get(powder_key, 0))
+	var scroll_before: int = int(world.inventory.get(scroll_key, 0))
+	await _touch_at_seed(world, forge, str(candidate.target_id), seed_value)
+	var current: Dictionary = world.item_instances.get(candidate.instance_id, {})
+	var expected: int = POWDER_RULES.destruction_powder(entry.grade, entry.level) if result == "destroy" else 0
+	match result:
+		"destroy":
+			check(current.is_empty() and expected > 0, "the selected physical item is removed")
+		"success":
+			check(int(current.get("level", -1)) == int(entry.level) + 1, "the selected physical item is enhanced")
+		"maintain":
+			check(int(current.get("level", -1)) == entry.level, "the failed attempt retains the physical item")
+		"decrease":
+			check(not current.is_empty() and int(current.get("level", -1)) < int(entry.level), "the failure decreases the original physical item")
+	check(int(world.inventory.get(powder_key, 0)) == before + expected
+		and int(world.inventory.get(scroll_key, 0)) == scroll_before - int(candidate.count),
+		"result %s on #%d debits the source scroll and adds exactly %d powder" % [result, int(entry.item), expected])
+	world.hud._close_workspace()
+	world._load_game(true)
+	await frames()
+	check(int(world.inventory.get(powder_key, 0)) == before + expected
+		and int(world.inventory.get(scroll_key, 0)) == scroll_before - int(candidate.count)
+		and world.item_instances.get(candidate.instance_id, {}).get("level") == current.get("level"),
+		"reload keeps the selected item result, debit and powder once")
+	print("SOURCE523_ENCHANT_GRADE_RESULT ", JSON.stringify({"grade":entry.grade,"item":entry.item,
+		"level":entry.level,"result":result,"expected_powder":expected,"actual_powder":int(world.inventory.get(powder_key, 0))-before}))
