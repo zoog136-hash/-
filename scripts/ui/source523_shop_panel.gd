@@ -160,8 +160,11 @@ func _build_entries(show_list: bool = true) -> void:
 			if CashMarket.listed(id): title += " · 다이아 %d" % int(CashMarket.entry(id).diamonds)
 		elif mode.selected == 1:
 			if RETIRED_ITEMS.item(row.get("ItemClassID")):continue
+			var item_id: int = int(row.ItemClassID)
+			var item: Dictionary = catalog.record("ItemClass", item_id)
+			if runtime != null and not runtime.merchant_book_class_problem(row, item).is_empty(): continue
 			var seller: String=runtime.npc_label(int(row.MerchantsID)) if runtime!=null else ""
-			title = _item_name(int(row.ItemClassID)) + " · " + (seller if not seller.is_empty() else "NPC %d" % int(row.MerchantsID))
+			title = _item_name(item_id, item) + " · " + (seller if not seller.is_empty() else "NPC %d" % int(row.MerchantsID))
 		elif mode.selected == 2:
 			var translated: String = catalog.label(int(row.get("DescID", 0)))
 			if not translated.is_empty(): title = translated
@@ -303,8 +306,8 @@ func _refresh_payout_images() -> void:
 	purchase.set_meta("source523_image_provenance", selected_image.get("provenance", {}).duplicate(true))
 	purchase.set_meta("source523_image_status", str(selected_image.get("source_status", selected_image.get("status", selected_image.get("reason", "")))))
 
-func _item_name(id: int) -> String:
-	var item: Dictionary = catalog.record("ItemClass", id)
+func _item_name(id: int, item: Dictionary = {}) -> String:
+	if item.is_empty(): item = catalog.record("ItemClass", id)
 	var title: String = catalog.label(int(item.get("DescID", 0)))
 	return title if not title.is_empty() else str(item.get("Name", "아이템 #%d" % id))
 
