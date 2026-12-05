@@ -24,11 +24,18 @@ class FakeField extends RefCounted:
 	var coordinates := FakeCoordinates.new()
 	var data: Dictionary = {"source_land_id": 4}
 
+class CropWorld extends Node2D:
+	var player := Node2D.new()
+	func _init() -> void: add_child(player)
+
 func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok and failures.size() < 20: failures.append(label)
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
 	var info: Dictionary = {"Ratio": 24.0, "BaseLocX": 33430, "BaseLocY": 32813, "BasePixelX": 1590, "BasePixelY": 790}
 	var field := FakeField.new()
 	var rect: Rect2 = IMAGES.world_rect(field.coordinates, info, Vector2(3200, 1974))
@@ -46,7 +53,7 @@ func _initialize() -> void:
 	check(not IMAGES.minimap_image(RefCounted.new()).get("ok", true), "only current523 source fields")
 	var minimap: String = FileAccess.get_file_as_string("res://scripts/maps/field_minimap.gd")
 	check(minimap.contains("MAP_IMAGES.minimap_image(field, local_world_size)") and minimap.contains("canvas.draw_texture_rect_region(source_overview,target,source)") and minimap.contains("view.intersection(picture).intersection(bounds)") and minimap.contains("overview_world_rect = owner.overview_world_rect"), "minimap clips the original picture to its moving view and field rectangle")
-	_check_native_crop()
+	await _check_native_crop()
 	var hud: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud.contains("_select_current_world_map()") and hud.contains("\"select_offered_world\""), "world map selects the current Land's offered World on open")
 	# Map window copy: shrunk storage, original pixel size reported to the window.
@@ -82,25 +89,68 @@ func _initialize() -> void:
 
 func _check_native_crop() -> void:
 	var map := MINIMAP.new()
+	var world := CropWorld.new()
+	map.world = world
+	map.field = PlayableField.new()
+	map.field.set_meta("current523_source_field", true)
 	var art := Image.create_empty(340, 200, false, Image.FORMAT_RGBA8)
 	art.fill(Color("305582"))
 	art.set_pixel(100, 80, Color("edc674"))
 	art.set_pixel(335, 195, Color("206347"))
 	map._native_overview = art
+	map.overview_world_rect = Rect2(Vector2.ZERO, Vector2(art.get_size()))
+	map.bounds = map.overview_world_rect
+	map.area = Rect2(0, 0, 3, 2)
 	var window := Rect2(100.25, 80.5, 30, 20)
-	map._prepare_native_crop(window)
+	world.player.position = window.get_center()
+	map._process(0.0)
+	await _finish_crop(map)
 	var initial: Rect2i = map._native_crop_rect
 	var texture: Texture2D = map.source_overview
-	check(initial == Rect2i(51, 31, 129, 119) and texture.get_size() == Vector2(initial.size),
+	check(initial == Rect2i(51, 31, 129, 119) and texture != null and texture.get_size() == Vector2(initial.size),
 		"crop uploads only the required native pixels plus a filtering gutter and a movement margin")
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and texture != null:
 		check(texture.get_image().get_data() == art.get_region(initial).get_data(), "the HUD crop contains the exact decoded pixels")
-	map._prepare_native_crop(Rect2(window.position + Vector2(12, 4), window.size))
-	check(map.source_overview == texture and map._native_crop_rect == initial, "movement inside the margin keeps the existing upload")
-	map._prepare_native_crop(Rect2(311.5, 179.2, 28.5, 20.8))
+	world.player.position += Vector2(12, 4)
+	map._process(1.0)
+	check(map._native_crop_task == -1 and map.source_overview == texture and map._native_crop_rect == initial,
+		"movement inside the margin keeps the existing upload without starting a job")
+	var prior_view: Rect2 = map._native_view
+	world.player.position = Vector2(326.5, 189.2)
+	map._process(1.0)
+	check(map._native_crop_task >= 0 and map.source_overview == texture and map._native_view == prior_view,
+		"crossing a boundary schedules the crop while keeping the last coherent view")
+	await _finish_crop(map)
 	var edge: Rect2i = map._native_crop_rect
-	check(map.source_overview != texture and edge.end == art.get_size() and edge.has_point(Vector2i(335, 195)),
-		"moving out of the margin replaces the texture and clips its padding at the source edge")
-	if DisplayServer.get_name() != "headless":
+	check(map.source_overview != texture and edge.end == art.get_size() and edge.has_point(Vector2i(335, 195))
+		and map._native_view == map._display_world_rect() and map.clock == 1.0,
+		"the finished upload and its clipped world view are published together on the scene thread")
+	if DisplayServer.get_name() != "headless" and map.source_overview != null:
 		check(map.source_overview.get_image().get_data() == art.get_region(edge).get_data(), "an edge crop keeps the same native pixels")
+	world.player.position = window.get_center()
+	map._process(1.0)
+	check(map._native_crop_task == -1 and map.source_overview == texture and map._native_crop_rect == initial,
+		"returning to the previous crop reuses its upload")
+	world.player.position = Vector2(225, 30)
+	map._process(1.0)
+	check(map._native_crop_task >= 0, "a third view schedules a new crop")
+	world.player.position = window.get_center()
+	await _finish_crop(map)
+	check(map.source_overview == texture and map._native_view == window, "a late crop does not replace terrain after the view moves back")
+	world.player.position = Vector2(225, 30)
+	map._process(1.0)
+	var pending: int = map._native_crop_task
+	map.configure(world, map.field)
+	check(pending >= 0 and map._native_crop_task == pending, "reconfiguring keeps at most one pending crop per HUD")
+	await _finish_crop(map)
+	check(map.source_overview == null and map._native_overview == null, "a crop from the previous field cannot be installed")
+	map._retire_native_crop()
 	map.free()
+	world.free()
+
+func _finish_crop(map: FieldMinimap) -> void:
+	var deadline: int = Time.get_ticks_msec() + 3000
+	while map._native_crop_task >= 0 and Time.get_ticks_msec() < deadline:
+		await process_frame
+		map._process(0.0)
+	check(map._native_crop_task == -1, "a scheduled crop completes without waiting for a redraw")
