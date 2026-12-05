@@ -9,6 +9,7 @@ const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const BOOK_BAKE: String = "shop_skill_book_contracts523"
 const BOOK_SCHEMA: String = "twilight.shop523.skill-book-contracts.v1"
 const ORIGIN: String = "TWILIGHT 기존 스킬 습득 연결 · 원본 각인 스택 보존 · 습득 후 재구매 차단"
+const SKILL_MERCHANT_ID: int = 10 # 마법 상인/수정 상인 shared inventory
 const BOOK_CATEGORY_ID: int = 83 # BuffCardDrawer
 const SPELL_DECK_ID: int = 41 # Spell
 static var source_problem: String = ""
@@ -59,7 +60,7 @@ static func _contracts() -> Dictionary:
 			return {}
 		reviewed_spells[spell_id] = skill_id
 	var books: Dictionary = {}
-	for sale: Dictionary in SOURCE.related("MerchantGoods","MerchantsID",10):
+	for sale: Dictionary in SOURCE.related("MerchantGoods","MerchantsID",SKILL_MERCHANT_ID):
 		if int(sale.get("DialogActionTypeID",0))!=1 or not SOURCE.declared_exclusion("MerchantGoods",sale).is_empty():continue
 		var item: Dictionary = SOURCE.row("ItemClass",int(sale.get("ItemClassID",-1)))
 		var card: Dictionary = SOURCE.row("BuffCard",int(sale.get("LimitRepeatedBuyCardID",-1)))
@@ -109,9 +110,9 @@ static func _item_use_card_id(item_id: int) -> int:
 		card_id = candidate
 	return card_id
 
-## Class eligibility for a BuffCardDrawer on the clan merchant's shelf.
+## Class eligibility for a BuffCardDrawer at a spell book merchant.
 ## Level, prerequisites, stock and price are still checked by the quote.
-static func clan_sale_class_problem(item_id: int, class_id: int) -> String:
+static func sale_class_problem(item_id: int, class_id: int) -> String:
 	var card_id: int = _item_use_card_id(item_id)
 	var card: Dictionary = SOURCE.row("BuffCard", card_id) if card_id > 0 else {}
 	var deck: Variant = card.get("BuffCardDeckID")
