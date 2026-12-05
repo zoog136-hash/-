@@ -945,7 +945,17 @@ static var _last_valid_inputs: Array = []
 ## of the last proof on a revision-counting world (structure step 2).
 static var _last_valid_owner: Array = []
 static var _revision_checks: int = 0
-const REVISION_FULL_EVERY := 6
+## 사용자 결정 2026-12-05 ("단순 1~2개 수치만 바꾸면 되는걸 전체 검사 돌리는 경로
+## 없애"): an unchanged revision-counted bag is no longer re-proven every 6th
+## save. Load, staged transactions and any revision change still prove it.
+const REVISION_FULL_EVERY := 1 << 30
+## [world id, ownership_revision, inventory, item_instances, consumable state,
+## warehouse copy, floor copy, dormant copy] of the last staged payload the full
+## proof accepted. A transaction proves its candidate when it stages it
+## (stage_debit, item use, handoff) and the save of that same candidate
+## proved it again; the save now reuses that verdict while every input is the
+## same object (staged) or equal (live warehouse, floor, other characters).
+static var _last_staged_proof: Array = []
 # An exact detached witness of the last validated retained buff stack debit.
 # Ignoring ownership revisions here also detects direct edits inside a live row.
 const TIMED_DEBIT_PROOF_LIMIT := 2048
@@ -954,7 +964,7 @@ static var _timed_debit_proof: Array = []
 static var ownership_proofs: int = 0
 
 static func clear_proof_cache() -> void:
-	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0
+	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0;_last_staged_proof=[]
 	_timed_debit_proof.clear()
 
 static func proof_entry(entry: Variant,uid: String) -> Dictionary:
@@ -1790,11 +1800,22 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			_last_valid_inputs=[]
 	else:
 		unchanged=not stages_ownership and not _last_valid_inputs.is_empty() and _last_valid_inputs==inputs
+		if stages_ownership and _last_staged_proof.size()==8 and _last_staged_proof[0]==world.get_instance_id() \
+				and ("ownership_revision" not in world or int(_last_staged_proof[1])==int(world.ownership_revision)) \
+				and is_same(_last_staged_proof[2][0],inventory) and is_same(_last_staged_proof[3][0],instances) and is_same(_last_staged_proof[4][0],state) \
+				and int(_last_staged_proof[2][1])==inventory.hash() and int(_last_staged_proof[3][1])==instances.hash() and int(_last_staged_proof[4][1])==state.hash() \
+				and _last_staged_proof[5]==warehouse and _last_staged_proof[6]==floor and _last_staged_proof[7]==dormant:
+			unchanged=true
 	if not tracked and not unchanged:
 		ownership_proofs+=1
 		var issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
-		if not issue.is_empty():_last_valid_inputs=[];return issue
+		if not issue.is_empty():_last_valid_inputs=[];_last_staged_proof=[];return issue
 		_last_valid_inputs=[] if stages_ownership else inputs.duplicate(true)
+		# Identity plus a content hash: a caller that edits its staged payload in
+		# place after the proof is proven again.
+		_last_staged_proof=[world.get_instance_id(),int(world.get("ownership_revision")) if "ownership_revision" in world else 0,
+			[inventory,inventory.hash()],[instances,instances.hash()],[state,state.hash()],
+			warehouse.duplicate(true) if warehouse is Dictionary or warehouse is Array else warehouse,floor.duplicate(true) if floor is Dictionary or floor is Array else floor,dormant.duplicate(true)] if stages_ownership else []
 	var ledger: Dictionary=state.get(USES,{})
 	# Without a staged owner the live bag was already checked by the proof above.
 	# The second pass exists to check before/after transitions of staged saves.
