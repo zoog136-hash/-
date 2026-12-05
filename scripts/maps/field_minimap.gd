@@ -5,12 +5,21 @@ const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const REGION_GEOMETRY = preload("res://scripts/maps/map_region_geometry.gd")
 const RASTER_CACHE = preload("res://scripts/maps/minimap_raster_cache.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const RETIRED_MAP_JOBS = preload("res://scripts/maps/current523_retired_map_jobs.gd")
 ## Local 523 coordinates drive the view as in the client presentation audit.
 ## The camera scale is local presentation policy, in world units per panel pixel.
 const LOCAL_UNITS_PER_PIXEL: float = 10.0
+const NATIVE_CROP_PADDING: int = 48
 const BOSS_MARKER_COLOR := Color("dd7762")
 const BOSS_MARKER_RADIUS: float = 3.0
 var source_overview: Texture2D
+var _native_overview: Image
+var _native_crop_rect := Rect2i()
+var _native_view := Rect2()
+var _previous_native_crop: Dictionary = {}
+var _native_crop_task: int = -1
+var _native_crop_job: Dictionary = {}
+var _native_crop_current: bool = false
 # Two small S32 fallback images keep terrain available for a trip and return.
 const RECENT_SOURCE_OVERVIEWS: int = 2
 var _recent_source_overviews: Array[Dictionary] = []
@@ -55,15 +64,32 @@ class MinimapOverlay extends Control:
 		minimap._draw_dynamic(self)
 
 func configure(controller: Node, value: PlayableField) -> void:
+	# A pending crop can hold the previous field's pixels until it finishes.
+	# Keep one job per HUD even if several fields are committed in succession.
+	_native_crop_current = false
 	world = controller
 	field = value
 	bounds = field.bounds if field != null else Rect2(Vector2.ZERO,world.world_size)
 	overview_world_rect = Rect2()
-	var original_picture: Dictionary = MAP_IMAGES.minimap_image(field) if field != null and bool(field.get_meta("current523_source_field", false)) else {}
+	source_overview = null
+	_native_overview = null
+	_native_crop_rect = Rect2i()
+	_native_view = Rect2()
+	_previous_native_crop.clear()
+	var local_world_size: Vector2 = area.size * LOCAL_UNITS_PER_PIXEL if _tracks_local_field() else Vector2.ZERO
+	var original_picture: Dictionary = {}
+	if field != null and bool(field.get_meta("current523_source_field", false)):
+		original_picture = MAP_IMAGES.minimap_image(field, local_world_size)
 	if original_picture.get("ok", false):
-		# Original W_*.png of the Land replaces the own S32 walkability blocks.
 		source_overview = original_picture.texture
+		_native_overview = original_picture.native_image
 		overview_world_rect = original_picture.world_rect
+		if _native_overview != null and is_instance_valid(world.get("player")):
+			_native_view = _display_world_rect()
+			var needed: Rect2i = _native_region_for_view(_native_view)
+			if needed.has_area():
+				var region: Rect2i = _padded_native_region(needed)
+				_install_native_crop(region, _native_overview.get_region(region))
 	else:
 		source_overview = _fallback_overview() if field is OriginalPlayableField else null
 	if field is NativePngField: source_overview = field.overview_texture()
@@ -148,11 +174,28 @@ func _ready() -> void:
 
 ## The HUD minimap updates once per second. The local crop reuses its terrain texture.
 func _process(delta: float) -> void:
+	if _native_crop_task >= 0:
+		var pending_current_view: bool = _native_crop_current
+		_collect_native_crop()
+		if pending_current_view: return
 	clock -= delta
-	if clock <= 0.0:
-		clock = overlay_interval_seconds
-		if is_instance_valid(overlay): overlay.queue_redraw()
-		else: queue_redraw()
+	if clock > 0.0: return
+	if _native_overview != null and _tracks_local_field():
+		var view: Rect2 = _display_world_rect()
+		var needed: Rect2i = _native_region_for_view(view)
+		if not _reuse_native_crop(needed):
+			_request_native_crop(needed)
+			return
+		_native_view = view
+	_redraw_overlay()
+
+func _redraw_overlay() -> void:
+	clock = overlay_interval_seconds
+	if is_instance_valid(overlay): overlay.queue_redraw()
+	else: queue_redraw()
+
+func _exit_tree() -> void:
+	_retire_native_crop()
 
 func _point(p: Vector2) -> Vector2:
 	return COORD.world_to_minimap(p,bounds,area)
@@ -245,13 +288,86 @@ func _draw_map_crop(canvas: CanvasItem, view: Rect2, picture: Rect2) -> void:
 	var shown: Rect2 = view.intersection(picture).intersection(bounds)
 	if not shown.has_area() or not picture.has_area(): return
 	var target := Rect2(COORD.world_to_minimap(shown.position,view,area),shown.size/view.size*area.size)
-	var texture_size: Vector2 = source_overview.get_size()
-	var source := Rect2((shown.position-picture.position)/picture.size*texture_size,shown.size/picture.size*texture_size)
+	var pixel_size: Vector2 = Vector2(_native_overview.get_size()) if _native_overview != null else source_overview.get_size()
+	var source: Rect2 = _picture_pixels(shown, picture, pixel_size)
+	if _native_overview != null:
+		if not _native_crop_rect.encloses(_native_region(source)): return
+		source.position -= Vector2(_native_crop_rect.position)
 	canvas.draw_texture_rect_region(source_overview,target,source)
+
+static func _picture_pixels(shown: Rect2, picture: Rect2, pixel_size: Vector2) -> Rect2:
+	return Rect2((shown.position - picture.position) / picture.size * pixel_size, shown.size / picture.size * pixel_size)
+
+# Keep a gutter for filtering and a margin for movement. Refreshing the HUD
+# reuses the same upload until the requested source pixels leave this region.
+func _native_region(source: Rect2) -> Rect2i:
+	var first := Vector2i(source.position.floor())
+	var last := Vector2i(source.end.ceil())
+	return Rect2i(first, last - first).grow(1).intersection(Rect2i(Vector2i.ZERO, _native_overview.get_size()))
+
+func _native_region_for_view(view: Rect2) -> Rect2i:
+	var shown: Rect2 = view.intersection(overview_world_rect).intersection(bounds)
+	if not shown.has_area(): return Rect2i()
+	return _native_region(_picture_pixels(shown, overview_world_rect, Vector2(_native_overview.get_size())))
+
+func _padded_native_region(needed: Rect2i) -> Rect2i:
+	return needed.grow(NATIVE_CROP_PADDING).intersection(Rect2i(Vector2i.ZERO, _native_overview.get_size()))
+
+func _reuse_native_crop(needed: Rect2i) -> bool:
+	if not needed.has_area() or _native_crop_rect.encloses(needed): return true
+	if _previous_native_crop.is_empty() or not (_previous_native_crop.rect as Rect2i).encloses(needed): return false
+	var previous: Dictionary = _previous_native_crop
+	_previous_native_crop = {"rect": _native_crop_rect, "texture": source_overview}
+	_native_crop_rect = previous.rect
+	source_overview = previous.texture
+	FRAME_HITCH.count("hud.minimap_crop_reused")
+	return true
+
+func _install_native_crop(region: Rect2i, crop: Image) -> void:
+	if _native_crop_rect.has_area():
+		_previous_native_crop = {"rect": _native_crop_rect, "texture": source_overview}
+	var started: int = FRAME_HITCH.now()
+	source_overview = ImageTexture.create_from_image(crop)
+	_native_crop_rect = region
+	FRAME_HITCH.detail("hud.minimap_crop_upload", started)
+
+func _request_native_crop(needed: Rect2i) -> void:
+	if _native_crop_task >= 0 or not RETIRED_MAP_JOBS.accept_new_work(): return
+	_native_crop_job = {"source": _native_overview, "rect": _padded_native_region(needed)}
+	_native_crop_current = true
+	# The worker reads the verified, immutable Image and writes to its own job.
+	_native_crop_task = WorkerThreadPool.add_task(_extract_native_crop.bind(_native_crop_job), false, "HUD minimap crop")
+
+static func _extract_native_crop(job: Dictionary) -> void:
+	job.crop = (job.source as Image).get_region(job.rect)
+
+func _collect_native_crop() -> void:
+	if not WorkerThreadPool.is_task_completed(_native_crop_task): return
+	WorkerThreadPool.wait_for_task_completion(_native_crop_task)
+	var job: Dictionary = _native_crop_job
+	_native_crop_job = {}
+	_native_crop_task = -1
+	if not _native_crop_current: return
+	_native_crop_current = false
+	var view: Rect2 = _display_world_rect()
+	var needed: Rect2i = _native_region_for_view(view)
+	if not _reuse_native_crop(needed):
+		# If the player has moved further, let the next tick request that view.
+		if not (job.rect as Rect2i).encloses(needed): return
+		_install_native_crop(job.rect, job.crop)
+	_native_view = view
+	_redraw_overlay()
+
+func _retire_native_crop() -> void:
+	if _native_crop_task < 0: return
+	RETIRED_MAP_JOBS.retire(_native_crop_task, _native_crop_job)
+	_native_crop_job = {}
+	_native_crop_task = -1
+	_native_crop_current = false
 
 func _draw_local_map(canvas: CanvasItem, view: Rect2) -> void:
 	canvas.draw_rect(area,Color("202e27"))
-	if source_overview != null:
+	if _native_overview != null or source_overview != null:
 		_draw_map_crop(canvas,view,overview_world_rect if overview_world_rect.has_area() else bounds)
 	for style: Array in [["npc_spawn",2.0,Color("e6c16f")],["portal",3.0,Color("7fddd1")]]:
 		for row: Dictionary in field.data.get(style[0],[]):
@@ -263,7 +379,7 @@ func _draw_dynamic(canvas: CanvasItem) -> void:
 	if world == null:
 		return
 	var hitch_started: int = FRAME_HITCH.now()
-	_drawn_world_rect = _display_world_rect()
+	_drawn_world_rect = _native_view if _native_view.has_area() else _display_world_rect()
 	if _tracks_local_field(): _draw_local_map(canvas,_drawn_world_rect)
 	_draw_markers(canvas,_drawn_world_rect)
 	FRAME_HITCH.detail("hud.minimap_overlay", hitch_started)
