@@ -148,7 +148,8 @@ func _ready() -> void:
 	$Root/MenuPanel/MenuMargin/MenuVBox/TransformButton.pressed.connect(func() -> void: open_catalog("변신"))
 	$Root/MenuPanel/MenuMargin/MenuVBox/DollButton.pressed.connect(func() -> void: open_catalog("마법인형"))
 	$Root/MenuPanel/MenuMargin/MenuVBox/RelicButton.pressed.connect(func() -> void: open_catalog("성물"))
-	$Root/MenuPanel/MenuMargin/MenuVBox/ItemDBButton.pressed.connect(func() -> void: open_catalog("아이템"))
+	# 사용자 결정 2026-12-05: 아이템 도감 removed (renewal_hud RETIRED_SECTIONS).
+	$Root/MenuPanel/MenuMargin/MenuVBox/ItemDBButton.visible = false
 	$Root/MenuPanel/MenuMargin/MenuVBox/WorldMapButton.pressed.connect(func() -> void: map_pressed.emit())
 	$Root/MenuPanel/MenuMargin/MenuVBox/SaveButton.pressed.connect(func() -> void: save_pressed.emit())
 	$Root/MenuPanel/MenuMargin/MenuVBox/LoadButton.pressed.connect(func() -> void: load_pressed.emit())

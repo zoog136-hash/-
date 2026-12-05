@@ -54,7 +54,8 @@ func run() -> void:
 	world.hud.toggle_menu()
 	await process_frame
 	check(world.hud.find_child("MenuTile_monsterbook523",true,false) == null, "book tile hidden")
-	check(world.hud.find_child("MenuTile_아이템",true,false) != null, "item book tile is unaffected")
+	# 아이템 도감 retired too (user 2026-12-05, renewal_hud RETIRED_SECTIONS).
+	check(world.hud.find_child("MenuTile_아이템",true,false) == null, "retired item book tile is hidden")
 	var prior_section: String = world.hud.active_section
 	world.hud.open_monsterbook523()
 	check(world.hud.active_section == prior_section, "direct HUD entry does not mount")

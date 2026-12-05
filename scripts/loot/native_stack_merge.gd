@@ -11,12 +11,10 @@ extends RefCounted
 ## piece has its own physical ID and per-instance state); different item IDs
 ## never merge.
 ##
-## Nothing is lost: the merged stack carries a schema 3 receipt whose
-## components name each absorbed physical ID and quantity, and the merge
-## journal (consumable_state.source_native_stack_merges) keeps every absorbed
-## stack's exact receipt, used, transferred and remaining quantity. Absorbed
-## stacks' use-ledger rows move into that journal; partition history keeps
-## resolving through it. Locked stacks merge only with locked stacks.
+## The merged stack holds a flat first-grant receipt of its total
+## (native_stack_compact.gd, user 2026-12-05 "영수증 단순화"): absorbed
+## stacks leave no journal; their use-ledger rows are dropped. Locked stacks
+## merge only with locked stacks.
 ## The survivor keeps its physical ID (locks, ammo
 ## selection follow it) unless every member has partition history.
 ## TWILIGHT 근사: an original row whose MaxStackAmount is not a positive
@@ -33,6 +31,7 @@ const MERGES="source_native_stack_merges"
 const KIND="owned_quantity_merge"
 const APPROX_MAX_STACK: int=9999
 const MAX_INT: int=9007199254740991
+const COMPACT=preload("res://scripts/loot/native_stack_compact.gd")
 
 static func _int(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=0.0 and float(value)<=9007199254740991.0
@@ -233,46 +232,22 @@ static func plan(instances: Dictionary,state: Dictionary,locks: Dictionary,reser
 			if not involved.has(member.uid):survivor=member;break
 		var survivor_id: String=str(survivor.get("uid",""))
 		if survivor_id.is_empty():survivor_id=_new_id(taken)
-		var extend: bool=false
-		if not survivor.is_empty() and survivor.owned.receipt.get("schema")==3:
-			var event: Variant=next_merges.get(str(survivor.owned.receipt.origin.merge_id))
-			extend=event is Dictionary and event.get("into")==survivor_id
-		var absorbed: Array=[]
-		for member: Dictionary in members:
-			if not (extend and member.uid==survivor_id):absorbed.append(member)
-		var components: Array=[];var receipt_parts: Array=[];var added: int=0
-		for member: Dictionary in absorbed:
-			var owned: Dictionary=member.owned
-			components.append({"physical_id":member.uid,"receipt":owned.receipt.duplicate(true),"used_quantity":int(owned.used),"transferred_quantity":int(owned.transferred),"remaining_quantity":int(owned.remaining)})
-			receipt_parts.append({"physical_id":member.uid,"quantity":int(owned.remaining)})
-			added+=int(owned.remaining)
-		var entry: Dictionary;var receipt: Dictionary;var used: int=0;var transferred: int=0
-		if extend:
-			entry=survivor.entry.duplicate(true);receipt=survivor.owned.receipt.duplicate(true)
-			var merge_id: String=str(receipt.origin.merge_id)
-			receipt.granted_quantity=int(receipt.granted_quantity)+added
-			receipt.origin.components=receipt.origin.components+receipt_parts
-			next_merges[merge_id].components=next_merges[merge_id].components+components
-			used=int(survivor.owned.used);transferred=int(survivor.owned.transferred)
-			entry[QUANTITY]=int(survivor.owned.remaining)+added
-		else:
-			var base: Dictionary=(survivor if not survivor.is_empty() else members[0])
-			entry=base.entry.duplicate(true);receipt=base.owned.receipt.duplicate(true)
-			var merge_id: String=_new_id(func(id: String) -> bool:return next_merges.has(id))
-			receipt.schema=3;receipt.issued_physical_id=survivor_id;receipt.granted_quantity=added
-			receipt.origin={"kind":KIND,"merge_id":merge_id,"components":receipt_parts}
-			next_merges[merge_id]={"schema":1,"into":survivor_id,"item_class_id":int(receipt.item_class_id),"bless_raw":int(receipt.bless_raw),"components":components}
-			entry[QUANTITY]=added;entry.erase(TRANSFERRED)
-		entry[RECEIPT]=receipt;entry[USED]=used
-		if transferred>0:entry[TRANSFERRED]=transferred
+		# 사용자 결정 2026-12-05 (영수증 단순화): the merged stack holds a flat
+		# first-grant receipt of its total; no merge journal is written.
+		var added: int=0
+		for member: Dictionary in members:added+=int(member.owned.remaining)
+		var base: Dictionary=(survivor if not survivor.is_empty() else members[0])
+		var entry: Dictionary=base.entry.duplicate(true)
+		var receipt: Dictionary=COMPACT.flat_receipt(survivor_id,int(base.owned.receipt.item_class_id),int(base.owned.receipt.bless_raw),added)
+		entry[QUANTITY]=added;entry.erase(TRANSFERRED)
+		entry[RECEIPT]=receipt;entry[USED]=0
 		var name_value: String=str(entry.get("name",""))
 		var locked: bool=false
 		for member: Dictionary in members:
 			if locks.get(name_value+"@@@"+str(member.uid),false):locked=true
 			if member.uid!=survivor_id:
 				replaced[member.uid]=true;next_ledger.erase(member.uid);next_locks.erase(name_value+"@@@"+str(member.uid))
-		if not extend:next_ledger.erase(survivor_id)
-		if used+transferred>0:next_ledger[survivor_id]=stock.call("ledger_row",{"receipt":receipt,"transferred":transferred},used,int(entry[QUANTITY]))
+		next_ledger.erase(survivor_id)
 		if locked:next_locks[name_value+"@@@"+survivor_id]=true
 		if survivor.is_empty():anchors[str(members[0].uid)]=survivor_id
 		next_instances[survivor_id]=entry

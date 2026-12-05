@@ -23,7 +23,7 @@ func _initialize() -> void: run.call_deferred()
 func run() -> void:
 	var hud_script: Script = load("res://scripts/ui/renewal_hud.gd")
 	var retired: Array = hud_script.get_script_constant_map().get("RETIRED_SECTIONS", [])
-	check(retired.has("spell_groups") and retired.has("protection523") and retired.has("clan_emblem523") and retired.size() == 3, "the three retired sections: " + str(retired))
+	check(retired.has("spell_groups") and retired.has("protection523") and retired.has("clan_emblem523") and retired.has("아이템") and retired.size() == 4, "the four retired sections (2026-12-05: 아이템 도감): " + str(retired))
 	var hud: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	await check_live_menu(retired)
 	check(hud.contains("\tif section in RETIRED_SECTIONS:\n\t\treturn"), "_navigate ignores a retired section")

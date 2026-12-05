@@ -204,9 +204,12 @@ func lazy_merge_owner_snapshot() -> void:
 	check(result.changed and calls[0]==1 and result.merged_slots==1,"positive bin requests exactly one owner snapshot")
 	if result.changed:
 		var journal: Dictionary=result.consumable_state.get(MERGE.MERGES,{})
+		# 영수증 단순화 (user 2026-12-05): no merge journal; the survivor holds a
+		# flat first-grant receipt of the merged total.
 		check(result.item_instances.keys()==["a"] and result.item_instances.a[STACK.QUANTITY]==4
-			and journal.size()==1 and journal.values()[0].components.size()==2,
-			"cap, survivor order, units and both component receipts survive")
+			and journal.is_empty() and result.item_instances.a[STACK.RECEIPT].get("schema")==1
+			and result.item_instances.a[STACK.RECEIPT].get("granted_quantity")==4 and result.item_instances.a[STACK.RECEIPT].get("issued_physical_id")=="a",
+			"cap, survivor order and units; the survivor's flat receipt holds the total")
 		check(inputs==before and result.consumable_state.opaque==source_state.opaque
 			and not is_same(result.consumable_state.opaque,source_state.opaque),"plan has no input mutation or state alias")
 	var bad_snapshot := func() -> Dictionary: return {"state":{STACK.USES:[]},"reserved":{}}
@@ -232,12 +235,12 @@ func interleaved_acquisition_batches() -> void:
 		check(plan.item_instances.keys() == ["a","b","e"] and plan.item_instances.a[STACK.QUANTITY] == 10
 			and plan.item_instances.b[STACK.QUANTITY] == 10 and plan.item_instances.e == before.e,
 			"fills the original cap, keeps acquisition anchors and preserves a full stack")
-		var origins: Dictionary = {}
-		for event: Dictionary in plan.consumable_state[MERGE.MERGES].values():
-			for component: Dictionary in event.components:
-				origins[component.physical_id] = component.receipt.origin.kind
-		check(origins == {"a":"quest","b":"shop","c":"pickup","d":"warehouse"} and inputs == before,
-			"all original receipts stay identifiable and inputs are unchanged")
+		# Acquisition source is not kept (user 2026-12-05): item ID, bless and count only.
+		var flat: bool = plan.consumable_state.get(MERGE.MERGES,{}).is_empty()
+		for uid: String in ["a","b"]:
+			var receipt: Dictionary = plan.item_instances[uid][STACK.RECEIPT]
+			flat = flat and receipt.get("schema") == 1 and receipt.get("granted_quantity") == 10 and receipt.get("item_class_id") == 11 and receipt.origin == {"kind":"owned_quantity_grant"}
+		check(flat and inputs == before, "merged stacks hold flat receipts without acquisition source; inputs are unchanged")
 	STACK.clear_proof_cache()
 
 func rules() -> void:

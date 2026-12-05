@@ -33,6 +33,7 @@ const TRANSFERRED="source_native_stack_transferred_quantity"
 ## Bag stacking journal (native_stack_merge.gd): absorbed stacks' receipts.
 const MERGES="source_native_stack_merges"
 const MERGE=preload("res://scripts/loot/native_stack_merge.gd")
+const COMPACT=preload("res://scripts/loot/native_stack_compact.gd")
 const EFFECTS=preload("res://scripts/loot/source523_item_effects.gd")
 const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -945,7 +946,17 @@ static var _last_valid_inputs: Array = []
 ## of the last proof on a revision-counting world (structure step 2).
 static var _last_valid_owner: Array = []
 static var _revision_checks: int = 0
-const REVISION_FULL_EVERY := 6
+## 사용자 결정 2026-12-05 ("단순 1~2개 수치만 바꾸면 되는걸 전체 검사 돌리는 경로
+## 없애"): an unchanged revision-counted bag is no longer re-proven every 6th
+## save. Load, staged transactions and any revision change still prove it.
+const REVISION_FULL_EVERY := 1 << 30
+## [world id, ownership_revision, inventory, item_instances, consumable state,
+## warehouse copy, floor copy, dormant copy] of the last staged payload the full
+## proof accepted. A transaction proves its candidate when it stages it
+## (stage_debit, item use, handoff) and the save of that same candidate
+## proved it again; the save now reuses that verdict while every input is the
+## same object (staged) or equal (live warehouse, floor, other characters).
+static var _last_staged_proof: Array = []
 # An exact detached witness of the last validated retained buff stack debit.
 # Ignoring ownership revisions here also detects direct edits inside a live row.
 const TIMED_DEBIT_PROOF_LIMIT := 2048
@@ -954,7 +965,7 @@ static var _timed_debit_proof: Array = []
 static var ownership_proofs: int = 0
 
 static func clear_proof_cache() -> void:
-	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0
+	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0;_last_staged_proof=[]
 	_timed_debit_proof.clear()
 
 static func proof_entry(entry: Variant,uid: String) -> Dictionary:
@@ -1790,11 +1801,22 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			_last_valid_inputs=[]
 	else:
 		unchanged=not stages_ownership and not _last_valid_inputs.is_empty() and _last_valid_inputs==inputs
+		if stages_ownership and _last_staged_proof.size()==8 and _last_staged_proof[0]==world.get_instance_id() \
+				and ("ownership_revision" not in world or int(_last_staged_proof[1])==int(world.ownership_revision)) \
+				and is_same(_last_staged_proof[2][0],inventory) and is_same(_last_staged_proof[3][0],instances) and is_same(_last_staged_proof[4][0],state) \
+				and int(_last_staged_proof[2][1])==inventory.hash() and int(_last_staged_proof[3][1])==instances.hash() and int(_last_staged_proof[4][1])==state.hash() \
+				and _last_staged_proof[5]==warehouse and _last_staged_proof[6]==floor and _last_staged_proof[7]==dormant:
+			unchanged=true
 	if not tracked and not unchanged:
 		ownership_proofs+=1
 		var issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
-		if not issue.is_empty():_last_valid_inputs=[];return issue
+		if not issue.is_empty():_last_valid_inputs=[];_last_staged_proof=[];return issue
 		_last_valid_inputs=[] if stages_ownership else inputs.duplicate(true)
+		# Identity plus a content hash: a caller that edits its staged payload in
+		# place after the proof is proven again.
+		_last_staged_proof=[world.get_instance_id(),int(world.get("ownership_revision")) if "ownership_revision" in world else 0,
+			[inventory,inventory.hash()],[instances,instances.hash()],[state,state.hash()],
+			warehouse.duplicate(true) if warehouse is Dictionary or warehouse is Array else warehouse,floor.duplicate(true) if floor is Dictionary or floor is Array else floor,dormant.duplicate(true)] if stages_ownership else []
 	var ledger: Dictionary=state.get(USES,{})
 	# Without a staged owner the live bag was already checked by the proof above.
 	# The second pass exists to check before/after transitions of staged saves.
@@ -1853,7 +1875,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	# Keep the floor and warehouse checks above even when the journal is live.
 	if not stages_consumables:return ""
 	var old_consumables: Dictionary=_validation_consumables(world)
-	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (_authorized_once(auth,overrides) and _candidate_kind in ["ammo_equip","ammo_consume"]):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
+	if old_consumables.get(AMMO_EQUIPPED,{})!=state.get(AMMO_EQUIPPED,{}) and not (_authorized_once(auth,overrides) and (_candidate_kind in ["ammo_equip","ammo_consume"] or (_candidate_kind in ["partition_warehouse","partition_drop"] and state.get(AMMO_EQUIPPED,{}).get("physical_id")==_partition_parent and old_consumables.get(AMMO_EQUIPPED,{}).get("physical_id")==_partition_parent))):return "원본 탄약 개체 착용은 정확한 소유자 저장이 필요합니다"
 	if old_consumables.get(AMMO_RNG,{})!=state.get(AMMO_RNG,{}) and not (_authorized_once(auth,overrides) and _candidate_kind=="ammo_consume"):return "원본 탄약 독립 난수 변경은 실제 소비 소유자 저장이 필요합니다"
 	# Shot, skill-material and box-result journals are no longer kept
 	# (save_journal_trim: history no rule reads). The debit itself stays in
@@ -2279,17 +2301,16 @@ static func prepare_partition(world: Node,parent: Dictionary,uid: String,quantit
 	if not events is Dictionary or not ledger is Dictionary:return _failure("원본 분할·사용 장부 형식 보존")
 	var child_id: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while world.item_instances.has(child_id) or world.warehouse.instances.has(child_id) or not floor_physical(world.ground_loot.records.values(),child_id).is_empty() or ledger.has(child_id):child_id=Crypto.new().generate_random_bytes(16).hex_encode()
-	var id: String=Crypto.new().generate_random_bytes(16).hex_encode()
-	while events.has(id):id=Crypto.new().generate_random_bytes(16).hex_encode()
-	var receipt: Dictionary=owned.receipt.duplicate(true);receipt.schema=2;receipt.issued_physical_id=child_id;receipt.granted_quantity=quantity
-	receipt.origin={"kind":"owned_quantity_partition","partition_id":id,"parent_physical_id":uid,"parent_receipt":owned.receipt.duplicate(true)}
-	var child: Dictionary=parent.duplicate(true);child[QUANTITY]=quantity;child[RECEIPT]=receipt;child.source_native_stack_used_quantity=0;child.erase(TRANSFERRED)
-	var after: Dictionary=parent.duplicate(true);after[QUANTITY]=int(owned.remaining)-quantity;after[TRANSFERRED]=int(owned.transferred)+quantity
-	var next_owned: Dictionary=owned.duplicate(true);next_owned.transferred=int(owned.transferred)+quantity
-	events=events.duplicate(true);events[id]={"schema":1,"parent_id":uid,"child_id":child_id,"quantity":quantity,"before_remaining":owned.remaining,"after_remaining":after[QUANTITY],"before_transferred":owned.transferred,"after_transferred":after[TRANSFERRED],"used_at_partition":owned.used,"parent_receipt":owned.receipt.duplicate(true),"child_receipt":receipt.duplicate(true)}
-	ledger=ledger.duplicate(true);ledger[uid]=ledger_row(next_owned,int(owned.used),int(after[QUANTITY]))
-	var result: Dictionary=state.duplicate(true);result[PARTITIONS]=events;result[USES]=ledger
-	return {"ok":true,"parent":after,"child":child,"child_id":child_id,"consumable_state":result,"partition_id":id}
+	# 사용자 결정 2026-12-05 (영수증 단순화): both halves hold flat receipts of
+	# what they contain; no partition event and no parent ledger row.
+	var halves: Array=COMPACT.split(parent,uid,child_id,quantity)
+	var after: Dictionary=halves[0];var child: Dictionary=halves[1]
+	ledger=ledger.duplicate(true);ledger.erase(uid)
+	var result: Dictionary=state.duplicate(true);result[USES]=ledger
+	var ammo: Variant=result.get(AMMO_EQUIPPED,{})
+	if ammo is Dictionary and not ammo.has("ownership_kind") and ammo.get("physical_id")==uid:
+		ammo=ammo.duplicate(true);ammo.receipt=after[RECEIPT].duplicate(true);result[AMMO_EQUIPPED]=ammo
+	return {"ok":true,"parent":after,"child":child,"child_id":child_id,"consumable_state":result}
 
 # Exact source-reader -> existing physical native-use boundary. Original raw
 # ItemClass and opaque immutable ownership proof stay separate arguments.
