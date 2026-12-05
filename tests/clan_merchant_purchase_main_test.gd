@@ -8,8 +8,8 @@ extends "res://tests/skill_material_engraved_main_test.gd"
 ## original. Every other merchant keeps reading them.
 ## With the real 523 pack (--source523-pack, original UI pack): a character
 ## without a clan opens each placed 혈맹 상인 with a screen touch, buys every
-## sale row with the original Store_All row tap -> keypad 1 -> 확 인 (rows an
-## item's own class limit refuses are bought on a class that may), and reads
+## eligible sale row with the original Store_All row tap -> keypad 1 -> 확 인,
+## checks the active class's visible books and a direct purchase refusal, and reads
 ## and learns a bought skill book with two touches on its bag slot. Without
 ## the pack (CI) the waiver and the other merchants' clan reading are checked
 ## on the rule itself. Everything written under user:// is put back.
@@ -18,6 +18,7 @@ const SUPPLY := preload("res://scripts/loot/patch523_item_inventory.gd")
 const CLAN := preload("res://scripts/clan523/clan523.gd")
 const COORD := preload("res://scripts/maps/world_coordinates.gd")
 const CLAN_KEYS: Array[String] = ["ClanLevelMin","LimitMinClanLevel","DaysAfterClanJoin","LimitDaysAfterClanJoin","LimitClanMemberRank"]
+const BOOK_JOBS := {3531: ["기사"], 3311: ["요정", "마법사"], 3651: ["군주"], 13214: ["총사"]}
 var rows_seen: Array = []
 
 func run() -> void:
@@ -141,6 +142,26 @@ func _jobs() -> Array:
 		if arg.begins_with("--clan-merchant-jobs="): return Array(arg.trim_prefix("--clan-merchant-jobs=").split(",",false))
 	return Array(world.JOB_CLASS_ORDER)
 
+func _check_clan_book_rows(window: Object, job: String) -> void:
+	if not 91 in window.get("_merchants"): return
+	var listed: Array = window.goods().map(func(good: Dictionary) -> int: return int(good.id))
+	var hidden_id: int = 0
+	for id: int in BOOK_JOBS:
+		var allowed: bool = job in BOOK_JOBS[id]
+		check(listed.has(id) == allowed, "clan skill book #%d visibility as %s" % [id, job])
+		if not allowed: hidden_id = id
+	check(listed.has(23164) and listed.has(3291), "shared spell book and generic scroll are listed as " + job)
+	var runtime = world.source_shop
+	_fund(runtime, hidden_id)
+	var snapshot: PackedByteArray = var_to_bytes([world.inventory, world.item_instances, world.gold, runtime.export_state()])
+	var path: String = world.save_path()
+	var saved_sha: String = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	var quote: Dictionary = runtime.quote_merchant(hidden_id, 1)
+	var bought: Dictionary = runtime.buy_merchant(hidden_id, 1, RUNTIME.Delivery.BAG)
+	check(not quote.ok and not bought.ok and str(bought.reason).contains("직업 조건"), "hidden book purchase is refused by job as " + job)
+	var after_sha: String = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	check(snapshot == var_to_bytes([world.inventory, world.item_instances, world.gold, runtime.export_state()]) and saved_sha == after_sha, "refusal preserves the bag, currencies, orders and save")
+
 func _pack_route() -> void:
 	check(not world.clan523.has_clan(),"the character has no clan")
 	var spawns: Array = _clan_merchant_spawns()
@@ -163,6 +184,7 @@ func _pack_route() -> void:
 		for npc: Dictionary in spawns:
 			var window: Object = await _open_by_touch(npc)
 			if not check(window != null,"a touch on %s opens the original store as %s" % [str(npc.name),job]): continue
+			_check_clan_book_rows(window, job)
 			var goods: Array = window.goods().duplicate(true)
 			for index: int in goods.size():
 				var g: Dictionary = goods[index]
@@ -179,10 +201,8 @@ func _pack_route() -> void:
 					state[key] = {"id":g.id,"name":g.name,"clan":clan_row,"ok":false,"reason":"","jobs":[]}
 				_fund(runtime, int(g.id))
 				var quote: Dictionary = runtime.quote_merchant(int(g.id),1)
-				# Another class's book is refused by the item's own class limit:
-				# it is tapped on the class that may buy it.
-				# The row tap shows this same quote's refusal; only a row the quote
-				# admits is tapped (another class's book is tapped on its class).
+				# The row tap shows this same quote's refusal. The visible books
+				# still have their own level, prerequisite and repeat rules.
 				if not quote.get("ok",false):
 					# Keep the reason seen on the book's own class over another
 					# class's "직업 조건" refusal.
