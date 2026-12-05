@@ -38,6 +38,9 @@ class FakeHud extends Node:
 	var catalog_data: Dictionary={}
 	var card_collection_state: Dictionary={}
 	var character_state: Dictionary={}
+	var collections: Array = []
+	func open_normal_card_collections(category: String, identity: String = "") -> void:
+		collections.append([category,identity])
 
 class NativeController extends Node:
 	var handles: bool=true
@@ -415,6 +418,13 @@ func _real_pack(pack_dir: String) -> void:
 	opened=window.open(parent,"성물")
 	check(opened.get("handled",false) and opened.get("category")=="성물" and opened.get("cards")==1,"성물 lists its owned card in Change_WinTotal: "+str(opened).left(300))
 	check(window._type_label(0)=="" and not window._toggle_type_popup().get("type_popup",false),"성물 has no 모든 유형 popup")
+	check(not str(window._selected).is_empty(), "selected original-window relic is present before opening collections")
+	check(_tap_button(window,WINDOW.COLLECTION_OFF,window._scene).get("existing_collection",false)
+		and hud.collections == [["성물",""]], "the authored relic collection tab shows the whole deck")
+	opened=window.open(parent,"변신")
+	check(opened.get("handled",false) and not str(window._selected).is_empty(), "selected transformation is present before opening collections")
+	check(_tap_button(window,WINDOW.COLLECTION_OFF,window._scene).get("existing_collection",false)
+		and hud.collections == [["성물",""],["변신",""]], "the authored transformation collection tab opens without an implicit member filter")
 	var original: Dictionary=SOURCE_CARDS.cards().get("catalog",{})
 	if not original.is_empty():
 		for example: Array in [["마법인형",13763,6],["성물",21518,5]]:

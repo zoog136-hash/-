@@ -755,9 +755,10 @@ func _star_requested() -> Dictionary:
 func _collection_requested() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var target: String=_category
-	var focus: String=_selected
 	close()
-	if hud!=null and hud.has_method("open_normal_card_collections"):hud.call("open_normal_card_collections",target,focus)
+	# The collection tab belongs to the whole deck. A card detail shortcut
+	# can still open the collection window filtered to that specific card.
+	if hud!=null and hud.has_method("open_normal_card_collections"):hud.call("open_normal_card_collections",target)
 	return {"ok":true,"existing_collection":true}
 
 func _explore_requested() -> Dictionary:
