@@ -185,7 +185,7 @@ static func reusable(name: String, previous: Dictionary, current_key: String) ->
 
 ## The installed pack selection owns this path. Nothing is extracted
 ## at startup. Every consumer still requests its original, code-keyed bake.
-static func select(base: String, expected: String, source: String = "") -> void:
+static func select(base: String, expected: String, source: String = "", builtin_apk: bool = false) -> void:
 	_root = ""
 	_files = {}
 	_installed_index = ""
@@ -200,7 +200,9 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	var receipt := _build_receipt(receipt_bytes)
 	if receipt.has("release_tag"):
 		var receipt_sha := _hash(receipt_bytes)
-		if _running_builtin_apk():
+		# The boot loader supplies the actual mount result. A stale marker can
+		# remain on disk even when the APK is running on its own.
+		if builtin_apk:
 			var builtin_proof := _bounded_bytes(APK_PROOF_PATH, MAX_INDEX)
 			_published = _published_selection(builtin_proof, receipt, receipt_sha, source, true)
 		else:
@@ -226,15 +228,6 @@ static func select(base: String, expected: String, source: String = "") -> void:
 	if not _files.is_empty():
 		_root = directory
 		_installed_index = expected
-
-static func _running_builtin_apk() -> bool:
-	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null: return false
-	var updater := tree.root.get_node_or_null("Updater")
-	if updater == null: return false
-	# A marker can be empty or describe a pack that failed to mount.
-	var active: Variant = updater.get("active")
-	return active is Dictionary and active.is_empty()
 
 static func _read_index(directory: String, expected: String) -> Dictionary:
 	var file := FileAccess.open(directory.path_join(INDEX), FileAccess.READ)
