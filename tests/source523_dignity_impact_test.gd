@@ -6,7 +6,8 @@ extends SceneTree
 
 const RUNTIME = preload("res://scripts/skills/local_skill_runtime.gd")
 const SOURCE_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
-const DEFS = preload("res://scripts/resources/current523_definition_rows.gd")
+const SKILLS = preload("res://scripts/skills/skill_service.gd")
+const CATALOG = preload("res://scripts/skills/skill_catalog.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
 const MONSTER = preload("res://scenes/Monster.tscn")
@@ -24,7 +25,6 @@ class SceneHost extends Node2D:
 
 class CatalogFixture extends RefCounted:
 	var world: Node
-	var book: Dictionary
 	var schools: Dictionary = {}
 	var current_official: Dictionary = {"records":[]}
 	func enabled(_row: Dictionary) -> bool: return true
@@ -43,8 +43,9 @@ class SkillFixture extends RefCounted:
 	var toggles: Dictionary = {}
 	var charges: int = 0
 	var original_calls: int = 0
-	var own_spell: Dictionary
-	func _own_source_effect_row(_row: Dictionary) -> Dictionary: return own_spell
+	var source_owner: TwilightOriginalSkillService
+	func _own_source_effect_row(row: Dictionary) -> Dictionary:
+		return source_owner._own_source_effect_row(row)
 	func spend(_row: Dictionary) -> bool:
 		charges += 1
 		return true
@@ -75,18 +76,47 @@ func result_frames(preview: Node2D) -> Array[Dictionary]:
 			"position":view.global_position})
 	return draws
 
+func pixel_areas(viewport: SubViewport, draws: Array) -> Array[int]:
+	var areas: Array[int] = []
+	if viewport == null: return areas
+	for displayed: Node2D in draws:
+		for view: Node2D in draws:
+			view.set_process(false)
+			view.visible = view == displayed
+		await process_frame
+		await RenderingServer.frame_post_draw
+		areas.append(viewport.get_texture().get_image().get_used_rect().get_area())
+	return areas
+
 func run() -> void:
 	SOURCE_EFFECT.raw_effects_in_play = false
 	COMPOSITOR.screen_copy_available = false
 	var path: String = OS.get_environment("TWILIGHT_QA_DIGNITY_ORIGINAL")
+	if path.is_empty():
+		print("DIGNITY_SOURCE_PROC_SKIPPED original fixture not configured")
+		quit()
+		return
 	var read: Dictionary = PACK.read_descriptor(path.path_join("source523_pack.json"))
+	if not read.get("ok",false):
+		printerr("Verified original source descriptor is required")
+		quit(2)
+		return
 	var setup: Dictionary = PACK.apply(PACK.selections(path,read.descriptor,PACK.read_addons(path)))
 	if not setup.get("ok",false):
 		printerr("Verified original source pack is required")
 		quit(2)
 		return
 	var engine_world := SceneHost.new()
-	root.add_child(engine_world)
+	var viewport: SubViewport
+	if DisplayServer.get_name().to_lower() != "headless":
+		viewport = SubViewport.new()
+		viewport.size = Vector2i(160,128)
+		viewport.transparent_bg = true
+		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(viewport)
+		viewport.add_child(engine_world)
+	else:
+		root.add_child(engine_world)
 	engine_world.player = Caster.new()
 	engine_world.add_child(engine_world.player)
 	var preview: Node2D = PREVIEW.new()
@@ -95,15 +125,18 @@ func run() -> void:
 	var service := SkillFixture.new()
 	service.world = engine_world
 	service.catalog.world = engine_world
-	service.own_spell = DEFS.row("SpellClass",87348)
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/local_design_missing12.json"))
-	var identity: String = "lmref_fb788df51db28781"
-	var rows: Dictionary = data["records"]
-	var record: Dictionary = rows[identity].runtime.duplicate(true)
-	record["id"] = identity
-	record["name"] = "디그니티"
+	service.source_owner = SKILLS.new()
+	service.source_owner.catalog = CATALOG.new()
+	service.source_owner.catalog.source523.configure_arguments()
+	var identity := "lmref_fb788df51db28781"
+	var record: Dictionary = service.source_owner.catalog.current_official.record_for(identity).duplicate(true)
+	check(int(service._own_source_effect_row(record).get("ID",0))==87348,"the real original profile owner admits the learned root")
+	check(record.get("id") == identity and record.get("local_kind") == "dignity","the current catalog provides the existing local proc")
+	if not failures.is_empty():
+		printerr(failures)
+		quit(1)
+		return
 	record["proc_chance"] = 1.0
-	service.catalog.book = record
 	var runtime: RefCounted = RUNTIME.new()
 	runtime.configure(service)
 	runtime.runtime_rows = [record]
@@ -115,6 +148,7 @@ func run() -> void:
 		monster.hp = 100000
 		monster.hp_bar.max_value = monster.hp
 		monster.set_physics_process(false)
+		monster.hide()
 		service.targets_in_range.append(monster)
 	runtime.on_hit(service.targets_in_range[0],{})
 	var single: Array[Dictionary] = result_frames(preview)
@@ -123,6 +157,9 @@ func run() -> void:
 		check(single[0].spell==87338 and single[0].sprite==25282 and single[0].stage=="success" and single[0].drawable,
 			"single successful hit displays its exact original drawable frame")
 	check(service.targets_in_range[0].hp<100000 and service.targets_in_range[1].hp==100000,"actual damage remains single")
+	var single_pixels: Array[int] = await pixel_areas(viewport,preview._overlay_nodes.duplicate())
+	if viewport != null:
+		check(single_pixels.size() == 1 and single_pixels[0] > 0,"the original single-hit sprite draws nontransparent pixels")
 	for view: Node2D in preview._overlay_nodes.duplicate():
 		view.free()
 	preview._overlay_nodes.clear()
@@ -134,7 +171,12 @@ func run() -> void:
 	check(area.size()==2 and area.all(func(x: Dictionary) -> bool: return x.spell==87368 and x.sprite==25395 and x.stage=="impact" and x.drawable),
 		"each resolved area victim displays the exact original first area hit, never the single target sprite")
 	check(service.targets_in_range[1].hp<100000 and service.charges==2 and service.original_calls==0,"applied damage and per-trigger cost remain separate from the render")
-	print("DIGNITY_SOURCE_PROC_RESULT ",JSON.stringify({"single":single,"area":area,"failures":failures,"checks":checks}))
-	engine_world.queue_free()
+	var area_pixels: Array[int] = await pixel_areas(viewport,preview._overlay_nodes.duplicate())
+	if viewport != null:
+		check(area_pixels.size() == 2 and area_pixels.all(func(value: int) -> bool: return value > 0),"both selected original area sprites draw pixels")
+	print("DIGNITY_SOURCE_PROC_RESULT ",JSON.stringify({"single":single,"area":area,"failures":failures,"checks":checks,
+		"single_pixel_bounds_area":single_pixels,"area_pixel_bounds_area":area_pixels}))
+	if viewport != null: viewport.queue_free()
+	else: engine_world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
