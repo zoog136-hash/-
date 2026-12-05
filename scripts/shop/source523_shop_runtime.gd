@@ -975,16 +975,25 @@ func npc_label(merchant_id: int) -> String:
 	if npc_definitions.loaded_sha256.is_empty():return ""
 	return str(npc_definitions.rule_for(merchant_id).get("label",""))
 
+func merchant_book_class_problem(sale: Dictionary, item: Dictionary) -> String:
+	if item.get("CategoryID") != SkillBooks.BOOK_CATEGORY_ID or sale.get("DialogActionTypeID") != 1: return ""
+	var seller: Dictionary = npc_definitions.rule_for(int(sale.get("MerchantsID", 0)))
+	if not clan_conditions_waived(str(seller.get("label", ""))): return ""
+	var class_id: int = world.BASE508.source_class_id(str(world.job_class))
+	return SkillBooks.clan_sale_class_problem(int(sale.get("ItemClassID", 0)), class_id)
+
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_ready_for_action(internal)
 	if not ready.ok:return ready
 	var offer: Dictionary=catalog.merchant_offer(id)
-	if RETIRED_ITEMS.item(offer.get("goods",{}).get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
+	var row: Dictionary = offer.get("goods", {})
+	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
+	var class_problem: String = merchant_book_class_problem(row, offer.get("item", {}))
+	if not class_problem.is_empty(): return fail(class_problem)
 	var price: Dictionary=merchant_price(id)
 	if not price.ok:return price
 	var profile: Dictionary=merchant_prices.get(str(id),{})
 	if quantity<1 or quantity>1000:return fail("구매 수량 오류")
-	var row: Dictionary=offer.goods
 	for key: String in ["Enchant","ElementalEnchant"]:
 		if int(row.get(key,0))!=0:return fail("NPC의 서버·카드·장비 조건 미해석")
 	# LimitServerCount: the whole server's stock per refresh. Offline TWILIGHT
