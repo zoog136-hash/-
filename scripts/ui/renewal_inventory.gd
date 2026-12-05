@@ -411,7 +411,14 @@ func open_item_info(reference: String) -> bool:
 		actions["lock"] = Callable(self, "_tooltip_set_lock").bind(reference, not locked)
 	var physical: Dictionary=world.item_instances.get(uid,{}) if owned else {}
 	var held_record: Dictionary=physical.get("record",{})
-	if not held_record.is_empty() and not str(world._enhancement_kind_for_record(held_record)).is_empty():
+	var held_kind: String = world._enhancement_kind_for_record(held_record)
+	if not held_kind.is_empty():
+		if held_kind == "accessory":
+			var prepared: Dictionary = world._physical_enhancement_record({"instance_id":uid})
+			if prepared.get("patch523_effect_basis", {}).get("selection") == "source_exact_level":
+				var rank: int = int(physical.get("level", 0))
+				actions["accessory_enhancement"] = world.ENCHANT.stat_values(held_kind, rank, prepared)
+				actions["accessory_invoke_text"] = world.PATCH523_EQUIPMENT_COMBAT.summary(prepared, rank)
 		var rule: Dictionary=world._source_enhancement_rule(held_record,0,"normal","",physical)
 		var confirmed_rule: bool=rule.get("source_rule",false) and rule.has("group") and rule.has("safe_level")
 		if confirmed_rule:

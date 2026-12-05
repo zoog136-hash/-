@@ -41,9 +41,9 @@ func _use_quick_item(item_name: String) -> void:
 	super._use_quick_item(item_name)
 	_instant_mana_feedback(item_name, before, mp_before)
 
-func _on_inventory_item_activated(item_name: String) -> void:
+func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
 	var name_value: String = str(_parse_enhancement_target(item_name).get("name", item_name))
 	var before: int = int(inventory.get(name_value, 0))
 	var mp_before: int = mp
-	super._on_inventory_item_activated(item_name)
+	super._on_inventory_item_activated(item_name, observed)
 	_instant_mana_feedback(name_value, before, mp_before)
