@@ -1,12 +1,13 @@
 extends Node
 ## An optional OTA sidecar for the existing r6 actor pack. The shipped code
-## pins its exact archive and every allowed overlay. The resource host is
-## configured by the release after its distribution has been approved.
+## pins its exact archive and every allowed overlay.
 const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
 const LOG = preload("res://scripts/boot/boot_progress_log.gd")
-const RELEASE_URL := ""
+const RELEASE_URL := "https://github.com/zoog136-hash/Twm/releases/download/cooked-63fb1355-v2-r6-feedback/twilight523-combat-feedback-r6-1of1.zip"
+const RELEASE_ASSET_PREFIX := "https://release-assets.githubusercontent.com/github-production-release-asset/1457780358/"
+const DOWNLOAD_BUDGET_MS := 20000
 const ARCHIVE_SHA := "f75831a6f14d092e87a92ab7142f9f5b29b5693319744b3475f143af601787b0"
 const ARCHIVE_BYTES := 2117027
 const PACK_ID := "5607705242e90d7550345505ca21211a7e2fc1b498ce5478671fdb6978acef64"
@@ -33,6 +34,8 @@ var _actor_root: String = ""
 var _folder: String = ""
 var _incoming: String = ""
 var _release_url: String = ""
+var _download_deadline_ms: int = 0
+var _followed_release_redirect: bool = false
 var _request: HTTPRequest
 var _worker: int = -1
 var _result: Array = [""]
@@ -83,24 +86,55 @@ func _request_archive() -> void:
 		return
 	_incoming = _folder + ".download"
 	DirAccess.remove_absolute(_incoming)
+	_download_deadline_ms = Time.get_ticks_msec() + DOWNLOAD_BUDGET_MS
+	_request_url(_release_url)
+
+func _request_url(url: String) -> void:
+	var remaining_ms: int = _download_deadline_ms - Time.get_ticks_msec()
+	if remaining_ms <= 0:
+		_finish("download_failed")
+		return
 	_request = _new_request()
 	_request.process_mode = Node.PROCESS_MODE_ALWAYS
 	_request.use_threads = true
-	_request.timeout = 20.0
+	_request.timeout = float(remaining_ms) / 1000.0
 	_request.max_redirects = 0
 	_request.body_size_limit = ARCHIVE_BYTES
 	_request.download_file = _incoming
 	add_child(_request)
 	_request.request_completed.connect(_downloaded,CONNECT_ONE_SHOT)
 	status = "downloading"
-	if _request.request(_release_url) != OK: _finish("request_failed")
+	if _request.request(url) != OK: _finish("request_failed")
 
 func _new_request() -> HTTPRequest:
 	return HTTPRequest.new()
 
-func _downloaded(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+static func _release_redirect(headers: PackedStringArray) -> String:
+	var location: String = ""
+	for header: String in headers:
+		var separator: int = header.find(":")
+		if separator < 0 or header.left(separator).to_lower() != "location": continue
+		if not location.is_empty(): return ""
+		location = header.substr(separator + 1).strip_edges()
+		if not location.begins_with(RELEASE_ASSET_PREFIX): return ""
+	# The URL is a temporary GitHub CDN capability. Use it only for the
+	# download, never record it in the boot log or accept further redirects.
+	var asset: String = location.trim_prefix(RELEASE_ASSET_PREFIX).get_slice("?",0)
+	if asset.is_empty() or asset in [".",".."] or asset.contains("/") or asset.contains("%") or location.contains("\\") or location.contains("#"): return ""
+	for index: int in range(location.length()):
+		var code: int = location.unicode_at(index)
+		if code < 33 or code > 126: return ""
+	return location
+
+func _downloaded(result: int, code: int, headers: PackedStringArray, _body: PackedByteArray) -> void:
 	_request.queue_free()
 	_request = null
+	if result == HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED and code == 302 and _release_url == RELEASE_URL and not _followed_release_redirect:
+		var location: String = _release_redirect(headers)
+		if not location.is_empty():
+			_followed_release_redirect = true
+			_request_url(location)
+			return
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or FileAccess.get_size(_incoming) != ARCHIVE_BYTES:
 		_finish("download_failed")
 		return

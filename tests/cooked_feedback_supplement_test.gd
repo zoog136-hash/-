@@ -67,18 +67,36 @@ func _run() -> void:
 	var before: String = FileAccess.get_sha256(BASE_STATE)
 	check(await _try_delivery(bank,"") == "no_authorized_release","unconfigured release skips without blocking")
 	check(lookup(13411).is_empty(),"missing r6 exclusive overlay is memoized before the sidecar arrives")
+	check_redirects()
 	var host: String = argument("--feedback-https=")
 	if not host.is_empty():
 		var ca := X509Certificate.new()
 		if check(ca.load(argument("--feedback-ca=")) == OK,"load isolated trusted HTTPS certificate"):
 			await _transport_cases(host,ca,bank)
+	var published: bool = "--feedback-published" in OS.get_cmdline_user_args()
+	if published:
+		check(host.is_empty(),"public origin test begins before installing any local test archive")
+		check(await _try_delivery(bank,DELIVERY.RELEASE_URL)=="installed","official release redirects to and installs only the pinned Twm bytes")
+		check(not lookup(13411).is_empty(),"public download admits the exact sword critical effect")
+		STORE.reset_for_tests()
+		check(await _try_delivery(bank,"")=="verified_existing","publicly installed overlays are reused offline")
 	check(FileAccess.get_sha256(BASE_STATE) == before,"base r6 part receipt is byte-identical")
-	print("COOKED_FEEDBACK_SUPPLEMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_archive":not host.is_empty()}))
+	print("COOKED_FEEDBACK_SUPPLEMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_archive":published or not host.is_empty(),"public_origin":published}))
 	quit(0 if failures.is_empty() else 1)
+
+func check_redirects() -> void:
+	var official: String = DELIVERY.RELEASE_ASSET_PREFIX + "asset-id?sv=2026-01-01&sig=test"
+	check(DELIVERY._release_redirect(PackedStringArray(["lOcAtIoN: " + official])) == official,"single HTTPS redirect remains in Twm's CDN namespace")
+	for rejected: String in [official.replace("https:","http:"),official.replace("1457780358","1"),
+			official.replace("release-assets.githubusercontent.com","release-assets.githubusercontent.com.invalid"),
+			"https://release-assets.githubusercontent.com@invalid/", "/relative", official + "#fragment", official + "\r\nInjected: header"]:
+		check(DELIVERY._release_redirect(PackedStringArray(["Location: " + rejected])).is_empty(),"unsafe release redirect is refused")
+	check(DELIVERY._release_redirect(PackedStringArray(["Location: " + official,"Location: " + official])).is_empty(),"duplicate redirect headers are rejected")
 
 func _transport_cases(host: String, ca: X509Certificate, bank: String) -> void:
 	var approved_dir: String = BASE.path_join(DELIVERY.DIR).path_join(DELIVERY.ARCHIVE_SHA)
 	check(await _try_delivery(bank,host+"/missing",ca)=="download_failed","missing response skips cleanly")
+	check(await _try_delivery(bank,host+"/redirect",ca)=="download_failed","a non-release test origin cannot follow even a valid relative redirect")
 	check(await _try_delivery(bank,host+"/oversize",ca)=="download_failed","response byte budget is enforced")
 	check(await _try_delivery(bank,host+"/corrupt",ca)=="archive_sha256","same-size corrupt archive is rejected")
 	check(lookup(13411).is_empty() and not DirAccess.dir_exists_absolute(approved_dir),"rejected archives never publish overlays")
