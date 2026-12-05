@@ -165,7 +165,22 @@ func run() -> void:
 	var lines: PackedStringArray = node.status_lines()
 	check(lines.size() == 2 + PACK.ADDON_SECTIONS.size(), "status lists the pack, every add-on section and the cooked actor pack")
 	check(lines[-1].begins_with("변환 액터 팩:"), "last status line is the cooked actor pack: " + lines[-1])
-	check(lines.size() == 6 and lines[1].contains("설치됨") and lines[2].contains("twilight523-addon-ui.zip") and lines[3].contains("twilight523-addon-ui.zip") and lines[4].contains("twilight523-addon-equipment-smelt.zip"), "status shows the existing add-ons and the optional smelt ZIP")
+	check(lines.size() == 7 and lines[1].contains("설치됨") and lines[2].contains("twilight523-addon-ui.zip") and lines[3].contains("twilight523-addon-ui.zip")
+		and lines[4].contains("twilight523-addon-equipment-smelt.zip") and lines[5].contains(PACK.MAP_ARRIVAL.PACKAGE),
+		"status shows the existing add-ons and both optional ZIPs")
+	var sidecar: Script = PACK.MAP_ARRIVAL
+	var member: String = sidecar.FOLDER.path_join(sidecar.MEMBER)
+	var arrival_section: Dictionary = {sidecar.SECTION:{"root":sidecar.FOLDER,"manifest":member,"manifest_sha256":sidecar.PAYLOAD_SHA256}}
+	var arrival_descriptor: PackedByteArray = JSON.stringify({"schema":PACK.ADDON_SCHEMA,"cumulative_version":523,
+		"addon_id":addon_id,"sections":arrival_section}).to_utf8_buffer()
+	var arrival_index: Dictionary = JSON.parse_string(JSON.stringify({"pack_id":addon_id,"members":[[member,sidecar.PAYLOAD_BYTES]]}))
+	check(not PACK.read_addon(arrival_descriptor, arrival_index).is_empty(), "the known one-file Hadin add-on is recognized")
+	var with_arrival: Dictionary = addons.duplicate()
+	with_arrival.merge(arrival_section)
+	check(PACK._startup_source_key(read.descriptor, addons) == PACK._startup_source_key(read.descriptor, with_arrival),
+		"the Hadin sidecar keeps the approval key of the existing startup packs")
+	arrival_index.members.append(["scripts/unexpected.gd", 1])
+	check(PACK.read_addon(arrival_descriptor, arrival_index).is_empty(), "an extra archive member invalidates the Hadin add-on")
 	var smelt_addon:String=OS.get_environment("TWILIGHT_NATIVE_SMELT_ADDON")
 	if not smelt_addon.is_empty():
 		await install(node,[smelt_addon])

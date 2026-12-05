@@ -3,6 +3,7 @@ extends RefCounted
 ## Build immutable 384x384 pages of those subimages once on workers. The
 ## original draw order and coordinates still belong to the block renderer.
 const PACK = preload("res://scripts/maps/current523_tile_pack.gd")
+const PREPARED = preload("res://scripts/maps/current523_prepared_arrival.gd")
 const RETIRED = preload("res://scripts/maps/current523_retired_map_jobs.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const WORKERS: int = 4
@@ -13,6 +14,8 @@ const MAX_ATLASES: int = 128
 
 var started: bool = false
 var failed: bool = false
+var prepared: Dictionary = {}
+var prepared_batches: int = 0
 var _workers: Array[Dictionary] = []
 var _images: Array[Image] = []
 var _textures: Array[Texture2D] = []
@@ -44,15 +47,23 @@ func begin(pack: RefCounted, blocks: Dictionary) -> bool:
 	var index: int = 0
 	var warm: Dictionary = {}
 	var missing: int = 0
-	for tile: int in by_tile:
+	var use_prepared: bool = not prepared.is_empty()
+	var order: Variant = by_tile
+	if use_prepared:
+		var sorted_tiles: Array = by_tile.keys()
+		sorted_tiles.sort()
+		order = sorted_tiles
+	for tile: int in order:
 		var references: Array = by_tile[tile].keys()
+		if use_prepared: references.sort()
 		var resident: Texture2D = pack.resident_atlas(tile)
 		if resident != null:
 			warm[tile] = resident
-			continue
+			if not use_prepared: continue
+		else:
+			sizes[index] += references.size()
+			missing += 1
 		batches[index].append([tile, references])
-		sizes[index] += references.size()
-		missing += 1
 		index = (index + 1) % WORKERS
 	var pages: int = 0
 	for size: int in sizes: pages += (size + FRAMES_PER_PAGE - 1) >> 8
@@ -66,22 +77,35 @@ func begin(pack: RefCounted, blocks: Dictionary) -> bool:
 			_placements[reference] = Vector3i(pixel.x, pixel.y, _textures.size())
 		_textures.append(warm[tile])
 	_images.resize(_textures.size())
-	for batch: Array in batches:
-		if batch.is_empty(): continue
+	for i: int in batches.size():
+		if sizes[i] == 0: continue
 		var inputs: Array = []
-		for entry: Array in batch: inputs.append([pack._new_job(entry[0]), entry[1]])
+		var resident_tiles: Dictionary = {}
+		for entry: Array in batches[i]:
+			inputs.append([pack._new_job(entry[0]), entry[1]])
+			if warm.has(entry[0]): resident_tiles[entry[0]] = true
 		var job: Dictionary = {"inputs":inputs}
+		if use_prepared:
+			job.prepared = prepared
+			job.resident = resident_tiles
 		job.task = WorkerThreadPool.add_task(_assemble.bind(job), true, "Current523 arrival tile pages")
 		_workers.append(job)
 	return true
 
 static func _assemble(job: Dictionary) -> void:
+	var resident: Dictionary = job.get("resident", {})
+	if job.has("prepared"):
+		var cooked: Dictionary = PREPARED.prepare_batch(job.prepared, job.inputs, resident)
+		if not cooked.is_empty():
+			job.result = cooked
+			return
 	var pages: Array[Image] = []
 	var placements: Dictionary = {}
 	var slot: int = 0
 	var page: Image
 	for input: Array in job.inputs:
 		var tile: Dictionary = input[0]
+		if resident.has(tile.get("tile_id", -1)): continue
 		var image: Image = tile.get("image")
 		if image == null:
 			PACK._decode_job(tile)
@@ -108,6 +132,9 @@ func pump(pack: RefCounted) -> bool:
 		if not job.has("result"):
 			failed = true
 			return false
+		if job.result.get("prepared", false):
+			prepared_batches += 1
+			HITCH.count("map.arrival_prepared_batches")
 		var offset: int = _images.size()
 		_images.append_array(job.result.pages)
 		for reference: int in job.result.placements:

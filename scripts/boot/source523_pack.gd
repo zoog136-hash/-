@@ -36,16 +36,17 @@ const BANK_SETTINGS := "user://current523_source_bank.json"
 const MAP_SETTINGS := "user://current523_aden_play.cfg"
 const GENERIC_MAP := "CURRENT523_GENERIC_S32_OWN_ALLOWLIST_V1"
 const SMELT := preload("res://scripts/equipment523/native_smelt_rules.gd")
-const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json"}
+const MAP_ARRIVAL := preload("res://scripts/maps/current523_prepared_arrival.gd")
+const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json","map_arrival":"pages.bin"}
 ## Add-ons extend an installed pack without reinstalling its parts.
 const ADDON_SCHEMA := "twilight-client523-resource-addon-v1"
 const ADDON_DESCRIPTOR := "source523_addon.json"
 const ADDONS := "source523_addons.json"
-const ADDON_SECTIONS := ["world_links","ui","world_map","equipment_smelt"]
-const OPTIONAL_ADDONS := ["equipment_smelt"]
+const ADDON_SECTIONS := ["world_links","ui","world_map","equipment_smelt",MAP_ARRIVAL.SECTION]
+const OPTIONAL_ADDONS := ["equipment_smelt",MAP_ARRIVAL.SECTION]
 ## The add-on file that carries each section (what the installer asks for).
-const ADDON_FILES := {"world_links":"twilight523-addon-world-links.zip","ui":"twilight523-addon-ui.zip","world_map":"twilight523-addon-ui.zip","equipment_smelt":"twilight523-addon-equipment-smelt.zip"}
-const ADDON_NAMES := {"world_links":"523 맵 이동 정의","ui":"원작 메인 화면(UI)","world_map":"원작 월드맵","equipment_smelt":"원본 장비 제련"}
+const ADDON_FILES := {"world_links":"twilight523-addon-world-links.zip","ui":"twilight523-addon-ui.zip","world_map":"twilight523-addon-ui.zip","equipment_smelt":"twilight523-addon-equipment-smelt.zip","map_arrival":MAP_ARRIVAL.PACKAGE}
+const ADDON_NAMES := {"world_links":"523 맵 이동 정의","ui":"원작 메인 화면(UI)","world_map":"원작 월드맵","equipment_smelt":"원본 장비 제련","map_arrival":"하딘 도착 준비팩"}
 ## The world map selection the world-map input reads at start.
 const WORLD_MAP_SETTINGS := "user://current523_world_map.cfg"
 const WORLD_MAP_SCHEMA := "twilight-source523-world-map-v1"
@@ -170,6 +171,7 @@ static func read_descriptor(path: String, tables_sha: String = TABLES_SHA) -> Di
 		if entry.get("manifest") != str(entry.root) + "/" + str(SECTIONS[section]): return {"ok":false,"reason":"source523_pack_manifest_path:" + section}
 		if section == "world_links" and str(entry.manifest_sha256).to_lower() != world_links_sha: return {"ok":false,"reason":"source523_pack_world_links_pin"}
 		if section == SMELT.SECTION and not SMELT.selection_valid(entry):return {"ok":false,"reason":"source523_pack_smelt_pin"}
+		if section == MAP_ARRIVAL.SECTION and not MAP_ARRIVAL.selection_valid(entry): return {"ok":false,"reason":"source523_map_arrival_pin"}
 	var land: Variant = value.get("start_land_id", 4)
 	if not (land is int or land is float) or float(land) != floorf(float(land)) or land < 0: return {"ok":false,"reason":"source523_pack_start_land"}
 	return {"ok":true,"descriptor":value}
@@ -187,6 +189,7 @@ static func read_addons(base: String) -> Dictionary:
 		if entry.get("manifest") != str(entry.root) + "/" + str(SECTIONS[section]): continue
 		if section == "world_links" and str(entry.manifest_sha256).to_lower() != world_links_sha: continue
 		if section == SMELT.SECTION and not SMELT.selection_valid(entry):continue
+		if section == MAP_ARRIVAL.SECTION and not MAP_ARRIVAL.selection_valid(entry): continue
 		result[section] = entry
 	return result
 
@@ -293,6 +296,7 @@ func _init() -> void:
 static func _startup_source_key(descriptor: Dictionary, addons: Dictionary) -> String:
 	var pins: Dictionary = {"tables": str(descriptor.tables.sha256).to_lower()}
 	for section: String in SECTIONS:
+		if section == MAP_ARRIVAL.SECTION: continue # Derived pages do not change the original inputs.
 		var selected: Variant = descriptor.get(section, addons.get(section))
 		if selected is Dictionary: pins[section] = str(selected.manifest_sha256).to_lower()
 	return JSON.stringify(pins).sha256_text()
@@ -353,6 +357,8 @@ func status_lines() -> PackedStringArray:
 	for section: String in ADDON_SECTIONS:
 		var entry: Variant = read.descriptor.get(section, addons.get(section)) if read.ok else addons.get(section)
 		if section==SMELT.SECTION and entry is Dictionary and not _smelt_file_intact(base.path_join(entry.manifest)):
+			lines.append("%s: 파일 누락/손상 → %s 다시 설치" % [ADDON_NAMES[section],ADDON_FILES[section]])
+		elif section == MAP_ARRIVAL.SECTION and entry is Dictionary and FileAccess.get_sha256(base.path_join(entry.manifest)) != MAP_ARRIVAL.PAYLOAD_SHA256:
 			lines.append("%s: 파일 누락/손상 → %s 다시 설치" % [ADDON_NAMES[section],ADDON_FILES[section]])
 		elif entry is Dictionary: lines.append("%s: 설치됨 (%s)" % [ADDON_NAMES[section], str(entry.manifest_sha256).left(8)])
 		elif section in OPTIONAL_ADDONS:lines.append("%s: 선택 설치 → %s" % [ADDON_NAMES[section],ADDON_FILES[section]])
@@ -726,6 +732,13 @@ func _open_part(path: String) -> void:
 			_addon=addon
 			_finish_addon()
 			return
+		if addon.sections.has(MAP_ARRIVAL.SECTION):
+			if not install_arrival_sidecar(path, root):
+				_fail_part("하딘 도착 준비팩과 설치된 원본 지도·타일의 승인 정보가 일치하는지 확인하세요.")
+				return
+			_addon = addon
+			_finish_addon()
+			return
 		if not ProjectSettings.load_resource_pack(path, true):
 			_fail_part("추가 리소스를 읽을 수 없습니다: " + _copy_name)
 			return
@@ -846,7 +859,42 @@ static func read_addon(bytes: PackedByteArray, index: Dictionary) -> Dictionary:
 			if not SMELT.selection_valid(entry) or value.sections.size()!=1 or not members is Array or members.size()!=1:return {}
 			var item:Variant=members[0]
 			if not item is Array or item.size()!=2 or item[0]!=SMELT.SECTION+"/"+SMELT.MEMBER or item[1]!=SMELT.BYTES:return {}
+		if section == MAP_ARRIVAL.SECTION:
+			var members: Variant = index.get("members")
+			if not MAP_ARRIVAL.selection_valid(entry) or value.sections.size() != 1 or not members is Array or members.size() != 1: return {}
+			var member: Variant = members[0]
+			if not member is Array or member.size() != 2 or member[0] != MAP_ARRIVAL.FOLDER.path_join(MAP_ARRIVAL.MEMBER) \
+				or member[1] != MAP_ARRIVAL.PAYLOAD_BYTES: return {}
 	return value
+
+## Install one approved data member atomically, without mounting the archive.
+static func install_arrival_sidecar(path: String, base: String) -> bool:
+	var descriptor: Dictionary = read_descriptor(base.path_join(DESCRIPTOR_MEMBER))
+	if not descriptor.get("ok", false): return false
+	var source: Dictionary = descriptor.descriptor
+	if not MAP_ARRIVAL.matches_sources(str(source.maps.manifest_sha256), str(source.tiles.manifest_sha256)) or source.tiles.root != "tiles": return false
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() != MAP_ARRIVAL.PACKAGE_BYTES: return false
+	file.close()
+	if FileAccess.get_sha256(path) != MAP_ARRIVAL.PACKAGE_SHA256: return false
+	var member: String = MAP_ARRIVAL.FOLDER.path_join(MAP_ARRIVAL.MEMBER)
+	var zip := ZIPReader.new()
+	if zip.open(path) != OK: return false
+	var bytes: PackedByteArray = zip.read_file(PREFIX + member)
+	zip.close()
+	if bytes.size() != MAP_ARRIVAL.PAYLOAD_BYTES or MAP_ARRIVAL.BYTES.sha256(bytes) != MAP_ARRIVAL.PAYLOAD_SHA256: return false
+	var target: String = base.path_join(member)
+	if DirAccess.make_dir_recursive_absolute(target.get_base_dir()) != OK: return false
+	var pending: String = target + ".pending"
+	var output := FileAccess.open(pending, FileAccess.WRITE)
+	if output == null: return false
+	var written: bool = output.store_buffer(bytes)
+	output.flush()
+	written = written and output.get_error() == OK
+	output.close()
+	if written and DirAccess.rename_absolute(pending, target) == OK: return true
+	DirAccess.remove_absolute(pending)
+	return false
 
 ## This small, byte-pinned sidecar is installed without mounting its ZIP as
 ## a resource pack; no code, extra entry or failed candidate reaches the app.
