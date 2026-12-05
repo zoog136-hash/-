@@ -354,7 +354,9 @@ jobs:
           echo "action=$action" >> "$GITHUB_OUTPUT"
           echo "Playtest publication decision: $action"
       - name: Publish to playtest-latest
-        if: steps.release_order.outputs.action == 'create' || steps.release_order.outputs.action == 'advance'
+        if: |
+          steps.release_order.outputs.action == 'create' || steps.release_order.outputs.action == 'advance' ||
+          steps.release_order.outputs.action == 'resume' || steps.release_order.outputs.action == 'already_current'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -362,17 +364,75 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          public_feed=$(mktemp)
+          trap 'rm -f "$public_feed"' EXIT
+          verify_public_feed() {
+            local url="https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest/update.json"
+            local delay
+            for delay in 0 1 2 4 8 12; do
+              sleep "$delay"
+              if curl -fsSL --max-time 20 --max-filesize 16384 -H 'Cache-Control: no-cache' \
+                -o "$public_feed" "$url" && cmp -s build/update.json "$public_feed"; then
+                return 0
+              fi
+            done
+            echo "::error::Public Playtest feed does not match the candidate; previous packs are retained."
+            return 1
+          }
+          finish_release_metadata() {
+            local target
+            target=$(gh api -H 'Cache-Control: no-cache' "repos/$GITHUB_REPOSITORY/releases/tags/playtest-latest" --jq '.target_commitish')
+            if [[ -z "$target" || "$target" == null ]]; then
+              echo "::error::Public Playtest release has no verifiable target commit."
+              return 1
+            fi
+            if [[ "$target" != "$GITHUB_SHA" ]]; then
+              gh release edit playtest-latest --target "$GITHUB_SHA" --notes "Automatic main build $(python3 -c 'import json;print(json.load(open("build/update.json"))["version_name"])') ($GITHUB_SHA). The 523 resource pack is not included."
+            fi
+          }
+          if [[ "$PLAYTEST_RELEASE_ACTION" == already_current ]]; then
+            verify_public_feed
+            finish_release_metadata
+            echo "Public Playtest feed already current"
+            exit 0
+          fi
           file=$(python3 -c 'import json;print(json.load(open("build/update.json"))["file"])')
           mv build/twilight-update.pck "build/$file"
           if [[ "$PLAYTEST_RELEASE_ACTION" == create ]]; then
             gh release create playtest-latest --prerelease --title "TWILIGHT playtest (latest main)" --notes "Automatic main build. The game downloads update packs from here; the 523 resource pack is not included." --target "$GITHUB_SHA"
           fi
-          assets=("build/$file")
-          if [ -f build/TWILIGHT.apk ]; then assets+=("build/TWILIGHT.apk"); fi
-          if [ -f build/TWILIGHT_DEBUG_PUBLISH.apk ]; then mv build/TWILIGHT_DEBUG_PUBLISH.apk build/TWILIGHT_DEBUG.apk; assets+=("build/TWILIGHT_DEBUG.apk"); fi
-          # Pack first, feed last: a player never sees a feed whose pack is missing.
-          gh release upload playtest-latest "${assets[@]}" --clobber
+          assets=()
+          if [[ "$PLAYTEST_RELEASE_ACTION" == resume ]]; then
+            release_assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/playtest-latest" --jq '.assets')
+            echo "Reusing verified $file"
+          else
+            assets+=("build/$file")
+          fi
+          if [ -f build/TWILIGHT_DEBUG_PUBLISH.apk ]; then mv build/TWILIGHT_DEBUG_PUBLISH.apk build/TWILIGHT_DEBUG.apk; fi
+          for apk in build/TWILIGHT.apk build/TWILIGHT_DEBUG.apk; do
+            if [[ ! -f "$apk" ]]; then continue; fi
+            if [[ "$PLAYTEST_RELEASE_ACTION" == resume ]]; then
+              digest=$(sha256sum "$apk" | cut -d ' ' -f1)
+              size=$(stat -c %s "$apk")
+              if jq -e --arg name "${apk##*/}" --arg digest "sha256:$digest" --argjson size "$size" \
+                'any(.[]; .name==$name and .state=="uploaded" and .digest==$digest and .size==$size)' <<< "$release_assets" >/dev/null; then
+                continue
+              fi
+            fi
+            assets+=("$apk")
+          done
+          if (("${#assets[@]}" > 0)); then
+            gh release upload playtest-latest "${assets[@]}" --clobber
+          fi
           gh release upload playtest-latest build/update.json --clobber
-          for old in $(gh release view playtest-latest --json assets --jq '.assets[].name' | grep -E '^twilight-update-[0-9]+\.pck$' | grep -vx "$file" || true); do gh release delete-asset playtest-latest "$old" --yes; done
-          gh release edit playtest-latest --target "$GITHUB_SHA" --notes "Automatic main build $(python3 -c 'import json;print(json.load(open("build/update.json"))["version_name"])') ($GITHUB_SHA). The 523 resource pack is not included."
+          verify_public_feed
+          finish_release_metadata
+          version=${file#twilight-update-}
+          version=${version%.pck}
+          for old in $(gh release view playtest-latest --json assets --jq '.assets[].name' | grep -E '^twilight-update-[1-9][0-9]*\.pck$' || true); do
+            old_version=${old#twilight-update-}
+            if (( ${old_version%.pck} < version )); then
+              gh release delete-asset playtest-latest "$old" --yes
+            fi
+          done
           echo "PUBLISHED $file"

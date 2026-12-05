@@ -108,11 +108,21 @@ class PlaytestVersionOrderTest(unittest.TestCase):
         self.assertEqual(order.publication_order(self.current, None, get_asset), "create")
         self.assertEqual(order.publication_order(self.current, {**self.release, "assets": []}, get_asset), "advance")
         self.assertEqual(order.publication_order(self.at_version(1224), without_feed, get_asset), "superseded")
-        self.assertEqual(order.publication_order(self.current, without_feed, get_asset), "advance")
+        self.assertEqual(order.publication_order(self.current, without_feed, get_asset), "resume")
         self.assertEqual(order.publication_order(self.at_version(1226), without_feed, get_asset), "advance")
         with self.assertRaisesRegex(ValueError, "already uses different PCK bytes"):
             order.publication_order(replace(self.current, sha="e" * 64), without_feed, get_asset)
         get_asset.assert_not_called()
+
+    def test_older_feed_resumes_an_uploaded_matching_pack(self):
+        candidate = self.at_version(1226)
+        staged = {**self.pack, "name": candidate.name}
+        get_asset = Mock(return_value=self.raw)
+        release = {**self.release, "assets": [*self.release["assets"], staged]}
+        self.assertEqual(order.publication_order(candidate, release, get_asset), "resume")
+        with self.assertRaisesRegex(ValueError, "already uses different PCK bytes"):
+            order.publication_order(replace(candidate, sha="e" * 64), release, get_asset)
+        self.assertEqual(order.publication_order(self.current, release, get_asset), "already_current")
 
     def test_release_lookup_distinguishes_not_found_from_api_errors(self):
         def response(status, returncode, body):

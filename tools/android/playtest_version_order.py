@@ -81,6 +81,15 @@ def read_asset(repository, asset_id):
                                     f"repos/{repository}/releases/assets/{asset_id}"], timeout=30)
 
 
+def advance_or_resume(candidate, assets):
+    staged = assets.get(candidate.name)
+    if staged is None:
+        return "advance"
+    if artifact_identity(staged) != (candidate.size, candidate.sha):
+        raise ValueError(f"Playtest version {candidate.version} already uses different PCK bytes")
+    return "resume"
+
+
 def publication_order(candidate, release, get_asset):
     if release is None:
         return "create"
@@ -102,7 +111,7 @@ def publication_order(candidate, release, get_asset):
             known = Update(version, asset["name"], *artifact_identity(asset))
             if compare(candidate, known) == "superseded":
                 return "superseded"
-        return "advance"
+        return advance_or_resume(candidate, assets)
     size, sha = artifact_identity(feed)
     if type(feed.get("id")) is not int or feed["id"] <= 0 or size > MAX_FEED_BYTES:
         raise ValueError("invalid public Playtest feed asset")
@@ -112,7 +121,8 @@ def publication_order(candidate, release, get_asset):
     published = read_feed(raw)
     if published.name not in assets or artifact_identity(assets[published.name]) != (published.size, published.sha):
         raise ValueError("public Playtest feed does not match its PCK release asset")
-    return compare(candidate, published)
+    action = compare(candidate, published)
+    return advance_or_resume(candidate, assets) if action == "advance" else action
 
 
 def main():
