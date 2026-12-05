@@ -1255,7 +1255,12 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var reusable_buff: bool=is_buff and effect.get("reusable",false)
 	var reusable: bool=reusable_buff or prepared.get("reusable",false)
 	var buff_phase: int=FRAME_HITCH.now() if is_buff else 0
-	var selective_journal: bool=(is_buff or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
+	var recovery: bool = effect.kind in ["hp", "mp"]
+	var reuse_delay: float = float(details.get("source_reuse_delay_seconds", 0)) if effect.kind == "hp" else (float(spec.get("reuse_delay_seconds", 0)) if effect.kind == "mp" else 0.0)
+	var checked_only: bool = not prepared.has("travel") and not prepared.has("destination") and (is_buff or (recovery and reuse_delay <= 0.0))
+	# A checked recovery item changes the same one ledger row as a timed buff.
+	# Stage and publish that row through the existing single-debit path.
+	var selective_journal: bool = (checked_only or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
 	var retained_debit: bool=selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
 	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
@@ -1276,7 +1281,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var after: int=mini(maximum,before+amount)
 	# These uses replace only the selected physical's two scalar counters.
 	# The save boundary independently proves the debit and detaches the write.
-	var scalar_use: bool = is_buff or is_blessing or effect.kind in ["hp", "mp"]
+	var scalar_use: bool = is_buff or is_blessing or recovery
 	var bag: Dictionary=world.inventory.duplicate(not scalar_use)
 	var instances: Dictionary=world.item_instances.duplicate(not scalar_use)
 	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
@@ -1293,7 +1298,6 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		ledger[uid]=ledger_row(owned,int(owned.used)+1,int(owned.remaining)-1)
 		state[USES]=ledger
 	var cooldowns: Dictionary=world.item_use_cooldowns.duplicate(true)
-	var reuse_delay: float=float(details.get("source_reuse_delay_seconds",0)) if effect.kind=="hp" else (float(spec.get("reuse_delay_seconds",0)) if effect.kind=="mp" else 0.0)
 	var delay: float=maxf(float(details.get("source_consume_delay_ms",spec.get("consume_delay_ms",0)))/1000.0,reuse_delay)
 	if delay>0:cooldowns[cooldown_key]=delay;cooldowns[item_name]=delay
 	if effect.kind=="hp":cooldowns[str(parameters.cooldown_key)]=float(parameters.cooldown_seconds)
@@ -1335,8 +1339,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# nothing changes the payload before that check: the sealed candidate is
 	# the payload itself, so authorizes() compares one object instead of
 	# deep-copying and deep-comparing the whole bag on every drink.
-	var checked_only: bool=not prepared.has("travel") and not prepared.has("destination") and ((effect.kind in ["hp","mp"] and reuse_delay<=0.0) or effect.kind=="buff")
-	var counted_save: bool=is_blessing or (not checked_only and effect.kind in ["hp","mp"])
+	var counted_save: bool = is_blessing or (not checked_only and recovery)
 	var before_save_sync_key: int=world._instance_sync_key if counted_save else 0
 	# A blessing charge (including the variant with EXP) has no intervening
 	# await. The staged override is read-only until the writer detaches it.
@@ -1380,7 +1383,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		# A committed save can keep the same one-stack delta when saving kept
 		# the normalized state and the selected physical still has units.
 		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
-			item_name if speed_only or is_blessing or effect.kind in ["hp","mp"] else "",uid)
+			item_name if speed_only or is_blessing or recovery else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
 	world.item_use_cooldowns=cooldowns
