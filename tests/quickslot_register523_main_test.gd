@@ -224,6 +224,8 @@ func run() -> void:
 	var controller: Object = hud.get("original_main_ui_controller")
 	var window_open: bool = is_instance_valid(controller) and controller.has_method("skill_window_is_open") and controller.skill_window_is_open()
 	evidence["skill_window"] = "original" if window_open else "twilight"
+	if "--require-original-skill-detail" in OS.get_cmdline_user_args():
+		check(window_open, "the native UI49 skill entry opens")
 	if window_open:
 		var size: Vector2 = root.get_visible_rect().size
 		var held := Vector2.INF
@@ -251,6 +253,24 @@ func run() -> void:
 			await tap(held)
 			evidence["tap_selected"] = str(window.selected())
 			check(controller.skill_window_is_open() and hud.pointer_transfer.pointer == -2 and str(window.selected()) == held_id and JSON.stringify(world.quickslots) == before_tap, "a short tap selects the exact source row without registering or casting")
+			var shown_name: String = str(world._skill_record(held_id).get("name",""))
+			check(not shown_name.is_empty() and hud.message_label.text == shown_name and not window.detail_is_open(),
+				"a short touch shows only the exact skill name")
+			if window.original_detail_available() or "--require-original-skill-detail" in OS.get_cmdline_user_args():
+				var before_mp: int = world.mp
+				touch(held,true)
+				await create_timer(L.TOUCH_HOLD_SECONDS+0.15).timeout
+				touch(held,false)
+				await frames(6)
+				check(window.detail_is_open() and controller.modal_owns_pointer(), "a stationary hold opens the original skill tooltip")
+				check(world.mp == before_mp and JSON.stringify(world.quickslots) == before_tap, "a stationary hold neither casts nor registers the skill")
+				var back := InputEventKey.new()
+				back.keycode = KEY_ESCAPE
+				back.pressed = true
+				root.push_input(back,true)
+				await frames(6)
+				check(not window.detail_is_open() and window.gesture_is_live(int(window._scene.get_instance_id())) and str(window.selected()) == held_id,
+					"Back restores the same skill list and selection")
 			var to: Vector2 = center(slot_control(hud,visible))
 			touch(held,true)
 			await process_frame
