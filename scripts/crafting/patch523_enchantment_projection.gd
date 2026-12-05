@@ -111,13 +111,17 @@ func _bonus(row: Dictionary, bonuses: Variant, types: Dictionary) -> Dictionary:
 
 func _live_invoke(option: Dictionary, type: Dictionary, bonus: Dictionary) -> bool:
 	var kind: Variant = option.get("InvokeOptionTypeID")
-	if kind not in [3,5,6] or type.UnitID!=3 or bonus.Value<0 or bonus.Value>1000000: return false
+	var attack: Variant = option.get("AttackTypeID")
+	# The original definition reader can round-trip integer IDs through JSON
+	# as floats. Validate the exact whole IDs before the typed membership test.
+	if not _integer(kind) or int(kind) not in [3,5,6] or type.UnitID!=3 or bonus.Value<0 or bonus.Value>1000000: return false
+	if not _integer(attack) or int(attack) not in [0,1,2,3]: return false
 	var param: Variant = option.get("Param1",-1)
 	if not _number(param): problem = "InvokeOption Param1"; return false
-	if kind==6 and (typeof(option.get("BySpellAttack"))!=TYPE_BOOL or option.BySpellAttack or option.get("AttackTypeID") not in [0,1,2] or param<1000000): return false
+	if int(kind)==6 and (typeof(option.get("BySpellAttack"))!=TYPE_BOOL or option.BySpellAttack or int(attack) not in [0,1,2] or param<1000000): return false
 	for key: String in ["Param2","Param3","Param4","Param5","Param6","MaterialTypeID","MaterialAmount","IsAmmoAttack","WeaponGroupID","ShieldTypeID","SuccessedInvokeOptionID","TargetKind","SiegeTargetKind"]:
 		if not _zero(option.get(key,0)): return false
-	return option.get("AttackTypeID") in [0,1,2,3] and param>=0
+	return param>=0
 
 ## Attack_Spell (1) and Defence_FixedDamageCounterBarrier (61) under the same
 ## conditions as the earlier public compiler (tools/equipment/
