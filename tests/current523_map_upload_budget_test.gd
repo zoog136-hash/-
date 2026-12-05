@@ -2,6 +2,8 @@ extends SceneTree
 ## Real worker completion + ImageTexture publication, using test pixels only.
 const PACK = preload("res://scripts/maps/current523_tile_pack.gd")
 const GPU = preload("res://scripts/maps/current523_tile_gpu.gd")
+const ARRIVAL = preload("res://scripts/maps/current523_arrival_tiles.gd")
+const RETIRED = preload("res://scripts/maps/current523_retired_map_jobs.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -10,6 +12,26 @@ class SlowPack extends PACK:
 	func _publish(id: int, job: Dictionary) -> Texture2D:
 		OS.delay_msec(3)
 		return super._publish(id, job)
+
+class ArrivalFixture extends PACK:
+	var broken: int = -1
+	var requests: Dictionary = {}
+	var published_images: Dictionary = {}
+
+	func _new_job(id: int) -> Dictionary:
+		requests[id] = int(requests.get(id, 0)) + 1
+		if id == broken:
+			return {"image":null,"problem":"","tile_id":id,"row":{"original_path":"missing-fixture.ti2","source_bytes":1},
+				"root":"user://compact-arrival-invalid","storage":"runtime_ti2"}
+		var image := Image.create_empty(384, 384, false, Image.FORMAT_RGBA8)
+		image.fill_rect(Rect2i(PACK.source_rect(129)), Color8(id, 100, 200, 129))
+		image.set_pixel(24, 192, Color8(id, 20, 60, 0))
+		return {"image":image,"tile_id":id}
+
+	func upload_arrival_page(image: Image) -> Texture2D:
+		var texture: Texture2D = super.upload_arrival_page(image)
+		if texture != null: published_images[texture.get_instance_id()] = image
+		return texture
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -180,9 +202,92 @@ func swaps() -> void:
 	check(old.has_meta("gpu_bytes") and fair.compressed <= 4, "continuous visible compressions cannot starve an older ready swap")
 	fair.finish()
 
+func compact_arrival() -> void:
+	var pack := ArrivalFixture.new()
+	pack.loaded = true
+	pack.compress_for_gpu = false
+	var refs := PackedInt64Array()
+	for id: int in 12: refs.append((id << 8) | 129)
+	var blocks := {Vector2i.ZERO:{"result":{"invalid":[],"references":refs}},
+		Vector2i.ONE:{"result":{"invalid":[],"references":refs}}}
+	var build := ARRIVAL.new()
+	check(build.begin(pack, blocks), "two blocks with the same subimages share one verified-atlas plan")
+	for _poll: int in 200:
+		if build.pump(pack): break
+		await next_frame()
+	var compact: Dictionary = build.view()
+	check(not build.failed and compact.textures.size() == ARRIVAL.WORKERS and compact.placements.size() == refs.size(),
+		"shared references publish once in compact pages")
+	var exact: bool = true
+	for reference: int in compact.placements:
+		var location: Vector3i = compact.placements[reference]
+		var image: Image = pack.published_images.get(compact.textures[location.z].get_instance_id())
+		exact = exact and image != null and image.get_pixel(location.x, location.y).is_equal_approx(Color8(reference >> 8,20,60,0))
+		exact = exact and image.get_pixel(location.x + 1, location.y).is_equal_approx(Color8(reference >> 8,100,200,129))
+	check(exact, "subimages copy exact translucent and transparent RGBA")
+	check(pack.atlas_loads == 0 and pack.cache_size() == 0,
+		"temporary pages neither publish nor evict individual cached atlases")
+	var warm := ImageTexture.create_from_image(pack._new_job(11).image)
+	pack._cache[11] = warm
+	var warmed := ARRIVAL.new()
+	check(warmed.begin(pack, blocks), "compact pages can share a resident original atlas")
+	for _poll: int in 200:
+		if warmed.pump(pack): break
+		await next_frame()
+	var mixed: Dictionary = warmed.view()
+	var warm_reference: int = (11 << 8) | 129
+	var warm_location: Vector3i = mixed.placements[warm_reference]
+	check(pack.requests[11] == 2 and mixed.textures[warm_location.z] == warm
+		and Vector2i(warm_location.x, warm_location.y) == Vector2i(24, 192),
+		"the resident subimage uses its original source rectangle without another decode")
+	var oversize := PackedInt64Array()
+	for index: int in range(ARRIVAL.MAX_REFERENCES + 1): oversize.append(index)
+	check(not ARRIVAL.new().begin(pack,{Vector2i.ZERO:{"result":{"invalid":[],"references":oversize}}}),
+		"large arrivals keep the original path before allocating pages")
+	var refused := ARRIVAL.new()
+	pack.broken = 0
+	check(refused.begin(pack, blocks), "invalid source fixture starts an isolated batch")
+	for _poll: int in 200:
+		refused.pump(pack)
+		if refused.failed: break
+		await next_frame()
+	check(refused.failed, "a failed original atlas rejects the compact preparation")
+	refused.cancel()
+	RETIRED.finish()
+	var canceled := ARRIVAL.new()
+	pack.broken = -1
+	check(canceled.begin(pack, blocks), "arrival workers can be retired with the renderer")
+	var published_before_cancel: int = pack.published_images.size()
+	canceled.cancel()
+	RETIRED.finish()
+	check(not canceled.pump(pack) and pack.published_images.size() == published_before_cancel, "canceled results cannot publish")
+
+func shared_page_budget() -> void:
+	var pack := PACK.new()
+	pack.loaded = true
+	pack.compress_for_gpu = false
+	queue_decoded(pack, 31)
+	queue_decoded(pack, 32)
+	await wait_decoded(pack)
+	await next_frame()
+	var page := pack.upload_arrival_page(pixels(0))
+	for _call: int in 10: pack.pump_jobs()
+	check(page != null and pack.atlas_loads <= 1 and pack.upload_arrival_page(pixels(1)) == null,
+		"individual atlases and packed pages share the original per-frame upload cap")
+	check(pack.completed_atlases_this_frame().size() == pack.atlas_loads and not pack.completed_atlases_this_frame().has(0),
+		"temporary page publication does not report an unrelated original atlas")
+	await next_frame()
+	check(pack.upload_arrival_page(pixels(2)) != null, "temporary pages progress in the next frame")
+	for _frame: int in 3:
+		await next_frame()
+		pack.pump_jobs()
+	check(pack.atlas_loads == 2, "original atlases progress after packed page publication")
+
 func _run() -> void:
 	await publish_frames()
 	await fairness_and_time()
 	await swaps()
+	await compact_arrival()
+	await shared_page_budget()
 	print("MAP_UPLOAD_BUDGET_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"synthetic_only":true}))
 	quit(0 if failures.is_empty() else 1)
