@@ -353,6 +353,11 @@ func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 		var text: String="%d단계 %s" % [at,runtime.source523.option_text(detail)]
 		var numeral: String=ROMAN[clampi(at/3-1,0,ROMAN.size()-1)]
 		rows.append({"member":ROW,"spec":_row_spec(on,false,numeral,text,{})})
+	var limit: int=runtime.symbol_stage_limit()
+	var max_stage: bool=limit>0 and stage>=limit
+	var next_grade: int=1
+	while grades.has(next_grade): next_grade+=1
+	var development: bool=bool(runtime.get("development"))
 	for grade: int in range(1,6):
 		var block: Dictionary=runtime.source523.absolute(selected,grade)
 		if block.is_empty():continue
@@ -360,7 +365,10 @@ func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 		for detail: Dictionary in block.get("options",[]):parts.append(runtime.source523.option_text(detail))
 		var opened: bool=grades.has(grade)
 		var actions: Dictionary={}
-		for action: String in ["absolute_chance","absolute"]:actions[action]=runtime.quote(action,selected,grade)
+		# The next unopened grade is the only native row that can be quoted.
+		# Press and confirmation still obtain current terms from the runtime.
+		if max_stage and not opened and (development or grade==next_grade):
+			for action: String in ["absolute_chance","absolute"]:actions[action]=runtime.quote(action,selected,grade)
 		rows.append({"member":ROW,"spec":_row_spec(opened,true,"","절대 %d · %s" % [grade,", ".join(parts)],actions,grade)})
 	return rows
 

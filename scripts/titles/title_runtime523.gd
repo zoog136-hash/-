@@ -192,12 +192,13 @@ func start_trial(quest_id: int, revision: int) -> Dictionary:
 	var error := gate(revision)
 	if not error.is_empty(): return {"ok":false,"message":error}
 	if not source.quests.has(quest_id) or int(source.quests[quest_id].stage)!=int(next_stage().id): return {"ok":false,"message":"현재 심사 후보가 아닙니다."}
-	error=trial_access(quest_id,now())
+	var accepted_at: int=now()
+	error=trial_access(quest_id,accepted_at)
 	if not error.is_empty(): return {"ok":false,"message":error}
-	if not state.active.is_empty() and now()<int(state.active.expires): return {"ok":false,"message":"진행 중인 심사가 있습니다."}
+	if not state.active.is_empty() and accepted_at<int(state.active.expires): return {"ok":false,"message":"진행 중인 심사가 있습니다."}
 	var q: Dictionary=source.quests[quest_id]
 	var candidate:=state.duplicate(true)
-	candidate.active={"quest":quest_id,"count":0,"started":now(),"expires":now()+int(q.limit_seconds),"last_event":""}
+	candidate.active={"quest":quest_id,"count":0,"started":accepted_at,"expires":accepted_at+int(q.limit_seconds),"last_event":""}
 	return commit(candidate)
 
 func abandon(revision: int) -> Dictionary:

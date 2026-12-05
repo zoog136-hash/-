@@ -888,6 +888,10 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
 	_buff_view_context[1] = images.original_ui_revision()
 
+func passive_buff_detail_values(id: String) -> Dictionary:
+	var service: Variant = get_parent().get("original_skills")
+	return service.catalog.passive_detail_values(id) if service is Object and service.get("catalog") is Object else {}
+
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
 	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
@@ -4634,8 +4638,8 @@ func original_skill_window_is_open() -> bool:
 func original_skill_window_gesture_is_live(epoch: int) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.skill_window_gesture_is_live(epoch)
 
-func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2) -> void:
-	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release)
+func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2, open_detail: bool = false) -> void:
+	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release,open_detail)
 
 func original_skill_window_gesture_scroll(epoch: int, delta_y: float) -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_scroll(epoch,delta_y)
