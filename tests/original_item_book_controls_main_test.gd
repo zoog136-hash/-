@@ -61,8 +61,14 @@ func exact(_archive: String) -> void:
 		if condition!="confirm":
 			ck(int(w.inventory.get(entry.name,0))==initial_qty and not w.item_book523.card_registered(COLLECTION,CARD) and hash_file()==before,
 				"cancel or failed write keeps the exact item and durable collection recording")
+			ck(not h.collection_row_unseen("item",COLLECTION) and not is_instance_valid(controller._collection_notice),
+				"cancel or failed write does not create a collection notice")
 	ck(int(w.inventory.get(entry.name,0))==initial_qty-1 and w.item_book523.card_registered(COLLECTION,CARD),"one item is consumed and exactly one slot registered")
+	var banner: Node2D = controller._collection_notice
+	ck(is_instance_valid(banner) and banner.is_visible_in_tree() and banner.position==Vector2(600,-337.5)
+		and h.collection_row_unseen("item",COLLECTION), "committed registration plays the authored center banner and flags the exact collection")
 	if not await tap(_row_action("_card_pressed",[COLLECTION,CARD,true,ITEM]),"the registered original slot"):return
+	ck(not h.collection_row_unseen("item",COLLECTION), "reading the original row clears its new flag")
 	ck(book._detail.get("option",{}).get("item_class_id")==ITEM and book._detail.registered,"registered slots still show their exact item information")
 	if not await tap(_root_button("ItemInfo/Btn_Tooltip_Close"),"the authored details close button"):return
 	ck(book._detail.is_empty() and book._query==label and book.tab=="Btn_All","closing details preserves search and tab")
@@ -71,6 +77,7 @@ func exact(_archive: String) -> void:
 	w._load_game(true)
 	ck(w.item_book523.card_registered(COLLECTION,CARD) and not w.item_book523.complete(COLLECTION),
 		"reload keeps the registered slot without completing the remaining requirements")
+	ck(not h.collection_row_unseen("item",COLLECTION) and not is_instance_valid(controller._collection_notice), "reload does not announce the old registration")
 	await _replacement()
 	h._close_workspace()
 	await _from_bag()

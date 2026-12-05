@@ -890,7 +890,9 @@ func _collection_row(row: Dictionary) -> Dictionary:
 		"Panel_Badge/Image_Complete":{"visible":done},"Panel_Badge/Image_Recommend":{"visible":recommend},"Panel_Badge/Image_Recommend_01":{"exclude":true},
 		"ListView_Title/Label_Lv":{"visible":false},
 		"ListView_Option/Label_Option":{"role":"source_text","text":_effect_summary(row)}}
-	if can_register and notice_available:spec["Panel_Itembook/Icon_New"]={"visible":true}
+	var owner: Object = hud()
+	var unread: bool = owner!=null and owner.has_method("collection_row_unseen") and owner.collection_row_unseen("item",str(row.id))
+	if (can_register or unread) and notice_available:spec["Panel_Itembook/Icon_New"]={"visible":true}
 	return {"member":ROW,"spec":spec}
 
 ## One card's ItemBook_Slot: Item_Own when registered, Item_Possible when the
@@ -982,6 +984,8 @@ func _toggle_status() -> Dictionary:
 ## An original ItemBook card: item_book523 quote -> confirmation -> execute.
 func _card_pressed(collection_id: String, card_id: String, registered: bool, item_class_id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var owner: Object = hud()
+	if owner!=null and owner.has_method("acknowledge_collection_row"): owner.acknowledge_collection_row("item",collection_id)
 	_effect_focus=""
 	_selected_slot.assign([collection_id,card_id])
 	var showing: Dictionary=_stage()

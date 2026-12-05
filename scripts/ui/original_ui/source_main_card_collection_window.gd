@@ -35,6 +35,14 @@ var _search_editor: LineEdit
 var _rows: Array=[]
 var _filtered_rows: Array=[]
 var _records: Dictionary={}
+var _seen_new_rows: Dictionary={}
+
+func close() -> void:
+	var owner: Object = hud()
+	if owner!=null and owner.has_method("acknowledge_collection_row"):
+		for identity: String in _seen_new_rows: owner.acknowledge_collection_row("card",identity)
+	_seen_new_rows.clear()
+	super.close()
 
 func required_members() -> Array[String]:
 	return [WIN_TOTAL,ROW,EFFECT_ROW,GRADE_ROW]
@@ -245,9 +253,13 @@ func _collection_row(row: Dictionary) -> Dictionary:
 	var effects: PackedStringArray=[]
 	for effect: Variant in row.get("effects",[]):
 		if effect is Dictionary:effects.append(SourceUI.interval_description(effect))
+	var owner: Object=hud()
+	var identity: String = str(row.get("id",""))
+	var unread: bool = done and not identity.is_empty() and owner!=null and owner.has_method("collection_row_unseen") and owner.collection_row_unseen("card",identity)
+	if unread: _seen_new_rows[identity]=true
 	var spec: Dictionary={"Panel_Include_Collection":{"exclude":true},
 		"Panel_Collection/Bg":{"visible":not done},"Panel_Collection/Bg_Complete":{"visible":done},
-		"Panel_Collection/Fx_Select":{"visible":false},"Panel_Collection/Icon_New":{"visible":false},
+		"Panel_Collection/Fx_Select":{"visible":false},"Panel_Collection/Icon_New":{"visible":unread},
 		"Icn_BookMark/BookMark_On":{"visible":false},
 		"ListView_Title/Label_Title":{"role":"source_text","text":title},
 		"ListView_Title/Image_Complete":{"visible":done},
