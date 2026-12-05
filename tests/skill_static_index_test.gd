@@ -77,6 +77,13 @@ func check_upgrades(owner: SkillWorld, failures: Array[String]) -> void:
 	catalog.revision += 1
 	if catalog.stat("weight") != 2.0:
 		failures.append("an upgrade can turn a non-stat base into a passive")
+	# Keep the intermediate upgrade owned but ineligible as its own stat row.
+	sibling["weapons"] = ["staff"]
+	catalog.relations.sibling = {"upgrades_from":"unrelated", "patch":{}}
+	catalog.relations.later = {"upgrades_from":"sibling", "patch":{"mode":"stats", "stats":{"weight":3}}}
+	catalog.revision += 1
+	if catalog.stat("weight") != 3.0:
+		failures.append("a stat upgrade still projects its base through a tier without stats")
 
 func run() -> void:
 	var failures: Array[String]=[]

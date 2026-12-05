@@ -556,11 +556,15 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 static func _can_add_static_stats(fields: Dictionary) -> bool:
 	return fields.get("mode", "") == "stats" or fields.has("stats") or fields.has("source_approx523") or fields.has("id")
 
-func _upgrades_can_add_static_stats() -> bool:
+func _static_stat_upgrade_ancestors() -> Dictionary[String, bool]:
+	var ancestors: Dictionary[String, bool] = {}
 	for relation: Dictionary in relations.values():
-		if _can_add_static_stats(relation.get("patch", {})):
-			return true
-	return false
+		if not _can_add_static_stats(relation.get("patch", {})): continue
+		var parent: String = str(relation.get("upgrades_from", ""))
+		while not parent.is_empty() and not ancestors.has(parent):
+			ancestors[parent] = true
+			parent = str(relations.get(parent, {}).get("upgrades_from", ""))
+	return ancestors
 
 func _ensure_stat_index() -> void:
 	var signature: String = _refresh_resolved_cache()
@@ -576,14 +580,14 @@ func _ensure_stat_index() -> void:
 	var approx_groups: Dictionary = {}
 	var approx_weapon: int = source_weapon_type_id()
 	var job: String = str(world.job_class)
-	var stat_upgrades: bool = _upgrades_can_add_static_stats()
+	var upgrade_ancestors := _static_stat_upgrade_ancestors()
 	for record: Dictionary in possible_owned_records():
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
 		var reference_stats: bool = bool(record.get("reference_approx523", false)) \
 			and record.get("activation") == "passive" and not record.get("stats", {}).is_empty()
-		var may_project_stats: bool = stat_upgrades or record.get("mode", "") == "stats" or reference_stats \
+		var may_project_stats: bool = upgrade_ancestors.has(str(record.id)) or record.get("mode", "") == "stats" or reference_stats \
 			or record.has("source_approx523") or source523.may_project_static_stats(str(record.id)) \
 			or _can_add_static_stats(record.get("class_costs", {}).get(job, {}))
 		if not (local_design or may_project_stats) or not enabled(record): continue
