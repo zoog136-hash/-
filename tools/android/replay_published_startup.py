@@ -211,16 +211,21 @@ def seal(root, verified, status):
     return ticket
 
 
-def proof_for(plain, ticket):
-    current = ota.pack_build(plain)
-    if (not ota.is_plain_seed(plain) or ota.PROOF in plain.members
-            or current["compat_key"] != ticket["reference"]["compat_key"]
+def reviewed_proof(pack, ticket):
+    current = ota.pack_build(pack)
+    if (current["compat_key"] != ticket["reference"]["compat_key"]
             or current["version_code"] < ticket["reference"]["version_code"]
             or current["version_name"] != f"523.{current['version_code']}"):
-        raise ValueError("expected a compatible, newly stamped plain OTA")
-    if runtime_identity(plain) != ticket["runtime_sha256"]:
+        raise ValueError("expected a compatible, newly stamped OTA")
+    if runtime_identity(pack) != ticket["runtime_sha256"]:
         raise ValueError("public export differs from the verified startup handoff")
-    return ota.encode(ticket["pin"]), ota.encode({**ticket["proof"], "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO])})
+    return ota.encode(ticket["pin"]), ota.encode({**ticket["proof"], "build_sha256": ota.digest(pack.metadata[ota.BUILD_INFO])})
+
+
+def proof_for(plain, ticket):
+    if not ota.is_plain_seed(plain) or ota.PROOF in plain.members:
+        raise ValueError("expected a compatible, newly stamped plain OTA")
+    return reviewed_proof(plain, ticket)
 
 
 def export(root, godot, output, ticket):
@@ -255,21 +260,26 @@ def export(root, godot, output, ticket):
         return status
 
 
+def reviewed_pack(root, update, ticket):
+    if source_tree(root) != ticket["source_tree_sha256"]:
+        raise ValueError("this checkout does not match the reviewed startup handoff")
+    pack = ota.read_pack(update, capture=capture)
+    if ota.PROOF not in pack.members or APK_PROOF in pack.members:
+        raise ValueError("OTA is missing its reviewed startup approval")
+    pin, proof = reviewed_proof(pack, ticket)
+    if pack.metadata.get(ota.SEED) != pin or pack.metadata.get(ota.PROOF) != proof:
+        raise ValueError("OTA startup approval does not match the reviewed handoff")
+    return pack, pin, proof
+
+
 def apk_startup_inputs(root, update, status):
     """The built-in APK consumes the same proof as this release's OTA."""
-    ticket = ticket_from(root)
-    pack = ota.read_pack(update, capture=capture)
-    build = pack.metadata.get(ota.BUILD_INFO, b"")
-    pin = ota.encode(ticket["pin"])
-    proof = ota.encode({**ticket["proof"], "build_sha256": ota.digest(build)})
+    pack, pin, proof = reviewed_pack(root, update, ticket_from(root))
     if (status.get("status") != "included" or status.get("pck_bytes") != update.stat().st_size
             or status.get("pck_sha256") != ota.sha256(update)
             or status.get("prepared_pin_sha256") != ota.digest(pin)
             or status.get("proof_sha256") != ota.digest(proof)
-            or source_tree(root) != ticket["source_tree_sha256"]
-            or runtime_identity(pack) != ticket["runtime_sha256"] or APK_PROOF in pack.members
-            or build != (root / ota.BUILD_INFO).read_bytes()
-            or pack.metadata.get(ota.SEED) != pin or pack.metadata.get(ota.PROOF) != proof):
+            or pack.metadata[ota.BUILD_INFO] != (root / ota.BUILD_INFO).read_bytes()):
         raise ValueError("APK input must be the exact reviewed OTA for this checkout and build")
     return pack, pin, proof
 
@@ -299,6 +309,29 @@ def verify_apk_startup(apk, pack, pin, proof):
         raise ValueError("APK is missing reviewed startup inputs")
 
 
+def verify_publication(root, update, feed_path, commit, base_url, apks):
+    """Protect playtest-latest using the files actually about to be uploaded."""
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    if head != commit:
+        raise ValueError("publication checkout does not match the workflow commit")
+    ticket = ticket_from(root)
+    if len(ticket["proof"]["sources"]) != 2:
+        raise ValueError("public OTA requires both reviewed startup source selections")
+    pack, pin, proof = reviewed_pack(root, update, ticket)
+    build = ota.pack_build(pack)
+    feed = json.loads(feed_path.read_bytes())
+    filename = f"twilight-update-{build['version_code']}.pck"
+    if (build["commit"] != commit or not isinstance(feed, dict) or feed.get("schema") != "twilight-update-feed-v1"
+            or ota.build_fields(feed) != build or feed.get("file") != filename
+            or feed.get("url") != f"{base_url.rstrip('/')}/{filename}"
+            or type(feed.get("size")) is not int or feed["size"] != update.stat().st_size
+            or feed.get("sha256") != ota.sha256(update)):
+        raise ValueError("publication feed does not match the exact reviewed OTA")
+    for apk in apks:
+        verify_apk_startup(apk, pack, pin, proof)
+    print(f"Verified public startup approval for {filename}: {feed['sha256']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ota.ROOT)
@@ -320,6 +353,12 @@ def main():
     verify_apk.add_argument("--update", type=Path, required=True)
     verify_apk.add_argument("--status", type=Path, required=True)
     verify_apk.add_argument("--apk", type=Path, action="append", required=True)
+    publication = sub.add_parser("verify-publication")
+    publication.add_argument("--update", type=Path, required=True)
+    publication.add_argument("--feed", type=Path, required=True)
+    publication.add_argument("--commit", required=True)
+    publication.add_argument("--base-url", required=True)
+    publication.add_argument("--apk", type=Path, action="append", default=[])
     args = parser.parse_args()
     if args.command == "export" and args.output.resolve() == args.status.resolve():
         parser.error("use distinct PCK and status paths")
@@ -342,6 +381,8 @@ def main():
             for name in args.apk:
                 verify_apk_startup(name, pack, pin, proof)
                 print(f"Verified built-in startup approval in {name.name}")
+        elif args.command == "verify-publication":
+            verify_publication(root, args.update, args.feed, args.commit, args.base_url, args.apk)
         else:
             status = export(root, args.godot, args.output.resolve(), ticket_from(root))
             args.status.write_bytes(ota.encode(status) + b"\n")

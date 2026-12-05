@@ -23,6 +23,7 @@ on:
       - 'tools/android/update_pack.py'
       - 'tools/android/startup_ota.py'
       - 'tools/android/replay_published_startup.py'
+      - 'tools/android/published_startup_ticket.json'
       - 'tools/boot/build_startup_bake_reuse.py'
       - 'export_presets.cfg'
   workflow_dispatch:
@@ -51,8 +52,14 @@ jobs:
         # The PNG cache restores every *.import from an older main; put tracked ones back.
         run: git -c core.quotePath=false ls-files -t -- '*.import' | sed -n 's/^H //p' | tr '\n' '\0' | xargs -0 -r git checkout --
       - name: Prepare reviewed startup approval
+        shell: bash
         run: |
+          set -euo pipefail
           mode=$(python3 tools/android/replay_published_startup.py prepare)
+          if [[ "$GITHUB_REF" == refs/heads/main && "$mode" != published ]]; then
+            echo "::error::Playtest publication requires a reviewed startup handoff for this main revision"
+            exit 1
+          fi
           echo "TWILIGHT_PUBLISHED_SEED=$mode" >> "$GITHUB_ENV"
       - name: Install Godot 4.7.2 and export templates
         shell: bash
@@ -255,6 +262,10 @@ jobs:
           if os.environ["TWILIGHT_PUBLISHED_SEED"] == "published" and status["status"] != "included":
               raise SystemExit("reviewed startup approval is missing in the release export")
           PY
+          if [[ "$TWILIGHT_PUBLISHED_SEED" == published ]]; then
+            python3 tools/android/replay_published_startup.py verify-publication \
+              --update build/twilight-update.pck --feed build/update.json --commit "$GITHUB_SHA" --base-url "$base"
+          fi
           ls -lh build/twilight-update.pck build/TWILIGHT.apk 2>/dev/null || true
       - name: Upload update pack
         uses: actions/upload-artifact@v4
@@ -307,11 +318,30 @@ jobs:
       group: publish-playtest-latest
       cancel-in-progress: false
     steps:
+      - name: Check out release verification tools
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            tools/android
+            tools/boot
       - name: Download build
         uses: actions/download-artifact@v4
         with:
           name: TWILIGHT_UPDATE_${{ github.sha }}
           path: build
+      - name: Verify startup approval before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          apks=()
+          for apk in build/TWILIGHT.apk build/TWILIGHT_DEBUG_PUBLISH.apk; do
+            if [[ -f "$apk" ]]; then apks+=(--apk "$apk"); fi
+          done
+          python3 tools/android/replay_published_startup.py verify-publication \
+            --update build/twilight-update.pck --feed build/update.json --commit "$GITHUB_SHA" \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest" "${apks[@]}"
       - name: Publish to playtest-latest
         env:
           GH_TOKEN: ${{ github.token }}
