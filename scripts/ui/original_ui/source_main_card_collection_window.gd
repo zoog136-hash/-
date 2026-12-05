@@ -37,13 +37,6 @@ var _filtered_rows: Array=[]
 var _records: Dictionary={}
 var _seen_new_rows: Dictionary={}
 
-func close() -> void:
-	var owner: Object = hud()
-	if owner!=null and owner.has_method("acknowledge_collection_row"):
-		for identity: String in _seen_new_rows: owner.acknowledge_collection_row("card",identity)
-	_seen_new_rows.clear()
-	super.close()
-
 func required_members() -> Array[String]:
 	return [WIN_TOTAL,ROW,EFFECT_ROW,GRADE_ROW]
 
@@ -206,6 +199,14 @@ func _sync_collection_rows(key: String) -> Dictionary:
 		_keep_row_during_drag(row_scene,key,index)
 		_place(list.content,row_scene,geometry,Vector2((size.x-extent.x)*0.5,size.y-extent.y-float(index)*pitch))
 		built[index]={"scene":row_scene,"member_key":member_key,"cards":placed.cards,"pictures":placed.pictures}
+	var owner: Object=hud()
+	if owner!=null and owner.has_method("collection_row_unseen"):
+		# Include the clipped viewport, excluding the rows built ahead of it.
+		for index: int in range(maxi(first,floori(top/pitch)),mini(end,ceili((top+size.y)/pitch))):
+			var row: Dictionary=rows[index]
+			if float(index)*pitch+extent.y<=top or not built.has(index) or not row.get("completed",false):continue
+			var identity: String=str(row.get("id",""))
+			if not identity.is_empty() and owner.collection_row_unseen("card",identity):_seen_new_rows[identity]=true
 	return {"ok":true}
 
 ## The native router owns a touch by its original button. Keep at most that
@@ -256,7 +257,6 @@ func _collection_row(row: Dictionary) -> Dictionary:
 	var owner: Object=hud()
 	var identity: String = str(row.get("id",""))
 	var unread: bool = done and not identity.is_empty() and owner!=null and owner.has_method("collection_row_unseen") and owner.collection_row_unseen("card",identity)
-	if unread: _seen_new_rows[identity]=true
 	var spec: Dictionary={"Panel_Include_Collection":{"exclude":true},
 		"Panel_Collection/Bg":{"visible":not done},"Panel_Collection/Bg_Complete":{"visible":done},
 		"Panel_Collection/Fx_Select":{"visible":false},"Panel_Collection/Icon_New":{"visible":unread},
@@ -393,6 +393,10 @@ func set_query(value: String) -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"query":query}
 
 func close() -> void:
+	var owner: Object=hud()
+	if owner!=null and owner.has_method("acknowledge_collection_row"):
+		for identity: String in _seen_new_rows: owner.acknowledge_collection_row("card",identity)
+	_seen_new_rows.clear()
 	if is_instance_valid(_search_editor):
 		_search_editor.release_focus()
 		_search_editor.queue_free()
