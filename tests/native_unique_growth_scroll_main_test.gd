@@ -208,3 +208,17 @@ func _controls() -> void:
 	if not await bag_use(water): return
 	check(exp_gain > 0 and quantity(water) == 1 and world.experience == exp_gain and world.ain_service.blessing > 0,
 		"actual Holy Water bag use retains its original EXP, charge and one-unit debit")
+	world.experience = world.exp_need - 1
+	var level_before: int = world.level
+	var points_before: int = world.stat_points
+	var full_before: int = world.hud_publish_counts.full
+	if not await bag_use(water): return
+	var physical_id: String = water.get_slice("@@@", 1)
+	check(world.level == level_before + 1 and world.stat_points == points_before + 1 and world.experience == exp_gain - 1,
+		"Holy Water at the level boundary applies the exact EXP and stat point")
+	check(world.hud_publish_counts.full == full_before + 1 and hud.character_state.get("level") == world.level
+		and not hud.character_state.get("item_instances", {}).has(physical_id) and not world.item_instances.has(physical_id),
+		"one HUD publish reflects the new level and the last physical unit leaving the bag")
+	world._load_game(true)
+	check(world.level == level_before + 1 and world.experience == exp_gain - 1 and not world.item_instances.has(physical_id),
+		"the new level and last debit survive reload")
