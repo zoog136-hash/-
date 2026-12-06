@@ -560,20 +560,30 @@ func quote_buy(key: String) -> Dictionary:
 	return {"ok":true,"row":row,"total":int(row.bundle_price),"balance":diamonds()}
 
 func buy(key: String) -> Dictionary:
+	var phase: int=FRAME_HITCH.now()
 	var quoted: Dictionary=quote_buy(key)
 	if not quoted.ok:return quoted
 	var owner: Object=shop()
+	phase=FRAME_HITCH.detail_next("trade.quote",phase)
 	var started: Dictionary=owner._start()
+	phase=FRAME_HITCH.detail_next("trade.start",phase)
 	if not started.get("ok",false):return _fail(str(started.get("reason","거래 처리 중입니다")))
 	# Migration inside _start or a day boundary must not spend a stale quote.
 	var day: int=_stock_day()
 	quoted=quote_buy(key)
 	if not quoted.ok:owner._busy=false;return quoted
 	var row: Dictionary=quoted.row
-	var supplied: Dictionary=world.stage_source_item_grants([{"item_class_id":int(row.item_class_id),"amount":int(row.bundle_size),"bless_raw":1,"enchant":0}],{"kind":"trade523_local","listing_key":key,"bundle_size":int(row.bundle_size),"bundle_price":int(row.bundle_price),"price_basis":str(row.price_basis)})
+	phase=FRAME_HITCH.detail_next("trade.requote",phase)
+	# A first purchase of an item class may register its catalog record here.
+	var catalog_size: int=world.catalog_db.get("아이템",[]).size()
+	var item_db_size: int=world.item_db.size()
+	# The purchase only adds the bought stack: the staged table shares the
+	# bag's other entries instead of deep-copying every physical item.
+	var supplied: Dictionary=world.stage_source_item_grants([{"item_class_id":int(row.item_class_id),"amount":int(row.bundle_size),"bless_raw":1,"enchant":0}],{"kind":"trade523_local","listing_key":key,"bundle_size":int(row.bundle_size),"bundle_price":int(row.bundle_price),"price_basis":str(row.price_basis)},true)
 	if not supplied.get("ok",false):
 		owner._busy=false
 		return _fail(str(supplied.get("error","원본 아이템 공급 실패")))
+	phase=FRAME_HITCH.detail_next("trade.stage",phase)
 	var staged: Dictionary=supplied.overrides
 	var inventory: Dictionary=staged.inventory
 	if int(inventory.get(DIAMOND,0))<int(row.bundle_price):
@@ -590,9 +600,12 @@ func buy(key: String) -> Dictionary:
 	trade.approx_used[key]=1
 	var next: Dictionary=owner.export_state()
 	next[STATE_KEY]=trade
+	phase=FRAME_HITCH.detail_next("trade.prepare",phase)
 	var result: Dictionary=owner._commit(next,inventory,int(staged.gold),staged.item_instances,int(world.next_item_instance_id))
+	phase=FRAME_HITCH.detail_next("trade.commit",phase)
 	if not result.get("ok",false):return _fail(str(result.get("reason","저장 실패")))
-	_after_change()
+	_after_change(catalog_size,item_db_size)
+	FRAME_HITCH.detail("trade.after_change",phase)
 	return {"ok":true,"item_class_id":int(row.item_class_id),"message":"%s 구매 완료 · %d 다이아 (TWILIGHT 매물)" % [str(row.name),int(row.bundle_price)]}
 
 ## --- Legacy escrow -----------------------------------------------------------
@@ -718,12 +731,20 @@ func history() -> Array:
 	rows.reverse()
 	return rows
 
-func _after_change() -> void:
+## `catalog_size`/`item_db_size`: the catalog lengths before the change. A
+## purchase only appends records, so only those are weighed (the full pass
+## over every catalog record took 2.4-2.9 s per purchase on a PC).
+func _after_change(catalog_size: int=-1,item_db_size: int=-1) -> void:
 	if world==null:return
-	if world.has_method("_index_item_weights"):world.call("_index_item_weights")
+	var phase: int=FRAME_HITCH.now()
+	if catalog_size>=0 and item_db_size>=0 and world.has_method("_index_item_weights_appended"):world.call("_index_item_weights_appended",catalog_size,item_db_size)
+	elif world.has_method("_index_item_weights"):world.call("_index_item_weights")
+	phase=FRAME_HITCH.detail_next("trade.after_weights",phase)
 	var owner: Object=world.get("hud")
 	if owner!=null and owner.has_method("refresh_inventory"):owner.call("refresh_inventory",world.inventory)
+	phase=FRAME_HITCH.detail_next("trade.after_bag",phase)
 	if world.has_method("_update_hud"):world.call("_update_hud")
+	FRAME_HITCH.detail("trade.after_hud",phase)
 
 static func _fail(message: String) -> Dictionary:
 	return {"ok":false,"reason":message,"error":message}

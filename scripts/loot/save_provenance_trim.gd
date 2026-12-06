@@ -30,6 +30,7 @@ extends RefCounted
 ## A record is only shortened when that round trip is exact, and without an
 ## installed definition a marked record is kept marked (never saved bare).
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const RECEIPT := "source_native_stack_receipt"
 const AWAKENING := "source_awakening_supply"
 const DROP := "source_m_drop_proof"
@@ -252,10 +253,8 @@ static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dicti
 	# A locked record (lock_records) cannot change in place: the same record
 	# object is the same content, so its earlier on-disk form is reused as is
 	# (no HEAVY comparison, no copy). Only a replaced record is trimmed again.
-	var locked_hit: Variant = _locked_slim.get(uid)
-	if value.is_read_only() and locked_hit is Array and is_same(locked_hit[0], value) and is_same(locked_hit[2], NATIVE_FIELDS._store):
-		seen[uid] = true
-		return locked_hit[1]
+	var locked_hit: Variant = _locked_form(uid, value, seen)
+	if locked_hit != null: return locked_hit
 	var trimmed: Dictionary = _slim_decided(uid, value, seen)
 	if value.is_read_only() and seen.has(uid):
 		if not is_same(trimmed, value): trimmed.make_read_only()
@@ -264,6 +263,18 @@ static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dicti
 
 ## Per physical ID: [locked live record, its on-disk form, template store].
 static var _locked_slim: Dictionary = {}
+
+## The remembered on-disk form of a locked record that is the same object as
+## when it was decided (null otherwise). A locked record cannot change in
+## place, so this also holds for a staged bag that shares the live bag's
+## locked records (box, trade and cash package saves): only its new or
+## replaced records are trimmed again.
+static func _locked_form(uid: String, value: Dictionary, seen: Dictionary) -> Variant:
+	var locked_hit: Variant = _locked_slim.get(uid)
+	if value.is_read_only() and locked_hit is Array and is_same(locked_hit[0], value) and is_same(locked_hit[2], NATIVE_FIELDS._store):
+		seen[uid] = true
+		return locked_hit[1]
+	return null
 
 ## Locks every item record of `instances` (deep, read-only): a record is then
 ## changed only by replacing it, so savers can skip records that are the same
@@ -375,13 +386,26 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reu
 	var each: Callable = func(values: Variant, reuse_decisions: bool) -> Variant:
 		if not values is Dictionary: return values
 		var out: Dictionary = values
+		# One pass without a callable per entry (a bag save walks ~600 entries).
 		for uid: Variant in values:
-			if not values[uid] is Dictionary: continue
-			var by_id: Callable = (func(record: Dictionary) -> Dictionary: return _slim_for(str(uid), record, seen)) if reuse_decisions else map
-			var mapped: Dictionary = _map_records(values[uid], by_id)
-			if is_same(mapped, values[uid]): continue
+			var entry_value: Variant = values[uid]
+			if not entry_value is Dictionary: continue
+			var record: Variant = (entry_value as Dictionary).get("record")
+			if not record is Dictionary: continue
+			var mapped: Dictionary
+			if reuse_decisions: mapped = _slim_for(str(uid), record, seen)
+			else:
+				# A staged bag is decided from its current contents (a borrowed
+				# record may share an edited field), except a locked record that
+				# is the very object decided before: it cannot have changed.
+				# Every staged item save (box, trade, cash package) re-trimmed
+				# the whole bag and then forgot every earlier decision.
+				var locked: Variant = _locked_form(str(uid), record, seen) if memo else null
+				mapped = locked if locked != null else map.call(record)
+			if is_same(mapped, record): continue
+			var next: Dictionary = (entry_value as Dictionary).duplicate(false); next.record = mapped
 			if is_same(out, values): out = values.duplicate(false)
-			out[uid] = mapped
+			out[uid] = next
 		return out
 	var instances: Variant = each.call(data.get("item_instances"), memo and reuse_item_decisions)
 	if data.has("item_instances") and not is_same(instances, data.item_instances):
@@ -420,7 +444,11 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reu
 
 ## What a world save writes: trimmed history and template-shortened records.
 static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true) -> Dictionary:
-	var result: Dictionary = _records_in(payload(data), slim_record, true, reuse_item_decisions)
+	var started: int = FRAME_HITCH.now()
+	var flat: Dictionary = payload(data)
+	started = FRAME_HITCH.detail_next("save.trim_payload", started)
+	var result: Dictionary = _records_in(flat, slim_record, true, reuse_item_decisions)
+	FRAME_HITCH.detail("save.trim_records", started)
 	# These trims only remove fields or build new containers from the same
 	# root's children. A root already detached from live state stays detached.
 	if not detached.is_empty():

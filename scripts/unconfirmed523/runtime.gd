@@ -910,6 +910,7 @@ const BOX_UNAVAILABLE := "원본 보상 구성을 지원하지 않는 상자라 
 const WINDOW_UNAVAILABLE := "원본 사용 화면이 연결되지 않은 아이템입니다 · 아이템 보존"
 
 ## The ItemClass categories this consumer opens (jade grail, events, boxes).
+const BOX_CATEGORIES: Array[int] = [78,10381,10394]
 const OWNED_USE_CATEGORIES: Array[int] = [10291,10622,78,10381,10394]
 
 func try_use(item_name: String) -> bool:
@@ -960,10 +961,27 @@ func _may_own_use(item_name: String) -> bool:
 		if physical is Dictionary and str(physical.get("name","")) == item_name:
 			var record: Variant = physical.get("record",{})
 			if record is Dictionary: ids[native_id(record)] = true
-	ids[native_id(world._find_catalog_item_record(item_name))] = true
+	var catalog: Dictionary = world._find_catalog_item_record(item_name)
+	ids[native_id(catalog)] = true
+	# A box opened by its own native rule (every 상자 in the bag) leaves here
+	# before context() — that full account context cost ~300 ms per box use on
+	# a big bag. The rule of a plain name is its catalog record whatever the ID,
+	# so this is exact; a quest-held "[원본 보상] …" name keeps the full check.
+	var plain_rule: bool = not item_name.begins_with("[원본 보상] ")
 	for id: int in ids:
-		if id > 0 and int(source.row("ItemClass",id).get("CategoryID",0)) in OWNED_USE_CATEGORIES: return true
+		if id <= 0: continue
+		var category: int = int(source.row("ItemClass",id).get("CategoryID",0))
+		if category not in OWNED_USE_CATEGORIES: continue
+		if plain_rule and category in BOX_CATEGORIES and _box_opens_elsewhere(item_name,catalog): continue
+		return true
 	return false
+
+## A box (BOX_CATEGORIES) that try_use() leaves to its other owners, by the
+## same two rules it applies after context(): an exact native bag/selection
+## rule (current523_native_stack), or a refusing/growth box rule.
+func _box_opens_elsewhere(item_name: String, rule: Dictionary) -> bool:
+	if str(preload("res://scripts/loot/current523_native_stack.gd").profile(rule).get("kind","")) in ["bag","selection"]: return true
+	return item_name.begins_with("m523-growth-item:") or str(NATIVE_FIELDS.full(rule).get("source_use_spec",{}).get("kind","")) in ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]
 
 ## The catalog record of a bag name, or for a quest-held reward (a physical
 ## "[원본 보상] …" with its quest receipt) the native record of its exact ID.
