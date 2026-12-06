@@ -10,7 +10,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Each collection is one ItemBook_List_Button row (name (등록/전체), 완성 and
 ## 추천 badges, effect text) with one ItemBook_Slot per card (the original
 ## item's own icon (no name: the original Text_ItemName stays hidden), Item_Own
-## when registered, Item_Possible when the bag holds it; an unregistered card's
+## when registered, Item_Possible when the bag holds at least one copy (a card
+## needing N copies is filled in steps, 일부 등록, shown as 등록/N); an unregistered card's
 ## icon is gray and softly blurred). A slot opens its authored detail pane;
 ## its registration button uses the existing quote, confirmation and save.
 ## The right side shows the rows' effects (ItemBook_List_Effect) or 컬렉션 현황.
@@ -234,7 +235,8 @@ static func filtered(collections: Array, state_index: int, favorites: Dictionary
 	var found: Array=[]
 	for row: Dictionary in collections:
 		var done: bool=bool(row.get("complete",false))
-		if state_index==1 and (done or int(row.get("registered",0))==0):continue
+		# 진행 중 also lists a row whose only progress is a 일부 등록 card.
+		if state_index==1 and (done or (int(row.get("registered",0))==0 and int(row.get("partial",0))==0)):continue
 		if state_index==2 and not done:continue
 		if state_index==3 and done:continue
 		if state_index==4:
@@ -748,7 +750,7 @@ func _selected_item_detail() -> Dictionary:
 					break
 			var offer: Dictionary=book.quote(str(row.id),str(card.id),focus) if not card.registered else {}
 			return {"collection":str(row.id),"card":str(card.id),"option":offer.get("option",option),"alternatives":alternatives,
-				"focus":focus,"offer":offer,"registered":card.registered}
+				"focus":focus,"offer":offer,"registered":card.registered,"progress":int(card.get("progress",0))}
 	return {}
 
 func _item_detail_spec() -> Dictionary:
@@ -765,7 +767,12 @@ func _item_detail_spec() -> Dictionary:
 	if not requirements.is_empty():
 		about=requirements if about.is_empty() else about+"\n"+requirements
 	var can_register: bool=detail.offer.get("ok",false)
-	var can_replace: bool=not detail.registered and _focus_item_uid.is_empty() and detail.alternatives.size()>1 \
+	# 일부 등록: the registered count so far over the required amount; a card in
+	# progress keeps its started alternative (no replacement).
+	var progress: int=int(detail.get("progress",0))
+	var shows_amount: bool=detail.registered or progress>0
+	var amount_text: String="%d/%d" % [int(option.amount) if detail.registered else progress,int(option.amount)]
+	var can_replace: bool=not detail.registered and progress==0 and _focus_item_uid.is_empty() and detail.alternatives.size()>1 \
 		and _pack.manifest.get("scenes",{}).has(REPLACE)
 	var spec: Dictionary={INFO.trim_suffix("/") : {"visible":true},
 		INFO+"Text_1":{"visible":false},INFO+"Img_Title":{"visible":false},
@@ -774,9 +781,9 @@ func _item_detail_spec() -> Dictionary:
 		INFO+"ListView_BasicInfo/Panel_set/Text_Title":{"role":"source_text","text":"설명","visible":not about.is_empty()},
 		INFO+"ListView_BasicInfo/Panel_set/Text_Desc":{"role":"source_text","text":about,"visible":not about.is_empty()},
 		INFO+"ND_ItemSlot/Nd_Amount":{"visible":false},
-		INFO+"ND_ItemSlot/Nd_Amount_Registration":{"visible":detail.registered},
-		INFO+"ND_ItemSlot/Nd_Amount_Registration/Label_Amount":{"role":"source_text","text":"%d/%d" % [int(option.amount),int(option.amount)]},
-		INFO+"ND_ItemSlot/Label_Info":{"visible":not detail.registered},
+		INFO+"ND_ItemSlot/Nd_Amount_Registration":{"visible":shows_amount},
+		INFO+"ND_ItemSlot/Nd_Amount_Registration/Label_Amount":{"role":"source_text","text":amount_text},
+		INFO+"ND_ItemSlot/Label_Info":{"visible":not shows_amount},
 		INFO+"Btn_Replace":{"visible":can_replace,"activate":Callable(self,"_open_replacement")},
 		INFO+"Btn_Register":{"visible":not detail.registered,"displaystate":can_register,"activate":Callable(self,"_register_item_detail")},
 		INFO+"Btn_Register/Normal":{"visible":can_register},INFO+"Btn_Register/Disabled":{"visible":not can_register}}
@@ -936,11 +943,13 @@ func _collection_row(row: Dictionary) -> Dictionary:
 
 ## One card's ItemBook_Slot: Item_Own when registered, Item_Possible when the
 ## bag holds it, the amount above 1, and no name (the original keeps
-## Text_ItemName hidden: the slot is the icon alone).
-static func slot_spec(registered: bool, possible: bool, growth: bool, amount: int, press: Callable) -> Dictionary:
+## Text_ItemName hidden: the slot is the icon alone). A card with a 일부 등록
+## shows its progress as "등록/필요" in the amount text.
+static func slot_spec(registered: bool, possible: bool, growth: bool, amount: int, press: Callable, progress: int=0) -> Dictionary:
+	var amount_text: String="%s/%s" % [_number(progress),_number(amount)] if not registered and progress>0 and amount>1 else _number(amount)
 	var spec: Dictionary={"Panel/Item_Own":{"visible":registered},"Panel/Item_Possible":{"visible":possible},
 		"Panel/Text_ItemName":{"exclude":true},
-		"Panel/Text_Amount":{"visible":not growth and amount>1,"role":"source_text","text":_number(amount)},
+		"Panel/Text_Amount":{"visible":not growth and amount>1,"role":"source_text","text":amount_text},
 		"Panel/Fx_Registration":{"exclude":true},"CommonSlot/Btn":{"activate":press,"displaystate":press.is_valid()}}
 	# 사용자 목록 8: the Common_Slot layers a collection slot never shows (all
 	# hidden as authored) are not built; a page of 40-50 slots built each one
@@ -959,7 +968,7 @@ func _fill_slots(scene: Node2D, out: Dictionary, row: Dictionary) -> Dictionary:
 		var amount: int=int(card.get("amount",1))
 		var press: Callable=Callable(self,"_slot_pressed").bind(str(card.id),registered) if growth else Callable(self,"_card_pressed").bind(str(row.id),str(card.id),registered,int(card.item_class_id))
 		if not card.get("focus_match",true):press=Callable()
-		specs.append({"member":SLOT,"spec":slot_spec(registered,possible,growth,amount,press)})
+		specs.append({"member":SLOT,"spec":slot_spec(registered,possible,growth,amount,press,0 if growth else int(card.get("progress",0)))})
 	var key: String=_card_scroll_key(row)
 	var placed: Dictionary=_fill_list(scene,out,"Panel_Itembook/CardListView",specs,NAN,true,1,key)
 	if not placed.get("ok",false):return placed

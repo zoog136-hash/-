@@ -7,6 +7,14 @@ extends RefCounted
 ## atomic whole-save (world._save_game override); a failed save changes
 ## nothing. Saved under its own key (SAVE_KEY).
 ##
+## 일부 등록: a card whose alternative needs N copies (Amount > 1) can be
+## filled in steps. Registering takes what the bag holds (at least one, at most
+## what is still missing); the running count is saved in state.partial
+## ({cid: {card: {..., "progress": k}}}) and the card counts as registered
+## only once k reaches N (it then moves to state.registered as before). A card
+## in progress keeps the alternative it started with. Saves without "partial"
+## read as no progress; registered cards stay complete.
+##
 ## Earlier TWILIGHT 장비 컬렉션 records (equipment_collection_runtime, the
 ## guide data's 447 collections) are never changed: a registered legacy slot
 ## whose item matches a card of the same-named original collection is linked
@@ -95,12 +103,18 @@ func ready() -> bool:
 static func validate(value: Variant) -> String:
 	if not value is Dictionary: return "아이템 컬렉션 저장 형식 오류"
 	if int(value.get("schema", -1)) != SCHEMA or not _int(value.get("revision")): return "아이템 컬렉션 저장 버전 오류"
-	for key: String in ["registered","legacy_links"]:
+	var keys: Array[String] = ["registered","legacy_links"]
+	if value.has("partial"): keys.append("partial")
+	for key: String in keys:
 		if not value.get(key) is Dictionary: return "아이템 컬렉션 저장 구조 손상: " + key
 		for cid: Variant in value[key]:
 			if not str(cid).is_valid_int() or not value[key][cid] is Dictionary: return "아이템 컬렉션 ID 형식 오류"
 			for card: Variant in value[key][cid]:
 				if not str(card).is_valid_int() or not value[key][cid][card] is Dictionary: return "아이템 컬렉션 카드 형식 오류"
+				if key == "partial":
+					var entry: Dictionary = value[key][cid][card]
+					if not _int(entry.get("progress")) or int(entry.progress) < 1 or not _int(entry.get("item_class_id")) or not _int(entry.get("amount")) or int(entry.progress) >= int(entry.amount):
+						return "아이템 컬렉션 일부 등록 형식 오류"
 	return ""
 
 func import_state(value: Variant) -> void:
@@ -130,6 +144,22 @@ func export_state() -> Variant:
 func card_registered(cid: String, card: String) -> bool:
 	return state.registered.get(cid, {}).has(card) or state.legacy_links.get(cid, {}).has(card)
 
+## The saved 일부 등록 of an open card ({} = none).
+func partial_entry(cid: String, card: String) -> Dictionary:
+	if card_registered(cid, card): return {}
+	var partial: Variant = state.get("partial", {})
+	return partial.get(cid, {}).get(card, {}) if partial is Dictionary else {}
+
+## Copies of the card's alternative registered so far (0 = none).
+func card_progress(cid: String, card: String) -> int:
+	return int(partial_entry(cid, card).get("progress", 0))
+
+## True when `option` is the alternative a card in progress started with.
+static func _same_option(option: Dictionary, partial: Dictionary) -> bool:
+	if partial.is_empty(): return true
+	if int(partial.get("book_item_id", 0)) > 0 and int(option.get("book_item_id", 0)) > 0: return int(option.book_item_id) == int(partial.book_item_id)
+	return int(option.item_class_id) == PERIOD.canonical(int(partial.get("item_class_id", -1))) and int(option.enchant) == int(partial.get("enchant", -1)) and int(option.bless) == int(partial.get("bless", -1))
+
 func registered_count(cid: String) -> int:
 	var count: int = 0
 	for card: Dictionary in source.collection(cid).get("cards", []):
@@ -154,21 +184,24 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "", registra
 		var cards: Array = []
 		var count: int = 0
 		var matches_held: bool = false
+		var started: int = 0
 		for card: Dictionary in raw.cards:
 			var id: String = str(card.id)
 			var done: bool = card_registered(cid, id)
 			if done: count += 1
+			var progress: int = card_progress(cid, id)
+			if progress > 0: started += 1
 			var option: Dictionary = _shown_option(card, cid)
 			var focus_match: bool = item_class_id == 0 or _card_has_item(card,item_class_id)
 			var possible: Dictionary = {}
 			if not done and focus_match:
-				possible = _held_option(card.items,item_class_id,uid) if registration_only else _cheap_option(card,item_class_id,uid)
+				possible = _held_option(card.items,item_class_id,uid,cid,id) if registration_only else _cheap_option(card,item_class_id,uid,cid)
 			if registration_only: focus_match = not possible.is_empty()
 			if item_class_id > 0 and not possible.is_empty():option=possible; matches_held=true
 			cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":state.legacy_links.get(cid, {}).has(id),
-				"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount)})
+				"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),"progress":progress})
 		var projected: Dictionary={"id":cid,"owner":"item_book523","name":str(raw.name),"tab":str(raw.tab),"level":int(raw.level),"recommend":bool(raw.recommend),
-			"registered":count,"required":cards.size(),"complete":count == cards.size(),"cards":cards,"effects":[],
+			"registered":count,"required":cards.size(),"complete":count == cards.size(),"partial":started,"cards":cards,"effects":[],
 			"approximations":raw.approximations.duplicate()}
 		if matches_held:available.append(projected)
 		elif not registration_only:result.append(projected)
@@ -179,8 +212,9 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "", registra
 
 ## What can be registered right now: {"any", "tabs": {tab button: true},
 ## "collections": {cid: true}, "growth96": bool}. A card counts when it is
-## unregistered and the bag holds one alternative (the same cheap bag check
-## the rows use; registering re-proves it). The 96레벨 증표 collections of the
+## unregistered and the bag holds at least one copy of an alternative (일부
+## 등록; a card in progress only its started alternative) - the same cheap bag
+## check the rows use; registering re-proves it. The 96레벨 증표 collections of the
 ## same window count when a token is held and a card is still open. Cached:
 ## the scan runs again only when the bag (world.ownership_revision and the
 ## synchronized instance key), a registration (state.revision) or the growth96
@@ -215,7 +249,7 @@ func registrable_summary(load_tables: bool = true) -> Dictionary:
 		for raw: Dictionary in source.tab_rows("Btn_All"):
 			var cid: String = str(raw.id)
 			for card: Dictionary in raw.cards:
-				if card_registered(cid, str(card.id)) or _cheap_option(card).is_empty(): continue
+				if card_registered(cid, str(card.id)) or _cheap_option(card, 0, "", cid).is_empty(): continue
 				found[cid] = true
 				tabs[str(raw.tab_button)] = true
 				break
@@ -241,10 +275,12 @@ func _growth96_registrable() -> bool:
 			if not bool(card.get("registered", false)): return true
 	return false
 
-func _held_option(options: Array, item_class_id: int, uid: String) -> Dictionary:
+func _held_option(options: Array, item_class_id: int, uid: String, cid: String = "", card_id: String = "") -> Dictionary:
 	if uid.is_empty():return {}
+	var partial: Dictionary = partial_entry(cid, card_id) if not cid.is_empty() else {}
 	for option: Dictionary in options:
-		if int(option.item_class_id)==item_class_id and _prove(option,uid).ok:return option
+		if int(option.item_class_id)!=item_class_id or not _same_option(option, partial):continue
+		if _offer(option,uid,int(option.amount)-int(partial.get("progress",0))).ok:return option
 	return {}
 
 func has_bag_registration(item_class_id: int, uid: String) -> bool:
@@ -252,7 +288,7 @@ func has_bag_registration(item_class_id: int, uid: String) -> bool:
 	item_class_id=PERIOD.canonical(item_class_id)
 	for row: Dictionary in source.item_rows(item_class_id):
 		for card: Dictionary in row.cards:
-			if not card_registered(str(row.id),str(card.id)) and not _held_option(card.items,item_class_id,uid).is_empty():return true
+			if not card_registered(str(row.id),str(card.id)) and not _held_option(card.items,item_class_id,uid,str(row.id),str(card.id)).is_empty():return true
 	return false
 
 ## The detail popup may be the first collection action in this process. Check
@@ -263,7 +299,7 @@ func can_offer_bag_registration(item_class_id: int, uid: String, requirements: A
 	if source.ready:return has_bag_registration(item_class_id,uid)
 	for row: Dictionary in requirements:
 		var option: Dictionary={"item_class_id":item_class_id,"enchant":int(row.Enchant),"bless":int(row.BlessCode),"amount":int(row.Amount)}
-		if _prove(option,uid).ok:return true
+		if _offer(option,uid,int(option.amount)).ok:return true
 	return false
 
 func has_collection_item(item_class_id: int) -> bool:
@@ -321,9 +357,10 @@ func _refresh_stats() -> void:
 	if legacy != null and legacy.has_method("refresh_item_book_totals"): legacy.refresh_item_book_totals()
 	if world.has_method("_invalidate_equipment_static"): world._invalidate_equipment_static()
 
-## The alternative shown on a slot: the registered one, else the first.
+## The alternative shown on a slot: the registered (or started) one, else the first.
 func _shown_option(card: Dictionary, cid: String) -> Dictionary:
 	var saved: Dictionary = state.registered.get(cid, {}).get(str(card.id), {})
+	if saved.is_empty(): saved = partial_entry(cid, str(card.id))
 	if not saved.is_empty():
 		for option: Dictionary in card.items:
 			if int(option.item_class_id) == PERIOD.canonical(int(saved.get("item_class_id", -1))) and int(option.bless) == int(saved.get("bless", -1)): return option
@@ -357,10 +394,13 @@ func _index_bag() -> void:
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":str(uid),"stack":stack,"enchant":int(entry.get("level", 0)) if _int(entry.get("level", 0)) else -1,"bless":bless,"amount":amount,"equipped":equipped.has(str(uid))})
 
-func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "") -> Dictionary:
+## An alternative the bag holds at least one copy of (일부 등록), or {}.
+func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "", cid: String = "") -> Dictionary:
 	if not _bag_valid: _index_bag()
+	var partial: Dictionary = partial_entry(cid, str(card.id)) if not cid.is_empty() else {}
 	for option: Dictionary in card.items:
 		if item_class_id>0 and int(option.item_class_id)!=item_class_id:continue
+		if not _same_option(option, partial):continue
 		var total: int = 0
 		for entry: Dictionary in _bag.get(int(option.item_class_id), []):
 			if not uid.is_empty() and entry.uid!=uid:continue
@@ -368,7 +408,7 @@ func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "") -
 			if not bool(entry.stack) and int(entry.enchant) != int(option.enchant): continue
 			if bool(entry.stack) and int(option.enchant) != 0: continue
 			total += int(entry.amount)
-		if total >= int(option.amount): return option
+		if total >= 1: return option
 	return {}
 
 ## The proven bag entries that satisfy one alternative, or why not.
@@ -405,7 +445,26 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 			total += int(stack.owned.remaining)
 		if total >= need: return {"ok":true,"kind":"stack","requests":REFINE._debit_requests(stacks, need),"option":option}
 		if total > 0: reasons.append("수량 부족 %d/%d" % [total, need])
-	return {"ok":false,"reasons":reasons}
+		return {"ok":false,"reasons":reasons,"available":maxi(total, equipment.size())}
+	return {"ok":false,"reasons":reasons,"available":equipment.size()}
+
+## The proven bag entries for up to `remaining` copies of one alternative (at
+## least one): all of them when the bag holds enough, else what it holds (일부
+## 등록). "count" is how many copies the offer registers; "option" stays the
+## original row.
+func _offer(option: Dictionary, expected_uid: String, remaining: int) -> Dictionary:
+	if remaining < 1: return {"ok":false,"reasons":[]}
+	var want: Dictionary = option.duplicate()
+	want.amount = remaining
+	var proven: Dictionary = _prove(want, expected_uid)
+	var available: int = int(proven.get("available", 0))
+	if not proven.get("ok", false) and available >= 1 and available < remaining:
+		want.amount = available
+		proven = _prove(want, expected_uid)
+	if proven.get("ok", false):
+		proven["option"] = option
+		proven["count"] = int(want.amount)
+	return proven
 
 func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 	if not save_problem.is_empty(): return _fail(save_problem, "save_preserved")
@@ -421,17 +480,29 @@ func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 	if RETIRED_ITEMS.item(focused_id):return _fail(RETIRED_ITEMS.REASON,"retired_material")
 	focused_id=PERIOD.canonical(focused_id)
 	var focused_option: int=int(focus.get("book_item_id",0))
+	var partial: Dictionary = partial_entry(cid, card_id)
+	var progress: int = int(partial.get("progress", 0))
 	var reasons: Array[String] = []
 	for option: Dictionary in card.items:
 		if focused_id>0 and int(option.item_class_id)!=focused_id:continue
 		if focused_option>0 and int(option.get("book_item_id",0))!=focused_option:continue
-		var proven: Dictionary = _prove(option,str(focus.get("uid","")))
+		if not _same_option(option, partial):
+			reasons.append("일부 등록한 아이템과 같은 아이템만 이어서 등록할 수 있습니다")
+			continue
+		var required: int = int(option.amount)
+		var proven: Dictionary = _offer(option,str(focus.get("uid","")),required-progress)
 		if proven.ok:
+			var count: int = int(proven.count)
 			proven["collection_id"] = cid
 			proven["card_id"] = card_id
 			proven["revision"] = int(state.revision)
 			proven["label"] = source.option_label(option)
-			proven["message"] = "%s\n%s 을(를) 등록합니다. 등록한 아이템은 사라집니다." % [str(row.name), proven.label]
+			proven["progress"] = progress
+			proven["required"] = required
+			if required > 1:
+				proven["message"] = "%s\n%s 을(를) %d개 등록합니다 (%d/%d → %d/%d). 등록한 아이템은 사라집니다." % [str(row.name), proven.label, count, progress, required, progress+count, required]
+			else:
+				proven["message"] = "%s\n%s 을(를) 등록합니다. 등록한 아이템은 사라집니다." % [str(row.name), proven.label]
 			return proven
 		reasons.append_array(proven.reasons)
 	var wanted: PackedStringArray = []
@@ -466,10 +537,24 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 			physical.append(str(info.uid))
 		overrides = {"inventory":inventory,"item_instances":instances}
 	var next: Dictionary = state.duplicate(true)
-	if not next.registered.has(cid): next.registered[cid] = {}
 	var option: Dictionary = offer.option
-	next.registered[cid][card_id] = {"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),
-		"book_item_id":int(option.get("book_item_id", 0)),"physical_ids":physical,"at":int(Time.get_unix_time_from_system())}
+	var started: Dictionary = partial_entry(cid, card_id)
+	var progress: int = int(started.get("progress", 0)) + int(offer.get("count", option.amount))
+	var all_physical: Array = Array(started.get("physical_ids", [])) + physical
+	var filled: bool = progress >= int(option.amount)
+	var entry: Dictionary = {"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),
+		"book_item_id":int(option.get("book_item_id", 0)),"physical_ids":all_physical,"at":int(Time.get_unix_time_from_system())}
+	if filled:
+		if not next.registered.has(cid): next.registered[cid] = {}
+		next.registered[cid][card_id] = entry
+		if next.get("partial") is Dictionary and next.partial.has(cid):
+			next.partial[cid].erase(card_id)
+			if next.partial[cid].is_empty(): next.partial.erase(cid)
+	else:
+		entry["progress"] = progress
+		if not next.get("partial") is Dictionary: next["partial"] = {}
+		if not next.partial.has(cid): next.partial[cid] = {}
+		next.partial[cid][card_id] = entry
 	next.revision = int(next.revision) + 1
 	overrides[SAVE_KEY] = next
 	if world._save_game(true, overrides) != OK:
@@ -484,10 +569,14 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 	_refresh_stats()
 	if world.get("hud") != null:
 		if world.hud.has_method("refresh_inventory"): world.hud.refresh_inventory(world.inventory)
-		if world.hud.has_method("append_log"): world.hud.append_log("아이템 컬렉션 등록 · %s · %s" % [str(source.collection(cid).name), str(offer.label)])
-		if world.hud.has_method("note_item_collection_registration"):
+		var step: String = "" if filled and int(started.get("progress", 0)) == 0 else " (%d/%d)" % [mini(progress, int(option.amount)), int(option.amount)]
+		if world.hud.has_method("append_log"): world.hud.append_log("아이템 컬렉션 %s · %s · %s%s" % ["등록" if filled else "일부 등록", str(source.collection(cid).name), str(offer.label), step])
+		if filled and world.hud.has_method("note_item_collection_registration"):
 			world.hud.note_item_collection_registration(cid,str(source.collection(cid).name),complete(cid))
 	if world.has_method("_update_hud"): world._update_hud()
+	if not filled:
+		return {"ok":true,"completed":false,"partial":true,"progress":progress,"required":int(option.amount),
+			"message":"일부 등록 · %s (%d/%d)" % [str(source.collection(cid).name), progress, int(option.amount)]}
 	return {"ok":true,"completed":complete(cid),"message":("컬렉션 완성 · " if complete(cid) else "등록 완료 · ") + str(source.collection(cid).name)}
 
 ## --- Legacy records (TWILIGHT 장비 컬렉션, 447 guide collections) ---------------
