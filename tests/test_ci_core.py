@@ -13,9 +13,26 @@ import json
 import re
 from threading import Barrier
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 SPEC = importlib.util.spec_from_file_location('ci_core', Path(__file__).parents[1]/'tools/ci_core.py')
 CORE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CORE)
+
+
+class CoreExchangeConsolidationTest(unittest.TestCase):
+    def test_each_exchange_case_and_main_save_run_exactly_once(self):
+        required = {'frozen_exchange_test', 'frozen_exchange_main_test', 'core_runtime_save_test'}
+        self.assertEqual([name for name, _ in CORE.CHECKS if name in required].count('core_runtime_save_test'), 1)
+        self.assertEqual(sorted(name for name, _ in CORE.CHECKS if name in required), sorted(required))
+
+    def test_strict_rejects_missing_duplicate_empty_or_error_receipt(self):
+        self.assertTrue(CORE.strict_completion_receipt('FROZEN_EXCHANGE_RESULT checks=3 failures=0',
+                                                       'FROZEN_EXCHANGE_RESULT', 'scalar'))
+        self.assertFalse(CORE.strict_completion_receipt('FROZEN_EXCHANGE_RESULT checks=0 failures=0',
+                                                        'FROZEN_EXCHANGE_RESULT', 'scalar'))
+        self.assertFalse(CORE.strict_completion_receipt('R {"checks": 0, "failures": []}', 'R', 'json'))
+        self.assertFalse(CORE.strict_completion_receipt('R {"checks": 1, "failures": []}\nR {}', 'R', 'json'))
+        self.assertFalse(CORE.strict_completion_receipt('ERROR: missing\nR {"checks": 1, "failures": []}', 'R', 'json'))
 
 
 class CoreParallelTest(unittest.TestCase):

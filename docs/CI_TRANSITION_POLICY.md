@@ -37,6 +37,12 @@ deferred actor paths with Git blob identifiers are recorded separately in the
 receipt. Their full animation checks remain manual; deferral is not a passing
 animation result. A missing current actor input still fails the gate.
 
+The required Core imports one staged project for the Main save and both frozen
+exchange checks. Each of those checks retains a fresh profile and its strict
+completion receipt. The standalone Frozen Exchange workflow remains available
+on demand; it does not repeat the same tests on every PR. Core logs record
+per-case elapsed time and keep separate receipts for distinct argument variants.
+
 No workflow disables repository branch protection. If remote required-context
 settings disagree with these approved names, a repository administrator must
 update that setting through the normal authorized path. User merge approval is

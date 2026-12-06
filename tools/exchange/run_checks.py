@@ -11,7 +11,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -30,24 +29,7 @@ CHECKS = (
 )
 
 
-def receipt_passes(output: str, marker: str, kind: str) -> bool:
-    """A zero process exit alone is insufficient; require the suite's receipt."""
-    if ERROR.search(output):
-        return False
-    receipts = [line[len(marker) + 1:] for line in output.splitlines()
-                if line.startswith(marker + " ")]
-    if len(receipts) != 1:
-        return False
-    if kind == "scalar":
-        match = re.match(r"checks=([1-9][0-9]*) failures=0(?:\s|$)", receipts[0])
-        return match is not None
-    try:
-        report = json.loads(receipts[0])
-    except (ValueError, TypeError):
-        return False
-    return (isinstance(report, dict)
-            and type(report.get("checks")) is int and report["checks"] > 0
-            and report.get("failures") == [])
+receipt_passes = ci_core.strict_completion_receipt
 
 
 def isolated_env(profile: str) -> dict:

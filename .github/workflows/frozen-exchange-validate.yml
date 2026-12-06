@@ -1,8 +1,8 @@
 name: Frozen Exchange Validate
 
 'on':
-  pull_request:
-    branches: [main]
+  # The two exchange checks and the shared Main save check already run in
+  # required Core. Keep this independent runner available for manual diagnosis.
   workflow_dispatch:
 
 permissions:

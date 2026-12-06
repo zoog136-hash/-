@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from time import perf_counter
 from threading import Event
 
 TEXT = {'.gd', '.tscn', '.tres', '.json', '.godot', '.cfg', '.gdshader'}
@@ -334,6 +335,8 @@ CHECKS = [
     ('menu_memory_trace_test', []),
     ('player_skills523_policy_test', []),
     ('core_runtime_save_test', []),
+    ('frozen_exchange_test', []),
+    ('frozen_exchange_main_test', []),
     ('current523_aden_pack_test', []),
     ('current523_aden_review_unit_test', []),
     ('current523_aden_preferences_test', []),
@@ -907,13 +910,47 @@ def stage(root: Path, destination: Path) -> dict:
     (destination / 'core-resource-paths.json').write_text(json.dumps(result, indent=2))
     return result
 
+STRICT_RUNTIME_ERROR = re.compile(
+    r'SCRIPT ERROR:|ERROR:|FAIL:|^\s*(?:[A-Z][A-Z0-9_]*_)?FAIL(?:ED)?(?=[:\s]|$)',
+    re.MULTILINE,
+)
+STRICT_COMPLETION = {
+    'CORE_RUNTIME_SAVE_RESULT': 'json',
+    'FROZEN_EXCHANGE_RESULT': 'scalar',
+    'FROZEN_EXCHANGE_MAIN_RESULT': 'scalar',
+}
+
+
+def strict_completion_receipt(output: str, marker: str, kind: str) -> bool:
+    """A zero process exit alone is insufficient; require the suite's receipt."""
+    if STRICT_RUNTIME_ERROR.search(output):
+        return False
+    receipts = [line[len(marker) + 1:] for line in output.splitlines()
+                if line.startswith(marker + " ")]
+    if len(receipts) != 1:
+        return False
+    if kind == "scalar":
+        match = re.match(r"checks=([1-9][0-9]*) failures=0(?:\s|$)", receipts[0])
+        return match is not None
+    try:
+        report = json.loads(receipts[0])
+    except (ValueError, TypeError):
+        return False
+    return (isinstance(report, dict)
+            and type(report.get("checks")) is int and report["checks"] > 0
+            and report.get("failures") == [])
+
+
 def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = ''):
     with log.open('w') as stream:
         result = subprocess.run(command, cwd=path, env=env, stdout=stream,
                                 stderr=subprocess.STDOUT, timeout=timeout)
     lines = log.read_text(errors='replace').splitlines()
     errors = [x for x in lines if 'SCRIPT ERROR:' in x or 'ERROR:' in x or '_FAIL' in x]
-    marker_ok = not marker or any(line.startswith(marker+' ') and json.loads(line[len(marker):].strip()).get('failures') == [] for line in lines)
+    if marker in STRICT_COMPLETION:
+        marker_ok = strict_completion_receipt('\n'.join(lines), marker, STRICT_COMPLETION[marker])
+    else:
+        marker_ok = not marker or any(line.startswith(marker+' ') and json.loads(line[len(marker):].strip()).get('failures') == [] for line in lines)
     if result.returncode or errors or not marker_ok:
         for line in (errors or lines[-12:])[:12]:
             print('::error title=Core runtime::' + line.replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
@@ -997,6 +1034,8 @@ ISOLATED_CHECKS = frozenset({
 # child processes all use explicit fixture paths in its own profile.
 PARALLEL_FIXTURE_CHECKS = frozenset({
     'current523_walk_jitter_test',
+    'frozen_exchange_test',
+    'frozen_exchange_main_test',
     'lineagem_pack_resolution_test',
     'obstacle_detour_test',
 })
@@ -1006,10 +1045,15 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
     # fixtures; never delete previous data or weaken a gameplay assertion.
-    if isolate_profile or name in ISOLATED_CHECKS:
+    if isolate_profile or name in ISOLATED_CHECKS or marker in STRICT_COMPLETION:
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
+            if marker in STRICT_COMPLETION:
+                from test_project_support import ISOLATION_FLAG_VARIABLES, ISOLATION_ROOT_VARIABLES
+                fixture.update(APPDATA=profile + '/appdata', LOCALAPPDATA=profile + '/localappdata')
+                fixture.update({key: profile for key in ISOLATION_ROOT_VARIABLES})
+                fixture.update({key: '1' for key in ISOLATION_FLAG_VARIABLES})
             return run(command, target, log, fixture, 180, marker)
     return run(command, target, log, env, 180, marker)
 
@@ -1401,6 +1445,8 @@ def main():
                       'menu_memory_trace_test':'MENU_MEMORY_TRACE_RESULT',
                       'player_skills523_policy_test':'SKILLS523_POLICY_RESULT',
                       'core_runtime_save_test':'CORE_RUNTIME_SAVE_RESULT',
+                      'frozen_exchange_test':'FROZEN_EXCHANGE_RESULT',
+                      'frozen_exchange_main_test':'FROZEN_EXCHANGE_MAIN_RESULT',
                       'current523_aden_pack_test':'CURRENT523_ADEN_PACK_RESULT',
                       'current523_aden_review_unit_test':'CURRENT523_ADEN_REVIEW_UNIT_RESULT',
                       'current523_aden_preferences_test':'CURRENT523_ADEN_PREFERENCES_RESULT',
@@ -1713,9 +1759,13 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
-            run_check(name, command, project, logs/(name+'.txt'), env, marker,
+            started = perf_counter()
+            suffix = '-' + hashlib.sha256(json.dumps(user_args).encode()).hexdigest()[:12] if user_args else ''
+            run_check(name, command, project, logs/(name+suffix+'.txt'), env, marker,
                       isolate_profile=project != target)
             print('CORE_CHECK_OK', name, flush=True)
+            lane = 'shared' if project == target else 'isolated'
+            print(f'CORE_CHECK_TIME {name}{suffix} {lane} {perf_counter() - started:.3f}s', flush=True)
 
         run_core_checks(CHECKS, target, execute, args.parallel_isolated)
 
