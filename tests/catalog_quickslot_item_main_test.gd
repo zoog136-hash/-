@@ -51,6 +51,8 @@ func indexed_reference(entry: Dictionary, rows: Dictionary, unique_name: bool, l
 	return Binding.catalog_reference(entry, by_name.get(entry.id, []), rows, unique_name, locked)
 
 func actual_slots() -> void:
+	# Production enables autosave workers on Android, but Godot headless does not.
+	world.background_save_enabled = true
 	audit_catalogue()
 	world.quickslots = []
 	world._normalize_quickslots()
