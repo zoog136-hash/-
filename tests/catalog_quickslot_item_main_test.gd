@@ -269,35 +269,31 @@ func print_auto_context(reference: String, kind: String, remaining: int) -> void
 		"action_allowed":world._patch523_item_allowed(),"refusal":world._quickslot_direct_refusals.get(reference, {})}))
 
 func register_from_catalog(id: int, growth: bool = false) -> bool:
-	hud.open_catalog("아이템")
-	var identity_field: String = "growth96_item_id" if growth else "source_item_class_id"
-	hud.catalog_search.set_text(("m523-growth-item:%d" if growth else "m523:item:%d ") % id)
-	hud.catalog_search.text_changed.emit(hud.catalog_search.text)
+	var slot: int = hud.quickslot_index(SLOT)
+	var original_key: String = ("m523-growth-item:%d" if growth else "m523:item:%d") % id
+	var expected: String = "catalog-name:" + original_key if growth else original_key
+	world.quickslots[slot] = {}
+	world._publish_player_quickslot_hud()
 	await process_frame
-	for i: int in range(hud.catalog_results.size()):
-		if int(hud.catalog_results[i].get(identity_field,0)) != id: continue
-		hud.catalog_list.ensure_current_is_visible()
-		var viewport_point: Vector2 = hud.catalog_list.get_global_transform_with_canvas() * hud.catalog_list.get_item_rect(i).get_center()
-		touch(viewport_point,true)
-		touch(viewport_point,false)
+	await tap_slot()
+	var picker: Control = hud.workspace.find_child("QuickslotItemSearch", true, false)
+	if not check(is_instance_valid(picker) and picker.is_visible_in_tree(), "original empty HUD slot opens search"): return false
+	var input: LineEdit = picker.find_child("QuickslotSearchQuery", true, false)
+	input.text = original_key
+	var submit: Button = picker.find_child("QuickslotSearchSubmit", true, false)
+	await tap_search_control(submit)
+	for row: Button in picker.find_children("QuickslotSearchResult*", "Button", true, false):
+		if row.is_visible_in_tree() and str(row.get_meta("catalog_key", "")) == expected:
+			await tap_search_control(row)
+			break
+	return check(world.quickslots[slot].get("catalog_source") == expected, "original HUD and search bind the exact item by touch")
+
+func tap_search_control(control: Control) -> void:
+	touch(center(control), true)
+	await process_frame
+	touch(center(control), false)
+	for i: int in range(4):
 		await process_frame
-		break
-	if not check(hud.selected_catalog_record.get(identity_field) == id, "matching catalog row was selected by touch"): return false
-	var button: Button = hud.catalog_quickslot_button
-	if not check(is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled, "catalog has ordinary slot registration for #%d" % id):
-		return false
-	if not check(root.get_visible_rect().has_point(center(button)), "catalog registration is within the visible touchscreen"):
-		return false
-	touch(center(button), true)
-	await process_frame
-	touch(center(button), false)
-	await process_frame
-	if not check(hud.pending_quickslot_binding.get("kind") == "catalog_item", "catalog button opens existing slot picker"):
-		print("CATALOG_QUICKSLOT_INPUT ", JSON.stringify({"position":str(center(button)),"workspace":hud.active_section,
-			"button_rect":str(button.get_global_rect()),"pointer_source":str(hud.pointer_transfer._source_at(center(button)).get("from",""))}))
-		return false
-	await tap_slot(false)
-	return true
 
 func tap_slot(authored: bool = true) -> void:
 	var ui: Control = hud.original_quickslot_control(SLOT)

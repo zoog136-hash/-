@@ -10508,7 +10508,8 @@ func _on_quickslot_pressed(slot_index: int) -> void:
 		return
 	var entry: Dictionary = REGIONAL_RETURN.effective(value, _regional_return_land(), get_regional_return_enabled(), inventory, _find_catalog_item_record)
 	if entry.is_empty():
-		hud.show_message("빈 퀵슬롯입니다")
+		if not hud.open_quickslot_item_search(slot_index):
+			hud.show_message("빈 퀵슬롯입니다")
 		return
 	var kind: String = str(entry.get("kind", ""))
 	var entry_id: String = str(entry.get("skill_id", entry.get("id", ""))) if kind == "skill" else str(entry.get("id", ""))
