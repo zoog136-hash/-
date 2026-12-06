@@ -1,0 +1,182 @@
+extends SceneTree
+
+# Regression: +N 장신구 강화 must reach the item tooltip, the character stat
+# sheet and combat stats for every enchantable catalog accessory, and the
+# accessory scrolls (장신구 / 오림의 장신구 마법 주문서) must really raise the level.
+const ENCHANT = preload("res://scripts/original_enhancement.gd")
+const LEVELS: Array[int] = [1, 3, 5, 8]
+
+var world: Node
+var checks: int = 0
+var failures: Array[String] = []
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func check(ok: bool, message: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(message)
+		printerr("ACCESSORY_ENCHANT_STATS_FAIL ", message)
+	return ok
+
+func _run() -> void:
+	# Pure table checks (no world).
+	check(ENCHANT.stats("accessory", 5, {"name":"검증용 목걸이", "slot":"necklace"}).is_empty(), "non-catalog record still gets no fabricated bonus")
+	var snapper: Dictionary = ENCHANT.stats("accessory", 8, {"name":"스냅퍼의 지혜 반지", "slot":"ring", "source":"inven", "sourceId":"1"})
+	check(snapper.get("mp_recovery") == 6 and snapper.get("sp") == 4 and snapper.get("stun_resistance") == 9 and snapper.get("defense") == 5, "Snapper wisdom +8 table: " + str(snapper))
+	var hero: Dictionary = ENCHANT.stats("accessory", 1, {"name":"스냅퍼의 용사 반지", "slot":"ring", "source":"inven", "sourceId":"1"})
+	check(hero == {"defense":1, "hp":5}, "Snapper hero +1 increments over +0: " + str(hero))
+	var ring5: Dictionary = ENCHANT.stats("accessory", 5, {"name":"x", "slot":"ring", "source":"inven", "sourceId":"1"})
+	check(ring5 == {"hp":25, "melee_damage":1, "ranged_damage":1, "sp":1}, "generic ring +5: " + str(ring5))
+	check(ENCHANT.stats("accessory", 0, {"name":"x", "slot":"belt", "source":"inven", "sourceId":"1"}).is_empty(), "+0 adds nothing")
+	var native: Dictionary = {"name":"x", "slot":"ring", "source":"lineagem_patch523", "source_m_native_item":true}
+	check(not ENCHANT.stats("accessory", 5, native).has("sp"), "source-native records never get the catalog fallback")
+
+	world = (load("res://Main.tscn") as PackedScene).instantiate()
+	root.add_child(world)
+	await process_frame
+	await process_frame
+	world.set_process(false)
+	world.level = 99
+	world.set("equipped_items", {})
+	world.set("item_instances", {})
+	world.set("enhancement_levels", {})
+	world.set("inventory", {})
+	world.call("_normalize_equipment_slots")
+	await exercise_all_accessories()
+	await exercise_scrolls()
+	world.queue_free()
+	await process_frame
+	print("ACCESSORY_ENCHANT_STATS_RESULT ", JSON.stringify({"checks":checks, "failures":failures.size(), "first":failures.slice(0, 20)}))
+	quit(0 if failures.is_empty() else 1)
+
+func sheet() -> Dictionary:
+	world._invalidate_equipment_static()
+	world._refresh_equipment_effects()
+	var snap: Dictionary = world._character_stats_snapshot()
+	return {"hp":world._effective_max_hp(), "mp":world._effective_max_mp(), "defense":-int(snap.ac),
+		"reduction":int(snap.damage_reduction), "mr":int(snap.mr), "sp":world._spell_power_stat(),
+		"melee_damage":int(snap.melee_damage), "ranged_damage":int(snap.ranged_damage),
+		"melee_accuracy":int(snap.melee_accuracy), "ranged_accuracy":int(snap.ranged_accuracy),
+		"magic_accuracy":int(snap.magic_accuracy), "stun_resistance":int(snap.stun_resistance),
+		"mp_recovery":int(world.equipment_effects.mp_tick_amount),
+		"xp_pct":int(round(world._experience_multiplier() * 100.0)),
+		"potion_heal_flat":int(world._source_hp_potion_parameters(100).heal_amount),
+		"potion_heal_pct":int(world._source_hp_potion_parameters(100).heal_amount), "capacity":int(world._carrying_capacity())}
+
+func grant(item_name: String) -> String:
+	world.inventory[item_name] = int(world.inventory.get(item_name, 0)) + 1
+	world._sync_item_instances()
+	for uid: String in world.item_instances:
+		var row: Dictionary = world.item_instances[uid]
+		if str(row.get("name", "")) == item_name and not world._is_instance_equipped(uid):
+			return uid
+	return ""
+
+func worn_slot(uid: String) -> String:
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var value: Variant = world.equipped_items.get(slot, {})
+		if value is Dictionary and str((value as Dictionary).get("instance_id", "")) == uid:
+			return slot
+	return ""
+
+func exercise_all_accessories() -> void:
+	var seen: Dictionary = {}
+	var tested: int = 0
+	var broken_before: int = 0
+	for record: Dictionary in world.catalog_db.get("아이템", []):
+		if world._enhancement_kind_for_record(record) != "accessory" or record.get("source") != "inven": continue
+		var item_name: String = str(record.name)
+		if seen.has(item_name): continue
+		seen[item_name] = true
+		var uid: String = grant(item_name)
+		if not check(not uid.is_empty(), "physical accessory " + item_name): continue
+		var unworn: Dictionary = sheet()
+		world._on_inventory_item_activated(item_name + "@@@" + uid)
+		var slot: String = worn_slot(uid)
+		if slot.is_empty():
+			# Class/level-gated items: still verify the table itself is not empty.
+			var prepared_only: Dictionary = world._physical_enhancement_record({"instance_id":uid})
+			check(not ENCHANT.stat_values("accessory", 5, prepared_only).is_empty(), "+5 table not empty " + item_name)
+			world.inventory.erase(item_name); world.item_instances.erase(uid)
+			continue
+		tested += 1
+		world.item_instances[uid]["level"] = 0
+		var base: Dictionary = sheet()
+		var previous_total: int = 0
+		for level_value: int in LEVELS:
+			world.item_instances[uid]["level"] = level_value
+			var now: Dictionary = sheet()
+			var prepared: Dictionary = world._physical_enhancement_record(world.equipped_items[slot])
+			var expected: Dictionary = ENCHANT.stat_values("accessory", level_value, prepared)
+			if level_value == 5 and expected.is_empty(): broken_before += 1
+			check(not expected.is_empty(), "+%d %s has an enchant bonus" % [level_value, item_name])
+			var total: int = 0
+			for key: String in expected:
+				if not now.has(key): continue
+				var delta: int = int(now[key]) - int(base[key])
+				total += absi(delta)
+				if key in ["hp", "mp"]:
+					# Max HP/MP % options on the same item scale the flat bonus too.
+					check(delta >= int(expected[key]) and delta <= int(ceil(float(expected[key]) * 1.25)), "+%d %s %s: sheet delta %d expected %s" % [level_value, item_name, key, delta, str(expected[key])])
+				elif key in ["defense", "sp", "melee_damage", "ranged_damage", "melee_accuracy", "ranged_accuracy", "magic_accuracy", "mp_recovery", "xp_pct", "capacity"]:
+					check(delta == int(expected[key]), "+%d %s %s: sheet delta %d expected %s" % [level_value, item_name, key, delta, str(expected[key])])
+				else:
+					check(delta > 0 or int(expected[key]) <= 0, "+%d %s %s applied (delta %d)" % [level_value, item_name, key, delta])
+			check(total >= previous_total, "+%d %s bonus does not shrink" % [level_value, item_name])
+			previous_total = total
+		check(previous_total > 0, "%s +8 changes the stat sheet" % item_name)
+		# Tooltip/detail text shows the same applied bonus.
+		var summary_text: String = ENCHANT.summary("accessory", 8, world._physical_enhancement_record(world.equipped_items[slot]))
+		check(summary_text != "추가 강화 옵션 없음", "tooltip summary for +8 " + item_name)
+		world._unequip_item_reference(item_name + "@@@" + uid)
+		check(worn_slot(uid).is_empty(), "unequipped " + item_name)
+		var after: Dictionary = sheet()
+		check(after.hp == unworn.hp and after.mp == unworn.mp and after.defense == unworn.defense, "unequip removes the enchant bonus " + item_name)
+		world.inventory.erase(item_name)
+		world.item_instances.erase(uid)
+	check(tested >= 100, "equipped and measured %d catalog accessories" % tested)
+	print("ACCESSORY_ENCHANT_STATS_MEASURED ", tested, " of ", seen.size())
+
+func exercise_scrolls() -> void:
+	world.enhancement_series_quiet = true
+	world.gold = 100000000
+	for pair: Array in [["장신구 마법 주문서 (각인)", "ring"], ["축복받은 오림의 장신구 마법 주문서 (각인)", "necklace"],
+			["오림의 장신구 마법 주문서 (각인)", "belt"], ["장신구 마법 주문서 (각인)", "earring"]]:
+		var scroll: String = pair[0]
+		var item_name: String = ""
+		for record: Dictionary in world.catalog_db.get("아이템", []):
+			if record.get("slot") == pair[1] and record.get("source") == "inven" and not str(record.name).begins_with("룸티스") and not str(record.name).begins_with("스냅퍼"):
+				item_name = str(record.name); break
+		var uid: String = grant(item_name)
+		world.inventory[scroll] = 50
+		world._on_inventory_item_activated(item_name + "@@@" + uid)
+		var slot: String = worn_slot(uid)
+		if not check(not slot.is_empty(), "equip %s for scroll test" % item_name): continue
+		var base: Dictionary = sheet()
+		var raised: bool = false
+		for attempt: int in range(40):
+			world.rng.seed = 1000 + attempt
+			if not world.item_instances.has(uid): break
+			world._attempt_enhancement(scroll, item_name + "@@@" + uid)
+			if world.item_instances.has(uid) and int(world.item_instances[uid].get("level", 0)) > 0:
+				raised = true; break
+			if not world.item_instances.has(uid):
+				uid = grant(item_name)
+				world._on_inventory_item_activated(item_name + "@@@" + uid)
+				slot = worn_slot(uid)
+		if not check(raised, "%s raised %s above +0" % [scroll, item_name]): continue
+		var level_value: int = int(world.item_instances[uid].level)
+		var now: Dictionary = sheet()
+		var expected: Dictionary = ENCHANT.stat_values("accessory", level_value, world._physical_enhancement_record(world.equipped_items[slot]))
+		var key: String = "mp" if expected.has("mp") else "hp"
+		check(int(now[key]) - int(base[key]) == int(expected[key]), "%s +%d via %s: %s %d -> %d (expected +%s)" % [item_name, level_value, scroll, key, int(base[key]), int(now[key]), str(expected[key])])
+		var lines: String = ENCHANT.summary("accessory", level_value, world._physical_enhancement_record(world.equipped_items[slot]))
+		check(lines.contains("Max HP") or lines.contains("Max MP"), "enchant summary lists the bonus: " + lines)
+		# The bag detail panel (fallback item tooltip) prints the same effect.
+		var bag: Variant = world.hud.get("lineage_inventory_ui") if is_instance_valid(world.hud) else null
+		if bag != null and is_instance_valid(bag) and bag.has_method("_refresh_detail") and bag.get("detail_text") != null:
+			bag._refresh_detail(item_name + "@@@" + uid)
+			check(str(bag.detail_text.text).contains("강화 효과"), "bag detail shows 강화 효과 for +%d %s: %s" % [level_value, item_name, str(bag.detail_text.text)])
+		world._unequip_item_reference(item_name + "@@@" + uid)

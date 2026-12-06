@@ -420,8 +420,8 @@ func open_item_info(reference: String) -> bool:
 	if not held_kind.is_empty():
 		if held_kind == "accessory":
 			var prepared: Dictionary = world._physical_enhancement_record({"instance_id":uid})
+			var rank: int = int(physical.get("level", 0))
 			if prepared.get("patch523_effect_basis", {}).get("selection") == "source_exact_level":
-				var rank: int = int(physical.get("level", 0))
 				actions["accessory_enhancement"] = world.ENCHANT.stat_values(held_kind, rank, prepared)
 				actions["accessory_invoke_text"] = world.PATCH523_EQUIPMENT_COMBAT.summary(prepared, rank)
 		var rule: Dictionary=world._source_enhancement_rule(held_record,0,"normal","",physical)
@@ -430,6 +430,13 @@ func open_item_info(reference: String) -> bool:
 			actions["safe_level"]=int(rule.safe_level)
 		if not restricted and (confirmed_rule or held_record.get("source_m_native_item",false)):
 			actions["enhance"]=Callable(self,"_tooltip_enhance").bind(reference)
+	elif not physical.is_empty() and int(physical.get("level", 0)) > 0 and world._enhancement_kind_for_record(record) == "accessory":
+		# Catalog (name-stacked) accessories keep no stored record; show the
+		# same enchant rows the stat sheet applies when this unit is worn.
+		var catalog_worn: Dictionary = record.duplicate()
+		catalog_worn["instance_id"] = uid
+		var enchant_rows: Dictionary = world.ENCHANT.stat_values("accessory", int(physical.level), world._physical_enhancement_record(catalog_worn))
+		if not enchant_rows.is_empty(): actions["accessory_enhancement"] = enchant_rows
 	var method: int=14 if _solvent_reference.is_empty() else _solvent_method
 	if not uid.is_empty() and original_hud.has_method("dissolve_confirm_available") and original_hud.dissolve_confirm_available() and SOURCE_DISSOLVE.dissolve_quote(world,[uid],method).get("ok",false):
 		actions["dissolve"]=Callable(self,"_tooltip_dissolve").bind(reference,uid)
@@ -1388,7 +1395,18 @@ func _refresh_detail(item_reference: String) -> void:
 		if not description.is_empty(): lines.append(UI.safe(description))
 	var source_use: String = preload("res://scripts/crafting/patch523_item_use.gd").summary(controller.get_parent()._patch523_use_record(item_reference) if controller!=null else item)
 	if not source_use.is_empty(): lines.append(UI.safe(source_use))
-	if not selected_id.is_empty(): lines.append("강화  +%d" % _enhance_level(item_reference))
+	if not selected_id.is_empty():
+		var enhance_level: int = _enhance_level(item_reference)
+		lines.append("강화  +%d" % enhance_level)
+		var enchant_host: Node = controller.get_parent() if is_instance_valid(controller) else null
+		if enhance_level > 0 and is_instance_valid(enchant_host) and enchant_host.has_method("_physical_enhancement_record") and str(enchant_host.call("_enhancement_kind_for_record", item)) == "accessory":
+			# Catalog (name-stacked) units carry no stored record: the worn
+			# record fallback must be the catalog record, as when equipped.
+			var enchant_worn: Dictionary = item.duplicate()
+			enchant_worn["instance_id"] = selected_id
+			var enchant_record: Dictionary = enchant_host.call("_physical_enhancement_record", enchant_worn)
+			if not enchant_host.ENCHANT.stat_values("accessory", enhance_level, enchant_record).is_empty():
+				lines.append("강화 효과  " + UI.safe(enchant_host.ENCHANT.summary("accessory", enhance_level, enchant_record)))
 	if preload("res://scripts/shop/source523_inventory_tickets.gd").claims(item):
 		lines.append(preload("res://scripts/shop/source523_inventory_tickets.gd").UI_POLICY_TEXT)
 	detail_text.text = verified_source_text if item.get("source_m_native_item",false) else "\n".join(lines) if not lines.is_empty() else "표시할 추가 효과가 없습니다."
