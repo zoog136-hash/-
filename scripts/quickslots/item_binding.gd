@@ -60,20 +60,31 @@ static func catalog_reference(entry: Dictionary, ids: Array, instances: Dictiona
 		if locked_reference.is_empty(): locked_reference = reference
 	return locked_reference
 
+## A bound unit that is gone (spent, folded or merged) is replaced by the same
+## original stock, else by the remaining name-only balance of that item, so a
+## held item never shows 0 on its slot. Callers cache the stale case per
+## ownership revision: this scan only runs when the bound unit is missing.
 static func resolve_reference(entry: Dictionary, inventory: Dictionary, instances: Dictionary, locked: Callable) -> String:
 	var name: String = str(entry.get("id",""))
 	var id: String = str(entry.get("instance_id",""))
 	if id.is_empty(): return name
-	if int(inventory.get(name,0))>0 and not instances.has(id) and not str(entry.get("stock_source","")).is_empty():
+	var total: int = int(inventory.get(name,0))
+	if total>0 and not instances.has(id):
+		var stock: bool = not str(entry.get("stock_source","")).is_empty()
 		var locked_stock: String = ""
+		var physical: int = 0
 		for replacement: String in instances:
-			if not _same_stock(entry,instances[replacement]): continue
+			var row: Dictionary = instances[replacement]
+			if row.get("name") != name: continue
+			physical += maxi(0, _physical_quantity(row))
+			if not stock or not _same_stock(entry,row): continue
 			if locked.call(name,replacement):
 				if locked_stock.is_empty(): locked_stock = replacement
 				continue
 			id = replacement
 			break
 		if not instances.has(id) and not locked_stock.is_empty(): id = locked_stock
+		elif not instances.has(id) and total > physical: return name
 	return name+"@@@"+id
 
 static func _same_stock(entry: Dictionary, row: Dictionary) -> bool:
