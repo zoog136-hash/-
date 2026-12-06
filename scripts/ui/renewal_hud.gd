@@ -610,6 +610,27 @@ func _build_v20_bottom_bar() -> void:
 	_place(coordinates_readout,1038,238,1268,258)
 	coordinates_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	v20_layer.add_child(coordinates_readout)
+	# Tapping the coordinates toggles the 523 map tile inspector (labels of the
+	# TI2 blocks near the player, so a screenshot names a broken block).
+	coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
+	coordinates_readout.gui_input.connect(_on_coordinates_input)
+
+func _on_coordinates_input(event: InputEvent) -> void:
+	if not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
+	coordinates_readout.accept_event()
+	toggle_tile_inspector()
+
+## Toggles the tile inspector of the current 523 map renderer; returns the new
+## state, or null when the current map has none.
+func toggle_tile_inspector() -> Variant:
+	var world: Node = get_parent()
+	var renderer: Variant = world.get("field_renderer") if world != null else null
+	if not is_instance_valid(renderer) or not (renderer as Object).has_method("toggle_tile_inspector"):
+		show_message("타일 검사는 523 원문 지도에서만 사용할 수 있습니다.")
+		return null
+	var on: bool = (renderer as Object).call("toggle_tile_inspector")
+	show_message("타일 검사 켜짐 · 빨강=미해석 플래그(8/128) · 노랑=반투명 규칙 · 하늘=덮개/오브젝트 · 바닥 일반 타일은 테두리만" if on else "타일 검사 꺼짐")
+	return on
 
 func quickslot_index(visible_index: int) -> int:
 	return Layout.quick_index(visible_index,get_parent()._quickslot_pages())

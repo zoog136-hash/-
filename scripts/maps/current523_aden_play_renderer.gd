@@ -402,6 +402,7 @@ func set_visual_delta(value: Vector2) -> bool:
 	_visual_delta = value
 	if is_instance_valid(_tile_ground): _tile_ground.position = value
 	if is_instance_valid(_static_spr): _static_spr.position = value
+	if is_instance_valid(_inspector): _inspector.position = value
 	_built_view = Rect2()
 	if _configured: refresh_visible()
 	return _configured
@@ -1321,6 +1322,7 @@ func _bake_block(cell: Vector2i, built: Dictionary) -> Dictionary:
 		block.compact = built.compact
 		block.atlas_ids = built.tile_ids
 	_log_display_alpha_tiles(built.commands, block.atlas_ids)
+	_bake_serial += 1
 	var background: Node2D = null
 	if not _dream_background.is_empty() and built.commands.has(-2):
 		var flags: PackedInt64Array = _dream_floor_rects(built.commands[-2])
@@ -1366,6 +1368,10 @@ var _display_alpha_lines: int = 0
 var display_alpha_log: Array[String] = [] # same lines, for tests/diagnostics
 
 func _log_display_alpha_tiles(commands: Dictionary, tile_ids: Array) -> void:
+	# With the tile inspector on, every baked ref is logged (superset).
+	if _inspector != null:
+		_log_inspector_refs(commands)
+		return
 	if _display_alpha_lines >= DISPLAY_ALPHA_LOG_LIMIT: return
 	var pending: Dictionary = {}
 	for tile_id: int in tile_ids:
@@ -1400,6 +1406,146 @@ func _log_display_alpha_tiles(commands: Dictionary, tile_ids: Array) -> void:
 	for tile_id: int in pending: _display_alpha_logged_tiles[tile_id] = true
 
 var _unreleased: Array = [] # [block, canvas] drawn in the coming frame
+
+## On-screen TI2 block inspector (device report 2026-12-06, 신념의 탑 1층:
+## opaque white/pink and blood-red patches; no device log is available). The
+## user toggles it by tapping the coordinate readout under the minimap. When on,
+## every baked TI2 block near the player gets a label "tile/frame" and
+## "flag(hex) rule", so a screenshot of a broken spot names the exact block:
+## red = bits the decoder does not interpret (8/128), yellow = a display-alpha
+## rule (4/16/32), cyan = plain cover/object block, grey = flags not recorded.
+## Plain floor blocks are outlined only (labels would cover the screen).
+## Off: no node and nothing per frame (one null check). On: rebuilt only when
+## the player's 24 px cell changes or a block was baked.
+const INSPECTOR_RADIUS_PX: float = 160.0 # about 6 source cells
+const INSPECTOR_ENTRY_LIMIT: int = 600
+const INSPECTOR_LOG_LIMIT: int = 4096
+const INSPECTOR_SPECIAL_BITS: int = 4 | 8 | 16 | 32 | 128
+var _inspector: Node2D = null
+## The user's choice, kept for the next map's renderer this run.
+static var tile_inspector_requested: bool = false
+var _inspector_key := Vector3i(-2147483647, 0, 0)
+var _inspector_logged: Dictionary = {}
+var _bake_serial: int = 0
+var inspector_log: Array[String] = [] # inspector log lines, for tests
+
+class TileInspector extends Node2D:
+	var entries: Array = []
+	func _draw() -> void:
+		var font: Font = ThemeDB.fallback_font
+		for entry: Dictionary in entries:
+			var rect: Rect2 = entry.rect
+			var color: Color = entry.color
+			draw_rect(rect, color, false, 1.0)
+			if str(entry.text).is_empty(): continue
+			var lines: PackedStringArray = str(entry.text).split("\n")
+			draw_rect(Rect2(rect.position + Vector2(1, 1), Vector2(30, 15)), Color(0, 0, 0, 0.72))
+			for line: int in lines.size():
+				draw_string(font, rect.position + Vector2(2, 8 + line * 7), lines[line], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, color)
+
+func tile_inspector_enabled() -> bool:
+	return _inspector != null
+
+func toggle_tile_inspector() -> bool:
+	tile_inspector_requested = _inspector == null
+	set_tile_inspector(tile_inspector_requested)
+	return _inspector != null
+
+func set_tile_inspector(on: bool) -> void:
+	if on == (_inspector != null): return
+	if not on:
+		if is_instance_valid(_inspector): _inspector.queue_free()
+		_inspector = null
+		return
+	var overlay := TileInspector.new()
+	overlay.name = "Current523TileInspector"
+	overlay.z_as_relative = false
+	overlay.z_index = 4000
+	overlay.position = _visual_delta
+	add_child(overlay)
+	_inspector = overlay
+	_inspector_key = Vector3i(-2147483647, 0, 0)
+	print("CURRENT523_TI2_INSPECTOR on")
+	# Blocks already on screen are logged now (later bakes log as they bake).
+	for cell: Vector2i in _blocks: _log_inspector_refs((_blocks[cell] as Dictionary).get("commands", {}))
+	_inspector_tick()
+
+## Ground-space point of the player (the block lanes' coordinates).
+func _inspector_center() -> Vector2:
+	if not is_instance_valid(player) or not player.is_inside_tree() or not is_inside_tree(): return Vector2.INF
+	return to_local(player.global_position) - _visual_delta
+
+func _inspector_tick() -> void:
+	var center: Vector2 = _inspector_center()
+	if not center.is_finite(): return
+	var key := Vector3i(floori(center.x / TILE_PX), floori(center.y / TILE_PX), _bake_serial)
+	if key == _inspector_key: return
+	_inspector_key = key
+	var overlay: TileInspector = _inspector as TileInspector
+	overlay.position = _visual_delta
+	overlay.entries = inspector_entries(center)
+	overlay.queue_redraw()
+
+static func inspector_rule(flag: int) -> String:
+	if flag < 0: return "?"
+	return ["op", "half", "bri", "dark"][TI2_DECODER.display_rule(flag)]
+
+## Labels for the baked blocks within INSPECTOR_RADIUS_PX of `center`.
+func inspector_entries(center: Vector2) -> Array:
+	var out: Array = []
+	var seen: Dictionary = {}
+	var low := Vector2i(floori(center.x - INSPECTOR_RADIUS_PX - TILE_PX) >> BLOCK_SHIFT, floori(center.y - INSPECTOR_RADIUS_PX - TILE_PX) >> BLOCK_SHIFT)
+	var high := Vector2i(floori(center.x + INSPECTOR_RADIUS_PX) >> BLOCK_SHIFT, floori(center.y + INSPECTOR_RADIUS_PX) >> BLOCK_SHIFT)
+	var radius2: float = INSPECTOR_RADIUS_PX * INSPECTOR_RADIUS_PX
+	for bx: int in range(low.x, high.x + 1):
+		for by: int in range(low.y, high.y + 1):
+			var commands: Dictionary = (_blocks.get(Vector2i(bx, by), {}) as Dictionary).get("commands", {})
+			var layers: Array = commands.keys()
+			layers.sort()
+			for layer: int in layers:
+				var lane: PackedInt64Array = commands[layer]
+				for index: int in range(0, lane.size(), 3):
+					var position := Vector2(lane[index], lane[index + 1])
+					if (position + Vector2(TILE_PX, TILE_PX) * 0.5).distance_squared_to(center) > radius2: continue
+					var ref: int = lane[index + 2]
+					var key: String = "%d,%d,%d,%d" % [layer, lane[index], lane[index + 1], ref]
+					if seen.has(key): continue
+					seen[key] = true
+					var tile_id: int = ref >> 8
+					var frame: int = ref & 255
+					var flags: PackedByteArray = TI2_DECODER.block_flags(tile_id)
+					var flag: int = flags[frame] if frame < flags.size() else -1
+					var color: Color
+					var labelled: bool = true
+					if flag < 0: color = Color(0.75, 0.75, 0.75)
+					elif TI2_DECODER.unknown_bits(flag) != 0: color = Color(1.0, 0.2, 0.2)
+					elif (flag & INSPECTOR_SPECIAL_BITS) != 0: color = Color(1.0, 0.9, 0.2)
+					elif layer == -2:
+						color = Color(1, 1, 1, 0.18); labelled = false
+					else: color = Color(0.35, 0.9, 1.0)
+					var text: String = ("%d/%d\n%s %s" % [tile_id, frame, ("%02X" % flag) if flag >= 0 else "??", inspector_rule(flag)]) if labelled else ""
+					out.append({"rect":Rect2(position, Vector2(TILE_PX, TILE_PX)), "color":color, "text":text, "tile":tile_id, "frame":frame, "flag":flag, "layer":layer})
+					if out.size() >= INSPECTOR_ENTRY_LIMIT: return out
+	return out
+
+## CURRENT523_TI2_DISPLAY for every ref (also plain ones) while the inspector
+## is on: once per (layer, ref), bounded per renderer.
+func _log_inspector_refs(commands: Dictionary) -> void:
+	for layer: int in commands:
+		var lane: PackedInt64Array = commands[layer]
+		for index: int in range(0, lane.size(), 3):
+			if _inspector_logged.size() >= INSPECTOR_LOG_LIMIT: return
+			var ref: int = lane[index + 2]
+			var key := Vector2i(layer, ref)
+			if _inspector_logged.has(key): continue
+			_inspector_logged[key] = true
+			var flags: PackedByteArray = TI2_DECODER.block_flags(ref >> 8)
+			var frame: int = ref & 255
+			var flag: int = flags[frame] if frame < flags.size() else -1
+			var line: String = "CURRENT523_TI2_DISPLAY tile=%d frame=%d flag=%s rule=%s unknown_bits=0x%02x layer=%d world=%d,%d inspector=1" % [
+				ref >> 8, frame, ("0x%02x" % flag) if flag >= 0 else "unknown", TI2_DECODER.rule_name(flag) if flag >= 0 else "unknown", TI2_DECODER.unknown_bits(maxi(flag, 0)), layer, lane[index], lane[index + 1]]
+			print(line)
+			inspector_log.append(line)
 
 func _release_baked() -> void:
 	for pair: Array in _unreleased:
@@ -2038,6 +2184,8 @@ func _process(delta: float) -> void:
 
 func _process_step(delta: float) -> void:
 	if not _configured: return
+	if _inspector != null: _inspector_tick()
+	elif tile_inspector_requested: set_tile_inspector(true)
 	if _tile_pack != null and _tile_pack.has_method("prioritize"):
 		# Refresh cheap cached hints before publication, even during the 50 ms
 		# readiness retry interval. No chunk/record walk or texture acquisition.

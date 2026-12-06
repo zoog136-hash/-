@@ -17,7 +17,7 @@ const DIAG_UNKNOWN_BITS: int = 8 | 128
 const DIAG_MAX_TILES: int = 4096
 static var _diag_lock := Mutex.new()
 static var _diag_flags: Dictionary = {} # tile_id -> PackedByteArray (all block flags)
-static var _diag_plain: Dictionary = {} # decoded tile IDs without such flags
+static var _diag_plain: Dictionary = {} # decoded tile IDs without such flags -> their block flags
 const DIAG_MAX_PLAIN: int = 20000
 
 static func _note_flags(tile_id: int, flags: PackedByteArray) -> void:
@@ -30,8 +30,9 @@ static func _note_flags(tile_id: int, flags: PackedByteArray) -> void:
 	_diag_lock.lock()
 	if interesting:
 		if _diag_flags.has(tile_id) or _diag_flags.size() < DIAG_MAX_TILES: _diag_flags[tile_id] = flags
-	elif _diag_plain.size() < DIAG_MAX_PLAIN:
-		_diag_plain[tile_id] = true
+	elif _diag_plain.has(tile_id) or _diag_plain.size() < DIAG_MAX_PLAIN:
+		# Kept for the on-screen tile inspector (256 bytes per decoded tile).
+		_diag_plain[tile_id] = flags
 	_diag_lock.unlock()
 
 ## True once `tile_id` was decoded and found without such flags.
@@ -48,6 +49,20 @@ static func display_flags_for(tile_id: int) -> PackedByteArray:
 	var flags: PackedByteArray = _diag_flags.get(tile_id, PackedByteArray())
 	_diag_lock.unlock()
 	return flags
+
+## Every block flag of `tile_id` once decoded (flagged or plain), else an
+## empty array. Used by the map tile inspector.
+static func block_flags(tile_id: int) -> PackedByteArray:
+	_diag_lock.lock()
+	var flags: Variant = _diag_flags.get(tile_id)
+	if flags == null: flags = _diag_plain.get(tile_id)
+	_diag_lock.unlock()
+	return flags if flags is PackedByteArray else PackedByteArray()
+
+## Bits of a block flag this decoder does not interpret (8/128; 64 default
+## diamond, 1 table B, 2 compressed, 4/16/32 display alpha are handled).
+static func unknown_bits(flag: int) -> int:
+	return flag & DIAG_UNKNOWN_BITS
 
 static func clear_display_flags() -> void:
 	_diag_lock.lock()
