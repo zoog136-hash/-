@@ -158,10 +158,15 @@ func _stage(parent: Node) -> Dictionary:
 			var texture: Texture2D
 			if contract.owner_results.has(offset):
 				var uploaded: Dictionary=slot.player.set_bound_source_visual_result(ICON,contract.owner_results[offset])
-				if not uploaded.get("ok",false) or (not uploaded.get("texture_assigned",false) and not uploaded.get("source_scene_assigned",false)):return _reject(next,uploaded)
-				texture=uploaded.get("texture")
-				result=slot.player.set_bound_visible(ICON,true)
-				if not result.get("ok",false):return _reject(next,result)
+				var assigned: bool=uploaded.get("ok",false) and (uploaded.get("texture_assigned",false) or uploaded.get("source_scene_assigned",false))
+				if assigned:
+					texture=uploaded.get("texture")
+					result=slot.player.set_bound_visible(ICON,true)
+					if not result.get("ok",false):return _reject(next,result)
+				elif row.entry.get("kind")!="item":return _reject(next,uploaded)
+				# Every bag item may occupy a slot (user 2026-12-05). An item icon
+				# this slot cannot take stays blank like an unavailable one; it
+				# never takes down both original pages with every registration.
 			if float(row.cooldown_ratio)>0.0:Bindings.update_cooldown_shade(slot.player,float(row.cooldown_ratio))
 			var button_node: Variant=slot.player.get("source_nodes").get(BUTTON)
 			var button: Variant=(button_node.get_meta("source_button") if button_node.has_meta("source_button") else null) if is_instance_valid(button_node) else null

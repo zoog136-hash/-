@@ -10365,6 +10365,11 @@ func _sanitize_quickslots_for_current_job() -> bool:
 		if str(entry.get("kind", "")) == "item":
 			var item: String = str(entry.get("id",""))
 			var record: Dictionary = _quickslot_display_item(entry) if entry.has("catalog_source") else _find_catalog_item_record(item)
+			# A slot bound to a held unit is judged by that unit's own record,
+			# not by whichever same-name catalogue variant is listed first.
+			var bound: Dictionary = item_instances.get(str(entry.get("instance_id", "")), {})
+			if bound.get("name") == item and bound.get("record") is Dictionary and not (bound.record as Dictionary).is_empty():
+				record = bound.record
 			if item.is_empty() or RETIRED_ITEMS.retired_reference(item) or RETIRED_ITEMS.record(record) \
 					or (entry.has("catalog_source") and not entry.catalog_source is String):
 				quickslots[index] = {}
