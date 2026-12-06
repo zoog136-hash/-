@@ -972,6 +972,8 @@ ISOLATED_CHECKS = frozenset({
     'native_trial_coin_main_test',
     'native_witch_mana_potions_main_test',
     'monster_hit_critical_vfx_main_test',
+    'normal_card_draw_budget_test',
+    'save_sync_paths_background_test',
     'normal_hit_roll_scope_test',
     'promo_code_menu_main_test',
     'quest_only_retirement_main_test',

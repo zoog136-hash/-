@@ -783,7 +783,15 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 		if key not in ["card_draw_fusion","consumable_state","original_skill_state","quest_state"]:_busy=false;return fail("미지원 티켓 원자 저장 필드")
 	var overrides: Dictionary={SAVE_KEY:next,"inventory":inventory,"gold":gold,"item_instances":instances,"next_item_instance_id":next_instance}
 	overrides.merge(extra,false)
-	var result: Error = world.quest_item_provider.commit_held_save(world, overrides) if extra.has("quest_state") else world._save_game(true, overrides)
+	var result: Error
+	if extra.has("quest_state"):
+		result = world.quest_item_provider.commit_held_save(world, overrides)
+	elif extra.has("card_draw_fusion") and world.has_method("_save_game_durable"):
+		# Transactions that will reveal rolled cards cannot use worker admission
+		# as proof of a successful write. An ordinary purchase is unaffected.
+		result = world._save_game_durable(true, overrides)
+	else:
+		result = world._save_game(true, overrides)
 	if result != OK:
 		# A response error may follow an atomic disk commit or map-pointer
 		# write. Do not issue another purchase from stale live order balances.
