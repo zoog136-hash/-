@@ -66,6 +66,19 @@ func listed(job: String) -> Array[Dictionary]:
 		out.append(r)
 	return out
 
+## A passive that changes something: stat rows, invoke/transform rows or a combat owner.
+func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
+	var mode: String = str(res.get("mode",""))
+	for value: Variant in res.get("stats",{}).values():
+		if (value is float or value is int) and value != 0: return true
+	var approx: Dictionary = res.get("source_approx523",{})
+	if not approx.get("rows",[]).is_empty() or not approx.get("invokes",[]).is_empty() or not approx.get("transforms",[]).is_empty(): return true
+	if not res.get("source_direct523",{}).get("rows",[]).is_empty(): return true
+	if mode == "upgrade":
+		var parent: Variant = service.catalog.relations.get(str(record.id),{}).get("upgrades_from")
+		return parent != null and not service.catalog.record_for(str(parent)).is_empty()
+	return mode in PASSIVE_MODES and mode != "stats"
+
 ## Whether the resolved row reaches an owner that does something.
 func effect_problem(record: Dictionary) -> String:
 	var c = service.catalog
@@ -75,11 +88,7 @@ func effect_problem(record: Dictionary) -> String:
 	if mode == "official_pending": return "official_pending"
 	if RULES.is_passive(res):
 		if mode not in PASSIVE_MODES: return "passive mode without owner: " + mode
-		if mode == "stats" and res.get("stats",{}).is_empty(): return "passive without stats"
-		if mode == "upgrade":
-			var rel: Dictionary = c.relations.get(str(record.id),{})
-			if str(rel.get("upgrades_from","")).is_empty() or c.record_for(str(rel.upgrades_from)).is_empty(): return "upgrade without base"
-		return ""
+		return "" if passive_has_effect(record, res) else "passive without stats or owner"
 	if service.stackable.handles(res) or service.progression.is_toggle(res): return ""
 	if service._has_custom_cast_owner(res):
 		return "" if mode in LOCAL_ACTIVE_MODES or mode in service.CAST_MODES else "local owner mode " + mode
@@ -149,9 +158,32 @@ func learn(record: Dictionary) -> bool:
 	if parent != null and not str(parent).is_empty():
 		var base: Dictionary = c.record_for(str(parent))
 		if base.is_empty() or not learn(base): return false
+	return learn_one(record)
+
+## The skill window's 스킬북 구입 -> 습득, or (native 523 rows without a host
+## price) the original skill book the skill merchant sells, used from the bag.
+var native_books: Dictionary = {}
+var native_drop_learned: Dictionary = {}
+func learn_one(record: Dictionary) -> bool:
+	var c = service.catalog
+	if c.owned(record): return true
 	if not c.reason(record,true).is_empty(): return false
-	if not c.buy_book(str(record.id)): return false
-	return c.learn(str(record.id))
+	if record.get("book_cost") is int or record.get("book_cost") is float:
+		return c.buy_book(str(record.id)) and c.learn(str(record.id))
+	if native_books.is_empty():
+		var contracts: Dictionary = preload("res://scripts/shop/source523_skill_books.gd")._contracts()
+		for key: String in contracts: native_books[str(contracts[key].skill_id)] = str(contracts[key].name)
+	var book: String = str(native_books.get(str(record.id), ""))
+	if book.is_empty():
+		# With the original 523 pack a native row is learned from its original
+		# skill book (monster/quest drop, patch523 learn_skill_book). This test
+		# grants the learned state directly to measure the effect.
+		c.learned[str(record.id)] = 1
+		c.revision += 1
+		native_drop_learned[str(record.id)] = true
+		return true
+	world.inventory[book] = int(world.inventory.get(book,0)) + 1
+	return c.learn(str(record.id), book)
 
 var weapon_by_type: Dictionary = {}
 func equip_for(record: Dictionary) -> void:
@@ -165,22 +197,68 @@ func equip_for(record: Dictionary) -> void:
 		world.equipped_items["weapon"] = {"name":str(rec.name),"type":str(rec.get("type","")),"slot":"weapon"}
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
+	# A weapon type the item table does not carry (e.g. 총): a fixture weapon.
+	for t: Variant in record.get("weapons",[]):
+		world.equipped_items["weapon"] = {"name":"검사 " + str(t),"type":str(t),"slot":"weapon"}
+		world._invalidate_equipment_static()
+		if service.catalog.enabled(record): return
+	# Elf element / class spell-group mastery: select the skill's own group.
+	var groups = world.get("spell_group_conversion")
+	if groups != null and groups.members.has(groups.source_id(record)):
+		var group: int = int(groups.members[groups.source_id(record)].SpellGroupID)
+		if str(world.job_class) == "요정":
+			for school: String in ["water","earth","wind","fire"]:
+				service.catalog.schools["요정"] = school
+				if groups.current_group() == group: break
+		else:
+			groups.state.classes[str(world.job_class)] = {"group":group,"count":0}
+		service.catalog.revision += 1
 
+func player_state() -> Dictionary:
+	return {"buffs":hash(world.active_skill_buffs),"shields":hash(service.shields),"toggles":hash(service.toggles),"progression":hash(service.progression.on),
+		"stacks":hash(service.stacks),"marks":hash(service.marks),"summon":service.summons.active(),
+		"concealed":world.is_player_concealed(),"cloak":float(service.estimated_nodes.get("cloak_lock")),
+		"poisoned":world.player.is_poisoned(),"pos":world.player.global_position,"moving":service.spell_move.busy()}
+
+## One cast with every resource a cast may ask for. "effect" lists what changed.
 func cast_once(record: Dictionary) -> Dictionary:
+	# Finish an earlier original spell move (플래시 ...) of this stopped world.
+	for i: int in 20:
+		if service.spell_move.busy(): service.spell_move.tick(0.5)
 	world.player.cancel_attack()
 	world.pending_attack.clear()
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0
 	for m: Node in world.monsters_root.get_children(): m.free()
 	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
-	var target: TwilightMonster = spawn()
-	world.selected_monster = target
-	world.hp = world._effective_max_hp()
-	world.mp = world._effective_max_mp()
 	var resolved: Dictionary = service.catalog.resolve(record)
-	for item: String in resolved.get("items",{}): world.inventory[PROFILES.local_item_name(resolved,item)] = 999
-	var buffs_before: Dictionary = world.active_skill_buffs.duplicate(true)
-	var counters_before: int = service.shields.size()
+	var target: TwilightMonster = spawn()
+	if bool(resolved.get("reference_dash",false)) or bool(resolved.get("spell_move523",{}).get("ok",false)): target.global_position = world.player.global_position + Vector2(world.tile_size*3,0)
+	else: target.global_position = world.player.global_position + Vector2(world.tile_size*0.3,0)
+	target.undead = str(resolved.get("mode","")) == "turn_undead"
+	if target.undead: target.monster_type = "언데드"
+	if float(resolved.get("reference_execute_below",0)) > 0: target.hp = int(target.max_hp * float(resolved.reference_execute_below) * 0.5)
+	var thp: int = target.hp
+	world.selected_monster = target
+	world.hp = int(world._effective_max_hp() * 0.5)
+	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
+	world.player.clear_status_effects()
+	service.estimated_nodes.cloak_lock = 0.0
+	if str(resolved.get("mode","")) == "cleanse" or resolved.get("statuses",[]).has("poison") or resolved.get("reference_cleanse",[]).has("poison"): world.player.apply_poison(10,1)
+	if service.stackable.handles(resolved):
+		# Charges come from normal hits and kills (원본 충전형).
+		for i: int in 200:
+			service.stackable.tick(5.0)
+			service.stackable.on_event("on_kill", {})
+			service.stackable.on_event("on_hit", {"by_spell":false})
+	for field: String in ["items","proc_items"]:
+		for item: String in resolved.get(field,{}): world.inventory[PROFILES.local_item_name(resolved,item)] = 99999
+	for item: String in ["화살","은 화살","탄환","총알","마력의 돌","정령옥","흑요석","정제석","인장석","신성석","영혼석","번개석","명예 코인","혈정석","흑마법 결정체","에테르 결정체"]:
+		world.inventory[item] = maxi(99999, int(world.inventory.get(item,0)))
+		world.inventory["스킬 재료 · " + item] = 99999
+	var before: Dictionary = player_state()
+	var hp_before: int = world.hp
+	var mp_before: int = world.mp
 	world.hud.message_label.text = ""
 	var cast: bool = world._cast_job_skill(str(record.id))
 	if not world.pending_attack.is_empty():
@@ -189,13 +267,21 @@ func cast_once(record: Dictionary) -> Dictionary:
 		world._release_player_attack(id)
 	for f: int in 12: world.combat_flights._physics_process(1.0/30.0)
 	await frames(1)
-	var out := {"cast":cast,"msg":str(world.hud.message_label.text)}
+	var after: Dictionary = player_state()
+	var out := {"cast":cast,"msg":str(world.hud.message_label.text),"changed":[]}
 	if is_instance_valid(target):
-		out["damage"] = target.max_hp - target.hp
-		out["debuff"] = not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty()
-		out["status"] = target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0
-	out["buff"] = world.active_skill_buffs != buffs_before or service.shields.size() != counters_before
-	out["effect"] = int(out.get("damage",0)) > 0 or bool(out.get("debuff",false)) or bool(out.get("status",false)) or bool(out.buff)
+		if thp - target.hp > 0 or target.dead: out.changed.append("damage")
+		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
+		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
+		if target.aggro_remaining > 2.0: out.changed.append("taunt")
+	elif cast: out.changed.append("damage")
+	for key: String in before:
+		if before[key] != after[key]: out.changed.append(key)
+	if world.hp > hp_before: out.changed.append("heal")
+	if str(resolved.get("mode","")) == "convert" and world.mp > mp_before: out.changed.append("mana")
+	if world.hud.workspace.visible and str(world.hud.active_section) == "teleport": out.changed.append("teleport_window")
+	out["effect"] = not out.changed.is_empty()
+	if world.hud.workspace.visible: world.hud._close_workspace()
 	world.pending_attack.clear(); world.player.cancel_attack()
 	for m: Node in world.monsters_root.get_children(): m.free()
 	world.selected_monster = null
@@ -203,11 +289,22 @@ func cast_once(record: Dictionary) -> Dictionary:
 
 func live_admitted() -> void:
 	var c = service.catalog
+	# The former holds: public profiles whose original (or whose base) targets
+	# another player. With the native pack some run on their native PvE route.
 	var admitted: Array[Dictionary] = []
-	for r: Dictionary in c.records:
-		if bool(r.get("reference_pvp_to_npc523",false)): admitted.append(r)
-	metrics["pvp_to_npc_admitted"] = admitted.size()
-	check(admitted.size() >= 24, "the 24 former offline holds are admitted against monsters " + str(admitted.size()))
+	var profiles: Dictionary = PROFILES.profiles()
+	for id: String in profiles:
+		var required: String = str(profiles[id].get("requires",""))
+		var player_only: bool = PROFILES._other_player_target(id, c.source523.profiles.get(id,{})) \
+			or (str(profiles[id].runtime.get("mode","")) == "upgrade" and not required.is_empty() and PROFILES._other_player_target(required, c.source523.profiles.get(required,{})))
+		if player_only and id != "lm_ad6488f0cedbc544": admitted.append(c.record_for(id))
+	var by_fallback: int = 0
+	for r: Dictionary in admitted:
+		check(not bool(r.get("runtime_blocked",false)) and not r.has("reference_offline_hold523"), "former offline hold runs " + str(r.get("name","")))
+		by_fallback += int(bool(r.get("reference_pvp_to_npc523",false)))
+	metrics["former_holds"] = admitted.size()
+	metrics["pvp_to_npc_fallbacks"] = by_fallback
+	check(admitted.size() == 24, "the 24 former offline holds are covered " + str(admitted.size()))
 	var results: Dictionary = {}
 	for r: Dictionary in admitted:
 		var job: String = str(r["class"])
@@ -224,9 +321,10 @@ func live_admitted() -> void:
 		setup_grid()
 		var name: String = str(r.name)
 		if not check(learn(r), "learn " + name + " as " + job + ": " + c.reason(r,true)): continue
-		check(str(r.get("desc","")).contains("몬스터에게 적용"), "detail explains the PvE adaptation " + name)
+		if bool(r.get("reference_pvp_to_npc523",false)):
+			check(str(r.get("desc","")).contains("몬스터에게 적용"), "detail explains the PvE adaptation " + name)
 		var res: Dictionary = c.resolve(r)
-		if str(res.get("mode","")) == "upgrade":
+		if str(res.get("mode","")) == "upgrade" and bool(r.get("reference_pvp_to_npc523",false)):
 			var base: Dictionary = c.record_for(str(c.relations[str(r.id)].upgrades_from))
 			var patched: Dictionary = c.resolve(base)
 			var patch: Dictionary = c.relations[str(r.id)].get("patch",{})
@@ -237,9 +335,9 @@ func live_admitted() -> void:
 			continue
 		if RULES.is_passive(res):
 			c._ensure_stat_index()
-			var gained: bool = true
+			var gained: bool = passive_has_effect(r, res)
 			for key: String in res.get("stats",{}): gained = gained and float(c.static_stat_totals.get(key,0)) > 0
-			check(gained and not res.get("stats",{}).is_empty(), "passive stat applies " + name + " " + str(res.get("stats",{})))
+			check(gained, "passive applies " + name + " " + str(res.get("stats",{})))
 			results[name] = "passive"
 			continue
 		if not c.enabled(r): equip_for(r)
@@ -247,9 +345,72 @@ func live_admitted() -> void:
 		for attempt: int in 12:
 			outcome = await cast_once(r)
 			if outcome.cast and outcome.effect: break
+		outcome.erase("msg")
 		results[name] = outcome
 		check(outcome.cast and outcome.effect, "admitted skill acts on a monster " + name + " " + str(outcome))
 	metrics["live"] = results
+
+
+func prepare_job(job: String) -> void:
+	check(QA.enter_game(world, job), "enter " + job)
+	await frames(2)
+	world.set_process(false)
+	world.player.set_physics_process(false)
+	world.player.set_auto_enabled(false)
+	world._clear_monsters()
+	service.catalog.learned.clear(); service.catalog.seed_starters(); service.catalog.revision += 1
+	service.toggles.clear()
+	world.active_skill_buffs.clear()
+	world.level = 90
+	world.gold = 1000000000
+	setup_grid()
+
+## Every skill each class can learn: an active cast changes something
+## measurable; a passive contributes stats, a combat owner or an upgrade patch.
+func live_all() -> void:
+	var c = service.catalog
+	var silent: Array[String] = []
+	var unlearned: Array[String] = []
+	var counts := {"active":0,"passive":0,"measured":0}
+	for job: String in world.JOB_CLASS_ORDER:
+		await prepare_job(job)
+		var records := listed(job)
+		for pass_i: int in 3:
+			for r: Dictionary in records:
+				if not c.owned(r): learn_one(r)
+		c._ensure_stat_index()
+		for r: Dictionary in records:
+			if not c.owned(r) and c.permitted(r) and not bool(r.get("source_bag_book",false)):
+				unlearned.append("%s %s: %s" % [job, str(r.name), c.reason(r,true)])
+			if not c.owned(r) or ALLOWLIST.has(str(r.id)): continue
+			var res: Dictionary = c.resolve(r)
+			var mode: String = str(res.get("mode",""))
+			if RULES.is_passive(res) and not service.stackable.handles(res):
+				counts.passive += 1
+				var ok: bool = passive_has_effect(r, res)
+				if ok: counts.measured += 1
+				else: silent.append("%s %s(%s) passive %s %s" % [job, str(r.name), str(r.id), mode, str(res.get("stats",{}))])
+				continue
+			if mode == "teleport": continue # opens the map loader this stopped-world test never finishes
+			counts.active += 1
+			if str(r.get("class","")) == "요정" and str(r.get("school","")) in ["water","earth","wind","fire"]: c.schools["요정"] = str(r.school)
+			if not c.enabled(r): equip_for(r)
+			var outcome: Dictionary = {}
+			for attempt: int in 30:
+				outcome = await cast_once(r)
+				if outcome.effect: break
+			if outcome.effect: counts.measured += 1
+			elif world.field_map == null and service.estimated_nodes.kind(res) == "grab" and str(outcome.msg) == "이동할 수 있는 경로가 없습니다":
+				# This stopped test world has no walkable field map for the grab
+				# dash; the press says why. The actual-map sweeps cast it.
+				counts["needs_field_map"] = int(counts.get("needs_field_map",0)) + 1
+			else: silent.append("%s %s(%s) %s %s" % [job, str(r.name), str(r.id), mode, str(outcome)])
+	metrics["live_all"] = counts
+	metrics["no_measurable_effect"] = silent.size()
+	metrics["unlearned"] = unlearned
+	metrics["native_drop_book_rows"] = native_drop_learned.size()
+	check(unlearned.is_empty(), "every listed skill of the class can be learned " + str(unlearned))
+	check(silent.is_empty(), "every learnable skill has a measurable effect " + str(silent))
 
 func run() -> void:
 	snapshot_user("user://")
@@ -262,6 +423,7 @@ func run() -> void:
 	check(PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC, "PvP-only public profiles follow the PvE admission decision")
 	static_audit()
 	await live_admitted()
+	await live_all()
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")

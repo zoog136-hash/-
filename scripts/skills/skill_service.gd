@@ -447,9 +447,14 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
 	if not ground_area and (estimated_nodes.kind(skill) == "grab" or bool(skill.get("reference_dash", false))):
-		if world.field_map == null and not skill.get("reference_dash", false): return false
+		# A pressed dash/grab that has no free path says why (no silent slot).
+		if world.field_map == null and not skill.get("reference_dash", false):
+			if manual: world.hud.show_message("이동할 수 있는 경로가 없습니다")
+			return false
 		dash_end = PUBLIC_COMBAT.forward_landing(world, skill, target) if bool(skill.get("reference_dash", false)) else estimated_nodes.dash_plan(skill, target)
-		if not dash_end.is_finite(): return false
+		if not dash_end.is_finite():
+			if manual: world.hud.show_message("이동할 수 있는 경로가 없습니다")
+			return false
 		dash_only = dash_only or bool(skill.get("reference_dash_only", false))
 	if float(skill.get("reference_execute_below", 0)) > 0.0:
 		if not is_instance_valid(target) or float(target.hp) / maxf(1.0, float(target.max_hp)) > float(skill.reference_execute_below):

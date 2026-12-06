@@ -367,6 +367,12 @@ func buy_book(key: String) -> bool:
 	if not blocked.is_empty():
 		world.hud.show_message(blocked)
 		return false
+	# Rows without a host book price (native 523 rows learned from the original
+	# skill book sold by the skill merchant) have no adena purchase here.
+	# int(null) used to abort with a script error on every press.
+	if not (record.get("book_cost") is int or record.get("book_cost") is float) or str(record.get("book_name", "")).is_empty() or record.get("book_name") == null:
+		world.hud.show_message("원본 스킬서는 스킬 상인에게서 구입하세요")
+		return false
 	var price := maxi(0, int(record.get("book_cost", 0)))
 	if int(world.gold) < price:
 		world.hud.show_message("아데나 부족 · %d 필요" % price)
