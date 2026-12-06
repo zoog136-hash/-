@@ -966,6 +966,7 @@ ISOLATED_CHECKS = frozenset({
     'source_full_menu_shell_main_test',
     'source_inventory_controls_main_test',
     'quickslot_item_auto523_main_test',
+    'quickslot_unowned_search_main_test',
     'source_item_action_routes_main_test',
     'source_item_visible_action_main_test',
     'source_option_awakening_main_test',
