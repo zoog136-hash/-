@@ -34,8 +34,12 @@ var _bounds: Control
 var _refreshing: bool=false
 # One hidden bounded viewport for somebody reopening the same bag soon.
 # It is never input-active, never retained across pack/controller changes,
-# and is released by the HUD after this short inactivity window.
-const REOPEN_WINDOW_MS: int=5000
+# and is released by the HUD after this inactivity window. Phone report
+# 2026-12-06T093645Z measured a full build at ~1.3MB GPU textures and ~1.1k
+# nodes (UI page cache peak 16MB), with 13 full rebuilds in a 19 minute
+# session; a parked view is hidden and PROCESS_MODE_DISABLED, so one minute
+# of keep-alive costs little and removes most 400ms+ reopen rebuilds.
+const REOPEN_WINDOW_MS: int=60000
 const REOPEN_HIT_LIMIT: int=80
 ## Memory a full inventory build adds (user 2026-12-06: measure before
 ## lengthening REOPEN_WINDOW_MS). GPU texture KB and node count around the
