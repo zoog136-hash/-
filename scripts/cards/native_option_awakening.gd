@@ -3,6 +3,7 @@ const Native = preload("res://scripts/cards/native_collection_rules.gd")
 const Slots=preload("res://scripts/cards/option_slot_definitions.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const Source=preload("res://scripts/resources/current523_definition_rows.gd")
+const AWAKENABLE_GRADES: Array[String]=["영웅","전설","신화","유일"]
 
 static func adapt(legacy: Dictionary, catalog: Dictionary) -> Dictionary:
 	var result: Dictionary=legacy.duplicate(true)
@@ -24,6 +25,8 @@ static func adapt(legacy: Dictionary, catalog: Dictionary) -> Dictionary:
 		return result
 	var source_aura_component: bool=preload("res://scripts/resources/retired_assets.gd").usable("res://scripts/animation/source_awakening_aura.gd")
 	var identities: Dictionary={}
+	var built: Dictionary={}
+	var peerless: Array[Dictionary]=[]
 	var base_limit_sets: Dictionary={}
 	for category: String in Cards.CATEGORIES:
 		for record: Dictionary in catalog.get(category,[]):
@@ -54,7 +57,10 @@ static func adapt(legacy: Dictionary, catalog: Dictionary) -> Dictionary:
 				"mapping":"exact_source_BuffCardID_deck"})
 			if not row.get("source_available",false):
 				result.source_problems.append(str(row.get("source_problem","source_option_unavailable")))
+				if str(row.get("source_problem","")).begins_with("missing_source_slot_group:") and str(record.get("grade","")) in AWAKENABLE_GRADES:
+					peerless.append({"category":category,"record":record,"row":row})
 				continue
+			built[identity]=record
 			var limits: Array=result.patch523_server_limits if identity.begins_with("source:m523:") else result.native_server_limits
 			for limit: Dictionary in row.get("source_server_limits",[]):
 				if not limit in limits:limits.append(limit)
@@ -78,6 +84,49 @@ static func adapt(legacy: Dictionary, catalog: Dictionary) -> Dictionary:
 				var list: Array=row.applied_options if effect.get("runtime_supported",false) else row.pending_options
 				if not list.has(label):list.append(label)
 			result.cards.append(row)
+	result["peer_awakening_cards"]=[]
+	for missing: Dictionary in peerless:
+		var synthetic: Dictionary=_peer_awakening(missing.category,missing.record,missing.row,result.cards,built)
+		if synthetic.is_empty():continue
+		var limits: Array=result.patch523_server_limits if str(synthetic.id).begins_with("source:m523:") else result.native_server_limits
+		for limit: Dictionary in synthetic.get("source_server_limits",[]):
+			if not limit in limits:limits.append(limit)
+		result.cards.append(synthetic)
+		result.source_problems.erase(str(missing.row.get("source_problem","")))
+		result.peer_awakening_cards.append({"category":missing.category,"id":synthetic.id,"name":synthetic.expected_name,"grade":synthetic.grade,"peer":synthetic.twilight_peer_awakening.peer_id})
 	result["source_unavailable"]=result.cards.is_empty()
 	return result
+
+## A few awakenable-grade cards (e.g. the JP-only 마법인형 타코) have a BuffCard
+## row but no BuffCardOptionAwakenGroup SlotIndex 1, so the original data gives
+## them no awakening at all. TWILIGHT gives them the awakening of the nearest
+## peer: same category, deck and grade, same grade tier first, lowest card ID.
+## Economy, probability and server conditions keep reading this card's own
+## BuffCard row. Collection IsAwaken bindings stay exact original groups only.
+static func _peer_awakening(category: String,record: Dictionary,row: Dictionary,cards: Array,built: Dictionary) -> Dictionary:
+	var card: Dictionary=Source.row("BuffCard",int(record.get("source_card_id",0)))
+	if card.is_empty():return {}
+	var best: Dictionary={}
+	var best_rank: Array=[]
+	for candidate: Dictionary in cards:
+		if candidate.category!=category or candidate.grade!=row.grade or not built.has(candidate.id):continue
+		var peer: Dictionary=built[candidate.id]
+		if int(peer.get("source_deck_id",-1))!=int(record.get("source_deck_id",-2)):continue
+		var rank: Array=[0 if int(peer.get("source_grade_tier_id",-1))==int(record.get("source_grade_tier_id",-2)) else 1,int(candidate.native_source.card.get("ID",0))]
+		if best.is_empty() or rank<best_rank:
+			best=candidate;best_rank=rank
+	if best.is_empty():return {}
+	var out: Dictionary=best.duplicate(true)
+	out.id=row.id;out.expected_name=row.expected_name;out.grade=row.grade;out.category=category
+	out.native_source.card=card
+	out.native_source.limits=[card.get("ServerLimitSetID",0),best.native_source.group.ServerLimitsetID]
+	out.native_source.secondary_groups=[]
+	var servers: Array=[]
+	for limit_id: Variant in out.native_source.limits:
+		if int(limit_id)!=0:servers.append_array(Source.related("ServerLimit","ServerLimitSetID",int(limit_id)))
+	out["source_server_limits"]=servers
+	out.pending_options=out.pending_options.filter(func(label: Variant) -> bool:return not str(label).begins_with("원본 추가 옵션 슬롯 11"))
+	out.bonus_options=out.applied_options+out.pending_options
+	out["twilight_peer_awakening"]={"peer_id":str(best.id),"peer_name":str(best.expected_name),"reason":"원본 각성 그룹 없음 · 같은 등급 카드 각성 적용"}
+	return out
 

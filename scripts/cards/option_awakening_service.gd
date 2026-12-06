@@ -4,6 +4,8 @@ extends RefCounted
 const Cards = preload("res://scripts/card_draw_fusion.gd")
 const NativeEconomy=preload("res://scripts/cards/native_option_economy.gd")
 const SHARED=preload("res://scripts/resources/shared_values.gd")
+const SOURCE_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
+const OFFLINE_PROFILE: Dictionary=preload("res://scripts/maps/current523_map_runtime_context.gd").OFFLINE_PROFILE
 const CATEGORIES: Array[String] = ["변신", "마법인형", "성물"]
 const GRADES: Array[String] = ["영웅", "전설", "신화", "유일"]
 const MAX_COUNT: int = 1000000
@@ -23,6 +25,7 @@ var collections: Array = []
 var unavailable: Array = []
 var native_mode: bool=false
 var source_server_context: Dictionary={}
+var _undefined_limit_sets: Dictionary={}
 var native_conditions=preload("res://scripts/cards/source_collection_conditions.gd").new()
 var patch523_conditions=preload("res://scripts/cards/source_collection_conditions.gd").new()
 
@@ -48,6 +51,7 @@ func configure(data: Dictionary, settings: Dictionary, source_catalog: Dictionar
 	native_conditions.configure(data.get("native_server_limits",[]))
 	patch523_conditions.configure(data.get("patch523_server_limits",[]))
 	definitions.clear()
+	_undefined_limit_sets.clear()
 	catalog.clear()
 	probabilities.clear()
 	collections.clear()
@@ -355,9 +359,24 @@ func native_eligibility(category: String, identity: String) -> Dictionary:
 	if int(raw.StartDateTimeID)!=0 or int(raw.EndDateTimeID)!=0:return fail("source_time_condition","원본 카드 기간 조건 확인 필요")
 	for limit: Variant in row.native_source.limits:
 		var evaluator: RefCounted=patch523_conditions if row.native_source.get("slot_snapshot","")=="patch523" else native_conditions
-		var state: Dictionary=evaluator.evaluate(int(limit),source_server_context)
-		if state.status not in ["unrestricted","eligible"]:return fail("source_server_condition","원본 서버 조건 확인 필요 · "+str(state.status))
+		var status: String=_limit_status(evaluator,int(limit))
+		if status not in ["unrestricted","eligible"]:return fail("source_server_condition","원본 서버 조건 확인 필요 · "+status)
 	return {"ok":true}
+
+## Offline play has no live server: when no server profile is declared the
+## runtime supplies the offline KR world 1 profile (current523_server_profile).
+## A set the verified archive defines no ServerLimit rows for cannot name any
+## server; on that offline profile it does not restrict (the same approximation
+## the item path makes for set 274). Declared profiles keep exact matching.
+func _limit_status(evaluator: RefCounted,limit_id: int) -> String:
+	var status: String=str(evaluator.evaluate(limit_id,source_server_context).status)
+	if status!="definition_missing":return status
+	# Rows of one set may have been collected under the other snapshot's list.
+	var other: RefCounted=native_conditions if evaluator==patch523_conditions else patch523_conditions
+	status=str(other.evaluate(limit_id,source_server_context).status)
+	if status!="definition_missing" or source_server_context!=OFFLINE_PROFILE:return status
+	if not _undefined_limit_sets.has(limit_id):_undefined_limit_sets[limit_id]=SOURCE_ROWS.related("ServerLimit","ServerLimitSetID",limit_id).is_empty()
+	return "unrestricted" if _undefined_limit_sets[limit_id] else status
 
 
 func native_material_available(record: Dictionary) -> bool:
@@ -366,7 +385,7 @@ func native_material_available(record: Dictionary) -> bool:
 	if raw.get("source_snapshot","") not in ["base508","patch523"] or not raw.has("server_limit_set_id"):return false
 	if int(raw.get("start_datetime_id",0))!=0 or int(raw.get("end_datetime_id",0))!=0:return false
 	var evaluator: RefCounted=patch523_conditions if raw.source_snapshot=="patch523" else native_conditions
-	return evaluator.evaluate(int(raw.server_limit_set_id),source_server_context).status in ["unrestricted","eligible"]
+	return _limit_status(evaluator,int(raw.server_limit_set_id)) in ["unrestricted","eligible"]
 
 func available_material_spare(cards: Dictionary,category: String,identity: String)->int:
 	return Cards.outgoing_material_spare(cards,category,identity)
