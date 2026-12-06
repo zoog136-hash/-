@@ -186,9 +186,58 @@ func _advance_body_frame(delta: float, frame: int) -> void:
 		var preview: Node = holder.get_meta("preview") if holder.has_meta("preview") else null
 		if not is_instance_valid(preview): continue
 		var pending: float = _pending_idle(holder)
+		# The shown idle frame cannot change before this much banked time:
+		# the advance would only move the clock (523.1250 phone: 6-12 ms per
+		# frame in town). The time stays banked, so the clock is unchanged.
+		if pending < float(holder.get_meta("idle_due", -1.0)):
+			skipped_advances += 1
+			continue
 		holder.set_meta("last_idle_clock",_idle_clock)
-		preview.advance_reference_source(pending,str(holder.get_meta("role")),int(holder.get_meta("direction")))
+		var role: String = str(holder.get_meta("role"))
+		var direction: int = int(holder.get_meta("direction"))
+		preview.advance_reference_source(pending,role,direction)
+		holder.set_meta("idle_due", until_frame_change(preview,role,direction))
 		advanced += 1
+
+## Seconds of further clock time before `preview` would show another frame
+## of its looping `role` track, or -1 when that is not known exactly (stub or
+## cooked previews, static/one-shot tracks, child layers or overlays, which
+## have their own timing): those bodies keep advancing on every turn.
+## Mirrors original_source_preview._advance_selected_source() frame choice; a
+## small margin makes the advance land at or just before the boundary, never
+## after it.
+const DUE_MARGIN: float = 0.000001
+var skipped_advances: int = 0
+static func until_frame_change(preview: Object, role: String, direction: int) -> float:
+	if not is_instance_valid(preview) or preview.get("_cooked") != null: return -1.0
+	var tracks: Variant = preview.get("_playback_tracks")
+	var clock: Variant = preview.get("_clock")
+	if not tracks is Dictionary or not (clock is float or clock is int): return -1.0
+	var children: Variant = preview.get("_reference_source_children")
+	var overlays: Variant = preview.get("_reference_overlay_parents")
+	var record: Variant = preview.get("_record")
+	if not children is Dictionary or not (children as Dictionary).is_empty() or not overlays is Dictionary or not (overlays as Dictionary).is_empty() or not record is Dictionary: return -1.0
+	var layers: Variant = (record as Dictionary).get("independent_source_layers", {})
+	if not layers is Dictionary or not ((layers as Dictionary).get(role, []) as Array).is_empty(): return -1.0
+	var track: Variant = (tracks as Dictionary).get(role)
+	if not track is Dictionary or not bool(track.get("loop", false)) or bool(track.get("static_pending_timing", false)): return -1.0
+	var directions: Variant = track.get("directions")
+	if not directions is Array or direction < 0 or direction >= (directions as Array).size(): return -1.0
+	var frames: Variant = directions[direction]
+	if not frames is Array or (frames as Array).size() < 2: return -1.0
+	var total: float = 0.0
+	for item: Variant in frames:
+		if not item is Dictionary: return -1.0
+		total += float(item.get("presentation_duration", item.get("duration", 0.0)))
+	if not is_finite(total) or total <= 0.0: return -1.0
+	var epsilon: float = 0.000000001 if (frames[0] as Dictionary).has("presentation_duration") else 0.0
+	var time: float = fmod(float(clock), total)
+	if total - time <= epsilon: time = 0.0
+	for item: Dictionary in frames:
+		var shown: float = float(item.get("presentation_duration", item.get("duration", 0.0)))
+		if time + epsilon < shown: return maxf(0.0, shown - time - epsilon - DUE_MARGIN)
+		time -= shown
+	return -1.0
 
 func _selected(sprite_id: int, action: int, options: Dictionary) -> Dictionary:
 	return {"manifest_path": str(options.manifest_path), "manifest_sha256": str(options.manifest_sha256),
@@ -283,6 +332,7 @@ func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
 		holder.queue_free()
 		missing[id]="original_first_frame_unavailable"
 		return
+	holder.set_meta("idle_due", until_frame_change(preview,"idle",int(holder.get_meta("direction"))))
 	_register_body(id,holder)
 
 ## Name taps use the same camera and zoom as the visible label.
@@ -308,5 +358,5 @@ func metrics() -> Dictionary:
 		var key: String = str(reason).get_slice(":", 0)
 		reasons[key] = int(reasons.get(key, 0)) + 1
 	return {"records": records.size(), "bodies": bodies.size(), "missing": missing.size(), "missing_reasons": reasons,
-		"queued": _queue.size(), "loads": loads, "released": released, "sprites_known": _action_memo.size(),
+		"queued": _queue.size(), "loads": loads, "released": released, "skipped_advances": skipped_advances, "sprites_known": _action_memo.size(),
 		"create_ms_total": create_usec_total / 1000.0, "create_ms_max": create_usec_max / 1000.0}

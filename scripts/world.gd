@@ -8755,7 +8755,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	phase=FRAME_HITCH.detail_next("item.buff_hud_sheet" if timed_buff else "hud.publish_sheet",phase)
 	if not timed_buff and not growth_only:
 		if hud.has_method("set_card_collection_state"):
-			hud.call("set_card_collection_state", card_draw_fusion.export_state())
+			_publish_card_collection_state()
 		if hud.has_method("set_option_awakening_state"):
 			hud.call("set_option_awakening_state", option_awakening.export_state())
 		var completed_cards: Array[String] = card_collections.reconcile()
@@ -8771,6 +8771,30 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	phase=FRAME_HITCH.detail_next("item.buff_bag_feed" if timed_buff else "hud.publish_bag",phase)
 	_publish_player_quickslot_hud()
 	FRAME_HITCH.detail("item.buff_hud_final" if timed_buff else "hud.publish_quickslots",phase)
+
+## The card ledger (owned/spare/pity and every acquisition receipt) is deep
+## copied by export_state() and again by the HUD, then compared in full, on
+## every full publish (523.1250 phone: hud.publish_cards up to 1.4 s, 4000
+## receipts ~24 ms on a PC). When the live ledger hashes the same as the one
+## last handed to the HUD, and the HUD still holds that published copy, the
+## HUD's set_card_collection_state() would return at its equality check, so
+## the copy is skipped. Any change (or another writer) publishes as before.
+var _published_card_state_hash: int = 0
+var _published_card_state: Variant = null
+func _card_collection_state_hash() -> int:
+	var fusion: TwilightCardDrawFusion = card_draw_fusion
+	return hash([fusion.source_card_receipts, fusion.owned, fusion.pending_acquisition_confirmation, fusion.spare,
+		fusion.pity, fusion.preserved_unmapped_collection, fusion.original_point_lanes])
+
+func _publish_card_collection_state() -> void:
+	var signature: int = _card_collection_state_hash()
+	var shown: Variant = hud.get("card_collection_state")
+	if signature == _published_card_state_hash and shown is Dictionary and not (shown as Dictionary).is_empty() and is_same(shown, _published_card_state):
+		FRAME_HITCH.count("hud.card_state_unchanged")
+		return
+	hud.call("set_card_collection_state", card_draw_fusion.export_state())
+	_published_card_state_hash = signature
+	_published_card_state = hud.get("card_collection_state")
 
 func _publish_player_quickslot_hud() -> void:
 	if hud.has_method("set_quickslot_state"):
