@@ -38,6 +38,11 @@ func audit_all(native: bool) -> void:
 	world.level = 90
 	world.self_mode_enabled = false
 	world.ain_service.auto_recharge = false
+	# Headless rendering never paints the arrival ground: a travel item then
+	# waits for the full arrival timeout. The use itself is what is audited.
+	if world.has_method("_aden_play_controller") and world.current523_aden_source_active():
+		var travel: RefCounted = world._aden_play_controller()
+		if travel != null and "arrival_timeout_msec" in travel: travel.arrival_timeout_msec = 1500
 	world.quickslots = []
 	world._normalize_quickslots()
 	var every: bool = "--all" in OS.get_cmdline_user_args()
@@ -53,13 +58,13 @@ func audit_all(native: bool) -> void:
 		var row: Dictionary = raw
 		if Retired.record(row) or Retired.retired_reference(str(row.get("name", ""))) or not Dummy.reason(row).is_empty(): continue
 		if row.get("source_m_native_item", false) and not native: continue
-		if not only.is_empty() and not Array(only.split(",")).any(func(part: String) -> bool: return str(row.get("name", "")).contains(part)): continue
+		if not only.is_empty() and not Array(only.split(",")).any(func(part: String) -> bool: return str(row.get("name", "")) == part.trim_prefix("=") if part.begins_with("=") else str(row.get("name", "")).contains(part)): continue
 		var group: String = group_of(row)
 		var count: int = int(picked.get(group, 0))
 		if not every and count >= per_group: continue
 		picked[group] = count + 1
 		rows.append(row)
-	VERBOSE = not only.is_empty()
+	VERBOSE = not only.is_empty() or "--verbose" in OS.get_cmdline_user_args()
 	print("QUICKSLOT_AUDIT_CENSUS ", JSON.stringify({"groups":picked.size(),"rows":rows.size()}))
 	for row: Dictionary in rows:
 		await audit_row(row)
@@ -96,6 +101,8 @@ func signature() -> Array:
 	var modal: bool = is_instance_valid(hud.original_main_ui_controller) and hud.original_main_ui_controller.has_method("modal_owns_pointer") and hud.original_main_ui_controller.modal_owns_pointer()
 	return [world.ownership_revision, JSON.stringify(world.equipped_items), world.equipped_ammo, world.hp, world.mp, world.gold,
 		hud.workspace.visible, str(hud.active_section), choice, modal, world.MAP_LOADING.busy(world), hud.get_node("Root").get_child_count(), is_instance_valid(hud.card_reveal_stage), popups().size(),
+		# Cash selection boxes open the original reward_select window.
+		str(world.get_node("Source523CashSelect").get("shown")) if world.has_node("Source523CashSelect") else "",
 		JSON.stringify(world.item_buffs) if "item_buffs" in world else ""]
 
 ## Choosers built as Godot dialogs (elixir stat, bless target, ...).
@@ -107,9 +114,19 @@ func popups() -> Array[Window]:
 
 func reset_ui() -> void:
 	for window: Window in popups(): window.queue_free()
-	for attempt: int in range(240):
-		if not world.MAP_LOADING.busy(world): break
+	if world.has_node("Source523CashSelect"):
+		var select: Node = world.get_node("Source523CashSelect")
+		select.name = "Source523CashSelectClosed"
+		select.queue_free()
+	# A travel item (귀환/순간이동) runs the real map-loading transaction;
+	# every use input is refused until it completes, so wait for it.
+	var started: int = Time.get_ticks_msec()
+	while world.MAP_LOADING.busy(world) and Time.get_ticks_msec() - started < 120000:
 		await process_frame
+	if world.MAP_LOADING.busy(world):
+		check(false, "map loading finishes after a travel item")
+	elif VERBOSE and Time.get_ticks_msec() - started > 100:
+		print("QUICKSLOT_AUDIT_LOADING_MS ", Time.get_ticks_msec() - started)
 	if hud.reward_choice_blocks_pointer():
 		var dialog: Node = hud.get_meta("patch523_reward_choice")
 		dialog.queue_free()
