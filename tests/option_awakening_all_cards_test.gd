@@ -143,5 +143,5 @@ func _world() -> void:
 func run() -> void:
 	_unit()
 	await _world()
-	print("OPTION_AWAKENING_ALL_CARDS_RESULT ",("PASS " if _errors.is_empty() else "FAIL "),JSON.stringify({"checks":_checks,"failures":_errors.slice(0,30),"summary":_summary}))
+	print("OPTION_AWAKENING_ALL_CARDS_RESULT ",JSON.stringify({"result":"PASS" if _errors.is_empty() else "FAIL","checks":_checks,"failures":_errors.slice(0,30),"summary":_summary}))
 	quit(0 if _errors.is_empty() else 1)

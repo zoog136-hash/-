@@ -49,7 +49,7 @@ func _run() -> void:
 	await exercise_scrolls()
 	world.queue_free()
 	await process_frame
-	print("ACCESSORY_ENCHANT_STATS_RESULT ", JSON.stringify({"checks":checks, "failures":failures.size(), "first":failures.slice(0, 20)}))
+	print("ACCESSORY_ENCHANT_STATS_RESULT ", JSON.stringify({"checks":checks, "failures":failures.slice(0, 20), "failure_count":failures.size()}))
 	quit(0 if failures.is_empty() else 1)
 
 func sheet() -> Dictionary:
