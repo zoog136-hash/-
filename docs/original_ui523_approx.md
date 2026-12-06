@@ -29,6 +29,16 @@
 | 변신·인형·성물 목록 (Change_DetailView Btn_Sort2) | 전체 | 전체(원래 순서) / 등급순(높은 등급 먼저) / 이름순 |
 | 스킬 카드 강화 재료 (SkillCard_Popup_Enchant Btn_Sort) | 전체 | 전체(기능 순서) / 수량순(많은 것 먼저) / 이름순 |
 
+## 각성 카드 표시 (Change_Card_A / Change_Card_A_Amount)
+
+사용자 보고(2026-12-05 "카드 보기에서 각성카드들 각성이펙트가 안보여 … 카드컬렉션에서 구분이 안돼 원본참조"). `scripts/ui/original_ui/source_main_card_awaken_mark.gd`.
+
+- 원본 노드: 각 등급 카드 프리팹의 숨김 `Panel_Root/Panel_Fx`(희귀 이상은 Fx_Border_Glow `Fx_Simbol_01.png`@Atlas_Common과 Fx_Border_Seet `Fx_Seet_CardBorder_White_00.png`@Atlas_Z_Fx_Seet_CardBorder_White 테두리 빛), `Change_Card_A_Amount`의 숨김 `Panel/Sp_Awaken`(`Com_Icn_Awaken.png`@Atlas_Common2).
+- TWILIGHT 근사(근거 약함): 어느 패널을 각성 상태에서 켜는지는 원본 표에 없다. 옵션 각성(BuffCardOptionAwakenGroup)과 컬렉션 IsAwaken 카드가 모두 영웅 이상이고 Panel_Fx 테두리 빛도 그 등급용(일반·고급 프리팹의 노드 이름 Sp_Fx_Legend)이므로, 각성한 카드(카드 보기)와 IsAwaken 컬렉션 카드에 Panel_Fx와 Sp_Awaken을 켠다. Amount 패널은 왼쪽 아래 기준(62,71)이라 가운데 기준 카드 칸에 (-62,71)만큼 옮겨 얹는다.
+- 테두리 시트는 첫 프레임만 정지 표시한다. 카드 프리팹의 어느 클립이 이 시트를 돌리는지 데이터에 없다.
+- 팩에 장면이나 텍스처가 없으면 카드는 전과 같이 그대로 둔다(대체 그림 없음). 상세 화면의 `CardSample_Awaken`(빈 Default/Sprite.png 자리)은 원본이 채우는 자산을 알 수 없어 비워 둔다.
+- 컬렉션 카드를 누르면 이름 뒤에 카드의 덱(변신·마법인형·성물)과 "각성 카드"를 함께 알린다. 마법인형 컬렉션 10개는 변신 카드를 요구하고, 41개 이름은 변신·마법인형 덱에 모두 있다.
+
 ## 아이템 컬렉션 (ItemBook_All)
 
 - 분류는 ItemBookCollectionSubCategory와 UIItemBookDisplayTabCategory의 연결·표시 우선순위를 따른다. ‘진행 중’은 남은 슬롯이 적은 컬렉션을 먼저 보여 준다. 상단 상태 버튼은 한 번 누를 때마다 상태를 바꾼다.

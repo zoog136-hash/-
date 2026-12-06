@@ -276,7 +276,10 @@ func _fill_cards(scene: Node2D, out: Dictionary, row: Dictionary, member_key: St
 		if not requirement is Dictionary:continue
 		var record: Dictionary=lookup.get(str(requirement.get("category",category))+":"+str(requirement.get("id","")),{})
 		if record.is_empty():continue
-		var card: Dictionary=_card_row(record,false,Callable(self,"_card_pressed").bind(str(requirement.get("name",""))))
+		# An IsAwaken member (BuffCardCollection.IsAwaken: the awakened card
+		# is required) keeps the awakened look, so it is told apart from the
+		# plain card of the same name.
+		var card: Dictionary=_card_row(record,false,Callable(self,"_card_pressed").bind(_member_label(requirement)),bool(requirement.get("awakened",false)))
 		if card.is_empty():continue
 		cards.append(card)
 		records.append(record)
@@ -284,11 +287,25 @@ func _fill_cards(scene: Node2D, out: Dictionary, row: Dictionary, member_key: St
 	var placed: Dictionary=_fill_list(scene,out,MEMBER_LIST,cards,NAN,true,1,member_key)
 	if not placed.get("ok",false):return placed
 	var pictures: int=0
+	var awakened: int=0
+	var marks: int=0
 	for index: int in range(cards.size()):
 		if _card_picture(placed.scenes[index],placed.outs[index],records[index]):pictures+=1
+		if bool(cards[index].get("awakened",false)):
+			awakened+=1
+			if _card_awaken_mark(placed.scenes[index],cards[index]):marks+=1
 		# Unowned members keep the game's existing unowned tint.
 		if not owned[index]:placed.scenes[index].modulate=preload("res://scripts/ui/catalog_card_ownership.gd").UNOWNED_ICON_TINT
-	return {"ok":true,"cards":cards.size(),"pictures":pictures}
+	return {"ok":true,"cards":cards.size(),"pictures":pictures,"awakened":awakened,"awaken_marks":marks}
+
+## The tap message of a member card: its name, its own deck (a 마법인형
+## collection also lists 변신 cards, and 41 names exist in both decks) and
+## whether the collection needs it awakened.
+func _member_label(requirement: Dictionary) -> String:
+	var name: String=str(requirement.get("name",""))
+	if name.is_empty():return ""
+	var deck: String=str(requirement.get("category",category))
+	return "%s · %s%s" % [name,deck," · 각성 카드" if bool(requirement.get("awakened",false)) else ""]
 
 ## category:card id -> catalog record (built once per open).
 func _lookup() -> Dictionary:
