@@ -13315,6 +13315,9 @@ func _skill_arrow_ammo_name() -> String:
 
 func _current_ammo_name() -> String:
 	var family: String=_weapon_ammo_family()
+	# No worn ammo: no item is named "", so the lookup below (a scan of every
+	# physical item record for that missing name) can only return the family.
+	if equipped_ammo.is_empty():return family
 	var record: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,equipped_ammo)
 	if record.get("source")=="twilight-shop523-ammo":
 		var spec: Dictionary=SOURCE_AMMO.definition(record)
@@ -13397,7 +13400,7 @@ func _roll_source_ammo_damage(target: TwilightMonster) -> int:
 func _ammo_worn(ammo_name: String, allow_auto: bool = false) -> bool:
 	var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	if owner.call("native_ammo",owner.call("ammo_record",self,ammo_name)):return owner.call("ammo_worn",self,ammo_name)
-	if not consumable_service.export_state().get("source_native_ammo_equipped",{}).is_empty():return false
+	if not owner.call("_ammo_selection",self).is_empty():return false
 	if equipped_ammo == ammo_name:
 		return true
 	if allow_auto and not ammo_unequipped and int(inventory.get(ammo_name, 0)) > 0:
@@ -13987,6 +13990,8 @@ func _physical_damage_after_reduction(raw_damage: int) -> int:
 
 func _character_stats_snapshot() -> Dictionary:
 	hud_publish_counts.stat_snapshots += 1
+	# The worn ammo is resolved once (it was resolved three times per publish).
+	var ammo_name: String = _current_ammo_name()
 	return {
 		"str": _effective_attribute("STR"),
 		"dex": _effective_attribute("DEX"),
@@ -14039,8 +14044,8 @@ func _character_stats_snapshot() -> Dictionary:
 		"weapon_attack_kind": _current_attack_kind(),
 		"weapon_range_cells": _current_attack_range_cells(),
 		"weapon_attack_speed": _weapon_intrinsic_attack_speed_percent(_equipped_weapon_record()),
-		"weapon_ammo": _current_ammo_name(),
-		"weapon_ammo_count": int(inventory.get(_current_ammo_name(), 0)) if _current_ammo_name() != "" else -1,
+		"weapon_ammo": ammo_name,
+		"weapon_ammo_count": int(inventory.get(ammo_name, 0)) if ammo_name != "" else -1,
 		"allowed_weapons": _job_weapon_text(job_class),
 		"passive_skills": _passive_skill_names(),
 		"shield_compatible": _current_weapon_supports_shield(),

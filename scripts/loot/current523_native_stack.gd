@@ -3102,8 +3102,15 @@ static func ammo_owned(world: Node,uid: String) -> Dictionary:
 	if not native_ammo(record):return {}
 	return {"record":record,"remaining":int(quest.quantity),"receipt":world.item_instances[uid].quest_reward_receipt.duplicate(true),"inventory_key":str(quest.inventory_key),"ownership_kind":"quest"}
 
+## The worn ammo selection, read in place. export_state() deep-copies every
+## consumable journal (523.1238: several copies per HUD stat publish, each
+## growing with the save). These readers only compare it, never keep or edit it.
+static func _ammo_selection(world: Node) -> Variant:
+	var state: Variant=_validation_consumables(world)
+	return state.get(AMMO_EQUIPPED,{}) if state is Dictionary else {}
+
 static func ammo_record(world: Node,name_value: String) -> Dictionary:
-	var selected: Variant=world.consumable_service.export_state().get(AMMO_EQUIPPED,{})
+	var selected: Variant=_ammo_selection(world)
 	if selected is Dictionary and selected.get("name")==name_value and selected.get("ownership_kind")=="quest":
 		var owned: Dictionary=ammo_owned(world,str(selected.get("physical_id","")))
 		if not owned.is_empty() and owned.inventory_key==name_value and owned.receipt==selected.get("receipt"):return owned.record
@@ -3125,7 +3132,7 @@ static func quest_ammo_state_error(instances: Dictionary,state: Dictionary,selec
 	return ""
 
 static func ammo_worn(world: Node,name_value: String) -> bool:
-	var selected: Variant=world.consumable_service.export_state().get(AMMO_EQUIPPED,{})
+	var selected: Variant=_ammo_selection(world)
 	if not selected is Dictionary or selected.is_empty() or world.equipped_ammo!=name_value or world.ammo_unequipped or selected.get("name")!=name_value:return false
 	var owned: Dictionary=ammo_owned(world,str(selected.get("physical_id","")))
 	return not owned.is_empty() and native_ammo(owned.record) and owned.inventory_key==name_value and owned.receipt==selected.get("receipt") and not world._item_locked(name_value) and not world._item_locked(name_value,str(selected.physical_id))
@@ -3172,7 +3179,7 @@ static func equip_ammo(world: Node,name_value: String,selected_id: String="") ->
 # formulas. MP and the exact selected physical remainder share this save.
 static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: int=0,target: Node=null,roll_damage: bool=false,additional_cost: Dictionary={}) -> Dictionary:
 	if not native_ammo(ammo_record(world,name_value)):
-		var claimed: Variant=world.consumable_service.export_state().get(AMMO_EQUIPPED,{})
+		var claimed: Variant=_ammo_selection(world)
 		var raw: Dictionary=world._find_catalog_item_record(name_value)
 		if (claimed is Dictionary and not claimed.is_empty() and claimed.get("name")==name_value) or (raw.get("source_projection")=="current523_original_typed_game_dto_v1" and NATIVE_FIELDS.field(raw,"source_category_name") in ["Arrow","Bullet","Sting"]):return _failure("선택한 원본 탄약의 현재 소유·정체가 미확인입니다 · 이름 기반 차감으로 대체하지 않습니다")
 		return {"handled":false}
@@ -3368,7 +3375,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 # immutable ownership proof; no spell material or source ID is inferred by name.
 static func original_skill_ammo(world: Node,cost_key: String,quantity: int) -> Dictionary:
 	if cost_key not in ["화살","총알"] or quantity==0:return {"handled":false}
-	var selected: Variant=world.consumable_service.export_state().get(AMMO_EQUIPPED,{})
+	var selected: Variant=_ammo_selection(world)
 	if selected=={}:return {"handled":false}
 	if not selected is Dictionary or quantity<1:return _failure("선택한 원문 스킬 탄약 증명 형식 불일치")
 	var key: String=str(selected.get("name",""));var owned: Dictionary=ammo_owned(world,str(selected.get("physical_id","")))
