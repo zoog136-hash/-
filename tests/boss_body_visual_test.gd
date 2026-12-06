@@ -1,0 +1,177 @@
+extends "res://tests/reference_sp2_load_memo_test.gd"
+## Every boss body resolves to a drawn picture (2026-12-06 "안보이는 보스가
+## 또있어").
+##
+## Synthetic part (always runs; reference_sp2_load_memo_test fixture under
+## user://, never the private bank): a body whose bank declares only some of
+## the core NPC actions is still drawn through the runtime selection
+## (current523_source_bank_selection.core_roles_for), the runtime preview and
+## the NPC view:
+##   - no damaged/attack/death action: idle and walk are drawn, the movement
+##     pose stands for attack, and a dead body without a death action is
+##     hidden instead of failing the view;
+##   - no idle action: the walk's first frame is the standing pose;
+##   - no walk action: still required (unchanged cook/runtime contract).
+##
+## Installed-pack part (runs only where the pinned 523 bank is configured,
+## e.g. a development PC or Twm runner with the private pack): every field
+## boss NpcClass of the original tables (the "[필드보스" label the current523
+## spawns use) is resolved through cook_selection() -> cooked actor lookup ->
+## original bank, exactly like boss_body_prewarm.gd and the NPC view, and its
+## first idle pose must draw a non-empty layer. Bosses whose body is not in
+## the installed cooked pack are listed (they use the original bank).
+## Without the private pack this part reports skipped; it is not a delivery
+## or visual-equivalence claim.
+const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
+const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
+const VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
+const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
+const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
+const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
+const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
+const GPU_TEXTURE = preload("res://scripts/resources/gpu_actor_texture.gd")
+const PREPARED = preload("res://scripts/resources/reference_sp2_prepared_bank.gd")
+
+func _rewrite_actions(data: Dictionary, keep: Array) -> Dictionary:
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(data.path))
+	var actions: Dictionary = manifest.actors["sprite:" + str(ACTOR)]
+	for action: String in actions.keys():
+		if not int(action) in keep: actions.erase(action)
+	var path: String = data.path.get_base_dir().path_join("manifest-%s.json" % "-".join(PackedStringArray(keep.map(func(v: int) -> String: return str(v)))))
+	return {"path":path, "sha":write_json(path, manifest)}
+
+func _selection(data: Dictionary, roles: Array) -> Dictionary:
+	return {"ok":true,"consumer":"npc","sprite_id":ACTOR,"manifest_path":data.path,"manifest_sha256":data.sha,
+		"role_actions":roles[0],"loop_policy":roles[1],"core_role_status":roles[2],"host_policy":"boss_body_visual_test"}
+
+func _fresh() -> void:
+	ASSETS.reset_for_tests()
+	BANK.forget_verified_members()
+	STORE.reset_for_tests()
+	PREPARED.clear()
+
+## The NPC view's own configure order: selected roles, then the initial idle
+## pose (direction 5). Returns the configured preview or null.
+func _configured(selected: Dictionary, label: String) -> Node2D:
+	var preview: Node2D = PREVIEW.new()
+	preview.cached_frames = true
+	root.add_child(preview)
+	if not preview._configure_selected_roles(selected.duplicate(true), "idle"):
+		check(false, label + ": roles configure: " + str(preview.reference_bank_status.get("error", "")))
+		preview.free()
+		return null
+	check(preview.advance_reference_source(0.0, "idle", posmod(2 + 3, 8)), label + ": initial idle pose applied")
+	check(preview.has_drawable_pose(), label + ": initial idle pose draws a non-empty layer")
+	return preview
+
+## A configured NPC view around `preview` (configure_admitted's assignments).
+func _view(preview: Node2D, selected: Dictionary) -> Node2D:
+	var view: Node2D = VIEW.new()
+	root.add_child(view)
+	preview.get_parent().remove_child(preview)
+	view._preview = preview
+	view.add_child(preview)
+	view._tracks = preview._playback_tracks
+	view._idle_from_walk = SELECTION.idle_from_walk(selected)
+	view._absent_roles = VIEW.absent_roles(selected)
+	view.selection_status = selected.duplicate(true)
+	view._role = "idle"
+	return view
+
+func run() -> void:
+	scratch = "user://boss_body_visual_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var previous_copy: bool = COMPOSITOR.screen_copy_available
+	var previous_gpu: bool = GPU_TEXTURE.enabled
+	COMPOSITOR.screen_copy_available = false
+	GPU_TEXTURE.enabled = false
+	STORE.root_override = scratch.path_join("no_cooked_pack")
+	var data: Dictionary = fixture(scratch.path_join("bank"))
+	# 1. Idle and walk only (no damaged, attack or death action).
+	_fresh()
+	var roles: Array = SELECTION.core_roles_for(ACTOR, data.path, data.sha)
+	check(roles[0] == {"idle":3, "walk":0} and roles[1] == {"idle":true, "walk":true}, "idle/walk body keeps the actions it declares: " + str(roles))
+	check(str(roles[2]).contains("source_attack_action_absent") and str(roles[2]).contains("source_death_action_absent"), "the dropped actions are named in the status: " + str(roles[2]))
+	var selected: Dictionary = _selection(data, roles)
+	var preview: Node2D = _configured(selected, "idle/walk body")
+	if preview != null:
+		var view: Node2D = _view(preview, selected)
+		view.advance(0.1, "chase", 2, 1, true, false)
+		check(view.visible and preview._role == "walk", "attacking without an attack action shows the walk: " + str(preview._role))
+		check(preview.has_drawable_pose(), "the walk pose draws")
+		view.advance(0.1, "idle", 2, 1, false, false)
+		check(view.visible and preview._role == "idle" and preview.has_drawable_pose(), "back to the idle pose")
+		view.advance(0.1, "idle", 2, 1, false, true)
+		check(not view.visible, "a dead body without a death action is hidden, not left failing")
+		view.free()
+	# 2. No idle action: the walk's first frame is the standing pose.
+	_fresh()
+	var walk_only: Dictionary = _rewrite_actions(data, [0])
+	roles = SELECTION.core_roles_for(ACTOR, walk_only.path, walk_only.sha)
+	check(roles[0] == {"idle":0, "walk":0} and str(roles[2]).contains(SELECTION.IDLE_FROM_WALK_STATUS), "a body without idle stands in its walk: " + str(roles))
+	selected = _selection(walk_only, roles)
+	check(SELECTION.idle_from_walk(selected), "the selection marks the idle as the walk's first frame")
+	preview = _configured(selected, "walk-only body")
+	if preview != null:
+		var view: Node2D = _view(preview, selected)
+		var first: int = int(preview.last_source_frame)
+		for _step: int in range(6): view.advance(0.25, "idle", 2, 1, false, false)
+		check(view.visible and preview._role == "idle" and float(preview._clock) == 0.0 and int(preview.last_source_frame) == first, "standing holds the walk's first frame")
+		check(preview.has_drawable_pose(), "the standing walk frame draws")
+		view.advance(0.25, "chase", 2, 1, false, false)
+		check(view.visible and preview._role == "walk" and preview.has_drawable_pose(), "moving plays the walk")
+		view.free()
+	# 3. No walk action: unchanged contract, the walk stays required.
+	var idle_only: Dictionary = _rewrite_actions(data, [3])
+	roles = SELECTION.core_roles_for(ACTOR, idle_only.path, idle_only.sha)
+	check(roles[0].get("walk") == 0, "a body without walk still requires it: " + str(roles))
+	# 4. Unknown sprite / manifest: the full set, the bank decides.
+	check(SELECTION.core_roles_for(77, data.path, data.sha)[0] == SELECTION.CORE_ACTIONS, "an unregistered sprite keeps the full role set")
+	check(SELECTION.core_roles_for(ACTOR, data.path, "b".repeat(64))[0] == SELECTION.CORE_ACTIONS, "a manifest of another SHA keeps the full role set")
+	# 5. Installed private pack: every field boss of the original tables.
+	STORE.root_override = ""
+	STORE.reset_for_tests()
+	var audit: Dictionary = audit_installed_bosses()
+	COMPOSITOR.screen_copy_available = previous_copy
+	GPU_TEXTURE.enabled = previous_gpu
+	print("BOSS_BODY_VISUAL_AUDIT " + JSON.stringify(audit))
+	print("BOSS_BODY_VISUAL_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "synthetic_only": audit.get("skipped", true), "installed_bosses": int(audit.get("bosses", 0))}))
+	quit(0 if failures.is_empty() else 1)
+
+## Field bosses of the installed original tables through the runtime path.
+func audit_installed_bosses() -> Dictionary:
+	var tables: Dictionary = SOURCE.source_tables({})
+	if not tables.get("ok", false): return {"skipped":true, "reason":"private 523 bank not installed: " + str(tables.get("reason", ""))}
+	var context: Dictionary = {"current523_source_bank":tables.options}
+	var report: Dictionary = {"skipped":false, "bosses":0, "sprites":0, "cooked_pack":STORE.available(), "not_in_cooked_pack":[], "invisible":[]}
+	var by_sprite: Dictionary = {}
+	for row: Dictionary in SOURCE.table_rows("NpcClass"):
+		if row.get("TestNPC") != false or not BANK.integer(row.get("Sprite"), 1): continue
+		if not SPAWNS._boss(row, {}): continue
+		report.bosses += 1
+		var sprite: int = int(row.Sprite)
+		if not by_sprite.has(sprite): by_sprite[sprite] = []
+		by_sprite[sprite].append("%d %s" % [int(row.ID), str(row.get("Name", ""))])
+	report.sprites = by_sprite.size()
+	var sprites: Array = by_sprite.keys()
+	sprites.sort()
+	for sprite: int in sprites:
+		var selected: Dictionary = SELECTION.cook_selection(sprite, context)
+		var problem: String = ""
+		if not selected.get("ok", false):
+			problem = "selection: " + str(selected.get("reason", ""))
+		else:
+			if STORE.available() and STORE.lookup(selected).is_empty(): report.not_in_cooked_pack.append({"sprite":sprite, "npcs":by_sprite[sprite]})
+			var preview: Node2D = PREVIEW.new()
+			preview.cached_frames = true
+			root.add_child(preview)
+			if not preview._configure_selected_roles(selected.duplicate(true), "idle"):
+				problem = "configure: " + str(preview.reference_bank_status.get("error", ""))
+			elif not preview.advance_reference_source(0.0, "idle", posmod(2 + 3, 8)):
+				problem = "first frame: " + str(preview.reference_bank_status.get("error", ""))
+			elif not preview.has_drawable_pose():
+				problem = "empty or transparent first idle pose (%s)" % ("cooked" if preview.cooked_actor() else "bank")
+			preview.free()
+		if not problem.is_empty():
+			report.invisible.append({"sprite":sprite, "npcs":by_sprite[sprite], "problem":problem, "core_role_status":selected.get("core_role_status", "")})
+			check(false, "boss body sprite %d (%s) is not drawn: %s" % [sprite, ", ".join(PackedStringArray(by_sprite[sprite])), problem])
+	return report

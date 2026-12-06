@@ -1715,6 +1715,21 @@ func displayed_body_bounds() -> Rect2:
 	if composite.has_area(): return composite
 	return _sprite_bounds(_layers,true)
 
+## True when the applied pose has at least one shown layer with a texture and
+## a non-empty, non-transparent region, independent of whether this preview is
+## inside a visible tree yet (boss body audit; no texture readback).
+func has_drawable_pose() -> bool:
+	var sprites: Array = []
+	if _cooked != null: sprites.append_array(_cooked_sprites)
+	else:
+		sprites.append_array(_layers)
+		sprites.append_array(_composite_nodes.values())
+	for value: Variant in sprites:
+		var sprite: Sprite2D = value as Sprite2D
+		if not is_instance_valid(sprite) or not sprite.visible or sprite.texture == null or sprite.modulate.a <= 0.0: continue
+		if sprite.get_rect().has_area(): return true
+	return false
+
 ## Apply the authored art's first visible offset once, then let its own
 ## animation move normally. Blank lead-in frames leave the anchor pending.
 func _align_combat_caption() -> void:
