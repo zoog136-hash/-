@@ -528,7 +528,7 @@ func _native() -> void:
 		check(view._scene==doll_form and view._snapshot.awakened and not view._can_submit(),"successful attempt keeps the existing original materials and disables submission")
 		var runtime: RefCounted=w.card_collections
 		var full: Dictionary=runtime.core.derive({"owned":w.card_draw_fusion.owned,
-			"source_server_context":runtime.source_server_context(),"source_option_awakening":options.native_collection_state()})
+			"source_server_context":runtime.collection_server_context(),"source_option_awakening":options.native_collection_state()})
 		check(runtime.incremental_count==incremental_before+1 and runtime.totals==full.totals and runtime.snapshot()==full.rows,
 			"the successful option publishes the same collection rows and totals as a full derive")
 		var kept_unrelated: bool=deltas_before.size()==runtime._view_deltas.size()

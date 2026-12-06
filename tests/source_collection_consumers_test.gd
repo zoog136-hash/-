@@ -57,6 +57,10 @@ func run() -> void:
 	for row: Dictionary in source.source_server_limits:
 		if int(row.ServerLimitSetID)==772:profile=row;break
 	var context: Dictionary={"source_snapshot":"base508","ServiceRegionCode":profile.ServiceRegionCode,"WorldNo":profile.WorldNo}
+	# Without a saved context collections complete as KR world 1 (the item
+	# book's local profile); an explicit other world gates them instead.
+	check(world.card_collections.set_source_server_context({"source_snapshot":"base508","ServiceRegionCode":"KR","WorldNo":999999}),"an explicit other-world context is accepted")
+	world.card_collections.stat_record()
 	var before_count: int=world.card_collections._completed.size()
 	check(world.card_collections.set_source_server_context(context),"explicit native context setter accepts source schema")
 	world.card_collections.stat_record()
