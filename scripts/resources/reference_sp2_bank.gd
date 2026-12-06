@@ -182,7 +182,7 @@ static func crc32(bytes: PackedByteArray) -> String:
 	return "%08x" % ((value ^ 0xffffffff) & 0xffffffff)
 
 func _json(path: String, expected: String, manifest_json: bool = false) -> Dictionary:
-	if not manifest_json and LOADER.enabled and not LOADER.idle():
+	if not manifest_json and LOADER.inputs_on() and not LOADER.idle():
 		# Read, SHA-256 checked and parsed by a worker for this exact file stamp.
 		var prepared: Dictionary = LOADER.take(LOADER.json_key(path, expected))
 		if not prepared.is_empty(): return prepared.value
@@ -371,7 +371,7 @@ func _member(member: String) -> Dictionary:
 	var bytes := PackedByteArray()
 	# Read, checked (and parsed/packed) by a worker for this exact file, identity
 	# and stamp (sp2_background_loader.gd); a running task is waited for.
-	var prepared: Dictionary = LOADER.take(LOADER.member_key(file_path, identity_key, int(spec.bytes))) if LOADER.enabled and not LOADER.idle() else {}
+	var prepared: Dictionary = LOADER.take(LOADER.member_key(file_path, identity_key, int(spec.bytes))) if LOADER.inputs_on() and not LOADER.idle() else {}
 	if not prepared.is_empty() and (int(prepared.stamp[0]) != int(spec.bytes) or int(prepared.stamp[1]) != modified): prepared = {}
 	if not verified:
 		if not prepared.is_empty():
@@ -616,7 +616,7 @@ func load_static(manifest_path: String, expected_sha: String, source_sprite_id: 
 	if not admitted.ok: return admitted
 	var entry: Variant = _manifest.static_pictures.get("sprite:" + str(source_sprite_id))
 	if not entry is Dictionary or entry.get("branch") != "client_static_no_action_descriptor" or not entry.get("layers") is Array: return fail("Exact source sprite has no static picture.")
-	if background_loading and LOADER.enabled:
+	if background_loading and LOADER.inputs_on():
 		background_wait.clear()
 		for layer: Variant in entry.layers:
 			if not layer is Dictionary: continue
@@ -1604,7 +1604,9 @@ func _load_bank(manifest_path: String, expected_sha: String, source_actor_id: in
 	record["independent_source_layers"] = independent_by_role
 	record["role_actor_ids"] = {}
 	record["role_body_ids"] = {}
-	var background: bool = background_loading and LOADER.enabled
+	# Inputs on workers wherever allowed (LOADER.inputs_on()); the worker role
+	# build below still needs LOADER.enabled (off on Android).
+	var background: bool = background_loading and LOADER.inputs_on()
 	var role_ready: Dictionary = {}
 	var role_deferred: bool = false
 	if background:
@@ -1652,8 +1654,12 @@ func _load_bank(manifest_path: String, expected_sha: String, source_actor_id: in
 				if not _background_since.has(since_key):
 					while _background_since.size() >= BACKGROUND_SINCE_MAX: _background_since.erase(_background_since.keys()[0])
 					_background_since[since_key] = now
+				# Scenery (defer_running_inputs) also keeps waiting while the
+				# loader is full: its own inputs may not have got a slot yet (a
+				# map entry asks for many object banks at once, MAX_INFLIGHT
+				# run), and the fallback would parse them on the main thread.
 				if now - int(_background_since[since_key]) < BACKGROUND_WAIT_MAX_MSEC \
-					or (defer_running_inputs and LOADER.pending(background_wait)):
+					or (defer_running_inputs and (LOADER.pending(background_wait) or LOADER.busy())):
 					# Later roles may already be prepared: start/apply them too.
 					FRAME_HITCH.count("sp2.bg_deferred")
 					role_deferred = true
