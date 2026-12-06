@@ -439,6 +439,8 @@ var consumable_service: Node = null
 var quickslots: Array = []
 var _quickslot_catalog_revision: int = -1
 var _quickslot_catalog_stock: Dictionary = {}
+var _quickslot_rebind_revision: int = -1
+var _quickslot_rebind: Dictionary = {}
 var _quickslot_direct_refusals: Dictionary = {}
 var ui_preferences: Dictionary = {"quickslot_pages":{}, "edited_quickslots":{}, "item_locks":{}}
 ## Save marker of the legacy -> original 523 item migration (legacy_item_migration523.gd).
@@ -10706,7 +10708,23 @@ func _quickslot_display_item(entry: Dictionary) -> Dictionary:
 
 func _quickslot_item_reference(entry: Dictionary) -> String:
 	if not entry.has("catalog_source"):
-		return QUICK_ITEM_BINDING.resolve_reference(entry,inventory,item_instances,_item_locked)
+		var bound: String = str(entry.get("instance_id", ""))
+		if bound.is_empty() or item_instances.has(bound):
+			return QUICK_ITEM_BINDING.resolve_reference(entry,inventory,item_instances,_item_locked)
+		# The bound unit is gone: rebinding scans the bag, so do it once per
+		# ownership change (HUD counts and AUTO passes ask every refresh).
+		if _quickslot_rebind_revision != ownership_revision:
+			_quickslot_rebind_revision = ownership_revision
+			_quickslot_rebind.clear()
+		var cache_key: String = str(entry.get("id", "")) + "@@@" + bound
+		var cached: String = str(_quickslot_rebind.get(cache_key, ""))
+		var replacement: String = cached.get_slice("@@@", 1) if cached.contains("@@@") else ""
+		# An in-place removal can skip the revision: recheck a vanished
+		# replacement (never rescans for the original missing unit itself).
+		if cached.is_empty() or (not replacement.is_empty() and replacement != bound and not item_instances.has(replacement)):
+			cached = QUICK_ITEM_BINDING.resolve_reference(entry,inventory,item_instances,_item_locked)
+			_quickslot_rebind[cache_key] = cached
+		return cached
 	var name_value: String = str(entry.get("id", ""))
 	if int(inventory.get(name_value, 0)) <= 0: return ""
 	var key: String = str(entry.get("catalog_source", ""))
@@ -10751,10 +10769,11 @@ func _use_quickslot_item(reference: String) -> void:
 	var action: String = _quickslot_bag_action(reference)
 	if equipped or action == "해제":
 		_unequip_item_reference(reference)
-	elif not action.is_empty() or _quickslot_item_supported(reference):
-		_activate_inventory_input(reference)
 	else:
-		hud.show_message("이 아이템은 직접 사용할 수 없습니다")
+		# Exactly the bag's own use: equipment equips, scrolls with a target
+		# open the same chooser, boxes open, and an item without a direct use
+		# gets the bag's own explanation (e.g. 소비 재료입니다 ...).
+		_activate_inventory_input(reference)
 
 func _quickslot_item_supported(reference: String) -> bool:
 	var selected: Dictionary = _parse_enhancement_target(reference)
@@ -10839,6 +10858,7 @@ func _set_item_locked(reference: String, locked: bool) -> void:
 	if not id.is_empty() and (not item_instances.has(id) or item_instances[id].get("name","") != item_name): return
 	if locked: ui_preferences.item_locks[reference] = true
 	else: ui_preferences.item_locks.erase(reference)
+	_quickslot_rebind_revision = -1
 	_update_hud()
 	_request_deferred_save()
 
@@ -10852,12 +10872,18 @@ func _unequip_item_reference(reference: String) -> void:
 	if id.is_empty() and str(parsed.get("name", reference)) == equipped_ammo and not equipped_ammo.is_empty():
 		_toggle_ammo_equipped(equipped_ammo)
 		return
-	if id.is_empty(): return
-	if domination_stones.is_extra_equipped(id):
+	# A name-only (legacy catalogue) unit: the bag and a quickslot bound by
+	# name both show 해제 while any piece of that name is worn; take it off.
+	var by_name: String = str(parsed.get("name", reference)) if id.is_empty() else ""
+	if id.is_empty() and by_name.is_empty(): return
+	if not id.is_empty() and domination_stones.is_extra_equipped(id):
 		domination_stones.unequip(domination_stones.state.slots.find(id)+1)
 		return
 	for slot: String in equipped_items.keys():
-		if str(equipped_items[slot].get("instance_id","")) != id: continue
+		var worn: Variant = equipped_items[slot]
+		if not worn is Dictionary or (worn as Dictionary).is_empty(): continue
+		if by_name.is_empty() and str(worn.get("instance_id","")) != id: continue
+		if not by_name.is_empty() and str(worn.get("name","")) != by_name: continue
 		equipped_items.erase(slot)
 		_invalidate_equipment_static()
 		hp = mini(hp,_effective_max_hp())
