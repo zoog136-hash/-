@@ -6,6 +6,11 @@ const DATA = preload("res://scripts/resources/built_in_startup_data.gd")
 const PATH := "res://data/skills/reference_profiles523.json"
 const MODES := ["attack", "status", "buff", "counter", "stealth", "detect", "heal",
 	"convert", "teleport", "taunt", "toggle_proc", "summon", "stats", "proc", "upgrade"]
+## 사용자 결정 2026-11-16 13:46 (player_skills523.PVP_TARGET_TO_NPC) and the
+## 2026-12-06 request "미구현 스킬 구현": a public profile whose original targets
+## another player executes against monsters (TWILIGHT 근사, PvE only). With
+## false the old offline hold returns (reference_offline_hold523).
+const OFFLINE_PLAYER_TARGET_TO_NPC := true
 ## Reviewed 523 TargetKindID 52 (PCButMe) bindings for fallback candidates
 ## and their bases. Canonical IDs also apply with the definition pack absent.
 const OTHER_PLAYER_REFERENCE523 := {
@@ -45,13 +50,21 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 	var source: Dictionary = catalog.source523.profiles.get(id, {})
 	var required: String = str(entry.get("requires", ""))
 	var blocked: bool = bool(record.get("runtime_blocked", false))
+	var player_only: bool = false
 	if _other_player_target(id, source):
-		if blocked: record["reference_offline_hold523"] = "원본은 다른 플레이어 대상입니다."
-		return
+		# An already admitted native route keeps its own path unchanged.
+		if not blocked: return
+		if not OFFLINE_PLAYER_TARGET_TO_NPC:
+			record["reference_offline_hold523"] = "원본은 다른 플레이어 대상입니다."
+			return
+		player_only = true
 	if entry.get("runtime", {}).get("mode") == "upgrade" and not required.is_empty():
 		if _other_player_target(required, catalog.source523.profiles.get(required, {})):
-			if blocked: record["reference_offline_hold523"] = "다른 플레이어 대상인 선행 스킬을 강화합니다."
-			return
+			if not blocked: return
+			if not OFFLINE_PLAYER_TARGET_TO_NPC:
+				record["reference_offline_hold523"] = "다른 플레이어 대상인 선행 스킬을 강화합니다."
+				return
+			player_only = true
 	record["reference_visual523"] = entry.get("visual", {})
 	if not blocked: return
 	var runtime: Dictionary = entry.get("runtime", {}).duplicate(true)
@@ -75,6 +88,11 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 	record["local_kind"] = "reference_approx523"
 	record["origin"] = "LINEAGEM_CURRENT_LOCAL_20261029"
 	record["desc"] = "TWILIGHT 근사 · " + str(entry.get("summary", ""))
+	if player_only:
+		# The original targets another player (TargetKind 52 PCButMe). In this
+		# offline PvE game the same profile is applied to monsters instead.
+		record["reference_pvp_to_npc523"] = true
+		record["desc"] = str(record.desc) + " · 원본 PvP 대상 효과를 몬스터에게 적용"
 	record["runtime_desc"] = record.desc
 	record["book_name"] = "스킬 교본 · %s (%s)" % [str(record.name), str(record["class"])]
 	record["book_cost"] = 1000 + 450 * int(entry.level)

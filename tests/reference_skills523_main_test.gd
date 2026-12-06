@@ -45,6 +45,7 @@ func audit_catalog() -> void:
 	var affected := 0
 	var retained_native := 0
 	var other_holds := 0
+	var admitted_pvp := 0
 	for id: String in profiles:
 		var row: Dictionary = catalog.record_for(id)
 		var profile: Dictionary = profiles[id]
@@ -55,6 +56,15 @@ func audit_catalog() -> void:
 			excluded = excluded or PROFILES._other_player_target(required, catalog.source523.profiles.get(required, {}))
 		if excluded:
 			affected += 1
+			# 2026-12-06 "미구현 스킬 구현" + user decision 2026-11-16 (PvP effects
+			# apply to monsters): a formerly held public profile now runs on NPCs.
+			if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC and row.get("reference_pvp_to_npc523", false):
+				admitted_pvp += 1
+				check(not row.runtime_blocked and not row.has("reference_offline_hold523") and row.get("reference_approx523", false)
+					and row.reference_visual523.has("shape") and str(row.desc).contains("몬스터에게 적용"), "player-only profile admitted against monsters " + id)
+				if row.activation == "active":
+					check(service.CAST_MODES.has(str(row.mode)) and float(row.cooldown) > 0, "reachable cast mode " + str(row.name))
+				continue
 			check(not row.has("reference_approx523") and not row.has("reference_visual523"), "no new fallback execution or preview for " + id)
 			if row.runtime_blocked:
 				check(row.has("reference_offline_hold523") and not catalog.owned(row) and not service.ready(row), "held effect cannot execute " + id)
@@ -89,7 +99,10 @@ func audit_catalog() -> void:
 	metrics["fallbacks"] = fallbacks
 	metrics["bound_fallbacks"] = bound_fallbacks
 	metrics["public_only_fallbacks"] = fallbacks - bound_fallbacks
-	metrics["runnable_candidates"] = profiles.size() - (affected - retained_native) - other_holds
+	metrics["runnable_candidates"] = profiles.size() - (affected - retained_native - admitted_pvp) - other_holds
+	metrics["admitted_pvp_to_npc"] = admitted_pvp
+	if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC:
+		check(admitted_pvp + retained_native == affected and admitted_pvp >= 23, "every player-only profile runs against monsters or keeps its native route")
 	metrics["other_player_scope"] = affected
 	metrics["retained_preexisting_native"] = retained_native
 	metrics["other_holds"] = other_holds
@@ -107,7 +120,16 @@ func audit_offline_admission() -> void:
 	catalog.source523.profiles[id] = {"row":{"TargetKindID":52}, "target_kind":{"Name":"PCButMe"}}
 	var held := {"id":id, "runtime_blocked":true}
 	PROFILES.install(held, entry, catalog)
-	check(held.runtime_blocked and held.has("reference_offline_hold523"), "present native classification keeps an otherwise missing fallback held")
+	if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC:
+		# A test-spell row still refuses (no verified cost); a playable one is admitted against monsters.
+		check(held.runtime_blocked and not held.has("reference_approx523"), "unverified native player-only row stays unexecuted")
+		catalog.source523.profiles[id] = {"row":{"TargetKindID":52, "TestSpell":false}, "target_kind":{"Name":"PCButMe"}}
+		var admitted := {"id":id, "name":"검사 고정값", "class":"마법사", "runtime_blocked":true}
+		PROFILES.install(admitted, entry, catalog)
+		check(not admitted.runtime_blocked and not admitted.has("reference_offline_hold523") and admitted.get("reference_pvp_to_npc523", false)
+			and admitted.get("reference_approx523", false), "present native player-only classification runs its fallback against monsters")
+	else:
+		check(held.runtime_blocked and held.has("reference_offline_hold523"), "present native classification keeps an otherwise missing fallback held")
 	var prior := {"id":id, "runtime_blocked":false, "source_approx523_active":{"pvp_only_to_npc":true}}
 	var before: Dictionary = prior.duplicate(true)
 	PROFILES.install(prior, entry, catalog)
