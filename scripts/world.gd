@@ -231,6 +231,8 @@ var secondary_doll_visual: Node2D
 var secondary_relic_visual: Node2D
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
 const SOURCE_ONLY_HOST_FX = preload("res://scripts/animation/source_only_host_fx.gd")
+## WeaponTypes whose own 523 critical track is incomplete: they always draw
+## the original shared Critical (any other unavailable track falls back too).
 const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
@@ -3728,14 +3730,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	auto_attack_timer = _normal_attack_interval()
 	_break_invisibility()
 	var attack_weapon_type: int = _mastery_actual_weapon_type()
-	# Old equipped records use the same explicit weapon family as the existing
-	# player motion. Current typed weapons retain their exact WeaponType ID.
-	var source_weapon_type: int = int(source_weapon.get("ID",attack_weapon_type))
-	if source_weapon.is_empty() and weapon.get("source_m_native_item",false):
-		# The verified item projection also carries WeaponType. Use it for these
-		# six visual selections when the ammo reader has no matching weapon row.
-		var projected_type: int = int(weapon.get("source_weapon_type_id",0))
-		if projected_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: source_weapon_type = projected_type
+	var source_weapon_type: int = _critical_effect_weapon_type(weapon,source_weapon)
 	_queue_player_attack(target,attack_kind,_resolve_normal_attack.bind(target,attack_kind,attack_weapon_type,source_ammo,native_ammo_bonus,source_weapon_type),auto_attack_timer,true)
 
 func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
@@ -14786,13 +14781,22 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 	var hit: String = _play_source_monster_damage_effect(target)
 	last_monster_hit_feedback = {"hit":hit,"critical":critical,"final_blow":final_blow,"critical_original":false}
 	if not critical: return
+	# Every critical hit draws an original critical effect (2026-12-06 user
+	# report: "크리티컬 이펙트 ... 나왔다 말았다"). Skill, proc and extra-hit
+	# criticals carry no weapon type of their own: they use the worn weapon's
+	# original critical. When that weapon track is unavailable (the six
+	# incomplete 523 tracks, a cooked pack without the r6 feedback sidecar
+	# member, unarmed or an unmapped weapon) the original shared Critical
+	# (SpecialSprite 22, sprite 16019) is drawn instead. Never TWILIGHT art.
 	var played: bool = false
 	var owns_title: bool = is_instance_valid(combat_vfx) and combat_vfx.show_result_titles
-	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
-		played = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
-		if not played and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES and not owns_title:
-			played = _play_original_combat_result("critical",target.combat_hit_position())
+	var weapon_type: int = critical_weapon_type if critical_weapon_type > 0 else _critical_effect_weapon_type()
+	if weapon_type > 0 and is_instance_valid(player.original_source_preview):
+		played = player.original_source_preview.notify_current_source_weapon_critical(weapon_type,target.global_position,player.motion.facing8)
+	if not played and not owns_title:
+		played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
+	last_monster_hit_feedback.critical_weapon_type = weapon_type
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
@@ -15515,6 +15519,20 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 
 func _resume_death523() -> void:
 	death_recovery.resume()
+
+## Original WeaponType ID of the worn weapon for its critical effect, 0 when
+## unarmed or unmapped. Typed 523 weapons keep their exact WeaponType row; a
+## verified native item projection supplies it when the ammo reader has no
+## row; old equipped records use the same weapon family as the player motion.
+func _critical_effect_weapon_type(weapon: Dictionary = {}, source_weapon: Dictionary = {}) -> int:
+	if weapon.is_empty():
+		weapon = _equipped_weapon_record()
+		if weapon.is_empty(): return 0
+		source_weapon = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
+	var weapon_type: int = int(source_weapon.get("ID",0))
+	if weapon_type <= 0 and weapon.get("source_m_native_item",false): weapon_type = int(weapon.get("source_weapon_type_id",0))
+	if weapon_type <= 0: weapon_type = _mastery_actual_weapon_type()
+	return maxi(weapon_type,0)
 
 func _mastery_actual_weapon_type() -> int:
 	if _stat_memo_depth == 0: return _mastery_actual_weapon_type_uncached()
