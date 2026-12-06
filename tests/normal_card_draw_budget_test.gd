@@ -47,6 +47,9 @@ func run() -> void:
 	world.set_physics_process(false)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world),"real Main class and HUD ready")
+	# Match the Android save dispatch even in the headless runner.
+	world.background_save_enabled = true
+	world.background_transactions_enabled = true
 	var hud: RevealHUD = world.hud
 	var cards: RefCounted = world.card_draw_fusion
 	# The private original pools are unavailable in public CI. Substitute
@@ -105,12 +108,23 @@ func run() -> void:
 				and cards.export_state() == before and cards.rng.state == stream_before,"rejected save keeps disk, ticket, cards and RNG")
 			check(is_same(before_receipts,cards.source_card_receipts) and is_same(before_other_deck,cards.owned["변신"]),"rollback does not rebuild unrelated decks or receipt history")
 			check(hud.events == ["message"] and not hud.is_card_reveal_busy(),"only failure feedback, no card result or reveal")
+			var path: String = world.save_path()
+			check(DirAccess.make_dir_absolute(path + ".tmp") == OK,"make the real temporary write fail")
+			hud.events.clear()
+			hud.track = true
+			hud.inventory_item_activated.emit(item)
+			hud.track = false
+			check(not world.background_save_pending() and hud.events.has("message") and not hud.events.has("result") and not hud.is_card_reveal_busy()
+				and FileAccess.get_sha256(path) == old_sha and world.inventory[item] == item_before
+				and cards.export_state() == before and cards.rng.state == stream_before,"real write failure cannot reveal or consume")
+			check(DirAccess.remove_absolute(path + ".tmp") == OK,"remove write-failure fixture")
 		hud.events.clear()
 		hud.track = true
 		var full_before: int = int(world.hud_publish_counts.full)
 		var bag_before: int = int(bag.inventory_list_rebuilds)
 		hud.on_reveal = func(category: String, outcome: Dictionary, fusion: bool) -> void:
 			reveals[0] += 1
+			check(not world.background_save_pending(),"a result cannot reveal while its save is queued")
 			var persisted: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 			check(persisted is Dictionary and FileAccess.get_sha256(world.save_path()) != old_sha
 				and int(persisted.inventory.get(item,0)) == data[3],"ticket debit is already durable at reveal entry")

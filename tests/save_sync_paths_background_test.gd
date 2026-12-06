@@ -1,6 +1,6 @@
 extends SceneTree
-## Quiet explicit saves and auto-hunting moves are written by the save worker
-## like transactions (main thread: checks + snapshot only). The moved position
+## Quiet explicit saves remain direct even when the worker is enabled.
+## Auto-hunting moves opt in through staged data. The moved position
 ## and its fee are one payload: a failed worker write keeps the previous file
 ## with BOTH the old position and the old fee, then re-saves the adopted
 ## state. Durable flushes (pause/quit, character lobby) and non-quiet manual
@@ -39,11 +39,11 @@ func run() -> void:
 	world.background_save_enabled = true
 	world.background_transactions_enabled = true
 
-	# 1. Quiet explicit save of already-changed live state -> worker.
+	# 1. Quiet explicit save of already-changed live state must be durable.
 	world.gold += 5
 	var gold_a: int = int(world.gold)
-	check(world._save_game(true) == OK and world.background_save_pending(), "quiet explicit save returns once the worker owns its write")
-	check(not world.autosave_pending(), "it is waited for like a transaction (not refused like an autosave)")
+	check(world._save_game(true) == OK and not world.background_save_pending(), "quiet explicit save returns only once written")
+	check(not world.autosave_pending(), "explicit save leaves no worker pending")
 	check(int(disk(world).get("gold", -1)) == gold_a and not world.background_save_pending(), "save_path() readers see the written file")
 
 	# 2. Durable flush and manual save stay synchronous.
@@ -51,6 +51,11 @@ func run() -> void:
 	check(world._save_game_durable(true) == OK and not world.background_save_pending(), "durable flush is written before it returns")
 	check(int(disk(world).get("gold", -1)) == int(world.gold), "durable flush is on disk")
 	check(not world._save_sync_required, "durable flag is released")
+	var staged_gold: int = int(world.gold) + 17
+	check(world._save_game_durable(true, {"gold":staged_gold}) == OK and not world.background_save_pending(),
+		"an explicitly durable staged result never enters the background queue")
+	check(int(disk(world).get("gold", -1)) == staged_gold, "staged outcome is on disk before success")
+	world.gold = staged_gold
 	world.gold += 1
 	check(world._save_game(false) == OK and not world.background_save_pending(), "non-quiet manual save is written before it returns")
 	world._notification(Node.NOTIFICATION_APPLICATION_PAUSED)

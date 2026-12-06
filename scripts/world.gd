@@ -6949,7 +6949,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		inventory=before.inventory
 		item_instances=before.instances
 	var valid_quest_debit: bool=quest_step.is_empty() or PATCH523_QUEST_MATERIALS.Consume.matches_payload(self,quest_step,staged)
-	if not powder_problem.is_empty() or not valid_quest_debit or _save_game(true,staged) != OK:
+	if not powder_problem.is_empty() or not valid_quest_debit or _save_game_durable(true,staged) != OK:
 		inventory = before.inventory
 		item_instances = before.instances
 		equipped_items = before.equipped
@@ -8888,10 +8888,10 @@ var _background_save_transaction: bool = false
 var _queued_native_blessing: String = ""
 
 ## A save that must be written before it returns (leaving the app, switching
-## character): never handed to the worker. Waits for a pending write first.
-func _save_game_durable(quiet: bool) -> Error:
+## character, publishing an enhancement): never handed to the worker.
+func _save_game_durable(quiet: bool, staged: Dictionary = {}) -> Error:
 	_save_sync_required = true
-	var result: Error = _save_game(quiet)
+	var result: Error = _save_game(quiet, staged)
 	_save_sync_required = false
 	return result
 
@@ -9490,17 +9490,11 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# in the same payload, and auto_hunting_move adopts both only after this
 	# returns OK. A crash before the worker finishes leaves the previous file
 	# (old position AND old fee); a failed write re-saves the adopted state.
-	# Quiet explicit saves of already-changed live state (item use, purchases,
-	# settings) are the same shape: the snapshot is taken now, the caller's
-	# rollback still runs on any refusal returned here, and the save_path()
-	# readers wait for the write as they do for a transaction.
-	# Still synchronous: a map-path switch (the active-path pointer may only
-	# move after the new file is verified), a staged event-owner state (adopted
-	# after the write), a non-quiet manual save ("저장 완료" means written), a
-	# durable flush (_save_game_durable: pause/quit, character lobby) and the
-	# test writer.
-	var background_transaction: bool = not collection_override.is_empty() or (quiet and not want_background and not _save_sync_required)
-	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
+	# Only opt-in autosaves and staged transactions use the worker. A quiet
+	# explicit call is not permission to reveal an outcome before it is saved.
+	# A map-path switch and event-owner adoption also require a verified write.
+	var background_transaction: bool = not collection_override.is_empty()
+	if not _save_sync_required and ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
 		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
@@ -12293,7 +12287,7 @@ func claim_source_fusion_reward(category:String,grade:String)->Dictionary:
 	if not awarded.get("ok",false) or not card_draw_fusion.claim_original_points(category,grade):
 		card_draw_fusion.import_state(before);card_draw_fusion.rng.state=old_rng
 		return SOURCE_FUSION_POINTS.result(false,"원본 카드 지급 불가 · 포인트 보존")
-	var saved:Error=_save_game(true,{"card_draw_fusion":card_draw_fusion.export_state()})
+	var saved:Error=_save_game_durable(true,{"card_draw_fusion":card_draw_fusion.export_state()})
 	if saved!=OK:
 		card_draw_fusion.import_state(before);card_draw_fusion.rng.state=old_rng
 		return SOURCE_FUSION_POINTS.result(false,"합성 시도 보상 저장 실패 · 포인트와 카드 상태 보존")
@@ -14668,45 +14662,21 @@ func _play_source_monster_damage_effect(target: TwilightMonster) -> String:
 		return "none"
 	return "unavailable"
 
-## Every successful player hit on a monster (normal attack, skill, proc) ends
-## here from TwilightMonster.take_damage, with the resolved critical flag.
-## Original SP2 overlays first; when none could be drawn, a screen-protection
-## fallback (docs/RESOURCE_INTEGRITY_POLICY.md: 자동 폴백은 화면 보호용)
-## keeps the hit and the critical visible:
-## - hit: CombatVFX.fallback_impact where TWILIGHT art is allowed (host
-##   presentation), or where the original body declares a hit effect that
-##   could not be drawn. A body the original declares without one gets none.
-## - critical: the original weapon/shared result sprite, else the damage
-##   number's "Critical" text heading (text is outside the original-only rule).
+## A confirmed outgoing hit asks only for the original overlay and original
+## critical sprite. Missing cooked tracks never substitute TWILIGHT art.
 func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kind: String = "", critical_weapon_type: int = 0, final_blow: bool = false) -> void:
-	# Named skill hits retain their existing skill audio path.
 	if damage_kind.is_empty() and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("impact",target.combat_hit_position(),critical)
 	var hit: String = _play_source_monster_damage_effect(target)
-	last_monster_hit_feedback = {"hit":hit,"critical":critical,"final_blow":final_blow,"critical_original":false,"critical_heading":false,"fallback_impact":false}
-	if not is_instance_valid(combat_vfx): return
-	if hit == "unavailable" or (hit == "no_source_body" and not SOURCE_ONLY_HOST_FX.active(player)):
-		var kind: String = feedback_kind if resolving_combat_action else _current_attack_kind()
-		var style: String = "magic" if kind == "magic" else ("arrow" if kind == "ranged" else "slash")
-		var direction: Vector2 = player.global_position.direction_to(target.global_position) if is_instance_valid(player) else Vector2.RIGHT
-		combat_vfx.fallback_impact(target.combat_hit_position(),direction,style,critical)
-		last_monster_hit_feedback.fallback_impact = true
+	last_monster_hit_feedback = {"hit":hit,"critical":critical,"final_blow":final_blow,"critical_original":false}
 	if not critical: return
 	var played: bool = false
-	if critical_weapon_type > 0:
-		if is_instance_valid(player.original_source_preview):
-			played = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
-		# Use the original shared Critical sprite for the six incomplete weapon tracks.
-		# When combat titles are enabled, the damage number already owns that display.
-		if not played and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES and not combat_vfx.show_result_titles:
+	var owns_title: bool = is_instance_valid(combat_vfx) and combat_vfx.show_result_titles
+	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
+		played = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
+		if not played and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES and not owns_title:
 			played = _play_original_combat_result("critical",target.combat_hit_position())
-	elif not final_blow and not combat_vfx.show_result_titles:
-		# TWILIGHT 근사: a critical with no weapon track (skill/proc hits, no
-		# resolved WeaponType) shows the original shared Critical result sprite.
-		played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
-	# A final blow keeps its existing presentation (no title above the target).
-	if not played and not final_blow: last_monster_hit_feedback.critical_heading = combat_vfx.critical_heading(target.combat_caption_position())
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)

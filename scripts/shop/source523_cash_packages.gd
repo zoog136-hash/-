@@ -929,9 +929,15 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			received.append(str(result.name))
 	var skill_draw: bool = not skill_results.is_empty() and rewards.all(func(entry: Dictionary) -> bool: return int(entry.get("spell_card_id",0)) > 0)
 	# Skill draws follow the ticket path: persist the exact cards before reveal.
-	var batched: bool = skill_cards.is_empty() and world.has_method("_request_general_save")
+	var batched: bool = skill_cards.is_empty() and card_results.is_empty() and world.has_method("_request_general_save")
 	busy = true
-	var checked: Error = world._save_game(true, staged, {}, true) if batched else world._save_game(true, staged)
+	var checked: Error
+	if batched:
+		checked = world._save_game(true, staged, {}, true)
+	elif world.has_method("_save_game_durable"):
+		checked = world._save_game_durable(true, staged)
+	else:
+		checked = world._save_game(true, staged)
 	busy = false
 	if checked != OK:
 		if not skill_stage.is_empty(): world.skill_cards523.rollback_cards(skill_stage)
