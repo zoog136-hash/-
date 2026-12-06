@@ -163,6 +163,18 @@ func run() -> void:
 	var requests: Array = population._boss_body_requests()
 	check(requests.map(func(r: Dictionary) -> int: return int(r.sprite)) == [5020, 5030], "boss bodies nearest first: " + str(requests))
 	check(not population.resolved.has("kind20") and not population.resolved.has("kind30") and population.resolved.has("missing40"), "admitted boss kinds are not resolved twice: " + str(population.resolved))
+	# ... and a later entry of the same map reuses a boss kind resolved before.
+	population._kind_bound.clear()
+	population._boss_prewarm_done.clear()
+	population.resolved.clear()
+	check(population._boss_body_requests().size() == 2 and int(population.resolved.get("kind20", 0)) == 1, "a boss kind is resolved once: " + str(population.resolved))
+	population._boss_prewarm_done.clear()
+	population.resolved.clear()
+	check(population._boss_body_requests().size() == 2 and not population.resolved.has("kind20") and not population.resolved.has("kind30"), "re-entering reuses the boss kind records: " + str(population.resolved))
+	population.records["kind20"] = {"name": "kind20", "changed": true}
+	population._boss_prewarm_done.clear()
+	check(population._boss_body_requests().size() == 2 and int(population.resolved.get("kind20", 0)) == 1, "a changed base record is resolved again")
+	population.records.erase("kind20")
 	# 6. A boss alive in its slot already holds its body.
 	var actor: Node2D = _script(ACTOR_SOURCE).new()
 	root.add_child(actor)

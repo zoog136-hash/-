@@ -405,6 +405,26 @@ static func _boss_memo_keep(request: Dictionary, state: String) -> void:
 	while _boss_warm_memo.size() >= BOSS_PREWARM.RESULTS_MAX: _boss_warm_memo.erase(_boss_warm_memo.keys()[0])
 	_boss_warm_memo[_boss_memo_key(request)] = state
 
+## Bound records of boss kinds kept across map entries: resolving one
+## (admission, source port, bindings) cost ~70 ms per boss kind on a PC
+## (8 boss kinds: boss.requests 546 ms of a 915 ms teleport frame), on every
+## entry. Reused only while the kind's base record is unchanged. The record
+## is only the warm-up request; a boss spawn resolves its own record.
+const BOSS_KIND_CACHE_MAX: int = 128
+static var _boss_kind_cache: Dictionary = {}
+
+func _boss_kind_record(name: String, map_id: String, host_map: String, stats: Dictionary) -> Dictionary:
+	var key: String = var_to_str([map_id, host_map, name])
+	var base_hash: int = (records.get(name, {}) as Dictionary).hash()
+	var cached: Variant = _boss_kind_cache.get(key)
+	if cached is Dictionary and int(cached.base) == base_hash: return cached.bound
+	var bound: Dictionary = _kind_npc_record(name, map_id, host_map, stats)
+	if bound.is_empty(): return bound
+	_boss_kind_cache.erase(key)
+	while _boss_kind_cache.size() >= BOSS_KIND_CACHE_MAX: _boss_kind_cache.erase(_boss_kind_cache.keys()[0])
+	_boss_kind_cache[key] = {"base": base_hash, "bound": bound}
+	return bound
+
 ## Boss regions whose boss is alive in a slot now: its spawn (in configure,
 ## the same frame) already built and holds that body.
 func _live_boss_regions() -> Array:
@@ -436,7 +456,7 @@ func _boss_body_requests() -> Array[Dictionary]:
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
-			var bound: Dictionary = _kind_bound[str(name_value)] if _kind_bound.has(str(name_value)) else _kind_npc_record(str(name_value), map_id, host_map, stats)
+			var bound: Dictionary = _kind_bound[str(name_value)] if _kind_bound.has(str(name_value)) else _boss_kind_record(str(name_value), map_id, host_map, stats)
 			var sprite: int = int(bound.get("source_m_sprite_id", -1)) if not bound.is_empty() else -1
 			if sprite < 0 or _boss_prewarm_done.has(sprite): continue
 			var request: Dictionary = {"sprite":sprite, "context":bound, "distance":distance}
