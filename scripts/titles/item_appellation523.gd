@@ -64,19 +64,36 @@ func active() -> Dictionary:
 	# appellation_of() reads each item's full original definition; the item
 	# definition cache holds 64, so a large bag rebuilt every definition once a
 	# second (Twm diag 2026-11-29, 300-item bag: ~160 definition builds/s).
-	# Keep each instance's answer while its record (object and contents) and
-	# the definition cache generation are the same.
+	# Keep each instance's answer while its record contents and the
+	# definition cache generation are the same. A bag transaction that stages
+	# a deep copy of item_instances leaves new record objects with the same
+	# contents: compare them by value (523 phone:
+	# hud.titles_badge 0.7-1 s after each 거래소 purchase, 360-item bag).
+	# The signature still catches a record changed in place.
 	var generation: int = SOURCE.cache_generation()
 	var next_memo: Dictionary = {}
 	for key: Variant in world.item_instances:
 		var value: Variant = world.item_instances[key]
 		if not value is Dictionary or not (value as Dictionary).get("record") is Dictionary: continue
 		var record: Dictionary = value.record
-		var signature: int = hash(record)
 		var kept: Variant = _appellation_memo.get(key)
-		var id: int
-		if kept is Array and is_same(kept[0], record) and kept[1] == generation and kept[3] == signature: id = int(kept[2])
-		else: id = appellation_of(record)
+		var id: int = 0
+		var signature: int = 0
+		var reused: bool = false
+		if kept is Array and kept[1] == generation:
+			var previous: Dictionary = kept[0]
+			# A locked record (save_provenance_trim.lock_records) cannot change in
+			# place, so the same or an equal locked record needs no hash.
+			if previous.is_read_only() and (is_same(previous, record) or previous == record):
+				reused = true
+				signature = int(kept[3])
+			else:
+				signature = hash(record)
+				reused = kept[3] == signature and (is_same(previous, record) or previous == record)
+			if reused: id = int(kept[2])
+		if not reused:
+			if signature == 0: signature = hash(record)
+			id = appellation_of(record)
 		next_memo[key] = [record, generation, id, signature]
 		if id <= 0 or int(world.inventory.get(str(value.get("name","")),0)) <= 0: continue
 		var candidate: Dictionary = title(id)

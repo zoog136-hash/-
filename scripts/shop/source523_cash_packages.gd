@@ -17,6 +17,7 @@ const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const TAG: String = "twilight-cash-package"
 const ITEM_TAG: String = "twilight-cash-package-item"
 const CARD_CATEGORIES: Dictionary = {1:"변신", 2:"마법인형", 98:"성물"}
@@ -717,7 +718,9 @@ static func supports_bag_record(record: Dictionary) -> bool:
 	return record.get("source")==ITEM_TAG and not mastery_spec(id).is_empty()
 
 static func try_use(world, item_name: String) -> bool:
+	var lookup_started: int = FRAME_HITCH.now()
 	var record: Dictionary = world._find_catalog_item_record(item_name)
+	FRAME_HITCH.detail("cash.lookup", lookup_started)
 	if record.get("source") == ITEM_TAG:
 		var book: Dictionary = mastery_spec(int(record.get("source_item_class_id", 0)))
 		if book.is_empty(): return false
@@ -759,7 +762,9 @@ static func try_use(world, item_name: String) -> bool:
 		return true
 	var next_rng := RandomNumberGenerator.new()
 	next_rng.state = rng.state
+	var roll_started: int = FRAME_HITCH.now()
 	var rolled: Dictionary = roll_bag(spec, class_id, next_rng)
+	FRAME_HITCH.detail("cash.roll", roll_started)
 	if not rolled.ok:
 		world.hud.show_message(str(rolled.reason) + " · 아이템 보존")
 		return true
@@ -784,6 +789,7 @@ static func _choose(world, item_name: String, choices: Array) -> Node:
 ## Debits one box and delivers the given original rewards in one save.
 static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	if busy: return {"ok":false, "reason":"상자 개봉 처리 중"}
+	var phase: int = FRAME_HITCH.now()
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(world._find_catalog_item_record(item_name)):
 		return {"ok":false, "reason":RETIRED_ITEMS.REASON}
 	for entry: Dictionary in rewards:
@@ -796,8 +802,13 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	if have < 1: return {"ok":false, "reason":"상자가 없습니다"}
 	if have == 1: inventory.erase(item_name)
 	else: inventory[item_name] = have - 1
-	var instances: Dictionary = world.item_instances.duplicate(true)
+	# Only new entries are added to this opening's bag below (tickets, stacks,
+	# equipment); no existing entry is changed. A top-level copy keeps the
+	# live bag untouched until the save passes without deep-copying every
+	# entry of a big bag (cash.copy 40-90 ms on a ~600-entry save).
+	var instances: Dictionary = world.item_instances.duplicate(false)
 	var next_id: int = int(world.next_item_instance_id)
+	phase = FRAME_HITCH.detail_next("cash.copy", phase)
 	var cards_before: Dictionary = {}
 	var card_results: Array = []
 	var card_rewards: int = 0
@@ -868,7 +879,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			view.host=world; view.inventory=inventory; view.item_instances=instances; view.gold=world.gold
 			var bless: Variant = entry.get("bless",1) if target.kind=="period_supply" else 1
 			var enchant: Variant = entry.get("enchant",0) if target.kind=="period_supply" else 0
-			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":bless, "enchant":enchant}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id})
+			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":bless, "enchant":enchant}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id}, true)
 			view.free()
 			if not issued.get("ok", false): failure = str(issued.get("error", "원본 장비 지급 실패"))
 			else:
@@ -881,7 +892,9 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			if int(inventory.get(native_name, 0)) > LIMIT - amount:
 				failure = "아이템 보유 범위 초과"
 			else:
-				var staged: Dictionary = NATIVE_STACK.stage_grant(target.record, amount, instances, {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id})
+				# `instances` is this opening's own detached copy: add the new
+				# stack to it rather than deep-copying the whole bag per reward.
+				var staged: Dictionary = NATIVE_STACK.stage_grant(target.record, amount, instances, {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id}, true)
 				if not staged.get("ok", false): failure = str(staged.get("error", "원본 물리 지급 실패"))
 				else:
 					instances = staged.item_instances
@@ -910,9 +923,11 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 		cards_after = world.card_draw_fusion.export_state()
 		world.card_draw_fusion.import_state(cards_before)
 	if not failure.is_empty(): return {"ok":false, "reason":failure + " · 상자 보존"}
+	phase = FRAME_HITCH.detail_next("cash.rewards", phase)
 	if world.has_method("_index_item_weights_appended"): world._index_item_weights_appended(catalog_size, item_db_size)
 	else: world._index_item_weights()
 	if _weight_of(world, inventory) > int(world._carrying_capacity()): return {"ok":false, "reason":"무게 한도 초과 · 상자 보존"}
+	phase = FRAME_HITCH.detail_next("cash.weights", phase)
 	# The full save validation checks this payload now; the file is written by
 	# the general save in the next frame (background writer on the phone,
 	# #719). Box debit and rewards land in the same save, so a crash before it
@@ -939,6 +954,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	else:
 		checked = world._save_game(true, staged)
 	busy = false
+	phase = FRAME_HITCH.detail_next("cash.save", phase)
 	if checked != OK:
 		if not skill_stage.is_empty(): world.skill_cards523.rollback_cards(skill_stage)
 		return {"ok":false, "reason":"상자 개봉 저장 실패 · 상자와 기존 보유 상태 보존"}
@@ -952,6 +968,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	for acquisition: Dictionary in acquisitions:
 		ITEM_INVENTORY.note_committed_acquisitions(world,acquisition)
 	_publish(world, not card_results.is_empty())
+	phase = FRAME_HITCH.detail_next("cash.adopt", phase)
 	var message: String = "%s 개봉 · %s" % [item_name, ", ".join(received)]
 	if world.hud.has_method("append_log"): world.hud.append_log(message)
 	# The card draw screen is only for a box whose every reward is a card (a
@@ -962,6 +979,7 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	if not card_results.is_empty() and card_categories.size() == 1 and card_rewards == rewards.size() and world.hud.has_method("present_card_reveal"):
 		var box_title: String = label(definition_id_of(world, item_name))
 		world.hud.present_card_reveal(str(card_categories.keys()[0]), {"ok":true, "results":card_results, "title":box_title if not box_title.is_empty() else item_name}, false)
+		FRAME_HITCH.detail("cash.reveal", phase)
 	elif skill_draw and world.hud.has_method("present_skill_card_draw"):
 		var box_title: String=label(definition_id_of(world,item_name))
 		world.hud.present_skill_card_draw(skill_results,box_title if not box_title.is_empty() else item_name)

@@ -4781,7 +4781,9 @@ func _merge_native_stacks() -> int:
 	if quest_service==null or quest_service.save_blocked or consumable_service==null or warehouse==null or ground_loot==null: return 0
 	# The original shop's former plain material balances can also arrive from
 	# an old warehouse after the initial load. Normalize them before folding.
+	var fold_started: int=FRAME_HITCH.now()
 	source_shop.reconcile_material_stacks()
+	fold_started=FRAME_HITCH.detail_next("loot.fold_reconcile",fold_started)
 	# Only repeated receipted names can reach the expensive proof/grouping pass.
 	var merge: Script=preload("res://scripts/loot/native_stack_merge.gd")
 	var watch: Array[String]=[]
@@ -4797,6 +4799,7 @@ func _merge_native_stacks() -> int:
 		for uid: String in tracked:units+=int(item_instances[uid].get(stock.QUANTITY,0))
 		pearl_pending=int(inventory.get(Pearl.KEY,0))>units
 	var seal_pending: Array[String]=PATCH523_ENHANCE_STOCK.unreceipted_seal_balances(self,scan.watched)
+	FRAME_HITCH.detail("loot.fold_scan",fold_started)
 	if repeated.is_empty() and not pearl_pending and seal_pending.is_empty():return 0
 	# Keep floor expiry and its transactional save at the previous boundary.
 	# An expiry save can change live owner state; take the attempt's inputs
@@ -5407,8 +5410,10 @@ func source_item_definition(item_class_id: int) -> Dictionary:
 func source_symbol_reward_record(item_id: int, registered: Dictionary, authored: Dictionary) -> Dictionary:
 	return growth.source523.reward_record(item_id, registered, authored)
 
-func stage_source_item_grants(grants: Array, supplier: Dictionary) -> Dictionary:
-	return preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier)
+## `shared_entries`: see patch523_item_inventory.stage (the caller only adds
+## or replaces staged entries, never edits one in place).
+func stage_source_item_grants(grants: Array, supplier: Dictionary, shared_entries: bool = false) -> Dictionary:
+	return preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier,shared_entries)
 
 ## 테스트 지급 per press: 10 for equipment (one physical item each), up to
 ## 1000 for stackable items (original skill materials cost up to 3000).
@@ -5588,7 +5593,10 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 		if _auto_item_use_frame == frame and _parse_enhancement_target(reference).name == _auto_item_used_name: return
 		_manual_item_use_frame = frame
 	var scope: String = _begin_use_refusal("item")
-	if _item_requests_map_loading(reference):
+	var route_started: int = FRAME_HITCH.now()
+	var loading_item: bool = _item_requests_map_loading(reference)
+	FRAME_HITCH.detail("item.use_loading_check", route_started)
+	if loading_item:
 		await _run_teleport_preparation(_activate_travel_item.bind(reference))
 	else:
 		var before_blessing: int = ain_service.blessing
@@ -5616,6 +5624,7 @@ func _plain_balance_needs_physical(record: Dictionary) -> bool:
 
 func _activate_inventory_impl(item_name: String, loading: bool, observed: Variant = null) -> void:
 	if death_recovery.blocked(): return
+	var route_started: int = FRAME_HITCH.now()
 	var source_reward: Dictionary = _find_catalog_item_record(_parse_enhancement_target(item_name).name)
 	if source_reward.get("monsterbook_source_item",false):
 		if hud.has_method("open_mystery_card523") and hud.open_mystery_card523(str(source_reward.name)): return
@@ -5636,7 +5645,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if not period_problem.is_empty():hud.show_message(period_problem);return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
+	route_started = FRAME_HITCH.detail_next("item.route_lookup", route_started)
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
+	route_started = FRAME_HITCH.detail_next("item.route_card_scroll", route_started)
 	# An old save (or a name-quantity grant) keeps an original item as a plain
 	# name balance. Owners that act on one physical stack refused it ("실제 …
 	# 개체", "가방에서 … 선택하세요"); the #950 adoption gives it that stack first.
@@ -5647,7 +5658,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			selected["id"]=str(adopted.id)
 			# The owners compare the stack's own proven record.
 			selected_source=native_owner.proof(self,str(adopted.id)).get("record",selected_source)
+	route_started = FRAME_HITCH.detail_next("item.route_plain", route_started)
 	if tj_coupons.try_open_owned_coupon(item_name,str(selected.get("id","")),selected_source):return
+	route_started = FRAME_HITCH.detail_next("item.route_coupon", route_started)
 	if selected_source.get("source_m_native_item") == true and NATIVE_FIELDS.field(selected_source,"source_category_name") == "ScrollGachaCraft":
 		var book_id := int(selected_source.get("source_item_class_id",0))
 		var book_uid := str(selected.get("id",""))
@@ -5657,11 +5670,16 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			hud.open_gacha_craft523(book_id,book_uid)
 		return
 	if _open_owned_seal_scroll(item_name,str(selected.get("id","")),selected_source):return
+	route_started = FRAME_HITCH.detail_next("item.route_seal", route_started)
 	if preload("res://scripts/shop/source523_cash_packages.gd").try_use(self,item_name):return
+	route_started = FRAME_HITCH.detail_next("item.route_cash", route_started)
 	if alchemy_held_items.try_use(self,item_name,str(selected.get("id",""))):return
+	route_started = FRAME_HITCH.detail_next("item.route_alchemy", route_started)
 	if unconfirmed523.try_use(item_name):return
+	route_started = FRAME_HITCH.detail_next("item.route_unconfirmed", route_started)
 	if str(selected.get("id","")).is_empty() and quest_item_provider.equipment_owner.requires_selected(self,item_name):hud.show_message("실제 장비 개체를 선택하세요");return
 	if quest_item_provider.equipment_owner.activate(self,str(selected.get("id",""))):return
+	route_started = FRAME_HITCH.detail_next("item.route_quest_equipment", route_started)
 	var doll_unlock: Dictionary=option_awakening.use_native_unlock_item(item_name,str(selected.get("id","")))
 	if doll_unlock.get("handled",false):
 		hud.show_message(str(doll_unlock.get("message",doll_unlock.get("error","원본 인형 해금 입력 확인 필요"))))
@@ -5682,6 +5700,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			var charged: Dictionary = growth.execute("recharge_stack",item_name,1,int(growth.state.revision))
 			hud.show_message(str(charged.message))
 			return
+	route_started = FRAME_HITCH.detail_next("item.route_awakening", route_started)
 	if _open_owned_native_enhancement(item_name,str(selected.get("id","")),selected_source):return
 	if _open_owned_element_management(item_name,str(selected.get("id","")),selected_source):return
 	if _open_owned_native_smith(item_name,str(selected.get("id","")),selected_source):return
@@ -5689,9 +5708,11 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
 	var npc_buffs_before: int = player_npc_buff_signature()
+	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
 		if observed is Dictionary:
 			observed["used"] = native_stack.get("ok",false) and native_stack.get("saved",false)
@@ -8763,14 +8784,21 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	FRAME_HITCH.detail("stats.content_bonuses",content_started)
 	if not timed_buff and not growth_only:
 		if is_instance_valid(title_badge):
+			var badge_started: int=FRAME_HITCH.now()
 			title_badge.text=titles.display_name()
 			title_badge.add_theme_color_override("font_color",titles.personal.display_color())
 			# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 			if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
 			title_badge.visible=not title_badge.text.is_empty()
-		if protection523!=null and not protection523.get("source").is_empty():preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
+			FRAME_HITCH.detail("hud.titles_badge",badge_started)
+		if protection523!=null and not protection523.get("source").is_empty():
+			var bindings_started: int=FRAME_HITCH.now()
+			preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
+			FRAME_HITCH.detail("hud.titles_protection",bindings_started)
 		# Equipment and ownership transactions publish through this entry point.
+		var invalidate_started: int=FRAME_HITCH.now()
 		_invalidate_equipment_static()
+		FRAME_HITCH.detail("hud.titles_invalidate",invalidate_started)
 		phase=FRAME_HITCH.detail_next("hud.publish_titles",phase)
 		if fold_native_stacks:_merge_native_stacks()
 		phase=FRAME_HITCH.detail_next("hud.publish_fold",phase)
@@ -9556,11 +9584,15 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# Trim the validated staged bag before copying it. The trimmer reads the
 	# borrowed graph and decides from the staged records' exact current values.
 	# Records saved from now on can only change by replacement.
+	var trim_started: int = FRAME_HITCH.now()
 	SAVE_TRIM.lock_records(item_instances)
 	if warehouse != null: SAVE_TRIM.lock_records(warehouse.get("instances"))
+	trim_started = FRAME_HITCH.detail_next("save.trim_lock", trim_started)
 	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
+	trim_started = FRAME_HITCH.detail_next("save.trim_file", trim_started)
 	if staged_instances:
-		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", data.item_instances.duplicate(true))
+		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", SAVE_SNAPSHOT.copy_sharing_locked(data.item_instances))
+		FRAME_HITCH.detail("save.trim_copy", trim_started)
 	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its
