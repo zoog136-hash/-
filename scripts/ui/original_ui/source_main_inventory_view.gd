@@ -476,7 +476,7 @@ func _stage(parent: Node, initial_open: bool) -> Dictionary:
 static func _memory_now() -> Array:
 	var tex: int=-1
 	if DisplayServer.get_name()!="headless": tex=int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))/1024
-	var pages: int=int(preload("res://scripts/ui/original_ui/source_pack_page_cache.gd").stats().get("cache_owned_bytes",0))/1024
+	var pages: int=int(preload("res://scripts/ui/original_ui/source_pack_page_cache.gd").owned_bytes())/1024
 	return [tex,int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),pages]
 
 static func record_build_memory(before: Array, after: Array) -> void:

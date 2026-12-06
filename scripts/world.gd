@@ -8320,10 +8320,27 @@ func hud_potion_name() -> String:
 	for name_value: String in preload("res://scripts/loot/current523_starter_kit.gd").quickslot_names(self):
 		var starter: Dictionary = _hud_potion_row(name_value)
 		if not starter.is_empty() and str(starter.reason).is_empty(): return name_value
+	# Full-bag fallback (13.7ms for 600 entries on PC, far more on phones) ran
+	# on every stats publish while no chosen/starter potion was usable. Reuse
+	# its answer while the bag, level and preference are unchanged, refreshed
+	# at most every 2s so cooldown/state-based reasons still settle.
+	var memo_key: Array = [inventory.hash(), level, chosen]
+	var now_ms: int = Time.get_ticks_msec()
+	if _hud_potion_fallback_key == memo_key and now_ms < _hud_potion_fallback_until: return _hud_potion_fallback_name
+	var found: String = ""
 	var candidates: Array[Dictionary] = hud_potion_candidates()
 	for row: Dictionary in candidates:
-		if str(row.reason).is_empty(): return str(row.name)
-	return ""
+		if str(row.reason).is_empty():
+			found = str(row.name)
+			break
+	_hud_potion_fallback_key = memo_key
+	_hud_potion_fallback_until = now_ms + 2000
+	_hud_potion_fallback_name = found
+	return found
+
+var _hud_potion_fallback_key: Array = []
+var _hud_potion_fallback_until: int = 0
+var _hud_potion_fallback_name: String = ""
 
 func select_hud_potion(item_name: String) -> bool:
 	var row: Dictionary = _hud_potion_row(item_name)
