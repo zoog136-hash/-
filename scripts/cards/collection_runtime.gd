@@ -138,6 +138,7 @@ func _ensure() -> void:
 	var derived: Dictionary=core.derive(state)
 	totals=derived.totals;_completed=derived.completed
 	_view_deltas.clear()
+	_card_requirement_size=-1 # definitions may have been reconfigured in place
 	_interval_rewards.clear()
 	var rows: Array=derived.rows
 	_row_completed.clear()
@@ -248,12 +249,35 @@ func snapshot(category: String="",card_id: String="") -> Array:
 	if not _aligned():_has_cache=false;_dirty=true;_ensure()
 	var rows: Array=[]
 	if not _aligned():return rows
+	if not card_id.is_empty():
+		# One card's rows (the awakening form after every commit) read a
+		# requirement index instead of testing every collection's requirements.
+		for index: int in _requirement_index().get(category+"\n"+card_id,[]):
+			rows.append(_view(core.definitions[index],_view_deltas[index]))
+		return rows
 	for index: int in core.definitions.size():
 		var definition: Dictionary=core.definitions[index]
-		if card_id.is_empty() and not category.is_empty() and str(definition.category)!=category:continue
-		if not card_id.is_empty() and not definition.requirements.any(func(requirement: Dictionary) -> bool:return str(requirement.id)==card_id and str(requirement.category)==category):continue
+		if not category.is_empty() and str(definition.category)!=category:continue
 		rows.append(_view(definition,_view_deltas[index]))
 	return rows
+
+## category + "\n" + card id -> ascending definition indices that require it.
+## Rebuilt only when core.definitions is replaced or resized.
+var _card_requirement_index: Dictionary={}
+var _card_requirement_source: Array=[]
+var _card_requirement_size: int=-1
+func _requirement_index() -> Dictionary:
+	if is_same(_card_requirement_source,core.definitions) and _card_requirement_size==core.definitions.size():return _card_requirement_index
+	_card_requirement_index={}
+	for index: int in core.definitions.size():
+		for requirement: Dictionary in core.definitions[index].requirements:
+			var key: String=str(requirement.category)+"\n"+str(requirement.id)
+			var hits: Array=_card_requirement_index.get(key,[])
+			if hits.is_empty():_card_requirement_index[key]=hits
+			if hits.is_empty() or hits[-1]!=index:hits.append(index)
+	_card_requirement_source=core.definitions
+	_card_requirement_size=core.definitions.size()
+	return _card_requirement_index
 
 ## True when the kept deltas belong to the current core.definitions rows (a
 ## core reconfigured underneath the runtime is derived again before use).

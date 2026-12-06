@@ -14,6 +14,7 @@ const Acquisition=preload("res://scripts/cards/native_card_acquisition.gd")
 const Core = preload("res://scripts/cards/option_awakening_service.gd")
 const Cards = preload("res://scripts/card_draw_fusion.gd")
 const Slots = preload("res://scripts/cards/option_slot_definitions.gd")
+const ServerProfile=preload("res://scripts/loot/current523_server_profile.gd")
 const DATA_PATH: String = "res://data/cards/option_awakening_cards.json"
 const POLICY_PATH: String = "res://data/cards/option_awakening_policy.json"
 const SAVE_KEY: String = "card_option_awakening"
@@ -34,12 +35,16 @@ var _prepared_load_fingerprint: String = ""
 var _prepared_state: Dictionary = {}
 var _world_property_owner: int = 0
 var _world_property_names: Dictionary = {}
+## identity -> Slots.view(identity). Read-only source references; reading them
+## again on every awakening commit cost up to 40 ms (desktop) per view.
+var _slot_views: Dictionary = {}
 
 func _init() -> void:
 	rng.randomize()
 
 func configure(host: Node) -> bool:
 	world = host
+	_slot_views.clear()
 	combat.configure(self)
 	var data: Dictionary = preload("res://scripts/cards/native_option_awakening.gd").adapt(_json(DATA_PATH),world.catalog_db)
 	var settings: Dictionary = _json(POLICY_PATH)
@@ -113,7 +118,8 @@ func view(category: String, target_id: String) -> Dictionary:
 	if not problem.is_empty(): return Core.fail("configuration", problem)
 	var out: Dictionary = core.view(progress, world.card_draw_fusion.export_state(), int(world.gold), category, target_id)
 	if core.native_mode and bool(out.get("ok",false)):
-		out.slot_definitions=Slots.view(target_id)
+		if not _slot_views.has(target_id):_slot_views[target_id]=Slots.view(target_id)
+		out.slot_definitions=_slot_views[target_id]
 	if core.native_mode and out.get("ok",false):
 		out.source_status_reference=preload("res://scripts/cards/native_awakening_status.gd").binding(core.definition(category,target_id))
 		var collections: Variant=world.get("card_collections")
@@ -279,8 +285,10 @@ func accuracy_bonus(style: String) -> int:
 
 func _sync_native_context() -> void:
 	if not core.native_mode or world==null:return
-	var runtime: Variant=world.get("card_collections")
-	core.source_server_context=runtime.source_server_context() if runtime!=null and runtime.has_method("source_server_context") else {}
+	# A declared collection server profile wins; otherwise the offline KR world 1
+	# profile the item, shop and map paths already use. An empty context made
+	# every server-limited card (most 전설/신화/유일) report context_missing.
+	core.source_server_context=ServerProfile.profile(world)
 
 func native_collection_state() -> Dictionary:
 	_sync_native_context()
