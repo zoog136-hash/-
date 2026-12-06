@@ -9,6 +9,7 @@ const LEVELS: Array[int] = [1, 3, 5, 8]
 var world: Node
 var checks: int = 0
 var failures: Array[String] = []
+var refused_by_source: Dictionary = {}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -24,7 +25,7 @@ func _run() -> void:
 	# Pure table checks (no world).
 	check(ENCHANT.stats("accessory", 5, {"name":"검증용 목걸이", "slot":"necklace"}).is_empty(), "non-catalog record still gets no fabricated bonus")
 	var snapper: Dictionary = ENCHANT.stats("accessory", 8, {"name":"스냅퍼의 지혜 반지", "slot":"ring", "source":"inven", "sourceId":"1"})
-	check(snapper.get("mp_recovery") == 6 and snapper.get("sp") == 4 and snapper.get("stun_resistance") == 9 and snapper.get("defense") == 5, "Snapper wisdom +8 table: " + str(snapper))
+	check(snapper.get("mp_recovery") == 6 and snapper.get("sp") == 4 and snapper.get("stun_resistance") == 9 and snapper.get("defense") == 5, "Snapper wisdom +8 matches original ItemEnchantBonus increments: " + str(snapper))
 	var hero: Dictionary = ENCHANT.stats("accessory", 1, {"name":"스냅퍼의 용사 반지", "slot":"ring", "source":"inven", "sourceId":"1"})
 	check(hero == {"defense":1, "hp":5}, "Snapper hero +1 increments over +0: " + str(hero))
 	var ring5: Dictionary = ENCHANT.stats("accessory", 5, {"name":"x", "slot":"ring", "source":"inven", "sourceId":"1"})
@@ -145,10 +146,22 @@ func exercise_scrolls() -> void:
 	for pair: Array in [["장신구 마법 주문서 (각인)", "ring"], ["축복받은 오림의 장신구 마법 주문서 (각인)", "necklace"],
 			["오림의 장신구 마법 주문서 (각인)", "belt"], ["장신구 마법 주문서 (각인)", "earring"]]:
 		var scroll: String = pair[0]
+		var mode: String = world._scroll_mode(scroll)
 		var item_name: String = ""
 		for record: Dictionary in world.catalog_db.get("아이템", []):
-			if record.get("slot") == pair[1] and record.get("source") == "inven" and not str(record.name).begins_with("룸티스") and not str(record.name).begins_with("스냅퍼"):
-				item_name = str(record.name); break
+			if record.get("slot") != pair[1] or record.get("source") != "inven": continue
+			# With the original 523 definitions installed, anniversary/event
+			# accessories (100일 기념 반지, 2주년 기념 목걸이, 7주년 기념 귀걸이 …)
+			# have no ItemEnchantEquipGroup at all and dedicated-scroll families
+			# (스냅퍼·룸티스·인장 …) reject this scroll: take a target the
+			# active rules accept for this scroll, and prove the refusal.
+			var rule: Dictionary = world._source_enhancement_rule(record, 0, mode, scroll)
+			if rule.get("source_rule", false) and float(rule.get("success", 0.0)) <= 0.0:
+				refused_by_source[str(record.name)] = [scroll, str(rule.get("reason", ""))]
+				continue
+			if rule.is_empty() and not world._enhancement_level_allowed("accessory", mode, 0, record): continue
+			item_name = str(record.name); break
+		if not check(not item_name.is_empty(), "an enchantable %s target for %s" % [pair[1], scroll]): continue
 		var uid: String = grant(item_name)
 		world.inventory[scroll] = 50
 		world._on_inventory_item_activated(item_name + "@@@" + uid)
@@ -180,3 +193,16 @@ func exercise_scrolls() -> void:
 			bag._refresh_detail(item_name + "@@@" + uid)
 			check(str(bag.detail_text.text).contains("강화 효과"), "bag detail shows 강화 효과 for +%d %s: %s" % [level_value, item_name, str(bag.detail_text.text)])
 		world._unequip_item_reference(item_name + "@@@" + uid)
+	# Accessories the original definitions refuse for these scrolls must keep
+	# both the item and the scroll (no level change, no destruction).
+	var probed: int = 0
+	for refused_name: String in refused_by_source:
+		if probed >= 3: break
+		probed += 1
+		var scroll: String = str(refused_by_source[refused_name][0])
+		var uid: String = grant(refused_name)
+		world.inventory[scroll] = 5
+		world._attempt_enhancement(scroll, refused_name + "@@@" + uid)
+		check(world.item_instances.has(uid) and int(world.item_instances[uid].get("level", 0)) == 0 and int(world.inventory.get(scroll, 0)) == 5,
+			"original data refuses %s (%s): item and scroll preserved" % [refused_name, str(refused_by_source[refused_name][1])])
+	print("ACCESSORY_ENCHANT_STATS_SOURCE_REFUSED ", refused_by_source.size())
