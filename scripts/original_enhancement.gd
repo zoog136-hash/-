@@ -88,31 +88,30 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 # Applied only to real catalog accessories (source "inven" with a sourceId);
 # arbitrary/unknown records still get nothing, and records carrying original
 # enhancement_options (patch523 runtime) never reach this function.
-# Named Snapper rows: Lineage M item pages (m-s-y.com "スナッパーの勇者/知恵/
-# 防御のリング" #26139/#26141/#26137, appmedia.jp Snapper ring guide), read via
-# web-search snippets 2026-12. Known: 용사 +1 HP15 AC2, +2 HP15 AC3, +3 HP20
-# AC4, +4~+5 AC5 근·원 명중/대미지 +1; 지혜 MP회복 2/2/3/3/3/4/5/7, SP +4:1
-# +6:2 +7:3 +8:4, 스턴 내성 +6:5% +7:7% +8:9%, +8 AC6; 방어 +8 AC6 MR9
-# 리덕션4 스턴 내성9%. Ranks not in the snippets are interpolated (TWILIGHT
-# 추정). Values are TOTALS for ranks 0..8; the increment over +0 is applied
-# because the +0 base options are already on the record.
-const SNAPPER_SOURCE: String = "https://m-s-y.com/lineage-m/item/accessory/ring/26139/"
-const SNAPPER_AC: Array[int] = [1, 2, 3, 4, 5, 5, 5, 5, 6]
+# Named rows below are the ORIGINAL 523 ItemEnchantBonus increments (+0..+8,
+# BlessCode 1) read from the installed private 523 definitions (tables/
+# source.zip, items 2391/2421/2401/313554/312074/346913/345273) via
+# PATCH523_ENHANCE.prepare(), so catalog copies match the original items.
+# Only keys the catalog enchant stat path consumes are kept; original-only
+# extras (+5~ 공격 속도 5%, PVE 리덕션, 대미지 증가%) apply to the original
+# (source-native) items, not to these catalog copies.
+# Earlier web snippets (m-s-y.com Snapper pages) gave the same shape.
+const SNAPPER_SOURCE: String = "original523 ItemEnchantBonus (tables/source.zip)"
+const SNAPPER_AC: Array[int] = [0, 1, 2, 3, 4, 4, 4, 4, 5]
 const SNAPPER_STUN: Array[int] = [0, 0, 0, 0, 0, 0, 5, 7, 9]
 const SNAPPER_LINE: Array[int] = [0, 0, 0, 0, 1, 1, 2, 3, 4]
 const NAMED_ACCESSORY_TABLES: Dictionary = {
-	"스냅퍼의 용사 반지": {"defense":SNAPPER_AC, "hp":[10, 15, 15, 20, 20, 20, 25, 30, 35],
+	"스냅퍼의 용사 반지": {"defense":SNAPPER_AC, "hp":[0, 5, 5, 10, 10, 10, 15, 20, 30],
 		"melee_damage":SNAPPER_LINE, "ranged_damage":SNAPPER_LINE,
 		"melee_accuracy":SNAPPER_LINE, "ranged_accuracy":SNAPPER_LINE, "stun_resistance":SNAPPER_STUN},
-	"스냅퍼의 지혜 반지": {"defense":SNAPPER_AC, "mp_recovery":[1, 2, 2, 3, 3, 3, 4, 5, 7],
+	"스냅퍼의 지혜 반지": {"defense":SNAPPER_AC, "mp_recovery":[0, 1, 1, 2, 2, 2, 3, 4, 6],
 		"sp":SNAPPER_LINE, "stun_resistance":SNAPPER_STUN},
-	"스냅퍼의 방어 반지": {"defense":[3, 4, 4, 5, 5, 5, 5, 5, 6], "mr":[3, 4, 5, 6, 6, 7, 7, 8, 9],
-		"reduction":[0, 0, 0, 0, 0, 1, 2, 3, 4], "stun_resistance":SNAPPER_STUN},
-	# Experience accessories: TWILIGHT 추정 (경험치 +1%/단계, AC 2단계마다 1).
-	"스냅퍼의 성장 반지": {"defense":[2, 2, 3, 3, 4, 4, 5, 5, 6], "xp_pct":[2, 3, 4, 5, 6, 7, 8, 9, 10]},
-	"스냅퍼의 청사 반지": {"defense":[3, 3, 4, 4, 5, 5, 6, 6, 7], "xp_pct":[3, 4, 5, 6, 7, 8, 9, 10, 11]},
-	"룸티스의 성장 귀걸이": {"defense":[1, 1, 2, 2, 3, 3, 4, 4, 5], "xp_pct":[1, 2, 3, 4, 5, 6, 7, 8, 9]},
-	"룸티스의 적마 귀걸이": {"defense":[2, 2, 3, 3, 4, 4, 5, 5, 6], "xp_pct":[1, 2, 3, 4, 5, 6, 7, 8, 9]},
+	"스냅퍼의 방어 반지": {"defense":SNAPPER_AC, "mr":[0, 1, 1, 2, 2, 2, 3, 4, 6],
+		"reduction":SNAPPER_LINE, "stun_resistance":SNAPPER_STUN},
+	"스냅퍼의 성장 반지": {"defense":SNAPPER_AC, "xp_pct":[0, 1, 1, 2, 3, 3, 8, 13, 23]},
+	"스냅퍼의 청사 반지": {"defense":[0, 1, 2, 3, 3, 3, 3, 4, 5], "xp_pct":[0, 0, 1, 2, 2, 7, 12, 22, 32]},
+	"룸티스의 성장 귀걸이": {"defense":[0, 1, 2, 3, 4, 5, 6, 7, 9], "xp_pct":[0, 0, 1, 1, 2, 2, 7, 7, 12]},
+	"룸티스의 적마 귀걸이": {"defense":[0, 1, 2, 3, 4, 5, 6, 8, 9], "xp_pct":[0, 1, 1, 2, 2, 7, 7, 12, 17]},
 }
 
 # Generic per-family progression for catalog accessories without a published
