@@ -111,7 +111,7 @@ func run() -> void:
 	check(BOSS.warm_selected(selection(data), true) == "cooked" and (BOSS._held.values()[0].textures as Array).is_empty() and int(STORE.stats().counters.get("page_demand_read", 0)) == 0, "in play only the cooked index is loaded (no page read on the main thread)")
 	# 5. The field population asks under loading and queues in play.
 	var source: String = FileAccess.get_file_as_string("res://scripts/maps/field_population.gd")
-	check(source.contains("if budget_usec < 0: _prewarm_boss_bodies(false)") and source.contains("_prewarm_boss_bodies(true)") and source.contains("BOSS_PREWARM.warm(int(request.sprite), request.context, false)") and source.contains("BOSS_PREWARM.warm(int(request.sprite), request.context, true)"), "population prepares boss bodies at map entry")
+	check(source.contains("if budget_usec < 0:\n\t\t_prewarm_boss_bodies(false)") and source.contains("_prewarm_boss_bodies(true)") and source.contains("BOSS_PREWARM.warm(int(request.sprite), request.context, false)") and source.contains("BOSS_PREWARM.warm(int(request.sprite), request.context, true)"), "population prepares boss bodies at map entry")
 	STORE.root_override = ""
 	STORE.reset_for_tests()
 	BOSS.reset_for_tests()
