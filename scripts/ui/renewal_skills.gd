@@ -477,7 +477,7 @@ func select_original() -> void:
 	if bag_book:
 		detail.text += "\n\n습득 Lv.%d · 획득한 원본 스킬서를 가방에서 사용" % catalog.minimum_level_for(selected)
 	else:
-		detail.text += "\n\n%s · %s\n습득 %s\n스킬북 가격 %s\n원작 입수처: %s\n사용 수치: TWILIGHT 설정" % [original_field_text(str(selected.grade),basic.get("grade",{})),original_field_text("패시브" if passive else "액티브",basic.get("activation",{})),original_field_text("Lv.%d" % catalog.minimum_level_for(selected),level_field),original_field_text("%d 아데나" % int(selected.book_cost),learning.get("adena_cost",{})),original_field_text(acquisition_text,acquisition)]
+		detail.text += "\n\n%s · %s\n습득 %s\n스킬북 가격 %s\n원작 입수처: %s\n사용 수치: TWILIGHT 설정" % [original_field_text(str(selected.grade),basic.get("grade",{})),original_field_text("패시브" if passive else "액티브",basic.get("activation",{})),original_field_text("Lv.%d" % catalog.minimum_level_for(selected),level_field),original_field_text(_book_price_text(selected),learning.get("adena_cost",{})),original_field_text(acquisition_text,acquisition)]
 	if skill.has("current_class_reference"):
 		var fact:Dictionary=skill.current_class_reference
 		detail.text += "\n\n공식 공통 마법: %s Lv.%s / MP %s\n기존 스킬 ID·TWILIGHT 동작 공유\n%s" % [str(fact["class"]),str(fact.level_display),str(fact.mp_display),str(fact.source_url)]
@@ -498,8 +498,9 @@ func select_original() -> void:
 	summon_controls.visible = str(selected.mode) == "summon" and learned
 	learn_button.disabled = bag_book or not catalog.reason(selected).is_empty()
 	learn_button.tooltip_text = "가방에서 원본 스킬서를 사용하세요" if bag_book else catalog.reason(selected)
-	book_button.disabled = bag_book or not catalog.reason(selected,true).is_empty() or int(world.gold) < int(selected.book_cost)
-	book_button.tooltip_text = learn_button.tooltip_text if bag_book else (catalog.reason(selected,true) if not catalog.reason(selected,true).is_empty() else "%d 아데나" % int(selected.book_cost))
+	var no_host_book: bool = _book_price(selected) < 0
+	book_button.disabled = bag_book or no_host_book or not catalog.reason(selected,true).is_empty() or int(world.gold) < _book_price(selected)
+	book_button.tooltip_text = learn_button.tooltip_text if bag_book else _book_price_text(selected) if no_host_book else (catalog.reason(selected,true) if not catalog.reason(selected,true).is_empty() else "%d 아데나" % _book_price(selected))
 	use_button.disabled = passive or not learned or catalog.level_locked(selected)
 	use_button.tooltip_text = "패시브는 직접 사용할 수 없습니다" if passive else "미습득 스킬입니다" if not learned else "Lv.%d 필요" % catalog.minimum_level_for(selected) if catalog.level_locked(selected) else ""
 	if not str(skill.get("source523_block_reason", "")).is_empty():
@@ -605,8 +606,8 @@ func select_local() -> void:
 	detail.text += "\n\n" + ("습득 완료" if owned else catalog.reason(selected))
 	learn_button.disabled = not catalog.reason(selected).is_empty()
 	learn_button.tooltip_text = catalog.reason(selected)
-	book_button.disabled = not catalog.reason(selected,true).is_empty() or int(hud.get_parent().gold)<int(selected.book_cost)
-	book_button.tooltip_text = "스킬북 %d 아데나" % int(selected.book_cost)
+	book_button.disabled = _book_price(selected) < 0 or not catalog.reason(selected,true).is_empty() or int(hud.get_parent().gold)<_book_price(selected)
+	book_button.tooltip_text = "스킬북 %d 아데나" % _book_price(selected) if _book_price(selected) >= 0 else _book_price_text(selected)
 	reagent_button.visible = not selected.get("items",{}).is_empty() or not selected.get("proc_items",{}).is_empty()
 	reagent_button.disabled = not catalog.permitted(selected)
 	reagent_button.tooltip_text = "재료 가격 · 명예 코인 100 / 정령옥 200 / 흑요석 500 아데나 (필요 수량 구입)"
@@ -693,3 +694,13 @@ func _show_source_learning()->bool:
 	cooldown.text="원본 학습 기록 보관 · 실행 대기"
 	selection_sheet.show_skill()
 	return true
+
+
+## Host adena price of the skill book, or -1 for a native 523 row whose book is
+## the original skill-merchant item (book_cost null: int(null) aborted the view).
+static func _book_price(record: Dictionary) -> int:
+	var cost: Variant = record.get("book_cost")
+	return int(cost) if cost is int or cost is float else -1
+
+static func _book_price_text(record: Dictionary) -> String:
+	return "%d 아데나" % _book_price(record) if _book_price(record) >= 0 else "원본 스킬서 · 스킬 상인"
