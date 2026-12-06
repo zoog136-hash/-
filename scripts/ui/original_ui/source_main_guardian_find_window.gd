@@ -95,6 +95,10 @@ func _spec() -> Dictionary:
 	var name: String=str(runtime.node(slot).get("name",slot)) if runtime!=null else slot
 	var result: bool=stage=="result"
 	spec["SkillTree_Popup_SkillEnchant_Layout"]={"exclude":true}
+	# The panel is mounted for the clip it plays first (_fill), so only that
+	# clip's textures are checked now; a later clip checks its own on play.
+	var clip: String=_panel_entry_clip()
+	if not clip.is_empty():spec["SkillTree_RandomOpen_Layout"]={"playback_clip":clip,"switch_playback_clip":true}
 	spec[P+"Text_Title"]={"role":"source_text","text":"수호성 찾기 · %s" % name}
 	spec[P+"Btn_Cancle"]={"activate":Callable(self,"_back"),"visible":not result}
 	spec[P+"Nd_DragLine/SkillTree_Card_Default"]={"exclude":true}
@@ -118,6 +122,26 @@ func _spec() -> Dictionary:
 	spec[P+"SkillTree_Card_Result/Nd_Success/Text"]={"role":"source_text","text":name}
 	spec[P+"Card_GuidBox"]={"visible":not result}
 	return spec
+
+## The first clip _fill plays on the panel, when the panel member has it.
+func _panel_entry_clip() -> String:
+	var clip: String="Fx_Loop"
+	if stage=="result":
+		clip="Fx_Open_End_Success" if won else "Fx_Open_End_Fail"
+		if not _panel_clips().has(clip):clip="Fx_Success_Loop" if won else "Fx_Fail_Loop"
+	return clip if _panel_clips().has(clip) else ""
+
+var _panel_clip_names: Dictionary={}
+var _panel_clip_pack: int=0
+func _panel_clips() -> Dictionary:
+	if _pack==null:return {}
+	if _panel_clip_pack!=_pack.get_instance_id():
+		_panel_clip_names={}
+		var source: Dictionary=_pack.scope_input(PANEL).tree if _pack.has_method("scope_input") else _pack.scene(PANEL)
+		for clip: Variant in source.get("animationList",[]):
+			if clip is Dictionary:_panel_clip_names[str(clip.get("name",""))]=true
+		_panel_clip_pack=_pack.get_instance_id()
+	return _panel_clip_names
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()

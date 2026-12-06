@@ -423,7 +423,9 @@ func scene(member: String) -> Dictionary:
 ## be pruned in place. Never feed the borrowed tree to a scene instance.
 func scope_input(member: String) -> Dictionary:
 	if _records!=null:
+		var started: int=FRAME_HITCH.now()
 		var record: Variant=_records.read("s:"+member)
+		FRAME_HITCH.detail("ui.scene_record_read",started)
 		return {"tree":record if record is Dictionary else {},"owned":true}
 	return {"tree":manifest.get("scenes",{}).get(member,{}),"owned":false}
 

@@ -47,6 +47,19 @@ var _graph_min: float=0.0
 var _graph_drag: bool=false
 var _graph_parked: bool=false
 var _graph_lease: int=0
+## While the window is open: graphs of recently shown stars, hidden and
+## stopped outside the window, star -> {graph, rows, inputs, summary}. A tab
+## change back to one of them shows the same unchanged slots.
+const GRAPH_CACHE_STARS: int=2
+var _graph_cache: Dictionary={}
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+## The spec of the mounted window, and the popup's own keys (_restage).
+var _next_spec: Dictionary={}
+var _shown_spec: Dictionary={}
+var _popup_keys: Dictionary={}
+var _list_rows: Dictionary={}
+const EFFECT_LIST="Nd_SkillTreeInfo/ListView_1"
+const INFO_LIST=POPUP+"/Nd_SkillInfo/Nd_Skill/ListView_Info"
 
 func required_members() -> Array[String]:
 	return [ROOT,ICON_SKILL,ICON_BONUS,LINE]
@@ -73,6 +86,7 @@ func open(parent: Node, id: String="") -> Dictionary:
 	return open_window(parent)
 
 func close() -> void:
+	_clear_graph_cache()
 	if is_open() and is_instance_valid(_graph):
 		var parent: Node=_scene.get_parent()
 		if is_instance_valid(parent) and parent.is_inside_tree():
@@ -90,7 +104,58 @@ func close() -> void:
 func _expire_graph(lease: int) -> void:
 	if lease==_graph_lease:discard_parked_graph()
 
+func _clear_graph_cache() -> void:
+	for star: String in _graph_cache:
+		var graph: Variant=_graph_cache[star].graph
+		if is_instance_valid(graph):graph.queue_free()
+	_graph_cache.clear()
+
+## Keeps the shown graph of another star for a quick tab change back.
+func _cache_graph(parent: Node) -> void:
+	if not is_instance_valid(_graph) or _graph_parked or _graph_inputs.is_empty() or not is_instance_valid(parent):return
+	var star: String=str(_graph_inputs[0])
+	_graph.hide()
+	_graph.process_mode=Node.PROCESS_MODE_DISABLED
+	# The mounted window stays during _restage: the graph stays in its
+	# scroll content (no tree exit / entry of every slot). A full build
+	# moves it out of the window that is about to be freed.
+	if not _restaging:_graph.reparent(parent,false)
+	var previous: Variant=_graph_cache.get(star)
+	if previous!=null and is_instance_valid(previous.graph) and previous.graph!=_graph:previous.graph.queue_free()
+	_graph_cache.erase(star)
+	_graph_cache[star]={"graph":_graph,"rows":_graph_rows,"inputs":_graph_inputs,"summary":_graph_summary}
+	while _graph_cache.size()>GRAPH_CACHE_STARS:
+		var oldest: String=_graph_cache.keys()[0]
+		if is_instance_valid(_graph_cache[oldest].graph):_graph_cache[oldest].graph.queue_free()
+		_graph_cache.erase(oldest)
+	_graph=null
+	_graph_rows=[]
+	_graph_inputs=[]
+	_graph_summary={}
+
+## A cached graph of this star with the same inputs becomes the current
+## graph, restored like a parked one (shown, clips restarted) in _fill.
+func _take_cached_graph(cached: Variant, rows: Array, inputs: Array) -> bool:
+	if cached==null:return false
+	var graph: Variant=cached.graph
+	if not is_instance_valid(graph):return false
+	if not is_same(cached.rows,rows) or cached.inputs!=inputs or (graph.get_parent()!=_parent.get_ref() and not (_restaging and graph.get_parent()==_graph_content())):
+		graph.queue_free()
+		return false
+	_discard_parked()
+	_graph=graph
+	_graph_rows=cached.rows
+	_graph_inputs=cached.inputs
+	_graph_summary=cached.summary
+	_graph_parked=true
+	FRAME_HITCH.count("growth.guardian_graph_reused")
+	return true
+
 func discard_parked_graph() -> void:
+	_clear_graph_cache()
+	_discard_parked()
+
+func _discard_parked() -> void:
 	if not _graph_parked:return
 	if is_instance_valid(_graph):_graph.queue_free()
 	_graph=null
@@ -109,7 +174,10 @@ func _spec() -> Dictionary:
 	var group: Dictionary=_group(runtime)
 	var spec: Dictionary={}
 	for name: String in ["Nd_Gauge","Nd_Message","Label_Time","Fx_Img_BG_Particle"]:spec[name]={"exclude":true}
-	if info.is_empty() or not _rows_available():spec[POPUP]={"exclude":true}
+	# The slot popup stays an unbuilt hidden slot until a slot is chosen
+	# (bind_lazy_project), then it is shown and hidden in place.
+	if not _rows_available():spec[POPUP]={"exclude":true}
+	elif info.is_empty():spec[POPUP]={"visible":false,"defer_until_shown":true,"lazy_bind":true}
 	else:_popup_spec(runtime,spec)
 	for id: String in STARS:
 		var on: bool=id==selected
@@ -134,6 +202,7 @@ func _spec() -> Dictionary:
 	spec["Nd_Button/Btn_Reset/Normal"]={"visible":can_reset}
 	spec["Nd_Button/Btn_Reset/Disabled"]={"visible":not can_reset}
 	spec["Nd_Button/Btn_Reset/Text_Price"]={"role":"source_text","text":_number(int(runtime.guardian_source.constant("InitializeCost")))}
+	_next_spec=spec
 	return spec
 
 static func _spaced(name: String) -> String:
@@ -156,26 +225,36 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var inputs: Array=[selected,opened,representative,_layout,_pack.get_instance_id(),_pack.manifest_sha256,_pack.root]
 	var reuse: bool=(is_open() or _graph_parked) and is_instance_valid(_graph) and is_same(_graph_rows,rows) and _graph_inputs==inputs
 	if reuse and _graph_parked:reuse=_graph.get_parent()==_parent.get_ref()
+	if not reuse and is_open():
+		var cached: Variant=_graph_cache.get(selected)
+		_graph_cache.erase(selected)
+		# Another star's shown graph stays for a quick tab change back.
+		if is_instance_valid(_graph) and not _graph_parked and not _graph_inputs.is_empty() and str(_graph_inputs[0])!=selected:
+			_cache_graph(_parent.get_ref())
+		reuse=_take_cached_graph(cached,rows,inputs)
 	var graph: Node2D=_graph
 	var summary: Dictionary=_graph_summary
+	var phase: int=FRAME_HITCH.now()
 	if not reuse:
 		graph=Node2D.new()
 		graph.name="GuardianGraph"
 		(content as Node2D).add_child(graph)
 		summary=_fill_graph(graph,rows,opened,representative)
 		if not summary.get("ok",false):return summary
+		phase=FRAME_HITCH.detail_next("growth.guardian_graph_build",phase)
 	var effects: int=-1
 	if _rows_available():
-		var listed: Dictionary=_fill_list(root,out,"Nd_SkillTreeInfo/ListView_1",_effect_rows(runtime,group))
+		var listed: Dictionary=_refill_list(root,out,EFFECT_LIST,_effect_rows(runtime,group))
 		if not listed.get("ok",false):return listed
 		effects=int(listed.rows)
 		if not info.is_empty():
-			var lines_info: Dictionary=_fill_list(root,out,POPUP+"/Nd_SkillInfo/Nd_Skill/ListView_Info",_info_rows(runtime,info))
+			var lines_info: Dictionary=_refill_list(root,out,INFO_LIST,_info_rows(runtime,info))
 			if not lines_info.get("ok",false):return lines_info
+	phase=FRAME_HITCH.detail_next("growth.guardian_lists",phase)
 	# A slot popup changes the details, not the graph. Keep the live
 	# scroll position and move the existing graph after the new detail bound.
 	if reuse:
-		graph.reparent(content,false)
+		if graph.get_parent()!=content:graph.reparent(content,false)
 		if _graph_parked:
 			_graph_parked=false
 			graph.process_mode=Node.PROCESS_MODE_INHERIT
@@ -185,14 +264,20 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 				var clip: String=slot.get_meta(GRAPH_CLIP_META)
 				slot.play(clip,clip!="Fx_Slot_Off")
 			graph.show()
-	else:discard_parked_graph()
+		FRAME_HITCH.detail("growth.guardian_graph_restore",phase)
+	else:_discard_parked()
 	_graph=graph
 	_graph_rows=rows
 	_graph_inputs=inputs
 	_graph_summary=summary
-	_graph_min=minf(0.0,_node_size(out,"ScrollView_SkillTree").x-float(summary.width))
+	# The authored scroll extent of this mounted window (read once per build).
+	if _extent_root!=root.get_instance_id():
+		_scroll_extent=_node_size(out,"ScrollView_SkillTree")
+		_extent_root=root.get_instance_id()
+	_graph_min=minf(0.0,_scroll_extent.x-float(summary.width))
 	_graph_x=clampf(_graph_x,_graph_min,0.0)
 	graph.position.x=_graph_x
+	_shown_spec=_next_spec
 	return {"ok":true,"selected":selected,"slots":summary.slots,"clips":summary.clips,"lines":summary.lines,
 		"width":summary.width,"effects":effects,"info":info}
 
@@ -244,6 +329,36 @@ func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative:
 		slots+=1
 	return {"ok":true,"slots":slots,"clips":clips,"lines":lines,"width":width}
 
+## Fills a list of this window. On the mounted window (_restage), rows
+## that differ only in bound text / visibility keep their nodes; otherwise
+## the previous rows go and the list is built as on a fresh window.
+func _refill_list(root: Node2D, out: Dictionary, suffix: String, rows: Array) -> Dictionary:
+	var shown: Dictionary=_list_rows.get(suffix,{})
+	if _restaging and not shown.is_empty() and (shown.rows as Array).size()==rows.size():
+		var kept: bool=true
+		for index: int in rows.size():
+			var scene: Variant=shown.scenes[index]
+			if not is_instance_valid(scene) or str(shown.rows[index].member)!=str(rows[index].member) \
+					or not _same_unbound(shown.rows[index].spec,rows[index].spec):
+				kept=false
+				break
+		if kept:
+			for index: int in rows.size():
+				if not _apply_changed_bindings(shown.scenes[index],shown.outs[index],shown.rows[index].spec,rows[index].spec):
+					kept=false
+					break
+		if kept:
+			shown.rows=rows
+			return {"ok":true,"rows":rows.size()}
+	for scene: Variant in shown.get("scenes",[]):
+		if is_instance_valid(scene):
+			scene.hide()
+			scene.queue_free()
+	_list_rows.erase(suffix)
+	var listed: Dictionary=_fill_list(root,out,suffix,rows)
+	if listed.get("ok",false):_list_rows[suffix]={"rows":rows,"scenes":listed.get("scenes",[]),"outs":listed.get("outs",[])}
+	return listed
+
 ## The row members of the effect list and the popup (absent in older packs).
 func _rows_available() -> bool:
 	var scenes: Dictionary=_pack.manifest.get("scenes",{}) if _pack!=null else {}
@@ -268,7 +383,13 @@ func _popup_spec(runtime: Object, spec: Dictionary) -> void:
 	var row: Dictionary=runtime.node(info)
 	var opened: bool=(runtime.state.get("nodes",[]) as Array).has(info)
 	var skill: bool=str(row.get("kind",""))!="stat"
-	spec[POPUP]={"visible":true}
+	var before: Array=spec.keys()
+	spec[POPUP]={"visible":true,"defer_until_shown":true,"lazy_bind":true}
+	_popup_spec_rows(runtime,spec,row,opened,skill)
+	for key: Variant in spec:
+		if key not in before and key!=POPUP:_popup_keys[key]=true
+
+func _popup_spec_rows(runtime: Object, spec: Dictionary, row: Dictionary, opened: bool, skill: bool) -> void:
 	for name: String in ["Fx_Popup_RightBottom","Fx_Popup_LeftUp","Nd_Skill/Common_Slot","Nd_Skill/Label_Probability"]:spec[POPUP+"/"+name if not name.begins_with("Nd_Skill") else name]={"exclude":true}
 	spec[POPUP+"/Btn_Close"]={"activate":Callable(self,"_close_info")}
 	# The authored touch on the popup title only keeps taps inside the popup.
@@ -362,7 +483,7 @@ func _select(id: String) -> Dictionary:
 	if id==selected:return {"ok":true,"same":true}
 	selected=id
 	_graph_x=0.0
-	return _stage()
+	return _restage()
 
 ## A slot opens its original info popup or resumes its pending card choice.
 func _slot_pressed(id: String) -> Dictionary:
@@ -377,11 +498,77 @@ func _slot_pressed(id: String) -> Dictionary:
 		_message("원본 수호성 정보를 표시할 수 없습니다.")
 		return _fail("source_guardian_window_info_unavailable")
 	info=id
-	return _stage()
+	return _restage()
 
 func _close_info() -> Dictionary:
 	info=""
-	return _stage()
+	return _restage()
+
+## A tab, a slot popup or a finished action on the open window: the same
+## window as a full build of the new state, by updating the mounted one.
+## Changed texts / visibility / states are set in place, the popup is
+## shown or hidden, the lists are refilled and the star's graph is reused
+## or rebuilt (_fill). Anything else (another binding kind changed, a node
+## that cannot be updated) builds the whole window as before.
+func _restage() -> Dictionary:
+	var started: int=FRAME_HITCH.now()
+	var trees: Variant=_stage_trees
+	_stage_trees=_window_trees()
+	var result: Dictionary=_restage_in_place()
+	_stage_trees=trees
+	if result.is_empty():result=_stage()
+	FRAME_HITCH.detail("growth.guardian_restage",started)
+	return result
+
+var _restaging: bool=false
+var _scroll_extent: Vector2=Vector2.ZERO
+var _extent_root: int=0
+func _graph_content() -> Node:
+	var located: Dictionary=_locate(_scene,_out,"ScrollView_SkillTree") if is_open() else {}
+	var scroll: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	return (scroll as Node).find_child("SourceOriginalScrollContent",true,false) if is_instance_valid(scroll) else null
+
+func _restage_in_place() -> Dictionary:
+	_restaging=true
+	var result: Dictionary=_restage_mounted()
+	_restaging=false
+	return result
+
+func _restage_mounted() -> Dictionary:
+	if not is_open() or _shown_spec.is_empty() or not last_result.get("ok",false) or not last_result.get("handled",false):return {}
+	var updated: Dictionary=_spec()
+	if not _compatible_specs(_shown_spec,updated):return {}
+	if bool(updated.get(POPUP,{}).get("visible",false)) and not bind_lazy_project(_scene,_out,POPUP,updated):return {}
+	if not _apply_changed_bindings(_scene,_out,_shown_spec,updated):return {}
+	var kept: Dictionary={}
+	for key: String in _scrolls:kept[key]=float(_scrolls[key].get("value",0.0))
+	var previous: Node2D=_graph
+	var filled: Dictionary=_fill(_scene,_out)
+	if not filled.get("ok",false):return {}
+	# The replaced graph of this star (other stars stay cached).
+	if is_instance_valid(previous) and previous!=_graph and not _graph_cache.values().any(func(entry: Dictionary) -> bool:return entry.graph==previous):
+		previous.hide()
+		previous.queue_free()
+	for key: String in _scrolls:
+		if kept.has(key):_scroll_to(key,kept[key])
+	last_result={"ok":true,"handled":true,"member":ROOT,"filled":filled}
+	return last_result
+
+## Two specs of this window that the mounted one can move between: the
+## same entries with the same unbound values (callables with their
+## arguments), except the slot popup's own entries, which are bound once
+## when the popup is first shown and only carry fixed callables.
+func _compatible_specs(before: Dictionary, after: Dictionary) -> bool:
+	var common_before: Dictionary={}
+	var common_after: Dictionary={}
+	for key: String in after:
+		if before.has(key):
+			common_before[key]=before[key]
+			common_after[key]=after[key]
+		elif not _popup_keys.has(key):return false
+	for key: String in before:
+		if not after.has(key) and not _popup_keys.has(key):return false
+	return _same_unbound(common_before,common_after)
 
 ## 활성화: quote -> confirmation -> execute. An opened passive skill can
 ## enter the authored 강화 screen when the selected pack provides it.
@@ -410,7 +597,7 @@ func _info_ok() -> Dictionary:
 		_message(str(response.get("message","")))
 		info=""
 		if response.get("ok",false) and not (runtime.state.get("pending",{}) as Dictionary).is_empty():_find(group)
-		elif is_open():_stage())
+		elif is_open():_restage())
 	return {"ok":true,"quoted":"activate"}
 
 func _find(group: String) -> Dictionary:
@@ -436,7 +623,7 @@ func _cast(id: String) -> Dictionary:
 	var accept:=func(_count: int) -> void:
 		var response: Dictionary=runtime.execute("guardian_cast",id,1,int(offer.get("revision",0)),int(offer.get("day",-1)))
 		_message(str(response.get("message","")))
-		if is_open():_stage()
+		if is_open():_restage()
 	var review: Variant=owner.call("confirm_source_action","수호성 스킬 시전",str(offer.message),"시전",accept)
 	return {"ok":true,"quoted":"guardian_cast"} if is_instance_valid(review) else _fail("source_guardian_window_confirmation_unavailable")
 
@@ -454,7 +641,7 @@ func _represent() -> Dictionary:
 	owner.call(confirm,"분류 발동 스킬 지정",str(offer.message),"확인",func(_count: int) -> void:
 		var response: Dictionary=runtime.execute("representative",id,1,int(offer.get("revision",0)),int(offer.get("day",-1)))
 		_message(str(response.get("message","")))
-		if is_open():_stage())
+		if is_open():_restage())
 	return {"ok":true,"quoted":"representative"}
 
 func _reset() -> Dictionary:
@@ -470,5 +657,5 @@ func _reset() -> Dictionary:
 	owner.call(confirm,"수호성 초기화",str(offer.message),"확인",func(_count: int) -> void:
 		var response: Dictionary=runtime.execute("guardian_reset",target,1,int(offer.get("revision",0)),int(offer.get("day",-1)))
 		_message(str(response.get("message","")))
-		if is_open():_stage())
+		if is_open():_restage())
 	return {"ok":true,"quoted":"guardian_reset"}
