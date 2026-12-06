@@ -127,7 +127,14 @@ func run() -> void:
 	# 4. Unknown sprite / manifest: the full set, the bank decides.
 	check(SELECTION.core_roles_for(77, data.path, data.sha)[0] == SELECTION.CORE_ACTIONS, "an unregistered sprite keeps the full role set")
 	check(SELECTION.core_roles_for(ACTOR, data.path, "b".repeat(64))[0] == SELECTION.CORE_ACTIONS, "a manifest of another SHA keeps the full role set")
-	# 5. Installed private pack: every field boss of the original tables.
+	# 5. Decoder structure caps admit the largest pinned boss members
+	# (발라카스 16327-152: 144,291 blocks, 2,602,838 commands, 146,900
+	# references, 23,096,394 samples in 29,475,038 body bytes) and stay bound
+	# by the body cap.
+	var DECODER_CAPS = preload("res://scripts/resources/current523_sp2_decoder.gd")
+	check(DECODER_CAPS.MAX_BLOCKS >= 144291 and DECODER_CAPS.MAX_COMMANDS >= 2602838 and DECODER_CAPS.MAX_REFERENCES >= 146900 and DECODER_CAPS.MAX_SAMPLES >= 23096394 and DECODER_CAPS.MAX_BODY_BYTES >= 29475038, "SP2 caps admit the largest boss member")
+	check(DECODER_CAPS.MAX_SAMPLES <= DECODER_CAPS.MAX_BODY_BYTES and DECODER_CAPS.MAX_COMMANDS * 2 <= DECODER_CAPS.MAX_BODY_BYTES and DECODER_CAPS.MAX_BLOCKS * 3 <= DECODER_CAPS.MAX_BODY_BYTES, "SP2 caps stay within the body cap")
+	# 6. Installed private pack: every field boss of the original tables.
 	STORE.root_override = ""
 	STORE.reset_for_tests()
 	var audit: Dictionary = audit_installed_bosses()
@@ -142,7 +149,7 @@ func audit_installed_bosses() -> Dictionary:
 	var tables: Dictionary = SOURCE.source_tables({})
 	if not tables.get("ok", false): return {"skipped":true, "reason":"private 523 bank not installed: " + str(tables.get("reason", ""))}
 	var context: Dictionary = {"current523_source_bank":tables.options}
-	var report: Dictionary = {"skipped":false, "bosses":0, "sprites":0, "cooked_pack":STORE.available(), "not_in_cooked_pack":[], "invisible":[]}
+	var report: Dictionary = {"skipped":false, "bosses":0, "sprites":0, "cooked_pack":STORE.available(), "not_in_cooked_pack":[], "invisible":[], "adapted":[]}
 	var by_sprite: Dictionary = {}
 	for row: Dictionary in SOURCE.table_rows("NpcClass"):
 		if row.get("TestNPC") != false or not BANK.integer(row.get("Sprite"), 1): continue
@@ -160,6 +167,12 @@ func audit_installed_bosses() -> Dictionary:
 		if not selected.get("ok", false):
 			problem = "selection: " + str(selected.get("reason", ""))
 		else:
+			if str(selected.get("core_role_status", "")) != "core_actions_declared" or int(selected.sprite_id) != sprite:
+				report.adapted.append({"sprite":sprite, "body":int(selected.sprite_id), "core_role_status":selected.get("core_role_status", ""), "roles":selected.role_actions})
+			# 2026-12-06 pack audit: the three bodies that were not drawn.
+			match sprite:
+				2337: check(str(selected.core_role_status) == SELECTION.WEAPON_FAMILY_STATUS % 4 and selected.role_actions.get("walk") == 24, "흑기사 2337 uses its declared spear family: " + str(selected.role_actions))
+				19339: check(int(selected.sprite_id) == 20936 or BANK.declared_action(str(selected.manifest_path), str(selected.manifest_sha256), 19339, 3) == 1, "이계의 발록(변신전) 19339 is drawn with its reviewed body: " + str(selected.sprite_id))
 			if STORE.available() and STORE.lookup(selected).is_empty(): report.not_in_cooked_pack.append({"sprite":sprite, "npcs":by_sprite[sprite]})
 			var preview: Node2D = PREVIEW.new()
 			preview.cached_frames = true
