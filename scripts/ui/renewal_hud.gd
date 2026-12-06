@@ -3948,6 +3948,25 @@ func open_skills_workspace(focus: String="") -> void:
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
 
+## A vacant HUD slot is the player-facing entry point, even while the
+## item catalogue (and its grant controls) stays retired.
+func open_quickslot_item_search(slot_index: int) -> bool:
+	if class_picker_initial or not active_section.is_empty() or workspace.visible or original_inventory_is_open():
+		return false
+	var world: Node = get_parent()
+	if slot_index < 0 or slot_index >= world.quickslots.size() or not (world.quickslots[slot_index] as Dictionary).is_empty():
+		return false
+	_open_window("quickbind", "퀵슬롯 아이템 등록", "")
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var picker: Control = _window_script("res://scripts/ui/quickslot_item_search.gd").new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(picker)
+	picker.configure(world, slot_index, _emit_quickslot_assignment)
+	workspace.fit_viewport()
+	return true
+
 func _register_catalog_quickslot() -> void:
 	if catalog_category != "아이템" or selected_catalog_record.is_empty(): return
 	var key: String = get_parent()._quickslot_catalog_key(selected_catalog_record)
