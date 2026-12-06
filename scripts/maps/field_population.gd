@@ -134,6 +134,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 					pending_spawn_ids[int(slot.slot_id)]=true
 				else:_spawn_slot(slot)
 	_preadmit_done.clear()
+	_preadmit_records.clear()
 	_boss_prewarm_queue.clear()
 	_boss_prewarm_done.clear()
 	_preadmit_in_play = false
@@ -188,6 +189,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
 	var base508: Script = preload("res://scripts/lineagem_base508.gd")
 	var seen: Dictionary = {}
+	var drop_kinds: Array[Dictionary] = []
 	for region: Dictionary in field.data["monster_spawn"]:
 		if stats.more: break
 		if not _preadmit_region(region, at): continue
@@ -195,7 +197,9 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
 			# Kinds this map entry already projected would return at once.
-			if _preadmit_done.has(str(name_value)): continue
+			if _preadmit_done.has(str(name_value)):
+				if budget_usec < 0 and _preadmit_records.has(str(name_value)): drop_kinds.append({"record":_preadmit_records[str(name_value)], "region":region})
+				continue
 			# In play (budget_usec >= 0): at least one kind per call, then only
 			# while the frame budget lasts; the rest follow on later frames.
 			if budget_usec >= 0 and stats.projected > 0 and FRAME_HITCH.now() - started >= budget_usec:
@@ -204,7 +208,10 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 			stats.kinds += 1
 			var bound: Dictionary = _kind_npc_record(str(name_value), map_id, host_map, stats)
 			if bound.is_empty(): continue
-			catalog.project_actor_record(base508.npc_record(int(bound.source_m_npc_id), bound))
+			var projected: Variant = catalog.project_actor_record(base508.npc_record(int(bound.source_m_npc_id), bound))
+			if projected is Dictionary:
+				_preadmit_records[str(name_value)] = projected
+				if budget_usec < 0: drop_kinds.append({"record":projected, "region":region})
 			_preadmit_done[str(name_value)] = true
 			stats.projected += 1
 	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
@@ -214,8 +221,91 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	last_preadmit = stats
 	# Under a loading screen (every caller without a budget): the field's boss
 	# bodies too, so a boss appearing in play does not build its body then.
-	if budget_usec < 0: _prewarm_boss_bodies(false)
+	if budget_usec < 0:
+		_prewarm_boss_bodies(false)
+		_prewarm_kind_drops(drop_kinds, catalog, at)
 	return stats
+
+## Drop memberships prepared at map entry under a loading screen. The first
+## kill of a kind used to build its original drop membership in that kill's
+## frame (phone: drop.candidates 440-590 ms of a 640-760 ms frame). The kinds
+## just admitted take that same read now (patch523_monster_drops.prewarm), the
+## nearest first, within DROP_PREWARM_LOADING_USEC and at most as many kinds
+## as the bounded membership cache retains. Loot chances, candidates and RNG
+## draws are unchanged; a kind left out builds on its first kill as before.
+const DROP_PREWARM_LOADING_USEC: int = 3000000
+const PATCH523_DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+var last_drop_prewarm: Dictionary = {}
+
+func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2) -> Dictionary:
+	var summary: Dictionary = {"kinds":kinds.size(),"warmed":0,"cached":0,"not_admitted":0,"skipped":0}
+	last_drop_prewarm = summary
+	var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
+	if kinds.is_empty() or not loot_catalog is Dictionary: return summary
+	var origin: Vector2 = at
+	if not origin.is_finite():
+		var player: Variant = world.get("player")
+		origin = (player as Node2D).global_position if player is Node2D else Vector2.ZERO
+	var ordered: Array[Dictionary] = []
+	for kind: Dictionary in kinds:
+		var distance: float = INF
+		var r: Variant = kind.region.get("rect")
+		if r is Array and (r as Array).size() == 4:
+			distance = Rect2(float(r[0]),float(r[1]),float(r[2]),float(r[3])).get_center().distance_to(origin)
+		ordered.append({"record":kind.record, "distance":distance})
+	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance))
+	var started: int = FRAME_HITCH.now()
+	var seen: Dictionary = {}
+	var ground_ids: Dictionary = {}
+	for kind: Dictionary in ordered:
+		var identity: Dictionary = PATCH523_DROPS.identity(kind.record, catalog)
+		if not PATCH523_DROPS.native(identity) or identity.get("current_source_admitted") != true:
+			summary.not_admitted += 1
+			continue
+		var npc_id: int = int(identity.source_npc_id)
+		if seen.has(npc_id): continue
+		seen[npc_id] = true
+		if PATCH523_DROPS.membership_cached(npc_id):
+			summary.cached += 1
+			continue
+		if seen.size() > PATCH523_DROPS.DOCUMENT_CACHE_LIMIT or FRAME_HITCH.now() - started >= DROP_PREWARM_LOADING_USEC:
+			summary.skipped += 1
+			continue
+		var groups: Dictionary = PATCH523_DROPS.prewarm(identity, loot_catalog)
+		if PATCH523_DROPS.membership_cached(npc_id): summary.warmed += 1
+		for group: Variant in groups.values():
+			if group is Dictionary and not group.get("retired_label", false): ground_ids[int(group.get("item_class_id", -1))] = true
+	FRAME_HITCH.detail("drop.prewarm_entry", started)
+	summary["ground"] = _prewarm_ground_pictures(ground_ids.keys())
+	return summary
+
+## The first floor picture of an item (drop.view, phone ~100 ms on the first
+## kill) opened the original item table, the SP2 bank index and the item's
+## SP2 member there. Under the same loading screen, the floor selection of the
+## warmed kinds' candidate items runs once (read only: nothing is spawned,
+## kept or drawn), so those first opens and member checks happen now.
+const GROUND_PREWARM_LOADING_USEC: int = 600000
+const GROUND_PREWARM_MAX: int = 32
+
+func _prewarm_ground_pictures(item_ids: Array) -> Dictionary:
+	var summary: Dictionary = {"requested":item_ids.size(),"selected":0,"other":0}
+	if item_ids.is_empty(): return summary
+	var started: int = FRAME_HITCH.now()
+	var bank: GDScript = preload("res://scripts/resources/current523_source_bank.gd")
+	var selection: GDScript = preload("res://scripts/resources/current523_source_ground_selection.gd")
+	var context: Dictionary = {}
+	var player: Variant = world.get("player") if world != null else null
+	if is_instance_valid(player) and player.get("source_visual_context") is Dictionary: context = player.get("source_visual_context").duplicate(true)
+	if not bank.source_tables(context, ["ItemClass"]).get("ok", false): return summary
+	item_ids.sort()
+	for index: int in mini(item_ids.size(), GROUND_PREWARM_MAX):
+		if FRAME_HITCH.now() - started >= GROUND_PREWARM_LOADING_USEC: break
+		var row: Dictionary = bank.table_row("ItemClass", int(item_ids[index]))
+		if row.is_empty(): summary.other += 1; continue
+		if selection.select(row, context).get("ok", false): summary.selected += 1
+		else: summary.other += 1
+	FRAME_HITCH.detail("drop.prewarm_ground", started)
+	return summary
 
 ## The NPC record one monster kind spawns with, through the actor's own
 ## projection path (records -> patch523 admission -> source port ->
@@ -234,6 +324,8 @@ func _kind_npc_record(name: String, map_id: String, host_map: String, stats: Dic
 
 ## Kinds projected since this map was entered (reset by configure()).
 var _preadmit_done: Dictionary = {}
+## Their projected actor records (drop membership warm-up input).
+var _preadmit_records: Dictionary = {}
 ## Map entered outside a loading screen: kinds are admitted a few per frame.
 var _preadmit_in_play: bool = false
 const PREADMIT_FRAME_USEC: int = 4000
