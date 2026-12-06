@@ -34,6 +34,8 @@ var sprite_load_budget_usec: int = -1
 const LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 var _waiting_serial: int = -1
 var _malformed: int = 0
+## Static picture IDs whose own attributes were found (see _resolve_static_attributes).
+var _static_checked: Dictionary = {}
 var _pending_refresh: bool = false
 
 var problem: String = ""
@@ -149,6 +151,7 @@ func refresh(records: Array[Dictionary], malformed: int = 0) -> void:
 		var occurrence: int = int(seen.get(base_key, 0))
 		seen[base_key] = occurrence + 1
 		entries.append([row, sprite, base_key + "#" + str(occurrence)])
+	_resolve_static_attributes(entries, deferred == 0)
 	# Holders of records no longer listed are reused for new records (bounded
 	# allocation), then the rest are detached.
 	var claimed: Dictionary = {}
@@ -210,6 +213,78 @@ func refresh(records: Array[Dictionary], malformed: int = 0) -> void:
 	_stats = {"policy":"OWN_BANK_ACTION3_DIRECTION0_LOOP_V1","raw_records":records.size(),"malformed_tails":malformed,"drawn_records":drawn,"unresolved_records":records.size() - drawn - deferred,"unresolved_source_ids":unresolved,"cached_sprites":_sprites.size(),"texture_bytes":_texture_bytes,"playback_mode":_mode,"native_M_placement_action_timing_verified":false}
 	if sprite_load_budget_usec >= 0: _stats["deferred_records"] = deferred
 	FRAME_HITCH.detail("map.object_refresh", started)
+
+## Own draw attributes of client static pictures (device report 2026-12-06,
+## 신념의 탑 1층 32871,32862: opaque white/lavender mist, pink spikes and a
+## red hand by the boss stairs). The bank's static picture branch keeps no
+## SPR104 field, so a static picture was drawn as plain opaque pixels. The
+## native no-action branch still draws the picture with its own104 field, and
+## those pictures are typically the "_mu" multiply half of an effect placed at
+## the same point: 21371 (list_21.spr:8339, attr 128) is the clothes layer of
+## the 21370 glow effect (attr 8), both in the same S32 tail record pair.
+## A static picture takes the own104 attributes that a co-located action
+## sprite's loaded frames declare for it as a clothes layer with the very same
+## literal declaration (source file and line). Without such a declaration the
+## picture is drawn as before. Checked once per sprite ID (per refresh until
+## every co-located sprite has loaded), never per frame.
+func _resolve_static_attributes(entries: Array, complete: bool = true) -> void:
+	var pending: Array = []
+	for entry: Array in entries:
+		var sprite: Dictionary = entry[1]
+		if sprite.has("static_declaration") and not sprite.has("own_attributes") and not _static_checked.has(int(entry[0].sprite_id)): pending.append(entry)
+	if pending.is_empty(): return
+	var by_point: Dictionary = {}
+	for entry: Array in entries:
+		var point: String = "%s:%s" % [str(entry[0].raw_x), str(entry[0].raw_y)]
+		if not by_point.has(point): by_point[point] = []
+		(by_point[point] as Array).append(entry[1])
+	var resolved: Dictionary = {}
+	for entry: Array in pending:
+		var id: int = int(entry[0].sprite_id)
+		if resolved.has(id): continue
+		var point: String = "%s:%s" % [str(entry[0].raw_x), str(entry[0].raw_y)]
+		for other: Dictionary in by_point[point]:
+			if other.has("static_declaration"): continue
+			var found: Dictionary = static_layer_declaration(other, id, entry[1].static_declaration)
+			if found.is_empty(): continue
+			var sprite: Dictionary = (entry[1] as Dictionary).duplicate()
+			var layers: Array = []
+			for layer: Dictionary in sprite.frames[0].layers:
+				var shown: Dictionary = layer.duplicate()
+				if shown.get("kind") == "body" and int(shown.get("source_sprite_id", -1)) == id: shown.merge(found, true)
+				layers.append(shown)
+			sprite.frames = [{"layers":layers,"duration":0.0}]
+			sprite["own_attributes"] = found
+			resolved[id] = sprite
+			_sprites[id] = sprite
+			_static_checked[id] = true
+			FRAME_HITCH.count("map.object_static_attributes")
+			break
+	# With every listed sprite loaded, an unmatched static picture keeps its
+	# plain draw and is not looked at again (no rescans on later refreshes).
+	if complete:
+		for entry: Array in pending: _static_checked[int(entry[0].sprite_id)] = true
+	if resolved.is_empty(): return
+	for entry: Array in entries:
+		var id: int = int(entry[0].sprite_id)
+		if resolved.has(id): entry[1] = resolved[id]
+
+## The own104 attribute fields a loaded action sprite declares for `id` as a
+## clothes (effect) layer whose literal declaration is `declaration`, or {}.
+static func static_layer_declaration(sprite: Dictionary, id: int, declaration: Variant) -> Dictionary:
+	if not declaration is Dictionary or declaration.get("alias_target") != null or not declaration.get("source_file") is String: return {}
+	for frame: Variant in sprite.get("frames", []):
+		if not frame is Dictionary: continue
+		for layer: Variant in frame.get("effect_layers", []):
+			if not layer is Dictionary or layer.has("client_null") or int(layer.get("source_sprite_id", -1)) != id: continue
+			var path: Variant = layer.get("source_attribute_declarations")
+			if not path is Array or (path as Array).size() != 1 or not path[0] is Dictionary: continue
+			var own: Dictionary = path[0]
+			if int(own.get("sprite_id", -1)) != id or str(own.get("source_file", "")) != str(declaration.source_file) or int(own.get("source_line", -1)) != int(declaration.get("source_line", -2)): continue
+			if not layer.get("source_attributes") is Array: continue
+			return {"source_attributes":(layer.source_attributes as Array).duplicate(),"source_attributes_unresolved":bool(layer.get("source_attributes_unresolved", false)),
+				"source_attribute_declarations":(path as Array).duplicate(true),"source_attribute_projection":layer.get("source_attribute_projection", {})}
+	return {}
 
 func metrics() -> Dictionary:
 	return _stats.duplicate(true)
@@ -274,7 +349,7 @@ func _load_sprite(id: int) -> Dictionary:
 	var picture: Dictionary = _bank.load_static(manifest_path, manifest_sha256, id)
 	if picture.get("error", "") == BANK.ROLE_DEFERRED: return {"ok":false,"error":BANK.ROLE_DEFERRED,"background_pending":true}
 	if picture.get("ok", false):
-		return {"ok":true,"action":-1,"frames":[{"layers":picture.layers,"duration":0.0}],"total":0.0,"static":true}
+		return {"ok":true,"action":-1,"frames":[{"layers":picture.layers,"duration":0.0}],"total":0.0,"static":true,"static_declaration":picture.get("source_declaration",{})}
 	return {"ok":false,"error":last_error if not last_error.is_empty() else str(picture.get("error", "map_object_source_absent"))}
 
 func _frame_index(sprite: Dictionary) -> int:
