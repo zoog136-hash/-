@@ -230,6 +230,7 @@ var doll_motion: TwilightFollowerMotion = FOLLOWER_MOTION.new()
 var secondary_doll_visual: Node2D
 var secondary_relic_visual: Node2D
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
+const SOURCE_ONLY_HOST_FX = preload("res://scripts/animation/source_only_host_fx.gd")
 const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
@@ -14644,30 +14645,67 @@ func _play_original_combat_result(result: String, point: Vector2, align_above: b
 	return player.original_source_preview.notify_current_source_combat_result(result,point,align_above)
 
 var _source_damage_effect_absent: Dictionary = {}
+## What the last monster_combat_feedback drew (tests and diagnostics only).
+var last_monster_hit_feedback: Dictionary = {}
 ## The struck monster's original body owns its declared hit overlay.
-func _play_source_monster_damage_effect(target: TwilightMonster) -> void:
-	if not is_instance_valid(target.source_m_view): return
+## "shown": the original overlay was drawn. "none": the original declares no
+## hit effect for this body (its own damage motion is the feedback; nothing is
+## invented). "unavailable": the body may declare one but it was not drawn
+## (no tables, or no cooked/raw track: the Android cooked-only case).
+## "no_source_body": the monster has no original body view.
+func _play_source_monster_damage_effect(target: TwilightMonster) -> String:
+	if not is_instance_valid(target.source_m_view): return "no_source_body"
 	var preview: Node = target.source_m_view.get("_preview")
-	if not is_instance_valid(preview) or not preview.installed(): return
+	if not is_instance_valid(preview) or not preview.installed(): return "no_source_body"
 	var selection: Dictionary = preview.source_selection_status
 	var body_sprite: int = int(selection.get("sprite_id",-1)) if selection.get("ok",false) else -1
-	if body_sprite <= 0 or _source_damage_effect_absent.has(body_sprite): return
-	if preview.notify_current_source_damage_effect(body_sprite,target.global_position,player.global_position,target.motion.facing8): return
+	if body_sprite <= 0: return "no_source_body"
+	if _source_damage_effect_absent.has(body_sprite): return "none"
+	if preview.notify_current_source_damage_effect(body_sprite,target.global_position,player.global_position,target.motion.facing8): return "shown"
 	if preview.source_effect_status.get("reason") in ["current523_damage_effect_not_declared","current523_damage_effect_sprite_absent"]:
 		_source_damage_effect_absent[body_sprite] = true
+		return "none"
+	return "unavailable"
 
-func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kind: String = "", critical_weapon_type: int = 0) -> void:
+## Every successful player hit on a monster (normal attack, skill, proc) ends
+## here from TwilightMonster.take_damage, with the resolved critical flag.
+## Original SP2 overlays first; when none could be drawn, a screen-protection
+## fallback (docs/RESOURCE_INTEGRITY_POLICY.md: 자동 폴백은 화면 보호용)
+## keeps the hit and the critical visible:
+## - hit: CombatVFX.fallback_impact where TWILIGHT art is allowed (host
+##   presentation), or where the original body declares a hit effect that
+##   could not be drawn. A body the original declares without one gets none.
+## - critical: the original weapon/shared result sprite, else the damage
+##   number's "Critical" text heading (text is outside the original-only rule).
+func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kind: String = "", critical_weapon_type: int = 0, final_blow: bool = false) -> void:
 	# Named skill hits retain their existing skill audio path.
 	if damage_kind.is_empty() and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("impact",target.combat_hit_position(),critical)
-	_play_source_monster_damage_effect(target)
-	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
-		var played: bool = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
+	var hit: String = _play_source_monster_damage_effect(target)
+	last_monster_hit_feedback = {"hit":hit,"critical":critical,"final_blow":final_blow,"critical_original":false,"critical_heading":false,"fallback_impact":false}
+	if not is_instance_valid(combat_vfx): return
+	if hit == "unavailable" or (hit == "no_source_body" and not SOURCE_ONLY_HOST_FX.active(player)):
+		var kind: String = feedback_kind if resolving_combat_action else _current_attack_kind()
+		var style: String = "magic" if kind == "magic" else ("arrow" if kind == "ranged" else "slash")
+		var direction: Vector2 = player.global_position.direction_to(target.global_position) if is_instance_valid(player) else Vector2.RIGHT
+		combat_vfx.fallback_impact(target.combat_hit_position(),direction,style,critical)
+		last_monster_hit_feedback.fallback_impact = true
+	if not critical: return
+	var played: bool = false
+	if critical_weapon_type > 0:
+		if is_instance_valid(player.original_source_preview):
+			played = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
 		# Use the original shared Critical sprite for the six incomplete weapon tracks.
 		# When combat titles are enabled, the damage number already owns that display.
-		if (not played and critical and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES
-				and (not is_instance_valid(combat_vfx) or not combat_vfx.show_result_titles)):
-			_play_original_combat_result("critical",target.combat_hit_position())
+		if not played and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES and not combat_vfx.show_result_titles:
+			played = _play_original_combat_result("critical",target.combat_hit_position())
+	elif not final_blow and not combat_vfx.show_result_titles:
+		# TWILIGHT 근사: a critical with no weapon track (skill/proc hits, no
+		# resolved WeaponType) shows the original shared Critical result sprite.
+		played = _play_original_combat_result("critical",target.combat_hit_position())
+	last_monster_hit_feedback.critical_original = played
+	# A final blow keeps its existing presentation (no title above the target).
+	if not played and not final_blow: last_monster_hit_feedback.critical_heading = combat_vfx.critical_heading(target.combat_caption_position())
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)

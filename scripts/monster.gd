@@ -1348,7 +1348,7 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	hp_bar.value = hp
 	_show_damage_number(amount,critical,final_blow)
 	if world_controller is TwilightWorld:
-		world_controller.monster_combat_feedback(self, critical, damage_kind, critical_weapon_type)
+		world_controller.monster_combat_feedback(self, critical, damage_kind, critical_weapon_type, final_blow)
 	elif is_instance_valid(world_controller) and world_controller.has_method("monster_combat_feedback"):
 		world_controller.monster_combat_feedback(self, critical, damage_kind)
 	motion.react(critical, target_player.global_position.direction_to(global_position) if is_instance_valid(target_player) else Vector2.ZERO)
