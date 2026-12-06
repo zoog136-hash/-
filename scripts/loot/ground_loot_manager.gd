@@ -156,16 +156,22 @@ func _create_view(record: Dictionary) -> Button:
 	var icon: Texture2D = null
 	var images: Dictionary = world.catalog_image_index.get("아이템",{})
 	if ground_request.is_empty():
+		started = FRAME_HITCH.now()
 		icon = ITEM_IMAGES.texture(item_data,item_name,images,true)
+		FRAME_HITCH.detail("drop.view_icon", started)
 	# The original inventory icon is the floor picture when no original floor
 	# body can be drawn (legacy-name items had none and lay invisible).
-	var inventory_icon: Callable = func() -> Dictionary: return ITEM_IMAGES.describe(item_data,item_name,images)
+	# Only its original 523 image route is drawn (ground_loot._refresh_fallback).
+	var inventory_icon: Callable = func() -> Dictionary: return ITEM_IMAGES.describe_source523(item_data,item_name)
 	var name_font: FontFile
 	var hud: Variant = world.get("hud")
 	if is_instance_valid(hud) and hud.has_method("original_item_name_font"):
 		name_font = hud.original_item_name_font()
+	started = FRAME_HITCH.now()
 	view.configure(record, icon, visual_slot, ground_request, inventory_icon, name_font)
+	started = FRAME_HITCH.detail_next("drop.view_configure", started)
 	(world.get("drops_root") as Node).add_child(view)
+	FRAME_HITCH.detail("drop.view_attach", started)
 	view.pressed.connect(world._on_ground_drop_clicked.bind(view))
 	views[record["id"]] = view
 	return view

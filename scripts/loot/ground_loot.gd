@@ -7,6 +7,7 @@ const DROP_EFFECT = preload("res://scripts/loot/current523_ground_drop_effect.gd
 const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const FIELD_CAMERA = preload("res://scripts/maps/field_camera_scale.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 var source_drop_effect: Node2D
 var source_name_label: Label
 var loot_id: String = ""
@@ -68,10 +69,14 @@ func configure_source_ground(request: Dictionary) -> void:
 		visual.source_icon = null
 	visual.queue_redraw()
 	if is_instance_valid(source_ground_view): source_ground_view.free()
+	# Phone attribution of drop.view_configure (SP2 floor body, body action,
+	# drop effect, fallback icon/name).
+	var started: int = FRAME_HITCH.now()
 	source_ground_view = GROUND_SOURCE_VIEW.new()
 	visual.add_child(source_ground_view)
 	var configured: bool = source_ground_view.call("configure_ground_source",request.get("original_item",{}),request.get("source_bank_context",{}),request.get("source_binding",{}),request.get("source_owner_context",{}),loot_id)
 	source_ground_status = source_ground_view.get("selection_status").duplicate(true)
+	started = FRAME_HITCH.detail_next("drop.ground_static", started)
 	if not configured and source_ground_status.get("reason") == "current523_ground_original_member_and_renderer_role_unresolved":
 		var body := DROP_EFFECT.new()
 		visual.add_child(body)
@@ -81,6 +86,7 @@ func configure_source_ground(request: Dictionary) -> void:
 		else:
 			source_ground_status["body_action_status"] = body.status.duplicate(true)
 			body.queue_free()
+		started = FRAME_HITCH.detail_next("drop.ground_body_action", started)
 	if not is_instance_valid(source_ground_label):
 		source_ground_label = Label.new()
 		source_ground_label.text = "" # No developer text on the floor (2026-11-20).
@@ -89,9 +95,12 @@ func configure_source_ground(request: Dictionary) -> void:
 		source_ground_label.add_theme_font_size_override("font_size",10)
 		add_child(source_ground_label)
 	source_ground_label.visible = not configured
+	started = FRAME_HITCH.now()
 	_configure_source_presentation(request)
+	started = FRAME_HITCH.detail_next("drop.ground_effect", started)
 	source_ground_view.connect("source_status_changed",_on_source_ground_status)
 	_refresh_fallback()
+	FRAME_HITCH.detail("drop.ground_fallback", started)
 
 ## Original drop effect behind the item body, and the item name over it in
 ## the original grade color (Grade.ColorID -> ColorTable). Nothing is shown

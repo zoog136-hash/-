@@ -4546,8 +4546,10 @@ func _drop_grade_color(grade: String) -> Color:
 
 func _spawn_ground_drop(item_name: String, world_position: Vector2, quantity: int = 1, source_batch: String = "", metadata: Dictionary = {}) -> Button:
 	var view: Button = ground_loot.spawn(item_name, world_position, quantity, source_batch, metadata)
+	var started: int = FRAME_HITCH.now()
 	if is_instance_valid(view) and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("drop", world_position)
+	FRAME_HITCH.detail("drop.audio", started)
 	return view
 
 func _collect_ground_drop(drop: Button) -> bool:
@@ -4575,8 +4577,10 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
 		hud.show_message("장비 고유 ID 충돌: 바닥 아이템을 보존했습니다")
 		return false
+	var phase: int=FRAME_HITCH.now()
 	var acquired: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").collect_floor(self,drop,pending)
 	if not acquired.get("handled",false):acquired=source_ground_acquisitions.collect(self,drop,pending)
+	phase=FRAME_HITCH.detail_next("loot.pickup_acquire",phase)
 	var record: Dictionary={}
 	var wallet_item: String=""
 	if acquired.get("handled",false):
@@ -4597,6 +4601,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			var inventory_key: String=wallet_item if not wallet_item.is_empty() else str(record.item_name)
 			mark_ownership_changed()
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
+	phase=FRAME_HITCH.detail_next("loot.pickup_grant",phase)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
 	if record.get("player_dropped",false):
@@ -4612,6 +4617,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	quest_service.record_pickup(item_name, quantity)
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
+	phase=FRAME_HITCH.detail_next("loot.pickup_records",phase)
 	if is_instance_valid(presentation_audio): presentation_audio.play_world("pickup", player.global_position)
 	if pending_ground_pickup == drop: pending_ground_pickup = null
 	# Original acquisition text (UITextData_Korean) with the original name.
@@ -4619,6 +4625,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	var acquired_text: String = preload("res://scripts/ui/source523_item_identity.gd").acquire_text(shown_name, quantity)
 	hud.append_log(acquired_text)
 	hud.show_message(acquired_text)
+	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()
 	# Stacks fold at once (bag state); the bag/quickslot/weight/speed redraw
 	# runs in the next frame, coalesced for a burst of pickups, so the pickup
@@ -4656,15 +4663,18 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	hud_publish_counts.items += 1
 	var started: int=FRAME_HITCH.now()
 	_merge_native_stacks()
-	FRAME_HITCH.detail("loot.stack_fold_hud",started)
+	started = FRAME_HITCH.detail_next("loot.stack_fold_hud",started)
 	_sync_item_instances()
+	started = FRAME_HITCH.detail_next("loot.hud_sync",started)
 	combinations.invalidate();combinations.reconcile()
+	started = FRAME_HITCH.detail_next("loot.hud_combinations",started)
 	var weight: int = _inventory_total_weight()
 	var capacity: int = _carrying_capacity()
 	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight, capacity)
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
+	started = FRAME_HITCH.detail_next("loot.hud_weight",started)
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
 	var counted_name: String = ""
@@ -4681,6 +4691,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 			(state as Dictionary).merge(updates, true)
 			if refresh_bag and is_instance_valid(bag): bag.set_character_state(state)
 	_counted_bag_debit = {}
+	started = FRAME_HITCH.detail_next("loot.hud_state",started)
 	if blessing_charge and not counted_name.is_empty() and hud.has_method("publish_counted_item_debit") \
 			and not hud.inventory_panel.visible and not hud.original_inventory_is_open():
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
@@ -4699,10 +4710,12 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 			hud.refresh_inventory(inventory)
 		if bag is Object and is_instance_valid(bag) and (bag as Object).has_method("_refresh_weight"):
 			(bag as Object).call("_refresh_weight")
+	started = FRAME_HITCH.detail_next("loot.hud_quickslots",started)
 	# An open character sheet shows weight-derived values; refresh it fully once.
 	if str(hud.get("active_section")) == "character":
 		stat_hud_refresh_pending = true
 	regional_return_settings_updated.emit()
+	FRAME_HITCH.detail("loot.hud_regional",started)
 
 ## Bag stacking (scripts/loot/native_stack_merge.gd): receipted original
 ## stacks of the same item/bless merge into one slot up to the original
@@ -4831,7 +4844,9 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		return
 	var quest_eligibility: Variant=get_meta("base508_drop_quest_eligibility",{})
 	if not quest_eligibility is Dictionary: quest_eligibility={}
+	var roll_started: int = FRAME_HITCH.now()
 	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.is_boss, loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility)
+	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
 	var already_powder:=false
@@ -4851,8 +4866,10 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 			var drop_record: Dictionary = _find_catalog_item_record(item_name)
 			if _equipment_slot_base(drop_record) != "":
 				continue
+		var metadata_started: int = FRAME_HITCH.now()
 		var metadata: Dictionary=LOOT_DROP.PATCH523_DROPS.ground_metadata(entry)
 		if metadata.is_empty():metadata=LOOT_DROP.BASE508_DROPS.ground_metadata(entry,not _enhancement_kind_for_record(entry.get("item_record",{})).is_empty())
+		FRAME_HITCH.detail("drop.metadata", metadata_started)
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
@@ -6086,12 +6103,27 @@ func _migrate_patch523_physical_records() -> void:
 ## 300-item bag it cost ~13 ms per HUD refresh on PC (diag bigbag), mostly
 ## catalog lookups and enhancement record checks that repeat the same answer.
 var _instance_sync_key: int = 0
+## Inputs of the last walk (full or by name), for the by-name walk below: bag
+## counts, physical identity rows and a hash of the walk's other inputs.
+var _instance_sync_bag: Dictionary = {}
+var _instance_sync_rows: Array = []
+var _instance_sync_context_hash: int = 0
+var _instance_sync_based: bool = false
+## Above this many changed names the full walk is used (same result).
+const INSTANCE_SYNC_BY_NAME_LIMIT: int = 24
+var _instance_walk_edits: int = 0
 func _instance_sync_signature() -> int:
+	return _instance_sync_signature_of(_instance_sync_physical_rows(), _instance_sync_context())
+
+func _instance_sync_context() -> Array:
 	var extra: Variant = domination_stones.state.get("slots", []) if domination_stones != null and domination_stones.get("state") is Dictionary else []
 	var runtime: bool = patch523_equipment != null and patch523_equipment.has_any_equipment_runtime()
-	# Physical records are large; their identity fields stand for them (a deep
-	# hash of 300 records cost ~6 ms). Enhancement, element, blessing, source
-	# identity and the native receipt are what the walk decides on.
+	return [extra, runtime]
+
+## Physical records are large; their identity fields stand for them (a deep
+## hash of 300 records cost ~6 ms). Enhancement, element, blessing, source
+## identity and the native receipt are what the walk decides on.
+func _instance_sync_physical_rows() -> Array:
 	var physical: Array = []
 	physical.resize(item_instances.size() * 9)
 	var at: int = 0
@@ -6108,13 +6140,73 @@ func _instance_sync_signature() -> int:
 		physical[at + 7] = (record as Dictionary).get("sourceId") if record is Dictionary else null
 		physical[at + 8] = (record as Dictionary).size() if record is Dictionary else -1
 		at += 9
-	return hash([inventory, physical, equipped_items, extra, enhancement_levels, item_db.size(), catalog_item_variant_count.size(), runtime, next_item_instance_id, patch523_owner_state_problem])
+	return physical
+
+func _instance_sync_signature_of(physical: Array, context: Array) -> int:
+	return hash([inventory, physical, equipped_items, context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], next_item_instance_id, patch523_owner_state_problem])
+
+## Everything the walk reads that is not per bag name. The next ID and the
+## owner problem text only matter to names that change anyway.
+func _instance_sync_context_of(context: Array) -> int:
+	var digest: Variant = patch523_equipment.get("digest") if patch523_equipment != null else null
+	return hash([equipped_items, context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], digest])
 
 func _sync_item_instances() -> void:
-	var key: int = _instance_sync_signature()
+	var physical: Array = _instance_sync_physical_rows()
+	var context: Array = _instance_sync_context()
+	var key: int = _instance_sync_signature_of(physical, context)
 	if key == _instance_sync_key and _instance_sync_key != 0: return
-	_sync_item_instances_now()
-	_instance_sync_key = _instance_sync_signature()
+	# A pickup changes one or two names of a large bag. Every other name was
+	# walked with these same inputs, so its walk would repeat the same answer
+	# (a full walk of a 500-name bag cost ~6 ms on PC per pickup HUD refresh).
+	var changed: Variant = _instance_sync_changed_names(physical, context)
+	var edits: int = _instance_walk_edits
+	if changed is Dictionary:
+		_sync_item_instance_walk(changed)
+		FRAME_HITCH.count("item.sync_by_name")
+	else:
+		_sync_item_instances_now()
+		FRAME_HITCH.count("item.sync_full")
+	# The walk edits only item_instances (counted), the next ID and the owner
+	# problem text; unedited rows are still current.
+	if edits != _instance_walk_edits: physical = _instance_sync_physical_rows()
+	context = _instance_sync_context()
+	_instance_sync_key = _instance_sync_signature_of(physical, context)
+	_instance_sync_bag = inventory.duplicate()
+	_instance_sync_rows = physical
+	_instance_sync_context_hash = _instance_sync_context_of(context)
+	_instance_sync_based = true
+
+## Names whose bag count or physical rows differ from the last walk's inputs,
+## or null when another input differs (or too many names changed): full walk.
+func _instance_sync_changed_names(physical: Array, context: Array) -> Variant:
+	if not _instance_sync_based or _instance_sync_context_of(context) != _instance_sync_context_hash: return null
+	var names: Dictionary = {}
+	var before: Dictionary = _instance_sync_bag
+	for raw_name: Variant in inventory:
+		var count: Variant = inventory[raw_name]
+		if not before.has(raw_name) or typeof(before[raw_name]) != typeof(count) or before[raw_name] != count: names[str(raw_name)] = true
+	for raw_name: Variant in before:
+		if not inventory.has(raw_name): names[str(raw_name)] = true
+	var rows: Array = _instance_sync_rows
+	if physical != rows:
+		var old_at: Dictionary = {}
+		for at: int in range(0, rows.size(), 9): old_at[rows[at]] = at
+		var kept: Dictionary = {}
+		for at: int in range(0, physical.size(), 9):
+			var previous: int = int(old_at.get(physical[at], -1))
+			if previous >= 0:
+				kept[physical[at]] = true
+				if rows.slice(previous, previous + 9) == physical.slice(at, at + 9): continue
+				names[_instance_sync_row_name(rows[previous + 1])] = true
+			names[_instance_sync_row_name(physical[at + 1])] = true
+		for uid: Variant in old_at:
+			if not kept.has(uid): names[_instance_sync_row_name(rows[int(old_at[uid]) + 1])] = true
+	if names.size() > INSTANCE_SYNC_BY_NAME_LIMIT: return null
+	return names
+
+static func _instance_sync_row_name(value: Variant) -> String:
+	return "" if value == null else str(value)
 
 ## An authenticated native play debit with a remaining unit keeps the same
 ## name and physical ID. The instance normalizer already skips native stacks
@@ -6135,17 +6227,31 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		_counted_bag_debit["after_sync"] = _instance_sync_key
 
 func _sync_item_instances_now() -> void:
+	_sync_item_instance_walk(null)
+
+## The instance walk. `only` (a Dictionary of names) limits it to those bag
+## names and their physical entries; every name is walked on its own (its count,
+## its own physical IDs, the catalog and the equipped slots), in the same order.
+func _sync_item_instance_walk(only: Variant) -> void:
 	# Group physical IDs by name once, in item_instances order. Rescanning every
 	# instance for every bag entry cost ~22-29 ms per call for 120 enhanceable
 	# names / 400 instances (measured); this runs on every HUD refresh and save.
 	# Edits below only touch the current name's IDs, so the groups stay valid.
+	var limited: bool = only is Dictionary
 	var ids_by_name: Dictionary = {}
+	# By name: the physical keys of those names, in item_instances order
+	# (the second loop below visits only them and the IDs created here).
+	var visit: Array = []
 	for key: Variant in item_instances.keys():
 		var owner_name: String = str((item_instances[key] as Dictionary).get("name", ""))
+		if limited:
+			if not (only as Dictionary).has(owner_name): continue
+			visit.append(key)
 		if not ids_by_name.has(owner_name): ids_by_name[owner_name] = [] as Array[String]
 		(ids_by_name[owner_name] as Array[String]).append(str(key))
 	for raw_name: Variant in inventory.keys():
 		var name_value: String = str(raw_name)
+		if limited and not (only as Dictionary).has(name_value): continue
 		var record: Dictionary = _find_catalog_item_record(name_value)
 		var has_native_stack: bool=false
 		for typed_id: String in ids_by_name.get(name_value,[]):
@@ -6163,6 +6269,8 @@ func _sync_item_instances_now() -> void:
 				unique_id = str(next_item_instance_id)
 			next_item_instance_id += 1
 			mark_ownership_changed()
+			_instance_walk_edits += 1
+			if limited: visit.append(unique_id)
 			item_instances[unique_id] = {"name":name_value,"level":int(enhancement_levels.get(name_value, 0)) if legacy_import else 0, "element":"", "element_level":0}
 			if record.get("source_m_native_item",false):
 				mark_ownership_changed()
@@ -6182,13 +6290,15 @@ func _sync_item_instances_now() -> void:
 			for id: String in ids:
 				if not _is_instance_equipped(id):
 					mark_ownership_changed()
+					_instance_walk_edits += 1
 					item_instances.erase(id)
 					ids.erase(id)
 					found = true
 					break
 			if not found:
 				break
-	for raw_id: Variant in item_instances.keys():
+	for raw_id: Variant in (visit if limited else item_instances.keys()):
+		if limited and not item_instances.has(raw_id): continue
 		var instance_id: String = str(raw_id)
 		var name_value: String = str((item_instances[raw_id] as Dictionary).get("name", ""))
 		if item_instances[raw_id].has("source_native_stack_receipt"):
@@ -6196,13 +6306,16 @@ func _sync_item_instances_now() -> void:
 			continue
 		if int(inventory.get(name_value, 0)) <= 0 and not _is_instance_equipped(instance_id):
 			mark_ownership_changed()
+			_instance_walk_edits += 1
 			item_instances.erase(raw_id)
 			continue
 		if patch523_equipment.has_any_equipment_runtime():
 			var physical: Dictionary=item_instances[raw_id]
 			var pinned: Dictionary=physical.get("record",_find_catalog_item_record(name_value))
 			var prepared: Dictionary=PATCH523_ENHANCE.prepare(patch523_equipment,pinned,patch523_equipment.bless_code(physical))
-			if prepared!=pinned: physical["record"]=prepared
+			if prepared!=pinned:
+				physical["record"]=prepared
+				_instance_walk_edits += 1
 
 func _chosen_instance(name_value: String, only_free: bool = false) -> String:
 	_sync_item_instances()
