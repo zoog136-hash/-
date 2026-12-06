@@ -51,6 +51,9 @@ const GRADE_LIST=T+"Nd_Tab/ListView_Class"
 const KEY_FILTER="/ItemBookEffectFilter/ListView"
 const TABS: Array[String]=["Btn_All","Btn_UnIdentified","Btn_Identified","Btn_Dungeon","Btn_Event","Btn_Level","Btn_Alchemy"]
 const GROWTH96_TABS: Array[String]=["Btn_All","Btn_Level"]
+## Authored notice (red dot) names a tab button may carry (Sp_New as in the
+## skill / clan tabs, Sp_RedDot as in the dungeon tiles).
+const TAB_NOTICE_NODES: Array[String]=["Sp_New","Sp_RedDot"]
 ## Common_Slot nodes hidden as authored that a collection slot never turns on.
 const UNUSED_SLOT_NODES: Array[String]=["Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 var showing_status: bool=false
@@ -246,6 +249,34 @@ static func filtered(collections: Array, state_index: int, favorites: Dictionary
 	order.sort_custom(func(a: Vector2i,b: Vector2i) -> bool:return a.y<b.y if a.x==b.x else a.x<b.x)
 	return order.map(func(entry: Vector2i) -> Dictionary:return found[entry.y])
 
+## A row with a card that can be registered now: an open card the bag holds
+## (item_book523 "possible"), or an open 증표 card while a token is held.
+static func registrable(row: Dictionary, tokens: int=0) -> bool:
+	if bool(row.get("complete",false)):return false
+	var growth: bool=str(row.get("owner",""))=="growth96"
+	for card: Dictionary in row.get("cards",[]):
+		if bool(card.get("registered",false)):continue
+		if (tokens>0) if growth else bool(card.get("possible",false)):return true
+	return false
+
+## Registrable rows first, each group in its given order.
+static func registrable_first(rows: Array, tokens: int=0) -> Array:
+	var first: Array=[]
+	var rest: Array=[]
+	for row: Dictionary in rows:
+		if registrable(row,tokens):first.append(row)
+		else:rest.append(row)
+	first.append_array(rest)
+	return first
+
+## Tab button -> true when that tab lists a registrable collection (the
+## runtime's cached summary; growth96 counts on 레벨 / 전체).
+func tab_notices() -> Dictionary:
+	var book: Object=_book()
+	if book!=null and book.has_method("registrable_summary"):
+		return book.registrable_summary(false).get("tabs",{})
+	return {}
+
 func _cycle_state() -> Dictionary:
 	state=(state+1)%STATES.size()
 	_selected_slot.clear()
@@ -296,11 +327,17 @@ func _spec() -> Dictionary:
 	for absent: String in ["Nd_Info_Set/TradeInfo","Nd_Info_Set/Nd_Info_ItemDrop"]:
 		spec[T+absent]={"exclude":true}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
+	var notices: Dictionary=tab_notices()
 	for button: String in TABS:
 		var on: bool=button==tab
 		spec["ListView_Tab/"+button]={"visible":true,"activate":Callable(self,"_select_tab").bind(button)}
 		spec["ListView_Tab/%s/On" % button]={"visible":on}
 		spec["ListView_Tab/%s/Off" % button]={"visible":not on}
+		# 등록 가능 red dot of a tab (TWILIGHT 근사: the tab's own authored
+		# notice node under either name the client uses; none is drawn when the
+		# tab has no such node).
+		var dot: bool=bool(notices.get(button,false))
+		for notice_node: String in TAB_NOTICE_NODES:spec["ListView_Tab/%s/%s" % [button,notice_node]]={"visible":dot}
 	# Nd_Amount stays hidden as authored; 컬렉션 현황 shows the same counts.
 	spec[T+"Nd_Tab"]={"visible":not _categories.is_empty()}
 	spec[T+"Nd_Message"]={"visible":false}
@@ -316,6 +353,8 @@ func _spec() -> Dictionary:
 	if _category>0:pool=pool.filter(func(row: Dictionary) -> bool:return _category_of(row)==_category)
 	if not _effect_ids.is_empty():pool=pool.filter(func(row: Dictionary) -> bool:return _filter_data.matches_effect(row,_effect_ids))
 	if not _query.is_empty():pool=pool.filter(_search_matches)
+	# 등록 가능한 컬렉션이 맨 위 (stable: the order above stays within each group).
+	pool=registrable_first(pool,_tokens())
 	_shown=pool
 	_detail=_selected_item_detail()
 	_effect_detail={}
@@ -877,7 +916,7 @@ static func _effect_summary(row: Dictionary) -> String:
 func _collection_row(row: Dictionary) -> Dictionary:
 	var done: bool=bool(row.complete)
 	var recommend: bool=bool(row.get("recommend",false)) and not done
-	var can_register: bool=not done and (row.get("cards",[]) as Array).any(func(card: Dictionary)->bool:return not card.get("registered",false) and card.get("possible",false))
+	var can_register: bool=registrable(row,_tokens() if str(row.get("owner",""))=="growth96" else 0)
 	var notice_available: bool=_pack!=null and _pack.manifest.get("atlases",{}).get(NOTICE_ATLAS,{}).get("frames",{}).has("Icn_Slot_New.png")
 	var key: String=_favorite_key(row)
 	var bookmarked: bool=_favorites().get(key,false)==true

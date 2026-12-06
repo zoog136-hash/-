@@ -57,6 +57,37 @@ func impact(point: Vector2, direction: Vector2, style: String, critical: bool = 
 	var entry: Dictionary = _record("impact", point, 0.22 if not critical else 0.30)
 	entry.merge({"direction":direction.normalized(), "style":style, "family":VISUALS.family(style), "critical":critical})
 
+## Screen-protection stand-in for an original hit/critical sprite the caller
+## tried and could not draw (Android: the installed cooked pack has no track
+## for it, raw SP2 decoding is off in play). The caller decides when the
+## 523 original-only rule allows it; impact() above stays suppressed. This is
+## TWILIGHT art, never an original-resource delivery.
+func fallback_impact(point: Vector2, direction: Vector2, style: String, critical: bool = false) -> void:
+	visuals.prepare()
+	var entry: Dictionary = _record("impact", point, 0.22 if not critical else 0.30)
+	entry.merge({"direction":direction.normalized(), "style":style, "family":VISUALS.family(style), "critical":critical, "fallback":true})
+
+## The text heading ("Critical" / "결정타") of the newest critical number at
+## `point`, for a critical whose original result sprite was not drawn. Text
+## is outside the original-only art rule; its glow/shear stay suppressed with
+## the host art. False when no such number is live or a heading is already up.
+func critical_heading(point: Vector2) -> bool:
+	var target: Dictionary = {}
+	for index: int in range(active.size() - 1, -1, -1):
+		var entry: Dictionary = active[index]
+		if entry.kind != "number" or not bool(entry.critical): continue
+		if (entry.point as Vector2).distance_squared_to(point) > 1.0: continue
+		target = entry
+		break
+	if target.is_empty() or bool(target.caption) or bool(target.original_caption): return false
+	for previous: Dictionary in active:
+		if previous.kind != "number" or not bool(previous.get("caption",false)) or previous.title != target.title: continue
+		if float(previous.age) < 0.11 and (previous.point as Vector2).distance_squared_to(point) < 576.0: return false
+	target.caption = true
+	target.critical_width = font.get_string_size(str(target.title), HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x if font != null else 0.0
+	queue_redraw()
+	return true
+
 func number(point: Vector2, value: String, color: Color, critical: bool = false, final_blow: bool = false, align_above: bool = false) -> void:
 	if value == "MISS" and not show_result_titles: return
 	var result_visual: Callable = source_head_result_visual if align_above and source_head_result_visual.is_valid() else source_result_visual

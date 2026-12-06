@@ -4,7 +4,10 @@ extends RefCounted
 ## A tile is only a picture: the TWILIGHT menu button keeps the tap and the
 ## scroll drag, so every original touch node is made transparent to input.
 ## Sections without a client tile keep their TWILIGHT tile. The character
-## tile can show its authored notice when stat points can be assigned.
+## tile can show its authored notice when stat points can be assigned; any
+## tile can be built with its notice on (`notice`), and the built tile returns
+## that authored Panel/Sp_New node ("notice") so its owner can switch it later
+## (장비 컬렉션: a registrable collection) without rebuilding the tile.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const MEMORY_INDEX="res://data/ui/current523_memory_tile_index.json"
@@ -51,7 +54,7 @@ static func member_of(section: String) -> String:
 
 ## The tile scene of `section` (centre of its 70x67 panel at the origin),
 ## or not ok when the section has no tile or the pack lacks it.
-func tile(section: String, stat_points: int=0) -> Dictionary:
+func tile(section: String, stat_points: int=0, notice: bool=false) -> Dictionary:
 	var member: String=member_of(section)
 	if member.is_empty():return _fail("source_menu_tile_not_in_client")
 	var tree: RefCounted=_tree
@@ -60,13 +63,20 @@ func tile(section: String, stat_points: int=0) -> Dictionary:
 	if tree==null:return {"ok":false,"handled":false,"code":"source_menu_tile_member_missing","member":member}
 	var spec: Dictionary={}
 	for name: String in HIDDEN:spec[name]={"visible":false}
-	if section=="character" and stat_points>0 and _pack.manifest.get("atlases",{}).get(NOTICE_ATLAS,{}).get("frames",{}).has("Hud_IconNew.png"):
+	var notice_art: bool=_pack.manifest.get("atlases",{}).get(NOTICE_ATLAS,{}).get("frames",{}).has("Hud_IconNew.png")
+	if notice_art and (notice or (section=="character" and stat_points>0)):
 		spec["Panel/Sp_New"]={"visible":true}
-	var built: Dictionary=tree.scene_of(member,spec,{})
+	var out: Dictionary={}
+	var built: Dictionary=tree.scene_of(member,spec,out)
 	if not built.get("ok",false):return built
 	var scene: Node2D=built.scene
 	_ignore_input(scene)
-	return {"ok":true,"scene":scene,"member":member}
+	var result: Dictionary={"ok":true,"scene":scene,"member":member}
+	if notice_art:
+		var located: Dictionary=NamedTree.locate(scene,out,"Panel/Sp_New")
+		var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+		if node is Node2D and is_instance_valid(node):result["notice"]=node
+	return result
 
 func _memory_tile_tree() -> RefCounted:
 	if not _memory_checked:

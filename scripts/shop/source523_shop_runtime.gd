@@ -16,6 +16,9 @@ const Restoration = preload("res://scripts/shop/source523_restoration.gd")
 const SHARED_RESTORATION := [236,237]
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 const SkillBooks = preload("res://scripts/shop/source523_skill_books.gd")
+const TownNpcInputs = preload("res://scripts/npc/source523_town_npc_inputs.gd")
+const GENERAL_STORE_TITLE: String = "잡화상인"
+const ITEM_CLASS_MISMATCH: String = "원본 아이템 직업 조건 불일치"
 const NpcResets = preload("res://scripts/shop/source523_npc_resets.gd")
 const Exact=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
@@ -975,12 +978,68 @@ func npc_label(merchant_id: int) -> String:
 	if npc_definitions.loaded_sha256.is_empty():return ""
 	return str(npc_definitions.rule_for(merchant_id).get("label",""))
 
-func merchant_book_class_problem(sale: Dictionary, item: Dictionary) -> String:
-	if item.get("CategoryID") != SkillBooks.BOOK_CATEGORY_ID or sale.get("DialogActionTypeID") != 1: return ""
+## A merchant is a 잡화상인 when one of its original EarthObjects carries that
+## title in DescData_Korean ("잡화상인^세린"), the same title the placed NPC
+## shows ("[잡화상인] 세린"). Local rule labels ("세린 · 말하는 섬") are not read.
+var _general_store_cache: Dictionary = {}
+var _general_store_cache_key: String = ""
+func general_store_merchant(merchant_id: int) -> bool:
+	if npc_definitions.loaded_sha256.is_empty(): return false
+	if _general_store_cache_key != npc_definitions.loaded_sha256:
+		_general_store_cache = {}
+		_general_store_cache_key = npc_definitions.loaded_sha256
+	if _general_store_cache.has(merchant_id): return _general_store_cache[merchant_id]
+	var general: bool = false
+	for obj: Variant in npc_definitions.records.get(str(merchant_id), {}).get("object_links", []):
+		if not obj is Dictionary: continue
+		var object_class: Dictionary = TownNpcInputs._first("EarthObjectClass", int(obj.get("earth_object_id", -1)))
+		var description: Dictionary = TownNpcInputs._first("DescData_Korean", int(object_class.get("DescID", -1))) if not object_class.is_empty() else {}
+		if general_store_title(str(description.get("Description", ""))): general = true
+	_general_store_cache[merchant_id] = general
+	return general
+
+static func general_store_title(full_name: String) -> bool:
+	return str(TownNpcInputs.display_name(full_name).title).contains(GENERAL_STORE_TITLE)
+
+## The item's own ItemClassLimit rows (original data): null when it has none
+## (every class), else the ClassIDs of its rows not declared excluded.
+func item_class_limit_ids(item_id: int) -> Variant:
+	var limits: Array[Dictionary] = SkillBooks.SOURCE.related("ItemClassLimit", "ItemClassID", item_id)
+	if limits.is_empty(): return null
+	var ids: Array[int] = []
+	for link: Dictionary in limits:
+		if SkillBooks.SOURCE.declared_exclusion("ItemClassLimit", link).is_empty(): ids.append(int(link.get("ClassID", -1)))
+	# Only excluded rows: no usable class restriction, so the item stays listed
+	# (a wrongly hidden shelf row is worse than a listed one).
+	return null if ids.is_empty() else ids
+
+## ClassID 0 is read as every class (as patch523_craft_approx does).
+static func class_limit_problem(limit_ids: Variant, class_id: int) -> String:
+	if limit_ids == null: return ""
+	for limit: Variant in limit_ids:
+		if int(limit) == 0 or (class_id > 0 and int(limit) == class_id): return ""
+	return ITEM_CLASS_MISMATCH
+
+## Shelf/sale filter by the active character's class: skill books at the
+## spell and clan merchants, and every item at a 잡화상인 (user request
+## 2026-12-05 "잡화상점도 직업에서 쓸수있는아이템만 보이게해"): its books by
+## their spell's learn classes, other items by their ItemClassLimit rows.
+## A book at a 잡화상인 whose spell card cannot be resolved keeps only its
+## ItemClassLimit reading (it is not hidden for the missing link alone).
+func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
+	if sale.get("DialogActionTypeID") != 1: return ""
 	var merchant_id: int = int(sale.get("MerchantsID", 0))
-	if merchant_id != SkillBooks.SKILL_MERCHANT_ID and not clan_conditions_waived(str(npc_definitions.rule_for(merchant_id).get("label", ""))): return ""
+	var item_id: int = int(sale.get("ItemClassID", 0))
+	var book: bool = item.get("CategoryID") == SkillBooks.BOOK_CATEGORY_ID
+	var book_merchant: bool = book and (merchant_id == SkillBooks.SKILL_MERCHANT_ID or clan_conditions_waived(str(npc_definitions.rule_for(merchant_id).get("label", ""))))
+	var general: bool = general_store_merchant(merchant_id)
+	if not general and not book_merchant: return ""
 	var class_id: int = world.BASE508.source_class_id(str(world.job_class))
-	return SkillBooks.sale_class_problem(int(sale.get("ItemClassID", 0)), class_id)
+	if book_merchant: return SkillBooks.sale_class_problem(item_id, class_id)
+	var limited: String = class_limit_problem(item_class_limit_ids(item_id), class_id)
+	if not limited.is_empty() or not book: return limited
+	var spell: String = SkillBooks.sale_class_problem(item_id, class_id)
+	return "" if spell == SkillBooks.UNRESOLVED_CLASS else spell
 
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_ready_for_action(internal)
@@ -988,7 +1047,7 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	var offer: Dictionary=catalog.merchant_offer(id)
 	var row: Dictionary = offer.get("goods", {})
 	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
-	var class_problem: String = merchant_book_class_problem(row, offer.get("item", {}))
+	var class_problem: String = merchant_class_problem(row, offer.get("item", {}))
 	if not class_problem.is_empty(): return fail(class_problem)
 	var price: Dictionary=merchant_price(id)
 	if not price.ok:return price

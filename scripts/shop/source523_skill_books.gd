@@ -12,6 +12,7 @@ const ORIGIN: String = "TWILIGHT 기존 스킬 습득 연결 · 원본 각인 �
 const SKILL_MERCHANT_ID: int = 10 # 마법 상인/수정 상인 shared inventory
 const BOOK_CATEGORY_ID: int = 83 # BuffCardDrawer
 const SPELL_DECK_ID: int = 41 # Spell
+const UNRESOLVED_CLASS: String = "원본 스킬북의 직업을 확인할 수 없습니다"
 static var source_problem: String = ""
 static var source_identity: Dictionary = {}
 static var _source_books: Dictionary = {}
@@ -116,10 +117,10 @@ static func sale_class_problem(item_id: int, class_id: int) -> String:
 	var card_id: int = _item_use_card_id(item_id)
 	var card: Dictionary = SOURCE.row("BuffCard", card_id) if card_id > 0 else {}
 	var deck: Variant = card.get("BuffCardDeckID")
-	if not PROFILES._source_integer(deck) or int(deck) <= 0: return "원본 스킬북의 직업을 확인할 수 없습니다"
+	if not PROFILES._source_integer(deck) or int(deck) <= 0: return UNRESOLVED_CLASS
 	if int(deck) != SPELL_DECK_ID: return ""
 	var spell_id: int = int(card.get("SpellClassID", 0))
-	if spell_id <= 0: return "원본 스킬북의 직업을 확인할 수 없습니다"
+	if spell_id <= 0: return UNRESOLVED_CLASS
 	for limit: Dictionary in SOURCE.related("SpellLearnLimit", "SpellClassID", spell_id):
 		if class_id > 0 and limit.get("ClassID") == class_id and limit.get("IsTutorialSpell") == false and SOURCE.declared_exclusion("SpellLearnLimit", limit).is_empty(): return ""
 	return "원본 스킬북 직업 조건 불일치"

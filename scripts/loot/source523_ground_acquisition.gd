@@ -128,7 +128,12 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	for uid: String in instances:
 		if not world.item_instances.has(uid) and instances[uid] is Dictionary:instances[uid]=TRIM.entry(instances[uid])
 	var receipt: Dictionary={"item_class_id":int(source.item.source_item_class_id),"bless_raw":int(source.item.source_bless_raw),"quantity":quantity,"inventory_key":key}
-	var floor: Array=world._ground_drops_snapshot()
+	# Read-only here: the payload below is only validated (validate_only), so
+	# the live floor records are borrowed (same expiry boundary) instead of a
+	# deep copy of every floor record on each pickup.
+	var floor_started: int=FRAME_HITCH.now()
+	var floor: Array=world.ground_loot.native_stack_validation_records() if world.ground_loot.has_method("native_stack_validation_records") else world._ground_drops_snapshot()
+	FRAME_HITCH.detail("loot.pickup_floor",floor_started)
 	var after: Array=[];var found: bool=false
 	for entry: Dictionary in floor:
 		if str(entry.get("id",""))==id:

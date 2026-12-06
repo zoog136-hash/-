@@ -139,6 +139,7 @@ const OPTION_HEIGHT: float=18.0
 ## 고 급, Node_Unique 희 귀, Node_Legend 영 웅, Node_Epic 전 설).
 const GRADE_MEMBERS=CardPage.GRADE_MEMBERS
 const CARD_NODES=CardPage.CARD_NODES
+const AwakenMark=preload("res://scripts/ui/original_ui/source_main_card_awaken_mark.gd")
 const MAX_CARDS: int=150
 signal closed
 var _pack: RefCounted
@@ -584,16 +585,31 @@ func _card(record: Dictionary) -> Dictionary:
 	var bindings: Dictionary={int(nodes.root):{"input":Callable(self,"_list_input")},
 		int(nodes.sample):{"role":"source_asset_slot","visible":false},
 		int(nodes.check):{"role":"checkbox","selected":id==_selected,"activate":Callable(self,"_card_pressed").bind(id)}}
+	# 각성 카드: the prefab's own Panel_Fx border light and the Amount
+	# Sp_Awaken mark (source_main_card_awaken_mark).
+	var awakened: bool=AwakenMark.shows(str(record.grade)) and _awakened(id)
+	var fx: Array[int]=AwakenMark.panel_fx_scope(_pack,member) if awakened else ([] as Array[int])
+	if not fx.is_empty():
+		scope.append_array(fx)
+		bindings[int(AwakenMark.PANEL_FX[member])]={"visible":true}
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,member,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
+	var marked: bool=AwakenMark.add_mark(_pack,scene) if awakened else false
 	var owner: Dictionary=_picture(Presentation.detail(record,true,false))
 	var picture: bool=false
 	if owner.get("ok",false):
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(int(nodes.sample),owner)
 		picture=uploaded.get("ok",false) and scene.set_bound_visible(int(nodes.sample),true).get("ok",false)
-	scene.set_meta("source_change_card",{"id":id,"member":member,"picture":picture,"status":str(owner.get("status","")),"reason":str(owner.get("reason",""))})
+	scene.set_meta("source_change_card",{"id":id,"member":member,"picture":picture,"status":str(owner.get("status","")),"reason":str(owner.get("reason","")),
+		"awakened":awakened,"awaken_fx":not fx.is_empty(),"awaken_mark":marked})
 	return {"ok":true,"scene":scene,"picture":picture}
+
+## The existing option awakening owner's saved state for a card of this window.
+func _awakened(id: String) -> bool:
+	var world: Node=_world_node()
+	var runtime: Variant=world.get("option_awakening") if world!=null else null
+	return runtime!=null and runtime.has_method("is_awakened") and bool(runtime.is_awakened(_category,id))
 
 ## Bind the selected original texture and its source role to the authored slot.
 static func _picture(shown: Dictionary) -> Dictionary:

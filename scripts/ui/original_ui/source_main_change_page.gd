@@ -8,6 +8,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## out of the node scope.
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
+const AwakenMark=preload("res://scripts/ui/original_ui/source_main_card_awaken_mark.gd")
 const WIN_TOTAL="UI/Change/Change_WinTotal.csb"
 const PAGES: Array[String]=["Change_ExploreView","Change_PrayView","Change_DispatchView","Change_DetailView","Change_DetailView_Mix","Change_CollectionView","Change_UpgradeView","ChangeQuick_All"]
 ## TWILIGHT grade -> original card prefab (Change_Card_List grade pairs, as
@@ -87,14 +88,23 @@ func _tab_requested(tab: String) -> Dictionary:
 
 ## One original Change_Card_A_<grade> card: its own picture through
 ## SourceCardPresentation (DisplayBaseAssetID), checkbox selection.
-func _card_row(record: Dictionary, selected: bool, activate: Callable) -> Dictionary:
+## `awakened`: an awakened card (or an IsAwaken collection member) shows the
+## prefab's own Panel_Fx border light when the pack has its textures
+## (source_main_card_awaken_mark); its Sp_Awaken mark is _card_awaken_mark.
+func _card_row(record: Dictionary, selected: bool, activate: Callable, awakened: bool=false) -> Dictionary:
 	var grade: String=str(record.get("grade",""))
 	if not GRADE_MEMBERS.has(grade):return {}
+	var member: String=GRADE_MEMBERS[grade]
+	var lit: bool=awakened and AwakenMark.shows(grade) and not AwakenMark.panel_fx_scope(_pack,member).is_empty()
 	var spec: Dictionary={"Panel_Root/CB_Check":{"role":"checkbox","selected":selected,"activate":activate},
 		"Nd_Character/CardSample":{"role":"source_asset_slot","visible":false},
-		"Nd_Character/CardSample_A":{"exclude":true},"Panel_Root/Panel_Fx":{"exclude":true},
+		"Nd_Character/CardSample_A":{"exclude":true},AwakenMark.PANEL_FX_PATH:({"visible":true} if lit else {"exclude":true}),
 		"Panel_Root/Sp_Lock":{"exclude":true},"Panel_Root/Nd_Attribute":{"exclude":true}}
-	return {"member":GRADE_MEMBERS[grade],"spec":spec,"record":record}
+	return {"member":member,"spec":spec,"record":record,"awakened":awakened and AwakenMark.shows(grade),"awaken_fx":lit}
+
+## The awakened mark (Change_Card_A_Amount Sp_Awaken) on a built card row.
+func _card_awaken_mark(scene: Node2D, card: Dictionary) -> bool:
+	return bool(card.get("awakened",false)) and AwakenMark.add_mark(_pack,scene)
 
 ## Shows the card picture in a built Change_Card_A scene.
 func _card_picture(scene: Node2D, out: Dictionary, record: Dictionary) -> bool:

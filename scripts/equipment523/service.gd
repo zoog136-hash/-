@@ -35,9 +35,8 @@ var alchemy_adoption_status: Dictionary = {}
 
 func _host_property(object: Object, name: String) -> Variant:
 	if not is_instance_valid(object): return null
-	for field: Dictionary in object.get_property_list():
-		if str(field.name) == name: return object.get(name)
-	return null
+	# Null for an undeclared property, as the former property-list scan.
+	return object.get(name)
 
 func _render_source_visual(world: Node, spell: Dictionary, field: String, point: Variant) -> Dictionary:
 	var player: Variant = _host_property(world,"player")

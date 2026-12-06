@@ -230,6 +230,7 @@ var doll_motion: TwilightFollowerMotion = FOLLOWER_MOTION.new()
 var secondary_doll_visual: Node2D
 var secondary_relic_visual: Node2D
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
+const SOURCE_ONLY_HOST_FX = preload("res://scripts/animation/source_only_host_fx.gd")
 const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
@@ -3795,6 +3796,9 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	if error != OK:
 		auto_hunting_move_in_progress = false
 		return AUTO_HUNTING_LOCAL.fail("SAVE_FAILED", "이동 저장 실패 · 위치와 재화를 유지합니다")
+	# On the worker, starting the write already dropped the queued save; a
+	# request made after that (a failed write's retry) must survive.
+	var written_by_worker: bool = background_save_pending()
 	if int(quote.currency_id) == 1: gold = int(staged_cost.gold)
 	else: inventory = staged_cost.inventory
 	player.global_position = quote.destination
@@ -3824,7 +3828,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	player.camera.force_update_scroll()
 	if is_instance_valid(field_renderer): field_renderer.refresh_visible()
 	hud.clear_target()
-	deferred_save.cancel()
+	if not written_by_worker: deferred_save.cancel()
 	if int(quote.currency_id) == 4: hud.refresh_inventory(inventory)
 	_update_hud()
 	quote["code"] = "MOVED"
@@ -4543,8 +4547,10 @@ func _drop_grade_color(grade: String) -> Color:
 
 func _spawn_ground_drop(item_name: String, world_position: Vector2, quantity: int = 1, source_batch: String = "", metadata: Dictionary = {}) -> Button:
 	var view: Button = ground_loot.spawn(item_name, world_position, quantity, source_batch, metadata)
+	var started: int = FRAME_HITCH.now()
 	if is_instance_valid(view) and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("drop", world_position)
+	FRAME_HITCH.detail("drop.audio", started)
 	return view
 
 func _collect_ground_drop(drop: Button) -> bool:
@@ -4572,8 +4578,10 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
 		hud.show_message("장비 고유 ID 충돌: 바닥 아이템을 보존했습니다")
 		return false
+	var phase: int=FRAME_HITCH.now()
 	var acquired: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").collect_floor(self,drop,pending)
 	if not acquired.get("handled",false):acquired=source_ground_acquisitions.collect(self,drop,pending)
+	phase=FRAME_HITCH.detail_next("loot.pickup_acquire",phase)
 	var record: Dictionary={}
 	var wallet_item: String=""
 	if acquired.get("handled",false):
@@ -4594,6 +4602,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			var inventory_key: String=wallet_item if not wallet_item.is_empty() else str(record.item_name)
 			mark_ownership_changed()
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
+	phase=FRAME_HITCH.detail_next("loot.pickup_grant",phase)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
 	if record.get("player_dropped",false):
@@ -4609,6 +4618,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	quest_service.record_pickup(item_name, quantity)
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
+	phase=FRAME_HITCH.detail_next("loot.pickup_records",phase)
 	if is_instance_valid(presentation_audio): presentation_audio.play_world("pickup", player.global_position)
 	if pending_ground_pickup == drop: pending_ground_pickup = null
 	# Original acquisition text (UITextData_Korean) with the original name.
@@ -4616,6 +4626,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	var acquired_text: String = preload("res://scripts/ui/source523_item_identity.gd").acquire_text(shown_name, quantity)
 	hud.append_log(acquired_text)
 	hud.show_message(acquired_text)
+	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()
 	# Stacks fold at once (bag state); the bag/quickslot/weight/speed redraw
 	# runs in the next frame, coalesced for a burst of pickups, so the pickup
@@ -4653,15 +4664,18 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	hud_publish_counts.items += 1
 	var started: int=FRAME_HITCH.now()
 	_merge_native_stacks()
-	FRAME_HITCH.detail("loot.stack_fold_hud",started)
+	started = FRAME_HITCH.detail_next("loot.stack_fold_hud",started)
 	_sync_item_instances()
+	started = FRAME_HITCH.detail_next("loot.hud_sync",started)
 	combinations.invalidate();combinations.reconcile()
+	started = FRAME_HITCH.detail_next("loot.hud_combinations",started)
 	var weight: int = _inventory_total_weight()
 	var capacity: int = _carrying_capacity()
 	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight, capacity)
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
+	started = FRAME_HITCH.detail_next("loot.hud_weight",started)
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
 	var counted_name: String = ""
@@ -4678,6 +4692,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 			(state as Dictionary).merge(updates, true)
 			if refresh_bag and is_instance_valid(bag): bag.set_character_state(state)
 	_counted_bag_debit = {}
+	started = FRAME_HITCH.detail_next("loot.hud_state",started)
 	if blessing_charge and not counted_name.is_empty() and hud.has_method("publish_counted_item_debit") \
 			and not hud.inventory_panel.visible and not hud.original_inventory_is_open():
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, counted_name)
@@ -4696,10 +4711,12 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 			hud.refresh_inventory(inventory)
 		if bag is Object and is_instance_valid(bag) and (bag as Object).has_method("_refresh_weight"):
 			(bag as Object).call("_refresh_weight")
+	started = FRAME_HITCH.detail_next("loot.hud_quickslots",started)
 	# An open character sheet shows weight-derived values; refresh it fully once.
 	if str(hud.get("active_section")) == "character":
 		stat_hud_refresh_pending = true
 	regional_return_settings_updated.emit()
+	FRAME_HITCH.detail("loot.hud_regional",started)
 
 ## Bag stacking (scripts/loot/native_stack_merge.gd): receipted original
 ## stacks of the same item/bless merge into one slot up to the original
@@ -4828,7 +4845,9 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		return
 	var quest_eligibility: Variant=get_meta("base508_drop_quest_eligibility",{})
 	if not quest_eligibility is Dictionary: quest_eligibility={}
+	var roll_started: int = FRAME_HITCH.now()
 	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.is_boss, loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility)
+	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
 	var already_powder:=false
@@ -4848,8 +4867,10 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 			var drop_record: Dictionary = _find_catalog_item_record(item_name)
 			if _equipment_slot_base(drop_record) != "":
 				continue
+		var metadata_started: int = FRAME_HITCH.now()
 		var metadata: Dictionary=LOOT_DROP.PATCH523_DROPS.ground_metadata(entry)
 		if metadata.is_empty():metadata=LOOT_DROP.BASE508_DROPS.ground_metadata(entry,not _enhancement_kind_for_record(entry.get("item_record",{})).is_empty())
+		FRAME_HITCH.detail("drop.metadata", metadata_started)
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
@@ -6083,12 +6104,27 @@ func _migrate_patch523_physical_records() -> void:
 ## 300-item bag it cost ~13 ms per HUD refresh on PC (diag bigbag), mostly
 ## catalog lookups and enhancement record checks that repeat the same answer.
 var _instance_sync_key: int = 0
+## Inputs of the last walk (full or by name), for the by-name walk below: bag
+## counts, physical identity rows and a hash of the walk's other inputs.
+var _instance_sync_bag: Dictionary = {}
+var _instance_sync_rows: Array = []
+var _instance_sync_context_hash: int = 0
+var _instance_sync_based: bool = false
+## Above this many changed names the full walk is used (same result).
+const INSTANCE_SYNC_BY_NAME_LIMIT: int = 24
+var _instance_walk_edits: int = 0
 func _instance_sync_signature() -> int:
+	return _instance_sync_signature_of(_instance_sync_physical_rows(), _instance_sync_context())
+
+func _instance_sync_context() -> Array:
 	var extra: Variant = domination_stones.state.get("slots", []) if domination_stones != null and domination_stones.get("state") is Dictionary else []
 	var runtime: bool = patch523_equipment != null and patch523_equipment.has_any_equipment_runtime()
-	# Physical records are large; their identity fields stand for them (a deep
-	# hash of 300 records cost ~6 ms). Enhancement, element, blessing, source
-	# identity and the native receipt are what the walk decides on.
+	return [extra, runtime]
+
+## Physical records are large; their identity fields stand for them (a deep
+## hash of 300 records cost ~6 ms). Enhancement, element, blessing, source
+## identity and the native receipt are what the walk decides on.
+func _instance_sync_physical_rows() -> Array:
 	var physical: Array = []
 	physical.resize(item_instances.size() * 9)
 	var at: int = 0
@@ -6105,13 +6141,73 @@ func _instance_sync_signature() -> int:
 		physical[at + 7] = (record as Dictionary).get("sourceId") if record is Dictionary else null
 		physical[at + 8] = (record as Dictionary).size() if record is Dictionary else -1
 		at += 9
-	return hash([inventory, physical, equipped_items, extra, enhancement_levels, item_db.size(), catalog_item_variant_count.size(), runtime, next_item_instance_id, patch523_owner_state_problem])
+	return physical
+
+func _instance_sync_signature_of(physical: Array, context: Array) -> int:
+	return hash([inventory, physical, equipped_items, context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], next_item_instance_id, patch523_owner_state_problem])
+
+## Everything the walk reads that is not per bag name. The next ID and the
+## owner problem text only matter to names that change anyway.
+func _instance_sync_context_of(context: Array) -> int:
+	var digest: Variant = patch523_equipment.get("digest") if patch523_equipment != null else null
+	return hash([equipped_items, context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], digest])
 
 func _sync_item_instances() -> void:
-	var key: int = _instance_sync_signature()
+	var physical: Array = _instance_sync_physical_rows()
+	var context: Array = _instance_sync_context()
+	var key: int = _instance_sync_signature_of(physical, context)
 	if key == _instance_sync_key and _instance_sync_key != 0: return
-	_sync_item_instances_now()
-	_instance_sync_key = _instance_sync_signature()
+	# A pickup changes one or two names of a large bag. Every other name was
+	# walked with these same inputs, so its walk would repeat the same answer
+	# (a full walk of a 500-name bag cost ~6 ms on PC per pickup HUD refresh).
+	var changed: Variant = _instance_sync_changed_names(physical, context)
+	var edits: int = _instance_walk_edits
+	if changed is Dictionary:
+		_sync_item_instance_walk(changed)
+		FRAME_HITCH.count("item.sync_by_name")
+	else:
+		_sync_item_instances_now()
+		FRAME_HITCH.count("item.sync_full")
+	# The walk edits only item_instances (counted), the next ID and the owner
+	# problem text; unedited rows are still current.
+	if edits != _instance_walk_edits: physical = _instance_sync_physical_rows()
+	context = _instance_sync_context()
+	_instance_sync_key = _instance_sync_signature_of(physical, context)
+	_instance_sync_bag = inventory.duplicate()
+	_instance_sync_rows = physical
+	_instance_sync_context_hash = _instance_sync_context_of(context)
+	_instance_sync_based = true
+
+## Names whose bag count or physical rows differ from the last walk's inputs,
+## or null when another input differs (or too many names changed): full walk.
+func _instance_sync_changed_names(physical: Array, context: Array) -> Variant:
+	if not _instance_sync_based or _instance_sync_context_of(context) != _instance_sync_context_hash: return null
+	var names: Dictionary = {}
+	var before: Dictionary = _instance_sync_bag
+	for raw_name: Variant in inventory:
+		var count: Variant = inventory[raw_name]
+		if not before.has(raw_name) or typeof(before[raw_name]) != typeof(count) or before[raw_name] != count: names[str(raw_name)] = true
+	for raw_name: Variant in before:
+		if not inventory.has(raw_name): names[str(raw_name)] = true
+	var rows: Array = _instance_sync_rows
+	if physical != rows:
+		var old_at: Dictionary = {}
+		for at: int in range(0, rows.size(), 9): old_at[rows[at]] = at
+		var kept: Dictionary = {}
+		for at: int in range(0, physical.size(), 9):
+			var previous: int = int(old_at.get(physical[at], -1))
+			if previous >= 0:
+				kept[physical[at]] = true
+				if rows.slice(previous, previous + 9) == physical.slice(at, at + 9): continue
+				names[_instance_sync_row_name(rows[previous + 1])] = true
+			names[_instance_sync_row_name(physical[at + 1])] = true
+		for uid: Variant in old_at:
+			if not kept.has(uid): names[_instance_sync_row_name(rows[int(old_at[uid]) + 1])] = true
+	if names.size() > INSTANCE_SYNC_BY_NAME_LIMIT: return null
+	return names
+
+static func _instance_sync_row_name(value: Variant) -> String:
+	return "" if value == null else str(value)
 
 ## An authenticated native play debit with a remaining unit keeps the same
 ## name and physical ID. The instance normalizer already skips native stacks
@@ -6132,17 +6228,31 @@ func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: D
 		_counted_bag_debit["after_sync"] = _instance_sync_key
 
 func _sync_item_instances_now() -> void:
+	_sync_item_instance_walk(null)
+
+## The instance walk. `only` (a Dictionary of names) limits it to those bag
+## names and their physical entries; every name is walked on its own (its count,
+## its own physical IDs, the catalog and the equipped slots), in the same order.
+func _sync_item_instance_walk(only: Variant) -> void:
 	# Group physical IDs by name once, in item_instances order. Rescanning every
 	# instance for every bag entry cost ~22-29 ms per call for 120 enhanceable
 	# names / 400 instances (measured); this runs on every HUD refresh and save.
 	# Edits below only touch the current name's IDs, so the groups stay valid.
+	var limited: bool = only is Dictionary
 	var ids_by_name: Dictionary = {}
+	# By name: the physical keys of those names, in item_instances order
+	# (the second loop below visits only them and the IDs created here).
+	var visit: Array = []
 	for key: Variant in item_instances.keys():
 		var owner_name: String = str((item_instances[key] as Dictionary).get("name", ""))
+		if limited:
+			if not (only as Dictionary).has(owner_name): continue
+			visit.append(key)
 		if not ids_by_name.has(owner_name): ids_by_name[owner_name] = [] as Array[String]
 		(ids_by_name[owner_name] as Array[String]).append(str(key))
 	for raw_name: Variant in inventory.keys():
 		var name_value: String = str(raw_name)
+		if limited and not (only as Dictionary).has(name_value): continue
 		var record: Dictionary = _find_catalog_item_record(name_value)
 		var has_native_stack: bool=false
 		for typed_id: String in ids_by_name.get(name_value,[]):
@@ -6160,6 +6270,8 @@ func _sync_item_instances_now() -> void:
 				unique_id = str(next_item_instance_id)
 			next_item_instance_id += 1
 			mark_ownership_changed()
+			_instance_walk_edits += 1
+			if limited: visit.append(unique_id)
 			item_instances[unique_id] = {"name":name_value,"level":int(enhancement_levels.get(name_value, 0)) if legacy_import else 0, "element":"", "element_level":0}
 			if record.get("source_m_native_item",false):
 				mark_ownership_changed()
@@ -6179,13 +6291,15 @@ func _sync_item_instances_now() -> void:
 			for id: String in ids:
 				if not _is_instance_equipped(id):
 					mark_ownership_changed()
+					_instance_walk_edits += 1
 					item_instances.erase(id)
 					ids.erase(id)
 					found = true
 					break
 			if not found:
 				break
-	for raw_id: Variant in item_instances.keys():
+	for raw_id: Variant in (visit if limited else item_instances.keys()):
+		if limited and not item_instances.has(raw_id): continue
 		var instance_id: String = str(raw_id)
 		var name_value: String = str((item_instances[raw_id] as Dictionary).get("name", ""))
 		if item_instances[raw_id].has("source_native_stack_receipt"):
@@ -6193,13 +6307,16 @@ func _sync_item_instances_now() -> void:
 			continue
 		if int(inventory.get(name_value, 0)) <= 0 and not _is_instance_equipped(instance_id):
 			mark_ownership_changed()
+			_instance_walk_edits += 1
 			item_instances.erase(raw_id)
 			continue
 		if patch523_equipment.has_any_equipment_runtime():
 			var physical: Dictionary=item_instances[raw_id]
 			var pinned: Dictionary=physical.get("record",_find_catalog_item_record(name_value))
 			var prepared: Dictionary=PATCH523_ENHANCE.prepare(patch523_equipment,pinned,patch523_equipment.bless_code(physical))
-			if prepared!=pinned: physical["record"]=prepared
+			if prepared!=pinned:
+				physical["record"]=prepared
+				_instance_walk_edits += 1
 
 func _chosen_instance(name_value: String, only_free: bool = false) -> String:
 	_sync_item_instances()
@@ -8437,6 +8554,13 @@ func publish_ain_use_hud(refresh_experience: bool) -> void:
 	if refresh_experience: _refresh_combat_hud()
 
 func publish_native_quick_use_hud(result: Dictionary, buffs_before: int) -> void:
+	# A quickslot buff item takes the same light publish as a bag tap
+	# (_use_inventory_item): a full publish also refolded every native stack
+	# (523.1238 phone log: 4-5 full publishes of 120-575 ms in one frame).
+	if result.get("effect_kind")=="buff":
+		if not result.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
+			_publish_timed_buff_hud()
+		return
 	var domains: int = native_use_hud_domains(result, buffs_before)
 	if domains == HUD_FULL:
 		hud.refresh_inventory(inventory)
@@ -8756,10 +8880,20 @@ var background_save_enabled: bool = DisplayServer.get_name() != "headless"
 ## keep their direct transaction writes; the game enables both.
 var background_transactions_enabled: bool = DisplayServer.get_name() != "headless"
 var _background_from_outer: bool = false
+## Set only by _save_game_durable: this save must be on disk when it returns.
+var _save_sync_required: bool = false
 var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
 var _background_save_transaction: bool = false
 var _queued_native_blessing: String = ""
+
+## A save that must be written before it returns (leaving the app, switching
+## character): never handed to the worker. Waits for a pending write first.
+func _save_game_durable(quiet: bool) -> Error:
+	_save_sync_required = true
+	var result: Error = _save_game(quiet)
+	_save_sync_required = false
+	return result
 
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
@@ -8801,7 +8935,14 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	_background_save_transaction = transaction
 	_background_save_task = WorkerThreadPool.add_task(_run_background_save.bind(job), false, "TWILIGHT save")
 	_perf_log("저장(준비)", started_usec)
+	_restart_autosave_clock()
 	return OK
+
+## A full save holds every change made so far, so the periodic autosave only
+## needs to run AUTOSAVE_SECONDS after the most recent one, not on a fixed
+## clock beside it. A disabled clock (negative, tests) stays disabled.
+func _restart_autosave_clock() -> void:
+	save_timer = minf(save_timer, 0.0)
 
 ## Worker thread: no scene/HUD access, only the job's own data and files.
 static func _run_background_save(job: Dictionary) -> void:
@@ -8841,7 +8982,12 @@ static func _run_background_save(job: Dictionary) -> void:
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return
 	if not wait and not WorkerThreadPool.is_task_completed(_background_save_task): return
+	# A waiting caller blocks the main thread until the worker's write ends;
+	# named for the phone log (523.1238: 4-17 s frames with no stage named).
+	var wait_started: int = FRAME_HITCH.now()
+	var still_writing: bool = not WorkerThreadPool.is_task_completed(_background_save_task)
 	WorkerThreadPool.wait_for_task_completion(_background_save_task)
+	if still_writing: FRAME_HITCH.detail("save.wait_worker", wait_started)
 	_background_save_task = -1
 	_background_save_transaction = false
 	var job: Dictionary = _background_save_job
@@ -9338,11 +9484,23 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# no synchronous saves; ~0.4 s a transaction on the phone). The caller
 	# adopts its validated state now; a crash before the worker finishes can
 	# return that last transaction, and a failed write keeps the previous
-	# file and asks for another save of the adopted state. Map-path switches,
-	# auto-hunting moves and staged event-owner states keep the synchronous
-	# write because they adopt more after it.
-	var background_transaction: bool = not collection_override.is_empty()
-	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
+	# file and asks for another save of the adopted state.
+	# An auto-hunting move is such a transaction too: its fee (staged above)
+	# and its destination (movement_override, merged into this snapshot) are
+	# in the same payload, and auto_hunting_move adopts both only after this
+	# returns OK. A crash before the worker finishes leaves the previous file
+	# (old position AND old fee); a failed write re-saves the adopted state.
+	# Quiet explicit saves of already-changed live state (item use, purchases,
+	# settings) are the same shape: the snapshot is taken now, the caller's
+	# rollback still runs on any refusal returned here, and the save_path()
+	# readers wait for the write as they do for a transaction.
+	# Still synchronous: a map-path switch (the active-path pointer may only
+	# move after the new file is verified), a staged event-owner state (adopted
+	# after the write), a non-quiet manual save ("저장 완료" means written), a
+	# durable flush (_save_game_durable: pause/quit, character lobby) and the
+	# test writer.
+	var background_transaction: bool = not collection_override.is_empty() or (quiet and not want_background and not _save_sync_required)
+	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
 		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
@@ -9398,6 +9556,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# A failed deferred write is not re-queued here; the 60 s general autosave in
 	# _process keeps retrying, and pause/quit still attempt a final save.
 	if collection_override.is_empty(): deferred_save.cancel()
+	_restart_autosave_clock()
 	if not quiet:
 		hud.show_message("저장 완료")
 	return OK
@@ -10353,6 +10512,11 @@ func _sanitize_quickslots_for_current_job() -> bool:
 		if str(entry.get("kind", "")) == "item":
 			var item: String = str(entry.get("id",""))
 			var record: Dictionary = _quickslot_display_item(entry) if entry.has("catalog_source") else _find_catalog_item_record(item)
+			# A slot bound to a held unit is judged by that unit's own record,
+			# not by whichever same-name catalogue variant is listed first.
+			var bound: Dictionary = item_instances.get(str(entry.get("instance_id", "")), {})
+			if bound.get("name") == item and bound.get("record") is Dictionary and not (bound.record as Dictionary).is_empty():
+				record = bound.record
 			if item.is_empty() or RETIRED_ITEMS.retired_reference(item) or RETIRED_ITEMS.record(record) \
 					or (entry.has("catalog_source") and not entry.catalog_source is String):
 				quickslots[index] = {}
@@ -13299,6 +13463,9 @@ func _skill_arrow_ammo_name() -> String:
 
 func _current_ammo_name() -> String:
 	var family: String=_weapon_ammo_family()
+	# No worn ammo: no item is named "", so the lookup below (a scan of every
+	# physical item record for that missing name) can only return the family.
+	if equipped_ammo.is_empty():return family
 	var record: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,equipped_ammo)
 	if record.get("source")=="twilight-shop523-ammo":
 		var spec: Dictionary=SOURCE_AMMO.definition(record)
@@ -13381,7 +13548,7 @@ func _roll_source_ammo_damage(target: TwilightMonster) -> int:
 func _ammo_worn(ammo_name: String, allow_auto: bool = false) -> bool:
 	var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	if owner.call("native_ammo",owner.call("ammo_record",self,ammo_name)):return owner.call("ammo_worn",self,ammo_name)
-	if not consumable_service.export_state().get("source_native_ammo_equipped",{}).is_empty():return false
+	if not owner.call("_ammo_selection",self).is_empty():return false
 	if equipped_ammo == ammo_name:
 		return true
 	if allow_auto and not ammo_unequipped and int(inventory.get(ammo_name, 0)) > 0:
@@ -13971,6 +14138,8 @@ func _physical_damage_after_reduction(raw_damage: int) -> int:
 
 func _character_stats_snapshot() -> Dictionary:
 	hud_publish_counts.stat_snapshots += 1
+	# The worn ammo is resolved once (it was resolved three times per publish).
+	var ammo_name: String = _current_ammo_name()
 	return {
 		"str": _effective_attribute("STR"),
 		"dex": _effective_attribute("DEX"),
@@ -14023,8 +14192,8 @@ func _character_stats_snapshot() -> Dictionary:
 		"weapon_attack_kind": _current_attack_kind(),
 		"weapon_range_cells": _current_attack_range_cells(),
 		"weapon_attack_speed": _weapon_intrinsic_attack_speed_percent(_equipped_weapon_record()),
-		"weapon_ammo": _current_ammo_name(),
-		"weapon_ammo_count": int(inventory.get(_current_ammo_name(), 0)) if _current_ammo_name() != "" else -1,
+		"weapon_ammo": ammo_name,
+		"weapon_ammo_count": int(inventory.get(ammo_name, 0)) if ammo_name != "" else -1,
 		"allowed_weapons": _job_weapon_text(job_class),
 		"passive_skills": _passive_skill_names(),
 		"shield_compatible": _current_weapon_supports_shield(),
@@ -14477,30 +14646,67 @@ func _play_original_combat_result(result: String, point: Vector2, align_above: b
 	return player.original_source_preview.notify_current_source_combat_result(result,point,align_above)
 
 var _source_damage_effect_absent: Dictionary = {}
+## What the last monster_combat_feedback drew (tests and diagnostics only).
+var last_monster_hit_feedback: Dictionary = {}
 ## The struck monster's original body owns its declared hit overlay.
-func _play_source_monster_damage_effect(target: TwilightMonster) -> void:
-	if not is_instance_valid(target.source_m_view): return
+## "shown": the original overlay was drawn. "none": the original declares no
+## hit effect for this body (its own damage motion is the feedback; nothing is
+## invented). "unavailable": the body may declare one but it was not drawn
+## (no tables, or no cooked/raw track: the Android cooked-only case).
+## "no_source_body": the monster has no original body view.
+func _play_source_monster_damage_effect(target: TwilightMonster) -> String:
+	if not is_instance_valid(target.source_m_view): return "no_source_body"
 	var preview: Node = target.source_m_view.get("_preview")
-	if not is_instance_valid(preview) or not preview.installed(): return
+	if not is_instance_valid(preview) or not preview.installed(): return "no_source_body"
 	var selection: Dictionary = preview.source_selection_status
 	var body_sprite: int = int(selection.get("sprite_id",-1)) if selection.get("ok",false) else -1
-	if body_sprite <= 0 or _source_damage_effect_absent.has(body_sprite): return
-	if preview.notify_current_source_damage_effect(body_sprite,target.global_position,player.global_position,target.motion.facing8): return
+	if body_sprite <= 0: return "no_source_body"
+	if _source_damage_effect_absent.has(body_sprite): return "none"
+	if preview.notify_current_source_damage_effect(body_sprite,target.global_position,player.global_position,target.motion.facing8): return "shown"
 	if preview.source_effect_status.get("reason") in ["current523_damage_effect_not_declared","current523_damage_effect_sprite_absent"]:
 		_source_damage_effect_absent[body_sprite] = true
+		return "none"
+	return "unavailable"
 
-func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kind: String = "", critical_weapon_type: int = 0) -> void:
+## Every successful player hit on a monster (normal attack, skill, proc) ends
+## here from TwilightMonster.take_damage, with the resolved critical flag.
+## Original SP2 overlays first; when none could be drawn, a screen-protection
+## fallback (docs/RESOURCE_INTEGRITY_POLICY.md: 자동 폴백은 화면 보호용)
+## keeps the hit and the critical visible:
+## - hit: CombatVFX.fallback_impact where TWILIGHT art is allowed (host
+##   presentation), or where the original body declares a hit effect that
+##   could not be drawn. A body the original declares without one gets none.
+## - critical: the original weapon/shared result sprite, else the damage
+##   number's "Critical" text heading (text is outside the original-only rule).
+func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kind: String = "", critical_weapon_type: int = 0, final_blow: bool = false) -> void:
 	# Named skill hits retain their existing skill audio path.
 	if damage_kind.is_empty() and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("impact",target.combat_hit_position(),critical)
-	_play_source_monster_damage_effect(target)
-	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
-		var played: bool = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
+	var hit: String = _play_source_monster_damage_effect(target)
+	last_monster_hit_feedback = {"hit":hit,"critical":critical,"final_blow":final_blow,"critical_original":false,"critical_heading":false,"fallback_impact":false}
+	if not is_instance_valid(combat_vfx): return
+	if hit == "unavailable" or (hit == "no_source_body" and not SOURCE_ONLY_HOST_FX.active(player)):
+		var kind: String = feedback_kind if resolving_combat_action else _current_attack_kind()
+		var style: String = "magic" if kind == "magic" else ("arrow" if kind == "ranged" else "slash")
+		var direction: Vector2 = player.global_position.direction_to(target.global_position) if is_instance_valid(player) else Vector2.RIGHT
+		combat_vfx.fallback_impact(target.combat_hit_position(),direction,style,critical)
+		last_monster_hit_feedback.fallback_impact = true
+	if not critical: return
+	var played: bool = false
+	if critical_weapon_type > 0:
+		if is_instance_valid(player.original_source_preview):
+			played = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
 		# Use the original shared Critical sprite for the six incomplete weapon tracks.
 		# When combat titles are enabled, the damage number already owns that display.
-		if (not played and critical and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES
-				and (not is_instance_valid(combat_vfx) or not combat_vfx.show_result_titles)):
-			_play_original_combat_result("critical",target.combat_hit_position())
+		if not played and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES and not combat_vfx.show_result_titles:
+			played = _play_original_combat_result("critical",target.combat_hit_position())
+	elif not final_blow and not combat_vfx.show_result_titles:
+		# TWILIGHT 근사: a critical with no weapon track (skill/proc hits, no
+		# resolved WeaponType) shows the original shared Critical result sprite.
+		played = _play_original_combat_result("critical",target.combat_hit_position())
+	last_monster_hit_feedback.critical_original = played
+	# A final blow keeps its existing presentation (no title above the target).
+	if not played and not final_blow: last_monster_hit_feedback.critical_heading = combat_vfx.critical_heading(target.combat_caption_position())
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
@@ -14630,7 +14836,7 @@ func _notification(what: int) -> void:
 		# save still belongs to the loader until the complete world is ready.
 		if _boot_overlay_active and not _boot_loading_finished: return
 		# Leaving the app flushes anything still waiting out its quiet window.
-		_save_game(true)
+		_save_game_durable(true)
 
 func constrain_original_motion(actor: CharacterBody2D) -> void:
 	if field_map is NativePngField and actor.velocity!=Vector2.ZERO:
@@ -15971,7 +16177,7 @@ func return_to_character_lobby() -> bool:
 	if current523_aden_review_active or not CHARACTER_PROFILE.allows_roster():
 		hud.show_message("검수·개발 저장에서는 일반 캐릭터 목록으로 이동할 수 없습니다.")
 		return false
-	if _save_game(true)!=OK:
+	if _save_game_durable(true)!=OK:
 		hud.show_message("저장에 실패해 현재 캐릭터를 유지합니다. 저장 문제를 해결한 뒤 다시 시도하세요.")
 		return false
 	returning_to_character_lobby=true

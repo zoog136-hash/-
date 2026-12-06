@@ -25,6 +25,7 @@ const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const REFINE = preload("res://scripts/refine523/bless_refine523_service.gd")
+const GROWTH96_SOURCE = preload("res://scripts/progression/growth96_source.gd")
 const SAVE_KEY := "item_book523"
 const SCHEMA := 1
 ## Original BonusType -> World stat key (equipment_collection_stats.SUPPORTED).
@@ -106,6 +107,7 @@ func import_state(value: Variant) -> void:
 	preserved_raw = null
 	state = fresh()
 	_bag_valid = false
+	mark_registrable_dirty()
 	_linked = false
 	save_problem = ""
 	if value == null: return
@@ -172,6 +174,72 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "", registra
 		elif not registration_only:result.append(projected)
 	available.append_array(result)
 	return available
+
+## --- 등록 가능 알림 (red dot) -------------------------------------------------
+
+## What can be registered right now: {"any", "tabs": {tab button: true},
+## "collections": {cid: true}, "growth96": bool}. A card counts when it is
+## unregistered and the bag holds one alternative (the same cheap bag check
+## the rows use; registering re-proves it). The 96레벨 증표 collections of the
+## same window count when a token is held and a card is still open. Cached:
+## the scan runs again only when the bag (world.ownership_revision and the
+## synchronized instance key), a registration (state.revision) or the growth96
+## state changed, or after mark_registrable_dirty(); a HUD refresh with
+## nothing changed costs one key compare. load_tables=false never loads the
+## original tables (prepare()) just to answer.
+var _registrable_key: Array = []
+var _registrable: Dictionary = {}
+var registrable_scans: int = 0
+
+func mark_registrable_dirty() -> void:
+	_registrable_key = []
+
+func _registrable_signature() -> Array:
+	var growth: Object = world.get("growth96") if world != null else null
+	var growth_state: Variant = growth.get("state") if growth != null else null
+	return [world.get("ownership_revision") if world != null else null, world.get("_instance_sync_key") if world != null else null,
+		int(state.revision), preserved_raw == null, source.ready,
+		int(growth_state.get("revision", 0)) if growth_state is Dictionary else -1,
+		int(world.inventory.get(GROWTH96_SOURCE.item_key(GROWTH96_SOURCE.TOKEN), 0)) if world != null and world.get("inventory") is Dictionary else 0]
+
+func registrable_summary(load_tables: bool = true) -> Dictionary:
+	if world == null: return {"any":false,"tabs":{},"collections":{},"growth96":false}
+	if load_tables: prepare()
+	var key: Array = _registrable_signature()
+	if key == _registrable_key and not _registrable.is_empty(): return _registrable
+	registrable_scans += 1
+	var tabs: Dictionary = {}
+	var found: Dictionary = {}
+	if source.ready and preserved_raw == null:
+		_index_bag()
+		for raw: Dictionary in source.tab_rows("Btn_All"):
+			var cid: String = str(raw.id)
+			for card: Dictionary in raw.cards:
+				if card_registered(cid, str(card.id)) or _cheap_option(card).is_empty(): continue
+				found[cid] = true
+				tabs[str(raw.tab_button)] = true
+				break
+	var growth: bool = _growth96_registrable()
+	if growth: tabs["Btn_Level"] = true
+	if not found.is_empty() or growth: tabs["Btn_All"] = true
+	_registrable = {"any":not found.is_empty() or growth,"tabs":tabs,"collections":found,"growth96":growth}
+	_registrable_key = key
+	return _registrable
+
+func any_registrable(load_tables: bool = true) -> bool:
+	return bool(registrable_summary(load_tables).any)
+
+func _growth96_registrable() -> bool:
+	var growth: Object = world.get("growth96")
+	if growth == null or not growth.has_method("snapshot") or not world.get("inventory") is Dictionary: return false
+	if int(world.inventory.get(GROWTH96_SOURCE.item_key(GROWTH96_SOURCE.TOKEN), 0)) <= 0: return false
+	var snap: Dictionary = growth.snapshot()
+	if not bool(snap.get("ready", false)): return false
+	for row: Dictionary in snap.get("collections", []):
+		if bool(row.get("complete", false)): continue
+		for card: Dictionary in row.get("cards", []):
+			if not bool(card.get("registered", false)): return true
+	return false
 
 func _held_option(options: Array, item_class_id: int, uid: String) -> Dictionary:
 	if uid.is_empty():return {}
