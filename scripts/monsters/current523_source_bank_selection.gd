@@ -30,24 +30,38 @@ const CURRENT_ADMISSION_IDENTITY = "current523_npc_source_identity"
 ## Only actions the bank manifest declares absent (0) are dropped; an unknown
 ## manifest or sprite (-1) keeps the full set and the bank still decides.
 const IDLE_FROM_WALK_STATUS = "source_idle_action_absent_walk_first_frame_used"
+## A boss body that declares no walk (0) but its idle (3) stands in its idle
+## pose while it moves (2026-12-06 "보스도 여전히 안보이고": 71684 [신념의 탑]
+## 교만의 왕자 데우스, Sprite 21326, declares attack 1 / damaged 2 / idle 3 /
+## death 8 / casts 18 19 30 95 and no walk; requiring the walk failed the
+## whole view and the boss fought with a name plate, HP bar and spell effects
+## but no body). Only sprites the original NpcClass table uses for a boss
+## (boss_body_sprite) are admitted this way; other walkless sprites keep the
+## walk requirement (cook_npc_hit_absent_filter_test).
+const WALK_FROM_IDLE_STATUS = "source_walk_action_absent_boss_idle_pose_used"
 static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
 	var actions: Dictionary = CORE_ACTIONS.duplicate()
 	var loops: Dictionary = LOOPS.duplicate()
 	var status: String = "core_actions_declared"
 	var declared: Variant = _declared_actions(sprite_id, manifest_path, manifest_sha)
 	if not declared is Dictionary: return [actions, loops, status]
+	var walk_from_idle: bool = false
 	if not (declared as Dictionary).get(str(int(CORE_ACTIONS.walk))) is Dictionary:
 		var family: Array = _weapon_family_roles(declared)
 		if not family.is_empty(): return family
+		walk_from_idle = (declared as Dictionary).get(str(int(CORE_ACTIONS.idle))) is Dictionary and boss_body_sprite(sprite_id)
 	var absent: Array[String] = []
 	for role: String in ["hit", "attack", "death", "idle"]:
 		if not (declared as Dictionary).get(str(int(CORE_ACTIONS[role]))) is Dictionary: absent.append(role)
-	if absent == ["hit"]:
+	if absent == ["hit"] and not walk_from_idle:
 		actions.erase("hit")
 		loops.erase("hit")
 		return [actions, loops, "source_hit_action_absent_movement_pose_used"]
-	if absent.is_empty(): return [actions, loops, status]
+	if absent.is_empty() and not walk_from_idle: return [actions, loops, status]
 	var statuses: Array[String] = []
+	if walk_from_idle:
+		actions["walk"] = int(CORE_ACTIONS.idle)
+		statuses.append(WALK_FROM_IDLE_STATUS)
 	for role: String in absent:
 		if role == "idle":
 			# Only when the walk is declared; otherwise the bank still decides.
@@ -59,6 +73,31 @@ static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: 
 		loops.erase(role)
 		statuses.append("source_%s_action_absent" % role)
 	return [actions, loops, ",".join(statuses) if not statuses.is_empty() else status]
+
+## True when a non-test NpcClass row of the loaded original tables uses
+## `sprite_id` as a boss: HighPrioritySelectable (the original boss target
+## priority; 데우스, 제브 레퀴, 기르타스), a bracketed name label carrying
+## 보스 ([필드보스 ...], [보스], [잊섬보스] ...) or a UIBossNpcClass row (the
+## original boss name card, when that table is installed). False when the tables are not
+## loaded. Memoised per sprite while the same tables stay loaded.
+static var _boss_body_memo: Dictionary = {}
+static func boss_body_sprite(sprite_id: int) -> bool:
+	var rows: Array[Dictionary] = SOURCE.table_where("NpcClass", "Sprite", sprite_id)
+	if rows.is_empty(): return false
+	var key: String = var_to_str([sprite_id, rows.size(), int(rows[0].get("ID", -1))])
+	if _boss_body_memo.has(key): return bool(_boss_body_memo[key])
+	var found: bool = false
+	var ui_boss: bool = not SOURCE.DEF.table_metadata("UIBossNpcClass").is_empty()
+	for row: Dictionary in rows:
+		if row.get("TestNPC") != false: continue
+		if row.get("HighPrioritySelectable") == true or BOSS_LABEL.search(str(row.get("Name", ""))) != null \
+				or (ui_boss and not SOURCE.DEF.related("UIBossNpcClass", "NpcClassID", int(row.get("ID", -1))).is_empty()):
+			found = true
+			break
+	if _boss_body_memo.size() >= 256: _boss_body_memo.clear()
+	_boss_body_memo[key] = found
+	return found
+static var BOSS_LABEL: RegEx = RegEx.create_from_string("\\[[^\\]]*보스[^\\]]*\\]")
 
 ## A body drawn only in one weapon family (2026-12-06 pack audit: 60323
 ## [필드보스 리뉴얼]흑기사, Sprite 2337, NpcClass WeaponTypeID 4, declares the
