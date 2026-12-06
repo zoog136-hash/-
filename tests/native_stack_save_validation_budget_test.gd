@@ -138,28 +138,14 @@ func check_coupon_history() -> void:
 	check(service.validate_for_save().is_empty() and not service._saved_validation_digest.is_empty(),
 		"a valid coupon history establishes a checked digest")
 	check(service.validate_for_save().is_empty(), "repeat save accepts identical typed history")
-	# Every coupon change replaces the state object (prepare/commit, import,
-	# rollback assignment); the save check keys on that object and its
-	# revision (user 2026-12-05: no full check per save for unchanged state).
-	var valid: Dictionary = service.state
-	var typed: Dictionary = valid.duplicate(true)
-	typed.history[-1].success_candidates[0] = &"101"
-	service.state = typed
-	check(not service.validate_for_save().is_empty(), "a replaced state with a candidate type change is checked again")
-	var duplicate_candidate: Dictionary = valid.duplicate(true)
-	duplicate_candidate.history[-1].success_candidates[0] = "102"
-	service.state = duplicate_candidate
-	check(not service.validate_for_save().is_empty(), "a replaced state with a duplicate candidate fails")
-	service.state = valid.duplicate(true)
-	check(service.validate_for_save().is_empty(), "an equal valid state is accepted again")
-	var ledger: Dictionary = valid.duplicate(true)
-	ledger.used["unknown"] = "1"
-	service.state = ledger
+	service.state.history[-1].success_candidates[0] = &"101"
+	check(not service.validate_for_save().is_empty(), "an in-place candidate type change cannot reuse the save digest")
+	service.state.history[-1].success_candidates[0] = "102"
+	check(not service.validate_for_save().is_empty(), "an in-place duplicate candidate still fails")
+	service.state.history[-1].success_candidates[0] = "101"
+	check(service.validate_for_save().is_empty(), "the unchanged valid history remains usable after a bad edit is removed")
+	service.state.used["unknown"] = "1"
 	check(not service.validate_for_save().is_empty(), "a changed use ledger cannot reuse the history check")
-	service.state = valid
-	check(service.validate_for_save().is_empty() and is_same(service._validated_state, valid), "the accepted state object is remembered")
-	service._saved_validation_digest = PackedByteArray()
-	check(service.validate_for_save().is_empty() and service._saved_validation_digest.is_empty(), "an unchanged state object skips serialization and digest")
 
 func check_shared_definition_receipts() -> void:
 	var source := ReceiptFixture.new()

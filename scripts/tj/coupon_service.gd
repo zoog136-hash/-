@@ -10,13 +10,6 @@ var blocked := false
 var problem := ""
 var busy := false
 var _saved_validation_digest: PackedByteArray
-## The state object last accepted for save, with its revision and sizes.
-## Every coupon change replaces `state` with a new dictionary (prepare/commit,
-## import, rollback assignment), so the same object at the same revision is
-## the accepted state: no serialization and hash per save (523.1238 phone
-## log: save.check_tj_coupons 40-240 ms on every save).
-var _validated_state: Variant = null
-var _validated_shape: Array = []
 # These are explicitly TWILIGHT settings, not recovered native enums/timezones.
 var settings := {"utc_offset_minutes":540, "owner_scope":{"1":"account", "2":"character"}, "account":"offline-account", "character":"offline-character", "legacy_time_mode":"blocked", "retry_gold_cost":0, "allow_no_season":false, "allow_unknown_expiry":false}
 static func empty_state() -> Dictionary:
@@ -60,15 +53,6 @@ func validate(value: Variant) -> String:
 ## arrays. Reuse a successful structural check only for the same typed bytes.
 ## Staged and loaded states continue through the ordinary validator.
 func validate_for_save() -> String:
-	var shape: Array = [state.get("revision"), state.get("history",[]).size() if state.get("history") is Array else -1, state.get("receipts",[]).size() if state.get("receipts") is Array else -1, state.size()]
-	if is_same(state, _validated_state) and shape == _validated_shape: return ""
-	var accepted: String = _validate_for_save_digest()
-	if accepted.is_empty():
-		_validated_state = state
-		_validated_shape = shape
-	return accepted
-
-func _validate_for_save_digest() -> String:
 	var history: Variant = state.get("history")
 	if not history is Array or history.size() < 32 or history.size() > 10000:
 		return validate(state)
