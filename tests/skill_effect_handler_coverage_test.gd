@@ -139,13 +139,23 @@ func spawn() -> TwilightMonster:
 	actor.global_position = world.player.global_position + Vector2(world.tile_size*0.6,0)
 	return actor
 
+var base_position: Vector2 = Vector2.ZERO
+## With a loaded field (original pack maps) cast from a real clear combat cell;
+## otherwise the reference skill test's open AStar ground.
 func setup_grid() -> void:
+	if world.field_map != null:
+		var point: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(world.tile_size*0.3,0),Vector2(world.tile_size*3,0),Vector2(-50,0),Vector2(0,50),Vector2(0,-50),Vector2(50,50),Vector2(-50,-50)])
+		if point.is_finite():
+			base_position = point
+			world.player.global_position = base_position
+			return
 	var grid := AStarGrid2D.new()
 	grid.region = Rect2i(-17, -17, 38, 38)
 	grid.cell_size = Vector2.ONE * world.tile_size
 	grid.update()
 	world.astar = grid
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
+	base_position = Vector2.ONE * world.tile_size * 0.5
+	world.player.global_position = base_position
 
 func learn(record: Dictionary) -> bool:
 	var c = service.catalog
@@ -225,15 +235,17 @@ func cast_once(record: Dictionary) -> Dictionary:
 	# Finish an earlier original spell move (플래시 ...) of this stopped world.
 	for i: int in 20:
 		if service.spell_move.busy(): service.spell_move.tick(0.5)
+	service.summons.clear()
+	world.active_skill_buffs.clear()
 	world.player.cancel_attack()
 	world.pending_attack.clear()
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0
 	for m: Node in world.monsters_root.get_children(): m.free()
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
+	world.player.global_position = base_position
 	var resolved: Dictionary = service.catalog.resolve(record)
 	var target: TwilightMonster = spawn()
-	if bool(resolved.get("reference_dash",false)) or bool(resolved.get("spell_move523",{}).get("ok",false)): target.global_position = world.player.global_position + Vector2(world.tile_size*3,0)
+	if bool(resolved.get("reference_dash",false)) or bool(resolved.get("spell_move523",{}).get("ok",false)) or str(resolved.get("mode","")) in ["summon"] or str(resolved.get("local_kind","")) == "guardian": target.global_position = world.player.global_position + Vector2(world.tile_size*3,0)
 	else: target.global_position = world.player.global_position + Vector2(world.tile_size*0.3,0)
 	target.undead = str(resolved.get("mode","")) == "turn_undead"
 	if target.undead: target.monster_type = "언데드"
@@ -280,7 +292,8 @@ func cast_once(record: Dictionary) -> Dictionary:
 	if world.hp > hp_before: out.changed.append("heal")
 	if str(resolved.get("mode","")) == "convert" and world.mp > mp_before: out.changed.append("mana")
 	if world.hud.workspace.visible and str(world.hud.active_section) == "teleport": out.changed.append("teleport_window")
-	out["effect"] = not out.changed.is_empty()
+	# A refused press changes nothing that counts (the actor may still settle).
+	out["effect"] = cast and not out.changed.is_empty()
 	if world.hud.workspace.visible: world.hud._close_workspace()
 	world.pending_attack.clear(); world.player.cancel_attack()
 	for m: Node in world.monsters_root.get_children(): m.free()
@@ -345,7 +358,7 @@ func live_admitted() -> void:
 		for attempt: int in 12:
 			outcome = await cast_once(r)
 			if outcome.cast and outcome.effect: break
-		outcome.erase("msg")
+		outcome["msg"] = str(outcome.get("msg",""))
 		results[name] = outcome
 		check(outcome.cast and outcome.effect, "admitted skill acts on a monster " + name + " " + str(outcome))
 	metrics["live"] = results

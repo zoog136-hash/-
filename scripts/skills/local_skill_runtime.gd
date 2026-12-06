@@ -67,7 +67,8 @@ func suspend() -> void:
 	for row: Dictionary in rows():
 		if str(row.mode)=="local_toggle" and (world.hp<=0 or not active(row)): turn_off(row)
 
-func cast(row: Dictionary) -> bool:
+## `manual`: a player's press says why it did nothing (no silent quick slot).
+func cast(row: Dictionary, manual: bool = false) -> bool:
 	if can_disable(row):
 		turn_off(row)
 		# A buff toggle may lose its last few seconds on a crash; it is not a
@@ -76,13 +77,19 @@ func cast(row: Dictionary) -> bool:
 		return true
 	var kind := str(row.local_kind)
 	if kind not in ["pride","berserk","aqua_heal","guardian","shooting","dignity","bloody"]: return false
-	if kind == "aqua_heal" and world.hp >= world._effective_max_hp(): return false
+	if kind == "aqua_heal" and world.hp >= world._effective_max_hp():
+		if manual: world.hud.show_message("HP가 가득 차 있습니다")
+		return false
 	var prepared_landing := Vector2.INF
 	if kind == "guardian":
 		# Validate placement before consuming 600 MP / 100 gems.
-		if service.summons.active(): return false
+		if service.summons.active():
+			if manual: world.hud.show_message("가디언 또는 보호막 유지 중")
+			return false
 		prepared_landing = service.summons.safe_landing(world.player.global_position,30,72)
-		if not prepared_landing.is_finite(): return false
+		if not prepared_landing.is_finite():
+			if manual: world.hud.show_message("소환할 수 있는 자리가 없습니다")
+			return false
 	if not service.spend(row): return false
 	service.set_cooldown(row, float(row.cooldown) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(row.global_cooldown)

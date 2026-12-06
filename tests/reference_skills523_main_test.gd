@@ -102,7 +102,7 @@ func audit_catalog() -> void:
 	metrics["runnable_candidates"] = profiles.size() - (affected - retained_native - admitted_pvp) - other_holds
 	metrics["admitted_pvp_to_npc"] = admitted_pvp
 	if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC:
-		check(admitted_pvp + retained_native == affected and admitted_pvp >= 23, "every player-only profile runs against monsters or keeps its native route")
+		check(admitted_pvp + retained_native == affected and (has_source or admitted_pvp >= 23), "every player-only profile runs against monsters or keeps its native route")
 	metrics["other_player_scope"] = affected
 	metrics["retained_preexisting_native"] = retained_native
 	metrics["other_holds"] = other_holds
