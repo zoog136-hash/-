@@ -18,6 +18,9 @@ static var _warming_menu_pages: bool = false
 ## texture builds. Displayed textures have their own lifetime.
 const PAGE_CACHE=preload("res://scripts/ui/original_ui/source_pack_page_cache.gd")
 const VERIFIED=preload("res://scripts/resources/verified_file_memo.gd")
+## Device-local cooked pages: decoded once from verified bytes, pinned by their
+## own SHA-256 and the original's (source_page_cook.gd).
+const PAGE_COOK=preload("res://scripts/ui/original_ui/source_page_cook.gd")
 ## Keep decoded pages together through clustered frame and staged UI builds.
 ## Afterward the shared reserve can drop them even while the UI stays open.
 const PAGE_LEASE_BATCH_SECONDS: float = 0.75
@@ -145,7 +148,11 @@ static func _decode_menu_page(work: Dictionary) -> void:
 		var edge: int = (int(raw[offset])<<24)|(int(raw[offset+1])<<16)|(int(raw[offset+2])<<8)|int(raw[offset+3])
 		if edge<=0 or edge>MENU_WARM_MAX_EDGE: return
 	if _sha256(raw)!=work.sha: return
-	work["image"] = _decode_rgba_png(raw)
+	var image: Image = _decode_rgba_png(raw)
+	work["image"] = image
+	# Already off the main thread and verified: cook it here for later sessions.
+	if image!=null and PAGE_COOK.enabled:
+		PAGE_COOK.cook_now(image.get_data(),image.get_width(),image.get_height(),bool(image.get_meta("cocos_png_pma",false)),work.sha,[work.bytes,work.modified])
 
 func _release_decoded_pages() -> void:
 	var keys: Array=_page_leases.values()
@@ -546,6 +553,17 @@ func _page(member: String) -> Image:
 ## branch never falls back after a bad read or hash; doing so could render a
 ## different version of a file from the one just verified.
 func _read_verified_page(path: String, expected_sha: String, member: String) -> Image:
+	# A page cooked on this device from these pinned original bytes (its own
+	# payload SHA-256 checked) skips the PNG hash and decode.
+	var cooked: Image=PAGE_COOK.read(expected_sha,path)
+	if cooked!=null:
+		FRAME_HITCH.count("ui.page_cooked_hit")
+		return cooked
+	var original: Image=_read_original_page(path,expected_sha,member)
+	if original!=null: PAGE_COOK.submit(original,expected_sha,path)
+	return original
+
+func _read_original_page(path: String, expected_sha: String, member: String) -> Image:
 	var original: Image
 	var pma: bool
 	if member.get_extension().to_lower()=="png":

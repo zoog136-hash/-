@@ -422,6 +422,13 @@ static func pump_prepared_pages() -> void:
 		_prepare_uploads += 1
 		_count("page_prepared_upload")
 
+## The pages one state draws from (page -> true).
+static func state_pages(actor: CookedActor, state: int) -> Dictionary:
+	var pages: Dictionary = {}
+	var items: PackedInt32Array = actor.index.states[state]
+	for at: int in range(0, items.size(), FORMAT.ITEM_STRIDE): pages[int(actor.index.images[items[at] * 5])] = true
+	return pages
+
 ## {status: ready, textures: ...} holds the entire first pose through admission,
 ## including pages evicted from the reserve while another page was installed.
 ## pending never starts an actor's animation clock; unsupported uses the existing
@@ -432,9 +439,7 @@ static func prepare_state(actor: CookedActor, state: int) -> Dictionary:
 		cancel_prepared_pages()
 		_prepare_root = folder
 	if folder.is_empty() or not actor.path.begins_with(folder + "/"): return {"status":"unsupported"}
-	var pages: Dictionary = {}
-	var items: PackedInt32Array = actor.index.states[state]
-	for at: int in range(0, items.size(), FORMAT.ITEM_STRIDE): pages[int(actor.index.images[items[at] * 5])] = true
+	var pages: Dictionary = state_pages(actor, state)
 	var inputs: Dictionary = {}
 	var keys: Array[String] = []
 	var packed: int = 0

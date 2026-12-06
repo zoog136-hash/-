@@ -133,7 +133,15 @@ func configure(controller: Node, value: PlayableField) -> void:
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true
 				else:_spawn_slot(slot)
-	_preadmit_active_kinds()
+	_preadmit_done.clear()
+	_boss_prewarm_queue.clear()
+	_boss_prewarm_done.clear()
+	_preadmit_in_play = false
+	if not is_inside_tree() or _loading_shown(): _preadmit_active_kinds()
+	else:
+		# Entered without a loading screen: each kind's projection (~0.25 s
+		# on the phone) would land in this one gameplay frame. Spread it.
+		_preadmit_in_play = true
 
 ## A source record joins one authored spawn tuple and its host map. Reuse it
 ## only from the preceding population of the same verified Land. The actor
@@ -167,8 +175,8 @@ func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
 ## What the last map entry admitted ahead (diagnostics and tests).
 var last_preadmit: Dictionary = {}
 
-func _preadmit_active_kinds(at: Vector2 = Vector2.INF) -> Dictionary:
-	var stats: Dictionary = {"kinds":0,"no_record":0,"refused":0,"unported":0,"no_npc":0,"projected":0}
+func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) -> Dictionary:
+	var stats: Dictionary = {"kinds":0,"no_record":0,"refused":0,"unported":0,"no_npc":0,"projected":0,"more":false}
 	if field == null or world == null: return stats
 	var service: Variant = world.get("patch523_npc_spells") if world != null else null
 	var catalog: Variant = service.get("catalog") if service != null else null
@@ -178,32 +186,135 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF) -> Dictionary:
 	stats["admitted_before"] = (admitted as Dictionary).size() if admitted is Dictionary else -1
 	var map_id: String = str(field.data.map_id)
 	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
-	var bindings: Script = preload("res://scripts/monsters/base508_monster_bindings.gd")
 	var base508: Script = preload("res://scripts/lineagem_base508.gd")
 	var seen: Dictionary = {}
 	for region: Dictionary in field.data["monster_spawn"]:
+		if stats.more: break
 		if not _preadmit_region(region, at): continue
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
+			# Kinds this map entry already projected would return at once.
+			if _preadmit_done.has(str(name_value)): continue
+			# In play (budget_usec >= 0): at least one kind per call, then only
+			# while the frame budget lasts; the rest follow on later frames.
+			if budget_usec >= 0 and stats.projected > 0 and FRAME_HITCH.now() - started >= budget_usec:
+				stats.more = true
+				break
 			stats.kinds += 1
-			var base: Dictionary = records.get(str(name_value), {})
-			if base.is_empty(): stats.no_record += 1; continue
-			var resolved: Dictionary = _patch523_resolved_admission(base)
-			if not resolved.get("ok", false): stats.refused += 1; continue
-			var record: Dictionary = SOURCE_M_PORT.apply(resolved.record, map_id)
-			if record.is_empty(): stats.unported += 1; continue
-			var bound: Dictionary = bindings.apply(record, host_map)
-			var npc_id: int = int(bound.get("source_m_npc_id", -1))
-			if npc_id < 0: stats.no_npc += 1; continue
-			catalog.project_actor_record(base508.npc_record(npc_id, bound))
+			var bound: Dictionary = _kind_npc_record(str(name_value), map_id, host_map, stats)
+			if bound.is_empty(): continue
+			catalog.project_actor_record(base508.npc_record(int(bound.source_m_npc_id), bound))
+			_preadmit_done[str(name_value)] = true
 			stats.projected += 1
 	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
 	admitted = catalog.get("admitted_source_identities")
 	stats["admitted_after"] = (admitted as Dictionary).size() if admitted is Dictionary else -1
 	stats["catalog_error"] = str(catalog.get("error"))
 	last_preadmit = stats
+	# Under a loading screen (every caller without a budget): the field's boss
+	# bodies too, so a boss appearing in play does not build its body then.
+	if budget_usec < 0: _prewarm_boss_bodies(false)
 	return stats
+
+## The NPC record one monster kind spawns with, through the actor's own
+## projection path (records -> patch523 admission -> source port ->
+## bindings), or {} with the reason counted in `stats`.
+func _kind_npc_record(name: String, map_id: String, host_map: String, stats: Dictionary) -> Dictionary:
+	var base: Dictionary = records.get(name, {})
+	if base.is_empty(): stats.no_record += 1; return {}
+	var resolved: Dictionary = _patch523_resolved_admission(base)
+	if not resolved.get("ok", false): stats.refused += 1; return {}
+	var record: Dictionary = SOURCE_M_PORT.apply(resolved.record, map_id)
+	if record.is_empty(): stats.unported += 1; return {}
+	var bound: Dictionary = preload("res://scripts/monsters/base508_monster_bindings.gd").apply(record, host_map)
+	var npc_id: int = int(bound.get("source_m_npc_id", -1))
+	if npc_id < 0: stats.no_npc += 1; return {}
+	return bound
+
+## Kinds projected since this map was entered (reset by configure()).
+var _preadmit_done: Dictionary = {}
+## Map entered outside a loading screen: kinds are admitted a few per frame.
+var _preadmit_in_play: bool = false
+const PREADMIT_FRAME_USEC: int = 4000
+
+## True while a loading screen covers the game (boot Loading or a map/dungeon
+## transition overlay; both pause the tree).
+func _loading_shown() -> bool:
+	if not is_inside_tree(): return false
+	var tree: SceneTree = get_tree()
+	return tree.paused and (tree.get_first_node_in_group("twilight_loading") != null or tree.get_first_node_in_group("twilight_dungeon_loading") != null)
+
+## Boss bodies prepared at map entry (boss_body_prewarm.gd). Under a loading
+## screen the nearest bosses are built within BOSS_PREWARM_LOADING_USEC; the
+## others (and every boss of a map entered in play) are queued and take one
+## step every BOSS_PREWARM_FRAME_STRIDE frames in play, where only work that
+## stays off the main thread is done (cooked index, background SP2 loader).
+const BOSS_PREWARM = preload("res://scripts/monsters/boss_body_prewarm.gd")
+const BOSS_PREWARM_MAX: int = 8
+const BOSS_PREWARM_LOADING_USEC: int = 1500000
+const BOSS_PREWARM_FRAME_STRIDE: int = 4
+var _boss_prewarm_queue: Array[Dictionary] = []
+var _boss_prewarm_done: Dictionary = {}
+var last_boss_prewarm: Dictionary = {}
+
+## {sprite, context, distance} per boss body of this field, nearest first.
+func _boss_body_requests() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if field == null or world == null: return out
+	var map_id: String = str(field.data.map_id)
+	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
+	var player: Variant = world.get("player")
+	var origin: Vector2 = (player as Node2D).global_position if player is Node2D else Vector2.INF
+	var stats: Dictionary = {"no_record":0,"refused":0,"unported":0,"no_npc":0}
+	var seen: Dictionary = {}
+	for region: Dictionary in field.data["monster_spawn"]:
+		if str(region.get("mode","normal")) != "boss": continue
+		var distance: float = INF
+		var r: Variant = region.get("rect")
+		if origin.is_finite() and r is Array and (r as Array).size() == 4:
+			distance = Rect2(float(r[0]),float(r[1]),float(r[2]),float(r[3])).get_center().distance_to(origin)
+		for name_value: Variant in region.get("monster_types", []):
+			if seen.has(str(name_value)): continue
+			seen[str(name_value)] = true
+			var bound: Dictionary = _kind_npc_record(str(name_value), map_id, host_map, stats)
+			var sprite: int = int(bound.get("source_m_sprite_id", -1)) if not bound.is_empty() else -1
+			if sprite < 0 or _boss_prewarm_done.has(sprite): continue
+			out.append({"sprite":sprite, "context":bound, "distance":distance})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance))
+	if out.size() > BOSS_PREWARM_MAX: out.resize(BOSS_PREWARM_MAX)
+	return out
+
+func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
+	var summary: Dictionary = {"requested":0,"cooked":0,"bank":0,"queued":0,"other":0}
+	var started: int = FRAME_HITCH.now()
+	for request: Dictionary in _boss_body_requests():
+		summary.requested += 1
+		if in_play or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
+			_boss_prewarm_done[int(request.sprite)] = true
+			_boss_prewarm_queue.append(request)
+			summary.queued += 1
+			continue
+		var state: String = BOSS_PREWARM.warm(int(request.sprite), request.context, false)
+		# Original tables not ready yet (early boot): a later call asks again.
+		if state != "selection_unavailable": _boss_prewarm_done[int(request.sprite)] = true
+		if state in ["cooked", "bank"]: summary[state] += 1
+		else: summary.other += 1
+	FRAME_HITCH.detail("boss.prewarm_entry", started)
+	last_boss_prewarm = summary
+	return summary
+
+## One step of map-entry work left for play (kinds, then boss bodies).
+func _entry_work_step() -> void:
+	if _preadmit_in_play:
+		var stats: Dictionary = _preadmit_active_kinds(Vector2.INF, PREADMIT_FRAME_USEC)
+		if not bool(stats.get("more", false)):
+			_preadmit_in_play = false
+			_prewarm_boss_bodies(true)
+		return
+	if _boss_prewarm_queue.is_empty() or Engine.get_process_frames() % BOSS_PREWARM_FRAME_STRIDE != 0: return
+	var request: Dictionary = _boss_prewarm_queue[0]
+	if BOSS_PREWARM.warm(int(request.sprite), request.context, true) != "deferred": _boss_prewarm_queue.pop_front()
 
 func _source_visible(point:Vector2) -> bool:
 	var camera:Camera2D=world.player.camera
@@ -655,6 +766,7 @@ func _process(delta: float) -> void:
 
 func _process_step(delta: float) -> void:
 	if field==null: return
+	if _preadmit_in_play or not _boss_prewarm_queue.is_empty(): _entry_work_step()
 	boss_director.tick(delta)
 	_fill_remaining = maxf(0.0, _fill_remaining - delta)
 	_spawn_tokens = minf(STEADY_SPAWN_BURST, _spawn_tokens + delta * STEADY_SPAWNS_PER_SECOND)
