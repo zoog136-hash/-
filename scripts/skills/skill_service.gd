@@ -417,7 +417,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
 	if progression.is_toggle(skill):return progression.toggle(skill)
-	if _has_custom_cast_owner(skill): return local_runtime.cast(skill)
+	if _has_custom_cast_owner(skill): return local_runtime.cast(skill, manual)
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
@@ -475,7 +475,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if manual: world.hud.show_message("중독 상태가 아닙니다")
 		return false
 	var teleport_landing: Vector2 = Vector2.INF
-	if mode == "summon" and local_effect:
+	if mode == "summon":
+		# Every summon validates its landing before payment (서먼 가디언 paid
+		# its MP and cooldown and then spawned nothing when no cell was clear).
 		teleport_landing = summons.safe_landing(world.player.global_position, 30, 72)
 		if not teleport_landing.is_finite():
 			# No clear non-safe-zone cell nearby (e.g. in a village): the quick

@@ -59,8 +59,26 @@ func spawn(record: Dictionary, prepared_landing: Vector2 = Vector2.INF) -> bool:
 ## This source-grid remake inherits OriginalPlayableField but must NOT use
 ## global chunk sampling for close guardian placements. Work from the actual
 ## A3 walkable cells, active collision clearance, edges and reachable paths.
+# Current523 source fields only offer a map-wide random_landing, which almost never
+# lands inside a short summon radius; sample a local ring with the field's own walkability.
+func _local_landing(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
+	var field: Object = world.field_map
+	if field == null or not near.is_finite() or not is_finite(max_distance): return Vector2.INF
+	if not field.has_method("walkable") or not field.has_method("line_clear"): return Vector2.INF
+	var start_angle: float = world.rng.randf() * TAU
+	for heading: int in range(24):
+		for band: int in range(4):
+			var angle: float = start_angle + TAU * float(heading) / 24.0
+			var point: Vector2 = near + Vector2.from_angle(angle) * lerpf(min_distance,max_distance,float(band+1)/5.0)
+			if not field.walkable(point): continue
+			if field.has_method("is_safe") and field.is_safe(point): continue
+			if field.line_clear(near,point): return point
+	return Vector2.INF
+
 func safe_landing(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
 	if not world.field_map is RemakePlayableField:
+		var local: Vector2 = _local_landing(near,min_distance,max_distance)
+		if local.is_finite(): return local
 		return world._random_walkable_position(near,min_distance,max_distance)
 	var field: RemakePlayableField = world.field_map as RemakePlayableField
 	if not near.is_finite(): return Vector2.INF
