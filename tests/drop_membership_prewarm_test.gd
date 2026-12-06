@@ -1,0 +1,213 @@
+extends SceneTree
+## First kill of a monster kind (phone 2026-12, build 91a5df6): kill.drop
+## 543-597 ms, of which drop.candidates 440-591 ms (drop.membership 311-455,
+## drop.host_bind ~125): the kind's original drop membership, every dropped
+## item's ItemData and the host catalog indexes were built in the kill frame.
+## Map entry now builds them under its loading screen
+## (field_population._prewarm_kind_drops -> patch523_monster_drops.prewarm).
+##
+## Synthetic original rows (never 523 proof; same fixture injection as
+## current523_npc_relation_index_test.gd) through the actual roll_detailed():
+## - after prewarm, no kill builds a membership document;
+## - every roll's loot and the RNG state after it equal the cold path, seed
+##   for seed, and the kill's diagnostics are the same;
+## - prewarm itself draws nothing and leaves diagnostics as they were;
+## - the kill-frame drop.membership/host_bind time drops (relative check);
+## - map-entry wiring: only under loading, the actor's own identity path.
+##   godot --headless --path <repo> --script res://tests/drop_membership_prewarm_test.gd
+const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const LOOT = preload("res://scripts/loot_drop.gd")
+const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const PATH := "user://drop-membership-prewarm-synthetic.zip"
+const NPCS: Array[int] = [100, 101, 102]
+const ITEMS: int = 60
+const CATALOG_FILL: int = 4000
+const SEEDS: int = 300
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("DROP_MEMBERSHIP_PREWARM_FAIL ", label)
+
+func _initialize() -> void: run.call_deferred()
+
+func table(zip: ZIPPacker, meta: Array, name: String, rows: Array) -> void:
+	zip.start_file("content/" + name + ".json")
+	zip.write_file(("﻿" + JSON.stringify({"rows": rows})).to_utf8_buffer())
+	zip.close_file()
+	meta.append({"path": "content/" + name + ".json", "row_count": rows.size()})
+
+func author() -> void:
+	var zip := ZIPPacker.new()
+	check(zip.open(PATH) == OK, "fixture authoring")
+	var meta: Array = []
+	var npcs: Array = []
+	var desc: Array = []
+	for npc: int in NPCS:
+		npcs.append({"ID": npc, "Sprite": npc + 500, "DescId": npc, "Name": "npc%d" % npc, "TestNPC": false, "Category": 5})
+		desc.append({"ID": npc, "Description": "몬스터%d" % npc})
+	var items: Array = []
+	var drops: Array = []
+	var row_id: int = 1
+	for i: int in range(1, ITEMS + 1):
+		desc.append({"ID": 10000 + i, "Description": "물건%d" % i})
+		items.append({"ID": i, "TestItem": i == 7, "CategoryID": 1, "GradeID": 1, "DescID": 10000 + i, "IdentifiedDescID": 10000 + i, "SpriteID": 0, "ServiceRegionCode": "", "Name": "item%d" % i})
+	for n: int in NPCS.size():
+		# Overlapping memberships, blessed/cursed variants, a quest row and a
+		# duplicate row: the kinds of rows resolve() treats differently.
+		for i: int in range(1, ITEMS + 1):
+			if (i + n) % 3 == 0: continue
+			drops.append({"ID": row_id, "NpcClassID": NPCS[n], "ItemClassID": i, "Bless": 1 + (i % 3 if i % 5 == 0 else 0), "RequiredQuestID": 99 if i == 11 else 0}); row_id += 1
+			if i % 13 == 0:
+				drops.append({"ID": row_id, "NpcClassID": NPCS[n], "ItemClassID": i, "Bless": 1, "RequiredQuestID": 0}); row_id += 1
+	table(zip, meta, "NpcClass", npcs)
+	table(zip, meta, "NpcCategory", [{"ID": 5, "IsAttackable": true, "IsShowDropInfo": true}])
+	table(zip, meta, "DescData_Korean", desc)
+	table(zip, meta, "NpcItemDropView", drops)
+	table(zip, meta, "ItemClass", items)
+	table(zip, meta, "ItemBlessCode", [{"ID": 1, "Name": "Normal"}, {"ID": 2, "Name": "Blessed"}, {"ID": 3, "Name": "Cursed"}])
+	table(zip, meta, "ItemCategory", [{"ID": 1, "Name": "Weapon"}])
+	table(zip, meta, "Grade", [{"ID": 1, "Name": "Normal"}])
+	for extra: String in ["ItemEquipSlot", "ItemClassLimit", "QuestFreePass", "ItemBonus"]:
+		table(zip, meta, extra, [{"ID": 1, "ItemClassID": 999999, "EquipSlotID": 1, "ClassID": 1, "BonusID": 1, "QuestID": 1}])
+	zip.start_file("index.json")
+	zip.write_file(JSON.stringify(meta).to_utf8_buffer())
+	zip.close_file()
+	zip.close()
+
+func open_fixture() -> void:
+	ROWS.reset()
+	OS.set_environment("TWILIGHT_PATCH523_CONTENT", PATH)
+	ROWS._archive = ZIPReader.new()
+	check(ROWS._archive.open(PATH) == OK, "fixture archive opens")
+	ROWS._archive_path = PATH
+	# Explicit fixture injection, no modification of the production SHA pin.
+	ROWS._verified_sha = "synthetic-drop-membership-prewarm-only"
+	ROWS._verified_bytes = FileAccess.open(PATH, FileAccess.READ).get_length()
+
+## A fresh session: every drop-owner cache empty (as after boot).
+func cold_caches() -> void:
+	DROPS._current_reference_data.clear(); DROPS._current_documents.clear(); DROPS._current_resolved.clear()
+	DROPS._current_drop_positions.clear(); DROPS._definition_ids.clear(); DROPS._definition_lru.clear()
+	DROPS._current_source_identity = {}; DROPS._indexes.clear(); DROPS._index_catalog = {}; DROPS._index_catalog_size = -1
+	DROPS._sources.clear(); DROPS.diagnostics = {}
+	open_fixture()
+
+func catalog() -> Dictionary:
+	var by_name: Dictionary = {}
+	var grades: Array = LOOT.EQUIPMENT_GRADES
+	for i: int in range(1, ITEMS + 1):
+		var id := str(i)
+		var slot: String = ["weapon", "material", "consumable", "armor"][i % 4]
+		by_name["물건" + id] = {"name": "물건" + id, "source": "inven", "sourceId": id, "sourceUrl": "https://lineagem.inven.co.kr/db/item/" + id,
+			"slot": slot, "type": slot, "grade": grades[i % grades.size()], "heal": 10 if slot == "consumable" else 0}
+	# The rest of a host catalog (the whole of it is indexed once).
+	for i: int in CATALOG_FILL:
+		by_name["채움%d" % i] = {"name": "채움%d" % i, "source": "inven", "sourceId": str(100000 + i), "sourceUrl": "", "slot": "material", "type": "material", "grade": "일반"}
+	return {"patch523_by_name": by_name, "by_name": {}}
+
+func identity(npc: int) -> Dictionary:
+	return {"kind": DROPS.KIND, "source_npc_id": npc, "source_sprite_id": npc + 500, "source_name": "npc%d" % npc,
+		"current_source_admitted": true, "source_desc_id": npc, "source_input_identity": ROWS.identity()}
+
+func stage_usec(stage: String) -> int:
+	return int((HITCH._details.get(stage, [0, 0, 0]) as Array)[0])
+
+## Kills of every kind: [loot, RNG state, diagnostics] per roll, plus the
+## first kill's membership+host_bind time per kind and documents built.
+func kills(cat: Dictionary) -> Dictionary:
+	var results: Array = []
+	var first_usec: Array = []
+	var builds_before: int = DROPS.membership_builds
+	var rng := RandomNumberGenerator.new()
+	for npc: int in NPCS:
+		var value: Dictionary = identity(npc)
+		for seed_value: int in SEEDS:
+			rng.seed = seed_value * 7919 + npc
+			HITCH._details.clear()
+			# Boss rolls always pick (several equipment rolls) and so resolve.
+			var loot: Array[Dictionary] = LOOT.roll_detailed([], seed_value % 2 == 0, cat, rng, "", value)
+			if seed_value == 0: first_usec.append(stage_usec("drop.membership") + stage_usec("drop.host_bind"))
+			for entry: Dictionary in loot:
+				var proof: Variant = entry.get("source_m_drop_proof")
+				if proof is Dictionary: check(not proof.is_empty(), "proof present")
+			results.append([var_to_bytes(loot), rng.state, var_to_bytes(DROPS.diagnostics)])
+	return {"results": results, "first_usec": first_usec, "builds": DROPS.membership_builds - builds_before}
+
+func run() -> void:
+	author()
+	HITCH.enabled = true
+	var cat: Dictionary = catalog()
+
+	# Cold: every kind's first kill builds its membership (as on the phone).
+	cold_caches()
+	var cold: Dictionary = kills(cat)
+	check(int(cold.builds) == NPCS.size(), "cold: each kind's first kill builds its membership (%d)" % int(cold.builds))
+	var non_empty: int = 0
+	for row: Array in cold.results:
+		if (bytes_to_var(row[0]) as Array).size() > 0: non_empty += 1
+	check(non_empty > SEEDS / 4, "fixture produces loot (%d rolls with drops)" % non_empty)
+
+	# Warm: map entry (loading) prewarms the kinds, then the same kills.
+	cold_caches()
+	var builds: int = DROPS.membership_builds
+	DROPS.diagnostics = {"marker": "kept"}
+	var rng_probe := RandomNumberGenerator.new()
+	rng_probe.seed = 42
+	var probe_state: int = rng_probe.state
+	var started: int = Time.get_ticks_usec()
+	for npc: int in NPCS:
+		var groups: Dictionary = DROPS.prewarm(identity(npc), cat)
+		check(not groups.is_empty(), "prewarm resolves kind %d" % npc)
+		check(DROPS.membership_cached(npc), "prewarm retains kind %d" % npc)
+	evidence["prewarm_usec"] = Time.get_ticks_usec() - started
+	check(DROPS.membership_builds - builds == NPCS.size(), "prewarm builds each kind once")
+	check(DROPS.diagnostics == {"marker": "kept"}, "prewarm leaves the kill diagnostics as they were")
+	check(rng_probe.state == probe_state, "prewarm draws nothing")
+	check(DROPS.prewarm({"kind": DROPS.KIND, "source_npc_id": 100, "current_source_admitted": false}, cat).is_empty(), "an unadmitted identity is not warmed")
+	var warm: Dictionary = kills(cat)
+	check(int(warm.builds) == 0, "no kill rebuilds a prewarmed membership (%d)" % int(warm.builds))
+	check(warm.results.size() == cold.results.size(), "same number of rolls")
+	var mismatches: int = 0
+	for index: int in mini(warm.results.size(), cold.results.size()):
+		if warm.results[index] != cold.results[index]: mismatches += 1
+	check(mismatches == 0, "loot, RNG state and diagnostics equal the cold path for every roll (%d differ)" % mismatches)
+	var cold_first: int = 0
+	var warm_first: int = 0
+	for value: int in cold.first_usec: cold_first += value
+	for value: int in warm.first_usec: warm_first += value
+	evidence["cold_first_kill_membership_host_bind_usec"] = cold_first
+	evidence["warm_first_kill_membership_host_bind_usec"] = warm_first
+	check(warm_first * 3 < cold_first, "first-kill membership+host_bind at least 3x cheaper after prewarm: %d -> %d us" % [cold_first, warm_first])
+
+	# A kind beyond the bounded cache is rebuilt identically on its kill.
+	cold_caches()
+	for npc: int in NPCS: DROPS.prewarm(identity(npc), cat)
+	DROPS._current_documents.erase(str(NPCS[0]))
+	builds = DROPS.membership_builds
+	var evicted: Dictionary = kills(cat)
+	check(int(evicted.builds) == 1 and evicted.results == cold.results, "an evicted kind rebuilds once with the same results")
+
+	# Map-entry wiring.
+	var source: String = FileAccess.get_file_as_string("res://scripts/maps/field_population.gd")
+	var at: int = source.find("func _preadmit_active_kinds(")
+	var body: String = source.substr(at, source.find("\nfunc ", at + 10) - at)
+	check(body.contains("if budget_usec < 0:") and body.contains("_prewarm_kind_drops(drop_kinds, catalog, at)"), "drop memberships are warmed only under a loading screen (no in-play budget)")
+	check(body.contains("var projected: Variant = catalog.project_actor_record(base508.npc_record(int(bound.source_m_npc_id), bound))") and body.contains("_preadmit_records[str(name_value)] = projected"), "the actor's own projected record is the warm-up input")
+	var warm_at: int = source.find("func _prewarm_kind_drops(")
+	var warm_body: String = source.substr(warm_at, source.find("\nfunc ", warm_at + 10) - warm_at)
+	check(warm_body.contains("PATCH523_DROPS.identity(kind.record, catalog)") and warm_body.contains("world.get(\"loot_catalog\")") and warm_body.contains("PATCH523_DROPS.prewarm(identity, loot_catalog)"), "monster.gd's identity path and the world's loot catalog")
+	check(warm_body.contains("DROP_PREWARM_LOADING_USEC") and warm_body.contains("PATCH523_DROPS.DOCUMENT_CACHE_LIMIT"), "bounded by a loading budget and the membership cache size")
+	check(not (warm_body + body).contains("rng") and not warm_body.contains("_spawn_slot"), "no RNG or spawn in the warm-up")
+	check(source.contains("FRAME_HITCH.detail(\"drop.prewarm_entry\"") and source.contains("FRAME_HITCH.detail(\"drop.prewarm_ground\""), "recorded for the phone performance log")
+
+	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
+	ROWS.reset()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	print("DROP_MEMBERSHIP_PREWARM_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "synthetic_only": evidence}))
+	quit(0 if failures.is_empty() else 1)

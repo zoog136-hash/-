@@ -37,6 +37,11 @@ var _refreshing: bool=false
 # and is released by the HUD after this short inactivity window.
 const REOPEN_WINDOW_MS: int=5000
 const REOPEN_HIT_LIMIT: int=80
+## Memory a full inventory build adds (user 2026-12-06: measure before
+## lengthening REOPEN_WINDOW_MS). GPU texture KB and node count around the
+## initial-open stage, plus the UI page cache bytes it pinned. Read by the
+## phone performance report (frame_hitch_probe.alive_fields "inv_*").
+static var memory_probe: Dictionary={"builds":0,"tex_kb":-1,"tex_kb_max":-1,"nodes":0,"nodes_max":0,"uipage_kb":0,"uipage_kb_max":0}
 var _parked_until: int=0
 var _resume_process_mode: int=Node.PROCESS_MODE_INHERIT
 var _bound_inputs: Array=[]
@@ -456,10 +461,30 @@ func _stage(parent: Node, initial_open: bool) -> Dictionary:
 	var started: int=FRAME_HITCH.now()
 	var previous_probe: bool=_slots.profile_icon_owner
 	_slots.profile_icon_owner=initial_open
+	var before: Array=_memory_now() if initial_open else []
 	var result: Dictionary=_stage_impl(parent,initial_open)
 	_slots.profile_icon_owner=previous_probe
 	FRAME_HITCH.detail("ui.inventory_stage",started)
+	if initial_open: record_build_memory(before,_memory_now())
 	return result
+
+## [texture KB or -1 headless, node count, UI page cache KB].
+static func _memory_now() -> Array:
+	var tex: int=-1
+	if DisplayServer.get_name()!="headless": tex=int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))/1024
+	var pages: int=int(preload("res://scripts/ui/original_ui/source_pack_page_cache.gd").stats().get("cache_owned_bytes",0))/1024
+	return [tex,int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),pages]
+
+static func record_build_memory(before: Array, after: Array) -> void:
+	if before.size()!=3 or after.size()!=3: return
+	memory_probe.builds=int(memory_probe.builds)+1
+	if int(before[0])>=0 and int(after[0])>=0:
+		memory_probe.tex_kb=maxi(0,int(after[0])-int(before[0]))
+		memory_probe.tex_kb_max=maxi(int(memory_probe.tex_kb_max),int(memory_probe.tex_kb))
+	memory_probe.nodes=maxi(0,int(after[1])-int(before[1]))
+	memory_probe.nodes_max=maxi(int(memory_probe.nodes_max),int(memory_probe.nodes))
+	memory_probe.uipage_kb=maxi(0,int(after[2])-int(before[2]))
+	memory_probe.uipage_kb_max=maxi(int(memory_probe.uipage_kb_max),int(memory_probe.uipage_kb))
 
 func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	_stop_opening_lines()

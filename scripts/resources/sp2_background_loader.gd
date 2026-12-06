@@ -31,6 +31,20 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 ## natively. The cooked actor pack (#592) now replaces most SP2 loads, so the
 ## phone runs the synchronous path until those inputs are isolated.
 static var enabled: bool = not OS.has_feature("android")
+## Input preparation only (kind "member" / "json": one file read, its
+## SHA-256/CRC32, the SP2 parse/pack or the JSON parse). Such a task touches
+## nothing but its own Job fields, FileAccess, HashingContext and the pure
+## static decoder/pack functions (sp2_parse_cache.parse_off_main holds its own
+## lock around the process-global error toggle): none of the shared bank
+## dictionaries behind the Android crash above, which only the worker role
+## builds (kind "call", request_call) read. So inputs stay allowed where
+## `enabled` is off; role builds and every caller that checks `enabled` keep
+## their synchronous path. Memory stays bounded by MAX_INFLIGHT/MAX_READY*.
+## Phone 2026-12 (build 91a5df6, aden_world): one map object coming into view
+## loaded its bank on the main thread, map.object_sprite_load 846 ms
+## (sp2.parse 561 + sp2.compact 219); map objects now prepare these inputs
+## here (current523_bank_objects.gd) and wait hidden until they are ready.
+static var inputs_enabled: bool = true
 ## Completed results kept for their consumer, bounded (oldest first).
 ## Phone memory (2026-11-16 523.548: app memory peaked at 1,576 MB with this
 ## loader): each running task holds the whole file plus its parse, and ready
@@ -177,6 +191,11 @@ static func _release_pump() -> void:
 	_pump.connected = false
 	_pump = null
 
+## Input tasks (member / JSON) may be started: everywhere `enabled` is on,
+## and on Android too unless inputs_enabled was turned off.
+static func inputs_on() -> bool:
+	return enabled or inputs_enabled
+
 static func _on_main() -> bool:
 	return OS.get_thread_caller_id() == OS.get_main_thread_id()
 
@@ -262,7 +281,9 @@ static func request_call(key: String, work: Callable, hold: RefCounted = null) -
 	return _dispatch(job)
 
 static func _dispatch(job: Job) -> bool:
-	if not enabled or not _on_main(): return false
+	# Worker role builds (kind "call") only where `enabled`; plain input
+	# preparation also where only inputs_enabled (see above).
+	if not (enabled if job.kind == "call" else inputs_on()) or not _on_main(): return false
 	if _inflight.size() >= MAX_INFLIGHT:
 		FRAME_HITCH.count("sp2.bg_queue_full")
 		return false
@@ -371,6 +392,7 @@ static func clear() -> void:
 static func reset_for_tests() -> void:
 	clear()
 	enabled = true
+	inputs_enabled = true
 	requested = 0
 	completed = 0
 	waited = 0

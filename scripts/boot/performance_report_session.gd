@@ -11,7 +11,8 @@ const MAX_PRIVATE_REPORTS: int = 4
 const MAX_REPORT_BYTES: int = 65536
 const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb"]
 const METRICS := ["fps", "frame_ms", "max_fps", "nodes", "resources", "objects", "tables", "actors",
-	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb"]
+	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
+	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max"]
 
 static var _latest_metrics: Dictionary = {}
 var _directory: String = DIRECTORY

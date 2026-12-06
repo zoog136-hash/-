@@ -1320,6 +1320,7 @@ func _bake_block(cell: Vector2i, built: Dictionary) -> Dictionary:
 	if built.has("compact"):
 		block.compact = built.compact
 		block.atlas_ids = built.tile_ids
+	_log_display_alpha_tiles(built.commands, block.atlas_ids)
 	var background: Node2D = null
 	if not _dream_background.is_empty() and built.commands.has(-2):
 		var flags: PackedInt64Array = _dream_floor_rects(built.commands[-2])
@@ -1350,6 +1351,53 @@ func _bake_block(cell: Vector2i, built: Dictionary) -> Dictionary:
 		RenderingServer.frame_post_draw.connect(_release_baked, CONNECT_ONE_SHOT)
 	return block
 
+
+## Diagnostics for translucent TI2 blocks (device report 2026-12-06, 신념의
+## 탑 1층: opaque white/pink patches cut along tile edges). The first time a
+## baked block draws a tile whose decoded block flags select a display-alpha
+## rule or carry a bit the decoder does not interpret, print one line per
+## (tile, frame, flag) with the first world position, so a device log can be
+## matched to the private pack. Only the block's tile list is scanned unless
+## an unlogged flagged tile is present. Bounded per renderer.
+const TI2_DECODER = preload("res://scripts/maps/current523_ti2_decoder.gd")
+const DISPLAY_ALPHA_LOG_LIMIT: int = 256
+var _display_alpha_logged_tiles: Dictionary = {}
+var _display_alpha_lines: int = 0
+var display_alpha_log: Array[String] = [] # same lines, for tests/diagnostics
+
+func _log_display_alpha_tiles(commands: Dictionary, tile_ids: Array) -> void:
+	if _display_alpha_lines >= DISPLAY_ALPHA_LOG_LIMIT: return
+	var pending: Dictionary = {}
+	for tile_id: int in tile_ids:
+		if _display_alpha_logged_tiles.has(tile_id): continue
+		var flags: PackedByteArray = TI2_DECODER.display_flags_for(tile_id)
+		# Unflagged tiles are remembered too, so each tile is checked once.
+		if flags.is_empty():
+			if TI2_DECODER.display_flags_known(tile_id): _display_alpha_logged_tiles[tile_id] = true
+			continue
+		pending[tile_id] = flags
+	if pending.is_empty(): return
+	var seen: Dictionary = {}
+	for layer: int in commands:
+		var lane: PackedInt64Array = commands[layer]
+		for index: int in range(0, lane.size(), 3):
+			var ref: int = lane[index + 2]
+			var tile_id: int = ref >> 8
+			if not pending.has(tile_id) or seen.has(ref): continue
+			seen[ref] = true
+			var flags: PackedByteArray = pending[tile_id]
+			var frame: int = ref & 255
+			if frame >= flags.size(): continue
+			var flag: int = flags[frame]
+			if (flag & (TI2_DECODER.DIAG_FLAG_BITS | TI2_DECODER.DIAG_UNKNOWN_BITS)) == 0: continue
+			var line: String = "CURRENT523_TI2_DISPLAY tile=%d frame=%d flag=0x%02x rule=%s unknown_bits=0x%02x layer=%d world=%d,%d" % [
+				tile_id, frame, flag, TI2_DECODER.rule_name(flag), flag & TI2_DECODER.DIAG_UNKNOWN_BITS, layer, lane[index], lane[index + 1]]
+			print(line)
+			display_alpha_log.append(line)
+			FRAME_HITCH.count("map.ti2_display_alpha_refs")
+			_display_alpha_lines += 1
+			if _display_alpha_lines >= DISPLAY_ALPHA_LOG_LIMIT: return
+	for tile_id: int in pending: _display_alpha_logged_tiles[tile_id] = true
 
 var _unreleased: Array = [] # [block, canvas] drawn in the coming frame
 
