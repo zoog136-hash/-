@@ -10,6 +10,9 @@ const SOURCE_POPULATION=preload("res://scripts/maps/current523_source_population
 const TOWN_NPCS=preload("res://scripts/npc/source523_town_npcs.gd")
 const TOWN_NPC_BODIES=preload("res://scripts/npc/source523_town_npc_bodies.gd")
 const HOST=preload("res://scripts/maps/current523_host.gd")
+## Land travel steps are frame hitch details ("land.<step>"): the phone's
+## Land teleport frames were almost all "other" (523.1250: 9.5 s, 6.6 s).
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 var active: bool = false
 ## Source-field actors live in their own root/population. The host Aden root
 ## and population stay paused for return and keep their saved boss state.
@@ -756,15 +759,20 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 		world.monsters_root = _source_monsters; world.field_population = _source_population
 	else:
 		_clear_source_actors(world)
+	var mark: int = FRAME_HITCH.now()
 	spawn_summary = SOURCE_SPAWNS.apply(field)
+	mark = FRAME_HITCH.detail_next("land.source_spawns", mark)
 	# Original 523 town NPCs of this Land (talk: original NpcDialogue_All).
 	spawn_summary["town_npcs"] = TOWN_NPCS.apply(field)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,field)
+	mark = FRAME_HITCH.detail_next("land.town_npcs", mark)
 	_source_population.configure(world,field)
 	spawn_summary.merge(_source_population.source_metrics(),true)
+	mark = FRAME_HITCH.detail_next("land.population", mark)
 	# Drops on a source field stay on that field's own map identity.
 	world.ground_loot.activate(str(field.data.map_id))
 	world.loot_pickup.map_changed()
+	FRAME_HITCH.detail("land.ground_loot", mark)
 
 func _set_town_name_coverage(id: String, covered: bool) -> void:
 	if is_instance_valid(_renderer): _renderer.set_town_name_coverage(id,covered)
@@ -1328,8 +1336,12 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 	if catalog!=null:
 		var script: Script=load("res://scripts/maps/current523_source_field.gd")
 		var proposed: OriginalPlayableField=script.new()
-		if proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
+		var mark: int=FRAME_HITCH.now()
+		var verified: bool=proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)})
+		mark=FRAME_HITCH.detail_next("land.field_verify",mark)
+		if verified:
 			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
 					var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,prioritize_atlases)
@@ -1535,7 +1547,9 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
 	candidate.hide()
 	world.add_child(candidate)
+	var configure_started: int = FRAME_HITCH.now()
 	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles,true)
+	FRAME_HITCH.detail("land.arrival_configure", configure_started)
 	# Configuration still validates the real destination projection. Restore
 	# the source actor before yielding; the candidate streams that saved view.
 	if is_instance_valid(player): player.global_position=position
@@ -1587,6 +1601,7 @@ func _explain_arrival_hold(entry: Dictionary) -> void:
 
 func _commit_source_destination(world: Node,proposed: OriginalPlayableField,options: Dictionary,destination: Vector2i,catalog: RefCounted,context: Dictionary={},id: int=-1,save_changes: Dictionary={},prepared_candidate: Node=null,arrival_waive: Array=[]) -> bool:
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	var mark: int=FRAME_HITCH.now()
 	var target_id: int=int(proposed.get("native_land").ID)
 	var position: Vector2=proposed.coordinates.to_world(Vector2(destination))
 	proposed.data.spawn_position=[position.x,position.y]
@@ -1615,6 +1630,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		world.player.global_position=previous_position
 		camera.limit_left=previous_camera.left; camera.limit_top=previous_camera.top; camera.limit_right=previous_camera.right; camera.limit_bottom=previous_camera.bottom
 		camera.reset_smoothing(); camera.force_update_scroll()
+	mark=FRAME_HITCH.detail_next("land.commit_renderer",mark)
 	var actor_state: Dictionary=_actor_state(world)
 	# Rendering may take wall time. Consume the current source AND target
 	# conditions again before committing a transition across a date boundary.
@@ -1632,7 +1648,9 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		if not str(final_context.get("source_travel_hold","missing")).is_empty():
 			problem="이동 직전 원문 조건 또는 잔여시간이 보류되었습니다.";candidate.queue_free();proposed.close();return false
 	var entry_context: Dictionary=_entry_context(target_id,str(proposed.get("source_asset")),destination,actor_state,"",arrival_waive)
-	if not _prepare_map_session(entry_context,actor_state):
+	var session_ready: bool=_prepare_map_session(entry_context,actor_state)
+	mark=FRAME_HITCH.detail_next("land.commit_conditions",mark)
+	if not session_ready:
 		# Keep the evaluated entry reasons before closing the proposed field
 		# clears its source asset identity.
 		if id<0: _explain_arrival_hold(entry_context)
@@ -1641,6 +1659,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		return false
 	var physics: StaticBody2D=proposed.build_physics(world)
 	physics.collision_layer=0; physics.process_mode=Node.PROCESS_MODE_DISABLED
+	mark=FRAME_HITCH.detail_next("land.build_physics",mark)
 	options.native_land_id=target_id; options.source_position=[destination.x+0.5,destination.y+0.5]
 	var previous_options: Dictionary=OPTIONS.read()
 	var previous_settings: Dictionary=settings.duplicate(true)
@@ -1649,7 +1668,9 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if OPTIONS.write(options)!=OK:
 		problem="목적지 위치를 저장하지 못해 현재 원문 필드를 보존합니다."
 		candidate.queue_free(); physics.queue_free(); proposed.close(); return false
-	if not _switch_map_session(target_id,entry_context,actor_state,previous_options):
+	var switched: bool=_switch_map_session(target_id,entry_context,actor_state,previous_options)
+	mark=FRAME_HITCH.detail_next("land.switch_session",mark)
+	if not switched:
 		candidate.queue_free();physics.queue_free();proposed.close();return false
 	# All fallible validation and the atomic checkpoint precede the commit.
 	# The initial host snapshot/paused actors are retained across every hop.
@@ -1670,6 +1691,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	camera.reset_smoothing(); camera.force_update_scroll()
 	var payment: Dictionary={"ok":true,"saved":false,"uncertain":false}
 	if not save_changes.is_empty():payment=TRAVEL_PAYMENT.commit(world,save_changes)
+	mark=FRAME_HITCH.detail_next("land.payment",mark)
 	_last_source_transition=payment.duplicate(true)
 	if not payment.get("ok",false) and not payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 실패"))
@@ -1695,14 +1717,20 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	_wire_renderer(candidate)
 	if prepared_candidate != null: candidate.publish_prepared_arrival()
 	candidate.process_mode=Node.PROCESS_MODE_INHERIT; candidate.show()
+	mark=FRAME_HITCH.detail_next("land.publish_arrival",mark)
 	world.field_minimap.configure(world,proposed); world.region_id=""; world.hud.set_map_name(str(proposed.data.map_name))
+	mark=FRAME_HITCH.detail_next("land.minimap",mark)
 	_attach_source_population(world,proposed)
+	mark=FRAME_HITCH.now()
 	if is_instance_valid(_notice): _notice.queue_free()
 	_build_notice(world)
 	_start_map_time_monitor(world)
 	world.portal_cooldown=2.0
+	mark=FRAME_HITCH.detail_next("land.notice",mark)
 	previous_renderer.queue_free(); previous_physics.queue_free(); previous_field.close()
+	mark=FRAME_HITCH.detail_next("land.release_previous",mark)
 	if world.has_method("_refresh_regional_return_slots"):world.call("_refresh_regional_return_slots")
+	FRAME_HITCH.detail("land.regional_slots",mark)
 	if payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")
