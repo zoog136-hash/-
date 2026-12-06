@@ -1009,7 +1009,9 @@ func item_class_limit_ids(item_id: int) -> Variant:
 	var ids: Array[int] = []
 	for link: Dictionary in limits:
 		if SkillBooks.SOURCE.declared_exclusion("ItemClassLimit", link).is_empty(): ids.append(int(link.get("ClassID", -1)))
-	return ids
+	# Only excluded rows: no usable class restriction, so the item stays listed
+	# (a wrongly hidden shelf row is worse than a listed one).
+	return null if ids.is_empty() else ids
 
 ## ClassID 0 is read as every class (as patch523_craft_approx does).
 static func class_limit_problem(limit_ids: Variant, class_id: int) -> String:
