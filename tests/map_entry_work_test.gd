@@ -3,7 +3,9 @@ extends SceneTree
 ## pre-admission and boss body preparation. Under a loading screen it runs
 ## whole; a map entered in play spreads the kinds over frames by a per-frame
 ## budget and queues the boss bodies. Synthetic records and a fake catalog
-## only (no original definitions or bank).
+## only (no original definitions or bank). The records name an explicit empty
+## 523 bank setting, so the bodies stay unresolvable ("original tables not
+## ready") also when the original 523 pack is installed.
 const BOSS = preload("res://scripts/monsters/boss_body_prewarm.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -43,7 +45,7 @@ func _kind_npc_record(name: String, map_id: String, host_map: String, stats: Dic
 		stats.no_record += 1
 		return {}
 	var n: int = int(name.trim_prefix("kind"))
-	return {"source_m_npc_id": n, "source_m_sprite_id": 5000 + n}
+	return {"source_m_npc_id": n, "source_m_sprite_id": 5000 + n, "current523_source_bank": {}}
 func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
 	return true
 """

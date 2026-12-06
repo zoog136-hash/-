@@ -10,6 +10,11 @@ extends SceneTree
 ## records resolved by pre-admission, skip a boss that is already alive and
 ## skip bodies a previous entry finished.
 ## Synthetic records and a fake catalog (3 ms per kind projection) only.
+## The records name an explicit empty 523 bank setting (bodies stay
+## unresolvable even with the original pack installed), sprite ids are
+## outside the original bank (990000+), and the boss sections start from
+## cleared warm-up results, so an installed pack (whose selection would
+## finish a body, which the memo then correctly skips) changes nothing here.
 const BOSS = preload("res://scripts/monsters/boss_body_prewarm.gd")
 const PROJECT_USEC: int = 3000
 var checks: int = 0
@@ -57,7 +62,7 @@ func _kind_npc_record(name: String, map_id: String, host_map: String, stats: Dic
 		stats.no_record += 1
 		return {}
 	var n: int = int(name.trim_prefix("kind"))
-	return {"source_m_npc_id": n, "source_m_sprite_id": 5000 + n}
+	return {"source_m_npc_id": n, "source_m_sprite_id": 990000 + n, "current523_source_bank": {}}
 func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
 	return true
 """
@@ -107,6 +112,13 @@ func _enter(population: Node, world: Node, catalog: RefCounted, cover: Node, map
 	result.merge({"frames": frames, "max_step_usec": max_step, "total_step_usec": total, "projected": catalog.calls})
 	return result
 
+## Warm-up results and the population's session memo of finished bodies.
+func _reset_warm(population: Node) -> void:
+	BOSS.reset_for_tests()
+	population._boss_warm_memo.clear()
+	population._boss_kind_cache.clear()
+	population._boss_prewarm_done.clear()
+
 func _cover(visible: bool) -> Control:
 	var cover := Control.new()
 	cover.add_to_group("twilight_dungeon_loading")
@@ -132,6 +144,7 @@ func run() -> void:
 	timing["shown_cover"] = shown
 	check(int(shown.projected_in_configure) == kinds and int(shown.frames) == 0, "a shown cover admits every kind under it: " + str(shown))
 	check(int(population.last_boss_prewarm.get("requested", -1)) == 2, "a shown cover asks for the boss bodies under it: " + str(population.last_boss_prewarm))
+	_reset_warm(population)
 	# 2. A transition without a shown cover: the arrival frame admits nothing;
 	# the kinds follow by the per-frame budget, then the bodies are queued.
 	var hidden: Dictionary = _enter(population, world, catalog, _cover(false), "map_b")
@@ -157,11 +170,12 @@ func run() -> void:
 	root.remove_child(cover)
 	cover.free()
 	paused = false
+	_reset_warm(population)
 	# 5. Boss requests reuse the records pre-admission resolved.
 	population._boss_prewarm_done.clear()
 	population.resolved.clear()
 	var requests: Array = population._boss_body_requests()
-	check(requests.map(func(r: Dictionary) -> int: return int(r.sprite)) == [5020, 5030], "boss bodies nearest first: " + str(requests))
+	check(requests.map(func(r: Dictionary) -> int: return int(r.sprite)) == [990020, 990030], "boss bodies nearest first: " + str(requests))
 	check(not population.resolved.has("kind20") and not population.resolved.has("kind30") and population.resolved.has("missing40"), "admitted boss kinds are not resolved twice: " + str(population.resolved))
 	# ... and a later entry of the same map reuses a boss kind resolved before.
 	population._kind_bound.clear()
@@ -180,16 +194,16 @@ func run() -> void:
 	root.add_child(actor)
 	var near: Dictionary = population.field.data.monster_spawn[13]
 	population.slots.append({"region":near, "index":0, "slot_id":0, "monster":actor, "remaining":0.0, "has_spawned":true})
-	check(population._boss_body_requests().map(func(r: Dictionary) -> int: return int(r.sprite)) == [5030], "a live boss is not prepared again")
+	check(population._boss_body_requests().map(func(r: Dictionary) -> int: return int(r.sprite)) == [990030], "a live boss is not prepared again")
 	actor.dead = true
 	check(population._boss_body_requests().size() == 2, "a dead boss's body is prepared again")
 	population.slots.clear()
 	actor.queue_free()
 	# 7. A body a previous entry finished is not selected again.
 	BOSS.results["finished"] = "cooked"
-	population._boss_memo_keep({"sprite":5030, "context":{"source_m_npc_id": 30, "source_m_sprite_id": 5030}}, "cooked")
-	population._boss_memo_keep({"sprite":5020, "context":{"source_m_npc_id": 20, "source_m_sprite_id": 5020}}, "left_to_spawn")
-	check(population._boss_body_requests().map(func(r: Dictionary) -> int: return int(r.sprite)) == [5020], "a finished body is skipped, an unfinished one asked again")
+	population._boss_memo_keep({"sprite":990030, "context":{"source_m_npc_id": 30, "source_m_sprite_id": 990030, "current523_source_bank": {}}}, "cooked")
+	population._boss_memo_keep({"sprite":990020, "context":{"source_m_npc_id": 20, "source_m_sprite_id": 990020, "current523_source_bank": {}}}, "left_to_spawn")
+	check(population._boss_body_requests().map(func(r: Dictionary) -> int: return int(r.sprite)) == [990020], "a finished body is skipped, an unfinished one asked again")
 	BOSS.reset_for_tests()
 	population._boss_prewarm_done.clear()
 	check(population._boss_body_requests().size() == 2, "the memo follows a reset of the warm-up results")
