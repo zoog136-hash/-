@@ -160,6 +160,11 @@ static func frame_cap(now_msec: int, auto_enabled: bool, last_input: int) -> int
 	return IDLE_FPS if not auto_enabled and now_msec - last_input >= IDLE_AFTER_MSEC else ACTIVE_FPS
 
 func _input(event: InputEvent) -> void:
+	# Input is dispatched between the previous draw and the next physics step:
+	# a long frame whose game work sits there (523.1250: 14-22 s frames with
+	# saves and HUD publishes after frame_post_draw) shows whether it came
+	# from input handlers.
+	FRAME_HITCH.count_untrailed("input.events")
 	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		last_input_msec = Time.get_ticks_msec()
 		if Engine.max_fps != ACTIVE_FPS: Engine.max_fps = ACTIVE_FPS

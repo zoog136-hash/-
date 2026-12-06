@@ -189,6 +189,12 @@ static func count(operation: String, amount: int = 1) -> void:
 	if not enabled or OS.get_thread_caller_id() != _main_thread: return
 	_counters[operation] = int(_counters.get(operation, 0)) + amount
 
+## count() without a crash-trail line (per input event: drags would use up
+## the trail's per-frame line budget).
+static func count_untrailed(operation: String, amount: int = 1) -> void:
+	if not enabled or OS.get_thread_caller_id() != _main_thread: return
+	_counters[operation] = int(_counters.get(operation, 0)) + amount
+
 ## One bounded, scalar-only setup sample, not a copy of an actor/source record.
 static func slow_spawn(sample: Dictionary) -> void:
 	if not enabled or int(sample.get("usec",0)) < THRESHOLD_USEC: return

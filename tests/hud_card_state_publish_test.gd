@@ -63,6 +63,15 @@ func _run() -> void:
 	check(is_same(world.hud.card_collection_state, shown) and _same(world), "an unchanged ledger keeps the published HUD state")
 	check(int(FRAME_HITCH._counters.get("hud.card_state_unchanged", 0)) == skipped_before + 1, "an unchanged ledger skips the copy")
 	var big_ms: float = _cards_ms(world)
+	# The copy the previous publish made every time (it then copied it again
+	# in the HUD and compared both), measured under the same load.
+	var export_times: Array = []
+	for i: int in RUNS:
+		var started: int = Time.get_ticks_usec()
+		fusion.export_state()
+		export_times.append(float(Time.get_ticks_usec() - started) / 1000.0)
+	export_times.sort()
+	var export_ms: float = snappedf(export_times[export_times.size() / 2], 0.001)
 	# Every kind of change still reaches the HUD.
 	var edits: Array[Callable] = [
 		func() -> void: fusion.owned[category]["card_new"] = true,
@@ -90,9 +99,9 @@ func _run() -> void:
 	world.hud.set_card_collection_state({"owned": {}})
 	world._update_hud()
 	check(_same(world), "a HUD state set by another caller is published again")
-	check(big_ms <= small_ms + 2.0, "publish_cards does not grow with %d receipts (%.3f ms -> %.3f ms)" % [RECEIPTS, small_ms, big_ms])
+	check(big_ms < export_ms * 0.5, "an unchanged %d-receipt ledger costs less than half of one ledger copy (%.3f ms vs export %.3f ms)" % [RECEIPTS, big_ms, export_ms])
 	print("HUD_CARD_STATE_PUBLISH_RESULT " + JSON.stringify({"checks": checks, "failures": failures,
-		"publish_cards_ms": {"small_ledger": small_ms, "receipts_%d" % RECEIPTS: big_ms}}))
+		"publish_cards_ms": {"small_ledger": small_ms, "receipts_%d" % RECEIPTS: big_ms}, "ledger_export_ms": export_ms}))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
