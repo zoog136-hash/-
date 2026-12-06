@@ -373,6 +373,7 @@ func set_character_state(value: Dictionary) -> void:
 	if is_instance_valid(companion_detail_view):companion_detail_view.refresh()
 	if is_instance_valid(relic_reference_view):relic_reference_view.refresh_state()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
+	if active_section == "menu" and is_instance_valid(menu_page) and menu_page.is_visible_in_tree(): refresh_collection_menu_notice()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_primary_stats()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_character_stats()
 
@@ -811,6 +812,7 @@ func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,
 	# Main supplies its inventory here even on a fresh game without a save file.
 	lineage_inventory_ui.set_inventory(inventory)
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
+	if active_section == "menu" and is_instance_valid(menu_page) and menu_page.is_visible_in_tree(): refresh_collection_menu_notice()
 	_publish_active_buffs(buffs)
 
 ## The bag already published the exact retained row. Only the matching
@@ -2081,6 +2083,9 @@ func toggle_menu() -> void:
 		menu_page.size=list.size
 		original_main_ui_controller.sync_full_menu_header(true)
 	menu_page.show()
+	# Opening the menu rescans once (a user action, not a frame); later HUD
+	# refreshes while it stays open reuse the runtime's cached answer.
+	refresh_collection_menu_notice(true)
 	# A freshly opened menu always starts on "전체" at the top, as before.
 	_select_menu_category(0)
 
@@ -2334,6 +2339,46 @@ func _mount_original_menu_tile(section_id: String, button: Button, artwork: Text
 	preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd")._ignore_input(scene)
 	artwork.texture = null
 	caption.hide()
+	if tile.get("notice") is Node2D:button.set_meta("source_notice",tile.notice)
+
+## 장비 컬렉션 menu tile red dot (컬렉션 등록 가능): on while world.item_book523
+## (아이템 컬렉션 and its 96레벨 증표 rows) has a registrable collection. The
+## answer is the runtime's cached summary (rescanned only on a bag or
+## registration change, or `rescan`), so a HUD refresh costs a key compare.
+## The original MainMenu_Collection tile shows its own authored Panel/Sp_New
+## (Hud_IconNew); without that tile a small TWILIGHT dot sits in the corner.
+const COLLECTION_NOTICE_SECTION: String = "equipment_collections"
+var collection_menu_notice: bool = false
+
+func refresh_collection_menu_notice(rescan: bool = false) -> bool:
+	var owner: Node = get_parent()
+	var book: Variant = owner.get("item_book523") if owner != null else null
+	if rescan and book is Object and book.has_method("mark_registrable_dirty"): book.mark_registrable_dirty()
+	collection_menu_notice = book is Object and book.has_method("any_registrable") and bool(book.any_registrable())
+	var tile: Control = null
+	for candidate: Control in menu_tiles:
+		if is_instance_valid(candidate) and candidate.name == "MenuTile_"+COLLECTION_NOTICE_SECTION: tile = candidate
+	if tile == null: return collection_menu_notice
+	var source_dot: Variant = tile.get_meta("source_notice") if tile.has_meta("source_notice") else null
+	var fallback: Control = tile.get_node_or_null("CollectionNotice") as Control
+	if source_dot is Node2D and is_instance_valid(source_dot):
+		(source_dot as Node2D).visible = collection_menu_notice
+		if fallback != null: fallback.hide()
+		return collection_menu_notice
+	if fallback == null:
+		if not collection_menu_notice: return false
+		fallback = Panel.new()
+		fallback.name = "CollectionNotice"
+		var dot := StyleBoxFlat.new()
+		dot.bg_color = Color(0.86, 0.12, 0.1)
+		dot.set_corner_radius_all(6)
+		fallback.add_theme_stylebox_override("panel", dot)
+		fallback.size = Vector2(12, 12)
+		fallback.position = Vector2(MENU_TILE_SIZE.x - 15, 3)
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(fallback)
+	fallback.visible = collection_menu_notice
+	return collection_menu_notice
 
 ## The original 523 콘텐츠 현황판 (StatusBoard_All, world.routines).
 func open_status_board() -> void:
