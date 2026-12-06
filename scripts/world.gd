@@ -3795,6 +3795,9 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	if error != OK:
 		auto_hunting_move_in_progress = false
 		return AUTO_HUNTING_LOCAL.fail("SAVE_FAILED", "이동 저장 실패 · 위치와 재화를 유지합니다")
+	# On the worker, starting the write already dropped the queued save; a
+	# request made after that (a failed write's retry) must survive.
+	var written_by_worker: bool = background_save_pending()
 	if int(quote.currency_id) == 1: gold = int(staged_cost.gold)
 	else: inventory = staged_cost.inventory
 	player.global_position = quote.destination
@@ -3824,7 +3827,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	player.camera.force_update_scroll()
 	if is_instance_valid(field_renderer): field_renderer.refresh_visible()
 	hud.clear_target()
-	deferred_save.cancel()
+	if not written_by_worker: deferred_save.cancel()
 	if int(quote.currency_id) == 4: hud.refresh_inventory(inventory)
 	_update_hud()
 	quote["code"] = "MOVED"
@@ -8763,10 +8766,20 @@ var background_save_enabled: bool = DisplayServer.get_name() != "headless"
 ## keep their direct transaction writes; the game enables both.
 var background_transactions_enabled: bool = DisplayServer.get_name() != "headless"
 var _background_from_outer: bool = false
+## Set only by _save_game_durable: this save must be on disk when it returns.
+var _save_sync_required: bool = false
 var _background_save_task: int = -1
 var _background_save_job: Dictionary = {}
 var _background_save_transaction: bool = false
 var _queued_native_blessing: String = ""
+
+## A save that must be written before it returns (leaving the app, switching
+## character): never handed to the worker. Waits for a pending write first.
+func _save_game_durable(quiet: bool) -> Error:
+	_save_sync_required = true
+	var result: Error = _save_game(quiet)
+	_save_sync_required = false
+	return result
 
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
@@ -8808,7 +8821,14 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 	_background_save_transaction = transaction
 	_background_save_task = WorkerThreadPool.add_task(_run_background_save.bind(job), false, "TWILIGHT save")
 	_perf_log("저장(준비)", started_usec)
+	_restart_autosave_clock()
 	return OK
+
+## A full save holds every change made so far, so the periodic autosave only
+## needs to run AUTOSAVE_SECONDS after the most recent one, not on a fixed
+## clock beside it. A disabled clock (negative, tests) stays disabled.
+func _restart_autosave_clock() -> void:
+	save_timer = minf(save_timer, 0.0)
 
 ## Worker thread: no scene/HUD access, only the job's own data and files.
 static func _run_background_save(job: Dictionary) -> void:
@@ -9350,11 +9370,23 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# no synchronous saves; ~0.4 s a transaction on the phone). The caller
 	# adopts its validated state now; a crash before the worker finishes can
 	# return that last transaction, and a failed write keeps the previous
-	# file and asks for another save of the adopted state. Map-path switches,
-	# auto-hunting moves and staged event-owner states keep the synchronous
-	# write because they adopt more after it.
-	var background_transaction: bool = not collection_override.is_empty()
-	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and movement_override.is_empty() and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
+	# file and asks for another save of the adopted state.
+	# An auto-hunting move is such a transaction too: its fee (staged above)
+	# and its destination (movement_override, merged into this snapshot) are
+	# in the same payload, and auto_hunting_move adopts both only after this
+	# returns OK. A crash before the worker finishes leaves the previous file
+	# (old position AND old fee); a failed write re-saves the adopted state.
+	# Quiet explicit saves of already-changed live state (item use, purchases,
+	# settings) are the same shape: the snapshot is taken now, the caller's
+	# rollback still runs on any refusal returned here, and the save_path()
+	# readers wait for the write as they do for a transaction.
+	# Still synchronous: a map-path switch (the active-path pointer may only
+	# move after the new file is verified), a staged event-owner state (adopted
+	# after the write), a non-quiet manual save ("저장 완료" means written), a
+	# durable flush (_save_game_durable: pause/quit, character lobby) and the
+	# test writer.
+	var background_transaction: bool = not collection_override.is_empty() or (quiet and not want_background and not _save_sync_required)
+	if ((want_background and background_save_enabled) or (background_transaction and background_transactions_enabled)) and pending_map_save_record.is_empty() and not observed_content.has("state") and not equipment_collections.test_save_writer.is_valid():
 		return _start_background_save(data, prior_owner_hash, save_started_usec, owned_save_fields, background_transaction)
 	var checkpoint_only: bool=collection_override.size()==1 and collection_override.has("source_dungeon_play")
 	var account_stage: Dictionary = CHARACTER_ACCOUNT.stage_compact_write(save_path(),data)
@@ -9410,6 +9442,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# A failed deferred write is not re-queued here; the 60 s general autosave in
 	# _process keeps retrying, and pause/quit still attempt a final save.
 	if collection_override.is_empty(): deferred_save.cancel()
+	_restart_autosave_clock()
 	if not quiet:
 		hud.show_message("저장 완료")
 	return OK
@@ -14651,7 +14684,7 @@ func _notification(what: int) -> void:
 		# save still belongs to the loader until the complete world is ready.
 		if _boot_overlay_active and not _boot_loading_finished: return
 		# Leaving the app flushes anything still waiting out its quiet window.
-		_save_game(true)
+		_save_game_durable(true)
 
 func constrain_original_motion(actor: CharacterBody2D) -> void:
 	if field_map is NativePngField and actor.velocity!=Vector2.ZERO:
@@ -15992,7 +16025,7 @@ func return_to_character_lobby() -> bool:
 	if current523_aden_review_active or not CHARACTER_PROFILE.allows_roster():
 		hud.show_message("검수·개발 저장에서는 일반 캐릭터 목록으로 이동할 수 없습니다.")
 		return false
-	if _save_game(true)!=OK:
+	if _save_game_durable(true)!=OK:
 		hud.show_message("저장에 실패해 현재 캐릭터를 유지합니다. 저장 문제를 해결한 뒤 다시 시도하세요.")
 		return false
 	returning_to_character_lobby=true
