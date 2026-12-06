@@ -238,7 +238,7 @@ func _merchant_goods(world: Object) -> Array:
 		var class_id: int=int(row.get("ItemClassID",0))
 		if RETIRED_ITEMS.item(class_id):continue
 		var item: Dictionary=catalog.record("ItemClass",class_id)
-		if not runtime.merchant_book_class_problem(row, item).is_empty(): continue
+		if not runtime.merchant_class_problem(row, item).is_empty(): continue
 		var title: String=catalog.label(int(item.get("DescID",0)))
 		var quote: Dictionary=runtime.call("quote_merchant",int(row.ID),1)
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",int(row.ID)))

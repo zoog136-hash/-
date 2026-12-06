@@ -162,7 +162,7 @@ func _build_entries(show_list: bool = true) -> void:
 			if RETIRED_ITEMS.item(row.get("ItemClassID")):continue
 			var item_id: int = int(row.ItemClassID)
 			var item: Dictionary = catalog.record("ItemClass", item_id)
-			if runtime != null and not runtime.merchant_book_class_problem(row, item).is_empty(): continue
+			if runtime != null and not runtime.merchant_class_problem(row, item).is_empty(): continue
 			var seller: String=runtime.npc_label(int(row.MerchantsID)) if runtime!=null else ""
 			title = _item_name(item_id, item) + " · " + (seller if not seller.is_empty() else "NPC %d" % int(row.MerchantsID))
 		elif mode.selected == 2:
