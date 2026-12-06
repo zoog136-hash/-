@@ -445,6 +445,7 @@ static func _current_source_document(value: Dictionary) -> Dictionary:
 		_current_documents[id] = cached
 		return cached
 	if not _current_source_positions(): return {}
+	membership_builds += 1
 	var document: Dictionary = {"schema":2,"kind":KIND,"source_snapshot":"patch523",
 		"input_kind":"current523_original_membership_with_exact_host_bindings","source_input_identity":source_identity,
 		"npcs":{},"drops":{},"bindings":{},"item_definitions":{},"bless_codes":{},
@@ -1182,6 +1183,32 @@ static func candidates(value: Dictionary, catalog: Dictionary, defer_variant_rec
 	diagnostics["source_exclusion_evidence"] = document.source_exclusion_evidence.duplicate(false)
 	diagnostics["original_numeric_projection_complete"] = false
 	return groups
+
+## Per-NPC membership documents built (cache misses of _current_source_document).
+static var membership_builds: int = 0
+
+## Loading-time warm-up of one admitted NPC kind's drop membership (phone
+## 2026-12: the first kill of a kind spent 440-590 ms in drop.candidates:
+## drop.membership 311-455 ms reading the NPC's NpcItemDropView rows and every
+## dropped item's original ItemData, drop.host_bind ~125 ms checking those
+## item graphs and indexing the host catalog). The same candidates() read runs
+## here, under the map's loading screen, with the actor's own identity and the
+## world's loot catalog: it fills the bounded per-NPC document cache, the
+## item definition entries, the per-item condition memo and the catalog
+## sourceId indexes. The kill then reuses them. It draws no RNG, and a cached
+## document is the same value a rebuild yields, so every roll's candidates and
+## RNG order are unchanged. The kill's own diagnostics are left as they were.
+## Returns the candidate groups (read only; {} when nothing was resolved).
+static func prewarm(value: Dictionary, catalog: Dictionary) -> Dictionary:
+	if not native(value) or value.get("current_source_admitted") != true: return {}
+	var saved: Dictionary = diagnostics
+	var groups: Dictionary = candidates(value, catalog, true)
+	diagnostics = saved
+	return groups
+
+## True while the NPC's membership document is in the bounded cache.
+static func membership_cached(npc_id: int) -> bool:
+	return _current_documents.has(str(npc_id))
 
 static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNumberGenerator) -> Dictionary:
 	var choices: Array = []

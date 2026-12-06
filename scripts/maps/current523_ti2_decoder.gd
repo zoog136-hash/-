@@ -6,6 +6,58 @@ const ATLAS_PIXELS = 384 * 384
 const SECTION_NAMES = ["header", "palette", "flags", "descriptors", "indices"]
 var problem: String = ""
 
+## Diagnostics only (no pixel effect): block flags of every decoded tile that
+## has a display-alpha block (bits 4/16/32) or a bit this decoder does not
+## interpret (8/128; bit 2 is the ordinary compressed-block bit). Device report 2026-12-06 (신념의 탑 1층): opaque
+## white/pink patches cut along tile edges; the map renderer logs which
+## tile/frame/flag draws where so the private pack can confirm the rule.
+## Written from decode workers; bounded; read with display_flags_for().
+const DIAG_FLAG_BITS: int = 4 | 16 | 32
+const DIAG_UNKNOWN_BITS: int = 8 | 128
+const DIAG_MAX_TILES: int = 4096
+static var _diag_lock := Mutex.new()
+static var _diag_flags: Dictionary = {} # tile_id -> PackedByteArray (all block flags)
+static var _diag_plain: Dictionary = {} # decoded tile IDs without such flags
+const DIAG_MAX_PLAIN: int = 20000
+
+static func _note_flags(tile_id: int, flags: PackedByteArray) -> void:
+	if tile_id < 0: return
+	var interesting: bool = false
+	for flag: int in flags:
+		if (flag & (DIAG_FLAG_BITS | DIAG_UNKNOWN_BITS)) != 0:
+			interesting = true
+			break
+	_diag_lock.lock()
+	if interesting:
+		if _diag_flags.has(tile_id) or _diag_flags.size() < DIAG_MAX_TILES: _diag_flags[tile_id] = flags
+	elif _diag_plain.size() < DIAG_MAX_PLAIN:
+		_diag_plain[tile_id] = true
+	_diag_lock.unlock()
+
+## True once `tile_id` was decoded and found without such flags.
+static func display_flags_known(tile_id: int) -> bool:
+	_diag_lock.lock()
+	var known: bool = _diag_plain.has(tile_id)
+	_diag_lock.unlock()
+	return known
+
+## The decoded block flags of `tile_id` when it has display-alpha or
+## uninterpreted bits, else an empty array.
+static func display_flags_for(tile_id: int) -> PackedByteArray:
+	_diag_lock.lock()
+	var flags: PackedByteArray = _diag_flags.get(tile_id, PackedByteArray())
+	_diag_lock.unlock()
+	return flags
+
+static func clear_display_flags() -> void:
+	_diag_lock.lock()
+	_diag_flags.clear()
+	_diag_plain.clear()
+	_diag_lock.unlock()
+
+static func rule_name(flag: int) -> String:
+	return ["opaque", "half", "brightness", "darkness"][display_rule(flag)]
+
 func _fail(message: String) -> PackedByteArray:
 	problem = message
 	return PackedByteArray()
@@ -154,6 +206,7 @@ func decode_raw_rgba(decoded: PackedByteArray, row: Dictionary, display: bool = 
 	var coverage: PackedByteArray = rgba.to_byte_array()
 	rgba.clear()
 	if _hash(coverage) != row.atlas_rgba_sha256: return _fail("Runtime TI2 coverage RGBA differs from the pinned interpretation")
+	if display: _note_flags(int(row.get("tile_id", -1)), flags)
 	if not needs_display_copy: return coverage
 	coverage.clear()
 	return shown.to_byte_array()
