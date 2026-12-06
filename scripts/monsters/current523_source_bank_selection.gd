@@ -19,15 +19,57 @@ const CURRENT_ADMISSION_IDENTITY = "current523_npc_source_identity"
 ## and shows its movement pose while hit, as the original client draws no
 ## damaged motion it does not have. Sprites that declare it are unchanged
 ## (their cooked inputs stay the same).
+##
+## The same holds for the other roles a body can be drawn without (2026-12-06
+## "안보이는 보스가 또있어"): a sprite whose bank declares no attack (1) or
+## death (8) keeps its movement pose while attacking and leaves no body when
+## it dies; a sprite with no breathing/idle action (3), as older field-boss
+## bodies may be, stands in the first frame of its walk (0), the pose the
+## original client shows for such a body. The walk itself stays required (a
+## body without it is not a field actor; cook_npc_hit_absent_filter_test).
+## Only actions the bank manifest declares absent (0) are dropped; an unknown
+## manifest or sprite (-1) keeps the full set and the bank still decides.
+const IDLE_FROM_WALK_STATUS = "source_idle_action_absent_walk_first_frame_used"
 static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
 	var actions: Dictionary = CORE_ACTIONS.duplicate()
 	var loops: Dictionary = LOOPS.duplicate()
 	var status: String = "core_actions_declared"
-	if BANK.declared_action(manifest_path, manifest_sha, sprite_id, int(CORE_ACTIONS.hit)) == 0:
+	var declared: Variant = _declared_actions(sprite_id, manifest_path, manifest_sha)
+	if not declared is Dictionary: return [actions, loops, status]
+	var absent: Array[String] = []
+	for role: String in ["hit", "attack", "death", "idle"]:
+		if not (declared as Dictionary).get(str(int(CORE_ACTIONS[role]))) is Dictionary: absent.append(role)
+	if absent == ["hit"]:
 		actions.erase("hit")
 		loops.erase("hit")
-		status = "source_hit_action_absent_movement_pose_used"
-	return [actions, loops, status]
+		return [actions, loops, "source_hit_action_absent_movement_pose_used"]
+	if absent.is_empty(): return [actions, loops, status]
+	var statuses: Array[String] = []
+	for role: String in absent:
+		if role == "idle":
+			# Only when the walk is declared; otherwise the bank still decides.
+			if not (declared as Dictionary).get(str(int(CORE_ACTIONS.walk))) is Dictionary: continue
+			actions["idle"] = int(CORE_ACTIONS.walk)
+			statuses.append(IDLE_FROM_WALK_STATUS)
+			continue
+		actions.erase(role)
+		loops.erase(role)
+		statuses.append("source_%s_action_absent" % role)
+	return [actions, loops, ",".join(statuses) if not statuses.is_empty() else status]
+
+## The sprite's declared bank actions (one manifest index lookup, the same
+## one BANK.declared_action reads), or null when the manifest or sprite is
+## unknown.
+static func _declared_actions(sprite_id: int, manifest_path: String, manifest_sha: String) -> Variant:
+	if not BANK.valid_sha(manifest_sha): return null
+	var opened: Dictionary = BANK.BANK_INDEX.open(manifest_path, manifest_sha, BANK.MAX_MANIFEST_JSON, true)
+	if not opened.ok: return null
+	var entries: Variant = opened.index.lookup("actors", "sprite:" + str(sprite_id))
+	return entries if entries is Dictionary else null
+
+## True when this selection's idle role is the walk's first frame.
+static func idle_from_walk(selected: Dictionary) -> bool:
+	return str(selected.get("core_role_status", "")).contains(IDLE_FROM_WALK_STATUS)
 
 ## Bank actions a cook job requires for an NPC body: exactly the core roles
 ## select()/cook_selection() use (core_roles_for), so the cook tool never
@@ -161,7 +203,7 @@ static func cook_selection(sprite_id: int, context: Dictionary) -> Dictionary:
 			return fail("current523_existing_npc_core_action_family_differs:" + role,true)
 	var run_binding: Dictionary = SOURCE.source_run_binding(sprite_id,int(CORE_ACTIONS.walk),0)
 	var roles: Array = core_roles_for(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
-	return {"ok":true,"consumer":"npc","sprite_id":sprite_id,"source_snapshot":"patch523",
+	return {"ok":true,"consumer":"npc","sprite_id":sprite_id,"source_snapshot":"patch523","core_role_status":roles[2],
 		"manifest_path":supplied.options.manifest_path,"manifest_sha256":supplied.options.manifest_sha256,
 		"source_tables_sha256":supplied.source_tables_sha256,
 		"role_actions":roles[0],"loop_policy":roles[1],

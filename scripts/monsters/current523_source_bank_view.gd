@@ -6,6 +6,12 @@ const PRESENTATION = preload("res://scripts/animation/source_presentation_policy
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 var selection_status: Dictionary = {}
 var _preview: PREVIEW = null
+## The body declares no idle action: its idle role is the walk, held on the
+## walk's first frame (current523_source_bank_selection.core_roles_for).
+var _idle_from_walk: bool = false
+## Core roles the selection left out because the bank declares no action for
+## them (attack, death; hit keeps its own track check below).
+var _absent_roles: Dictionary = {}
 
 static func source_only_request(record: Dictionary) -> bool:
 	return SELECTION.source_only_request(record)
@@ -60,6 +66,8 @@ func configure_admitted(record: Dictionary, admission: Dictionary) -> bool:
 	started = HITCH.now()
 	add_child(_preview)
 	_tracks = _preview._playback_tracks
+	_idle_from_walk = SELECTION.idle_from_walk(selected)
+	_absent_roles = absent_roles(selected)
 	_mode = _preview.source_playback_mode()
 	_root = str(selected.manifest_path).get_base_dir()
 	for role: String in selected.role_actions:
@@ -81,6 +89,15 @@ func configure_admitted(record: Dictionary, admission: Dictionary) -> bool:
 		selection_status["reason"] = _preview.reference_bank_status.get("error","current523_npc_initial_source_frame_unavailable")
 		return false
 	return true
+
+## Core roles a selection does not bind (absent from its bank actions).
+static func absent_roles(selected: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var bound: Variant = selected.get("role_actions", {})
+	if not bound is Dictionary: return out
+	for role: String in SELECTION.CORE_ACTIONS:
+		if not (bound as Dictionary).has(role): out[role] = true
+	return out
 
 ## Only this gameplay NPC admission path opts in. Shared previews (player,
 ## UI cards, effects) never wait on the pilot queue or advance unseen frames.
@@ -104,20 +121,32 @@ func duration(role: String) -> float:
 
 func advance(delta: float, state: String, facing: int, sequence: int, attacking: bool, dead: bool) -> void:
 	if not is_instance_valid(_preview) or not _preview.installed(): return
-	if sequence != _sequence and attacking and not dead:
+	if sequence != _sequence and attacking and not dead and not _absent_roles.has("attack"):
 		_sequence = sequence
 		_source_attack = true
 		_role = "attack"
 		_clock = 0.0
 		_preview.restart_reference_source("attack",sequence)
 	var movement_role: String = "run" if state == "run" and _tracks.has("run") else ("walk" if state in ["walk","run","patrol","chase"] else "idle")
-	# A sprite without a damaged action (no "hit" track) keeps its movement pose.
-	var role: String = "death" if dead else ("attack" if _source_attack or attacking else ("hit" if state == "hit" and _tracks.has("hit") else movement_role))
+	# A sprite without a damaged action (no "hit" track) keeps its movement
+	# pose; one without an attack action keeps it while attacking.
+	var attack_shown: bool = (_source_attack or attacking) and not _absent_roles.has("attack")
+	if _absent_roles.has("attack"): _source_attack = false
+	# A body without a death action is not drawn once it has died.
+	if dead and _absent_roles.has("death"):
+		hide()
+		return
+	var role: String = "death" if dead else ("attack" if attack_shown else ("hit" if state == "hit" and _tracks.has("hit") else movement_role))
 	if role != _role:
 		_role = role
 		_clock = 0.0
 	_clock += maxf(delta,0.0)
-	if not _preview.advance_reference_source(maxf(delta,0.0),_role,posmod(facing + 3,8)):
+	var step: float = maxf(delta,0.0)
+	if _role == "idle" and _idle_from_walk:
+		# The walk's first frame stands for the idle pose it does not have.
+		_preview._clock = 0.0
+		step = 0.0
+	if not _preview.advance_reference_source(step,_role,posmod(facing + 3,8)):
 		selection_status["status"] = "source_only_pending" if selection_status.get("source_only",false) else "source_input_unavailable"
 		selection_status["reason"] = _preview.reference_bank_status.get("error","current523_npc_source_frame_unavailable")
 		hide()
