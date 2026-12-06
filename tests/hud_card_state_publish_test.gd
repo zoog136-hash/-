@@ -1,0 +1,98 @@
+extends SceneTree
+## A full HUD publish hands the card ledger to the HUD only when it changed
+## (523.1250 phone: hud.publish_cards up to 1.4 s; export_state() deep-copied
+## every acquisition receipt and the HUD copied and compared it again on every
+## full publish). Checks that:
+##   * an unchanged ledger skips the copy, and the HUD state stays equal to
+##     card_draw_fusion.export_state();
+##   * every kind of change (owned, spare, pity, receipts, pending) still
+##     reaches the HUD on the next full publish;
+##   * a HUD state replaced by another writer is republished;
+##   * the publish_cards stage no longer grows with the receipt count.
+##   godot --headless --path <repo> --script res://tests/hud_card_state_publish_test.gd
+const QA = preload("res://tests/qa_class_selection.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const RECEIPTS: int = 4000
+const RUNS: int = 9
+var checks: int = 0
+var failures: Array[String] = []
+
+func check(value: bool, label: String) -> void:
+	checks += 1
+	if not value:
+		failures.append(label)
+		printerr("HUD_CARD_STATE_PUBLISH_FAIL: " + label)
+
+func _initialize() -> void: call_deferred("_run")
+
+func _cards_ms(world: Node) -> float:
+	var times: Array = []
+	for i: int in RUNS:
+		FRAME_HITCH._details.erase("hud.publish_cards")
+		world._update_hud()
+		var row: Variant = FRAME_HITCH._details.get("hud.publish_cards")
+		times.append(float(row[0]) / 1000.0 if row is Array else 0.0)
+	times.sort()
+	return snappedf(times[times.size() / 2], 0.001)
+
+func _same(world: Node) -> bool:
+	return world.hud.card_collection_state == world.card_draw_fusion.export_state()
+
+func _run() -> void:
+	var world: Node = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	for i: int in 3: await process_frame
+	check(QA.enter_game(world), "the class confirmation enters the game")
+	world.set_process(false)
+	var fusion: TwilightCardDrawFusion = world.card_draw_fusion
+	var category: String = str(fusion.owned.keys()[0]) if not fusion.owned.is_empty() else "변신"
+	world._update_hud()
+	check(_same(world), "the first publish shows the ledger")
+	var small_ms: float = _cards_ms(world)
+	for i: int in RECEIPTS:
+		fusion.source_card_receipts.append({"category": category, "id": "card_%d" % (i % 700), "receipt_id": "r%d" % i,
+			"source_sha256": "0123456789abcdef0123456789abcdef", "quantity": 1, "reward_id": i})
+	for i: int in 700:
+		if not fusion.owned.has(category): fusion.owned[category] = {}
+		fusion.owned[category]["card_%d" % i] = true
+	world._update_hud()
+	check(_same(world), "a grown ledger is published")
+	var shown: Dictionary = world.hud.card_collection_state
+	var skipped_before: int = int(FRAME_HITCH._counters.get("hud.card_state_unchanged", 0))
+	world._update_hud()
+	check(is_same(world.hud.card_collection_state, shown) and _same(world), "an unchanged ledger keeps the published HUD state")
+	check(int(FRAME_HITCH._counters.get("hud.card_state_unchanged", 0)) == skipped_before + 1, "an unchanged ledger skips the copy")
+	var big_ms: float = _cards_ms(world)
+	# Every kind of change still reaches the HUD.
+	var edits: Array[Callable] = [
+		func() -> void: fusion.owned[category]["card_new"] = true,
+		func() -> void: fusion.owned[category].erase("card_3"),
+		func() -> void:
+			if not fusion.spare.has(category): fusion.spare[category] = {}
+			fusion.spare[category]["card_5"] = int(fusion.spare[category].get("card_5", 0)) + 1,
+		func() -> void:
+			if not fusion.pity.has(category): fusion.pity[category] = {}
+			fusion.pity[category]["희귀"] = int(fusion.pity[category].get("희귀", 0)) + 3,
+		func() -> void: fusion.source_card_receipts[17]["quantity"] = 2,
+		func() -> void: fusion.source_card_receipts.append({"receipt_id": "late"}),
+		func() -> void: fusion.pending_acquisition_confirmation[category] = {"card_9": true},
+	]
+	var index: int = 0
+	for edit: Callable in edits:
+		edit.call()
+		world._update_hud()
+		check(_same(world), "change %d reaches the HUD" % index)
+		index += 1
+	# Another writer replaced the HUD state: the next publish restores it.
+	world.hud.card_collection_state = {}
+	world._update_hud()
+	check(_same(world), "a replaced HUD state is published again")
+	world.hud.set_card_collection_state({"owned": {}})
+	world._update_hud()
+	check(_same(world), "a HUD state set by another caller is published again")
+	check(big_ms <= small_ms + 2.0, "publish_cards does not grow with %d receipts (%.3f ms -> %.3f ms)" % [RECEIPTS, small_ms, big_ms])
+	print("HUD_CARD_STATE_PUBLISH_RESULT " + JSON.stringify({"checks": checks, "failures": failures,
+		"publish_cards_ms": {"small_ledger": small_ms, "receipts_%d" % RECEIPTS: big_ms}}))
+	world.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)

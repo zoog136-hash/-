@@ -117,7 +117,7 @@ static func alive_fields(map_id: String) -> Dictionary:
 	# CPU-side image caches with their own budgets (MB), next to GPU texture MB.
 	# Loaded here, not preloaded: this autoload starts before those scripts' packs.
 	fields["cook_mb"] = int(load("res://scripts/resources/cooked_actor_store.gd").stats().get("bytes", 0)) / 1048576
-	fields["uipage_mb"] = int(load("res://scripts/ui/original_ui/source_pack_page_cache.gd").stats().get("cache_owned_bytes", 0)) / 1048576
+	fields["uipage_mb"] = int(load("res://scripts/ui/original_ui/source_pack_page_cache.gd").owned_bytes()) / 1048576
 	# What one full inventory build added (KB / nodes, last and max).
 	var inventory: Dictionary = load("res://scripts/ui/original_ui/source_main_inventory_view.gd").memory_probe
 	for key: String in ["builds", "tex_kb", "tex_kb_max", "nodes", "nodes_max", "uipage_kb", "uipage_kb_max"]:
