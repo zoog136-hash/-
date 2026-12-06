@@ -740,7 +740,11 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	var refresh_emblem_stage: bool = action == "enhance" and not development and _emblem_stage_offsets.has(id) and _effect_inputs == _effect_state()
 	state = next
 	if world.get("skill_cooldowns") is Dictionary:sync_guardian_cooldowns()
-	if not upgrade_only or inventory_changed:world.inventory = inventory
+	# A 확률 변경 paid only in points changes the odds, not an item, an
+	# effect or a vital: the bag keeps its (equal) contents and the
+	# growth-only publish shows the same HUD as an upgrade.
+	var odds_only: bool = action == "reroll" and not inventory_changed and vital.is_empty() and not payload.has("gold") and not payload.has("item_instances")
+	if (not upgrade_only and not odds_only) or inventory_changed:world.inventory = inventory
 	if payload.has("gold"):world.gold=int(payload.gold)
 	if vital.has("hp"):
 		world.hp=int(vital.hp);world.mp=int(vital.mp)
@@ -751,7 +755,7 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	elif action in ["enhance","reset","restore_emblem"]: rerolls.erase(id)
 	if refresh_emblem_stage: _replace_emblem_stage(id)
 	else: _rebuild()
-	if upgrade_only and world.has_method("_publish_growth_upgrade_hud"):
+	if (upgrade_only or odds_only) and world.has_method("_publish_growth_upgrade_hud"):
 		world._publish_growth_upgrade_hud()
 	else:
 		world._invalidate_equipment_static()

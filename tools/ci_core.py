@@ -383,6 +383,7 @@ CHECKS = [
     ('settings_lazy_sections_test', []),
     ('symbol_source523_test', []),
     ('symbol_source523_main_ui_test', []),
+    ('symbol_guardian_ui_budget_test', []),
     ('symbol_absolute_followup_test', []),
     ('symbol_travel_test', []),
     ('symbol_offline_combat_test', []),
@@ -937,6 +938,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'symbol_guardian_ui_budget_test',
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
     'selected_solvent523_main_test',
@@ -1479,6 +1481,7 @@ def main():
                       'settings_lazy_sections_test':'SETTINGS_LAZY_SECTIONS_RESULT',
                       'symbol_source523_test':'SYMBOL523_TEST',
                       'symbol_source523_main_ui_test':'SYMBOL523_MAIN_RESULT',
+                      'symbol_guardian_ui_budget_test':'SYMBOL_GUARDIAN_UI_BUDGET_RESULT',
                       'symbol_absolute_followup_test':'SYMBOL_ABSOLUTE_RESULT',
                       'symbol_travel_test':'SYMBOL_TRAVEL_RESULT',
                       'symbol_offline_combat_test':'SYMBOL_OFFLINE_RESULT',
