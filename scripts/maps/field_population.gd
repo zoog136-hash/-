@@ -69,6 +69,9 @@ func _ready() -> void:
 	add_child(boss_hud)
 
 func configure(controller: Node, value: PlayableField) -> void:
+	# Steps are frame hitch details ("pop.<step>"): map entry frames on the
+	# phone were almost all "other" (523.1250).
+	var mark: int = FRAME_HITCH.now()
 	_capture_bosses()
 	_clear_summons()
 	var previous_world: Node = world
@@ -80,6 +83,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 		# Like the original client's scene change: the previous map's actors are
 		# gone, so caches drop their own strong reserves (live owners keep theirs).
 		preload("res://scripts/monsters/monster_art.gd").release_unused()
+	mark = FRAME_HITCH.detail_next("pop.release", mark)
 	generation += 1
 	world = controller
 	field = value
@@ -105,9 +109,11 @@ func configure(controller: Node, value: PlayableField) -> void:
 		records.clear()
 	_previous_source_record_scope = scope
 	var reviewed:Dictionary={}
+	mark = FRAME_HITCH.detail_next("pop.scope", mark)
 	for record: Dictionary in world.monster_db:
 		if not bool(record.get("catalog_only", false)): records[str(record.name)] = record
 		elif preload("res://scripts/monsters/monster_catalog.gd").reviewed_record_allowed(record):reviewed[str(record.get("sourceId",""))]=record
+	mark = FRAME_HITCH.detail_next("pop.records", mark)
 	# Catalog-only identities opt in through an exact verified source region.
 	for region: Dictionary in field.data["monster_spawn"]:
 		if region.has("source_m_key"):
@@ -133,8 +139,10 @@ func configure(controller: Node, value: PlayableField) -> void:
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true
 				else:_spawn_slot(slot)
+	FRAME_HITCH.detail("pop.slots", mark)
 	_preadmit_done.clear()
 	_preadmit_records.clear()
+	_kind_bound.clear()
 	_boss_prewarm_queue.clear()
 	_boss_prewarm_done.clear()
 	_preadmit_in_play = false
@@ -208,6 +216,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 			stats.kinds += 1
 			var bound: Dictionary = _kind_npc_record(str(name_value), map_id, host_map, stats)
 			if bound.is_empty(): continue
+			_kind_bound[str(name_value)] = bound
 			var projected: Variant = catalog.project_actor_record(base508.npc_record(int(bound.source_m_npc_id), bound))
 			if projected is Dictionary:
 				_preadmit_records[str(name_value)] = projected
@@ -335,7 +344,32 @@ const PREADMIT_FRAME_USEC: int = 4000
 func _loading_shown() -> bool:
 	if not is_inside_tree(): return false
 	var tree: SceneTree = get_tree()
+	if _cover_hidden(tree): return false
 	return tree.paused and (tree.get_first_node_in_group("twilight_loading") != null or tree.get_first_node_in_group("twilight_dungeon_loading") != null)
+
+## A transition run without its cover (world._run_teleport_preparation: the
+## 523 map teleport and same-Land jumps) keeps the departing view on screen
+## while the tree is paused; nothing hides that frame. Loading-screen work
+## there (boss bodies up to BOSS_PREWARM_LOADING_USEC, drop memberships up to
+## DROP_PREWARM_LOADING_USEC) froze the arrival frame itself: phone 523.1250
+## boss.prewarm_entry 1.2-1.8 s inside 6.6-9.5 s teleport frames. Such an
+## entry is treated as entered in play: the kinds follow over frames by the
+## per-frame budget after the destination is shown, the boss bodies are
+## queued (one step every BOSS_PREWARM_FRAME_STRIDE frames), and the first
+## kill of a kind builds its drop membership as before the warm-up existed.
+func _cover_hidden(tree: SceneTree) -> bool:
+	if tree.get_first_node_in_group("twilight_loading") != null: return false
+	var cover: Node = tree.get_first_node_in_group("twilight_dungeon_loading")
+	return cover is CanvasItem and not (cover as CanvasItem).visible
+
+## A same-Land jump being prepared (world.prepare_map_point). Under a shown
+## cover the destination's kinds are admitted now, as before; without one the
+## admission is left to play after the jump (see _cover_hidden). Returns true
+## when it was left to play.
+func defer_jump_entry_work() -> bool:
+	if not is_inside_tree() or not _cover_hidden(get_tree()): return false
+	_preadmit_in_play = true
+	return true
 
 ## Boss bodies prepared at map entry (boss_body_prewarm.gd). Under a loading
 ## screen the nearest bosses are built within BOSS_PREWARM_LOADING_USEC; the
@@ -349,6 +383,56 @@ const BOSS_PREWARM_FRAME_STRIDE: int = 4
 var _boss_prewarm_queue: Array[Dictionary] = []
 var _boss_prewarm_done: Dictionary = {}
 var last_boss_prewarm: Dictionary = {}
+## Kind -> bound NPC record resolved on this entry (pre-admission), reused by
+## the boss requests instead of resolving the same kind twice.
+var _kind_bound: Dictionary = {}
+## Session memo of finished warm-ups: [sprite, record hash] -> final state.
+## Re-entering a map used to run each boss's visual selection again only for
+## boss_body_prewarm to answer "known" (its results cache is keyed by the
+## selection). Cleared whenever that results cache is empty (reset).
+static var _boss_warm_memo: Dictionary = {}
+const BOSS_WARM_FINAL: Array[String] = ["cooked", "bank", "no_sprite"]
+
+static func _boss_memo_key(request: Dictionary) -> String:
+	return var_to_str([int(request.sprite), (request.context as Dictionary).hash()])
+
+static func _boss_memo_state(request: Dictionary) -> String:
+	if BOSS_PREWARM.results.is_empty(): _boss_warm_memo.clear()
+	return str(_boss_warm_memo.get(_boss_memo_key(request), ""))
+
+static func _boss_memo_keep(request: Dictionary, state: String) -> void:
+	if not state in BOSS_WARM_FINAL and not state.begins_with("failed:"): return
+	while _boss_warm_memo.size() >= BOSS_PREWARM.RESULTS_MAX: _boss_warm_memo.erase(_boss_warm_memo.keys()[0])
+	_boss_warm_memo[_boss_memo_key(request)] = state
+
+## Bound records of boss kinds kept across map entries: resolving one
+## (admission, source port, bindings) cost ~70 ms per boss kind on a PC
+## (8 boss kinds: boss.requests 546 ms of a 915 ms teleport frame), on every
+## entry. Reused only while the kind's base record is unchanged. The record
+## is only the warm-up request; a boss spawn resolves its own record.
+const BOSS_KIND_CACHE_MAX: int = 128
+static var _boss_kind_cache: Dictionary = {}
+
+func _boss_kind_record(name: String, map_id: String, host_map: String, stats: Dictionary) -> Dictionary:
+	var key: String = var_to_str([map_id, host_map, name])
+	var base_hash: int = (records.get(name, {}) as Dictionary).hash()
+	var cached: Variant = _boss_kind_cache.get(key)
+	if cached is Dictionary and int(cached.base) == base_hash: return cached.bound
+	var bound: Dictionary = _kind_npc_record(name, map_id, host_map, stats)
+	if bound.is_empty(): return bound
+	_boss_kind_cache.erase(key)
+	while _boss_kind_cache.size() >= BOSS_KIND_CACHE_MAX: _boss_kind_cache.erase(_boss_kind_cache.keys()[0])
+	_boss_kind_cache[key] = {"base": base_hash, "bound": bound}
+	return bound
+
+## Boss regions whose boss is alive in a slot now: its spawn (in configure,
+## the same frame) already built and holds that body.
+func _live_boss_regions() -> Array:
+	var live: Array = []
+	for slot: Dictionary in slots:
+		var monster: Variant = slot.get("monster")
+		if str(slot.region.get("mode", "normal")) == "boss" and is_instance_valid(monster) and not monster.dead: live.append(slot.region)
+	return live
 
 ## {sprite, context, distance} per boss body of this field, nearest first.
 func _boss_body_requests() -> Array[Dictionary]:
@@ -360,8 +444,11 @@ func _boss_body_requests() -> Array[Dictionary]:
 	var origin: Vector2 = (player as Node2D).global_position if player is Node2D else Vector2.INF
 	var stats: Dictionary = {"no_record":0,"refused":0,"unported":0,"no_npc":0}
 	var seen: Dictionary = {}
+	var started: int = FRAME_HITCH.now()
+	var live: Array = _live_boss_regions()
 	for region: Dictionary in field.data["monster_spawn"]:
 		if str(region.get("mode","normal")) != "boss": continue
+		if live.any(func(other: Variant) -> bool: return is_same(other, region)): continue
 		var distance: float = INF
 		var r: Variant = region.get("rect")
 		if origin.is_finite() and r is Array and (r as Array).size() == 4:
@@ -369,12 +456,17 @@ func _boss_body_requests() -> Array[Dictionary]:
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
-			var bound: Dictionary = _kind_npc_record(str(name_value), map_id, host_map, stats)
+			var bound: Dictionary = _kind_bound[str(name_value)] if _kind_bound.has(str(name_value)) else _boss_kind_record(str(name_value), map_id, host_map, stats)
 			var sprite: int = int(bound.get("source_m_sprite_id", -1)) if not bound.is_empty() else -1
 			if sprite < 0 or _boss_prewarm_done.has(sprite): continue
-			out.append({"sprite":sprite, "context":bound, "distance":distance})
+			var request: Dictionary = {"sprite":sprite, "context":bound, "distance":distance}
+			if not _boss_memo_state(request).is_empty():
+				_boss_prewarm_done[sprite] = true
+				continue
+			out.append(request)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance))
 	if out.size() > BOSS_PREWARM_MAX: out.resize(BOSS_PREWARM_MAX)
+	FRAME_HITCH.detail("boss.requests", started)
 	return out
 
 func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
@@ -388,6 +480,7 @@ func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
 			summary.queued += 1
 			continue
 		var state: String = BOSS_PREWARM.warm(int(request.sprite), request.context, false)
+		_boss_memo_keep(request, state)
 		# Original tables not ready yet (early boot): a later call asks again.
 		if state != "selection_unavailable": _boss_prewarm_done[int(request.sprite)] = true
 		if state in ["cooked", "bank"]: summary[state] += 1
@@ -406,7 +499,9 @@ func _entry_work_step() -> void:
 		return
 	if _boss_prewarm_queue.is_empty() or Engine.get_process_frames() % BOSS_PREWARM_FRAME_STRIDE != 0: return
 	var request: Dictionary = _boss_prewarm_queue[0]
-	if BOSS_PREWARM.warm(int(request.sprite), request.context, true) != "deferred": _boss_prewarm_queue.pop_front()
+	var state: String = BOSS_PREWARM.warm(int(request.sprite), request.context, true)
+	_boss_memo_keep(request, state)
+	if state != "deferred": _boss_prewarm_queue.pop_front()
 
 func _source_visible(point:Vector2) -> bool:
 	var camera:Camera2D=world.player.camera
