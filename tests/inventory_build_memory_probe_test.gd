@@ -26,6 +26,6 @@ func run() -> void:
 	var cleaned: Dictionary = REPORT.clean_snapshot({"session":"s", "last_sample":fields, "hitch_log":{}})
 	check(cleaned.last_sample.get("inv_tex_kb_max") == 8192 and cleaned.last_sample.get("inv_nodes") == 100 and cleaned.last_sample.get("inv_builds") == 2, "the saved report keeps them: %s" % str(cleaned.last_sample))
 	var source: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_inventory_view.gd")
-	check(source.contains("var before: Array=_memory_now() if initial_open else []") and source.contains("if initial_open: record_build_memory(before,_memory_now())") and source.contains("const REOPEN_WINDOW_MS: int=5000"), "only an initial open is measured; the reopen window is unchanged")
+	check(source.contains("var before: Array=_memory_now() if initial_open else []") and source.contains("if initial_open: record_build_memory(before,_memory_now())") and source.contains("const REOPEN_WINDOW_MS: int=60000"), "only an initial open is measured; the reopen window is the measured one-minute keep-alive")
 	print("INVENTORY_BUILD_MEMORY_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

@@ -338,11 +338,54 @@ func _ready() -> void:
 func _start_optional_resources() -> void:
 	if not _start_startup_recovery(): _start_cooked_feedback()
 
+## The r6 combat feedback sidecar carries the critical effects of every weapon
+## except Axe, DoubleSword and Claw, and the shared original Critical the six
+## incomplete weapon tracks use. Its first request starts while the game is
+## still loading, where one long frame can use the whole download budget, so a
+## failed transfer is tried again a little later in the same run.
+var cooked_feedback_retry_seconds: float = 45.0
+const COOKED_FEEDBACK_ATTEMPTS: int = 3
+const COOKED_FEEDBACK_RETRY_RESULTS: Array[String] = ["download_failed","request_failed","storage_unavailable"]
+## Last sidecar outcome this run ("" before the first attempt).
+var cooked_feedback_result: String = ""
+var _cooked_feedback: Node
+var _cooked_feedback_attempts: int = 0
+
 func _start_cooked_feedback() -> void:
-	if not OS.has_feature("android") or not configured or not _requested_root().is_empty(): return
-	var supplement: Node = COOKED_FEEDBACK.new()
+	if not cooked_feedback_eligible_host() or not configured or not _requested_root().is_empty(): return
+	if is_instance_valid(_cooked_feedback) or cooked_feedback_result in ["installed","verified_existing"]: return
+	if _cooked_feedback_attempts >= COOKED_FEEDBACK_ATTEMPTS: return
+	_cooked_feedback_attempts += 1
+	var supplement: Node = _new_cooked_feedback()
 	add_child(supplement)
-	if not supplement.begin(root,_configured_bank_sha): supplement.queue_free()
+	if not supplement.begin(root,_configured_bank_sha):
+		cooked_feedback_result = "ineligible"
+		supplement.queue_free()
+		return
+	_cooked_feedback = supplement
+	cooked_feedback_result = "running"
+	supplement.finished.connect(_cooked_feedback_finished,CONNECT_ONE_SHOT)
+
+func _cooked_feedback_finished(result: String) -> void:
+	_cooked_feedback = null
+	cooked_feedback_result = result
+	if result in COOKED_FEEDBACK_RETRY_RESULTS and _cooked_feedback_attempts < COOKED_FEEDBACK_ATTEMPTS and is_inside_tree():
+		get_tree().create_timer(cooked_feedback_retry_seconds,true,false,true).timeout.connect(_start_cooked_feedback)
+
+## Tests substitute the host check and the delivery node.
+func cooked_feedback_eligible_host() -> bool:
+	return OS.has_feature("android")
+
+func _new_cooked_feedback() -> Node:
+	return COOKED_FEEDBACK.new()
+
+static func cooked_feedback_status_line(result: String) -> String:
+	match result:
+		"installed", "verified_existing": return "전투 효과 보충 파일: 설치됨 (%s)" % COOKED_FEEDBACK.ARCHIVE_SHA.left(8)
+		"running": return "전투 효과 보충 파일: 확인/다운로드 중"
+		"": return "전투 효과 보충 파일: 확인 전"
+		"ineligible": return "전투 효과 보충 파일: 받을 수 없음 (변환 액터 팩 r6 설치 필요)"
+	return "전투 효과 보충 파일: 받지 못함 (%s) · 다음 실행 때 다시 시도" % result
 
 ## The pack is installed on the device but could not be connected. Before this
 ## the game started silently without it (no pictures, no original UI).
@@ -374,6 +417,7 @@ func status_lines() -> PackedStringArray:
 		elif section in OPTIONAL_ADDONS:lines.append("%s: 선택 설치 → %s" % [ADDON_NAMES[section],ADDON_FILES[section]])
 		else: lines.append("%s: 없음 → %s 설치 필요" % [ADDON_NAMES[section], ADDON_FILES[section]])
 	lines.append(cooked_status_line(cooked_state(root)))
+	if cooked_feedback_eligible_host() and configured: lines.append(cooked_feedback_status_line(cooked_feedback_result))
 	return lines
 
 static func _smelt_file_intact(path:String)->bool:
@@ -571,6 +615,9 @@ func _close_installer() -> void:
 	if _layer != null: _layer.queue_free()
 	_layer = null
 	if not _actor_pack_needed(): get_tree().paused = false
+	# "나중에" on the add-on prompt starts the game with the pack connected:
+	# the optional combat feedback sidecar still applies to it.
+	_start_cooked_feedback()
 
 func _state() -> Dictionary:
 	if not FileAccess.file_exists(root.path_join("installed_parts.json")): return {}

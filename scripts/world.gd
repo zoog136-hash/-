@@ -439,6 +439,8 @@ var consumable_service: Node = null
 var quickslots: Array = []
 var _quickslot_catalog_revision: int = -1
 var _quickslot_catalog_stock: Dictionary = {}
+var _quickslot_rebind_revision: int = -1
+var _quickslot_rebind: Dictionary = {}
 var _quickslot_direct_refusals: Dictionary = {}
 var ui_preferences: Dictionary = {"quickslot_pages":{}, "edited_quickslots":{}, "item_locks":{}}
 ## Save marker of the legacy -> original 523 item migration (legacy_item_migration523.gd).
@@ -687,11 +689,29 @@ func loading_readiness() -> Dictionary:
 ## lets Loading observe it and the second permits a render. Main instantiated
 ## directly (without the real paused overlay) keeps synchronous initialization.
 func _show_boot_stage(completed: int, status: String) -> bool:
+	_boot_step_close()
 	_boot_world_work = {"completed": completed, "total": 4, "status": status}
 	var tree := get_tree()
 	await tree.process_frame
 	await tree.process_frame
 	return is_inside_tree() and not is_queued_for_deletion()
+
+## BOOT_LOG.step, also recorded as a frame hitch detail ("boot.<step>"), so a
+## long boot frame (phone 523.1250: 7.5 s, 6.6 s and 15.1 s frames with no
+## detail at all) names its stage in the performance log. A stage is closed
+## before a boot yield, so no wait between frames is counted as its work.
+var _boot_step_name: String = ""
+var _boot_step_usec: int = 0
+
+func _boot_step(name: String) -> void:
+	_boot_step_close()
+	_boot_step_name = name
+	_boot_step_usec = FRAME_HITCH.now()
+	BOOT_LOG.step(name)
+
+func _boot_step_close() -> void:
+	if not _boot_step_name.is_empty(): FRAME_HITCH.detail("boot." + _boot_step_name.trim_prefix("world_"), _boot_step_usec)
+	_boot_step_name = ""
 
 func _finish_boot_loading() -> void:
 	_boot_loading_finished = true
@@ -705,7 +725,7 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	BOOT_LOG.step("world_npc_spells")
+	_boot_step("world_npc_spells")
 	if patch523_npc_spells.configure(self):
 		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
 		source_panel.service = patch523_npc_spells
@@ -717,29 +737,29 @@ func _ready() -> void:
 	korean_font.variation_opentype = {"wght":500.0}
 	ThemeDB.get_default_theme().default_font = korean_font
 	ThemeDB.fallback_font = korean_font
-	BOOT_LOG.step("world_aden_review_check")
+	_boot_step("world_aden_review_check")
 	if _boot_current523_aden_review():
-		BOOT_LOG.step("")
+		_boot_step("")
 		BOOT_LOG.end("world_ready", boot_started, {"path": "aden_review"})
 		BOOT_LOG.mark("boot_done", {"path": "aden_review"})
 		_finish_boot_loading.call_deferred()
 		return
-	BOOT_LOG.step("world_source_dungeon_pack")
+	_boot_step("world_source_dungeon_pack")
 	_load_source_dungeon_pack()
 	_weight_index_deferred = true
-	BOOT_LOG.step("world_services")
+	_boot_step("world_services")
 	rng.randomize()
 	_auto_roam_random.randomize()
 	ain_service.import_state({})
 	# Own TWILIGHT recipes (data/crafting/twilight_recipes.json) are not used in
 	# the game; crafting is the original 523 ItemCraft tables only.
 	inventory_automation.configure(self)
-	BOOT_LOG.step("world_load_data")
+	_boot_step("world_load_data")
 	_load_data()
 	if _boot_overlay_active and not await _show_boot_stage(1, "상점과 장비 규칙을 준비하는 중…"): return
-	BOOT_LOG.step("world_equipment523")
+	_boot_step("world_equipment523")
 	equipment523.startup(self)
-	BOOT_LOG.step("world_dungeons")
+	_boot_step("world_dungeons")
 	source_dungeon_runs.configure(self,source_dungeons)
 	source_dungeon_runs.changed.connect(_refresh_source_dungeon_panel)
 	DUNGEON_ECONOMY.install_definitions(self,source_dungeons)
@@ -750,7 +770,7 @@ func _ready() -> void:
 	var orim_hud: PanelContainer = preload("res://scripts/orim523/orim523_hud.gd").new()
 	hud.add_child(orim_hud)
 	orim_hud.configure(self)
-	BOOT_LOG.step("world_catalog_titles")
+	_boot_step("world_catalog_titles")
 	inventory_automation.refresh_catalog()
 	titles.configure(self)
 	title_badge=Label.new()
@@ -763,18 +783,18 @@ func _ready() -> void:
 	title_badge.add_theme_color_override("font_outline_color",Color.BLACK)
 	title_badge.add_theme_constant_override("outline_size",5)
 	player.add_child(title_badge)
-	BOOT_LOG.step("world_monsterbook")
+	_boot_step("world_monsterbook")
 	monsterbook523_runtime.configure(self)
-	BOOT_LOG.step("world_coupons")
+	_boot_step("world_coupons")
 	tj_coupons.configure(self)
-	BOOT_LOG.step("world_protection")
+	_boot_step("world_protection")
 	protection523.setup(self)
-	BOOT_LOG.step("world_shop")
+	_boot_step("world_shop")
 	source_shop.configure(self)
-	BOOT_LOG.step("world_patch523_equipment")
+	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
-	BOOT_LOG.step("world_quests")
+	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
 		push_warning("퀘스트 데이터 검증 실패: " + quest_service.problem)
 	if BASE508_TEST.enabled():
@@ -783,13 +803,13 @@ func _ready() -> void:
 			_boot_loading_problem = "검사용 지도 팩이 거부되었습니다: " + BASE508_TEST.problem
 			push_error("base508 test pack rejected: "+BASE508_TEST.problem)
 			process_mode=Node.PROCESS_MODE_DISABLED
-			BOOT_LOG.step("")
+			_boot_step("")
 			BOOT_LOG.end("world_ready", boot_started, {"path": "base508_rejected"})
 			return
 		active_map_id=test_map
-	BOOT_LOG.step("world_expedition")
+	_boot_step("world_expedition")
 	preload("res://scripts/expedition/reward_cards.gd").supplement(catalog_db,get_expedition_catalog())
-	BOOT_LOG.step("world_cards")
+	_boot_step("world_cards")
 	card_draw_fusion.configure(catalog_db)
 	combinations.configure(self)
 	# An absent owned original-definition ZIP is an expected install state, not
@@ -797,7 +817,7 @@ func _ready() -> void:
 	if not card_collections.configure(self):
 		if CURRENT523_DEFINITION_ROWS.not_installed():print("CURRENT523_DEFINITIONS_NOT_INSTALLED card_collections: "+card_collections.problem)
 		else:push_error(card_collections.problem)
-	BOOT_LOG.step("world_awakening")
+	_boot_step("world_awakening")
 	option_awakening.configure(self)
 	halphas_star.configure(self)
 	if not skill_awakening.configure(self):
@@ -805,7 +825,7 @@ func _ready() -> void:
 		else:push_error(skill_awakening.problem)
 	if not card_deck_bonus.configure(self):print("CARD_DECK_BONUS523_HELD "+card_deck_bonus.problem)
 	preload("res://scripts/expedition/reward_cards.gd").register_profiles(self,get_expedition_catalog())
-	BOOT_LOG.step("world_field_services")
+	_boot_step("world_field_services")
 	expedition_local.world = self
 	consumable_service = CONSUMABLE_SERVICE.new()
 	add_child(consumable_service)
@@ -840,9 +860,9 @@ func _ready() -> void:
 				var candidate_png_map: String = argument.trim_prefix("--png-map=")
 				if maps_by_id.has(candidate_png_map) and REMAKE_REGISTRY.installed(candidate_png_map): requested_png_map = candidate_png_map;active_map_id = candidate_png_map
 	if _boot_overlay_active and not await _show_boot_stage(3, "선택한 캐릭터의 저장과 지도를 불러오는 중…"): return
-	BOOT_LOG.step("world_set_map")
+	_boot_step("world_set_map")
 	_set_map(active_map_id, false)
-	BOOT_LOG.step("world_load_game")
+	_boot_step("world_load_game")
 	var creating_character: bool = not FileAccess.file_exists(save_path()) or (not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path() and not bool(CHARACTER_ACCOUNT.session.get("initialized",true)))
 	_load_game(true)
 	if creating_character:
@@ -850,7 +870,7 @@ func _ready() -> void:
 		if starter.get("ok", false):
 			inventory = starter.overrides.inventory
 			item_instances = starter.overrides.item_instances
-	BOOT_LOG.step("world_finish")
+	_boot_step("world_finish")
 	if _full_cards_playtest_active():
 		var playtest_totals: Dictionary = card_draw_fusion.grant_full_collection_for_playtest(10)
 		card_collections.restore_from_owned()
@@ -902,7 +922,7 @@ func _ready() -> void:
 	_note_store_result("card_slots", preload("res://scripts/cards/patch523_slot_data.gd").store_result())
 	_note_store_result("card_options", preload("res://scripts/cards/current523_option_combat_input.gd").store_result())
 	_show_store_failures()
-	BOOT_LOG.step("")
+	_boot_step("")
 	BOOT_LOG.end("world_ready", boot_started)
 	BOOT_LOG.mark("boot_done")
 	_finish_boot_loading.call_deferred()
@@ -1150,6 +1170,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(world_interactions): world_interactions.begin(event)
 
 func _load_data() -> void:
+	# Sub-steps are frame hitch details ("boot.data_<step>"): the phone's
+	# first boot frame (7.5 s) had no detail at all.
+	var mark: int = FRAME_HITCH.now()
 	var maps_text: String = FileAccess.get_file_as_string(MAPS_PATH)
 	var maps_value: Variant = JSON.parse_string(maps_text)
 	if maps_value is Array:
@@ -1183,6 +1206,7 @@ func _load_data() -> void:
 		if not maps_by_id.has(str(record.id)):
 			maps.append(record)
 			maps_by_id[str(record.id)] = record
+	mark = FRAME_HITCH.detail_next("boot.data_maps", mark)
 	var db_value: Variant = BUILT_IN_DATA.read_json(DB_PATH)
 	if db_value is Dictionary:
 		game_db = db_value as Dictionary
@@ -1196,6 +1220,7 @@ func _load_data() -> void:
 		var item_value: Variant = item_db[item_index]
 		if item_value is Dictionary and CONSUMABLE_RULES.is_removed_item(str((item_value as Dictionary).get("name", ""))):
 			item_db.remove_at(item_index)
+	mark = FRAME_HITCH.detail_next("boot.data_game_db", mark)
 	legacy_skills_db = (game_db.get("스킬", []) as Array).duplicate(true)
 	var skills_started := BOOT_LOG.begin("world_original_skills")
 	if original_skills == null:
@@ -1205,10 +1230,12 @@ func _load_data() -> void:
 	BOOT_LOG.end("world_original_skills", skills_started)
 	skills_db = original_skills.catalog.records.duplicate(true)
 	_rebuild_skill_record_index()
+	mark = FRAME_HITCH.detail_next("boot.data_skills", mark)
 	_ensure_ammo_items()
 	_enrich_weapon_records(item_db)
 	CURRENCY_DROP.ensure_items(item_db)
 	loot_catalog = LOOT_DROP.build_catalog(item_db)
+	mark = FRAME_HITCH.detail_next("boot.data_items", mark)
 	var catalog_value: Variant = BUILT_IN_DATA.read_json(CATALOG_PATH)
 	if catalog_value is Dictionary:
 		catalog_db = catalog_value as Dictionary
@@ -1216,6 +1243,7 @@ func _load_data() -> void:
 	if catalog_items_value is Array:
 		CURRENCY_DROP.ensure_items(catalog_items_value as Array)
 		_enrich_weapon_records(catalog_items_value as Array)
+	mark = FRAME_HITCH.detail_next("boot.data_catalog_read", mark)
 	var card_inputs_started := BOOT_LOG.begin("world_card_slot_inputs")
 	preload("res://scripts/cards/patch523_slot_data.gd").prepare_original()
 	BOOT_LOG.end("world_card_slot_inputs", card_inputs_started)
@@ -1226,19 +1254,25 @@ func _load_data() -> void:
 	preload("res://scripts/cards/skill_awakening_service.gd").install_book_definitions(catalog_db)
 	preload("res://scripts/cards/source_awakening_items.gd").install_drop_definitions(catalog_db,loot_catalog)
 	growth.source523.install(catalog_db,loot_catalog)
+	mark = FRAME_HITCH.detail_next("boot.data_card_installs", mark)
 	_merge_local_consumables_into_catalog()
+	mark = FRAME_HITCH.detail_next("boot.data_consumables", mark)
 	_note_store_result("native_items", LOOT_DROP.PATCH523_DROPS.register_catalog(LOOT_DROP.PATCH523_DROPS.data(), catalog_db))
 	CATALOG_GRADES.apply(catalog_db.get("아이템", []) as Array)
 	patch523_craft_catalog_status=PATCH523_CRAFT_CATALOG.register(catalog_db,PATCH523_CRAFT_CATALOG.available())
 	preload("res://scripts/cards/native_awakening_supply.gd").install_current_definitions(catalog_db)
+	mark = FRAME_HITCH.detail_next("boot.data_register_native", mark)
 	_index_catalog_item_sources()
 	_load_verified_catalog_options()
 	_stash_inven_raw_options()
 	_normalize_option_policies()
+	mark = FRAME_HITCH.detail_next("boot.data_catalog_options", mark)
 	_enrich_inven_catalog()
 	_index_item_weights()
+	mark = FRAME_HITCH.detail_next("boot.data_inven_weights", mark)
 	catalog_db = BASE508.apply_catalog(catalog_db)
 	loot_catalog["patch523_by_name"] = LOOT_DROP.PATCH523_DROPS.catalog_index(catalog_db.get("아이템", []))
+	mark = FRAME_HITCH.detail_next("boot.data_base508_index", mark)
 	var image_index_value: Variant = JSON.parse_string(FileAccess.get_file_as_string(CATALOG_IMAGE_INDEX_PATH))
 	if image_index_value is Dictionary:
 		catalog_image_index = image_index_value as Dictionary
@@ -1248,11 +1282,13 @@ func _load_data() -> void:
 	# Source card UI assets are separate from legacy artwork, including equal names.
 	for source_category: String in ["변신", "마법인형", "성물"]:
 		catalog_image_index[source_category] = {}
+	mark = FRAME_HITCH.detail_next("boot.data_images", mark)
 	_build_job_classes()
 	equipment_collections.configure(self)
 	totems.configure_input()
 	totem_actions.configure(self)
 	totem_combat.configure(self)
+	mark = FRAME_HITCH.detail_next("boot.data_classes_totems", mark)
 	growth.configure(self)
 	weapon_mastery.configure(self)
 	growth96.configure(self)
@@ -1270,6 +1306,7 @@ func _load_data() -> void:
 	item_possession523.configure(self)
 	skill_cards523.configure(self)
 	unconfirmed523.configure(self)
+	FRAME_HITCH.detail("boot.data_services", mark)
 
 func _refresh_patch523_drop_catalog() -> void:
 	_note_store_result("native_items", LOOT_DROP.PATCH523_DROPS.register_catalog(LOOT_DROP.PATCH523_DROPS.data(), catalog_db))
@@ -2455,6 +2492,9 @@ func _connect_signals() -> void:
 
 func _set_map(map_id: String, keep_position: bool) -> void:
 	var map_started_usec: int = Time.get_ticks_usec()
+	# Each step is a frame hitch detail ("map.set_<step>"): the phone's map
+	# entry frames were almost all "other" (523.1250).
+	var mark: int = FRAME_HITCH.now()
 	map_id = NATIVE_PNG.canonical(map_id)
 	if not maps_by_id.has(map_id):
 		if SOURCE_MAP84.supports(map_id):_reject_map_pack("원본 지도 팩 누락: 현재 지역과 저장을 보존합니다")
@@ -2516,6 +2556,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		requested_original.close()
 		_reject_map_pack("오만 PNG 팩 누락·손상: 현재 지역과 저장을 유지합니다")
 		return
+	mark = FRAME_HITCH.detail_next("map.set_load_field", mark)
 	var dungeon_run: Dictionary = source_dungeon_runs.state.active
 	if not dungeon_run.is_empty() and dungeon_run.status == "active" and map_id != str(dungeon_run.map_id):
 		var failed_run: Dictionary = source_dungeon_runs.fail_run()
@@ -2529,6 +2570,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		current523_prior_rebuild_suppressed = true
 		close_current523_aden_play(false)
 		current523_prior_rebuild_suppressed = false
+	mark = FRAME_HITCH.detail_next("map.set_close_prior", mark)
 	_clear_combat_actions()
 	manual_route_pending_target=Vector2.INF
 	town_npc_visit=""
@@ -2536,6 +2578,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		world_interactions.cancel_gesture()
 		world_interactions.clear_selection()
 	field_population.configure(self, null)
+	mark = FRAME_HITCH.detail_next("map.set_population_release", mark)
 	field_population = original_population if requested_original != null and not requested_original is RemakePlayableField else legacy_population
 	if field_map is OriginalPlayableField: (field_map as OriginalPlayableField).close()
 	if is_instance_valid(return_gate):
@@ -2577,11 +2620,13 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	player.camera.limit_top = 0
 	player.camera.limit_right = maxi(1, int(world_size.x))
 	player.camera.limit_bottom = maxi(1, int(world_size.y))
+	mark = FRAME_HITCH.detail_next("map.set_release", mark)
 	_clear_monsters()
 	pending_ground_pickup = null
 	for shape: Node in map_collision.get_children():
 		map_collision.remove_child(shape)
 		shape.queue_free()
+	mark = FRAME_HITCH.detail_next("map.set_clear_actors", mark)
 	if requested_native != null or requested_original != null or not requested_field.is_empty():
 		if requested_native != null or requested_original != null:
 			field_map = requested_native if requested_native != null else requested_original
@@ -2620,6 +2665,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		FIELD_CAMERA.set_applied(1.0, get_tree())
 		player.camera.zoom = Vector2.ONE * fit_zoom
 		player.camera.position = Vector2(0,-32)
+	mark = FRAME_HITCH.detail_next("map.set_field_physics", mark)
 	if not keep_position or not _is_walkable_world(player.global_position):
 		player.global_position = _spawn_position()
 	player.velocity = Vector2.ZERO
@@ -2632,6 +2678,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	auto_target = null
 	hud.set_map_name(str(active_map.get("name", active_map_id)))
 	hud.clear_target()
+	mark = FRAME_HITCH.detail_next("map.set_player", mark)
 	if field_map != null:
 		var made: Dictionary = _new_field_renderer(field_map)
 		if made.abort: return
@@ -2646,12 +2693,15 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 				player.camera.reset_smoothing();player.camera.force_update_scroll()
 				field_renderer.refresh_visible()
 			_apply_saved_visual_mode()
+		mark = FRAME_HITCH.detail_next("map.set_renderer", mark)
 		# A saved source-field session must not create host encounters before its
 		# own field is restored. Existing boss data is imported/exported unchanged.
 		field_population.configure(self, null if _current523_source_restore_requested() or CURRENT523_HOST.is_host(field_map) else field_map)
 	else:
 		_spawn_monsters(9)
+	mark = FRAME_HITCH.detail_next("map.set_population", mark)
 	field_minimap.configure(self, field_map)
+	mark = FRAME_HITCH.detail_next("map.set_minimap", mark)
 	portal_cooldown = 2.0
 	region_id = ""
 	auto_repath_timer = 0.0
@@ -2660,6 +2710,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	_update_source_optimization()
 	_refresh_presentation_settings()
 	_refresh_regional_return_slots()
+	FRAME_HITCH.detail("map.set_finish", mark)
 	_perf_log("맵 이동", map_started_usec)
 	if map_bootstrap_blocked:
 		map_bootstrap_blocked=false
@@ -8318,10 +8369,27 @@ func hud_potion_name() -> String:
 	for name_value: String in preload("res://scripts/loot/current523_starter_kit.gd").quickslot_names(self):
 		var starter: Dictionary = _hud_potion_row(name_value)
 		if not starter.is_empty() and str(starter.reason).is_empty(): return name_value
+	# Full-bag fallback (13.7ms for 600 entries on PC, far more on phones) ran
+	# on every stats publish while no chosen/starter potion was usable. Reuse
+	# its answer while the bag, level and preference are unchanged, refreshed
+	# at most every 2s so cooldown/state-based reasons still settle.
+	var memo_key: Array = [inventory.hash(), level, chosen]
+	var now_ms: int = Time.get_ticks_msec()
+	if _hud_potion_fallback_key == memo_key and now_ms < _hud_potion_fallback_until: return _hud_potion_fallback_name
+	var found: String = ""
 	var candidates: Array[Dictionary] = hud_potion_candidates()
 	for row: Dictionary in candidates:
-		if str(row.reason).is_empty(): return str(row.name)
-	return ""
+		if str(row.reason).is_empty():
+			found = str(row.name)
+			break
+	_hud_potion_fallback_key = memo_key
+	_hud_potion_fallback_until = now_ms + 2000
+	_hud_potion_fallback_name = found
+	return found
+
+var _hud_potion_fallback_key: Array = []
+var _hud_potion_fallback_until: int = 0
+var _hud_potion_fallback_name: String = ""
 
 func select_hud_potion(item_name: String) -> bool:
 	var row: Dictionary = _hud_potion_row(item_name)
@@ -8753,7 +8821,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	phase=FRAME_HITCH.detail_next("item.buff_hud_sheet" if timed_buff else "hud.publish_sheet",phase)
 	if not timed_buff and not growth_only:
 		if hud.has_method("set_card_collection_state"):
-			hud.call("set_card_collection_state", card_draw_fusion.export_state())
+			_publish_card_collection_state()
 		if hud.has_method("set_option_awakening_state"):
 			hud.call("set_option_awakening_state", option_awakening.export_state())
 		var completed_cards: Array[String] = card_collections.reconcile()
@@ -8769,6 +8837,30 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	phase=FRAME_HITCH.detail_next("item.buff_bag_feed" if timed_buff else "hud.publish_bag",phase)
 	_publish_player_quickslot_hud()
 	FRAME_HITCH.detail("item.buff_hud_final" if timed_buff else "hud.publish_quickslots",phase)
+
+## The card ledger (owned/spare/pity and every acquisition receipt) is deep
+## copied by export_state() and again by the HUD, then compared in full, on
+## every full publish (523.1250 phone: hud.publish_cards up to 1.4 s, 4000
+## receipts ~24 ms on a PC). When the live ledger hashes the same as the one
+## last handed to the HUD, and the HUD still holds that published copy, the
+## HUD's set_card_collection_state() would return at its equality check, so
+## the copy is skipped. Any change (or another writer) publishes as before.
+var _published_card_state_hash: int = 0
+var _published_card_state: Variant = null
+func _card_collection_state_hash() -> int:
+	var fusion: TwilightCardDrawFusion = card_draw_fusion
+	return hash([fusion.source_card_receipts, fusion.owned, fusion.pending_acquisition_confirmation, fusion.spare,
+		fusion.pity, fusion.preserved_unmapped_collection, fusion.original_point_lanes])
+
+func _publish_card_collection_state() -> void:
+	var signature: int = _card_collection_state_hash()
+	var shown: Variant = hud.get("card_collection_state")
+	if signature == _published_card_state_hash and shown is Dictionary and not (shown as Dictionary).is_empty() and is_same(shown, _published_card_state):
+		FRAME_HITCH.count("hud.card_state_unchanged")
+		return
+	hud.call("set_card_collection_state", card_draw_fusion.export_state())
+	_published_card_state_hash = signature
+	_published_card_state = hud.get("card_collection_state")
 
 func _publish_player_quickslot_hud() -> void:
 	if hud.has_method("set_quickslot_state"):
@@ -10706,7 +10798,23 @@ func _quickslot_display_item(entry: Dictionary) -> Dictionary:
 
 func _quickslot_item_reference(entry: Dictionary) -> String:
 	if not entry.has("catalog_source"):
-		return QUICK_ITEM_BINDING.resolve_reference(entry,inventory,item_instances,_item_locked)
+		var bound: String = str(entry.get("instance_id", ""))
+		if bound.is_empty() or item_instances.has(bound):
+			return QUICK_ITEM_BINDING.resolve_reference(entry,inventory,item_instances,_item_locked)
+		# The bound unit is gone: rebinding scans the bag, so do it once per
+		# ownership change (HUD counts and AUTO passes ask every refresh).
+		if _quickslot_rebind_revision != ownership_revision:
+			_quickslot_rebind_revision = ownership_revision
+			_quickslot_rebind.clear()
+		var cache_key: String = str(entry.get("id", "")) + "@@@" + bound
+		var cached: String = str(_quickslot_rebind.get(cache_key, ""))
+		var replacement: String = cached.get_slice("@@@", 1) if cached.contains("@@@") else ""
+		# An in-place removal can skip the revision: recheck a vanished
+		# replacement (never rescans for the original missing unit itself).
+		if cached.is_empty() or (not replacement.is_empty() and replacement != bound and not item_instances.has(replacement)):
+			cached = QUICK_ITEM_BINDING.resolve_reference(entry,inventory,item_instances,_item_locked)
+			_quickslot_rebind[cache_key] = cached
+		return cached
 	var name_value: String = str(entry.get("id", ""))
 	if int(inventory.get(name_value, 0)) <= 0: return ""
 	var key: String = str(entry.get("catalog_source", ""))
@@ -10751,10 +10859,11 @@ func _use_quickslot_item(reference: String) -> void:
 	var action: String = _quickslot_bag_action(reference)
 	if equipped or action == "해제":
 		_unequip_item_reference(reference)
-	elif not action.is_empty() or _quickslot_item_supported(reference):
-		_activate_inventory_input(reference)
 	else:
-		hud.show_message("이 아이템은 직접 사용할 수 없습니다")
+		# Exactly the bag's own use: equipment equips, scrolls with a target
+		# open the same chooser, boxes open, and an item without a direct use
+		# gets the bag's own explanation (e.g. 소비 재료입니다 ...).
+		_activate_inventory_input(reference)
 
 func _quickslot_item_supported(reference: String) -> bool:
 	var selected: Dictionary = _parse_enhancement_target(reference)
@@ -10839,6 +10948,7 @@ func _set_item_locked(reference: String, locked: bool) -> void:
 	if not id.is_empty() and (not item_instances.has(id) or item_instances[id].get("name","") != item_name): return
 	if locked: ui_preferences.item_locks[reference] = true
 	else: ui_preferences.item_locks.erase(reference)
+	_quickslot_rebind_revision = -1
 	_update_hud()
 	_request_deferred_save()
 
@@ -10852,12 +10962,18 @@ func _unequip_item_reference(reference: String) -> void:
 	if id.is_empty() and str(parsed.get("name", reference)) == equipped_ammo and not equipped_ammo.is_empty():
 		_toggle_ammo_equipped(equipped_ammo)
 		return
-	if id.is_empty(): return
-	if domination_stones.is_extra_equipped(id):
+	# A name-only (legacy catalogue) unit: the bag and a quickslot bound by
+	# name both show 해제 while any piece of that name is worn; take it off.
+	var by_name: String = str(parsed.get("name", reference)) if id.is_empty() else ""
+	if id.is_empty() and by_name.is_empty(): return
+	if not id.is_empty() and domination_stones.is_extra_equipped(id):
 		domination_stones.unequip(domination_stones.state.slots.find(id)+1)
 		return
 	for slot: String in equipped_items.keys():
-		if str(equipped_items[slot].get("instance_id","")) != id: continue
+		var worn: Variant = equipped_items[slot]
+		if not worn is Dictionary or (worn as Dictionary).is_empty(): continue
+		if by_name.is_empty() and str(worn.get("instance_id","")) != id: continue
+		if not by_name.is_empty() and str(worn.get("name","")) != by_name: continue
 		equipped_items.erase(slot)
 		_invalidate_equipment_static()
 		hp = mini(hp,_effective_max_hp())
@@ -15105,9 +15221,13 @@ func prepare_map_point(destination: Vector2) -> bool:
 	var controller: RefCounted = _aden_play_controller()
 	if await controller.call("prepare_same_land",destination):
 		# Still under the jump's loading: admit the kinds the destination's
-		# regions spawn, so their first actors do not pay that in play.
+		# regions spawn, so their first actors do not pay that in play. A jump
+		# without a shown cover leaves it to play after the jump, by the
+		# per-frame budget (field_population._cover_hidden): it froze the
+		# jump frame itself with boss bodies and drop memberships.
 		if field_population != null and field_population.has_method("_preadmit_active_kinds"):
-			field_population.call("_preadmit_active_kinds", destination)
+			var deferred: bool = field_population.has_method("defer_jump_entry_work") and bool(field_population.call("defer_jump_entry_work"))
+			if not deferred: field_population.call("_preadmit_active_kinds", destination)
 		return true
 	hud.show_message(str(controller.get("problem")))
 	return false
@@ -15681,7 +15801,10 @@ func _current523_map_teleport_impl(id: String, loading: bool) -> Dictionary:
 		inventory = (quote.changes.inventory as Dictionary).duplicate(true)
 		if is_instance_valid(hud): hud.refresh_inventory(inventory)
 	if player.auto_enabled: player.set_auto_enabled(false)
-	_update_hud()
+	# A gold price was published by the arrival commit itself (same frame);
+	# the full stats publish (phone hud.publish_stats 190-440 ms) runs once.
+	# A bag price (하딘) changed the bag after that commit: publish again.
+	if not (quote.changes as Dictionary).has("gold") or (quote.changes as Dictionary).has("inventory"): _update_hud()
 	return {"ok":true,"reason":"텔레포트 완료 · %s · %d %s" % [str(row.name), int(row.price), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false))}
 
 func _aden_play_controller() -> RefCounted:

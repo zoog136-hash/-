@@ -113,6 +113,12 @@ static func register_frame(key: String, texture: Texture2D) -> void:
 	_frames[key] = weakref(texture)
 	_counters.frame_registrations += 1
 
+## stats().cache_owned_bytes (live + idle page bytes) without walking every
+## shared frame's weak reference: stats() costs ~6 ms on a PC with 4000
+## shared frames, and the gameplay heartbeat only needs this number.
+static func owned_bytes() -> int:
+	return _page_bytes
+
 static func stats() -> Dictionary:
 	var live_count: int = 0; var live_bytes: int = 0; var idle_count: int = 0; var idle_bytes: int = 0
 	var lease_count: int = 0

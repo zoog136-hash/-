@@ -705,6 +705,14 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
 			"heal_dice":{"base":int(child.get("base",0)),"number":int(child.get("number",0)),"sides":int(child.get("sides",0)),"sp_scale":0.0,"sp_class_id":-1,"average":false}})
 		record.erase("approx_child")
+	elif effect == "cleanse" and str(profiles.get(str(record.get("id","")),{}).get("target_kind",{}).get("Name","")) == "InvisibleObject":
+		# 2026-12-06 "미구현 스킬": 디텍션 (TargetKind InvisibleObject) was opened as a
+		# zero-power area "attack" whose cleanse child only touched the caster, so a
+		# cast did nothing. It reveals concealed monsters through the existing
+		# detect owner. TWILIGHT 근사: 8초 재은신 차단 (reference_profiles523 디텍션).
+		runtime.merge({"mode":"detect","shape":"self_circle","radius":float(spec.get("radius",420.0)) if float(spec.get("radius",0.0)) > 0.0 else 420.0,"duration":8.0})
+		runtime["desc"] = str(runtime.desc).replace("상태 이상 해제","범위 내 은신 탐지 (재은신 8초 차단 · TWILIGHT 근사)")
+		record.erase("approx_child")
 	elif effect in ["heal_pct","cleanse"] and float(spec.get("radius",0.0)) <= 0.0:
 		runtime.merge({"mode":"buff","stats":{},"duration":0.1,"shape":"self","approx_self_child":child.duplicate(true)})
 	else:
@@ -1554,6 +1562,10 @@ static func target_allowed(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
 	var kind := str(skill.source523.target_kind)
 	if kind == "Undead": return target.is_undead()
+	# 사용자 결정 2026-11-16 (PVP_TARGET_TO_NPC): an original player-only row
+	# opened by the native approximation (임페리얼 오더, 어스 그랩, ...) kept
+	# its PCButMe label and refused every monster ("사용할 수 없는 대상입니다").
+	if PVP_TARGET_TO_NPC and kind in ["PCButMe", "PCButCompany"]: return true
 	return kind in ["All", "AllButMe", "Enemy", "TargetNEnemy", "AttackableNPC"] or monster_target_kind(kind)
 
 ## 2026-11-30 (다크스타 TargetKind 374, 골든 플레이트 352 hit nothing): the

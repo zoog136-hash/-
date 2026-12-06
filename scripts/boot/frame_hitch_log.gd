@@ -189,6 +189,12 @@ static func count(operation: String, amount: int = 1) -> void:
 	if not enabled or OS.get_thread_caller_id() != _main_thread: return
 	_counters[operation] = int(_counters.get(operation, 0)) + amount
 
+## count() without a crash-trail line (per input event: drags would use up
+## the trail's per-frame line budget).
+static func count_untrailed(operation: String, amount: int = 1) -> void:
+	if not enabled or OS.get_thread_caller_id() != _main_thread: return
+	_counters[operation] = int(_counters.get(operation, 0)) + amount
+
 ## One bounded, scalar-only setup sample, not a copy of an actor/source record.
 static func slow_spawn(sample: Dictionary) -> void:
 	if not enabled or int(sample.get("usec",0)) < THRESHOLD_USEC: return
@@ -491,25 +497,41 @@ static func _record(total: int, map_id: String, at: int) -> void:
 ## play) since the previous call; clears the window.
 static func take_window(top: int = 4) -> Dictionary:
 	var seconds: float = maxf(0.001, float(_window_usec) / 1000000.0)
-	var parts: Array = []
-	for key: String in _window_sections: parts.append([key, int(_window_sections[key])])
-	parts.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
 	var names: PackedStringArray = []
-	for part: Array in parts.slice(0, top): names.append("%s:%d" % [part[0], int(float(part[1]) / 1000.0 / seconds)])
+	for key: String in _top_keys(_window_sections, top, false): names.append("%s:%d" % [key, int(float(_window_sections[key]) / 1000.0 / seconds)])
 	var result: Dictionary = {"frames": _window_frames, "frame_ms": int(float(_window_usec) / 1000.0 / maxf(1.0, float(_window_frames))), "fps": int(round(float(_window_frames) / seconds)), "cpu_top": ",".join(names)}
 	# Busiest detail operations: ms per second and calls per second.
-	var detail_parts: Array = []
-	for key: String in _window_details: detail_parts.append([key, int(_window_details[key][0]), int(_window_details[key][1])])
-	detail_parts.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
 	var detail_names: PackedStringArray = []
 	# Eight detail rows (sections keep `top`): nested wrappers hid inner rows.
-	for part: Array in detail_parts.slice(0, maxi(top, 8)): detail_names.append("%s:%d*%d" % [part[0], int(float(part[1]) / 1000.0 / seconds), int(round(float(part[2]) / seconds))])
+	for key: String in _top_keys(_window_details, maxi(top, 8), true):
+		var row: Array = _window_details[key]
+		detail_names.append("%s:%d*%d" % [key, int(float(row[0]) / 1000.0 / seconds), int(round(float(row[1]) / seconds))])
 	result["detail_top"] = ",".join(detail_names)
 	_window_details.clear()
 	_window_sections.clear()
 	_window_frames = 0
 	_window_usec = 0
 	return result
+
+## The `count` largest keys of `values` (int, or [usec, calls] rows when
+## `rows`), largest first. A bounded insertion pass instead of sorting every
+## operation of the window with a script comparator (the heartbeat ran this
+## every 5 s over a few hundred detail names: 523.1250 diag.heartbeat 6.4 ms).
+static func _top_keys(values: Dictionary, count: int, rows: bool) -> Array[String]:
+	var keys: Array[String] = []
+	var amounts: PackedInt64Array = []
+	if count <= 0: return keys
+	for key: String in values:
+		var amount: int = int(values[key][0]) if rows else int(values[key])
+		if keys.size() >= count and amount <= amounts[count - 1]: continue
+		var at: int = keys.size()
+		while at > 0 and amounts[at - 1] < amount: at -= 1
+		keys.insert(at, key)
+		amounts.insert(at, amount)
+		if keys.size() > count:
+			keys.resize(count)
+			amounts.resize(count)
+	return keys
 
 static func summary() -> Dictionary:
 	return {"schema":1, "build":_build.duplicate(), "frames":_frames, "hitches":_hitches, "threshold_ms":THRESHOLD_USEC / 1000,
