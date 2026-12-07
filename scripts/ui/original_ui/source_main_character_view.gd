@@ -22,6 +22,41 @@ const STAT_POINTS=6208
 const STAT_POINTS_NORMAL=7552
 const STAT_POINTS_TITLE=7984
 const STAT_POINTS_NEW=6264
+## The rest of the original CharacterInfo_StatInfo page (user 2026-12-07
+## "세부 UI까지 전부"): its frame (StatInfo_Base), each stat's plate (Img_Bg,
+## Icn_Light), the LFE / DTH rows (their totals: original skills' lfe,
+## combination DTH), the guide line and the stat tap: Btn_Normal shows its
+## Btn_Pressed glow and the Nd_Stat_Detail card (title, value and the
+## status sheet's lines for that stat, CharacterInfo_StatInfo_Detail_Text
+## rows); the card's own full-size Btn_Close closes it. Left out: the
+## 엘릭서 count (Nd_Etc: no stat-elixir counter in TWILIGHT) and Fx_Enchant.
+const STAT_MEMBER="UI/FloatingUi/CharacterInfo_StatInfo.csb"
+const STAT_BASE=45584
+## [code, Btn_Normal, Btn_Pressed, Img_Bg, Icn_Light, Text_Title, Text_Title_Value]
+const STAT_NODES: Array=[
+	["STR",44656,43036,42656,42324,41968,41648],["DEX",40780,39244,38864,38532,38220,37900],
+	["CON",37004,35468,35088,34756,34444,34124],["LFE",33256,31720,31340,31008,30696,30376],
+	["INT",29508,27972,27592,27260,26948,26628],["WIS",25760,24224,23844,23512,23200,22880],
+	["CHA",22020,20484,20104,19772,19460,19140],["DTH",18272,16736,16356,16024,15712,15392]]
+const STAT_GUIDE=2308
+const STAT_DETAIL=9404
+const STAT_DETAIL_CLOSE=13124
+const STAT_DETAIL_BG=12696
+const STAT_DETAIL_TITLE=10288
+const STAT_DETAIL_VALUE=9920
+const STAT_DETAIL_LIST=9496
+const STAT_DETAIL_LINE="UI/FloatingUi/CharacterInfo_StatInfo_Detail_Text.csb"
+## Panel_Text, Text_Stat, Text_Value of the line member (its bookmark box
+## and its 366 px rule stay out: the card's list is 180 px wide).
+const LINE_PANEL=156
+const LINE_LABEL=3456
+const LINE_VALUE=3044
+## The line's label sits at x 49 and its value at x 329 of a 354 px panel;
+## in the card's 180 px list the label starts at 2 and the value at 128.
+const LINE_LEFT: float=-47.0
+const LINE_VALUE_SHIFT: float=-154.0
+const LINE_STEP: float=30.0
+var _stat_selected: int=-1
 const EQUIP_TABS: Array[int]=[16212,14056]
 const STATS_TABS: Array[int]=[11168,9064]
 const CHROME: Array[int]=[22036,21628,21192,20820,20424,19940,19600,19208,18868]
@@ -197,6 +232,7 @@ func open_stats(parent: Node) -> Dictionary:
 		contract.bindings[STAT_POINTS]={"role":"button","activate":Callable(self,"_stat_points_requested")}
 		contract.bindings[STAT_POINTS_TITLE]={"role":"static_source_text"}
 		contract.bindings[STAT_POINTS_NEW]={"visible":_unspent_points(hud)>0}
+	if _pack.manifest.get("scenes",{}).has(STAT_DETAIL_LINE):_extend_stats_scope(contract,hud)
 	if is_open() and _mode=="stats":return refresh()
 	close()
 	var scope: Array[int]=CHROME.duplicate()
@@ -241,6 +277,126 @@ func open_stats(parent: Node) -> Dictionary:
 	_model=contract["values"].duplicate(true)
 	return {"ok":true,"handled":true,"member":ALL,"tab":"stats","bound_fields":Stats.FIELDS.duplicate(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false,"unresolved_fields":["LFE_DTH_Elixir_detail_contracts","equipment class/mode to page selection and remaining slot aliases","nickname and other original character modes"]}
 
+## Adds the page's frame, plates, LFE/DTH rows, guide and the stat card.
+func _extend_stats_scope(contract: Dictionary, hud: Object) -> void:
+	var tree: Dictionary=_pack.scene(STAT_MEMBER).get("nodeTree",{})
+	var offsets: Array=contract.source_node_offsets
+	var add: Callable=func(offset: int) -> void:
+		if not offsets.has(offset):offsets.append(offset)
+	for offset: int in _subtree(tree,STAT_BASE):add.call(offset)
+	var extra: Dictionary=extra_stat_values(hud)
+	for index: int in range(STAT_NODES.size()):
+		var row: Array=STAT_NODES[index]
+		for offset: int in [row[3],row[4]]:add.call(offset)
+		# LFE / DTH text only with a value (the six are already Stats').
+		if extra.has(row[0]) or not str(row[0]) in ["LFE","DTH"]:
+			add.call(row[5])
+			add.call(row[6])
+		for offset: int in _subtree(tree,row[1]):add.call(offset)
+		for offset: int in _subtree(tree,row[2]):add.call(offset)
+		contract.bindings[row[1]]={"role":"button","activate":Callable(self,"_stat_tapped").bind(index)}
+		contract.bindings[row[2]]={"role":"button","visible":false,"activate":Callable(self,"_stat_tapped").bind(index)}
+		if extra.has(row[0]):
+			contract.bindings[row[5]]={"role":"static_source_text"}
+			contract.bindings[row[6]]={"role":"source_text","text":str(extra[row[0]])}
+	add.call(STAT_GUIDE)
+	contract.bindings[STAT_GUIDE]={"role":"static_source_text"}
+	for offset: int in _subtree(tree,STAT_DETAIL):
+		if offset!=STAT_DETAIL_BG:add.call(offset)
+	contract.bindings[STAT_DETAIL]={"visible":false}
+	# The card-sized transparent close button keeps Cocos Studio's default
+	# "Button" caption (no font resource), drawn under the card's Img_Bg01.
+	contract.bindings[STAT_DETAIL_CLOSE]={"role":"button","title":"","activate":Callable(self,"_stat_detail_closed")}
+	contract.bindings[STAT_DETAIL_TITLE]={"role":"source_text","text":""}
+	contract.bindings[STAT_DETAIL_VALUE]={"role":"source_text","text":""}
+	contract.bindings[STAT_DETAIL_LIST]={"role":"source_list","row_offsets":[]}
+
+## LFE (the original skills' life stat) and DTH (combination death stat);
+## the six others come from character_state through Stats.
+static func extra_stat_values(hud: Object) -> Dictionary:
+	var result: Dictionary={}
+	var state: Variant=hud.get("character_state") if is_instance_valid(hud) else null
+	if state is Dictionary and typeof(state.get("combination_death_stat"))==TYPE_INT:result["DTH"]=int(state.combination_death_stat)
+	var world: Variant=hud.get_parent() if hud is Node else null
+	var skills: Variant=world.get("original_skills") if is_instance_valid(world) else null
+	if skills!=null and skills.has_method("stat"):result["LFE"]=int(skills.stat("lfe"))
+	return result
+
+## The value shown for stat row `code` (six from character_state, LFE/DTH).
+static func stat_value(hud: Object, code: String) -> String:
+	var state: Variant=hud.get("character_state") if is_instance_valid(hud) else null
+	if state is Dictionary and state.has(code.to_lower()) and code in ["STR","DEX","CON","INT","WIS","CHA"]:return str(state[code.to_lower()])
+	return str(extra_stat_values(hud).get(code,""))
+
+## [[label, value]] the status sheet lists under stat `code` (none for
+## CHA / LFE / DTH, which the sheet does not break down).
+static func stat_lines(hud: Object, code: String) -> Array:
+	var state: Variant=hud.get("character_state") if is_instance_valid(hud) else null
+	var groups: Dictionary=preload("res://scripts/ui/original_ui/source_main_stat_detail_window.gd").groups(state if state is Dictionary else {})
+	for group: Dictionary in groups.get("left",[]):
+		if str(group.code)==code:return group.rows
+	return []
+
+static func _subtree(tree: Dictionary, offset: int) -> Array[int]:
+	var result: Array[int]=[]
+	_collect(Scene._node_at_offset(tree,offset),result)
+	return result
+
+static func _collect(node: Dictionary, result: Array[int]) -> void:
+	if node.is_empty():return
+	result.append(int(node.get("_offset",-1)))
+	for child: Dictionary in node.get("children",[]):_collect(child,result)
+
+func _stat_tapped(index: int) -> Dictionary:
+	if not is_instance_valid(_stats) or not _stats.source_nodes.has(STAT_DETAIL):return _fail("source_character_stat_detail_unavailable")
+	if index==_stat_selected:return _stat_detail_closed()
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var code: String=str(STAT_NODES[index][0])
+	_stat_selected=index
+	for other: int in range(STAT_NODES.size()):_stats.set_bound_visible(int(STAT_NODES[other][2]),other==index)
+	_stats.set_bound_text(STAT_DETAIL_TITLE,code)
+	_stats.set_bound_text(STAT_DETAIL_VALUE,stat_value(hud,code))
+	var rows: Dictionary=_fill_stat_lines(stat_lines(hud,code))
+	if not rows.get("ok",false):return rows
+	_stats.set_bound_visible(STAT_DETAIL,true)
+	return {"ok":true,"handled":true,"stat":code,"lines":rows.rows,"game_state_written":false}
+
+func _stat_detail_closed() -> Dictionary:
+	_stat_selected=-1
+	if is_instance_valid(_stats) and _stats.source_nodes.has(STAT_DETAIL):
+		_stats.set_bound_visible(STAT_DETAIL,false)
+		for row: Array in STAT_NODES:_stats.set_bound_visible(int(row[2]),false)
+	return {"ok":true,"handled":true,"game_state_written":false}
+
+func stat_detail_open() -> String:
+	return str(STAT_NODES[_stat_selected][0]) if _stat_selected>=0 and is_instance_valid(_stats) else ""
+
+## Rebuilds the card's list: one Detail_Text line (label, value) per row;
+## a stat the sheet does not break down shows one "세부 능력치 없음" line.
+func _fill_stat_lines(lines: Array) -> Dictionary:
+	var list: Variant=_stats.source_nodes.get(STAT_DETAIL_LIST)
+	var content: Variant=list.get_meta("source_list_content") if is_instance_valid(list) and list.has_meta("source_list_content") else null
+	if not content is Node2D:return _fail("source_character_stat_detail_list_missing")
+	for child: Node in (content as Node2D).get_children():
+		content.remove_child(child)
+		child.queue_free()
+	if lines.is_empty():lines=[["세부 능력치 없음",""]]
+	var top: float=150.0
+	for index: int in range(mini(lines.size(),5)):
+		var line: Array=lines[index]
+		var row:=Scene.new()
+		var built: Dictionary=row.configure_nodes(_pack,STAT_DETAIL_LINE,[LINE_PANEL,LINE_LABEL,LINE_VALUE],{LINE_PANEL:{"role":"consume"},LINE_LABEL:{"role":"source_text","text":str(line[0])},LINE_VALUE:{"role":"source_text","text":str(line[1])}})
+		if not built.get("ok",false):row.free();return built
+		var value: Variant=row.source_nodes.get(LINE_VALUE)
+		if value is Node2D:(value as Node2D).position.x+=LINE_VALUE_SHIFT
+		# Panel_Text is centred on the row origin (354 x 33): its lower-left
+		# goes to (LINE_LEFT, top - step), Cocos y up.
+		var bottom_left:=Vector2(LINE_LEFT,top-LINE_STEP*float(index+1))
+		var at: Vector2=bottom_left+Vector2(177.0,16.5)
+		row.position=Vector2(at.x,-at.y)
+		(content as Node2D).add_child(row)
+	return {"ok":true,"rows":mini(lines.size(),5)}
+
 func refresh() -> Dictionary:
 	if not is_open():return _fail("source_character_stats_not_open")
 	if _mode=="equipment":
@@ -249,6 +405,7 @@ func refresh() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var owner_actions: Dictionary=_owner_actions_supported(hud)
 	if not owner_actions.get("ok",false):close();return owner_actions
+	_refresh_extra_stats(hud)
 	var model: Dictionary=Stats.snapshot(hud)
 	if not model.get("ok",false):close();return model
 	var nodes: Variant=_stats.get("source_nodes") if is_instance_valid(_stats) else null
@@ -258,6 +415,17 @@ func refresh() -> Dictionary:
 	if not result.get("ok",false):close();return result
 	_model=result["values"].duplicate(true)
 	return result
+
+## LFE / DTH texts and an open stat card follow the current totals.
+func _refresh_extra_stats(hud: Object) -> void:
+	if not is_instance_valid(_stats):return
+	var extra: Dictionary=extra_stat_values(hud)
+	for row: Array in STAT_NODES:
+		if extra.has(row[0]) and _stats.source_nodes.has(int(row[6])):_stats.set_bound_text(int(row[6]),str(extra[row[0]]))
+	if _stat_selected>=0 and _stats.source_nodes.has(STAT_DETAIL):
+		var code: String=str(STAT_NODES[_stat_selected][0])
+		_stats.set_bound_text(STAT_DETAIL_VALUE,stat_value(hud,code))
+		_fill_stat_lines(stat_lines(hud,code))
 
 func presentation() -> Dictionary:
 	return {"scene":_scene,"gesture_bounds":_bounds,"partial_source_scene":true}
@@ -276,6 +444,7 @@ func close() -> void:
 	_stats=null
 	_bounds=null
 	_page_view=null
+	_stat_selected=-1
 	_mode=""
 	_model.clear()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
