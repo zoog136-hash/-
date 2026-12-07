@@ -278,6 +278,7 @@ const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
@@ -643,6 +644,10 @@ var wis_stat: int = 10
 var cha_stat: int = 9
 var stat_points: int = 0
 var bonus_stat_cap_extension: int = 0
+## 장비 1/2/3SET (EQUIPMENT_SETS). An unreadable saved value is kept in
+## equipment_sets_preserved_raw, written back unchanged, and blocks switching.
+var equipment_sets: Dictionary = EQUIPMENT_SETS.default_state()
+var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
 
@@ -9580,6 +9585,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"card_skill_awakening": skill_awakening.export_state(),
 		"halphas_star_enchant": halphas_star.export_state(),
 		"title523": titles.state.duplicate(true),
+		EQUIPMENT_SETS.SAVE_KEY: EQUIPMENT_SETS.copy(equipment_sets_preserved_raw if equipment_sets_preserved_raw != null else equipment_sets),
 
 		"equipment523_set_effects": equipment523.export_state(self),
 		"equipped_items": equipped_items,
@@ -10257,6 +10263,12 @@ func _load_game(quiet: bool) -> void:
 	cha_stat = int(data.get("cha", cha_stat))
 	stat_points = maxi(0, int(data.get("stat_points", stat_points)))
 	bonus_stat_cap_extension = int(data.get(BONUS_STAT_CAP.SAVE_KEY, 0))
+	var saved_sets: Variant = data.get(EQUIPMENT_SETS.SAVE_KEY)
+	equipment_sets_preserved_raw = null
+	equipment_sets = EQUIPMENT_SETS.default_state()
+	if saved_sets != null:
+		if EQUIPMENT_SETS.validate(saved_sets).is_empty(): equipment_sets = EQUIPMENT_SETS.load_state(saved_sets)
+		else: equipment_sets_preserved_raw = EQUIPMENT_SETS.copy(saved_sets)
 	rune_slot2_unlocked = data.get(SLOT_EXPANDERS.RUNE_KEY, false)
 	eva_auto_potion_unlocks = int(data.get(EVA_AUTO_POTION.SAVE_KEY, 0))
 	gold = maxi(0, int(data.get("gold", gold)))
@@ -12795,6 +12807,43 @@ func _patch523_card_available(category: String,record: Dictionary) -> bool:
 	if category in ["변신","마법인형"]: return true
 	option_awakening._sync_native_context()
 	return option_awakening.core.native_material_available(record)
+
+## The active 장비 SET index (0..2).
+func equipment_set_active() -> int:
+	return int(equipment_sets.get("active",0))
+
+## Store the worn equipment into the active SET and wear SET `index`.
+## Items of that SET no longer owned are skipped (reported in "missing").
+func switch_equipment_set(index: int) -> Dictionary:
+	if equipment_sets_preserved_raw != null:
+		hud.show_message("장비 SET 저장 형식 오류 · 기존 저장 보존")
+		return {"ok":false,"code":"equipment_sets_preserved"}
+	if index < 0 or index >= EQUIPMENT_SETS.COUNT: return {"ok":false,"code":"equipment_set_index"}
+	var active: int = equipment_set_active()
+	if index == active: return {"ok":true,"active":index,"changed":false}
+	var current: Dictionary = EQUIPMENT_SETS.capture(equipped_items)
+	var sets: Array = equipment_sets.sets
+	sets[active] = {"slots":current.duplicate()}
+	var target: Dictionary = (sets[index] as Dictionary).get("slots",{}) if not (sets[index] as Dictionary).is_empty() else current.duplicate()
+	sets[index] = {"slots":target.duplicate()}
+	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
+	for pair: Array in steps.remove:
+		var worn: Variant = equipped_items.get(pair[0])
+		if worn is Dictionary: _unequip_item_reference(str(worn.get("name",""))+"@@@"+str(pair[1]))
+	var missing: int = 0
+	for pair: Array in steps.wear:
+		var physical: Variant = item_instances.get(pair[1])
+		if not physical is Dictionary or int(inventory.get(str(physical.get("name","")),0)) < 1:
+			missing += 1
+			continue
+		_equip_reference_in_slot(str(physical.name)+"@@@"+str(pair[1]),str(pair[0]))
+		var worn_now: Variant = equipped_items.get(pair[0])
+		if not worn_now is Dictionary or str(worn_now.get("instance_id",""))!=str(pair[1]): missing += 1
+	equipment_sets["active"] = index
+	_request_deferred_save()
+	_update_hud()
+	hud.show_message("%dSET 장비로 변경했습니다." % (index+1) + ("" if missing == 0 else " (장착하지 못한 장비 %d개)" % missing))
+	return {"ok":true,"active":index,"changed":true,"missing":missing}
 
 func _equip_reference_in_slot(reference: String, target: String) -> void:
 	var parts: PackedStringArray = reference.split("@@@")

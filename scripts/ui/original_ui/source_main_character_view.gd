@@ -96,6 +96,13 @@ const Equipment=preload("res://scripts/ui/original_ui/source_main_character_equi
 const EQUIP_PROJECT=1648
 const EQUIP_BG=22296
 const EQUIP_PAGES=21220
+## CharacterInfo_EquipInfo bottom bar: BtnBg and Menu_Button Btn_1Set/2Set/
+## 3Set, each [button, Normal, Disabled, Checked, labels...]. The active
+## 장비 SET shows Checked; the others Normal (world.switch_equipment_set).
+const EQUIP_BTN_BG=21628
+const EQUIP_SETS: Array=[[16200,18020,17136,16256,18416,17520,16640],[12728,14552,13668,12784,14936,14052,13168],[9356,11180,10296,9412,11564,10680,9796]]
+## The Icon sprite under each Normal / Disabled / Checked state, per SET.
+const EQUIP_SET_ICONS: Array=[[18076,17192,16312],[14608,13724,12840],[11236,10352,9468]]
 const PAGE_MEMBERS: Array[String]=["UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb","UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb"]
 var _equipment: RefCounted
 var _page_view: Node2D
@@ -145,6 +152,7 @@ func open_equipment(parent: Node) -> Dictionary:
 	scope.append(CLOSE)
 	scope.append(EQUIP_PROJECT)
 	var bindings: Dictionary={22036:{"role":"consume"},CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},EQUIP_PROJECT:{"role":"project","visible":true,"source_node_offsets":[EQUIP_BG,EQUIP_PAGES],"bindings":{EQUIP_PAGES:{"role":"source_pages","input":Callable(self,"_page_input")}}}}
+	_add_equipment_sets(bindings[EQUIP_PROJECT],hud)
 	for pair: Array in [[EQUIP_TABS,[16612,14460]],[STATS_TABS,[11568,9464]]]:
 		var is_equipment: bool=pair[0]==EQUIP_TABS
 		for index: int in range(2):
@@ -201,6 +209,39 @@ func open_equipment(parent: Node) -> Dictionary:
 	_mode="equipment"
 	_parent=weakref(parent)
 	return {"ok":true,"handled":true,"member":ALL,"tab":"equipment","pages":PAGE_MEMBERS.duplicate(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
+
+## The 장비 SET buttons join the EquipInfo project scope when the world owns
+## the SETs; without it the authored bar stays undrawn as before.
+func _add_equipment_sets(project: Dictionary, hud: Object) -> void:
+	var world: Object=hud.get_parent() if hud is Node else null
+	if world==null or not world.has_method("switch_equipment_set") or not world.has_method("equipment_set_active"):return
+	var active: int=int(world.call("equipment_set_active"))
+	project.source_node_offsets.append(EQUIP_BTN_BG)
+	for index: int in EQUIP_SETS.size():
+		var row: Array=EQUIP_SETS[index]
+		project.source_node_offsets.append_array(row)
+		project.source_node_offsets.append_array(EQUIP_SET_ICONS[index])
+		project.bindings[int(row[0])]={"role":"button","title":"","activate":Callable(self,"_equipment_set_requested").bind(index)}
+		project.bindings[int(row[1])]={"visible":index!=active}
+		project.bindings[int(row[2])]={"visible":false}
+		project.bindings[int(row[3])]={"visible":index==active}
+		for label: int in row.slice(4):project.bindings[label]={"role":"static_source_text"}
+
+func equipment_set_shown() -> int:
+	var all: Dictionary=_scene.project_player([PROJECT,EQUIP_PROJECT]) if is_instance_valid(_scene) and _mode=="equipment" else {}
+	if not all.get("ok",false):return -1
+	for index: int in EQUIP_SETS.size():
+		var checked: Variant=all.player.source_nodes.get(int(EQUIP_SETS[index][3]))
+		if checked is CanvasItem and (checked as CanvasItem).visible:return index
+	return -1
+
+func _equipment_set_requested(index: int) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var world: Object=hud.get_parent() if hud is Node else null
+	if world==null or not world.has_method("switch_equipment_set"):return _fail("source_character_equipment_sets_unavailable")
+	var result: Dictionary=world.call("switch_equipment_set",index)
+	if result.get("changed",false) and is_open():refresh()
+	return result
 
 ## Marks every node of an original Common_Slot as router-owned (as the NPC
 ## store's product slots): the router walks the slot down to its Btn.
