@@ -24,12 +24,14 @@ func measure(count: int,label: String) -> Dictionary:
 	if not world.monsters_root.child_entered_tree.is_connected(_on_entered): world.monsters_root.child_entered_tree.connect(_on_entered)
 	entered=0
 	var times: PackedFloat64Array=[]
+	var counters: Dictionary={}
 	HITCH.take_window(12)
 	var windows: Array=[]
 	for frame: int in range(count):
 		var start: int=Time.get_ticks_usec()
 		await process_frame
 		times.append(float(Time.get_ticks_usec()-start)/1000.0)
+		for key: String in HITCH._counters: counters[key]=int(counters.get(key,0))+int(HITCH._counters[key])
 		if frame%120==119: windows.append(HITCH.take_window(12))
 	var sorted:=times.duplicate();sorted.sort()
 	var over16:=0
@@ -37,7 +39,7 @@ func measure(count: int,label: String) -> Dictionary:
 	for t: float in times:
 		total+=t
 		if t>16.0: over16+=1
-	var result: Dictionary={"label":label,"frames":count,"mean_ms":snappedf(total/count,0.01),"median_ms":snappedf(sorted[count/2],0.01),"p95_ms":snappedf(sorted[int(count*.95)],0.01),"max_ms":snappedf(sorted[-1],0.01),"over16":over16,"monsters":world.monsters_root.get_child_count(),"actors_entered":entered,"windows":windows}
+	var result: Dictionary={"label":label,"frames":count,"mean_ms":snappedf(total/count,0.01),"median_ms":snappedf(sorted[count/2],0.01),"p95_ms":snappedf(sorted[int(count*.95)],0.01),"max_ms":snappedf(sorted[-1],0.01),"over16":over16,"monsters":world.monsters_root.get_child_count(),"actors_entered":entered,"counters":counters,"windows":windows}
 	print("CROWD_BENCH ",JSON.stringify(result))
 	return result
 

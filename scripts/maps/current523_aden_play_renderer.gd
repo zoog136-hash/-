@@ -170,6 +170,11 @@ const MIN_ATLAS_CACHE_RECORDS: int = 64
 const MAX_ATLAS_LISTS_PER_CHUNK: int = 64
 ## Chunk member -> worker read job (see _prefetch_chunk).
 var _chunk_jobs: Dictionary = {}
+## Task ids of _chunk_jobs / _block_jobs, kept apart from the job dictionaries:
+## a worker fills its job (merge = resize) while it runs, so the main thread
+## must not write or read that dictionary until the task finished (writing
+## job["task"] after add_task raced the worker: "Invalid access to 'task'").
+var _chunk_tasks: Dictionary = {}
 ## S32 chunk reads in flight at once.
 const MAX_CHUNK_JOBS: int = 4
 var _metrics: Dictionary = {}
@@ -618,13 +623,14 @@ func _read_chunk(member: String) -> Dictionary:
 		_raw_recent.erase(member); _raw_recent.append(member)
 		return _raw_chunks[member]
 	if _unreadable_chunks.has(member): return {}
-	var job: Dictionary = _chunk_jobs.get(member, {})
-	if not job.is_empty():
+	var job: Dictionary = _chunk_jobs.get(member, {}) if _chunk_jobs.has(member) else {}
+	if _chunk_jobs.has(member):
 		# Never join an unfinished read from the active foreground path.
-		if not WorkerThreadPool.is_task_completed(int(job.task)): return {}
-		WorkerThreadPool.wait_for_task_completion(int(job.task))
+		if not WorkerThreadPool.is_task_completed(int(_chunk_tasks[member])): return {}
+		WorkerThreadPool.wait_for_task_completion(int(_chunk_tasks[member]))
 		_chunk_jobs.erase(member)
-		return _install_chunk(member, _settle_chunk_job(job))
+		_chunk_tasks.erase(member)
+		return _install_chunk(member, job)
 	if not _raw_sources.has_method("read_member_job"):
 		# Packs without a worker-safe reader (tests, Aden review pack).
 		var decoded: Dictionary = _raw_sources.read_member(member)
@@ -650,29 +656,28 @@ func _prefetch_chunk(member: String) -> bool:
 		job["field_id"] = field.get_instance_id()
 		var cached: Dictionary = field.verified_navigation_chunk_for_renderer(member,job.catalog_root,job.catalog_pin,job.asset_path)
 		if not cached.is_empty(): job["verified_navigation"] = cached
-	# The worker writes only into job.out; the main thread never resizes `job`
-	# while the task runs (a concurrent rehash lost "task": 523.1279).
-	job["out"] = {}
-	job["task"] = -1
-	job["task"] = WorkerThreadPool.add_task(_chunk_job.bind(job), false, "S32 chunk read")
+	_chunk_tasks[member] = WorkerThreadPool.add_task(_chunk_job.bind(job), false, "S32 chunk read")
 	_chunk_jobs[member] = job
 	return false
 
 ## Installs finished worker reads (main thread).
 func _pump_chunk_jobs() -> void:
 	for member: String in _chunk_jobs.keys():
+		var task: int = int(_chunk_tasks[member])
+		if not WorkerThreadPool.is_task_completed(task): continue
+		WorkerThreadPool.wait_for_task_completion(task)
 		var job: Dictionary = _chunk_jobs[member]
-		if not WorkerThreadPool.is_task_completed(int(job.task)): continue
-		WorkerThreadPool.wait_for_task_completion(int(job.task))
 		_chunk_jobs.erase(member)
-		_install_chunk(member, _settle_chunk_job(job))
+		_chunk_tasks.erase(member)
+		_install_chunk(member, job)
 		_wake_blocks_for_chunk(member)
 
 func _drop_chunk_jobs(retire: bool = false) -> void:
-	for job: Dictionary in _chunk_jobs.values():
-		if retire: RETIRED_MAP_JOBS.retire(int(job.task), job)
-		else: WorkerThreadPool.wait_for_task_completion(int(job.task))
+	for member: String in _chunk_jobs:
+		if retire: RETIRED_MAP_JOBS.retire(int(_chunk_tasks[member]), _chunk_jobs[member])
+		else: WorkerThreadPool.wait_for_task_completion(int(_chunk_tasks[member]))
 	_chunk_jobs.clear()
+	_chunk_tasks.clear()
 
 ## Everything a chunk read needs, copied for a worker (the pack, field
 ## coordinates and overlap set are not changed while the map is configured).
@@ -684,27 +689,18 @@ func _chunk_params(member: String) -> Dictionary:
 		"shift": coordinates.translation, "grid_origin": coordinates.origin, "overlap": _overlap,
 		"generic": bool(field.get_meta("current523_generic_field", false))}
 
-## Main thread, after the task finished: folds the worker's output into `job`.
-static func _settle_chunk_job(job: Dictionary) -> Dictionary:
-	var out: Dictionary = job.get("out", {})
-	job.erase("out")
-	job.merge(out, true)
-	job.erase("verified_navigation")
-	return job
-
-## Worker: reads `job`, writes only `job.out` (never resizes `job` itself).
 static func _chunk_job(job: Dictionary) -> void:
-	var out: Dictionary = job.out
 	var decoded: Dictionary = job.get("verified_navigation",{})
 	if decoded.is_empty():
 		decoded = (job.sources as Object).call("read_member_job", str(job.member))
 	if decoded.has("_problem"):
-		out["problem"] = str(decoded._problem)
+		job["problem"] = str(decoded._problem)
 		return
 	if job.has("field_id") and not job.has("verified_navigation"):
-		out["verified_collision"] = {"member":decoded.member,"asset_path":decoded.asset_path,"source_sha256":decoded.source_sha256,
+		job["verified_collision"] = {"member":decoded.member,"asset_path":decoded.asset_path,"source_sha256":decoded.source_sha256,
 			"sections":{"floor":decoded.sections.floor,"attributes":decoded.sections.attributes}}
-	out.merge(_decode_chunk(job, decoded), true)
+	job.merge(_decode_chunk(job, decoded), true)
+	job.erase("verified_navigation")
 
 ## S32 sections -> static tail, projected lanes, block bins and clip counts.
 static func _decode_chunk(params: Dictionary, decoded: Dictionary) -> Dictionary:
@@ -1029,6 +1025,8 @@ func _block_commands(cell: Vector2i) -> Dictionary:
 const MAX_BLOCK_JOBS: int = 4
 var block_jobs_enabled: bool = false
 var _block_jobs: Dictionary = {}
+## In-flight block tasks (see _chunk_tasks); a cell without one has finished.
+var _block_tasks: Dictionary = {}
 
 ## Starts the worker pass for `cell` when its chunks are installed.
 ## On-screen blocks start regardless of MAX_BLOCK_JOBS (it bounds margin work).
@@ -1049,15 +1047,12 @@ func _start_block_job(cell: Vector2i, on_screen: bool, resident_only: bool = fal
 	if resident_only and inputs.is_empty(): return false
 	var job: Dictionary = {"cell": cell, "inputs": inputs, "include_objects": include_objects, "tiles": _tile_pack,
 		"has_subimage": _tile_pack.has_method("has_subimage"),"arrival":_arrival_tiles != null}
-	job["out"] = {}
-	job["task"] = -1
-	job["task"] = WorkerThreadPool.add_task(_block_job.bind(job), false, "Current523 block draw list")
+	_block_tasks[cell] = WorkerThreadPool.add_task(_block_job.bind(job), false, "Current523 block draw list")
 	_block_jobs[cell] = job
 	return true
 
 ## Worker: _block_commands without the atlas lookups and logging.
 static func _block_job(job: Dictionary) -> void:
-	var out: Dictionary = job.out
 	var cell: Vector2i = job.cell
 	var tiles: Object = job.tiles
 	var has_subimage: bool = job.has_subimage
@@ -1098,7 +1093,7 @@ static func _block_job(job: Dictionary) -> void:
 					unresolved += int(owned)
 					continue
 				if draws >= DRAW_COMMAND_LIMIT or (not tile_ids.has(tile_id) and tile_ids.size() >= VISIBLE_ATLAS_LIMIT):
-					out["problem"] = "M 표시 실험의 타일 또는 아틀라스 예산을 초과했습니다."
+					job["problem"] = "M 표시 실험의 타일 또는 아틀라스 예산을 초과했습니다."
 					return
 				tile_ids[tile_id] = true
 				target.append(x)
@@ -1107,16 +1102,8 @@ static func _block_job(job: Dictionary) -> void:
 				draws += 1
 				count += int(owned)
 			if not target.is_empty(): commands[layer] = target
-	var result: Dictionary = {"commands": commands, "tile_ids": tile_ids.keys(), "invalid": invalid, "count": count, "draws": draws, "raw_ff": raw_ff, "unresolved": unresolved}
-	if job.get("arrival", false): result.references = PackedInt64Array(valid_refs.keys())
-	out["result"] = result
-
-## Main thread, after the task finished: the worker's output into `job`.
-static func _settle_block_job(job: Dictionary) -> void:
-	job.erase("task")
-	var out: Dictionary = job.get("out", {})
-	job.erase("out")
-	job.merge(out, true)
+	job["result"] = {"commands": commands, "tile_ids": tile_ids.keys(), "invalid": invalid, "count": count, "draws": draws, "raw_ff": raw_ff, "unresolved": unresolved}
+	if job.get("arrival", false): job.result.references = PackedInt64Array(valid_refs.keys())
 
 ## Chunks whose records may draw into `cell`, sorted.
 func _block_members(cell: Vector2i) -> Array[String]:
@@ -1128,12 +1115,12 @@ func _block_members(cell: Vector2i) -> Array[String]:
 ## Main thread: a finished job -> the dictionary _block_commands returns,
 ## or {} when it is not finished (or an atlas could not be taken).
 func _take_block_job(cell: Vector2i) -> Dictionary:
-	var job: Dictionary = _block_jobs.get(cell, {})
-	if job.is_empty(): return {}
-	if job.has("task"):
-		if not WorkerThreadPool.is_task_completed(int(job.task)): return {}
-		WorkerThreadPool.wait_for_task_completion(int(job.task))
-		_settle_block_job(job)
+	if not _block_jobs.has(cell): return {}
+	if _block_tasks.has(cell):
+		if not WorkerThreadPool.is_task_completed(int(_block_tasks[cell])): return {}
+		WorkerThreadPool.wait_for_task_completion(int(_block_tasks[cell]))
+		_block_tasks.erase(cell)
+	var job: Dictionary = _block_jobs[cell]
 	if bool(job.include_objects) != include_objects:
 		_block_jobs.erase(cell)
 		return {}
@@ -1208,11 +1195,11 @@ func _ready_block_commands(cell: Vector2i, on_screen: bool, force_sync: bool) ->
 
 
 func _drop_block_jobs(retire: bool = false) -> void:
-	for job: Dictionary in _block_jobs.values():
-		if not job.has("task"): continue
-		if retire: RETIRED_MAP_JOBS.retire(int(job.task), job)
-		else: WorkerThreadPool.wait_for_task_completion(int(job.task))
+	for cell: Vector2i in _block_tasks:
+		if retire: RETIRED_MAP_JOBS.retire(int(_block_tasks[cell]), _block_jobs[cell])
+		else: WorkerThreadPool.wait_for_task_completion(int(_block_tasks[cell]))
 	_block_jobs.clear()
+	_block_tasks.clear()
 
 func _prefetch_atlas(tile_id: int, cell: Vector2i) -> bool:
 	if _background_atlases and _tile_pack.has_method("prefetch_for_block"):
@@ -1754,10 +1741,11 @@ func _build_frame() -> bool:
 	var ahead: Rect2 = _motion_coverage(screen)
 	for cell: Vector2i in _block_jobs.keys():
 		if _view_has_cell(view, cell): continue
-		if _block_jobs[cell].has("task"):
-			var task: int = int(_block_jobs[cell].task)
+		if _block_tasks.has(cell):
+			var task: int = int(_block_tasks[cell])
 			if not WorkerThreadPool.is_task_completed(task): continue
 			WorkerThreadPool.wait_for_task_completion(task)
+			_block_tasks.erase(cell)
 		_block_jobs.erase(cell)
 	var visible: Array[String] = _members_in(view)
 	if visible.is_empty(): return _fail("현재 화면에 표시할 공통 원문 영역이 없습니다.")
@@ -2061,13 +2049,12 @@ func _prepare_arrival_tiles(deadline_usec: int) -> bool:
 				if not _start_block_job(cell, true):
 					ready = false
 					continue
-			var job: Dictionary = _block_jobs[cell]
-			if job.has("task"):
-				if not WorkerThreadPool.is_task_completed(int(job.task)):
+			if _block_tasks.has(cell):
+				if not WorkerThreadPool.is_task_completed(int(_block_tasks[cell])):
 					ready = false
 					continue
-				WorkerThreadPool.wait_for_task_completion(int(job.task))
-				_settle_block_job(job)
+				WorkerThreadPool.wait_for_task_completion(int(_block_tasks[cell]))
+				_block_tasks.erase(cell)
 		if not ready: return false
 		if not _arrival_tiles.begin(_tile_pack, _block_jobs):
 			_drop_arrival_tiles()

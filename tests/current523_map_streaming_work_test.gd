@@ -215,12 +215,12 @@ func resident_arrival_jobs() -> void:
 	renderer.include_objects = true
 	renderer.begin_arrival_view(view)
 	var tasks: Array[int] = []
-	for cell: Vector2i in renderer._block_jobs: tasks.append(int(renderer._block_jobs[cell].task))
+	for cell: Vector2i in renderer._block_jobs: tasks.append(int(renderer._block_tasks[cell]))
 	var expected: Array[Vector2i] = [Vector2i(-1,0), Vector2i(1,0), Vector2i(2,0), Vector2i(3,0)]
 	check(renderer._block_jobs.keys() == expected, "only missing visible blocks start, within the existing four-job allowance")
 	renderer.begin_arrival_view(view)
 	var repeated: Array[int] = []
-	for cell: Vector2i in renderer._block_jobs: repeated.append(int(renderer._block_jobs[cell].task))
+	for cell: Vector2i in renderer._block_jobs: repeated.append(int(renderer._block_tasks[cell]))
 	check(tasks == repeated and tiles.loads.is_empty() and renderer._blocks.size() == 1, "repeated arrivals neither duplicate jobs nor install or present ground early")
 	renderer._drop_block_jobs()
 	renderer.free()
@@ -282,7 +282,7 @@ func wake_dependencies() -> void:
 	for _frame: int in 30:
 		if WorkerThreadPool.is_task_completed(task): break
 		await process_frame
-	renderer._chunk_jobs["near"]={"task":task,"problem":"synthetic terminal read"}
+	renderer._chunk_jobs["near"]={"problem":"synthetic terminal read"};renderer._chunk_tasks["near"]=task
 	renderer._pump_chunk_jobs()
 	check(not renderer._pending_retry.has(start) and renderer._pending_retry.has(next) and renderer._pending_retry.has(distant),"terminal chunk read wakes only intersecting blocks and keeps diagnostics")
 	renderer.free()
