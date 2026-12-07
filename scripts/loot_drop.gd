@@ -9,7 +9,7 @@ extends RefCounted
 const EQUIPMENT_GRADES = ["일반", "고급", "희귀", "영웅", "전설", "신화", "유일"]
 const BOSS_EQUIPMENT_RATES = {"일반":0.001, "고급":0.001, "희귀":0.001, "영웅":0.01, "전설":0.002, "신화":0.00025, "유일":0.00001}
 const NORMAL_EQUIPMENT_RATES = {
-	"일반":0.001, "고급":0.001, "희귀":0.001, "영웅":0.00015,
+	"일반":0.001, "고급":0.001, "희귀":0.001, "영웅":0.005, # 사용자 지시 2026-12-07 "영웅 0.5%"
 	"전설": BOSS_EQUIPMENT_RATES["전설"],
 	"신화": BOSS_EQUIPMENT_RATES["신화"],
 	"유일": BOSS_EQUIPMENT_RATES["유일"],

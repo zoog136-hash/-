@@ -10,7 +10,7 @@ extends SceneTree
 ## (installed pack, 10,000 kills: 고룡의 성지 59061 용의 심장 영웅 5.36%,
 ## 봉인된 희귀 무기 제작 비법서 5.52%; 92402/92512 희귀 제작 비법서 5.64%).
 ## Graded materials 희귀+ (and 특수, under 희귀's interval) now share the
-## single gear rarity roll (normal 희귀 0.1%, 영웅 0.015% per kill, split
+## single gear rarity roll (normal 희귀 0.1%, 영웅 0.5% per kill, split
 ## with that grade's gear); common materials keep the 28% roll.
 ##
 ## Synthetic part (always): item_kind routing and a seeded 200,000-kill roll
@@ -100,7 +100,7 @@ func synthetic() -> void:
 	var bound: float = high_bound()
 	var sigma: float = sqrt(bound * (1.0 - bound) / kills)
 	check(float(high_kills) / kills <= bound + 3.0 * sigma, "synthetic 희귀+ per kill %.5f <= %.5f" % [float(high_kills) / kills, bound])
-	check(float(rates.get("item|영웅", 0.0)) <= float(LOOT.NORMAL_EQUIPMENT_RATES["영웅"]) + 3.0 * sqrt(0.00015 / kills), "영웅 material per kill within the 영웅 interval: %.5f" % float(rates.get("item|영웅", 0.0)))
+	check(float(rates.get("item|영웅", 0.0)) <= float(LOOT.NORMAL_EQUIPMENT_RATES["영웅"]) + 3.0 * sqrt(0.005 / kills), "영웅 material per kill within the 영웅 interval: %.5f" % float(rates.get("item|영웅", 0.0)))
 	check(float(rates.get("item|희귀", 0.0)) + float(rates.get("gear|희귀", 0.0)) + float(rates.get("item|특수", 0.0)) <= 0.001 + 3.0 * sqrt(0.001 / kills), "희귀 interval shared by 희귀 gear, 희귀 material and 특수")
 	check(float(rates.get("item|희귀", 0.0)) > 0.0 and float(rates.get("item|영웅", 0.0)) > 0.0, "graded materials still drop (not removed)")
 	# The common material roll is unchanged: 28% of kills, split over the

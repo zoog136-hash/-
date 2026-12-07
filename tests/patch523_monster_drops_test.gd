@@ -147,7 +147,7 @@ func unit_checks() -> void:
 		check(not DROPS.pick(changed, "equipment", grade, rng).is_empty(), "candidate has no upper grade cap: "+grade)
 	var field_rates: Dictionary = LOOT.NORMAL_EQUIPMENT_RATES
 	for grade: String in ["일반", "고급", "희귀", "영웅"]:
-		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.00015}[grade], "existing positive field chance preserved: "+grade)
+		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.005}[grade], "field chance (영웅 0.5%, 2026-12-07): "+grade)
 	var edge: float = 0.0
 	for grade: String in LOOT.EQUIPMENT_GRADES:
 		var rate: float = float(field_rates.get(grade, 0.0))
@@ -160,9 +160,15 @@ func unit_checks() -> void:
 		for variant: Dictionary in high["1"].variants.values(): variant.variant_record.grade = grade
 		# The real PCG RNG seed exercises the unchanged production roll chain.
 		# No probability or random method is overridden.
-		rng.seed = {"전설":501, "신화":2607, "유일":67649}[grade]
-		var entries: Array[Dictionary] = LOOT.roll_patch523(high, false, rng)
-		check(not entries.is_empty() and entries[0].item_record.grade == grade, "ordinary production loot roll can yield "+grade)
+		# Search a seed (rates change with balance decisions, e.g. 영웅 0.5%).
+		var yielded: bool = false
+		for seed_value: int in range(2000000):
+			rng.seed = seed_value
+			var entries: Array[Dictionary] = LOOT.roll_patch523(high, false, rng)
+			if not entries.is_empty() and entries[0].item_record.grade == grade:
+				yielded = true
+				break
+		check(yielded, "ordinary production loot roll can yield "+grade)
 	check(LOOT.BOSS_EQUIPMENT_RATES == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.01,"전설":0.002,"신화":0.00025,"유일":0.00001}, "boss grade chances unchanged")
 	for attempt: int in range(1000):
 		var result: Array[Dictionary] = LOOT.roll_patch523(groups, false, rng)
