@@ -98,10 +98,15 @@ static func stack_identity(entry: Dictionary) -> Dictionary:
 		# label, dropped only while they agree with the record's identity.
 		if record.has("source_m_item_id") and _int(record.source_m_item_id) and int(record.source_m_item_id)==int(record.get("source_item_class_id",-1)):record.erase("source_m_item_id")
 		if record.get("bless_state")==BLESS_LABELS.get(int(record.get("source_bless_raw",0)),null):record.erase("bless_state")
-		# Pearl balances adopted from old saves kept the catalog's description.
-		# Box grants omit this display copy. The planner has already proved
-		# each receipt; the item's effect, lifetime and variant stay in its key.
-		if record.get("source_item_class_id")==887:record.erase("desc")
+		# The catalog row's description is display copy, not item state. Grants
+		# that store the registered catalog row (crafting output, cash/box
+		# packages, adopted plain balances, the shop) carry it; definition
+		# grants (floor drops, box/quest rewards) do not. With it in the key the
+		# same item from those two kinds of source never shared a slot (user
+		# 523.1260 "안겹쳐지는 아이템 여전히 존재"; first seen on 드래곤의 진주
+		# #887). The planner has already proved each receipt; the item's
+		# effect, lifetime and variant stay in its key.
+		record.erase("desc")
 		result["record"]=record
 	return _canonical(result)
 

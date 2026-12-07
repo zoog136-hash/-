@@ -121,6 +121,7 @@ var menu_category_index: int = 0
 var menu_tiles: Array[Control] = []
 var menu_original_spaces: Array[Control] = []
 var menu_extra_heading: Label
+var menu_extra_group_labels: Array[Label] = []
 var menu_original_shell: Dictionary={}
 var _menu_shell_controller_id: int=0
 var active_section: String = ""
@@ -2119,6 +2120,8 @@ func _select_menu_category(index: int) -> void:
 	for tile: Control in menu_tiles: tile.visible = category == "전체" or tile.get_meta("menu_category") == category
 	for space: Control in menu_original_spaces:space.visible=category=="전체" and menu_original_shell.get("ok",false)
 	if is_instance_valid(menu_extra_heading):menu_extra_heading.visible=category=="전체"
+	for group_label: Label in menu_extra_group_labels:
+		if is_instance_valid(group_label):group_label.visible=category=="전체"
 	if is_instance_valid(menu_scroll_view): menu_scroll_view.scroll_vertical = 0
 
 const MENU_CATEGORY_NAMES: Array[String] = ["전체","캐릭터·성장","사냥·모험","상점·생활"]
@@ -2144,15 +2147,52 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 	"monsterbook523","","","","",
 ]
 
+## The TWILIGHT-only tiles below the original block, in groups (user
+## 523.1260 "줄세개 매뉴 정렬 필요"). The client has no cell for them, so they
+## follow the original block's own reading order: movement/hunting first
+## (월드맵 leads, as before), then the character and its growth, then
+## shops, storage and system. Each group starts on its own row under its
+## name; the group is also the tile's category filter in the pack-free menu.
+const MENU_EXTRA_GROUPS: Array = [
+	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템"]],
+	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
+	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
+]
+
+## Category of a menu section (the pack-free filter, and the extra groups).
+static func menu_category_of(section_id: String) -> String:
+	for group: Array in MENU_EXTRA_GROUPS:
+		if section_id in group[1]:return str(group[0])
+	if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"]:return "캐릭터·성장"
+	if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"]:return "사냥·모험"
+	return "상점·생활"
+
+## Index of a TWILIGHT-only tile's group (MENU_EXTRA_GROUPS; unknown last).
+static func menu_extra_group(section_id: String) -> int:
+	for index: int in MENU_EXTRA_GROUPS.size():
+		if section_id in MENU_EXTRA_GROUPS[index][1]:return index
+	return MENU_EXTRA_GROUPS.size()-1
+
 ## Preserve source cell indices even for unavailable/paused owners. Only
-## available local tiles go after the entire seven-row original block.
+## available local tiles go after the entire seven-row original block,
+## ordered by MENU_EXTRA_GROUPS (group, then the group's own order).
 static func place_menu_pairs(pairs: Array) -> Array:
 	var by_section: Dictionary = {}
 	for pair: Array in pairs:by_section[str(pair[0])]=pair
 	var result: Array = []
 	for id: String in ORIGINAL_MENU_CELLS:result.append(by_section.get(id,[]))
+	var extras: Array = []
 	for pair: Array in pairs:
-		if not str(pair[0]) in ORIGINAL_MENU_CELLS:result.append(pair)
+		if not str(pair[0]) in ORIGINAL_MENU_CELLS:extras.append(pair)
+	var rank: Callable = func(pair: Array) -> int:
+		var id: String = str(pair[0])
+		var group: int = menu_extra_group(id)
+		var within: int = (MENU_EXTRA_GROUPS[group][1] as Array).find(id) if group < MENU_EXTRA_GROUPS.size() else -1
+		return group*1000+(within if within >= 0 else 999)
+	var stable: Array = []
+	for index: int in extras.size():stable.append([rank.call(extras[index]),index,extras[index]])
+	stable.sort()
+	for entry: Array in stable:result.append(entry[2])
 	return result
 
 static func _new_menu_grid(name_value: String) -> GridContainer:
@@ -2208,11 +2248,14 @@ func _build_menu_page() -> void:
 	menu_scroll.add_child(grid_center)
 	var native: bool=menu_original_shell.get("ok",false)
 	var extra_grid: GridContainer=grid
+	var extra_grids: Array[GridContainer] = []
+	var sections: VBoxContainer = null
 	menu_extra_heading=null
+	menu_extra_group_labels=[]
 	if native:
 		# Reserved cells have no button, but a finger can start scrolling there.
 		workspace.register_scroll_drag(menu_scroll,grid_center)
-		var sections:=VBoxContainer.new()
+		sections=VBoxContainer.new()
 		sections.mouse_filter=Control.MOUSE_FILTER_PASS
 		sections.add_theme_constant_override("separation",6)
 		grid_center.add_child(sections)
@@ -2221,8 +2264,22 @@ func _build_menu_page() -> void:
 		menu_extra_heading.name="MenuExtraHeading"
 		menu_extra_heading.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		sections.add_child(menu_extra_heading)
-		extra_grid=_new_menu_grid("MenuExtraGrid")
-		sections.add_child(extra_grid)
+		# One labelled grid per group, each starting on its own row.
+		for group_index: int in MENU_EXTRA_GROUPS.size():
+			var group:=VBoxContainer.new()
+			group.name="MenuExtraGroup_%d" % group_index
+			group.mouse_filter=Control.MOUSE_FILTER_PASS
+			group.add_theme_constant_override("separation",2)
+			var group_label: Label=UI.label(str(MENU_EXTRA_GROUPS[group_index][0]),11,UI.TEXT)
+			group_label.name="MenuExtraGroupLabel"
+			group_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			group.add_child(group_label)
+			menu_extra_group_labels.append(group_label)
+			var group_grid: GridContainer=_new_menu_grid("MenuExtraGrid")
+			group.add_child(group_grid)
+			sections.add_child(group)
+			extra_grids.append(group_grid)
+		extra_grid=extra_grids[0]
 	else:
 		grid_center.add_child(grid)
 	var tiles: Array[Control] = []
@@ -2264,7 +2321,7 @@ func _build_menu_page() -> void:
 			button.scroll_host = workspace
 			button.scroll_area = menu_scroll
 		button.name = "MenuTile_"+section_id
-		button.set_meta("menu_category", "캐릭터·성장" if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"] else ("사냥·모험" if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"] else "상점·생활"))
+		button.set_meta("menu_category", menu_category_of(section_id))
 		var source_cell: bool = native and index < ORIGINAL_MENU_CELLS.size()
 		# The authored main-menu panels are transparent between tiles.
 		button.add_theme_stylebox_override("normal",transparent if source_cell else UI.slot_frame())
@@ -2307,7 +2364,14 @@ func _build_menu_page() -> void:
 		button.add_child(caption)
 		if section_id == "domination_stone": _mount_domination_menu_tile(button,artwork,caption)
 		else: _mount_original_menu_tile(section_id,button,artwork,caption)
-		var tile_grid: GridContainer=extra_grid if index>=ORIGINAL_MENU_CELLS.size() else grid
+		# A caption-only tile (no picture) centres its caption in the cell
+		# instead of hanging under an empty picture area.
+		if caption.visible and artwork.texture == null and not artwork.name in ["SourceActionIcon","SourceScheduleIcon"]:
+			caption.offset_top = 2
+			caption.offset_bottom = MENU_TILE_SIZE.y - 2
+		var tile_grid: GridContainer=grid
+		if index>=ORIGINAL_MENU_CELLS.size():
+			tile_grid=extra_grids[mini(menu_extra_group(section_id),extra_grids.size()-1)] if not extra_grids.is_empty() else extra_grid
 		tile_grid.add_child(button)
 		tiles.append(button)
 		workspace.register_scroll_drag(menu_scroll,button)

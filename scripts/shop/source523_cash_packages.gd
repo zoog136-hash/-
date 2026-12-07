@@ -219,6 +219,48 @@ static func roll_gotcha(spec: Dictionary, random: RandomNumberGenerator) -> Arra
 					break
 	return rewards
 
+## 뽑기팩 bonus card (user 523.1260 "뽑기팩은 보너스 포함 11장", TWILIGHT 근사):
+## a 변신/마법인형/성물 뽑기팩 whose original products draw exactly ten cards
+## draws one more from the same original pool and weights. The bonus card is
+## the 11th result ("bonus": true) and takes BM_Gacha's own bonus cell
+## (Card_10, 보너스 mark). Half packs (5), single cards, 11-draw products and
+## skill card packs are unchanged; roll_gotcha keeps the original count.
+const PACK_MARK: String = "뽑기팩"
+const PACK_BONUS_DRAWS: int = 1
+const PACK_BONUS_BASE: int = 10
+
+## Bonus draws for a pack: PACK_BONUS_DRAWS for a ten-card 변신/마법인형/성물
+## 뽑기팩, else 0.
+static func pack_bonus_draws(original_name: String, category: String, count: int) -> int:
+	return PACK_BONUS_DRAWS if original_name.contains(PACK_MARK) and category in CARD_CATEGORIES.values() and count == PACK_BONUS_BASE else 0
+
+## Bonus draws of an original gotcha box spec (see pack_bonus_draws).
+static func gotcha_bonus_draws(spec: Dictionary) -> int:
+	if spec.get("kind") != "gotcha" or spec.get("draws", []).is_empty(): return 0
+	var count: int = 0
+	var category: String = ""
+	for draw: Dictionary in spec.draws:
+		count += int(draw.count)
+		for entry: Dictionary in draw.entries:
+			var card: Dictionary = SOURCE.row("BuffCard", int(entry.get("card_id", 0)))
+			var deck_category: String = str(CARD_CATEGORIES.get(int(card.get("BuffCardDeckID", 0)), ""))
+			if int(entry.get("spell_card_id", 0)) > 0 or deck_category.is_empty() or (not category.is_empty() and deck_category != category): return 0
+			category = deck_category
+	return pack_bonus_draws(str(SOURCE.row("ItemClass", int(spec.get("item_class_id", 0))).get("Name", "")), category, count)
+
+## The original draws plus the pack's bonus cards (from the last product's
+## pool, marked "bonus": true).
+static func roll_gotcha_with_bonus(spec: Dictionary, random: RandomNumberGenerator) -> Array:
+	var rewards: Array = roll_gotcha(spec, random)
+	var bonus: int = gotcha_bonus_draws(spec)
+	if bonus <= 0: return rewards
+	var last: Dictionary = spec.draws.back()
+	for drawn: Dictionary in roll_gotcha({"draws":[{"count":bonus, "total":last.total, "entries":last.entries}]}, random):
+		var marked: Dictionary = drawn.duplicate()
+		marked["bonus"] = true
+		rewards.append(marked)
+	return rewards
+
 static func _card_target(world, card_id: int) -> Dictionary:
 	var card: Dictionary = SOURCE.row("BuffCard", card_id)
 	var category: String = str(CARD_CATEGORIES.get(int(card.get("BuffCardDeckID", 0)), ""))
@@ -756,7 +798,7 @@ static func try_use(world, item_name: String) -> bool:
 			return true
 		var next_rng := RandomNumberGenerator.new()
 		next_rng.state = rng.state
-		var drawn: Dictionary = open(world, item_name, roll_gotcha(spec,next_rng))
+		var drawn: Dictionary = open(world, item_name, roll_gotcha_with_bonus(spec,next_rng))
 		if drawn.get("ok",false): rng.state = next_rng.state
 		world.hud.show_message(str(drawn.get("message", drawn.get("reason", ""))))
 		return true
@@ -859,7 +901,11 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 				if not outcome.get("ok", false):
 					failure = str(outcome.get("error", "카드 지급 실패"))
 					break
-				card_results.append_array(outcome.get("results", []))
+				for result: Variant in outcome.get("results", []):
+					if entry.get("bonus", false) and result is Dictionary:
+						result = (result as Dictionary).duplicate()
+						result["bonus"] = true
+					card_results.append(result)
 			received.append("%s (%s)" % [str(target.record.name), target.category])
 		elif target.kind == "mastery_ticket":
 			var ticket_name: String = str(target.name)
