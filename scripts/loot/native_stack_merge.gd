@@ -218,7 +218,12 @@ static func plan(instances: Dictionary,state: Dictionary,locks: Dictionary,reser
 	for event: Variant in partitions.values():
 		if event is Dictionary:involved[str(event.get("parent_id",""))]=true;involved[str(event.get("child_id",""))]=true
 	var ammo: Variant=state.get(AMMO_EQUIPPED,{})
-	var next_instances: Dictionary=instances.duplicate(true)
+	# Only merged survivors are written below (each a fresh entry copy) and
+	# absorbed stacks are left out of `ordered`; every other entry is shared
+	# with the current bag. A deep copy here replaced every locked record of
+	# the bag after each fold (box opening), so the next save re-trimmed the
+	# whole bag (save.trim_file 130-350 ms on ~600 entries).
+	var next_instances: Dictionary=instances.duplicate(false)
 	var next_state: Dictionary=state.duplicate(true)
 	var next_ledger: Dictionary=next_state.get(USES,{});var next_merges: Dictionary=next_state.get(MERGES,{})
 	var next_locks: Dictionary=locks.duplicate(true)

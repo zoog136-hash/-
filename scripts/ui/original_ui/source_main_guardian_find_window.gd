@@ -95,6 +95,10 @@ func _spec() -> Dictionary:
 	var name: String=str(runtime.node(slot).get("name",slot)) if runtime!=null else slot
 	var result: bool=stage=="result"
 	spec["SkillTree_Popup_SkillEnchant_Layout"]={"exclude":true}
+	# The panel is mounted for the clip it plays first (_fill), so only that
+	# clip's textures are checked now; a later clip checks its own on play.
+	var clip: String=_panel_entry_clip()
+	if not clip.is_empty():spec["SkillTree_RandomOpen_Layout"]={"playback_clip":clip,"switch_playback_clip":true}
 	spec[P+"Text_Title"]={"role":"source_text","text":"수호성 찾기 · %s" % name}
 	spec[P+"Btn_Cancle"]={"activate":Callable(self,"_back"),"visible":not result}
 	spec[P+"Nd_DragLine/SkillTree_Card_Default"]={"exclude":true}
@@ -117,9 +121,34 @@ func _spec() -> Dictionary:
 	spec[P+"SkillTree_Card_Result/Nd_Success/Sp_SkillIcon"]={"visible":false}
 	spec[P+"SkillTree_Card_Result/Nd_Success/Text"]={"role":"source_text","text":name}
 	spec[P+"Card_GuidBox"]={"visible":not result}
+	_last_spec=spec
 	return spec
 
+## The first clip _fill plays on the panel, when the panel member has it.
+func _panel_entry_clip() -> String:
+	var clip: String="Fx_Loop"
+	if stage=="result":
+		clip="Fx_Open_End_Success" if won else "Fx_Open_End_Fail"
+		if not _panel_clips().has(clip):clip="Fx_Success_Loop" if won else "Fx_Fail_Loop"
+	return clip if _panel_clips().has(clip) else ""
+
+var _panel_clip_names: Dictionary={}
+var _panel_clip_pack: int=0
+func _panel_clips() -> Dictionary:
+	if _pack==null:return {}
+	if _panel_clip_pack!=_pack.get_instance_id():
+		_panel_clip_names={}
+		var source: Dictionary=_pack.scope_input(PANEL).tree if _pack.has_method("scope_input") else _pack.scene(PANEL)
+		for clip: Variant in source.get("animationList",[]):
+			if clip is Dictionary:_panel_clip_names[str(clip.get("name",""))]=true
+		_panel_clip_pack=_pack.get_instance_id()
+	return _panel_clip_names
+
+var _last_spec: Dictionary={}
+var _built_spec: Dictionary={}
+
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	_built_spec=_last_spec
 	var runtime: Object=_runtime()
 	var shown: int=0
 	var has_background: bool=_mount_background(root,out)
@@ -134,18 +163,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 				panel.clip_finished.connect(func(_name: String) -> void: panel.play(loop,true),CONNECT_ONE_SHOT)
 			else:panel.play(loop,true)
 		else:panel.play("Fx_Loop",true)
-	if stage=="result":
-		var card: Node2D=_project(root,out,"SkillTree_Card_Result")
-		if card!=null:card.play("Fx_Success_Start" if won else "Fx_Fail_Start",false)
-		var catcher:=Control.new()
-		catcher.name="GuardianFindTouchClose"
-		catcher.position=Vector2(-4000.0,-4000.0)
-		catcher.size=Vector2(8000.0,8000.0)
-		catcher.mouse_filter=Control.MOUSE_FILTER_STOP
-		catcher.gui_input.connect(_touch_close)
-		root.add_child(catcher)
-		var icon: bool=won and _fill_result_icon(root,out,runtime)
-		return {"ok":true,"stage":stage,"won":won,"cards":0,"original_background":has_background,"original_skill_icon":icon}
+	if stage=="result":return _fill_result(root,out,runtime,has_background)
 	var located: Dictionary=_locate(root,out,"Card_GuidBox")
 	var box: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	if not box is Node2D:return _fail("source_guardian_find_card_box_missing")
@@ -185,6 +203,45 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 					control.set_meta(Router.DRAG_META,Callable(self,"_drag_card").bind(built.scene,target,drop_rect,index))
 		shown+=1
 	return {"ok":true,"stage":stage,"cards":shown,"scale":float(layout.scale),"original_background":has_background}
+
+func _fill_result(root: Node2D, out: Dictionary, runtime: Object, has_background: bool) -> Dictionary:
+	var card: Node2D=_project(root,out,"SkillTree_Card_Result")
+	if card!=null:card.play("Fx_Success_Start" if won else "Fx_Fail_Start",false)
+	var catcher:=Control.new()
+	catcher.name="GuardianFindTouchClose"
+	catcher.position=Vector2(-4000.0,-4000.0)
+	catcher.size=Vector2(8000.0,8000.0)
+	catcher.mouse_filter=Control.MOUSE_FILTER_STOP
+	catcher.gui_input.connect(_touch_close)
+	root.add_child(catcher)
+	var icon: bool=won and _fill_result_icon(root,out,runtime)
+	return {"ok":true,"stage":stage,"won":won,"cards":0,"original_background":has_background,"original_skill_icon":icon}
+
+## The card choice's result on the mounted window: the pick stage's nodes
+## differ from the result's only in bound visibility / text, and the panel
+## switches to its result clip (switch_playback_clip). {} when the mounted
+## window cannot take it (the caller then builds the result stage).
+func _show_result_in_place() -> Dictionary:
+	if not is_open() or _built_spec.is_empty() or not last_result.get("ok",false) or not last_result.get("handled",false):return {}
+	var before: Dictionary=_built_spec.duplicate()
+	var after: Dictionary=_spec()
+	before.erase("SkillTree_RandomOpen_Layout")
+	var shown: Dictionary=after.duplicate()
+	shown.erase("SkillTree_RandomOpen_Layout")
+	if not _same_unbound(before,shown):return {}
+	var panel: Node2D=_project(_scene,_out,"SkillTree_RandomOpen_Layout")
+	var loop: String="Fx_Success_Loop" if won else "Fx_Fail_Loop"
+	var reveal: String="Fx_Open_End_Success" if won else "Fx_Open_End_Fail"
+	if not _apply_changed_bindings(_scene,_out,before,shown):return {}
+	_reset_card_drag()
+	if panel!=null:
+		if panel.play(reveal,false).get("ok",false):
+			panel.clip_finished.connect(func(_name: String) -> void: panel.play(loop,true),CONNECT_ONE_SHOT)
+		else:panel.play(loop,true)
+	var filled: Dictionary=_fill_result(_scene,_out,_runtime(),bool(last_result.get("filled",{}).get("original_background",false)))
+	_built_spec=after
+	last_result={"ok":true,"handled":true,"member":ROOT,"filled":filled}
+	return last_result
 
 ## Only reward rows with a single unambiguous authored icon are used.
 ## A descriptive spell candidate is not a runtime reward.
@@ -341,7 +398,10 @@ func _choose(index: int, offer: Dictionary) -> Dictionary:
 	stage="result"
 	_message(str(response.get("message","")))
 	if not is_open():return {"ok":true,"handled":true,"won":won}
-	var staged: Dictionary=_stage()
+	var phase: int=FRAME_HITCH_LOG.now()
+	var staged: Dictionary=_show_result_in_place()
+	if staged.is_empty():staged=_stage()
+	FRAME_HITCH_LOG.detail("growth.guardian_find_result",phase)
 	staged["won"]=won
 	return staged
 

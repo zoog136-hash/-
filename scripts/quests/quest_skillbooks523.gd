@@ -90,7 +90,7 @@ func use(world: Node,record: Dictionary,physical_id: String="")->Dictionary:
  var catalog: Object=world.original_skills.catalog
  var key: String=str(target.local_skill_id)
  var skill: Dictionary=catalog.record_for(key)
- var learning_only: bool=REFERENCE.matches(int(canonical.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
+ var learning_only: bool=REFERENCE.learning_only(int(canonical.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
  if skill.get("id")!=key:return fail(world,"정확한 기존 학습 ID 확인 필요")
  if learning_only:
   if catalog.learned.has(key) and catalog.learned[key]!=0:return fail(world,"이미 학습 기록이 있습니다")

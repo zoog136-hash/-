@@ -414,6 +414,10 @@ func open_item_info(reference: String) -> bool:
 	if owned:
 		actions["locked"] = locked
 		actions["lock"] = Callable(self, "_tooltip_set_lock").bind(reference, not locked)
+		# Every held item can go on a quick slot; its touch then does what
+		# the bag's own use does (or answers why it cannot).
+		if world._quickslot_registration_error("item", reference).is_empty():
+			actions["quickslot"] = Callable(self, "_tooltip_quickslot").bind(reference)
 	var physical: Dictionary=world.item_instances.get(uid,{}) if owned else {}
 	var held_record: Dictionary=physical.get("record",{})
 	var held_kind: String = world._enhancement_kind_for_record(held_record)
@@ -474,6 +478,12 @@ func _tooltip_set_lock(reference: String, locked: bool) -> Dictionary:
 	if not _owns_open_item_tooltip(reference):
 		return {"ok":false}
 	return {"ok":_set_selected_lock(reference, locked)}
+
+func _tooltip_quickslot(reference: String) -> Dictionary:
+	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(), reference): return {"ok":false}
+	close_item_info()
+	quickslot_requested.emit(reference)
+	return {"ok":true}
 
 func _tooltip_dissolve(reference: String, uid: String) -> Dictionary:
 	if not _owns_open_item_tooltip(reference): return {"ok":false}

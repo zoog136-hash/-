@@ -26,10 +26,19 @@ func activate(w: TwilightWorld,input: Dictionary)->void:
   var bag: Variant=w.hud.lineage_inventory_ui;bag.set_character_state(w.hud.character_state);bag.inventory=w.inventory
   bag._select_item(str(input.key)+("@@@"+str(input.id) if not str(input.id).is_empty() else ""))
   check(not bag.detail_action.disabled,"real source book inventory button enabled")
-  if REF.MAP.has(int(input.record.get("source_item_class_id",0))):check(bag.detail_action.text=="학습 기록" and str(bag.detail_action.tooltip_text).contains("실행은 보류"),"before-consumption UI clearly states learning-only scope")
+  if REF.MAP.has(int(input.record.get("source_item_class_id",0))):
+   if REF.EXECUTION_CONNECTED:check(bag.detail_action.text!="학습 기록" and not str(bag.detail_action.tooltip_text).contains("실행은 보류"),"connected reference book is an ordinary learn action (no execution hold wording)")
+   else:check(bag.detail_action.text=="학습 기록" and str(bag.detail_action.tooltip_text).contains("실행은 보류"),"before-consumption UI clearly states learning-only scope")
   bag.detail_action.pressed.emit()
  else:w._on_inventory_item_activated(str(input.key))
+## 2026-12-06: with REF.EXECUTION_CONNECTED the four reference skills have an
+## effect owner, so learned books must be castable instead of held.
+func assert_executable(w: TwilightWorld,key: String)->void:
+ var row: Dictionary=w.original_skills.catalog.record_for(key)
+ check(w.original_skills.catalog.source_learning_status(row).is_empty() and int(w.original_skills.catalog.learned.get(key,0))==1,"learned reference skill carries no execution hold "+key)
+ check(w.original_skills.catalog.enabled(row) and w._quickslot_registration_error("skill",key).is_empty(),"learned reference skill is enabled and registrable "+key)
 func assert_no_execution(w: TwilightWorld,key: String)->void:
+ if REF.EXECUTION_CONNECTED:assert_executable(w,key);return
  var row: Dictionary=w.original_skills.catalog.record_for(key)
  var hp: int=w.hp;var mp: int=w.mp;var rng: int=w.rng.state;var buffs: Dictionary=w.active_skill_buffs.duplicate(true);var cooldowns: Dictionary=w.skill_cooldowns.duplicate(true);var hash: String=FileAccess.get_sha256(w.save_path())
  check(not w.original_skills.catalog.source_learning_status(row).is_empty() and int(w.original_skills.catalog.learned.get(key,0))==1,"source knowledge owned separately from execution "+key)
@@ -96,7 +105,8 @@ func run()->void:
  var durable: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
  check(durable.original_skill_state==norm(w.original_skills.catalog.export_state()) and durable.consumable_state==norm(w.consumable_service.export_state()),"knowledge and execution-pending proof stored in same durable transaction")
  var receipts: Array=durable.consumable_state.source_skill_book_receipts
- check(receipts.size()==1 and receipts[0].source_learning_record.execution_status=="blocked_until_verified_owner" and int(receipts[0].source_learning_record.spell_class_id)==70,"native learning proof explicitly does not grant native execution")
+ if REF.EXECUTION_CONNECTED:check(receipts.size()==1 and not receipts[0].has("source_learning_record"),"connected book writes an ordinary learning receipt")
+ else:check(receipts.size()==1 and receipts[0].source_learning_record.execution_status=="blocked_until_verified_owner" and int(receipts[0].source_learning_record.spell_class_id)==70,"native learning proof explicitly does not grant native execution")
  if not fresh:check(receipts[0].input.quest_receipt==norm(instances[selected.id].quest_reward_receipt) and int(receipts[0].input.original_quantity)==1,"actual immutable source input proof retained")
  assert_no_execution(w,key)
  for item: int in [177292,177322,177342]:
@@ -121,6 +131,9 @@ func run()->void:
   check(index>=0,"current Mage UI exposes exact learned source identity even when legacy presentation class differs "+skill_key)
   if index<0:continue
   ui.select(index);ui._process(.5)
+  if REF.EXECUTION_CONNECTED:
+   check(not str(ui.cooldown.text).contains("실행 대기") and not ui.use_button.disabled and not ui.quick_button.disabled,"persistent UI shows connected reference skill as usable")
+   continue
   check(str(ui.detail.text).contains("원본 학습 완료") and str(ui.cooldown.text).contains("실행 대기") and ui.use_button.disabled and ui.quick_button.disabled and ui.learn_button.disabled and ui.book_button.disabled,"persistent UI distinguishes source knowledge from blocked execution")
   check(str(ui.cards.get_item_tooltip(index)).contains("원본 학습"),"source knowledge icon status is not labelled unlearned")
  # Unknown metadata survives; it cannot release the execution hold.
@@ -138,5 +151,5 @@ func run()->void:
   if entry.get("source_id")!=null and entry.completed:
    completed+=1
    if not entry.rewards.get("pending_use",[]).is_empty():pending+=1
- print("QUEST_REFERENCE_LEARNING_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"mode":"real_native_reference_books" if fresh else "real_held_reference_books","learned_source_spell_ids":[347,358,1133,70],"native_spell_execution_completed":false,"all_four_execution_holds_persist":true,"source_completions":completed,"some_use_pending":pending,"already_known_or_duplicate_books_preserved":true,"final_save_sha256":FileAccess.get_sha256(w.save_path()),"input_seed_sha256":seed}))
+ print("QUEST_REFERENCE_LEARNING_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"mode":"real_native_reference_books" if fresh else "real_held_reference_books","learned_source_spell_ids":[347,358,1133,70],"native_spell_execution_completed":REF.EXECUTION_CONNECTED,"all_four_execution_holds_persist":not REF.EXECUTION_CONNECTED,"source_completions":completed,"some_use_pending":pending,"already_known_or_duplicate_books_preserved":true,"final_save_sha256":FileAccess.get_sha256(w.save_path()),"input_seed_sha256":seed}))
  w.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)

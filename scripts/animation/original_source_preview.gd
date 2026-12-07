@@ -74,6 +74,7 @@ var _manifest_records: Dictionary = {}
 var _annotation_clock: float = -0.000000001
 var _annotation_track_key: String = ""
 var _overlay_nodes: Array[Node2D] = []
+const COMBAT_FEEDBACK_CONSUMERS: Array = ["damage_effect","weapon_critical","combat_result"]
 var _is_overlay: bool = false
 var _overlay_facing: int = 0
 var _caption_anchor: Vector2 = Vector2.INF
@@ -647,9 +648,19 @@ func clear() -> void:
 	_annotation_clock = -0.000000001
 	_annotation_track_key = ""
 	_is_overlay = false
+	# Combat feedback (hit, weapon critical, result) is a world-anchored
+	# one-shot of an already resolved hit, not part of this actor's pose: a
+	# re-selected body (weapon swap, class card or polymorph refresh) must not
+	# cut it off mid-track. It frees itself when its own track ends, and
+	# clear_current523_combat_feedback() still retires it with the combat.
+	var kept_feedback: Array[Node2D] = []
 	for overlay: Variant in _overlay_nodes:
-		if is_instance_valid(overlay): overlay.free()
-	_overlay_nodes.clear()
+		if not is_instance_valid(overlay) or overlay.is_queued_for_deletion(): continue
+		if overlay._reference_overlay_parent.get("consumer") in COMBAT_FEEDBACK_CONSUMERS and overlay.is_set_as_top_level():
+			kept_feedback.append(overlay)
+			continue
+		overlay.free()
+	_overlay_nodes = kept_feedback
 	_release_reference_texture_charges()
 	_reference_texture_budget = {}
 	_last_token = ""
@@ -2135,7 +2146,7 @@ func clear_current523_combat_feedback() -> void:
 		if not is_instance_valid(overlay):
 			_overlay_nodes.remove_at(index)
 			continue
-		if overlay._reference_overlay_parent.get("consumer") not in ["damage_effect","weapon_critical","combat_result"]: continue
+		if overlay._reference_overlay_parent.get("consumer") not in COMBAT_FEEDBACK_CONSUMERS: continue
 		overlay.hide()
 		overlay.queue_free()
 		_overlay_nodes.remove_at(index)

@@ -31,7 +31,6 @@ const ATTEMPT_LIMIT: int=20
 const OPTION_LIST="Symbol_Listview_Buff/Nd_Buff/ListView"
 const OPTION_OVERSCAN: int=1
 const GRADE_PART="Symbol_Listview_Buff/Symbol_Grade"
-const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const REOPEN_SECONDS: float=2.0
@@ -104,6 +103,7 @@ func discard_parked_scene(slice_release: bool=false) -> void:
 	_parked_scene=null
 	_out.clear()
 	_scrolls.clear()
+	_open_trees={}
 	_clear_page()
 	if slice_release and retired.is_inside_tree():
 		_release_closed_page(retired)
@@ -166,8 +166,9 @@ func _spec() -> Dictionary:
 	for id: String in GODS:
 		var god: String=GODS[id]
 		var on: bool=id==selected
-		if not on:spec["Symbol_Tap_"+god]={"exclude":true}
-		else:spec["Symbol_Tap_"+god]={"visible":true}
+		# Other gods' pages stay hidden, unbuilt slots until their tab is
+		# chosen (bind_lazy_project); a shown page stays mounted while open.
+		spec["Symbol_Tap_"+god]={"visible":on,"defer_until_shown":true,"lazy_bind":true}
 		spec["ListView_Tab/Btn_"+god]={"activate":Callable(self,"_select").bind(id)}
 		spec["ListView_Tab/Btn_"+god+"/On"]={"visible":on}
 		spec["ListView_Tab/Btn_"+god+"/Off"]={"visible":not on}
@@ -196,7 +197,8 @@ func _spec() -> Dictionary:
 		var offer: Dictionary=runtime.quote(str(pair[1]),selected,int(pair[2]))
 		var ok: bool=bool(offer.get("ok",false))
 		var key: String="Nd_Button/"+str(pair[0])
-		spec[key]={"activate":Callable(self,"_ask").bind(str(pair[1]),selected,int(pair[2])),"displaystate":ok}
+		# The shown page is always `selected`: a tab change keeps the buttons.
+		spec[key]={"activate":Callable(self,"_ask_selected").bind(str(pair[1]),int(pair[2])),"displaystate":ok}
 		# Symbol_All authors 저장 / 복구 with touchEnabled off (the client turns
 		# it on in code); the features exist here, so they take a tap.
 		if str(pair[0]) in ["Btn_Save","Btn_Repair"]:spec[key]["touch_enabled"]=true
@@ -329,20 +331,6 @@ func _update_progress_bindings() -> bool:
 	_shown_options=rows
 	return true
 
-static func _apply_changed_bindings(scene: Node2D, out: Dictionary, before: Dictionary, after: Dictionary) -> bool:
-	for suffix: String in after:
-		var update: Dictionary=after[suffix]
-		var previous: Dictionary=before.get(suffix,{})
-		if update==previous:continue
-		var target: Dictionary={}
-		for property: String in BOUND_PROPERTIES:
-			if not update.has(property) or update[property]==previous.get(property):continue
-			if target.is_empty():
-				target=_locate(scene,out,suffix)
-				if not target.get("ok",false):return false
-			if not target.player.call("set_bound_"+property,target.offset,update[property]).get("ok",false):return false
-	return true
-
 ## Stage option rows (Ⅰ~Ⅹ by the option's stage) then 절대 옵션 I~V.
 func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 	var rows: Array=[]
@@ -380,10 +368,10 @@ func _row_spec(on: bool, absolute: bool, numeral: String, text: String, actions:
 	var chance: bool=bool(actions.get("absolute_chance",{}).get("ok",false))
 	var key: bool=bool(actions.get("absolute",{}).get("ok",false))
 	var shown: bool=absolute and not on
-	spec["Panel_List/Btn_Open"]={"visible":shown,"displaystate":chance,"activate":Callable(self,"_ask").bind("absolute_chance",selected,grade)}
+	spec["Panel_List/Btn_Open"]={"visible":shown,"displaystate":chance,"activate":Callable(self,"_ask_selected").bind("absolute_chance",grade)}
 	spec["Panel_List/Btn_Open/Normal"]={"visible":chance}
 	spec["Panel_List/Btn_Open/Disabled"]={"visible":not chance}
-	spec["Panel_List/Btn_Open_Key"]={"visible":shown,"displaystate":key,"activate":Callable(self,"_ask").bind("absolute",selected,grade)}
+	spec["Panel_List/Btn_Open_Key"]={"visible":shown,"displaystate":key,"activate":Callable(self,"_ask_selected").bind("absolute",grade)}
 	spec["Panel_List/Btn_Open_Key/Normal"]={"visible":key}
 	spec["Panel_List/Btn_Open_Key/Disabled"]={"visible":not key}
 	spec["Panel_List/Nd_Lock"]={"visible":shown and not chance and not key}
@@ -530,8 +518,78 @@ func _select(id: String) -> Dictionary:
 	var runtime: Object=_runtime()
 	# Leaving a symbol restores its base odds (the growth view's rule).
 	if runtime!=null:runtime.rerolls.clear()
+	var previous: String=selected
 	selected=id
-	return _stage()
+	var started: int=FRAME_HITCH.now()
+	# Rows and the page read the same authored trees (as one _stage does).
+	var trees: Variant=_stage_trees
+	_stage_trees=_window_trees()
+	var switched: bool=_switch_page(previous)
+	_stage_trees=trees
+	var result: Dictionary=last_result if switched else _stage()
+	FRAME_HITCH.detail("growth.symbol_tab",started)
+	return result
+
+## A tab change in the open window: hide the previous god's page (its parts
+## stop), show the chosen page (mounted on its first visit), update the
+## changed bindings and rebuild only the option rows. The same nodes, clips
+## and rows as a fresh build of the chosen tab; false falls back to that.
+func _switch_page(previous: String) -> bool:
+	var rendered: Dictionary=last_result.get("filled",{})
+	if not is_open() or rendered.get("selected")!=previous or _option_scroll.is_empty() or not _scrolls.has(_option_scroll):return false
+	var runtime: Object=_runtime()
+	var progress: Dictionary=runtime.progress(selected)
+	var stage: int=int(progress.stage)
+	var phase: int=FRAME_HITCH.now()
+	var updated: Dictionary=_spec()
+	phase=FRAME_HITCH.detail_next("growth.symbol_tab_spec",phase)
+	if not bind_lazy_project(_scene,_out,"Symbol_Tap_"+str(GODS[selected]),updated):return false
+	_stop_parts(previous)
+	if not _apply_changed_bindings(_scene,_out,_shown_spec,updated):return false
+	phase=FRAME_HITCH.detail_next("growth.symbol_tab_page",phase)
+	var rows: Array=_option_rows(runtime,stage,progress.get("absolute_grades",[]))
+	phase=FRAME_HITCH.detail_next("growth.symbol_tab_option_rows",phase)
+	# Option rows are copies of one authored item at fixed places. A mounted
+	# row whose change is only in bound text / visibility / state keeps its
+	# nodes; any other row is rebuilt by the virtual list.
+	for index: int in _option_views.keys():
+		var view: Dictionary=_option_views[index]
+		if index<rows.size() and _same_unbound(_shown_options[index].spec,rows[index].spec) \
+				and _apply_changed_bindings(view.scene,view.out,_shown_options[index].spec,rows[index].spec):continue
+		if is_instance_valid(view.scene):
+			view.scene.hide()
+			view.scene.queue_free()
+		_option_views.erase(index)
+	_shown_options=rows
+	var list: Dictionary=_scrolls[_option_scroll]
+	list.erase("pressed_row")
+	var used: float=float(rows.size()-1)*float(list.pitch)+float(list.geometry.size.y) if not rows.is_empty() else 0.0
+	list.min=minf(0.0,float(list.size.y)-used)
+	# The previous tab's list position, as a rebuilt window keeps it.
+	list.value=clampf(float(list.get("value",0.0)),float(list.min),0.0)
+	(list.content as Node2D).position.y=float(list.value)
+	if not _sync_option_rows().get("ok",false):return false
+	phase=FRAME_HITCH.detail_next("growth.symbol_tab_list",phase)
+	_shown_spec=updated
+	rendered["selected"]=selected
+	rendered["stage"]=stage
+	rendered["attempts"]=int(progress.attempts)
+	rendered["rows"]=rows.size()
+	rendered["clips"]=_start_parts(_scene,_out,stage)
+	FRAME_HITCH.detail("growth.symbol_tab_parts",phase)
+	return true
+
+## A hidden page keeps its nodes, but none of its parts advances a clip.
+func _stop_parts(id: String) -> void:
+	var god: String=GODS[id]
+	for index: int in range(1,PARTS+1):
+		var located: Dictionary=_locate(_scene,_out,"Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [god,index])
+		if not located.get("ok",false):continue
+		var holder: Variant=located.player.source_nodes.get(located.offset)
+		if is_instance_valid(holder) and holder.has_meta("source_project_player"):holder.get_meta("source_project_player").stop()
+
+func _ask_selected(action: String, count: int) -> Dictionary:
+	return _ask(action,selected,count)
 
 ## The existing quote -> confirmation -> execute of world.growth.
 func _ask(action: String, id: String, count: int) -> Dictionary:

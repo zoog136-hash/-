@@ -21,6 +21,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Trade_Popup_Purchase_Batch (its Atlas_Hud frame is absent from the 523
 ## client) and the loading popup.
 const Market=preload("res://scripts/exchange/trade523_market.gd")
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -701,11 +702,15 @@ func _listing_pressed(key: String) -> Dictionary:
 	return _stage()
 
 func _buy_confirmed() -> Dictionary:
+	var phase: int=FRAME_HITCH.now()
 	var result: Dictionary=market.buy(popup_key)
+	phase=FRAME_HITCH.detail_next("trade.buy",phase)
 	_message(str(result.get("message",result.get("reason",""))))
 	popup=""
 	if result.get("ok",false) and market.listings(result_item).is_empty():result_item=0
+	phase=FRAME_HITCH.detail_next("trade.listings",phase)
 	_stage()
+	FRAME_HITCH.detail("trade.window_stage",phase)
 	return result
 
 func _take_back(id: String) -> Dictionary:

@@ -99,6 +99,38 @@ func _run() -> void:
 	world._deal_successful_player_hit(undeclared, 10, false, "melee", true, false, {}, true)
 	check(world.last_monster_hit_feedback.get("hit") == "none" and absent.requests == 1, "undeclared overlay stays absent and is cached")
 	check(entries(world, "impact").is_empty(), "no hit effect is invented for an undeclared body")
+	# Every critical asks for an original critical effect: skill/proc criticals
+	# (no weapon type of their own) use the worn weapon's WeaponType, and
+	# unarmed criticals still reach the original shared Critical request.
+	world.equipped_items.weapon = {"name":"Critical routing sword","slot":"weapon","type":"한손검","atk":1}
+	world._invalidate_equipment_static()
+	check(world._critical_effect_weapon_type() == 1, "worn one-hand sword resolves original WeaponType 1")
+	clear_vfx(world)
+	world._deal_successful_player_hit(mob, 10, true, "magic", true, true, {}, false)
+	check(bool(world.last_monster_hit_feedback.get("critical", false)) and int(world.last_monster_hit_feedback.get("critical_weapon_type", 0)) == 1, "a skill critical requests the worn weapon's original critical")
+	world.equipped_items.weapon = {"name":"Critical routing scythe","slot":"weapon","type":"사이드","atk":1}
+	world._invalidate_equipment_static()
+	check(world._critical_effect_weapon_type() == 84, "worn scythe resolves original WeaponType 84")
+	world.equipped_items.weapon = {}
+	world._invalidate_equipment_static()
+	check(world._critical_effect_weapon_type() == 0, "unarmed has no weapon critical of its own")
+	# A re-selected player body (weapon swap, class card, polymorph) keeps the
+	# world-anchored combat feedback of an already resolved hit playing.
+	var player_preview: Node2D = world.player.original_source_preview
+	var feedback := PREVIEW.new()
+	world.player.add_child(feedback)
+	feedback.set_as_top_level(true)
+	feedback._reference_overlay_parent = {"consumer":"weapon_critical"}
+	var pose := PREVIEW.new()
+	world.player.add_child(pose)
+	pose._reference_overlay_parent = {"consumer":"spell_effect"}
+	player_preview._overlay_nodes.append(feedback)
+	player_preview._overlay_nodes.append(pose)
+	player_preview.clear()
+	check(is_instance_valid(feedback) and player_preview._overlay_nodes.has(feedback), "player body reset keeps an in-flight critical effect")
+	check(not is_instance_valid(pose), "player body reset still frees its own attached overlays")
+	player_preview.clear_current523_combat_feedback()
+	check(not player_preview._overlay_nodes.has(feedback), "combat cleanup still retires the critical effect")
 	world.player.original_source_preview._current523_source_only = false
 	print("MONSTER_HIT_CRITICAL_VFX_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	world.queue_free()

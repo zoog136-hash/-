@@ -1229,9 +1229,49 @@ static func _stack_has_owned_entities(material: Dictionary, physical: Dictionary
 	# Pending rewards/quest materials have an owner-maintained quantity and
 	# receipt. A plain name-keyed debit must never leave that entity unchanged.
 	# Until that owner's deduction contract is installed, preserve the stack.
+	if _names_depth > 0:
+		if not is_same(_names_of, physical):
+			_names_of = physical
+			_names = {}
+			for instance: Variant in physical.values():
+				if instance is Dictionary: _names[str(instance.get("name",""))] = true
+		return _names.has(owned_key) or _names.has(str(material.item))
 	for instance: Variant in physical.values():
 		if instance is Dictionary and str(instance.get("name","")) in [owned_key,str(material.item)]:return true
 	return false
+
+## While a read-only pass (the 제작 window quoting its rows) holds the bag
+## unchanged, the physical names are read once instead of scanning every
+## physical item for each material of each quote (~720 entries, several scans
+## a quote). Transactions never run inside such a pass.
+static var _names_depth: int = 0
+static var _names_of: Variant = null
+static var _names: Dictionary = {}
+
+static func names_memo_begin() -> void:
+	_names_depth += 1
+
+static func names_memo_end() -> void:
+	_names_depth = maxi(0, _names_depth - 1)
+	if _names_depth == 0:
+		_names_of = null
+		_names = {}
+		_suppliable = {}
+		_suppliable_of = null
+
+static var _suppliable: Dictionary = {}
+static var _suppliable_of: Variant = null
+
+## can_supply() reads every physical item of the bag; inside a read-only pass
+## its answer per output is the same for every quote of that output.
+static func _output_suppliable(native_stacks: Script, output: Dictionary, current: Dictionary, inventory: Dictionary, physical: Dictionary) -> bool:
+	if _names_depth == 0: return native_stacks.call("can_supply",current,inventory,physical)
+	if not is_same(_suppliable_of, physical):
+		_suppliable_of = physical
+		_suppliable = {}
+	var key: String = str(output.source_id) + "|" + str(output.get("bless_code","")) + "|" + str(current.get("name",""))
+	if not _suppliable.has(key): _suppliable[key] = native_stacks.call("can_supply",current,inventory,physical)
+	return bool(_suppliable[key])
 
 static func _can_add_period_result(output: Dictionary, record: Dictionary, inventory: Dictionary, physical: Dictionary, context: Dictionary) -> bool:
 	if not PERIOD.MAP.has(int(output.source_id)):return false
@@ -1265,6 +1305,28 @@ static func awakening_pool(material: Dictionary, physical: Dictionary, locks: Di
 		result[key].amount=int(result[key].amount)+int(owned.quantity)
 		result[key].entities.append(uid)
 	return result
+
+## The physical items a transaction stages from: every entry is its own
+## shallow copy (an entry field such as a supplied quantity is edited in place,
+## _debit_awakening), while a locked record (SAVE_TRIM.lock_records) is shared:
+## it can only be replaced, never edited, so the staged save reuses its trimmed
+## on-disk form instead of re-trimming a deep copy of the whole bag (제작 저장
+## 2026-12-07: ~300 ms a craft on a ~720-item bag).
+static func staged_instances(physical: Dictionary) -> Dictionary:
+	var staged: Dictionary = {}
+	for uid: Variant in physical:
+		var entry: Variant = physical[uid]
+		if not entry is Dictionary:
+			staged[uid] = entry
+			continue
+		var copy: Dictionary = (entry as Dictionary).duplicate(false)
+		for key: Variant in copy:
+			var value: Variant = copy[key]
+			if value is Dictionary or value is Array:
+				if key == "record" and value is Dictionary and (value as Dictionary).is_read_only(): continue
+				copy[key] = value.duplicate(true)
+		staged[uid] = copy
+	return staged
 
 ## Debits `quantity` of `key` from the awakening supply entities of `physical`.
 static func _debit_awakening(world: Node, physical: Dictionary, key: String, item_id: int, quantity: int) -> bool:
@@ -1320,14 +1382,36 @@ static func recipe_cost(recipe: Dictionary, count: int) -> int:
 		if bool(material.get("wallet",false)) and str(material.source_id)=="26": cost+=int(material.quantity)*count
 	return cost
 
+## Source-row contracts are pure functions of the immutable definitions and
+## the recipe entry. Every quote of every list row asked them again (제작 창
+## 지연 2026-12-06: ~0.2 ms per call, several calls per recipe per build).
+## Remembered per recipe content hash and selected rows; a replaced registry
+## data object or edited recipe entry is checked afresh.
+var _contract_memo: Dictionary = {}
+var _contract_memo_data: Variant = null
+var _contract_memo_items: int = -1
+
+func _memo_contract(key: String, recipe_hash: int, compute: Callable) -> Dictionary:
+	var item_count: int = (data.get("items",{}) as Dictionary).size() if data.get("items") is Dictionary else -1
+	if not is_same(_contract_memo_data, data) or item_count != _contract_memo_items:
+		_contract_memo = {}
+		_contract_memo_data = data
+		_contract_memo_items = item_count
+	var entry: Variant = _contract_memo.get(key)
+	if entry is Array and int(entry[0]) == recipe_hash: return entry[1]
+	var result: Dictionary = compute.call()
+	_contract_memo[key] = [recipe_hash, result]
+	return result
+
 func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaults: bool = false) -> Dictionary:
 	if not recipes.has(recipe_id): return denied("원본 제작법이 없습니다")
 	var recipe: Dictionary = recipes[recipe_id].duplicate(true)
-	var contract: Dictionary = _source_recipe_contract(recipe)
-	if not contract.get("ok",false): return contract
+	var recipe_hash: int = recipe.hash()
+	var contract: Dictionary = _memo_contract(recipe_id, recipe_hash, func() -> Dictionary: return _source_recipe_contract(recipe))
+	if not contract.get("ok",false): return contract.duplicate(true)
 	if not recipe.has("material_slots"):
-		var material_contract: Dictionary = _source_material_contract(recipe,contract.source)
-		return {"ok":true,"recipe":recipe} if material_contract.get("ok",false) else material_contract
+		var material_contract: Dictionary = _memo_contract(recipe_id+"|fixed", recipe_hash, func() -> Dictionary: return _source_material_contract(recipe,contract.source))
+		return {"ok":true,"recipe":recipe} if material_contract.get("ok",false) else material_contract.duplicate(true)
 	var selected: Array = []
 	var missing: bool = false
 	for slot: Dictionary in recipe.material_slots:
@@ -1346,8 +1430,10 @@ func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaul
 		selected.append(chosen)
 	recipe["materials"] = selected
 	if not missing:
-		var material_contract: Dictionary = _source_material_contract(recipe,contract.source)
-		if not material_contract.get("ok",false): return material_contract
+		var rows: PackedStringArray = []
+		for chosen: Dictionary in selected: rows.append(str(chosen.get("row_id","")))
+		var material_contract: Dictionary = _memo_contract(recipe_id+"|"+",".join(rows), recipe_hash, func() -> Dictionary: return _source_material_contract(recipe,contract.source))
+		if not material_contract.get("ok",false): return material_contract.duplicate(true)
 	return {"ok":not missing,"recipe":recipe,"reason":"각 재료 슬롯의 후보를 직접 선택하세요" if missing else ""}
 
 func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, items: Dictionary, physical: Dictionary, equipped: Dictionary, current_weight: int, capacity: int, locks: Dictionary = {}, choices: Dictionary = {}, context: Dictionary = {}) -> Dictionary:
@@ -1381,7 +1467,10 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	if first_ok:
 		first["material_choices"] = preferred
 		if manual.size()==alternatives.size():return first
-	if fixed_iron_recipe and not first.get("material_unavailable",false):return first
+	# A non-material block (level, limits, 1회씩) still shows the owned
+	# alternative in the material cells (사용자 보고 2026-12-06 "보유중인
+	# 대체재료가 바로 등록되게"); only recipes without alternatives return here.
+	if fixed_iron_recipe and not first.get("material_unavailable",false) and (first_ok or alternatives.is_empty()):return first
 	# Qualification, output and other non-material errors still block the
 	# transaction. The original material cells can show owned choices anyway.
 	var can_retry: bool=first_ok or first.get("material_unavailable",false)
@@ -1405,10 +1494,10 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	for slot: Dictionary in alternatives:
 		var key: String = str(int(slot.slot_index))
 		var eligible: Array[int] = []
-		# Keep explicit user choices. Otherwise try the authored alternatives
-		# in order before falling back to the base material.
-		var candidates: Array = slot.candidates.slice(1)
-		candidates.append(slot.candidates[0])
+		# Keep explicit user choices. Otherwise any owned candidate wins,
+		# base material first (사용자 지시 2026-12-07 "어떤거든 보유중인거
+		# 우선 보유없으면 원재료로표기"); with none owned the base stays shown.
+		var candidates: Array = slot.candidates
 		for material: Dictionary in candidates:
 			var row_id: int = int(material.row_id)
 			if manual.has(key) and row_id!=int(manual[key]):continue
@@ -1497,7 +1586,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		return denied("현재 게임에서 원본 결과 아이템을 사용할 수 없습니다")
 	if not output.physical and not wallet_output and owner_kind not in ["wallet","supply"] and _stack_has_owned_entities(output,physical,ownership_key(output)):
 		var native_stacks: Script=load("res://scripts/loot/current523_native_stack.gd")
-		if not _can_add_period_result(output,current_output,inventory,physical,context) and not native_stacks.call("can_supply",current_output,inventory,physical):return denied("결과 아이템의 기존 개체/영수증 소유자 확인 필요 · 재료 보존")
+		if not _can_add_period_result(output,current_output,inventory,physical,context) and not _output_suppliable(native_stacks,output,current_output,inventory,physical):return denied("결과 아이템의 기존 개체/영수증 소유자 확인 필요 · 재료 보존")
 	var costs: Dictionary = {}
 	var selections: Array[String] = []
 	var provenance: Dictionary={}
@@ -1629,7 +1718,7 @@ func execute(recipe_id: String, count: int, inventory: Dictionary, gold: int, it
 			approval.materials={}
 			approval.consumed_ids=[]
 	var staged_inventory: Dictionary = inventory.duplicate(true)
-	var staged_physical: Dictionary = physical.duplicate(true)
+	var staged_physical: Dictionary = staged_instances(physical)
 	for item_name: String in (approval.materials if consume_materials else {}):
 		staged_inventory[item_name] = int(staged_inventory.get(item_name, 0)) - int(approval.materials[item_name])
 		if int(staged_inventory[item_name]) == 0:
