@@ -98,7 +98,9 @@ func _process(_delta: float) -> void:
 		# Average draw per frame (frame_pre_draw -> frame_post_draw on the main
 		# thread) and the last frame's canvas draw calls: splits a slow frame
 		# into game script, rendering and the rest.
-		fields["render_ms"] = window.render_ms
+		# An OTA can run on an APK whose earlier frame_hitch_log.gd is already
+		# loaded (no render_ms): read it softly.
+		fields["render_ms"] = window.get("render_ms", 0.0)
 		fields["draw_calls"] = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		if not str(window.cpu_top).is_empty(): fields["cpu_top"] = window.cpu_top
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
