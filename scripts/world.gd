@@ -3053,6 +3053,7 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 	hud.show_message("NPC에게 갈 수 있는 보행 경로가 없습니다.")
 
 func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
+	if is_instance_valid(world_interactions): world_interactions.cancel_attack_once()
 	loot_pickup.cancel()
 	manual_route_pending_target=Vector2.INF
 	town_npc_visit=""
@@ -3702,7 +3703,12 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if target_usable:
 		target_usable = _has_line_of_sight_world(player.global_position, target.global_position)
 	if not target_usable:
-		if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty(): return
+		if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
+			# Attack button with AUTO off: walk to the first selected target
+			# and strike it once (no sequential follow-up without AUTO).
+			if not automatic_acquisition and is_instance_valid(target) and not target.dead and target == world_interactions.primary_monster():
+				world_interactions.request_attack_once(target)
+			return
 		target = _nearest_visible_monster_in_weapon_range(automatic_acquisition)
 	if target == null:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
