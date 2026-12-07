@@ -16,9 +16,15 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ##   (party slots, time, buffs, synergy, cost, 불러오기, 파견 시작 -> existing
 ##   confirmation -> runtime.start); a spot with a job opens
 ##   Change_Popup_Dispatch_Info (HP, time, 부활 / 파견 중단 / 확 인).
-## Not connected (no TWILIGHT rule or data): 보관함 사용 toggle, 일괄 재파견,
-## daily count, reset, the reward / item / exp / log lists of the popups
-## (the TWILIGHT expedition view keeps storage, settlement and rules).
+## Nd_Option: 오늘 파견 횟수 (the runtime's daily count against the original
+## ExpeditionDailyLimit), 일괄 재파견 (settle every completed / dead job and
+## start it again with the same cards: runtime.claim + runtime.start under
+## one existing confirmation), 보관함 사용 (always on: settlements go to the
+## expedition storage; a tap says so) and the reset button (the count resets
+## at 05:00; a tap says so). The page notices name the real constants.
+## Not connected (no TWILIGHT rule or data): the reward / item / exp / log
+## lists of the popups (the TWILIGHT expedition view keeps storage,
+## settlement and rules).
 const P="Change_DispatchView/Nd_Dispatch/"
 const SPOT_BUTTON="UI/Change/Change_Dispatch_Btn.csb"
 const CARD_STATE="UI/Change/Change_Card_A_Dispatch.csb"
@@ -120,12 +126,108 @@ func _prepare() -> Dictionary:
 func _spec() -> Dictionary:
 	var spec: Dictionary=_frame_spec()
 	spec[_p()+"Nd_CardList/Nd_Notice"]={"visible":_owned_cards().is_empty()}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Storage/Nd_Use"]={"visible":false}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Storage/Btn_Storage"]={"activate":Callable(self,"_storage")}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Retry"]={"visible":false}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Reset"]={"visible":false}
+	var option: String=_p()+"Nd_Map/Nd_Option/"
+	# 보관함 사용: TWILIGHT always settles into the expedition storage, so the
+	# original check box shows its ON state and a tap explains that.
+	spec[option+"Nd_Storage/Nd_Use/Btn_Off"]={"visible":false,"activate":Callable(self,"_storage_use")}
+	spec[option+"Nd_Storage/Nd_Use/Btn_On"]={"visible":true,"activate":Callable(self,"_storage_use")}
+	spec[option+"Nd_Storage/Btn_Storage"]={"activate":Callable(self,"_storage")}
+	spec[option+"Nd_Storage/Sp_New"]={"visible":not _runtime().storage_view().is_empty()}
+	var used: int=_runtime().attempts_used(str(deck))
+	var limit: int=daily_limit()
+	var full: bool=limit>0 and used>=limit
+	var count_text: String="오늘 %s 횟수: %d/%d" % [_verb(),used,limit]
+	spec[option+"Nd_Retry/Nd_Count/Label"]={"role":"source_text","text":count_text,"visible":not full}
+	spec[option+"Nd_Retry/Nd_Count/Label_Max"]={"role":"source_text","text":count_text,"visible":full}
+	spec[option+"Nd_Retry/Btn_Batch"]={"activate":Callable(self,"_batch_retry")}
+	spec[option+"Nd_Retry/Btn_Batch/Label"]={"role":"source_text","text":"일괄 재"+_verb()}
+	spec[option+"Nd_Reset/Btn_reset"]={"activate":Callable(self,"_reset_notice")}
+	var unit: String="변신 카드" if deck==DECK else "마법인형"
+	var first: String="◈ 스팟 당 하나의 파견단만 파견 가능하며, 최대 %d개의 스팟을 동시에 파견할 수 있습니다." if deck==DECK else "◈ 스팟 당 하나의 마법인형만 탐험 가능하며, 최대 %d개의 스팟을 동시에 탐험할 수 있습니다."
+	spec[_p()+"Text_Notice"]={"role":"source_text","text":first % concurrent_limit()}
+	spec[_p()+"Text_Notice_2"]={"role":"source_text","text":"◈ %s 가능 횟수는 매일 오전 05시에 초기화됩니다." % _verb()}
+	spec[_p()+"Text_Notice_3"]={"role":"source_text","text":"◈ 일괄 재%s은 사망 및 완료 상태의 %s을 일괄 %s하는 기능입니다." % [_verb(),unit,_verb()]}
 	spec[_p()+"Btn_Help"]={"activate":Callable(self,"_help")}
 	return spec
+
+## 파견 / 탐험 (the page's own verb).
+func _verb() -> String:
+	return "파견" if deck==DECK else "탐험"
+
+func _deck_prefix() -> String:
+	return {1:"Polymorph",2:"MagicDoll",98:"HolyStuff"}.get(deck,"")
+
+## The original <deck>ExpeditionDailyLimit constant (15 in 523).
+func daily_limit() -> int:
+	return int(_runtime()._constant(_catalogue(),_deck_prefix()+"ExpeditionDailyLimit"))
+
+## The original <deck>ExpeditionMaxCount constant (5 in 523).
+func concurrent_limit() -> int:
+	return int(_runtime()._constant(_catalogue(),_deck_prefix()+"ExpeditionMaxCount"))
+
+## Jobs of this deck that 일괄 재파견 / 재탐험 settles and restarts: completed
+## (full reward) and dead (stopped: the existing abort settlement).
+func retry_jobs() -> Array:
+	var result: Array=[]
+	for job: Dictionary in _jobs().values():
+		if str(job.get("status","")) in ["completed","dead"]:result.append(job)
+	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.id)<int(b.id))
+	return result
+
+## 일괄 재파견 / 재탐험: every completed or dead job of the deck is settled
+## (runtime.claim, abort for a dead one) and started again at the same spot
+## with the same cards and buffs (runtime.start: its own cost, daily count
+## and rules). One existing confirmation covers the whole batch.
+func _batch_retry() -> Dictionary:
+	var jobs: Array=retry_jobs()
+	var who: String="파견단" if deck==DECK else "마법인형"
+	if jobs.is_empty():
+		_message("일괄 재%s할 사망 또는 완료 상태의 %s이 없습니다" % [_verb(),who])
+		return {"ok":false,"code":"card_dispatch_batch_empty"}
+	var left: int=daily_limit()-_runtime().attempts_used(str(deck))
+	var cost: int=0
+	for job: Dictionary in jobs:cost+=int(_spot(int(job.spot_id)).get("ExpeditionCost",0))
+	var runtime: Object=_runtime()
+	var verb: String=_verb()
+	var body: String="사망·완료 상태 %d곳을 정산한 뒤 같은 카드로 다시 %s합니다.\n입장 아데나 %s (선택 버프 별도) · 오늘 남은 %s 횟수 %d회\n사망한 %s은 중단 정산(추정 회수율)으로 수령합니다." % [jobs.size(),verb,_number(cost),verb,maxi(0,left),who]
+	hud().call("confirm_action","일괄 재"+verb,body,"일괄 재"+verb,func(_count: int=1) -> void:
+		var report: Dictionary=_run_batch(runtime,jobs)
+		_message(str(report.message))
+		if is_open():_stage())
+	return {"ok":true,"existing_confirmation":true,"jobs":jobs.size()}
+
+func _run_batch(runtime: Object, jobs: Array) -> Dictionary:
+	var restarted: int=0
+	var settled: int=0
+	var problem: String=""
+	for job: Dictionary in jobs:
+		var dead: bool=str(job.get("status",""))=="dead"
+		var members: Array=job.get("member_ids",[job.get("identity","")]).duplicate()
+		var chosen: Array=job.get("buff_ids",[]).duplicate()
+		var claimed: Dictionary=runtime.claim(int(job.id),dead)
+		if not claimed.get("ok",false):
+			problem=str(claimed.get("error",""))
+			continue
+		settled+=1
+		var started: Dictionary=runtime.start(int(job.spot_id),members,chosen)
+		# A buff the player can no longer pay for: the same party without it.
+		if not started.get("ok",false) and not chosen.is_empty():started=runtime.start(int(job.spot_id),members,[])
+		if started.get("ok",false):restarted+=1
+		elif problem.is_empty():problem=str(started.get("error",""))
+	var message: String="일괄 재%s · 정산 %d곳 · 재%s %d곳" % [_verb(),settled,_verb(),restarted]
+	if not problem.is_empty():message+=" · "+problem
+	return {"ok":restarted>0,"settled":settled,"restarted":restarted,"message":message}
+
+## 보관함 사용 (TWILIGHT keeps every settlement in the expedition storage).
+func _storage_use() -> Dictionary:
+	_message("%s 보상은 항상 보관함에 보관됩니다 · 보관함 버튼에서 받을 수 있습니다" % _verb())
+	return {"ok":true,"storage_always":true}
+
+## Nd_Reset: the daily count resets by itself at 05:00 (no paid reset offline).
+func _reset_notice() -> Dictionary:
+	var used: int=_runtime().attempts_used(str(deck))
+	_message("%s 가능 횟수는 매일 오전 05시에 자동 초기화됩니다 · 오늘 %d/%d회 사용" % [_verb(),used,daily_limit()])
+	return {"ok":true,"used":used,"limit":daily_limit()}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var busy: Dictionary=_busy_cards()

@@ -14,8 +14,9 @@ extends "res://scripts/ui/original_ui/source_main_card_dispatch_window.gd"
 ##   HP, time, buffs as Change_List_Explore_Buff rows, cost, 불러오기,
 ##   탐험 시작 -> existing confirmation -> runtime.start); a spot with a job
 ##   opens Change_Popup_Explore_Info (HP, time, 탐험 로그, 부활 / 탐험 중단 / 확 인).
-## Not connected (no TWILIGHT rule or data): 보관함 사용 toggle, 일괄 재탐험,
-## daily count, reset, the item / reward / exp lists of the popups.
+## Nd_Option (오늘 탐험 횟수, 일괄 재탐험, 보관함 사용, reset) is the 변신 파견
+## window's. Not connected (no TWILIGHT rule or data): the item / reward /
+## exp lists of the popups.
 const EXPLORE_P="Change_ExploreView/Nd_Explore/"
 const EXPLORE_SPOT="UI/Change/Change_Explore_Btn.csb"
 const EXPLORE_STATE="UI/Change/Change_Card_A_Explore.csb"

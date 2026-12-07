@@ -1,0 +1,251 @@
+extends SceneTree
+## Real taps on the original 523 Change_WinTotal pages that used to keep
+## original controls hidden (actual Main, the private 523 pack):
+## - 변신 / 마법인형 / 성물 list page (source_main_change_window): the 합성 시도
+##   보상 gauges show the category's failure points, 도움말 answers,
+##   변신 등록 / 소환 등록 puts the selected card in the 빠른 변신 / 빠른 소환
+##   save list and takes it out again, 성물 says it has no quick list,
+##   Btn_Swap hides / shows the option panel, and the 도펠겡어 card shows its
+##   two option rows whose taps explain they are server features.
+## - 변신 파견 / 마법인형 탐험 (source_main_card_dispatch_window /
+##   source_main_doll_explore_window): 오늘 파견 / 탐험 횟수 shows the runtime
+##   count against the original daily limit, the page notices use the page's
+##   own words, 일괄 재파견 / 재탐험 with nothing to retry says so, 보관함 사용
+##   and the reset button answer, and the batch helper settles and restarts
+##   completed / dead jobs through the runtime (a recording runtime).
+## - 카드 다시 뽑기 (source_main_card_change_window): 전체 선택 is drawn on the
+##   waiting list, a tap turns it off and 전체 확정 then says it needs it.
+## Without the private pack the test only checks the scripts load.
+const QA = preload("res://tests/qa_class_selection.gd")
+const CHANGE = preload("res://scripts/ui/original_ui/source_main_change_window.gd")
+const DISPATCH = preload("res://scripts/ui/original_ui/source_main_card_dispatch_window.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+var checks: int = 0
+var failures: Array[String] = []
+var w: Node
+var hud: Node
+
+class RecordingRuntime extends RefCounted:
+	var calls: Array = []
+	var refuse_buffs: bool = true
+	func claim(id: int, abort: bool = false) -> Dictionary:
+		calls.append(["claim", id, abort])
+		return {"ok": true}
+	func start(spot: int, members: Array, buffs: Array = []) -> Dictionary:
+		calls.append(["start", spot, members.duplicate(), buffs.duplicate()])
+		if refuse_buffs and not buffs.is_empty(): return {"ok": false, "error": "로컬다이아 부족"}
+		return {"ok": true}
+
+func _initialize() -> void: run.call_deferred()
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("CHANGE_DISPATCH_COMPLETE_FAIL ", label)
+	return ok
+
+func frames(n: int) -> void:
+	for i: int in n: await process_frame
+
+func touch(at: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = 11; event.position = at; event.pressed = pressed
+	root.push_input(event, true)
+
+## A real viewport tap on the source button bound at `node` (a sprite_scene node).
+func tap_node(node: Node) -> bool:
+	if not is_instance_valid(node) or not node.has_meta("source_button"): return false
+	var area: Control = node.get_meta("source_button")._input_area
+	if not is_instance_valid(area) or not area.is_visible_in_tree(): return false
+	var at: Vector2 = area.get_global_transform_with_canvas() * (area.size * 0.5)
+	touch(at, true); await process_frame
+	touch(at, false); await frames(3)
+	return true
+
+## Kit windows: the node at a spec suffix.
+func kit_node(window: RefCounted, suffix: String) -> Node:
+	var located: Dictionary = window._locate(window._scene, window._out, suffix)
+	return located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+
+func kit_text(window: RefCounted, suffix: String) -> String:
+	var node: Node = kit_node(window, suffix)
+	return str(node.get_meta("source_text").original_options.text) if node != null and node.has_meta("source_text") else ""
+
+func visible_node(node: Node) -> bool:
+	return is_instance_valid(node) and node.is_visible_in_tree()
+
+func message() -> String:
+	return str(hud.message_label.text)
+
+func confirm() -> bool:
+	for attempt: int in 6:
+		var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
+		if is_instance_valid(dialog) and not dialog.is_queued_for_deletion():
+			var button: Control = dialog.confirm_button
+			var at: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+			touch(at, true); await process_frame
+			touch(at, false); await frames(2)
+			return true
+		await process_frame
+	return false
+
+func run() -> void:
+	check(CHANGE != null and DISPATCH != null, "scripts load")
+	await batch_helper()
+	if SOURCE.not_installed():
+		finish(); return
+	w = load("res://Main.tscn").instantiate()
+	root.add_child(w)
+	current_scene = w
+	w.save_timer = -100000.0
+	hud = w.hud
+	root.size = Vector2i(2048, 919)
+	if check(QA.enter_game(w, "기사"), "actual Main entry"):
+		await frames(8)
+		w.set_process(false)
+		w.player.set_physics_process(false)
+		await change_page()
+		await dispatch_pages()
+		await card_change_page()
+	w.queue_free()
+	await frames(4)
+	finish()
+
+func finish() -> void:
+	print("ORIGINAL_UI_CHANGE_DISPATCH_COMPLETE_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)
+
+## The batch helper settles each job (dead ones by abort) and restarts it
+## with the same cards; a refused buff start retries without the buffs.
+func batch_helper() -> void:
+	var window = DISPATCH.new()
+	var runtime := RecordingRuntime.new()
+	var jobs: Array = [
+		{"id": 4, "spot_id": 101, "status": "completed", "member_ids": ["a", "b", "c", "d"], "buff_ids": []},
+		{"id": 7, "spot_id": 102, "status": "dead", "identity": "e", "buff_ids": [9]},
+	]
+	var report: Dictionary = window._run_batch(runtime, jobs)
+	check(report.get("settled") == 2 and report.get("restarted") == 2, "batch settles and restarts both jobs: " + str(report))
+	check(runtime.calls[0] == ["claim", 4, false] and runtime.calls[1] == ["start", 101, ["a", "b", "c", "d"], []], "completed job: full claim then the same four cards: " + str(runtime.calls))
+	check(runtime.calls[2] == ["claim", 7, true] and runtime.calls[3] == ["start", 102, ["e"], [9]] and runtime.calls[4] == ["start", 102, ["e"], []], "dead job: abort settlement, then a refused buff start retries without the buff: " + str(runtime.calls))
+
+func change_window() -> RefCounted:
+	return hud.original_main_ui_controller._change_window
+
+func change_node(offset: int) -> Node:
+	var window: RefCounted = change_window()
+	return window._detail.source_nodes.get(offset) if window != null and is_instance_valid(window._detail) else null
+
+func own(category: String, record: Dictionary) -> String:
+	var id: String = CHANGE.Cards.card_id(record)
+	w.card_draw_fusion.owned[category][id] = true
+	w._publish_card_collection_state()
+	return id
+
+func open_change(category: String) -> bool:
+	if hud.original_main_ui_controller.change_window_is_open(): hud.original_main_ui_controller.close_change_window()
+	var opened: bool = hud.call("_open_original_change_window", category)
+	await frames(3)
+	return opened and change_window() != null and change_window().is_open()
+
+func change_page() -> void:
+	var records: Array = hud.catalog_data.get("변신", [])
+	var first: Dictionary = {}
+	var doppel: Dictionary = {}
+	for record: Variant in records:
+		if not record is Dictionary: continue
+		if first.is_empty() and CHANGE.GRADE_MEMBERS.has(str(record.get("grade", ""))) and str(record.name) != CHANGE.DOPPELGANGER: first = record
+		if str(record.get("name", "")) == CHANGE.DOPPELGANGER and doppel.is_empty(): doppel = record
+	if not check(not first.is_empty() and not doppel.is_empty(), "catalog has a 변신 card and 도펠겡어"): return
+	var first_id: String = own("변신", first)
+	var doppel_id: String = own("변신", doppel)
+	# A save from an earlier run must not decide the 등록 / 등록 해제 label.
+	w.ui_preferences["quick_card523"] = {}
+	w.card_draw_fusion.pity["변신"] = {"희귀": 7, "영웅": 3}
+	w._publish_card_collection_state()
+	if not check(await open_change("변신"), "변신 list page opens through the HUD route"): return
+	var window: RefCounted = change_window()
+	# 합성 시도 보상 gauges.
+	var shown: int = 0
+	for index: int in range(CHANGE.MILEAGE_GAUGES.size()):
+		if visible_node(change_node(int(CHANGE.MILEAGE_GAUGES[index][0]))): shown += 1
+	check(shown >= 2, "합성 시도 보상 gauges are drawn: %d" % shown)
+	var rare: Node = change_node(int(CHANGE.MILEAGE_GAUGES[0][3]))
+	check(rare != null and str(rare.get_meta("source_text").original_options.text) == "07", "희귀 gauge counts the saved failure points")
+	check(await tap_node(change_node(CHANGE.MILEAGE_HELP)) and message().contains("합성"), "합성 시도 보상 도움말 answers: " + message())
+	# 변신 등록 on the selected card.
+	window._selected = first_id
+	window._stage()
+	await frames(2)
+	var add: Node = change_node(CHANGE.CHANGE_ADD)
+	check(visible_node(add), "변신 등록 is drawn")
+	check(await tap_node(add), "변신 등록 takes a real tap")
+	var quick: Variant = w.ui_preferences.get("quick_card523", {}).get("변신", [])
+	check(quick is Array and quick.has(first_id) and message().contains("빠른 변신"), "변신 등록 saves the card in the 빠른 변신 list: " + str(quick) + " " + message())
+	var label: Node = change_node(CHANGE.CHANGE_ADD_LABELS[0])
+	check(label != null and str(label.get_meta("source_text").original_options.text) == "등록 해제", "a registered card offers 등록 해제")
+	check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and not w.ui_preferences.quick_card523["변신"].has(first_id), "a second tap takes it out")
+	# Btn_Swap toggles the option panel.
+	check(await tap_node(change_node(CHANGE.SWAP)) and not change_window()._info_shown and not visible_node(change_node(CHANGE.INFO_PROJECT)), "Btn_Swap hides the option panel")
+	check(await tap_node(change_node(CHANGE.SWAP)) and change_window()._info_shown and visible_node(change_node(CHANGE.INFO_PROJECT)), "Btn_Swap shows it again")
+	# 도펠겡어 options.
+	check(not visible_node(change_node(CHANGE.D_OPTION)), "other cards keep Nd_D_Option hidden")
+	window._card_pressed(true, doppel_id)
+	await frames(2)
+	check(visible_node(change_node(CHANGE.D_OPTION)), "selecting 도펠겡어 shows its option rows")
+	check(await tap_node(change_node(CHANGE.D_OPTION_BUTTONS[0])) and message().contains("서버 기능"), "도펠겡어 option tap explains it is a server feature: " + message())
+	# 성물: no quick list.
+	var relics: Array = hud.catalog_data.get("성물", [])
+	if check(not relics.is_empty(), "catalog has 성물"):
+		var relic_id: String = own("성물", relics[0])
+		if check(await open_change("성물"), "성물 page opens"):
+			change_window()._selected = relic_id
+			change_window()._stage()
+			await frames(2)
+			check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and message().contains("성물은 빠른 등록"), "성물 변신 등록 says there is no quick list: " + message())
+	# 마법인형: 소환 등록.
+	var dolls: Array = hud.catalog_data.get("마법인형", [])
+	if check(not dolls.is_empty(), "catalog has 마법인형"):
+		var doll_id: String = own("마법인형", dolls[0])
+		if check(await open_change("마법인형"), "마법인형 page opens"):
+			change_window()._selected = doll_id
+			change_window()._stage()
+			await frames(2)
+			var doll_label: Node = change_node(CHANGE.CHANGE_ADD_LABELS[0])
+			check(doll_label != null and str(doll_label.get_meta("source_text").original_options.text) == "소환 등록", "마법인형 shows 소환 등록: %s %s %s" % [change_window()._category, change_window()._selected, str(doll_label.get_meta("source_text").original_options.text) if doll_label != null else "null"])
+			check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and w.ui_preferences.quick_card523.get("마법인형", []).has(doll_id), "소환 등록 saves into 빠른 소환")
+	w.ui_preferences["quick_card523"] = {}
+	hud.original_main_ui_controller.close_change_window()
+
+func dispatch_pages() -> void:
+	for key: String in ["card_dispatch", "doll_explore"]:
+		var opened: Dictionary = hud.original_main_ui_controller.try_open_feature_window(key)
+		await frames(3)
+		var window: RefCounted = hud.original_main_ui_controller._feature_windows.get(key)
+		if not check(opened.get("handled", false) and window != null and window.is_open(), key + " opens: " + str(opened)): continue
+		var verb: String = "파견" if key == "card_dispatch" else "탐험"
+		var p: String = window._p()
+		var limit: int = window.daily_limit()
+		check(limit > 0, key + " reads the original daily limit")
+		var count: String = kit_text(window, p + "Nd_Map/Nd_Option/Nd_Retry/Nd_Count/Label")
+		check(count == "오늘 %s 횟수: %d/%d" % [verb, w.expedition_local.attempts_used(str(window.deck)), limit] and visible_node(kit_node(window, p + "Nd_Map/Nd_Option/Nd_Retry/Nd_Count/Label")), key + " shows today's count: " + count)
+		check(kit_text(window, p + "Text_Notice_3").contains("일괄 재" + verb) and kit_text(window, p + "Text_Notice_2").begins_with("◈ " + verb), key + " notices use the page's words")
+		check(kit_text(window, p + "Text_Notice").contains(str(window.concurrent_limit())), key + " notice names the concurrent limit")
+		check(await tap_node(kit_node(window, p + "Nd_Map/Nd_Option/Nd_Retry/Btn_Batch")) and message().contains("일괄 재" + verb), key + " 일괄 재" + verb + " answers with nothing to retry: " + message())
+		check(await tap_node(kit_node(window, p + "Nd_Map/Nd_Option/Nd_Storage/Nd_Use/Btn_On")) and message().contains("보관함"), key + " 보관함 사용 answers: " + message())
+		check(await tap_node(kit_node(window, p + "Nd_Map/Nd_Option/Nd_Reset/Btn_reset")) and message().contains("05시"), key + " reset answers: " + message())
+		window.close()
+		await frames(2)
+
+func card_change_page() -> void:
+	hud.open_card_change()
+	await frames(3)
+	var window: RefCounted = hud.original_main_ui_controller._feature_windows.get("card_change")
+	if not check(window != null and window.is_open(), "카드 다시 뽑기 opens from the HUD"): return
+	if window._owned_mode: window._toggle_owned(); await frames(2)
+	check(visible_node(kit_node(window, "Nd_CheckBox_All/Btn_On")) and window.select_all, "전체 선택 is drawn checked on the waiting list")
+	check(await tap_node(kit_node(window, "Nd_CheckBox_All/Btn_On")) and not window.select_all and visible_node(kit_node(window, "Nd_CheckBox_All/Btn_Off")), "a tap turns 전체 선택 off")
+	check(await tap_node(kit_node(window, "Btn_Confirm")) and message().contains("전체 선택"), "전체 확정 without 전체 선택 says so: " + message())
+	check(await tap_node(kit_node(window, "Nd_CheckBox_All/Btn_Off")) and window.select_all, "a second tap turns it on again")
+	window.close()
