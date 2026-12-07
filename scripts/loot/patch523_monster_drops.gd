@@ -164,6 +164,27 @@ static func identity(record: Dictionary, admitted_registry: RefCounted = null) -
 	result["source_admission"] = proof.duplicate(true)
 	return result
 
+## The drop identity of an admitted actor that rolls another original
+## NpcClass's NpcItemDropView rows (current523_source_spawns.STATIONARY_BOSSES:
+## a TWILIGHT approximation for a boss whose own NpcClass has no drop rows).
+## The substitute row is read from the current original and the identity then
+## names it (Sprite, DescId, Name), so the membership read, the drop proofs and
+## the ground pickup check all refer to that NpcClass's real rows. Unchanged
+## when the actor is not admitted, already is `drop_npc_id`, or the substitute
+## row is missing or a test NPC.
+static func substitute_identity(value: Dictionary, drop_npc_id: int) -> Dictionary:
+	if not native(value) or value.get("current_source_admitted") != true or drop_npc_id <= 0 or int(value.get("source_npc_id", -1)) == drop_npc_id: return value
+	var row: Dictionary = CURRENT_SOURCE.row("NpcClass", drop_npc_id)
+	if row.is_empty() or row.get("TestNPC") != false or not _source_integer(row.get("Sprite")) or not _source_integer(row.get("DescId")) or not row.get("Name") is String: return value
+	var result: Dictionary = value.duplicate(true)
+	result["source_drop_actor_npc_id"] = int(value.source_npc_id)
+	result["source_drop_policy"] = "TWILIGHT approximation: drop rows of NpcClass %d" % drop_npc_id
+	result.source_npc_id = drop_npc_id
+	result.source_sprite_id = int(row.Sprite)
+	result.source_name = str(row.Name)
+	result.source_desc_id = row.DescId
+	return result
+
 static func _current_item_reference(item_id: int) -> Dictionary:
 	var entry: Array = _current_item_entry(item_id)
 	return entry[0] if not entry.is_empty() else {}

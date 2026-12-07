@@ -82,6 +82,39 @@ static func _boss(npc: Dictionary, territory: Dictionary) -> bool:
 		if title.contains("[필드보스") or title.contains("[필드 보스"): return true
 	return false
 
+## Fixed (walkless) bosses the spawn tables place (2026-12-07 user decision
+## "보스는 보스 드랍으로 처리"; tests/stationary_boss_combat_test.gd). Their
+## NpcClass rows carry no "[필드보스" label, so they used to spawn as ordinary
+## monsters (60-120 s respawn, normal drop rolls, no boss mark). Every one is
+## an original boss row: HighPrioritySelectable (the original boss target
+## priority), and 47734/47744/71684/89102 also have a UIBossNpcClass name card.
+## They spawn as field bosses: one life per boss class, the wall-clock boss
+## timer of boss_respawn_seconds (the original tables declare no respawn
+## period for them, so the same rule as every other field boss of a non-Aden
+## Land: 24 h), the boss mark, and boss drop rolls on their drop rows.
+## `drop_npc`: the NpcClass whose original NpcItemDropView rows are rolled.
+## Five use their own rows. 63981 ([튜토리얼][광전사] 기르타스의 분신) has no
+## drop rows at all: TWILIGHT approximation, it rolls the rows of 64802
+## ([이벤트] 기르타스의 분신, same body Sprite 5620, same name, 73 rows), the
+## closest original drop group of that boss.
+const STATIONARY_BOSSES: Dictionary = {
+	47734: {"drop_npc": 47734},  # [시간의 균열][티칼][보스] 제브 레퀴(남), 38 rows
+	47744: {"drop_npc": 47744},  # [시간의 균열][티칼][보스] 제브 레퀴(여), 38 rows
+	63981: {"drop_npc": 64802, "approximation": "TWILIGHT approximation: no original drop rows; [이벤트] 기르타스의 분신 (64802) rows"},
+	64852: {"drop_npc": 64852},  # [기르타스] 기르타스, 69 rows
+	71684: {"drop_npc": 71684},  # [신념의 탑] 교만의 왕자 데우스, 37 rows
+	89102: {"drop_npc": 89102},  # [공허의 사원][보스] 공허의 기르타스, 39 rows
+}
+
+## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
+static func spawn_boss(npc: Dictionary, territory: Dictionary) -> bool:
+	return _boss(npc, territory) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+
+## The NpcClass whose drop rows a spawned boss rolls (its own id when no
+## substitute is declared).
+static func boss_drop_npc(npc_id: int) -> int:
+	return int(STATIONARY_BOSSES.get(npc_id, {}).get("drop_npc", npc_id))
+
 static func context_key(npc_id: int, view_id: int, link_id: int) -> String:
 	# Stable encounter tuple format shared with the roster/admission gate.
 	return "lineagem_base508:npc:%d:spawn:%d:territory:%d" % [npc_id, view_id, link_id]
@@ -134,7 +167,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		var normal: Array = []
 		var counts: Dictionary = {}
 		for view: Dictionary in views:
-			if _boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
+			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
 			else: normal.append(view)
 		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 		for index: int in range(mini(budget, normal.size() * MAX_PER_VIEW)):
@@ -148,7 +181,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			var key: String = context_key(npc_id, int(view.ID), int(relation.ID))
 			if seen.has(key): continue
 			seen[key] = true
-			var boss: bool = _boss(catalog.npcs.get(npc_id, {}), territory)
+			var boss: bool = spawn_boss(catalog.npcs.get(npc_id, {}), territory)
 			var region: Dictionary = {"id": "m523:" + key, "source_m_key": key, "monster_types": [key],
 				"source_rect": box, "source_territory_id": int(territory.ID), "source_spawn_pack_id": pack_id,
 				"source_npc_level": int(view.get("NpcLevel", 0)), "mode": "boss" if boss else "normal",
@@ -160,6 +193,9 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 				# Candidate territories of one boss class share one life and timer.
 				region.boss_id = "m523:boss:%d" % npc_id
 				region.respawn_policy = "wall_clock"
+				if boss_drop_npc(npc_id) != npc_id:
+					region.boss_drop_npc_id = boss_drop_npc(npc_id)
+					region.boss_drop_policy = str(STATIONARY_BOSSES[npc_id].get("approximation", ""))
 			else:
 				region.source_respawn_seconds = NORMAL_RESPAWN_WINDOW.duplicate()
 				region.respawn_on_screen = false
