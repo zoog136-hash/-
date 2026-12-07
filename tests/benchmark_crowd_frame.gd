@@ -104,6 +104,23 @@ func draw_breakdown() -> void:
 	print("CROWD_BENCH_DRAWS ",JSON.stringify(rows))
 	world.process_mode=Node.PROCESS_MODE_INHERIT
 
+## Times the player-hit handler directly (each step is a "pchit." detail).
+func hit_profile(count: int) -> void:
+	var attacker: TwilightMonster=null
+	for child: Node in world.monsters_root.get_children():
+		if child is TwilightMonster and not child.dead: attacker=child;break
+	if attacker==null: print("CROWD_BENCH_HITS none");return
+	await process_frame
+	HITCH.take_window(40)
+	var started: int=Time.get_ticks_usec()
+	for i: int in range(count):
+		world.hp=999999
+		world._on_player_hit(attacker,50,"melee")
+	var total: float=float(Time.get_ticks_usec()-started)/count
+	await process_frame
+	var window: Dictionary=HITCH.take_window(40)
+	print("CROWD_BENCH_HITS ",JSON.stringify({"usec_per_hit":total,"detail":window.detail_top}))
+
 func run() -> void:
 	seed(20261207)
 	root.size=Vector2i(1280,720)
@@ -169,6 +186,7 @@ func run() -> void:
 	var results: Array=[]
 	results.append(await measure(int(arg("frames","600")),"crowd"))
 	if arg("draws","0")=="1": await draw_breakdown()
+	if int(arg("hits","0"))>0: await hit_profile(int(arg("hits","0")))
 	if not boss_region.is_empty() and arg("boss","1")=="1":
 		await go_to(boss_region)
 		results.append(await measure(int(arg("frames","600")),"boss"))
