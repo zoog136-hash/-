@@ -9148,6 +9148,12 @@ func _perf_log(label: String, started_usec: int) -> void:
 	if elapsed_usec >= PERF_LOG_THRESHOLD_USEC:
 		print("[성능] %s %d ms" % [label, int(elapsed_usec / 1000.0)])
 
+## The one-time pre-migration backups copy the save file on disk; until both
+## are done a check must see the writer's finished file like a real save.
+func _validation_reads_save_file() -> bool:
+	if source_item_backup_checked_path != save_path() and not LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return true
+	return expedition_local != null and expedition_local.get("migration_backup_pending") == true
+
 func _prepare_patch523_item_save_backup() -> Error:
 	if LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return OK
 	var target: String = save_path()
@@ -9209,9 +9215,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
 	if background_save_pending():
-		var wait_started: int = FRAME_HITCH.now()
-		_finish_background_save(true)
-		FRAME_HITCH.detail("save.wait", wait_started)
+		if validate_only and not _validation_reads_save_file():
+			# A check reads live state only; the writer owns a frozen copy
+			# (SAVE_SNAPSHOT.freeze). Publish it if it already ended, never
+			# wait: each floor pickup is checked here (523.1255 phone: three
+			# pickups in one frame waited 311 ms on the writer). The next real
+			# save still waits for and publishes the writer's result.
+			_finish_background_save(false)
+			FRAME_HITCH.count("save.check_skipped_wait")
+		else:
+			var wait_started: int = FRAME_HITCH.now()
+			_finish_background_save(true)
+			FRAME_HITCH.detail("save.wait", wait_started)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
