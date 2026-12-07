@@ -364,7 +364,7 @@ func refresh_source_bodies() -> void:
 		var key: String = JSON.stringify(actor.body_context)
 		if _body_unavailable.has(key): continue
 		loads -= 1
-		if not actor.attach_source_body(fps): _body_unavailable[key] = true
+		if not actor.attach_source_body(fps) and actor.source_body_problem != "deferred": _body_unavailable[key] = actor.source_body_problem
 
 func source_body_count() -> int:
 	var count: int = 0

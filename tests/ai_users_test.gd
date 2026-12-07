@@ -153,7 +153,7 @@ func source_bodies(world: Node, service) -> void:
 		actor.global_position = world.player.global_position + Vector2(40, 0)
 		var class_known: bool = int(actor.body_context.get("class_id",0)) > 0 or preload("res://scripts/lineagem_base508.gd").cards().is_empty()
 		check(class_known and int(actor.body_context.get("gender_id",0)) in [1,2] and int(actor.body_context.get("source_weapon_type",-1)) > 0, "original class context for " + actor.monster_name)
-	for i: int in 8: service.refresh_source_bodies()
+	for i: int in 40: service.refresh_source_bodies()
 	var limit: int = int(STATE.rule("visual","source_bodies_max",4))
 	check(service.source_body_count() <= limit, "original bodies stay within the budget")
 	var any_available: bool = false
@@ -164,7 +164,11 @@ func source_bodies(world: Node, service) -> void:
 		for actor: TwilightAiUser in service.actors.values():
 			check(not actor.visual.figure_hidden, "the procedural figure stays visible without the bank")
 	else:
-		check(service.source_body_count() == mini(limit, service.actors.size()), "the nearest AI users get original bodies")
+		check(service.source_body_count() == mini(limit, service.actors.size()), "the nearest AI users get original bodies: %d %s" % [service.source_body_count(), str(service._body_unavailable)])
+		for actor: TwilightAiUser in service.actors.values():
+			if actor.source_body == null: continue
+			for f: int in 3: actor.source_body.advance(0.2, actor.motion, true)
+			check(actor.source_body.preview.has_drawable_pose() and actor.visual.figure_hidden, "the original 523 body draws for " + actor.monster_name)
 	var far: TwilightAiUser = service.actors.values()[0]
 	far.global_position = world.player.global_position + Vector2(5000, 0)
 	service.refresh_source_bodies()

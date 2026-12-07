@@ -110,14 +110,18 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	set_physics_process(true)
 
 ## The service grants the original body to the nearest few AI users only.
+## Returns "ok", "deferred" (bank still building; retry later) or the reason.
+var source_body_problem: String = ""
 func attach_source_body(frames_per_second: float) -> bool:
 	if source_body != null or dead: return source_body != null
 	var body: Node2D = SOURCE_BODY.new()
 	body.name = "AiUserOriginalBody"
 	add_child(body)
 	if not body.configure(body_context, frames_per_second):
+		source_body_problem = "deferred" if body.deferred() else body.problem
 		remove_child(body); body.queue_free()
 		return false
+	source_body_problem = ""
 	source_body = body
 	if is_instance_valid(visual): visual.figure_hidden = true; visual.queue_redraw()
 	return true

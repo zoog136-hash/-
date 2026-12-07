@@ -15,7 +15,9 @@ const WEAPONS = preload("res://scripts/animation/source_weapon_banks.gd")
 const INSTALL = preload("res://scripts/lineagem_pack_install.gd")
 const FRAME_PLANS: int = 16
 
+const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 var preview: Node2D = null
+var problem: String = ""
 var context: Dictionary = {}
 var fps: float = 12.0
 var _clock: float = 0.0
@@ -37,8 +39,10 @@ func configure(body_context: Dictionary, frames_per_second: float) -> bool:
 	context = body_context.duplicate(true)
 	fps = clampf(frames_per_second, 4.0, 30.0)
 	if not available(context): return false
+	# The current523 class card reads the installed 523 bank; the legacy
+	# base508 manifest is passed as the player does (it may not exist).
 	var manifest: String = INSTALL.active_manifest()
-	if not FileAccess.file_exists(manifest): return false
+	problem = ""
 	preview = PREVIEW.new()
 	preview.name = "OriginalBody"
 	# As the town NPC bodies: cached, composited frame plans, few kept.
@@ -47,9 +51,14 @@ func configure(body_context: Dictionary, frames_per_second: float) -> bool:
 	preview.cancel_walk_root_motion = true
 	add_child(preview)
 	if not preview.configure("class:current523", manifest, context) or not preview.installed():
+		problem = str(preview.source_selection_status.get("reason", preview.reference_bank_status.get("error", "current523_class_unavailable")))
 		release()
 		return false
 	return true
+
+## A bank build that continues on a later frame (same as town NPC bodies).
+func deferred() -> bool:
+	return problem == SP2_BANK.ROLE_DEFERRED
 
 func ready_to_draw() -> bool:
 	return preview != null and is_instance_valid(preview) and preview.installed()
