@@ -5765,7 +5765,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				else: publish.call()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
 		return
-	if quest_item_provider.try_use_inventory(self,item_name): return
+	if loading:
+		if await quest_item_provider.try_use_inventory_loading(self,item_name): return
+	elif quest_item_provider.try_use_inventory(self,item_name): return
 	if _find_catalog_item_record(item_name).get("source_automation_catalog_only",false):
 		hud.show_message("원본 사용 효과 미연결 · 보관/판매 가능 · 아이템 보존")
 		return
