@@ -367,6 +367,13 @@ const AUTO_GROUND_PICKUP_SCAN: float = 460.0
 var auto_stuck_time: float = 0.0
 # Bound repeated unreachable-target pathfinding during AUTO, not manual selection.
 const AUTO_TARGET_FAILED_PATH_RETRY_MS: int = 900
+## A target AUTO walked toward for 2 s without progress (a wall corner, a
+## crowd body, a route the walk cannot follow) is set aside for this long per
+## actor life, whatever cell either stands on. The 900 ms route backoff is
+## keyed by both cells, and a player stuck in place kept its cell: AUTO picked
+## the same target again and stalled another 2 s, in a loop. Attacking it
+## when it comes within reach and sight is still allowed.
+const AUTO_TARGET_STUCK_RETRY_MS: int = 6000
 const AUTO_TARGET_EMPTY_RETRY_MS: int = 250
 const AUTO_TARGET_CANDIDATE_SCAN_USEC: int = 500
 const AUTO_TARGET_REFRESH_MS: int = 3000
@@ -381,6 +388,9 @@ var _auto_roam_retry_ms: int = 0
 var _auto_roam_cell: Vector2i
 var _auto_roam_headings: Array[Vector2i] = []
 var auto_target_failed_paths: Dictionary = {}
+## "instance_id:life_id" -> Time.get_ticks_msec() until which AUTO does not
+## walk toward this actor again (AUTO_TARGET_STUCK_RETRY_MS).
+var auto_target_stuck_until: Dictionary = {}
 var auto_target_next_search_ms: int = 0
 var auto_target_failed_search_actor_count: int = -1
 var auto_target_path_checks: int = 0
@@ -2601,6 +2611,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	ground_loot.hide_map()
 	# Cached failed routes are map- and life-specific; never retain them on travel.
 	auto_target_failed_paths.clear()
+	auto_target_stuck_until.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3864,6 +3875,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	selected_monster = null
 	auto_target = null
 	auto_target_failed_paths.clear()
+	auto_target_stuck_until.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3986,7 +3998,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not acquired_path.is_empty() or player.click_path.is_empty() or player.path_index >= player.click_path.size() or auto_repath_timer <= 0.0:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
-			if automatic: _remember_auto_target_path_failure(auto_target)
+			if automatic:
+				_remember_auto_target_path_failure(auto_target)
+				_remember_auto_target_stuck(auto_target)
 			auto_target = null
 			selected_monster = null
 			auto_target_next_search_ms = 0
@@ -4277,6 +4291,23 @@ func _remember_auto_target_path_failure(monster: TwilightMonster, key: String = 
 	var failure_key: String = _auto_target_failure_key(monster) if key.is_empty() else key
 	auto_target_failed_paths[failure_key] = Time.get_ticks_msec() + AUTO_TARGET_FAILED_PATH_RETRY_MS
 
+func _auto_target_life_key(monster: TwilightMonster) -> String:
+	return "%d:%d" % [monster.get_instance_id(), monster.life_id]
+
+func _remember_auto_target_stuck(monster: TwilightMonster) -> void:
+	if not is_instance_valid(monster): return
+	if auto_target_stuck_until.size() >= 128: auto_target_stuck_until.clear()
+	auto_target_stuck_until[_auto_target_life_key(monster)] = Time.get_ticks_msec() + AUTO_TARGET_STUCK_RETRY_MS
+	FRAME_HITCH.count("auto.stuck_target")
+
+func _auto_target_stuck(monster: TwilightMonster, now: int) -> bool:
+	if auto_target_stuck_until.is_empty(): return false
+	var key: String = _auto_target_life_key(monster)
+	if not auto_target_stuck_until.has(key): return false
+	if int(auto_target_stuck_until[key]) > now: return true
+	auto_target_stuck_until.erase(key)
+	return false
+
 func _clear_auto_source_search() -> void:
 	_auto_source_search_key = ""
 	_auto_source_search_work = {}
@@ -4332,6 +4363,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			_clear_auto_target_search()
 			auto_target = monster
 			return PackedVector2Array()
+		if _auto_target_stuck(monster, now): continue
 		var key: String = _auto_target_failure_key(monster)
 		if int(auto_target_failed_paths.get(key, 0)) > now: continue
 		var started: int = FRAME_HITCH.now()
@@ -4545,7 +4577,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		_update_ain_hud()
 	phase = FRAME_HITCH.detail_next("kill.hud", phase)
 	unconfirmed523.record_event("kill",{"source_id":int(monster.source_m_npc_id),"npc_id":int(monster.source_m_npc_id),"event_id":"%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id],"player_credit":true,"amount":1})
+	phase = FRAME_HITCH.detail_next("kill.unconfirmed", phase)
 	routines.record("kill",{"npc_id":int(monster.source_m_npc_id),"amount":1})
+	phase = FRAME_HITCH.detail_next("kill.routines", phase)
 	if blessing_spent>0:unconfirmed523.record_event("blessing_use",{"amount":blessing_spent,"event_id":"blessing:%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id]})
 	if totem_changed:
 		if hud.has_method("refresh_totems"): hud.call("refresh_totems")
