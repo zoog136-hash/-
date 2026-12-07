@@ -15,8 +15,9 @@ extends "res://scripts/ui/original_ui/source_main_card_dispatch_window.gd"
 ##   탐험 시작 -> existing confirmation -> runtime.start); a spot with a job
 ##   opens Change_Popup_Explore_Info (HP, time, 탐험 로그, 부활 / 탐험 중단 / 확 인).
 ## Nd_Option (오늘 탐험 횟수, 일괄 재탐험, 보관함 사용, reset) is the 변신 파견
-## window's. Not connected (no TWILIGHT rule or data): the item / reward /
-## exp lists of the popups.
+## window's, and so are the popup's 탐험 로그 and 발견 아이템 lists; 습득
+## 경험치 is the doll's share of the run's experience as a part of its skill
+## awakening level (0% for a doll without an awakened skill).
 const EXPLORE_P="Change_ExploreView/Nd_Explore/"
 const EXPLORE_SPOT="UI/Change/Change_Explore_Btn.csb"
 const EXPLORE_STATE="UI/Change/Change_Card_A_Explore.csb"
@@ -25,22 +26,13 @@ const EXPLORE_INFO="UI/Change/Change_Popup_Explore_Info.csb"
 const EXPLORE_BUFF_ROW="UI/Change/Change_List_Explore_Buff.csb"
 const EXPLORE_MAP="UI/MapImg/WorldMap.png"
 const MAP_SHA="91d674323b9fa8ff911f6167ee1f2ed2f9bbe343ee8f624a7d89cfbd32a451bb"
-const EXPLORE_LOG_ROW="UI/Change/Change_List_Explore_Log.csb"
-const LOG_INDEX="res://data/ui/current523_doll_explore_log_index.json"
-const LOG_SHA="6a8640fae4c2271e93dbe9aa6fb6ad479d09316af354966bedf6bd4da7cab83b"
-const LOG_PATH="Nd_Info/Nd_Log/ListView_Log"
-const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
-const NAMED_TREE=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
-const SOURCE_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
-const MODEL=preload("res://scripts/expedition/estimated_simulation.gd")
 const DOLL_DECK: int=2
-var _log_tree: RefCounted
 
 func _init() -> void:
 	deck=DOLL_DECK
 
 func required_members() -> Array[String]:
-	var members: Array[String]=[WIN_TOTAL,GRADE_ROW,CARD_SET,EXPLORE_SPOT,EXPLORE_STATE,EXPLORE_SET,EXPLORE_INFO,EXPLORE_BUFF_ROW]
+	var members: Array[String]=[WIN_TOTAL,GRADE_ROW,CARD_SET,EXPLORE_SPOT,EXPLORE_STATE,EXPLORE_SET,EXPLORE_INFO,EXPLORE_BUFF_ROW,SLOT]
 	for member: String in GRADE_MEMBERS.values():members.append(member)
 	return members
 
@@ -66,7 +58,8 @@ func open(parent: Node) -> Dictionary:
 func _spec() -> Dictionary:
 	var spec: Dictionary=super._spec()
 	# The page's map clouds are a looping effect over the picture.
-	for loop: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02"]:spec[EXPLORE_P+"Nd_Map/Panel_Map/"+loop]={"exclude":true}
+	if _page()=="Change_ExploreView":
+		for loop: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02"]:spec[EXPLORE_P+"Nd_Map/Panel_Map/"+loop]={"exclude":true}
 	return spec
 
 func _place_spots(root: Node2D, out: Dictionary) -> Dictionary:
@@ -248,7 +241,8 @@ func _info_spec(job: Dictionary) -> Dictionary:
 	var remaining: int=clampi(int(job.get("remaining",0)),0,duration)
 	spec["Nd_Info/Nd_Time/Bar_Time"]={"role":"source_percent","percent":100.0*float(duration-remaining)/float(duration)}
 	spec["Nd_Info/Nd_Time/Label_Time"]={"role":"source_text","text":_clock(remaining)}
-	spec["Nd_Info/Nd_Exp"]={"visible":false}
+	var gained: Array=exp_rows(job)
+	spec["Nd_Info/Nd_Exp/Label_Value"]={"role":"source_text","text":"%.2f%%" % (float(gained[0].percent) if not gained.is_empty() else 0.0)}
 	return spec
 
 func _open_info(root: Node2D) -> Dictionary:
@@ -262,64 +256,11 @@ func _open_info(root: Node2D) -> Dictionary:
 	var picture: bool=false
 	for owned: Dictionary in _owned_cards():
 		if str(owned.card.identity)==str(job.get("identity","")):picture=_slot_card(built.scene,out,"Nd_Card/Card",owned.record)
+	var items: int=_fill_loot(built.scene,out,job)
 	var log_count: int=_fill_explore_log(built.scene,out,job.get("sim",{}))
 	built.scene.z_index=POPUP_Z
 	root.add_child(built.scene)
-	return {"ok":true,"popup":"info","status":str(job.get("status","")),"picture":picture,"log_rows":log_count}
-
-func _fill_explore_log(scene: Node2D, out: Dictionary, sim: Dictionary) -> int:
-	var list: Dictionary=_list(scene,out,LOG_PATH)
-	if not list.get("ok",false):return 0
-	if _log_tree==null:
-		var pack: RefCounted=_pack
-		if pack.manifest.get("files",{}).get(EXPLORE_LOG_ROW,{}).get("sha256")!=LOG_SHA or not pack.manifest.get("scenes",{}).has(EXPLORE_LOG_ROW):
-			pack=COMPLETE.open_selected(LOG_INDEX)
-		if pack==null:return 0
-		_log_tree=NAMED_TREE.new(pack)
-	var rows: Variant=sim.get("doll_log",[])
-	if not rows is Array or rows.is_empty() or rows.size()>MODEL.DOLL_LOG_ROWS:
-		var last: Variant=sim.get("last_event","")
-		rows=[{"label":last,"elapsed":0 if int(sim.get("events",0))==0 else -1}]
-	var exact: bool=SOURCE_ROWS.identity().get("source_sha256","")==SOURCE_ROWS.SOURCE_SHA
-	var reads: Dictionary={}
-	var width: float=float(_log_tree.row_panel(EXPLORE_LOG_ROW,reads).size[0])
-	var count: int=0
-	for index: int in range(rows.size()-1,-1,-1):
-		var entry: Variant=rows[index]
-		if not entry is Dictionary:continue
-		var label: Variant=entry.get("label","")
-		if not label is String or label.is_empty() or label.length()>48:continue
-		var id: Variant=entry.get("event_id",0)
-		if exact and (id is int or id is float) and id>0 and id<10000000:
-			var event: Dictionary=_catalogue().record("MagicDollExpeditionEventView",int(id))
-			var desc_id: int=int(event.get("DescID",0))
-			if desc_id>0:
-				var source_text: String=str(SOURCE_ROWS.row("DescData_Korean",desc_id).get("Description",""))
-				if not source_text.is_empty():
-					var result: int=label.find(" · ")
-					label=source_text+label.substr(result) if result>=0 else source_text
-		var change: Variant=entry.get("hp_change",0)
-		if (change is int or change is float) and absf(float(change))<=10000000 and int(change)!=0:
-			label+=" · HP %+d" % int(change)
-		var elapsed: Variant=entry.get("elapsed",-1)
-		var clock: String=""
-		if (elapsed is int or elapsed is float) and elapsed>=0 and elapsed<=int(sim.get("elapsed",0)):
-			var seconds: int=int(elapsed)
-			clock="%s:%02d" % [_clock(seconds),seconds%60]
-		var row_out: Dictionary={}
-		var built: Dictionary=_log_tree.scene_of(EXPLORE_LOG_ROW,{
-			"Panel_set/Text_Info":{"role":"source_text","text":label},
-			"Panel_set/Text_Time":{"role":"source_text","text":clock}},row_out,reads)
-		if not built.get("ok",false):break
-		_log_tree.add_row(list.content,EXPLORE_LOG_ROW,built.scene,count,list.size,0.0,reads)
-		# The authored row is wider than this popup's list. Keep each text
-		# against its corresponding visible edge without scaling the font.
-		var inset: float=maxf(0.0,width-(list.size as Vector2).x)*0.5
-		built.scene.position.x+=inset
-		var time: Dictionary=_locate(built.scene,row_out,"Panel_set/Text_Time")
-		if time.get("ok",false):time.player.source_nodes[time.offset].position.x-=2.0*inset
-		count+=1
-	return count
+	return {"ok":true,"popup":"info","status":str(job.get("status","")),"picture":picture,"items":items,"log_rows":log_count}
 
 ## --- Actions --------------------------------------------------------------------
 
@@ -327,7 +268,7 @@ func _fill_explore_log(scene: Node2D, out: Dictionary, sim: Dictionary) -> int:
 func _card_pressed(_checked: bool, identity: String) -> Dictionary:
 	if _dragged():return _stage()
 	if party.has(identity):party.clear()
-	elif _runtime().reserved(identity):_message("이미 탐험 중인 마법인형입니다")
+	elif _runtime().reserved(identity):_message("이미 %s 중인 %s입니다" % [_verb(),_unit()])
 	else:
 		party.clear()
 		party.append(identity)
@@ -350,24 +291,24 @@ func _auto_party() -> Dictionary:
 		if not catalogue.inspect(popup_spot,[entry.card],false).get("static_conditions_met",false):continue
 		party.append(identity)
 		break
-	if party.is_empty():_message("이 장소의 탐험 조건을 충족하는 마법인형이 없습니다")
+	if party.is_empty():_message("이 장소의 %s 조건을 충족하는 %s이 없습니다" % [_verb(),_unit()])
 	return _stage()
 
 func _buff_unsupported() -> Dictionary:
-	_message("이 탐험 버프는 지원하지 않습니다")
+	_message("이 %s 버프는 지원하지 않습니다" % _verb())
 	return {"ok":false,"code":"doll_explore_buff_unsupported"}
 
 func _start() -> Dictionary:
 	var prepared: Dictionary=_prepare()
 	if not prepared.get("ok",false):
-		_message(str(prepared.get("error","탐험할 수 없습니다")))
+		_message(str(prepared.get("error",_verb()+"할 수 없습니다")))
 		return {"ok":false,"code":"doll_explore_not_ready"}
 	var spot_id: int=popup_spot
 	var members: Array=party.duplicate()
 	var chosen: Array=buffs.duplicate()
 	var runtime: Object=_runtime()
 	var spot: Dictionary=_spot(spot_id)
-	hud().call("confirm_action","인형 탐험","%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],"탐험 시작",func(_count: int=1) -> void:
+	hud().call("confirm_action",_title(),"%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],_verb()+" 시작",func(_count: int=1) -> void:
 		var result: Dictionary=runtime.start(spot_id,members,chosen)
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false):
@@ -380,10 +321,10 @@ func _start() -> Dictionary:
 func _help() -> Dictionary:
 	var runtime: Object=_runtime()
 	var catalogue: Object=_catalogue()
-	var concurrent: int=runtime._constant(catalogue,"MagicDollExpeditionMaxCount")
-	var daily: int=runtime._constant(catalogue,"MagicDollExpeditionDailyLimit")
+	var concurrent: int=runtime._constant(catalogue,_deck_prefix()+"ExpeditionMaxCount")
+	var daily: int=runtime._constant(catalogue,_deck_prefix()+"ExpeditionDailyLimit")
 	if concurrent<=0 or daily<=0:
-		_message("인형 탐험 한도를 확인할 수 없습니다")
+		_message("%s 한도를 확인할 수 없습니다" % _title())
 		return {"ok":false}
-	_message("인형 탐험 · 장소당 마법인형 1장 · 동시 %d곳 · 일일 %d회" % [concurrent,daily])
+	_message("%s · 장소당 %s 1장 · 동시 %d곳 · 일일 %d회" % [_title(),_unit(),concurrent,daily])
 	return {"ok":true,"concurrent":concurrent,"daily":daily}

@@ -1384,6 +1384,7 @@ const FEATURE_WINDOW_PATHS={
 	"totems":"res://scripts/ui/original_ui/source_main_totem_window.gd",
 	"card_dispatch":"res://scripts/ui/original_ui/source_main_card_dispatch_window.gd",
 	"doll_explore":"res://scripts/ui/original_ui/source_main_doll_explore_window.gd",
+	"holy_altar":"res://scripts/ui/original_ui/source_main_holy_altar_window.gd",
 	"item_book":"res://scripts/ui/original_ui/source_main_item_book_window.gd",
 	"emblems":"res://scripts/ui/original_ui/source_main_symbol_window.gd",
 	"guardians":"res://scripts/ui/original_ui/source_main_guardian_window.gd",

@@ -60,6 +60,9 @@ const COLLECTION_ON=17856
 const COLLECTION_OFF=16428
 const EXPLORE_ON=12820
 const EXPLORE_OFF=11392
+## Nd_Change_Tab/Btn_Pray_On/Off (성물 제단, the 성물 window's fourth tab).
+const PRAY_ON=9244
+const PRAY_OFF=7824
 const TITLE=3328
 const CLOSE=2556
 const DETAIL_PROJECT=1496
@@ -385,6 +388,9 @@ func _stage() -> Dictionary:
 		for offset: int in CHANGE_LABELS:bindings[offset]={"role":"source_text","text":"마법인형"}
 		for offset: int in COLLECTION_LABELS:bindings[offset]={"role":"source_text","text":"마법인형 컬렉션"}
 	elif _category=="성물":
+		roots.append_array([PRAY_ON,PRAY_OFF])
+		bindings[PRAY_ON]={"role":"button","visible":false,"activate":Callable(self,"_pray_requested")}
+		bindings[PRAY_OFF]={"role":"button","visible":true,"activate":Callable(self,"_pray_requested")}
 		bindings[TITLE]={"role":"source_text","text":"성 물"}
 		for offset: int in CHANGE_LABELS:bindings[offset]={"role":"source_text","text":"성 물"}
 		for offset: int in COLLECTION_LABELS:bindings[offset]={"role":"source_text","text":"성물 컬렉션"}
@@ -939,6 +945,15 @@ func _explore_requested() -> Dictionary:
 	# The HUD owns both the menu tile and the real Change_WinTotal tab. It
 	# closes this view only when the original destination can be opened.
 	return hud.call("open_doll_explore")
+
+## 성물 제단 (source_main_holy_altar_window): the expedition runtime for the
+## 성물 deck, opened in place of this view.
+func _pray_requested() -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.feature_window_available("holy_altar"):return _fail("source_holy_altar_unavailable")
+	close()
+	return controller.try_open_feature_window("holy_altar")
 
 ## 각 성: the same request as the catalog's 각성 tab (World opens the
 ## existing option awakening for the card, or reports why it cannot).
