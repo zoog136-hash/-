@@ -77,6 +77,7 @@ CHECKS = [
     ('rows_matching_index_test', []),
     ('hot_checks_test', []),
     ('kill_path_test', []),
+    ('ai_users_test', []),
     ('hunt_event_index_test', []),
     ('map_usage_cost_test', []),
     ('map_usage_async_test', []),
@@ -951,6 +952,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'ai_users_test',
     'stack_catalog_source_merge_test',
     'trade523_blessed_scrolls_test',
     'symbol_guardian_ui_budget_test',
@@ -1183,7 +1185,7 @@ def main():
                       'field_camera_scale_test':'FIELD_CAMERA_SCALE_RESULT',
                       'spawn_pacing_detail_window_test':'SPAWN_PACING_DETAIL_RESULT',
                       'error_record_test':'ERROR_RECORD_RESULT',
-                      'rows_matching_index_test':'ROWS_MATCHING_INDEX_RESULT', 'hot_checks_test':'HOT_CHECKS_RESULT', 'kill_path_test':'KILL_PATH_RESULT', 'hunt_event_index_test':'HUNT_EVENT_INDEX_RESULT', 'map_usage_cost_test':'MAP_USAGE_COST_RESULT', 'map_usage_async_test':'MAP_USAGE_ASYNC_RESULT', 'previous_save_check_test':'PREVIOUS_SAVE_CHECK_RESULT', 'cooked_effect_index_test':'COOKED_EFFECT_INDEX_RESULT', 'ui_scope_cache_test':'UI_SCOPE_CACHE_RESULT', 'frame_plan_limit_test':'FRAME_PLAN_LIMIT_RESULT',
+                      'rows_matching_index_test':'ROWS_MATCHING_INDEX_RESULT', 'hot_checks_test':'HOT_CHECKS_RESULT', 'kill_path_test':'KILL_PATH_RESULT', 'hunt_event_index_test':'HUNT_EVENT_INDEX_RESULT', 'ai_users_test':'AI_USERS_RESULT', 'map_usage_cost_test':'MAP_USAGE_COST_RESULT', 'map_usage_async_test':'MAP_USAGE_ASYNC_RESULT', 'previous_save_check_test':'PREVIOUS_SAVE_CHECK_RESULT', 'cooked_effect_index_test':'COOKED_EFFECT_INDEX_RESULT', 'ui_scope_cache_test':'UI_SCOPE_CACHE_RESULT', 'frame_plan_limit_test':'FRAME_PLAN_LIMIT_RESULT',
                       'quest_payload_original_rows_test':'QUEST_PAYLOAD_ROWS_RESULT',
                       'inventory_instance_order_test':'INVENTORY_INSTANCE_ORDER_RESULT',
                       'item_instance_sync_skip_test':'ITEM_INSTANCE_SYNC_SKIP_RESULT',

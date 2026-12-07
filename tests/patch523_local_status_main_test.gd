@@ -59,28 +59,38 @@ func run() -> void:
    actor.set(status+"_resistance",int(world.call("_"+status+"_accuracy_stat")))
    policy.source_pvp_status_level_consumer="disabled"
    var baseline: float=float(world.call("_player_"+status+"_chance",actor))
-   policy.source_pvp_status_level_consumer="existing_singleplayer_status_virtual_level"
+   policy.source_pvp_status_level_consumer="pvp_only"
+   # User decision 2026-12-07: PvP-only. A monster gets no virtual level; a
+   # player combatant (AI user) gets the source virtual level.
+   check(is_equal_approx(float(world.call("_player_"+status+"_chance",actor)),baseline),"PvP virtual level never applies to a monster "+status)
+   actor.set_meta("is_player_combatant",true)
    var actual: float=float(world.call("_player_"+status+"_chance",actor))
-   check(is_equal_approx(actual-baseline,float(sample[2])*.005),"actual legacy "+status+" chance consumes source virtual level, not raw percent")
+   actor.remove_meta("is_player_combatant")
+   check(is_equal_approx(actual-baseline,float(sample[2])*.005),"actual legacy "+status+" chance consumes source virtual level against a player combatant, not raw percent")
   check(world.level==player_level and world.experience==experience,"virtual level never changes actual level/XP/gates")
  policy.source_pvp_status_level_consumer="unknown"
- check(COMBAT.status_caster_level(world,50)==50,"unknown status policy does not grant a new level")
- policy.source_pvp_status_level_consumer="existing_singleplayer_status_virtual_level"
+ actor.set_meta("is_player_combatant",true)
+ check(COMBAT.status_caster_level(world,50,actor)==50,"unknown status policy does not grant a new level")
+ actor.remove_meta("is_player_combatant")
+ policy.source_pvp_status_level_consumer="pvp_only"
  check(COMBAT.source_integer(world,"damage_reduction_ignore")==0,"source-only helper does not widen its key allowlist")
- # All attack channels consume only the labelled source PvP flat projection.
+ # User decision 2026-12-07: the source PvP reduction ignore is PvP-only. It
+ # is read as the player's PvP reduction ignore and never reaches monsters.
  wear(world,"226328",8,1)
+ policy.source_pvp_flat_ignore_consumer="disabled";var pierce_baseline: float=world._pvp_stat("pvp_reduction_ignore")
+ policy.source_pvp_flat_ignore_consumer="pvp_only"
+ check(int(world._pvp_stat("pvp_reduction_ignore")-pierce_baseline)==7,"source PvP reduction ignore is a PvP-only stat")
  for kind: String in ["melee","ranged","magic"]:
   policy.source_pvp_flat_ignore_consumer="disabled";var baseline: int=world._equipment_additional_damage(kind)
-  policy.source_pvp_flat_ignore_consumer="existing_singleplayer_flat_damage_projection"
-  check(world._equipment_additional_damage(kind)-baseline==7,"existing single-player flat damage consumer "+kind)
+  policy.source_pvp_flat_ignore_consumer="pvp_only"
+  check(world._equipment_additional_damage(kind)==baseline,"PvP reduction ignore adds nothing against monsters "+kind)
   var hp_damage: Array=[]
   for enabled: bool in [false,true]:
-   policy.source_pvp_flat_ignore_consumer="existing_singleplayer_flat_damage_projection" if enabled else "disabled"
-   var damage: int=world._equipment_additional_damage(kind)+100;actor.hp=actor.max_hp
+   policy.source_pvp_flat_ignore_consumer="pvp_only" if enabled else "disabled"
+   var damage: int=100;actor.hp=actor.max_hp
    world._deal_successful_player_hit(actor,damage,false,kind,true,kind=="magic");hp_damage.append(actor.max_hp-actor.hp)
-  var factor: float=1+clampf(float(world.equipment_effects.damage_amp_pct),0,300)/100
-  check(hp_damage[1]-hp_damage[0]>=int(floor(7*factor)) and hp_damage[1]-hp_damage[0]<=int(ceil(7*factor)),"actual target HP consumes PvP projection exactly once "+kind)
- policy.source_pvp_flat_ignore_consumer="existing_singleplayer_flat_damage_projection"
+  check(hp_damage[1]==hp_damage[0],"monster HP is unchanged by the PvP-only row "+kind)
+ policy.source_pvp_flat_ignore_consumer="pvp_only"
  # Both Fear source rows, target/self, actual fear, normal/spell and disabled scope.
  for sample: Array in [[7,1],[6,2]]:
   wear(world,"213611",sample[0],sample[1])

@@ -164,12 +164,17 @@ static func typed_flat_ignore(world: Node,attack_kind: String) -> int:
 	if attack_kind not in ["melee","ranged","magic"]:return 0
 	return source_integer(world,"source_"+attack_kind+"_flat_reduction_ignore")
 
+## PiercePVPDamageReduction: PvP-only (user decision 2026-12-07). World._pvp_stat
+## reads it as PvP reduction ignore against player combatants only.
 static func pvp_flat_ignore(world: Node,attack_kind: String) -> int:
-	if attack_kind not in ["melee","ranged","magic"] or ENHANCE.policy().get("source_pvp_flat_ignore_consumer")!="existing_singleplayer_flat_damage_projection":return 0
+	if attack_kind not in ["melee","ranged","magic"] or ENHANCE.policy().get("source_pvp_flat_ignore_consumer")!="pvp_only":return 0
 	return source_integer(world,"source_pvp_flat_reduction_ignore")
 
-static func status_caster_level(world: Node,base_level: int) -> int:
-	if ENHANCE.policy().get("source_pvp_status_level_consumer")!="existing_singleplayer_status_virtual_level":return base_level
+## PVPSpellByLevelAdditionLevel: PvP-only (user decision 2026-12-07), added only
+## when the status target is a player combatant (an AI user).
+static func status_caster_level(world: Node,base_level: int,target: Node=null) -> int:
+	if ENHANCE.policy().get("source_pvp_status_level_consumer")!="pvp_only":return base_level
+	if target==null or not is_instance_valid(target) or not bool(target.get_meta("is_player_combatant",false)):return base_level
 	# Only the existing legacy status-chance input, never player.level or XP.
 	return base_level+source_integer(world,"source_pvp_status_success_level")
 
@@ -248,8 +253,8 @@ static func summary(record: Dictionary,level: int) -> String:
 	var extras: Dictionary=record.get("enhancement_extra_options",{}).get(str(clampi(level,0,21)),{})
 	for key: String in ["source_melee_flat_reduction_ignore","source_ranged_flat_reduction_ignore","source_magic_flat_reduction_ignore"]:
 		if extras.has(key):result.append("유형별 무시 처리: %s · 원본 수치와 TWILIGHT 추가 피해 투영 구분" % str(settings.get("source_typed_flat_ignore_consumer","disabled")));break
-	if extras.has("source_pvp_flat_reduction_ignore"):result.append("PVP 원본 → 싱글플레이어 추가 피해: %s/TWILIGHT 설정" % str(settings.get("source_pvp_flat_ignore_consumer","disabled")))
-	if extras.has("source_pvp_status_success_level"):result.append("스킬 성공 가상 레벨: %s/TWILIGHT 설정 · 실제 레벨/XP 불변" % str(settings.get("source_pvp_status_level_consumer","disabled")))
+	if extras.has("source_pvp_flat_reduction_ignore"):result.append("PVP 리덕션 무시: PvP 전용(AI 유저 대상) · %s" % str(settings.get("source_pvp_flat_ignore_consumer","disabled")))
+	if extras.has("source_pvp_status_success_level"):result.append("PVP 스킬 성공 가상 레벨: PvP 전용(AI 유저 대상) · 실제 레벨/XP 불변 · %s" % str(settings.get("source_pvp_status_level_consumer","disabled")))
 	if extras.has("source_fear_flat_reduction_ignore"):result.append("공포8 조건 리덕션 무시: %s · 주체 %s · 범위 %s/TWILIGHT 설정" % [str(settings.get("source_fear_flat_ignore_consumer","disabled")),str(settings.get("source_fear_condition_subject","disabled")),str(settings.get("source_fear_flat_ignore_scope","disabled"))])
 	for effect: Dictionary in level_effects(record,level):
 		if not valid(effect):continue

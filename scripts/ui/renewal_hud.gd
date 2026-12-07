@@ -1425,6 +1425,7 @@ func _navigate(section: String) -> void:
 		"save": save_now()
 		"auto": open_schedule()
 		"log": open_combat_log()
+		"ai_users": open_ai_users()
 		"enhance": _open_enhance_chooser()
 		"warehouse": open_warehouse()
 		"crafting": open_crafting()
@@ -2154,7 +2155,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 ## shops, storage and system. Each group starts on its own row under its
 ## name; the group is also the tile's category filter in the pack-free menu.
 const MENU_EXTRA_GROUPS: Array = [
-	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템"]],
+	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users"]],
 	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
 	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
 ]
@@ -2295,7 +2296,7 @@ func _build_menu_page() -> void:
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
 		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
 		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
-		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["save","저장"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
@@ -2484,6 +2485,17 @@ func open_status_board() -> void:
 ## The local 523 혈맹 (world.clan523): creation, level, donation, weekly
 ## reward, level buffs. The original Clan_All window CSBs are not in the 523
 ## UI add-on (only the emblem popup is), so this panel uses plain controls.
+## TWILIGHT AI 유저 · PvP · 적대 (scripts/ai_users, docs/ai_users.md).
+func open_ai_users() -> void:
+	_open_window("ai_users","AI 유저","성향 · PvP · 적대 혈맹")
+	var scroll := ScrollContainer.new()
+	scroll.name = "AiUsersScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/ai_users/ai_user_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
 func open_clan523() -> void:
 	_open_window("clan523","혈맹","원본 523 혈맹 표 · 로컬 1인 혈맹")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):

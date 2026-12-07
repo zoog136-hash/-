@@ -15,6 +15,10 @@ var clock_floor: int = 0
 var view: Control
 var death_overlay: Control
 var test_clock: Callable
+## TWILIGHT AI 유저 PvP(사용자 결정 2026-12-07 "경험치만 떨구고"): set by the
+## AI user service only while its strike resolves. A death in that window is
+## a PvP death: experience loss only, never an equipment loss. Not saved.
+var pvp_killer: String = ""
 
 static func fresh() -> Dictionary:
 	return {"version":1,"revision":0,"next_id":1,"dead_id":"","last_time":0,"free_day":-1,"free_used":0,"records":[],"slot_expansions":{"exp":0,"item":0}}
@@ -227,9 +231,14 @@ func begin_death(cause: String) -> void:
 		var stats: Dictionary = death_stats()
 		lost = int(floor(lost*(1.0-float(stats.exp_reduction)/100.0)))
 		var item_exempt: bool = world.level <= source.item_exemption_level() or (source.ready and int(source.row(world.level).get("DropRate",0)) <= 0)
-		var item: Dictionary = {} if p.exempt or p.no_item or item_exempt else _select_loss(float(stats.item_reduction))
+		var pvp: bool = not pvp_killer.is_empty()
+		var item: Dictionary = {} if p.exempt or p.no_item or item_exempt or pvp else _select_loss(float(stats.item_reduction))
 		var id: String = str(int(next.next_id))
 		var entry: Dictionary = {"id":id,"at":now(),"map":world.active_map_id,"cause":cause,"level":world.level,"exp":lost,"cost":source.cost(world.level),"exp_claimed":lost == 0,"item":item,"item_claimed":item.is_empty(),"revived":false,"full_revive":bool(p.full_revive),"source_rules":source.ready,"exempt":p.exempt}
+		if pvp:
+			entry["pvp"] = true
+			entry["pvp_killer"] = pvp_killer
+			entry["cause"] = "PvP: %s" % pvp_killer
 		entry["death_stat_policy"] = stats
 		next.last_time = int(entry.at)
 		next.next_id = int(next.next_id)+1; next.revision = int(next.revision)+1

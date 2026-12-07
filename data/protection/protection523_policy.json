@@ -1,5 +1,5 @@
 {
-  "project_pvp_to_pve": true,
+  "project_pvp_to_pve": false,
   "same_group": "keep_stronger",
   "possession": "highest",
   "title": "highest",

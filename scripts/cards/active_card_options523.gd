@@ -1,20 +1,21 @@
 extends RefCounted
 ## Equipped base-card effects. Each entry names a record field read by the
 ## existing character/combat owners and the exact original Unit.
-## The host's single-player PVP projection matches the card collection rules.
+## PVP rows stay PvP-only (user decision 2026-12-07): pvp_* fields, read by
+## world._pvp_stat against AI users only, as in the card collection rules.
 const FLAT := {
 	"ArmorClass":"def", "ArmorClassBonus":"def", "SpellPower":"sp",
 	"RangeEvasion":"er", "MeleeEvasion":"dg", "KarmaLife":"equipment523_lfe", "KarmaDeath":"equipment523_dth",
 	"RegenHP":"equipment523_regen_hp", "RegenMP":"equipment523_regen_mp",
 	"AbsoluteRegenHP":"equipment523_regen_hp", "AbsoluteRegenMP":"equipment523_regen_mp",
-	"PierceDamageReduction":"damage_reduction_ignore", "PiercePVPDamageReduction":"damage_reduction_ignore",
+	"PierceDamageReduction":"damage_reduction_ignore", "PiercePVPDamageReduction":"pvp_reduction_ignore",
 	"PierceMeleeEvasion":"melee_evasion_ignore", "PierceRangeEvasion":"ranged_evasion_ignore",
 	"PierceMeleeDamageReduction":"melee_reduction_ignore", "PierceRangeDamageReduction":"ranged_reduction_ignore",
 	"PierceMagicDamageReduction":"magic_reduction_ignore",
 	"PVEDamageReduction":"pve_damage_reduction", "PVPDamageReduction":"pvp_damage_reduction",
-	"PVEMeleeAdditionDamage":"pve_melee_damage", "PVPMeleeAdditionDamage":"pve_melee_damage",
-	"PVERangeAdditionDamage":"pve_ranged_damage", "PVPRangeAdditionDamage":"pve_ranged_damage",
-	"PVEMagicAdditionDamage":"pve_magic_damage", "PVPMagicAdditionDamage":"pve_magic_damage",
+	"PVEMeleeAdditionDamage":"pve_melee_damage", "PVPMeleeAdditionDamage":"pvp_melee_damage",
+	"PVERangeAdditionDamage":"pve_ranged_damage", "PVPRangeAdditionDamage":"pvp_ranged_damage",
+	"PVEMagicAdditionDamage":"pve_magic_damage", "PVPMagicAdditionDamage":"pvp_magic_damage",
 	"PVEMeleeHit":"pve_melee_hit", "PVERangeHit":"pve_ranged_hit", "PVEMagicHit":"pve_magic_hit",
 	"CriticalMeleeDamage":"melee_critical_damage", "CriticalRangeDamage":"ranged_critical_damage",
 	"CriticalMagicDamage":"magic_critical_damage", "HPPotionIncreaseStatic":"potionHealFlat",
@@ -32,7 +33,7 @@ const PERCENT := {
 	"EinasadSavingPercent":"blessing_consumption_reduction_pct",
 	"DamageReductionPercent":"pve_damage_reduction_pct", "PVEDamageReductionPercent":"pve_damage_reduction_pct",
 	"PVPDamageReductionPercent":"pvp_damage_reduction_pct", "HPPotionIncreasePercent":"potionHealPct",
-	"IgnoreDamageReductionPercent":"damage_amp_pct", "IgnorePVPDamageReductionPercent":"damage_amp_pct",
+	"IgnoreDamageReductionPercent":"damage_amp_pct", "IgnorePVPDamageReductionPercent":"pvp_reduction_ignore_pct",
 	"PVEPierceDamageReductionPercent":"damage_amp_pct",
 	"ElementalCriticalProbability":"equipment523_element_crit_pct",
 	"FinalBlowProbability":"source_card_final_blow_pct", "FinalBlowAdditionalScale":"source_card_final_blow_scale",
