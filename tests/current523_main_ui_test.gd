@@ -177,12 +177,28 @@ func _run() -> void:
 			mounted[component] = "ok" if value is Dictionary and value.get("ok", false) else (_reason(value) if value is Dictionary and not value.is_empty() else "not_attempted")
 		for component: String in REQUIRED:
 			check(mounted.get(component) == "ok", "the original %s component mounts: %s" % [component, mounted.get(component)])
+	# 복구 알림 (Hud_DeathPenalty) beside the top menu: hidden without a loss,
+	# shown for an unclaimed one (an in-memory record, never saved).
+	var injected: Dictionary = {}
+	if is_instance_valid(controller) and mounted.get("menu") == "ok":
+		check(controller.get("death_alarm_result") is Dictionary and controller.get("death_alarm_result").get("ok", false), "the 복구 알림 mounts with the top menu: " + str(controller.get("death_alarm_result")))
+		var alarm: Variant = controller.call("death_alarm")
+		var service: Variant = world.get("death_recovery")
+		if alarm != null and service != null:
+			check(not bool(alarm.refresh().get("shown", true)) or not service.active_losses("exp").is_empty() or not service.active_losses("item").is_empty(), "no unclaimed loss: no 복구 알림")
+			injected = {"id":"alarm-test","at":service.now(),"exp_claimed":false,"item_claimed":true}
+			service.state.records.append(injected)
+			controller.call("refresh_menu_state")
+			check(bool(alarm.last_state.get("shown", false)) and (alarm.scene().source_nodes.get(alarm.PLAIN[0]) as CanvasItem).is_visible_in_tree(), "an unclaimed loss shows the 복구 알림: " + str(alarm.last_state))
 	var shot: String = arg("--shot=")
 	if not shot.is_empty() and DisplayServer.get_name() != "headless":
 		# The picture is of the playing HUD, not the first-run class picker.
 		if bool(hud.get("class_picker_initial")): hud.call("complete_class_selection")
 		for _frame: int in 30: await process_frame
 		root.get_viewport().get_texture().get_image().save_png(shot)
+	if not injected.is_empty():
+		world.get("death_recovery").state.records.erase(injected)
+		controller.call("refresh_menu_state")
 	var map: Dictionary = {}
 	if addons.has("world_map") and is_instance_valid(controller):
 		map["input"] = world.get("current523_world_map_status")
