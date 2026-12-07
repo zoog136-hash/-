@@ -6993,9 +6993,14 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = 0
 		result_message = "강화 실패 · %s 소실" % target_name
 		result_log = "강화 실패(소실) · +%d %s" % [current_level, target_name]
-		if not elemental and source_rule.get("source_rule",false):
+		if not elemental:
 			var source_class_id: int = int(PATCH523_ENHANCE.item_id(target_record))
-			powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
+			if source_rule.get("source_rule",false):
+				powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
+			# TWILIGHT 근사: a TWILIGHT-rule item (or one without its ItemClass
+			# row) still pays the original grade/level BlessPowderAmount row.
+			if not source_rule.get("source_rule",false) or PATCH523_ENHANCE.POWDER_RULES.item_row(source_class_id).is_empty():
+				powder_amount = PATCH523_ENHANCE.approximate_vaporize_powder(target_record, current_level)
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
@@ -7051,12 +7056,12 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	_perf_log("강화 HUD 갱신", phase_usec)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
-		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name}
+		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
 		return
 	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
-		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level)
+		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
 	else:
-		hud.show_message(result_message)
+		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -7080,6 +7085,7 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 	var reached: int=0
 	var stop: String=""
 	var stop_name: String=""
+	var powder: int=0
 	enhancement_series_quiet=true
 	for raw: Variant in targets:
 		var target: Dictionary=_parse_enhancement_target(str(raw))
@@ -7103,6 +7109,7 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 				stop="refused"
 				break
 			rolls+=1
+			powder+=int(enhancement_series_last.get("powder",0))
 			match str(enhancement_series_last.get("result","")):
 				"success":pass
 				"destroy":stop="destroy"
@@ -7112,10 +7119,14 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 	enhancement_series_quiet=false
 	var texts: Dictionary={"":"다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다"}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
+	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
 	hud.show_message(message)
 	hud.append_log(message)
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message}
+	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder}
+
+static func _enhancement_powder_text(amount: int) -> String:
+	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
 
 func _destroy_enhancement_target(item_name: String, item_id: String = "") -> void:
 	if not item_id.is_empty():

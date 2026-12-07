@@ -376,7 +376,7 @@ func show_target(monster_name: String, hp: int, max_hp: int) -> void:
 func clear_target() -> void:
 	target_panel.visible = false
 
-func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int) -> void:
+func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	var overlay: Label = Label.new()
 	overlay.z_index = 400
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -396,6 +396,7 @@ func show_enhancement_result(result_type: String, item_name: String, from_level:
 			overlay.add_theme_color_override("font_color", Color(1.0, 0.86, 0.35, 1.0))
 		"destroy":
 			overlay.text = "강화 실패\n%s 소실" % item_name
+			if powder > 0: overlay.text += "\n축복의 가루 %d개 획득" % powder
 			overlay.add_theme_color_override("font_color", Color(1.0, 0.25, 0.18, 1.0))
 		"decrease":
 			overlay.text = "강화 하락\n+%d → +%d" % [from_level, to_level]

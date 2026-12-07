@@ -12,6 +12,8 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const ROOT=preload("res://scripts/ui/original_ui/source_main_wallet_bindings.gd").CURRENCY_INFO_MEMBER
 const ROW="UI/FloatingUi/Gem_List.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
+## Held amounts read in 만 units ("123만4567"), as the original amount texts.
+const AMOUNT=preload("res://scripts/ui/korean_amount.gd")
 ## The currencies the existing HUD keeps, in its own order.
 const CURRENCIES: Array[String]=["아데나","다이아","명예 코인","변신 제작 코인","마법인형 제작 코인","성물 제작 코인"]
 ## Common_Slot keeps its button, frame and picture.
@@ -56,7 +58,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var info: Dictionary=SourceImages.describe_item(record,name) if record is Dictionary and not record.is_empty() else {}
 		var id: int=int(info.get("item_class_id",0))
 		var spec: Dictionary={"Panel/Label_Name":{"role":"source_text","text":name},
-			"Panel/Label_Amount":{"role":"source_text","text":_number(int(amounts[name]))},
+			"Panel/Label_Amount":{"role":"source_text","text":AMOUNT.full(int(amounts[name]))},
 			"Panel/Nd_Tooltip":{"exclude":true},"Panel/Nd_BtnSet":{"exclude":true},
 			"Common_Slot/Btn":{"activate":_open_item_info.bind(id),"displaystate":id>0},
 			"Common_Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false}}

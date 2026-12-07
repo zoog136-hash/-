@@ -121,9 +121,7 @@ static func _price_basis(basis: String) -> String:
 
 static func _money(value: int) -> String:
 	if value<10000:return str(value)
-	var high: int=value/10000
-	var low: int=value%10000
-	return "%d만%d" % [high,low] if low>0 else "%d만" % high
+	return preload("res://scripts/ui/korean_amount.gd").full(value)
 
 static func _unit(value: float) -> String:
 	if value>=100.0 or is_equal_approx(value,roundf(value)):return _money(int(roundf(value)))

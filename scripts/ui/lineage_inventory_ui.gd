@@ -905,11 +905,7 @@ func _quickslot_selected() -> void:
 		return
 	quickslot_requested.emit(selected_item)
 
+## Adena/diamond/coin balances in 만 units ("123만4567"), as the original
+## client writes currency amounts. Item counts keep their own digits.
 func _format_number(value: int) -> String:
-	var source := str(absi(value))
-	var out := ""
-	while source.length() > 3:
-		out = "," + source.right(3) + out
-		source = source.left(source.length() - 3)
-	out = source + out
-	return ("-" if value < 0 else "") + out
+	return preload("res://scripts/ui/korean_amount.gd").full(value)

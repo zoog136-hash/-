@@ -104,9 +104,9 @@ func show_shop(item_name: String,record: Dictionary,quantity: int,price: int,own
 	category.text=str(owner_view.selected[2])+" · 보유 "+UI.number_text(owned)+"개"
 	var description: String=str(record.get("desc",record.get("description","")))
 	source.text=UI.safe(description)+("\n\n" if not description.is_empty() else "")
-	source.text+="[b]"+UI.safe(item_name)+" · 구매 정보[/b]\n"+_table([["판매 단가",UI.number_text(price)+" 아데나"],["선택 수량",UI.number_text(quantity)+"개"],["합계",UI.number_text(maxi(0,price)*quantity)+" 아데나"],["보유 아데나",UI.number_text(wallet)]])
+	source.text+="[b]"+UI.safe(item_name)+" · 구매 정보[/b]\n"+_table([["판매 단가",UI.money_text(price)+" 아데나"],["선택 수량",UI.number_text(quantity)+"개"],["합계",UI.money_text(maxi(0,price)*quantity)+" 아데나"],["보유 아데나",UI.money_text(wallet)]])
 	if not owner_view.selected_vendor_id.is_empty():source.text+="\n기본 판매가 · 강화 +0 · 세금 없음"
-	total.text=UI.number_text(price*quantity)+" 아데나" if price>0 else "구매 불가"
+	total.text=UI.money_text(price*quantity)+" 아데나" if price>0 else "구매 불가"
 
 func clear_shop() -> void:
 	UI.clear_item_visual(picture)
