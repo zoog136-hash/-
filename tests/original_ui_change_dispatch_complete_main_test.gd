@@ -7,6 +7,7 @@ extends SceneTree
 ##   save list and takes it out again, 성물 says it has no quick list,
 ##   Btn_Swap hides / shows the option panel, and the 도펠겡어 card shows its
 ##   two option rows whose taps explain they are server features.
+## - 합성 결과: 카드교체 바로가기 opens 카드 다시 뽑기.
 ## - 변신 파견 / 마법인형 탐험 (source_main_card_dispatch_window /
 ##   source_main_doll_explore_window): 오늘 파견 / 탐험 횟수 shows the runtime
 ##   count against the original daily limit, the page notices use the page's
@@ -108,6 +109,7 @@ func run() -> void:
 		await change_page()
 		await dispatch_pages()
 		await card_change_page()
+		await fusion_result_shortcut()
 	w.queue_free()
 	await frames(4)
 	finish()
@@ -249,3 +251,20 @@ func card_change_page() -> void:
 	check(await tap_node(kit_node(window, "Btn_Confirm")) and message().contains("전체 선택"), "전체 확정 without 전체 선택 says so: " + message())
 	check(await tap_node(kit_node(window, "Nd_CheckBox_All/Btn_Off")) and window.select_all, "a second tap turns it on again")
 	window.close()
+
+## 합성 결과 (Change_Fusion_All): 카드교체 바로가기 closes the result and opens
+## 카드 다시 뽑기.
+func fusion_result_shortcut() -> void:
+	var records: Array = hud.catalog_data.get("변신", [])
+	if not check(not records.is_empty(), "catalog has 변신 cards for the fusion result"): return
+	var view: Dictionary = (records[0] as Dictionary).duplicate(true)
+	hud.present_card_reveal("변신", {"ok": true, "result": view, "success": true}, true)
+	await frames(4)
+	var result: RefCounted = hud.original_main_ui_controller._feature_windows.get("fusion_result")
+	if not check(result != null and result.is_open(), "the 합성 결과 window opens for a 변신 fusion"): return
+	check(visible_node(kit_node(result, "Nd_Btn_Change")), "카드교체 바로가기 is drawn")
+	check(await tap_node(kit_node(result, "Nd_Btn_Change/Button")), "카드교체 바로가기 takes a real tap")
+	await frames(3)
+	var change: RefCounted = hud.original_main_ui_controller._feature_windows.get("card_change")
+	check(not result.is_open() and change != null and change.is_open(), "카드교체 바로가기 opens 카드 다시 뽑기")
+	if change != null and change.is_open(): change.close()

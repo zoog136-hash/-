@@ -10,6 +10,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   comes last as in the existing reveal.
 ## - Individual taps turn cards over. Once the page has opened, the
 ##   full-screen Btn_Close advances or closes. The top Btn_Close closes.
+## - 카드교체 바로가기 (Nd_Btn_Change, 변신 / 마법인형 / 성물 results) closes
+##   the result and opens 카드 다시 뽑기 (CardChange_All).
 ## - Successful 희귀 results use the original blue discharge and outline.
 ## - 스킬 카드 합성 (source_main_skill_card_window, as 변신 합성): the client's
 ##   SkillCard_Fusion_CardSet page of SkillCard_Fusion_Card cells, dealt face
@@ -25,6 +27,8 @@ const CARD="UI/Change/Change_Fusion_Card.csb"
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const SKILL_CARD_SET="UI/SkillCard/SkillCard_Fusion_CardSet.csb"
 const SKILL_BACK_CLIP="Fx_Start"
+## The kinds 카드 다시 뽑기 handles (Nd_Btn_Change, 카드교체 바로가기).
+const CHANGE_CATEGORIES: Array[String]=["변신","마법인형","성물"]
 const PER_PAGE: int=10
 const PER_ROW: int=5
 ## Change_Fusion_CardSet's 1200x675 panel over the centred PageView.
@@ -88,7 +92,10 @@ func _spec() -> Dictionary:
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["FullFrameType_A/Img_bg1"]={"touch_enabled":false}
 	spec["PageView"]={"exclude":true}
-	for name: String in ["Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
+	for name: String in ["Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Fx_Screen"]:spec[name]={"exclude":true}
+	var change: bool=CHANGE_CATEGORIES.has(category)
+	spec["Nd_Btn_Change"]={"visible":change}
+	spec["Nd_Btn_Change/Button"]={"visible":change,"activate":Callable(self,"_open_card_change")}
 	for child: String in ["Payment","Btn_Repeat","Btn_Retry","Btn_Auto","Btn_Auto_Stop","Btn_Fusion","Nd_Option","Label_Title"]:
 		spec["Nd_ButtonSet/"+child]={"exclude":true}
 	spec["Nd_ButtonSet/Btn_Open"]={"visible":not _page_revealed(),"activate":Callable(self,"_open_all")}
@@ -343,6 +350,15 @@ func close() -> void:
 	on_closed=Callable()
 	reveal_effect=Callable()
 	if done.is_valid():done.call()
+
+## 카드교체 바로가기: closes the result and opens 카드 다시 뽑기
+## (source_main_card_change_window, where newly acquired cards wait).
+func _open_card_change() -> Dictionary:
+	var owner: Object=hud()
+	close()
+	if owner==null or not owner.has_method("open_card_change"):return {"ok":false,"code":"source_card_change_unavailable"}
+	owner.call("open_card_change")
+	return {"ok":true,"opened":"card_change"}
 
 ## Only this window closes (the card window under it stays).
 func _close_requested() -> Dictionary:
