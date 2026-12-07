@@ -1145,7 +1145,10 @@ func inventory_move_pending() -> bool:
 	return inventory_is_open() and _inventory_view.move_pending()
 
 func cancel_inventory_move() -> void:
-	if inventory_move_pending():_inventory_view.cancel_move()
+	if inventory_move_pending() or inventory_multi_pending():_inventory_view.cancel_move()
+
+func inventory_multi_pending() -> bool:
+	return inventory_is_open() and _inventory_view.multi_pending()
 
 func inventory_refresh_actions() -> Dictionary:
 	return _inventory_view.refresh_actions() if inventory_is_open() else _fail("source_inventory_not_open")
