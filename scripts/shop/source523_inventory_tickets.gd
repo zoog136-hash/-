@@ -17,6 +17,8 @@ const CATEGORY:String="LinMarketProduct"
 ## Most draws one shop purchase may make (11회 x 10; TWILIGHT 근사, keeps a
 ## save and the reveal bounded).
 const MAX_MARKET_DRAWS:int=110
+## 뽑기팩 bonus card: the cash package rule (CASH_PACKAGES.pack_bonus_draws),
+## so an owned ten-card 뽑기팩 gives 10 + 보너스 1 on either route.
 const UI_POLICY_TEXT:String="TWILIGHT 소지 티켓1개 소비 정책 · 원본 무작위 풀/지급량 · 추가 구매 비용 없음 · 미연결 대상은 소지품 보존"
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const CardEngine=preload("res://scripts/card_draw_fusion.gd")
@@ -253,7 +255,14 @@ func _quote(name:String,selection:Dictionary,internal:bool,materialize_pool:bool
 	if mileage>0:
 		var balance:Variant=runtime.world.inventory.get(PermanentMileage.WALLET,0)
 		if runtime.INTANGIBLE_BINDINGS.get(1)!=PermanentMileage.WALLET or drawn.category!="마법인형" or not runtime.integer(balance) or int(balance)>runtime.LIMIT-mileage:return runtime.fail("원본 마일리지 수령 조건 불일치 · 티켓 보존")
-	return {"ok":true,"can_use":true,"inventory_key":name,"source_item_id":id,"bless_raw":1,"enchant":0,"draw_count":drawn.count,"category":drawn.category,"grants":spec.grants.duplicate(true),"pools":drawn.pools,"original_mileage":mileage,"origin":"TWILIGHT 소지 티켓1개 소비 · 원본 풀/가중치/지급량 · 마켓 판매 상태는 유지"}
+	var grants:Array=spec.grants.duplicate(true)
+	var bonus:int=pack_bonus_draws(str(runtime.catalog.record("ItemClass",id).get("Name",record.get("name",""))),str(drawn.category),int(drawn.count))
+	if bonus>0:grants.append({"product_id":int(grants.back().get("product_id",0)),"pool_id":int(grants.back().pool_id),"count":bonus,"bonus":true})
+	return {"ok":true,"can_use":true,"inventory_key":name,"source_item_id":id,"bless_raw":1,"enchant":0,"draw_count":int(drawn.count)+bonus,"bonus_draws":bonus,"category":drawn.category,"grants":grants,"pools":drawn.pools,"original_mileage":mileage,"origin":"TWILIGHT 소지 티켓1개 소비 · 원본 풀/가중치/지급량 · 마켓 판매 상태는 유지"}
+
+## Bonus draws of an owned ticket: 1 for a ten-card 변신/마법인형/성물 뽑기팩.
+static func pack_bonus_draws(original_name:String,category:String,count:int) -> int:
+	return CASH_PACKAGES.pack_bonus_draws(original_name,category,count)
 
 ## The original candidates of `grants` ([{pool_id, count}], pools of this
 ## model): {ok, pools, category, count} or the refusal.
@@ -376,6 +385,9 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		runtime.world._update_hud()
 	HITCH.detail("card.ticket_hud_publish",measure)
 	var outcome:Dictionary={"ok":true,"category":prepared.category,"results":results,"count":results.size(),"consumed":1,"inventory_key":name,"source_item_id":prepared.source_item_id,"message":"소지 티켓1개 소비 · 원본 가중치 %d회 추첨 · TWILIGHT 소지품 소비 정책" % results.size()}
+	if int(prepared.get("bonus_draws",0))>0:
+		outcome["bonus_draws"]=int(prepared.bonus_draws)
+		outcome.message="소지 뽑기팩1개 소비 · %d장 + 보너스 %d장 · 원본 가중치 추첨" % [results.size()-int(prepared.bonus_draws),int(prepared.bonus_draws)]
 	if mileage>0:
 		outcome["mileage"]=mileage
 		outcome.message+=" · 마일리지 +%d" % mileage
@@ -412,6 +424,7 @@ func draw(prepared:Dictionary,rng:RandomNumberGenerator,scratch) -> Dictionary:
 			var received:Dictionary=scratch._receive(str(prepared.category),chosen)
 			received["source_buff_card_id"]=int(chosen.record.source_card_id)
 			received["category"]=str(prepared.category)
+			if bool(grant.get("bonus",false)):received["bonus"]=true
 			results.append(received)
 	return {"ok":true,"results":results}
 
