@@ -3358,7 +3358,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	var key: String=str(identity.local_skill_id);var skill: Dictionary=catalog.record_for(key)
 	if skill.get("id")!=key:return _failure("기존 등록 스킬 정체 불일치")
 	var reference: Script=load("res://scripts/quests/quest_reference_learning.gd")
-	var learning_only: bool=reference.call("matches",int(record.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
+	var learning_only: bool=reference.call("learning_only",int(record.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
 	# 원본 523: a skill book is a BuffCardDrawer item (as a 변신 card). The book
 	# of a skill already learned registers one more copy of its card (중복
 	# skill card, synthesis material) instead of being refused.

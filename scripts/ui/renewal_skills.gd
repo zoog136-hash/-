@@ -396,7 +396,7 @@ func select(index: int) -> void:
 		selection_sheet.show_skill()
 		return
 	use_button.text = "스킬 사용"
-	if selected.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]:
+	if selected.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 		select_original()
 		return
 	var passive := RULES.is_passive(selected)
@@ -463,10 +463,10 @@ func select_original() -> void:
 	preview_button.tooltip_text="선택한 스킬의 기존 이펙트 미리보기" if not preview_button.disabled else "미리보기를 지원하지 않는 스킬입니다."
 	var learned: bool = catalog.owned(selected)
 	var passive: bool = RULES.is_passive(skill)
-	var base_cooldown: float = float(skill.get("cooldown",0))
+	var base_cooldown: float = _n(skill.get("cooldown"))
 	var final_cooldown: float = base_cooldown*world._skill_cooldown_factor()
 	var weapons: String = "제한 없음" if skill.get("weapons",[]).is_empty() else " · ".join(skill.weapons)
-	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [UI.grade(str(selected.grade)).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),int(skill.get("mp",0)),int(skill.get("hp",0)),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
+	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [UI.grade(str(selected.grade)).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),int(_n(skill.get("mp"))),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
 	var fields: Dictionary = selected.get("fields",{})
 	var basic: Dictionary = fields.get("basic",{})
 	var learning: Dictionary = fields.get("learning",{})
@@ -494,7 +494,7 @@ func select_original() -> void:
 		reagent_button.disabled = int(world.gold) < int(quote.price) or catalog.level_locked(selected)
 		reagent_button.tooltip_text = "10회분 · %d 아데나" % int(quote.price)
 	if passive: detail.text = detail.text.replace("기본 재사용 %.1f초\n보정 후 재사용 %.1f초" % [base_cooldown,final_cooldown],"패시브 · 조건 충족 시 적용")
-	if passive: detail.text = detail.text.replace("지속시간 %.1f초" % float(skill.get("duration",0)),"상시 / 조건부 적용")
+	if passive: detail.text = detail.text.replace("지속시간 %.1f초" % _n(skill.get("duration")),"상시 / 조건부 적용")
 	summon_controls.visible = str(selected.mode) == "summon" and learned
 	learn_button.disabled = bag_book or not catalog.reason(selected).is_empty()
 	learn_button.tooltip_text = "가방에서 원본 스킬서를 사용하세요" if bag_book else catalog.reason(selected)
@@ -530,7 +530,7 @@ func _process(delta: float) -> void:
 	if clock>0 or hud==null or selected.is_empty(): return
 	clock=.15
 	var world: Node=hud.get_parent()
-	if selected.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]:
+	if selected.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 		use_button.disabled = not world.original_skills.ready(selected)
 		if bool(selected.get("local_design",false)) and selected.mode=="local_toggle":
 			use_button.text = "OFF · 범위 해제" if world.original_skills.local_runtime.is_on(selected) else "ON · 활성화"
@@ -698,6 +698,10 @@ func _show_source_learning()->bool:
 
 ## Host adena price of the skill book, or -1 for a native 523 row whose book is
 ## the original skill-merchant item (book_cost null: int(null) aborted the view).
+## A record number an official reference row may leave null (unpublished).
+static func _n(value: Variant) -> float:
+	return float(value) if value is int or value is float else 0.0
+
 static func _book_price(record: Dictionary) -> int:
 	var cost: Variant = record.get("book_cost")
 	return int(cost) if cost is int or cost is float else -1

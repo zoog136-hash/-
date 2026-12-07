@@ -878,7 +878,7 @@ func _refresh_detail(item_name: String) -> void:
 	if int(source_record.get("source_item_class_id",0)) in [376,385]:
 		detail_text.text+="\n\n원본 MP 회복량·300초 유지 / 회복 주기: TWILIGHT 설정(기본 30초)"
 		detail_action.tooltip_text="원본 직업·사용 조건 유지. 회복 주기는 게임 설정이며 원작 확정값이 아닙니다."
-	if SOURCE_LEARNING.MAP.has(int(source_record.get("source_item_class_id",0))):
+	if not SOURCE_LEARNING.EXECUTION_CONNECTED and SOURCE_LEARNING.MAP.has(int(source_record.get("source_item_class_id",0))):
 		detail_action.text="학습 기록"
 		detail_action.tooltip_text="책을 사용해 원본 학습을 기록합니다. 시전 조건·효과 연결 전까지 실행은 보류됩니다."
 		quick_button.disabled=true

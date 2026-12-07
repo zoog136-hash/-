@@ -176,7 +176,7 @@ func tick(delta: float) -> void:
 		pending_hit.remaining -= delta
 		if float(pending_hit.remaining) <= 0: release_hit()
 	if not active(): return
-	if not bool(skill.get("elemental_guardian",false)) and float(world.hp)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold):
+	if _converts_to_shield() and float(world.hp)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold):
 		convert_to_shield();return
 	var enemy := choose_target()
 	var destination: Vector2 = world.player.global_position+Vector2(-48,32)
@@ -234,9 +234,15 @@ func release_hit() -> void:
 	hit_events += 1
 
 func intercept(amount: int) -> void:
-	if not active() or amount <= 0 or bool(skill.get("elemental_guardian",false)): return
+	if not active() or amount <= 0 or not _converts_to_shield(): return
 	var after: int = world.hp-amount
 	if float(after)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold): convert_to_shield()
+
+## Only a guardian with a shield profile converts. Reference summons carry
+## guardian_hp_threshold 0.0 and no guardian_shield_* (no conversion): a lethal
+## hit used to reach convert_to_shield and abort on record.guardian_shield_base.
+func _converts_to_shield() -> bool:
+	return not bool(skill.get("elemental_guardian",false)) and float(skill.get("guardian_hp_threshold",0.0)) > 0.0 and skill.has("guardian_shield_base")
 
 func convert_to_shield() -> void:
 	if not active(): return

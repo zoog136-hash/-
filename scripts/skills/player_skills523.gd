@@ -375,6 +375,14 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		if number < 0 or number > 100 or (number > 0 and sides < 1): return {"reason":"%d 주사위" % spell_id}
 		base.merge({"effect":"damage","base":int(values.get("SpellDamageBase",0)),"number":number,"sides":sides,
 			"attack_type":"melee" if int(values.get("SpellAttackType",0)) == 1 else ("ranged" if int(values.get("SpellAttackType",0)) == 2 else "magic")})
+		if buff_id > 0 and APPROX_EXTRA_EFFECTS and int(values.get("SpellBuffDuration",0)) <= 0:
+			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
+			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
+			# lost the buff; it now follows the hit on the same target.
+			var rider: Dictionary = _approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored)
+			if not rider.has("reason") and str(rider.get("effect","")) == "debuff":
+				if base.has("next"): rider["next"] = base.next
+				base["next"] = rider
 		return base
 	if buff_id <= 0 and APPROX_EXTRA_EFFECTS:
 		# TWILIGHT 근사 (4): self heal (HPRestorationPercent, 1/10000 %) and status
@@ -389,6 +397,11 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			base.merge({"effect":"dash"})
 			return base
 	if buff_id <= 0: return {"reason":"%d 효과 없음" % spell_id}
+	return _approx_buff_child(spell_id, buff_id, values, base, ignored)
+
+## The BuffClassID part of an approximated child spell: a self buff
+## (SpellBuffDuration) or a target debuff / control status.
+func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: Dictionary, ignored: Array[String]) -> Dictionary:
 	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
 	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {"reason":"버프 %d 없음" % buff_id}
 	if int(values.get("SpellBuffDuration",0)) > 0:
@@ -688,7 +701,10 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 	while not cursor.is_empty():
 		match str(cursor.get("effect","")):
 			"damage": parts.append(("HP %d+%dd%d 회복" if bool(spec.get("friendly",false)) and cursor == child else "피해 %d+%dd%d") % [int(cursor.base),int(cursor.number),int(cursor.sides)])
-			"debuff": parts.append("대상 약화 %s (%.0f~%.0f초)" % [str(cursor.modifiers.keys()),float(cursor.duration[0]),float(cursor.duration[1])])
+			"debuff":
+				var status_name: String = str({"stun":"기절","hold":"속박","silence":"침묵","poison":"중독"}.get(str(cursor.get("status","")), ""))
+				if not status_name.is_empty(): parts.append("대상 %s (%.0f~%.0f초)" % [status_name,float(cursor.duration[0]),float(cursor.duration[1])])
+				else: parts.append("대상 약화 %s (%.0f~%.0f초)" % [str(cursor.modifiers.keys()),float(cursor.duration[0]),float(cursor.duration[1])])
 			"self_buff": parts.append("자기 강화 %s (%.0f초)" % [str(cursor.stats.keys()),float(cursor.duration)])
 			"heal_pct": parts.append("HP %.0f%% 회복" % float(cursor.percent))
 			"cleanse": parts.append("상태 이상 해제")
@@ -1427,7 +1443,17 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record.source523.applied.append("mana")
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
-			record.source523["pending_chain"] = true
+			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:
+			# 발동 조건 확인 전 적용 보류"): TWILIGHT 근사, the same reading as the
+			# active child spells (approx_child_spell "후속 주문"): the follow-up
+			# spell runs right after the cast when it reduces to damage / target
+			# debuff / self buff / heal. Only a follow-up with no such effect keeps
+			# the pending note.
+			var next: Dictionary = approx_child_spell(int(entry.bonus.Value), 1) if _source_integer(entry.bonus.Value) else {"reason":"값"}
+			if next.has("reason"): record.source523["pending_chain"] = true
+			else:
+				record["source_next523"] = next
+				record.source523.applied.append("next_spell")
 			break
 	record = _apply_numeric_distance_input(record,profile)
 	return _apply_original_element_input(record,profile)
@@ -1580,7 +1606,14 @@ static func target_text(source: Dictionary) -> String:
 	if bool(source.get("recovery",{}).get("self_branch",false)):return "자신 (원본 허용 대상 중 자기 분기)"
 	if bool(source.get("estimated_self_only", false)): return "자신 강화 (추정 분기)"
 	if str(source.target_kind) == "InvisibleAndMeButCompany": return "자신과 주변 은신 대상 (아군 제외)"
-	var target: String = {"Me":"자신", "All":"모두", "AllButMe":"자신 제외", "Enemy":"적", "TargetNEnemy":"선택 대상과 적", "AttackableNPC":"공격 가능한 NPC", "Undead":"언데드", "PCButMe":"다른 플레이어", "PCButCompany":"아군 제외 플레이어"}.get(str(source.target_kind), "확인 필요")
+	var kind: String = str(source.get("target_kind", ""))
+	var target: String = {"Me":"자신", "All":"모두", "AllButMe":"자신 제외", "Enemy":"적", "TargetNEnemy":"선택 대상과 적", "AttackableNPC":"공격 가능한 NPC", "Undead":"언데드", "PCButMe":"적 (원본 PvP 대상 · 몬스터에게 적용)", "PCButCompany":"적 (원본 PvP 대상 · 몬스터에게 적용)"}.get(kind, "")
+	# 2026-12-06 "스킬은 100%구현해": the other original kinds read as the
+	# target this single-player game actually uses (was "확인 필요").
+	if target.is_empty():
+		if kind.contains("Party") or kind.contains("BloodPledge") or kind.contains("Alliance") or kind.contains("Company") and not kind.contains("Enemy"): target = "자신 · 파티원 (혼자 플레이: 자신)"
+		elif monster_target_kind(kind) or kind.contains("Enemy") or kind.contains("Npc") or kind.contains("NPC"): target = "적"
+		else: target = "자신" if str(source.get("targeting_type", "")) == "Self" else "적"
 	if str(source.targeting_type) == "Self": target = "자신" if float(source.area_radius_raw) == 0 else "자신 주변 · " + target
 	return target
 
@@ -1610,7 +1643,7 @@ static func detail_text(skill: Dictionary, developer: bool = preload("res://scri
 	var text := "\n\n523 원본 대상: " + target_text(source)
 	if source.has("recovery"):
 		text+="\n원본 + TWILIGHT 설정 · 자기 기본 단계\n"+str(source.recovery.summary)
-		if str(skill.id)=="lm_1fb2fb45ca7bb6e5":text+="\n파티 회복·미구현 계약 상태는 현재 싱글플레이 범위 밖"
+		if str(skill.id)=="lm_1fb2fb45ca7bb6e5":text+="\n파티 회복은 혼자 플레이에서 자신에게 적용"
 	if source.has("progression"):text+="\n원본 실행 연결 + TWILIGHT 설정\n"+str(source.progression.summary)
 	if source.has("estimated"):
 		text += "\nTWILIGHT 추정 적용 · 원본 노드 복원 아님\n" + str(source.estimated.summary)
@@ -1628,7 +1661,8 @@ static func detail_text(skill: Dictionary, developer: bool = preload("res://scri
 		text += "\n상태 지속: %.1f~%.1f초 (보스 보정은 게임 설정)" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])]
 	if source.applied.has("mana"):
 		text += "\nMP 회복: %d (원본 기본 단계 · 최대 MP까지)" % int(skill.mana)
-	if bool(source.get("pending_chain", false)): text += "\n추가 연계 효과: 발동 조건 확인 전 적용 보류"
+	if skill.has("source_next523"): text += "\n추가 연계 효과: 시전 직후 후속 주문 적용 (TWILIGHT 근사)"
+	elif bool(source.get("pending_chain", false)): text += "\n추가 연계 효과: 후속 주문은 같은 효과로 묶어 적용하지 않음"
 	text += "\n523 원본 비용 적용"
 	text += "\n거리·효과·분기·재사용은 TWILIGHT 추정 · 최종 전투 수식은 기존 게임 설정" if source.has("estimated") else "·대상 제한 적용\n거리·시전 시간·전투 수식은 기존 게임 설정"
 	return text
@@ -1649,10 +1683,14 @@ static func _player_detail_text(skill: Dictionary) -> String:
 		if source.applied.has("mana"): lines.append("MP 회복: %d (최대 MP까지)" % int(skill.mana))
 	return preload("res://scripts/ui/release_text.gd").body("\n".join(lines), false).insert(0, "\n\n")
 
+## A record number that an official reference row may leave null.
+static func _number(value: Variant) -> float:
+	return float(value) if value is int or value is float else 0.0
+
 static func duration_text(skill: Dictionary) -> String:
-	if skill.has("recovery523") and float(skill.get("duration",0))<=0:return "즉시"
+	if skill.has("recovery523") and _number(skill.get("duration"))<=0:return "즉시"
 	if skill.get("source523", {}).get("applied", []).has("duration_bounds") or (skill.has("estimated523") and str(skill.get("mode", "")) == "status"):
 		var bounds: Array = skill.get("duration_bounds", [])
 		if bounds.size() == 2: return "%.1f~%.1f초" % [float(bounds[0]), float(bounds[1])]
 	if skill.get("estimated523", {}).get("kind", "") == "damage": return "즉시"
-	return "%.1f초" % float(skill.get("duration", 0))
+	return "%.1f초" % _number(skill.get("duration"))
