@@ -313,6 +313,7 @@ CHECKS = [
     ('original_ui_map_area_tab_test', []),
     ('original_ui_production_window_test', []),
     ('production_refresh_reuse_test', []),
+    ('craft_substitute_autoselect_test', []),
     ('shop_all_items523_test', []),
     ('original_ui_craft_result_window_test', []),
     ('original_ui_menu_tiles_test', []),
@@ -936,6 +937,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'craft_substitute_autoselect_test',
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
     'selected_solvent523_main_test',
@@ -1408,6 +1410,7 @@ def main():
                       'original_ui_map_area_tab_test':'ORIGINAL_UI_MAP_AREA_TAB_RESULT',
                       'original_ui_production_window_test':'ORIGINAL_UI_PRODUCTION_WINDOW_RESULT',
                       'production_refresh_reuse_test':'PRODUCTION_REFRESH_REUSE_RESULT',
+                      'craft_substitute_autoselect_test':'CRAFT_SUBSTITUTE_AUTOSELECT_RESULT',
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
                       'original_ui_menu_tiles_test':'ORIGINAL_UI_MENU_TILES_RESULT',

@@ -23,6 +23,8 @@ var _checked_ms: int = -100000
 var _active: Dictionary = {}
 var _cache: Dictionary = {}
 var _appellation_memo: Dictionary = {}
+## Item definitions read by active() so far (the regression test reads it).
+var definition_reads: int = 0
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -64,8 +66,11 @@ func active() -> Dictionary:
 	# appellation_of() reads each item's full original definition; the item
 	# definition cache holds 64, so a large bag rebuilt every definition once a
 	# second (Twm diag 2026-11-29, 300-item bag: ~160 definition builds/s).
-	# Keep each instance's answer while its record (object and contents) and
-	# the definition cache generation are the same.
+	# Keep each instance's answer while its record contents and the definition
+	# cache generation are the same. A committed transaction (제작, 습득,
+	# 보관) publishes a deep-copied item_instances: every record is a new
+	# object with the same contents. Requiring the same object rebuilt every
+	# definition after each craft (제작 지연 2026-12-06: 722-item bag ~1.3 s PC).
 	var generation: int = SOURCE.cache_generation()
 	var next_memo: Dictionary = {}
 	for key: Variant in world.item_instances:
@@ -75,8 +80,10 @@ func active() -> Dictionary:
 		var signature: int = hash(record)
 		var kept: Variant = _appellation_memo.get(key)
 		var id: int
-		if kept is Array and is_same(kept[0], record) and kept[1] == generation and kept[3] == signature: id = int(kept[2])
-		else: id = appellation_of(record)
+		if kept is Array and kept[1] == generation and kept[3] == signature and (is_same(kept[0], record) or kept[0] == record): id = int(kept[2])
+		else:
+			id = appellation_of(record)
+			definition_reads += 1
 		next_memo[key] = [record, generation, id, signature]
 		if id <= 0 or int(world.inventory.get(str(value.get("name","")),0)) <= 0: continue
 		var candidate: Dictionary = title(id)

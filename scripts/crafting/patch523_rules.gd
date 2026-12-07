@@ -1320,14 +1320,36 @@ static func recipe_cost(recipe: Dictionary, count: int) -> int:
 		if bool(material.get("wallet",false)) and str(material.source_id)=="26": cost+=int(material.quantity)*count
 	return cost
 
+## Source-row contracts are pure functions of the immutable definitions and
+## the recipe entry. Every quote of every list row asked them again (제작 창
+## 지연 2026-12-06: ~0.2 ms per call, several calls per recipe per build).
+## Remembered per recipe content hash and selected rows; a replaced registry
+## data object or edited recipe entry is checked afresh.
+var _contract_memo: Dictionary = {}
+var _contract_memo_data: Variant = null
+var _contract_memo_items: int = -1
+
+func _memo_contract(key: String, recipe_hash: int, compute: Callable) -> Dictionary:
+	var item_count: int = (data.get("items",{}) as Dictionary).size() if data.get("items") is Dictionary else -1
+	if not is_same(_contract_memo_data, data) or item_count != _contract_memo_items:
+		_contract_memo = {}
+		_contract_memo_data = data
+		_contract_memo_items = item_count
+	var entry: Variant = _contract_memo.get(key)
+	if entry is Array and int(entry[0]) == recipe_hash: return entry[1]
+	var result: Dictionary = compute.call()
+	_contract_memo[key] = [recipe_hash, result]
+	return result
+
 func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaults: bool = false) -> Dictionary:
 	if not recipes.has(recipe_id): return denied("원본 제작법이 없습니다")
 	var recipe: Dictionary = recipes[recipe_id].duplicate(true)
-	var contract: Dictionary = _source_recipe_contract(recipe)
-	if not contract.get("ok",false): return contract
+	var recipe_hash: int = recipe.hash()
+	var contract: Dictionary = _memo_contract(recipe_id, recipe_hash, func() -> Dictionary: return _source_recipe_contract(recipe))
+	if not contract.get("ok",false): return contract.duplicate(true)
 	if not recipe.has("material_slots"):
-		var material_contract: Dictionary = _source_material_contract(recipe,contract.source)
-		return {"ok":true,"recipe":recipe} if material_contract.get("ok",false) else material_contract
+		var material_contract: Dictionary = _memo_contract(recipe_id+"|fixed", recipe_hash, func() -> Dictionary: return _source_material_contract(recipe,contract.source))
+		return {"ok":true,"recipe":recipe} if material_contract.get("ok",false) else material_contract.duplicate(true)
 	var selected: Array = []
 	var missing: bool = false
 	for slot: Dictionary in recipe.material_slots:
@@ -1346,8 +1368,10 @@ func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaul
 		selected.append(chosen)
 	recipe["materials"] = selected
 	if not missing:
-		var material_contract: Dictionary = _source_material_contract(recipe,contract.source)
-		if not material_contract.get("ok",false): return material_contract
+		var rows: PackedStringArray = []
+		for chosen: Dictionary in selected: rows.append(str(chosen.get("row_id","")))
+		var material_contract: Dictionary = _memo_contract(recipe_id+"|"+",".join(rows), recipe_hash, func() -> Dictionary: return _source_material_contract(recipe,contract.source))
+		if not material_contract.get("ok",false): return material_contract.duplicate(true)
 	return {"ok":not missing,"recipe":recipe,"reason":"각 재료 슬롯의 후보를 직접 선택하세요" if missing else ""}
 
 func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, items: Dictionary, physical: Dictionary, equipped: Dictionary, current_weight: int, capacity: int, locks: Dictionary = {}, choices: Dictionary = {}, context: Dictionary = {}) -> Dictionary:
@@ -1381,7 +1405,10 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	if first_ok:
 		first["material_choices"] = preferred
 		if manual.size()==alternatives.size():return first
-	if fixed_iron_recipe and not first.get("material_unavailable",false):return first
+	# A non-material block (level, limits, 1회씩) still shows the owned
+	# alternative in the material cells (사용자 보고 2026-12-06 "보유중인
+	# 대체재료가 바로 등록되게"); only recipes without alternatives return here.
+	if fixed_iron_recipe and not first.get("material_unavailable",false) and (first_ok or alternatives.is_empty()):return first
 	# Qualification, output and other non-material errors still block the
 	# transaction. The original material cells can show owned choices anyway.
 	var can_retry: bool=first_ok or first.get("material_unavailable",false)
