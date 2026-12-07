@@ -28,6 +28,7 @@ const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
+const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const ROOT="UI/Store/Store_All.csb"
 const BAG="UI/Store/Store_Inventory.csb"
 const GOODS="UI/Store/Store_PurchaseAuto.csb"
@@ -63,6 +64,15 @@ var _merchants: Array[int]=[]
 var _scene: Node2D
 var _tab: String="all"
 var _bag: RefCounted=Storage.Scroller.new()
+## Bag grid lines are built only as far as the grid has been revealed (the
+## first BAG_FIRST_LINES, then more as it scrolls): a full bag no longer builds
+## every Inventory_Slot_Set line and icon when the store opens.
+const BAG_FIRST_LINES: int=8
+var _bag_lines_built: int=0
+var _goods_built: int=0
+var _goods_size: Vector2=Vector2.ZERO
+var _goods_owned: Dictionary={}
+var _bag_world: WeakRef
 var _list: RefCounted=Storage.Scroller.new()
 var _goods: Array=[]
 var _bag_rows: Array=[]
@@ -235,8 +245,11 @@ func _merchant_goods(world: Object) -> Array:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
 	var stock: Dictionary=world.get("inventory")
 	var rows: Array=[]
-	for row: Dictionary in catalog.rows("MerchantGoods"):
-		if not wanted.has(int(row.ID)) or int(row.get("DialogActionTypeID",0))!=1:continue
+	# Only the NPC's own goods rows, by ID (the whole MerchantGoods table was
+	# decoded on every store open). The sort below fixes the shown order.
+	for id: int in wanted:
+		var row: Dictionary=catalog.record("MerchantGoods",id)
+		if row.is_empty() or int(row.get("ID",-1))!=id or int(row.get("DialogActionTypeID",0))!=1:continue
 		var class_id: int=int(row.get("ItemClassID",0))
 		if RETIRED_ITEMS.item(class_id):continue
 		var item: Dictionary=catalog.record("ItemClass",class_id)
@@ -269,7 +282,9 @@ func _stage() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Node=hud.get_parent()
+	var phase: int=Time.get_ticks_usec()
 	_goods=_merchant_goods(world)
+	phase=HITCH.detail_next("store.goods",phase)
 	var instances: Dictionary=world.get("item_instances")
 	var all_rows: Array=rows_of(world.get("inventory"),instances,world)
 	var classify: Callable=func(row: Dictionary) -> String:
@@ -280,6 +295,7 @@ func _stage() -> Dictionary:
 		var record: Dictionary=instances.get(str(row.instance_id),{}).get("record",{})
 		return not RETIRED_ITEMS.retired_reference(str(row.name)) and not RETIRED_ITEMS.record(record))
 	_bag_rows=Storage.filter(eligible,_tab,classify)
+	phase=HITCH.detail_next("store.bag_rows",phase)
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
@@ -288,22 +304,27 @@ func _stage() -> Dictionary:
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":on}
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":not on,"activate":Callable(self,"_set_tab").bind(tab_name)}
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size())}
-	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(_bag,"input")}
+	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_bag_input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
 	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "구매 목록"}
 	spec[P_GOODS+"Label_Volume"]={"role":"source_text","text":"가 격"}
-	spec[P_GOODS+"ListView"]={"input":Callable(_list,"input")}
+	spec[P_GOODS+"ListView"]={"input":Callable(self,"_list_input")}
 	var out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	phase=HITCH.detail_next("store.root_scene",phase)
 	if not built.get("ok",false):
 		last_result=built
 		return built
 	var next: Node2D=built.scene
 	var pictures: int=0
 	var listed: Dictionary=_fill_goods(hud,world,next,out)
+	phase=HITCH.detail_next("store.goods_rows",phase)
 	var bag_content: Variant=Storage.new()._scroll_content(next,out,P_BAG+"ScrollView") if listed.get("ok",false) else null
 	if listed.get("ok",false) and not bag_content is Node2D:listed=_fail("source_store_window_bag_rows_missing")
-	var added: Dictionary=_add_bag_lines(world,bag_content) if listed.get("ok",false) else listed
+	_bag_lines_built=0
+	_bag_world=weakref(world)
+	var added: Dictionary=_add_bag_lines(world,bag_content,mini(BAG_FIRST_LINES,_bag_line_count())) if listed.get("ok",false) else listed
+	phase=HITCH.detail_next("store.bag_lines",phase)
 	if not added.get("ok",false):
 		next.free()
 		last_result=added
@@ -316,7 +337,13 @@ func _stage() -> Dictionary:
 	_scene=next
 	_last_out=out
 	Storage._input_below_content(next,out,P_BAG+"ScrollView")
-	_bag.bind(bag_content,BAG_ROW_POSITION.y,maxi(1,ceili(float(_bag_rows.size())/float(SET_SLOTS.size()))))
+	_bag.bind(bag_content,BAG_ROW_POSITION.y,_bag_line_count())
+	_ensure_bag_lines()
+	_ensure_goods_rows()
+	# Any scroll (drag, wheel, a restored or set position) reveals its rows.
+	var tree: SceneTree=next.get_tree()
+	if tree!=null and not tree.process_frame.is_connected(_reveal):tree.process_frame.connect(_reveal)
+	HITCH.detail_next("store.attach",phase)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -328,17 +355,39 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_store_window_goods_list_missing")
-	var size: Vector2=NamedTree.list_size(out,_pack,GOODS,"Nd_PurchaseAuto/ListView")
+	_goods_size=NamedTree.list_size(out,_pack,GOODS,"Nd_PurchaseAuto/ListView")
+	_goods_owned=hud.lineage_inventory_ui.inventory
+	_goods_built=0
+	_list.content=content
+	_list.top=content.position.y
+	_list.bottom=minf(_list.top,_goods_size.y-(ROW_HEIGHT+ROW_GAP)*float(_goods.size()))
+	if _list.y!=null:content.position.y=clampf(float(_list.y),_list.bottom,_list.top)
+	return _ensure_goods_rows()
+
+## Drag on the goods list, then build the rows it reveals.
+func _list_input(event: InputEvent) -> void:
+	_list.input(event)
+	_ensure_goods_rows()
+
+## Goods rows are built down to one row below the visible part of the list
+## (a merchant's whole list was built, rows and icons, on every open).
+func _ensure_goods_rows() -> Dictionary:
+	var content: Variant=_list.content
+	if not content is Node2D or not is_instance_valid(content):return {"ok":true,"pictures":0}
+	var pitch: float=ROW_HEIGHT+ROW_GAP
+	var shown: float=maxf(0.0,_list.top-(content as Node2D).position.y)+_goods_size.y
+	var wanted: int=mini(_goods.size(),ceili(shown/pitch)+1)
 	var pictures: int=0
-	var owned: Dictionary=hud.lineage_inventory_ui.inventory
-	for index: int in range(_goods.size()):
+	while _goods_built<wanted:
+		var index: int=_goods_built
+		_goods_built+=1
 		var entry: Dictionary=_goods[index]
 		var name: String=str(entry.name)
 		var row_out: Dictionary={}
 		var row_built: Dictionary=_tree.scene_of(ROW,{
-			"Panel":{"input":Callable(_list,"input")},
+			"Panel":{"input":Callable(self,"_list_input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
-			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",owned.get(name,0))))},
+			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",_goods_owned.get(name,0))))},
 			"Panel/Label_Amount_On":{"role":"source_text","text":price_label(int(entry.price),str(entry.get("currency","")))},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
@@ -350,21 +399,47 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 			"Panel/Slot/Text_Amount":{"visible":false},
 		},row_out)
 		if not row_built.get("ok",false):return row_built
-		for suffix: String in ["Panel/Btn_Calculator","Panel/Slot/Btn"]:forward_drag(row_built.scene,row_out,suffix,Callable(_list,"input"))
+		for suffix: String in ["Panel/Btn_Calculator","Panel/Slot/Btn"]:forward_drag(row_built.scene,row_out,suffix,Callable(self,"_list_input"))
 		# The product picture is no bag item: its tap buys like Btn_Calculator.
 		_route_slots(row_built.scene)
-		_tree.add_row(content,ROW,row_built.scene,index,size,ROW_GAP)
+		_tree.add_row(content,ROW,row_built.scene,index,_goods_size,ROW_GAP)
 		if _class_picture(row_built.scene,row_out,"Panel/Slot/Sp_IconSample",int(entry.class_id)):pictures+=1
-	_list.content=content
-	_list.top=content.position.y
-	_list.bottom=minf(_list.top,size.y-(ROW_HEIGHT+ROW_GAP)*float(_goods.size()))
-	if _list.y!=null:content.position.y=clampf(float(_list.y),_list.bottom,_list.top)
 	return {"ok":true,"pictures":pictures}
 
-func _add_bag_lines(world: Object, content: Node2D) -> Dictionary:
+## Once per frame while open: build the rows a scroll has revealed.
+func _reveal() -> void:
+	if not is_open():
+		var tree: SceneTree=Engine.get_main_loop() as SceneTree
+		if tree!=null and tree.process_frame.is_connected(_reveal):tree.process_frame.disconnect(_reveal)
+		return
+	_ensure_bag_lines()
+	_ensure_goods_rows()
+
+func _bag_line_count() -> int:
+	return maxi(1,ceili(float(_bag_rows.size())/float(SET_SLOTS.size())))
+
+## Drag/wheel on the bag grid, then build the lines it reveals.
+func _bag_input(event: InputEvent) -> void:
+	_bag.input(event)
+	_ensure_bag_lines()
+
+## Builds the bag lines down to just below the visible scroll position.
+func _ensure_bag_lines() -> Dictionary:
+	var content: Variant=_bag.content
+	if not content is Node2D or not is_instance_valid(content):return {"ok":true,"pictures":0}
+	var scrolled: float=maxf(0.0,_bag.top-(content as Node2D).position.y)
+	var wanted: int=mini(_bag_line_count(),BAG_FIRST_LINES+ceili(scrolled/Storage.ROW_PITCH))
+	if wanted<=_bag_lines_built:return {"ok":true,"pictures":0}
+	var world: Object=_bag_world.get_ref() if _bag_world!=null else null
+	if world==null:return {"ok":true,"pictures":0}
+	return _add_bag_lines(world,content,wanted)
+
+## Adds the bag lines from the last built one up to `lines`.
+func _add_bag_lines(world: Object, content: Node2D, lines: int) -> Dictionary:
 	var pictures: int=0
-	var lines: int=maxi(1,ceili(float(_bag_rows.size())/float(SET_SLOTS.size())))
-	for line: int in range(lines):
+	var first: int=_bag_lines_built
+	_bag_lines_built=maxi(_bag_lines_built,lines)
+	for line: int in range(first,lines):
 		var row_out: Dictionary={}
 		var spec: Dictionary={}
 		for name: String in ["Nd_Slot/Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:spec[name]={"exclude":true}
@@ -380,7 +455,7 @@ func _add_bag_lines(world: Object, content: Node2D) -> Dictionary:
 		var built: Dictionary=_tree.scene_of(SET,spec,row_out)
 		if not built.get("ok",false):return built
 		var scene: Node2D=built.scene
-		for index: int in range(SET_SLOTS.size()):forward_drag(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",Callable(_bag,"input"))
+		for index: int in range(SET_SLOTS.size()):forward_drag(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",Callable(self,"_bag_input"))
 		scene.position=BAG_ROW_POSITION+Vector2(0.0,Storage.ROW_PITCH*float(line))
 		# A 잡화상인 buys from this grid: its slots answer the HUD router.
 		if sells():_route_slots(scene)
