@@ -1,4 +1,5 @@
 extends SceneTree
+const REPORT_SESSION = preload("res://scripts/boot/performance_report_session.gd")
 ## The gameplay heartbeat names what holds memory.
 ##   godot --headless --path <repo> --script res://tests/frame_hitch_probe_alive_test.gd
 const PROBE = preload("res://scripts/boot/frame_hitch_probe.gd")
@@ -40,5 +41,16 @@ func _initialize() -> void:
 	check(window.frames == 2 and window.fps == 10 and window.frame_ms == 100, "the CPU window counts frames, fps and average frame time: " + str(window))
 	check(str(window.cpu_top).begins_with("quests:"), "the busiest section per second comes first: " + str(window.cpu_top))
 	check(hitch.take_window().frames == 0, "reading the window clears it")
+	# Draw time: frame_pre_draw -> frame_post_draw of each closed frame.
+	hitch.frame_at_for_test(2000000)
+	hitch.take_window()
+	hitch.draw_at_for_test(true, 2010000)
+	hitch.draw_at_for_test(false, 2016000)
+	hitch.frame_at_for_test(2020000)
+	hitch.frame_at_for_test(2040000)
+	var drawn: Dictionary = hitch.take_window()
+	check(is_equal_approx(float(drawn.render_ms), 3.0), "render_ms averages the main-thread draw over the window's frames: " + str(drawn))
+	check(float(hitch.take_window().render_ms) == 0.0, "the draw total clears with the window")
+	check("render_ms" in REPORT_SESSION.METRICS and "draw_calls" in REPORT_SESSION.METRICS, "the phone report keeps draw time and draw calls")
 	print("FRAME_HITCH_PROBE_ALIVE_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "fields":fields}))
 	quit(0 if failures.is_empty() else 1)

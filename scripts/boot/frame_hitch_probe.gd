@@ -95,6 +95,11 @@ func _process(_delta: float) -> void:
 		var window: Dictionary = FRAME_HITCH.take_window()
 		fields["fps"] = window.fps
 		fields["frame_ms"] = window.frame_ms
+		# Average draw per frame (frame_pre_draw -> frame_post_draw on the main
+		# thread) and the last frame's canvas draw calls: splits a slow frame
+		# into game script, rendering and the rest.
+		fields["render_ms"] = window.render_ms
+		fields["draw_calls"] = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		if not str(window.cpu_top).is_empty(): fields["cpu_top"] = window.cpu_top
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
