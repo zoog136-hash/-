@@ -14,6 +14,9 @@ const AI_SCENE = preload("res://scenes/AiUser.tscn")
 const PLAYER := "player"
 const PLAYER_CLAN := "player_clan"
 const SETTING_ENABLED := "ai_users_enabled"
+## Settings toggle (user request 2026-12-07 "지연이 너무 생길시 끄고 킬수 있게"):
+## false draws every AI user with the light procedural figure.
+const SETTING_ORIGINAL_BODIES := "ai_users_original_bodies"
 
 var world: Node = null
 var state = STATE.new()
@@ -37,6 +40,18 @@ func set_enabled(value: bool) -> void:
 	world.ui_preferences[SETTING_ENABLED] = value
 	if value: on_map_changed()
 	else: clear_actors()
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
+
+func original_bodies_enabled() -> bool:
+	if world == null: return false
+	var prefs: Variant = world.get("ui_preferences")
+	return not (prefs is Dictionary and (prefs as Dictionary).get(SETTING_ORIGINAL_BODIES, true) == false)
+
+func set_original_bodies_enabled(value: bool) -> void:
+	if world == null: return
+	world.ui_preferences[SETTING_ORIGINAL_BODIES] = value
+	refresh_source_bodies()
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
 
 func export_state() -> Dictionary:
 	for id: String in actors:
@@ -345,7 +360,7 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 ## tick. A context the bank cannot draw (no pack) is remembered and skipped.
 var _body_unavailable: Dictionary = {}
 func refresh_source_bodies() -> void:
-	var limit: int = int(STATE.rule("visual","source_bodies_max",4))
+	var limit: int = int(STATE.rule("visual","source_bodies_max",4)) if original_bodies_enabled() else 0
 	var radius: float = float(STATE.rule("visual","source_body_radius",900.0))
 	var loads: int = int(STATE.rule("visual","source_loads_per_tick",1))
 	var fps: float = float(STATE.rule("visual","source_body_fps",12.0))

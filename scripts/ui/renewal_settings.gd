@@ -188,6 +188,7 @@ func configure(controller: Node) -> void:
 		_store_presentation("hide_doll",enabled)
 		_apply_presentation())
 	stack.add_child(hide_doll)
+	_add_ai_user_toggles(stack)
 	presentation_status = UI.section("",12)
 	presentation_status.name = "PresentationSettingsStatus"
 	stack.add_child(presentation_status)
@@ -245,6 +246,28 @@ func configure(controller: Node) -> void:
 	nav.add_child(UI.button("캐릭터 · 장비",func() -> void: hud._navigate("character")))
 
 ## Foldout whose body is built by `builder` the first time it is opened.
+## AI 유저 ON/OFF (user request 2026-12-07: turn them off when the game lags).
+## Same preference as the AI 유저 window toggle; saved with the game.
+func _add_ai_user_toggles(stack: VBoxContainer) -> void:
+	var world: Node = hud.get_parent() if hud != null else null
+	var service: Object = world.get("ai_users") if world != null else null
+	if service == null: return
+	var enabled := CheckButton.new()
+	enabled.name = "AiUsersEnabled"
+	enabled.text = "AI 유저 · 끄면 필드에서 사라짐(지연 시 끄기)"
+	enabled.set_pressed_no_signal(service.enabled())
+	stack.add_child(enabled)
+	var bodies := CheckButton.new()
+	bodies.name = "AiUsersOriginalBodies"
+	bodies.text = "AI 유저 원본 외형 · 끄면 가벼운 도형"
+	bodies.set_pressed_no_signal(service.original_bodies_enabled())
+	bodies.disabled = not service.enabled()
+	stack.add_child(bodies)
+	enabled.toggled.connect(func(value: bool) -> void:
+		service.set_enabled(value)
+		bodies.disabled = not value)
+	bodies.toggled.connect(func(value: bool) -> void: service.set_original_bodies_enabled(value))
+
 func _lazy_section(parent: Container, id: String, title: String, note: String, builder: Callable) -> void:
 	var toggle := Button.new()
 	toggle.name = "SettingsSection_" + id

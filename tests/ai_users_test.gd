@@ -361,6 +361,21 @@ func main_world() -> void:
 		if undo != null: undo.pressed.emit()
 		await process_frame
 		check(not service.state.declared("wind"), "and withdraws it")
+	# Settings window ON/OFF (user request 2026-12-07: turn off when lagging).
+	hud.open_settings_info(false, false)
+	await process_frame
+	var on_off: CheckButton = hud.workspace.find_child("AiUsersEnabled", true, false) as CheckButton
+	var bodies_toggle: CheckButton = hud.workspace.find_child("AiUsersOriginalBodies", true, false) as CheckButton
+	check(on_off != null and bodies_toggle != null and on_off.button_pressed, "the settings window has the AI user ON/OFF toggles")
+	if on_off != null and bodies_toggle != null:
+		on_off.button_pressed = false
+		check(not service.enabled() and service.actors.is_empty() and bodies_toggle.disabled, "settings OFF removes every AI user")
+		on_off.button_pressed = true
+		check(service.enabled() and not service.actors.is_empty() and not bodies_toggle.disabled, "settings ON brings AI users back")
+		bodies_toggle.button_pressed = false
+		check(not service.original_bodies_enabled() and service.source_body_count() == 0, "original look OFF keeps only the light figure")
+		bodies_toggle.button_pressed = true
+		check(service.original_bodies_enabled() and world.ui_preferences.get(service.SETTING_ENABLED) == true, "the toggles are stored in the saved preferences")
 	# Save integration: the Main save carries the AI state.
 	var saved: Dictionary = service.export_state()
 	check(saved.has("roster") and saved.roster.size() >= wanted and saved.has("grudges"), "the Main save exports the AI state")
