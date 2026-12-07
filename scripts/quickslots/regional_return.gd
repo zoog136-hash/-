@@ -78,6 +78,8 @@ static func effective(entry: Dictionary, land_id: int, enabled: bool, inventory:
 			result.erase("instance_id")
 			result.erase("stock_source")
 			result.erase("stock_bless")
+			result.erase("unit_source")
+			result.erase("unit_bless")
 		return result
 	return result
 

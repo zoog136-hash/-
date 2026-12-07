@@ -111,6 +111,9 @@ static func _slot_refs(value: Variant, moved: Dictionary, instances: Dictionary)
 		if not replacement.has("stock_source"):
 			updated.erase("stock_source")
 			updated.erase("stock_bless")
+		if not replacement.has("unit_source"):
+			updated.erase("unit_source")
+			updated.erase("unit_bless")
 		return updated
 	var pages: Dictionary = {}
 	for key: Variant in value:pages[key]=_slot_refs(value[key],moved,instances)
