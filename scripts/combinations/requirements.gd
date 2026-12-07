@@ -15,7 +15,20 @@ static func integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value))
 func server_allowed(limit_id: int,context: Dictionary) -> bool:
 	return conditions.evaluate(limit_id,context).status in ["unrestricted","eligible"]
-func candidate(req: Dictionary,owned: Dictionary,inventory: Dictionary,instances: Dictionary,context: Dictionary,used: Dictionary) -> Dictionary:
+## Physical copies per item name: one pass instead of one pass per eligible
+## instance (the old per-instance recount was O(N^2) over the bag on every
+## inventory publish). Only String/StringName names can equal a String name,
+## exactly as the former `item.get("name","")==name_value` test.
+static func name_counts(instances: Dictionary) -> Dictionary:
+	var counts: Dictionary={}
+	for item: Variant in instances.values():
+		if not item is Dictionary:continue
+		var value: Variant=(item as Dictionary).get("name","")
+		if not (value is String or value is StringName):continue
+		var key: String=str(value)
+		counts[key]=int(counts.get(key,0))+1
+	return counts
+func candidate(req: Dictionary,owned: Dictionary,inventory: Dictionary,instances: Dictionary,context: Dictionary,used: Dictionary,counts: Variant=null) -> Dictionary:
 	var kind: int=int(req.kind);var id: int=int(req.class_id)
 	if kind in [14,4]:
 		var category: String="변신" if kind==14 else "마법인형"
@@ -31,9 +44,8 @@ func candidate(req: Dictionary,owned: Dictionary,inventory: Dictionary,instances
 		if not physical is Dictionary or not integer(physical.get("level",0)) or int(physical.get("level",0))<int(req.min_enchant):continue
 		var name_value: String=str(physical.get("name",""));var count: Variant=inventory.get(name_value,0)
 		if not integer(count) or int(count)<1:continue
-		var physical_count: int=0
-		for item: Variant in instances.values():
-			if item is Dictionary and item.get("name","")==name_value:physical_count+=1
+		if not counts is Dictionary:counts=name_counts(instances)
+		var physical_count: int=int((counts as Dictionary).get(name_value,0))
 		if physical_count>int(count):continue
 		var pinned: Dictionary=physical.get("record",{}) if physical.get("record",{}) is Dictionary else {}
 		var source: String=str(pinned.get("sourceId",""))
@@ -52,10 +64,11 @@ func evaluate(combo: Dictionary,owned: Dictionary,inventory: Dictionary,instance
 	var result: Dictionary={"ok":server_allowed(int(combo.source.ServerLimitSetID),context),"slots":[],"reason":""}
 	if not result.ok:result.reason="원본 조합 서버 조건 확인 필요"
 	var used: Dictionary={}
+	var counts: Dictionary=name_counts(instances)
 	for slot: Dictionary in combo.slots:
 		var candidates: Array=[];var matched: Dictionary={}
 		for req: Dictionary in slot.candidates:
-			var view: Dictionary=candidate(req,owned,inventory,instances,context,used);candidates.append(view)
+			var view: Dictionary=candidate(req,owned,inventory,instances,context,used,counts);candidates.append(view)
 			if matched.is_empty() and view.ok:matched=view
 		if matched.is_empty():result.ok=false
 		elif matched.has("instance_id"):used[str(matched.instance_id)]=true
