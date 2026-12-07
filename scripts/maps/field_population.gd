@@ -19,6 +19,13 @@ var field: PlayableField
 var slots: Array[Dictionary] = []
 var records: Dictionary = {}
 var _previous_source_record_scope: Dictionary = {}
+## Records of the last few source scopes ([scope, records], newest last). A
+## land change used to rebuild every region's roster record of the map it
+## left as soon as the player came back (land 4: 1,355 regions, ~0.3 s on a
+## desktop and ~1.6 s on the phone per arrival). Each kept record is still
+## checked against its region before reuse, as the previous scope's were.
+const SOURCE_RECORD_SCOPES := 3
+var _source_records_by_scope: Array = []
 var boss_director: TwilightBossDirector = DIRECTOR.new()
 var wake_clock: float = 0.0
 var generation: int = 0
@@ -98,15 +105,18 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_build_clock_usec = -1
 	set_process(field != null)
 	if field == null:
-		if controller != previous_world: _previous_source_record_scope.clear()
+		if controller != previous_world: _previous_source_record_scope.clear(); _source_records_by_scope.clear()
 		return
 	var scope: Dictionary = _source_record_scope_for(field)
 	var previous_records: Dictionary = {}
-	if controller == previous_world and not scope.is_empty() and scope == _previous_source_record_scope:
-		previous_records = records
-		records = {}
-	else:
+	if controller != previous_world:
+		_source_records_by_scope.clear()
 		records.clear()
+	else:
+		if not _previous_source_record_scope.is_empty() and not records.is_empty():
+			_keep_source_records(_previous_source_record_scope,records)
+		if not scope.is_empty(): previous_records = _take_source_records(scope)
+		records = {}
 	_previous_source_record_scope = scope
 	var reviewed:Dictionary={}
 	mark = FRAME_HITCH.detail_next("pop.scope", mark)
@@ -122,7 +132,9 @@ func configure(controller: Node, value: PlayableField) -> void:
 			var native_record: Dictionary = previous_records.get(source_key, {})
 			if native_record.get("source_m_current523_final") != true or native_record.get("source_m_catalog_key") != source_key \
 				or native_record.get("source_m_runtime_host_map") != next_map or native_record.get("source_m_allow_contextual") != allow_contextual:
+				var roster_started: int = FRAME_HITCH.now()
 				native_record = SOURCE_M_ROSTER.for_spawn(source_key, next_map, "", allow_contextual)
+				FRAME_HITCH.detail("pop.roster", roster_started)
 			if native_record.is_empty() or region.monster_types != [source_key]: continue
 			records[source_key] = native_record
 		if region.has("source_game_id"):
@@ -138,7 +150,10 @@ func configure(controller: Node, value: PlayableField) -> void:
 				if region.has("local_habitat") or ((field is NativePngField or region.has("source_game_id")) and str(region.get("mode","normal"))!="boss"):
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true
-				else:_spawn_slot(slot)
+				else:
+					var spawn_started: int = FRAME_HITCH.now()
+					_spawn_slot(slot)
+					FRAME_HITCH.detail("pop.spawn_now", spawn_started)
 	FRAME_HITCH.detail("pop.slots", mark)
 	_preadmit_done.clear()
 	_preadmit_records.clear()
@@ -156,6 +171,20 @@ func configure(controller: Node, value: PlayableField) -> void:
 ## only from the preceding population of the same verified Land. The actor
 ## cleanup calls configure(null) between these two populations and keeps the
 ## existing records throughout. Slots, boss state and pre-admission rebuild.
+func _keep_source_records(scope: Dictionary, kept: Dictionary) -> void:
+	_take_source_records(scope)
+	_source_records_by_scope.append([scope,kept])
+	while _source_records_by_scope.size() > SOURCE_RECORD_SCOPES: _source_records_by_scope.pop_front()
+
+## The kept records of `scope` ({} when none), removed from the kept list.
+func _take_source_records(scope: Dictionary) -> Dictionary:
+	for index: int in range(_source_records_by_scope.size()):
+		if _source_records_by_scope[index][0] == scope:
+			var found: Dictionary = _source_records_by_scope[index][1]
+			_source_records_by_scope.remove_at(index)
+			return found
+	return {}
+
 func _source_record_scope_for(value: PlayableField) -> Dictionary:
 	if not value.get_meta("current523_generic_field", false): return {}
 	var spawns: Dictionary = value.get_meta("current523_spawn_summary", {})

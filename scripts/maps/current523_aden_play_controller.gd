@@ -1528,12 +1528,14 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	var tree: SceneTree = world.get_tree()
 	if tree.paused and is_instance_valid(_renderer) and _renderer is RENDERER:
 		_renderer.trim_departure_cache()
-		# Let queued buffers go before starting the destination uploads. The
-		# source's visible blocks and its gameplay state still belong to it.
-		await tree.process_frame
-		if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
-			problem = "도착 화면 준비가 취소되었습니다."
-			return null
+	# Let queued buffers go before starting the destination uploads. The
+	# source's visible blocks and its gameplay state still belong to it. The
+	# field check and this configure also land in separate loading frames
+	# (phone 523.1290: 1.1-1.6 s + 0.9-1.4 s in one frame).
+	await tree.process_frame
+	if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
+		problem = "도착 화면 준비가 취소되었습니다."
+		return null
 	var player: Node2D = world.player
 	var position: Vector2 = player.global_position
 	var camera: Camera2D = player.camera
