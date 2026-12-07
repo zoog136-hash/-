@@ -820,6 +820,8 @@ func _refresh_currency_readout(refresh_balance: bool, refresh_tooltip: bool) -> 
 
 var _counted_quickslot_name: String = ""
 var _quickslot_render_context: Array = []
+## Visible slot index -> hash signature of what the slot shows (see _render_quickslots).
+var _quickslot_slot_signatures: Dictionary = {}
 
 func set_quickslot_count_state(entries: Array,inventory: Dictionary,buffs: Dictionary,self_enabled: bool,item_name: String) -> void:
 	if quickslot_entries==entries: _counted_quickslot_name=item_name
@@ -982,12 +984,49 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		if not affected.is_empty() and is_instance_valid(original_main_ui_controller):
 			original_main_ui_controller.refresh_quickslots(affected)
 		return
+	# Each slot keeps the hash signature of what it shows (entry, item record
+	# and count, or skill record). A publish redraws only slots whose
+	# signature changed; a count-only change updates the caption. Pages, job,
+	# catalog images and original UI revision are in `context`: any change
+	# there redraws every slot as before. Guardian skill pictures also follow
+	# growth state, so those slots are always redrawn.
+	var same_context: bool = context == _quickslot_render_context
+	if not same_context: _quickslot_slot_signatures.clear()
 	_quickslot_render_context = context
+	var full_refresh: bool = not same_context
+	var counted: Array[int] = []
 	for index: int in range(quickslot_icons.size()):
 		var button: Button = v20_quickslot_buttons[index]
 		var absolute: int = quickslot_index(index)
 		var valid_entry: bool=absolute<quickslot_entries.size() and quickslot_entries[absolute] is Dictionary and not quickslot_entries[absolute].is_empty()
 		var visual_kind: String=("item" if quickslot_entries[absolute].get("kind","")=="item" else "skill") if valid_entry else "empty"
+		var slot_count: int = 0
+		var slot_record: Dictionary = {}
+		var slot_skill: Dictionary = {}
+		var signature: Variant = ["empty"]
+		if visual_kind == "item":
+			var item_entry: Dictionary = quickslot_entries[absolute]
+			var item_id: String = str(item_entry.get("id",""))
+			slot_count = host._quickslot_item_count(item_entry) if item_entry.has("instance_id") or item_entry.has("catalog_source") else int(inventory.get(item_id,0))
+			slot_record = host._quickslot_display_item(item_entry) if item_entry.has("catalog_source") \
+				else lineage_inventory_ui._find_item_record(host._quickslot_item_reference(item_entry))
+			signature = ["item", hash(item_entry), hash(slot_record), slot_count]
+		elif visual_kind == "skill":
+			var skill_entry: Dictionary = quickslot_entries[absolute]
+			slot_skill = get_parent()._skill_record(str(skill_entry.get("skill_id",skill_entry.get("id",""))))
+			signature = null if slot_skill.get("origin") == "TWILIGHT_GUARDIAN523" else ["skill", hash(skill_entry), hash(slot_skill)]
+		var previous: Variant = _quickslot_slot_signatures.get(index)
+		if same_context and signature != null and previous == signature: continue
+		if same_context and signature is Array and previous is Array and signature[0] == "item" and previous[0] == "item" \
+				and signature[1] == previous[1] and signature[2] == previous[2]:
+			quickslot_captions[index].text = str(slot_count)
+			quickslot_icons[index].modulate = Color.WHITE if slot_count > 0 else Color(.4,.4,.4)
+			_quickslot_slot_signatures[index] = signature
+			counted.append(index)
+			continue
+		full_refresh = true
+		if signature == null: _quickslot_slot_signatures.erase(index)
+		else: _quickslot_slot_signatures[index] = signature
 		if visual_kind=="empty" or quickslot_icons[index].get_meta("source523_quickslot_kind","")!=visual_kind:
 			UI.clear_item_visual(quickslot_icons[index])
 			Source523SkillImages.clear(quickslot_icons[index])
@@ -1005,14 +1044,11 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var id: String = str(entry.get("id",""))
 		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
-			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(id,0))
-			var record: Dictionary = host._quickslot_display_item(entry) if entry.has("catalog_source") \
-				else lineage_inventory_ui._find_item_record(host._quickslot_item_reference(entry))
-			UI.apply_item_visual(quickslot_icons[index],record,id,item_image_index.get("아이템",{}),"quickslot")
-			quickslot_captions[index].text = str(count)
-			quickslot_icons[index].modulate = Color.WHITE if count > 0 else Color(.4,.4,.4)
+			UI.apply_item_visual(quickslot_icons[index],slot_record,id,item_image_index.get("아이템",{}),"quickslot")
+			quickslot_captions[index].text = str(slot_count)
+			quickslot_icons[index].modulate = Color.WHITE if slot_count > 0 else Color(.4,.4,.4)
 		else:
-			var skill: Dictionary = get_parent()._skill_record(str(entry.get("skill_id",id)))
+			var skill: Dictionary = slot_skill
 			var source_image: Dictionary = Source523SkillImages.describe_guardian_skill(skill,get_parent().get("growth")) if skill.get("origin") == "TWILIGHT_GUARDIAN523" else Source523SkillImages.describe_skill(skill)
 			if source_image.handled:
 				source_image=Source523SkillImages.apply(quickslot_icons[index],source_image,"skill_quickslot")
@@ -1026,10 +1062,13 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		if bool(entry.get("auto",false)):
 			quickslot_auto_badges[index].text = "AUTO"
 			button.add_theme_stylebox_override("normal",UI.slot_frame(Color("4db3d5"),true))
-	if is_instance_valid(quickslot_picker_hint): quickslot_picker_hint.text = "왼쪽 %d페이지 · 오른쪽 %d페이지" % [int(pages[0])+1,int(pages[1])+1]
-	for i: int in range(quick_page_buttons.size()):
-		quick_page_buttons[i].add_theme_stylebox_override("normal",UI.tab_frame(i%5 == int(pages[i/5])))
-	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_quickslots()
+	if not same_context:
+		if is_instance_valid(quickslot_picker_hint): quickslot_picker_hint.text = "왼쪽 %d페이지 · 오른쪽 %d페이지" % [int(pages[0])+1,int(pages[1])+1]
+		for i: int in range(quick_page_buttons.size()):
+			quick_page_buttons[i].add_theme_stylebox_override("normal",UI.tab_frame(i%5 == int(pages[i/5])))
+	if is_instance_valid(original_main_ui_controller):
+		if full_refresh: original_main_ui_controller.refresh_quickslots()
+		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
 	var release_lines: String = preload("res://scripts/ui/release_text.gd").body(value)
