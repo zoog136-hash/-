@@ -14853,6 +14853,23 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
+	if not played and not owns_title: _report_missing_critical_effect()
+
+var _critical_effect_missing_reported: bool = false
+## On the phone the critical effects (every weapon but Axe, DoubleSword and
+## Claw, and the shared Critical) exist only in the r6 combat feedback
+## sidecar. When it is not installed a critical drew nothing without a word
+## (2026-12-07, third report). Once per run, name the reason and try the
+## download again if this run still has attempts left.
+func _report_missing_critical_effect() -> void:
+	if _critical_effect_missing_reported or not is_instance_valid(hud): return
+	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
+	if pack == null or not pack.has_method("cooked_feedback_eligible_host") or not pack.cooked_feedback_eligible_host() or not bool(pack.get("configured")): return
+	var result: String = str(pack.get("cooked_feedback_result"))
+	if result in ["installed","verified_existing","running"]: return
+	_critical_effect_missing_reported = true
+	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + pack.cooked_feedback_status_line(result))
+	pack._start_cooked_feedback()
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
