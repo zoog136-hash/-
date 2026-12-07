@@ -147,12 +147,13 @@ func unit_checks() -> void:
 		check(not DROPS.pick(changed, "equipment", grade, rng).is_empty(), "candidate has no upper grade cap: "+grade)
 	var field_rates: Dictionary = LOOT.NORMAL_EQUIPMENT_RATES
 	for grade: String in ["일반", "고급", "희귀", "영웅"]:
-		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.01,"영웅":0.005}[grade], "field chance (희귀 1%, 영웅 0.5%, 2026-12-07): "+grade)
+		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.0005}[grade], "field chance (희귀 0.1%, 영웅 0.05%, 2026-12-07): "+grade)
 	var edge: float = 0.0
 	for grade: String in LOOT.EQUIPMENT_GRADES:
 		var rate: float = float(field_rates.get(grade, 0.0))
 		check(rate > 0 and LOOT.equipment_grade_for_draw(field_rates, edge+rate*0.5) == grade, "every field grade has an executable draw interval: "+grade)
-		if grade in ["전설", "신화", "유일"]: check(rate == LOOT.BOSS_EQUIPMENT_RATES[grade], "new field rank reuses existing host rate: "+grade)
+		if grade in ["신화", "유일"]: check(rate == LOOT.BOSS_EQUIPMENT_RATES[grade], "new field rank reuses existing host rate: "+grade)
+		if grade == "전설": check(is_equal_approx(rate, 0.0002), "field 전설 is 1/10 of the boss rate (2026-12-07)")
 		edge += rate
 	for grade: String in ["전설", "신화", "유일"]:
 		var high: Dictionary = {"1":groups["1"].duplicate(true)}

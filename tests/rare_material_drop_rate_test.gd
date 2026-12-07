@@ -10,7 +10,7 @@ extends SceneTree
 ## (installed pack, 10,000 kills: 고룡의 성지 59061 용의 심장 영웅 5.36%,
 ## 봉인된 희귀 무기 제작 비법서 5.52%; 92402/92512 희귀 제작 비법서 5.64%).
 ## Graded materials 희귀+ (and 특수, under 희귀's interval) now share the
-## single gear rarity roll (normal 희귀 1%, 영웅 0.5% per kill, split
+## single gear rarity roll (normal 희귀 0.1%, 영웅 0.05% per kill, split
 ## with that grade's gear); common materials keep the 28% roll.
 ##
 ## Synthetic part (always): item_kind routing and a seeded 200,000-kill roll
