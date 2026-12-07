@@ -405,8 +405,11 @@ static func _forward_drag(scene: Node2D, offset: int, input: Callable) -> void:
 	var area: Variant=button.get("_input_area")
 	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
 
+func _card(entry: Dictionary, panel: Object) -> Dictionary:
+	return _card_for(entry,panel)
+
 ## `order` (보관함): the card shows that pending order and receives it.
-func _card(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictionary:
+func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictionary:
 	var id: int=int(entry.get("id",0))
 	var row: Dictionary=entry.get("source_row",{})
 	var title: String=str(panel.get("catalog").label(int(row.get("DescID",0)))) if panel.get("catalog")!=null and not row.is_empty() else str(entry.get("title",""))
@@ -571,7 +574,7 @@ func _stage_storage(parent: Object, panel: Object, world: Object) -> Dictionary:
 	for index: int in range(orders.size()):
 		var order: Dictionary=orders[index]
 		var entry: Dictionary=by_id.get(int(order.get("offer_id",0)),{}) if str(order.get("kind",""))=="market" else {}
-		var card: Dictionary=_card(entry,panel,order)
+		var card: Dictionary=_card_for(entry,panel,order)
 		if not card.get("ok",false):continue
 		card.scene.position=Vector2(CARD_X+COLUMN_WIDTH*float(index/2),-CARD_Y[index%2])
 		content.add_child(card.scene)

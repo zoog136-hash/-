@@ -619,9 +619,10 @@ func _bind_item_details(scene: Node2D, out: Dictionary, item_class_id: int) -> v
 	node.set_meta("source_button",target)
 	target.bind_activation(Callable(self,"_item_details").bind(item_class_id),Vector2(extent[0],extent[1]),true)
 
-func _item_details(item_class_id: int) -> Dictionary:
+## [param from_popup]: the purchase popup's own item slot (other popups block it).
+func _item_details(item_class_id: int, from_popup: bool=false) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	if not popup.is_empty():return {"ok":false}
+	if not popup.is_empty() and not from_popup:return {"ok":false}
 	var result: Dictionary=ItemInfo.toggle(hud(),item_class_id)
 	if result.get("ok",false):_detail_reference="" if result.get("closed",false) else str(result.get("reference",""))
 	return result
@@ -725,6 +726,7 @@ func _mount_popup(root: Node2D) -> Dictionary:
 	var quoted: Dictionary=market.quote_buy(popup_key)
 	var row: Dictionary=quoted.get("row",market.listing(popup_key))
 	var item_class_id: int=int(row.get("item_class_id",0))
+	spec["Nd_Item/Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(item_class_id,true)}
 	spec["Nd_Item/Text__ItemName"]={"role":"source_text","text":str(row.get("name",""))}
 	spec["Nd_Item/Nd_TextSet/Text_Info"]={"role":"source_text","text":"%s개" % _money(int(row.get("bundle_size",0)))+(" · "+APPROX if bool(row.get("approx",false)) else "")}
 	spec["Nd_Buy_All/Text_Volume"]={"role":"source_text","text":_money(int(row.get("bundle_price",0)))}

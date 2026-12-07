@@ -163,6 +163,17 @@ func _trade() -> void:
 	ck(trade.sort_key==2 and not trade.sort_up,"a second tap sorts descending")
 	ck(inert_buttons(trade._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no visible inert button on the offer list: "+str(inert_buttons(trade._scene)))
 	ck(is_instance_valid(action_area(trade._scene,"_collection_pressed")),"컬렉션 이동 is a live button")
+	# 구매 popup: its item slot opens the item details.
+	var offers: Array=trade._view.get("listings",[])
+	if ck(not offers.is_empty(),"the item has offers"):
+		trade._listing_pressed(str(offers[0].key))
+		await frames()
+		ck(trade.popup=="buy" and inert_buttons(trade._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no inert button on the 구매 popup: "+str(inert_buttons(trade._scene)))
+		if await touch(action_area(trade._scene,"_item_details",[listed,true]),"구매 popup item slot"):
+			ck(c.item_tooltip_is_open(),"the popup item slot opens the item details")
+			c.close_item_tooltip()
+		trade._close_popup()
+		await frames()
 	h._close_workspace()
 	await frames()
 
@@ -182,7 +193,6 @@ func _production() -> void:
 			break
 	var first: String=production._item_ids[0] if not production._item_ids.is_empty() else ""
 	if not ck(not first.is_empty(),"the 제작 list has recipes"):return
-	print("ORIGINAL_COMMERCE_SUBUI_PRODUCTION ",with_collection," of ",production._item_ids.size())
 	var target: String=with_collection if not with_collection.is_empty() else first
 	if not await touch(action_area(production._scene,"_select",[target]),"recipe row"):return
 	ck(production.selected()==target,"a row tap selects the recipe")
@@ -204,7 +214,6 @@ func _production() -> void:
 func _enchant() -> void:
 	var scroll: String="무기 마법 주문서"
 	var candidates: Array=w._enhancement_candidates("source","normal",scroll)
-	print("ORIGINAL_COMMERCE_SUBUI_ENCHANT candidates=",candidates.size())
 	h.open_enhancement(scroll,candidates)
 	await frames()
 	if not ck(c.enchant_window_is_open(),"강화 opens the original EnchantScene"):return
