@@ -15,6 +15,7 @@ extends RefCounted
 ## their textures alive until they are freed.
 const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const POLICY = preload("res://scripts/animation/source_playback_policy.gd")
 const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
 const INSTALL_ROOT := "user://source523"
@@ -70,6 +71,7 @@ static func _count(name: String, amount: int = 1) -> void:
 
 static func reset_for_tests() -> void:
 	finish_prepared_pages()
+	finish_warm_pages()
 	_cache.clear()
 	_live_actors.clear()
 	_new_actor_loads = 0
@@ -87,7 +89,8 @@ static func reset_for_tests() -> void:
 	budget_bytes = DEFAULT_BUDGET_BYTES
 
 static func stats() -> Dictionary:
-	return {"format":FORMAT.FORMAT,"root":root(),"entries":_cache.size(),"bytes":_page_bytes,"pages":_pages.size(),"index_bytes":_bytes,"budget_bytes":budget_bytes,"missing":_missing.size(),"counters":_counters.duplicate()}
+	return {"format":FORMAT.FORMAT,"root":root(),"entries":_cache.size(),"bytes":_page_bytes,"pages":_pages.size(),"index_bytes":_bytes,"budget_bytes":budget_bytes,"missing":_missing.size(),"counters":_counters.duplicate(),
+		"pinned_pages":_pinned.size(),"warm_queue":_warm_queue.size(),"warm_jobs":_warm_jobs.size()}
 
 ## The user setting (default on). Off: every actor uses the original path.
 static func setting_enabled() -> bool:
@@ -295,10 +298,15 @@ static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 		image = job.result[0]
 	# A visible pose must draw immediately. Only a completed CPU result
 	# may replace the normal synchronous read; never wait on active I/O.
+	if image == null: image = _take_warm_image(actor, page)
 	if image == null:
 		_count("page_demand_read")
+		# Named for the phone record: a synchronous read + Zstd decode on the
+		# main thread (523.1255: player.visual 47-78 ms frames with no stage).
+		var read_started: int = FRAME_HITCH.now()
 		var file := FileAccess.open(actor.path, FileAccess.READ)
 		if file != null: image = FORMAT.read_page(file, actor.index.pages[page], actor.data_start)
+		FRAME_HITCH.detail("cooked.page_demand_read", read_started)
 	else:
 		_count("page_demand_reuse_image")
 	if image == null:
@@ -331,8 +339,19 @@ static func _install_page_texture(actor: CookedActor, page: int, made: Texture2D
 ## Releases the oldest loaded pages until the page bytes fit budget_bytes
 ## (the newest page stays, as before). Actors on screen keep their textures.
 static func trim_to_budget() -> void:
-	while _page_bytes > budget_bytes and _pages.size() > 1:
-		_demote_page(_pages.keys()[0])
+	if _page_bytes <= budget_bytes: return
+	if _pinned.is_empty():
+		while _page_bytes > budget_bytes and _pages.size() > 1:
+			_demote_page(_pages.keys()[0])
+			_count("page_evicted")
+		return
+	# Pinned pages (warm_entry) stay; the oldest unpinned pages go first.
+	var keys: Array = _pages.keys()
+	var last: String = keys[-1]
+	for key: String in keys:
+		if _page_bytes <= budget_bytes: return
+		if key == last or _pinned.has(key): continue
+		_demote_page(key)
 		_count("page_evicted")
 
 static func _demote_page(key: String) -> void:
@@ -340,6 +359,135 @@ static func _demote_page(key: String) -> void:
 	_pages.erase(key)
 	_page_bytes -= int(entry[2])
 	entry[0].textures[int(entry[1])] = null
+
+## --- Warm (pinned) actor pages ---------------------------------------------
+## The player's own body is drawn every frame and turns, walks and attacks in
+## all 8 directions. Each pose's pages were read, Zstd-decoded and uploaded on
+## the main thread the first time it was shown, and again after monster pages
+## pushed them out of the shared reserve (phone 523.1255 hunting session:
+## player.visual frames of 47-78 ms, recurring late in the run). warm_entry()
+## reads one entry's pages on worker threads ahead of use, uploads at most
+## WARM_UPLOADS_PER_FRAME per frame, and keeps them out of reserve eviction.
+## Bounded by WARM_RAW_BYTES (roles in WARM_ROLE_ORDER first); one warm entry
+## at a time, so a new request releases the previous pins. Pixels are the
+## same FORMAT.read_page() result a synchronous read would produce.
+const WARM_RAW_BYTES: int = 24 * 1024 * 1024
+const WARM_MAX_JOBS: int = 2
+const WARM_UPLOADS_PER_FRAME: int = 1
+const WARM_ROLE_ORDER: Array[String] = ["idle", "walk", "run", "attack", "hit"]
+static var _pinned: Dictionary = {} # "path#page" -> true
+static var _warm_request: String = ""
+static var _warm_queue: Array = [] # [actor, page] still to read, in priority order
+static var _warm_jobs: Dictionary = {} # "path#page" -> {actor, page, result, task}
+static var _warm_frame: int = -1
+static var _warm_uploads: int = 0
+
+## Every page `entry` can draw, role by role (WARM_ROLE_ORDER first), as
+## [page, raw bytes] pairs without repeats.
+static func entry_pages(actor: CookedActor, entry: Dictionary) -> Array:
+	var roles: Array[String] = []
+	for role: String in WARM_ROLE_ORDER:
+		if entry.tracks.has(role): roles.append(role)
+	for role: Variant in entry.tracks:
+		if not str(role) in roles: roles.append(str(role))
+	var seen: Dictionary = {}
+	var out: Array = []
+	for role: String in roles:
+		for direction: Dictionary in entry.tracks[role].directions:
+			var states: Array = Array(direction.seg_state)
+			if int(direction.get("end_state", -1)) >= 0: states.append(int(direction.end_state))
+			for state: int in states:
+				if state < 0 or state >= actor.index.states.size(): continue
+				for page: int in state_pages(actor, state):
+					if seen.has(page): continue
+					seen[page] = true
+					out.append([page, int(actor.index.pages[page].raw)])
+	return out
+
+## Starts (or keeps) warming `entry` of `actor`. Repeated calls with the same
+## actor and entry only pump. Returns the number of pinned pages.
+static func warm_entry(actor: CookedActor, entry: Dictionary) -> int:
+	if actor == null or entry.is_empty() or not entry.has("tracks"): return 0
+	var request: String = actor.path + "|" + entry_key(entry.get("inputs", {}))
+	if request != _warm_request:
+		release_warm_pages()
+		_warm_request = request
+		var raw: int = 0
+		for pair: Array in entry_pages(actor, entry):
+			if raw + int(pair[1]) > WARM_RAW_BYTES:
+				_count("page_warm_over_cap")
+				continue
+			raw += int(pair[1])
+			_pinned[actor.path + "#" + str(pair[0])] = true
+			if not actor.textures[int(pair[0])] is Texture2D: _warm_queue.append([actor, int(pair[0])])
+		_count("page_warm_requests")
+	pump_warm_pages()
+	return _pinned.size()
+
+## Collects finished reads, uploads at most WARM_UPLOADS_PER_FRAME per engine
+## frame and keeps up to WARM_MAX_JOBS worker reads running. Never waits.
+static func pump_warm_pages() -> void:
+	var frame: int = Engine.get_process_frames()
+	if frame != _warm_frame:
+		_warm_frame = frame
+		_warm_uploads = 0
+	for key: String in _warm_jobs.keys():
+		var job: Dictionary = _warm_jobs[key]
+		if not WorkerThreadPool.is_task_completed(int(job.task)): continue
+		if _warm_uploads >= WARM_UPLOADS_PER_FRAME: break
+		WorkerThreadPool.wait_for_task_completion(int(job.task))
+		_warm_jobs.erase(key)
+		var actor: CookedActor = job.actor
+		var page: int = int(job.page)
+		var image: Image = job.result[0]
+		if not _pinned.has(key) or actor.textures[page] is Texture2D: continue
+		if image == null:
+			_count("page_warm_unreadable")
+			continue
+		_install_page_texture(actor, page, ImageTexture.create_from_image(image), image.get_data_size())
+		_warm_uploads += 1
+		_count("page_warm_upload")
+	while _warm_jobs.size() < WARM_MAX_JOBS and not _warm_queue.is_empty():
+		var next: Array = _warm_queue.pop_front()
+		var actor: CookedActor = next[0]
+		var page: int = int(next[1])
+		var key: String = actor.path + "#" + str(page)
+		if actor.textures[page] is Texture2D or _warm_jobs.has(key): continue
+		var result: Array = [null]
+		var task: int = WorkerThreadPool.add_task(_read_prepared_page.bind(_page_input(actor, page), result), false, "cooked warm page")
+		_warm_jobs[key] = {"actor":actor, "page":page, "result":result, "task":task}
+		_count("page_warm_submitted")
+
+## A demand read of a page whose warm read already finished uses that image.
+static func _take_warm_image(actor: CookedActor, page: int) -> Image:
+	var key: String = actor.path + "#" + str(page)
+	var job: Variant = _warm_jobs.get(key)
+	if job == null or not WorkerThreadPool.is_task_completed(int(job.task)): return null
+	WorkerThreadPool.wait_for_task_completion(int(job.task))
+	_warm_jobs.erase(key)
+	var image: Image = job.result[0]
+	if image != null: _count("page_warm_demand_reuse")
+	return image
+
+## Drops the pins and the queue. In-flight reads finish on their own and
+## their images are discarded at the next pump (never joined here).
+static func release_warm_pages() -> void:
+	_pinned.clear()
+	_warm_queue.clear()
+	_warm_request = ""
+	for key: String in _warm_jobs.keys():
+		if WorkerThreadPool.is_task_completed(int(_warm_jobs[key].task)):
+			WorkerThreadPool.wait_for_task_completion(int(_warm_jobs[key].task))
+			_warm_jobs.erase(key)
+	trim_to_budget()
+
+## Teardown/tests: joins in-flight warm reads.
+static func finish_warm_pages() -> void:
+	for job: Dictionary in _warm_jobs.values(): WorkerThreadPool.wait_for_task_completion(int(job.task))
+	_warm_jobs.clear()
+	_warm_queue.clear()
+	_pinned.clear()
+	_warm_request = ""
 
 ## Opt-in pilot: only the gameplay NPC view calls this before admission. The
 ## player, cards, effects and later animation pages keep synchronous semantics.
