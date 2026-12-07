@@ -5434,7 +5434,10 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 			_level_up_hud_frame = Engine.get_process_frames()
 		hud.call_deferred("open_character")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
-	if not quiet and not reached.is_empty(): _play_original_level_up(reached)
+	if not quiet and not reached.is_empty():
+		_play_original_level_up(reached)
+		# The original SpecialSprite LevelUpEffect on the character (follows it).
+		_play_original_combat_result("level_up", Vector2.INF)
 	FRAME_HITCH.detail("level.presentation", level_stage)
 
 ## Frame in which _check_level_up already rebuilt the whole HUD.

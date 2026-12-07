@@ -114,13 +114,13 @@ func spawn(offset: Vector2):
 	return actor
 
 ## One quick slot touch on a fresh target; the spell_effect nodes it spawned.
-func press(skill: Dictionary) -> Dictionary:
+func press(skill: Dictionary, near: bool = false) -> Dictionary:
 	world.player.cancel_attack()
 	world.pending_attack.clear()
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0
 	for m: Node in world.monsters_root.get_children(): m.free()
-	var reach: float = clampf(float(skill.get("range",world.tile_size*1.4))*0.6,world.tile_size*1.1,world.tile_size*2.5)
+	var reach: float = world.tile_size*0.75 if near else clampf(float(skill.get("range",world.tile_size*1.4))*0.6,world.tile_size*1.1,world.tile_size*2.5)
 	var target = spawn(Vector2(reach,0))
 	if str(skill.get("mode","")) == "turn_undead": target.undead = true
 	# The skill's own materials (마력의 돌, 명예 코인 ...) are in the bag.
@@ -246,9 +246,10 @@ func sweep(job: String) -> void:
 		var elsewhere: Array = []
 		var last: Dictionary = {}
 		for attempt: int in 8:
-			last = await press(skill)
+			last = await press(skill, attempt >= 4)
 			var anchor: Vector2 = last.player if self_area else last.target
-			var radius: float = maxf(world.tile_size*0.9,72.0)
+			# Strictly nearer the target than the caster (a close target included).
+			var radius: float = minf(maxf(world.tile_size*0.9,72.0),(last.target as Vector2).distance_to(last.player)*0.5) if not self_area else maxf(world.tile_size*0.9,72.0)
 			for view: Dictionary in last.seen:
 				if view.stage not in resolvable: continue
 				var close: bool = (view.position as Vector2).distance_to(anchor) <= radius or (not self_area and (view.position as Vector2).distance_to(last.hit) <= radius)
@@ -257,6 +258,23 @@ func sweep(job: String) -> void:
 			if not on_target.is_empty(): break
 		evidence.skills[key] = {"shape":str(skill.get("shape","single")),"area":SERVICE.is_area_cast(skill),"row":int(row.get("ID",0)),"stages":resolvable,"on_target":on_target,"elsewhere":elsewhere.size(),"msg":last.get("msg","")}
 		check(not on_target.is_empty(),"%s: an original target-side effect %s (row %d) spawns on the %s; seen %s elsewhere %s msg '%s'" % [key,str(resolvable),int(row.get("ID",0)),"player area" if self_area else "target",str(last.get("seen",[]).map(func(v): return v.stage)),str(elsewhere),str(last.get("msg",""))])
+
+## A reached level shows the original SpecialSprite LevelUpEffect on the
+## character (the game's own level-up path).
+func level_up_effect() -> void:
+	var preview: Node2D = world.player.original_source_preview
+	var selected: Dictionary = EFFECT.select_combat_result("level_up",preview._reference_request_context)
+	evidence["level_up"] = {"selected":selected.get("ok",false),"reason":str(selected.get("reason","")),"sprite":selected.get("sprite_id",-1)}
+	if not cooked_ids.is_empty() and selected.get("ok",false): evidence.level_up["phone_cooked"] = cooked_ids.has(int(selected.sprite_id))
+	if not selected.get("ok",false): return
+	var before: Array = preview._overlay_nodes.duplicate()
+	world.experience = world.exp_need
+	world._check_level_up()
+	await frames(2)
+	var shown: Array = (preview._overlay_nodes as Array).filter(func(view: Variant) -> bool:
+		return is_instance_valid(view) and view not in before and str(view._reference_overlay_parent.get("request_key","")) == "current523:combat_result:level_up")
+	check(not shown.is_empty(),"a level up shows the original LevelUpEffect on the character: "+str(preview.source_effect_status.get("reason","")))
+	if not shown.is_empty(): check((shown[0] as Node2D).global_position.distance_to(world.player.global_position) < float(world.tile_size),"the level-up effect is on the player")
 
 ## Rules that do not need the pack.
 func static_rules() -> void:
@@ -308,6 +326,7 @@ func run() -> void:
 	service = world.original_skills
 	var jobs: Array = world.JOB_CLASS_ORDER if jobs_arg.is_empty() else Array(jobs_arg.split(","))
 	for job: String in jobs: await sweep(job)
+	await level_up_effect()
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
