@@ -169,6 +169,44 @@ func _check_quickslot_edits(world: Node) -> void:
 	check(world.quickslots[1].is_empty() and world.hud.quickslot_entries[1].is_empty(), "clear is immediately reflected in HUD")
 	check(world.hud_publish_counts == counts and _diff(prior_stats, _state(world)).is_empty(), "quickslot edits only publish the quickslot view")
 	check(world.deferred_save.pending(), "quickslot edits still queue the ordinary save")
+	_check_quickslot_slot_redraws(world)
+
+## A quickslot publish redraws only slots whose entry/record/count changed;
+## a count-only change updates the caption in place. The sentinel tooltip
+## shows whether a slot was redrawn (every redraw rewrites it).
+func _check_quickslot_slot_redraws(world: Node) -> void:
+	var item: String = ""
+	for name_value: String in world.inventory:
+		if world._quickslot_registration_error("item", name_value).is_empty():
+			item = name_value
+			break
+	if not check(not item.is_empty(), "a bag item is assignable to a quickslot"): return
+	world.hud.quickslot_assignment_requested.emit(0, "item", item)
+	var visible: int = -1
+	for index: int in world.hud.quickslot_captions.size():
+		if world.hud.quickslot_index(index) == 0: visible = index
+	if not check(visible >= 0, "slot 0 is on a visible page"): return
+	var button: Button = world.hud.v20_quickslot_buttons[visible]
+	var caption: Label = world.hud.quickslot_captions[visible]
+	check(caption.text == str(int(world.inventory.get(item, 0))), "the assigned item shows its bag count")
+	button.tooltip_text = "probe"
+	world._publish_player_quickslot_hud()
+	check(button.tooltip_text == "probe", "an unchanged slot is not redrawn on publish")
+	world.inventory[item] = int(world.inventory.get(item, 0)) + 4
+	world._publish_player_quickslot_hud()
+	check(caption.text == str(int(world.inventory[item])) and button.tooltip_text == "probe", "a count change updates the caption without a redraw: " + caption.text)
+	world.inventory[item] = 0
+	world._publish_player_quickslot_hud()
+	check(caption.text == "0" and world.hud.quickslot_icons[visible].modulate == Color(.4, .4, .4), "an empty stack dims the slot in place")
+	world.inventory[item] = 2
+	world.quickslots[0] = world.quickslots[0].duplicate()
+	world.quickslots[0]["auto"] = not bool(world.quickslots[0].get("auto", false))
+	world._publish_player_quickslot_hud()
+	check(button.tooltip_text != "probe" and caption.text == "2", "an entry change redraws the slot")
+	button.tooltip_text = "probe"
+	world.hud.quickslot_edit_requested.emit("page", 0, 1)
+	world.hud.quickslot_edit_requested.emit("page", 0, 0)
+	check(button.tooltip_text != "probe", "a page change redraws every slot")
 
 func _finish(world: Node) -> void:
 	print("HUD_PUBLISH_DOMAINS_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "samples": samples}))
