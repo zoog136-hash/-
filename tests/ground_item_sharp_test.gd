@@ -16,7 +16,9 @@ func check(value: bool, label: String) -> void:
 
 func _initialize() -> void:
 	var view: String = FileAccess.get_file_as_string("res://scripts/loot/current523_ground_source_view.gd")
-	check(view.contains("sprite.texture = ImageTexture.create_from_image(picture.image)") and view.contains("sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST"), "the static floor body samples source pixels with nearest")
+	# The uncompressed texture is made once per picture (_rendered_picture) and
+	# shared by every floor sprite of that picture.
+	check(view.contains("ImageTexture.create_from_image(picture.image)") and view.contains("sprite.texture = row[1]") and view.contains("sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST"), "the static floor body samples source pixels with nearest")
 	check(not view.contains("resize(") and not view.contains("compress("), "the floor body is not resized or compressed")
 	var preview: String = FileAccess.get_file_as_string("res://scripts/animation/original_source_preview.gd")
 	check(preview.count("TEXTURE_FILTER_NEAREST") >= 2, "SP2 body actions and drop effects stay nearest")

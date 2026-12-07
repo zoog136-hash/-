@@ -354,7 +354,7 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 		# actually needs candidates, then reuse exactly one result per death.
 		var provider := func() -> Dictionary:
 			var started: int = FRAME_HITCH.now()
-			var groups: Dictionary = PATCH523_DROPS.candidates(monster_identity, catalog, true)
+			var groups: Dictionary = PATCH523_DROPS.candidates_for_roll(monster_identity, catalog, true)
 			FRAME_HITCH.detail("drop.candidates", started)
 			return groups
 		# Developer drop-source UI observes all admitted killed NPCs, even
