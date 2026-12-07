@@ -1,6 +1,9 @@
 extends Node2D
 class_name TwilightWorld
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+## 설정 (Option_All) choices that steer play: search radius, combat numbers.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warnings.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
@@ -4320,7 +4323,9 @@ func _clear_auto_target_search() -> void:
 func _in_auto_target_range(origin: Vector2i, position: Vector2) -> bool:
 	if not position.is_finite(): return false
 	var offset: Vector2i = (_world_to_cell(position) - origin).abs()
-	return maxi(offset.x, offset.y) <= AUTO_TARGET_SEARCH_RADIUS_CELLS
+	# 설정 > 조작 > 자동 탐색 > 탐색 범위 (Off: no limit).
+	var radius: int = OPTION_PREFS.search_radius_cells(AUTO_TARGET_SEARCH_RADIUS_CELLS)
+	return radius <= 0 or maxi(offset.x, offset.y) <= radius
 
 func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array:
 	auto_target = null
@@ -4755,6 +4760,9 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
+	# 설정 > 알림 > 무게 알림 설정.
+	var weight_warning: String = OPTION_WARNINGS.weight(weight, capacity)
+	if not weight_warning.is_empty(): hud.show_message(weight_warning)
 	started = FRAME_HITCH.detail_next("loot.hud_weight",started)
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
@@ -8486,6 +8494,10 @@ func _use_quick_item(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
 	_use_quick_item_impl(item_name)
 	_end_use_refusal(scope)
+	# 설정 > 알림 > 체력 회복제 알림 설정 (the stack just drunk from).
+	if item_name.contains("체력 회복"):
+		var potion_warning: String = OPTION_WARNINGS.potions(int(inventory.get(item_name, 0)))
+		if not potion_warning.is_empty(): hud.show_message(potion_warning)
 
 func _use_quick_item_impl(item_name: String) -> void:
 	if death_recovery.blocked(): return
@@ -14872,7 +14884,16 @@ func _clear_combat_actions() -> void:
 		for corpse: Node in combat_corpses.get_children(): corpse.queue_free()
 
 func show_combat_number(point: Vector2, value: String, color: Color, critical: bool = false, final_blow: bool = false, align_above: bool = false) -> void:
+	# 설정 > 출력 > 데미지 / MISS 표시.
+	if value == "MISS":
+		if not OPTION_PREFS.miss_numbers(): return
+	elif not OPTION_PREFS.damage_numbers() and _is_damage_number(value): return
 	if is_instance_valid(combat_vfx): combat_vfx.number(point,value,color,critical,final_blow,align_above)
+
+## A dealt/taken amount ("123", "-45", "CRIT 300"), not a skill label.
+static func _is_damage_number(value: String) -> bool:
+	var digits: String = value.trim_prefix("CRIT").strip_edges().trim_prefix("-").trim_prefix("+")
+	return digits.is_valid_int()
 
 func _play_original_combat_result(result: String, point: Vector2, align_above: bool = false) -> bool:
 	if not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return false
