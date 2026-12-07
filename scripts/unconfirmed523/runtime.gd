@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## One existing World save owns costs, rewards, event progress and durable RNG.
 const Source = preload("res://scripts/unconfirmed523/source523.gd")
@@ -806,7 +807,9 @@ func record_event(kind: String, payload: Dictionary = {}) -> void:
 	# Event progress reads only clock, level, class, region, map, counters and
 	# policies (challenge/events domains' event()); never the full bag/quest
 	# export context() builds for claims (was ~100 ms per kill/pickup).
+	var phase: int = FRAME_HITCH.now()
 	var event_context: Dictionary = _fresh_context(state)
+	phase = FRAME_HITCH.detail_next("unconfirmed.context", phase)
 	if kind in ["kill","item_use","territory_enter","npc_transform","npc_hp","player_death","map_change"] and domains.has("challenge") and domains.challenge.has_method("event"):
 		var event: Dictionary = payload.duplicate(true)
 		event.kind = kind
@@ -814,12 +817,14 @@ func record_event(kind: String, payload: Dictionary = {}) -> void:
 		if not event.has("npc_id"): event.npc_id = source_id
 		var response: Dictionary = domains.challenge.event(event,event_context,state.domains.challenge)
 		if bool(response.get("ok",false)): state.domains.challenge = response.state
+	phase = FRAME_HITCH.detail_next("unconfirmed.challenge", phase)
 	if domains.has("events") and domains.events.has_method("event"):
 		var event: Dictionary = payload.duplicate(true)
 		event.kind = kind
 		event.event_id = event_id
 		var response: Dictionary = domains.events.event(event,event_context,state.domains.events)
 		if bool(response.get("ok",false)): state.domains.events = response.state
+	FRAME_HITCH.detail("unconfirmed.events", phase)
 	state.revision = int(state.revision)+1
 
 func rebuild() -> void:

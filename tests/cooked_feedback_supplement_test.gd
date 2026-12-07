@@ -80,6 +80,13 @@ func _run() -> void:
 		check(not lookup(13411).is_empty(),"public download admits the exact sword critical effect")
 		STORE.reset_for_tests()
 		check(await _try_delivery(bank,"")=="verified_existing","publicly installed overlays are reused offline")
+	# The REST asset endpoint fallback delivers the same pinned bytes. Opt-in:
+	# unauthenticated REST calls share a 60/hour limit per address.
+	if published and "--feedback-published-rest" in OS.get_cmdline_user_args():
+		check(DELIVERY._clear_generation(ProjectSettings.globalize_path(BASE.path_join(DELIVERY.DIR).path_join(DELIVERY.ARCHIVE_SHA))),"remove the public install to fetch it again")
+		STORE.reset_for_tests()
+		check(await _try_delivery(bank,DELIVERY.RELEASE_API_URL)=="installed","REST asset endpoint redirects to and installs only the pinned Twm bytes")
+		check(not lookup(16019).is_empty(),"REST fallback admits the shared original Critical")
 	check(FileAccess.get_sha256(BASE_STATE) == before,"base r6 part receipt is byte-identical")
 	print("COOKED_FEEDBACK_SUPPLEMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_archive":published or not host.is_empty(),"public_origin":published}))
 	quit(0 if failures.is_empty() else 1)
@@ -92,6 +99,14 @@ func check_redirects() -> void:
 			"https://release-assets.githubusercontent.com@invalid/", "/relative", official + "#fragment", official + "\r\nInjected: header"]:
 		check(DELIVERY._release_redirect(PackedStringArray(["Location: " + rejected])).is_empty(),"unsafe release redirect is refused")
 	check(DELIVERY._release_redirect(PackedStringArray(["Location: " + official,"Location: " + official])).is_empty(),"duplicate redirect headers are rejected")
+	# GitHub's release page also redirects into the objects.* namespace of the
+	# same repository (observed 2026-12-07); refusing it failed every phone
+	# download and left the critical effects of the sidecar uninstalled.
+	var objects: String = "https://objects.githubusercontent.com/github-production-release-asset-2e65be/1457780358/06595f66-3b9d-43b0-87cf-9687d3649229?X-Amz-Expires=1800&X-Amz-Signature=test"
+	check(DELIVERY._release_redirect(PackedStringArray(["Location: " + objects])) == objects,"the objects.* CDN redirect of Twm's own release asset is followed")
+	for rejected: String in [objects.replace("1457780358","1"),objects.replace("objects.githubusercontent.com","objects.githubusercontent.com.invalid"),
+			objects.replace("release-asset-2e65be","release-asset-0"),objects.replace("06595f66","a/b")]:
+		check(DELIVERY._release_redirect(PackedStringArray(["Location: " + rejected])).is_empty(),"unsafe objects.* redirect is refused: " + rejected.left(90))
 
 func _transport_cases(host: String, ca: X509Certificate, bank: String) -> void:
 	var approved_dir: String = BASE.path_join(DELIVERY.DIR).path_join(DELIVERY.ARCHIVE_SHA)

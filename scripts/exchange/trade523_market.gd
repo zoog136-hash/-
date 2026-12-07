@@ -7,6 +7,9 @@ extends RefCounted
 ##   prices inform local estimates and the stock restocks daily.
 ## - 기존 매물: no new listings. Previously saved escrow can be cancelled,
 ##   recovered after expiry or settled using its original recorded sale time.
+## - 축복받은 주문서: the scrolls the original lists by bless state
+##   (UITradeMarketAttrItemsByBless) are also sold blessed (bless 2) at a
+##   fixed 100 다이아 per scroll, in 1/10/100 lots from a large daily stock.
 ## All transfers use game currency and one atomic save, never a server.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -34,6 +37,14 @@ const HIGH_GRADE_MULTIPLIERS: Dictionary={32:10,52:100}
 const DEFAULT_ESTIMATED_UNIT: Dictionary={1:0.1,2:1.0,3:10.0,4:500.0,5:5000.0}
 const STACKABLE_LOT_SIZE: int=100
 const SKILL_CARD_CATEGORY: int=31
+## Blessed scroll offers (original bless-distinguished trade items).
+const BLESS_TABLE: String="UITradeMarketAttrItemsByBless"
+const BLESSED_CODE: int=2
+const BLESSED_UNIT_PRICE: int=100
+const BLESSED_DAILY_UNITS: int=10000
+const BLESSED_LOTS: Array[int]=[1,10,100]
+const BLESSED_PREFIX: String="축복받은 "
+const BLESSED_BASIS: String="fixed_blessed"
 ## History rows kept (최근 한달, the original Trade_Tab_CalculateList message).
 const HISTORY_DAYS: int=30
 const LIMIT: int=9007199254740991
@@ -48,6 +59,7 @@ var _prices_prepared: bool=false
 var _top_categories: Dictionary={}
 var _item_names: Dictionary={}
 var _item_cache: Dictionary={}
+var _blessed_ids: Dictionary={}
 var problem: String=""
 
 static func fresh_state() -> Dictionary:
@@ -157,6 +169,10 @@ func _load_categories() -> void:
 		var category: int=_mapping[item]
 		if not _by_category.has(category):_by_category[category]=[]
 		_by_category[category].append(item)
+	_blessed_ids.clear()
+	for row: Dictionary in SOURCE.rows(BLESS_TABLE):
+		var blessed: int=int(row.get("ItemId",0))
+		if _mapping.has(blessed):_blessed_ids[blessed]=true
 
 func _add_category_mapping(item: int, category: int) -> void:
 	if item>0 and _names.has(category):_mapping[item]=category
@@ -510,6 +526,13 @@ func search(category: int, query: String="") -> Array:
 				if row.is_empty():count=0
 		var basis: String=str(reference.get("basis",""))
 		found.append({"item_class_id":id,"name":name,"min_price":int(row.get("unit_price_display",0)),"unit_price":float(row.get("unit_price",0.0)),"count":count,"approx":not basis.is_empty(),"grade":int(info.grade),"local":true,"price_basis":basis})
+	# Blessed scrolls: a separate summary row under the same original category.
+	for id: int in _blessed_ids:
+		if not ids.has(id):continue
+		var blessed: Dictionary=blessed_item(id)
+		if blessed.is_empty() or (not needle.is_empty() and not str(blessed.name).replace(" ","").contains(needle)):continue
+		var offers: int=_blessed_rows(id,used,blessed).size()
+		found.append({"item_class_id":id,"bless_raw":BLESSED_CODE,"name":str(blessed.name),"min_price":BLESSED_UNIT_PRICE if offers>0 else 0,"unit_price":float(BLESSED_UNIT_PRICE) if offers>0 else 0.0,"count":offers,"approx":false,"grade":int(blessed.grade),"local":true,"price_basis":BLESSED_BASIS})
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.grade)>int(b.grade) if int(a.grade)!=int(b.grade) else (str(a.name)<str(b.name) if str(a.name)!=str(b.name) else int(a.item_class_id)<int(b.item_class_id)))
 	FRAME_HITCH.detail("market.search",started)
 	return found
@@ -534,6 +557,7 @@ func listings(item_class_id: int) -> Array:
 	return rows
 
 func listing(key: String) -> Dictionary:
+	if key.begins_with("bless:"):return _blessed_listing(key)
 	var parts: PackedInt64Array=_listing_parts(key)
 	if parts.is_empty():return {}
 	var id: int=parts[0]
@@ -545,6 +569,69 @@ func listing(key: String) -> Dictionary:
 	if info.is_empty() or (single and parts[1]>_daily_units(info)):return {}
 	var ref: Dictionary=price_reference(id)
 	return {} if ref.is_empty() else _price_listing(id,key,info,ref,single)
+
+## --- Blessed scrolls -----------------------------------------------------------
+
+## The blessed (bless 2) stack of an original bless-listed scroll, when the
+## ordinary item itself can be granted here. {} otherwise.
+func blessed_item(item_class_id: int) -> Dictionary:
+	if not _blessed_ids.has(item_class_id):return {}
+	var info: Dictionary=_live_item(item_class_id)
+	if info.is_empty() or D.equipment(info.record) or not str(info.name).ends_with("주문서"):return {}
+	var record: Dictionary=D.variant_item(info.record,BLESSED_CODE)
+	if int(record.get("source_bless_raw",0))!=BLESSED_CODE or STACK.supply_profile(record).is_empty():return {}
+	return {"item_class_id":item_class_id,"bless_raw":BLESSED_CODE,"name":BLESSED_PREFIX+str(info.name),"record":record,"grade":int(info.grade),"max_stack":int(info.max_stack)}
+
+## Item class IDs offered blessed (the original bless-listed trade items).
+func blessed_item_ids() -> Array:
+	var found: Array=[]
+	for id: int in _blessed_ids:
+		if not blessed_item(id).is_empty():found.append(id)
+	found.sort()
+	return found
+
+static func _blessed_stock_key(item_class_id: int, bless: int) -> String:
+	return "bless:%d:%d" % [item_class_id,bless]
+
+static func _blessed_key(item_class_id: int, bless: int, size: int) -> String:
+	return "bless:%d:%d:%d" % [item_class_id,bless,size]
+
+static func _blessed_parts(key: String) -> PackedInt64Array:
+	if not key.begins_with("bless:"):return []
+	var parts: PackedStringArray=key.trim_prefix("bless:").split(":")
+	if parts.size()!=3:return []
+	var numbers:=PackedInt64Array()
+	for part: String in parts:
+		if not part.is_valid_int() or int(part)<=0 or str(int(part))!=part:return []
+		numbers.append(int(part))
+	return numbers
+
+## Units of today's blessed stock still for sale.
+static func _blessed_remaining(used: Dictionary, item_class_id: int, bless: int) -> int:
+	return maxi(0,BLESSED_DAILY_UNITS-int(used.get(_blessed_stock_key(item_class_id,bless),0)))
+
+func _blessed_rows(item_class_id: int, used: Variant, info: Dictionary) -> Array:
+	if not used is Dictionary or info.is_empty():return []
+	var remaining: int=_blessed_remaining(used,item_class_id,BLESSED_CODE)
+	var rows: Array=[]
+	for size: int in BLESSED_LOTS:
+		if size>remaining or size>int(info.max_stack):continue
+		rows.append({"key":_blessed_key(item_class_id,BLESSED_CODE,size),"stock_key":_blessed_stock_key(item_class_id,BLESSED_CODE),"name":str(info.name),"item_class_id":item_class_id,"bless_raw":BLESSED_CODE,
+			"bundle_size":size,"bundle_price":size*BLESSED_UNIT_PRICE,"unit_price":float(BLESSED_UNIT_PRICE),"unit_price_display":BLESSED_UNIT_PRICE,"available":1,"enchant":0,
+			"approx":false,"price_basis":BLESSED_BASIS,"grade":int(info.grade),"local":true,"remaining":remaining})
+	return rows
+
+## The blessed offers of one scroll (1 / 10 / 100 scrolls, 100 다이아 each).
+func blessed_listings(item_class_id: int, bless: int=BLESSED_CODE) -> Array:
+	if bless!=BLESSED_CODE:return []
+	return _blessed_rows(item_class_id,_stock_view(),blessed_item(item_class_id))
+
+func _blessed_listing(key: String) -> Dictionary:
+	var parts: PackedInt64Array=_blessed_parts(key)
+	if parts.is_empty() or int(parts[1])!=BLESSED_CODE:return {}
+	for row: Dictionary in blessed_listings(int(parts[0]),int(parts[1])):
+		if str(row.key)==key:return row
+	return {}
 
 func diamonds() -> int:
 	return int(world.inventory.get(DIAMOND,0)) if world!=null else 0
@@ -579,7 +666,8 @@ func buy(key: String) -> Dictionary:
 	var item_db_size: int=world.item_db.size()
 	# The purchase only adds the bought stack: the staged table shares the
 	# bag's other entries instead of deep-copying every physical item.
-	var supplied: Dictionary=world.stage_source_item_grants([{"item_class_id":int(row.item_class_id),"amount":int(row.bundle_size),"bless_raw":1,"enchant":0}],{"kind":"trade523_local","listing_key":key,"bundle_size":int(row.bundle_size),"bundle_price":int(row.bundle_price),"price_basis":str(row.price_basis)},true)
+	var bless: int=int(row.get("bless_raw",1))
+	var supplied: Dictionary=world.stage_source_item_grants([{"item_class_id":int(row.item_class_id),"amount":int(row.bundle_size),"bless_raw":bless,"enchant":0}],{"kind":"trade523_local","listing_key":key,"bundle_size":int(row.bundle_size),"bundle_price":int(row.bundle_price),"price_basis":str(row.price_basis),"bless_raw":bless},true)
 	if not supplied.get("ok",false):
 		owner._busy=false
 		return _fail(str(supplied.get("error","원본 아이템 공급 실패")))
@@ -597,7 +685,15 @@ func buy(key: String) -> Dictionary:
 		return _fail("재고 초기화 시각 또는 저장 상태가 바뀌었습니다 · 다시 확인해 주세요")
 	if int(trade.approx_day)!=day:trade.approx_used={}
 	trade.approx_day=day
-	trade.approx_used[key]=1
+	if row.has("stock_key"):
+		# Blessed scrolls: one shared daily unit stock per scroll and bless state.
+		var stock_key: String=str(row.stock_key)
+		var sold: int=int(trade.approx_used.get(stock_key,0))+int(row.bundle_size)
+		if sold>BLESSED_DAILY_UNITS:
+			owner._busy=false
+			return _fail("오늘 구매할 수 있는 매물이 없습니다")
+		trade.approx_used[stock_key]=sold
+	else:trade.approx_used[key]=1
 	var next: Dictionary=owner.export_state()
 	next[STATE_KEY]=trade
 	phase=FRAME_HITCH.detail_next("trade.prepare",phase)

@@ -396,7 +396,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	var context: Variant=record.get("collection_combat_context",{})
 	collection_combat_context=context.duplicate(true) if context is Dictionary else {}
 	source_action_contract_required = not record.get("source_m_host_action_contract", {}).is_empty()
-	source_host_stationary = source_action_contract_required and bool(record.get("source_m_host_stationary",false)) and bool(record.get("source_m_host_action_contract",{}).get("host_stationary",false))
+	source_host_stationary = (source_action_contract_required and bool(record.get("source_m_host_stationary",false)) and bool(record.get("source_m_host_action_contract",{}).get("host_stationary",false))) or walkless_body()
 	# Reset with every pooled life. Keep only the small reviewed identity tuple.
 	trace.phase("loot_identity")
 	loot_source_identity = LOOT_DROP.SOURCE3_REVIEWED.identity(record)
@@ -594,6 +594,14 @@ func _reject_patch523_spawn(reason: String) -> bool:
 	queue_free()
 	return false
 
+## A fixed (고정형) actor: its original body declares no walk action
+## (current523_source_bank_selection WALK_FROM_IDLE_STATUS: 교만의 왕자 데우스,
+## 기르타스, 공허의 기르타스, 제브 레퀴 ...). The original cannot draw it
+## walking, so it never leaves its spot: no chase, patrol, return walk, charge,
+## blink or knockback. It still turns, attacks in reach, takes damage and dies.
+func walkless_body() -> bool:
+	return source_m_view is CURRENT523_SOURCE_M_VIEW and str(source_m_view.selection_status.get("core_role_status", "")).contains(CURRENT523_SOURCE_M_VIEW.SELECTION.WALK_FROM_IDLE_STATUS)
+
 func _clear_source_m_view() -> void:
 	if is_instance_valid(source_m_view):
 		source_m_view.hide()
@@ -647,6 +655,7 @@ func retry_source_view() -> bool:
 	_clear_source_m_view()
 	source_m_view = view
 	add_child(source_m_view)
+	if walkless_body(): source_host_stationary = true
 	set_meta("current523_source_bank_selection", status)
 	set_meta("current523_source_view_recovery", {"state":"recovered", "attempts":_source_view_retry_attempts, "previous_reason":str(previous_status.get("reason", ""))})
 	if has_meta("current523_source_only_visual"):
@@ -892,7 +901,7 @@ func _tick_ai(delta: float) -> void:
 	if is_boss and ai.has("special") and special_cooldown<=0. and distance<=620. and sight and not is_silenced():
 		_begin_special()
 		return
-	if bool(ai.get("blink",false)) and distance<105. and blink_cooldown<=0. and not is_held():
+	if bool(ai.get("blink",false)) and distance<105. and blink_cooldown<=0. and not is_held() and not source_host_stationary:
 		blink_cooldown = 8.
 		var goal: Vector2 = target_player.global_position+target_player.global_position.direction_to(global_position)*190.
 		if field_active and _patrol_allows(goal) and world_controller.field_map.walkable(goal) and world_controller.field_map.point_clear(goal) and not world_controller.field_map.is_safe(goal):
@@ -1063,7 +1072,7 @@ func _resolve_special() -> void:
 	var relative: Vector2 = target_player.global_position-center
 	var radius: float = float(skill.get("radius",200))
 	var hit: bool = BOSS_GEOMETRY.contains(kind, radius, relative, aim)
-	if kind=="charge" and not is_held():
+	if kind=="charge" and not is_held() and not source_host_stationary:
 		var goal: Vector2 = center+aim*minf(radius*2.,relative.length())
 		if world_controller.field_map!=null and _patrol_allows(goal) and world_controller.field_map.walkable(goal) and world_controller.field_map.point_clear(goal) and world_controller.field_map.line_clear(center,goal):
 			global_position = goal
@@ -1094,7 +1103,7 @@ func _stop_chasing_concealed_player() -> void:
 	path_index = 0
 
 func _roam_field(delta: float) -> void:
-	if is_held():
+	if is_held() or source_host_stationary:
 		velocity = Vector2.ZERO
 		return
 	roam_clock -= delta

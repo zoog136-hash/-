@@ -6,7 +6,18 @@ const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
 const LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const RELEASE_URL := "https://github.com/zoog136-hash/Twm/releases/download/cooked-63fb1355-v2-r6-feedback/twilight523-combat-feedback-r6-1of1.zip"
+## The same pinned Twm asset through GitHub's REST asset endpoint. Tried when
+## the release page download fails: it redirects into the release-assets CDN
+## namespace with a different load balancer than the release page.
+const RELEASE_API_URL := "https://api.github.com/repos/zoog136-hash/Twm/releases/assets/838746248"
 const RELEASE_ASSET_PREFIX := "https://release-assets.githubusercontent.com/github-production-release-asset/1457780358/"
+## GitHub's release download redirects into either CDN namespace of Twm's
+## repository (2026-12-07 the release page answered with objects.* while the
+## code only accepted release-assets.*, so every phone download failed and the
+## critical effects of the sidecar never reached the phone). The archive bytes
+## are SHA-256 pinned below whichever host serves them.
+const RELEASE_ASSET_PREFIXES: Array[String] = [RELEASE_ASSET_PREFIX,
+	"https://objects.githubusercontent.com/github-production-release-asset-2e65be/1457780358/"]
 const DOWNLOAD_BUDGET_MS := 20000
 const ARCHIVE_SHA := "f75831a6f14d092e87a92ab7142f9f5b29b5693319744b3475f143af601787b0"
 const ARCHIVE_BYTES := 2117027
@@ -36,6 +47,9 @@ var _incoming: String = ""
 var _release_url: String = ""
 var _download_deadline_ms: int = 0
 var _followed_release_redirect: bool = false
+## Remaining sources of this attempt and the one being downloaded.
+var _sources: Array[String] = []
+var _source_url: String = ""
 var _request: HTTPRequest
 var _worker: int = -1
 var _result: Array = [""]
@@ -86,13 +100,25 @@ func _request_archive() -> void:
 		return
 	_incoming = _folder + ".download"
 	DirAccess.remove_absolute(_incoming)
+	_sources = [_release_url]
+	if _release_url == RELEASE_URL: _sources.append(RELEASE_API_URL)
+	_request_next_source()
+
+## Starts the next configured source with its own time budget, or reports the
+## failure once every source has been tried.
+func _request_next_source() -> bool:
+	if _sources.is_empty(): return false
+	_source_url = _sources.pop_front()
+	_followed_release_redirect = false
+	DirAccess.remove_absolute(_incoming)
 	_download_deadline_ms = Time.get_ticks_msec() + DOWNLOAD_BUDGET_MS
-	_request_url(_release_url)
+	_request_url(_source_url)
+	return true
 
 func _request_url(url: String) -> void:
 	var remaining_ms: int = _download_deadline_ms - Time.get_ticks_msec()
 	if remaining_ms <= 0:
-		_finish("download_failed")
+		_source_failed("download_failed")
 		return
 	_request = _new_request()
 	_request.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -104,10 +130,23 @@ func _request_url(url: String) -> void:
 	add_child(_request)
 	_request.request_completed.connect(_downloaded,CONNECT_ONE_SHOT)
 	status = "downloading"
-	if _request.request(url) != OK: _finish("request_failed")
+	# The REST asset endpoint answers with the file only for this Accept.
+	var headers: PackedStringArray = PackedStringArray(["Accept: application/octet-stream"]) if url == RELEASE_API_URL else PackedStringArray()
+	if _send(url,headers) != OK:
+		_request.queue_free()
+		_request = null
+		_source_failed("request_failed")
+
+## This source cannot deliver the archive: try the next one, if any.
+func _source_failed(result: String) -> void:
+	if not _request_next_source(): _finish(result)
 
 func _new_request() -> HTTPRequest:
 	return HTTPRequest.new()
+
+## Tests substitute the transport (no network in CI).
+func _send(url: String, headers: PackedStringArray) -> Error:
+	return _request.request(url,headers)
 
 static func _release_redirect(headers: PackedStringArray) -> String:
 	var location: String = ""
@@ -116,10 +155,13 @@ static func _release_redirect(headers: PackedStringArray) -> String:
 		if separator < 0 or header.left(separator).to_lower() != "location": continue
 		if not location.is_empty(): return ""
 		location = header.substr(separator + 1).strip_edges()
-		if not location.begins_with(RELEASE_ASSET_PREFIX): return ""
+	var prefix: String = ""
+	for allowed: String in RELEASE_ASSET_PREFIXES:
+		if location.begins_with(allowed): prefix = allowed
+	if prefix.is_empty(): return ""
 	# The URL is a temporary GitHub CDN capability. Use it only for the
 	# download, never record it in the boot log or accept further redirects.
-	var asset: String = location.trim_prefix(RELEASE_ASSET_PREFIX).get_slice("?",0)
+	var asset: String = location.trim_prefix(prefix).get_slice("?",0)
 	if asset.is_empty() or asset in [".",".."] or asset.contains("/") or asset.contains("%") or location.contains("\\") or location.contains("#"): return ""
 	for index: int in range(location.length()):
 		var code: int = location.unicode_at(index)
@@ -129,14 +171,14 @@ static func _release_redirect(headers: PackedStringArray) -> String:
 func _downloaded(result: int, code: int, headers: PackedStringArray, _body: PackedByteArray) -> void:
 	_request.queue_free()
 	_request = null
-	if result == HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED and code == 302 and _release_url == RELEASE_URL and not _followed_release_redirect:
+	if result == HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED and code in [302,307] and _source_url in [RELEASE_URL,RELEASE_API_URL] and not _followed_release_redirect:
 		var location: String = _release_redirect(headers)
 		if not location.is_empty():
 			_followed_release_redirect = true
 			_request_url(location)
 			return
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or FileAccess.get_size(_incoming) != ARCHIVE_BYTES:
-		_finish("download_failed")
+		_source_failed("download_failed")
 		return
 	status = "installing"
 	_worker = WorkerThreadPool.add_task(_install_archive.bind(_incoming,_folder,_result),false,"TWILIGHT install feedback sidecar")
