@@ -264,6 +264,23 @@ func _run() -> void:
 			var siege: Variant = nodes.get(int(bindings.MAP_TABS.Siege[2]))
 			check(siege is CanvasItem and (siege as CanvasItem).is_visible_in_tree() and await _touch(siege), "the 공성전 tab is shown and touched")
 			check(str(bindings.get("last_tab_message")) == "진행 중인 공성전이 없습니다.", "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
+			# NPC filters (상인 / 창고 / 신녀 / 기타): markers of the town's NPCs.
+			var tab: Variant = presenter.call("area_tab")
+			if tab != null:
+				# The whole picture keeps the 필드 / 던전 / 마을 / 거점 filters;
+				# zoomed in (Nd_Page +) the NPC filters and markers replace them.
+				var area_player: Variant = presenter.get("_area")
+				var land: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Land"))
+				var plus: Variant = area_player.source_nodes.get(tab._offset("Nd_Page/Btn_Plus"))
+				check(tab.npc_markers.is_empty() and land is CanvasItem and (land as CanvasItem).is_visible_in_tree(), "the whole map shows the area filters, no NPC markers")
+				check(plus is CanvasItem and await _touch(plus) and tab.zoom_level() == 1 and not (land as CanvasItem).is_visible_in_tree(), "touching + zooms in and swaps the filter row")
+				var shown: Array = tab.npc_markers.map(func(marker: Dictionary) -> String: return str(marker.kind))
+				check(shown.has("shop") and not shown.has("etc"), "the town's 상인 / 창고 markers are on the zoomed map: " + str(shown.size()))
+				var etc_off: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Area/Btn_Etc_Off")) if is_instance_valid(area_player) else null
+				var before: int = tab.npc_markers.size()
+				check(etc_off is CanvasItem and await _touch(etc_off) and bool(tab.npc_shown.etc) and tab.npc_markers.size() > before, "touching 기타 adds the other NPCs' markers: %d -> %d" % [before, tab.npc_markers.size()])
+				var shop_on: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Area/Btn_Shop_On"))
+				check(shop_on is CanvasItem and await _touch(shop_on) and not tab.npc_markers.any(func(marker: Dictionary) -> bool: return marker.kind == "shop"), "touching 상인 hides the shop markers")
 		if not shot.is_empty() and DisplayServer.get_name() != "headless":
 			root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_map.png")
 		controller.call("close_world_map")

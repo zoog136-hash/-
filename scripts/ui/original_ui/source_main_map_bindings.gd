@@ -369,6 +369,8 @@ func select_world(world_id: int, source_cell: Variant=null) -> Dictionary:
 	if selected.image_applied:
 		_displayed_world_id=world_id
 		_displayed_texture=target.sprite.texture
+		# 상인 / 창고 / 신녀 / 기타 markers over the applied picture.
+		if area_tab!=null:selected["npc_markers"]=area_tab.refresh_npc_markers(target.sprite).get("markers",0)
 	selected["image_adapter_result"]=image_result
 	selected["owner_pixel_consumption"]=consumed
 	selected["source_asset_result"]=source_asset_result
