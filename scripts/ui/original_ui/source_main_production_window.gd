@@ -29,6 +29,7 @@ const QueryEdit=preload("res://scripts/ui/native_touch_line_edit.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 ## Receipted-stack scan shared by every recipe quote of one build.
 const STOCK_MEMO=preload("res://scripts/crafting/quest_material_inputs.gd")
+const RULES_MEMO=preload("res://scripts/crafting/patch523_rules.gd")
 ## ProductionScene is a layout source only; Production_All is mounted at
 ## its Production_All_Layout position (600, 337.5).
 const ALL="UI/Production/Production_All.csb"
@@ -180,6 +181,36 @@ func _kept_order(world: Node) -> Array[String]:
 	for id: String in listed:
 		if not shown.has(id):return []
 	return _item_ids.duplicate()
+
+## The listed order of the last build and what it was ordered from. Reopening
+## 제작 (or returning to a tab) with the same bag, wallet, level and choices
+## reuses it instead of quoting every recipe of the tab again for the 제작
+## 가능 우선 sort (first open ~0.4 s PC / ~1 s phone). Only the order is kept:
+## every mounted row still asks its own craftable mark when it is built. A
+## hand-picked 대체 choice is not part of the key (opening a detail clears it),
+## nor is the physical table's shape: the per-name balances already change
+## with every spend or gain, while folding stacks after a craft does not.
+var _order_key: Array=[]
+var _order_ids: Array[String]=[]
+
+func _order_inputs(world: Node) -> Array:
+	var preferences: Variant=world.get("ui_preferences")
+	var locks: Variant=preferences.get("item_locks",{}) if preferences is Dictionary else {}
+	return [_tab,_category,_query,_search_kind,_ready_first,_source_ids.hash(),
+		(world.inventory as Dictionary).hash(),int(world.gold),int(world.level),
+		(locks as Dictionary).hash() if locks is Dictionary else 0,_favorites(world).hash(),
+		(world.get("patch523_owned_material_choices") as Dictionary).hash() if world.get("patch523_owned_material_choices") is Dictionary else 0,
+		(world.get("patch523_crafting_usage") as Dictionary).hash() if world.get("patch523_crafting_usage") is Dictionary else 0,
+		(world.crafting.recipes as Dictionary).size()]
+
+func _cached_order(world: Node) -> Array[String]:
+	var key: Array=_order_inputs(world) if _ready_first else []
+	if _ready_first and key==_order_key and not _order_ids.is_empty():return _order_ids.duplicate()
+	var ids: Array[String]=_recipes(world)
+	_order_key=key
+	_order_ids.clear()
+	if _ready_first:_order_ids.assign(ids)
+	return ids
 
 func close() -> void:
 	close_search()
@@ -359,7 +390,9 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	_ok_memo={}
 	_building=true
 	STOCK_MEMO.memo_begin()
+	RULES_MEMO.names_memo_begin()
 	var result: Dictionary=_stage_built(quantity_only)
+	RULES_MEMO.names_memo_end()
 	STOCK_MEMO.memo_end()
 	_building=false
 	_preview_quote=Callable()
@@ -387,7 +420,11 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	if parent==null or world==null:return _fail("source_production_window_host_unavailable")
 	var started: int=FRAME_HITCH.now()
 	var ids: Array[String]=_kept_order(world)
-	if ids.is_empty():ids=_recipes(world)
+	if ids.is_empty():ids=_cached_order(world)
+	elif _ready_first:
+		# The kept order is the one on screen: reopening with this bag shows it.
+		_order_key=_order_inputs(world)
+		_order_ids.assign(ids)
 	started=FRAME_HITCH.detail_next("craft.recipe_order",started)
 	if not ids.has(_selected):_selected=ids[0] if not ids.is_empty() else ""
 	_fresh_detail_choices(world,_selected)
@@ -401,6 +438,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	if quantity_only:
 		if _can_refresh_quantity(world,ids,recipe):
 			var updated: Dictionary=_refresh_quantity(world,quantity,materials)
+			if updated.get("ok",false) and not _stale_rows.is_empty():updated=_rebuild_stale_rows(updated)
 			if updated.get("ok",false):
 				FRAME_HITCH.detail("craft.quantity_nodes",started)
 				return _publish_stage(ids.size(),materials.size(),quote,int(updated.pictures),_item_rows.size())
@@ -471,11 +509,31 @@ func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) 
 	var scroll: ListScroll=_scrolls.items
 	if scroll.y<top or scroll.y>top+_item_size.y-row_height:return false
 	var favorites: Dictionary=_favorites(world)
+	_stale_rows.clear()
 	for index: int in _item_rows:
 		var row: Node2D=_item_rows[index]
-		if index>=ids.size() or not is_instance_valid(row) or bool(row.get_meta("row_ok",false))!=_craftable(world,ids[index]):return false
-		if bool(row.get_meta("row_favorite",false))!=(favorites.get(ids[index])==true):return false
+		if index>=ids.size() or not is_instance_valid(row) or str(row.get_meta("recipe_id",""))!=ids[index]:return false
+		# A row whose 제작 가능 mark or favorite changed (the crafted recipe
+		# used up its materials) is rebuilt alone in the kept scene; the whole
+		# window was rebuilt for it (~100 ms a craft on PC).
+		if bool(row.get_meta("row_ok",false))!=_craftable(world,ids[index]) or bool(row.get_meta("row_favorite",false))!=(favorites.get(ids[index])==true):_stale_rows.append(index)
 	return true
+
+## Mounted rows _can_refresh_quantity found out of date.
+var _stale_rows: Array[int]=[]
+
+func _rebuild_stale_rows(updated: Dictionary) -> Dictionary:
+	for index: int in _stale_rows:
+		var old: Variant=_item_rows.get(index)
+		_item_rows.erase(index)
+		if is_instance_valid(old):
+			(old as Node).get_parent().remove_child(old)
+			(old as Node).queue_free()
+	_stale_rows.clear()
+	var synced: Dictionary=_sync_item_rows()
+	if not synced.get("ok",false):return synced
+	updated["pictures"]=int(updated.get("pictures",0))+int(synced.get("pictures",0))
+	return updated
 
 func _refresh_quantity(world: Node, quantity: Dictionary, materials: Array[Dictionary]) -> Dictionary:
 	var quantity_changed: bool=quantity!=_shown_quantity

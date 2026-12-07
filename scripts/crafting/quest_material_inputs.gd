@@ -233,7 +233,9 @@ static func join(world: Node,book: RefCounted,transaction: Dictionary,context: D
 		if net>0:
 			var adjusted: Dictionary=request.duplicate(true);adjusted.quantity=net;adjusted.expected_remaining=int(request.expected_quantity)-net
 			native_requests.append(adjusted)
-	var native: Dictionary=Stock.stage_debit(world,native_requests)
+	# Only the debited entries are read back below (and copied again), so the
+	# staged table shares every other entry instead of deep-copying the bag.
+	var native: Dictionary=Stock.stage_debit(world,native_requests,true)
 	if not native.get("ok",false):return fail(str(native.get("reason","원본 물리 재료 차감 확인 필요")))
 	var all_inputs: Array=step.selections.duplicate(true);all_inputs.append_array(native.selections)
 	for row: Dictionary in step.selections:

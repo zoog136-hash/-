@@ -1991,7 +1991,9 @@ static func join_craft_output(world: Node,book: RefCounted,transaction: Dictiona
 	if not typed and record.get("source_projection")!="current523_original_typed_game_dto_v1":return transaction
 	if int(output.get("level",-1))!=0 or not integer(transaction.inventory.get(str(record.get("name","")),0)) or int(transaction.inventory.get(str(record.get("name","")),0))<int(quantity):return _failure("원본 제작 출력 강화·소지 수량 불일치")
 	var origin: Dictionary={"kind":"source523_compiled_craft","recipe_id":str(context.get("source_recipe_id","")),"rules_sha256":book.digest,"source_output":output.duplicate(true),"source_craft_receipt_id":str(transaction.get("source_craft_receipt_id","")),"selected_native_inputs":context.get("quest_material_review",{}).get("native_requests",[]).duplicate(true)}
-	var granted: Dictionary=supply.call("stage_grant",record,int(quantity),transaction.item_instances,origin) if typed else stage_grant(record,int(quantity),transaction.item_instances,origin)
+	# The transaction's table is its own staged copy (patch523_rules.staged_instances):
+	# the grant adds one entry without deep-copying (and unlocking) every record.
+	var granted: Dictionary=supply.call("stage_grant",record,int(quantity),transaction.item_instances,origin,true) if typed else stage_grant(record,int(quantity),transaction.item_instances,origin,true)
 	if not granted.get("ok",false):return _failure("원본 제작 비장비 출력의 물리 소유·사용 계약 연결 대기 · 재료와 난수 보존")
 	transaction.item_instances=granted.item_instances
 	var receipt_id: String=str(transaction.get("source_craft_receipt_id",""))
