@@ -23,6 +23,8 @@ var _checked_ms: int = -100000
 var _active: Dictionary = {}
 var _cache: Dictionary = {}
 var _appellation_memo: Dictionary = {}
+## Item definitions read by active() so far (the regression test reads it).
+var definition_reads: int = 0
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -94,6 +96,7 @@ func active() -> Dictionary:
 		if not reused:
 			if signature == 0: signature = hash(record)
 			id = appellation_of(record)
+			definition_reads += 1
 		next_memo[key] = [record, generation, id, signature]
 		if id <= 0 or int(world.inventory.get(str(value.get("name","")),0)) <= 0: continue
 		var candidate: Dictionary = title(id)
