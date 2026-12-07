@@ -61,7 +61,13 @@ func _run() -> void:
 	check(is_equal_approx(world._effective_attack_speed_bonus_percent(),attack_before+0.5),"fractional attack speed preserved")
 	check(is_equal_approx(world._effective_move_speed_multiplier(),clampf(move_before*1.005,0.5,2.5)),"movement respects existing multipliers/cap")
 	check(world._pve_damage_after_item_buffs(100)==reduction_before-2,"PvE reduction actual hook")
-	for code: String in Stats.SUPPORTED: check(not code.begins_with("pvp_"),"no unauthorized PvP conversion "+code)
+	# User decision 2026-12-07: PvP collection effects are kept PvP-only. They
+	# must never reach monster combat; world._pvp_stat reads them for AI users.
+	rt.totals={"pvp_damage_reduction:flat":7};rt.bonus_record=Stats.record(rt.totals)
+	world._invalidate_equipment_static()
+	check(world._pve_damage_after_item_buffs(100)==reduction_before,"PvP collection reduction does not change monster hits")
+	check(int(world._pvp_stat("pvp_damage_reduction"))>=7,"PvP collection reduction is read for PvP")
+	for code: String in Stats.SUPPORTED: check(not code.begins_with("pvp_") or Stats.catalog_bonus(rt.totals,code.get_slice(":",0))==0,"PvP code never maps to a PvE catalog stat "+code)
 	world.queue_free();await process_frame
 	print("COLLECTION_STATS_RESULT "+JSON.stringify({"checks":checks,"failures":failures}))
 	if failures.is_empty():print("EQUIPMENT_COLLECTION_STATS_OK")

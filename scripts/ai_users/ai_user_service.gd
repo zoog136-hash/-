@@ -161,6 +161,7 @@ func tick(delta: float) -> void:
 	if _populate_pending:
 		on_map_changed()
 		return
+	refresh_source_bodies()
 	var wanted: int = int(STATE.rule("population","per_field",5))
 	if actors.size() < wanted:
 		respawn_clock += delta
@@ -337,6 +338,39 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	elif lost > 0:
 		events.append({"kind":"ai_death","text":"%s 몬스터에게 사망" % actor.monster_name,"at":state.now()})
 	if world.get("selected_monster") == actor: world.selected_monster = null
+
+## Budgeted original art (ai_user_rules.json "visual"): only the nearest
+## source_bodies_max living AI users within source_body_radius of the player get
+## the original 523 class body; at most source_loads_per_tick are built per
+## tick. A context the bank cannot draw (no pack) is remembered and skipped.
+var _body_unavailable: Dictionary = {}
+func refresh_source_bodies() -> void:
+	var limit: int = int(STATE.rule("visual","source_bodies_max",4))
+	var radius: float = float(STATE.rule("visual","source_body_radius",900.0))
+	var loads: int = int(STATE.rule("visual","source_loads_per_tick",1))
+	var fps: float = float(STATE.rule("visual","source_body_fps",12.0))
+	if not is_instance_valid(world.player): return
+	var origin: Vector2 = world.player.global_position
+	var ranked: Array = []
+	for actor: TwilightAiUser in actors.values():
+		if is_instance_valid(actor) and not actor.dead and actor.global_position.distance_to(origin) <= radius:
+			ranked.append(actor)
+	ranked.sort_custom(func(a: TwilightAiUser, b: TwilightAiUser) -> bool: return a.global_position.distance_squared_to(origin) < b.global_position.distance_squared_to(origin))
+	var chosen: Array = ranked.slice(0, maxi(0, limit))
+	for actor: TwilightAiUser in actors.values():
+		if is_instance_valid(actor) and actor.source_body != null and not chosen.has(actor): actor.detach_source_body()
+	for actor: TwilightAiUser in chosen:
+		if actor.source_body != null or loads <= 0: continue
+		var key: String = JSON.stringify(actor.body_context)
+		if _body_unavailable.has(key): continue
+		loads -= 1
+		if not actor.attach_source_body(fps): _body_unavailable[key] = true
+
+func source_body_count() -> int:
+	var count: int = 0
+	for actor: TwilightAiUser in actors.values():
+		if is_instance_valid(actor) and actor.source_body != null: count += 1
+	return count
 
 func corpse_done(actor: TwilightAiUser) -> void:
 	_remove(actor)

@@ -19,6 +19,13 @@
     "kill_seconds": 1800.0,
     "clan_kill_seconds": 900.0
   },
+  "visual": {
+    "source_bodies_max": 4,
+    "source_body_radius": 900.0,
+    "source_loads_per_tick": 1,
+    "source_body_fps": 12.0,
+    "note": "Original 523 class bodies (same bank as the player) for the nearest few AI users only; the rest and every AI without the installed pack use the procedural figure."
+  },
   "population": {
     "per_field": 5,
     "level_spread": 6,
@@ -41,11 +48,11 @@
     "pvp_reduction_per_gear": 4
   },
   "classes": [
-    {"id":"knight","name":"기사","attack_type":"melee","range":70.0,"interval":1.0,"hp_scale":1.15,"damage_scale":1.0,"color":"8a9bb8"},
-    {"id":"elf","name":"요정","attack_type":"ranged","range":300.0,"interval":1.1,"hp_scale":0.9,"damage_scale":0.95,"color":"6cbf72"},
-    {"id":"wizard","name":"마법사","attack_type":"magic","range":280.0,"interval":1.35,"hp_scale":0.8,"damage_scale":1.2,"color":"7f6cd9"},
-    {"id":"darkelf","name":"다크엘프","attack_type":"melee","range":66.0,"interval":0.8,"hp_scale":0.95,"damage_scale":0.9,"color":"5b4a6e"},
-    {"id":"prince","name":"군주","attack_type":"melee","range":70.0,"interval":1.05,"hp_scale":1.05,"damage_scale":0.95,"color":"c9a740"}
+    {"id":"knight","weapon":"한손검","name":"기사","attack_type":"melee","range":70.0,"interval":1.0,"hp_scale":1.15,"damage_scale":1.0,"color":"8a9bb8"},
+    {"id":"elf","weapon":"활","name":"요정","attack_type":"ranged","range":300.0,"interval":1.1,"hp_scale":0.9,"damage_scale":0.95,"color":"6cbf72"},
+    {"id":"wizard","weapon":"지팡이","name":"마법사","attack_type":"magic","range":280.0,"interval":1.35,"hp_scale":0.8,"damage_scale":1.2,"color":"7f6cd9"},
+    {"id":"darkelf","weapon":"이도류","name":"다크엘프","attack_type":"melee","range":66.0,"interval":0.8,"hp_scale":0.95,"damage_scale":0.9,"color":"5b4a6e"},
+    {"id":"prince","weapon":"한손검","name":"군주","attack_type":"melee","range":70.0,"interval":1.05,"hp_scale":1.05,"damage_scale":0.95,"color":"c9a740"}
   ],
   "clans": [
     {"id":"crimson","name":"붉은달","disposition":"hostile_to_player","color":"d2413c"},

@@ -1501,8 +1501,9 @@ const RETIRED_OPTION_FIELD := {
 }
 
 func _normalize_option_policies() -> void:
-	# Single-player rule: original PvP numerical bonuses become PvE bonuses;
-	# deprecated durability and curse labels must never reach UI/character data.
+	# Original PvP numerical bonuses stay PvP-only (user decision 2026-12-07,
+	# AI users): pvp_* keys are read by _pvp_stat against player combatants only.
+	# Deprecated durability and curse labels must never reach UI/character data.
 	for source: Dictionary in [game_db, catalog_db]:
 		for category: String in ["아이템", "변신", "마법인형", "성물"]:
 			var raw_entries: Variant = source.get(category, [])
@@ -1514,11 +1515,7 @@ func _normalize_option_policies() -> void:
 				var entry: Dictionary = raw_entry as Dictionary
 				for key: Variant in entry.keys():
 					var label: String = str(key)
-					if label.begins_with("pvp_"):
-						var dest: String = "pve_" + label.substr(4)
-						entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
-						entry.erase(key)
-					elif RETIRED_OPTION_FIELD.has(label):
+					if RETIRED_OPTION_FIELD.has(label):
 						entry.erase(key)
 				if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
 					entry.erase("bless_state")
@@ -1528,7 +1525,7 @@ func _normalize_option_policies() -> void:
 					var part: String = fragment.strip_edges()
 					if part.contains("손상") or part.contains("저주"):
 						continue
-					kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE"))
+					kept.append(part)
 				entry["desc"] = " · ".join(kept)
 				# Keep the encyclopedia detail lines aligned with the single-player
 				# policies, not just the summary description.
@@ -1539,7 +1536,7 @@ func _normalize_option_policies() -> void:
 						var option_text: String = str(raw_option).strip_edges()
 						if option_text.contains("손상") or option_text.contains("저주"):
 							continue
-						normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE"))
+						normalized_options.append(option_text)
 					entry["sourceOptions"] = normalized_options
 
 func _verified_catalog_record(category: String, source_record: Dictionary) -> Dictionary:
@@ -1729,6 +1726,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 		var pierce: float = clampf(_equipped_numeric_sum("source_card_magic_penetration_pct"),0.0,100.0)
 		adjusted_damage = half_elixir.shield_damage(adjusted_damage, shield*(1.0-pierce/100.0))
 	hit_context.pvp=bool(target.get_meta("is_player_combatant",false))
+	if hit_context.pvp:adjusted_damage+=_pvp_outgoing_bonus(kind)
 	hit_context.undead=target.is_undead()
 	if not hit_context.has("final_blow"):hit_context.final_blow=growth.guardian_combat.roll(growth.guardian_combat.final_blow_chance())
 	if not hit_context.has("percent_reduction"):hit_context.percent_reduction=float(target.get_meta("source_received_reduction_percent",0))
@@ -2152,7 +2150,7 @@ func _equipment_potion_heal_stat(label: String) -> int:
 func _equipment_additional_damage(kind: String) -> int:
 	var projected: int=0
 	if PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer")=="existing_typed_flat_damage_projection":projected=PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self,kind)
-	var result: int = projected + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self,kind) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
+	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -2170,7 +2168,7 @@ func _equipment_additional_damage(kind: String) -> int:
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
 		result += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
-	return result + titles.pve_pierce() + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
+	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
 
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.
@@ -14015,7 +14013,7 @@ func _player_silence_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_silence_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.silence_resistance,
 		target.monster_level
 	)
@@ -14049,7 +14047,7 @@ func _player_hold_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_hold_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.hold_resistance,
 		target.monster_level
 	)
@@ -14086,7 +14084,7 @@ func _player_fear_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_fear_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.fear_resistance,
 		target.monster_level
 	)
@@ -14120,7 +14118,7 @@ func _player_poison_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_poison_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.poison_resistance,
 		target.monster_level
 	)
@@ -14154,7 +14152,7 @@ func _player_bleed_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_bleed_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.bleed_resistance,
 		target.monster_level
 	)
@@ -14171,7 +14169,7 @@ func _player_stun_chance(target: TwilightMonster) -> float:
 	if original_skills != null: resistance = int(original_skills.status.effective_resistance(target,"stun"))
 	return _status_effect_chance(
 		_stun_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		resistance,
 		target.monster_level
 	)
@@ -14288,6 +14286,32 @@ func _damage_reduction_stat() -> int:
 	total += int(_patch523_protection_effects().get("title_flat",0))
 	return maxi(0, total + totem_combat.barrier_flat())
 
+## Original PvP-only numbers (user decision 2026-12-07, reverting the 2026-11-13
+## and 2026-11-16 PvP -> PvE projection): every source keeps its PvP rows under
+## these keys and they are read only when the other side is a player combatant
+## (an AI user). Each key lists the collection/growth codes that hold it.
+const PVP_STAT_CODES := {
+	"pvp_damage_reduction":["pvp_damage_reduction:flat"],
+	"pvp_damage_reduction_pct":["pvp_damage_reduction:percent","pvp_damage_reduction_rate:percent"],
+	"pvp_melee_damage":["pvp_melee_damage:flat"],"pvp_ranged_damage":["pvp_ranged_damage:flat"],"pvp_magic_damage":["pvp_magic_damage:flat"],
+	"pvp_reduction_ignore":["pvp_reduction_ignore:flat","pvp_ignore_damage_reduction:flat"],
+	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
+
+func _pvp_stat(key: String) -> float:
+	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key)
+	for code: String in PVP_STAT_CODES.get(key, []):
+		total += card_collections.bonus(code) + equipment_collections.bonus(code) + growth.bonus(code)
+	match key:
+		"pvp_damage_reduction": total += titles.pvp_reduction()
+		"pvp_reduction_ignore": total += titles.pvp_pierce() + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self, "melee")
+	return total
+
+## Outgoing PvP addition: typed PvP damage. Reduction ignore is applied by the
+## defender (TwilightAiUser.take_damage), bounded by its actual PvP reduction.
+func _pvp_outgoing_bonus(kind: String) -> int:
+	if kind not in ["melee", "ranged", "magic"]: return 0
+	return maxi(0, int(_pvp_stat("pvp_" + kind + "_damage")))
+
 func _source_dot_damage(raw_damage: int,kind: String) -> int:
 	var percent: float=0.0
 	if kind in PATCH523_ENHANCE.policy().get("source_dot_channels",[]):percent=clampf(_equipment_inven_sum("dot_damage_reduction_pct"),0,90)
@@ -14295,10 +14319,13 @@ func _source_dot_damage(raw_damage: int,kind: String) -> int:
 
 func _pve_damage_after_item_buffs(raw_damage: int,ignore_percent: float=0.0,attack_type: String="",attacker_is_pc:bool=false) -> int:
 	var protection: Dictionary=_patch523_protection_effects()
-	var projection: bool=protection523!=null and bool(protection523.get("state").get("policy",{}).get("project_pvp_to_pve",false))
+	# 가호 PvP numbers are PvP-only (user decision 2026-12-07); the stored
+	# project_pvp_to_pve policy (protection523_runtime, review-pinned) is no
+	# longer read, so old saves holding true do not reach monster combat.
+	var projection: bool=attacker_is_pc
 	var protection_flat: int=int(protection.get("possession_flat",0))+int(protection.get("active_flat",0)) if projection else 0
 	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if projection else 0.0
-	var reduced: int = maxi(1, raw_damage - titles.pve_reduction() - protection_flat - _active_item_buff_total("pve_damage_reduction") - _active_item_buff_total("pvp_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - _catalog_stat_sum("pvp_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")))
+	var reduced: int = maxi(1, raw_damage - protection_flat - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
 	var percent: float = maxf(0.0,_pve_reduction_percent(attack_type,attacker_is_pc)-ignore_percent)
 	if percent > 0:
 		reduced = maxi(1, int(round(float(reduced) * (1.0 - float(percent) / 100.0))))
@@ -15614,11 +15641,14 @@ func _mastery_actual_weapon_type_uncached() -> int:
 
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
 	var protection: Dictionary=_patch523_protection_effects()
-	var projection: bool=protection523!=null and bool(protection523.get("state").get("policy",{}).get("project_pvp_to_pve",false))
+	# 가호 PvP numbers are PvP-only (user decision 2026-12-07); the stored
+	# project_pvp_to_pve policy (protection523_runtime, review-pinned) is no
+	# longer read, so old saves holding true do not reach monster combat.
+	var projection: bool=attacker_is_pc
 	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if projection else 0.0
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_guard:int=oracle.oracle_damage_percent(active_item_buffs,attacker_is_pc,"source_manual_pve_guard_pct") if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var percent: float=clampf(protection_percent+oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_active_item_buff_total("pvp_damage_reduction_pct")+_catalog_stat_sum("pvp_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct"),0.0,90.0)
+	var percent: float=clampf(protection_percent+oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct")+(_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else 0.0),0.0,90.0)
 	if attack_type in ["melee","ranged","magic"]:
 		var growth:int=0
 		if attack_type!="melee":

@@ -232,9 +232,9 @@ func _rebuild() -> void:
 			if not state.registrations.has(id): complete = false
 		if not complete: continue
 		for effect: Dictionary in row.effects:
-			var key: String = str({"MeleeHit":"melee_hit:flat","RangeHit":"ranged_hit:flat","MagicHit":"magic_hit:flat","PVPMeleeAdditionDamage":"pve_melee_damage:flat","PVPRangeAdditionDamage":"pve_ranged_damage:flat","PVPMagicAdditionDamage":"pve_magic_damage:flat","CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat"}.get(effect.name,""))
+			var key: String = str({"MeleeHit":"melee_hit:flat","RangeHit":"ranged_hit:flat","MagicHit":"magic_hit:flat","PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat","CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat"}.get(effect.name,""))
 			if key.is_empty() and state.get("effects_policy","source_only") == "twilight_estimates":
-				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"local_ignore:percent","PVPPierceDamageReductionPercent":"local_ignore:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
+				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore:percent","PVPPierceDamageReductionPercent":"pvp_reduction_ignore:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
 			if not key.is_empty(): totals[key] = float(totals.get(key,0)) + float(effect.value)
 
 func bonus(key: String) -> float:

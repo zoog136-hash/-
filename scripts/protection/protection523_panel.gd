@@ -88,16 +88,10 @@ func configure(owner_hud: Node) -> void:
 	summary.name = "ProtectionSummary"
 	var settings := HBoxContainer.new()
 	add_child(settings)
-	var projection := CheckButton.new()
+	var projection := Label.new()
 	projection.name = "ProtectionPveProjection"
-	projection.text = "TWILIGHT 전투에 PvP 수치 적용"
-	projection.button_pressed = bool(runtime.state.policy.project_pvp_to_pve)
+	projection.text = "가호 PvP 수치: 원본처럼 PvP 전용(AI 유저 대상)"
 	settings.add_child(projection)
-	projection.toggled.connect(func(enabled: bool) -> void:
-		projection.set_pressed_no_signal(bool(runtime.state.policy.project_pvp_to_pve))
-		hud.confirm_action("가호 전투 설정","원본 PvP 수치를 현재 단독 전투에 적용하는 TWILIGHT 호환 설정입니다. 원본 수치와 무관한 대상 투영만 변경합니다.","저장",func(_count: int = 1) -> void:
-			show_result(runtime.set_policy(enabled,str(runtime.state.policy.same_group)))
-			projection.set_pressed_no_signal(bool(runtime.state.policy.project_pvp_to_pve))))
 	var group := OptionButton.new()
 	group.name = "ProtectionGroupPolicy"
 	group.add_item("교체: 더 강한 버프만")

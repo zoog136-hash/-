@@ -69,13 +69,12 @@ func _run() -> void:
 		var option_text: String = str(value)
 		_check(not option_text.contains("손상"), "removed durability options must not show")
 	var unique_transform: Dictionary = _find_record(catalog.get("변신", []) as Array, "해방된 할파스")
-	var saw_pve: bool = false
+	# User decision 2026-12-07: PvP options keep their original PvP text.
+	var saw_pvp: bool = false
 	for value: Variant in unique_transform.get("sourceOptions", []) as Array:
-		var option_text: String = str(value)
-		_check(not option_text.contains("PVP"), "PvP card options must be converted to PvE")
-		if option_text.contains("PVE"):
-			saw_pve = true
-	_check(saw_pve, "verified PvP text must appear as PvE")
+		if str(value).contains("PVP"):
+			saw_pvp = true
+	_check(saw_pvp, "verified PvP text stays original PvP")
 	# Original item quality, rather than an artwork filename, supplies rarity.
 	var rank_counts: Dictionary = {}
 	for raw: Variant in all_items:

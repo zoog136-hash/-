@@ -112,6 +112,64 @@ func pure_rules() -> void:
 	legacy.import_state({"roster":{"x":{"name":"엑스","level":999,"alignment":999999},"bad":"text"},"player":{"alignment":-99999}})
 	check(legacy.state.roster.size() == 1 and int(legacy.member("x").level) == 99 and legacy.alignment("x") == 32767 and legacy.alignment("player") == -32768, "damaged values are clamped, broken entries dropped")
 
+## Original PvP-only numbers (user decision 2026-12-07): PvP rows never change
+## monster combat; they apply only between the player and AI users.
+func pvp_only_numbers(world: Node, service) -> void:
+	world.hp = world._effective_max_hp()
+	var pve_before: int = world._pve_damage_after_item_buffs(1000, 0.0, "melee", false)
+	var pvp_before: int = world._pve_damage_after_item_buffs(1000, 0.0, "melee", true)
+	var outgoing_before: int = world._pvp_outgoing_bonus("melee")
+	world.active_item_buffs["pvp_only_fixture"] = {"remaining":60.0,"pvp_damage_reduction":50,"pvp_damage_reduction_pct":20,"pvp_melee_damage":40,"pvp_reduction_ignore":1000}
+	check(int(world._pvp_stat("pvp_damage_reduction")) >= 50 and int(world._pvp_stat("pvp_reduction_ignore")) >= 1000, "PvP rows are read under pvp_* keys")
+	check(world._pve_damage_after_item_buffs(1000, 0.0, "melee", false) == pve_before, "PvP reduction does not change monster hits")
+	check(world._pve_damage_after_item_buffs(1000, 0.0, "melee", true) < pvp_before, "PvP reduction lowers an AI user's hit")
+	check(world._pvp_outgoing_bonus("melee") == outgoing_before + 40, "PvP melee damage is the outgoing PvP addition")
+	service.clear_actors()
+	service.state.reset()
+	service.on_map_changed()
+	world.player.global_position = Vector2(1600, 1600)
+	var target: TwilightAiUser = service.actors.values()[0]
+	target.global_position = world.player.global_position + Vector2(30, 0)
+	target.max_hp = 1000000; target.hp = 1000000; target.damage_reduction = 0; target.pvp_reduction = 300
+	target.take_damage(1000)
+	var pierced: int = 1000000 - target.hp
+	world.active_item_buffs.erase("pvp_only_fixture")
+	target.hp = 1000000
+	target.take_damage(1000)
+	var unpierced: int = 1000000 - target.hp
+	check(pierced == 1000 and unpierced == 700, "PvP reduction ignore pierces only the AI's PvP reduction: %d / %d" % [pierced, unpierced])
+	check(world._pve_damage_after_item_buffs(1000, 0.0, "melee", false) == pve_before, "protection and every PvP source stay off monster hits")
+	var catalog: String = FileAccess.get_file_as_string("res://data/titles/local_policy523.json")
+	check(catalog.contains("\"pvp_bonus_in_pve\": false"), "title PvP bonuses stay PvP-only")
+
+## Budgeted original art: only the nearest few AI users may hold an original
+## 523 body; without the installed bank every AI keeps the procedural figure.
+func source_bodies(world: Node, service) -> void:
+	service.clear_actors()
+	service.state.reset()
+	service.on_map_changed()
+	world.player.global_position = Vector2(1600, 1600)
+	for actor: TwilightAiUser in service.actors.values():
+		actor.global_position = world.player.global_position + Vector2(40, 0)
+		var class_known: bool = int(actor.body_context.get("class_id",0)) > 0 or preload("res://scripts/lineagem_base508.gd").cards().is_empty()
+		check(class_known and int(actor.body_context.get("gender_id",0)) in [1,2] and int(actor.body_context.get("source_weapon_type",-1)) > 0, "original class context for " + actor.monster_name)
+	for i: int in 8: service.refresh_source_bodies()
+	var limit: int = int(STATE.rule("visual","source_bodies_max",4))
+	check(service.source_body_count() <= limit, "original bodies stay within the budget")
+	var any_available: bool = false
+	for actor: TwilightAiUser in service.actors.values():
+		if preload("res://scripts/ai_users/ai_user_source_body.gd").available(actor.body_context): any_available = true
+	if not any_available:
+		check(service.source_body_count() == 0, "without the 523 bank no original body is claimed")
+		for actor: TwilightAiUser in service.actors.values():
+			check(not actor.visual.figure_hidden, "the procedural figure stays visible without the bank")
+	else:
+		check(service.source_body_count() == mini(limit, service.actors.size()), "the nearest AI users get original bodies")
+	var far: TwilightAiUser = service.actors.values()[0]
+	far.global_position = world.player.global_position + Vector2(5000, 0)
+	service.refresh_source_bodies()
+	check(far.source_body == null and not far.visual.figure_hidden, "a far AI user releases its original body")
+
 func main_world() -> void:
 	var world: TwilightWorld = (load("res://Main.tscn") as PackedScene).instantiate() as TwilightWorld
 	root.add_child(world)
@@ -287,6 +345,8 @@ func main_world() -> void:
 	await process_frame
 	var panel: Node = hud.workspace.find_child("AiUserPanel", true, false)
 	check(panel != null and str(hud.active_section) == "ai_users", "the menu opens the AI user window")
+	var pvp_stats: Label = hud.workspace.find_child("AiUserPvpStats", true, false) as Label if panel != null else null
+	check(pvp_stats != null and pvp_stats.text.contains("PvP 전용"), "the window shows the player's PvP-only numbers")
 	var war_button: Button = hud.workspace.find_child("AiClanWar_wind", true, false) as Button if panel != null else null
 	check(war_button != null, "AI clans list a war button")
 	if war_button != null:
@@ -300,6 +360,8 @@ func main_world() -> void:
 	# Save integration: the Main save carries the AI state.
 	var saved: Dictionary = service.export_state()
 	check(saved.has("roster") and saved.roster.size() >= wanted and saved.has("grudges"), "the Main save exports the AI state")
+	pvp_only_numbers(world, service)
+	source_bodies(world, service)
 	world.ai_users.clear_actors()
 	check(service.actors.is_empty(), "AI users are removed when the map changes")
 	world.field_map = null

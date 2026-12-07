@@ -11,6 +11,7 @@ class_name TwilightAiUser
 
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const VISUAL_SCRIPT = preload("res://scripts/ai_users/ai_user_visual.gd")
+const SOURCE_BODY = preload("res://scripts/ai_users/ai_user_source_body.gd")
 const THINK_INTERVAL := 0.2
 const CORPSE_SECONDS := 2.2
 
@@ -34,6 +35,9 @@ var wander_clock: float = 0.0
 var corpse_clock: float = 0.0
 var retreating: bool = false
 var visual: Node2D = null
+## Original 523 class body (budgeted by the service; null = procedural figure).
+var source_body: Node2D = null
+var body_context: Dictionary = {}
 var _strike_kind: String = "melee"
 var _prev_position: Vector2 = Vector2.ZERO
 
@@ -98,9 +102,37 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	var clan: Dictionary = STATE.clan_record(clan_id)
 	visual.cape_color = Color(str(clan.get("color","000000"))) if not clan.is_empty() else Color(0,0,0,0)
 	visual.weapon = {"ranged":"bow","magic":"staff"}.get(attack_type, "dagger" if str(class_record.get("id","")) == "darkelf" else "sword")
+	detach_source_body()
+	var gender: int = int(entry.get("gender", 1 + absi(hash(user_id)) % 2))
+	body_context = SOURCE_BODY.context_for(str(class_record.get("name","기사")), gender, str(class_record.get("weapon","한손검")))
 	refresh_name()
 	_prev_position = global_position
 	set_physics_process(true)
+
+## The service grants the original body to the nearest few AI users only.
+func attach_source_body(frames_per_second: float) -> bool:
+	if source_body != null or dead: return source_body != null
+	var body: Node2D = SOURCE_BODY.new()
+	body.name = "AiUserOriginalBody"
+	add_child(body)
+	if not body.configure(body_context, frames_per_second):
+		remove_child(body); body.queue_free()
+		return false
+	source_body = body
+	if is_instance_valid(visual): visual.figure_hidden = true; visual.queue_redraw()
+	return true
+
+func detach_source_body() -> void:
+	if source_body != null and is_instance_valid(source_body):
+		source_body.release()
+		remove_child(source_body)
+		source_body.queue_free()
+	source_body = null
+	if is_instance_valid(visual): visual.figure_hidden = false; visual.queue_redraw()
+
+func _on_screen() -> bool:
+	var rect: Rect2 = get_viewport_rect().grow(160.0)
+	return rect.has_point(get_global_transform_with_canvas().origin)
 
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
@@ -132,7 +164,10 @@ func hp_ratio() -> float:
 func take_damage(amount: int, critical: bool = false, damage_kind: String = "", _critical_weapon_type: int = 0, final_blow: bool = false) -> void:
 	if dead or amount <= 0: return
 	if service != null and not service.on_player_hits_ai(self): return
-	var reduced: int = maxi(1, amount - pvp_reduction - damage_reduction)
+	# Original PvP-only numbers: the player's PvP reduction ignore (title, item,
+	# card, collection rows) pierces only this PvP reduction, never below zero.
+	var pierce: int = int(service.world._pvp_stat("pvp_reduction_ignore")) if service != null and is_instance_valid(service.world) else 0
+	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - damage_reduction)
 	_apply_damage(reduced, critical, final_blow, STATE.PLAYER, damage_kind)
 
 ## Damage from a monster or another AI user (no player PvP side effects).
@@ -164,6 +199,8 @@ func _die(killer_id: String) -> void:
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
 	if is_instance_valid(visual): visual.dead = true
+	# The procedural figure plays the fall; the original body is released.
+	detach_source_body()
 	if service != null: service.on_ai_died(self, killer_id)
 	died.emit(self)
 
@@ -204,6 +241,7 @@ func _physics_process(delta: float) -> void:
 	_prev_position = global_position
 	motion.advance(delta, moved)
 	if is_instance_valid(visual): visual.advance(delta, motion, moved)
+	if source_body != null: source_body.advance(delta, motion, _on_screen())
 
 func _think() -> void:
 	if retreating: return

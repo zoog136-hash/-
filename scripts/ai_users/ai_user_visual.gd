@@ -13,6 +13,9 @@ var attack_progress: float = -1.0
 var hit_flash: float = 0.0
 var dead: bool = false
 var death_time: float = 0.0
+## The original 523 body (ai_user_source_body.gd) draws the figure; only the
+## ground shadow stays here.
+var figure_hidden: bool = false
 
 func advance(delta: float, motion: TwilightActorMotion, velocity_value: Vector2) -> void:
 	moving = velocity_value.length() > 8.0 and not dead
@@ -32,6 +35,9 @@ func _draw() -> void:
 	var side: float = -1.0 if facing_left else 1.0
 	draw_set_transform(Vector2(0, 1), 0.0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, 15.0, Color(0, 0, 0, 0.3 * alpha))
+	if figure_hidden:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	draw_set_transform(Vector2(0, -2), lay * PI * 0.5 * side, Vector2.ONE)
 	var swing: float = sin(walk_phase) * 5.0 if moving else 0.0
 	var body: Color = body_color.lerp(Color.WHITE, hit_flash * 5.0)

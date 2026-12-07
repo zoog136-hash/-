@@ -52,6 +52,12 @@ func refresh() -> void:
 	_label("내 성향: %s · PK %d회 · PvP 처치 %d / 사망 %d" % [STATE.alignment_label(me), int(state.state.player.pk),
 		int(state.state.player.pvp_kills), int(state.state.player.pvp_deaths)], body, 15, STATE.name_color(state.name_state(STATE.PLAYER)))
 	_label("마을(안전 지역)에서는 PvP가 없습니다. 무고한 유저를 먼저 공격하면 보라색 이름, 죽이면 성향이 떨어져 붉은 이름이 됩니다. PvP로 죽으면 경험치만 잃습니다.", body, 12, UI.MUTED)
+	var w: Node = owner_service.world
+	if w != null and w.has_method("_pvp_stat"):
+		var pvp_label: Label = _label("내 PvP 수치 (원본처럼 PvP 전용 · 몬스터에는 미적용): 추가 대미지 근%d/원%d/마%d · 리덕션 %d · 대미지 감소 %d%% · 리덕션 무시 %d" % [
+			int(w._pvp_stat("pvp_melee_damage")), int(w._pvp_stat("pvp_ranged_damage")), int(w._pvp_stat("pvp_magic_damage")),
+			int(w._pvp_stat("pvp_damage_reduction")), int(w._pvp_stat("pvp_damage_reduction_pct")), int(w._pvp_stat("pvp_reduction_ignore"))], body, 12, UI.TEXT)
+		pvp_label.name = "AiUserPvpStats"
 	var toggle: Button = _button("AI 유저 표시: %s" % ("켜짐" if owner_service.enabled() else "꺼짐"), "AiUsersToggle", body, func() -> void:
 		owner_service.set_enabled(not owner_service.enabled())
 		refresh())
