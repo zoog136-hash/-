@@ -5,6 +5,7 @@ extends SceneTree
 ## original alarm opening 사망 복구 by a real touch.
 const ALARM=preload("res://scripts/ui/original_ui/source_main_death_alarm.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const MENU=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var touched: int=0
@@ -42,6 +43,11 @@ func _run() -> void:
 	var counted: Dictionary=ALARM.losses(death)
 	check(int(counted.exp)==2 and int(counted.item)==1,"unclaimed losses within 3 days count per kind: "+str(counted))
 	check(int(counted.expires_in)==200,"the first loss expires in 200 s: "+str(counted))
+	# Top menu 무게패널티 (Label_Penalty): hidden under 50%, then the game's
+	# encumbrance step.
+	check(not MENU.penalty_for(49,100).shown,"under 50% carried: no 무게패널티 label")
+	check(MENU.penalty_for(50,100).shown and MENU.penalty_for(99,100).text=="무게패널티 없음","50-99%: 무게패널티 없음")
+	check(MENU.penalty_for(100,100).text=="이동 속도 -15%" and MENU.penalty_for(150,100).text=="이동 속도 -35%" and MENU.penalty_for(200,100).text=="이동 속도 -50%","from 100%: the movement penalty of item_options")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
