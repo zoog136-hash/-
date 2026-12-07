@@ -116,7 +116,8 @@ func run() -> void:
 	touch(Vector2(640, 560), false)
 	await frames(2)
 	check(interaction.ground_click_count == before + 1, "ground tap is one click")
-	check(interaction.last_ground_click.get("effect") is Dictionary, "ground tap requested click effect")
+	check(interaction.last_ground_click.get("effect", {}).get("ok", false), "ground tap shows the self-drawn ground marker")
+	check(interaction.click_effects.size() >= 1 and is_instance_valid(interaction.click_effects[-1].node), "ground marker node alive at the tapped point")
 	print("DRAG_SELECT_EFFECT ", JSON.stringify(interaction.last_ground_click.get("effect", {})))
 
 	# Hold on the ground: one click per second while held, none extra on release.

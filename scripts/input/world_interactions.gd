@@ -5,14 +5,10 @@ const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NativeList = preload("res://scripts/ui/native_touch_list.gd")
 const NativeButton = preload("res://scripts/ui/native_touch_button.gd")
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
-const SPRITE_SCENE = preload("res://scripts/ui/original_ui/sprite_scene.gd")
-## Ground tap: the original 523 click ring scene (Fx_Circle_01 + burst/spark,
-## additive) with its own one-shot clip. TWILIGHT 근사: the client's world
-## tap marker is not in the tables; the attack pad click effect is reused at
-## the tapped ground point and follows that point while the camera moves.
-const CLICK_FX_MEMBER := "UI/Effect/Effect_Source/Fx_Attackpad_Click.csb"
-const CLICK_FX_CLIP := "Fx_Click"
-const CLICK_FX_LIFETIME := 1.5
+## Ground tap marker drawn in code (user-approved self-drawn effect,
+## 2026-12-07): Lineage M's touch-move marker is not in any installed pack.
+const GROUND_CLICK_FX = preload("res://scripts/input/ground_click_fx.gd")
+const CLICK_FX_LIFETIME := GROUND_CLICK_FX.LIFETIME
 ## Holding the finger/button on the ground repeats the ground tap each second.
 const HOLD_REPEAT_SECONDS := 1.0
 ## Attack button on a selected target out of reach walks there and strikes once.
@@ -114,25 +110,13 @@ func ground_click(point: Vector2) -> void:
 	world._set_click_destination(clicked)
 
 func play_click_effect(world_point: Vector2) -> Dictionary:
-	var pack: RefCounted = source_pack()
-	if pack == null: return {"ok": false, "code": "source_ui_pack_unavailable"}
-	var fx: Node2D = SPRITE_SCENE.new()
+	var fx: Node2D = GROUND_CLICK_FX.new()
 	fx.name = "GroundClickFx"
 	fx.z_index = 10
 	world.hud.get_node("Root").add_child(fx)
-	var configured: Dictionary = fx.configure(pack, CLICK_FX_MEMBER)
-	if not configured.get("ok", false):
-		fx.queue_free()
-		return {"ok": false, "code": str(configured.get("error", configured.get("code", "source_click_fx_unavailable")))}
-	var played: Dictionary = fx.play(CLICK_FX_CLIP, false)
-	if not played.get("ok", false):
-		fx.queue_free()
-		return {"ok": false, "code": str(played.get("error", "source_click_fx_clip_missing"))}
-	fx.clip_finished.connect(func(_clip: String) -> void: if is_instance_valid(fx): fx.queue_free())
-	var entry: Dictionary = {"node": fx, "world": world_point, "until": Time.get_ticks_msec() + int(CLICK_FX_LIFETIME * 1000.0)}
-	click_effects.append(entry)
 	fx.position = COORD.world_to_screen(get_viewport(), world_point)
-	return {"ok": true, "member": CLICK_FX_MEMBER, "clip": CLICK_FX_CLIP}
+	click_effects.append({"node": fx, "world": world_point, "until": Time.get_ticks_msec() + int(CLICK_FX_LIFETIME * 1000.0) + 100})
+	return {"ok": true, "kind": "self_drawn_ground_marker"}
 
 func _follow_click_effects() -> void:
 	if click_effects.is_empty(): return
