@@ -71,6 +71,7 @@ func clear() -> void:
 	_auto_area_targets.clear()
 	estimated_nodes.clear()
 	spell_move.clear()
+	_spell_move_effect.clear()
 	stackable.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
@@ -96,6 +97,7 @@ func tick(delta: float) -> void:
 	estimated_nodes.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.estimated", stage)
 	spell_move.tick(delta)
+	_finish_spell_move_effect()
 	stage = FRAME_HITCH.detail_next("skills.move", stage)
 	stackable.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
@@ -621,9 +623,11 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	# TWILIGHT 근사: the original NextSpellClassID follow-up (player_skills523
 	# source_next523) runs once the cast is paid, on the cast's target.
 	var follow: Dictionary = skill.get("source_next523", {})
+	_approx_effects_deferred = true
 	while not follow.is_empty():
 		approx_cast_child(id, follow, target if is_instance_valid(target) else null)
 		follow = follow.get("next", {})
+	_flush_approx_target_effects()
 	if mode not in ["attack","status","turn_undead"]: world.player.pulse_attack()
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
@@ -723,6 +727,11 @@ static func hit_effect_stage(skill: Dictionary, row: Dictionary, stage: String) 
 	if stage=="impact" and self_area_effect_pair(skill,row): return true
 	return int(row.get("EffectSpriteID",0)) > 0 and source_projectile_row(skill,row).is_empty()
 
+## An area cast whose original explosion plays on the monster it was cast
+## at (every area shape except the caster-centred self_circle).
+static func area_effect_on_target(skill: Dictionary) -> bool:
+	return is_area_cast(skill) and str(skill.get("shape","single")) != "self_circle"
+
 static func self_area_effect_pair(skill: Dictionary, row: Dictionary) -> bool:
 	return skill.get("shape")=="self_circle" and row.get("TargettingTypeID")==1 and int(row.get("TargetAreaRadius",0))>0 \
 		and not source_projectile_row(skill,row).is_empty()
@@ -776,10 +785,16 @@ func area_marker(skill: Dictionary, generation: int, direction: Vector2) -> void
 	vfx.emit_skill(presentation_id(skill), "release", point, Vector2.INF, {"direction":direction})
 	# The explosion belongs to the cast. Victims still get their hit reactions,
 	# critical/status effects and damage rolls independently.
-	_emit_verified_source_effect(skill, "impact", point)
+	# Only a self-centred area (self_circle) explodes on the caster. Every other
+	# area spell (파이어 볼, 콘 오브 콜드, 미티어 스트라이크, 프로즌 클라우드 ...)
+	# shows its original explosion / effect on the monster it was cast at
+	# (user report 2026-12-07: these played on the player, not the monster).
+	var on_caster: bool = not area_effect_on_target(skill)
+	if on_caster: _emit_verified_source_effect(skill, "impact", point)
 	if not _is_verified_source_skill(skill):
 		vfx.emit_skill(presentation_id(skill), "impact", point, Vector2.INF, {"direction":direction, "ground_point":point})
-	impact(skill, null, -1, direction, true)
+	var aimed: TwilightMonster = world.selected_monster if not on_caster and is_instance_valid(world.selected_monster) and not world.selected_monster.dead else null
+	impact(skill, null, -1, direction, true, not on_caster, aimed)
 
 func targets(skill: Dictionary, primary: TwilightMonster, direction: Vector2 = Vector2.ZERO) -> Array[TwilightMonster]:
 	var origin: Vector2 = world.player.global_position
@@ -918,12 +933,17 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 	if can_remember and result.is_empty(): _auto_area_targets.remember_geometry_miss(geometry)
 	return result
 
-func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false) -> void:
+func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
 	var victims: Array[TwilightMonster] = []
 	if not area_cast or not world._source_combat_targets_hidden():
 		victims = targets(skill, primary, direction)
+	if effect_on_target:
+		# One original area explosion, on the aimed monster when it is hit,
+		# else on the first monster hit, else where the caster stands.
+		var anchor: TwilightMonster = aimed if is_instance_valid(aimed) and aimed in victims else (victims[0] if not victims.is_empty() and is_instance_valid(victims[0]) else aimed)
+		_emit_verified_source_effect(skill, "impact", anchor.combat_hit_position() if is_instance_valid(anchor) and not anchor.dead else world.player.global_position)
 	var area_started: int = FRAME_HITCH.now() if str(skill.get("shape", "single")) != "single" else 0
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	if area_cast: world._begin_area_hud_refresh()
@@ -949,9 +969,11 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
 			var child: Dictionary = skill.approx_child
+			_approx_effects_deferred = true
 			while not child.is_empty() and is_instance_valid(target) and not target.dead:
 				approx_cast_child(str(skill.id), child, target)
 				child = child.get("next", {})
+			_flush_approx_target_effects()
 			if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
 			continue
 		var hit := hit_chance(skill, target)
@@ -1435,6 +1457,25 @@ func _approx_dash(target: TwilightMonster) -> void:
 	var end: Vector2 = target.global_position + target.global_position.direction_to(world.player.global_position) * 32.0
 	if world._is_walkable_world(end): world.player.global_position = end
 
+## A chain's target-side sprites wait for the whole chain: a later self_buff
+## child (플링 #이동 속도) refreshes speed, which may rebind the class body and
+## clear the overlays it owns, so the AC 감소 sprite vanished the same frame.
+var _approx_effects_deferred: bool = false
+var _approx_effect_queue: Array = []
+
+func _approx_target_effect(record: Dictionary, stage: String, target: TwilightMonster) -> void:
+	if not is_instance_valid(target) or target.dead: return
+	if _approx_effects_deferred: _approx_effect_queue.append([record, stage, target])
+	else: _emit_verified_source_effect(record, stage, target.combat_hit_position())
+
+func _flush_approx_target_effects() -> void:
+	_approx_effects_deferred = false
+	var queued: Array = _approx_effect_queue
+	_approx_effect_queue = []
+	for entry: Array in queued:
+		var target: Variant = entry[2]
+		if is_instance_valid(target) and not target.dead: _emit_verified_source_effect(entry[0], entry[1], target.combat_hit_position())
+
 func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster) -> void:
 	var record: Dictionary = catalog.record_for(owner)
 	var name: String = str(record.get("name", owner))
@@ -1457,12 +1498,16 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":modifiers}, target, world)
 				if applied:
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
-					if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())
+					# The skill's own original SpellClass sprite shows on the
+					# debuffed target with or without a TWILIGHT reference style
+					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
+					# report 2026-12-07). Without either nothing is drawn.
+					_approx_target_effect(record, "success", target)
 				return
 			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
-			if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())
+			_approx_target_effect(record, "success", target)
 		"heal_pct":
 			var amount: int = int(float(world._effective_max_hp()) * float(child.get("percent",0)) / 100.0)
 			if amount > 0: world.hp = mini(world._effective_max_hp(), world.hp + amount)
@@ -1475,6 +1520,9 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 		"dash":
 			_approx_dash(target)
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+			# The dash spell's original sprite lands on the monster it reached
+			# (차지, 세인트 체이서, 다크 디멘션, 플래시 showed nothing).
+			_approx_target_effect(record, "impact", target)
 		"self_buff":
 			apply_buff({"id":owner,"name":name + " (발동)","duration":float(child.get("duration",0)),"stats":child.get("stats",{}).duplicate(true),"mode":"approx_proc"})
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
@@ -1811,6 +1859,18 @@ func _own_source_effect_row(skill: Dictionary) -> Dictionary:
 
 ## Original SpellMove skill: validation first, then the same cost/cooldown
 ## bookkeeping as other casts. Follow-up spells of the move are not run here.
+## A paid original move (플래시 돌진, pull, knockback) shows its spell's own
+## original sprite on the monster once the move is over: it showed nothing.
+var _spell_move_effect: Dictionary = {}
+
+func _finish_spell_move_effect() -> void:
+	if _spell_move_effect.is_empty() or spell_move.busy(): return
+	var skill: Dictionary = _spell_move_effect.skill
+	var target: Variant = (_spell_move_effect.target as WeakRef).get_ref()
+	_spell_move_effect.clear()
+	if str(spell_move.last_event.get("state", "arrived")) not in ["arrived", ""]: return
+	if is_instance_valid(target) and not target.dead: _emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+
 func _cast_spell_move(skill: Dictionary) -> bool:
 	var move: Dictionary = skill.spell_move523
 	var target: TwilightMonster = world._skill_target(float(move.cast_range_cells) * spell_move.cell_length())
@@ -1830,6 +1890,7 @@ func _cast_spell_move(skill: Dictionary) -> bool:
 		return false
 	if not spend(skill): return false
 	spell_move.commit(prepared)
+	_spell_move_effect = {"skill":skill, "target":weakref(target)}
 	set_cooldown(skill, float(skill.get("cooldown", 0)) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	world._break_invisibility()

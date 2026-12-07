@@ -6,7 +6,9 @@ const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const STAGES = {"cast":"CasterEffectSpriteID", "effect":"EffectSpriteID", "impact":"EffectExplosionSpriteID", "success":"SuccessEffectSpriteID", "fail":"FailEffectSpriteID", "critical":"CriticalEffectSpriteID"}
 const GLOBALS = {"polymorph":"PolymorphEffectSpriteID"}
-const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"]}
+## level_up: SpecialSprite LevelUpEffect (8688) on the character when a level
+## is reached (user report 2026-12-07: the original effect never played).
+const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"]}
 const FEEDBACK_BANK_SHA = "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
 # The published raw bank predates source_action_domains. Its action-outcomes
 # and family failures confirm exactly action 0 and a compiled track for these

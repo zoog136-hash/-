@@ -76,6 +76,8 @@ const P_TAB="Enchant_All_Layout/Nd_Common/Tab"
 ## Fx_Enchant_Start's clip (frames 5..115) at the Cocos 60 fps timeline: the
 ## longer of the two clips (Success 0..80, Fail 100..165).
 const PRESENT_SECONDS: float=110.0/60.0
+## Fx_Enchant_Start's own clip: the 주문서 -> 대상 light streak.
+const BEAM_CLIP="Fx_Enchant_Start"
 const P_ALL="Enchant_All_Layout/"
 const P_COMMON="Enchant_All_Layout/Nd_Common/"
 const P_ENCHANT="Enchant_All_Layout/Nd_Enchant/"
@@ -137,6 +139,8 @@ var _presents: bool=false
 var _screen: RefCounted
 ## {kind: "success" | "fail", text, token} while the result plays.
 var _presentation: Dictionary={}
+## The result screen's data while Fx_Enchant_Start plays before it.
+var _beam_detail: Dictionary={}
 var _pending_result_refresh: Dictionary = {}
 ## The committed by-product of the next presented roll ({label, amount}):
 ## 소실 pays 축복의 가루. Consumed by present_result.
@@ -309,6 +313,7 @@ func close() -> void:
 	_smith_results.clear()
 	_property.clear();_property_choice=""
 	_presentation={}
+	_beam_detail={}
 	_pending_result_refresh={}
 	_blocker=null
 	var previous: Node2D=_scene
@@ -1432,6 +1437,18 @@ static func result_text(result: String, from_level: int, to_level: int) -> Strin
 		"destroy":return "강화 실패 · 장비 소실"
 	return "강화 실패 · +%d 유지" % from_level
 
+## A guaranteed 안전 구간 success has no 강화 결과 screen (world rule
+## PATCH523_ENHANCE.safe_success) but the client still plays its
+## Fx_Enchant_Start streak on the roll. False when it cannot play.
+func play_beam() -> bool:
+	_last_presentation_problem=""
+	if not _presents or not is_open() or is_presenting():return false
+	_token+=1
+	_presentation={"kind":"success","text":"","token":_token,"beam_only":true}
+	if _start_beam({}):return true
+	_presentation={}
+	return false
+
 func presentation_problem() -> String:
 	return _last_presentation_problem
 
@@ -1443,6 +1460,12 @@ func present(kind: String, text: String, detail: Dictionary={}) -> bool:
 	if is_presenting(): return false
 	_token+=1
 	_presentation={"kind":"success" if kind=="success" else "fail","text":text,"token":_token}
+	# The client plays Enchant_All's Fx_Enchant_Start (the light streak
+	# Fx_Seet_Enchant from the 주문서 slot to the 대상 slot, slot glows,
+	# lens flare) every roll before its 강화 결과 screen, single and 다중.
+	# Regression 2026-11-27: the result screen opened at once and this
+	# beam no longer played.
+	if _screen!=null and _start_beam(detail):return true
 	if _screen!=null and _present_screen(detail):return true
 	if not _presents:
 		_presentation={}
@@ -1475,6 +1498,63 @@ func _hold_presentation(token: int) -> void:
 	banner.stop()
 	_presentation["held"] = true
 
+## Fx_Enchant_Start over the window, then the 강화 결과 screen. False (the
+## screen opens at once) without the projected clip or under reduced motion.
+## Touches meanwhile reach neither the window nor end the roll's result: the
+## client gives the streak no skip.
+func _start_beam(detail: Dictionary) -> bool:
+	if not _presents:return false
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.is_inside_tree():return false
+	var settings: Variant=hud.get_parent().get("presentation_settings") if hud.get_parent()!=null else null
+	if settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0):return false
+	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_FX)
+	if not located.get("ok",false):
+		_last_presentation_problem="source_enchant_beam_projection_missing"
+		return false
+	var projected: Dictionary=located.player.project_player([located.offset])
+	if not projected.get("ok",false) or not projected.player.play(BEAM_CLIP,false).get("ok",false):
+		_last_presentation_problem="source_enchant_beam_clip_missing"
+		return false
+	if not located.player.set_bound_visible(located.offset,true).get("ok",false):
+		projected.player.stop()
+		_last_presentation_problem="source_enchant_beam_visibility_failed"
+		return false
+	var token: int=int(_presentation.token)
+	_beam_detail=detail
+	_presentation["beam"]=true
+	_presentation["players"]=[projected.player]
+	_presentation["played"]=[BEAM_CLIP]
+	var player: Node=projected.player
+	if player.has_signal("clip_finished"):
+		player.connect("clip_finished",func(_clip: String) -> void: _finish_beam(token),CONNECT_ONE_SHOT)
+	# The clip clock stops while the window is hidden; never strand the roll.
+	hud.get_tree().create_timer(PRESENT_SECONDS+0.5,true).timeout.connect(_finish_beam.bind(token))
+	_block()
+	return true
+
+## The streak ended: hide it and open the 강화 결과 screen on the committed
+## outcome (the in-window banner if the screen cannot open).
+func _finish_beam(token: int) -> void:
+	if _presentation.is_empty() or token!=int(_presentation.get("token",-1)) or not _presentation.get("beam",false):return
+	_presentation.erase("beam")
+	var detail: Dictionary=_beam_detail
+	_beam_detail={}
+	for player: Variant in _presentation.get("players",[]):
+		if is_instance_valid(player):player.stop()
+	if is_open():
+		var located: Dictionary=NamedTree.locate(_scene,_last_out,P_FX)
+		if located.get("ok",false):located.player.set_bound_visible(located.offset,false)
+	if not is_open() or _presentation.get("beam_only",false):
+		end_presentation(token)
+		return
+	if _screen!=null and _present_screen(detail):return
+	if _presents and _play_presentation():return
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var text: String=str(_presentation.get("text",""))
+	end_presentation(token)
+	if hud!=null and hud.has_method("show_message") and not text.is_empty():hud.call("show_message",text)
+
 ## The 강화 결과 screen over this window: "결과 확인 / 화면을 터치하세요."
 ## first; the screen's own touches reveal and close it (no timer).
 func _present_screen(detail: Dictionary) -> bool:
@@ -1506,6 +1586,7 @@ func end_presentation(token: int=-1) -> void:
 	for player: Variant in _presentation.get("players",[]):
 		if is_instance_valid(player):player.stop()
 	_presentation={}
+	_beam_detail={}
 	if is_instance_valid(_blocker):_blocker.queue_free()
 	_blocker=null
 	if not is_open():
@@ -1563,13 +1644,15 @@ func _block() -> void:
 	blocker.position=Vector2(-4000.0,-4000.0)
 	blocker.size=Vector2(8000.0,8000.0)
 	var token: int=int(_presentation.get("token",-1))
-	# Under the 강화 결과 screen the screen owns the touches; this only keeps
-	# them off the window's buttons.
-	var screen: bool=_presentation.get("screen",false)
 	blocker.gui_input.connect(func(event: InputEvent) -> void:
 		# Mouse clicks arrive as emulated touches too (emulate_touch_from_mouse).
 		if event is InputEventScreenTouch or event is InputEventMouseButton:blocker.accept_event()
-		if event is InputEventScreenTouch and event.pressed and not screen:
+		# Under the 강화 결과 screen the screen owns the touches, and the
+		# Fx_Enchant_Start streak has no skip; this only keeps them off the
+		# window's buttons. Read the live state: the streak hands over to
+		# the screen without a new blocker.
+		var owned: bool=_presentation.get("screen",false) or _presentation.get("beam",false)
+		if event is InputEventScreenTouch and event.pressed and not owned:
 			end_presentation(token))
 	_scene.add_child(blocker)
 	_blocker=blocker
