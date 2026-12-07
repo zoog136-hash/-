@@ -108,6 +108,9 @@ var _screen: RefCounted
 ## {kind: "success" | "fail", text, token} while the result plays.
 var _presentation: Dictionary={}
 var _pending_result_refresh: Dictionary = {}
+## The committed by-product of the next presented roll ({label, amount}):
+## 소실 pays 축복의 가루. Consumed by present_result.
+var _result_reward: Dictionary = {}
 var _last_presentation_problem: String = ""
 var _blocker: Control
 var _token: int=0
@@ -946,18 +949,26 @@ func is_presenting() -> bool:
 ## of a roll from +from_level to +to_level, shown by the window's own
 ## presentation. False (nothing shown) when the window is closed or the pack
 ## lacks the presentation members.
+## The owner's committed reward for the next present_result ({} for none).
+func set_result_reward(reward: Dictionary) -> void:
+	_result_reward = reward.duplicate() if int(reward.get("amount", 0)) > 0 else {}
+
 func present_result(result: String, from_level: int, to_level: int) -> bool:
 	var entry: Dictionary=_entry().duplicate(true)
 	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var reward: Dictionary=_result_reward
+	_result_reward={}
 	var detail: Dictionary={"outcome":result,"from":from_level,"to":to_level,"title":str(entry.get("name","")).get_slice(" · 원본#",0),
 		"record":_record_of(hud,entry),
-		"rows":Callable(self,"_single_rows").bind(str(entry.get("target_id","")),entry,result,from_level,to_level)}
+		"rows":Callable(self,"_single_rows").bind(str(entry.get("target_id","")),entry,result,from_level,to_level,reward)}
 	return present("success" if result=="success" else "fail",result_text(result,from_level,to_level),detail)
 
 ## Result stat lines of one roll: 강화 단계, then every stat before -> after
 ## (the refreshed owner row of the same physical item; none once destroyed).
-func _single_rows(target_id: String, before: Dictionary, result: String, from_level: int, to_level: int) -> Array:
+func _single_rows(target_id: String, before: Dictionary, result: String, from_level: int, to_level: int, reward: Dictionary={}) -> Array:
 	var rows: Array=[{"label":"강화 단계","now":"+%d" % from_level,"next":"소실" if result=="destroy" else "+%d" % to_level}]
+	if int(reward.get("amount",0))>0:
+		rows.append({"label":str(reward.get("label","축복의 가루")),"now":"","next":"+%s개" % preload("res://scripts/ui/korean_amount.gd").full(int(reward.amount))})
 	if result=="destroy":return rows
 	var listing: Array=_pending_result_refresh.get("candidates",_candidates)
 	var after: Dictionary={}

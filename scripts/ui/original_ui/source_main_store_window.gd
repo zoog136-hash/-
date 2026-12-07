@@ -196,10 +196,12 @@ static func currency_name(catalog: Object, unit: int, class_id: int) -> String:
 	var title: String=str(catalog.call("label",int(record.get("DescID",0))))
 	return title if not title.is_empty() else str(record.get("Name",""))
 
-## The 가 격 column text: the grouped amount, then its currency unless 아데나.
+## The 가 격 column text: the amount (만 units from 1만, "16만"), then its
+## currency unless 아데나.
 static func price_label(amount: int, currency: String) -> String:
 	if amount<0:return "-"
-	return price_text(amount) if currency.is_empty() else price_text(amount)+" "+currency
+	var shown: String=preload("res://scripts/ui/korean_amount.gd").full(amount)
+	return shown if currency.is_empty() else shown+" "+currency
 
 static func price_text(value: int) -> String:
 	var digits: String=str(absi(value))

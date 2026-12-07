@@ -7,7 +7,8 @@ extends "res://tests/reference_sp2_load_memo_test.gd"
 ##  - in play on a device without worker preparation: nothing is built;
 ##  - in play with the background loader: bounded steps until ready;
 ##  - cooked pack installed: the cooked index and the first idle pose's pages
-##    are loaded and held, no original bank load.
+##    are loaded and held, no original bank load; in play those pages are
+##    prepared on worker threads over bounded steps.
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const COOKER = preload("res://scripts/resources/cooked_actor_cooker.gd")
 const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
@@ -108,7 +109,21 @@ func run() -> void:
 	check(_counter("sp2.prepared_miss") == misses and _counter("sp2.prepared_hit") == hits + 1, "no original bank load for a cooked body")
 	_fresh()
 	STORE.root_override = cooked_dir
-	check(BOSS.warm_selected(selection(data), true) == "cooked" and (BOSS._held.values()[0].textures as Array).is_empty() and int(STORE.stats().counters.get("page_demand_read", 0)) == 0, "in play only the cooked index is loaded (no page read on the main thread)")
+	# In play the first idle pose is prepared on worker threads (one upload a
+	# frame): the first step never reads on the main thread, later steps
+	# finish within the bounded step count, and no step demand-reads a page.
+	var first: String = BOSS.warm_selected(selection(data), true)
+	check(first == "deferred" and BOSS.held_count() == 0 and int(STORE.stats().counters.get("page_demand_read", 0)) == 0, "in play the first step only starts worker reads (no page read on the main thread): " + first)
+	state = first
+	steps = 1
+	while state == "deferred" and steps < BOSS.MAX_STEPS:
+		await process_frame
+		OS.delay_msec(2)
+		state = BOSS.warm_selected(selection(data), true)
+		steps += 1
+	check(state == "cooked" and BOSS.held_count() == 1 and not (BOSS._held.values()[0].textures as Array).is_empty(), "in play the prepared first pose is held within bounded steps: %s after %d" % [state, steps])
+	check(int(STORE.stats().counters.get("page_demand_read", 0)) == 0, "in play no page was read on the main thread")
+	check(BOSS.warm_selected(selection(data), true) == "cooked", "a prepared body is remembered")
 	# 5. The field population asks under loading and queues in play.
 	var source: String = FileAccess.get_file_as_string("res://scripts/maps/field_population.gd")
 	check(source.contains("if budget_usec < 0:\n\t\t_prewarm_boss_bodies(false)") and source.contains("_prewarm_boss_bodies(true)") and source.contains("BOSS_PREWARM.warm(int(request.sprite), request.context, false)") and source.contains("BOSS_PREWARM.warm(int(request.sprite), request.context, true)"), "population prepares boss bodies at map entry")

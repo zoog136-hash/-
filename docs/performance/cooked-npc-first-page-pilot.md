@@ -1,7 +1,8 @@
 # Cooked NPC first-page preparation pilot
 
-Default: **off**. Enable with `--twilight-cooked-npc-prewarm` after Godot's
-`--`, or `TWILIGHT_COOKED_NPC_PREWARM=1`. This is a gameplay NPC admission pilot,
+Default: **on** (since 2026-12-07). Turn off with
+`--twilight-cooked-npc-prewarm-off` after Godot's `--`, or
+`TWILIGHT_COOKED_NPC_PREWARM=0`. This is a gameplay NPC admission pilot,
 not a general asynchronous sprite renderer. It requires the existing accepted
 installed cooked pack and exact selection-input match. No pack format, pin,
 source asset, original SP2 worker policy, collision, or teleport rule changes.
@@ -137,3 +138,21 @@ traversal; UI checks likewise use synthetic inputs. Resource policy and seven
 Python checks passed again. Fresh desktop sample: sync first page 4,046 µs,
 async request 91 µs, ready one frame / 11,497 µs. The 350-check desktop actor-pack
 run above is earlier evidence for the identical implementation, not a new run.
+
+## Default-on (2026-12-07)
+
+Phone record 523.1260 (original pack, Aden field) showed `population.wake`
+frames of 28-35 ms during play, one field respawn each. A 120 s auto-hunt on
+the installed 523 original pack (PC, headless, cooked pack with the Android
+`screen_copy` value, fresh profile per run, one run each) measured:
+
+| per field spawn | off | on |
+| --- | ---: | ---: |
+| `spawn.total` | 17.4 ms | 8.3 ms |
+| `setup.current_view` | 6.4 ms | 0.9 ms |
+| frame p99 | 22.7 ms | 17.6 ms |
+| frames over 100 ms | 3 | 1 |
+
+These are single PC runs with random spawns, not Android GPU measurements.
+A physical Android A/B is still not run; the off switch above restores the
+previous synchronous first paint.

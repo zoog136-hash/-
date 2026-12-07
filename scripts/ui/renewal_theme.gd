@@ -266,6 +266,10 @@ static func set_reduced_motion(enabled: bool) -> void:
 	preload("res://scripts/ui/item_visual.gd").set_reduced_motion(enabled)
 
 # Display-only grouping; callers retain integer IDs/prices/quantities.
+## Adena/diamond/coin amounts in 만 units ("123만4567").
+static func money_text(value: int) -> String:
+	return preload("res://scripts/ui/korean_amount.gd").full(value)
+
 static func number_text(value: int) -> String:
 	var digits: String = str(absi(value))
 	var grouped: String = ""

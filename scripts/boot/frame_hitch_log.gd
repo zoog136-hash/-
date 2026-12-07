@@ -80,6 +80,9 @@ static var _window_sections: Dictionary = {}
 static var _window_details: Dictionary = {}
 static var _window_frames: int = 0
 static var _window_usec: int = 0
+## Main-thread wall time from frame_pre_draw to frame_post_draw (the
+## RenderingServer draw of the closed frame), summed over the window.
+static var _window_render_usec: int = 0
 ## Callback-delivery boundaries, not GPU timestamps. One fixed-size sample per
 ## probe interval; separate-thread post callbacks can belong to an earlier draw.
 static var _draw_delivery: String = "unknown"
@@ -245,6 +248,7 @@ static func _close_frame(at: int, map_id: String) -> void:
 			if at>=_budget_next[band]:_sample_budget_frame(band,total,at,map_id)
 		_window_frames += 1
 		_window_usec += total
+		if _pre_draw_count > 0 and _post_draw_count > 0 and _post_draw_usec >= _pre_draw_usec: _window_render_usec += _post_draw_usec - _pre_draw_usec
 		for key: String in _sections: _window_sections[key] = int(_window_sections.get(key, 0)) + int(_sections[key])
 		for key: String in _details:
 			var row: Array = _details[key]
@@ -499,7 +503,7 @@ static func take_window(top: int = 4) -> Dictionary:
 	var seconds: float = maxf(0.001, float(_window_usec) / 1000000.0)
 	var names: PackedStringArray = []
 	for key: String in _top_keys(_window_sections, top, false): names.append("%s:%d" % [key, int(float(_window_sections[key]) / 1000.0 / seconds)])
-	var result: Dictionary = {"frames": _window_frames, "frame_ms": int(float(_window_usec) / 1000.0 / maxf(1.0, float(_window_frames))), "fps": int(round(float(_window_frames) / seconds)), "cpu_top": ",".join(names)}
+	var result: Dictionary = {"frames": _window_frames, "frame_ms": int(float(_window_usec) / 1000.0 / maxf(1.0, float(_window_frames))), "fps": int(round(float(_window_frames) / seconds)), "cpu_top": ",".join(names), "render_ms": snappedf(float(_window_render_usec) / 1000.0 / maxf(1.0, float(_window_frames)), 0.1)}
 	# Busiest detail operations: ms per second and calls per second.
 	var detail_names: PackedStringArray = []
 	# Eight detail rows (sections keep `top`): nested wrappers hid inner rows.
@@ -511,6 +515,7 @@ static func take_window(top: int = 4) -> Dictionary:
 	_window_sections.clear()
 	_window_frames = 0
 	_window_usec = 0
+	_window_render_usec = 0
 	return result
 
 ## The `count` largest keys of `values` (int, or [usec, calls] rows when
@@ -713,6 +718,7 @@ static func reset_for_test(directory: String) -> void:
 	_window_details.clear()
 	_window_frames = 0
 	_window_usec = 0
+	_window_render_usec = 0
 
 ## Test hook: pretend the previous frame started `usec_ago` microseconds ago.
 static func backdate_frame_for_test(usec_ago: int) -> void:

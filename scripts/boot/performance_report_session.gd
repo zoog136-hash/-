@@ -1,6 +1,7 @@
 extends Node
 ## One Android report per game run, independent of loading/world scene changes.
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
 const NODE_NAME := "TwilightPerformanceReport"
 const DIRECTORY := "user://performance_reports"
@@ -10,7 +11,7 @@ const PAUSE_MIN_MSEC: int = 2000
 const MAX_PRIVATE_REPORTS: int = 4
 const MAX_REPORT_BYTES: int = 65536
 const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb"]
-const METRICS := ["fps", "frame_ms", "max_fps", "nodes", "resources", "objects", "tables", "actors",
+const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "nodes", "resources", "objects", "tables", "actors",
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
 	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max"]
 
@@ -85,7 +86,7 @@ func _snapshot(state: String) -> Dictionary:
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
 		"clock_sync":{"start":_start_clock,"capture":captured},
-		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate()}
+		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":BOOT_LOG.summary()}
 
 ## Bracket a system realtime read in the same monotonic clock as frame
 ## boundaries. Called only at report capture, not once per frame. Width is
@@ -206,6 +207,8 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 		var last: Dictionary = _clean_clock(clock.get("capture"))
 		if not first.is_empty() and not last.is_empty() and first.ticks_after_usec<=last.ticks_before_usec:
 			result["clock_sync"] = {"start":first,"capture":last}
+	var boot: Dictionary = _boot(snapshot.get("boot"))
+	if not boot.is_empty(): result["boot"] = boot
 	if raw_sample is Dictionary:
 		for key: String in METRICS + MEMORY + ["at_usec"]:
 			if raw_sample.has(key): result.last_sample[key] = _number(raw_sample[key])
@@ -233,6 +236,32 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 		log["budget_examples"]=clean
 	result.hitch_log = log
 	return result
+
+## Boot stage summary (boot_progress_log.summary()): stage and bake names
+## that pass _label, millisecond and count numbers; anything else dropped.
+static func _boot(value: Variant) -> Dictionary:
+	if not value is Dictionary: return {}
+	var out: Dictionary = _numbers(value, ["cache_hits", "cache_misses", "last_end_msec"])
+	var slowest: Array = []
+	var rows: Variant = value.get("slowest")
+	if rows is Array:
+		for row: Variant in (rows as Array).slice(0, BOOT_LOG.SUMMARY_SLOWEST):
+			if not row is Array or row.size() != 3: continue
+			var stage: String = _label(row[0])
+			var parent: String = _label(row[2])
+			if stage.is_empty() or parent.is_empty() or not (row[1] is int or row[1] is float): continue
+			slowest.append([stage, int(_number(row[1])), parent])
+	out["slowest"] = slowest
+	var missed: Array = []
+	rows = value.get("missed")
+	if rows is Array:
+		for row: Variant in (rows as Array).slice(0, BOOT_LOG.SUMMARY_MISSED):
+			if not row is Array or row.size() != 2: continue
+			var name: String = _label(row[0])
+			var reason: String = _label(row[1])
+			if not name.is_empty() and not reason.is_empty(): missed.append([name, reason])
+	out["missed"] = missed
+	return out
 
 static func _clean_clock(value: Variant) -> Dictionary:
 	if not value is Dictionary: return {}

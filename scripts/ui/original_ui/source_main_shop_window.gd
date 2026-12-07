@@ -390,7 +390,7 @@ func _card(entry: Dictionary, panel: Object) -> Dictionary:
 	if catalog!=null:
 		var quote: Dictionary=catalog.payment_quote(id,1)
 		if quote.get("ok",false) and int(quote.get("total",0))>0:
-			price="%s %d"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),int(quote.total)]
+			price="%s %s"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),preload("res://scripts/ui/korean_amount.gd").full(int(quote.total))]
 	var bindings: Dictionary={BUY:{"role":"button","activate":Callable(self,"_buy").bind(id)},PRICE:{"role":"source_text","text":price,"visible":not price.is_empty()},TITLE:{"role":"source_text","text":title}}
 	for offset: int in HIDDEN_TEXTS:bindings[offset]={"role":"static_source_text","visible":false}
 	# The authored card declares a runtime-owned picture slot. Keep it

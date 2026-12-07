@@ -67,8 +67,9 @@ func layout(sprites: Array[Sprite2D]) -> Array:
 func first_pose() -> void:
 	STORE.reset_for_tests()
 	var found: Dictionary = fixture(1,3)
+	check(STORE.npc_page_prewarm == (OS.get_environment("TWILIGHT_COOKED_NPC_PREWARM") != "0" and not "--twilight-cooked-npc-prewarm-off" in OS.get_cmdline_user_args()),"gameplay NPC first-pose preparation is on unless turned off")
 	STORE.npc_page_prewarm = false
-	check(VIEW.prepare_first_cooked_pose(selected(1)).status == "unsupported" and STORE.prepared_page_stats().jobs == 0,"default does not change first paint or start workers")
+	check(VIEW.prepare_first_cooked_pose(selected(1)).status == "unsupported" and STORE.prepared_page_stats().jobs == 0,"turned off, it does not change first paint or start workers")
 	STORE.npc_page_prewarm = true
 	var started: int = Time.get_ticks_usec()
 	var first: Dictionary = VIEW.prepare_first_cooked_pose(selected(1))

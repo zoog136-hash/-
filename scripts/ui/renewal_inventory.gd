@@ -1104,14 +1104,15 @@ func _bind_reusable_slot(button: Button,reference: String) -> void:
 	UI.apply_item_visual(button.get_node("Icon") as TextureRect,record,item_name,item_image_index.get("아이템",{}),"inventory")
 	(button.get_node("Level") as Label).text = "+%d" % level if level>0 else ""
 	var count: Label = button.get_node("Count") as Label
-	count.text = "E" if equipped else UI.number_text(amount) if amount>1 or _ref_instance_id(reference).is_empty() else ""
+	var currency: bool=preload("res://scripts/ui/korean_amount.gd").is_currency_name(item_name)
+	count.text = "E" if equipped else (preload("res://scripts/ui/korean_amount.gd").compact(amount) if currency else UI.number_text(amount)) if amount>1 or _ref_instance_id(reference).is_empty() else ""
 	if equipped and item_name in ["화살", "총알"]:
 		# Worn ammo keeps showing how many are left (gold = worn).
 		count.text = "E " + UI.number_text(amount)
 	count.position=Vector2(27 if locked else 7,50)
 	count.size=Vector2(42 if locked else 62,20)
 	count.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	count.tooltip_text="보유 "+UI.number_text(amount)+"개"
+	count.tooltip_text="보유 "+(UI.money_text(amount) if currency else UI.number_text(amount)+"개")
 	count.add_theme_color_override("font_outline_color",Color.BLACK)
 	count.add_theme_constant_override("outline_size",2)
 	count.add_theme_color_override("font_color",UI.GOLD if equipped else UI.TEXT)
@@ -1210,15 +1211,20 @@ func move_inventory_before(source: String, target: String) -> bool:
 func sort_inventory_now() -> void:
 	sort_inventory_source("category",false)
 
-## One-shot original criteria. Keep old acquisition order as the stable
-## tie-breaker, and keep unknown/undated items after verified values. Return
+## One-shot original criteria. Keep unknown/undated items after verified
+## values. Every criterion then falls back to the original category order
+## (분류) and old acquisition order, so 기간/무게 still produce a complete,
+## visible order when most items have no lifetime or the same weight (523.1260
+## "인벤토리 정렬키 동작 안함": 기간 on an undated bag moved nothing). Return
 ## whether any slots actually moved.
 func sort_inventory_source(field: String, descending: bool) -> bool:
 	if field not in ["expiry","weight","category"]:return false
 	disarm_item_action()
 	var order: Array[String]=_acquisition_order(_inventory_entries())
 	var keys: Dictionary={}
+	var groups: Dictionary={}
 	var positions: Dictionary={}
+	var priorities: Dictionary={}
 	var source_clock: int=int(_order_store().get("patch523_source_clock_offset_minutes",540))
 	for reference: String in order:
 		positions[reference]=positions.size()
@@ -1236,14 +1242,17 @@ func sort_inventory_source(field: String, descending: bool) -> bool:
 					# Sort the weight of each displayed slot, including the
 					# current amount of a merged stack or a separate receipt.
 					key=float(units)*_bag_display_amount(reference)
-			"category":key=_catalog_sort_key(record,reference)
+		var group: Vector2i=_catalog_sort_key(record,reference,priorities)
+		groups[reference]=group
+		if field=="category":key=group
 		if key is Vector2i or ((key is int or key is float) and is_finite(float(key)) and float(key)>=0.0):keys[reference]=key
 	order.sort_custom(func(a: String,b: String) -> bool:
 		if keys.has(a)!=keys.has(b):return keys.has(a)
 		if keys.has(a) and keys[a]!=keys[b]:return keys[a]>keys[b] if descending else keys[a]<keys[b]
+		if groups[a]!=groups[b]:return groups[a]<groups[b]
 		# Equal ItemClass IDs keep their physical acquisition order even
 		# after a weight sort moved separate stacks of different sizes.
-		if field=="category" and keys.has(a) and keys[a].y<2147483647:
+		if groups[a].y<2147483647:
 			var uid_a: String=_ref_instance_id(a)
 			var uid_b: String=_ref_instance_id(b)
 			if uid_a!=uid_b:return _instance_before(uid_a,uid_b)
@@ -1256,16 +1265,33 @@ func sort_inventory_source(field: String, descending: bool) -> bool:
 	_request_order_save()
 	return true
 
-func _catalog_sort_key(record: Dictionary, reference: String) -> Vector2i:
+## 분류: the original ItemCategory.DisplayPriority of the item's category
+## (화폐 1, 무기 2, 방어구 3, 장신구 4, 화살 5 … 물약 12, 주문서 13 …), then
+## ItemClass ID. Categories the original leaves at 0 follow the ranked ones;
+## records with no original category use the bag's own coarse kind at the
+## nearest original rank (재화 1, 장비 2, 소모품 12, 기타 last).
+const SORT_UNRANKED_CATEGORY: int=900
+const SORT_UNKNOWN_CATEGORY: int=1000
+func _catalog_sort_key(record: Dictionary, reference: String, priorities: Dictionary={}) -> Vector2i:
 	var slot: String=str(record.get("slot","")).to_lower()
 	var kind: String=str(record.get("type",""))
-	var category: int=3
-	if slot=="currency" or kind=="재화" or NATIVE_FIELDS.field(record,"source_category_id",null)==122:
-		category=0
-	elif slot in BAG_EQUIPMENT_SLOTS:
-		category=1
-	elif slot=="consumable" or kind=="소모품" or NATIVE_FIELDS.field(record,"source_is_consumable",false)==true:
-		category=2
+	var category: int=SORT_UNKNOWN_CATEGORY
+	var category_id: Variant=NATIVE_FIELDS.field(record,"source_category_id",null)
+	if (category_id is int or category_id is float) and is_finite(float(category_id)) and float(category_id)>=0.0:
+		var id_value: int=int(category_id)
+		if not priorities.has(id_value):
+			var row: Dictionary=SOURCE_DEFINITIONS.row("ItemCategory",id_value) if not SOURCE_DEFINITIONS.not_installed() else {}
+			var rank: Variant=row.get("DisplayPriority")
+			priorities[id_value]=(int(rank) if int(rank)>0 else SORT_UNRANKED_CATEGORY) if (rank is int or rank is float) and is_finite(float(rank)) else -1
+		category=int(priorities[id_value])
+	if category<0 or category==SORT_UNKNOWN_CATEGORY:
+		category=SORT_UNKNOWN_CATEGORY
+		if slot=="currency" or kind=="재화" or category_id==122:
+			category=1
+		elif slot in BAG_EQUIPMENT_SLOTS:
+			category=2
+		elif slot=="consumable" or kind=="소모품" or NATIVE_FIELDS.field(record,"source_is_consumable",false)==true:
+			category=12
 	var item_id: int=_item_class_id(record)
 	if item_id<1:
 		var source_key: String=str(record.get("sourceId",""))
