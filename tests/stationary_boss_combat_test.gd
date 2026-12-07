@@ -182,6 +182,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	check(str(region.get("mode")) == "boss" and str(region.get("boss_id", "")) == "m523:boss:%d" % npc_id and str(region.get("respawn_policy", "")) == "wall_clock" and int(region.get("max_count", 0)) == 1, label + ": its spawn table places it as a field boss (mode %s)" % str(region.get("mode")))
 	check(boss_seconds >= 1.0 and is_equal_approx(float(region.get("respawn_time", 0.0)), boss_seconds) and not region.has("source_respawn_seconds"), label + ": boss respawn time %.0f s (not the 60-120 s normal window)" % float(region.get("respawn_time", 0.0)))
 	check(actor.field_boss_presentation and actor.shows_boss_marker() and actor.rolls_boss_drops(), label + ": boss presentation and boss drop rolls")
+	check(is_equal_approx(world.monster_hit_multiplier(actor), 5.0) and world._monster_hit_chance(actor, "melee") <= 0.95, label + ": boss hit chance ×5, capped")
 	row["boss_mark"] = actor.name_label.get_node_or_null("SourceBossOverhead") != null
 	check(bool(row.boss_mark), label + ": boss mark over its name")
 	check(int(actor.loot_source_identity.get("source_npc_id", -1)) == drop_npc and actor.loot_source_identity.get("current_source_admitted") == true, label + ": rolls the drop rows of NpcClass %d (%s)" % [drop_npc, str(actor.loot_source_identity.get("source_npc_id", "none"))])

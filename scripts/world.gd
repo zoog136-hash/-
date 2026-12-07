@@ -4983,13 +4983,27 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 	if normalized_type != "ranged" and normalized_type != "magic":
 		normalized_type = "melee"
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
+	var chance: float
 	if normalized_type == "magic":
-		return _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
-	return _physical_hit_chance(
-		accuracy,
-		_effective_ac(),
-		_avoidance_for_attack_type(normalized_type)
-	)*halphas_star.combat.hit_factor(attacker)
+		chance = _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
+	else:
+		chance = _physical_hit_chance(
+			accuracy,
+			_effective_ac(),
+			_avoidance_for_attack_type(normalized_type)
+		)*halphas_star.combat.hit_factor(attacker)
+	return minf(chance * monster_hit_multiplier(attacker), MONSTER_HIT_CHANCE_CAP)
+
+## 사용자 지시 2026-12-07 "몬스터들 명중이 너무 낮아 3배정도 올려 보스는5배":
+## the resolved hit chance is scaled (normal ×3, boss or field boss ×5) and
+## capped, so the player's AC/DG/ER/MR still matter below the cap.
+const MONSTER_HIT_MULTIPLIER: float = 3.0
+const BOSS_HIT_MULTIPLIER: float = 5.0
+const MONSTER_HIT_CHANCE_CAP: float = 0.95
+
+func monster_hit_multiplier(attacker: TwilightMonster) -> float:
+	if attacker == null: return 1.0
+	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
 
 func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee") -> bool:
 	return rng.randf() < _monster_hit_chance(attacker, attack_type)
