@@ -147,7 +147,7 @@ func unit_checks() -> void:
 		check(not DROPS.pick(changed, "equipment", grade, rng).is_empty(), "candidate has no upper grade cap: "+grade)
 	var field_rates: Dictionary = LOOT.NORMAL_EQUIPMENT_RATES
 	for grade: String in ["일반", "고급", "희귀", "영웅"]:
-		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.005}[grade], "field chance (영웅 0.5%, 2026-12-07): "+grade)
+		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.01,"영웅":0.005}[grade], "field chance (희귀 1%, 영웅 0.5%, 2026-12-07): "+grade)
 	var edge: float = 0.0
 	for grade: String in LOOT.EQUIPMENT_GRADES:
 		var rate: float = float(field_rates.get(grade, 0.0))
