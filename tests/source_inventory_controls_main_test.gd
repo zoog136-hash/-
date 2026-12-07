@@ -275,6 +275,9 @@ func exact(archive: String) -> void:
 			var reversed: Array=w.ui_preferences.inventory_order
 			ck(reversed.find(weapon)>reversed.find(a) and (reversed.find(a)<reversed.find(b))==(initial_order.find(a)<initial_order.find(b)),"reversed weight still preserves same-weight ties")
 		if criterion=="category":ck(order.find(weapon)<order.find(a),"exact category grouping")
+		# 523.1260: 기간 on undated items fell through to the old order and
+		# moved nothing; undated rows now follow the original category order.
+		if criterion=="expiry":ck(order.find(weapon)<order.find(a) and order.find(weapon)<order.find(b),"undated rows follow the original category order")
 	await tap(native_button(Chrome.SORT_BUTTON),"close authored sort menu")
 	ck(not view._inventory_scene.source_nodes[Chrome.SORT_OPTIONS].is_visible_in_tree(),"sort menu closes without changing inventory")
 	# Apply a real bag category filter after the one-shot sort; the full order
