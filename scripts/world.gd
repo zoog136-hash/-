@@ -7737,8 +7737,10 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		var delegated: Dictionary=patch523_delegate_protection(int(recipe_id.trim_prefix("patch523:")),batches)
 		if not delegated.get("ok",false):hud.show_message(str(delegated.get("error","가호 소유자 결과 확인 필요")))
 		return
+	var mark: int=FRAME_HITCH.now()
 	_sync_item_instances()
 	var context: Dictionary=_patch523_craft_context(recipe_id,batches)
+	mark=FRAME_HITCH.detail_next("craft.do_context",mark)
 	var previous_rng: int=rng.state
 	var outcome_roll: int=-1
 	if patch523_equipment.recipes.get(recipe_id,{}).has("outcomes"):
@@ -7747,9 +7749,11 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 			hud.show_message(str(quote.get("reason","제작 조건을 확인하세요")))
 			return
 		outcome_roll=rng.randi_range(0,999999)
+		mark=FRAME_HITCH.detail_next("craft.do_quote",mark)
 	var transaction: Dictionary = patch523_equipment.execute(recipe_id, batches, inventory, gold,
 		_patch523_craft_items_for_recipe(recipe_id), item_instances, equipped_items, _inventory_total_weight(), _carrying_capacity(),
 		next_item_instance_id, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), outcome_roll, context)
+	mark=FRAME_HITCH.detail_next("craft.do_execute",mark)
 	if transaction.has("auto_native_material_review"):
 		context["quest_material_review"] = transaction.auto_native_material_review
 		transaction.erase("auto_native_material_review")
@@ -7761,6 +7765,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		var joined: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").join_craft_output(self,patch523_equipment,part,context)
 		if not joined.get("ok",false):transaction=joined;break
 		transaction.item_instances=joined.item_instances
+	mark=FRAME_HITCH.detail_next("craft.do_join",mark)
 	if not bool(transaction.get("ok", false)):
 		rng.state=previous_rng
 		hud.show_message(str(transaction.get("reason", "원본 제작에 실패했습니다")))
@@ -7784,8 +7789,11 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	var before_content: Dictionary = unconfirmed523.state.duplicate(true)
 	if int(transaction.result_quantity) > 0:
 		unconfirmed523.record_event("craft",{"amount":int(transaction.result_quantity),"source_id":UNCONFIRMED523.native_id(_find_catalog_item_record(str(transaction.result_name))),"event_id":"craft:%s:%d"%[recipe_id,Time.get_ticks_usec()]})
+	mark=FRAME_HITCH.detail_next("craft.do_stage",mark)
 	# No state is consumed on disk-write failure, unavailable map or save guards.
-	if _save_game(true, staged) != OK:
+	var saved: int=_save_game(true, staged)
+	mark=FRAME_HITCH.detail_next("craft.do_save",mark)
+	if saved != OK:
 		rng.state=previous_rng
 		unconfirmed523.state = before_content
 		hud.show_message("저장 실패 · 재료·장비·아데나·난수 상태를 보존했습니다")
@@ -7803,11 +7811,15 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	patch523_crafting_usage=staged.patch523_crafting_usage
 	routines.record("craft_try",{"amount":batches})
 	patch523_owned_material_choices.erase(recipe_id)
+	mark=FRAME_HITCH.detail_next("craft.do_commit",mark)
 	hud.refresh_inventory(inventory)
+	mark=FRAME_HITCH.detail_next("craft.do_inventory",mark)
 	_update_hud()
+	mark=FRAME_HITCH.detail_next("craft.do_hud",mark)
 	hud.show_message(("원본 제작 %s · 지급 없음" % str(transaction.get("outcome_label","실패"))) if int(transaction.result_quantity)==0 else ("원본 제작 %s · %s ×%d" % [str(transaction.get("outcome_label","완료")), str(transaction.result_name), int(transaction.result_quantity)]))
 	hud.append_log("원본523 제작 · " + recipe_id)
 	hud.finish_crafting_transaction()
+	FRAME_HITCH.detail("craft.do_finish",mark)
 
 func _patch523_open_box(source_id: String) -> void:
 	_sync_item_instances()

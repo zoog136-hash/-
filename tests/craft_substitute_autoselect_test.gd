@@ -11,6 +11,12 @@ extends SceneTree
 ##    source contracts are remembered per recipe content, a committed bag copy
 ##    does not rebuild every held item's definition (item_appellation523), and
 ##    a bag refresh of the open window re-quotes only the mounted rows.
+## 3. Craft action budget (2026-12-07, 1.3-2.6 s a craft on PC): the staged
+##    bag shares the locked item records (the craft save reuses their trimmed
+##    form instead of re-trimming a deep copy of the bag), one window build
+##    reads the bag's physical names once, a craft rebuilds only the rows whose
+##    제작 가능 mark changed (not the whole window), and reopening 제작 with
+##    the same bag reuses the recipe order.
 const RULES = preload("res://scripts/crafting/patch523_rules.gd")
 const QM = preload("res://scripts/crafting/quest_material_inputs.gd")
 const STOCK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -152,10 +158,37 @@ func _appellation_budget() -> void:
 	check(owner.definition_reads == first+1,"a changed record is read again")
 	world.free()
 
+func _staging_budget() -> void:
+	var locked: Dictionary = {"name":"a","sourceId":"1","nested":{"x":1}}
+	locked.make_read_only()
+	var open: Dictionary = {"name":"b","nested":{"y":2}}
+	var physical: Dictionary = {"1":{"name":"a","level":0,"record":locked,"source_native_stack_receipt":{"q":1}},"2":{"name":"b","level":0,"record":open}}
+	var staged: Dictionary = RULES.staged_instances(physical)
+	check(staged == physical,"the staged bag equals the live bag")
+	check(is_same(staged["1"].record,locked),"a locked record is shared with the staged bag (its trimmed save form is reused)")
+	check(not is_same(staged["1"],physical["1"]) and not is_same(staged["1"].source_native_stack_receipt,physical["1"].source_native_stack_receipt),"each staged entry and its own fields are copies (in-place debits stay staged)")
+	check(not is_same(staged["2"].record,open),"an unlocked record is still copied")
+	staged["1"]["source_native_stack_quantity"] = 3
+	staged["1"].source_native_stack_receipt.q = 2
+	check(not physical["1"].has("source_native_stack_quantity") and int(physical["1"].source_native_stack_receipt.q) == 1,"a staged edit never reaches the live bag")
+	# The read-only pass names memo answers like the scan and is released.
+	var material: Dictionary = {"item":"b"}
+	var plain: Array = [RULES._stack_has_owned_entities(material,physical,"b"),RULES._stack_has_owned_entities({"item":"z"},physical,"z")]
+	RULES.names_memo_begin()
+	var memo: Array = [RULES._stack_has_owned_entities(material,physical,"b"),RULES._stack_has_owned_entities({"item":"z"},physical,"z")]
+	var other: Dictionary = {"9":{"name":"z"}}
+	var switched: bool = RULES._stack_has_owned_entities({"item":"z"},other,"z")
+	RULES.names_memo_end()
+	check(plain == memo and plain == [true,false] and switched,"the window build's physical-name memo answers exactly like a scan, per bag")
+	check(RULES._names_depth == 0 and RULES._names_of == null and RULES._suppliable.is_empty(),"the name memo is released after the build")
+
 func _source_contract() -> void:
 	var window: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_production_window.gd")
 	check(window.contains("STOCK_MEMO.memo_begin()") and window.contains("STOCK_MEMO.memo_end()"),"each 제작 build holds the receipted-stack scan memo")
 	check(window.contains("_refresh_keeps_order=true") and window.contains("func _kept_order("),"a bag refresh keeps the shown order instead of re-quoting every recipe")
+	check(window.contains("RULES_MEMO.names_memo_begin()") and window.contains("RULES_MEMO.names_memo_end()"),"each 제작 build holds the physical-name memo")
+	var rules: String = FileAccess.get_file_as_string("res://scripts/crafting/patch523_rules.gd")
+	check(rules.contains("var staged_physical: Dictionary = staged_instances(physical)"),"the craft executor stages the bag sharing locked records")
 
 ## --- Private 523 pack: actual Main, real recipes with alternatives ----------
 
@@ -313,6 +346,35 @@ func _window(world: Node, recipe_id: String) -> void:
 	window._toggle_ready_first()
 	window._toggle_ready_first()
 	check(window.craftable_checks-before_checks >= listed.size(),"the sort button still orders the whole list by full quotes")
+	# Budget: a real craft from the window keeps its scene and rebuilds only the
+	# rows whose mark changed; the committed bag keeps the untouched records.
+	window.select_recipe(recipe_id)
+	# A live save (autosave) locks the bag's records, as in play.
+	check(world._save_game(true) == OK,"the live bag is saved before the craft")
+	var before_scene: Node2D = window._scene
+	var before_records: Dictionary = {}
+	for uid: String in world.item_instances: before_records[uid] = world.item_instances[uid].get("record")
+	var log_size: int = world.crafting_log.size()
+	var craft_started: int = Time.get_ticks_usec()
+	window._craft_confirmed(0,recipe_id,1)
+	var craft_ms: float = (Time.get_ticks_usec()-craft_started)/1000.0
+	if check(world.crafting_log.size() == log_size+1,"the real craft from the window is committed"):
+		var shared: int = 0
+		for uid: String in world.item_instances:
+			if before_records.has(uid) and is_same(before_records[uid],world.item_instances[uid].get("record")): shared += 1
+		check(shared >= before_records.size()-4,"the committed bag shares the untouched locked records (%d of %d)" % [shared,before_records.size()])
+		check(is_same(window._scene,before_scene) and window.last_result.get("ok",false),"a craft refreshes the open window in place (rows rebuilt alone, no new scene)")
+	if controller.has_method("close_feature_window"): controller.close_feature_window("craft_result")
+	await _frames()
+	# Reopening with the same bag reuses the order (only mounted rows ask).
+	hud._close_workspace()
+	await _frames()
+	before_checks = window.craftable_checks
+	check(hud._open_original_production(),"the 제작 window reopens")
+	var reopen_asked: int = window.craftable_checks-before_checks
+	check(reopen_asked <= window._item_rows.size()+4,"reopening with the same bag reuses the recipe order (%d quotes)" % reopen_asked)
+	pack_stats["craft_ms"] = int(craft_ms)
+	pack_stats["reopen_quotes"] = reopen_asked
 	pack_stats["window_open_ms"] = int(open_ms)
 	pack_stats["bag_refresh_ms"] = int(refresh_ms)
 	pack_stats["bag_refresh_quotes"] = asked
@@ -324,6 +386,7 @@ func _run() -> void:
 	_synthetic()
 	_scan_budget()
 	_appellation_budget()
+	_staging_budget()
 	_source_contract()
 	if not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args():
 		root.size = Vector2i(2048,919)
