@@ -449,6 +449,22 @@ func _configure_cooked(cooked: Dictionary, manifest_path: String, initial_role: 
 func cooked_actor() -> bool:
 	return _cooked != null
 
+## The local player's body only (player.gd): read this cooked entry's pages on
+## worker threads ahead of use and keep them out of reserve eviction
+## (cooked_actor_store.gd warm_entry). Call once per rendered frame.
+var _cooked_warm: bool = false
+func keep_cooked_warm() -> void:
+	if _cooked == null:
+		release_cooked_warm()
+		return
+	_cooked_warm = true
+	COOKED_STORE.warm_entry(_cooked, _cooked_entry)
+
+func release_cooked_warm() -> void:
+	if not _cooked_warm: return
+	_cooked_warm = false
+	COOKED_STORE.release_warm_pages()
+
 func advance_reference_source(delta: float, explicit_role: String, stored_direction: int) -> bool:
 	if _reference_bank == null or not _playback_tracks.has(explicit_role) or stored_direction < 0 or stored_direction > 7 or not is_finite(delta) or delta < 0.0: return false
 	if explicit_role != _role:
@@ -598,6 +614,7 @@ func _prune_source_overlays() -> void:
 	if kept != _overlay_nodes.size(): _overlay_nodes.resize(kept)
 
 func clear() -> void:
+	release_cooked_warm()
 	_reference_bank = null
 	_root_motion_fits.clear()
 	walk_root_motion_offset = Vector2.ZERO
@@ -1570,6 +1587,7 @@ func _release_shared_textures() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		release_cooked_warm()
 		_release_reference_texture_charges()
 		_release_shared_textures()
 
