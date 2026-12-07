@@ -119,6 +119,13 @@ func configure(owner: Node) -> void:
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
 		# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
 		preload("res://scripts/skills/archived_rows523.gd").apply(record)
+		# An official reference row the native 523 route admitted keeps the
+		# roster's unpublished (null) MP / HP / delay / duration; the skill
+		# window and cost checks read them as numbers (the detail view aborted
+		# on float(null), leaving 고스트 아머 ... without buttons).
+		if not bool(record.get("runtime_blocked", false)):
+			for field: String in ["mp", "hp", "cooldown", "duration"]:
+				if record.has(field) and not (record[field] is int or record[field] is float): record[field] = 0
 		record["effect"] = effect_for(record)
 	# TWILIGHT 근사: skills given by worn equipment (EquipSpellClassID).
 	for record: Dictionary in source523.equipment_spell_records(source523.bindings.get("class_ids",{}).keys()):
@@ -384,7 +391,7 @@ func buy_book(key: String) -> bool:
 	world.inventory[book] = previous_count + 1
 	world._update_hud()
 	var result: Error = world._save_game(true)
-	if result != OK and bool(record.get("reference_approx523", false)):
+	if result != OK and (bool(record.get("reference_approx523", false)) or bool(record.get("reference_book523", false))):
 		world.gold += price
 		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		if previous_count > 0: world.inventory[book] = previous_count
@@ -423,7 +430,7 @@ func learn(key: String, supplied_book: String = "") -> bool:
 	learned[str(record.id)] = 1
 	revision += 1
 	world.original_skills.refresh_buffs_after_learning(str(record.id))
-	var atomic_learning: bool = not supplied_book.is_empty() or bool(record.get("reference_approx523", false))
+	var atomic_learning: bool = not supplied_book.is_empty() or bool(record.get("reference_approx523", false)) or bool(record.get("reference_book523", false))
 	if atomic_learning and world._save_game(true) != OK:
 		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[book] = before_count

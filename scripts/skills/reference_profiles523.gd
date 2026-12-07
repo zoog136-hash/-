@@ -51,6 +51,17 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 	var required: String = str(entry.get("requires", ""))
 	var blocked: bool = bool(record.get("runtime_blocked", false))
 	var player_only: bool = false
+	if not blocked and record.has("name") and not (record.get("book_cost") is int or record.get("book_cost") is float) and int(entry.get("level", 0)) > 0 and not bool(record.get("source_bag_book", false)):
+		# 2026-12-06 "스킬은 100%구현해": with the original 523 pack a public
+		# profile row runs on its native route (고스트 아머, 쇼크 스턴(베테랑) ...)
+		# but no original skill book sold or dropped teaches it, so the window's
+		# 스킬북 구입 had nothing to buy. The same TWILIGHT 교본 as the public
+		# profile route (price by level) is the player's way to learn it. A book
+		# is a learning route only: an admitted native execution route below
+		# (PC-to-NPC) stays unchanged.
+		record["book_name"] = "스킬 교본 · %s (%s)" % [str(record.name), str(record.get("class", ""))]
+		record["book_cost"] = 1000 + 450 * int(entry.level)
+		record["reference_book523"] = true
 	if _other_player_target(id, source):
 		# An already admitted native route keeps its own path unchanged.
 		if not blocked: return
@@ -65,6 +76,13 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 				record["reference_offline_hold523"] = "다른 플레이어 대상인 선행 스킬을 강화합니다."
 				return
 			player_only = true
+	if not blocked and entry.get("runtime", {}).get("debuff", {}) is Dictionary and not entry.get("runtime", {}).get("debuff", {}).is_empty() \
+			and not str(entry.get("runtime", {}).get("status", "")).is_empty():
+		# 2026-12-06: the native route carries the original control status (데스
+		# 스턴 #스턴) but not the documented rider the public profile reads from the
+		# official description (HP 회복 반전 healing_taken -1); the status it
+		# applies carries this debuff too (skill_service.approx_cast_child).
+		record["reference_status_debuff523"] = entry.runtime.debuff.duplicate(true)
 	record["reference_visual523"] = entry.get("visual", {})
 	if not blocked: return
 	var runtime: Dictionary = entry.get("runtime", {}).duplicate(true)

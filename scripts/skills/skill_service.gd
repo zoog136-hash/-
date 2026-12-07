@@ -618,6 +618,12 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	if local_effect:
 		PUBLIC_COMBAT.apply_cast_effects(self, skill)
 		PUBLIC_COMBAT.temporary_buff(self, skill)
+	# TWILIGHT 근사: the original NextSpellClassID follow-up (player_skills523
+	# source_next523) runs once the cast is paid, on the cast's target.
+	var follow: Dictionary = skill.get("source_next523", {})
+	while not follow.is_empty():
+		approx_cast_child(id, follow, target if is_instance_valid(target) else null)
+		follow = follow.get("next", {})
 	if mode not in ["attack","status","turn_undead"]: world.player.pulse_attack()
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
@@ -817,12 +823,23 @@ static func _distinct_area_distances(candidates: Array[TwilightMonster], center:
 		seen[distance] = true
 	return true
 
+## The facing a line / cone cast uses: toward the selected live monster (a
+## skill slot tap at a target aims there, 2026-12-06: 콘 오브 콜드 cast while
+## facing elsewhere hit nothing), else the caster's current facing.
+func area_direction(skill: Dictionary) -> Vector2:
+	var facing: Vector2 = world.player.motion.direction
+	if str(skill.get("shape", "")) not in ["line", "cone"]: return facing
+	var selected: Variant = world.get("selected_monster")
+	if not is_instance_valid(selected) or selected.dead: return facing
+	var aim: Vector2 = world.player.global_position.direction_to(selected.global_position)
+	return aim if aim != Vector2.ZERO else facing
+
 func _has_area_target(skill: Dictionary) -> bool:
 	if int(skill.get("targets", 6)) <= 0: return false
 	var started: int = FRAME_HITCH.now()
 	var origin: Vector2 = world.player.global_position
 	var shape: String = str(skill.shape)
-	var direction: Vector2 = world.player.motion.direction if shape in ["line", "cone"] else Vector2.ZERO
+	var direction: Vector2 = area_direction(skill) if shape in ["line", "cone"] else Vector2.ZERO
 	var found: bool = not _area_candidates(skill, shape, origin, origin, true, direction).is_empty()
 	FRAME_HITCH.detail("skill.area_auto_probe", started)
 	return found
@@ -1434,8 +1451,10 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			var span: Array = child.get("duration",[0,0])
 			if not str(child.get("status","")).is_empty():
 				# TWILIGHT 근사 (4): control rows through the existing status service (resistance, boss factor).
+				var modifiers: Dictionary = child.get("modifiers",{}).duplicate()
+				modifiers.merge(record.get("reference_status_debuff523",{}), false)
 				var applied: bool = is_instance_valid(target) and status.apply({"id":"approx523:"+owner,"status":str(child.status),"status_chance":clampf(float(child.get("hit_chance",1)),0,1),
-					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":child.get("modifiers",{})}, target, world)
+					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":modifiers}, target, world)
 				if applied:
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 					if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())
@@ -1568,6 +1587,11 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 	# This entry point receives TwilightMonster attacks, so keep native PvE
 	# reduction separate from general/PvP stats.
 	reduction += stat("pveDamageReduction")
+	# 2026-12-06 "스킬은 100%구현해" + user decision 2026-11-16 (PvP effects
+	# apply to monsters, as equipment_buff523 PVPDamageReduction does): the
+	# relic / skill card PvP damage reduction increment (브레이브 아머,
+	# 썬더 프로텍션) also reduces monster damage.
+	reduction += stat("pvpDamageReduction")
 	if kind != "magic": reduction += stat("physicalReduction")
 	if kind == "ranged": reduction += stat("rangedReduction")
 	var result := maxi(0, int(amount * multiplier) - int(reduction))

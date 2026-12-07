@@ -10920,7 +10920,7 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	if kind not in ["skill","skill_auto"]: return "등록할 수 없는 항목입니다"
 	var skill: Dictionary = _skill_record(id)
 	if skill.is_empty(): return "삭제되었거나 존재하지 않는 스킬입니다"
-	if original_skills!=null and skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]:skill=original_skills.catalog.resolve(skill)
+	if original_skills!=null and skill.get("origin", "") in ORIGINAL_SKILL_ORIGINS:skill=original_skills.catalog.resolve(skill)
 	var source_status: Dictionary=original_skills.catalog.source_learning_status(skill)
 	if not source_status.is_empty():return str(source_status.message)
 	if _is_passive_skill(skill) and not (original_skills!=null and original_skills.stackable.handles(skill)): return "패시브는 직접 사용할 수 없습니다"
@@ -14642,7 +14642,7 @@ func _queue_player_area_attack(skill: Dictionary) -> bool:
 	# attacks, never a second SceneTree timer that survives movement/transform.
 	player.cancel_attack()
 	player.clear_click_path()
-	var direction: Vector2 = player.motion.direction
+	var direction: Vector2 = original_skills.area_direction(skill) if original_skills != null else player.motion.direction
 	var weapon: String = _current_weapon_type()
 	var style: String = TwilightAnimationProfile.weapon_style(weapon, kind)
 	var id: int = player.start_combat_attack(player.global_position + direction,
@@ -14669,7 +14669,9 @@ func _release_player_attack(id: int) -> void:
 func _release_player_attack_timed(id: int) -> void:
 	if patch523_npc_spells.blocks("CannotAttack" if bool(pending_attack.get("normal",false)) else "CannotCastSkill"):
 		_cancel_player_attack(id); return
-	if int(pending_attack.get("id", -1)) != id: return
+	# No queued attack (a refused cast) has nothing to release: id -1 matched
+	# the empty dictionary's default and aborted on action.generation.
+	if pending_attack.is_empty() or int(pending_attack.get("id", -1)) != id: return
 	var action: Dictionary = pending_attack
 	pending_attack = {}
 	if int(action.generation) != combat_generation or hp <= 0: return
