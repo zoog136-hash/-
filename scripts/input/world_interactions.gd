@@ -70,7 +70,6 @@ func configure(owner_world: Node) -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.z_index = 11
-	overlay.pack_provider = source_pack
 	world.hud.get_node("Root").add_child(overlay)
 	panel.hide()
 	get_window().focus_exited.connect(cancel_gesture)
