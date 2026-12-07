@@ -34,6 +34,21 @@ func _finish(extra: Dictionary = {}) -> void:
 	print("CURRENT523_MAIN_UI_RESULT " + JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
 
+## A real touch at the centre of an original button's own touch area.
+func _touch(node: CanvasItem) -> bool:
+	if not node.has_meta("source_button"): return false
+	var area: Variant = node.get_meta("source_button").get("_input_area")
+	if not area is Control or not (area as Control).is_visible_in_tree(): return false
+	var point: Vector2 = (area as Control).get_global_transform_with_canvas() * ((area as Control).size * 0.5)
+	for pressed: bool in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.pressed = pressed
+		touch.position = point
+		root.push_input(touch, true)
+		await process_frame
+	await process_frame
+	return true
+
 static func _reason(value: Dictionary) -> String:
 	var text: String = str(value.get("code", value.get("error", value.get("reason", value.get("status", "not_mounted")))))
 	for key: String in ["details","offset","member","missing_source_offsets"]:
@@ -216,6 +231,18 @@ func _run() -> void:
 		map["image_applied"] = chosen.get("image_applied", false)
 		check(bool(chosen.get("image_applied", false)), "the 523 World image is shown: " + _reason(chosen))
 		for _frame: int in 30: await process_frame
+		# Map_All's tab bar: the shown World's tab is On; a touch on 공성전
+		# says there is no siege (no other view in TWILIGHT).
+		if is_instance_valid(presenter) and opened.get("ok", false):
+			var bindings: Variant = presenter.get("_bindings")
+			var current: String = str(bindings.get("map_tab"))
+			var map_all: Dictionary = presenter.get("_scene").project_player([132])
+			var nodes: Dictionary = map_all.player.source_nodes if map_all.get("ok", false) else {}
+			var on_node: Variant = nodes.get(int(bindings.MAP_TABS.get(current, [0])[0]))
+			check(current in ["Island", "Aden", "Dungeon"] and on_node is CanvasItem and (on_node as CanvasItem).is_visible_in_tree(), "the map's own World tab is On: " + current)
+			var siege: Variant = nodes.get(int(bindings.MAP_TABS.Siege[2]))
+			check(siege is CanvasItem and (siege as CanvasItem).is_visible_in_tree() and await _touch(siege), "the 공성전 tab is shown and touched")
+			check(str(bindings.get("last_tab_message")) == "진행 중인 공성전이 없습니다.", "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
 		if not shot.is_empty() and DisplayServer.get_name() != "headless":
 			root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_map.png")
 		controller.call("close_world_map")

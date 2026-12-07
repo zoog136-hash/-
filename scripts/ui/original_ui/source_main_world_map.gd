@@ -99,6 +99,8 @@ func open() -> Dictionary:
 	if map_all.get("ok",false):
 		_register_native_button(map_all.player,29552)
 		_register_native_button(map_all.player,Bindings.HADIN_TAB_BUTTON)
+		for name: String in Bindings.MAP_TABS:
+			for at: int in [0,2]:_register_native_button(map_all.player,int(Bindings.MAP_TABS[name][at]))
 	if map_row.get("ok",false):
 		_register_native_button(map_row.player,7440)
 		_register_native_button(map_row.player,4508)
