@@ -27,8 +27,15 @@ extends RefCounted
 ## 다중 강화 bag tools: 강화 단계 선택 opens Nd_SelectMode (+0..+9 / 전체, 확 인
 ## picks the listed targets at those levels) and 동일 장비 선택 picks every
 ## target named like the first picked one (both up to MULTI_MAX).
+## 자동 강화 (다중 강화 tab, Nd_Btn_Auto): the Auto switch shows the client's
+## notice and 자동 강화 시작, which asks first (Common_MessageBox) and then
+## runs World.attempt_enhancement_series with auto: a failed roll (유지 /
+## 하락) is rolled again until every picked target reaches the goal, one is
+## destroyed or the scrolls run out; the result screen lists the totals and
+## the last rolls. 실패이력 조회 opens FailHistory_All on the saved 강화
+## 실패 이력 (일반 장비 복구).
 ## Left out (no rule for them in this project): the other Enchant_All pages
-## (은총 부여: no TWILIGHT grace rule; 스킬 / 용해 / 삭제), 자동 강화, 실패 기록,
+## (은총 부여: no TWILIGHT grace rule; 스킬 / 용해 / 삭제),
 ## the grade filters, 상세보기, tooltips and the other effect layers. The
 ## 제련 / 속성 제련 / 속성 세공 / 속성 변환 pages open from their bag materials.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -83,7 +90,13 @@ const TEXT_TAIL: float=20.0
 const MULTI_MAX: int=10
 const P_MULTI="Enchant_All_Layout/Nd_Enchant_Multi/"
 const OTHER_PAGES: Array[String]=["Nd_Enchant_Bless","Nd_Enchant_Smelt","Nd_Enchant_Grace","Nd_ChangeProperty","Nd_Enchant_Properties_Smelt","Nd_Enchant_Skill","Nd_Dissolve","Nd_Delete",
-	"Nd_Btn_Auto","Nd_Enchant_Btn/Nd_Auto_Enchant","Enchant_ToolTip_Bless","Enchant_ToolTip_Skill","Enchant_ToolTip_Smelt","Enchant_ToolTip_Grace","Enchant_ToolTip_Properties_Smelt","Btn_FailHistory"]
+	"Enchant_ToolTip_Bless","Enchant_ToolTip_Skill","Enchant_ToolTip_Smelt","Enchant_ToolTip_Grace","Enchant_ToolTip_Properties_Smelt"]
+## 자동 강화 confirmation (the client's common message box) and its place on
+## the 1200x675 design frame (as the dissolve popup).
+const MESSAGE="UI/CommonUi/Common_MessageBox.csb"
+const MESSAGE_POSITION:=Vector2(600.0,-337.5)
+## The result screen's step lines after its summary line.
+const AUTO_STEP_LINES: int=9
 const OTHER_TABS: Array[String]=["Nd_Properties","Nd_Bless","Nd_Magic","Nd_Smelt","Nd_Grace","Nd_Properties_Smelt","Nd_Label"]
 signal closed
 var _pack: RefCounted
@@ -104,6 +117,10 @@ var select_mode: bool=false
 var select_levels: Array[int]=[]
 var _picked: Array[String]=[]
 var _goal: int=0
+## 자동 강화 (Nd_Btn_Auto on the 다중 강화 tab) and its pending confirmation.
+var auto: bool=false
+var _confirm: Dictionary={}
+var last_series: Dictionary={}
 var _bag: Scroller=Scroller.new()
 var _text: Scroller=Scroller.new()
 var _last_out: Dictionary={}
@@ -415,6 +432,7 @@ func _stage() -> Dictionary:
 	_input_below_content(next,out,P_ENCHANT+"Nd_TextSet/ScrollView")
 	_bag.bind(_row(next,out,P_INV+"ScrollView_Item/Inventory_Slot_Set"),maxi(1,ceili(float(listing.size())/float(SET_SLOTS.size()))),ROW_PITCH,ROW_TAIL)
 	_text.bind(_row(next,out,P_ENCHANT+"Nd_TextSet/ScrollView/TextSet"),maxi(1,rows.size()),TEXT_PITCH,TEXT_TAIL)
+	if not _confirm.is_empty():_mount_confirm(next)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -493,6 +511,9 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"]={"activate":Callable(self,"_enchant_requested"),"displaystate":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Normal"]={"visible":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
+	_auto_spec(spec,has)
+	# 실패이력 조회: FailHistory_All on the saved 강화 실패 이력.
+	spec[P_ALL+"Btn_FailHistory"]={"activate":Callable(self,"_history")}
 	# Enchant_Inventory: 장비 / 주문서 tabs, owned list, Adena, close.
 	spec["Enchant_Inventory_Layout/Nd_Inven/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number","Nd_Grade"]:spec[P_INV+name]={"exclude":true}
@@ -521,6 +542,10 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 		spec[P_COMMON+"Enchant_Base_Bless"]={"visible":true}
 		spec[P_COMMON+"Label_Title"]={"role":"source_text","text":str(entry.get("name","장비 선택")).get_slice(" · 원본#",0)+" · 축복 부여"}
 		spec[P_ENCHANT+"Btn_Probability_Bless"]={"visible":has,"activate":Callable(self,"_probability"),"touch_enabled":has}
+	if _blessing or not _smelt.is_empty() or not _property.is_empty():
+		spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
+		spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"exclude":true}
+		spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":true}
 	if _smelt.get("kind")=="elemental_smith":_apply_smith_spec(spec,rows)
 	elif not _smelt.is_empty():_apply_smelt_spec(spec)
 	if not _property.is_empty():_apply_property_spec(spec,entry)
@@ -955,8 +980,85 @@ func _pick_same() -> Dictionary:
 	_picked=chosen
 	return _restage()
 
+## 자동 강화 (다중 강화 tab): the Auto switch, its notice and 자동 강화 시작.
+func _auto_spec(spec: Dictionary, has: bool) -> void:
+	var shown: bool=multi and auto
+	if not multi:spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
+	else:
+		spec[P_ALL+"Nd_Btn_Auto/Btn_On"]={"visible":auto,"activate":Callable(self,"_set_auto").bind(false)}
+		spec[P_ALL+"Nd_Btn_Auto/Btn_Off"]={"visible":not auto,"activate":Callable(self,"_set_auto").bind(true)}
+		spec[P_ALL+"Nd_Btn_Auto/Nd_Notice"]={"visible":auto}
+		spec[P_ALL+"Nd_Btn_Auto/Fx_Click"]={"exclude":true}
+		spec[P_ALL+"Nd_Btn_Auto/Fx_Loop"]={"visible":auto}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":not shown}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"visible":shown}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant"]={"activate":Callable(self,"_auto_requested"),"displaystate":has}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant/Normal"]={"visible":has}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
+
+func _set_auto(value: bool) -> Dictionary:
+	auto=value
+	return _restage()
+
+## 자동 강화 시작: asks first (Common_MessageBox), then runs the series.
+func _auto_requested() -> Dictionary:
+	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
+	if _picked.is_empty() or _goal<=0:return _notice("강화할 장비와 목표 단계를 고르세요")
+	if not _pack.manifest.get("scenes",{}).has(MESSAGE):return _multi_requested(true)
+	_confirm={"title":"자동 강화","top":"선택한 장비 %d개를 +%d까지 자동으로 강화합니다." % [_picked.size(),_goal],
+		"bottom":"실패해도 반복하며 소실·주문서 부족 시 멈춥니다 (주문서 최소 %s개)" % _number(scrolls_needed())}
+	return _restage()
+
+func _mount_confirm(root: Node2D) -> void:
+	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
+		"Bg/Text_Title":{"role":"source_text","text":str(_confirm.get("title",""))},
+		"Bg/Text_Info":{"visible":false},
+		"Bg/Nd_Text_Set":{"visible":true},
+		"Bg/Nd_Text_Set/Text_Info_T":{"role":"source_text","text":str(_confirm.get("top",""))},
+		"Bg/Nd_Text_Set/Text_Info_B":{"role":"source_text","text":str(_confirm.get("bottom",""))},
+		"Btn_Cancel":{"activate":Callable(self,"_confirm_cancel")},
+		"Btn_Yes":{"activate":Callable(self,"_confirm_yes")}}
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(MESSAGE,spec,out)
+	if not built.get("ok",false):
+		_confirm={}
+		return
+	var blocker:=Control.new()
+	blocker.name="EnchantConfirmTouch"
+	blocker.mouse_filter=Control.MOUSE_FILTER_STOP
+	blocker.position=Vector2(-4000.0,-4000.0)
+	blocker.size=Vector2(8000.0,8000.0)
+	blocker.z_index=40
+	root.add_child(blocker)
+	var box: Node2D=built.scene
+	box.name="EnchantAutoConfirm"
+	box.position=MESSAGE_POSITION
+	box.z_index=41
+	root.add_child(box)
+
+func confirming() -> bool:
+	return not _confirm.is_empty()
+
+func _confirm_cancel() -> Dictionary:
+	_confirm={}
+	return _restage()
+
+func _confirm_yes() -> Dictionary:
+	_confirm={}
+	return _multi_requested(true)
+
+## 실패이력 조회: the FailHistory window on 일반 장비 복구 (강화 실패 이력).
+func _history() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_enchant_history_unavailable")
+	var opened: Dictionary=controller.try_open_overlay_window("fail_history",["Btn_Normal_Equip_Repair"])
+	if not opened.get("ok",false):_notice("실패 이력 화면을 불러올 수 없습니다.")
+	return opened
+
 func _set_multi(value: bool) -> Dictionary:
 	if value and _scroll.is_empty():return _notice("강화 주문서를 먼저 선택하세요")
+	_confirm={}
 	select_mode=false
 	multi=value
 	_tab="equip"
@@ -977,7 +1079,7 @@ func _reset_multi() -> Dictionary:
 	_goal=0
 	return _restage()
 
-func _multi_requested() -> Dictionary:
+func _multi_requested(auto_series: bool=false) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_enchant_window_host_unavailable")
 	if _picked.is_empty() or _goal<=0:return _notice("강화할 장비와 목표 단계를 고르세요")
@@ -991,13 +1093,29 @@ func _multi_requested() -> Dictionary:
 	# 강화 시작 starts the series at once (no confirmation step).
 	var world: Node=hud.get_parent()
 	if world==null or not world.has_method("attempt_enhancement_series"):return _fail("source_enchant_window_series_unavailable")
-	var series: Variant=world.call("attempt_enhancement_series",scroll,targets,goal_level)
+	var series: Variant=world.callv("attempt_enhancement_series",[scroll,targets,goal_level,true] if auto_series else [scroll,targets,goal_level])
 	var outcome: Dictionary=series if series is Dictionary else {}
+	last_series=outcome
 	var stop: String=str(outcome.get("stop",""))
+	var label: String="자동 강화" if auto_series else "다중 강화"
 	if int(outcome.get("rolls",0))>0:
-		present("success" if stop.is_empty() else "fail","+%d 다중 강화 완료" % goal_level if stop.is_empty() else "다중 강화 중단",
-			_multi_detail(hud,before,stop))
-	return {"ok":true,"started":"multi","targets":targets.size(),"goal":goal_level,"series":outcome}
+		var detail: Dictionary=_multi_detail(hud,before,stop)
+		if auto_series:detail["rows"]=auto_rows(outcome)
+		present("success" if stop.is_empty() else "fail","+%d %s 완료" % [goal_level,label] if stop.is_empty() else label+" 중단",detail)
+	return {"ok":true,"started":"auto" if auto_series else "multi","targets":targets.size(),"goal":goal_level,"series":outcome}
+
+## 자동 강화 result lines: the totals, then the last rolls (+from -> +to).
+static func auto_rows(outcome: Dictionary) -> Array:
+	var steps: Array=outcome.get("steps",[])
+	var wins: int=steps.filter(func(s: Dictionary) -> bool: return str(s.get("result",""))=="success").size()
+	var rows: Array=[{"label":"자동 강화","now":"%d회" % steps.size(),"next":"성공 %d · 실패 %d" % [wins,steps.size()-wins]}]
+	var first: int=maxi(0,steps.size()-AUTO_STEP_LINES)
+	for index: int in range(first,steps.size()):
+		var step: Dictionary=steps[index]
+		var result: String=str(step.get("result",""))
+		var next: String="소실" if result=="destroy" else ("+%d" % int(step.get("to",0)))+("" if result=="success" else (" 하락" if result=="decrease" else " 유지"))
+		rows.append({"label":"%d회 %s" % [index+1,str(step.get("name","")).get_slice(" · 원본#",0)],"now":"+%d" % int(step.get("from",0)),"next":next})
+	return rows
 
 ## Drops picked targets that left the candidate list (sold, destroyed).
 func _prune_picked() -> void:

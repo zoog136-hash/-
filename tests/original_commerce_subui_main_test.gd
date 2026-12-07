@@ -14,11 +14,14 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const TRADE=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const CLASS_FILTER=preload("res://scripts/ui/original_ui/source_class_filter.gd")
+const FAIL_LOG=preload("res://scripts/enhancement_fail_log523.gd")
+const ENCHANT=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var w: Node
 var h: Node
 var c: Node
+var auto_rolls: int=-1
 
 func _initialize() -> void:run.call_deferred()
 
@@ -48,14 +51,23 @@ func run() -> void:
 			await _trade()
 			await _production()
 			await _enchant()
+			await _auto_enchant()
 			await _shop()
 		w.queue_free()
 		await frames()
-	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_mode}))
+	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_mode,"auto_rolls":auto_rolls}))
 	quit(0 if failures.is_empty() else 1)
 
 ## Pure rules (no original files).
 func _rules() -> void:
+	var failed: Variant=FAIL_LOG.entry("destroy","장검 · 원본#1",{"grade":"영웅","source_item_class_id":77},7,0,false,100)
+	ck(failed is Dictionary and failed.name=="장검" and failed.grade==4 and FAIL_LOG.entry("success","장검",{},1,2,false,1)==null,"a failed roll is recorded, a success is not")
+	ck(FAIL_LOG.line(failed)=="+7 장검 · 소실" and FAIL_LOG.line({"result":"decrease","name":"검","from":8,"to":7})=="+8 검 · +7 하락","failure lines")
+	var log: Array=[]
+	for index: int in FAIL_LOG.LIMIT+5:log=FAIL_LOG.appended(log,{"result":"maintain","name":"검","from":index,"to":index,"time":index})
+	ck(log.size()==FAIL_LOG.LIMIT and int(log[0].from)==5 and FAIL_LOG.restore(log).size()==FAIL_LOG.LIMIT and int(FAIL_LOG.restore(log)[0].from)==5 and FAIL_LOG.restore([{"result":"x"},3]).is_empty(),"the log keeps the newest LIMIT and restores only well-formed records")
+	var auto_lines: Array=ENCHANT.auto_rows({"steps":[{"name":"검","result":"success","from":0,"to":1},{"name":"검","result":"maintain","from":1,"to":1},{"name":"검","result":"destroy","from":1,"to":0}]})
+	ck(auto_lines.size()==4 and auto_lines[0].next=="성공 1 · 실패 2" and auto_lines[2].next=="+1 유지" and auto_lines[3].next=="소실","자동 강화 result lines")
 	var rows: Array=[{"key":"a","bundle_price":300,"unit_price":3.0},{"key":"b","bundle_price":100,"unit_price":10.0},{"key":"c","bundle_price":200,"unit_price":1.0}]
 	ck(TRADE.sorted_listings(rows,1,true).map(func(r: Dictionary)->String:return r.key)==["b","c","a"],"판매 금액 오름차순")
 	ck(TRADE.sorted_listings(rows,2,false).map(func(r: Dictionary)->String:return r.key)==["b","a","c"],"개당 판매 금액 내림차순")
@@ -287,6 +299,69 @@ func _enchant() -> void:
 		ck(not enchant.picked().is_empty() and enchant.picked()[0]==expected[0],"동일 장비 선택 keeps the basis target and its namesakes")
 	ck(inert_buttons(enchant._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no visible inert enchant button: "+str(inert_buttons(enchant._scene)))
 	h._close_workspace()
+	await frames()
+
+## --- 자동 강화 / 실패 이력 --------------------------------------------------------------
+
+func _auto_enchant() -> void:
+	var record: Dictionary=w._catalog_item_from_source_id("423")
+	if not ck(not record.is_empty(),"catalog weapon 423"):return
+	var before_ids: Dictionary=w.item_instances.duplicate()
+	w._grant_playtest_catalog_variant("423",1)
+	var id: String=""
+	for key: String in w.item_instances:
+		if not before_ids.has(key) and str(w.item_instances[key].get("name",""))==str(record.name):id=key
+	if not ck(not id.is_empty(),"a new physical weapon"):return
+	var scroll: String="무기 마법 주문서"
+	w.inventory[scroll]=60
+	var candidates: Array=w._enhancement_candidates("source","normal",scroll)
+	var target: String=""
+	for entry: Dictionary in candidates:
+		if str(entry.target_id).ends_with(id):target=str(entry.target_id)
+	if not ck(not target.is_empty(),"the weapon is an enchant target"):return
+	h.open_enhancement(scroll,candidates)
+	await frames()
+	var enchant: RefCounted=c.enchant_window()
+	if not enchant.multi and not await touch(action_area(enchant._scene,"_set_multi",[true]),"다중 강화 tab (auto)"):return
+	ck(enchant.multi,"다중 강화 tab for 자동 강화")
+	ck(not is_instance_valid(action_area(enchant._scene,"_auto_requested")),"자동 강화 시작 waits for the Auto switch")
+	enchant._toggle_pick(target)
+	await frames()
+	if not await touch(action_area(enchant._scene,"_set_goal",[9]),"+9 goal"):return
+	if not await touch(action_area(enchant._scene,"_set_auto",[true]),"Auto switch"):return
+	ck(enchant.auto and is_instance_valid(action_area(enchant._scene,"_set_auto",[false])),"Auto turns on (Btn_On)")
+	ck(inert_buttons(enchant._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no inert button with Auto on: "+str(inert_buttons(enchant._scene)))
+	if not await touch(action_area(enchant._scene,"_auto_requested"),"자동 강화 시작"):return
+	ck(enchant.confirming() and enchant._scene.find_child("EnchantAutoConfirm",true,false)!=null,"자동 강화 asks first (Common_MessageBox)")
+	await touch(action_area(enchant._scene,"_confirm_cancel"),"취소")
+	ck(not enchant.confirming() and enchant.last_series.is_empty() and int(w.inventory.get(scroll,0))==60,"취소 rolls nothing")
+	await touch(action_area(enchant._scene,"_auto_requested"),"자동 강화 시작 again")
+	var failures_before: int=w.enhancement_fail_log.size()
+	if not await touch(action_area(enchant._scene,"_confirm_yes"),"확인"):return
+	var series: Dictionary=enchant.last_series
+	auto_rolls=int(series.get("rolls",0))
+	var steps: Array=series.get("steps",[])
+	if str(series.get("stop",""))=="refused" and int(series.get("rolls",0))==0:
+		ck(true,"the world refuses the roll here: nothing rolled")
+	else:
+		ck(int(series.get("rolls",0))>=1 and steps.size()==int(series.rolls) and 60-int(w.inventory.get(scroll,0))==steps.size(),"자동 강화 rolls until a stop, one scroll per roll: "+str(series).left(300))
+		ck(str(series.get("stop","")) in ["","destroy","scroll","limit"],"a 유지 / 하락 roll does not stop it: "+str(series.get("stop")))
+		var failed: int=steps.filter(func(s: Dictionary)->bool:return str(s.result)!="success").size()
+		ck(w.enhancement_fail_log.size()-failures_before==failed,"every failed roll joins the 강화 실패 이력 (%d)" % failed)
+	if enchant.is_presenting():enchant.end_presentation()
+	var screen: RefCounted=enchant.result_screen()
+	if screen!=null and screen.is_open():screen.close()
+	await frames()
+	if enchant.is_open():
+		if await touch(action_area(enchant._scene,"_history"),"실패이력 조회"):
+			var history: RefCounted=c.feature_window("fail_history")
+			ck(history!=null and history.is_open() and history.kind=="Btn_Normal_Equip_Repair","실패이력 조회 opens 일반 장비 복구")
+			if history!=null and history.is_open():
+				var shown: Array=history._shown({})
+				ck(shown.size()==w.enhancement_fail_log.size(),"일반 장비 복구 lists the 강화 실패 이력 (%d)" % shown.size())
+				history.close()
+	h._close_workspace()
+	c.close_feature_windows("")
 	await frames()
 
 ## --- 상점 보관함 ---------------------------------------------------------------------

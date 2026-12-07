@@ -13,8 +13,15 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - 집계 기간: from the oldest shown record.
 ## The client panel has no close button: a tap outside it closes it (a
 ## transparent catcher under the panel also keeps taps off the HUD).
-## Left empty (no TWILIGHT record): the 장비 복구 kinds (their
+## - 일반 장비 복구: the saved 강화 실패 이력 (world.enhancement_fail_log,
+##   enhancement_fail_log523.gd): every 유지 / 하락 / 소실 enchant roll with
+##   the item, its levels and time, grouped by grade. Enchant_All's 실패이력
+##   조회 opens this kind. The 523 tables hold no restoration rule, so the
+##   list is read only (the client's own Notice: 추후 활용 예정).
+## Left empty (no TWILIGHT record): 룬 장비 복구 and 상점 장비 복구 (their
 ## lists say 실패 이력이 없습니다).
+const FAIL_LOG=preload("res://scripts/enhancement_fail_log523.gd")
+const EQUIPMENT_KIND="Btn_Normal_Equip_Repair"
 const ROOT="UI/FloatingUi/FailHistory_All.csb"
 const BUTTONS="UI/FloatingUi/FailHistory_ButtonSet.csb"
 const TITLE_ROW="UI/FloatingUi/FailHistory_List_Text_Title.csb"
@@ -70,6 +77,19 @@ static func records(state: Dictionary, history_type: int) -> Array:
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:return int(a.get("time",0))>int(b.get("time",0)))
 	return found
 
+## The shown kind's records, newest first: the TJ failure records, or the
+## 강화 실패 이력 for 일반 장비 복구.
+func _shown(state: Dictionary) -> Array:
+	if kind!=EQUIPMENT_KIND:return records(state,int(KINDS[kind][1]))
+	var owner: Object=world()
+	var log: Variant=owner.get("enhancement_fail_log") if owner!=null else null
+	return equipment_records(log if log is Array else [])
+
+static func equipment_records(log: Array) -> Array:
+	var found: Array=log.filter(func(e: Variant) -> bool: return e is Dictionary)
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:return int(a.get("time",0))>int(b.get("time",0)))
+	return found
+
 static func date_text(epoch: int) -> String:
 	var d: Dictionary=Time.get_datetime_dict_from_unix_time(epoch+UTC_OFFSET_MINUTES*60)
 	return "%04d.%02d.%02d %02d:%02d" % [int(d.year),int(d.month),int(d.day),int(d.hour),int(d.minute)]
@@ -88,7 +108,7 @@ func _spec() -> Dictionary:
 		var on: bool=button==kind
 		spec["Nd_ButtonSet/%s_On" % button]={"visible":on,"activate":Callable(self,"_choose").bind(button)}
 		spec["Nd_ButtonSet/%s_Off" % button]={"visible":not on,"activate":Callable(self,"_choose").bind(button)}
-	var shown: Array=records(_state(),int(KINDS[kind][1]))
+	var shown: Array=_shown(_state())
 	spec["Label_Notice"]={"visible":shown.is_empty()}
 	spec["Label_Date_Info"]={"role":"source_text","text":(date_text(int(shown[-1].get("time",0)))+" ~") if not shown.is_empty() else "-","visible":true}
 	return spec
@@ -96,7 +116,7 @@ func _spec() -> Dictionary:
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var state: Dictionary=_state()
 	var used: Dictionary=state.get("used",{})
-	var shown: Array=records(state,int(KINDS[kind][1]))
+	var shown: Array=_shown(state)
 	var by_grade: Dictionary={}
 	for event: Dictionary in shown:
 		var grade: int=int(event.get("grade",0))
@@ -112,8 +132,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		rows.append({"member":TITLE_ROW,"spec":{"Panel_Title02":{"exclude":true},"Panel_Title01/Label_Grade":{"role":"source_text","text":str(GRADE_NAMES.get(grade,str(grade)))}}})
 		for event: Dictionary in by_grade[grade]:
 			var retried: bool=used.has(str(event.get("id","")))
+			var text: String=FAIL_LOG.line(event) if kind==EQUIPMENT_KIND else "%s %s 실패%s" % [str(GRADE_NAMES.get(grade,"")),label,(" · 재도전함" if retried else "")]
 			rows.append({"member":INFO_ROW,"spec":{"Panel_Info01":{"exclude":true},
-				"Panel_Info02/Label_Item":{"role":"source_text","text":"%s %s 실패%s" % [str(GRADE_NAMES.get(grade,"")),label,(" · 재도전함" if retried else "")]},
+				"Panel_Info02/Label_Item":{"role":"source_text","text":text},
 				"Panel_Info02/Label_Date":{"role":"source_text","text":date_text(int(event.get("time",0)))}}})
 	var placed: Dictionary=_fill_list(root,out,"ListView",rows)
 	if not placed.get("ok",false):return placed

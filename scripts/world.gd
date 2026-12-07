@@ -169,6 +169,7 @@ const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
+const ENHANCE_FAIL_LOG = preload("res://scripts/enhancement_fail_log523.gd")
 var item_book523 = ITEM_BOOK523.new()
 ## TWILIGHT 근사: 신화 무기 발동 교체 (ItemInvokeReplacementID) 한 번 추첨 장부.
 const ITEM_INVOKE523 = preload("res://scripts/loot/item_invoke_replacement523.gd")
@@ -323,6 +324,8 @@ const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_in
 var patch523_owned_material_choices: Dictionary={}
 const LOCAL_BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var crafting_log: Array[Dictionary] = []
+## Failed equipment enchant rolls (enhancement_fail_log523.gd), newest last.
+var enhancement_fail_log: Array = []
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
@@ -6945,6 +6948,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		_enhancement_token_quotes.clear() # old unit-selection no longer authorizes a second roll
 		var result: String=str(outcome.result)
 		_update_hud()
+		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
 			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name}
 			return
@@ -7089,6 +7093,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.refresh_inventory(inventory)
 	_update_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
+	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
@@ -7112,8 +7117,21 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
-func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
+## A failed roll joins the saved 강화 실패 이력 (a series saves once at its end).
+func _note_enhancement_failure(result: String, name: String, record: Dictionary, from_level: int, to_level: int, elemental: bool) -> void:
+	var item: Variant=ENHANCE_FAIL_LOG.entry(result,name,record,from_level,to_level,elemental,int(Time.get_unix_time_from_system()))
+	if not item is Dictionary:return
+	enhancement_fail_log=ENHANCE_FAIL_LOG.appended(enhancement_fail_log,item)
+	if not enhancement_series_quiet:_request_general_save()
+
+## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
+## each target is rolled again until it reaches `goal`, is destroyed or the
+## scrolls run out (at most AUTO_ROLL_LIMIT rolls). `steps` lists every roll.
+const AUTO_ROLL_LIMIT: int=500
+func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
+	var steps: Array=[]
+	var failures_before: int=enhancement_fail_log.size()
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
 	var rolls: int=0
@@ -7137,6 +7155,9 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 			if int(inventory.get(scroll_name,0))<=0:
 				stop="scroll"
 				break
+			if auto and rolls>=AUTO_ROLL_LIMIT:
+				stop="limit"
+				break
 			enhancement_series_last={}
 			var scrolls_before: int=int(inventory.get(scroll_name,0))
 			_attempt_enhancement(scroll_name,str(raw))
@@ -7145,20 +7166,22 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 				break
 			rolls+=1
 			powder+=int(enhancement_series_last.get("powder",0))
+			steps.append({"name":name,"result":str(enhancement_series_last.get("result","")),"from":int(enhancement_series_last.get("from",level)),"to":int(enhancement_series_last.get("to",level))})
 			match str(enhancement_series_last.get("result","")):
 				"success":pass
 				"destroy":stop="destroy"
-				_:stop="fail"
+				_:stop="" if auto else "fail"
 			if not stop.is_empty():stop_name=name
 		if not stop.is_empty():break
 	enhancement_series_quiet=false
-	var texts: Dictionary={"":"다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다"}
+	if enhancement_fail_log.size()!=failures_before or enhancement_fail_log.size()==ENHANCE_FAIL_LOG.LIMIT:_request_general_save()
+	var texts: Dictionary={"":"자동 강화 완료" if auto else "다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다","limit":"자동 강화 %d회에 도달해 멈췄습니다" % AUTO_ROLL_LIMIT}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
 	hud.show_message(message)
 	hud.append_log(message)
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder}
+	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder,"steps":steps,"auto":auto}
 
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
@@ -8033,6 +8056,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
 	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
+	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name}
 		return
@@ -9546,6 +9570,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
 		"inventory_automation": inventory_automation.state.duplicate(true),
 		"crafting_log": crafting_log,
+		ENHANCE_FAIL_LOG.SAVE_KEY: enhancement_fail_log.duplicate(true),
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": original_population.export_state(),
@@ -10222,6 +10247,7 @@ func _load_game(quiet: bool) -> void:
 	warehouse.restore(data.get("warehouse", {}))
 	inventory_automation.restore(data.get("inventory_automation", {}))
 	crafting_log.clear()
+	enhancement_fail_log=ENHANCE_FAIL_LOG.restore(data.get(ENHANCE_FAIL_LOG.SAVE_KEY,[]))
 	patch523_crafting_usage=patch523_equipment.CONDITIONS.restore(data.get("patch523_crafting_usage",{}))
 	var old_log: Variant = data.get("crafting_log", [])
 	if old_log is Array:
