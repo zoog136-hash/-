@@ -4126,18 +4126,26 @@ func _original_enchant_window() -> Variant:
 	var window: Variant = original_main_ui_controller.enchant_window()
 	return window if window != null and window.has_method("present_result") else null
 
-func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int) -> void:
+func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
 	if is_enhancement_presenting(): return
+	# 소실 pays 축복의 가루 (BlessPowderAmount); the committed amount is shown
+	# with the result instead of only the combat log.
+	var powder_text: String = "축복의 가루 %s개 획득" % preload("res://scripts/ui/korean_amount.gd").full(powder) if powder > 0 else ""
 	# Over the original window the client's own in-window presentation plays
 	# (Fx_Enchant_Start + Enchant_Popup_Message); no full-screen layer covers
 	# the window, so its texts never mix with result texts.
 	var window: Variant = _original_enchant_window()
-	if window != null and bool(window.call("present_result",result_type,from_level,to_level)): return
+	if window != null:
+		if window.has_method("set_result_reward"): window.call("set_result_reward", {"label":"축복의 가루","amount":powder} if powder > 0 else {})
+		if bool(window.call("present_result",result_type,from_level,to_level)):
+			if not powder_text.is_empty(): show_message(powder_text)
+			return
 	if requires_original_inventory_ui():
 		var result: String=str({"success":"강화 성공","decrease":"강화 하락","destroy":"장비 소실","maintain":"강화 유지"}.get(result_type,"강화 결과"))
-		show_message("%s · %s%s" % [result,item_name," +%d → +%d" % [from_level,to_level] if result_type != "destroy" else ""])
+		show_message("%s · %s%s%s" % [result,item_name," +%d → +%d" % [from_level,to_level] if result_type != "destroy" else ""," · "+powder_text if not powder_text.is_empty() else ""])
 		return
+	if not powder_text.is_empty(): show_message(powder_text)
 	var layer := CanvasLayer.new()
 	layer.name = "EnhancementRevealLayer"
 	layer.layer = 110

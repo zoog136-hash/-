@@ -173,7 +173,7 @@ func _build() -> void:
 	inventory.add_child(listing)
 	var footer:=HBoxContainer.new()
 	inventory.add_child(footer)
-	wallet=UI.label("아데나  "+UI.number_text(int(hud.character_state.get("gold",0))),12,UI.MUTED)
+	wallet=UI.label("아데나  "+UI.money_text(int(hud.character_state.get("gold",0))),12,UI.MUTED)
 	wallet.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	footer.add_child(wallet)
 	footer.add_child(UI.label(str(values.size())+("개 장비" if mode in ["target","blessing"] else "종 주문서"),12,UI.MUTED))
@@ -281,7 +281,7 @@ func refresh_targets(candidates: Array) -> void:
 		if reference == keep:
 			reselect = listing.item_count-1
 	if is_instance_valid(wallet):
-		wallet.text="아데나  "+UI.number_text(int(hud.character_state.get("gold",0)))
+		wallet.text="아데나  "+UI.money_text(int(hud.character_state.get("gold",0)))
 	if reselect < 0:
 		selected_index = -1
 		UI.clear_item_visual(preview)

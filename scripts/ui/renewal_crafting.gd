@@ -275,7 +275,7 @@ func _refresh_gacha() -> void:
 	var item: Dictionary = quote.get("item",{})
 	var lines: PackedStringArray = []
 	if not item.is_empty():
-		lines.append("재료: %s ×1 · %s ×%s · 제작 비용 %s 아데나" % [UI.safe(str(item.name)),UI.safe(str(item.material_name)),UI.number_text(int(item.material_amount)),UI.number_text(int(item.cost))])
+		lines.append("재료: %s ×1 · %s ×%s · 제작 비용 %s 아데나" % [UI.safe(str(item.name)),UI.safe(str(item.material_name)),UI.number_text(int(item.material_amount)),UI.money_text(int(item.cost))])
 	lines.append("[color=#79bf83]제작 가능[/color]" if quote.get("ok",false) else "[color=#ec8075]"+UI.safe(str(quote.get("reason","제작 불가")))+"[/color]")
 	var outcomes: Array = quote.get("outcomes",[]).duplicate()
 	outcomes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.percent) > float(b.percent))
@@ -292,7 +292,7 @@ func _gacha_execute() -> void:
 	var selected_uid := bag_book_uid
 	var quote: Dictionary = world.patch523_gacha_craft_quote(id,selected_uid)
 	if not quote.get("ok",false): hud.show_message(str(quote.get("reason","제작 불가"))); return
-	hud.confirm_crafting_action("비법서 제작 확인","%s 1개, %s ×%d, 아데나 %s를 소모하고 원본 확률로 1개를 얻습니다." % [str(quote.item.name),str(quote.item.material_name),int(quote.item.material_amount),UI.number_text(int(quote.gold_cost))],"제작",func(_amount: int) -> void:
+	hud.confirm_crafting_action("비법서 제작 확인","%s 1개, %s ×%d, 아데나 %s를 소모하고 원본 확률로 1개를 얻습니다." % [str(quote.item.name),str(quote.item.material_name),int(quote.item.material_amount),UI.money_text(int(quote.gold_cost))],"제작",func(_amount: int) -> void:
 		var result: Dictionary = world.patch523_gacha_craft_execute(id,selected_uid,int(quote.books_owned))
 		hud.show_message(str(result.get("detail","")) if result.get("ok",false) else str(result.get("reason","비법서 제작 실패")))
 		_reload_gacha())
@@ -451,8 +451,8 @@ func _refresh_quote() -> void:
 		for debit: Dictionary in quote.get("material_rows",[]):
 			for row: Dictionary in material_rows:
 				if str(row.source_material.source_id)==str(debit.source_id):(row.panel as Control).tooltip_text+="\n실제 소비: %s ×%d" % [str(debit.key),int(debit.quantity)]
-	cost.text=UI.number_text(world.patch523_equipment.recipe_cost(recipe,count) if source_recipe else int(recipe.get("adena",0))*count)+" 아데나"
-	wallet.text="보유 아데나  "+UI.number_text(int(world.gold))
+	cost.text=UI.money_text(world.patch523_equipment.recipe_cost(recipe,count) if source_recipe else int(recipe.get("adena",0))*count)+" 아데나"
+	wallet.text="보유 아데나  "+UI.money_text(int(world.gold))
 	detail.text="[color=#79bf83]제작 가능[/color]" if bool(quote.get("ok",false)) else "[color=#ec8075]"+UI.safe(quote.get("reason","제작 불가"))+"[/color]"
 	if bool(result.get("wallet_currency",false)):
 		detail.text += "\n제작 결과 아데나는 지갑에 지급합니다."
@@ -638,7 +638,7 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 			if choices.has(str(int(material.get("slot_index",-1)))) and not material.get("wallet",false):
 				selected.append("%s ×%d" % [str(material.item).get_slice(" · 원본#",0),int(material.quantity)*count])
 		if not selected.is_empty():warning+="\n선택된 재료: "+", ".join(selected)
-	if id.begins_with("patch523:"): warning += "\n아데나 소모: %s" % UI.number_text(int(report.cost))
+	if id.begins_with("patch523:"): warning += "\n아데나 소모: %s" % UI.money_text(int(report.cost))
 	if recipe.has("craft_conditions"): warning+="\n"+game.patch523_craft_condition_summary(recipe)
 	if recipe.get("result",{}).has("inventory_key"): warning+="\n원본 결과를 보유 재화 [%s]에 적립합니다." % str(recipe.result.inventory_key)
 	for outcome: Dictionary in recipe.get("outcomes",[]):

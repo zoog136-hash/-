@@ -67,7 +67,7 @@ func _listed_prices() -> void:
 	check(WINDOW.currency_name(catalog,201,100)=="혈맹 코인","a Currency price names its original label")
 	check(WINDOW.currency_name(catalog,4,3242)=="PolyCoin","an item price falls back to its original name")
 	check(WINDOW.currency_name(catalog,4,26)=="" and WINDOW.currency_name(catalog,201,999)=="","아데나 and unknown currencies add no name")
-	check(WINDOW.price_label(160000,"혈맹 코인")=="160,000 혈맹 코인","the 혈맹 상인 row shows amount and currency")
+	check(WINDOW.price_label(160000,"혈맹 코인")=="16만 혈맹 코인","the 혈맹 상인 row shows amount (만 units, user report 2026-12-07) and currency")
 	check(WINDOW.price_label(1500,"")=="1,500" and WINDOW.price_label(-1,"혈맹 코인")=="-","아데나 rows keep the plain number; no price is -")
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
 	check(text.contains("listed_price(quote,runtime.call(\"merchant_price\"") and text.contains("price_label(int(entry.price)"),"the goods rows use the listed price and its currency")

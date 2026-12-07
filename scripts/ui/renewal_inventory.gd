@@ -1104,14 +1104,15 @@ func _bind_reusable_slot(button: Button,reference: String) -> void:
 	UI.apply_item_visual(button.get_node("Icon") as TextureRect,record,item_name,item_image_index.get("아이템",{}),"inventory")
 	(button.get_node("Level") as Label).text = "+%d" % level if level>0 else ""
 	var count: Label = button.get_node("Count") as Label
-	count.text = "E" if equipped else UI.number_text(amount) if amount>1 or _ref_instance_id(reference).is_empty() else ""
+	var currency: bool=preload("res://scripts/ui/korean_amount.gd").is_currency_name(item_name)
+	count.text = "E" if equipped else (preload("res://scripts/ui/korean_amount.gd").compact(amount) if currency else UI.number_text(amount)) if amount>1 or _ref_instance_id(reference).is_empty() else ""
 	if equipped and item_name in ["화살", "총알"]:
 		# Worn ammo keeps showing how many are left (gold = worn).
 		count.text = "E " + UI.number_text(amount)
 	count.position=Vector2(27 if locked else 7,50)
 	count.size=Vector2(42 if locked else 62,20)
 	count.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	count.tooltip_text="보유 "+UI.number_text(amount)+"개"
+	count.tooltip_text="보유 "+(UI.money_text(amount) if currency else UI.number_text(amount)+"개")
 	count.add_theme_color_override("font_outline_color",Color.BLACK)
 	count.add_theme_constant_override("outline_size",2)
 	count.add_theme_color_override("font_color",UI.GOLD if equipped else UI.TEXT)
