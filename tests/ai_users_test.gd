@@ -6,6 +6,9 @@ extends SceneTree
 ## rewards that never reach the player, player -> AI PvP, AI -> player PvP
 ## (experience loss only, no equipment loss), safe zones, auto-hunt exclusion.
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+## Not a global class_name: a new global class changes the OTA compat key
+## (.godot/global_script_class_cache.cfg) and would force a new APK.
+const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
 const SERVICE = preload("res://scripts/ai_users/ai_user_service.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0

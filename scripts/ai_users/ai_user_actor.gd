@@ -1,5 +1,4 @@
 extends TwilightMonster
-class_name TwilightAiUser
 ## TWILIGHT AI 유저 한 명(필드 위 캐릭터).
 ##
 ## TwilightMonster 를 확장해서 플레이어의 기존 공격·스킬·상태이상·선택 UI가
