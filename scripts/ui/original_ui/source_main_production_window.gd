@@ -54,6 +54,7 @@ const SEARCH_KEYPAD="UI/Production/Production_Popup_Keypad.csb"
 ## Original-table tabs (craft_tabs523): tab -> its Nd_TabMenu button.
 const SOURCE_TABS: Dictionary={"main":"Btn_Main","limited":"Btn_LimitedAccount","server":"Btn_LimitedServer"}
 const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
+const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 ## The recipe ids of the shown original-table tab (made when the tab opens).
 var _source_ids: Array[String]=[]
 signal closed
@@ -599,6 +600,10 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec[P_LIST+"Nd_ItemList/Btn_Sort"]={"activate":Callable(self,"_toggle_ready_first")}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal"]={"visible":not _ready_first}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable"]={"visible":_ready_first}
+	# The caption names the order the button holds (its authored text is the
+	# class filter's 전체; the button is the 제작 가능 우선 toggle here).
+	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal/Text_Class"]={"role":"source_text","text":"전체"}
+	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable/Text_Class"]={"role":"source_text","text":"제작 가능"}
 	spec[P_LIST+"Nd_ItemList/Label_Notice"]={"visible":ids.is_empty()}
 	spec[P_LIST+"Nd_List/ListView_Sort"]={"input":Callable(_scrolls.sort,"input")}
 	spec[P_LIST+"Nd_ItemList/ListView"]={"input":Callable(_scrolls.items,"input")}
@@ -608,7 +613,13 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 		spec[P_LIST+"Nd_Production"]={"exclude":true}
 		return spec
 	spec[P_LIST+"Nd_Production"]={"visible":true}
-	for name: String in ["Panel_Limited","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_Collection","Btn_DetailInfo","Btn_Production_Cancel","ProgressBar/ProgressBar","ProgressBar/Label_Loading"]:spec[P_PROD+name]={"exclude":true}
+	for name: String in ["Panel_Limited","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_DetailInfo","Btn_Production_Cancel","ProgressBar/ProgressBar","ProgressBar/Label_Loading"]:spec[P_PROD+name]={"exclude":true}
+	# 컬렉션 이동: the product's original collections (item_book523), their count.
+	var collections: int=_collection_count(world,recipe)
+	spec[P_PROD+"Btn_Collection"]={"visible":true,"activate":Callable(self,"_collection_pressed"),"displaystate":collections>0}
+	spec[P_PROD+"Btn_Collection/Normal"]={"visible":collections>0}
+	spec[P_PROD+"Btn_Collection/Disabled"]={"visible":collections<=0}
+	for state: String in ["Normal","Disabled"]:spec[P_PROD+"Btn_Collection/%s/Label_Amount" % state]={"role":"source_text","text":"(%d)" % collections}
 	# Fx_Slot_Gauge holds the product slot (its glow is an effect layer).
 	spec[P_PROD+"Fx_Slot_Gauge"]={"visible":true}
 	spec[P_PROD+"Fx_Slot_Gauge/Slot_Gauge"]={"visible":true}
@@ -616,6 +627,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_Select"]={"visible":false}
 	spec[P_PROD+"Fx_Slot_Gauge/Btn_Tooltip"]={"activate":Callable(self,"_product_info")}
+	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Btn"]={"activate":Callable(self,"_product_info")}
 	var level: int=int(result.get("level",0))
 	spec[P_PROD+"ProgressBar/Label_Item_Name"]={"role":"source_text","text":("+%d " % level if level>0 else "")+str(result.get("item","")).get_slice(" · 원본#",0)}
 	spec[P_PROD+"Material/Label_Notice"]={"visible":recipe.has("outcomes")}
@@ -1121,6 +1133,33 @@ func _product_info() -> Dictionary:
 	if detail.get("handled",false):return detail
 	var quote: Dictionary=world._craft_quote(_selected,_count)
 	return _notice("제작 가능" if quote.get("ok",false) else str(quote.get("reason","제작 불가")))
+
+## The product's original ItemClassID (0 without a source record).
+func _product_class_id(world: Node, recipe: Dictionary) -> int:
+	var row: Dictionary=recipe.get("result",{})
+	return int(_record(world,str(row.get("item","")),str(row.get("source_id","")),row.get("record",{})).get("source_item_class_id",0))
+
+## How many original collections list the product (0: none / no book).
+func _collection_count(world: Node, recipe: Dictionary) -> int:
+	var book: Object=world.get("item_book523")
+	var id: int=_product_class_id(world,recipe)
+	if id<=0 or book==null or not book.has_method("has_collection_item") or not bool(book.call("has_collection_item",id)):return 0
+	var source: Object=book.get("source")
+	return maxi(1,(source.call("item_rows",PERIOD.canonical(id)) as Array).size()) if source!=null and source.has_method("item_rows") else 1
+
+## 컬렉션 이동: the product's collection page over this window.
+func _collection_pressed() -> Dictionary:
+	var world: Node=_world.get_ref() if _world!=null else null
+	if world==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
+	var recipe: Dictionary=Craft.recipe_of(world,_selected)
+	if _collection_count(world,recipe)<=0:return _notice("이 아이템이 포함된 컬렉션이 없습니다.")
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_production_collection_controller_unavailable")
+	var opened: Dictionary=controller.try_open_overlay_window("item_book",[_product_class_id(world,recipe),"",false])
+	if not opened.get("ok",false):return _notice("이 아이템의 원본 컬렉션을 열 수 없습니다.")
+	controller.close_feature_windows("item_book")
+	return opened
 
 func _recipe_item_info(world: Node, row: Dictionary) -> Dictionary:
 	var record: Dictionary=_record(world,str(row.get("item","")),str(row.get("source_id","")),row.get("record",{}))

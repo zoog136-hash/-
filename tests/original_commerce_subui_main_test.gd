@@ -2,6 +2,11 @@ extends SceneTree
 ## Real taps on the actual Main over the original 523 UI pack: the sub
 ## screens of the 거래소 / 제작 / 강화 / 상점 / 대장간 windows that were
 ## drawn but inert (user report 2026-12-07 "모든 화면은 하위 UI까지 완성").
+## - 제작: the product slot opens its details, 컬렉션 이동 (count of original
+##   collections) opens the item collection page, the list sort caption.
+## - 강화 (다중 강화): 강화 단계 선택 (Nd_SelectMode +N / 확 인) and 동일 장비 선택.
+## - 상점: the 보관함 tab is the original Shop_Tab_Storage page (총 N건, the
+##   pending orders, 받기 / 모두 받기) and the 상점 tab returns.
 ## - 거래소: 검색 조건 popup (축복 / 등급, 조건 초기화 / 적 용 / 취 소), the
 ##   applied conditions line, the 직업 sort over ItemClassLimit, the 판매 목록
 ##   price sort headers and 컬렉션 이동.
@@ -41,6 +46,9 @@ func run() -> void:
 		pack_mode=is_instance_valid(c) and c.has_method("feature_window_available") and c.feature_window_available("trade")
 		if pack_mode:
 			await _trade()
+			await _production()
+			await _enchant()
+			await _shop()
 		w.queue_free()
 		await frames()
 	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_mode}))
@@ -155,5 +163,108 @@ func _trade() -> void:
 	ck(trade.sort_key==2 and not trade.sort_up,"a second tap sorts descending")
 	ck(inert_buttons(trade._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no visible inert button on the offer list: "+str(inert_buttons(trade._scene)))
 	ck(is_instance_valid(action_area(trade._scene,"_collection_pressed")),"컬렉션 이동 is a live button")
+	h._close_workspace()
+	await frames()
+
+## --- 제작 -------------------------------------------------------------------------
+
+func _production() -> void:
+	h.open_crafting()
+	await frames()
+	if not ck(c.production_window_is_open(),"HUD 제작 opens the original Production_All"):return
+	var production: RefCounted=c.production_window()
+	var with_collection: String=""
+	var book: Object=w.get("item_book523")
+	for id: String in production._item_ids:
+		var recipe: Dictionary=preload("res://scripts/ui/renewal_crafting.gd").recipe_of(w,id)
+		if production._collection_count(w,recipe)>0:
+			with_collection=id
+			break
+	var first: String=production._item_ids[0] if not production._item_ids.is_empty() else ""
+	if not ck(not first.is_empty(),"the 제작 list has recipes"):return
+	print("ORIGINAL_COMMERCE_SUBUI_PRODUCTION ",with_collection," of ",production._item_ids.size())
+	var target: String=with_collection if not with_collection.is_empty() else first
+	if not await touch(action_area(production._scene,"_select",[target]),"recipe row"):return
+	ck(production.selected()==target,"a row tap selects the recipe")
+	ck(inert_buttons(production._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no visible inert button on the selected recipe: "+str(inert_buttons(production._scene)))
+	var slot: Control=action_area(production._scene,"_product_info")
+	ck(is_instance_valid(slot),"the product slot and its tooltip button are live")
+	if with_collection.is_empty():
+		ck(is_instance_valid(action_area(production._scene,"_collection_pressed")),"컬렉션 이동 shows (disabled) without a collection")
+	else:
+		if await touch(action_area(production._scene,"_collection_pressed"),"컬렉션 이동"):
+			var item_book: RefCounted=c.feature_window("item_book")
+			ck(item_book!=null and item_book.is_open(),"컬렉션 이동 opens the product's original collection page")
+			c.close_feature_windows("")
+	h._close_workspace()
+	await frames()
+
+## --- 강화 (다중 강화 bag tools) -----------------------------------------------------
+
+func _enchant() -> void:
+	var scroll: String="무기 마법 주문서"
+	var candidates: Array=w._enhancement_candidates("source","normal",scroll)
+	print("ORIGINAL_COMMERCE_SUBUI_ENCHANT candidates=",candidates.size())
+	h.open_enhancement(scroll,candidates)
+	await frames()
+	if not ck(c.enchant_window_is_open(),"강화 opens the original EnchantScene"):return
+	var enchant: RefCounted=c.enchant_window()
+	if not await touch(action_area(enchant._scene,"_set_multi",[true]),"다중 강화 tab"):return
+	ck(enchant.multi,"다중 강화 tab opens")
+	if candidates.is_empty():
+		ck(not is_instance_valid(action_area(enchant._scene,"_open_select_mode")),"강화 단계 선택 is disabled without targets")
+	else:
+		if not await touch(action_area(enchant._scene,"_open_select_mode"),"강화 단계 선택"):return
+		ck(enchant.select_mode,"강화 단계 선택 opens Nd_SelectMode")
+		var level: int=int(candidates[0].get("level",0))
+		if not await touch(action_area(enchant._scene,"_toggle_level",[level]),"+%d" % level):return
+		ck(enchant.select_levels==[level],"a level button marks that level")
+		if not await touch(action_area(enchant._scene,"_pick_levels"),"확 인"):return
+		var expected: Array=[]
+		for entry: Dictionary in candidates:
+			if int(entry.get("level",0))==level and expected.size()<enchant.MULTI_MAX:expected.append(str(entry.target_id))
+		ck(not enchant.select_mode and Array(enchant.picked())==expected,"확 인 picks every listed target at that level")
+		if not await touch(action_area(enchant._scene,"_pick_same"),"동일 장비 선택"):return
+		ck(not enchant.picked().is_empty() and enchant.picked()[0]==expected[0],"동일 장비 선택 keeps the basis target and its namesakes")
+	ck(inert_buttons(enchant._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no visible inert enchant button: "+str(inert_buttons(enchant._scene)))
+	h._close_workspace()
+	await frames()
+
+## --- 상점 보관함 ---------------------------------------------------------------------
+
+func _shop() -> void:
+	w.inventory["다이아"]=int(w.inventory.get("다이아",0))+1000000
+	h.open_shop()
+	await frames()
+	if not ck(c.shop_window_is_open(),"HUD 상점 opens the original Shop_All"):return
+	var shop: RefCounted=c.get("_shop_window")
+	var runtime: Object=w.source_shop
+	var bought: Dictionary={}
+	for entry: Dictionary in shop.products:
+		var id: int=int(entry.id)
+		if not runtime.quote(id,1).get("ok",false):continue
+		bought=runtime.buy(id,1,preload("res://scripts/shop/source523_shop_runtime.gd").Delivery.BOX)
+		# A draw is received at once; a goods order stays in the 보관함.
+		if bought.get("ok",false) and not runtime.orders().is_empty():break
+	if not ck(bought.get("ok",false) and runtime.orders().size()>=1,"a purchase left in the 보관함: "+str(bought).left(200)):return
+	var pending: int=runtime.orders().size()
+	# A draw product shows its result screen over the shop: close it.
+	c.close_feature_windows("")
+	await frames()
+	var storage_area: Control=action_area(shop._scene,"_storage_requested")
+	if not await touch(storage_area,"보관함 tab"):return
+	ck(shop.storage and shop.orders.size()==pending and int(shop.last_result.get("built_cards",0))==pending,"보관함 shows the original Shop_Tab_Storage with every pending order: %d %s %s" % [pending,str(shop.storage),str(shop.refresh()).left(300)])
+	if shop.orders.is_empty():return
+	ck(inert_buttons(shop._scene).filter(func(n: String)->bool:return not n.ends_with("_On") and n!="Btn_Pressed").is_empty(),"no visible inert storage button: "+str(inert_buttons(shop._scene)))
+	var order_id: String=str(shop.orders[0].id)
+	var before: Dictionary=w.inventory.duplicate()
+	if not await touch(action_area(shop._scene,"claim",[order_id]),"받기 card"):return
+	ck(shop.last_claim.get("ok",false) and runtime.orders().size()==pending-1 and w.inventory!=before,"받기 receives the order into the bag")
+	if pending>1:
+		await touch(action_area(shop._scene,"claim_all"),"모두 받기")
+		ck(runtime.orders().is_empty(),"모두 받기 receives the rest")
+	ck(shop.orders.is_empty(),"the empty 보관함 shows its empty notice")
+	if not await touch(action_area(shop._scene,"_shop_requested"),"상점 tab"):return
+	ck(not shop.storage and not shop.products.is_empty(),"상점 tab lists the products again")
 	h._close_workspace()
 	await frames()

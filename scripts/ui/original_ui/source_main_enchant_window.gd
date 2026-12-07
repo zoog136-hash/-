@@ -24,10 +24,13 @@ extends RefCounted
 ## target up to the goal; the series stops at the first failure (유지 / 하락),
 ## a destroyed target or too few scrolls. Label_Num shows the fewest scrolls
 ## the goal needs; the picked list (ListView_Item) stays empty.
-## Left inert or empty (no rule for them in this project): the other Enchant_All pages
-## (은총 / 스킬 / 용해 / 삭제), 자동 강화, 실패 기록,
-## the grade filters, 상세보기 / 일괄 선택, tooltips and the other effect
-## layers.
+## 다중 강화 bag tools: 강화 단계 선택 opens Nd_SelectMode (+0..+9 / 전체, 확 인
+## picks the listed targets at those levels) and 동일 장비 선택 picks every
+## target named like the first picked one (both up to MULTI_MAX).
+## Left out (no rule for them in this project): the other Enchant_All pages
+## (은총 부여: no TWILIGHT grace rule; 스킬 / 용해 / 삭제), 자동 강화, 실패 기록,
+## the grade filters, 상세보기, tooltips and the other effect layers. The
+## 제련 / 속성 제련 / 속성 세공 / 속성 변환 pages open from their bag materials.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -95,6 +98,10 @@ var _candidates: Array=[]
 var _selected: String=""
 var _tab: String="equip"
 var multi: bool=false
+## 다중 강화 bag tools: 강화 단계 선택 (Nd_SelectMode, levels chosen there;
+## [] = 전체) and 동일 장비 선택.
+var select_mode: bool=false
+var select_levels: Array[int]=[]
 var _picked: Array[String]=[]
 var _goal: int=0
 var _bag: Scroller=Scroller.new()
@@ -488,8 +495,8 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
 	# Enchant_Inventory: 장비 / 주문서 tabs, owned list, Adena, close.
 	spec["Enchant_Inventory_Layout/Nd_Inven/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number","Nd_Grade","Menu_Button"]:spec[P_INV+name]={"exclude":true}
-	spec["Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"]={"exclude":true}
+	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number","Nd_Grade"]:spec[P_INV+name]={"exclude":true}
+	_select_spec(spec)
 	var equip: bool=_tab=="equip"
 	spec[P_INV+"Nd_Tab/Nd_Equipment/Btn_All_On"]={"visible":equip}
 	spec[P_INV+"Nd_Tab/Nd_Equipment/Btn_All_Off"]={"visible":not equip,"activate":Callable(self,"_set_tab").bind("equip")}
@@ -846,6 +853,8 @@ func _multi_spec(hud: Node, spec: Dictionary) -> void:
 	var slot: String=P_MULTI+"Nd_Slot_Multi/Inventory_Slot/"
 	spec[slot+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	spec[slot+"Sp_Select"]={"visible":false}
+	# The picked-targets slot shows the 장비 list they are picked from.
+	spec[slot+"Btn"]={"activate":Callable(self,"_set_tab").bind("equip")}
 	var count: String="%d개" % _picked.size() if not _picked.is_empty() else ""
 	spec[slot+"Text_Amount"]={"role":"source_text","text":count if not count.is_empty() else "0","visible":not count.is_empty()}
 	for n: int in range(1,11):
@@ -869,8 +878,86 @@ func picked() -> Array[String]:
 func goal() -> int:
 	return _goal
 
+## 다중 강화 bag tools (Enchant_Inventory Menu_Button / Nd_SelectMode): shown
+## on the 장비 list of the 다중 강화 tab only.
+func _select_spec(spec: Dictionary) -> void:
+	var shown: bool=multi and _tab=="equip" and _smelt.is_empty() and _property.is_empty() and not _blessing
+	if not shown:
+		spec[P_INV+"Menu_Button"]={"exclude":true}
+		spec["Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"]={"exclude":true}
+		return
+	spec[P_INV+"Menu_Button"]={"visible":not select_mode}
+	spec[P_INV+"Menu_Button/Btn_ToolTip"]={"exclude":true}
+	spec[P_INV+"Menu_Button/Nd_UseBtn"]={"exclude":true}
+	var any: bool=not _candidates.is_empty()
+	var b: String=P_INV+"Menu_Button/Nd_SelectAllBtn/"
+	spec[b+"Btn_Enchant"]={"activate":Callable(self,"_open_select_mode"),"displaystate":any}
+	spec[b+"Btn_Enchant/Normal"]={"visible":any}
+	spec[b+"Btn_Enchant/Disabled"]={"visible":not any}
+	var same: bool=any and not _same_basis().is_empty()
+	spec[b+"Btn_Equip"]={"activate":Callable(self,"_pick_same"),"displaystate":same}
+	spec[b+"Btn_Equip/Normal"]={"visible":same}
+	spec[b+"Btn_Equip/Disabled"]={"visible":not same}
+	var m: String="Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"
+	if not select_mode:
+		spec[m]={"exclude":true}
+		return
+	spec[m]={"visible":true}
+	spec[m+"/Nd_List/Btn_All_On"]={"visible":select_levels.is_empty(),"activate":Callable(self,"_toggle_level").bind(-1)}
+	spec[m+"/Nd_List/Btn_All_Off"]={"visible":not select_levels.is_empty(),"activate":Callable(self,"_toggle_level").bind(-1)}
+	for n: int in range(10):
+		var on: bool=select_levels.has(n)
+		spec[m+"/Nd_List/Btn_%d_On" % n]={"visible":on,"activate":Callable(self,"_toggle_level").bind(n)}
+		spec[m+"/Nd_List/Btn_%d_Off" % n]={"visible":not on,"activate":Callable(self,"_toggle_level").bind(n)}
+	spec[m+"/Menu_Button/Btn_OK"]={"activate":Callable(self,"_pick_levels")}
+
+func _open_select_mode() -> Dictionary:
+	select_mode=true
+	return _restage()
+
+func _toggle_level(n: int) -> Dictionary:
+	if n<0:select_levels.clear()
+	elif select_levels.has(n):select_levels.erase(n)
+	else:
+		select_levels.append(n)
+		select_levels.sort()
+	return _restage()
+
+## 확 인: picks the listed targets at the chosen levels (전체: every one), in
+## list order, up to MULTI_MAX.
+func _pick_levels() -> Dictionary:
+	select_mode=false
+	var chosen: Array[String]=[]
+	for entry: Variant in _candidates:
+		if not entry is Dictionary or chosen.size()>=MULTI_MAX:continue
+		if not select_levels.is_empty() and not select_levels.has(int(entry.get("level",0))):continue
+		chosen.append(str(entry.get("target_id","")))
+	_picked=chosen
+	if chosen.is_empty():_notice("선택한 강화 단계의 장비가 없습니다")
+	return _restage()
+
+## The item name 동일 장비 선택 matches: the first picked (or selected) target's.
+func _same_basis() -> String:
+	var basis: String=_picked[0] if not _picked.is_empty() else _selected
+	for entry: Variant in _candidates:
+		if entry is Dictionary and str(entry.get("target_id",""))==basis and not basis.is_empty():
+			return str(entry.get("name","")).get_slice(" · 원본#",0)
+	return ""
+
+## 동일 장비 선택: every listed target with the basis item's name (up to MULTI_MAX).
+func _pick_same() -> Dictionary:
+	var name: String=_same_basis()
+	if name.is_empty():return _notice("기준이 될 장비를 먼저 고르세요")
+	var chosen: Array[String]=[]
+	for entry: Variant in _candidates:
+		if entry is Dictionary and chosen.size()<MULTI_MAX and str(entry.get("name","")).get_slice(" · 원본#",0)==name:
+			chosen.append(str(entry.get("target_id","")))
+	_picked=chosen
+	return _restage()
+
 func _set_multi(value: bool) -> Dictionary:
 	if value and _scroll.is_empty():return _notice("강화 주문서를 먼저 선택하세요")
+	select_mode=false
 	multi=value
 	_tab="equip"
 	return _restage()
