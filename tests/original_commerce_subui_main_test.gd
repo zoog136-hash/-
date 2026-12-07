@@ -17,6 +17,7 @@ const CLASS_FILTER=preload("res://scripts/ui/original_ui/source_class_filter.gd"
 const FAIL_LOG=preload("res://scripts/enhancement_fail_log523.gd")
 const ENCHANT=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const EXP=preload("res://scripts/experience_progression.gd")
+const SHOP=preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var w: Node
@@ -62,6 +63,9 @@ func run() -> void:
 
 ## Pure rules (no original files).
 func _rules() -> void:
+	var seasons: Array=[{"start":202605130500,"end":202606100500},{"start":202609230500,"end":202610210500}]
+	ck(SHOP.event_notice(202612070000,seasons)=="진행 중인 상점 이벤트가 없습니다 · 누적 구매 보상 10월 21일 종료 · 데일리 상품 / 랭킹 / 판도라 빙고 미개최","the shop event notice names the last ended season")
+	ck(SHOP.event_notice(202610010000,seasons).contains("단계별 구매 기준") and SHOP.event_notice(1,[]).begins_with("진행 중인 상점 이벤트가 없습니다 · 데일리"),"a live season needs its missing step amounts")
 	var failed: Variant=FAIL_LOG.entry("destroy","장검 · 원본#1",{"grade":"영웅","source_item_class_id":77},7,0,false,100)
 	ck(failed is Dictionary and failed.name=="장검" and failed.grade==4 and FAIL_LOG.entry("success","장검",{},1,2,false,1)==null,"a failed roll is recorded, a success is not")
 	ck(FAIL_LOG.line(failed)=="+7 장검 · 소실" and FAIL_LOG.line({"result":"decrease","name":"검","from":8,"to":7})=="+8 검 · +7 하락","failure lines")
@@ -425,6 +429,10 @@ func _shop() -> void:
 	await frames()
 	if not ck(c.shop_window_is_open(),"HUD 상점 opens the original Shop_All"):return
 	var shop: RefCounted=c.get("_shop_window")
+	# 상점 이벤트 panels: CumulativePurchase seasons with their six steps, all ended.
+	var seasons: Array=SHOP.cumulative_seasons()
+	ck(seasons.size()==3 and seasons.all(func(s: Dictionary)->bool:return int(s.steps)==6 and int(s.end)>int(s.start) and int(s.end)<SHOP.now_stamp()),"누적 구매 보상: three ended seasons of six steps: "+str(seasons))
+	ck(shop.event_notice_shown and str(h.message_label.text).begins_with("진행 중인 상점 이벤트가 없습니다"),"the first shop opening says no shop event runs: "+str(h.message_label.text))
 	var runtime: Object=w.source_shop
 	var bought: Dictionary={}
 	for entry: Dictionary in shop.products:

@@ -141,8 +141,50 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
+## --- 상점 이벤트 panels -----------------------------------------------------------
+## 데일리 상품 (Shop_Tab_List_Daily), 랭킹 이벤트 (Panel_Rank / Shop_Tab_Rank),
+## 판도라 빙고 (Btn_Bingo) and 누적 구매 보상 (Node_Box) are event panels the
+## client shows only while their event runs. The pack has no reward or
+## schedule table for the first three (SiegeBingo is the siege bingo);
+## CumulativePurchase / CumulativePurchaseStep name six Reward steps per season
+## but no purchase amount per step, and every season has ended (EndTimeID in
+## DateTimes_Korean). The panels stay unmounted, as in the client between
+## events, and the first opening of the shop says so once.
+const PROJECTION=preload("res://scripts/loot/current523_native_item_projection.gd")
+var event_notice_shown: bool=false
+
+## The cumulative-purchase seasons: [{id, name, start, end}] (yyyymmddhhmm).
+static func cumulative_seasons() -> Array:
+	var seasons: Array=[]
+	for row: Dictionary in DEF.rows("CumulativePurchase"):
+		seasons.append({"id":int(row.get("ID",0)),"name":str(row.get("Name","")),
+			"start":PROJECTION.date_value(DEF.row("DateTimes_Korean",int(row.get("StartTimeID",0)))),
+			"end":PROJECTION.date_value(DEF.row("DateTimes_Korean",int(row.get("EndTimeID",0)))),
+			"steps":DEF.rows_matching("CumulativePurchaseStep","CumulativePurchaseID",{int(row.get("ID",0)):true}).size()})
+	return seasons
+
+## The line the shop shows when no event panel can run at `now`
+## (yyyymmddhhmm); "" when a season is live (it would need its step amounts).
+static func event_notice(now: int, seasons: Array) -> String:
+	var last: int=0
+	for season: Dictionary in seasons:
+		if int(season.start)>0 and int(season.start)<=now and now<int(season.end):
+			return "누적 구매 보상: 단계별 구매 기준이 원본 표에 없어 진행할 수 없습니다"
+		last=maxi(last,int(season.end))
+	var ended: String=" · 누적 구매 보상 %d월 %d일 종료" % [last/1000000%100,last/10000%100] if last>0 else ""
+	return "진행 중인 상점 이벤트가 없습니다%s · 데일리 상품 / 랭킹 / 판도라 빙고 미개최" % ended
+
+static func now_stamp() -> int:
+	var t: Dictionary=Time.get_datetime_dict_from_system()
+	return int("%04d%02d%02d%02d%02d" % [int(t.year),int(t.month),int(t.day),int(t.hour),int(t.minute)])
+
 func open(parent: Node, panel: Control) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(panel):return _fail("source_shop_window_host_unavailable")
+	if not event_notice_shown:
+		event_notice_shown=true
+		var hud: Node=_hud.get_ref() if _hud!=null else null
+		var notice: String=event_notice(now_stamp(),cumulative_seasons())
+		if hud!=null and hud.has_method("show_message") and not notice.is_empty():hud.call("show_message",notice)
 	_parent=weakref(parent)
 	_panel=weakref(panel)
 	_scroll=0.0
