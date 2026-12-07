@@ -4656,6 +4656,14 @@ func open_titles523() -> void:
 	var screen := preload("res://scripts/titles/title_view523.gd").new()
 	workspace.mount(screen)
 	screen.configure(self)
+## The original 호칭 tab's 개인 호칭 button: the personal title editor
+## (no original editor scene in the 523 UI pack) opened on its section.
+func open_personal_title523() -> void:
+	_open_window("titles","개인 호칭","")
+	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	screen.personal_open=true
+	workspace.mount(screen)
+	screen.configure(self)
 ## original=false (the original window's totem tap) opens the TWILIGHT
 ## totem view for 성장/제작/설정 on `totem_id`.
 func open_totems(original: bool = true, totem_id: int = 0) -> void:
