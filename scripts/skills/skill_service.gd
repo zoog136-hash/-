@@ -723,6 +723,11 @@ static func hit_effect_stage(skill: Dictionary, row: Dictionary, stage: String) 
 	if stage=="impact" and self_area_effect_pair(skill,row): return true
 	return int(row.get("EffectSpriteID",0)) > 0 and source_projectile_row(skill,row).is_empty()
 
+## An area cast whose original explosion plays on the monster it was cast
+## at (every area shape except the caster-centred self_circle).
+static func area_effect_on_target(skill: Dictionary) -> bool:
+	return is_area_cast(skill) and str(skill.get("shape","single")) != "self_circle"
+
 static func self_area_effect_pair(skill: Dictionary, row: Dictionary) -> bool:
 	return skill.get("shape")=="self_circle" and row.get("TargettingTypeID")==1 and int(row.get("TargetAreaRadius",0))>0 \
 		and not source_projectile_row(skill,row).is_empty()
@@ -776,10 +781,16 @@ func area_marker(skill: Dictionary, generation: int, direction: Vector2) -> void
 	vfx.emit_skill(presentation_id(skill), "release", point, Vector2.INF, {"direction":direction})
 	# The explosion belongs to the cast. Victims still get their hit reactions,
 	# critical/status effects and damage rolls independently.
-	_emit_verified_source_effect(skill, "impact", point)
+	# Only a self-centred area (self_circle) explodes on the caster. Every other
+	# area spell (파이어 볼, 콘 오브 콜드, 미티어 스트라이크, 프로즌 클라우드 ...)
+	# shows its original explosion / effect on the monster it was cast at
+	# (user report 2026-12-07: these played on the player, not the monster).
+	var on_caster: bool = not area_effect_on_target(skill)
+	if on_caster: _emit_verified_source_effect(skill, "impact", point)
 	if not _is_verified_source_skill(skill):
 		vfx.emit_skill(presentation_id(skill), "impact", point, Vector2.INF, {"direction":direction, "ground_point":point})
-	impact(skill, null, -1, direction, true)
+	var aimed: TwilightMonster = world.selected_monster if not on_caster and is_instance_valid(world.selected_monster) and not world.selected_monster.dead else null
+	impact(skill, null, -1, direction, true, not on_caster, aimed)
 
 func targets(skill: Dictionary, primary: TwilightMonster, direction: Vector2 = Vector2.ZERO) -> Array[TwilightMonster]:
 	var origin: Vector2 = world.player.global_position
@@ -918,12 +929,17 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 	if can_remember and result.is_empty(): _auto_area_targets.remember_geometry_miss(geometry)
 	return result
 
-func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false) -> void:
+func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
 	var victims: Array[TwilightMonster] = []
 	if not area_cast or not world._source_combat_targets_hidden():
 		victims = targets(skill, primary, direction)
+	if effect_on_target:
+		# One original area explosion, on the aimed monster when it is hit,
+		# else on the first monster hit, else where the caster stands.
+		var anchor: TwilightMonster = aimed if is_instance_valid(aimed) and aimed in victims else (victims[0] if not victims.is_empty() and is_instance_valid(victims[0]) else aimed)
+		_emit_verified_source_effect(skill, "impact", anchor.combat_hit_position() if is_instance_valid(anchor) and not anchor.dead else world.player.global_position)
 	var area_started: int = FRAME_HITCH.now() if str(skill.get("shape", "single")) != "single" else 0
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	if area_cast: world._begin_area_hud_refresh()
