@@ -57,7 +57,8 @@ func _frame_spec() -> Dictionary:
 	var names: Dictionary={"변신":"변 신","마법인형":"마법인형","성물":"성 물"}
 	var tabs: Dictionary={"Change":"change","Mix":"mix","Collection":"collection"}
 	if doll:tabs["Explore"]="explore"
-	elif not relic:tabs["Dispatch"]="dispatch"
+	elif relic:tabs["Pray"]="pray"
+	else:tabs["Dispatch"]="dispatch"
 	for name: String in ["Change","Mix","Collection","Explore","Pray","Dispatch"]:
 		var shown: bool=tabs.has(name)
 		var on: bool=shown and tabs.get(name,"")==_tab()
@@ -84,6 +85,14 @@ func _tab_requested(tab: String) -> Dictionary:
 		"collection":return _route("open_normal_card_collections",[target,""])
 		"dispatch":return _route("open_card_dispatch")
 		"explore":return _route("open_doll_explore")
+		"pray":
+			# 성물 제단 (source_main_holy_altar_window): the same expedition
+			# runtime for the 성물 deck (98).
+			var owner: Object=hud()
+			close()
+			var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+			if is_instance_valid(controller):return controller.try_open_feature_window("holy_altar")
+			return {"ok":false,"code":"source_holy_altar_unavailable"}
 	return {"ok":false}
 
 ## One original Change_Card_A_<grade> card: its own picture through

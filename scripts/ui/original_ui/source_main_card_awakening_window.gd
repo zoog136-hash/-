@@ -6,11 +6,21 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## eligibility, book consumption, roll and save) and 돌아가기. The page's
 ## 각성서 inventory (QuickSlotEdit_SlotSet) is absent from the 523 client and
 ## is left out of the pack scope (build_client523_main_ui_pack WHOLE_SCOPES).
-## Not connected: the candidate skill list (Change_Upgrade_Skill_List names no
-## row member), 옵션 각성 and 스킬 각성 경험치 pages, 각성서/조각 제작 and the
-## price label (the tables name no awakening price).
+## 스킬 각성 경험치 (Nd_Awaken_Tab_2/Btn_Exp, Change_Awaken_SkillExp): the
+## awakened skill's level and experience before / after one material
+## (ProgressBar_Exp, Panel_Exp_Before / After), the material cards the
+## existing growth rule accepts (skill_awakening growth_progress.materials:
+## the same kind and grade, spare duplicates only) stepped with Btn_Prev /
+## Btn_Next (Label_PageInfo, Nd_Notice names the card and its count),
+## 자동 등록 picks the first, 등록 취소 clears, and the red button feeds it
+## (World.skill_awakening.request_experience_feed after a confirmation, with
+## the rule's adena fee). Not connected: the candidate skill list
+## (Change_Upgrade_Skill_List names no row member), the material card
+## pictures (ListView_Swipe names no row member), 옵션 각성 (its own window,
+## source_main_option_awakening_window), 각성서/조각 제작 and 발동 확률.
 const ROOT="UI/Change/Change_Awaken_All.csb"
 const SKILL="UI/Change/Change_Awaken_Skill.csb"
+const SKILL_EXP="UI/Change/Change_Awaken_SkillExp.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const OptionWindow=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
@@ -18,6 +28,12 @@ const P="Nd_Skill/Nd_Skill/"
 var category: String="변신"
 var identity: String=""
 var submitting: bool=false
+## skill (스킬 각성) / exp (스킬 각성 경험치).
+var tab: String="skill"
+var material: String=""
+const X="Change_Awaken_SkillExp/Nd_Content/"
+const XL=X+"Nd_Awaken_SkillExp/Nd_LevelUp/"
+const XC=X+"Nd_Awaken_SkillExp/Nd_List_Card/"
 
 func configure(pack: RefCounted, host: Node) -> Dictionary:
 	for member: String in required_members():
@@ -28,7 +44,7 @@ func configure(pack: RefCounted, host: Node) -> Dictionary:
 	return super.configure(pack, host)
 
 func required_members() -> Array[String]:
-	return [ROOT,SKILL]
+	return [ROOT,SKILL,SKILL_EXP]
 
 func _root_member() -> String:
 	return ROOT
@@ -42,6 +58,8 @@ func open(parent: Node, category_name: String, card_identity: String) -> Diction
 	if runtime==null:return _fail("source_card_awakening_runtime_unavailable")
 	category=category_name
 	identity=card_identity
+	tab="skill"
+	material=""
 	if not runtime.view(identity).get("ok",false):return _fail("source_card_awakening_view_unavailable")
 	return open_window(parent)
 
@@ -50,7 +68,10 @@ func _spec() -> Dictionary:
 	var snapshot: Dictionary=runtime.view(identity)
 	var spec: Dictionary={}
 	spec["Change_Awaken_Option"]={"exclude":true}
-	spec["Change_Awaken_SkillExp"]={"exclude":true}
+	var exp: bool=tab=="exp"
+	spec["Change_Awaken_SkillExp"]={"visible":exp}
+	spec["Change_Awaken_Skill"]={"visible":not exp}
+	_exp_spec(spec,snapshot)
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_Awaken_Tab_1"]={"visible":false}
 	# Change_Awaken_All authors the skill/exp tab bar hidden (the client shows it).
@@ -60,10 +81,10 @@ func _spec() -> Dictionary:
 	spec["Change_Awaken_Skill/Fx_Exp_Take"]={"exclude":true}
 	# The dimmed clipping panel and its server_bg are shown by the reveal timeline.
 	spec[P+"Panel_Bg_Clipping"]={"exclude":true}
-	spec["Nd_Awaken_Tab_2/Btn_Skill_On"]={"visible":true}
-	spec["Nd_Awaken_Tab_2/Btn_Skill_Off"]={"visible":false}
-	spec["Nd_Awaken_Tab_2/Btn_Exp_On"]={"visible":false}
-	spec["Nd_Awaken_Tab_2/Btn_Exp_Off"]={"visible":false}
+	spec["Nd_Awaken_Tab_2/Btn_Skill_On"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("skill")}
+	spec["Nd_Awaken_Tab_2/Btn_Skill_Off"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("skill")}
+	spec["Nd_Awaken_Tab_2/Btn_Exp_On"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("exp")}
+	spec["Nd_Awaken_Tab_2/Btn_Exp_Off"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("exp")}
 	spec["Nd_Inventory/Btn_Production_Book"]={"visible":false}
 	spec["Nd_Inventory/Btn_Production_Piece"]={"visible":false}
 	var spell: int=int(snapshot.entry.spell_id)
@@ -80,6 +101,144 @@ func _spec() -> Dictionary:
 	spec["Btn_Back"]={"activate":Callable(self,"_back")}
 	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"각성서 1장 소모\n재각성 시 스킬 Lv.1 · 경험치 0"}
 	return spec
+
+## The growth view of the card (levels, quote, materials).
+func growth() -> Dictionary:
+	var snapshot: Dictionary=_runtime().view(identity)
+	return snapshot.get("growth_progress",{})
+
+func materials() -> Array:
+	return growth().get("materials",[])
+
+## Level and 0..1 progress inside it for `experience` on the card's curve.
+func _level_progress(level: int, experience: int) -> Dictionary:
+	var runtime: Object=_runtime()
+	var thresholds: Array=[0]
+	for value: int in range(1,21):
+		var row: Dictionary=runtime.core.profile(identity,value).get("experience_row",{})
+		thresholds.append(int(row.get("CumExp",0)))
+	while level<20 and experience>=int(thresholds[level]):level+=1
+	var low: int=int(thresholds[level-1]) if level>=1 else 0
+	var high: int=int(thresholds[level]) if level<thresholds.size() else low
+	return {"level":level,"ratio":1.0 if high<=low else clampf(float(experience-low)/float(high-low),0.0,1.0)}
+
+func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
+	var view: Dictionary=snapshot.get("growth_progress",{})
+	var entry: Dictionary=view.get("entry",snapshot.get("entry",{}))
+	var list: Array=view.get("materials",[])
+	if not material.is_empty() and not list.any(func(row: Dictionary) -> bool:return str(row.id)==material):material=""
+	var level: int=int(entry.get("level",0))
+	var experience: int=int(str(entry.get("experience","0")))
+	var quote: Dictionary=view.get("quote",{})
+	var before: Dictionary=_level_progress(maxi(level,1),experience) if level>=1 else {"level":0,"ratio":0.0}
+	var gained: int=int(str(quote.get("experience","0"))) if not material.is_empty() else 0
+	var after: Dictionary=_level_progress(maxi(level,1),experience+gained) if level>=1 else before
+	var kind: String=str(snapshot.get("card",{}).get("category",category))
+	var picked: Dictionary={}
+	var index: int=-1
+	for i: int in range(list.size()):
+		if str(list[i].id)==material:
+			picked=list[i]
+			index=i
+	spec[X+"Nd_Awaken_SkillExp/ListView_Class"]={"visible":false}
+	spec[X+"Nd_Awaken_SkillExp/Label_Tip"]={"role":"source_text","text":"※재료로 사용한 %s 카드는 복구되지 않습니다. 반드시 확인 후 등록바랍니다." % kind}
+	spec["Change_Awaken_SkillExp/Fx_Start"]={"exclude":true}
+	spec[XL+"Label_Title"]={"role":"source_text","text":("재료로 사용할 %s 카드를 선택하세요." % kind) if picked.is_empty() else "%s × 1" % str(picked.name)}
+	spec[XL+"ListView_Material"]={"visible":false}
+	spec[XL+"Fx_CardSelect_Material"]={"exclude":true}
+	spec[XL+"Fx_Btn_Production"]={"visible":false}
+	spec[XL+"Label_Skill_Percent"]={"visible":false}
+	spec[XL+"ProgressBar_Exp"]={"role":"source_percent","percent":100.0*float(before.ratio)}
+	spec[XL+"Panel_Exp_Before/Label_Exp_0"]={"role":"source_text","text":"%.4f%%" % (100.0*float(before.ratio))}
+	spec[XL+"Panel_Exp_Before/Label_Level"]={"role":"source_text","text":"Lv.%02d" % int(before.level)}
+	spec[XL+"Panel_Exp_After/Label_Exp_0"]={"role":"source_text","text":"%.4f%%" % (100.0*float(after.ratio))}
+	spec[XL+"Panel_Exp_After/Label_Level"]={"role":"source_text","text":"Lv.%02d" % int(after.level)}
+	spec[XL+"Panel_Exp_After/Fx_Levelup"]={"exclude":true}
+	var can: bool=bool(snapshot.get("can_feed",false)) and not picked.is_empty() and world().gold>=int(quote.get("fee",0))
+	spec[XL+"Btn_Production"]={"activate":Callable(self,"_review_feed"),"displaystate":can}
+	spec[XL+"Btn_Production/Normal"]={"visible":can}
+	spec[XL+"Btn_Production/Disabled"]={"visible":not can}
+	spec[XL+"Btn_Production/Text_Price"]={"role":"source_text","text":OptionWindow._number(int(quote.get("fee",0)))}
+	spec[XL+"Btn_Back"]={"activate":Callable(self,"_back")}
+	spec[XC+"Label_Title"]={"role":"source_text","text":"%s 카드" % kind}
+	spec[XC+"Label_PageInfo"]={"role":"source_text","text":"(%d/%d)" % [index+1 if index>=0 else 0,list.size()]}
+	spec[XC+"Btn_Prev"]={"activate":Callable(self,"_step_material").bind(-1),"displaystate":not list.is_empty()}
+	spec[XC+"Btn_Next"]={"activate":Callable(self,"_step_material").bind(1),"displaystate":not list.is_empty()}
+	spec[XC+"Btn_Use_All"]={"activate":Callable(self,"_auto_material"),"displaystate":not list.is_empty()}
+	spec[XC+"Btn_Cancel_All"]={"activate":Callable(self,"_clear_material"),"displaystate":not picked.is_empty()}
+	spec[XC+"ListView_Swipe"]={"visible":false}
+	spec[XC+"Fx_CardSelect"]={"exclude":true}
+	spec[XC+"Img_Dim"]={"visible":false}
+	var notice: String="카드가 없습니다."
+	if not str(view.get("blocked_reason","")).is_empty() and list.is_empty():notice=str(view.blocked_reason)
+	elif not picked.is_empty():notice="%s (사용 가능 %d장)" % [str(picked.name),int(picked.quantity)]
+	elif not list.is_empty():notice="재료 카드 %d종 · 자동 등록 또는 ◀ ▶로 선택" % list.size()
+	spec[XC+"Nd_Notice/Text_Info"]={"role":"source_text","text":notice}
+
+func _set_tab(key: String) -> Dictionary:
+	if key==tab:return {"ok":true,"same_tab":true}
+	tab=key
+	material=""
+	return _stage()
+
+func _step_material(step: int) -> Dictionary:
+	var list: Array=materials()
+	if list.is_empty():
+		_message("재료로 사용할 카드가 없습니다")
+		return {"ok":false,"code":"skill_growth_material_missing"}
+	var index: int=-1
+	for i: int in range(list.size()):
+		if str(list[i].id)==material:index=i
+	index=posmod(index+step,list.size()) if index>=0 else (0 if step>0 else list.size()-1)
+	material=str(list[index].id)
+	_stage()
+	return {"ok":true,"material":material}
+
+func _auto_material() -> Dictionary:
+	var list: Array=materials()
+	if list.is_empty():
+		_message("재료로 사용할 카드가 없습니다")
+		return {"ok":false,"code":"skill_growth_material_missing"}
+	material=str(list[0].id)
+	_stage()
+	return {"ok":true,"material":material}
+
+func _clear_material() -> Dictionary:
+	material=""
+	_stage()
+	return {"ok":true}
+
+func _review_feed() -> Dictionary:
+	var owner: Node=hud()
+	var view: Dictionary=growth()
+	if material.is_empty():
+		_message("재료로 사용할 카드를 선택하세요")
+		return {"ok":false,"code":"skill_growth_material_unselected"}
+	if not bool(view.get("can_feed",false)):
+		var reason: String=str(view.get("blocked_reason",""))
+		_message(reason if not reason.is_empty() else "스킬 각성 경험치를 올릴 수 없습니다")
+		return {"ok":false,"code":"skill_growth_unavailable"}
+	if owner==null or owner.get_node_or_null("Root/TwilightConfirmation")!=null:return _fail("skill_growth_review_unavailable")
+	var name: String=""
+	for row: Dictionary in view.materials:
+		if str(row.id)==material:name=str(row.name)
+	var quote: Dictionary=view.get("quote",{})
+	var body: String="%s × 1장 · 경험치 +%s · %s 아데나\n재료 카드는 복구되지 않습니다." % [name,str(quote.get("experience","0")),OptionWindow._number(int(quote.get("fee",0)))]
+	var revision: int=_runtime().progress.revision
+	owner.confirm_awakening_action("스킬 각성 경험치",body,"등록",Callable(self,"_feed").bind(identity,material,revision))
+	return {"ok":true,"reviewing":true}
+
+func _feed(_count: int, target: String, picked: String, revision: int) -> Dictionary:
+	if not is_open() or identity!=target:return _fail("skill_growth_review_expired")
+	var result: Dictionary=_runtime().request_experience_feed(identity,picked,revision)
+	if result.get("ok",false):
+		var entry: Dictionary=growth().get("entry",{})
+		_message("스킬 각성 경험치 +%s · Lv.%d" % [str(result.get("granted_experience","0")),int(entry.get("level",0))])
+		if not materials().any(func(row: Dictionary) -> bool:return str(row.id)==material):material=""
+	else:
+		_message(str(result.get("error","성장할 수 없습니다")))
+	_stage()
+	return result
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
