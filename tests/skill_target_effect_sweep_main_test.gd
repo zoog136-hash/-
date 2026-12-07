@@ -28,12 +28,13 @@ const SERVICE = preload("res://scripts/skills/skill_service.gd")
 const TARGET_MODES := ["attack","status","turn_undead"]
 var checks: int = 0
 var failures: Array[String] = []
-var evidence: Dictionary = {"skills":{},"unresolved":{},"no_target_sprite":[]}
+var evidence: Dictionary = {"skills":{},"unresolved":{},"no_target_sprite":[],"refused":{}}
 var user_files: Dictionary = {}
 var world: Node
 var service
 var with_pack: bool = false
 var cooked_ids: Dictionary = {}
+var only: PackedStringArray = []
 
 func _initialize() -> void: run.call_deferred()
 
@@ -130,6 +131,9 @@ func press(skill: Dictionary, near: bool = false) -> Dictionary:
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp()*0.8)
 	world.mp = world._effective_max_mp()
+	# An execute skill needs a low-health target.
+	if float(skill.get("reference_execute_below",0)) > 0.0: target.hp = maxi(1,int(float(target.max_hp)*float(skill.reference_execute_below)*0.5))
+	var mp_before: int = world.mp
 	world.hud._close_workspace()
 	world._update_hud()
 	await frames(1)
@@ -149,7 +153,8 @@ func press(skill: Dictionary, near: bool = false) -> Dictionary:
 		observe(before,seen)
 	await frames(2)
 	observe(before,seen)
-	var result: Dictionary = {"seen":seen,"target":target_point,"hit":hit_point,"player":world.player.global_position,"msg":str(world.hud.message_label.text)}
+	var paid: bool = float(world.skill_cooldowns.get(str(skill.get("name","")),0)) > 0 or float(world.skill_cooldowns.get(str(skill.get("id","")),0)) > 0 or world.mp < mp_before
+	var result: Dictionary = {"cast":paid or not seen.is_empty(),"seen":seen,"target":target_point,"hit":hit_point,"player":world.player.global_position,"msg":str(world.hud.message_label.text)}
 	world.pending_attack.clear(); world.player.cancel_attack()
 	for m: Node in world.monsters_root.get_children(): m.free()
 	world.selected_monster = null
@@ -183,6 +188,24 @@ func equip_for(record: Dictionary) -> void:
 		world.equipped_items["weapon"] = {"name":str(rec.name),"type":str(rec.get("type","")),"slot":"weapon"}
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
+
+static func _child_chain(child: Dictionary) -> Array:
+	var out: Array = []
+	while not child.is_empty() and out.size() < 8:
+		out.append("%s%s%s" % [str(child.get("effect","")),":"+str(child.get("status","")) if child.has("status") else "","+dash" if child.get("dash",false) else ""])
+		child = child.get("next",{})
+	return out
+
+## The next weapon type (a skill refused for its weapon).
+var _weapon_turn: int = 0
+func equip_next(record: Dictionary) -> void:
+	equip_for(record)
+	if weapon_by_type.is_empty(): return
+	var types: Array = weapon_by_type.keys()
+	_weapon_turn = (_weapon_turn + 1) % types.size()
+	var rec: Dictionary = weapon_by_type[types[_weapon_turn]]
+	world.equipped_items["weapon"] = {"name":str(rec.name),"type":str(rec.get("type","")),"slot":"weapon"}
+	world._invalidate_equipment_static()
 
 func setup_grid() -> void:
 	var grid := AStarGrid2D.new()
@@ -218,6 +241,7 @@ func sweep(job: String) -> void:
 		var skill: Dictionary = c.resolve(r)
 		if RULES.is_passive(skill) or str(skill.get("mode","")) not in TARGET_MODES: continue
 		var key: String = "%s %s" % [job,str(r.name)]
+		if not only.is_empty() and str(r.name) not in only: continue
 		var row: Dictionary = service._current_source_effect_row(skill)
 		var stages: Array[String] = target_stages(skill,row)
 		if stages.is_empty():
@@ -245,6 +269,7 @@ func sweep(job: String) -> void:
 		var on_target: Array = []
 		var elsewhere: Array = []
 		var last: Dictionary = {}
+		var casts: int = 0
 		for attempt: int in 8:
 			last = await press(skill, attempt >= 4)
 			var anchor: Vector2 = last.player if self_area else last.target
@@ -255,8 +280,20 @@ func sweep(job: String) -> void:
 				var close: bool = (view.position as Vector2).distance_to(anchor) <= radius or (not self_area and (view.position as Vector2).distance_to(last.hit) <= radius)
 				if close: on_target.append(view.stage)
 				else: elsewhere.append({"stage":view.stage,"at":view.position,"target":last.target,"player":last.player})
+			if bool(last.get("cast",false)): casts += 1
 			if not on_target.is_empty(): break
-		evidence.skills[key] = {"shape":str(skill.get("shape","single")),"area":SERVICE.is_area_cast(skill),"row":int(row.get("ID",0)),"stages":resolvable,"on_target":on_target,"elsewhere":elsewhere.size(),"msg":last.get("msg","")}
+			if str(last.get("msg","")).contains("장비"): equip_next(r)
+		evidence.skills[key] = {"shape":str(skill.get("shape","single")),"area":SERVICE.is_area_cast(skill),"row":int(row.get("ID",0)),"stages":resolvable,"on_target":on_target,"elsewhere":elsewhere.size(),"casts":casts,"msg":last.get("msg","")}
+		var cast_any: bool = casts > 0
+		if not cast_any:
+			# The game refused every press (class element, weapon, state): no
+			# cast, nothing to present. Listed, not a missing effect.
+			evidence.refused[key] = str(last.get("msg",""))
+			continue
+		if on_target.is_empty():
+			var flags: Array = skill.keys().filter(func(k: Variant) -> bool: return str(k).begins_with("reference_") or str(k).begins_with("approx") or str(k) in ["local_design","status","hits","dash","shape","attack_type"])
+			evidence.skills[key]["debug"] = {"mode":skill.get("mode"),"flags":flags,"status":preview.source_effect_status.duplicate(),"local":SERVICE.PUBLIC_COMBAT.uses_local_effect(skill),"own_row":int(service._own_source_effect_row(skill).get("ID",0)),
+				"approx_events":int(service.event_counts.get("approx_spell:"+str(skill.id),0)),"events":int(service.event_counts.get(str(skill.id),0)),"children":_child_chain(skill.get("approx_child",{})),"record_row":int(service._current_source_effect_row(c.record_for(str(skill.id))).get("ID",0))}
 		check(not on_target.is_empty(),"%s: an original target-side effect %s (row %d) spawns on the %s; seen %s elsewhere %s msg '%s'" % [key,str(resolvable),int(row.get("ID",0)),"player area" if self_area else "target",str(last.get("seen",[]).map(func(v): return v.stage)),str(elsewhere),str(last.get("msg",""))])
 
 ## A reached level shows the original SpecialSprite LevelUpEffect on the
@@ -306,6 +343,7 @@ func run() -> void:
 			for line: String in FileAccess.get_file_as_string(v.trim_prefix("--cooked-sprite-ids=")).split("\n",false):cooked_ids[int(line)] = true
 		if v.begins_with("--source523-pack="): base = v.trim_prefix("--source523-pack=")
 		if v.begins_with("--jobs="): jobs_arg = v.trim_prefix("--jobs=")
+		if v.begins_with("--only="): only = v.trim_prefix("--only=").split(",",false)
 	if base.is_empty():
 		print("SKILL_TARGET_EFFECT_SWEEP_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"pack":false,"evidence":"no private pack given: static rules only"}))
 		quit(0 if failures.is_empty() else 1)

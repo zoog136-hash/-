@@ -1473,12 +1473,16 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":modifiers}, target, world)
 				if applied:
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
-					if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())
+					# The skill's own original SpellClass sprite shows on the
+					# debuffed target with or without a TWILIGHT reference style
+					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
+					# report 2026-12-07). Without either nothing is drawn.
+					_emit_verified_source_effect(record, "success", target.combat_hit_position())
 				return
 			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
-			if record.has("reference_visual523"): _emit_verified_source_effect(record, "success", target.combat_hit_position())
+			_emit_verified_source_effect(record, "success", target.combat_hit_position())
 		"heal_pct":
 			var amount: int = int(float(world._effective_max_hp()) * float(child.get("percent",0)) / 100.0)
 			if amount > 0: world.hp = mini(world._effective_max_hp(), world.hp + amount)
@@ -1491,6 +1495,9 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 		"dash":
 			_approx_dash(target)
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+			# The dash spell's original sprite lands on the monster it reached
+			# (차지, 세인트 체이서, 다크 디멘션, 플래시 showed nothing).
+			if is_instance_valid(target) and not target.dead: _emit_verified_source_effect(record, "impact", target.combat_hit_position())
 		"self_buff":
 			apply_buff({"id":owner,"name":name + " (발동)","duration":float(child.get("duration",0)),"stats":child.get("stats",{}).duplicate(true),"mode":"approx_proc"})
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
