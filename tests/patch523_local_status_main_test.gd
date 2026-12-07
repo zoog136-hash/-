@@ -3,14 +3,14 @@ extends "res://tests/patch523_equipment_invokes_main_test.gd"
 const NEW_KEYS={"PiercePVPDamageReduction":"source_pvp_flat_reduction_ignore","PVPSpellByLevelAdditionLevel":"source_pvp_status_success_level","PierceDamageReduction":"source_fear_flat_reduction_ignore"}
 func expected(world: TwilightWorld,id: String,rank: int,bless: int) -> Dictionary:
  var result: Dictionary={};var groups: Dictionary={}
- for row: Dictionary in world.patch523_equipment.data.items[id].enchant_effects:
+ for row: Dictionary in world.patch523_equipment.item_entry(id).enchant_effects:
   var group: String=str(int(row.ItemEnchantBonusGroupID))
   if not groups.has(group):groups[group]=[]
   groups[group].append(int(row.BlessCode))
- for row: Dictionary in world.patch523_equipment.data.items[id].enchant_effects:
+ for row: Dictionary in world.patch523_equipment.item_entry(id).enchant_effects:
   if int(row.EnchantLevel)!=rank or int(row.BlessCode)!=(bless if groups[str(int(row.ItemEnchantBonusGroupID))].has(bless) else 0):continue
-  var bonus: Dictionary=world.patch523_equipment.data.bonuses[str(int(row.BonusID))]
-  var kind: Dictionary=world.patch523_equipment.data.bonus_types[str(int(bonus.BonusTypeID))]
+  var bonus: Dictionary=world.patch523_equipment.bonus_row(str(int(row.BonusID)))
+  var kind: Dictionary=world.patch523_equipment.bonus_type(str(int(bonus.BonusTypeID)))
   if not NEW_KEYS.has(kind.Name):continue
   if kind.Name=="PierceDamageReduction" and (int(bonus.BonusApplicationTypeID)!=2 or int(bonus.BonusApplicationTargetID)!=8):continue
   check(int(kind.UnitID)==1,"exact source integer unit")
@@ -28,7 +28,9 @@ func run() -> void:
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
  check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse full catalog, no download/install")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ # monster_db is empty since 2026-11-10 (monsters come from the 523 pack); a
+ # plain fixture monster carries the same combat inputs.
+ actor.setup({"name":"상태 이상 검증","hp":1000000,"lv":1,"ac":0,"mr":0},world.player,world,null)
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.undead=false;actor.monster_type="일반";actor.global_position=world.player.global_position+Vector2(32,0)
  world.active_skill_buffs={};world.original_skills.proc_depth=1;world.original_skills.status.clear()
  print("STATUS22_STAGE actual Main/catalog ready")
@@ -36,10 +38,10 @@ func run() -> void:
  var cases: Array[String]=["146352","147002","178784","178864","183681","213611","226328","328244","328364"]
  var source_rows: Dictionary={};var states: int=0
  for id: String in cases:
-  check(not world.patch523_equipment.data.items[id].item_class.TestItem,"original TestItem false, names do not override source restrictions")
-  for row: Dictionary in world.patch523_equipment.data.items[id].enchant_effects:
-   var b: Dictionary=world.patch523_equipment.data.bonuses[str(int(row.BonusID))]
-   var kind: String=world.patch523_equipment.data.bonus_types[str(int(b.BonusTypeID))].Name
+  check(not world.patch523_equipment.item_entry(id).item_class.TestItem,"original TestItem false, names do not override source restrictions")
+  for row: Dictionary in world.patch523_equipment.item_entry(id).enchant_effects:
+   var b: Dictionary=world.patch523_equipment.bonus_row(str(int(row.BonusID)))
+   var kind: String=world.patch523_equipment.bonus_type(str(int(b.BonusTypeID))).Name
    if kind in ["PiercePVPDamageReduction","PVPSpellByLevelAdditionLevel"] or (kind=="PierceDamageReduction" and int(b.BonusApplicationTypeID)==2 and int(b.BonusApplicationTargetID)==8):source_rows[int(row.ID)]=true
   for rank: int in range(22):
    for bless: int in [1,2]:
@@ -125,9 +127,11 @@ func run() -> void:
  world.item_instances["90001"].sourceId="m523:item:213611"
  check(COMBAT.source_integer(world,"source_pvp_status_success_level")==0,"physical source mismatch preserves record and refuses bonus")
  world.original_skills.proc_depth=0
- for sample: Array in [["183681",8,2,"가상 레벨"],["213611",6,2,"공포8 조건"],["226328",8,1,"싱글플레이어 추가 피해"]]:
+ for sample: Array in [["183681",8,2,"가상 레벨"],["213611",6,2,"공포8 조건"],["226328",8,1,"PvP 전용"]]:
   equip_source(world,sample[0],sample[1],sample[2])
-  world.item_instances["90001"].record["future_opaque"]={"keep":17};world.inventory["화살"]=0;world.inventory["총알"]=0
+  # The equipped instance record is shared read-only; a writable copy carries the opaque field.
+  var opaque: Dictionary=world.item_instances["90001"].duplicate(true);opaque.record["future_opaque"]={"keep":17};world.item_instances["90001"]=opaque
+  world.inventory["화살"]=0;world.inventory["총알"]=0
   var rng_before: int=world.rng.state
   check(world._save_game(true)==OK,"source effect and opaque physical fields save together")
   var saved_sha: String=FileAccess.get_sha256(world.save_path())

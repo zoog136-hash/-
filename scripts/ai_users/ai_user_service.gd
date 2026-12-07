@@ -10,6 +10,9 @@ extends RefCounted
 ## 4단계 사망: PvP로 죽으면 경험치만 잃습니다(death/runtime.gd pvp_killer).
 ## 5단계 저장·보복: 명단·성향·원한·적대 선포를 저장 키 ai_users 로 보존.
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+## Not a global class_name: a new global class changes the OTA compat key
+## (.godot/global_script_class_cache.cfg) and would force a new APK.
+const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
 const AI_SCENE = preload("res://scenes/AiUser.tscn")
 const PLAYER := "player"
 const PLAYER_CLAN := "player_clan"

@@ -43,6 +43,7 @@ var bag: Control
 var native: bool = false
 var audit: Dictionary = {}
 var no_picture: Dictionary = {}
+var tap_outcomes: Dictionary = {}
 
 func check(condition: bool, label: String) -> bool:
 	checks += 1
@@ -62,6 +63,11 @@ func touch(at: Vector2, pressed: bool) -> void:
 func tap(at: Vector2) -> void:
 	touch(at, true); await process_frame
 	touch(at, false); await frames(3)
+
+## A phone finger only reaches what is on the screen (the stretched
+## viewport's visible rectangle); a headless push_input reaches anything.
+func off_screen(point: Vector2) -> bool:
+	return not point.is_finite() or not root.get_visible_rect().grow(-2.0).has_point(point)
 
 func center(control: Control) -> Vector2:
 	return control.get_global_transform_with_canvas() * (control.size * 0.5) if is_instance_valid(control) else Vector2.INF
@@ -121,6 +127,11 @@ func fill_bag() -> void:
 	for arg: String in args():
 		if arg.begins_with("--per="): per = maxi(1, int(arg.trim_prefix("--per=")))
 	var every: bool = "--all" in args()
+	# --match=a,b: every definition row whose name holds all the parts (e.g.
+	# the engraved equipment boxes: --match=각인,상자).
+	var match_parts: PackedStringArray = []
+	for arg: String in args():
+		if arg.begins_with("--match="): match_parts = arg.trim_prefix("--match=").split(",", false)
 	var picked: Dictionary = {}
 	var refused: Array = []
 	var name_stacks: int = 0
@@ -129,8 +140,10 @@ func fill_bag() -> void:
 		var row: Dictionary = raw
 		if Retired.record(row) or Retired.retired_reference(str(row.get("name", ""))) or not Dummy.reason(row).is_empty(): continue
 		var group: String = group_of(row)
-		if not every and int(picked.get(group, 0)) >= per: continue
 		var name: String = str(row.get("name", ""))
+		if not match_parts.is_empty():
+			if Array(match_parts).any(func(part: String) -> bool: return not name.contains(part)): continue
+		elif not every and int(picked.get(group, 0)) >= per: continue
 		var before: int = int(w.inventory.get(name, 0))
 		hud.message_label.text = ""
 		var source_id: String = str(row.get("sourceId", ""))
@@ -210,10 +223,26 @@ func close_windows() -> void:
 		var choice: Variant = hud.get_meta("patch523_reward_choice")
 		if is_instance_valid(choice): choice.queue_free()
 		hud.remove_meta("patch523_reward_choice")
+	var cash_select: Node = w.get_node_or_null("Source523CashSelect") if is_instance_valid(w) else null
+	if is_instance_valid(cash_select):
+		cash_select.name = "Source523CashSelectClosed"
+		cash_select.queue_free()
 	for popup: Node in root.find_children("*", "AcceptDialog", true, false):
 		if (popup as Window).visible: (popup as Window).hide(); popup.queue_free()
+	if bag.has_method("cancel_solvent_target"): bag.cancel_solvent_target()
 	if native and hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
-	if hud.workspace != null and hud.workspace.visible: hud._close_workspace()
+	if native:
+		# Windows an item use opens (enchant, store, refine, card windows, ...).
+		var controller: Object = hud.original_main_ui_controller
+		for closer: String in ["close_feature_windows", "close_enchant_window", "close_store_window", "close_refine_window", "close_production_window",
+				"close_clan_window", "close_domination_window", "close_emblem_window", "close_teleport_window", "close_dungeon_window", "close_change_window",
+				"close_shop_window", "close_storage_window", "close_skill_window", "close_dissolve_confirm", "close_enhance_action", "close_acquisition", "close_orim_skill_choice"]:
+			if controller.has_method(closer): controller.call(closer)
+		if controller.has_method("close_world_map"): controller.close_world_map()
+	# An original window an item opened (its own close button runs this):
+	# the HUD still names its section until then, and an empty quick slot
+	# opens no search while a section is active.
+	if (hud.workspace != null and hud.workspace.visible) or str(hud.active_section) not in ["", "inventory"]: hud._close_workspace()
 	await frames(2)
 
 func bag_open() -> bool:
@@ -243,6 +272,11 @@ func reveal(ref: String) -> Vector2:
 			var moved: Dictionary = hud.original_inventory_scroll_by(-120.0)
 			if not moved.get("ok", false): return Vector2.INF
 			if is_equal_approx(float(moved.position), float(moved.bottom)):
+				# The last row only shows at the very bottom: look there first.
+				await process_frame
+				if view._hits.has(ref):
+					var last: Vector2 = center(view._hits[ref].control)
+					if str(hud.original_inventory_hit_at(last).get("reference", "")) == ref: return last
 				if at_top: return Vector2.INF
 				at_top = true
 				hud.original_inventory_scroll_by(100000.0)
@@ -313,6 +347,14 @@ func via_detail(ref: String) -> String:
 	await clear_slot()
 	# A detail left open by a refused item would cover the next bag slot.
 	if native and hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
+	if native:
+		# Windows an item use opens (enchant, store, refine, card windows, ...).
+		var controller: Object = hud.original_main_ui_controller
+		for closer: String in ["close_feature_windows", "close_enchant_window", "close_store_window", "close_refine_window", "close_production_window",
+				"close_clan_window", "close_domination_window", "close_emblem_window", "close_teleport_window", "close_dungeon_window", "close_change_window",
+				"close_shop_window", "close_storage_window", "close_skill_window", "close_dissolve_confirm", "close_enhance_action", "close_acquisition", "close_orim_skill_choice"]:
+			if controller.has_method(closer): controller.call(closer)
+		if controller.has_method("close_world_map"): controller.close_world_map()
 	if not native and bag.detail_active: bag.close_detail()
 	if not await open_bag(): return "detail: bag does not open"
 	var at: Vector2 = await reveal(ref)
@@ -323,6 +365,7 @@ func via_detail(ref: String) -> String:
 	if native:
 		var view: RefCounted = hud.original_main_ui_controller._inventory_view
 		if not is_instance_valid(view._detail_area): return "detail: no magnifier on the selected slot"
+		if off_screen(center(view._detail_area)): return "detail: magnifier off screen at %s" % str(center(view._detail_area))
 		await tap(center(view._detail_area))
 		if not hud.original_main_ui_controller.item_tooltip_is_open(): return "detail: magnifier does not open the detail"
 		register = popup_button(QUICK_BUTTON_PATH)
@@ -336,10 +379,12 @@ func via_detail(ref: String) -> String:
 		register = bag.quick_button
 		if not register.is_visible_in_tree(): return "detail: Q등록 hidden"
 		if register.disabled: return "detail: Q등록 disabled (%s)" % register.tooltip_text
+	if off_screen(center(register)): return "detail: 퀵슬롯 button off screen at %s (screen %s)" % [str(center(register)), str(root.get_visible_rect().size)]
 	await tap(center(register))
 	if hud.pending_quickslot_binding.is_empty(): return "detail: 퀵슬롯 등록 opens no slot choice (%s)" % str(hud.message_label.text)
 	var quick: Control = quick_control()
 	if not is_instance_valid(quick) or not quick.is_visible_in_tree(): return "detail: bottom quick slot hidden behind the window"
+	if off_screen(center(quick)): return "detail: bottom quick slot off screen"
 	await tap(center(quick))
 	var reason: String = await registered(ref, "detail")
 	await close_windows()
@@ -354,6 +399,7 @@ func via_drag(ref: String) -> String:
 	var quick: Control = quick_control()
 	if not is_instance_valid(quick) or not quick.is_visible_in_tree(): return "drag: bottom quick slot hidden while the bag is open"
 	var drop: Vector2 = center(quick)
+	if off_screen(at) or off_screen(drop): return "drag: bag slot or quick slot off screen"
 	var start_hit: String = str(hud.original_inventory_hit_at(at).get("reference", "")) if native else ref
 	await held_drag(at, drop)
 	var reason: String = await registered(ref, "drag")
@@ -426,6 +472,89 @@ func same_name_variant() -> void:
 		check(reason.is_empty(), "held same-name variant %s registers through the %s: %s" % [name, path, reason])
 	await close_bag()
 
+## The same item used from the open bag (tap, then tap again while its
+## 사용/장착 marker shows): the message the bag answers.
+func bag_use(ref: String) -> String:
+	if not await open_bag(): return "bag does not open"
+	var at: Vector2 = await reveal(ref)
+	if not at.is_finite(): return "bag slot not reachable"
+	hud.message_label.text = ""
+	await tap(at)
+	await frames(2)
+	await tap(at)
+	await frames(6)
+	var answer: String = str(hud.message_label.text)
+	await close_windows()
+	await close_bag()
+	return answer
+
+## An original feature window (e.g. 문양, which a 문양 초기화 두루마리 opens).
+func feature_window_open() -> bool:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	return is_instance_valid(controller) and controller.has_method("feature_window_is_open") and controller.feature_window_is_open()
+
+## A choice dialog (e.g. 엘릭서 / 속성 강화 주문서: pick the stat or target,
+## nothing is spent before 확인).
+func popup_open() -> bool:
+	return root.find_children("*", "AcceptDialog", true, false).any(func(n: Node) -> bool: return (n as Window).visible and not n.is_queued_for_deletion())
+
+## Path 4 (--paths=...tap): the registered slot touched with the bag closed
+## does what the bag's own use does. Registration goes through the same
+## request the bag controls send. Passes when the touch did something
+## (stack spent, a window/selection/confirmation opened, equipment toggled,
+## a buff started) or when the bag itself has no use for the item (materials:
+## its own 사용/장착 marker is absent); the outcome kinds are counted.
+func via_tap_use(ref: String) -> String:
+	await close_bag()
+	await clear_slot()
+	var action: String = str(bag.item_action_kind(ref))
+	hud.quickslot_assignment_requested.emit(slot_index(), "item", ref)
+	await frames(2)
+	var entry: Variant = w.quickslots[slot_index()]
+	if not entry is Dictionary or (entry as Dictionary).is_empty(): return "tap: registration request refused (%s)" % str(hud.message_label.text)
+	var name: String = ref.get_slice("@@@", 0)
+	# A teleport (map loading) use is the bag's own loading route; it is not
+	# run here (the audit world does not process, so the move never ends).
+	if w._item_requests_map_loading(ref):
+		tap_outcomes[ref] = ["map move", "", action]
+		return ""
+	var before: int = int(w.inventory.get(name, 0))
+	var worn: String = JSON.stringify(w.equipped_items) + str(w.equipped_ammo)
+	var buffs: int = w.active_item_buffs.size()
+	if hud._source_modal_owns_pointer() or feature_window_open() or popup_open() or hud.reward_choice_blocks_pointer() or is_instance_valid(w.get_node_or_null("Source523CashSelect")): return "tap: a window from an earlier use is still open"
+	hud.message_label.text = ""
+	var quick: Control = quick_control()
+	if not is_instance_valid(quick) or off_screen(center(quick)): return "tap: quick slot not on screen"
+	await tap(center(quick))
+	await frames(6)
+	var outcome: String = ""
+	if int(w.inventory.get(name, 0)) < before: outcome = "spent"
+	elif JSON.stringify(w.equipped_items) + str(w.equipped_ammo) != worn: outcome = "equipment"
+	elif w.active_item_buffs.size() != buffs: outcome = "buff"
+	elif hud.reward_choice_blocks_pointer(): outcome = "selection"
+	elif hud._source_modal_owns_pointer(): outcome = "original window"
+	elif feature_window_open(): outcome = "original window " + str(hud.active_section)
+	elif popup_open(): outcome = "choice dialog"
+	elif bag_open(): outcome = "bag target selection"
+	elif hud.get_node("Root").get_children().any(func(n: Node) -> bool: return n.name == "TwilightConfirmation" and not n.is_queued_for_deletion()): outcome = "confirmation"
+	elif hud.workspace != null and hud.workspace.visible: outcome = "window"
+	elif is_instance_valid(w.get_node_or_null("Source523CashSelect")): outcome = "selection"
+	var message: String = str(hud.message_label.text)
+	for dialog: Node in hud.get_node("Root").get_children():
+		if dialog.name == "TwilightConfirmation": dialog.queue_free()
+	await close_windows()
+	if outcome.is_empty(): outcome = "no direct use" if action.is_empty() else ""
+	if outcome.is_empty():
+		# The item's own rule (class, level, already learned, ...): the bag
+		# answers the same for the same item.
+		var answer: String = await bag_use(ref)
+		if not message.is_empty() and answer == message: outcome = "item rule (the bag answers the same)"
+		else:
+			tap_outcomes[ref] = ["", message, action]
+			return "tap: the bag shows %s but the slot touch did nothing (%s; the bag: %s)" % [action, message, answer]
+	tap_outcomes[ref] = [outcome, message, action]
+	return ""
+
 ## One path at a time over the whole bag (in its shown order), so the bag
 ## is not rebuilt between items of the drag sweep.
 func run_paths(refs: Array) -> void:
@@ -437,8 +566,9 @@ func run_paths(refs: Array) -> void:
 	for arg: String in args():
 		if arg.begins_with("--from="): from = int(arg.trim_prefix("--from="))
 	refs = refs.slice(from)
-	for path: String in ["drag", "detail", "picker"]:
+	for path: String in ["drag", "detail", "picker", "tap"]:
 		if not only.is_empty() and not only.contains(path): continue
+		if path == "tap" and not only.contains("tap"): continue
 		var done: int = 0
 		var started: int = Time.get_ticks_msec()
 		if path == "picker": await close_bag()
@@ -450,6 +580,7 @@ func run_paths(refs: Array) -> void:
 				"drag": reason = await via_drag(ref)
 				"detail": reason = await via_detail(ref)
 				"picker": reason = await via_picker(ref)
+				"tap": reason = await via_tap_use(ref)
 			record(ref, path, reason)
 			if not reason.is_empty(): print("QUICKSLOT_UI_PATHS_REFUSED ", JSON.stringify([path, audit[ref].get("group", ""), ref.get_slice("@@@", 0), reason]))
 			done += 1
@@ -460,13 +591,17 @@ func summarize() -> void:
 	var counts: Dictionary = {}
 	var reasons: Dictionary = {}
 	var categories: Dictionary = {}
+	var by_group: Dictionary = {}
 	for ref: String in audit:
 		var row: Dictionary = audit[ref]
-		for path: String in ["drag", "detail", "picker"]:
+		for path: String in ["drag", "detail", "picker", "tap"]:
 			if not row.has(path): continue
 			var reason: String = str(row[path])
 			var key: String = path + (":ok" if reason.is_empty() else ":refused")
 			counts[key] = int(counts.get(key, 0)) + 1
+			var group: String = str(row.get("group", "")).get_slice("/", 0)
+			if not by_group.has(group): by_group[group] = {}
+			by_group[group][key] = int(by_group[group].get(key, 0)) + 1
 			if reason.is_empty(): continue
 			var kind: String = reason.get_slice(" (", 0).get_slice(" [", 0)
 			if not reasons.has(kind): reasons[kind] = []
@@ -474,6 +609,10 @@ func summarize() -> void:
 			categories[str(row.get("group", ""))] = true
 	evidence["audited"] = audit.size()
 	evidence["counts"] = counts
+	evidence["counts_by_category"] = by_group
+	var outcomes: Dictionary = {}
+	for ref: String in tap_outcomes: outcomes[str(tap_outcomes[ref][0])] = int(outcomes.get(str(tap_outcomes[ref][0]), 0)) + 1
+	if not outcomes.is_empty(): evidence["tap_outcomes"] = outcomes
 	evidence["refused_categories"] = categories.keys()
 	evidence["no_original_picture_in_bag_either"] = no_picture
 	var shown: Dictionary = {}
@@ -496,13 +635,16 @@ func run() -> void:
 		w.field_population.set_process(false); w.player.set_physics_process(false)
 		w._clear_monsters(); w._clear_drops()
 		w.level = 85
+		# Room for a full bag and what its boxes hold (a bag over the weight
+		# limit refuses every use: 무거워서 사용할 수 없습니다).
+		w.con_stat = 100000
 		await frames(20)
 		native = hud.has_method("requires_original_inventory_ui") and hud.requires_original_inventory_ui() and is_instance_valid(hud.get("original_main_ui_controller"))
 		await fill_bag()
 		var refs: Array = await bag_refs()
 		evidence["bag_rows"] = refs.size()
 		print("QUICKSLOT_UI_PATHS_BAG ", JSON.stringify({"native":native, "rows":refs.size(), "entries":bag._inventory_entries().size()}))
-		var full: bool = check(refs.size() >= 20, "a full bag of many categories (%d rows)" % refs.size())
+		var full: bool = check(refs.size() >= (1 if Array(args()).any(func(arg: String) -> bool: return arg.begins_with("--match=")) else 20), "a full bag of many categories (%d rows)" % refs.size())
 		refs = limited(refs)
 		evidence["audited_rows"] = refs.size()
 		if full:

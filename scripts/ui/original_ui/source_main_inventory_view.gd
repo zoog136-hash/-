@@ -120,6 +120,8 @@ func configure(pack: RefCounted, hud: Node, image_owner_provider: Callable=Calla
 	_chrome.model_changed.connect(_on_category_changed)
 	_chrome.search_requested.connect(_open_search)
 	_chrome.move_mode_changed.connect(_sync_detail_control)
+	_chrome.multi_changed.connect(_on_multi_changed)
+	_slots.checked_provider=Callable(_chrome,"is_checked")
 	_slots.selection_changed.connect(_on_selection_changed)
 	if pack.manifest.get("scenes",{}).has(Search.MEMBER):
 		var candidate=Search.new()
@@ -336,6 +338,7 @@ func _patch_current_rows(model: Dictionary) -> int:
 func select(reference: String) -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if move_pending():return _chrome.move_to(reference)
+	if multi_pending():return _chrome.toggle_check(reference)
 	return _slots.select_reference(reference)
 
 func move_pending() -> bool:
@@ -343,6 +346,22 @@ func move_pending() -> bool:
 
 func cancel_move() -> void:
 	if move_pending():_chrome.cancel_move()
+	if multi_pending():_chrome.cancel_multi()
+
+## 일괄 용해 selection mode of the original bottom row (Nd_Sub).
+func multi_pending() -> bool:
+	return is_open() and _chrome != null and _chrome.multi_pending()
+
+func _on_multi_changed() -> void:
+	if _parked_until!=0 or _hits.is_empty():return
+	# A finished 일괄 용해 leaves the mode after the checked items are gone:
+	# the bag refresh that removal already requested rebuilds those slots
+	# (without check marks); patching the stale ones here would fail.
+	var model: Dictionary=_slots.entries()
+	var owned: Variant=model.get("owned_by_reference")
+	for reference: String in _hits:
+		if not owned is Dictionary or not (owned as Dictionary).has(reference):return
+	_on_selection_changed("")
 
 ## The bag armed or disarmed an item (single tap / timeout / use): update
 ## the original Label_Center marker on every built slot.
@@ -358,6 +377,7 @@ func refresh_actions() -> Dictionary:
 func activate_selected(reference: String) -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if move_pending():return _chrome.move_to(reference)
+	if multi_pending():return {"ok":true,"multi":true,"use_requested":false}
 	# The existing PointerTransfer/host decides double-tap or explicit use.
 	return _slots.activate_existing_selection(reference)
 
@@ -709,7 +729,7 @@ func _clear_detail_control() -> void:
 
 func _sync_detail_control() -> void:
 	if not _detail_supported:return
-	if _chrome.move_pending():
+	if _chrome.move_pending() or _chrome.multi_pending():
 		_clear_detail_control()
 		return
 	var bag: Object=_bag.get_ref() if _bag!=null else null

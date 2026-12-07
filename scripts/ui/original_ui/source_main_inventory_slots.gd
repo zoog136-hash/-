@@ -19,6 +19,8 @@ const BUTTON=15728
 const BACKGROUND=15316
 const ICON=15012
 const SELECTED=9004
+## Common_Slot Sp_Check: the 일괄 용해 check mark.
+const CHECK=5144
 const AMOUNT=6880
 ## Common_Slot Label_Center (Font/font_B.ttf 20, outlined, hidden): the
 ## original slot's centre text, used for the armed 사용/장착/해제 marker.
@@ -28,6 +30,8 @@ var _pack: RefCounted
 var _bag: WeakRef
 var _icon_binding_provider: Callable
 var profile_icon_owner: bool=false
+## reference -> checked in the bag's multi-select mode (optional).
+var checked_provider: Callable
 
 func configure(pack: RefCounted, hud: Node, icon_binding_provider: Callable=Callable()) -> Dictionary:
 	if not is_instance_valid(hud):return _fail("source_inventory_slots_hud_unavailable")
@@ -142,6 +146,9 @@ func refresh_slot(slot_scene: Node2D, reference: String, current_model: Dictiona
 	if not result.get("ok",false):return result
 	result=slot_scene.set_bound_visible(SELECTED,_live_bag().get("selected_item")==reference)
 	if not result.get("ok",false):return result
+	if slot_scene.get("source_nodes").has(CHECK):
+		result=slot_scene.set_bound_visible(CHECK,_checked(reference))
+		if not result.get("ok",false):return result
 	var markers: Dictionary=Markers.build(_live_bag(),owned.entry)
 	if not markers.get("ok",false):return markers
 	for offset: int in markers.source_node_offsets:
@@ -153,6 +160,9 @@ func refresh_slot(slot_scene: Node2D, reference: String, current_model: Dictiona
 	return {"ok":true,"reference":reference,"partial_source_scene":true,"game_state_written":false}
 
 ## The bag owner's armed action text for this slot ("" hides Label_Center).
+func _checked(reference: String) -> bool:
+	return checked_provider.is_valid() and bool(checked_provider.call(reference))
+
 func action_text(reference: String) -> String:
 	var bag: Object=_live_bag()
 	if bag==null or reference.is_empty() or not bag.has_method("item_action_label"):return ""
@@ -207,6 +217,9 @@ func _slot_binding(offset: int, reference: String, current_model: Dictionary) ->
 		unresolved.append_array(markers.unresolved_markers)
 		bindings[BUTTON]={"role":"button","activate":Callable(self,"select_reference").bind(reference)}
 		bindings[SELECTED]={"visible":_live_bag().get("selected_item")==reference}
+		if checked_provider.is_valid():
+			scope.append(CHECK)
+			bindings[CHECK]={"visible":_checked(reference)}
 		scope.append(AMOUNT)
 		# Text_Amount is preview-hidden. An actual owned entry supplies its
 		# amount before making this existing original text node visible.

@@ -1457,7 +1457,8 @@ static func item_details(item: Dictionary) -> String:
 				"source_timed_buff":
 					lines.append("사용: 원본 지속 버프 %d초" % int(spec.get("duration_seconds", 0)))
 					var effect_labels: Dictionary = {"def":"방어","strFlat":"STR","dexFlat":"DEX","intFlat":"INT","wisFlat":"WIS","conFlat":"CON","chaFlat":"CHA","hp_flat":"HP","mp_flat":"MP","mr":"MR","sp":"SP","melee_damage":"근거리 대미지","ranged_damage":"원거리 대미지","magic_damage":"마법 대미지","melee_accuracy":"근거리 명중","ranged_accuracy":"원거리 명중","magic_accuracy":"마법 명중","damage_reduction":"리덕션"}
-					for field: String in spec.get("typed_effects", {}): lines.append("%s %+d" % [str(effect_labels.get(field,field)),int(spec.typed_effects[field])])
+					var shown_effects: Dictionary = CURRENT_DTO.runtime_typed_effects(spec)
+					for field: String in shown_effects: lines.append("%s %+d" % [str(effect_labels.get(field,field)),int(shown_effects[field])])
 					lines.append("사망 시 유지" if spec.get("source_buff_class", {}).get("IsImmuneToDead", false) else "사망 시 해제")
 				"guaranteed_bag":
 					lines.append("사용: 원본 확정 보상 지급 · 확률 추첨 없음")

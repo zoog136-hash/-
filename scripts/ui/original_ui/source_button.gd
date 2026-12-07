@@ -74,7 +74,9 @@ func _configure_states(pack: RefCounted, options: Dictionary, omit_invisible_tit
 		states[state]=picture
 	# Only the renderer may supply this after proving original alpha stays zero.
 	set_meta("source_title_omitted_for_original_zero_alpha",omit_invisible_title)
-	if not omit_invisible_title and not str(options.text).is_empty():
+	# A whitespace-only title (CharacterInfo_StatInfo's " " stat buttons,
+	# no font resource) draws nothing: it needs no font.
+	if not omit_invisible_title and not str(options.text).strip_edges().is_empty():
 		var font: FontFile=pack.font(options.fontResource)
 		if font==null and str(options.fontResource.get("path","")).is_empty() and pack.has_method("declared_system_font"):
 			font=pack.declared_system_font(str(options.get("fontName","")))

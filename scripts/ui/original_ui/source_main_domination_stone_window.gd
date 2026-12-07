@@ -445,6 +445,7 @@ func _fusion_spec(runtime: Object) -> Dictionary:
 	spec[P_FUSION+"DominationStone_Fusion_Roulette"]={"visible":showing_result}
 	for index: int in range(1,6):spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_%d" % index]={"visible":false}
 	spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_0/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+	spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_0/Btn"]={"activate":Callable(self,"_result_info")}
 	spec[roulette+"Panel_Shining"]={"visible":false}
 	spec[roulette+"Nd_Fx"]={"visible":false}
 	spec[roulette+"Nd_Name/Label_Name"]={"role":"source_text","text":"%s [%s]" % [str(_result.get("name","")).get_slice(" · ",0),str(SRC.GRADE_NAMES.get(int(_result.get("grade",0)),""))] if showing_result else ""}
@@ -643,6 +644,11 @@ func _merge() -> Dictionary:
 	else:_notify(result,"")
 	_stage()
 	return result
+
+## The merged stone's slot in the Roulette opens its item information.
+func _result_info() -> Dictionary:
+	if _result.is_empty():return {"ok":false,"handled":false,"code":"domination_no_result"}
+	return _reward_info(int(_result.get("item_class_id",0)))
 
 func _clear_result() -> Dictionary:
 	_result={}

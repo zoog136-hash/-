@@ -1,0 +1,203 @@
+extends SceneTree
+## The original 호칭 tab of CharacterInfo_All (Tab/Btn_NickName, the
+## CharacterInfo_NickName page) was never shown (user 2026-12-07 "세부 UI까지
+## 전부 적용해"). It now lists the held titles (작위 title, saved personal
+## names, the held possession title) on original Btn_Select rows, a row tap
+## shows that title through the title runtime (save + HUD badge), 호칭 리스트
+## opens the 작위 window and 개인 호칭 the personal editor.
+##   godot --headless --path <repo> --script res://tests/character_nickname_tab_test.gd
+##   [-- --source523-pack=<installed pack with the UI add-on>]  real touches
+const VIEW = preload("res://scripts/ui/original_ui/source_main_character_view.gd")
+const PACK = preload("res://scripts/boot/source523_pack.gd")
+const HOST = preload("res://scripts/maps/current523_host.gd")
+const ALL := "UI/FloatingUi/CharacterInfo_All.csb"
+const NICK := "UI/FloatingUi/CharacterInfo_NickName.csb"
+var checks: int = 0
+var failures: Array[String] = []
+
+func check(value: bool, label: String) -> void:
+	checks += 1
+	if not value:
+		failures.append(label)
+		printerr("CHARACTER_NICKNAME_TAB_FAIL: " + label)
+
+func arg(prefix: String) -> String:
+	for value: String in OS.get_cmdline_user_args():
+		if value.begins_with(prefix): return value.trim_prefix(prefix)
+	return ""
+
+class FakePersonal extends RefCounted:
+	func data(value: Dictionary) -> Dictionary: return value.personal
+
+class FakeSource extends RefCounted:
+	var problem: String = ""
+	var stages: Array = [{"id":1,"name":"남작I","display_name":"남작"}]
+
+class FakeTitles extends RefCounted:
+	var source = FakeSource.new()
+	var personal = FakePersonal.new()
+	var state: Dictionary = {"achieved":[1],"display":true,"personal":{"names":["별빛","새벽"],"active":1}}
+	func totals() -> Dictionary: return {"PVEDamageReduction":2.0}
+	func effect_label(_kind: String) -> String: return "PVE 대미지 감소"
+
+class FakeAppellation extends RefCounted:
+	func active() -> Dictionary: return {"name":"용사의 칭호","values":{"xp":3}}
+
+class FakeWorld extends Node:
+	var titles = FakeTitles.new()
+	var item_appellation523 = FakeAppellation.new()
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	_model()
+	var base: String = arg("--source523-pack=")
+	if not base.is_empty(): await _real_touches(base)
+	print("CHARACTER_NICKNAME_TAB_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	quit(0 if failures.is_empty() else 1)
+
+func _model() -> void:
+	var world := FakeWorld.new()
+	var rows: Array = VIEW.nickname_rows(world)
+	check(rows.size() == 4, "the 작위 title, two personal names and the held title are rows: " + str(rows))
+	if rows.size() == 4:
+		check(rows[0].kind == "stage" and rows[0].name == "남작" and rows[0].active == false and rows[0].buff == ["PVE 대미지 감소", "+2"], "the 작위 row: display name, not in use (a personal name is), its first effect")
+		check(rows[2].kind == "personal" and rows[2].active == true and rows[2].info == "사용 중", "the active personal name says 사용 중")
+		check(rows[3].kind == "held" and rows[3].buff == ["경험치", "+3"], "the held title row and its effect")
+	world.titles.state.display = false
+	check(VIEW.nickname_rows(world).filter(func(r: Dictionary) -> bool: return r.kind != "held" and r.active).is_empty(), "with the title hidden no 작위/personal row is in use")
+	world.free()
+
+## --- Real touches on the installed pack ---------------------------------
+
+func frames(n: int) -> void:
+	for i: int in n: await process_frame
+
+func tap(at: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 0; event.position = at; event.pressed = pressed
+		root.push_input(event, true)
+		await process_frame
+	await frames(5)
+
+func find_source(node: Node, scene: String, offset: int) -> Node:
+	if node.has_meta("original_ui_source"):
+		var meta: Dictionary = node.get_meta("original_ui_source")
+		if int(meta.get("node_offset", -1)) == offset and (scene.is_empty() or str(meta.get("scene", "")) == scene) and node is CanvasItem and (node as CanvasItem).is_visible_in_tree(): return node
+	for child: Node in node.get_children():
+		var found: Node = find_source(child, scene, offset)
+		if found != null: return found
+	return null
+
+func find_all(node: Node, scene: String, offset: int, out: Array[Node]) -> void:
+	if node.has_meta("original_ui_source"):
+		var meta: Dictionary = node.get_meta("original_ui_source")
+		if int(meta.get("node_offset", -1)) == offset and str(meta.get("scene", "")) == scene and node is CanvasItem and (node as CanvasItem).is_visible_in_tree(): out.append(node)
+	for child: Node in node.get_children(): find_all(child, scene, offset, out)
+
+func center_of(node: Node) -> Vector2:
+	var queue: Array[Node] = [node]
+	while not queue.is_empty():
+		var n: Node = queue.pop_front()
+		var area: Variant = n.get("_input_area")
+		if area is Control and is_instance_valid(area): return (area as Control).get_global_transform_with_canvas() * ((area as Control).size * 0.5)
+		queue.append_array(n.get_children())
+	return Vector2(-1, -1)
+
+func tap_node(node: Node) -> bool:
+	if node == null: return false
+	await tap(center_of(node))
+	return true
+
+func tap_source(scene: String, offset: int) -> bool:
+	return await tap_node(find_source(root, scene, offset))
+
+func text_of(node: Node) -> String:
+	if node == null: return ""
+	if node.has_meta("source_text"):
+		var label: Variant = node.get_meta("source_text")
+		if label != null and label.get("original_options") is Dictionary: return str(label.original_options.get("text", ""))
+	for child: Node in node.get_children():
+		var found: String = text_of(child)
+		if not found.is_empty(): return found
+	return ""
+
+func _real_touches(base: String) -> void:
+	var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
+	check(read.ok and PACK.apply(PACK.selections(base, read.descriptor, PACK.read_addons(base))).ok, "installed pack applied")
+	HOST.refresh()
+	var world: Node = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	var hud: Node = null
+	for _frame: int in 1500:
+		hud = world.get("hud")
+		if bool(world.get("current523_aden_play_active")) and is_instance_valid(hud) and is_instance_valid(hud.get("original_main_ui_controller")) and bool(hud.get("original_main_ui_controller").get("_has_player_values")): break
+		await process_frame
+	var controller: Node = hud.get("original_main_ui_controller") if is_instance_valid(hud) else null
+	check(is_instance_valid(controller), "the original main UI is bound")
+	if not is_instance_valid(controller):
+		world.free()
+		return
+	if bool(hud.get("class_picker_initial")): hud.call("complete_class_selection")
+	await frames(30)
+	var titles: Object = world.get("titles")
+	var usable: bool = titles != null and str(titles.source.problem).is_empty() and not titles.source.stages.is_empty()
+	check(usable, "the 작위 definitions are installed")
+	if not usable:
+		world.free()
+		return
+	# A character holding the first 작위 stage, its title hidden.
+	titles.state.achieved = [int(titles.source.stages[0].id)]
+	titles.state.display = false
+	hud.call("_navigate", "character")
+	await frames(5)
+	check(controller.character_is_open(), "the menu's 캐릭터 tile opens the original window")
+	check(find_source(root, ALL, 4096) != null, "the 호칭 tab (Btn_NickName_Off) is on the window")
+	check(await tap_source(ALL, 4096), "the 호칭 tab is tapped")
+	check(find_source(root, ALL, 6192) != null and find_source(root, ALL, 9064) != null and find_source(root, ALL, 14056) != null, "호칭 is the selected tab; 장비/스탯 show their unselected faces")
+	check(find_source(root, NICK, 17052) != null and find_source(root, NICK, 8324) != null and find_source(root, NICK, 372) != null, "the CharacterInfo_NickName page (list frame, 호칭 리스트, 개인 호칭) is drawn")
+	var rows: Array = VIEW.nickname_rows(world)
+	var shown: Array[Node] = []
+	find_all(root, NICK, VIEW.NICK_ROW, shown)
+	check(shown.size() == mini(rows.size(), VIEW.NICK_ROWS_MAX) and shown.size() >= 1, "one Btn_Select row per held title: %d of %d" % [shown.size(), rows.size()])
+	var names: Array[Node] = []
+	find_all(root, NICK, VIEW.NICK_NAME, names)
+	check(not names.is_empty() and text_of(names[0]) == str(rows[0].name), "the first row names the 작위 title: " + (text_of(names[0]) if not names.is_empty() else ""))
+	var infos: Array[Node] = []
+	find_all(root, NICK, VIEW.NICK_INFO, infos)
+	check(not infos.is_empty() and text_of(infos[0]) == "작위 호칭", "the hidden title's row is not 사용 중")
+	check(find_source(root, NICK, 10448) == null, "no 사용중인 호칭이 없습니다 message with a row listed")
+	# Tap the 작위 row: the title is shown (saved), the row says 사용 중.
+	var revision: int = int(titles.state.revision)
+	check(await tap_node(shown[0]), "the 작위 row is tapped")
+	await frames(5)
+	check(bool(titles.state.display) and int(titles.state.revision) == revision + 1, "the row tap shows the 작위 title through the title runtime (saved)")
+	infos.clear()
+	find_all(root, NICK, VIEW.NICK_INFO, infos)
+	check(not infos.is_empty() and text_of(infos[0]) == "사용 중", "the page is rebuilt: the row says 사용 중")
+	check(not str(titles.display_name()).is_empty(), "the HUD badge name is the 작위 display name")
+	# 장비 정보 / 스탯 정보 tabs leave the 호칭 page.
+	check(await tap_source(ALL, 9064), "the 스탯 정보 tab is tapped from 호칭")
+	check(find_source(root, "UI/FloatingUi/CharacterInfo_StatInfo.csb", 41648) != null and find_source(root, NICK, 17052) == null, "스탯 정보 replaces the 호칭 page")
+	check(await tap_source(ALL, 4096) and find_source(root, NICK, 17052) != null, "호칭 again from 스탯 정보")
+	# 호칭 리스트 opens the original 작위 window.
+	check(await tap_source(NICK, 8324), "호칭 리스트 is tapped")
+	await frames(5)
+	check(not controller.character_is_open(), "호칭 리스트 leaves the character window")
+	check(controller.feature_window_is_open("titles") or (hud.get("workspace") as Control).visible, "호칭 리스트 opens the 작위 window")
+	hud.call("_close_workspace")
+	controller.close_feature_windows()
+	await frames(3)
+	# 개인 호칭 opens the personal title editor.
+	hud.call("_navigate", "character")
+	await frames(5)
+	await tap_source(ALL, 4096)
+	check(await tap_source(NICK, 372), "개인 호칭 is tapped")
+	await frames(5)
+	var editor: Node = world.find_child("Title523View", true, false)
+	check(editor != null and bool(editor.get("personal_open")) and (hud.get("workspace") as Control).visible, "개인 호칭 opens the personal title editor")
+	hud.call("_close_workspace")
+	world.free()
+	await frames(3)

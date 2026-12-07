@@ -14,6 +14,10 @@ const ALL_OFF=36572
 const QUEST=27996
 const WEIGHT_TEXT=32360
 const WEIGHT_BACKGROUND=33104
+## Label_Penalty (무게패널티): shown from PENALTY_SHOWN_PERCENT carried weight.
+const WEIGHT_PENALTY=32008
+const PENALTY_SHOWN_PERCENT=50
+const ITEM_OPTIONS=preload("res://scripts/item_options.gd")
 const CORE_ROOT_OFFSETS: Array[int]=[37304,31392,29848,35008,34596,29528]
 const HEADER_GROUPS: Array[int]=[33604,30624,28768,26572]
 var _pack: RefCounted
@@ -59,6 +63,7 @@ func core_source_offsets(include_quest: bool=true) -> Dictionary:
 		if weight.get("ok",false):
 			roots.append(WEIGHT_TEXT)
 			if not _source_node(active_tree,WEIGHT_BACKGROUND).is_empty():roots.append(WEIGHT_BACKGROUND)
+			if not _source_node(active_tree,WEIGHT_PENALTY).is_empty():roots.append(WEIGHT_PENALTY)
 	var matches: Dictionary={}
 	var selected: Array[int]=[]
 	_collect_offsets(tree.nodeTree,roots,matches,selected,false)
@@ -82,6 +87,10 @@ func build_core(include_quest: bool=true, remaining: Dictionary={}) -> Dictionar
 	if INVENTORY_NOTICE in scope.source_node_offsets:bindings[INVENTORY_NOTICE]={"visible":_inventory_notice_pending()}
 	for offset: int in [34596,29528]:bindings[offset]={"role":"static_source_text"}
 	if scope.optional_weight.get("ok",false):bindings[WEIGHT_TEXT]={"role":"source_text","text":scope.optional_weight.text,"visible":true}
+	if WEIGHT_PENALTY in scope.source_node_offsets:
+		var penalty: Dictionary=weight_penalty()
+		# The label is authored touchable: a tap opens the bag, as 가방 does.
+		bindings[WEIGHT_PENALTY]={"role":"source_text","text":str(penalty.get("text","")),"visible":bool(penalty.get("shown",false)),"input":Callable(self,"_penalty_input")}
 	var buttons: Array[int]=[ALL,INVENTORY,SKILL,STORE]
 	if include_quest:
 		bindings[QUEST]={"role":"button","activate":Callable(self,"open_quests")}
@@ -102,6 +111,10 @@ func refresh_presented(scene: Node2D) -> Dictionary:
 	if not updated.get("ok",false):return updated
 	updated=scene.set_bound_visible(WEIGHT_TEXT,true)
 	if not updated.get("ok",false):return updated
+	if nodes.has(WEIGHT_PENALTY):
+		var penalty: Dictionary=weight_penalty()
+		if penalty.get("shown",false):scene.set_bound_text(WEIGHT_PENALTY,str(penalty.text))
+		scene.set_bound_visible(WEIGHT_PENALTY,bool(penalty.get("shown",false)))
 	return {"ok":true,"weight_connected":true,"weight_display":weight,"complete_screen_contract":false}
 
 func refresh_inventory_notice(scene: Node2D) -> void:
@@ -113,6 +126,28 @@ func _inventory_notice_pending() -> bool:
 	var hud: Object=_live_hud()
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
 	return is_instance_valid(bag) and bag.get("new_items_pending")==true
+
+## Label_Penalty from the carried weight: hidden under 50%, then the game's
+## own encumbrance step (item_options.encumbrance_multiplier: movement speed
+## x0.85 from 100%, x0.65 from 150%, x0.50 from 200%).
+func weight_penalty() -> Dictionary:
+	var hud: Object=_live_hud()
+	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
+	var state: Variant=bag.get("character_state") if is_instance_valid(bag) else null
+	if not state is Dictionary:return {"shown":false}
+	return penalty_for(int(state.get("current_weight",0)),int(state.get("max_weight",state.get("carrying_capacity",0))))
+
+func _penalty_input(event: InputEvent) -> void:
+	var released: bool=(event is InputEventScreenTouch or event is InputEventMouseButton) and not event.pressed
+	if released:open_inventory()
+
+static func penalty_for(weight: int, capacity: int) -> Dictionary:
+	if capacity<=0:return {"shown":false}
+	var percent: float=100.0*float(weight)/float(capacity)
+	if percent<PENALTY_SHOWN_PERCENT:return {"shown":false,"percent":percent}
+	var speed: float=ITEM_OPTIONS.encumbrance_multiplier(weight,capacity)
+	var text: String="무게패널티 없음" if speed>=1.0 else "이동 속도 -%d%%" % roundi((1.0-speed)*100.0)
+	return {"shown":true,"percent":percent,"text":text,"speed":speed}
 
 func _weight_display() -> Dictionary:
 	var hud: Object=_live_hud()

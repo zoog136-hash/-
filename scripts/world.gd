@@ -1,6 +1,9 @@
 extends Node2D
 class_name TwilightWorld
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+## 설정 (Option_All) choices that steer play: search radius, combat numbers.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warnings.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
@@ -173,6 +176,7 @@ const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
+const ENHANCE_FAIL_LOG = preload("res://scripts/enhancement_fail_log523.gd")
 var item_book523 = ITEM_BOOK523.new()
 ## TWILIGHT 근사: 신화 무기 발동 교체 (ItemInvokeReplacementID) 한 번 추첨 장부.
 const ITEM_INVOKE523 = preload("res://scripts/loot/item_invoke_replacement523.gd")
@@ -238,6 +242,7 @@ const SOURCE_ONLY_HOST_FX = preload("res://scripts/animation/source_only_host_fx
 ## WeaponTypes whose own 523 critical track is incomplete: they always draw
 ## the original shared Critical (any other unavailable track falls back too).
 const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
+const CRITICAL_EFFECT_SELECTION = preload("res://scripts/resources/current523_source_effect_selection.gd")
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
 const COMBAT_FLIGHTS = preload("res://scripts/animation/combat_flights.gd")
@@ -282,6 +287,7 @@ const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
@@ -327,6 +333,8 @@ const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_in
 var patch523_owned_material_choices: Dictionary={}
 const LOCAL_BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var crafting_log: Array[Dictionary] = []
+## Failed equipment enchant rolls (enhancement_fail_log523.gd), newest last.
+var enhancement_fail_log: Array = []
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
@@ -649,6 +657,10 @@ var wis_stat: int = 10
 var cha_stat: int = 9
 var stat_points: int = 0
 var bonus_stat_cap_extension: int = 0
+## 장비 1/2/3SET (EQUIPMENT_SETS). An unreadable saved value is kept in
+## equipment_sets_preserved_raw, written back unchanged, and blocks switching.
+var equipment_sets: Dictionary = EQUIPMENT_SETS.default_state()
+var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
 
@@ -811,6 +823,7 @@ func _ready() -> void:
 	source_shop.configure(self)
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
+	_apply_pvp_only_catalog()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
@@ -1148,6 +1161,7 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
+	_warm_critical_effects()
 	option_awakening.refresh_summon_timers()
 	_expire_primary_card_scrolls()
 	inventory_automation.maintenance.tick()
@@ -1377,6 +1391,12 @@ func _enrich_inven_catalog() -> void:
 					continue
 				var annotated: Dictionary = INVEN_OPTIONS.annotate(raw, parsed_options)
 				entries[index] = annotated
+				if category == "아이템" and is_same(value, catalog_db.get(category)) and _pvp_only_catalog_index.has(index):
+					var change: Dictionary = _pvp_only_catalog_log[int(_pvp_only_catalog_index[index])]
+					if is_same(change.ref, raw):
+						change.ref = annotated
+						change.projected = annotated.duplicate(true)
+						change.pvp_only = INVEN_OPTIONS.annotate(change.pvp_only, parsed_options)
 				var original_name: String = str(annotated.get("name", ""))
 				var original_id: String = str(annotated.get("sourceId", ""))
 				if not category_index.has(original_name):
@@ -1485,8 +1505,36 @@ func _equipped_numeric_sum(key: String) -> float:
 	return total
 
 
+## Rows of catalog_db["아이템"] already filtered by _filter_catalog_items().
+## Boot rebuilds the item index six times (each supplier appends a few rows);
+## the retired/period filters judge a row by its own fields and constant
+## tables only, so a row that passed once passes again and only the appended
+## tail is filtered (phone 523.1269: about 0.7 s per full pass on 21k rows).
+var _catalog_filtered_rows: Array = []
+var _catalog_filtered_size: int = 0
+var _catalog_filtered_last: Variant = null
+
+func _filter_catalog_items() -> void:
+	if not catalog_db.has("아이템"): return
+	var rows: Array = catalog_db["아이템"]
+	var done: int = _catalog_filtered_size
+	if done > 0 and is_same(rows, _catalog_filtered_rows) and rows.size() >= done and is_same(rows[done - 1], _catalog_filtered_last):
+		if rows.size() == done: return
+		var tail: Array = rows.slice(done)
+		var kept: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(tail))
+		if not is_same(kept, tail):
+			rows = rows.slice(0, done)
+			rows.append_array(kept)
+			catalog_db["아이템"] = rows
+	else:
+		rows = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(rows))
+		catalog_db["아이템"] = rows
+	_catalog_filtered_rows = rows
+	_catalog_filtered_size = rows.size()
+	_catalog_filtered_last = null if rows.is_empty() else rows.back()
+
 func _index_catalog_item_sources() -> void:
-	if catalog_db.has("아이템"):catalog_db["아이템"]=PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(catalog_db["아이템"]))
+	_filter_catalog_items()
 	# Startup suppliers can add to both registries and the name/weight indexes
 	# belong to these same arrays. Keep game_db's alias when filtering.
 	var active_items: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(item_db))
@@ -1518,44 +1566,111 @@ const RETIRED_OPTION_FIELD := {
 	"indestructible": true, "weapon_damage_prevention": true,
 }
 
+## catalog_db["아이템"] entries whose single-player PvP -> PvE projection is
+## undone after the equipment rules are bound (see _apply_pvp_only_catalog).
+var _pvp_only_catalog_log: Array = []
+var _pvp_only_catalog_index: Dictionary = {}
+
 func _normalize_option_policies() -> void:
 	# Original PvP numerical bonuses stay PvP-only (user decision 2026-12-07,
 	# AI users): pvp_* keys are read by _pvp_stat against player combatants only.
 	# Deprecated durability and curse labels must never reach UI/character data.
+	# catalog_db["아이템"] is the registered input the equipment rules bind and
+	# identify (patch523_rules.load_original_bound). Its startup model is pinned
+	# to the published archive, which was compiled with the earlier PvP -> PvE
+	# projection, so those entries keep that projection until the rules are
+	# bound; _apply_pvp_only_catalog() then restores the PvP-only values in place.
+	_pvp_only_catalog_log = []
+	_pvp_only_catalog_index = {}
 	for source: Dictionary in [game_db, catalog_db]:
 		for category: String in ["아이템", "변신", "마법인형", "성물"]:
 			var raw_entries: Variant = source.get(category, [])
 			if not (raw_entries is Array):
 				continue
-			for raw_entry: Variant in raw_entries as Array:
-				if not (raw_entry is Dictionary):
+			var bound_input: bool = is_same(source, catalog_db) and category == "아이템"
+			var entries: Array = raw_entries as Array
+			for index: int in entries.size():
+				if not (entries[index] is Dictionary):
 					continue
-				var entry: Dictionary = raw_entry as Dictionary
-				for key: Variant in entry.keys():
-					var label: String = str(key)
-					if RETIRED_OPTION_FIELD.has(label):
-						entry.erase(key)
-				if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
-					entry.erase("bless_state")
-				var description: String = str(entry.get("desc", ""))
-				var kept: PackedStringArray = []
-				for fragment: String in description.split("·"):
-					var part: String = fragment.strip_edges()
-					if part.contains("손상") or part.contains("저주"):
-						continue
-					kept.append(part)
-				entry["desc"] = " · ".join(kept)
-				# Keep the encyclopedia detail lines aligned with the single-player
-				# policies, not just the summary description.
-				var options_value: Variant = entry.get("sourceOptions", null)
-				if options_value is Array:
-					var normalized_options: Array = []
-					for raw_option: Variant in options_value as Array:
-						var option_text: String = str(raw_option).strip_edges()
-						if option_text.contains("손상") or option_text.contains("저주"):
-							continue
-						normalized_options.append(option_text)
-					entry["sourceOptions"] = normalized_options
+				var entry: Dictionary = entries[index] as Dictionary
+				if bound_input and _has_pvp_option(entry):
+					var pvp_only: Dictionary = entry.duplicate(true)
+					_normalize_option_entry(pvp_only, false)
+					_normalize_option_entry(entry, true)
+					_pvp_only_catalog_index[index] = _pvp_only_catalog_log.size()
+					_pvp_only_catalog_log.append({"ref":entry, "projected":entry.duplicate(true), "pvp_only":pvp_only})
+				else:
+					_normalize_option_entry(entry, false)
+
+static func _has_pvp_option(entry: Dictionary) -> bool:
+	for key: Variant in entry.keys():
+		if str(key).begins_with("pvp_"):
+			return true
+	var description: String = str(entry.get("desc", ""))
+	if description.contains("PVP") or description.contains("PvP"):
+		return true
+	var options_value: Variant = entry.get("sourceOptions", null)
+	if options_value is Array:
+		for raw_option: Variant in options_value as Array:
+			if str(raw_option).contains("PVP") or str(raw_option).contains("PvP"):
+				return true
+	return false
+
+## `project_pvp`: the earlier single-player projection (pvp_* -> pve_*, PVP
+## text -> PVE), kept only for the bound equipment input until it is bound.
+func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
+	for key: Variant in entry.keys():
+		var label: String = str(key)
+		if project_pvp and label.begins_with("pvp_"):
+			var dest: String = "pve_" + label.substr(4)
+			entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
+			entry.erase(key)
+		elif RETIRED_OPTION_FIELD.has(label):
+			entry.erase(key)
+	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
+		entry.erase("bless_state")
+	var description: String = str(entry.get("desc", ""))
+	var kept: PackedStringArray = []
+	for fragment: String in description.split("·"):
+		var part: String = fragment.strip_edges()
+		if part.contains("손상") or part.contains("저주"):
+			continue
+		kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else part)
+	entry["desc"] = " · ".join(kept)
+	# Keep the encyclopedia detail lines aligned with the single-player
+	# policies, not just the summary description.
+	var options_value: Variant = entry.get("sourceOptions", null)
+	if options_value is Array:
+		var normalized_options: Array = []
+		for raw_option: Variant in options_value as Array:
+			var option_text: String = str(raw_option).strip_edges()
+			if option_text.contains("손상") or option_text.contains("저주"):
+				continue
+			normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else option_text)
+		entry["sourceOptions"] = normalized_options
+
+## After the equipment rules are bound: every logged catalog entry gets its
+## PvP-only values back, in place (indexes and holders keep the same record).
+## A field changed since normalization by another owner is left as it is.
+func _apply_pvp_only_catalog() -> void:
+	if _pvp_only_catalog_log.is_empty():
+		return
+	for change: Dictionary in _pvp_only_catalog_log:
+		var entry: Dictionary = change.ref
+		var projected: Dictionary = change.projected
+		var pvp_only: Dictionary = change.pvp_only
+		for key: Variant in projected:
+			if not pvp_only.has(key) and entry.has(key) and entry[key] == projected[key]:
+				entry.erase(key)
+		for key: Variant in pvp_only:
+			if not projected.has(key):
+				if not entry.has(key):
+					entry[key] = pvp_only[key]
+			elif entry.get(key) == projected[key] and pvp_only[key] != projected[key]:
+				entry[key] = pvp_only[key]
+	_pvp_only_catalog_log = []
+	_pvp_only_catalog_index = {}
+	_invalidate_equipment_static()
 
 func _verified_catalog_record(category: String, source_record: Dictionary) -> Dictionary:
 	if category in ["변신","마법인형","성물"] and BASE508.native(source_record):
@@ -4340,7 +4455,9 @@ func _clear_auto_target_search() -> void:
 func _in_auto_target_range(origin: Vector2i, position: Vector2) -> bool:
 	if not position.is_finite(): return false
 	var offset: Vector2i = (_world_to_cell(position) - origin).abs()
-	return maxi(offset.x, offset.y) <= AUTO_TARGET_SEARCH_RADIUS_CELLS
+	# 설정 > 조작 > 자동 탐색 > 탐색 범위 (Off: no limit).
+	var radius: int = OPTION_PREFS.search_radius_cells(AUTO_TARGET_SEARCH_RADIUS_CELLS)
+	return radius <= 0 or maxi(offset.x, offset.y) <= radius
 
 func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array:
 	auto_target = null
@@ -4836,6 +4953,9 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
+	# 설정 > 알림 > 무게 알림 설정.
+	var weight_warning: String = OPTION_WARNINGS.weight(weight, capacity)
+	if not weight_warning.is_empty(): hud.show_message(weight_warning)
 	started = FRAME_HITCH.detail_next("loot.hud_weight",started)
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
@@ -5500,7 +5620,10 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 			_level_up_hud_frame = Engine.get_process_frames()
 		hud.call_deferred("open_character")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
-	if not quiet and not reached.is_empty(): _play_original_level_up(reached)
+	if not quiet and not reached.is_empty():
+		_play_original_level_up(reached)
+		# The original SpecialSprite LevelUpEffect on the character (follows it).
+		_play_original_combat_result("level_up", Vector2.INF)
 	FRAME_HITCH.detail("level.presentation", level_stage)
 
 ## Frame in which _check_level_up already rebuilt the whole HUD.
@@ -7084,12 +7207,15 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		_enhancement_token_quotes.clear() # old unit-selection no longer authorizes a second roll
 		var result: String=str(outcome.result)
 		_update_hud()
+		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
 			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name}
 			return
 		if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result,current_level,int(outcome.level),chance):
 			hud.show_enhancement_result(result,target_name,current_level,int(outcome.level))
-		else:hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
+		else:
+			if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
+			hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
@@ -7228,6 +7354,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.refresh_inventory(inventory)
 	_update_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
+	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
@@ -7235,6 +7362,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
 		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
 	else:
+		if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
 		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
 
 	phase_usec = Time.get_ticks_usec()
@@ -7251,8 +7379,21 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
-func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
+## A failed roll joins the saved 강화 실패 이력 (a series saves once at its end).
+func _note_enhancement_failure(result: String, name: String, record: Dictionary, from_level: int, to_level: int, elemental: bool) -> void:
+	var item: Variant=ENHANCE_FAIL_LOG.entry(result,name,record,from_level,to_level,elemental,int(Time.get_unix_time_from_system()))
+	if not item is Dictionary:return
+	enhancement_fail_log=ENHANCE_FAIL_LOG.appended(enhancement_fail_log,item)
+	if not enhancement_series_quiet:_request_general_save()
+
+## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
+## each target is rolled again until it reaches `goal`, is destroyed or the
+## scrolls run out (at most AUTO_ROLL_LIMIT rolls). `steps` lists every roll.
+const AUTO_ROLL_LIMIT: int=500
+func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
+	var steps: Array=[]
+	var failures_before: int=enhancement_fail_log.size()
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
 	var rolls: int=0
@@ -7276,6 +7417,9 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 			if int(inventory.get(scroll_name,0))<=0:
 				stop="scroll"
 				break
+			if auto and rolls>=AUTO_ROLL_LIMIT:
+				stop="limit"
+				break
 			enhancement_series_last={}
 			var scrolls_before: int=int(inventory.get(scroll_name,0))
 			_attempt_enhancement(scroll_name,str(raw))
@@ -7284,20 +7428,22 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 				break
 			rolls+=1
 			powder+=int(enhancement_series_last.get("powder",0))
+			steps.append({"name":name,"result":str(enhancement_series_last.get("result","")),"from":int(enhancement_series_last.get("from",level)),"to":int(enhancement_series_last.get("to",level))})
 			match str(enhancement_series_last.get("result","")):
 				"success":pass
 				"destroy":stop="destroy"
-				_:stop="fail"
+				_:stop="" if auto else "fail"
 			if not stop.is_empty():stop_name=name
 		if not stop.is_empty():break
 	enhancement_series_quiet=false
-	var texts: Dictionary={"":"다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다"}
+	if enhancement_fail_log.size()!=failures_before or enhancement_fail_log.size()==ENHANCE_FAIL_LOG.LIMIT:_request_general_save()
+	var texts: Dictionary={"":"자동 강화 완료" if auto else "다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다","limit":"자동 강화 %d회에 도달해 멈췄습니다" % AUTO_ROLL_LIMIT}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
 	hud.show_message(message)
 	hud.append_log(message)
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder}
+	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder,"steps":steps,"auto":auto}
 
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
@@ -8172,6 +8318,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
 	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
+	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name}
 		return
@@ -8625,6 +8772,10 @@ func _use_quick_item(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
 	_use_quick_item_impl(item_name)
 	_end_use_refusal(scope)
+	# 설정 > 알림 > 체력 회복제 알림 설정 (the stack just drunk from).
+	if item_name.contains("체력 회복"):
+		var potion_warning: String = OPTION_WARNINGS.potions(int(inventory.get(item_name, 0)))
+		if not potion_warning.is_empty(): hud.show_message(potion_warning)
 
 func _use_quick_item_impl(item_name: String) -> void:
 	if death_recovery.blocked(): return
@@ -9686,6 +9837,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
 		"inventory_automation": inventory_automation.state.duplicate(true),
 		"crafting_log": crafting_log,
+		ENHANCE_FAIL_LOG.SAVE_KEY: enhancement_fail_log.duplicate(true),
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": original_population.export_state(),
@@ -9720,6 +9872,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"card_skill_awakening": skill_awakening.export_state(),
 		"halphas_star_enchant": halphas_star.export_state(),
 		"title523": titles.state.duplicate(true),
+		EQUIPMENT_SETS.SAVE_KEY: EQUIPMENT_SETS.copy(equipment_sets_preserved_raw if equipment_sets_preserved_raw != null else equipment_sets),
 
 		"equipment523_set_effects": equipment523.export_state(self),
 		"equipped_items": equipped_items,
@@ -10362,6 +10515,7 @@ func _load_game(quiet: bool) -> void:
 	warehouse.restore(data.get("warehouse", {}))
 	inventory_automation.restore(data.get("inventory_automation", {}))
 	crafting_log.clear()
+	enhancement_fail_log=ENHANCE_FAIL_LOG.restore(data.get(ENHANCE_FAIL_LOG.SAVE_KEY,[]))
 	patch523_crafting_usage=patch523_equipment.CONDITIONS.restore(data.get("patch523_crafting_usage",{}))
 	var old_log: Variant = data.get("crafting_log", [])
 	if old_log is Array:
@@ -10397,6 +10551,12 @@ func _load_game(quiet: bool) -> void:
 	cha_stat = int(data.get("cha", cha_stat))
 	stat_points = maxi(0, int(data.get("stat_points", stat_points)))
 	bonus_stat_cap_extension = int(data.get(BONUS_STAT_CAP.SAVE_KEY, 0))
+	var saved_sets: Variant = data.get(EQUIPMENT_SETS.SAVE_KEY)
+	equipment_sets_preserved_raw = null
+	equipment_sets = EQUIPMENT_SETS.default_state()
+	if saved_sets != null:
+		if EQUIPMENT_SETS.validate(saved_sets).is_empty(): equipment_sets = EQUIPMENT_SETS.load_state(saved_sets)
+		else: equipment_sets_preserved_raw = EQUIPMENT_SETS.copy(saved_sets)
 	rune_slot2_unlocked = data.get(SLOT_EXPANDERS.RUNE_KEY, false)
 	eva_auto_potion_unlocks = int(data.get(EVA_AUTO_POTION.SAVE_KEY, 0))
 	gold = maxi(0, int(data.get("gold", gold)))
@@ -12937,6 +13097,43 @@ func _patch523_card_available(category: String,record: Dictionary) -> bool:
 	option_awakening._sync_native_context()
 	return option_awakening.core.native_material_available(record)
 
+## The active 장비 SET index (0..2).
+func equipment_set_active() -> int:
+	return int(equipment_sets.get("active",0))
+
+## Store the worn equipment into the active SET and wear SET `index`.
+## Items of that SET no longer owned are skipped (reported in "missing").
+func switch_equipment_set(index: int) -> Dictionary:
+	if equipment_sets_preserved_raw != null:
+		hud.show_message("장비 SET 저장 형식 오류 · 기존 저장 보존")
+		return {"ok":false,"code":"equipment_sets_preserved"}
+	if index < 0 or index >= EQUIPMENT_SETS.COUNT: return {"ok":false,"code":"equipment_set_index"}
+	var active: int = equipment_set_active()
+	if index == active: return {"ok":true,"active":index,"changed":false}
+	var current: Dictionary = EQUIPMENT_SETS.capture(equipped_items)
+	var sets: Array = equipment_sets.sets
+	sets[active] = {"slots":current.duplicate()}
+	var target: Dictionary = (sets[index] as Dictionary).get("slots",{}) if not (sets[index] as Dictionary).is_empty() else current.duplicate()
+	sets[index] = {"slots":target.duplicate()}
+	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
+	for pair: Array in steps.remove:
+		var worn: Variant = equipped_items.get(pair[0])
+		if worn is Dictionary: _unequip_item_reference(str(worn.get("name",""))+"@@@"+str(pair[1]))
+	var missing: int = 0
+	for pair: Array in steps.wear:
+		var physical: Variant = item_instances.get(pair[1])
+		if not physical is Dictionary or int(inventory.get(str(physical.get("name","")),0)) < 1:
+			missing += 1
+			continue
+		_equip_reference_in_slot(str(physical.name)+"@@@"+str(pair[1]),str(pair[0]))
+		var worn_now: Variant = equipped_items.get(pair[0])
+		if not worn_now is Dictionary or str(worn_now.get("instance_id",""))!=str(pair[1]): missing += 1
+	equipment_sets["active"] = index
+	_request_deferred_save()
+	_update_hud()
+	hud.show_message("%dSET 장비로 변경했습니다." % (index+1) + ("" if missing == 0 else " (장착하지 못한 장비 %d개)" % missing))
+	return {"ok":true,"active":index,"changed":true,"missing":missing}
+
 func _equip_reference_in_slot(reference: String, target: String) -> void:
 	var parts: PackedStringArray = reference.split("@@@")
 	if parts.size() != 2 or not item_instances.has(parts[1]): return
@@ -15065,7 +15262,16 @@ func _clear_combat_actions() -> void:
 		for corpse: Node in combat_corpses.get_children(): corpse.queue_free()
 
 func show_combat_number(point: Vector2, value: String, color: Color, critical: bool = false, final_blow: bool = false, align_above: bool = false) -> void:
+	# 설정 > 출력 > 데미지 / MISS 표시.
+	if value == "MISS":
+		if not OPTION_PREFS.miss_numbers(): return
+	elif not OPTION_PREFS.damage_numbers() and _is_damage_number(value): return
 	if is_instance_valid(combat_vfx): combat_vfx.number(point,value,color,critical,final_blow,align_above)
+
+## A dealt/taken amount ("123", "-45", "CRIT 300"), not a skill label.
+static func _is_damage_number(value: String) -> bool:
+	var digits: String = value.trim_prefix("CRIT").strip_edges().trim_prefix("-").trim_prefix("+")
+	return digits.is_valid_int()
 
 func _play_original_combat_result(result: String, point: Vector2, align_above: bool = false) -> bool:
 	if not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return false
@@ -15116,25 +15322,68 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		played = player.original_source_preview.notify_current_source_weapon_critical(weapon_type,target.global_position,player.motion.facing8)
 	if not played and not owns_title:
 		played = _play_original_combat_result("critical",target.combat_hit_position())
+		# A critical before the first slow tick prepared the shared Critical:
+		# prepare it now (one-time cost) rather than draw nothing.
+		if not played and not CRITICAL_EFFECT_SELECTION.raw_effects_in_play and not critical_effect_warmup.has(0) and _warm_critical_effect(0):
+			played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
 	if not played and not owns_title: _report_missing_critical_effect()
+
+## Android: the critical effects prepared from the installed original bank
+## this run, weapon type (0 = the shared Critical) -> warm result ("cooked",
+## "raw", "raw_in_play" or why it cannot be drawn). The cooked pack draws only
+## the Axe, DoubleSword and Claw criticals; the other weapon criticals and the
+## shared Critical came only from the downloaded r6 feedback sidecar, so on a
+## phone without it every other critical drew nothing (2026-12-07, fourth
+## report). The original SP2 of every one of them is in the installed 523 pack
+## the phone always has: once per run, outside the hit frame (one per slow
+## tick), its frames are built from there (see warm_current523_critical).
+var critical_effect_warmup: Dictionary = {}
+var _critical_warmup_attempts: Dictionary = {}
+const CRITICAL_WARMUP_ATTEMPTS: int = 3
+const CRITICAL_WARMUP_DRAWABLE: Array[String] = ["cooked","raw","raw_in_play"]
+
+func _warm_critical_effects() -> void:
+	if CRITICAL_EFFECT_SELECTION.raw_effects_in_play or not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return
+	var weapon_type: int = 0
+	if critical_effect_warmup.has(0):
+		weapon_type = _critical_effect_weapon_type()
+		if weapon_type <= 0 or weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES or critical_effect_warmup.has(weapon_type): return
+	_warm_critical_effect(weapon_type)
+
+## Prepares one critical effect now; true when it can be drawn.
+func _warm_critical_effect(weapon_type: int) -> bool:
+	if critical_effect_warmup.has(weapon_type): return str(critical_effect_warmup[weapon_type]) in CRITICAL_WARMUP_DRAWABLE
+	var attempts: int = int(_critical_warmup_attempts.get(weapon_type,0))
+	if attempts >= CRITICAL_WARMUP_ATTEMPTS: return false
+	_critical_warmup_attempts[weapon_type] = attempts + 1
+	var preview: Node = player.original_source_preview
+	var context: Dictionary = preview.get("_reference_request_context")
+	var selected: Dictionary = CRITICAL_EFFECT_SELECTION.select_combat_result("critical",context) if weapon_type <= 0 else CRITICAL_EFFECT_SELECTION.select_weapon_critical(weapon_type,context)
+	var result: String = preview.warm_current523_critical(selected)
+	# Missing tables (the pack is still connecting) are tried again later.
+	if result in CRITICAL_WARMUP_DRAWABLE or attempts + 1 >= CRITICAL_WARMUP_ATTEMPTS: critical_effect_warmup[weapon_type] = result
+	return result in CRITICAL_WARMUP_DRAWABLE
 
 var _critical_effect_missing_reported: bool = false
 ## On the phone the critical effects (every weapon but Axe, DoubleSword and
 ## Claw, and the shared Critical) exist only in the r6 combat feedback
 ## sidecar. When it is not installed a critical drew nothing without a word
-## (2026-12-07, third report). Once per run, name the reason and try the
-## download again if this run still has attempts left.
+## (2026-12-07, third report). Once per run, when neither the cooked pack nor
+## the installed original bank could draw it, name the reason and try the
+## sidecar download again if this run still has attempts left.
 func _report_missing_critical_effect() -> void:
-	if _critical_effect_missing_reported or not is_instance_valid(hud): return
-	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
-	if pack == null or not pack.has_method("cooked_feedback_eligible_host") or not pack.cooked_feedback_eligible_host() or not bool(pack.get("configured")): return
-	var result: String = str(pack.get("cooked_feedback_result"))
-	if result in ["installed","verified_existing","running"]: return
+	if _critical_effect_missing_reported or not is_instance_valid(hud) or CRITICAL_EFFECT_SELECTION.raw_effects_in_play: return
+	# The first second of play, before the shared Critical was prepared.
+	if not critical_effect_warmup.has(0) and int(_critical_warmup_attempts.get(0,0)) < CRITICAL_WARMUP_ATTEMPTS: return
 	_critical_effect_missing_reported = true
-	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + pack.cooked_feedback_status_line(result))
-	pack._start_cooked_feedback()
+	var detail: String = "원본 준비 실패 (%s)" % str(critical_effect_warmup.get(0,"-"))
+	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
+	if pack != null and pack.has_method("cooked_feedback_eligible_host") and pack.cooked_feedback_eligible_host() and bool(pack.get("configured")):
+		detail += " · " + pack.cooked_feedback_status_line(str(pack.get("cooked_feedback_result")))
+		pack._start_cooked_feedback()
+	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + detail)
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
