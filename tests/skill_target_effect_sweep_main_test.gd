@@ -151,8 +151,21 @@ func press(skill: Dictionary, near: bool = false) -> Dictionary:
 	for f: int in 16:
 		world.combat_flights._physics_process(1.0/30.0)
 		observe(before,seen)
+	# An original move (플래시 돌진) runs on the skill service tick (world
+	# processing is off here); its sprite lands when the move is over.
+	var moving: int = 0
+	while (service.spell_move.busy() or not service._spell_move_effect.is_empty()) and moving < 120:
+		service.tick(1.0/30.0)
+		moving += 1
+		observe(before,seen)
 	await frames(2)
 	observe(before,seen)
+	# A delayed child (플링's AC 감소 디버프 after the 0.4 s cast) lands later.
+	var waited: int = 0
+	while seen.is_empty() and waited < 16:
+		await create_timer(0.05).timeout
+		waited += 1
+		observe(before,seen)
 	var paid: bool = float(world.skill_cooldowns.get(str(skill.get("name","")),0)) > 0 or float(world.skill_cooldowns.get(str(skill.get("id","")),0)) > 0 or world.mp < mp_before
 	var result: Dictionary = {"cast":paid or not seen.is_empty(),"seen":seen,"target":target_point,"hit":hit_point,"player":world.player.global_position,"msg":str(world.hud.message_label.text)}
 	world.pending_attack.clear(); world.player.cancel_attack()
