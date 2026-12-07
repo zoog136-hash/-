@@ -4493,8 +4493,10 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# An AI user's killing blow rewards that AI user, never the player.
 	if ai_users.claim_monster_kill(monster): return
 	monster.set_meta("rewarded_life_id", monster.life_id)
+	var head: int = FRAME_HITCH.now()
 	dungeon_play.monster_died(monster)
 	if not bool(monster.get_meta("summoned",false)): content523.record_kill()
+	FRAME_HITCH.detail("kill.head", head)
 	if bool(monster.get_meta("summoned",false)):
 		patch523_npc_spells.extensions.remaining.forget(monster)
 		# Bounded boss helpers cannot become an unlimited XP/equipment farm.
@@ -4504,9 +4506,13 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		return
 	var phase: int = FRAME_HITCH.now()
 	var source_reward: Dictionary = patch523_npc_spells.extensions.remaining.take_reward(monster)
+	phase = FRAME_HITCH.detail_next("kill.rec_reward", phase)
 	_source_dungeon_kill(monster)
+	phase = FRAME_HITCH.detail_next("kill.rec_dungeon", phase)
 	var totem_changed: bool = totems.record_kill(int(monster.source_m_original.get("ID",0)))
+	phase = FRAME_HITCH.detail_next("kill.rec_totems", phase)
 	quest_service.record_kill(monster.monster_name, monster.is_boss)
+	phase = FRAME_HITCH.detail_next("kill.rec_quests", phase)
 	titles.record_last_hit(monster.source_m_npc_id,"%s:%d"%[str(monster.get_instance_id()),monster.life_id],int(monster.get_meta("title523_direct_life",-1))==monster.life_id,monster.source_m_original)
 	phase = FRAME_HITCH.detail_next("kill.records", phase)
 	if hud.has_method("refresh_quests"):
@@ -4551,7 +4557,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		_request_deferred_save()
 		if hud.has_method("refresh_card_skill_awakening_growth"):hud.call_deferred("refresh_card_skill_awakening_growth")
 	phase = FRAME_HITCH.detail_next("kill.rewards", phase)
-	hud.append_log("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
+	_queue_event_ui("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
 	phase = FRAME_HITCH.detail_next("kill.log", phase)
 	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}))
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
@@ -4580,8 +4586,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 			_refresh_combat_hud()
 			_update_ain_hud()
 	else:
-		_refresh_combat_hud()
-		_update_ain_hud()
+		# Vitals/EXP/Adena and the blessing gauge: once per frame for any
+		# number of kills, drawn with the next frame (see _queue_event_ui).
+		_queue_event_ui("", "", true)
 	phase = FRAME_HITCH.detail_next("kill.hud", phase)
 	unconfirmed523.record_event("kill",{"source_id":int(monster.source_m_npc_id),"npc_id":int(monster.source_m_npc_id),"event_id":"%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id],"player_credit":true,"amount":1})
 	phase = FRAME_HITCH.detail_next("kill.unconfirmed", phase)
@@ -4667,6 +4674,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		return false
 	var phase: int=FRAME_HITCH.now()
 	var acquired: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").collect_floor(self,drop,pending)
+	phase=FRAME_HITCH.detail_next("loot.acq_native_floor",phase)
 	if not acquired.get("handled",false):acquired=source_ground_acquisitions.collect(self,drop,pending)
 	phase=FRAME_HITCH.detail_next("loot.pickup_acquire",phase)
 	var record: Dictionary={}
@@ -4700,8 +4708,11 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		hud.note_bag_acquisition(item_name,UNCONFIRMED523.native_id(record.get("item_record",{})))
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
+	phase=FRAME_HITCH.detail_next("loot.rec_dungeon",phase)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
+	phase=FRAME_HITCH.detail_next("loot.rec_unconfirmed",phase)
 	content523.record_pickup(UNCONFIRMED523.native_id(record.get("item_record",{})),quantity)
+	phase=FRAME_HITCH.detail_next("loot.rec_content",phase)
 	quest_service.record_pickup(item_name, quantity)
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
@@ -4711,8 +4722,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	# Original acquisition text (UITextData_Korean) with the original name.
 	var shown_name: String = preload("res://scripts/ui/source523_item_identity.gd").display_name(record.get("item_record",{}) if record.get("item_record") is Dictionary else {}, item_name)
 	var acquired_text: String = preload("res://scripts/ui/source523_item_identity.gd").acquire_text(shown_name, quantity)
-	hud.append_log(acquired_text)
-	hud.show_message(acquired_text)
+	_queue_event_ui(acquired_text, acquired_text)
 	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()
 	# Stacks fold at once (bag state); the bag/quickslot/weight/speed redraw
@@ -4728,6 +4738,55 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	_perf_log("습득 HUD 갱신", pickup_hud_started_usec)
 	if bool(record.get("player_dropped",false)): _request_deferred_save()
 	return true
+
+## Hunt event presentation (kill/pickup log lines, the pickup notice, the
+## kill's vitals/blessing readout) is published once per frame, at the start
+## of the next one, like the bag redraw below: a kill or pickup frame no
+## longer also lays out the log text and the original system message, and a
+## burst of events in one frame (area kills, auto-loot of a pile) shares one
+## redraw. Lines keep their order; the notice shows the latest one (as it
+## did: each show_message replaced the previous text in the same frame).
+var _event_log_lines: Array[String] = []
+var _event_message: String = ""
+var _event_vitals: bool = false
+var _event_ui_queued: bool = false
+## The notice text when the event's notice was queued: a notice shown
+## directly after it in the same frame (a refusal) is not covered up.
+var _event_message_guard: String = ""
+
+func _hud_message_text() -> String:
+	var label: Variant = hud.get("message_label") if is_instance_valid(hud) else null
+	return str(label.text) if label is Label else ""
+
+func _queue_event_ui(log_line: String, message: String = "", vitals: bool = false) -> void:
+	if not log_line.is_empty(): _event_log_lines.append(log_line)
+	if not message.is_empty():
+		_event_message = message
+		_event_message_guard = _hud_message_text()
+	_event_vitals = _event_vitals or vitals
+	if not is_inside_tree():
+		_flush_event_ui()
+		return
+	if _event_ui_queued: return
+	_event_ui_queued = true
+	get_tree().process_frame.connect(_flush_event_ui, CONNECT_ONE_SHOT)
+
+func _flush_event_ui() -> void:
+	_event_ui_queued = false
+	var started: int = FRAME_HITCH.now()
+	var lines: Array[String] = _event_log_lines
+	_event_log_lines = []
+	var message: String = _event_message
+	_event_message = ""
+	var vitals: bool = _event_vitals
+	_event_vitals = false
+	if not is_instance_valid(hud): return
+	for line: String in lines: hud.append_log(line)
+	if not message.is_empty() and _hud_message_text() == _event_message_guard: hud.show_message(message)
+	if vitals:
+		_refresh_combat_hud()
+		_update_ain_hud()
+	FRAME_HITCH.detail("event_ui.flush", started)
 
 var _inventory_hud_queued: bool = false
 var _counted_bag_debit: Dictionary = {}
@@ -4936,7 +4995,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	var quest_eligibility: Variant=get_meta("base508_drop_quest_eligibility",{})
 	if not quest_eligibility is Dictionary: quest_eligibility={}
 	var roll_started: int = FRAME_HITCH.now()
-	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.is_boss, loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility)
+	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility)
 	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
@@ -4990,13 +5049,27 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 	if normalized_type != "ranged" and normalized_type != "magic":
 		normalized_type = "melee"
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
+	var chance: float
 	if normalized_type == "magic":
-		return _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
-	return _physical_hit_chance(
-		accuracy,
-		_effective_ac(),
-		_avoidance_for_attack_type(normalized_type)
-	)*halphas_star.combat.hit_factor(attacker)
+		chance = _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
+	else:
+		chance = _physical_hit_chance(
+			accuracy,
+			_effective_ac(),
+			_avoidance_for_attack_type(normalized_type)
+		)*halphas_star.combat.hit_factor(attacker)
+	return minf(chance * monster_hit_multiplier(attacker), MONSTER_HIT_CHANCE_CAP)
+
+## 사용자 지시 2026-12-07 "몬스터들 명중이 너무 낮아 3배정도 올려 보스는5배":
+## the resolved hit chance is scaled (normal ×3, boss or field boss ×5) and
+## capped, so the player's AC/DG/ER/MR still matter below the cap.
+const MONSTER_HIT_MULTIPLIER: float = 3.0
+const BOSS_HIT_MULTIPLIER: float = 5.0
+const MONSTER_HIT_CHANCE_CAP: float = 0.95
+
+func monster_hit_multiplier(attacker: TwilightMonster) -> float:
+	if attacker == null: return 1.0
+	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
 
 func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee") -> bool:
 	return rng.randf() < _monster_hit_chance(attacker, attack_type)

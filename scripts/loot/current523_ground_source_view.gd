@@ -26,34 +26,59 @@ func configure_ground_source(original_item: Dictionary, source_bank_context: Dic
 	source_status_changed.emit(selection_status.duplicate(true))
 	return selection_status.get("ok",false) and selection_status.get("status") == "selected_static_picture"
 
-func _draw_static_picture() -> bool:
-	# Client draw order for the static branch: main, then shadow. Each layer is
-	# placed by its own SP2 frame offset; nothing is substituted when a layer fails.
-	for child: Node in get_children(): child.queue_free()
+## Rendered ground pictures by bank manifest, sprite and branch: [ok, rows]
+## with rows [layer kind, texture, offset] in client draw order. Every drop
+## used to open the bank, decode the SP2 layers and upload new textures for
+## the same few item pictures (drop.ground_static ~1.3 ms per drop on
+## desktop). Textures are read-only and shared by the floor sprites; a bank
+## that fails to open is not remembered (tried again on the next drop).
+static var _pictures: Dictionary = {}
+const PICTURE_CACHE_LIMIT: int = 512
+
+static func _rendered_picture(manifest_path: String, manifest_sha256: String, sprite_id: int, still: bool) -> Array:
+	var key: String = "%s|%s|%d|%s" % [manifest_path, manifest_sha256, sprite_id, still]
+	if _pictures.has(key): return _pictures[key]
 	var bank = BANK.new()
-	var still: bool = selection_status.get("branch") == "approx_static_branch_of_declared_action_body"
-	var opened: Dictionary = bank.call("load_ground_still" if still else "load_static",str(selection_status.manifest_path),str(selection_status.manifest_sha256),int(selection_status.sprite_id))
-	if not opened.get("ok",false): return false
-	var drawn: Array = []
+	var opened: Dictionary = bank.call("load_ground_still" if still else "load_static",manifest_path,manifest_sha256,sprite_id)
+	if not opened.get("ok",false): return [false, []]
+	var rows: Array = []
+	var ok: bool = true
 	for index: int in range(opened.layers.size()):
 		var layer: Dictionary = opened.layers[index]
 		var picture: Dictionary = bank.render_layer(layer)
 		if not picture.get("ok",false):
-			if layer.kind == "body": return false
+			if layer.kind == "body":
+				ok = false
+				break
 			continue
 		if picture.get("empty",false): continue
+		rows.append([str(layer.kind), ImageTexture.create_from_image(picture.image), Vector2(picture.offset), index])
+	var result: Array = [ok, rows]
+	if _pictures.size() >= PICTURE_CACHE_LIMIT: _pictures.clear()
+	_pictures[key] = result
+	return result
+
+func _draw_static_picture() -> bool:
+	# Client draw order for the static branch: main, then shadow. Each layer is
+	# placed by its own SP2 frame offset; nothing is substituted when a layer fails.
+	for child: Node in get_children(): child.queue_free()
+	var still: bool = selection_status.get("branch") == "approx_static_branch_of_declared_action_body"
+	var rendered: Array = _rendered_picture(str(selection_status.manifest_path),str(selection_status.manifest_sha256),int(selection_status.sprite_id),still)
+	if not bool(rendered[0]): return false
+	var drawn: Array = []
+	for row: Array in rendered[1]:
 		var sprite := Sprite2D.new()
-		sprite.name = "Static" + str(layer.kind).capitalize()
+		sprite.name = "Static" + str(row[0]).capitalize()
 		sprite.centered = false
-		sprite.texture = ImageTexture.create_from_image(picture.image)
+		sprite.texture = row[1]
 		# Source pixels 1:1 like SP2 actors and the drop effect: under the
 		# 1.75x field camera the inherited linear filter blurred the item body
 		# while its counter-scaled name stayed sharp (phone 2026-11-20).
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		sprite.position = Vector2(picture.offset)
-		sprite.z_index = -index if layer.kind == "shadow" else 0
+		sprite.position = row[2]
+		sprite.z_index = -int(row[3]) if row[0] == "shadow" else 0
 		add_child(sprite)
-		drawn.append(str(layer.kind))
+		drawn.append(str(row[0]))
 	selection_status["drawn_layers"] = drawn
 	if drawn.is_empty() or drawn[0] != "body": return false
 	show()
