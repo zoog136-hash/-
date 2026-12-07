@@ -938,6 +938,14 @@ const OVERHEAD_UI_DISTANCE: float = 520.0
 func shows_boss_marker() -> bool:
 	return is_boss or field_boss_presentation
 
+## Boss drop rolls (2026-12-07 user decision "보스는 보스 드랍으로 처리"): a
+## boss record or a field-boss spawn (mode "boss" slot: [필드보스 rows and the
+## fixed bosses of current523_source_spawns.STATIONARY_BOSSES) rolls its drop
+## rows with the boss chances (loot_drop BOSS_* rates, 3 equipment rolls).
+## Combat stays keyed by is_boss only.
+func rolls_boss_drops() -> bool:
+	return is_boss or field_boss_presentation
+
 ## Name and HP bar are only shown for actors near the player.
 ## The original 523 boss mark (UIBossNpcClass -> NameCardLayout_BossMonster)
 ## centred on top of the name label; it shows and hides with the label.
