@@ -10858,7 +10858,17 @@ func _quickslot_item_reference(entry: Dictionary) -> String:
 		_quickslot_catalog_revision = ownership_revision
 		_quickslot_catalog_stock = QUICK_ITEM_BINDING.index_catalog_stock(item_instances)
 	return QUICK_ITEM_BINDING.catalog_reference(entry, _quickslot_catalog_stock.get(name_value, []),
-		item_instances, int(catalog_item_variant_count.get(name_value, 0)) == 1, _item_locked)
+		item_instances, _quickslot_name_stock_matches(name_value, record), _item_locked)
+
+## Name-only units (no physical record) are the name's primary catalogue
+## record, as the bag reads them. A catalogue slot of exactly that variant
+## uses them, also when other same-name variants exist (e.g. "(각인)" boxes:
+## the slot showed 0 while the bag held them, user 2026-12-06).
+func _quickslot_name_stock_matches(name_value: String, record: Dictionary) -> bool:
+	if int(catalog_item_variant_count.get(name_value, 0)) == 1: return true
+	var primary: Dictionary = _find_catalog_item_record(name_value)
+	return not primary.is_empty() and str(primary.get("sourceId", "")) == str(record.get("sourceId", "")) \
+		and int(primary.get("source_bless_raw", 0)) == int(record.get("source_bless_raw", 0))
 
 func _quickslot_item_count(entry: Dictionary) -> int:
 	return QUICK_ITEM_BINDING.count(_parse_enhancement_target(_quickslot_item_reference(entry)),inventory,item_instances)

@@ -120,7 +120,7 @@ func _build_lineage_inventory_ui() -> void:
 	lineage_inventory_ui.set_character_state(character_state)
 
 func _register_inventory_quickslot(reference: String) -> void:
-	_open_quickslot_picker("item", reference, reference.get_slice("@@@",0))
+	_open_quickslot_picker("item", reference, preload("res://scripts/ui/source523_item_identity.gd").plain_text(reference))
 
 func toggle_inventory() -> void:
 	var target: bool = true
