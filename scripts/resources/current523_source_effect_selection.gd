@@ -128,6 +128,22 @@ static var cooked_domain_index: Dictionary = {}
 ## ("current523_effect_cooked_pack_required") instead of freezing the game.
 static var raw_effects_in_play: bool = not OS.has_feature("android")
 const COOKED_REQUIRED := "current523_effect_cooked_pack_required"
+## Critical effect sprites whose original frames this run already built from
+## the installed raw bank outside combat (warm_current523_critical in
+## original_source_preview.gd). A critical of such a sprite may then be drawn
+## from the raw bank on Android too: its bank index and SP2 frames are already
+## parsed, so the hit frame only configures the overlay (about 3 ms on a PC)
+## instead of the cold load raw_effects_in_play guards against. The phone's
+## cooked pack carries only Axe, DoubleSword and Claw criticals; every other
+## critical (and the shared Critical) otherwise needed the downloaded r6
+## feedback sidecar, and on the phone it stayed invisible (2026-12-07, fourth
+## report "크리티컬 이펙트 여전히 안나오고").
+static var raw_warmed_sprites: Dictionary = {}
+const RAW_WARM_CONSUMERS: Array[String] = ["weapon_critical","combat_result"]
+
+static func raw_allowed(selected: Dictionary) -> bool:
+	if raw_effects_in_play: return true
+	return str(selected.get("consumer","")) in RAW_WARM_CONSUMERS and raw_warmed_sprites.has(int(selected.get("sprite_id",-1)))
 
 ## Action selection from the cooked pack's cook-time action domains (same
 ## rules as below: dummy exclusion, sole or declared action in the domain,
