@@ -73,8 +73,8 @@ func _run() -> void:
 	HITCH._details.clear()
 	world.gold += 100
 	world._refresh_combat_hud()
-	_check(hud.character_state.gold == world.gold and hud.lineage_inventory_ui.gold_label.text.contains("50,223"), "adena pickup updates the bag wallet and HUD state")
-	if real: _check(_text_calls() == 1 and _text(source._wallet_scene, WALLET.GOLD_TEXT) == str(world.gold), "adena touches only its original wallet binding")
+	_check(hud.character_state.gold == world.gold and hud.lineage_inventory_ui.gold_label.text.contains("5만223"), "adena pickup updates the bag wallet (만 units) and HUD state")
+	if real: _check(_text_calls() == 1 and _text(source._wallet_scene, WALLET.GOLD_TEXT) == WALLET.AMOUNT.full(world.gold), "adena touches only its original wallet binding")
 	HITCH._details.clear()
 	world.inventory["다이아"] = 123
 	hud.update_currency_balances(world.inventory)

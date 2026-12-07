@@ -150,6 +150,45 @@ func order_and_retired(hud: Node) -> void:
 		var cell: Node=hud.menu_page.find_child("MenuTile_"+id,true,false)
 		var extra: bool=cell!=null and (cell.get_parent().name=="MenuExtraGrid" if original else cell.get_index()>=35)
 		check(extra,id+" is below the seven original rows")
+	await grouped_extras(hud,shown,original)
+
+## User 523.1260 "줄세개 매뉴 정렬 필요": the TWILIGHT-only tiles below the
+## original block are grouped (MENU_EXTRA_GROUPS: 사냥·모험, 캐릭터·성장,
+## 상점·생활), 월드맵 first; with the original tray each group starts its own
+## row under its name, and a caption-only tile centres its caption.
+func grouped_extras(hud: Node, shown: Array[String], original: bool) -> void:
+	var groups: Array = hud.get_script().get_script_constant_map().get("MENU_EXTRA_GROUPS",[])
+	check(groups.size() == 3, "three extra menu groups")
+	if groups.size() != 3: return
+	var extras: Array[String] = []
+	for id: String in shown:
+		if not id in hud.get_script().get_script_constant_map().get("ORIGINAL_MENU_CELLS",[]): extras.append(id)
+	var ranks: Array[int] = []
+	for id: String in extras: ranks.append(hud.menu_extra_group(id))
+	var sorted_ranks: Array[int] = ranks.duplicate(); sorted_ranks.sort()
+	check(not extras.is_empty() and extras[0] == "map" and ranks == sorted_ranks, "the extra tiles follow their groups, 월드맵 first: " + str(extras))
+	for id: String in extras:
+		var tile: Control = hud.menu_page.find_child("MenuTile_"+id,true,false)
+		check(tile != null and str(tile.get_meta("menu_category","")) == str(groups[hud.menu_extra_group(id)][0]), id + " filters with its group")
+	if original:
+		var labels: Array = hud.menu_extra_group_labels
+		check(labels.size() == 3 and labels.all(func(label: Label) -> bool: return label.visible), "each group shows its name")
+		for index: int in groups.size():
+			var group: Node = hud.menu_page.find_child("MenuExtraGroup_%d" % index,true,false)
+			var grid: GridContainer = group.get_node_or_null("MenuExtraGrid") if group != null else null
+			check(grid != null and labels[index].text == str(groups[index][0]) and grid.get_child_count() > 0 and (grid.get_child(0) as Control).position == Vector2.ZERO, "group %d starts its own row under its name" % index)
+			if index > 0 and grid != null:
+				var previous: Node = hud.menu_page.find_child("MenuExtraGroup_%d" % (index-1),true,false)
+				check(previous != null and (group as Control).position.y > (previous as Control).position.y + (previous as Control).size.y - 0.5, "group %d sits below group %d" % [index,index-1])
+	var caption_only: Control = hud.menu_page.find_child("MenuTile_warehouse",true,false)
+	if caption_only != null:
+		var art: TextureRect = null
+		var caption: Label = null
+		for child: Node in caption_only.get_children():
+			if child is TextureRect and art == null: art = child
+			if child is Label and caption == null: caption = child
+		if art != null and art.texture == null and caption != null and caption.visible:
+			check(absf(caption.get_rect().get_center().y - caption_only.size.y*0.5) < 1.0, "a caption-only tile centres its caption")
 
 func scrolling(hud: Node) -> void:
 	await open_menu(hud)

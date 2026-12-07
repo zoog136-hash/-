@@ -78,6 +78,8 @@ var _search: RefCounted
 var _search_editor: LineEdit
 var _selected_slot: Array[String]=[]
 var _detail: Dictionary={}
+## The shown item detail leaves out the item description (it did not fit).
+var _detail_brief: bool=false
 var _effect_focus: String=""
 var _effect_detail: Dictionary={}
 const EFFECT_DETAIL="Nd_Info_Set/EffectInfo/"
@@ -764,6 +766,9 @@ func _item_detail_spec() -> Dictionary:
 	for row: Array in stats:stat_text.append("%s %s" % [str(row[0]),str(row[1])])
 	var about: String=Tooltip.description(id) if stat_text.is_empty() else ", ".join(stat_text)
 	var requirements: String=item_requirement_text(option)
+	# A description too long for the authored box (던전 증표: 약탈한 황금 ...)
+	# failed the whole detail; the brief detail keeps the requirement alone.
+	if _detail_brief:about=""
 	if not requirements.is_empty():
 		about=requirements if about.is_empty() else about+"\n"+requirements
 	var can_register: bool=detail.offer.get("ok",false)
@@ -1036,8 +1041,13 @@ func _card_pressed(collection_id: String, card_id: String, registered: bool, ite
 	if owner!=null and owner.has_method("acknowledge_collection_row"): owner.acknowledge_collection_row("item",collection_id)
 	_effect_focus=""
 	_selected_slot.assign([collection_id,card_id])
+	_detail_brief=false
 	var showing: Dictionary=_stage()
 	if showing.get("ok",false):return showing
+	_detail_brief=true
+	showing=_stage()
+	if showing.get("ok",false):return showing
+	_detail_brief=false
 	# Older configured packs can omit the authored detail's textures.
 	_selected_slot.clear()
 	_stage()

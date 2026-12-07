@@ -1,4 +1,6 @@
 extends VBoxContainer
+## Price and wallet amounts in 만 units ("123만4567").
+const KR_AMOUNT=preload("res://scripts/ui/korean_amount.gd")
 ## The source catalog is a separate view; legacy purchases keep their policy.
 signal back_requested
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
@@ -350,7 +352,7 @@ func _refresh_action() -> void:
 		purchase.text = "실제 게임에서 이용할 수 있습니다"
 		return
 	var world: Node = hud.get_parent()
-	wallet_label.text = "보유 아데나 %d · 다이아 %d · 마일리지 %d · 미수령 주문 %d" % [int(world.gold),int(world.inventory.get("다이아",0)),int(world.inventory.get("마일리지",0)),runtime.orders().size()]
+	wallet_label.text = "보유 아데나 %s · 다이아 %s · 마일리지 %d · 미수령 주문 %d" % [KR_AMOUNT.full(int(world.gold)),KR_AMOUNT.full(int(world.inventory.get("다이아",0))),int(world.inventory.get("마일리지",0)),runtime.orders().size()]
 	if selected_id < 0:
 		purchase.text = "항목 선택"
 		return
@@ -368,7 +370,7 @@ func _refresh_action() -> void:
 			purchase.text="%d회 구매 · 보관함 지급" % int(quantity.value) if quote.ok else "구매 불가"
 			if quote.ok:
 				var provenance: String="TWILIGHT 자체 가격 · 오프라인 가정" if quote.has("rule_origin") else ("TWILIGHT 자체 가격" if str(quote.price_origin).contains("TWILIGHT") else "가격 출처: 상세 내용")
-				availability_label.text="%d회 · %d %s\n%s" % [int(quantity.value),int(quote.payment.amount),_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),provenance]
+				availability_label.text="%d회 · %s %s\n%s" % [int(quantity.value),KR_AMOUNT.full(int(quote.payment.amount)),_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),provenance]
 			else:availability_label.text=str(quote.reason)
 			purchase.tooltip_text=str(quote.get("quota_text",availability_label.text))
 		2: purchase.text = "재화 원천 안내"
@@ -417,7 +419,7 @@ func _act() -> void:
 	if current_mode in [0,1]:
 		var quote: Dictionary = runtime.quote(id, count) if current_mode==0 else runtime.quote_merchant(id,count)
 		if not quote.ok: _refresh_action(); return
-		body = "%s ×%d회\n차감: %s ×%d\n\n%s" % [str(quote.name),count,_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),int(quote.payment.amount),body]
+		body = "%s ×%d회\n차감: %s ×%s\n\n%s" % [str(quote.name),count,_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),KR_AMOUNT.full(int(quote.payment.amount)),body]
 		if quote.has("price_origin"):body+="\n"+str(quote.price_origin)
 		if quote.has("rule_origin"):body+="\n"+str(quote.npc_label)+"\n"+str(quote.rule_origin)
 		if quote.has("use_origin"):body+="\n"+str(quote.use_origin)
@@ -479,7 +481,7 @@ func _market_detail(id: int) -> Array[String]:
 		elif int(payment.UnitID) == 37:
 			result.append("외부 결제 상품 · TWILIGHT 다이아 환산가 미등록")
 		elif int(payment.MarketPaymentTypeID) == 4:
-			result.append("결제 금액: %d · %s" % [int(payment.Amount), _value_name(int(payment.UnitID), int(payment.ClassID))])
+			result.append("결제 금액: %s · %s" % [KR_AMOUNT.full(int(payment.Amount)), _value_name(int(payment.UnitID), int(payment.ClassID))])
 		else:
 			result.append("무료·쿠폰·시스템 지급 자격 확인 필요")
 		if payment.get("ClassChangeDiscount") == true: result.append("클래스체인지 할인: 조건 확인 필요")
@@ -522,7 +524,7 @@ func _merchant_detail(id: int) -> Array[String]:
 	if runtime!=null:
 		var price: Dictionary=runtime.merchant_price(id)
 		if price.ok:
-			result.insert(4,"1회 가격: %d · %s\n%s\n" % [int(price.amount),_value_name(int(price.unit_id),int(price.class_id)),str(price.origin)])
+			result.insert(4,"1회 가격: %s · %s\n%s\n" % [KR_AMOUNT.full(int(price.amount)),_value_name(int(price.unit_id),int(price.class_id)),str(price.origin)])
 			if not str(price.get("reference_url","")).is_empty():result.append("기본가 참고: "+str(price.reference_url))
 		else:result.append(str(price.reason))
 		var quote: Dictionary=runtime.quote_merchant(id,int(quantity.value))

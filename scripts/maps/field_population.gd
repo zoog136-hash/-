@@ -305,7 +305,11 @@ func _prewarm_ground_pictures(item_ids: Array) -> Dictionary:
 	var context: Dictionary = {}
 	var player: Variant = world.get("player") if world != null else null
 	if is_instance_valid(player) and player.get("source_visual_context") is Dictionary: context = player.get("source_visual_context").duplicate(true)
-	if not bank.source_tables(context, ["ItemClass"]).get("ok", false): return summary
+	# Typed: a literal passed through the untyped `bank` handle is an untyped
+	# Array, which source_tables(Array[String]) refused with a script error
+	# on every map entry with drops (the prewarm then did nothing).
+	var tables: Array[String] = ["ItemClass"]
+	if not bank.source_tables(context, tables).get("ok", false): return summary
 	item_ids.sort()
 	for index: int in mini(item_ids.size(), GROUND_PREWARM_MAX):
 		if FRAME_HITCH.now() - started >= GROUND_PREWARM_LOADING_USEC: break
