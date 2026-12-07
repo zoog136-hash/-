@@ -231,6 +231,8 @@ var secondary_doll_visual: Node2D
 var secondary_relic_visual: Node2D
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
 const SOURCE_ONLY_HOST_FX = preload("res://scripts/animation/source_only_host_fx.gd")
+## WeaponTypes whose own 523 critical track is incomplete: they always draw
+## the original shared Critical (any other unavailable track falls back too).
 const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
@@ -3728,14 +3730,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	auto_attack_timer = _normal_attack_interval()
 	_break_invisibility()
 	var attack_weapon_type: int = _mastery_actual_weapon_type()
-	# Old equipped records use the same explicit weapon family as the existing
-	# player motion. Current typed weapons retain their exact WeaponType ID.
-	var source_weapon_type: int = int(source_weapon.get("ID",attack_weapon_type))
-	if source_weapon.is_empty() and weapon.get("source_m_native_item",false):
-		# The verified item projection also carries WeaponType. Use it for these
-		# six visual selections when the ammo reader has no matching weapon row.
-		var projected_type: int = int(weapon.get("source_weapon_type_id",0))
-		if projected_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: source_weapon_type = projected_type
+	var source_weapon_type: int = _critical_effect_weapon_type(weapon,source_weapon)
 	_queue_player_attack(target,attack_kind,_resolve_normal_attack.bind(target,attack_kind,attack_weapon_type,source_ammo,native_ammo_bonus,source_weapon_type),auto_attack_timer,true)
 
 func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
@@ -4781,7 +4776,9 @@ func _merge_native_stacks() -> int:
 	if quest_service==null or quest_service.save_blocked or consumable_service==null or warehouse==null or ground_loot==null: return 0
 	# The original shop's former plain material balances can also arrive from
 	# an old warehouse after the initial load. Normalize them before folding.
+	var fold_started: int=FRAME_HITCH.now()
 	source_shop.reconcile_material_stacks()
+	fold_started=FRAME_HITCH.detail_next("loot.fold_reconcile",fold_started)
 	# Only repeated receipted names can reach the expensive proof/grouping pass.
 	var merge: Script=preload("res://scripts/loot/native_stack_merge.gd")
 	var watch: Array[String]=[]
@@ -4797,6 +4794,7 @@ func _merge_native_stacks() -> int:
 		for uid: String in tracked:units+=int(item_instances[uid].get(stock.QUANTITY,0))
 		pearl_pending=int(inventory.get(Pearl.KEY,0))>units
 	var seal_pending: Array[String]=PATCH523_ENHANCE_STOCK.unreceipted_seal_balances(self,scan.watched)
+	FRAME_HITCH.detail("loot.fold_scan",fold_started)
 	if repeated.is_empty() and not pearl_pending and seal_pending.is_empty():return 0
 	# Keep floor expiry and its transactional save at the previous boundary.
 	# An expiry save can change live owner state; take the attempt's inputs
@@ -5407,8 +5405,10 @@ func source_item_definition(item_class_id: int) -> Dictionary:
 func source_symbol_reward_record(item_id: int, registered: Dictionary, authored: Dictionary) -> Dictionary:
 	return growth.source523.reward_record(item_id, registered, authored)
 
-func stage_source_item_grants(grants: Array, supplier: Dictionary) -> Dictionary:
-	return preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier)
+## `shared_entries`: see patch523_item_inventory.stage (the caller only adds
+## or replaces staged entries, never edits one in place).
+func stage_source_item_grants(grants: Array, supplier: Dictionary, shared_entries: bool = false) -> Dictionary:
+	return preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier,shared_entries)
 
 ## 테스트 지급 per press: 10 for equipment (one physical item each), up to
 ## 1000 for stackable items (original skill materials cost up to 3000).
@@ -5588,7 +5588,10 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 		if _auto_item_use_frame == frame and _parse_enhancement_target(reference).name == _auto_item_used_name: return
 		_manual_item_use_frame = frame
 	var scope: String = _begin_use_refusal("item")
-	if _item_requests_map_loading(reference):
+	var route_started: int = FRAME_HITCH.now()
+	var loading_item: bool = _item_requests_map_loading(reference)
+	FRAME_HITCH.detail("item.use_loading_check", route_started)
+	if loading_item:
 		await _run_teleport_preparation(_activate_travel_item.bind(reference))
 	else:
 		var before_blessing: int = ain_service.blessing
@@ -5616,6 +5619,7 @@ func _plain_balance_needs_physical(record: Dictionary) -> bool:
 
 func _activate_inventory_impl(item_name: String, loading: bool, observed: Variant = null) -> void:
 	if death_recovery.blocked(): return
+	var route_started: int = FRAME_HITCH.now()
 	var source_reward: Dictionary = _find_catalog_item_record(_parse_enhancement_target(item_name).name)
 	if source_reward.get("monsterbook_source_item",false):
 		if hud.has_method("open_mystery_card523") and hud.open_mystery_card523(str(source_reward.name)): return
@@ -5636,7 +5640,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if not period_problem.is_empty():hud.show_message(period_problem);return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
+	route_started = FRAME_HITCH.detail_next("item.route_lookup", route_started)
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
+	route_started = FRAME_HITCH.detail_next("item.route_card_scroll", route_started)
 	# An old save (or a name-quantity grant) keeps an original item as a plain
 	# name balance. Owners that act on one physical stack refused it ("실제 …
 	# 개체", "가방에서 … 선택하세요"); the #950 adoption gives it that stack first.
@@ -5647,7 +5653,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			selected["id"]=str(adopted.id)
 			# The owners compare the stack's own proven record.
 			selected_source=native_owner.proof(self,str(adopted.id)).get("record",selected_source)
+	route_started = FRAME_HITCH.detail_next("item.route_plain", route_started)
 	if tj_coupons.try_open_owned_coupon(item_name,str(selected.get("id","")),selected_source):return
+	route_started = FRAME_HITCH.detail_next("item.route_coupon", route_started)
 	if selected_source.get("source_m_native_item") == true and NATIVE_FIELDS.field(selected_source,"source_category_name") == "ScrollGachaCraft":
 		var book_id := int(selected_source.get("source_item_class_id",0))
 		var book_uid := str(selected.get("id",""))
@@ -5657,11 +5665,16 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			hud.open_gacha_craft523(book_id,book_uid)
 		return
 	if _open_owned_seal_scroll(item_name,str(selected.get("id","")),selected_source):return
+	route_started = FRAME_HITCH.detail_next("item.route_seal", route_started)
 	if preload("res://scripts/shop/source523_cash_packages.gd").try_use(self,item_name):return
+	route_started = FRAME_HITCH.detail_next("item.route_cash", route_started)
 	if alchemy_held_items.try_use(self,item_name,str(selected.get("id",""))):return
+	route_started = FRAME_HITCH.detail_next("item.route_alchemy", route_started)
 	if unconfirmed523.try_use(item_name):return
+	route_started = FRAME_HITCH.detail_next("item.route_unconfirmed", route_started)
 	if str(selected.get("id","")).is_empty() and quest_item_provider.equipment_owner.requires_selected(self,item_name):hud.show_message("실제 장비 개체를 선택하세요");return
 	if quest_item_provider.equipment_owner.activate(self,str(selected.get("id",""))):return
+	route_started = FRAME_HITCH.detail_next("item.route_quest_equipment", route_started)
 	var doll_unlock: Dictionary=option_awakening.use_native_unlock_item(item_name,str(selected.get("id","")))
 	if doll_unlock.get("handled",false):
 		hud.show_message(str(doll_unlock.get("message",doll_unlock.get("error","원본 인형 해금 입력 확인 필요"))))
@@ -5682,6 +5695,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			var charged: Dictionary = growth.execute("recharge_stack",item_name,1,int(growth.state.revision))
 			hud.show_message(str(charged.message))
 			return
+	route_started = FRAME_HITCH.detail_next("item.route_awakening", route_started)
 	if _open_owned_native_enhancement(item_name,str(selected.get("id","")),selected_source):return
 	if _open_owned_element_management(item_name,str(selected.get("id","")),selected_source):return
 	if _open_owned_native_smith(item_name,str(selected.get("id","")),selected_source):return
@@ -5689,9 +5703,11 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
 	var npc_buffs_before: int = player_npc_buff_signature()
+	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
 		if observed is Dictionary:
 			observed["used"] = native_stack.get("ok",false) and native_stack.get("saved",false)
@@ -7721,8 +7737,10 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		var delegated: Dictionary=patch523_delegate_protection(int(recipe_id.trim_prefix("patch523:")),batches)
 		if not delegated.get("ok",false):hud.show_message(str(delegated.get("error","가호 소유자 결과 확인 필요")))
 		return
+	var mark: int=FRAME_HITCH.now()
 	_sync_item_instances()
 	var context: Dictionary=_patch523_craft_context(recipe_id,batches)
+	mark=FRAME_HITCH.detail_next("craft.do_context",mark)
 	var previous_rng: int=rng.state
 	var outcome_roll: int=-1
 	if patch523_equipment.recipes.get(recipe_id,{}).has("outcomes"):
@@ -7731,9 +7749,11 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 			hud.show_message(str(quote.get("reason","제작 조건을 확인하세요")))
 			return
 		outcome_roll=rng.randi_range(0,999999)
+		mark=FRAME_HITCH.detail_next("craft.do_quote",mark)
 	var transaction: Dictionary = patch523_equipment.execute(recipe_id, batches, inventory, gold,
 		_patch523_craft_items_for_recipe(recipe_id), item_instances, equipped_items, _inventory_total_weight(), _carrying_capacity(),
 		next_item_instance_id, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), outcome_roll, context)
+	mark=FRAME_HITCH.detail_next("craft.do_execute",mark)
 	if transaction.has("auto_native_material_review"):
 		context["quest_material_review"] = transaction.auto_native_material_review
 		transaction.erase("auto_native_material_review")
@@ -7745,6 +7765,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		var joined: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").join_craft_output(self,patch523_equipment,part,context)
 		if not joined.get("ok",false):transaction=joined;break
 		transaction.item_instances=joined.item_instances
+	mark=FRAME_HITCH.detail_next("craft.do_join",mark)
 	if not bool(transaction.get("ok", false)):
 		rng.state=previous_rng
 		hud.show_message(str(transaction.get("reason", "원본 제작에 실패했습니다")))
@@ -7768,8 +7789,11 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	var before_content: Dictionary = unconfirmed523.state.duplicate(true)
 	if int(transaction.result_quantity) > 0:
 		unconfirmed523.record_event("craft",{"amount":int(transaction.result_quantity),"source_id":UNCONFIRMED523.native_id(_find_catalog_item_record(str(transaction.result_name))),"event_id":"craft:%s:%d"%[recipe_id,Time.get_ticks_usec()]})
+	mark=FRAME_HITCH.detail_next("craft.do_stage",mark)
 	# No state is consumed on disk-write failure, unavailable map or save guards.
-	if _save_game(true, staged) != OK:
+	var saved: int=_save_game(true, staged)
+	mark=FRAME_HITCH.detail_next("craft.do_save",mark)
+	if saved != OK:
 		rng.state=previous_rng
 		unconfirmed523.state = before_content
 		hud.show_message("저장 실패 · 재료·장비·아데나·난수 상태를 보존했습니다")
@@ -7787,11 +7811,15 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	patch523_crafting_usage=staged.patch523_crafting_usage
 	routines.record("craft_try",{"amount":batches})
 	patch523_owned_material_choices.erase(recipe_id)
+	mark=FRAME_HITCH.detail_next("craft.do_commit",mark)
 	hud.refresh_inventory(inventory)
+	mark=FRAME_HITCH.detail_next("craft.do_inventory",mark)
 	_update_hud()
+	mark=FRAME_HITCH.detail_next("craft.do_hud",mark)
 	hud.show_message(("원본 제작 %s · 지급 없음" % str(transaction.get("outcome_label","실패"))) if int(transaction.result_quantity)==0 else ("원본 제작 %s · %s ×%d" % [str(transaction.get("outcome_label","완료")), str(transaction.result_name), int(transaction.result_quantity)]))
 	hud.append_log("원본523 제작 · " + recipe_id)
 	hud.finish_crafting_transaction()
+	FRAME_HITCH.detail("craft.do_finish",mark)
 
 func _patch523_open_box(source_id: String) -> void:
 	_sync_item_instances()
@@ -8763,14 +8791,21 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	FRAME_HITCH.detail("stats.content_bonuses",content_started)
 	if not timed_buff and not growth_only:
 		if is_instance_valid(title_badge):
+			var badge_started: int=FRAME_HITCH.now()
 			title_badge.text=titles.display_name()
 			title_badge.add_theme_color_override("font_color",titles.personal.display_color())
 			# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 			if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
 			title_badge.visible=not title_badge.text.is_empty()
-		if protection523!=null and not protection523.get("source").is_empty():preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
+			FRAME_HITCH.detail("hud.titles_badge",badge_started)
+		if protection523!=null and not protection523.get("source").is_empty():
+			var bindings_started: int=FRAME_HITCH.now()
+			preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
+			FRAME_HITCH.detail("hud.titles_protection",bindings_started)
 		# Equipment and ownership transactions publish through this entry point.
+		var invalidate_started: int=FRAME_HITCH.now()
 		_invalidate_equipment_static()
+		FRAME_HITCH.detail("hud.titles_invalidate",invalidate_started)
 		phase=FRAME_HITCH.detail_next("hud.publish_titles",phase)
 		if fold_native_stacks:_merge_native_stacks()
 		phase=FRAME_HITCH.detail_next("hud.publish_fold",phase)
@@ -9556,11 +9591,15 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# Trim the validated staged bag before copying it. The trimmer reads the
 	# borrowed graph and decides from the staged records' exact current values.
 	# Records saved from now on can only change by replacement.
+	var trim_started: int = FRAME_HITCH.now()
 	SAVE_TRIM.lock_records(item_instances)
 	if warehouse != null: SAVE_TRIM.lock_records(warehouse.get("instances"))
+	trim_started = FRAME_HITCH.detail_next("save.trim_lock", trim_started)
 	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
+	trim_started = FRAME_HITCH.detail_next("save.trim_file", trim_started)
 	if staged_instances:
-		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", data.item_instances.duplicate(true))
+		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", SAVE_SNAPSHOT.copy_sharing_locked(data.item_instances))
+		FRAME_HITCH.detail("save.trim_copy", trim_started)
 	save_stage_usec = FRAME_HITCH.detail_next("save.trim", save_stage_usec)
 	# write_save() refuses any file whose SHA-256 is not the one it last wrote
 	# (external change -> save_blocked), so when this path is that file its
@@ -10831,7 +10870,17 @@ func _quickslot_item_reference(entry: Dictionary) -> String:
 		_quickslot_catalog_revision = ownership_revision
 		_quickslot_catalog_stock = QUICK_ITEM_BINDING.index_catalog_stock(item_instances)
 	return QUICK_ITEM_BINDING.catalog_reference(entry, _quickslot_catalog_stock.get(name_value, []),
-		item_instances, int(catalog_item_variant_count.get(name_value, 0)) == 1, _item_locked)
+		item_instances, _quickslot_name_stock_matches(name_value, record), _item_locked)
+
+## Name-only units (no physical record) are the name's primary catalogue
+## record, as the bag reads them. A catalogue slot of exactly that variant
+## uses them, also when other same-name variants exist (e.g. "(각인)" boxes:
+## the slot showed 0 while the bag held them, user 2026-12-06).
+func _quickslot_name_stock_matches(name_value: String, record: Dictionary) -> bool:
+	if int(catalog_item_variant_count.get(name_value, 0)) == 1: return true
+	var primary: Dictionary = _find_catalog_item_record(name_value)
+	return not primary.is_empty() and str(primary.get("sourceId", "")) == str(record.get("sourceId", "")) \
+		and int(primary.get("source_bless_raw", 0)) == int(record.get("source_bless_raw", 0))
 
 func _quickslot_item_count(entry: Dictionary) -> int:
 	return QUICK_ITEM_BINDING.count(_parse_enhancement_target(_quickslot_item_reference(entry)),inventory,item_instances)
@@ -10920,7 +10969,7 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	if kind not in ["skill","skill_auto"]: return "등록할 수 없는 항목입니다"
 	var skill: Dictionary = _skill_record(id)
 	if skill.is_empty(): return "삭제되었거나 존재하지 않는 스킬입니다"
-	if original_skills!=null and skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]:skill=original_skills.catalog.resolve(skill)
+	if original_skills!=null and skill.get("origin", "") in ORIGINAL_SKILL_ORIGINS:skill=original_skills.catalog.resolve(skill)
 	var source_status: Dictionary=original_skills.catalog.source_learning_status(skill)
 	if not source_status.is_empty():return str(source_status.message)
 	if _is_passive_skill(skill) and not (original_skills!=null and original_skills.stackable.handles(skill)): return "패시브는 직접 사용할 수 없습니다"
@@ -14642,7 +14691,7 @@ func _queue_player_area_attack(skill: Dictionary) -> bool:
 	# attacks, never a second SceneTree timer that survives movement/transform.
 	player.cancel_attack()
 	player.clear_click_path()
-	var direction: Vector2 = player.motion.direction
+	var direction: Vector2 = original_skills.area_direction(skill) if original_skills != null else player.motion.direction
 	var weapon: String = _current_weapon_type()
 	var style: String = TwilightAnimationProfile.weapon_style(weapon, kind)
 	var id: int = player.start_combat_attack(player.global_position + direction,
@@ -14669,7 +14718,9 @@ func _release_player_attack(id: int) -> void:
 func _release_player_attack_timed(id: int) -> void:
 	if patch523_npc_spells.blocks("CannotAttack" if bool(pending_attack.get("normal",false)) else "CannotCastSkill"):
 		_cancel_player_attack(id); return
-	if int(pending_attack.get("id", -1)) != id: return
+	# No queued attack (a refused cast) has nothing to release: id -1 matched
+	# the empty dictionary's default and aborted on action.generation.
+	if pending_attack.is_empty() or int(pending_attack.get("id", -1)) != id: return
 	var action: Dictionary = pending_attack
 	pending_attack = {}
 	if int(action.generation) != combat_generation or hp <= 0: return
@@ -14786,13 +14837,22 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 	var hit: String = _play_source_monster_damage_effect(target)
 	last_monster_hit_feedback = {"hit":hit,"critical":critical,"final_blow":final_blow,"critical_original":false}
 	if not critical: return
+	# Every critical hit draws an original critical effect (2026-12-06 user
+	# report: "크리티컬 이펙트 ... 나왔다 말았다"). Skill, proc and extra-hit
+	# criticals carry no weapon type of their own: they use the worn weapon's
+	# original critical. When that weapon track is unavailable (the six
+	# incomplete 523 tracks, a cooked pack without the r6 feedback sidecar
+	# member, unarmed or an unmapped weapon) the original shared Critical
+	# (SpecialSprite 22, sprite 16019) is drawn instead. Never TWILIGHT art.
 	var played: bool = false
 	var owns_title: bool = is_instance_valid(combat_vfx) and combat_vfx.show_result_titles
-	if critical_weapon_type > 0 and is_instance_valid(player.original_source_preview):
-		played = player.original_source_preview.notify_current_source_weapon_critical(critical_weapon_type,target.global_position,player.motion.facing8)
-		if not played and critical_weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES and not owns_title:
-			played = _play_original_combat_result("critical",target.combat_hit_position())
+	var weapon_type: int = critical_weapon_type if critical_weapon_type > 0 else _critical_effect_weapon_type()
+	if weapon_type > 0 and is_instance_valid(player.original_source_preview):
+		played = player.original_source_preview.notify_current_source_weapon_critical(weapon_type,target.global_position,player.motion.facing8)
+	if not played and not owns_title:
+		played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
+	last_monster_hit_feedback.critical_weapon_type = weapon_type
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
@@ -15515,6 +15575,20 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 
 func _resume_death523() -> void:
 	death_recovery.resume()
+
+## Original WeaponType ID of the worn weapon for its critical effect, 0 when
+## unarmed or unmapped. Typed 523 weapons keep their exact WeaponType row; a
+## verified native item projection supplies it when the ammo reader has no
+## row; old equipped records use the same weapon family as the player motion.
+func _critical_effect_weapon_type(weapon: Dictionary = {}, source_weapon: Dictionary = {}) -> int:
+	if weapon.is_empty():
+		weapon = _equipped_weapon_record()
+		if weapon.is_empty(): return 0
+		source_weapon = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
+	var weapon_type: int = int(source_weapon.get("ID",0))
+	if weapon_type <= 0 and weapon.get("source_m_native_item",false): weapon_type = int(weapon.get("source_weapon_type_id",0))
+	if weapon_type <= 0: weapon_type = _mastery_actual_weapon_type()
+	return maxi(weapon_type,0)
 
 func _mastery_actual_weapon_type() -> int:
 	if _stat_memo_depth == 0: return _mastery_actual_weapon_type_uncached()

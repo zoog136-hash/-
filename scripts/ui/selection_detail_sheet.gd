@@ -194,7 +194,7 @@ func show_skill() -> void:
 	title.add_theme_color_override("font_color",UI.grade(str(selected.get("grade","일반"))))
 	category.text=str(selected.get("class",""))+" · "+str(selected.get("grade","일반"))+" · "+("패시브" if owner_view.RULES.is_passive(selected) else "액티브")
 	info_text=raw_skill_text
-	var original: bool=selected.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]
+	var original: bool=selected.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 	var blocked: bool=bool(selected.get("runtime_blocked",false))
 	var learned: bool=false
 	if original and not blocked:
@@ -206,7 +206,7 @@ func show_skill() -> void:
 		category.text+=" · "+("습득 완료" if learned else "미습득")
 		var rows: Array=[]
 		if not owner_view.RULES.is_passive(skill):
-			rows=[["소모 MP / HP","%d / %d" % [int(skill.get("mp",0)),int(skill.get("hp",0))]],["재사용","%.1f초" % (float(skill.get("cooldown",0))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
+			rows=[["소모 MP / HP","%d / %d" % [int(SOURCE523._number(skill.get("mp"))),int(SOURCE523._number(skill.get("hp")))]],["재사용","%.1f초" % (SOURCE523._number(skill.get("cooldown"))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
 			if str(skill.get("progression523",{}).get("kind",""))=="repeat":
 				var firing: Dictionary=world.original_skills.progression.repeat_skill(selected)
 				if not firing.is_empty():

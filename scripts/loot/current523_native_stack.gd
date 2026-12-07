@@ -56,7 +56,7 @@ class SupplierView extends Node:
 
 
 static func authorizes(payload: Dictionary) -> bool:
-	return busy and not _candidate.is_empty() and _candidate==payload
+	return busy and not _candidate.is_empty() and (is_same(_candidate,payload) or _candidate==payload)
 
 ## Saves a name-keyed (plain) consumer payload under this owner's seal, so
 ## the shared writer accepts its growth field (source523_item_effects EXP).
@@ -982,11 +982,29 @@ static func _select_proof_archive() -> void:
 static func _proof_entry_readonly(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary:return {}
 	var cached: Variant=_proof_cache.get(uid)
-	if cached is Array and cached[0]==entry:return cached[1]
+	if cached is Array and _same_proof_input(cached,entry):return cached[1]
 	var result: Dictionary=_proof_entry(entry,uid)
 	if _proof_cache.size()>=PROOF_CACHE_LIMIT:_proof_cache.clear()
-	_proof_cache[uid]=[(entry as Dictionary).duplicate(true),result.duplicate(true)]
+	var record: Variant=entry.get("record")
+	var locked: Variant=record if record is Dictionary and (record as Dictionary).is_read_only() else null
+	_proof_cache[uid]=[(entry as Dictionary).duplicate(true),result.duplicate(true),locked]
 	return result
+
+## The cached proof input equals `entry`. A record that was already locked
+## (read-only, save_provenance_trim.lock_records) when the proof was cached
+## and is the same object now cannot have changed: only the entry's own small
+## fields (quantity, receipt, ...) are compared then. Every save and bag
+## transaction deep-compared each record of the bag (save.own_proofs and
+## item.box_debit 40-160 ms on a ~600-entry bag).
+static func _same_proof_input(cached: Array,entry: Dictionary) -> bool:
+	var kept: Dictionary=cached[0]
+	var record: Variant=entry.get("record")
+	if cached.size()<3 or cached[2]==null or not is_same(cached[2],record) or not (record as Dictionary).is_read_only():return kept==entry
+	if kept.size()!=entry.size():return false
+	for key: Variant in entry:
+		if key=="record":continue
+		if not kept.has(key) or kept[key]!=entry[key]:return false
+	return true
 
 static func _proof_entry(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary or not entry.get("record") is Dictionary or not entry.get(RECEIPT) is Dictionary:return {}
@@ -1111,6 +1129,7 @@ static func try_use_loading(world: Node,item_name: String,selected: String,updat
 	return await _try_use_impl(world,item_name,selected,true,update_buff_speed_now)
 
 static func _try_use_impl(world: Node,item_name: String,selected: String,loading: bool,update_buff_speed_now: bool) -> Dictionary:
+	var owner_started: int=FRAME_HITCH.now()
 	var named: Dictionary=world._find_catalog_item_record(item_name)
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(named) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(named,item_name):return _failure(RETIRED_ITEMS.REASON)
 	if not selected.is_empty() and RETIRED_ITEMS.record(world.item_instances.get(selected,{}).get("record",{})):return _failure(RETIRED_ITEMS.REASON)
@@ -1188,6 +1207,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 			"receipt":{"source":named.source,"source_id":named.sourceId,"inventory_key":item_name,"item_class_id":catalog_action.source_item_class_id}}
 	elif not integer(world.inventory.get(item_name,0)) or total>int(world.inventory.get(item_name,0)) or uid.is_empty() or world._item_locked(item_name):return _failure("선택 물리 개체·잠금·소지 수량 확인 필요 · 이름만 같은 보유품 보존")
 	var record: Dictionary=owned.record;var effect: Dictionary=profile(record)
+	FRAME_HITCH.detail("item.use_owner",owner_started)
 	if effect.is_empty() and not draw_ticket_profile(record).is_empty():return {"handled":false} # The owned-ticket service redeems it.
 	if effect.is_empty() and not mystery_card_rule(record).is_empty():return use_mystery_card(world,uid,owned,record)
 	if effect.is_empty() and plain_owner(world,item_name,record):
@@ -1900,9 +1920,15 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			return "이미 끝난 원본 사용 영수증 변경 금지"
 	return ""
 
-static func stage_debit(world: Node,requests: Array) -> Dictionary:
+## `shared_entries`: the caller only adds entries to the staged table or
+## replaces them (never edits one in place). The table is then a new
+## dictionary that shares every untouched physical entry with the live bag,
+## and only the debited entries are copied (a deep copy of a 600-entry bag
+## per box opened was the largest part of item.box_debit). Callers that edit
+## staged entries in place keep the full deep copy (the default).
+static func stage_debit(world: Node,requests: Array,shared_entries: bool=false) -> Dictionary:
 	var bag: Dictionary=world.inventory.duplicate(true)
-	var instances: Dictionary=world.item_instances.duplicate(true)
+	var instances: Dictionary=world.item_instances.duplicate(not shared_entries)
 	var state: Dictionary=world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("원본 물리 사용 장부 형식 보존")
@@ -1925,7 +1951,9 @@ static func stage_debit(world: Node,requests: Array) -> Dictionary:
 		bag[name_value]=int(bag[name_value])-int(request.quantity)
 		if int(bag[name_value])==0:bag.erase(name_value)
 		if remaining==0:instances.erase(uid)
-		else:instances[uid][QUANTITY]=remaining;instances[uid].source_native_stack_used_quantity=used
+		else:
+			if shared_entries:instances[uid]=(instances[uid] as Dictionary).duplicate(true)
+			instances[uid][QUANTITY]=remaining;instances[uid].source_native_stack_used_quantity=used
 		ledger[uid]=ledger_row(owned,used,remaining)
 		selections.append({"physical_id":uid,"inventory_key":name_value,"quantity":int(request.quantity),"remaining_after":remaining,"source_native_stack_receipt":owned.receipt.duplicate(true)})
 		seen[uid]=true
@@ -1963,7 +1991,9 @@ static func join_craft_output(world: Node,book: RefCounted,transaction: Dictiona
 	if not typed and record.get("source_projection")!="current523_original_typed_game_dto_v1":return transaction
 	if int(output.get("level",-1))!=0 or not integer(transaction.inventory.get(str(record.get("name","")),0)) or int(transaction.inventory.get(str(record.get("name","")),0))<int(quantity):return _failure("원본 제작 출력 강화·소지 수량 불일치")
 	var origin: Dictionary={"kind":"source523_compiled_craft","recipe_id":str(context.get("source_recipe_id","")),"rules_sha256":book.digest,"source_output":output.duplicate(true),"source_craft_receipt_id":str(transaction.get("source_craft_receipt_id","")),"selected_native_inputs":context.get("quest_material_review",{}).get("native_requests",[]).duplicate(true)}
-	var granted: Dictionary=supply.call("stage_grant",record,int(quantity),transaction.item_instances,origin) if typed else stage_grant(record,int(quantity),transaction.item_instances,origin)
+	# The transaction's table is its own staged copy (patch523_rules.staged_instances):
+	# the grant adds one entry without deep-copying (and unlocking) every record.
+	var granted: Dictionary=supply.call("stage_grant",record,int(quantity),transaction.item_instances,origin,true) if typed else stage_grant(record,int(quantity),transaction.item_instances,origin,true)
 	if not granted.get("ok",false):return _failure("원본 제작 비장비 출력의 물리 소유·사용 계약 연결 대기 · 재료와 난수 보존")
 	transaction.item_instances=granted.item_instances
 	var receipt_id: String=str(transaction.get("source_craft_receipt_id",""))
@@ -2631,6 +2661,7 @@ static func claim_bag_selection(world: Node,uid: String,owned: Dictionary,record
 static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,_evidence: Dictionary) -> Dictionary:
 	for reward: Dictionary in rewards:
 		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
+	var phase: int=FRAME_HITCH.now()
 	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var is_quest: bool=owned.get("ownership_kind")=="quest"
 	var paid: Dictionary={}
@@ -2650,8 +2681,11 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	elif spec.get("approx_reusable",false):
 		# TWILIGHT 근사 (2): InfiniteAmount — the bag stays (no debit); the reuse wait applies.
 		paid={"ok":true,"overrides":{"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true),"consumable_state":world.consumable_service.export_state()},"selections":[{"physical_id":uid,"quantity":0,"approx_reusable":true}]}
-	else:paid=stage_debit(world,[request])
+	# The rewards below are only added to the staged table: share the
+	# untouched entries with the live bag (stage_debit shared_entries).
+	else:paid=stage_debit(world,[request],true)
 	if not paid.get("ok",false):return _failure(str(paid.get("reason",paid.get("error","원본 상자 입력 차감 소유자 연결 필요"))))
+	phase=FRAME_HITCH.detail_next("item.box_debit",phase)
 	var view:=SupplierView.new();view.host=world;view.inventory=paid.overrides.inventory;view.item_instances=paid.overrides.item_instances;view.gold=world.gold
 	var grants: Array=[];var cards: Array=[]
 	for reward: Dictionary in rewards:
@@ -2660,9 +2694,10 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	origin=origin.duplicate(true)
 	origin.merge({"source_definition_archive":SOURCE.identity(),"input_physical_id":uid,"input_receipt":owned.receipt.duplicate(true),"input_ownership_kind":owned.get("ownership_kind","native"),"source_rewards":rewards.duplicate(true)})
 	var supplier: Script=load("res://scripts/loot/patch523_item_inventory.gd")
-	var awarded: Dictionary=supplier.call("stage",view,grants,origin) if not grants.is_empty() else {"ok":true,"overrides":paid.overrides.duplicate(true)}
+	var awarded: Dictionary=supplier.call("stage",view,grants,origin,true) if not grants.is_empty() else {"ok":true,"overrides":paid.overrides.duplicate(true)}
 	view.free()
 	if not awarded.get("ok",false):return _failure(str(awarded.get("error","원본 상자 결과 지급 후보 연결 실패")))
+	phase=FRAME_HITCH.detail_next("item.box_supply",phase)
 	var payload: Dictionary=awarded.overrides
 	if not payload.has("gold"):payload["gold"]=world.gold
 	# TWILIGHT 근사 (2): a test card item reward is the card itself, given to the card owner.
@@ -2684,6 +2719,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 				if not outcome.get("ok",false):return _failure(str(outcome.get("error","원본 카드 지급 실패"))+" · 상자 보존")
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
+	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
 	var weight: int=world._inventory_total_weight();var keys: Dictionary={}
 	for key: String in world.inventory:keys[key]=true
 	for key: String in payload.inventory:keys[key]=true
@@ -2700,8 +2736,13 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	if is_quest:
 		payload["quest_state"]=paid.overrides.quest_state
 		if not QUEST_CONSUME.matches_payload(world,paid,payload):return _failure("원본 상자의 실제 지급 후보와 선택 사용 영수증 불일치")
-	busy=true;_candidate_kind="bag_use";_candidate=payload.duplicate(true)
+	phase=FRAME_HITCH.detail_next("item.box_prepare",phase)
+	# The payload is this call's own staged state and goes straight to the
+	# writer; authorizes() matches it by identity (no deep copy of the bag).
+	busy=true;_candidate_kind="bag_use";_candidate=payload
+	phase=FRAME_HITCH.detail_next("item.box_candidate",phase)
 	var saved: Error=world._save_game(true,payload)
+	phase=FRAME_HITCH.detail_next("item.box_save",phase)
 	_candidate={};_candidate_kind=""
 	if saved!=OK:
 		world.patch523_owner_state_problem="원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지";busy=false;return _failure(world.patch523_owner_state_problem)
@@ -2714,6 +2755,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 		if world.get("card_collections")!=null:world.card_collections.invalidate()
 		for card: Dictionary in card_outcomes:world.hud.append_log("원본 상자 카드 지급 · %s (%s)%s" % [card.name,card.category,"" if card.exact_choice else " · TWILIGHT 근사"])
 	world.rng.seed=candidate_rng.seed;world.rng.state=candidate_rng.state;world.deferred_save.cancel();busy=false
+	FRAME_HITCH.detail("item.box_adopt",phase)
 	var sprite: int=int(spec.get("consume_effect_sprite_id",0))
 	if sprite>0:world.option_awakening.combat.emit_sprite(sprite,world.player)
 	var kept: bool=bool(spec.get("approx_reusable",false)) and not is_quest
@@ -3318,7 +3360,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	var key: String=str(identity.local_skill_id);var skill: Dictionary=catalog.record_for(key)
 	if skill.get("id")!=key:return _failure("기존 등록 스킬 정체 불일치")
 	var reference: Script=load("res://scripts/quests/quest_reference_learning.gd")
-	var learning_only: bool=reference.call("matches",int(record.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
+	var learning_only: bool=reference.call("learning_only",int(record.source_item_class_id),int(spec.spell_class_id),key,str(spec.source_spell_row_sha256))
 	# 원본 523: a skill book is a BuffCardDrawer item (as a 변신 card). The book
 	# of a skill already learned registers one more copy of its card (중복
 	# skill card, synthesis material) instead of being refused.

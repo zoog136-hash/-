@@ -202,8 +202,10 @@ func run() -> void:
 	var monster_with: int = service.incoming_damage(dummy,"magic",100)
 	check(service.stat("pvpDamageReduction") == 1, "Thunder Protection exact native PvP delta")
 	relic(0); var monster_without: int = service.incoming_damage(dummy,"magic",100)
-	check(monster_with == monster_without, "PvP increment never leaks into ordinary monster damage")
-	relic(21518); await show_skill(protection,"thunder-pvp-pending","PvP 소비자 연결 대기")
+	# 2026-12-06 "스킬은 100%구현해" + user decision 2026-11-16 (PvP reduction applies to monsters,
+	# as equipment_buff523 PVPDamageReduction): the relic increment now reduces monster damage.
+	check(monster_with < monster_without, "PvP increment applies as monster damage reduction (TWILIGHT approximation)")
+	relic(21518); await show_skill(protection,"thunder-pvp-applied","몬스터 피해 감소로 적용")
 	var vitality: Dictionary=catalog.record_for("썬더 바이탈");catalog.learned[str(vitality.id)]=1
 	var enhanced_cap: int=world._effective_max_hp()
 	world._equip_catalog("성물",{})
@@ -219,7 +221,7 @@ func run() -> void:
 	world.equipment_collections.save_blocked=false
 	change_job("군주")
 	var brave: Dictionary = catalog.record_for("브레이브 아머"); catalog.learned[str(brave.id)] = 1
-	relic(21518); await show_skill(brave,"brave-pvp-pending","PvP 소비자 연결 대기")
+	relic(21518); await show_skill(brave,"brave-pvp-applied","몬스터 피해 감소로 적용")
 	check(service.stat("pvpDamageReduction") == 1, "Brave Armor retains source-only PvP increment")
 	check(not world.hud.skills_view.selection_sheet.has_method("_open_relic_training"), "invented training UI removed")
 	# A controlled unlock fixture checks only composition; the existing native

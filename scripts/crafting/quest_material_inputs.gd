@@ -23,6 +23,33 @@ static func automatic_stock(world: Node, slots: Array[Dictionary]) -> Dictionary
 			if not key.is_empty():possible[key]=true
 	var result: Dictionary={}
 	if possible.is_empty() or not str(world.get("patch523_owner_state_problem")).is_empty() or world.hp<=0:return result
+	if _memo_depth>0:
+		# One production build quotes hundreds of recipes over the same bag:
+		# scan every receipted stack once, then answer each recipe's keys.
+		var memo_key: int=world.get_instance_id()
+		if not _memo.has(memo_key):_memo[memo_key]=_scan_stock(world,{})
+		var full: Dictionary=_memo[memo_key]
+		for key: String in possible:
+			if full.has(key):result[key]=(full[key] as Dictionary).duplicate(true)
+		return result
+	return _scan_stock(world,possible)
+
+## Scan memo of automatic_stock while a caller holds memo_begin (nothing in
+## the bag changes until the matching memo_end; 제작 창 한 번의 빌드).
+static var _memo_depth: int=0
+static var _memo: Dictionary={}
+
+static func memo_begin() -> void:
+	_memo_depth+=1
+
+static func memo_end() -> void:
+	_memo_depth=maxi(0,_memo_depth-1)
+	if _memo_depth==0:_memo.clear()
+
+## Receipted native stacks by "class:bless" key, in physical ID order. An
+## empty `possible` collects every key.
+static func _scan_stock(world: Node, possible: Dictionary) -> Dictionary:
+	var result: Dictionary={}
 	var ids: Array=world.item_instances.keys()
 	ids.sort()
 	for uid: String in ids:
@@ -30,7 +57,7 @@ static func automatic_stock(world: Node, slots: Array[Dictionary]) -> Dictionary
 		if not instance.has(Stock.RECEIPT) or instance.has(Stock.TOKEN_RANK):continue
 		var item: Dictionary=instance.get("record",{})
 		var key: String="%d:%d" % [int(item.get("source_item_class_id",0)),int(item.get("source_bless_raw",0))]
-		if not possible.has(key):continue
+		if not possible.is_empty() and not possible.has(key):continue
 		var label: String=str(instance.get("name",""))
 		if world._item_locked(label,uid) or world._item_locked(label) or world._is_instance_equipped(uid):continue
 		var owned: Dictionary=Stock.proof(world,uid)
@@ -206,7 +233,9 @@ static func join(world: Node,book: RefCounted,transaction: Dictionary,context: D
 		if net>0:
 			var adjusted: Dictionary=request.duplicate(true);adjusted.quantity=net;adjusted.expected_remaining=int(request.expected_quantity)-net
 			native_requests.append(adjusted)
-	var native: Dictionary=Stock.stage_debit(world,native_requests)
+	# Only the debited entries are read back below (and copied again), so the
+	# staged table shares every other entry instead of deep-copying the bag.
+	var native: Dictionary=Stock.stage_debit(world,native_requests,true)
 	if not native.get("ok",false):return fail(str(native.get("reason","원본 물리 재료 차감 확인 필요")))
 	var all_inputs: Array=step.selections.duplicate(true);all_inputs.append_array(native.selections)
 	for row: Dictionary in step.selections:

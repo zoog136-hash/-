@@ -18,6 +18,12 @@ func check(value: bool, message: String) -> void:
 		print("LEARNING_CONDITIONS FAIL: ", message)
 
 func learn_book(record: Dictionary) -> void:
+	# Original prerequisites gate learning (with the 523 pack 쇼크 스턴(베테랑)
+	# requires 쇼크 스턴); satisfy them as audit_records does.
+	var rel: Dictionary = world.original_skills.catalog.relations.get(str(record.id), {})
+	for required: String in rel.get("requires_skill", []):
+		if int(world.original_skills.catalog.learned.get(required, 0)) <= 0:
+			world.original_skills.catalog.learned[required] = int(rel.get("requires_skill_level", {}).get(required, 1))
 	world.inventory[str(record.book_name)] = 1
 	check(world.original_skills.catalog.learn(str(record.id)), "real book learning: " + str(record.name))
 
@@ -36,7 +42,17 @@ func audit_records() -> void:
 		catalog.learned.clear()
 		world.active_skill_buffs.clear()
 		world.job_class = str(record.classes[0])
-		world.level = int(record.minimum_level) - 1
+		if not (record.get("book_cost") is int or record.get("book_cost") is float) or str(record.get("book_name", "")).is_empty() or record.get("book_name") == null:
+			# Pack native rows taught by the original skill book of the skill
+			# merchant (source523_skill_books), bag books and worn-equipment
+			# spells have no adena shop book here.
+			world.level = 90; world.gold = 100000000
+			check(not catalog.buy_book(str(record.id)) and world.gold == 100000000 and not catalog.owned(record), str(record.name) + " row without a host book has no adena shop purchase")
+			continue
+		# The effective learning threshold: with the 523 pack native rows carry
+		# their own SpellLearnLimit level (catalog.minimum_level_for), which can be
+		# lower than the host record.minimum_level (브레이브 멘탈 48).
+		world.level = catalog.minimum_level_for(record) - 1
 		world.inventory[str(record.book_name)] = 1
 		var revision := catalog.revision
 		check(not catalog.learn(str(record.id)), str(record.name) + " rejects level below threshold")
@@ -98,7 +114,13 @@ func audit_upgrades() -> void:
 		check(not plain.has("resolved_grade"), str(base.name) + " unlearned upgrades do not apply")
 		for step: Dictionary in chain.slice(1): learn_book(step)
 		var resolved := catalog.resolve(base)
+		# With the 523 pack, range/radius the original SpellClass row projects
+		# (source523.distance_numeric_input) replace the host patch geometry.
+		var projected: Dictionary = resolved.get("source523", {}).get("distance_numeric_input", {}).get("fields", {})
 		for key: String in relation.get("patch", {}):
+			if projected.has(key) and resolved.get(key) != relation.patch[key]:
+				check(is_equal_approx(float(resolved.get(key)), float(projected[key].host_length_input)), str(augment.name) + " uses the original projected " + key)
+				continue
 			check(resolved.get(key) == relation.patch[key], str(augment.name) + " applies its final patch: " + key)
 		check(str(resolved.resolved_grade) == str(augment.grade), "resolved grade follows the learned tier")
 		var previous := catalog.records.duplicate()
@@ -190,7 +212,13 @@ func run() -> void:
 	audit_weapon_and_school()
 	audit_live_upgrade()
 	# Playable (not held-back) records of the complete 523 catalog (2026-11-09).
-	check(audited == 147 and upgrades == 11 and weapons == 8 and held == 332, "audit covers every current record, upgrade and weapon restriction")
+	if held > 0:
+		# The 2026-11-09 catalog held 332 reference rows back.
+		check(audited == 147 and upgrades == 11 and weapons == 8 and held == 332, "audit covers every current record, upgrade and weapon restriction")
+	else:
+		# The native route now admits the reference rows (with or without the
+		# 523 pack: no held rows); every record is still audited exactly once.
+		check(audited + held == world.original_skills.catalog.records.size() and upgrades >= 11 and weapons >= 8, "pack audit covers every current record, upgrade and weapon restriction: audited %d held %d records %d" % [audited, held, world.original_skills.catalog.records.size()])
 	print("LEARNING_AUDIT_COUNTS records=", audited, " held=", held, " upgrades=", upgrades, " weapons=", weapons)
 	world.queue_free()
 	await process_frame

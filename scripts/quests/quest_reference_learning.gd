@@ -22,7 +22,16 @@ static func make_record(world: Node,item: int,evidence: Dictionary={})->Dictiona
  if archive is Dictionary and archive==preload("res://scripts/resources/current523_definition_rows.gd").identity():
   record.erase("item_pack_sha256");record["item_definition_archive"]=archive.duplicate(true)
  return record
+## 2026-12-06 "스킬은 100%구현해": the four skills these quest books teach now
+## run with a working effect owner (skill_effect_handler_coverage_test /
+## skill_window_player_view_test), so a learned book is an ordinary learned
+## skill: no "원본 학습 완료 · 실행 대기" hold. Saved learning records stay
+## in the save (restore() keeps them) and simply no longer block execution.
+const EXECUTION_CONNECTED: bool=true
+static func learning_only(item: int,spell: int,key: String,sha: String)->bool:
+ return not EXECUTION_CONNECTED and matches(item,spell,key,sha)
 static func status(knowledge: Dictionary,learned: Dictionary,key: String)->Dictionary:
+ if EXECUTION_CONNECTED:return {}
  var row: Dictionary=key_row(key)
  if row.is_empty() or not knowledge.has(key) or int(learned.get(key,0))<=0:return {}
  var record: Variant=knowledge[key]

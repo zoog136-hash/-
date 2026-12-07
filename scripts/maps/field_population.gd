@@ -377,6 +377,8 @@ func defer_jump_entry_work() -> bool:
 ## step every BOSS_PREWARM_FRAME_STRIDE frames in play, where only work that
 ## stays off the main thread is done (cooked index, background SP2 loader).
 const BOSS_PREWARM = preload("res://scripts/monsters/boss_body_prewarm.gd")
+const BODY_SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
+const BODY_STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const BOSS_PREWARM_MAX: int = 8
 const BOSS_PREWARM_LOADING_USEC: int = 1500000
 const BOSS_PREWARM_FRAME_STRIDE: int = 4
@@ -434,7 +436,27 @@ func _live_boss_regions() -> Array:
 		if str(slot.region.get("mode", "normal")) == "boss" and is_instance_valid(monster) and not monster.dead: live.append(slot.region)
 	return live
 
-## {sprite, context, distance} per boss body of this field, nearest first.
+## Walkless bodies (current523_source_bank_selection WALK_FROM_IDLE_STATUS:
+## 딥 플라워, 폭탄 꽃, 텐타클, chests ...) are drawn since 2026-12-06 but are
+## not in the cooked pack, so the phone builds them from the original bank; a
+## single budgeted spawn attempt of one measured 58 ms (median) to 1.3 s on a
+## PC. Like boss bodies they are prepared under the loading screen, after the
+## bosses and within the same request cap. sprite -> bool, per session.
+const WALKLESS_MEMO_MAX: int = 512
+static var _walkless_memo: Dictionary = {}
+
+static func _walkless_raw_body(sprite: int, bound: Dictionary) -> bool:
+	if _walkless_memo.has(sprite): return bool(_walkless_memo[sprite])
+	var selected: Dictionary = BODY_SELECTION.cook_selection(sprite, bound)
+	if not selected.get("ok", false): return false # tables not ready: ask again later
+	var walkless: bool = str(selected.get("core_role_status", "")).contains(BODY_SELECTION.WALK_FROM_IDLE_STATUS) \
+		and (not BODY_STORE.available() or BODY_STORE.lookup(selected).is_empty())
+	if _walkless_memo.size() >= WALKLESS_MEMO_MAX: _walkless_memo.clear()
+	_walkless_memo[sprite] = walkless
+	return walkless
+
+## {sprite, context, distance, boss} per boss body of this field, nearest
+## first, then the field's walkless bodies (_walkless_raw_body), nearest first.
 func _boss_body_requests() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if field == null or world == null: return out
@@ -447,24 +469,28 @@ func _boss_body_requests() -> Array[Dictionary]:
 	var started: int = FRAME_HITCH.now()
 	var live: Array = _live_boss_regions()
 	for region: Dictionary in field.data["monster_spawn"]:
-		if str(region.get("mode","normal")) != "boss": continue
-		if live.any(func(other: Variant) -> bool: return is_same(other, region)): continue
+		var boss: bool = str(region.get("mode","normal")) == "boss"
+		if boss and live.any(func(other: Variant) -> bool: return is_same(other, region)): continue
 		var distance: float = INF
 		var r: Variant = region.get("rect")
 		if origin.is_finite() and r is Array and (r as Array).size() == 4:
 			distance = Rect2(float(r[0]),float(r[1]),float(r[2]),float(r[3])).get_center().distance_to(origin)
 		for name_value: Variant in region.get("monster_types", []):
 			if seen.has(str(name_value)): continue
+			# Other kinds only from this entry's pre-admitted records (no new
+			# record resolution for them).
+			if not boss and not _kind_bound.has(str(name_value)): continue
 			seen[str(name_value)] = true
 			var bound: Dictionary = _kind_bound[str(name_value)] if _kind_bound.has(str(name_value)) else _boss_kind_record(str(name_value), map_id, host_map, stats)
 			var sprite: int = int(bound.get("source_m_sprite_id", -1)) if not bound.is_empty() else -1
 			if sprite < 0 or _boss_prewarm_done.has(sprite): continue
-			var request: Dictionary = {"sprite":sprite, "context":bound, "distance":distance}
+			if not boss and not _walkless_raw_body(sprite, bound): continue
+			var request: Dictionary = {"sprite":sprite, "context":bound, "distance":distance, "boss":boss}
 			if not _boss_memo_state(request).is_empty():
 				_boss_prewarm_done[sprite] = true
 				continue
 			out.append(request)
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance))
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance) if bool(a.boss) == bool(b.boss) else bool(a.boss))
 	if out.size() > BOSS_PREWARM_MAX: out.resize(BOSS_PREWARM_MAX)
 	FRAME_HITCH.detail("boss.requests", started)
 	return out

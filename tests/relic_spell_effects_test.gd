@@ -56,7 +56,7 @@ func _initialize() -> void:
 	check(delta("lm_bb653bb8ca9e587d", "def") == 1 and delta("lm_cb0375ba9c238726", "def") == 1, "native AC improvement maps to host positive defense")
 	check(delta("lm_a3f1da232ab333b5", "pveDamageReduction") == 1, "PvE reduction remains separate")
 	for id: String in ["lm_b9e5decfe11eb2aa", "lm_236e004c8ab51043"]:
-		check(delta(id,"pvpDamageReduction") == 1 and projected(id).relic_spell_effect.pending.has("PVPDamageReduction(PvP 소비자)"), "PvP source increment retained with explicit missing consumer " + id)
+		check(delta(id,"pvpDamageReduction") == 1 and not projected(id).relic_spell_effect.pending.has("PVPDamageReduction(PvP 소비자)"), "PvP source increment retained and applied to monsters (user decision 2026-11-16) " + id)
 	for id: String in ["lm_a67097404fc5663e", "lm_1fb2fb45ca7bb6e5"]:
 		var result: Dictionary = projected(id)
 		check(is_equal_approx(float(result.get("heal_percent",0)), .05) and bool(result.relic_spell_effect.native_definition_pending), "missing Restoration uses explicit five-percent estimate " + id)

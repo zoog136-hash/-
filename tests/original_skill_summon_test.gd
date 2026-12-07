@@ -19,6 +19,15 @@ func fresh() -> void:
 	world.skill_global_cooldown = 0
 	world.hp = world._effective_max_hp()
 	world.max_mp = maxi(world.max_mp, 999); world.mp = 999
+	# With the 523 pack the native Summon row also spends its original reagent
+	# (마력의 돌); stock what the resolved skill asks for so the cast is real.
+	if not guardian.is_empty():
+		var items: Dictionary = world.original_skills.catalog.resolve(guardian).get("items", {})
+		for item: String in items: world.inventory[item] = maxi(int(world.inventory.get(item, 0)), int(items[item]) * 10)
+
+## The MP the cast really spends (the resolved row: the pack's native cost when present).
+func guardian_mp() -> int:
+	return int(world.original_skills.catalog.resolve(guardian).get("mp", guardian.mp))
 
 func hit_seed(chance: float, hit: bool) -> void:
 	for seed_value: int in range(10000):
@@ -71,12 +80,12 @@ func run() -> void:
 	var summons := service.summons
 	fresh()
 	check(world._cast_job_skill(str(guardian.name)),"manual summon")
-	check(world.mp == 999-int(guardian.mp),"exact MP cost")
+	check(world.mp == 999-guardian_mp(),"exact MP cost")
 	check(summons.active(str(guardian.id)),"independent creature")
 	check(summons.actor.global_position.is_finite() and world.field_map.point_clear(summons.actor.global_position,4.0),
 		"guardian spawns on genuinely walkable A3 ground")
 	check(not world._cast_job_skill(str(guardian.name)),"duplicate denied")
-	check(world.mp == 999-int(guardian.mp),"denied duplicate costs nothing")
+	check(world.mp == 999-guardian_mp(),"denied duplicate costs nothing")
 	check(not service.auto_wants(guardian),"automatic summon respects creature")
 	var hits := dummy.damage_hit_count
 	queue_strike()
@@ -168,9 +177,11 @@ func run() -> void:
 	world.quickslots = [{"kind":"skill","id":str(guardian.name),"skill_id":str(guardian.id),"auto":true}]
 	world.auto_buff_check_timer = 0
 	world._run_auto_buff_quickslots(1)
-	check(summons.active() and world.mp == 999-int(guardian.mp),"auto slot shares manual service/cost")
+	check(summons.active() and world.mp == 999-guardian_mp(),"auto slot shares manual service/cost")
 	check(summons.command("dismiss") and not summons.active(),"dismiss cleanup")
-	world._update_hud();world.hud.open_skills()
+	# The original skill window (open_skills with the 523 UI) hands details to
+	# its "상세 보기" workspace, which owns the summon commands.
+	world._update_hud();world.hud.open_skills_workspace(str(guardian.id))
 	await process_frame
 	var view: Node = world.hud.skills_view
 	for index: int in range(view.filtered.size()):

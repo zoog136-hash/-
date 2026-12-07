@@ -264,6 +264,16 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 			spec[path+"/Icon"]={"exclude":true}
 			spec[path+"/Label"]={"role":"source_text","text":"제작"}
 			spec[path+"/Button"]={"activate":craft}
+		# 퀵슬롯 등록 (user 2026-12-06 "큇슬롯에 안올라가는거"): every held bag
+		# item. TWILIGHT shortcut on the unused authored 비 교 button face,
+		# its icon left out like 제작 above.
+		var quick: Callable=actions.get("quickslot",Callable())
+		if quick.is_valid():
+			var quick_path: String="ToolTip_Button/Compare_On"
+			spec[quick_path]={"visible":true}
+			spec[quick_path+"/Icon"]={"exclude":true}
+			spec[quick_path+"/Label"]={"role":"source_text","text":"퀵슬롯"}
+			spec[quick_path+"/Button"]={"activate":quick}
 		var collection: Callable=actions.get("collection",Callable())
 		if collection.is_valid():
 			spec["ToolTip_Button/Collection_On"]={"visible":true}

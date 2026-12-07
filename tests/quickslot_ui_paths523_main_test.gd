@@ -1,0 +1,519 @@
+extends SceneTree
+## User 2026-12-06 (523.1255) "여전히 큇슬롯에 안올라가는거 아주 많고".
+## Every way a player puts a bag item on a quick slot, driven through the real
+## controls (screen touches on the bag, its detail and the bottom slots) with
+## a full bag built from the item definitions (every category):
+##  detail: tap the item, open its detail (original magnifier / TWILIGHT
+##          detail) and press 퀵슬롯 등록, then touch a bottom quick slot
+##  drag:   hold the item and drag it onto a bottom quick slot
+##  picker: touch an empty bottom quick slot (bag closed) -> 퀵슬롯 아이템
+##          등록 search -> type the item's name -> touch its row
+## A path passes when the slot holds that same held item with a positive
+## count and (original quick bar) shows a picture: a blank slot reads as
+## "not registered". Every refusal is recorded with its reason.
+## Found (523.1255, original pack): the original item detail (magnifier and
+## long-press popup) had no quick slot control at all; drag and the empty-slot
+## search worked. The detail now has 퀵슬롯 for every held item and the search
+## lists the held bag rows first.
+## The original 523 pack (--source523-pack=...) audits the original bag over
+## every bag row; the no-pack CI variant audits the TWILIGHT bag over an even
+## spread of 10 rows (--limit=N, 0 = all). --per=N picks N definition rows per
+## category for the bag (default 2), --all every row; --paths=drag,detail,
+## picker, --only=name,..., --from=N, --size=WxH and --visible=N (bottom slot)
+## narrow a run.
+## Everything this test writes under user:// is put back at the end.
+const QA = preload("res://tests/qa_class_selection.gd")
+const L = preload("res://scripts/ui/reference_layout.gd")
+const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const Dummy = preload("res://scripts/quests/source_dummy523.gd")
+const Retired = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const BAG_IMAGES = preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
+const QUICK_ICON := 18488
+const QUICK_BUTTON_PATH := "ToolTip_Button/Compare_On/Button"
+var VISIBLE: int = 6
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+var user_files: Dictionary = {}
+var w: Node
+var hud: Node
+var bag: Control
+var native: bool = false
+var audit: Dictionary = {}
+var no_picture: Dictionary = {}
+
+func check(condition: bool, label: String) -> bool:
+	checks += 1
+	if not condition: failures.append(label); printerr("QUICKSLOT_UI_PATHS_FAIL ", label)
+	return condition
+
+func _initialize() -> void: call_deferred("run")
+
+func frames(count: int = 3) -> void:
+	for i: int in count: await process_frame
+
+func touch(at: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = 0; event.position = at; event.pressed = pressed
+	root.push_input(event, true)
+
+func tap(at: Vector2) -> void:
+	touch(at, true); await process_frame
+	touch(at, false); await frames(3)
+
+func center(control: Control) -> Vector2:
+	return control.get_global_transform_with_canvas() * (control.size * 0.5) if is_instance_valid(control) else Vector2.INF
+
+## A finger held still past the hold time (wall clock: a smoothed frame
+## delta can end a SceneTree timer before the gesture's own clock).
+func hold(at: Vector2) -> void:
+	touch(at, true)
+	var pressed: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - pressed < int((L.TOUCH_HOLD_SECONDS + 0.1) * 1000.0):
+		await process_frame
+	await process_frame
+
+func held_drag(from: Vector2, to: Vector2) -> void:
+	await hold(from)
+	for step: int in range(1, 7):
+		var event := InputEventScreenDrag.new()
+		event.index = 0; event.position = from.lerp(to, float(step) / 6.0); event.relative = (to - from) / 6.0
+		root.push_input(event, true)
+		await process_frame
+	var transfer: Node = hud.pointer_transfer
+	if "--debug" in args(): print("QUICKSLOT_UI_PATHS_DEBUG before release ", JSON.stringify({"mode":transfer.mode, "from":str(transfer.source.get("from", "")), "id":str(transfer.source.get("id", "")), "entry":transfer.source.get("entry", {}), "pointer":transfer.pointer}))
+	touch(to, false)
+	await frames(4)
+	if "--debug" in args(): print("QUICKSLOT_UI_PATHS_DEBUG after release ", JSON.stringify({"mode":transfer.mode, "message":str(hud.message_label.text)}))
+
+func snapshot_user(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null: return
+	for file: String in dir.get_files(): user_files[path.path_join(file)] = FileAccess.get_file_as_bytes(path.path_join(file))
+	for sub: String in dir.get_directories(): snapshot_user(path.path_join(sub))
+
+func restore_user(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null: return
+	for sub: String in dir.get_directories(): restore_user(path.path_join(sub))
+	for file: String in dir.get_files():
+		var full: String = path.path_join(file)
+		if not user_files.has(full): DirAccess.remove_absolute(full)
+	for full: String in user_files:
+		if full.get_base_dir() != path: continue
+		var current: PackedByteArray = FileAccess.get_file_as_bytes(full) if FileAccess.file_exists(full) else PackedByteArray()
+		if current != user_files[full]:
+			var out := FileAccess.open(full, FileAccess.WRITE)
+			if out != null: out.store_buffer(user_files[full]); out.close()
+
+func args() -> PackedStringArray: return OS.get_cmdline_user_args()
+
+func group_of(row: Dictionary) -> String:
+	var engraved: String = "각인:" if str(row.get("name", "")).contains("(각인)") else ""
+	if row.get("source_m_native_item", false): return engraved + "N:" + str(FIELDS.field(row, "source_category_name", "?"))
+	return engraved + "T:%s/%s" % [row.get("type", ""), row.get("slot", "")]
+
+## A realistic full bag: rows of every category through the test-grant owner.
+func fill_bag() -> void:
+	var per: int = 2
+	for arg: String in args():
+		if arg.begins_with("--per="): per = maxi(1, int(arg.trim_prefix("--per=")))
+	var every: bool = "--all" in args()
+	var picked: Dictionary = {}
+	var refused: Array = []
+	var name_stacks: int = 0
+	for raw: Variant in w.catalog_db.get("아이템", []):
+		if not raw is Dictionary: continue
+		var row: Dictionary = raw
+		if Retired.record(row) or Retired.retired_reference(str(row.get("name", ""))) or not Dummy.reason(row).is_empty(): continue
+		var group: String = group_of(row)
+		if not every and int(picked.get(group, 0)) >= per: continue
+		var name: String = str(row.get("name", ""))
+		var before: int = int(w.inventory.get(name, 0))
+		hud.message_label.text = ""
+		var source_id: String = str(row.get("sourceId", ""))
+		if not source_id.is_empty(): w._grant_playtest_catalog_variant(source_id, 2)
+		else: w._grant_playtest_catalog_item(name, 2)
+		if int(w.inventory.get(name, 0)) <= before and int(w.catalog_item_variant_count.get(name, 0)) > 1 and w._enhancement_kind_for_record(row).is_empty():
+			# The test grant refuses a name several definitions share ("(각인)"
+			# boxes/materials); drops and boxes still leave it as a name stack.
+			w.inventory[name] = before + 2
+			w.mark_ownership_changed()
+			name_stacks += 1
+		if int(w.inventory.get(name, 0)) <= before:
+			refused.append("%s|%s|%s" % [group, name, str(hud.message_label.text)])
+			continue
+		picked[group] = int(picked.get(group, 0)) + 1
+	w._update_hud(); hud.refresh_inventory(w.inventory)
+	await frames(4)
+	evidence["groups"] = picked.size()
+	evidence["same_name_stacks"] = name_stacks
+	var shared: Dictionary = {}
+	for name: Variant in w.catalog_item_variant_count:
+		if int(w.catalog_item_variant_count[name]) > 1: shared[name] = true
+	evidence["catalogue_names_shared_by_variants"] = shared.size()
+	evidence["grant_refused"] = refused.size()
+	evidence["grant_refused_sample"] = refused.slice(0, 20)
+
+func held(ref: String) -> bool:
+	var name: String = ref.get_slice("@@@", 0)
+	var id: String = ref.get_slice("@@@", 1) if ref.contains("@@@") else ""
+	return int(w.inventory.get(name, 0)) > 0 and (id.is_empty() or str(w.item_instances.get(id, {}).get("name", "")) == name)
+
+func quick_control() -> Control:
+	return hud.original_quickslot_control(VISIBLE)
+
+func slot_index() -> int: return hud.quickslot_index(VISIBLE)
+
+func clear_slot() -> void:
+	for i: int in w.quickslots.size(): w.quickslots[i] = {}
+	w.ui_preferences.edited_quickslots[w.job_class] = true
+	w._publish_player_quickslot_hud()
+	await frames(2)
+
+## "" when the slot holds this held item with a positive count and shows a
+## picture, the reason otherwise.
+func registered(ref: String, path: String) -> String:
+	await frames(2)
+	var entry: Variant = w.quickslots[slot_index()]
+	if not entry is Dictionary or (entry as Dictionary).is_empty():
+		var message: String = str(hud.message_label.text)
+		return "%s: slot stays empty%s" % [path, (" (" + message + ")") if not message.is_empty() else ""]
+	var resolved: String = w._quickslot_item_reference(entry)
+	if resolved.is_empty() or w._quickslot_item_count(entry) <= 0: return path + ": slot shows count 0"
+	if resolved.get_slice("@@@", 0) != ref.get_slice("@@@", 0) or not held(resolved): return path + ": slot resolves to another item " + resolved
+	if native:
+		var view: RefCounted = hud.original_main_ui_controller.get("_quickslot_view")
+		if view == null or not view.is_open(): return path + ": original quick bar closed"
+		var hit: Dictionary = view._hits.get(VISIBLE, {})
+		var scene: Variant = hit.get("native_slot_scene")
+		var icon: Variant = scene.get("source_nodes").get(QUICK_ICON) if is_instance_valid(scene) else null
+		if not is_instance_valid(icon) or not (icon as Node2D).visible:
+			# The bag's own original picture owner: when it has none either,
+			# the bag slot is just as blank (count only); noted, not refused.
+			var bag_picture: Dictionary = BAG_IMAGES.resolve_owned(hud, {"reference":ref, "name":ref.get_slice("@@@", 0)})
+			if not bag_picture.get("ok", false):
+				no_picture[ref.get_slice("@@@", 0)] = str(bag_picture.get("code", ""))
+				return ""
+			return path + ": registered but the quick slot shows no picture (the bag has one)"
+	return ""
+
+func record(ref: String, path: String, reason: String) -> void:
+	var row: Dictionary = audit.get(ref, {})
+	row[path] = reason
+	audit[ref] = row
+
+func close_windows() -> void:
+	if hud.has_meta("patch523_reward_choice"):
+		var choice: Variant = hud.get_meta("patch523_reward_choice")
+		if is_instance_valid(choice): choice.queue_free()
+		hud.remove_meta("patch523_reward_choice")
+	for popup: Node in root.find_children("*", "AcceptDialog", true, false):
+		if (popup as Window).visible: (popup as Window).hide(); popup.queue_free()
+	if native and hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
+	if hud.workspace != null and hud.workspace.visible: hud._close_workspace()
+	await frames(2)
+
+func bag_open() -> bool:
+	return hud.original_inventory_is_open() if native else bag.inventory_panel.is_visible_in_tree()
+
+func open_bag() -> bool:
+	if bag_open(): return true
+	await close_windows()
+	hud.toggle_inventory()
+	await frames(6)
+	return bag_open()
+
+func close_bag() -> void:
+	if bag_open(): hud.toggle_inventory()
+	await close_windows()
+
+## A screen point that the bag's own hit test gives to `ref`, scrolling the
+## list (original rows) or its scroll container (TWILIGHT) to reach it.
+func reveal(ref: String) -> Vector2:
+	if native:
+		var view: RefCounted = hud.original_main_ui_controller._inventory_view
+		var at_top: bool = false
+		for attempt: int in 400:
+			if view._hits.has(ref):
+				var point: Vector2 = center(view._hits[ref].control)
+				if str(hud.original_inventory_hit_at(point).get("reference", "")) == ref: return point
+			var moved: Dictionary = hud.original_inventory_scroll_by(-120.0)
+			if not moved.get("ok", false): return Vector2.INF
+			if is_equal_approx(float(moved.position), float(moved.bottom)):
+				if at_top: return Vector2.INF
+				at_top = true
+				hud.original_inventory_scroll_by(100000.0)
+			await process_frame
+		return Vector2.INF
+	var scroll: ScrollContainer = bag.grid_scroll
+	for attempt: int in 2:
+		for step: int in 400:
+			var button: Control = bag.slot_buttons.get(ref)
+			if is_instance_valid(button) and button.is_visible_in_tree():
+				var point: Vector2 = center(button)
+				if scroll.get_global_rect().grow(-6).has_point(point) and hud.pointer_transfer.inside(button, point): return point
+			var before: int = scroll.scroll_vertical
+			scroll.scroll_vertical += int(scroll.size.y * 0.5)
+			await frames(2)
+			if scroll.scroll_vertical == before: break
+		scroll.scroll_vertical = 0
+		await frames(2)
+	return Vector2.INF
+
+func bag_refs() -> Array:
+	var refs: Array = []
+	var shown: Array = []
+	for entry: Dictionary in bag._inventory_entries(): shown.append(str(entry.get("reference", "")))
+	# The bag's own display order (the list is swept top to bottom).
+	if native and await open_bag():
+		var listed: Dictionary = {}
+		for ref: String in shown: listed[ref] = true
+		var order: Array = []
+		for ref: String in bag.sorted_references:
+			if listed.has(ref) and listed[ref]: order.append(ref); listed[ref] = false
+		for ref: String in shown:
+			if listed[ref]: order.append(ref)
+		shown = order
+	for ref: String in shown:
+		if ref.is_empty() or not held(ref): continue
+		if ref.contains("@@@") and w._is_instance_equipped(ref.get_slice("@@@", 1)): continue
+		refs.append(ref)
+	return refs
+
+## The CI variant (no pack) audits an even spread of the bag; the pack audit
+## takes every bag row unless --limit=N.
+func limited(refs: Array) -> Array:
+	var limit: int = 0 if native or "--all" in args() else 10
+	for arg: String in args():
+		if arg.begins_with("--limit="): limit = int(arg.trim_prefix("--limit="))
+	for arg: String in args():
+		if arg.begins_with("--only="):
+			var parts: PackedStringArray = arg.trim_prefix("--only=").split(",")
+			return refs.filter(func(ref: String) -> bool: return Array(parts).any(func(part: String) -> bool: return ref.get_slice("@@@", 0).contains(part)))
+	if limit <= 0 or refs.size() <= limit: return refs
+	var picked: Array = []
+	for i: int in limit: picked.append(refs[int(float(i) * refs.size() / limit)])
+	return picked
+
+func popup_button(suffix: String) -> Control:
+	var tip: RefCounted = hud.original_main_ui_controller.item_tooltip()
+	if tip == null or not hud.original_main_ui_controller.item_tooltip_is_open(): return null
+	var located: Dictionary = TREE.locate(tip._scene, tip._out, suffix)
+	if not located.get("ok", false): return null
+	var node: Variant = located.player.source_nodes.get(located.offset)
+	var button: Variant = node.get_meta("source_button", null) if is_instance_valid(node) else null
+	var area: Variant = button.get("_input_area") if is_instance_valid(button) else null
+	return area if area is Control and (area as Control).is_visible_in_tree() else null
+
+## Path 1: the item's detail -> 퀵슬롯 등록 -> a bottom quick slot.
+func via_detail(ref: String) -> String:
+	await clear_slot()
+	# A detail left open by a refused item would cover the next bag slot.
+	if native and hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
+	if not native and bag.detail_active: bag.close_detail()
+	if not await open_bag(): return "detail: bag does not open"
+	var at: Vector2 = await reveal(ref)
+	if not at.is_finite(): return "detail: bag slot not reachable"
+	await tap(at)
+	if bag.selected_item != ref: return "detail: tap does not select it"
+	var register: Control
+	if native:
+		var view: RefCounted = hud.original_main_ui_controller._inventory_view
+		if not is_instance_valid(view._detail_area): return "detail: no magnifier on the selected slot"
+		await tap(center(view._detail_area))
+		if not hud.original_main_ui_controller.item_tooltip_is_open(): return "detail: magnifier does not open the detail"
+		register = popup_button(QUICK_BUTTON_PATH)
+		if register == null: return "detail: no 퀵슬롯 등록 button in the original item detail"
+	else:
+		# The TWILIGHT bag's detail: a long press released in place.
+		await hold(at)
+		touch(at, false)
+		await frames(3)
+		if not bag.detail_active: return "detail: long press opens no detail"
+		register = bag.quick_button
+		if not register.is_visible_in_tree(): return "detail: Q등록 hidden"
+		if register.disabled: return "detail: Q등록 disabled (%s)" % register.tooltip_text
+	await tap(center(register))
+	if hud.pending_quickslot_binding.is_empty(): return "detail: 퀵슬롯 등록 opens no slot choice (%s)" % str(hud.message_label.text)
+	var quick: Control = quick_control()
+	if not is_instance_valid(quick) or not quick.is_visible_in_tree(): return "detail: bottom quick slot hidden behind the window"
+	await tap(center(quick))
+	var reason: String = await registered(ref, "detail")
+	await close_windows()
+	return reason
+
+## Path 2: hold the bag item and drop it on a bottom quick slot.
+func via_drag(ref: String) -> String:
+	await clear_slot()
+	if not await open_bag(): return "drag: bag does not open"
+	var at: Vector2 = await reveal(ref)
+	if not at.is_finite(): return "drag: bag slot not reachable"
+	var quick: Control = quick_control()
+	if not is_instance_valid(quick) or not quick.is_visible_in_tree(): return "drag: bottom quick slot hidden while the bag is open"
+	var drop: Vector2 = center(quick)
+	var start_hit: String = str(hud.original_inventory_hit_at(at).get("reference", "")) if native else ref
+	await held_drag(at, drop)
+	var reason: String = await registered(ref, "drag")
+	if not reason.is_empty() and native:
+		reason += " [start=%s at=%s drop_blocked=%s drop_on_bag=%s]" % [start_hit == ref, str(at), str(hud.original_source_pointer_capture_blocked(drop)), str(not hud.original_inventory_hit_at(drop).is_empty())]
+	if not bag_open(): await close_windows()
+	return reason
+
+## Path 3: an empty bottom slot with the bag closed opens the search.
+func via_picker(ref: String, catalogue_row: bool = false) -> String:
+	await close_bag()
+	await clear_slot()
+	var quick: Control = quick_control()
+	if not is_instance_valid(quick): return "picker: no bottom quick slot"
+	await tap(center(quick))
+	var picker: Node = hud.workspace.find_child("QuickslotItemSearch", true, false) if hud.workspace != null and hud.workspace.visible else null
+	if picker == null: return "picker: touching the empty slot opens no search (%s)" % str(hud.message_label.text)
+	var record: Dictionary = bag._find_item_record(ref)
+	var label: String = IDENTITY.plain_text(str(record.get("source_display_name", ref.get_slice("@@@", 0))))
+	var query: LineEdit = picker.find_child("QuickslotSearchQuery", true, false)
+	query.text = label
+	await tap(center(picker.find_child("QuickslotSearchSubmit", true, false)))
+	var key: String = w._quickslot_catalog_key(record)
+	for page: int in 60:
+		for i: int in 4:
+			var row: Button = picker.find_child("QuickslotSearchResult%d" % i, true, false)
+			if row == null or not row.visible: continue
+			var target: String = str(row.get_meta("bag_reference", ""))
+			var catalogue_match: bool = not key.is_empty() and str(row.get_meta("catalog_key", "")) == key and target.is_empty()
+			if not catalogue_match and (catalogue_row or target != ref): continue
+			await tap(center(row))
+			var reason: String = await registered(ref, "picker")
+			await close_windows()
+			return reason
+		var next: Button = picker.find_child("QuickslotSearchNext", true, false)
+		if next == null or not next.visible: break
+		await tap(center(next))
+		await process_frame
+	var why: String = "no row for the held item" if not key.is_empty() else "catalogue key withheld (same-name variants)"
+	await close_windows()
+	return "picker: %s (\"%s\", %s)" % [why, label, str(picker.get("_summary").text) if is_instance_valid(picker) else ""]
+
+## A name shared by several catalogue variants (e.g. "(각인)" materials):
+## the search's catalogue row names one variant (or none), which a held
+## name-only stack never matches (the slot showed 0). A held stack of it (as a
+## drop leaves it) must be found as held and registered from its detail too.
+func same_name_variant() -> void:
+	var name: String = ""
+	for raw: Variant in w.catalog_db.get("아이템", []):
+		if not raw is Dictionary: continue
+		var row: Dictionary = raw
+		if int(w.catalog_item_variant_count.get(row.get("name"), 0)) <= 1 or not w._enhancement_kind_for_record(row).is_empty(): continue
+		if Retired.record(row) or Retired.retired_reference(str(row.get("name", ""))) or not Dummy.reason(row).is_empty(): continue
+		name = str(row.name)
+		break
+	if not check(not name.is_empty(), "the catalogue has a same-name variant item"): return
+	w.inventory[name] = int(w.inventory.get(name, 0)) + 2
+	w.mark_ownership_changed()
+	w._update_hud(); hud.refresh_inventory(w.inventory)
+	await frames(3)
+	evidence["same_name_variant"] = [name, w._quickslot_catalog_key(w._find_catalog_item_record(name))]
+	for path: String in ["picker", "detail", "catalogue row"]:
+		var reason: String
+		match path:
+			"picker": reason = await via_picker(name)
+			"detail": reason = await via_detail(name)
+			# Its catalogue row (an older slot, or chosen instead of the held
+			# row): the variant the bag reads the stack as uses that stack.
+			"catalogue row": reason = await via_picker(name, true)
+		check(reason.is_empty(), "held same-name variant %s registers through the %s: %s" % [name, path, reason])
+	await close_bag()
+
+## One path at a time over the whole bag (in its shown order), so the bag
+## is not rebuilt between items of the drag sweep.
+func run_paths(refs: Array) -> void:
+	var only: String = ""
+	for arg: String in args():
+		if arg.begins_with("--paths="): only = arg.trim_prefix("--paths=")
+	for ref: String in refs: record(ref, "group", group_of(bag._find_item_record(ref)))
+	var from: int = 0
+	for arg: String in args():
+		if arg.begins_with("--from="): from = int(arg.trim_prefix("--from="))
+	refs = refs.slice(from)
+	for path: String in ["drag", "detail", "picker"]:
+		if not only.is_empty() and not only.contains(path): continue
+		var done: int = 0
+		var started: int = Time.get_ticks_msec()
+		if path == "picker": await close_bag()
+		for ref: String in refs:
+			if not held(ref): continue
+			w.item_use_cooldowns = {}
+			var reason: String
+			match path:
+				"drag": reason = await via_drag(ref)
+				"detail": reason = await via_detail(ref)
+				"picker": reason = await via_picker(ref)
+			record(ref, path, reason)
+			if not reason.is_empty(): print("QUICKSLOT_UI_PATHS_REFUSED ", JSON.stringify([path, audit[ref].get("group", ""), ref.get_slice("@@@", 0), reason]))
+			done += 1
+			if done % 50 == 0: print("QUICKSLOT_UI_PATHS_PROGRESS %s %d/%d %ds" % [path, done, refs.size(), (Time.get_ticks_msec() - started) / 1000])
+		evidence[path + "_seconds"] = (Time.get_ticks_msec() - started) / 1000
+
+func summarize() -> void:
+	var counts: Dictionary = {}
+	var reasons: Dictionary = {}
+	var categories: Dictionary = {}
+	for ref: String in audit:
+		var row: Dictionary = audit[ref]
+		for path: String in ["drag", "detail", "picker"]:
+			if not row.has(path): continue
+			var reason: String = str(row[path])
+			var key: String = path + (":ok" if reason.is_empty() else ":refused")
+			counts[key] = int(counts.get(key, 0)) + 1
+			if reason.is_empty(): continue
+			var kind: String = reason.get_slice(" (", 0).get_slice(" [", 0)
+			if not reasons.has(kind): reasons[kind] = []
+			reasons[kind].append("%s|%s" % [row.get("group", ""), ref.get_slice("@@@", 0)])
+			categories[str(row.get("group", ""))] = true
+	evidence["audited"] = audit.size()
+	evidence["counts"] = counts
+	evidence["refused_categories"] = categories.keys()
+	evidence["no_original_picture_in_bag_either"] = no_picture
+	var shown: Dictionary = {}
+	for kind: String in reasons: shown[kind] = {"count":reasons[kind].size(), "sample":reasons[kind].slice(0, 8)}
+	print("QUICKSLOT_UI_PATHS_SUMMARY ", JSON.stringify({"native":native, "audited":audit.size(), "counts":counts, "reasons":shown}))
+	for kind: String in reasons:
+		check(false, "%s: %d items (%s)" % [kind, reasons[kind].size(), reasons[kind][0]])
+
+func run() -> void:
+	snapshot_user("user://")
+	root.size = Vector2i(2048, 919)
+	for arg: String in args():
+		if arg.begins_with("--size="): root.size = Vector2i(int(arg.trim_prefix("--size=").get_slice("x", 0)), int(arg.trim_prefix("--size=").get_slice("x", 1)))
+		if arg.begins_with("--visible="): VISIBLE = int(arg.trim_prefix("--visible="))
+	evidence["screen"] = [root.size.x, root.size.y, VISIBLE]
+	w = load("res://Main.tscn").instantiate()
+	root.add_child(w); w.set_process(false); w.save_timer = -100000
+	if check(QA.enter_game(w, "기사"), "actual Main map entry"):
+		hud = w.hud; bag = hud.lineage_inventory_ui
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		w._clear_monsters(); w._clear_drops()
+		w.level = 85
+		await frames(20)
+		native = hud.has_method("requires_original_inventory_ui") and hud.requires_original_inventory_ui() and is_instance_valid(hud.get("original_main_ui_controller"))
+		await fill_bag()
+		var refs: Array = await bag_refs()
+		evidence["bag_rows"] = refs.size()
+		print("QUICKSLOT_UI_PATHS_BAG ", JSON.stringify({"native":native, "rows":refs.size(), "entries":bag._inventory_entries().size()}))
+		var full: bool = check(refs.size() >= 20, "a full bag of many categories (%d rows)" % refs.size())
+		refs = limited(refs)
+		evidence["audited_rows"] = refs.size()
+		if full:
+			if native: check(await open_bag(), "the original bag opens")
+			await run_paths(refs)
+			summarize()
+			await same_name_variant()
+		await close_bag()
+		await clear_slot()
+	if is_instance_valid(w): w.queue_free()
+	await frames(4)
+	restore_user("user://")
+	print("QUICKSLOT_UI_PATHS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	quit(0 if failures.is_empty() else 1)

@@ -48,10 +48,13 @@ static func key(value: Dictionary) -> String:
 	if value.get("source_current523_awakening_supply")==true:return str(value.get("name",""))
 	var wallet: String=D.currency_identity_name(value)
 	return str(value.get("name","")) if wallet.is_empty() else wallet
-static func stage_grant(value: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary) -> Dictionary:
+## `shallow`: `instances` is already the caller's own staged table (the craft
+## transaction's), so the grant only adds its entry to a new table sharing the
+## others instead of deep-copying the whole bag.
+static func stage_grant(value: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary,shallow: bool=false) -> Dictionary:
 	var id: int=int(value.get("source_item_class_id",0))
 	if RETIRED.item(id) or quantity<1 or not integer(quantity) or not exact(value,id) or origin.is_empty():return {"ok":false}
-	var next: Dictionary=instances.duplicate(true)
+	var next: Dictionary=instances.duplicate(not shallow)
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while next.has(uid):uid=Crypto.new().generate_random_bytes(16).hex_encode()
 	next[uid]={"name":key(value),"level":0,"record":TRIM.record(value).duplicate(true),QUANTITY:quantity,"source_awakening_supply":{"schema":2,"item_class_id":id,"granted_quantity":quantity,"source_definition_archive":ORIGINAL.identity(),"origin":{"kind":TRIM.GRANT_KIND}}}

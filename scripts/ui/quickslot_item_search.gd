@@ -2,6 +2,8 @@ extends VBoxContainer
 
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const TouchButton = preload("res://scripts/ui/native_touch_button.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const BINDING = preload("res://scripts/quickslots/item_binding.gd")
 const PAGE_SIZE := 4
 
 var _world: Node
@@ -32,7 +34,7 @@ func configure(world: Node, slot: int, assign: Callable) -> void:
 	var go: Button = _button("QuickslotSearchSubmit", "검색", bar)
 	go.pressed.connect(func() -> void: _run_search(_search.text))
 	_summary = Label.new()
-	_summary.text = "가방에 없는 아이템도 등록할 수 있습니다."
+	_summary.text = "가방의 모든 아이템과 가방에 없는 아이템도 등록할 수 있습니다."
 	add_child(_summary)
 	for i: int in range(PAGE_SIZE):
 		var row: Button = _button("QuickslotSearchResult%d" % i, "", self)
@@ -62,9 +64,17 @@ func _run_search(value: String) -> void:
 	_hits.clear()
 	_page = 0
 	if not query.is_empty():
+		# Held bag units first (user 2026-12-06 "큇슬롯에 안올라가는거"): every
+		# bag row registers as that held unit, including a name stack shared by
+		# several definitions ("(각인)" boxes) that no catalogue row matched.
+		# Each hit is [kind, id, label].
 		var exact: Array = []
+		var partial: Array = []
+		_held_hits(query, exact, partial)
 		var numeric_key: String = "m523:item:" + query if query.is_valid_int() else ""
 		var seen: Dictionary = {}
+		var catalog_exact: Array = []
+		var catalog_partial: Array = []
 		for raw: Variant in _world.catalog_db.get("아이템", []):
 			if not raw is Dictionary:
 				continue
@@ -84,14 +94,38 @@ func _run_search(value: String) -> void:
 				continue
 			seen[key] = true
 			var suffix: String = stored_name if key.begins_with("catalog-name:m523-growth-item:") else source
-			var result: Array = [key, label if suffix.is_empty() else "%s  ·  %s" % [label, suffix]]
+			var result: Array = ["catalog_item", key, label if suffix.is_empty() else "%s  ·  %s" % [label, suffix]]
 			if exact_hit:
-				exact.append(result)
+				catalog_exact.append(result)
 			else:
-				_hits.append(result)
-		exact.append_array(_hits)
-		_hits = exact
+				catalog_partial.append(result)
+		_hits = exact + catalog_exact + partial + catalog_partial
 	_render()
+
+## Bag rows whose shown name (or stored name / original number) matches.
+func _held_hits(query: String, exact: Array, partial: Array) -> void:
+	var hud: Node = _world.get("hud")
+	var bag: Variant = hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
+	if not is_instance_valid(bag) or not bag.has_method("_inventory_entries"):
+		return
+	for entry: Dictionary in bag._inventory_entries():
+		var reference: String = str(entry.get("reference", ""))
+		if reference.is_empty() or not _world._quickslot_registration_error("item", reference).is_empty():
+			continue
+		var record: Dictionary = bag._find_item_record(reference)
+		var label: String = IDENTITY.plain_text(str(bag._enhanced_display_name(record, reference))).strip_edges()
+		var plain: String = IDENTITY.plain_text(str(bag._display_item_name(record, reference))).strip_edges().to_lower()
+		var stored: String = reference.get_slice("@@@", 0).to_lower()
+		var number: String = str(record.get("source_item_class_id", ""))
+		var exact_hit: bool = query == plain or query == stored or query == number
+		if not exact_hit and not plain.contains(query) and not stored.contains(query):
+			continue
+		var count: int = BINDING.count(_world._parse_enhancement_target(reference), _world.inventory, _world.item_instances)
+		var result: Array = ["item", reference, "[보유 %d] %s" % [count, label]]
+		if exact_hit:
+			exact.append(result)
+		else:
+			partial.append(result)
 
 func _render() -> void:
 	var begin: int = _page * PAGE_SIZE
@@ -100,8 +134,10 @@ func _render() -> void:
 		var index: int = begin + i
 		_rows[i].visible = index < _hits.size()
 		if index < _hits.size():
-			_rows[i].text = _hits[index][1]
-			_rows[i].set_meta("catalog_key", _hits[index][0])
+			_rows[i].text = _hits[index][2]
+			var held: bool = _hits[index][0] == "item"
+			_rows[i].set_meta("catalog_key", "" if held else _hits[index][1])
+			_rows[i].set_meta("bag_reference", _hits[index][1] if held else "")
 	_back.visible = _page > 0
 	_next.visible = begin + PAGE_SIZE < _hits.size()
 
@@ -115,4 +151,4 @@ func _choose(i: int) -> void:
 	var index: int = _page * PAGE_SIZE + i
 	if index >= _hits.size() or _slot >= _world.quickslots.size() or not (_world.quickslots[_slot] as Dictionary).is_empty():
 		return
-	_assign.call(_slot, "catalog_item", _hits[index][0])
+	_assign.call(_slot, _hits[index][0], _hits[index][1])
