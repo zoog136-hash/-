@@ -38,6 +38,12 @@ func _pack_root() -> String:
 		if value.begins_with("--source523-pack="): return value.trim_prefix("--source523-pack=")
 	return ""
 
+## Optional longer window for before/after comparisons: --profile-seconds=N.
+func _profile_seconds() -> float:
+	for value: String in OS.get_cmdline_user_args():
+		if value.begins_with("--profile-seconds="): return maxf(5.0, value.trim_prefix("--profile-seconds=").to_float())
+	return PROFILE_SECONDS
+
 func _wait_for(condition: Callable, frames: int) -> bool:
 	for _frame: int in frames:
 		if condition.call(): return true
@@ -90,6 +96,11 @@ func profile() -> Dictionary:
 	var auto_ms: Array = []
 	var world_ms: Array = []
 	var details: Dictionary = {}
+	# Per-event cost from the FRAME_HITCH detail rows (a frame with n events
+	# adds its per-call mean n times): the kill handler and the ground pickup.
+	var event_ms: Dictionary = {}
+	var pickup_frames: Array = []
+	var save_ms: Array = []
 	var kills: int = 0
 	var abandoned_alive: int = 0
 	var stuck_episodes: int = 0
@@ -109,7 +120,8 @@ func profile() -> Dictionary:
 	var died: Dictionary = {}
 	var pickups_before: int = int(world.loot_pickup.get("scan_count"))
 	var gold_before: int = int(world.gold)
-	while Time.get_ticks_msec() - start < int(PROFILE_SECONDS * 1000.0):
+	var seconds: float = _profile_seconds()
+	while Time.get_ticks_msec() - start < int(seconds * 1000.0):
 		# Keep the hunter alive; the profile measures the hunt, not survival.
 		world.hp = world.max_hp
 		world.mp = maxi(int(world.mp), 200)
@@ -118,9 +130,18 @@ func profile() -> Dictionary:
 		var sections: Dictionary = FRAME_HITCH._sections
 		auto_ms.append(float(sections.get("auto_hunt", 0)) / 1000.0)
 		world_ms.append(float(sections.get("world", 0)) / 1000.0)
+		if int(sections.get("save", 0)) > 0: save_ms.append(float(sections.get("save", 0)) / 1000.0)
+		if FRAME_HITCH._details.has("loot.pickup") and pickup_frames.size() < 12:
+			var dump: Dictionary = {}
+			for key: String in FRAME_HITCH._details:
+				if key.begins_with("loot.") or key.begins_with("save."): dump[key] = snappedf(float(FRAME_HITCH._details[key][0]) / 1000.0, 0.01)
+			pickup_frames.append(dump)
 		for key: String in FRAME_HITCH._details:
-			if not (key.begins_with("auto.") or key.begins_with("loot.") or key.begins_with("save.") or key.begins_with("kill.") or key.begins_with("unconfirmed.")): continue
+			if not (key.begins_with("auto.") or key.begins_with("loot.") or key.begins_with("save.") or key.begins_with("kill.") or key.begins_with("drop.") or key.begins_with("events.") or key.begins_with("event_ui.") or key.begins_with("unconfirmed.")): continue
 			var row: Array = FRAME_HITCH._details[key]
+			if int(row[1]) > 0 and not key.begins_with("auto."):
+				if not event_ms.has(key): event_ms[key] = []
+				for call_index: int in int(row[1]): event_ms[key].append(float(row[0]) / float(row[1]) / 1000.0)
 			if not details.has(key): details[key] = [0, 0, 0]
 			details[key][0] += int(row[0]); details[key][1] += int(row[1]); details[key][2] = maxi(int(details[key][2]), int(row[2]))
 		var target: TwilightMonster = world.auto_target if _live(world.auto_target) else null
@@ -176,7 +197,12 @@ func profile() -> Dictionary:
 	var detail_out: Dictionary = {}
 	for key: String in details:
 		detail_out[key] = {"ms_per_frame": snappedf(float(details[key][0]) / 1000.0 / frames, 0.0001), "calls": details[key][1], "max_ms": snappedf(float(details[key][2]) / 1000.0, 0.001)}
-	report = {"seconds": PROFILE_SECONDS, "frames": frames, "auto_hunt": _stats(auto_ms), "world_process": _stats(world_ms), "auto_stages": detail_out,
+	var event_stages: Dictionary = {}
+	for key: String in event_ms:
+		var row: Dictionary = _stats(event_ms[key])
+		event_stages[key] = {"n": row.frames, "p50_ms": row.p50_ms, "p95_ms": row.p95_ms, "max_ms": row.max_ms}
+	report = {"seconds": seconds, "event_stages": event_stages, "pickup_frames": pickup_frames, "frames": frames, "auto_hunt": _stats(auto_ms), "world_process": _stats(world_ms), "auto_stages": detail_out,
+		"event_costs": {"kill": _stats(event_ms.get("kill.total", [])), "pickup": _stats(event_ms.get("loot.pickup", [])), "save_commit_frame": _stats(save_ms)},
 		"kills": kills, "abandoned_alive_targets": abandoned_alive, "stuck_episodes": stuck_episodes, "idle_frames_with_candidates": idle_frames,
 		"target_frames": target_frames, "retarget_frames": _stats(retarget_frames.map(func(v: int) -> float: return float(v))),
 		"loot_scans": int(world.loot_pickup.get("scan_count")) - pickups_before, "loot_walk_frames": loot_frames, "retarget_wait_reasons": wait_reasons, "samples": samples, "gold_gained": int(world.gold) - gold_before,
@@ -198,6 +224,12 @@ func real_main(base: String) -> Dictionary:
 	for i: int in 120: await process_frame
 	world.level = maxi(int(world.level), 60)
 	world.save_timer = -100000.0
+	# The phone's save mode (headless runs default to a synchronous save per
+	# request): play saves ride the deferred window and are written by the
+	# background worker; the frame that commits one is measured as "save".
+	world.deferred_save_enabled = true
+	world.background_save_enabled = true
+	world.background_transactions_enabled = true
 	# Go to the source territory with the most normal spawn slots and let the
 	# population fill it (the start position is a town).
 	var by_rect: Dictionary = {}

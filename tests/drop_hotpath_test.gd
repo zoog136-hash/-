@@ -11,7 +11,16 @@ func check(condition: bool, label: String) -> void:
 	checks += 1
 	if not condition and failures.size() < 12: failures.append(label)
 
+## Boss deaths repeat the roll set (user decision 2026-12-07: up to 10 items).
 func baseline(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	if not is_boss: return baseline_once(groups,false,rng)
+	var all: Array[Dictionary] = []
+	for _pass: int in range(LOOT.BOSS_DROP_PASSES):
+		all.append_array(baseline_once(groups,true,rng))
+		if all.size() >= LOOT.MAX_BOSS_DROP_ITEMS: break
+	return all.slice(0,LOOT.MAX_BOSS_DROP_ITEMS)
+
+func baseline_once(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var earned: Array[Dictionary] = []
 	if rng.randf() < (LOOT.BOSS_POTION_RATE if is_boss else LOOT.NORMAL_POTION_RATE):
 		var potion: Dictionary = DROPS.pick(groups,"potion","",rng)
@@ -63,6 +72,7 @@ func run() -> void:
 				var revised: Array[Dictionary] = LOOT.roll_patch523_lazy(provider,is_boss,after)
 				check(old == revised and before.state == after.state,"roll outputs or RNG changed at seed %d" % seed_value)
 				check(calls <= 1 and (old.is_empty() or calls == 1),"provider invoked more than once or skipped a pick")
+				if is_boss: check(revised.size() <= LOOT.MAX_BOSS_DROP_ITEMS,"boss drop count capped at 10")
 				if not is_boss and not groups.is_empty():
 					sampled += 1
 					if calls == 0: skipped += 1

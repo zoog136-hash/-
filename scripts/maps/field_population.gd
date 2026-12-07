@@ -261,13 +261,13 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 		var r: Variant = kind.region.get("rect")
 		if r is Array and (r as Array).size() == 4:
 			distance = Rect2(float(r[0]),float(r[1]),float(r[2]),float(r[3])).get_center().distance_to(origin)
-		ordered.append({"record":kind.record, "distance":distance})
+		ordered.append({"record":kind.record, "distance":distance, "drop_npc":int(kind.region.get("boss_drop_npc_id", -1))})
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance))
 	var started: int = FRAME_HITCH.now()
 	var seen: Dictionary = {}
 	var ground_ids: Dictionary = {}
 	for kind: Dictionary in ordered:
-		var identity: Dictionary = PATCH523_DROPS.identity(kind.record, catalog)
+		var identity: Dictionary = PATCH523_DROPS.substitute_identity(PATCH523_DROPS.identity(kind.record, catalog), int(kind.drop_npc))
 		if not PATCH523_DROPS.native(identity) or identity.get("current_source_admitted") != true:
 			summary.not_admitted += 1
 			continue
@@ -737,6 +737,10 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		return
 	monster.field_boss_presentation = boss
 	if boss and not monster.is_boss: monster._attach_boss_overhead()
+	# A fixed boss without its own drop rows rolls its declared substitute's
+	# (current523_source_spawns.STATIONARY_BOSSES, TWILIGHT approximation).
+	if boss and region.has("boss_drop_npc_id"):
+		monster.loot_source_identity = PATCH523_DROPS.substitute_identity(monster.loot_source_identity, int(region.boss_drop_npc_id))
 	# setup/_setup_animation writes collision_radius and collision_offset.
 	# Apply the source foot LAST so monsters and the player really use 4px.
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,field is RemakePlayableField or field is NativePngField)
