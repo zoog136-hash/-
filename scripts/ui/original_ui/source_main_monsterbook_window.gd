@@ -7,9 +7,14 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 보상 받기 / 즉시 완료 buttons, which run the existing
 ## World.request_monsterbook_action (달성 기록 first when a stage is reached
 ## but not yet registered). 효과 정보 (Btn_InfoView) lists the stage options
-## in the page's own ListView_Effect rows. Not connected (no TWILIGHT
-## feature): 미션 도감, 도감 컬렉션, the grade sidebar, the story page and
-## the representative-monster list; the reward item slots stay empty.
+## in the page's own ListView_Effect rows. The three Nd_Change_Tab tabs:
+## 일반 도감 (books without a reset, Label_BasicGuide), 미션 도감 (the books
+## whose MonsterBook.ResetType resets them, Label_MissionGuide) and 도감
+## 컬렉션 (the page's Nd_Effect: 컬렉션 효과 / 모든 몬스터 도감 보상 lists
+## monsterbook523.all_effective_bonuses summed per bonus type,
+## Label_CollectionGuide). Not connected (no TWILIGHT feature): the grade
+## sidebar, the story page and the representative-monster list; the reward
+## item slots stay empty.
 ## Btn_Sort cycles 모두 보기 / 진행 중 / 완료 (TWILIGHT 근사(근거 약함): the
 ## original names only its first option; docs/original_ui523_approx.md).
 const ROOT="UI/MonsterBook/MonsterBook_All.csb"
@@ -21,6 +26,10 @@ var selected: int=0
 var showing_effects: bool=false
 const STATES: Array[String]=["모두 보기","진행 중","완료"]
 var state: int=0
+## basic (일반 도감) / mission (미션 도감) / collection (도감 컬렉션).
+var page: String="basic"
+const TABS={"basic":"Btn_MonsterBook","mission":"Btn_MonsterMission","collection":"Btn_MonsterCollection"}
+const GUIDES={"basic":"Label_BasicGuide","mission":"Label_MissionGuide","collection":"Label_CollectionGuide"}
 var _books: Array=[]
 
 func required_members() -> Array[String]:
@@ -80,23 +89,32 @@ static func _date(value: Dictionary) -> String:
 
 func _spec() -> Dictionary:
 	var service: Object=_service()
-	_books=filtered(service.books(true),Callable(self,"_done"),state)
+	_books=filtered(tab_books(service.books(true),page),Callable(self,"_done"),state)
 	var known: bool=false
 	for book: Dictionary in _books:
 		if int(book.ID)==selected:known=true
 	if not known:selected=int(_books[0].ID) if not _books.is_empty() else 0
 	var spec: Dictionary={}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	spec["Nd_Change_Tab/Btn_MonsterBook_On"]={"visible":true}
-	spec["Nd_Change_Tab/Btn_MonsterBook_Off"]={"visible":false}
-	for tab: String in ["Btn_MonsterMission","Btn_MonsterCollection"]:
-		spec["Nd_Change_Tab/"+tab+"_On"]={"visible":false}
-		spec["Nd_Change_Tab/"+tab+"_Off"]={"visible":false}
-	for guide: String in ["Label_MissionGuide","Label_CollectionGuide","Label_Event"]:spec[guide]={"visible":false}
+	for key: String in TABS:
+		var on: bool=key==page
+		spec["Nd_Change_Tab/"+str(TABS[key])+"_On"]={"visible":on,"activate":Callable(self,"_select_page").bind(key)}
+		spec["Nd_Change_Tab/"+str(TABS[key])+"_Off"]={"visible":not on,"activate":Callable(self,"_select_page").bind(key)}
+		spec[str(GUIDES[key])]={"visible":on}
+	for icon: String in ["Icon_New_Change","Icon_New_Change1","Icon_New_Change2"]:spec["Nd_Change_Tab/"+icon]={"visible":false}
+	spec["Label_Event"]={"visible":false}
 	spec[P+"Text_Notice"]={"visible":false}
 	spec[P+"Nd_Story"]={"exclude":true}
-	spec[P+"Nd_Effect"]={"visible":false}
 	spec[P+"Nd_Grade"]={"visible":false}
+	var collection: bool=page=="collection"
+	spec[P+"Nd_Effect"]={"visible":collection}
+	spec[P+"Nd_Effect/Nd_Info_Effect/ListView_Effect/Panel_set"]={"visible":false}
+	spec[P+"Nd_Monster_List"]={"visible":not collection}
+	spec[P+"Nd_Monster_Info"]={"visible":not collection}
+	if collection:
+		spec[P+"Btn_Sort"]={"visible":false}
+		spec[P+"Nd_Effect_Info"]={"visible":false}
+		return spec
 	spec[P+"Btn_Sort"]={"visible":true,"activate":Callable(self,"_cycle_state")}
 	spec[P+"Btn_Sort/Text_Sort"]={"role":"source_text","text":STATES[state]}
 	spec[P+"Nd_Monster_List/Text_Notice"]={"visible":_books.is_empty()}
@@ -139,7 +157,60 @@ func _claim_action(level_id: int) -> String:
 		if str(world().call("monsterbook_action_status",action,selected,level_id)).is_empty():return action
 	return ""
 
+## The books of a tab: 미션 도감 lists the books that reset (ResetType != 0).
+static func tab_books(books: Array, tab: String) -> Array:
+	if tab=="collection":return []
+	return books.filter(func(book: Dictionary) -> bool:return (int(book.get("ResetType",0))!=0)==(tab=="mission"))
+
+func _select_page(key: String) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if key==page:return {"ok":true,"same_tab":true}
+	page=key
+	selected=0
+	showing_effects=false
+	return _stage()
+
+## 도감 컬렉션: every effective stage option of every book (the service's own
+## all_effective_bonuses at the runtime's clock), summed per bonus type.
+func collection_rows() -> Array:
+	var service: Object=_service()
+	var live: Variant=world().get("monsterbook523_runtime")
+	# The same clock the combat stats read (monsterbook523_runtime.clock_authority).
+	var clock: String=""
+	if live!=null and live.clock_authority.is_valid():
+		var value: Variant=live.clock_authority.call()
+		if value is String:clock=value
+	var sums: Dictionary={}
+	var order: Array=[]
+	if not clock.is_empty():
+		for raw: Dictionary in service.all_effective_bonuses(clock):
+			var type_id: int=int(raw.get("BonusTypeID",0))
+			if not sums.has(type_id):
+				sums[type_id]=0
+				order.append(type_id)
+			sums[type_id]=int(sums[type_id])+int(raw.get("Value",0))
+	var rows: Array=[]
+	for type_id: int in order:
+		var type: Dictionary=service.row("BonusType",type_id)
+		var unit: Dictionary=service.row("Unit",int(type.get("UnitID",0)))
+		rows.append({"title":_description("BonusType",type_id),"value":"%s%s" % [str(sums[type_id]),str(unit.get("Name",""))]})
+	return rows
+
+func _fill_collection(root: Node2D, out: Dictionary) -> Dictionary:
+	var specs: Array=[]
+	for row: Dictionary in collection_rows():
+		specs.append({"Panel_set/Text_Title":{"role":"source_text","text":str(row.title)},
+			"Panel_set/Text_Effect":{"role":"source_text","text":str(row.value),"visible":true}})
+	if specs.is_empty():
+		specs.append({"Panel_set/Text_Title":{"role":"source_text","text":"적용 중인 도감 효과가 없습니다."},"Panel_set/Text_Effect":{"visible":false}})
+	var located: Dictionary=_locate(root,out,P+"Nd_Effect")
+	if not located.get("ok",false):return located
+	var repeated: Dictionary=_repeat_template(located.player,PAGE,"Nd_Effect/Nd_Info_Effect/ListView_Effect/Panel_set",specs,EFFECT_STEP,Vector2.ZERO,18)
+	if not repeated.get("ok",false):return repeated
+	return {"ok":true,"page":page,"collection_rows":int(repeated.rows)}
+
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	if page=="collection":return _fill_collection(root,out)
 	var rows: Array=[]
 	for book: Dictionary in _books:
 		var id: int=int(book.ID)
@@ -163,13 +234,13 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			var type: Dictionary=service.row("BonusType",int(raw.BonusTypeID))
 			var unit: Dictionary=service.row("Unit",int(type.get("UnitID",0)))
 			specs.append({"Panel_set/Text_Title":{"role":"source_text","text":_description("BonusType",int(raw.BonusTypeID))},
-				"Panel_set/Text_Effect":{"role":"source_text","text":"%s%s" % [str(raw.Value),str(unit.get("Name",""))]}})
+				"Panel_set/Text_Effect":{"role":"source_text","text":"%s%s" % [str(raw.Value),str(unit.get("Name",""))],"visible":true}})
 		var located: Dictionary=_locate(root,out,P+"Nd_Effect_Info")
 		if not located.get("ok",false):return located
 		var repeated: Dictionary=_repeat_template(located.player,PAGE,"Nd_Effect_Info/Nd_Info_Effect/ListView_Effect/Panel_set",specs,EFFECT_STEP,Vector2.ZERO,18)
 		if not repeated.get("ok",false):return repeated
 		effects=int(repeated.rows)
-	return {"ok":true,"books":_books.size(),"selected":selected,"effects":effects,"showing_effects":showing_effects}
+	return {"ok":true,"page":page,"books":_books.size(),"selected":selected,"effects":effects,"showing_effects":showing_effects}
 
 func _select(id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
