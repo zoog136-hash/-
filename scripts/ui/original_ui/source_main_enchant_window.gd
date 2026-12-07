@@ -34,9 +34,11 @@ extends RefCounted
 ## destroyed or the scrolls run out; the result screen lists the totals and
 ## the last rolls. 실패이력 조회 opens FailHistory_All on the saved 강화
 ## 실패 이력 (일반 장비 복구).
+## The 등급 row (Nd_Grade: 일반 / 고급 / 희귀 / 영웅, several at once) narrows
+## the 장비 list; a grade no listed item has stays disabled.
 ## Left out (no rule for them in this project): the other Enchant_All pages
-## (은총 부여: no TWILIGHT grace rule; 스킬 / 용해 / 삭제),
-## the grade filters, 상세보기, tooltips and the other effect layers. The
+## (은총 부여: no TWILIGHT grace rule; 스킬 / 용해 / 삭제), 상세보기,
+## tooltips and the other effect layers. The
 ## 제련 / 속성 제련 / 속성 세공 / 속성 변환 pages open from their bag materials.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
@@ -330,7 +332,8 @@ func _entry() -> Dictionary:
 	return {}
 
 func _listing(hud: Node) -> Array:
-	if _tab=="equip":return _candidates
+	if _tab=="equip":return _graded(hud,_candidates)
+
 	var scrolls: Array=Forge.owned_scrolls(hud)
 	if _bag_target.is_empty():return scrolls
 	var world: Node=hud.get_parent()
@@ -338,6 +341,48 @@ func _listing(hud: Node) -> Array:
 		var physical: Dictionary=world.item_instances.get(row.get("instance_id",""),{})
 		var record: Dictionary=physical.get("record",{})
 		return world._scroll_kind(str(row.name),record) in ["weapon","armor","accessory","source"])
+
+## --- 등급 filter (Enchant_Inventory Nd_Grade) -----------------------------------
+## Nd_Grade button stems -> item grade; several may be on ([] = every grade).
+const GRADE_BUTTONS: Dictionary={"Normal":"일반","Rare":"고급","Unique":"희귀","Legend":"영웅"}
+var grade_filter: Array[String]=[]
+
+## The physical item's grade name ("" without a record).
+static func grade_of(hud: Node, entry: Dictionary) -> String:
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	var instances: Variant=world.get("item_instances") if world!=null else null
+	if not instances is Dictionary:return ""
+	var physical: Variant=(instances as Dictionary).get(str(entry.get("instance_id","")),{})
+	return str((physical as Dictionary).get("record",{}).get("grade","")) if physical is Dictionary else ""
+
+func _graded(hud: Node, rows: Array) -> Array:
+	if grade_filter.is_empty():return rows
+	return rows.filter(func(entry: Variant) -> bool: return entry is Dictionary and grade_of(hud,entry) in grade_filter)
+
+func _grade_spec(hud: Node, spec: Dictionary) -> void:
+	var g: String=P_INV+"Nd_Grade/"
+	if _tab!="equip":
+		spec[P_INV+"Nd_Grade"]={"exclude":true}
+		return
+	spec[P_INV+"Nd_Grade"]={"visible":true}
+	var held: Dictionary={}
+	for entry: Variant in _candidates:
+		if entry is Dictionary:held[grade_of(hud,entry)]=true
+	for stem: String in GRADE_BUTTONS:
+		var grade: String=GRADE_BUTTONS[stem]
+		var on: bool=grade in grade_filter
+		var available: bool=held.has(grade)
+		var p: String=g+"Nd_%s/" % stem
+		spec[p+"Btn_Disabled"]={"visible":not available and not on,"activate":Callable(self,"_notice").bind("%s 등급 장비가 없습니다" % grade)}
+		spec[p+"Btn_%s_Off" % stem]={"visible":available and not on,"activate":Callable(self,"_toggle_grade").bind(grade)}
+		spec[p+"Btn_%s_On" % stem]={"visible":on,"activate":Callable(self,"_toggle_grade").bind(grade)}
+		spec[p+"Btn_%s_On/Fx_DominationStone_Quest_CheckBox" % stem]={"exclude":true}
+
+func _toggle_grade(grade: String) -> Dictionary:
+	if grade in grade_filter:grade_filter.erase(grade)
+	else:grade_filter.append(grade)
+	_bag.y=null
+	return _restage()
 
 ## Stat lines: every stat the item has now or after success, with the
 ## current and the success value.
@@ -516,7 +561,8 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 	spec[P_ALL+"Btn_FailHistory"]={"activate":Callable(self,"_history")}
 	# Enchant_Inventory: 장비 / 주문서 tabs, owned list, Adena, close.
 	spec["Enchant_Inventory_Layout/Nd_Inven/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number","Nd_Grade"]:spec[P_INV+name]={"exclude":true}
+	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number"]:spec[P_INV+name]={"exclude":true}
+	_grade_spec(hud,spec)
 	_select_spec(spec)
 	var equip: bool=_tab=="equip"
 	spec[P_INV+"Nd_Tab/Nd_Equipment/Btn_All_On"]={"visible":equip}
@@ -953,7 +999,7 @@ func _toggle_level(n: int) -> Dictionary:
 func _pick_levels() -> Dictionary:
 	select_mode=false
 	var chosen: Array[String]=[]
-	for entry: Variant in _candidates:
+	for entry: Variant in _graded(_hud.get_ref() if _hud!=null else null,_candidates):
 		if not entry is Dictionary or chosen.size()>=MULTI_MAX:continue
 		if not select_levels.is_empty() and not select_levels.has(int(entry.get("level",0))):continue
 		chosen.append(str(entry.get("target_id","")))
@@ -974,7 +1020,7 @@ func _pick_same() -> Dictionary:
 	var name: String=_same_basis()
 	if name.is_empty():return _notice("기준이 될 장비를 먼저 고르세요")
 	var chosen: Array[String]=[]
-	for entry: Variant in _candidates:
+	for entry: Variant in _graded(_hud.get_ref() if _hud!=null else null,_candidates):
 		if entry is Dictionary and chosen.size()<MULTI_MAX and str(entry.get("name","")).get_slice(" · 원본#",0)==name:
 			chosen.append(str(entry.get("target_id","")))
 	_picked=chosen
