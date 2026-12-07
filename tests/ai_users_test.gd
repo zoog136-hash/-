@@ -1,0 +1,315 @@
+extends SceneTree
+## TWILIGHT AI 유저 · 원본식 PvP · 적대 (docs/ai_users.md).
+##   godot --headless --path <repo> --script res://tests/ai_users_test.gd
+## Part 1: pure rules (alignment, purple name, PK, grudges, clan war, save).
+## Part 2: the actual Main world on an open test field: spawning, hunting
+## rewards that never reach the player, player -> AI PvP, AI -> player PvP
+## (experience loss only, no equipment loss), safe zones, auto-hunt exclusion.
+const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const SERVICE = preload("res://scripts/ai_users/ai_user_service.gd")
+const QA = preload("res://tests/qa_class_selection.gd")
+var checks: int = 0
+var failures: Array[String] = []
+
+class OpenField extends PlayableField:
+	var town: Rect2 = Rect2(0, 0, 400, 400)
+	func _init() -> void:
+		bounds = Rect2(0, 0, 4000, 4000)
+		data = {"map_id":"ai_users_test","map_name":"AI 테스트 필드"}
+	func walkable(p: Vector2) -> bool: return bounds.has_point(p)
+	func point_clear(_p: Vector2, _padding: float = 24.0) -> bool: return true
+	func is_safe(p: Vector2) -> bool: return town.has_point(p)
+	func line_clear(_from: Vector2, _to: Vector2) -> bool: return true
+	func path(_from: Vector2, to: Vector2) -> PackedVector2Array: return PackedVector2Array([to])
+	func region_at(p: Vector2) -> Dictionary: return {"id":"town" if town.has_point(p) else "field","type":"safe" if town.has_point(p) else "combat"}
+
+func check(value: bool, label: String) -> void:
+	checks += 1
+	if not value:
+		failures.append(label)
+		printerr("AI_USERS_FAIL: " + label)
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func run() -> void:
+	pure_rules()
+	await main_world()
+	print("AI_USERS_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
+	quit(0 if failures.is_empty() else 1)
+
+func pure_rules() -> void:
+	var rules: Dictionary = STATE.rules()
+	check(not rules.is_empty() and int(rules.get("schema",0)) == 1, "rules data loads")
+	var s = STATE.new()
+	s.now_override = 1000
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	s.ensure_roster(10, 40, rng)
+	check(s.state.roster.size() == 10, "roster is filled to the requested size")
+	var names: Dictionary = {}
+	for entry: Dictionary in s.state.roster.values():
+		names[entry.name] = true
+		check(absi(int(entry.level) - 40) <= int(STATE.rule("population","level_spread",6)), "levels follow the player level: " + str(entry.level))
+	check(names.size() == 10, "AI names are unique")
+	# Fixed members for deterministic relations.
+	s.state.roster = {
+		"a":{"id":"a","name":"가","class_id":"knight","level":40,"exp":0,"alignment":1000,"clan":"wind","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30},
+		"b":{"id":"b","name":"나","class_id":"elf","level":40,"exp":0,"alignment":0,"clan":"shadow","personality":"pker","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30},
+		"c":{"id":"c","name":"다","class_id":"wizard","level":40,"exp":0,"alignment":2000,"clan":"silver","personality":"justice","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30},
+		"d":{"id":"d","name":"라","class_id":"knight","level":40,"exp":0,"alignment":0,"clan":"crimson","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30},
+		"e":{"id":"e","name":"마","class_id":"knight","level":40,"exp":0,"alignment":0,"clan":"","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30}}
+	check(s.name_state("a") == "lawful" and s.name_state("e") == "neutral", "lawful and neutral name colours")
+	check(s.relation("a","e",40) == "neutral", "a defender ignores a neutral stranger")
+	check(s.relation("b","e",40) == "hostile", "a PKer hunts a stranger of its level")
+	check(s.relation("b","player",30) == "hostile" and s.relation("b","player",60) == "neutral", "a PKer only preys on a player at or under its level+3")
+	check(s.relation("d","player",40) == "hostile", "the clan hostile to the player attacks on sight")
+	check(s.relation("d","c",40) == "hostile" and s.relation("c","d",40) == "hostile", "configured clan war crimson vs silver")
+	check(s.relation("c","e",40) == "neutral", "a justice AI ignores the innocent")
+	# Purple name and PK.
+	check(s.on_attack("player","e") and s.is_purple("player") and s.name_state("player") == "purple", "attacking an innocent turns the attacker purple")
+	check(s.has_grudge("e","player") and s.relation("e","player",40) == "hostile", "the victim holds a grudge and fights back")
+	check(s.relation("c","player",40) == "hostile", "a justice AI attacks a purple player")
+	check(not s.innocent("e","player"), "a purple attacker is not innocent")
+	var killed: Dictionary = s.on_kill("player","e",40)
+	check(killed.innocent and int(killed.penalty) == 1000 + 40 * 50, "killing an innocent costs alignment")
+	check(s.is_chaotic("player") and int(s.state.player.pk) == 1 and s.name_state("player") == "purple", "the killer becomes chaotic with one PK (purple shows while active)")
+	s.tick(31.0)
+	check(not s.is_purple("player") and s.name_state("player") == "chaotic", "purple wears off and the red name remains")
+	check(s.has_grudge("e","player") and not s.has_grudge("player","e"), "the dead remembers the killer")
+	# Killing a chaotic target is not a PK.
+	var justice: Dictionary = s.on_kill("c","player",40)
+	check(not justice.innocent and int(s.member("c").pk) == 0, "killing a chaotic player is not a PK")
+	# Clan revenge after killing a clan member, and declared war.
+	var before_alignment: int = s.alignment("player")
+	var war_kill: Dictionary = s.on_kill("player","b",40)
+	check(int(s.state.clan_grudges.get("shadow",0)) > 1000 and s.at_war("player","b"), "killing a clan member turns that clan against the player")
+	check(not war_kill.innocent or s.alignment("player") < before_alignment, "alignment bookkeeping stays consistent")
+	check(s.declare_war("wind", true) and s.at_war("player","a") and s.relation("a","player",40) == "hostile", "the player can declare war on an AI clan")
+	check(s.declare_war("wind", false) and not s.at_war("player","a"), "and withdraw it")
+	check(not s.declare_war("nonexistent", true), "unknown clans are refused")
+	s.now_override = 1000 + 100000
+	check(not s.at_war("player","b") and not s.has_grudge("e","player"), "grudges and clan revenge expire")
+	s.now_override = 1000
+	# Monster alignment recovery.
+	s.set_alignment("player", -600)
+	check(s.on_monster_kill("player", -10) == 10 and s.alignment("player") == -590, "a monster with negative source alignment restores alignment")
+	check(s.on_monster_kill("player", 5) == 0, "a positive-alignment monster restores nothing")
+	# Growth and AI death penalty (experience only).
+	check(s.add_exp("a", STATE.exp_need(40)) == 1 and int(s.member("a").level) == 41, "AI users level up")
+	s.state.roster.a.exp = 10000
+	check(s.apply_death_exp_loss("a") == int(STATE.exp_need(41) * 0.05) and int(s.member("a").level) == 41, "an AI death costs experience only")
+	# Save round trip, legacy save and damaged data.
+	s.declare_war("crimson", true)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(s.export_state()))
+	var t = STATE.new(); t.now_override = 1000
+	t.import_state(saved)
+	check(t.state.roster.size() == 5 and t.alignment("player") == s.alignment("player") and int(t.state.player.pk) == int(s.state.player.pk), "roster, alignment and PK count survive a save")
+	check(t.declared("crimson") and t.has_grudge("c","player") == s.has_grudge("c","player"), "declarations and grudges survive a save")
+	check(t.purple.is_empty(), "the purple timer is runtime only")
+	var legacy = STATE.new()
+	legacy.import_state(null)
+	check(legacy.state.roster.is_empty() and legacy.alignment("player") == 0, "an older save without AI users starts fresh")
+	legacy.import_state({"roster":{"x":{"name":"엑스","level":999,"alignment":999999},"bad":"text"},"player":{"alignment":-99999}})
+	check(legacy.state.roster.size() == 1 and int(legacy.member("x").level) == 99 and legacy.alignment("x") == 32767 and legacy.alignment("player") == -32768, "damaged values are clamped, broken entries dropped")
+
+func main_world() -> void:
+	var world: TwilightWorld = (load("res://Main.tscn") as PackedScene).instantiate() as TwilightWorld
+	root.add_child(world)
+	world.set_process(false)
+	world.save_timer = -100000.0
+	check(QA.enter_game(world), "actual Main class confirmation")
+	# The PvP death below writes the death ledger through the real save. Leave
+	# no save behind for a later check that shares this profile.
+	var save_file: String = world.save_path()
+	var save_existed: bool = FileAccess.file_exists(save_file)
+	var save_bytes: PackedByteArray = FileAccess.get_file_as_bytes(save_file) if save_existed else PackedByteArray()
+	world.player.set_physics_process(false)
+	check(world.ai_users != null and world.ai_users.world == world, "Main owns a configured AI user service")
+	var service = world.ai_users
+	var field := OpenField.new()
+	world.field_map = field
+	world.player.global_position = Vector2(1600, 1600)
+	world.rng.seed = 4242
+	service.state.reset()
+	service.on_map_changed()
+	var wanted: int = int(STATE.rule("population","per_field",5))
+	check(service.actors.size() == wanted, "a hunting field gets %d AI users (got %d)" % [wanted, service.actors.size()])
+	var actors: Array = service.actors.values()
+	for actor: TwilightAiUser in actors:
+		check(actor.get_parent() == world.monsters_root and not actor.dead and actor.hp == actor.max_hp, "spawned in the field: " + actor.monster_name)
+		check(not field.is_safe(actor.global_position), "never spawned inside the safe zone")
+		check(not actor.permits_auto_selection(), "auto hunting never selects an AI user")
+		check(bool(actor.get_meta("is_player_combatant",false)), "an AI user is a PvP combatant")
+	await process_frame
+	await physics_frame
+	# Settle relations deterministically: one neutral stranger, one enemy.
+	var neutral: TwilightAiUser = actors[0]
+	var enemy: TwilightAiUser = actors[1]
+	for actor: TwilightAiUser in actors:
+		var entry: Dictionary = service.state.state.roster[actor.user_id]
+		entry.clan = ""; entry.personality = "peaceful"; entry.alignment = 0
+		actor.clan_id = ""; actor.personality = "peaceful"
+	service.state.state.roster[enemy.user_id].clan = "crimson"
+	enemy.clan_id = "crimson"
+	check(service.relation(neutral.user_id, "player") == "neutral" and service.relation(enemy.user_id, "player") == "hostile", "relations are applied")
+	check(service.excluded_from_nearest(neutral) and not service.excluded_from_nearest(enemy), "the attack button skips neutral users but may pick enemies")
+	# Hunting: an AI killing blow rewards the AI, never the player.
+	var monster: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
+	monster.position = neutral.global_position + Vector2(40, 0)
+	world.monsters_root.add_child(monster)
+	monster.world_controller = world; monster.target_player = world.player
+	monster.max_hp = 60; monster.hp = 60; monster.monster_level = 1; monster.exp_reward = 77; monster.monster_name = "시험 몬스터"
+	monster.died.connect(world._on_monster_died)
+	var player_exp: int = int(world.experience)
+	var player_gold: int = int(world.gold)
+	var ai_exp: int = int(service.state.member(neutral.user_id).exp)
+	var ai_level: int = int(service.state.member(neutral.user_id).level)
+	var guard: int = 0
+	while not monster.dead and guard < 200:
+		guard += 1
+		service._strike_monster(neutral, monster)
+	check(monster.dead, "an AI user can kill a monster")
+	check(int(world.experience) == player_exp and int(world.gold) == player_gold, "the player gains nothing from an AI kill")
+	var after: Dictionary = service.state.member(neutral.user_id)
+	check(int(after.exp) > ai_exp or int(after.level) > ai_level, "the AI user gains the monster's experience")
+	check(not monster.has_meta("ai_user_killing_blow") and monster.ai_user_foe == null, "kill credit is consumed")
+	check(monster.get_parent() != world.monsters_root, "the corpse leaves the live monster list")
+	# Monster retaliation reaches the AI user, not the player.
+	var biter: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
+	biter.position = neutral.global_position + Vector2(20, 0)
+	world.monsters_root.add_child(biter)
+	biter.world_controller = world; biter.target_player = world.player
+	biter.max_hp = 999; biter.hp = 999; biter.attack_power = 9
+	var player_hp: int = int(world.hp)
+	var neutral_hp: int = neutral.hp
+	for _i: int in range(20): service.monster_hits_ai(biter, neutral)
+	check(neutral.hp < neutral_hp and int(world.hp) == player_hp, "monster retaliation damages the AI user only")
+	neutral.hp = neutral.max_hp
+	world.monsters_root.remove_child(biter); biter.queue_free()
+	# Player -> neutral AI: PvP damage with the AI's PvP reduction, purple name.
+	var hp_before: int = neutral.hp
+	neutral.max_hp = 100000; neutral.hp = 100000; hp_before = neutral.hp
+	world._deal_successful_player_hit(neutral, 200, false, "melee")
+	check(neutral.hp < hp_before, "the player's normal hit damages an AI user")
+	check(hp_before - neutral.hp <= 200 * 4, "damage stays in a sane range: %d" % (hp_before - neutral.hp))
+	check(service.state.is_purple(STATE.PLAYER), "hitting an innocent AI user turns the player purple")
+	check(neutral.foe == world.player and neutral.foe_kind == "player", "the AI user fights back")
+	# Safe zone: no PvP.
+	var safe_hp: int = neutral.hp
+	var field_position: Vector2 = neutral.global_position
+	neutral.global_position = Vector2(200, 200)
+	world._deal_successful_player_hit(neutral, 200, false, "melee")
+	check(neutral.hp == safe_hp, "no PvP damage inside a safe zone")
+	neutral.global_position = field_position
+	# Killing the innocent AI: PK, chaotic, clan revenge bookkeeping.
+	var pk_before: int = int(service.state.state.player.pk)
+	guard = 0
+	while not neutral.dead and guard < 200:
+		guard += 1
+		world._deal_successful_player_hit(neutral, 5000, false, "melee")
+	check(neutral.dead, "the player can kill an AI user")
+	check(int(world.experience) == player_exp, "killing an AI user gives no monster experience")
+	check(int(service.state.state.player.pk) == pk_before + 1 and service.state.is_chaotic(STATE.PLAYER), "killing the innocent AI it attacked first is a PK (red name)")
+	check(service.state.has_grudge(neutral.user_id, STATE.PLAYER), "the killed AI remembers the player")
+	# AI -> player PvP death: experience only.
+	world.death_recovery.state = world.death_recovery.fresh()
+	world.hp = 1
+	var inventory_before: Dictionary = world.inventory.duplicate(true)
+	var instances_before: int = world.item_instances.size()
+	enemy.global_position = world.player.global_position + Vector2(30, 0)
+	guard = 0
+	while int(world.hp) > 0 and guard < 400:
+		guard += 1
+		service._strike_player(enemy, "melee")
+	check(int(world.hp) <= 0, "a hostile AI user can kill the player")
+	check(world.death_recovery.pvp_killer.is_empty(), "the PvP marker is cleared after the strike")
+	var records: Array = world.death_recovery.state.get("records", [])
+	var last: Dictionary = records[-1] if not records.is_empty() else {}
+	check(bool(last.get("pvp",false)) and str(last.get("pvp_killer","")) == enemy.monster_name, "the death is recorded as PvP")
+	check((last.get("item",{}) as Dictionary).is_empty() and bool(last.get("item_claimed",false)), "a PvP death never loses equipment")
+	check(world.inventory == inventory_before and world.item_instances.size() == instances_before, "inventory and physical items are untouched")
+	check(int(service.state.state.player.pvp_deaths) >= 1, "PvP death statistics")
+	# Live loop: real physics frames drive the AI brain, motion strikes and
+	# monster retaliation (no direct strike calls).
+	world.hp = world._effective_max_hp()
+	world.death_recovery.state = world.death_recovery.fresh()
+	world.death_recovery.pending.clear()
+	world.player.set_physics_process(false)
+	service.clear_actors()
+	service.state.reset()
+	service.on_map_changed()
+	var hunter: TwilightAiUser = service.actors.values()[0]
+	for actor: TwilightAiUser in service.actors.values():
+		var entry: Dictionary = service.state.state.roster[actor.user_id]
+		entry.clan = ""; entry.personality = "peaceful"; entry.alignment = 0
+		actor.clan_id = ""; actor.personality = "peaceful"
+		if actor != hunter: actor.global_position = Vector2(3600, 3600)
+	hunter.global_position = Vector2(2400, 2400)
+	var prey: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
+	prey.position = Vector2(2600, 2400)
+	world.monsters_root.add_child(prey)
+	prey.world_controller = world; prey.target_player = world.player
+	prey.max_hp = 300; prey.hp = 300; prey.attack_power = 3; prey.exp_reward = 50; prey.monster_name = "사냥감"
+	prey.ai = {"aggressive":false,"aggro_radius":10.0}
+	prey.home_position = prey.position
+	prey.died.connect(world._on_monster_died)
+	var start: Vector2 = hunter.global_position
+	var live_exp: int = int(service.state.member(hunter.user_id).exp) + int(service.state.member(hunter.user_id).level) * 1000000
+	for _frame: int in range(60 * 12):
+		await physics_frame
+		if prey.dead: break
+	check(hunter.global_position.distance_to(start) > 20.0, "the AI user walks to its prey on its own")
+	check(prey.dead or prey.hp < 300, "the AI user attacks through its own motion strikes")
+	check(prey.ai_user_foe == hunter or prey.dead, "the monster turns on the AI user")
+	var live_after: int = int(service.state.member(hunter.user_id).exp) + int(service.state.member(hunter.user_id).level) * 1000000
+	check(not prey.dead or live_after > live_exp, "a live kill rewards the AI user")
+	# A hostile AI user walks up and attacks the player in the live loop.
+	var raider: TwilightAiUser = service.actors.values()[1]
+	service.state.state.roster[raider.user_id].clan = "crimson"
+	raider.clan_id = "crimson"
+	raider.global_position = world.player.global_position + Vector2(260, 0)
+	world.hp = 100000
+	var player_hp_live: int = int(world.hp)
+	for _frame: int in range(60 * 8):
+		await physics_frame
+		if int(world.hp) < player_hp_live: break
+	check(raider.foe == world.player and raider.foe_kind == "player", "a hostile AI user targets the player on sight")
+	check(int(world.hp) < player_hp_live or raider.global_position.distance_to(world.player.global_position) < 255.0, "and closes in / lands a PvP hit")
+	# The player inside the town is left alone.
+	world.player.global_position = Vector2(200, 200)
+	raider.foe = null
+	raider.global_position = Vector2(600, 200)
+	for _frame: int in range(30): await physics_frame
+	check(raider.foe != world.player, "no PvP target inside the safe zone")
+	# Menu window: the AI 유저 tile opens the panel; war buttons work.
+	var hud: Node = world.hud
+	hud.call("_navigate", "ai_users")
+	await process_frame
+	var panel: Node = hud.workspace.find_child("AiUserPanel", true, false)
+	check(panel != null and str(hud.active_section) == "ai_users", "the menu opens the AI user window")
+	var war_button: Button = hud.workspace.find_child("AiClanWar_wind", true, false) as Button if panel != null else null
+	check(war_button != null, "AI clans list a war button")
+	if war_button != null:
+		war_button.pressed.emit()
+		await process_frame
+		check(service.state.declared("wind"), "the button declares war on the clan")
+		var undo: Button = hud.workspace.find_child("AiClanWar_wind", true, false) as Button
+		if undo != null: undo.pressed.emit()
+		await process_frame
+		check(not service.state.declared("wind"), "and withdraws it")
+	# Save integration: the Main save carries the AI state.
+	var saved: Dictionary = service.export_state()
+	check(saved.has("roster") and saved.roster.size() >= wanted and saved.has("grudges"), "the Main save exports the AI state")
+	world.ai_users.clear_actors()
+	check(service.actors.is_empty(), "AI users are removed when the map changes")
+	world.field_map = null
+	service.on_map_changed()
+	check(service.actors.is_empty(), "no AI users without a hunting field")
+	world.queue_free()
+	await process_frame
+	if save_existed:
+		var restore := FileAccess.open(save_file, FileAccess.WRITE)
+		if restore != null: restore.store_buffer(save_bytes); restore.close()
+	elif FileAccess.file_exists(save_file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_file) if save_file.begins_with("user://") else save_file)
+	check(FileAccess.file_exists(save_file) == save_existed, "the test leaves the save profile as it found it")

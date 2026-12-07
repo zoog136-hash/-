@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "basis": "TWILIGHT 근사 (2026-12-07 사용자 결정: AI 유저 · 원본식 PvP · PvP 사망은 경험치만 손실 · 적대 구현). 원본 서버 PvP 표가 저장소에 없으므로 리니지 원본 규칙(성향 -32768~32767, 보라색 이름, 붉은 이름, 마을 안전지대 PvP 불가)을 로컬 수치로 근사합니다.",
+  "alignment": {
+    "minimum": -32768,
+    "maximum": 32767,
+    "lawful_threshold": 500,
+    "chaotic_threshold": -500,
+    "innocent_kill_base_penalty": 1000,
+    "innocent_kill_penalty_per_victim_level": 50,
+    "monster_kill_gain_per_negative_alignment": 1,
+    "monster_kill_gain_cap": 100
+  },
+  "purple": {
+    "duration_seconds": 30.0
+  },
+  "grudge": {
+    "attack_seconds": 120.0,
+    "kill_seconds": 1800.0,
+    "clan_kill_seconds": 900.0
+  },
+  "population": {
+    "per_field": 5,
+    "level_spread": 6,
+    "respawn_seconds": 25.0,
+    "spawn_min_distance": 260.0,
+    "spawn_max_distance": 1100.0,
+    "roster_size": 24
+  },
+  "combat": {
+    "sight_radius": 520.0,
+    "leash_radius": 1400.0,
+    "hp_per_player_hp": 0.9,
+    "attack_hits_to_kill_player": 14.0,
+    "monster_hits_to_kill_base": 6.0,
+    "potion_heal_ratio": 0.25,
+    "potion_threshold": 0.45,
+    "potion_cooldown": 1.6,
+    "retreat_threshold": 0.18,
+    "pvp_damage_per_gear": 6,
+    "pvp_reduction_per_gear": 4
+  },
+  "classes": [
+    {"id":"knight","name":"기사","attack_type":"melee","range":70.0,"interval":1.0,"hp_scale":1.15,"damage_scale":1.0,"color":"8a9bb8"},
+    {"id":"elf","name":"요정","attack_type":"ranged","range":300.0,"interval":1.1,"hp_scale":0.9,"damage_scale":0.95,"color":"6cbf72"},
+    {"id":"wizard","name":"마법사","attack_type":"magic","range":280.0,"interval":1.35,"hp_scale":0.8,"damage_scale":1.2,"color":"7f6cd9"},
+    {"id":"darkelf","name":"다크엘프","attack_type":"melee","range":66.0,"interval":0.8,"hp_scale":0.95,"damage_scale":0.9,"color":"5b4a6e"},
+    {"id":"prince","name":"군주","attack_type":"melee","range":70.0,"interval":1.05,"hp_scale":1.05,"damage_scale":0.95,"color":"c9a740"}
+  ],
+  "clans": [
+    {"id":"crimson","name":"붉은달","disposition":"hostile_to_player","color":"d2413c"},
+    {"id":"silver","name":"은빛기사단","disposition":"justice","color":"b8c7d9"},
+    {"id":"shadow","name":"그림자","disposition":"pker","color":"6d5a8c"},
+    {"id":"wind","name":"바람길","disposition":"peaceful","color":"7fc8a9"}
+  ],
+  "clan_wars": [["crimson","silver"],["shadow","wind"]],
+  "personalities": ["peaceful","peaceful","defender","defender","justice","pker"],
+  "name_syllables": ["아","린","카","엘","로","미","하","준","세","레","온","드","나","베","탄","루","시","가","휘","무","진","율","라","크"]
+}

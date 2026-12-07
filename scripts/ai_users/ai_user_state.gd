@@ -1,0 +1,336 @@
+extends RefCounted
+## TWILIGHT AI 유저: 명단, 성향(선악), 보라색 이름, PK, 원한, 혈맹 적대 관계.
+##
+## 사용자 결정 2026-12-07: "AI 유저 1~5단계 순차 진행 · 원본처럼 PvP ·
+## 경험치만 떨굼 · 적대 구현". 원본 리니지 PvP 규칙을 로컬 수치로 근사합니다
+## (data/ai_users/ai_user_rules.json, docs/ai_users.md):
+##  - 성향 -32768~32767. 500 이상 선(파란 이름), -500 이하 악(붉은 이름).
+##  - 무고한 대상(악·보라가 아니고 전쟁 상대도 아님)을 먼저 공격하면 보라색 이름.
+##  - 무고한 대상을 죽이면 성향이 떨어져 붉은 이름, PK 횟수 증가.
+##  - 공격당하거나 죽은 쪽은 상대에게 원한을 가집니다(보복 대상).
+##  - 플레이어가 혈맹원을 죽이면 그 혈맹 전체가 일정 시간 플레이어에게 적대.
+##  - 플레이어는 AI 혈맹에 적대를 선포·해제할 수 있습니다(혈맹 전쟁).
+## 상태는 순수 데이터이며 저장 키 SAVE_KEY 로 보존합니다. 보라색 시간은
+## 런타임 전용입니다(저장하지 않음).
+const SAVE_KEY := "ai_users"
+const SCHEMA := 1
+const RULES_PATH := "res://data/ai_users/ai_user_rules.json"
+const PLAYER := "player"
+
+static var _rules: Dictionary = {}
+
+var state: Dictionary = {}
+## Runtime only: actor id -> remaining purple seconds.
+var purple: Dictionary = {}
+## Tests may pin the wall clock (unix seconds).
+var now_override: int = -1
+
+static func rules() -> Dictionary:
+	if _rules.is_empty():
+		var text: String = FileAccess.get_file_as_string(RULES_PATH)
+		var parsed: Variant = JSON.parse_string(text) if not text.is_empty() else null
+		_rules = parsed as Dictionary if parsed is Dictionary else {}
+	return _rules
+
+static func rule(section: String, key: String, fallback: Variant) -> Variant:
+	var part: Variant = rules().get(section, {})
+	return (part as Dictionary).get(key, fallback) if part is Dictionary else fallback
+
+func _init() -> void:
+	reset()
+
+func reset() -> void:
+	state = {"schema":SCHEMA,"next_id":1,"roster":{},"player":{"alignment":0,"pk":0,"pvp_kills":0,"pvp_deaths":0},
+		"grudges":{},"declared":{},"clan_grudges":{}}
+	purple.clear()
+
+func now() -> int:
+	return now_override if now_override >= 0 else int(Time.get_unix_time_from_system())
+
+# ---------------------------------------------------------------- persistence
+
+func export_state() -> Dictionary:
+	_prune_expired()
+	return state.duplicate(true)
+
+## Accepts an older save without the key (fresh state) and repairs damaged
+## fields instead of failing the whole save.
+func import_state(raw: Variant) -> void:
+	reset()
+	if not raw is Dictionary or (raw as Dictionary).is_empty(): return
+	var data: Dictionary = raw as Dictionary
+	state.next_id = maxi(1, int(data.get("next_id", 1)))
+	var roster: Variant = data.get("roster", {})
+	if roster is Dictionary:
+		for key: Variant in roster:
+			var entry: Variant = roster[key]
+			if entry is Dictionary and not str((entry as Dictionary).get("name","")).is_empty():
+				var clean: Dictionary = _clean_member(entry as Dictionary)
+				clean.id = str(key)
+				state.roster[str(key)] = clean
+	var player_value: Variant = data.get("player", {})
+	if player_value is Dictionary:
+		for field: String in ["alignment","pk","pvp_kills","pvp_deaths"]:
+			state.player[field] = int((player_value as Dictionary).get(field, 0))
+		state.player.alignment = _clamp_alignment(int(state.player.alignment))
+	for field: String in ["grudges","declared","clan_grudges"]:
+		var value: Variant = data.get(field, {})
+		if value is Dictionary: state[field] = (value as Dictionary).duplicate(true)
+	_prune_expired()
+
+func _clean_member(raw: Dictionary) -> Dictionary:
+	var member: Dictionary = {
+		"name":str(raw.get("name","")),"class_id":str(raw.get("class_id","knight")),
+		"level":clampi(int(raw.get("level",1)),1,99),"exp":maxi(0,int(raw.get("exp",0))),
+		"alignment":_clamp_alignment(int(raw.get("alignment",0))),"clan":str(raw.get("clan","")),
+		"personality":str(raw.get("personality","defender")),"gear":clampf(float(raw.get("gear",1.0)),0.5,2.0),
+		"pk":maxi(0,int(raw.get("pk",0))),"kills":maxi(0,int(raw.get("kills",0))),"deaths":maxi(0,int(raw.get("deaths",0))),
+		"potions":maxi(0,int(raw.get("potions",30)))}
+	return member
+
+func _prune_expired() -> void:
+	var t: int = now()
+	for field: String in ["grudges","clan_grudges"]:
+		var table: Dictionary = state[field]
+		for key: Variant in table.keys():
+			if int(table[key]) <= t: table.erase(key)
+
+# ---------------------------------------------------------------- roster
+
+static func class_record(class_id: String) -> Dictionary:
+	for raw: Variant in rules().get("classes", []):
+		if raw is Dictionary and str(raw.get("id","")) == class_id: return raw
+	var classes: Array = rules().get("classes", [])
+	return classes[0] if not classes.is_empty() else {"id":"knight","name":"기사","attack_type":"melee","range":70.0,"interval":1.0,"hp_scale":1.0,"damage_scale":1.0,"color":"8a9bb8"}
+
+static func clan_record(clan_id: String) -> Dictionary:
+	for raw: Variant in rules().get("clans", []):
+		if raw is Dictionary and str(raw.get("id","")) == clan_id: return raw
+	return {}
+
+func member(id: String) -> Dictionary:
+	return state.roster.get(id, {})
+
+## Builds new roster members until the roster has `size` entries. Levels
+## follow the player's level (+- level_spread).
+func ensure_roster(size: int, player_level: int, rng: RandomNumberGenerator) -> void:
+	var guard: int = 0
+	while state.roster.size() < size and guard < size * 4:
+		guard += 1
+		create_member(player_level, rng)
+
+func create_member(player_level: int, rng: RandomNumberGenerator) -> Dictionary:
+	var r: Dictionary = rules()
+	var spread: int = int(rule("population","level_spread",6))
+	var classes: Array = r.get("classes", [])
+	var clans: Array = r.get("clans", [])
+	var personalities: Array = r.get("personalities", ["defender"])
+	var id: String = "ai%d" % int(state.next_id)
+	state.next_id = int(state.next_id) + 1
+	var clan: String = ""
+	if not clans.is_empty() and rng.randf() < 0.8:
+		clan = str(clans[rng.randi_range(0, clans.size()-1)].get("id",""))
+	var personality: String = str(personalities[rng.randi_range(0, personalities.size()-1)]) if not personalities.is_empty() else "defender"
+	var disposition: String = str(clan_record(clan).get("disposition",""))
+	if disposition in ["pker","justice"] and rng.randf() < 0.6: personality = disposition
+	var entry: Dictionary = {
+		"name":_unique_name(rng),"class_id":str(classes[rng.randi_range(0, classes.size()-1)].get("id","knight")) if not classes.is_empty() else "knight",
+		"level":clampi(player_level + rng.randi_range(-spread, spread), 1, 99),"exp":0,
+		"alignment":rng.randi_range(-200, 3000) if personality != "pker" else rng.randi_range(-3000, -600),
+		"clan":clan,"personality":personality,"gear":snappedf(rng.randf_range(0.8, 1.25), 0.01),
+		"pk":0 if personality != "pker" else rng.randi_range(1, 6),"kills":0,"deaths":0,"potions":30}
+	entry.id = id
+	state.roster[id] = entry
+	return entry
+
+func _unique_name(rng: RandomNumberGenerator) -> String:
+	var syllables: Array = rules().get("name_syllables", ["아","린"])
+	var taken: Dictionary = {}
+	for raw: Variant in state.roster.values(): taken[str(raw.get("name",""))] = true
+	for _attempt: int in range(64):
+		var length: int = rng.randi_range(2, 3)
+		var text: String = ""
+		for _i: int in range(length): text += str(syllables[rng.randi_range(0, syllables.size()-1)])
+		if not taken.has(text): return text
+	return "용사%d" % int(state.next_id)
+
+# ---------------------------------------------------------------- alignment
+
+static func _clamp_alignment(value: int) -> int:
+	return clampi(value, int(rule("alignment","minimum",-32768)), int(rule("alignment","maximum",32767)))
+
+func alignment(id: String) -> int:
+	if id == PLAYER: return int(state.player.alignment)
+	return int(member(id).get("alignment", 0))
+
+func set_alignment(id: String, value: int) -> void:
+	if id == PLAYER: state.player.alignment = _clamp_alignment(value)
+	elif state.roster.has(id): state.roster[id].alignment = _clamp_alignment(value)
+
+func is_chaotic(id: String) -> bool:
+	return alignment(id) <= int(rule("alignment","chaotic_threshold",-500))
+
+func is_lawful(id: String) -> bool:
+	return alignment(id) >= int(rule("alignment","lawful_threshold",500))
+
+func is_purple(id: String) -> bool:
+	return float(purple.get(id, 0.0)) > 0.0
+
+## "chaotic" | "purple" | "lawful" | "neutral" (name colour class).
+func name_state(id: String) -> String:
+	if is_purple(id): return "purple"
+	if is_chaotic(id): return "chaotic"
+	if is_lawful(id): return "lawful"
+	return "neutral"
+
+static func name_color(state_name: String) -> Color:
+	match state_name:
+		"chaotic": return Color(1.0, 0.32, 0.30)
+		"purple": return Color(0.86, 0.45, 1.0)
+		"lawful": return Color(0.55, 0.75, 1.0)
+	return Color(0.96, 0.96, 0.96)
+
+static func alignment_label(value: int) -> String:
+	if value <= int(rule("alignment","chaotic_threshold",-500)): return "악(카오틱) %d" % value
+	if value >= int(rule("alignment","lawful_threshold",500)): return "선(라우풀) %d" % value
+	return "중립 %d" % value
+
+## Alignment for killing an NPC: only monsters with a negative source
+## Alignment restore it (원본: 몬스터 사냥으로 성향 회복).
+func on_monster_kill(id: String, npc_alignment: int) -> int:
+	if npc_alignment >= 0: return 0
+	var gain: int = mini(int(rule("alignment","monster_kill_gain_cap",100)), -npc_alignment * int(rule("alignment","monster_kill_gain_per_negative_alignment",1)))
+	set_alignment(id, alignment(id) + gain)
+	return gain
+
+func tick(delta: float) -> void:
+	for key: Variant in purple.keys():
+		purple[key] = float(purple[key]) - delta
+		if float(purple[key]) <= 0.0: purple.erase(key)
+
+# ---------------------------------------------------------------- relations
+
+func clan_of(id: String, player_clan: String = "") -> String:
+	if id == PLAYER: return player_clan
+	return str(member(id).get("clan",""))
+
+func level_of(id: String, player_level: int = 1) -> int:
+	if id == PLAYER: return player_level
+	return int(member(id).get("level", 1))
+
+## Clans at war: configured AI wars, or a player declaration / clan revenge
+## against the player.
+func at_war(a: String, b: String) -> bool:
+	if a == b: return false
+	if a == PLAYER or b == PLAYER:
+		var other: String = b if a == PLAYER else a
+		var clan: String = clan_of(other)
+		if clan.is_empty(): return false
+		return bool(state.declared.get(clan, false)) or int(state.clan_grudges.get(clan, 0)) > now() \
+			or str(clan_record(clan).get("disposition","")) == "hostile_to_player"
+	var ca: String = clan_of(a)
+	var cb: String = clan_of(b)
+	if ca.is_empty() or cb.is_empty() or ca == cb: return false
+	for pair: Variant in rules().get("clan_wars", []):
+		if pair is Array and (pair as Array).size() == 2 and ((pair[0] == ca and pair[1] == cb) or (pair[0] == cb and pair[1] == ca)): return true
+	return false
+
+func has_grudge(holder: String, target: String) -> bool:
+	return int(state.grudges.get(holder + ">" + target, 0)) > now()
+
+func add_grudge(holder: String, target: String, seconds: float) -> void:
+	if holder == target: return
+	var key: String = holder + ">" + target
+	state.grudges[key] = maxi(int(state.grudges.get(key, 0)), now() + int(seconds))
+
+func clear_grudge(holder: String, target: String) -> void:
+	state.grudges.erase(holder + ">" + target)
+
+## Would `a` attack `b` on sight? ("hostile"), never ("friendly"), or only
+## in self-defence ("neutral").
+func relation(a: String, b: String, player_level: int = 1, player_clan: String = "") -> String:
+	if a == b: return "friendly"
+	var ca: String = clan_of(a, player_clan)
+	var cb: String = clan_of(b, player_clan)
+	if not ca.is_empty() and ca == cb: return "friendly"
+	if at_war(a, b) or has_grudge(a, b): return "hostile"
+	if a == PLAYER: return "neutral" # the player decides; AI relations only steer AI
+	var personality: String = str(member(a).get("personality",""))
+	if personality == "pker" and level_of(b, player_level) <= level_of(a, player_level) + 3: return "hostile"
+	if personality == "justice" and (is_chaotic(b) or is_purple(b)): return "hostile"
+	return "neutral"
+
+## An innocent victim gives the attacker a purple name / the killer a PK.
+func innocent(attacker: String, victim: String) -> bool:
+	return not is_chaotic(victim) and not is_purple(victim) and not at_war(attacker, victim) and not has_grudge(attacker, victim)
+
+## A hit by `attacker` on `victim` (outside a safe zone). Returns true when
+## the attacker turned purple.
+func on_attack(attacker: String, victim: String) -> bool:
+	var turned: bool = false
+	if innocent(attacker, victim):
+		turned = not is_purple(attacker)
+		purple[attacker] = float(rule("purple","duration_seconds",30.0))
+	elif is_purple(attacker):
+		# Ongoing fight keeps the colour (원본: 공격을 계속하면 유지).
+		purple[attacker] = maxf(float(purple[attacker]), float(rule("purple","duration_seconds",30.0)))
+	add_grudge(victim, attacker, float(rule("grudge","attack_seconds",120.0)))
+	return turned
+
+## A kill. Returns {"innocent":bool,"penalty":int}.
+func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
+	var was_innocent: bool = innocent(killer, victim)
+	var penalty: int = 0
+	if was_innocent:
+		penalty = int(rule("alignment","innocent_kill_base_penalty",1000)) + victim_level * int(rule("alignment","innocent_kill_penalty_per_victim_level",50))
+		set_alignment(killer, mini(alignment(killer), 0) - penalty)
+		if killer == PLAYER: state.player.pk = int(state.player.pk) + 1
+		elif state.roster.has(killer): state.roster[killer].pk = int(state.roster[killer].pk) + 1
+	if killer == PLAYER: state.player.pvp_kills = int(state.player.pvp_kills) + 1
+	elif state.roster.has(killer): state.roster[killer].kills = int(state.roster[killer].kills) + 1
+	if victim == PLAYER: state.player.pvp_deaths = int(state.player.pvp_deaths) + 1
+	elif state.roster.has(victim): state.roster[victim].deaths = int(state.roster[victim].deaths) + 1
+	add_grudge(victim, killer, float(rule("grudge","kill_seconds",1800.0)))
+	clear_grudge(killer, victim)
+	if killer == PLAYER and victim != PLAYER:
+		var clan: String = clan_of(victim)
+		if not clan.is_empty():
+			state.clan_grudges[clan] = maxi(int(state.clan_grudges.get(clan, 0)), now() + int(rule("grudge","clan_kill_seconds",900.0)))
+	return {"innocent":was_innocent,"penalty":penalty}
+
+func declare_war(clan: String, enabled: bool) -> bool:
+	if clan_record(clan).is_empty(): return false
+	if enabled: state.declared[clan] = true
+	else:
+		state.declared.erase(clan)
+		state.clan_grudges.erase(clan)
+	return true
+
+func declared(clan: String) -> bool:
+	return bool(state.declared.get(clan, false))
+
+# ---------------------------------------------------------------- growth
+
+static func exp_need(level: int) -> int:
+	return 100 * level * level
+
+## Returns the levels gained.
+func add_exp(id: String, amount: int) -> int:
+	if not state.roster.has(id) or amount <= 0: return 0
+	var entry: Dictionary = state.roster[id]
+	entry.exp = int(entry.exp) + amount
+	var gained: int = 0
+	while int(entry.level) < 99 and int(entry.exp) >= exp_need(int(entry.level)):
+		entry.exp = int(entry.exp) - exp_need(int(entry.level))
+		entry.level = int(entry.level) + 1
+		gained += 1
+	return gained
+
+## PvP rule for AI users too: a death costs experience only (5 % of the
+## level's requirement, never a level).
+func apply_death_exp_loss(id: String) -> int:
+	if not state.roster.has(id): return 0
+	var entry: Dictionary = state.roster[id]
+	var loss: int = mini(int(entry.exp), int(exp_need(int(entry.level)) * 0.05))
+	entry.exp = int(entry.exp) - loss
+	return loss

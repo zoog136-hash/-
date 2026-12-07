@@ -157,6 +157,10 @@ const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
 var emblem523 = EMBLEM523.new()
 const CLAN523 = preload("res://scripts/clan523/clan523.gd")
 var clan523 = CLAN523.new()
+## TWILIGHT AI 유저 · PvP · 적대 (사용자 결정 2026-12-07, docs/ai_users.md).
+const AI_USERS = preload("res://scripts/ai_users/ai_user_service.gd")
+const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+var ai_users = AI_USERS.new()
 const CONTENT523 = preload("res://scripts/content523/content523.gd")
 var content523 = CONTENT523.new()
 ## 보유 칭호 ItemPossessionAppellationID (TWILIGHT 근사, scripts/titles/item_appellation523.gd).
@@ -911,6 +915,7 @@ func _ready() -> void:
 	world_interactions.name = "WorldInteractions"
 	add_child(world_interactions)
 	world_interactions.configure(self)
+	ai_users.configure(self)
 	if creating_character and CHARACTER_ACCOUNT.session.is_empty() and DisplayServer.get_name() != "headless":
 		hud.call("open_class_selection",true)
 	elif CHARACTER_ACCOUNT.session.is_empty() and _source_gender_needed() and DisplayServer.get_name() != "headless":
@@ -1155,6 +1160,7 @@ func _process_slow(delta: float) -> void:
 		_update_ain_hud()
 	_tick_catalog_recovery(delta)
 	combinations.tick(delta)
+	ai_users.tick(delta)
 	var hitch_9: int = FRAME_HITCH.now()
 	# A coincident expiry may change stats unrelated to the next AUTO potion.
 	if item_buff_update == ItemBuffTick.EFFECTS: stat_hud_refresh_pending = true
@@ -2713,6 +2719,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	_refresh_presentation_settings()
 	_refresh_regional_return_slots()
 	FRAME_HITCH.detail("map.set_finish", mark)
+	ai_users.on_map_changed()
 	_perf_log("맵 이동", map_started_usec)
 	if map_bootstrap_blocked:
 		map_bootstrap_blocked=false
@@ -4202,7 +4209,7 @@ func _nearest_monster(max_distance: float) -> TwilightMonster:
 	for node: Node in monsters_root.get_children():
 		if node is TwilightMonster:
 			var monster: TwilightMonster = node
-			if monster.dead or monster.concealed523:
+			if monster.dead or monster.concealed523 or ai_users.excluded_from_nearest(monster):
 				continue
 			var distance: float = player.global_position.distance_to(monster.global_position)
 			if distance < best_distance:
@@ -4252,7 +4259,7 @@ func _nearest_visible_monster(max_distance: float) -> TwilightMonster:
 		if not (node is TwilightMonster):
 			continue
 		var monster: TwilightMonster = node
-		if monster.dead or monster.concealed523:
+		if monster.dead or monster.concealed523 or ai_users.excluded_from_nearest(monster):
 			continue
 		if not equipment523_can_detect(monster): continue
 		var distance: float = player.global_position.distance_to(monster.global_position)
@@ -4453,6 +4460,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# one reward transaction. Claim before callbacks/passives can re-enter.
 	if not is_instance_valid(monster) or not monster.dead: return
 	if int(monster.get_meta("rewarded_life_id", -1)) == monster.life_id: return
+	# An AI user's killing blow rewards that AI user, never the player.
+	if ai_users.claim_monster_kill(monster): return
 	monster.set_meta("rewarded_life_id", monster.life_id)
 	dungeon_play.monster_died(monster)
 	if not bool(monster.get_meta("summoned",false)): content523.record_kill()
@@ -4976,7 +4985,8 @@ func _respawn_player(message_text: String) -> void:
 	var death_sprite: AnimatedSprite2D = player.transform_sprite if player.transform_active else player.class_sprite
 	if not player.transform_active and player.spx_sprite != null and player.spx_sprite.visible:
 		death_sprite = player.spx_sprite
-	var death_texture: Texture2D = death_sprite.sprite_frames.get_frame_texture(death_sprite.animation, death_sprite.frame) if death_sprite.sprite_frames != null else null
+	# Without the original pack the class frames exist but hold no animation.
+	var death_texture: Texture2D = death_sprite.sprite_frames.get_frame_texture(death_sprite.animation, death_sprite.frame) if death_sprite.sprite_frames != null and death_sprite.sprite_frames.has_animation(death_sprite.animation) else null
 	var death_scale: Vector2 = death_sprite.scale
 	var death_offset: Vector2 = death_sprite.position
 	death_recovery.begin_death(message_text)
@@ -9463,6 +9473,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		ROUTINE523.SAVE_KEY: routines.export_state(),
 		EMBLEM523.SAVE_KEY: emblem523.export_state(),
 		CLAN523.SAVE_KEY: clan523.export_state(),
+		AI_USER_STATE.SAVE_KEY: ai_users.export_state(),
 		CONTENT523.SAVE_KEY: content523.export_state(),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
 		ITEM_LIFE523.SAVE_KEY: item_life523.export_state(),
@@ -10281,6 +10292,7 @@ func _load_game(quiet: bool) -> void:
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
+	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}))
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
@@ -13588,7 +13600,7 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 		if not (node is TwilightMonster):
 			continue
 		var monster: TwilightMonster = node
-		if monster.dead or _weapon_cell_distance(monster) > range_cells:
+		if monster.dead or _weapon_cell_distance(monster) > range_cells or ai_users.excluded_from_nearest(monster):
 			continue
 		if automatic_acquisition and not monster.permits_auto_selection(): continue
 		if not _has_line_of_sight_world(player.global_position, monster.global_position):
