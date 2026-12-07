@@ -2,6 +2,8 @@ extends Node
 ## Original map scene presentation. Map/image owners supply the offered
 ## source World/label and existing input policy; this node supplies no World
 ## default, cell projection, movement, image resolver or replacement artwork.
+const Overview=preload("res://scripts/ui/original_ui/source_main_map_overview.gd")
+var _overview: RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Bindings=preload("res://scripts/ui/original_ui/source_main_map_bindings.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -106,6 +108,13 @@ func open() -> Dictionary:
 		_register_native_button(map_row.player,4508)
 	scene.z_index=150
 	mount.add_child(scene)
+	# 월드맵 / 던전 (Map_Tab_World / Map_Tab_Dungeon) in place of the area view.
+	_overview=null
+	if Overview.available(_pack) and map_all.get("ok",false):
+		var hud_node: Node=_hud.get_ref() if _hud!=null else null
+		_overview=Overview.new()
+		_overview.configure(_pack,hud_node,hud_node.get_parent() if hud_node!=null else null)
+		_bindings.overview_handler=Callable(self,"_overview_tab").bind(map_all.player)
 	var tab: RefCounted=area_tab()
 	var tab_result: Dictionary=tab.presented(child.player,mount) if tab!=null else {}
 	if not get_window().focus_exited.is_connected(_cancel_native_input):get_window().focus_exited.connect(_cancel_native_input)
@@ -195,7 +204,21 @@ func _forward_native_scroll(event: InputEvent) -> void:
 	# native finger identity, click/drag decisions and cell/movement policy.
 	_route_source_input(local)
 
+func overview() -> RefCounted:
+	return _overview
+
+func _overview_tab(name: String, map_all: Node2D) -> Dictionary:
+	# The area project's own player (Map_Tab_Area), the view the tab replaces.
+	var area_node: Variant=_area if is_instance_valid(_area) else null
+	if not area_node is Node2D or _overview==null:return {"ok":false,"code":"source_world_map_overview_unavailable"}
+	_cancel_native_input()
+	if name.is_empty():
+		_overview.close(area_node)
+		return {"ok":true,"closed":true}
+	return _overview.open(name,area_node)
+
 func _scroll_control() -> Control:
+	if _overview!=null and _overview.is_open():return _overview.scroll_control()
 	if not is_instance_valid(_area):return null
 	var node: Variant=_area.get("source_nodes").get(44388)
 	var scroll: Variant=(node.get_meta("source_scroll") if node.has_meta("source_scroll") else null) if is_instance_valid(node) else null
@@ -234,6 +257,9 @@ static func _inside_source_control(control: Control, point: Vector2) -> bool:
 	return true
 
 func _route_source_input(event: InputEvent) -> void:
+	if _overview!=null and _overview.is_open():
+		_overview._scroll_input(event)
+		return
 	if not is_open() or not is_instance_valid(_area) or not _input_handler.is_valid():return
 	var context: Dictionary={"map_ui":self,"event_space":"original_scroll_input_control_local","source_member":Bindings.AREA,"source_scroll_offset":44388,"scroll_geometry":scroll_geometry(),"cell_projection_performed":false}
 	if event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -287,6 +313,8 @@ func set_hadin_open(opened: bool) -> void:
 
 func _clear_presented() -> void:
 	_cancel_native_input()
+	if _overview!=null:_overview.close()
+	_overview=null
 	_native_buttons.clear()
 	if is_inside_tree():
 		if get_window().focus_exited.is_connected(_cancel_native_input):get_window().focus_exited.disconnect(_cancel_native_input)

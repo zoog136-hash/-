@@ -42,6 +42,11 @@ const ADEN_WORLDS: Array[int]=[5,3,6]
 var map_tab: String=""
 ## The notice the last other-tab touch gave (tests and diagnostics).
 var last_tab_message: String=""
+## The presenter's 월드맵 / 던전 view (Map_Tab_World / Map_Tab_Dungeon): name
+## -> result; "" returns to the area view.
+var overview_handler: Callable
+## The tab whose view is shown (map_tab, or 월드맵 / 던전 over it).
+var shown_tab: String=""
 var area_tab: RefCounted
 var _displayed_world_id: int=0
 var _displayed_texture: Texture2D
@@ -270,6 +275,7 @@ func build_map_scene(field_map: Object, offered_world_id: int, world_label: Stri
 	# TWILIGHT (the map shows the current Land's World only; no siege): each
 	# says why in the client's notice line.
 	map_tab=tab_for_world(offered_world_id)
+	shown_tab=map_tab
 	if not all_scope.has(9052):all_scope.append(9052)
 	for name: String in MAP_TABS:
 		var tab_nodes: Array=MAP_TABS[name]
@@ -299,7 +305,16 @@ static func tab_for_world(world_id: int) -> String:
 ## A Map_All tab: the open World's tab keeps the view; the others say why
 ## they hold no other view here.
 func map_tab_pressed(name: String) -> Dictionary:
-	if name==map_tab:return {"ok":true,"handled":true,"tab":name,"current":true}
+	if name==map_tab:
+		if shown_tab!=map_tab and overview_handler.is_valid():
+			overview_handler.call("")
+			_show_tab(map_tab)
+		return {"ok":true,"handled":true,"tab":name,"current":true}
+	if name in ["World","Dungeon"] and overview_handler.is_valid():
+		var shown: Variant=overview_handler.call(name)
+		if shown is Dictionary and shown.get("ok",false):
+			_show_tab(name)
+			return {"ok":true,"handled":true,"tab":name,"current":false,"overview":shown}
 	var text: String=""
 	match name:
 		"World":text="월드맵은 현재 지역 지도로 표시됩니다. 다른 대륙 지도는 그 지역에서 열 수 있습니다."
@@ -311,6 +326,18 @@ func map_tab_pressed(name: String) -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
 	return {"ok":true,"handled":true,"tab":name,"current":false,"message":text}
+
+## The tab bar's On / Off faces for the shown view.
+func _show_tab(name: String) -> void:
+	shown_tab=name
+	var scene: Object=_map_scene.get_ref() if _map_scene!=null else null
+	var all: Dictionary=scene.project_player([132]) if scene!=null else {}
+	if not all.get("ok",false):return
+	for tab: String in MAP_TABS:
+		var nodes: Array=MAP_TABS[tab]
+		if not all.player.source_nodes.has(nodes[0]):continue
+		all.player.set_bound_visible(nodes[0],tab==name)
+		all.player.set_bound_visible(nodes[2],tab!=name)
 
 func bind_area_presented(scene: Node2D, field_map: Object) -> Dictionary:
 	# Caller passes rootScene.project_player([132,31656]).player, not the
