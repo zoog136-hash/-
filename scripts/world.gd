@@ -367,6 +367,13 @@ const AUTO_GROUND_PICKUP_SCAN: float = 460.0
 var auto_stuck_time: float = 0.0
 # Bound repeated unreachable-target pathfinding during AUTO, not manual selection.
 const AUTO_TARGET_FAILED_PATH_RETRY_MS: int = 900
+## A target AUTO walked toward for 2 s without progress (a wall corner, a
+## crowd body, a route the walk cannot follow) is set aside for this long per
+## actor life, whatever cell either stands on. The 900 ms route backoff is
+## keyed by both cells, and a player stuck in place kept its cell: AUTO picked
+## the same target again and stalled another 2 s, in a loop. Attacking it
+## when it comes within reach and sight is still allowed.
+const AUTO_TARGET_STUCK_RETRY_MS: int = 6000
 const AUTO_TARGET_EMPTY_RETRY_MS: int = 250
 const AUTO_TARGET_CANDIDATE_SCAN_USEC: int = 500
 const AUTO_TARGET_REFRESH_MS: int = 3000
@@ -381,6 +388,9 @@ var _auto_roam_retry_ms: int = 0
 var _auto_roam_cell: Vector2i
 var _auto_roam_headings: Array[Vector2i] = []
 var auto_target_failed_paths: Dictionary = {}
+## "instance_id:life_id" -> Time.get_ticks_msec() until which AUTO does not
+## walk toward this actor again (AUTO_TARGET_STUCK_RETRY_MS).
+var auto_target_stuck_until: Dictionary = {}
 var auto_target_next_search_ms: int = 0
 var auto_target_failed_search_actor_count: int = -1
 var auto_target_path_checks: int = 0
@@ -2601,6 +2611,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	ground_loot.hide_map()
 	# Cached failed routes are map- and life-specific; never retain them on travel.
 	auto_target_failed_paths.clear()
+	auto_target_stuck_until.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3870,6 +3881,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	selected_monster = null
 	auto_target = null
 	auto_target_failed_paths.clear()
+	auto_target_stuck_until.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3992,7 +4004,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not acquired_path.is_empty() or player.click_path.is_empty() or player.path_index >= player.click_path.size() or auto_repath_timer <= 0.0:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
-			if automatic: _remember_auto_target_path_failure(auto_target)
+			if automatic:
+				_remember_auto_target_path_failure(auto_target)
+				_remember_auto_target_stuck(auto_target)
 			auto_target = null
 			selected_monster = null
 			auto_target_next_search_ms = 0
@@ -4283,6 +4297,23 @@ func _remember_auto_target_path_failure(monster: TwilightMonster, key: String = 
 	var failure_key: String = _auto_target_failure_key(monster) if key.is_empty() else key
 	auto_target_failed_paths[failure_key] = Time.get_ticks_msec() + AUTO_TARGET_FAILED_PATH_RETRY_MS
 
+func _auto_target_life_key(monster: TwilightMonster) -> String:
+	return "%d:%d" % [monster.get_instance_id(), monster.life_id]
+
+func _remember_auto_target_stuck(monster: TwilightMonster) -> void:
+	if not is_instance_valid(monster): return
+	if auto_target_stuck_until.size() >= 128: auto_target_stuck_until.clear()
+	auto_target_stuck_until[_auto_target_life_key(monster)] = Time.get_ticks_msec() + AUTO_TARGET_STUCK_RETRY_MS
+	FRAME_HITCH.count("auto.stuck_target")
+
+func _auto_target_stuck(monster: TwilightMonster, now: int) -> bool:
+	if auto_target_stuck_until.is_empty(): return false
+	var key: String = _auto_target_life_key(monster)
+	if not auto_target_stuck_until.has(key): return false
+	if int(auto_target_stuck_until[key]) > now: return true
+	auto_target_stuck_until.erase(key)
+	return false
+
 func _clear_auto_source_search() -> void:
 	_auto_source_search_key = ""
 	_auto_source_search_work = {}
@@ -4338,6 +4369,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			_clear_auto_target_search()
 			auto_target = monster
 			return PackedVector2Array()
+		if _auto_target_stuck(monster, now): continue
 		var key: String = _auto_target_failure_key(monster)
 		if int(auto_target_failed_paths.get(key, 0)) > now: continue
 		var started: int = FRAME_HITCH.now()
@@ -4551,7 +4583,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		_update_ain_hud()
 	phase = FRAME_HITCH.detail_next("kill.hud", phase)
 	unconfirmed523.record_event("kill",{"source_id":int(monster.source_m_npc_id),"npc_id":int(monster.source_m_npc_id),"event_id":"%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id],"player_credit":true,"amount":1})
+	phase = FRAME_HITCH.detail_next("kill.unconfirmed", phase)
 	routines.record("kill",{"npc_id":int(monster.source_m_npc_id),"amount":1})
+	phase = FRAME_HITCH.detail_next("kill.routines", phase)
 	if blessing_spent>0:unconfirmed523.record_event("blessing_use",{"amount":blessing_spent,"event_id":"blessing:%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id]})
 	if totem_changed:
 		if hud.has_method("refresh_totems"): hud.call("refresh_totems")
@@ -5709,6 +5743,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
 	var npc_buffs_before: int = player_npc_buff_signature()
+	var growth_before: Array = player_growth_signature()
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
@@ -5728,7 +5763,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 					_publish_timed_buff_hud()
 			else:
 				var hud_started: int = FRAME_HITCH.now()
-				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before)
+				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before, growth_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
@@ -6999,9 +7034,14 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		result_level = 0
 		result_message = "강화 실패 · %s 소실" % target_name
 		result_log = "강화 실패(소실) · +%d %s" % [current_level, target_name]
-		if not elemental and source_rule.get("source_rule",false):
+		if not elemental:
 			var source_class_id: int = int(PATCH523_ENHANCE.item_id(target_record))
-			powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
+			if source_rule.get("source_rule",false):
+				powder_amount = PATCH523_ENHANCE.vaporize_powder(source_class_id, current_level)
+			# TWILIGHT 근사: a TWILIGHT-rule item (or one without its ItemClass
+			# row) still pays the original grade/level BlessPowderAmount row.
+			if not source_rule.get("source_rule",false) or PATCH523_ENHANCE.POWDER_RULES.item_row(source_class_id).is_empty():
+				powder_amount = PATCH523_ENHANCE.approximate_vaporize_powder(target_record, current_level)
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
@@ -7057,12 +7097,12 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	_perf_log("강화 HUD 갱신", phase_usec)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
-		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name}
+		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
 		return
 	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
-		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level)
+		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
 	else:
-		hud.show_message(result_message)
+		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -7086,6 +7126,7 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 	var reached: int=0
 	var stop: String=""
 	var stop_name: String=""
+	var powder: int=0
 	enhancement_series_quiet=true
 	for raw: Variant in targets:
 		var target: Dictionary=_parse_enhancement_target(str(raw))
@@ -7109,6 +7150,7 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 				stop="refused"
 				break
 			rolls+=1
+			powder+=int(enhancement_series_last.get("powder",0))
 			match str(enhancement_series_last.get("result","")):
 				"success":pass
 				"destroy":stop="destroy"
@@ -7118,10 +7160,14 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 	enhancement_series_quiet=false
 	var texts: Dictionary={"":"다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다"}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
+	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
 	hud.show_message(message)
 	hud.append_log(message)
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message}
+	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder}
+
+static func _enhancement_powder_text(amount: int) -> String:
+	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
 
 func _destroy_enhancement_target(item_name: String, item_id: String = "") -> void:
 	if not item_id.is_empty():
@@ -8645,11 +8691,22 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 ## some (IsEraseOnHealed), which changes stats and needs the full publish.
 ## A blessing-only charge already published the new blessing in the effect
 ## commit. Its remaining publication is the bag, weight and quickslot counts.
-func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
+func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before: Array = []) -> int:
 	if result.get("blessing_only",false):return HUD_ITEMS
 	if result.get("blessing_experience",false):return HUD_ITEMS | HUD_VITALS
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
+	# An opened box that gave only bag items (no card, no gold, level or
+	# experience change, no buff erased): the bag publish (stacks folded,
+	# weight, speed, quickslots, the bag itself) is all that changed. The full
+	# publish rebuilt every derived stat for it (PC ~21 ms of a ~52 ms box use,
+	# far more on the phone: "소모품/상자류 사용시 여전히 조금 지연").
+	if result.get("rewards") is Array and (result.get("cards",[]) as Array).is_empty() and not growth_before.is_empty() \
+			and growth_before == player_growth_signature() and player_npc_buff_signature()==buffs_before:return HUD_ITEMS
 	return HUD_FULL
+
+## What a full publish shows besides the bag that an item use can change.
+func player_growth_signature() -> Array:
+	return [gold, level, experience]
 
 func publish_ain_use_hud(refresh_experience: bool) -> void:
 	_refresh_inventory_hud(true,true)
@@ -9189,6 +9246,12 @@ func _perf_log(label: String, started_usec: int) -> void:
 	if elapsed_usec >= PERF_LOG_THRESHOLD_USEC:
 		print("[성능] %s %d ms" % [label, int(elapsed_usec / 1000.0)])
 
+## The one-time pre-migration backups copy the save file on disk; until both
+## are done a check must see the writer's finished file like a real save.
+func _validation_reads_save_file() -> bool:
+	if source_item_backup_checked_path != save_path() and not LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return true
+	return expedition_local != null and expedition_local.get("migration_backup_pending") == true
+
 func _prepare_patch523_item_save_backup() -> Error:
 	if LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return OK
 	var target: String = save_path()
@@ -9250,9 +9313,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
 	if background_save_pending():
-		var wait_started: int = FRAME_HITCH.now()
-		_finish_background_save(true)
-		FRAME_HITCH.detail("save.wait", wait_started)
+		if validate_only and not _validation_reads_save_file():
+			# A check reads live state only; the writer owns a frozen copy
+			# (SAVE_SNAPSHOT.freeze). Publish it if it already ended, never
+			# wait: each floor pickup is checked here (523.1255 phone: three
+			# pickups in one frame waited 311 ms on the writer). The next real
+			# save still waits for and publishes the writer's result.
+			_finish_background_save(false)
+			FRAME_HITCH.count("save.check_skipped_wait")
+		else:
+			var wait_started: int = FRAME_HITCH.now()
+			_finish_background_save(true)
+			FRAME_HITCH.detail("save.wait", wait_started)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
@@ -14859,6 +14931,23 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
+	if not played and not owns_title: _report_missing_critical_effect()
+
+var _critical_effect_missing_reported: bool = false
+## On the phone the critical effects (every weapon but Axe, DoubleSword and
+## Claw, and the shared Critical) exist only in the r6 combat feedback
+## sidecar. When it is not installed a critical drew nothing without a word
+## (2026-12-07, third report). Once per run, name the reason and try the
+## download again if this run still has attempts left.
+func _report_missing_critical_effect() -> void:
+	if _critical_effect_missing_reported or not is_instance_valid(hud): return
+	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
+	if pack == null or not pack.has_method("cooked_feedback_eligible_host") or not pack.cooked_feedback_eligible_host() or not bool(pack.get("configured")): return
+	var result: String = str(pack.get("cooked_feedback_result"))
+	if result in ["installed","verified_existing","running"]: return
+	_critical_effect_missing_reported = true
+	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + pack.cooked_feedback_status_line(result))
+	pack._start_cooked_feedback()
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)

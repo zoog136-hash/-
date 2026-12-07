@@ -137,6 +137,17 @@ static func vaporize_powder(item_class_id: int, level: int) -> int:
 		return 0
 	return POWDER_RULES.destruction_powder(item.get("GradeID"), level)
 
+## TWILIGHT 근사 (user report 2026-12-07 "강화 실패시 축복의 가루 안나옴"): the
+## original pays BlessPowderAmount for every vaporized item. An item enhanced by
+## TWILIGHT's own rule (no original ItemClass/scroll group) has no ItemClass row
+## to read, so its shown grade (record source_grade_id, else the grade label
+## through the original Grade table) selects the same BlessPowderAmount row.
+static func approximate_vaporize_powder(record: Dictionary, level: int) -> int:
+	if record.is_empty() or level < 0:
+		return 0
+	var grade: int = preload("res://scripts/loot/current523_item_grade.gd").grade_id(record)
+	return POWDER_RULES.destruction_powder(grade, level) if grade > 0 else 0
+
 static func rule(book: Object, record: Dictionary, scroll_id: String, level: int, blessing: int, scroll_bless: int) -> Dictionary:
 	var id: String=item_id(record)
 	if id.is_empty(): return {}

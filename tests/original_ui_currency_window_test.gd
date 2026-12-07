@@ -96,7 +96,7 @@ func _real_pack(pack_dir: String) -> void:
 	if window.is_open():
 		for label: Node in window._scene.find_children("OriginalText","Node2D",true,false):displayed.append(str(label.original_options.text))
 		for label: Node in window._scene.find_children("OriginalBitmapText","Node2D",true,false):displayed.append(str(label._options.text))
-	check("7,654,321" in displayed,"the original text node receives the updated balance")
+	check("765만4321" in displayed,"the original text node receives the updated balance in 만 units")
 	check(int(pack.scene_reads.get(WINDOW.ROW,0)) in [1,2],"the next stage reads the row afresh and shares it within the stage")
 	window.close()
 	await process_frame

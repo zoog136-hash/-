@@ -137,6 +137,31 @@ func rules() -> void:
 	spec_window.opened[0] = true
 	spec = spec_window._spec()
 	check(spec.get("Nd_ButtonSet/Btn_Open",{}).get("exclude",false), "모두 확인 is left out once all are open")
+	# User 523.1260 "뽑기팩은 보너스 포함 11장": ten cards plus the bonus card,
+	# dealt into the ten-card set's own bonus cell Card_10 with its 보너스 mark.
+	var bonus_window = WINDOW.new()
+	bonus_window.results = cards(10)
+	bonus_window.results.append({"name":"보너스 카드","grade":"희귀","bonus":true})
+	bonus_window.opened.resize(11)
+	if check(bonus_window.has_method("page_cells") and bonus_window.has_method("has_bonus"), "the window knows the bonus cell"):
+		check(bonus_window.has_bonus() and bonus_window.pages() == 1 and bonus_window.page_cells().size() == 11 and bonus_window.page_cells().back() == [10,10], "ten cards + bonus fit one page, the bonus in Card_10")
+		var bonus_spec: Dictionary = bonus_window._spec()
+		check(bonus_spec.get("Nd_CardSet",{}).get("visible",false) and bonus_spec.get("Nd_CardSet/Nd_Bonus",{}).get("visible",false) and not bonus_spec.has("Nd_CardSet/Card_10") and bonus_spec.has("Nd_CardSet/Card_10/Btn_Card"), "the ten-card set shows its bonus cell and 보너스 mark")
+		check(int(bonus_window.open_all().get("opened",0)) == 11 and bonus_window.page_open(), "모두 확인 opens the bonus card too")
+		var plain_window = WINDOW.new()
+		plain_window.results = cards(10)
+		plain_window.opened.resize(10)
+		var plain_spec: Dictionary = plain_window._spec()
+		check(not plain_window.has_bonus() and plain_spec.get("Nd_CardSet/Nd_Bonus",{}).get("exclude",false) and plain_spec.get("Nd_CardSet/Card_10",{}).get("exclude",false), "ten plain cards: no bonus cell or mark")
+		var long_bonus = WINDOW.new()
+		long_bonus.results = cards(20)
+		long_bonus.results.append({"name":"보너스 카드","grade":"희귀","bonus":true})
+		long_bonus.opened.resize(21)
+		check(long_bonus.pages() == 2 and long_bonus.page_cells().size() == 10, "the bonus card waits for the last page")
+		long_bonus.page = 1
+		check(long_bonus.page_cells().size() == 11 and long_bonus.page_cells().back() == [20,10], "the last page shows the bonus cell")
+	check(CASH.pack_bonus_draws("최상급 변신 뽑기팩","변신",10) == 1 and CASH.pack_bonus_draws("신비한 변신 뽑기팩","마법인형",10) == 1, "a ten-card 뽑기팩 draws one bonus card")
+	check(CASH.pack_bonus_draws("변신 뽑기팩","변신",5) == 0 and CASH.pack_bonus_draws("변신 카드 뽑기권","변신",10) == 0 and CASH.pack_bonus_draws("스킬 뽑기팩","스킬",10) == 0, "half packs, tickets and skill packs keep their count")
 
 static func reveal_open(hud: Node) -> bool:
 	return hud.has_method("original_gacha_reveal_open") and hud.call("original_gacha_reveal_open")
@@ -385,6 +410,12 @@ func bag_use(world: Node, name: String, category: String) -> void:
 	var filled: Dictionary = window.last_result.get("filled",{})
 	check(int(filled.get("backs",-1)) == int(filled.get("shown",-2)) and bool(filled.get("dealing",false)), "%s: every card is dealt face down by the set clip (%s)" % [label,str(filled)])
 	evidence[category] = {"name":name,"filled":filled.duplicate(),"title":window.title}
+	var pack_spec: Dictionary = CASH.definition(int(world._find_catalog_item_record(name).get("source_item_class_id",0)))
+	if CASH.gotcha_bonus_draws(pack_spec) > 0:
+		check(window.results.size() == 11 and bool(window.results.back().get("bonus",false)) and bool(filled.get("bonus",false)) and int(filled.get("shown",0)) == 11, "%s: ten cards + the bonus card (%d)" % [label,window.results.size()])
+		var bonus_mark: CanvasItem = node_of(window,"Nd_CardSet/Nd_Bonus")
+		check(bonus_mark != null and bonus_mark.is_visible_in_tree() and node_of(window,"Nd_CardSet/Card_10") != null, "%s: the bonus card in Card_10 under its 보너스 mark" % label)
+		evidence[category]["bonus"] = true
 	if not window.has_method("open_card"):
 		await capture("%s_0_before_fix" % category)
 		window.close()
