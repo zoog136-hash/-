@@ -4190,6 +4190,13 @@ func _original_enchant_window() -> Variant:
 	var window: Variant = original_main_ui_controller.enchant_window()
 	return window if window != null and window.has_method("present_result") else null
 
+## A guaranteed 안전 구간 success: no result screen, but the original window
+## still plays its Fx_Enchant_Start streak (주문서 -> 대상) for the roll.
+func play_enhancement_beam() -> bool:
+	if is_enhancement_presenting(): return false
+	var window: Variant = _original_enchant_window()
+	return window != null and window.has_method("play_beam") and bool(window.call("play_beam"))
+
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
 	if is_enhancement_presenting(): return

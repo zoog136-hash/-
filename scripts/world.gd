@@ -7023,7 +7023,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 			return
 		if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result,current_level,int(outcome.level),chance):
 			hud.show_enhancement_result(result,target_name,current_level,int(outcome.level))
-		else:hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
+		else:
+			if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
+			hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
@@ -7169,6 +7171,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
 		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
 	else:
+		if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
 		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
 
 	phase_usec = Time.get_ticks_usec()
