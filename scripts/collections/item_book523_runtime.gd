@@ -34,6 +34,8 @@ const Source = preload("res://scripts/collections/item_book523_source.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const REFINE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const GROWTH96_SOURCE = preload("res://scripts/progression/growth96_source.gd")
+## 각성서 supplies keep their own owner (no plain-count adoption here).
+const AWAKENING_SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd")
 const SAVE_KEY := "item_book523"
 const SCHEMA := 1
 ## Original BonusType -> World stat key (equipment_collection_stats.SUPPORTED).
@@ -378,9 +380,17 @@ func _index_bag() -> void:
 	for slot: Variant in world.equipped_items:
 		var value: Variant = world.equipped_items[slot]
 		if value is Dictionary: equipped[str(value.get("instance_id", ""))] = true
+	# Per bag key: the receipted units and whether another physical form
+	# holds the same key (then no plain remainder is counted).
+	var receipted: Dictionary = {}
+	var other_form: Dictionary = {}
 	for uid: Variant in world.item_instances:
 		var entry: Variant = world.item_instances[uid]
-		if not entry is Dictionary or not entry.get("record") is Dictionary: continue
+		if not entry is Dictionary: continue
+		var key: String = str(entry.get("name", ""))
+		if entry.has(STACK.RECEIPT): receipted[key] = int(receipted.get(key, 0)) + (int(entry.get(STACK.QUANTITY, 0)) if _int(entry.get(STACK.QUANTITY, 0)) else 0)
+		else: other_form[key] = true
+		if not entry.get("record") is Dictionary: continue
 		var record: Dictionary = entry.record
 		if record.get("source_m_native_item") != true or not _int(record.get("source_item_class_id")): continue
 		var id: int = int(record.source_item_class_id)
@@ -393,6 +403,39 @@ func _index_bag() -> void:
 		var amount: int = int(entry.get(STACK.QUANTITY, 0)) if stack and _int(entry.get(STACK.QUANTITY, 0)) else 1
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":str(uid),"stack":stack,"enchant":int(entry.get("level", 0)) if _int(entry.get("level", 0)) else -1,"bless":bless,"amount":amount,"equipped":equipped.has(str(uid))})
+	# 이름만 있는 수량 (old saves, grants without a drop proof): an original
+	# stack kept as a plain bag count under its exact " · 원본#ID" key. The
+	# cheap index counts it; registering proves and adopts it (_plain_stock).
+	for key: Variant in world.inventory:
+		var id: int = plain_key_id(str(key))
+		if id <= 0 or id in AWAKENING_SUPPLY.IDS or other_form.has(str(key)) or RETIRED_ITEMS.item(id): continue
+		var amount: Variant = world.inventory[key]
+		if not _int(amount): continue
+		var plain: int = int(amount) - int(receipted.get(str(key), 0))
+		if plain < 1: continue
+		if not _bag.has(id): _bag[id] = []
+		_bag[id].append({"uid":"","stack":true,"enchant":0,"bless":1,"amount":plain,"equipped":false,"plain":true})
+
+## The ItemClass ID of a normal original stack's bag key ("이름 · 원본#ID"), else 0.
+static func plain_key_id(key: String) -> int:
+	const MARK: String = " · 원본#"
+	var at: int = key.rfind(MARK)
+	if at < 0: return 0
+	var digits: String = key.substr(at + MARK.length())
+	return int(digits) if digits.is_valid_int() and not digits.begins_with("-") and not digits.begins_with("+") else 0
+
+## A plain bag count of one original stack item that the stack owner can
+## adopt as a receipted stack (current523_native_stack.adopt_plain_balance):
+## {"name", "record", "amount"} or {} (normal bless only; not locked).
+func _plain_stock(item_class_id: int) -> Dictionary:
+	if world == null or item_class_id in AWAKENING_SUPPLY.IDS or not world.has_method("_catalog_item_from_source_id"): return {}
+	var record: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % item_class_id)
+	var name_value: String = str(record.get("name", ""))
+	if name_value.is_empty() or record.get("source_m_native_item") != true or int(record.get("source_item_class_id", 0)) != item_class_id or int(record.get("source_bless_raw", 1)) != 1: return {}
+	if not world.get("catalog_item_variant_count") is Dictionary or int(world.catalog_item_variant_count.get(name_value, 0)) != 1: return {}
+	if world._item_locked(name_value) or STACK.supply_profile(record).is_empty(): return {}
+	var amount: int = STACK.plain_balance_remaining(world, name_value)
+	return {"name":name_value,"record":record,"amount":amount} if amount > 0 else {}
 
 ## An alternative the bag holds at least one copy of (일부 등록), or {}.
 func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "", cid: String = "") -> Dictionary:
@@ -444,6 +487,15 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 			stacks.append(stack)
 			total += int(stack.owned.remaining)
 		if total >= need: return {"ok":true,"kind":"stack","requests":REFINE._debit_requests(stacks, need),"option":option}
+		# The rest from a plain bag count of the same item: adopted as a
+		# receipted stack (same count, nothing granted) when registering.
+		var plain: Dictionary = _plain_stock(id) if expected_uid.is_empty() and int(option.bless) == 1 else {}
+		if not plain.is_empty():
+			var receipted: int = total
+			total += int(plain.amount)
+			if total >= need:
+				return {"ok":true,"kind":"stack","requests":REFINE._debit_requests(stacks, receipted),"option":option,
+					"plain":{"name":str(plain.name),"amount":need-receipted}}
 		if total > 0: reasons.append("수량 부족 %d/%d" % [total, need])
 		return {"ok":false,"reasons":reasons,"available":maxi(total, equipment.size())}
 	return {"ok":false,"reasons":reasons,"available":equipment.size()}
@@ -519,6 +571,17 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 	var offer: Dictionary = quote(cid,card_id,focus)
 	if not offer.get("ok", false): return offer
 	if focus.has("offer") and focus.offer!=offer:return _fail("선택한 장비 또는 등록 조건이 변경되었습니다. 다시 선택하세요", "stale")
+	if offer.has("plain"):
+		# A plain bag count first becomes one receipted stack of the same
+		# count (its own save, nothing granted); the offer is proven again.
+		var plain: Dictionary = _plain_stock(int(offer.option.item_class_id))
+		if plain.is_empty() or str(plain.name) != str(offer.plain.name) or STACK.adopt_plain_balance(world, str(plain.name), plain.record).is_empty():
+			return _fail("가방 수량을 원본 묶음으로 확인하지 못했습니다 · 아이템과 컬렉션은 그대로입니다", "plain")
+		_bag_valid = false
+		var adopted: Dictionary = quote(cid, card_id, focus)
+		if not adopted.get("ok", false) or adopted.has("plain") or int(adopted.get("count", 0)) != int(offer.get("count", 0)) or adopted.option != offer.option:
+			return _fail("선택한 장비 또는 등록 조건이 변경되었습니다. 다시 선택하세요", "stale")
+		offer = adopted
 	busy = true
 	var overrides: Dictionary = {}
 	var physical: Array = []
