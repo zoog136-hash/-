@@ -708,6 +708,23 @@ func role_cycle_seconds(role: String) -> float:
 		if item is Dictionary:total+=PRESENTATION.duration(item)
 	return total
 
+## Length of one stored direction of `role` (cooked or raw-bank track), as
+## _advance_selected_source plays it; 0 when missing or untimed.
+func role_direction_seconds(role: String, direction: int) -> float:
+	var track: Variant = _playback_tracks.get(role)
+	if not track is Dictionary or bool(track.get("static_pending_timing",false)): return 0.0
+	var directions: Array = track.get("directions",[])
+	if direction < 0 or direction >= directions.size() or not directions[direction] is Array: return 0.0
+	if _cooked != null:
+		var cooked_totals: Variant = track.get("direction_totals")
+		return float(cooked_totals[direction]) if cooked_totals != null and direction < cooked_totals.size() else 0.0
+	var totals: Variant = _prepared_direction_totals.get(role)
+	if totals is PackedFloat64Array and direction < totals.size(): return totals[direction]
+	var total: float = 0.0
+	for item: Variant in directions[direction]:
+		if item is Dictionary: total += PRESENTATION.duration(item)
+	return total
+
 ## --- Walk root motion ------------------------------------------------------
 ## The original walk/run frames carry the step itself: across one cycle the
 ## body's frame offsets advance about one cell (523 elf 15282 walking up: body
@@ -2136,6 +2153,51 @@ func notify_current_source_weapon_critical(weapon_type: int, point: Vector2, fac
 	var selected: Dictionary = CURRENT523_EFFECT.select_weapon_critical(weapon_type,_reference_request_context)
 	return _spawn_current523_source_effect(selected,point,facing)
 
+## Android: prepares one critical effect (a select_weapon_critical or
+## select_combat_result selection) outside combat. When the cooked pack (with
+## or without the r6 feedback sidecar) has its track nothing is built. Else
+## its original frames are built once from the installed raw 523 bank and
+## every frame is stepped, so a later critical draws it without a cold load.
+## Returns "cooked", "raw" (now drawable), "raw_in_play" (desktop: always
+## drawable) or the reason it cannot be drawn.
+func warm_current523_critical(selected: Dictionary) -> String:
+	if not bool(selected.get("ok",false)): return str(selected.get("reason","current523_critical_selection_failed"))
+	if str(selected.get("consumer","")) not in CURRENT523_EFFECT.RAW_WARM_CONSUMERS: return "current523_critical_consumer_required"
+	if CURRENT523_EFFECT.raw_effects_in_play: return "raw_in_play"
+	var sprite: int = int(selected.get("sprite_id",-1))
+	if CURRENT523_EFFECT.raw_warmed_sprites.has(sprite): return "raw"
+	var status_before: Dictionary = source_effect_status
+	var cooked: Variant = _make_selected_current_source_effect_internal(selected,0,0,true)
+	if cooked != null:
+		cooked.free()
+		source_effect_status = status_before
+		return "cooked"
+	CURRENT523_EFFECT.raw_warmed_sprites[sprite] = true
+	var built: Variant = _make_selected_current_source_effect_internal(selected,0,0,false)
+	var reason: String = str(source_effect_status.get("reason","current523_source_effect_unavailable"))
+	source_effect_status = status_before
+	if built == null:
+		CURRENT523_EFFECT.raw_warmed_sprites.erase(sprite)
+		return reason
+	# Step every stored direction's frames once (decode now, not mid-fight).
+	var ok: bool = true
+	add_child(built)
+	built.hide()
+	for facing: int in range(8):
+		if not built.advance_reference_source(0.0,"idle",facing):
+			ok = false
+			break
+		var total: float = built.role_direction_seconds("idle",facing)
+		var clock: float = 0.0
+		while clock < total:
+			clock += 1.0 / 24.0
+			built.advance_reference_source(1.0 / 24.0,"idle",facing)
+	built.free()
+	if not ok:
+		CURRENT523_EFFECT.raw_warmed_sprites.erase(sprite)
+		return "current523_source_effect_frame_unavailable"
+	return "raw"
+
 func notify_current_source_combat_result(result: String, point: Vector2, align_above: bool = false) -> bool:
 	var selected: Dictionary = CURRENT523_EFFECT.select_combat_result(result,_reference_request_context)
 	return _spawn_current523_source_effect(selected,point,0,false,align_above)
@@ -2213,7 +2275,7 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 	var configured:bool
 	# Without the cooked frames, Android would decode this effect's raw SP2
 	# bank in the frame of the cast or hit (see raw_effects_in_play).
-	if not require_cooked and not CURRENT523_EFFECT.raw_effects_in_play: require_cooked = true
+	if not require_cooked and not CURRENT523_EFFECT.raw_allowed(selected): require_cooked = true
 	if require_cooked:
 		configured=overlay._configure_reference_bank_internal(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),selected.role_actions,selected.loop_policy,"idle","overlay",{},true)
 	else:

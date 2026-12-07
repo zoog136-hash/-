@@ -779,6 +779,10 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 		if _player_fields & PlayerField.GOLD: changed["gold"] = gold
 		character_state.merge(changed,true)
 		if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.character_state.merge(changed,true)
+	if _player_fields & PlayerField.HP:
+		# 설정 > 알림 > 체력 알림 설정.
+		var hp_warning: String = preload("res://scripts/ui/original_ui/source_option_warnings.gd").hp(hp,max_hp)
+		if not hp_warning.is_empty(): show_message(hp_warning)
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:
@@ -1140,7 +1144,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if original_inventory_is_open():
-			if original_inventory_move_pending():
+			if original_inventory_move_pending() or original_main_ui_controller.inventory_multi_pending():
 				original_main_ui_controller.cancel_inventory_move()
 				get_viewport().set_input_as_handled()
 				return
@@ -1464,6 +1468,7 @@ func _navigate(section: String) -> void:
 		"save": save_now()
 		"auto": open_schedule()
 		"log": open_combat_log()
+		"ai_users": open_ai_users()
 		"enhance": _open_enhance_chooser()
 		"warehouse": open_warehouse()
 		"crafting": open_crafting()
@@ -2200,7 +2205,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 ## shops, storage and system. Each group starts on its own row under its
 ## name; the group is also the tile's category filter in the pack-free menu.
 const MENU_EXTRA_GROUPS: Array = [
-	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템"]],
+	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users"]],
 	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
 	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
 ]
@@ -2341,7 +2346,7 @@ func _build_menu_page() -> void:
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
 		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
 		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
-		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["save","저장"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
@@ -2530,6 +2535,17 @@ func open_status_board() -> void:
 ## The local 523 혈맹 (world.clan523): creation, level, donation, weekly
 ## reward, level buffs. The original Clan_All window CSBs are not in the 523
 ## UI add-on (only the emblem popup is), so this panel uses plain controls.
+## TWILIGHT AI 유저 · PvP · 적대 (scripts/ai_users, docs/ai_users.md).
+func open_ai_users() -> void:
+	_open_window("ai_users","AI 유저","성향 · PvP · 적대 혈맹")
+	var scroll := ScrollContainer.new()
+	scroll.name = "AiUsersScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/ai_users/ai_user_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
 func open_clan523() -> void:
 	_open_window("clan523","혈맹","원본 523 혈맹 표 · 로컬 1인 혈맹")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
@@ -4236,6 +4252,13 @@ func _original_enchant_window() -> Variant:
 	var window: Variant = original_main_ui_controller.enchant_window()
 	return window if window != null and window.has_method("present_result") else null
 
+## A guaranteed 안전 구간 success: no result screen, but the original window
+## still plays its Fx_Enchant_Start streak (주문서 -> 대상) for the roll.
+func play_enhancement_beam() -> bool:
+	if is_enhancement_presenting(): return false
+	var window: Variant = _original_enchant_window()
+	return window != null and window.has_method("play_beam") and bool(window.call("play_beam"))
+
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
 	if is_enhancement_presenting(): return
@@ -4700,6 +4723,14 @@ func open_titles523() -> void:
 	_open_window("titles","작위 심사","")
 	if _open_original_feature("titles"):return
 	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	workspace.mount(screen)
+	screen.configure(self)
+## The original 호칭 tab's 개인 호칭 button: the personal title editor
+## (no original editor scene in the 523 UI pack) opened on its section.
+func open_personal_title523() -> void:
+	_open_window("titles","개인 호칭","")
+	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	screen.personal_open=true
 	workspace.mount(screen)
 	screen.configure(self)
 ## original=false (the original window's totem tap) opens the TWILIGHT

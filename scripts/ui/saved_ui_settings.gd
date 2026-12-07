@@ -8,6 +8,8 @@ static func apply_saved(controller: Node) -> void:
 	var saved := ConfigFile.new()
 	var load_error: Error = saved.load(SETTINGS_PATH)
 	UI.set_reduced_motion(bool(saved.get_value("visual","reduced_motion",false)))
+	# 설정 (Option_All): frame cap, screen ratio, virtual pad.
+	preload("res://scripts/ui/original_ui/source_main_option_window.gd").apply_saved(controller)
 	if load_error != OK: return
 	if controller.log_label != null:
 		controller.log_label.visible = bool(saved.get_value("interface","combat_log",true))

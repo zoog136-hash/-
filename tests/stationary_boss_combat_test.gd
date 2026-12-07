@@ -24,6 +24,15 @@ extends SceneTree
 ## from the player's normal attack; die through the player kill path (reward,
 ## drop roll); be released to its slot's respawn timer and spawn again.
 ## Without the pack the installed part reports skipped.
+##
+## Bosses (2026-12-07 user decision "보스는 보스 드랍으로 처리",
+## current523_source_spawns.STATIONARY_BOSSES): each is placed as a field boss
+## (mode "boss", one life per class, wall-clock timer of boss_respawn_seconds
+## for its Land), shows the boss mark over its name, rolls boss drops (boss
+## chances, 3 equipment rolls) and every trial drop comes from its boss drop
+## table (its own NpcItemDropView rows; 63981 uses 64802's rows, a TWILIGHT
+## approximation). After death it waits for the boss timer: no respawn before
+## it, a respawn once it has elapsed.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -163,6 +172,20 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 		return row
 	var actor: TwilightMonster = slot.monster
 	actor.set_physics_process(true)
+	# Boss treatment: field-boss region, boss mark, boss drop rolls and table.
+	var npc_id: int = int(boss[0])
+	var drop_npc: int = SPAWNS.boss_drop_npc(npc_id)
+	var boss_seconds: float = SPAWNS.boss_respawn_seconds(int(boss[3]))
+	row["drop_npc"] = drop_npc
+	row["boss_respawn_seconds"] = boss_seconds
+	check(SPAWNS.STATIONARY_BOSSES.has(npc_id), label + ": declared a fixed boss")
+	check(str(region.get("mode")) == "boss" and str(region.get("boss_id", "")) == "m523:boss:%d" % npc_id and str(region.get("respawn_policy", "")) == "wall_clock" and int(region.get("max_count", 0)) == 1, label + ": its spawn table places it as a field boss (mode %s)" % str(region.get("mode")))
+	check(boss_seconds >= 1.0 and is_equal_approx(float(region.get("respawn_time", 0.0)), boss_seconds) and not region.has("source_respawn_seconds"), label + ": boss respawn time %.0f s (not the 60-120 s normal window)" % float(region.get("respawn_time", 0.0)))
+	check(actor.field_boss_presentation and actor.shows_boss_marker() and actor.rolls_boss_drops(), label + ": boss presentation and boss drop rolls")
+	check(is_equal_approx(world.monster_hit_multiplier(actor), 5.0) and world._monster_hit_chance(actor, "melee") <= 0.95, label + ": boss hit chance ×5, capped")
+	row["boss_mark"] = actor.name_label.get_node_or_null("SourceBossOverhead") != null
+	check(bool(row.boss_mark), label + ": boss mark over its name")
+	check(int(actor.loot_source_identity.get("source_npc_id", -1)) == drop_npc and actor.loot_source_identity.get("current_source_admitted") == true, label + ": rolls the drop rows of NpcClass %d (%s)" % [drop_npc, str(actor.loot_source_identity.get("source_npc_id", "none"))])
 	row["sprite"] = int(actor.get_meta("current523_source_bank_selection", {}).get("sprite_id", -1))
 	row["core_role_status"] = str(actor.get_meta("current523_source_bank_selection", {}).get("core_role_status", ""))
 	check(actor.walkless_body() and actor.source_host_stationary, label + ": walkless body is fixed: " + str(row.core_role_status))
@@ -226,30 +249,69 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	# trial rolls with the same identity: a boss with rows drops something.
 	var groups: Dictionary = world.LOOT_DROP.PATCH523_DROPS.candidates(actor.loot_source_identity, world.loot_catalog, true)
 	row["is_boss"] = actor.is_boss
-	row["drop_groups"] = groups.keys().map(func(k: Variant) -> String: return "%s:%d" % [str(k), (groups[k] as Array).size() if groups[k] is Array else 0])
+	row["drop_groups"] = groups.keys().map(func(k: Variant) -> String: return "%s:%s" % [str(k), str(groups[k].get("kind", "")) if groups[k] is Dictionary else "?"])
 	var trial := RandomNumberGenerator.new()
 	trial.seed = 523
 	var trial_items: int = 0
+	var foreign: Array = []
 	for roll: int in 200:
-		trial_items += world.LOOT_DROP.roll_detailed(actor.drop_items, actor.is_boss, world.loot_catalog, trial, actor.monster_name, actor.loot_source_identity, world._kill_map_id()).size()
+		var earned: Array[Dictionary] = world.LOOT_DROP.roll_detailed(actor.drop_items, actor.rolls_boss_drops(), world.loot_catalog, trial, actor.monster_name, actor.loot_source_identity, world._kill_map_id())
+		trial_items += earned.size()
+		# Every trial drop is a row of the boss drop table.
+		for entry: Dictionary in earned:
+			var proof: Dictionary = entry.get("source_m_drop_proof", {})
+			if int(proof.get("source_npc_id", -1)) != drop_npc or not groups.has(str(int(proof.get("source_item_class_id", -1)))):
+				foreign.append(str(entry.get("item_name", "")))
+	# The same 200 kills rolled with the ordinary chances (what these bosses
+	# used to get): the boss chances drop more.
+	var ordinary := RandomNumberGenerator.new()
+	ordinary.seed = 523
+	var ordinary_items: int = 0
+	for roll: int in 200:
+		ordinary_items += world.LOOT_DROP.roll_detailed(actor.drop_items, false, world.loot_catalog, ordinary, actor.monster_name, actor.loot_source_identity, world._kill_map_id()).size()
 	row["trial_items_per_200_kills"] = trial_items
-	var has_rows: bool = groups.values().any(func(v: Variant) -> bool: return v is Array and not (v as Array).is_empty())
+	row["ordinary_items_per_200_kills"] = ordinary_items
+	var has_rows: bool = not groups.is_empty()
+	check(has_rows, label + ": its boss drop table resolves to items (NpcClass %d)" % drop_npc)
 	check(not has_rows or trial_items > 0, label + ": its original drop rows produce loot (%d items in 200 kills)" % trial_items)
+	check(foreign.is_empty(), label + ": every trial drop comes from its boss drop table: " + str(foreign.slice(0, 5)))
+	check(not has_rows or trial_items > ordinary_items, label + ": boss chances drop more than ordinary ones (%d > %d in 200 kills)" % [trial_items, ordinary_items])
 	var loot_before: int = world.ground_loot.records.size()
+	var loot_ids: Array = world.ground_loot.records.keys()
 	var gold_before: int = int(world.gold)
 	var exp_before: int = int(world.experience)
 	world._deal_successful_player_hit(actor, actor.hp + 1)
 	for i: int in 10: await process_frame
 	check(actor.dead, label + ": dies")
 	row["drops"] = world.ground_loot.records.size() - loot_before
+	# The kill's own floor drops with a drop proof name the boss drop table.
+	var kill_sources: Array = []
+	for id: Variant in world.ground_loot.records:
+		if loot_ids.has(id): continue
+		var item: Variant = world.ground_loot.records[id].get("item_record", {})
+		var proof: Variant = item.get("source_m_drop_proof") if item is Dictionary else null
+		if proof is Dictionary: kill_sources.append(int(proof.get("source_npc_id", -1)))
+	row["kill_drop_sources"] = kill_sources
+	check(kill_sources.all(func(v: int) -> bool: return v == drop_npc), label + ": the kill's floor drops come from its boss drop table: " + str(kill_sources))
 	row["gold"] = int(world.gold) - gold_before
 	row["experience"] = int(world.experience) - exp_before
 	check(not is_instance_valid(slot.monster) or slot.monster != actor or actor.dead, label + ": slot released")
-	row["respawn_seconds"] = float(slot.remaining)
-	check(float(slot.remaining) > 0.0 and float(slot.remaining) < 100000.0, label + ": respawn timer set (%.0f s)" % float(slot.remaining))
-	# Respawn: the timer elapses and the population wakes the slot again. A
-	# normal-mode slot never respawns on screen (respawn_on_screen false):
-	# the player steps out of view first, inside the slot's zone.
+	# Boss respawn timer: the boss director's wall-clock deadline is the boss
+	# time of its Land (a boss slot's own countdown is not used).
+	var map_id: String = str(world.field_map.data.map_id)
+	var director: TwilightBossDirector = world.field_population.boss_director
+	var state: Dictionary = director.state_for(map_id, slot.region)
+	var wait: float = float(state.get("ready_at", 0.0)) - Time.get_unix_time_from_system()
+	row["respawn_seconds"] = snappedf(wait, 1.0)
+	check(str(state.get("phase", "")) == "cooldown" and absf(wait - boss_seconds) < 60.0, label + ": boss respawn timer set (%.0f s of %.0f s)" % [wait, boss_seconds])
+	# Before the timer: waking the slots brings no new life.
+	slot.remaining = 0.0
+	for i: int in 30:
+		world.field_population._wake_slots(0.0, true)
+		await process_frame
+	check(not director.can_spawn(map_id, slot.region) and (not is_instance_valid(slot.monster) or slot.monster.dead), label + ": no respawn before its boss timer")
+	# Respawn: the timer elapses and the population wakes the slot again.
+	# The player steps out of view first, inside the slot's zone.
 	for i: int in 120: await process_frame
 	var fight_spot: Vector2 = world.player.global_position
 	var home: Vector2 = world.field_map.coordinates.to_world(Vector2((slot.region.source_rect as Rect2i).position))
@@ -264,6 +326,10 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 		if stepped: break
 	check(stepped, label + ": a player spot off screen inside the slot's zone")
 	for i: int in 10: await process_frame
+	# The boss time has passed (deadline moved to now: the test does not wait
+	# a day of wall clock).
+	state.ready_at = Time.get_unix_time_from_system() - 1.0
+	check(director.can_spawn(map_id, slot.region), label + ": its boss timer elapsed")
 	slot.remaining = 0.0
 	var again: bool = await _wait_for(func() -> bool:
 		if not is_instance_valid(slot.monster) or slot.monster.dead:
@@ -273,6 +339,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	if again:
 		var reborn: TwilightMonster = slot.monster
 		check(reborn.source_host_stationary, label + ": respawned life is fixed too")
+		check(reborn.rolls_boss_drops() and int(reborn.loot_source_identity.get("source_npc_id", -1)) == drop_npc, label + ": respawned life is a boss with the same drop table")
 		reborn.set_physics_process(false)
 		reborn.take_damage(reborn.hp + 1)
 		world.field_population.release(reborn)

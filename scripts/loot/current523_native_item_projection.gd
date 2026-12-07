@@ -76,9 +76,9 @@ const TYPED={"RangeEvasion":["er","Value"],"MeleeEvasion":["dg","Value"],
 	"MeleeCriticalResist":["melee_critical_resistance","Percentage"],"RangeCriticalResist":["ranged_critical_resistance","Percentage"],
 	"CastSpeedBonus":["castSpeed","Percentage"],"PoisonDamageReductionPercent":["dot_damage_reduction_pct","Percentage"],
 	"StrengthScale":["strPercent","Percentage"],"DexterityScale":["dexPercent","Percentage"],"IntelligenceScale":["intPercent","Percentage"],
-	# User decision 2026-11-13: the same PVP -> single-player interpretation as
-	# the enchantment path (patch523_equipment_combat.pvp_flat_ignore /
-	# status_caster_level, policy-gated), read there through base_integer().
+	# PvP-only (user decision 2026-12-07, reverting 2026-11-13): read through
+	# base_integer() by patch523_equipment_combat.pvp_flat_ignore /
+	# status_caster_level against player combatants (AI users) only.
 	"PiercePVPDamageReduction":["source_pvp_flat_reduction_ignore","Value"],"PVPSpellByLevelAdditionLevel":["source_pvp_status_success_level","Value"]}
 static func typed_value(row: Dictionary) -> Variant:
 	var spec: Array=TYPED.get(str(row.get("bonus_type",{}).get("Name","")),[])
@@ -2144,10 +2144,27 @@ static func source_bless_points(definition: Dictionary,description: String,intan
 ## docs/clan523_missing_rules.md 3-11). The original buff goes to "every clan member";
 ## the local clan has one member, so the user gets it. ClanRewardOnItemUse → Reward
 ## (RewardType Buff, Amount = seconds) → BuffClass. ExperienceAdditionPercent → xp %;
-## PVPDamageReductionPercent → reduction against monsters (user decision 2026-11-16, as
-## player_skills523 PVP_TARGET_TO_NPC: PvP numbers count against monsters). PVPPierceDamageReductionPercent (ignores the
-## target's reduction) has no monster counterpart and is listed, not applied.
+## PVPDamageReductionPercent → PvP-only reduction (user decision 2026-12-07, reverting
+## 2026-11-16): world._pvp_stat reads it against AI users only. The baked spec keeps
+## the published field (the native_item_templates startup model is pinned to the
+## published archive); runtime_typed_effects() moves it to pvp_damage_reduction_pct
+## when the horn is used or shown. PVPPierceDamageReductionPercent (ignores the
+## target's reduction) is listed, not applied.
 const HORN_PERCENT_FIELDS := {"ExperienceAdditionPercent":"xp","PVPDamageReductionPercent":"pve_damage_reduction_pct"}
+## The PvP-only view of a source_timed_buff spec's typed effects. Only the clan
+## horn (approx_listed_effects) baked PVPDamageReductionPercent as a PvE field.
+static func runtime_typed_effects(spec: Dictionary) -> Dictionary:
+	var typed: Dictionary=spec.get("typed_effects",{})
+	if not spec.has("approx_listed_effects"):return typed
+	var moved: int=0
+	for link: Variant in spec.get("source_buff_bonus",[]):
+		if link is Dictionary and str(link.get("bonus_type",{}).get("Name",""))=="PVPDamageReductionPercent" and integer(link.get("bonus",{}).get("Value")):moved+=int(link.bonus.Value)/10000
+	if moved<=0 or int(typed.get("pve_damage_reduction_pct",0))<moved:return typed
+	var result: Dictionary=typed.duplicate(true)
+	result.pve_damage_reduction_pct=int(result.pve_damage_reduction_pct)-moved
+	if int(result.pve_damage_reduction_pct)==0:result.erase("pve_damage_reduction_pct")
+	result["pvp_damage_reduction_pct"]=int(result.get("pvp_damage_reduction_pct",0))+moved
+	return result
 const HORN_LISTED := ["PVPPierceDamageReductionPercent"]
 static func source_clan_horn(definition: Dictionary) -> Dictionary:
 	var raw: Dictionary=definition.get("original_item",{});var category: Dictionary=definition.get("category",{})

@@ -164,6 +164,27 @@ static func identity(record: Dictionary, admitted_registry: RefCounted = null) -
 	result["source_admission"] = proof.duplicate(true)
 	return result
 
+## The drop identity of an admitted actor that rolls another original
+## NpcClass's NpcItemDropView rows (current523_source_spawns.STATIONARY_BOSSES:
+## a TWILIGHT approximation for a boss whose own NpcClass has no drop rows).
+## The substitute row is read from the current original and the identity then
+## names it (Sprite, DescId, Name), so the membership read, the drop proofs and
+## the ground pickup check all refer to that NpcClass's real rows. Unchanged
+## when the actor is not admitted, already is `drop_npc_id`, or the substitute
+## row is missing or a test NPC.
+static func substitute_identity(value: Dictionary, drop_npc_id: int) -> Dictionary:
+	if not native(value) or value.get("current_source_admitted") != true or drop_npc_id <= 0 or int(value.get("source_npc_id", -1)) == drop_npc_id: return value
+	var row: Dictionary = CURRENT_SOURCE.row("NpcClass", drop_npc_id)
+	if row.is_empty() or row.get("TestNPC") != false or not _source_integer(row.get("Sprite")) or not _source_integer(row.get("DescId")) or not row.get("Name") is String: return value
+	var result: Dictionary = value.duplicate(true)
+	result["source_drop_actor_npc_id"] = int(value.source_npc_id)
+	result["source_drop_policy"] = "TWILIGHT approximation: drop rows of NpcClass %d" % drop_npc_id
+	result.source_npc_id = drop_npc_id
+	result.source_sprite_id = int(row.Sprite)
+	result.source_name = str(row.Name)
+	result.source_desc_id = row.DescId
+	return result
+
 static func _current_item_reference(item_id: int) -> Dictionary:
 	var entry: Array = _current_item_entry(item_id)
 	return entry[0] if not entry.is_empty() else {}
@@ -743,11 +764,12 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		if dated:
 			var clock: Variant=context.get("source_clock_offset_minutes")
 			if not _source_integer(clock) or clock < -720 or clock > 840:document.unresolved_item_ids[id]="current_source_drop_clock_context_required";continue
+			_note_deadline_boundary(current,int(clock))
 			if not deadline_problem(current,int(clock)).is_empty():document.unresolved_item_ids[id]="current_source_item_outside_existing_time_policy";continue
 		# Existing physical equipment, exact typed supplies and the actual Adena
 		# wallet have owners. Other new stacks require their quantity/use owner.
 		var stock: Script=load("res://scripts/loot/current523_native_stack.gd")
-		var stack_supported: bool=stock!=null and not stock.call("supply_profile",item).is_empty()
+		var stack_supported: bool=_stack_supported(stock,item,id)
 		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported:
 			document.unresolved_item_ids[id]="current_native_stack_consumer_pending";continue
 		if retired_label:
@@ -758,6 +780,23 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		document.bindings[id]=link;document.unresolved_item_ids.erase(id);document.host_binding_problems.erase(id)
 		document.binding_provenance[id]={"membership":"current523_original_NpcItemDropView","item_reference":"current523_original_ItemData","game_dto":"current523_original_typed_projection","source_input_identity":CURRENT_SOURCE.identity(),"effect_completion":false,"native_quantity_or_rate_inferred":false}
 	return document
+
+## supply_profile() admission of one catalog record, by original item ID. The
+## profile reads only the record and the fixed original tables, and catalog
+## records are not edited after registration; an entry is reused only for the
+## very same record object (a re-registered catalog builds new records). Each
+## kill re-checked every dropped item of the NPC (~5 ms per kill on desktop).
+static var _stack_memo: Dictionary = {}
+
+static func _stack_supported(stock: Script, item: Dictionary, id: String) -> bool:
+	if stock == null: return false
+	var archive: String = str(CURRENT_SOURCE.identity().get("source_sha256", ""))
+	var cached: Variant = _stack_memo.get(id)
+	if cached is Array and is_same(cached[0], item) and cached[2] == archive: return bool(cached[1])
+	var supported: bool = not stock.call("supply_profile",item).is_empty()
+	if _stack_memo.size() > 4096: _stack_memo.clear()
+	_stack_memo[id] = [item, supported, archive]
+	return supported
 
 static func native(value: Dictionary) -> bool:
 	return value.get("kind") == KIND and int(value.get("source_npc_id", -1)) > 0
@@ -774,7 +813,26 @@ static func item_kind(item: Dictionary) -> String:
 	# wearables. Source skill books/scrolls/reward consumables use that same
 	# seven-grade host path; they must not all become 28%-chance materials.
 	if item.get("source_m_native_item", false) and NATIVE_FIELDS.full(item).get("source_is_consumable", false) and item.get("grade", "") in ["일반", "고급", "희귀", "영웅", "전설", "신화", "유일"]: return "equipment"
+	# 2026-12 "희귀 영웅 이상 재료가 너무 잘 나와": NpcItemDropView rows carry
+	# membership only (ID/NpcClassID/ItemClassID/Bless/RequiredQuestID), no
+	# chance. The 28% material roll picks uniformly and ignores grade, so a
+	# 희귀/영웅 material listed beside a few common ones dropped on ~5% of
+	# kills (50-360x the same grade's gear). TWILIGHT approximation: graded
+	# materials 희귀 and above share the gear rarity roll (normal 희귀 0.1%,
+	# 영웅 0.015% per kill, split with that grade's gear) instead. 특수 (BM,
+	# e.g. 드래곤의 진주) has no rarity interval of its own and takes 희귀's.
+	if item.get("grade", "") in RARE_MATERIAL_GRADES: return "equipment"
 	return "material"
+
+## Material grades that never take the 28%/65% common material roll.
+const RARE_MATERIAL_GRADES: Array[String] = ["희귀", "영웅", "전설", "신화", "유일", "특수"]
+## Grades without a host rarity interval and the interval they share.
+const ROLL_GRADE_ALIASES: Dictionary = {"특수": "희귀"}
+
+## The host rarity interval a drop candidate is selected under.
+static func roll_grade(item: Dictionary) -> String:
+	var grade: String = str(item.get("grade", "일반"))
+	return str(ROLL_GRADE_ALIASES.get(grade, grade))
 
 static func matches(item: Dictionary, link: Dictionary) -> bool:
 	if item.is_empty() or link.is_empty(): return false
@@ -1184,6 +1242,63 @@ static func candidates(value: Dictionary, catalog: Dictionary, defer_variant_rec
 	diagnostics["original_numeric_projection_complete"] = false
 	return groups
 
+## The earliest future start/end/delete time among the dated items the last
+## binding pass checked (deadline_problem's answer can only change there);
+## the largest int when none. Read by candidates_for_roll().
+static var _bind_boundary: int = 9223372036854775807
+
+static func _note_deadline_boundary(item: Dictionary, timezone_minutes: int) -> void:
+	var now: int = int(Time.get_unix_time_from_system())
+	for key: String in ["source_start_time_raw","source_end_time_raw","source_delete_time_raw"]:
+		if not NATIVE_FIELDS.has_field(item,key): continue
+		var deadline := source_deadline_unix(int(NATIVE_FIELDS.field(item,key)),timezone_minutes)
+		if deadline > now: _bind_boundary = mini(_bind_boundary, deadline)
+
+## candidates() for a kill's drop roll, reused for the next death of the same
+## original NPC (same loot identity) while nothing it reads has changed: the
+## same catalog index object and size, every bound catalog record still the
+## very record in that index, the same registered-definition count, archive
+## and expiry policy, and the clock before the next start/end/delete time of
+## any dated item it checked. A rebuild yields the same value, so the roll's
+## candidates and RNG order are unchanged; pick() only reads the groups. Each
+## kill rebuilt them (host/native binding + resolve, ~2.3 ms on desktop).
+## Other callers keep calling candidates() and get their own fresh value.
+static var _roll_memo: Dictionary = {}
+
+static func candidates_for_roll(value: Dictionary, catalog: Dictionary, defer_variant_records: bool = true) -> Dictionary:
+	var index: Variant = catalog.get("patch523_by_name", catalog.get("by_name", {}))
+	if not index is Dictionary: return candidates(value, catalog, defer_variant_records)
+	var key: String = "%d|%s" % [value.hash(), defer_variant_records]
+	var archive: String = str(CURRENT_SOURCE.identity().get("source_sha256", ""))
+	var registered: int = int(data().get("current_native_registered_count", 0))
+	var now: int = int(Time.get_unix_time_from_system())
+	var entry: Variant = _roll_memo.get(key)
+	var npc: String = str(int(value.get("source_npc_id", -1)))
+	# Only while the NPC's membership document is still the cached one: an
+	# evicted or rebuilt membership is read again through candidates().
+	if entry is Dictionary and _current_documents.has(npc) and is_same(_current_documents[npc], entry.document) \
+			and is_same(entry.index, index) and int(entry.size) == index.size() and entry.archive == archive \
+			and int(entry.registered) == registered and bool(entry.rotate) == rotate_ended_dates and now < int(entry.valid_until):
+		var current: bool = true
+		for group: Dictionary in (entry.groups as Dictionary).values():
+			if group.get("retired_label", false): continue
+			if not is_same(index.get(str(group.item.get("name", ""))), group.item): current = false; break
+		if current:
+			# The same recency bump the membership read gives a cached document.
+			var document: Dictionary = _current_documents[npc]
+			_current_documents.erase(npc)
+			_current_documents[npc] = document
+			diagnostics = entry.diagnostics
+			return entry.groups
+	_bind_boundary = 9223372036854775807
+	var groups: Dictionary = candidates(value, catalog, defer_variant_records)
+	# An empty answer can be an input still loading; it is not kept.
+	if groups.is_empty() or not _current_documents.has(npc): return groups
+	if _roll_memo.size() >= 256: _roll_memo.clear()
+	_roll_memo[key] = {"document":_current_documents[npc], "index":index, "size":index.size(), "archive":archive, "registered":registered, "rotate":rotate_ended_dates,
+		"valid_until":_bind_boundary, "groups":groups, "diagnostics":diagnostics}
+	return groups
+
 ## Per-NPC membership documents built (cache misses of _current_source_document).
 static var membership_builds: int = 0
 
@@ -1215,7 +1330,7 @@ static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNum
 	for group: Dictionary in groups.values():
 		if group.kind != kind: continue
 		# This equality retains the host rarity roll. It is not a separate cap.
-		if kind == "equipment" and str(group.item.get("grade", "일반")) != grade: continue
+		if kind == "equipment" and roll_grade(group.item) != grade: continue
 		choices.append(group)
 	if choices.is_empty(): return {}
 	choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.item_class_id) < int(b.item_class_id))
@@ -1342,7 +1457,8 @@ static func item_details(item: Dictionary) -> String:
 				"source_timed_buff":
 					lines.append("사용: 원본 지속 버프 %d초" % int(spec.get("duration_seconds", 0)))
 					var effect_labels: Dictionary = {"def":"방어","strFlat":"STR","dexFlat":"DEX","intFlat":"INT","wisFlat":"WIS","conFlat":"CON","chaFlat":"CHA","hp_flat":"HP","mp_flat":"MP","mr":"MR","sp":"SP","melee_damage":"근거리 대미지","ranged_damage":"원거리 대미지","magic_damage":"마법 대미지","melee_accuracy":"근거리 명중","ranged_accuracy":"원거리 명중","magic_accuracy":"마법 명중","damage_reduction":"리덕션"}
-					for field: String in spec.get("typed_effects", {}): lines.append("%s %+d" % [str(effect_labels.get(field,field)),int(spec.typed_effects[field])])
+					var shown_effects: Dictionary = CURRENT_DTO.runtime_typed_effects(spec)
+					for field: String in shown_effects: lines.append("%s %+d" % [str(effect_labels.get(field,field)),int(shown_effects[field])])
 					lines.append("사망 시 유지" if spec.get("source_buff_class", {}).get("IsImmuneToDead", false) else "사망 시 해제")
 				"guaranteed_bag":
 					lines.append("사용: 원본 확정 보상 지급 · 확률 추첨 없음")

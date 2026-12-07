@@ -15,6 +15,18 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 const ROOT="UI/Elixir/Elixir_All.csb"
 const ROW="UI/Elixir/Elixir_List_Stat.csb"
 const TAB="UI/Elixir/Elixir_List_Button.csb"
+const ELIXIR=preload("res://scripts/ui/original_ui/source_main_half_elixir_window.gd")
+
+## 엘릭서 제조 tab: the existing production window on the first elixir recipe.
+func _production_requested() -> Dictionary:
+	var ids: Array[String]=ELIXIR.elixir_recipe_ids(world())
+	var host: Object=hud()
+	if ids.is_empty() or host==null or not host.has_method("open_crafting"):
+		_message("엘릭서 제조식을 찾을 수 없습니다")
+		return {"ok":false}
+	close()
+	host.call("open_crafting",ids[0])
+	return {"ok":true,"recipe_id":ids[0],"recipes":ids}
 const G="Elixir_Tab_StatInfo/Nd_StatInfo_Group/Elixir_Tab_StatInfo_Group_Stat/"
 const LEFT: Array[String]=["STR","DEX","CON"]
 const RIGHT: Array[String]=["INT","WIS","CHA"]
@@ -75,7 +87,7 @@ func _spec() -> Dictionary:
 	spec["Nd_Tab/Btn_Elixir_On"]={"visible":true}
 	spec["Nd_Tab/Btn_Elixir_Off"]={"visible":false}
 	spec["Nd_Tab/Btn_ElixirProduction_On"]={"visible":false}
-	spec["Nd_Tab/Btn_ElixirProduction_Off"]={"visible":false}
+	spec["Nd_Tab/Btn_ElixirProduction_Off"]={"visible":not ELIXIR.elixir_recipe_ids(world()).is_empty(),"activate":Callable(self,"_production_requested")}
 	spec["Nd_Info_Set"]={"visible":false}
 	spec["Elixir_Tab_Recipe"]={"exclude":true}
 	spec["Elixir_Popup_ItemSet"]={"exclude":true}

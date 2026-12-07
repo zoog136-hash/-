@@ -65,10 +65,40 @@ static func action_record(world: Node, old: Dictionary) -> Dictionary:
 	var kind: String = str(owner.profile(native).get("kind",""))
 	if kind not in ["bag","teleport","teleport_location","solvent_refine"] and not ENCHANT.declares_scroll(native): return {}
 	var id: int = int(native.source_item_class_id)
-	if not str(old.name).ends_with(" · 상점#"+str(id)) and not unique_stock_name(old.name,id): return {}
+	if not str(old.name).ends_with(" · 상점#"+str(id)) and not unique_stock_name(old.name,id) and not same_bag_under_name(world,old.name,id,owner.profile(native)): return {}
 	# A name balance does not carry a per-instance acquisition timestamp.
 	if not world.get("item_life523") is RefCounted or world.item_life523.has_life_row(native): return {}
 	return native
+
+## A plain balance under a name several original ItemClasses share (e.g.
+## 각인 장비 상자(기사) #6851 and #159451, 최상급 각인 장비 상자 #34871 and
+## #162013) is still one box when every one of them opens the very same
+## original bag (same LuckyBag, rewards and rules): whichever ItemClass wrote
+## the balance, opening it gives the same thing. User 523.1279 "각인장비상자류"
+## (the box stayed in the bag and on its quick slot: 직접 사용할 수 없습니다).
+static func same_bag_under_name(world: Node, key: String, id: int, mapped: Dictionary) -> bool:
+	if mapped.get("kind") != "bag" or not mapped.get("spec") is Dictionary or (mapped.spec as Dictionary).is_empty(): return false
+	if LABEL.original_name(id) != key: return false
+	var ids: Array[int] = LABEL.ids_by_name(key)
+	if ids.size() < 2 or not ids.has(id): return false
+	var owner: Script = load("res://scripts/loot/current523_native_stack.gd")
+	var shared: Dictionary = _bag_rule(mapped.spec)
+	for other: int in ids:
+		if other == id: continue
+		if RETIRED.item(other): return false
+		var native: Dictionary = world._catalog_item_from_source_id("m523:item:"+str(other))
+		if native.get("source_item_class_id") != other or not native.get("source_m_native_item",false): return false
+		var profile: Dictionary = owner.profile(native)
+		if profile.get("kind") != "bag" or not profile.get("spec") is Dictionary or _bag_rule(profile.spec) != shared: return false
+	return true
+
+## The bag's rule without the fields naming the box's own ItemClass (its ID
+## and its ItemBonus link rows): the LuckyBag, rewards and use rules stay.
+static func _bag_rule(spec: Dictionary) -> Dictionary:
+	var rule: Dictionary = spec.duplicate(true)
+	rule.erase("source_item_class_id")
+	rule.erase("source_item_bonus_ids")
+	return rule
 
 static func holds_plain(world: Node, key: String) -> bool:
 	var amount: Variant = world.inventory.get(key,0)

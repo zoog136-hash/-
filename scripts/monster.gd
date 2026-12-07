@@ -216,6 +216,8 @@ var roaming_radius: float = 180.0
 var roam_clock: float = 0.0
 
 func retire_for_pool() -> void:
+	ai_user_foe = null
+	_ai_user_strike_sequence = -1
 	var source523 = _patch523_service()
 	if source523 != null: source523.forget(self)
 	source_targeting.clear()
@@ -808,6 +810,7 @@ func _tick_ai(delta: float) -> void:
 	special_cooldown = maxf(0.,special_cooldown-delta)
 	blink_cooldown = maxf(0.,blink_cooldown-delta)
 	sight_clock = maxf(0.,sight_clock-delta)
+	if ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
 	var enrage_settings: Dictionary = enrage_value as Dictionary if enrage_value is Dictionary else {}
@@ -933,9 +936,48 @@ func _tick_ai(delta: float) -> void:
 		return
 	_move_toward(target_player.global_position,delta)
 
+## TWILIGHT AI 유저(docs/ai_users.md): 이 몬스터를 공격한 AI 유저에게 반격합니다.
+## 플레이어 대상 AI·보상 경로는 바뀌지 않으며, 반격 대상이 사라지거나 멀어지면
+## 기존 판단으로 돌아갑니다.
+var ai_user_foe: Node = null
+var _ai_user_strike_sequence: int = -1
+const AI_USER_FOE_DROP_DISTANCE: float = 900.0
+
+func _tick_ai_user_foe(delta: float) -> bool:
+	if not is_instance_valid(ai_user_foe) or ai_user_foe.dead or source_action_contract_required \
+			or global_position.distance_to(ai_user_foe.global_position) > AI_USER_FOE_DROP_DISTANCE:
+		ai_user_foe = null
+		return false
+	if is_stunned() or is_feared() or custom_frozen() or source_option_cannot_see(): return false
+	var goal: Vector2 = ai_user_foe.global_position
+	if motion.active:
+		velocity = Vector2.ZERO
+		return true
+	if global_position.distance_to(goal) <= current_attack_range():
+		velocity = Vector2.ZERO
+		if attack_cooldown <= 0.0:
+			attack_cooldown = AI_POLICY.attack_interval(attack_interval, enraged)
+			var kind: String = current_attack_type()
+			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
+			_ai_user_strike_sequence = motion.begin_attack(minf(.68,attack_interval*.75),goal-global_position,style,motion.profile.marker_for(style))
+		return true
+	if is_held():
+		velocity = Vector2.ZERO
+		return true
+	_move_toward(goal,delta)
+	return true
+
 const OVERHEAD_UI_DISTANCE: float = 520.0
 
 func shows_boss_marker() -> bool:
+	return is_boss or field_boss_presentation
+
+## Boss drop rolls (2026-12-07 user decision "보스는 보스 드랍으로 처리"): a
+## boss record or a field-boss spawn (mode "boss" slot: [필드보스 rows and the
+## fixed bosses of current523_source_spawns.STATIONARY_BOSSES) rolls its drop
+## rows with the boss chances (loot_drop BOSS_* rates, 3 equipment rolls).
+## Combat stays keyed by is_boss only.
+func rolls_boss_drops() -> bool:
 	return is_boss or field_boss_presentation
 
 ## Name and HP bar are only shown for actors near the player.
@@ -1579,6 +1621,11 @@ func _release_attack(id: int) -> void:
 func _release_attack_timed(id: int) -> void:
 	if dead or id != motion.sequence or id == released_sequence or not motion.active or not motion.released: return
 	released_sequence = id
+	if id == _ai_user_strike_sequence:
+		_ai_user_strike_sequence = -1
+		if is_instance_valid(ai_user_foe) and not ai_user_foe.dead and global_position.distance_to(ai_user_foe.global_position) <= current_attack_range()*1.35:
+			ai_user_foe.receive_monster_hit(self)
+		return
 	var source523 = _patch523_service()
 	if source523 != null and source523.release(self,id): return
 	if source_boss_combat.release(id): return

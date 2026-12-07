@@ -948,6 +948,9 @@ func try_use(item_name: String) -> bool:
 		# A box whose native rule refuses it says why from the bag, and a 성장
 		# 보상 상자 (m523-growth-item) opens through its original box rule.
 		if box and (item_name.begins_with("m523-growth-item:") or str(NATIVE_FIELDS.full(rule).get("source_use_spec",{}).get("kind","")) in ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]): return false
+		# A 성배 opens the original Enchant_All 은총 부여 page when the main
+		# original UI is up; that page rolls through this same jade_grail domain.
+		if category == 10622 and world != null and bool(load("res://scripts/ui/original_ui/source_main_enchant_window.gd").open_grace_from(world).get("ok",false)): return true
 		var opened: Dictionary = request_presentation("jade_grail" if category in [10291,10622] else "events",{"item_id":id})
 		# The item belongs to this consumer even while the original UI is absent.
 		# Falling through could consume it through an unrelated item handler.

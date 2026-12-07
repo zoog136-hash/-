@@ -1,6 +1,9 @@
 extends Node2D
 class_name TwilightWorld
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+## 설정 (Option_All) choices that steer play: search radius, combat numbers.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warnings.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
@@ -157,6 +160,10 @@ const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
 var emblem523 = EMBLEM523.new()
 const CLAN523 = preload("res://scripts/clan523/clan523.gd")
 var clan523 = CLAN523.new()
+## TWILIGHT AI 유저 · PvP · 적대 (사용자 결정 2026-12-07, docs/ai_users.md).
+const AI_USERS = preload("res://scripts/ai_users/ai_user_service.gd")
+const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+var ai_users = AI_USERS.new()
 const CONTENT523 = preload("res://scripts/content523/content523.gd")
 var content523 = CONTENT523.new()
 ## 보유 칭호 ItemPossessionAppellationID (TWILIGHT 근사, scripts/titles/item_appellation523.gd).
@@ -169,6 +176,7 @@ const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
+const ENHANCE_FAIL_LOG = preload("res://scripts/enhancement_fail_log523.gd")
 var item_book523 = ITEM_BOOK523.new()
 ## TWILIGHT 근사: 신화 무기 발동 교체 (ItemInvokeReplacementID) 한 번 추첨 장부.
 const ITEM_INVOKE523 = preload("res://scripts/loot/item_invoke_replacement523.gd")
@@ -234,6 +242,7 @@ const SOURCE_ONLY_HOST_FX = preload("res://scripts/animation/source_only_host_fx
 ## WeaponTypes whose own 523 critical track is incomplete: they always draw
 ## the original shared Critical (any other unavailable track falls back too).
 const SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES: Array[int] = [3,4,5,6,10,12]
+const CRITICAL_EFFECT_SELECTION = preload("res://scripts/resources/current523_source_effect_selection.gd")
 var combat_vfx: TwilightCombatVFX = null
 var feedback_kind: String = "melee"
 const COMBAT_FLIGHTS = preload("res://scripts/animation/combat_flights.gd")
@@ -278,6 +287,7 @@ const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
@@ -323,6 +333,8 @@ const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_in
 var patch523_owned_material_choices: Dictionary={}
 const LOCAL_BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var crafting_log: Array[Dictionary] = []
+## Failed equipment enchant rolls (enhancement_fail_log523.gd), newest last.
+var enhancement_fail_log: Array = []
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
@@ -505,6 +517,8 @@ var class_index: int = 0
 var companion_velocity: Vector2 = Vector2.ZERO
 var active_map: Dictionary = {}
 var active_map_id: String = "aden_world"
+## Calls of _set_map; boot enters the default map only when loading did not.
+var _set_map_entries: int = 0
 var astar: AStarGrid2D = null
 var world_size: Vector2 = Vector2(8192, 4224)
 var tile_size: int = 32
@@ -643,6 +657,10 @@ var wis_stat: int = 10
 var cha_stat: int = 9
 var stat_points: int = 0
 var bonus_stat_cap_extension: int = 0
+## 장비 1/2/3SET (EQUIPMENT_SETS). An unreadable saved value is kept in
+## equipment_sets_preserved_raw, written back unchanged, and blocks switching.
+var equipment_sets: Dictionary = EQUIPMENT_SETS.default_state()
+var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
 
@@ -805,6 +823,7 @@ func _ready() -> void:
 	source_shop.configure(self)
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
+	_apply_pvp_only_catalog()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
@@ -872,11 +891,17 @@ func _ready() -> void:
 				var candidate_png_map: String = argument.trim_prefix("--png-map=")
 				if maps_by_id.has(candidate_png_map) and REMAKE_REGISTRY.installed(candidate_png_map): requested_png_map = candidate_png_map;active_map_id = candidate_png_map
 	if _boot_overlay_active and not await _show_boot_stage(3, "선택한 캐릭터의 저장과 지도를 불러오는 중…"): return
-	_boot_step("world_set_map")
-	_set_map(active_map_id, false)
-	_boot_step("world_load_game")
 	var creating_character: bool = not FileAccess.file_exists(save_path()) or (not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path() and not bool(CHARACTER_ACCOUNT.session.get("initialized",true)))
+	# An existing save always enters its own saved map from _load_game, which
+	# replaced the default map set here (phone 523.1269: boot.set_map 2.5 s
+	# plus a second boss/drop map prewarm, thrown away). The default map is
+	# entered only for a new character, or when loading did not enter a map.
+	_boot_step("world_set_map")
+	if creating_character: _set_map(active_map_id, false)
+	_boot_step("world_load_game")
+	var map_entries_before_load: int = _set_map_entries
 	_load_game(true)
+	if _set_map_entries == map_entries_before_load: _set_map(active_map_id, false)
 	if creating_character:
 		var starter: Dictionary = preload("res://scripts/loot/current523_starter_kit.gd").stage(self)
 		if starter.get("ok", false):
@@ -921,6 +946,7 @@ func _ready() -> void:
 	world_interactions.name = "WorldInteractions"
 	add_child(world_interactions)
 	world_interactions.configure(self)
+	ai_users.configure(self)
 	if creating_character and CHARACTER_ACCOUNT.session.is_empty() and DisplayServer.get_name() != "headless":
 		hud.call("open_class_selection",true)
 	elif CHARACTER_ACCOUNT.session.is_empty() and _source_gender_needed() and DisplayServer.get_name() != "headless":
@@ -1135,6 +1161,7 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
+	_warm_critical_effects()
 	option_awakening.refresh_summon_timers()
 	_expire_primary_card_scrolls()
 	inventory_automation.maintenance.tick()
@@ -1165,6 +1192,7 @@ func _process_slow(delta: float) -> void:
 		_update_ain_hud()
 	_tick_catalog_recovery(delta)
 	combinations.tick(delta)
+	ai_users.tick(delta)
 	var hitch_9: int = FRAME_HITCH.now()
 	# A coincident expiry may change stats unrelated to the next AUTO potion.
 	if item_buff_update == ItemBuffTick.EFFECTS: stat_hud_refresh_pending = true
@@ -1363,6 +1391,12 @@ func _enrich_inven_catalog() -> void:
 					continue
 				var annotated: Dictionary = INVEN_OPTIONS.annotate(raw, parsed_options)
 				entries[index] = annotated
+				if category == "아이템" and is_same(value, catalog_db.get(category)) and _pvp_only_catalog_index.has(index):
+					var change: Dictionary = _pvp_only_catalog_log[int(_pvp_only_catalog_index[index])]
+					if is_same(change.ref, raw):
+						change.ref = annotated
+						change.projected = annotated.duplicate(true)
+						change.pvp_only = INVEN_OPTIONS.annotate(change.pvp_only, parsed_options)
 				var original_name: String = str(annotated.get("name", ""))
 				var original_id: String = str(annotated.get("sourceId", ""))
 				if not category_index.has(original_name):
@@ -1471,8 +1505,36 @@ func _equipped_numeric_sum(key: String) -> float:
 	return total
 
 
+## Rows of catalog_db["아이템"] already filtered by _filter_catalog_items().
+## Boot rebuilds the item index six times (each supplier appends a few rows);
+## the retired/period filters judge a row by its own fields and constant
+## tables only, so a row that passed once passes again and only the appended
+## tail is filtered (phone 523.1269: about 0.7 s per full pass on 21k rows).
+var _catalog_filtered_rows: Array = []
+var _catalog_filtered_size: int = 0
+var _catalog_filtered_last: Variant = null
+
+func _filter_catalog_items() -> void:
+	if not catalog_db.has("아이템"): return
+	var rows: Array = catalog_db["아이템"]
+	var done: int = _catalog_filtered_size
+	if done > 0 and is_same(rows, _catalog_filtered_rows) and rows.size() >= done and is_same(rows[done - 1], _catalog_filtered_last):
+		if rows.size() == done: return
+		var tail: Array = rows.slice(done)
+		var kept: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(tail))
+		if not is_same(kept, tail):
+			rows = rows.slice(0, done)
+			rows.append_array(kept)
+			catalog_db["아이템"] = rows
+	else:
+		rows = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(rows))
+		catalog_db["아이템"] = rows
+	_catalog_filtered_rows = rows
+	_catalog_filtered_size = rows.size()
+	_catalog_filtered_last = null if rows.is_empty() else rows.back()
+
 func _index_catalog_item_sources() -> void:
-	if catalog_db.has("아이템"):catalog_db["아이템"]=PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(catalog_db["아이템"]))
+	_filter_catalog_items()
 	# Startup suppliers can add to both registries and the name/weight indexes
 	# belong to these same arrays. Keep game_db's alias when filtering.
 	var active_items: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(item_db))
@@ -1504,47 +1566,111 @@ const RETIRED_OPTION_FIELD := {
 	"indestructible": true, "weapon_damage_prevention": true,
 }
 
+## catalog_db["아이템"] entries whose single-player PvP -> PvE projection is
+## undone after the equipment rules are bound (see _apply_pvp_only_catalog).
+var _pvp_only_catalog_log: Array = []
+var _pvp_only_catalog_index: Dictionary = {}
+
 func _normalize_option_policies() -> void:
-	# Single-player rule: original PvP numerical bonuses become PvE bonuses;
-	# deprecated durability and curse labels must never reach UI/character data.
+	# Original PvP numerical bonuses stay PvP-only (user decision 2026-12-07,
+	# AI users): pvp_* keys are read by _pvp_stat against player combatants only.
+	# Deprecated durability and curse labels must never reach UI/character data.
+	# catalog_db["아이템"] is the registered input the equipment rules bind and
+	# identify (patch523_rules.load_original_bound). Its startup model is pinned
+	# to the published archive, which was compiled with the earlier PvP -> PvE
+	# projection, so those entries keep that projection until the rules are
+	# bound; _apply_pvp_only_catalog() then restores the PvP-only values in place.
+	_pvp_only_catalog_log = []
+	_pvp_only_catalog_index = {}
 	for source: Dictionary in [game_db, catalog_db]:
 		for category: String in ["아이템", "변신", "마법인형", "성물"]:
 			var raw_entries: Variant = source.get(category, [])
 			if not (raw_entries is Array):
 				continue
-			for raw_entry: Variant in raw_entries as Array:
-				if not (raw_entry is Dictionary):
+			var bound_input: bool = is_same(source, catalog_db) and category == "아이템"
+			var entries: Array = raw_entries as Array
+			for index: int in entries.size():
+				if not (entries[index] is Dictionary):
 					continue
-				var entry: Dictionary = raw_entry as Dictionary
-				for key: Variant in entry.keys():
-					var label: String = str(key)
-					if label.begins_with("pvp_"):
-						var dest: String = "pve_" + label.substr(4)
-						entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
-						entry.erase(key)
-					elif RETIRED_OPTION_FIELD.has(label):
-						entry.erase(key)
-				if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
-					entry.erase("bless_state")
-				var description: String = str(entry.get("desc", ""))
-				var kept: PackedStringArray = []
-				for fragment: String in description.split("·"):
-					var part: String = fragment.strip_edges()
-					if part.contains("손상") or part.contains("저주"):
-						continue
-					kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE"))
-				entry["desc"] = " · ".join(kept)
-				# Keep the encyclopedia detail lines aligned with the single-player
-				# policies, not just the summary description.
-				var options_value: Variant = entry.get("sourceOptions", null)
-				if options_value is Array:
-					var normalized_options: Array = []
-					for raw_option: Variant in options_value as Array:
-						var option_text: String = str(raw_option).strip_edges()
-						if option_text.contains("손상") or option_text.contains("저주"):
-							continue
-						normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE"))
-					entry["sourceOptions"] = normalized_options
+				var entry: Dictionary = entries[index] as Dictionary
+				if bound_input and _has_pvp_option(entry):
+					var pvp_only: Dictionary = entry.duplicate(true)
+					_normalize_option_entry(pvp_only, false)
+					_normalize_option_entry(entry, true)
+					_pvp_only_catalog_index[index] = _pvp_only_catalog_log.size()
+					_pvp_only_catalog_log.append({"ref":entry, "projected":entry.duplicate(true), "pvp_only":pvp_only})
+				else:
+					_normalize_option_entry(entry, false)
+
+static func _has_pvp_option(entry: Dictionary) -> bool:
+	for key: Variant in entry.keys():
+		if str(key).begins_with("pvp_"):
+			return true
+	var description: String = str(entry.get("desc", ""))
+	if description.contains("PVP") or description.contains("PvP"):
+		return true
+	var options_value: Variant = entry.get("sourceOptions", null)
+	if options_value is Array:
+		for raw_option: Variant in options_value as Array:
+			if str(raw_option).contains("PVP") or str(raw_option).contains("PvP"):
+				return true
+	return false
+
+## `project_pvp`: the earlier single-player projection (pvp_* -> pve_*, PVP
+## text -> PVE), kept only for the bound equipment input until it is bound.
+func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
+	for key: Variant in entry.keys():
+		var label: String = str(key)
+		if project_pvp and label.begins_with("pvp_"):
+			var dest: String = "pve_" + label.substr(4)
+			entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
+			entry.erase(key)
+		elif RETIRED_OPTION_FIELD.has(label):
+			entry.erase(key)
+	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
+		entry.erase("bless_state")
+	var description: String = str(entry.get("desc", ""))
+	var kept: PackedStringArray = []
+	for fragment: String in description.split("·"):
+		var part: String = fragment.strip_edges()
+		if part.contains("손상") or part.contains("저주"):
+			continue
+		kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else part)
+	entry["desc"] = " · ".join(kept)
+	# Keep the encyclopedia detail lines aligned with the single-player
+	# policies, not just the summary description.
+	var options_value: Variant = entry.get("sourceOptions", null)
+	if options_value is Array:
+		var normalized_options: Array = []
+		for raw_option: Variant in options_value as Array:
+			var option_text: String = str(raw_option).strip_edges()
+			if option_text.contains("손상") or option_text.contains("저주"):
+				continue
+			normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else option_text)
+		entry["sourceOptions"] = normalized_options
+
+## After the equipment rules are bound: every logged catalog entry gets its
+## PvP-only values back, in place (indexes and holders keep the same record).
+## A field changed since normalization by another owner is left as it is.
+func _apply_pvp_only_catalog() -> void:
+	if _pvp_only_catalog_log.is_empty():
+		return
+	for change: Dictionary in _pvp_only_catalog_log:
+		var entry: Dictionary = change.ref
+		var projected: Dictionary = change.projected
+		var pvp_only: Dictionary = change.pvp_only
+		for key: Variant in projected:
+			if not pvp_only.has(key) and entry.has(key) and entry[key] == projected[key]:
+				entry.erase(key)
+		for key: Variant in pvp_only:
+			if not projected.has(key):
+				if not entry.has(key):
+					entry[key] = pvp_only[key]
+			elif entry.get(key) == projected[key] and pvp_only[key] != projected[key]:
+				entry[key] = pvp_only[key]
+	_pvp_only_catalog_log = []
+	_pvp_only_catalog_index = {}
+	_invalidate_equipment_static()
 
 func _verified_catalog_record(category: String, source_record: Dictionary) -> Dictionary:
 	if category in ["변신","마법인형","성물"] and BASE508.native(source_record):
@@ -1733,6 +1859,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 		var pierce: float = clampf(_equipped_numeric_sum("source_card_magic_penetration_pct"),0.0,100.0)
 		adjusted_damage = half_elixir.shield_damage(adjusted_damage, shield*(1.0-pierce/100.0))
 	hit_context.pvp=bool(target.get_meta("is_player_combatant",false))
+	if hit_context.pvp:adjusted_damage+=_pvp_outgoing_bonus(kind)
 	hit_context.undead=target.is_undead()
 	if not hit_context.has("final_blow"):hit_context.final_blow=growth.guardian_combat.roll(growth.guardian_combat.final_blow_chance())
 	if not hit_context.has("percent_reduction"):hit_context.percent_reduction=float(target.get_meta("source_received_reduction_percent",0))
@@ -2156,7 +2283,7 @@ func _equipment_potion_heal_stat(label: String) -> int:
 func _equipment_additional_damage(kind: String) -> int:
 	var projected: int=0
 	if PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer")=="existing_typed_flat_damage_projection":projected=PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self,kind)
-	var result: int = projected + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self,kind) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
+	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -2174,7 +2301,7 @@ func _equipment_additional_damage(kind: String) -> int:
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
 		result += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
-	return result + titles.pve_pierce() + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
+	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
 
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.
@@ -2503,6 +2630,7 @@ func _connect_signals() -> void:
 		hud.connect("playtest_aden_grant_requested",_grant_playtest_aden)
 
 func _set_map(map_id: String, keep_position: bool) -> void:
+	_set_map_entries += 1
 	var map_started_usec: int = Time.get_ticks_usec()
 	# Each step is a frame hitch detail ("map.set_<step>"): the phone's map
 	# entry frames were almost all "other" (523.1250).
@@ -2724,6 +2852,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	_refresh_presentation_settings()
 	_refresh_regional_return_slots()
 	FRAME_HITCH.detail("map.set_finish", mark)
+	ai_users.on_map_changed()
 	_perf_log("맵 이동", map_started_usec)
 	if map_bootstrap_blocked:
 		map_bootstrap_blocked=false
@@ -3064,6 +3193,7 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 	hud.show_message("NPC에게 갈 수 있는 보행 경로가 없습니다.")
 
 func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
+	if is_instance_valid(world_interactions): world_interactions.cancel_attack_once()
 	loot_pickup.cancel()
 	manual_route_pending_target=Vector2.INF
 	town_npc_visit=""
@@ -3713,7 +3843,12 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if target_usable:
 		target_usable = _has_line_of_sight_world(player.global_position, target.global_position)
 	if not target_usable:
-		if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty(): return
+		if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
+			# Attack button with AUTO off: walk to the first selected target
+			# and strike it once (no sequential follow-up without AUTO).
+			if not automatic_acquisition and is_instance_valid(target) and not target.dead and target == world_interactions.primary_monster():
+				world_interactions.request_attack_once(target)
+			return
 		target = _nearest_visible_monster_in_weapon_range(automatic_acquisition)
 	if target == null:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
@@ -4216,7 +4351,7 @@ func _nearest_monster(max_distance: float) -> TwilightMonster:
 	for node: Node in monsters_root.get_children():
 		if node is TwilightMonster:
 			var monster: TwilightMonster = node
-			if monster.dead or monster.concealed523:
+			if monster.dead or monster.concealed523 or ai_users.excluded_from_nearest(monster):
 				continue
 			var distance: float = player.global_position.distance_to(monster.global_position)
 			if distance < best_distance:
@@ -4266,7 +4401,7 @@ func _nearest_visible_monster(max_distance: float) -> TwilightMonster:
 		if not (node is TwilightMonster):
 			continue
 		var monster: TwilightMonster = node
-		if monster.dead or monster.concealed523:
+		if monster.dead or monster.concealed523 or ai_users.excluded_from_nearest(monster):
 			continue
 		if not equipment523_can_detect(monster): continue
 		var distance: float = player.global_position.distance_to(monster.global_position)
@@ -4320,7 +4455,9 @@ func _clear_auto_target_search() -> void:
 func _in_auto_target_range(origin: Vector2i, position: Vector2) -> bool:
 	if not position.is_finite(): return false
 	var offset: Vector2i = (_world_to_cell(position) - origin).abs()
-	return maxi(offset.x, offset.y) <= AUTO_TARGET_SEARCH_RADIUS_CELLS
+	# 설정 > 조작 > 자동 탐색 > 탐색 범위 (Off: no limit).
+	var radius: int = OPTION_PREFS.search_radius_cells(AUTO_TARGET_SEARCH_RADIUS_CELLS)
+	return radius <= 0 or maxi(offset.x, offset.y) <= radius
 
 func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array:
 	auto_target = null
@@ -4485,9 +4622,13 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# one reward transaction. Claim before callbacks/passives can re-enter.
 	if not is_instance_valid(monster) or not monster.dead: return
 	if int(monster.get_meta("rewarded_life_id", -1)) == monster.life_id: return
+	# An AI user's killing blow rewards that AI user, never the player.
+	if ai_users.claim_monster_kill(monster): return
 	monster.set_meta("rewarded_life_id", monster.life_id)
+	var head: int = FRAME_HITCH.now()
 	dungeon_play.monster_died(monster)
 	if not bool(monster.get_meta("summoned",false)): content523.record_kill()
+	FRAME_HITCH.detail("kill.head", head)
 	if bool(monster.get_meta("summoned",false)):
 		patch523_npc_spells.extensions.remaining.forget(monster)
 		# Bounded boss helpers cannot become an unlimited XP/equipment farm.
@@ -4497,9 +4638,13 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		return
 	var phase: int = FRAME_HITCH.now()
 	var source_reward: Dictionary = patch523_npc_spells.extensions.remaining.take_reward(monster)
+	phase = FRAME_HITCH.detail_next("kill.rec_reward", phase)
 	_source_dungeon_kill(monster)
+	phase = FRAME_HITCH.detail_next("kill.rec_dungeon", phase)
 	var totem_changed: bool = totems.record_kill(int(monster.source_m_original.get("ID",0)))
+	phase = FRAME_HITCH.detail_next("kill.rec_totems", phase)
 	quest_service.record_kill(monster.monster_name, monster.is_boss)
+	phase = FRAME_HITCH.detail_next("kill.rec_quests", phase)
 	titles.record_last_hit(monster.source_m_npc_id,"%s:%d"%[str(monster.get_instance_id()),monster.life_id],int(monster.get_meta("title523_direct_life",-1))==monster.life_id,monster.source_m_original)
 	phase = FRAME_HITCH.detail_next("kill.records", phase)
 	if hud.has_method("refresh_quests"):
@@ -4544,7 +4689,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 		_request_deferred_save()
 		if hud.has_method("refresh_card_skill_awakening_growth"):hud.call_deferred("refresh_card_skill_awakening_growth")
 	phase = FRAME_HITCH.detail_next("kill.rewards", phase)
-	hud.append_log("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
+	_queue_event_ui("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
 	phase = FRAME_HITCH.detail_next("kill.log", phase)
 	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}))
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
@@ -4573,8 +4718,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 			_refresh_combat_hud()
 			_update_ain_hud()
 	else:
-		_refresh_combat_hud()
-		_update_ain_hud()
+		# Vitals/EXP/Adena and the blessing gauge: once per frame for any
+		# number of kills, drawn with the next frame (see _queue_event_ui).
+		_queue_event_ui("", "", true)
 	phase = FRAME_HITCH.detail_next("kill.hud", phase)
 	unconfirmed523.record_event("kill",{"source_id":int(monster.source_m_npc_id),"npc_id":int(monster.source_m_npc_id),"event_id":"%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id],"player_credit":true,"amount":1})
 	phase = FRAME_HITCH.detail_next("kill.unconfirmed", phase)
@@ -4660,6 +4806,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		return false
 	var phase: int=FRAME_HITCH.now()
 	var acquired: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").collect_floor(self,drop,pending)
+	phase=FRAME_HITCH.detail_next("loot.acq_native_floor",phase)
 	if not acquired.get("handled",false):acquired=source_ground_acquisitions.collect(self,drop,pending)
 	phase=FRAME_HITCH.detail_next("loot.pickup_acquire",phase)
 	var record: Dictionary={}
@@ -4693,8 +4840,11 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		hud.note_bag_acquisition(item_name,UNCONFIRMED523.native_id(record.get("item_record",{})))
 	if item_name==titles.POWDER_KEY or item_name==titles.POWDER_SHOP_KEY:titles.reconcile_powder_stock()
 	_source_dungeon_pickup(record)
+	phase=FRAME_HITCH.detail_next("loot.rec_dungeon",phase)
 	unconfirmed523.record_event("pickup",{"source_id":UNCONFIRMED523.native_id(record.get("item_record",{})),"event_id":str(record.get("id","")),"amount":quantity})
+	phase=FRAME_HITCH.detail_next("loot.rec_unconfirmed",phase)
 	content523.record_pickup(UNCONFIRMED523.native_id(record.get("item_record",{})),quantity)
+	phase=FRAME_HITCH.detail_next("loot.rec_content",phase)
 	quest_service.record_pickup(item_name, quantity)
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
@@ -4704,8 +4854,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	# Original acquisition text (UITextData_Korean) with the original name.
 	var shown_name: String = preload("res://scripts/ui/source523_item_identity.gd").display_name(record.get("item_record",{}) if record.get("item_record") is Dictionary else {}, item_name)
 	var acquired_text: String = preload("res://scripts/ui/source523_item_identity.gd").acquire_text(shown_name, quantity)
-	hud.append_log(acquired_text)
-	hud.show_message(acquired_text)
+	_queue_event_ui(acquired_text, acquired_text)
 	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()
 	# Stacks fold at once (bag state); the bag/quickslot/weight/speed redraw
@@ -4721,6 +4870,55 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	_perf_log("습득 HUD 갱신", pickup_hud_started_usec)
 	if bool(record.get("player_dropped",false)): _request_deferred_save()
 	return true
+
+## Hunt event presentation (kill/pickup log lines, the pickup notice, the
+## kill's vitals/blessing readout) is published once per frame, at the start
+## of the next one, like the bag redraw below: a kill or pickup frame no
+## longer also lays out the log text and the original system message, and a
+## burst of events in one frame (area kills, auto-loot of a pile) shares one
+## redraw. Lines keep their order; the notice shows the latest one (as it
+## did: each show_message replaced the previous text in the same frame).
+var _event_log_lines: Array[String] = []
+var _event_message: String = ""
+var _event_vitals: bool = false
+var _event_ui_queued: bool = false
+## The notice text when the event's notice was queued: a notice shown
+## directly after it in the same frame (a refusal) is not covered up.
+var _event_message_guard: String = ""
+
+func _hud_message_text() -> String:
+	var label: Variant = hud.get("message_label") if is_instance_valid(hud) else null
+	return str(label.text) if label is Label else ""
+
+func _queue_event_ui(log_line: String, message: String = "", vitals: bool = false) -> void:
+	if not log_line.is_empty(): _event_log_lines.append(log_line)
+	if not message.is_empty():
+		_event_message = message
+		_event_message_guard = _hud_message_text()
+	_event_vitals = _event_vitals or vitals
+	if not is_inside_tree():
+		_flush_event_ui()
+		return
+	if _event_ui_queued: return
+	_event_ui_queued = true
+	get_tree().process_frame.connect(_flush_event_ui, CONNECT_ONE_SHOT)
+
+func _flush_event_ui() -> void:
+	_event_ui_queued = false
+	var started: int = FRAME_HITCH.now()
+	var lines: Array[String] = _event_log_lines
+	_event_log_lines = []
+	var message: String = _event_message
+	_event_message = ""
+	var vitals: bool = _event_vitals
+	_event_vitals = false
+	if not is_instance_valid(hud): return
+	for line: String in lines: hud.append_log(line)
+	if not message.is_empty() and _hud_message_text() == _event_message_guard: hud.show_message(message)
+	if vitals:
+		_refresh_combat_hud()
+		_update_ain_hud()
+	FRAME_HITCH.detail("event_ui.flush", started)
 
 var _inventory_hud_queued: bool = false
 var _counted_bag_debit: Dictionary = {}
@@ -4755,6 +4953,9 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
+	# 설정 > 알림 > 무게 알림 설정.
+	var weight_warning: String = OPTION_WARNINGS.weight(weight, capacity)
+	if not weight_warning.is_empty(): hud.show_message(weight_warning)
 	started = FRAME_HITCH.detail_next("loot.hud_weight",started)
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
@@ -4929,7 +5130,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	var quest_eligibility: Variant=get_meta("base508_drop_quest_eligibility",{})
 	if not quest_eligibility is Dictionary: quest_eligibility={}
 	var roll_started: int = FRAME_HITCH.now()
-	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.is_boss, loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility)
+	var earned: Array[Dictionary] = LOOT_DROP.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), loot_catalog, rng, monster.monster_name, monster.loot_source_identity, _kill_map_id(),source_weights,quest_eligibility)
 	FRAME_HITCH.detail("drop.roll", roll_started)
 	# Source membership is exact; chance and one-item quantity are host policy.
 	# A provider already producing this exact key owns that reward instead.
@@ -4983,13 +5184,27 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 	if normalized_type != "ranged" and normalized_type != "magic":
 		normalized_type = "melee"
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
+	var chance: float
 	if normalized_type == "magic":
-		return _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
-	return _physical_hit_chance(
-		accuracy,
-		_effective_ac(),
-		_avoidance_for_attack_type(normalized_type)
-	)*halphas_star.combat.hit_factor(attacker)
+		chance = _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
+	else:
+		chance = _physical_hit_chance(
+			accuracy,
+			_effective_ac(),
+			_avoidance_for_attack_type(normalized_type)
+		)*halphas_star.combat.hit_factor(attacker)
+	return minf(chance * monster_hit_multiplier(attacker), MONSTER_HIT_CHANCE_CAP)
+
+## 사용자 지시 2026-12-07 "몬스터들 명중이 너무 낮아 3배정도 올려 보스는5배":
+## the resolved hit chance is scaled (normal ×3, boss or field boss ×5) and
+## capped, so the player's AC/DG/ER/MR still matter below the cap.
+const MONSTER_HIT_MULTIPLIER: float = 3.0
+const BOSS_HIT_MULTIPLIER: float = 5.0
+const MONSTER_HIT_CHANCE_CAP: float = 0.95
+
+func monster_hit_multiplier(attacker: TwilightMonster) -> float:
+	if attacker == null: return 1.0
+	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
 
 func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee") -> bool:
 	return rng.randf() < _monster_hit_chance(attacker, attack_type)
@@ -5010,7 +5225,8 @@ func _respawn_player(message_text: String) -> void:
 	var death_sprite: AnimatedSprite2D = player.transform_sprite if player.transform_active else player.class_sprite
 	if not player.transform_active and player.spx_sprite != null and player.spx_sprite.visible:
 		death_sprite = player.spx_sprite
-	var death_texture: Texture2D = death_sprite.sprite_frames.get_frame_texture(death_sprite.animation, death_sprite.frame) if death_sprite.sprite_frames != null else null
+	# Without the original pack the class frames exist but hold no animation.
+	var death_texture: Texture2D = death_sprite.sprite_frames.get_frame_texture(death_sprite.animation, death_sprite.frame) if death_sprite.sprite_frames != null and death_sprite.sprite_frames.has_animation(death_sprite.animation) else null
 	var death_scale: Vector2 = death_sprite.scale
 	var death_offset: Vector2 = death_sprite.position
 	death_recovery.begin_death(message_text)
@@ -5361,7 +5577,10 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 			_level_up_hud_frame = Engine.get_process_frames()
 		hud.call_deferred("open_character")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
-	if not quiet and not reached.is_empty(): _play_original_level_up(reached)
+	if not quiet and not reached.is_empty():
+		_play_original_level_up(reached)
+		# The original SpecialSprite LevelUpEffect on the character (follows it).
+		_play_original_combat_result("level_up", Vector2.INF)
 	FRAME_HITCH.detail("level.presentation", level_stage)
 
 ## Frame in which _check_level_up already rebuilt the whole HUD.
@@ -6947,12 +7166,15 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		_enhancement_token_quotes.clear() # old unit-selection no longer authorizes a second roll
 		var result: String=str(outcome.result)
 		_update_hud()
+		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
 			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name}
 			return
 		if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result,current_level,int(outcome.level),chance):
 			hud.show_enhancement_result(result,target_name,current_level,int(outcome.level))
-		else:hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
+		else:
+			if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
+			hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
@@ -7091,6 +7313,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.refresh_inventory(inventory)
 	_update_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
+	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
@@ -7098,6 +7321,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
 		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
 	else:
+		if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
 		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
 
 	phase_usec = Time.get_ticks_usec()
@@ -7114,8 +7338,21 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
-func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
+## A failed roll joins the saved 강화 실패 이력 (a series saves once at its end).
+func _note_enhancement_failure(result: String, name: String, record: Dictionary, from_level: int, to_level: int, elemental: bool) -> void:
+	var item: Variant=ENHANCE_FAIL_LOG.entry(result,name,record,from_level,to_level,elemental,int(Time.get_unix_time_from_system()))
+	if not item is Dictionary:return
+	enhancement_fail_log=ENHANCE_FAIL_LOG.appended(enhancement_fail_log,item)
+	if not enhancement_series_quiet:_request_general_save()
+
+## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
+## each target is rolled again until it reaches `goal`, is destroyed or the
+## scrolls run out (at most AUTO_ROLL_LIMIT rolls). `steps` lists every roll.
+const AUTO_ROLL_LIMIT: int=500
+func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
+	var steps: Array=[]
+	var failures_before: int=enhancement_fail_log.size()
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
 	var rolls: int=0
@@ -7139,6 +7376,9 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 			if int(inventory.get(scroll_name,0))<=0:
 				stop="scroll"
 				break
+			if auto and rolls>=AUTO_ROLL_LIMIT:
+				stop="limit"
+				break
 			enhancement_series_last={}
 			var scrolls_before: int=int(inventory.get(scroll_name,0))
 			_attempt_enhancement(scroll_name,str(raw))
@@ -7147,20 +7387,22 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 				break
 			rolls+=1
 			powder+=int(enhancement_series_last.get("powder",0))
+			steps.append({"name":name,"result":str(enhancement_series_last.get("result","")),"from":int(enhancement_series_last.get("from",level)),"to":int(enhancement_series_last.get("to",level))})
 			match str(enhancement_series_last.get("result","")):
 				"success":pass
 				"destroy":stop="destroy"
-				_:stop="fail"
+				_:stop="" if auto else "fail"
 			if not stop.is_empty():stop_name=name
 		if not stop.is_empty():break
 	enhancement_series_quiet=false
-	var texts: Dictionary={"":"다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다"}
+	if enhancement_fail_log.size()!=failures_before or enhancement_fail_log.size()==ENHANCE_FAIL_LOG.LIMIT:_request_general_save()
+	var texts: Dictionary={"":"자동 강화 완료" if auto else "다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다","limit":"자동 강화 %d회에 도달해 멈췄습니다" % AUTO_ROLL_LIMIT}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
 	hud.show_message(message)
 	hud.append_log(message)
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder}
+	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder,"steps":steps,"auto":auto}
 
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
@@ -8035,6 +8277,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
 	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
+	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name}
 		return
@@ -8488,6 +8731,10 @@ func _use_quick_item(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
 	_use_quick_item_impl(item_name)
 	_end_use_refusal(scope)
+	# 설정 > 알림 > 체력 회복제 알림 설정 (the stack just drunk from).
+	if item_name.contains("체력 회복"):
+		var potion_warning: String = OPTION_WARNINGS.potions(int(inventory.get(item_name, 0)))
+		if not potion_warning.is_empty(): hud.show_message(potion_warning)
 
 func _use_quick_item_impl(item_name: String) -> void:
 	if death_recovery.blocked(): return
@@ -9537,6 +9784,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		ROUTINE523.SAVE_KEY: routines.export_state(),
 		EMBLEM523.SAVE_KEY: emblem523.export_state(),
 		CLAN523.SAVE_KEY: clan523.export_state(),
+		AI_USER_STATE.SAVE_KEY: ai_users.export_state(),
 		CONTENT523.SAVE_KEY: content523.export_state(),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
 		ITEM_LIFE523.SAVE_KEY: item_life523.export_state(),
@@ -9548,6 +9796,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
 		"inventory_automation": inventory_automation.state.duplicate(true),
 		"crafting_log": crafting_log,
+		ENHANCE_FAIL_LOG.SAVE_KEY: enhancement_fail_log.duplicate(true),
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": original_population.export_state(),
@@ -9582,6 +9831,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"card_skill_awakening": skill_awakening.export_state(),
 		"halphas_star_enchant": halphas_star.export_state(),
 		"title523": titles.state.duplicate(true),
+		EQUIPMENT_SETS.SAVE_KEY: EQUIPMENT_SETS.copy(equipment_sets_preserved_raw if equipment_sets_preserved_raw != null else equipment_sets),
 
 		"equipment523_set_effects": equipment523.export_state(self),
 		"equipped_items": equipped_items,
@@ -10224,6 +10474,7 @@ func _load_game(quiet: bool) -> void:
 	warehouse.restore(data.get("warehouse", {}))
 	inventory_automation.restore(data.get("inventory_automation", {}))
 	crafting_log.clear()
+	enhancement_fail_log=ENHANCE_FAIL_LOG.restore(data.get(ENHANCE_FAIL_LOG.SAVE_KEY,[]))
 	patch523_crafting_usage=patch523_equipment.CONDITIONS.restore(data.get("patch523_crafting_usage",{}))
 	var old_log: Variant = data.get("crafting_log", [])
 	if old_log is Array:
@@ -10259,6 +10510,12 @@ func _load_game(quiet: bool) -> void:
 	cha_stat = int(data.get("cha", cha_stat))
 	stat_points = maxi(0, int(data.get("stat_points", stat_points)))
 	bonus_stat_cap_extension = int(data.get(BONUS_STAT_CAP.SAVE_KEY, 0))
+	var saved_sets: Variant = data.get(EQUIPMENT_SETS.SAVE_KEY)
+	equipment_sets_preserved_raw = null
+	equipment_sets = EQUIPMENT_SETS.default_state()
+	if saved_sets != null:
+		if EQUIPMENT_SETS.validate(saved_sets).is_empty(): equipment_sets = EQUIPMENT_SETS.load_state(saved_sets)
+		else: equipment_sets_preserved_raw = EQUIPMENT_SETS.copy(saved_sets)
 	rune_slot2_unlocked = data.get(SLOT_EXPANDERS.RUNE_KEY, false)
 	eva_auto_potion_unlocks = int(data.get(EVA_AUTO_POTION.SAVE_KEY, 0))
 	gold = maxi(0, int(data.get("gold", gold)))
@@ -10355,6 +10612,7 @@ func _load_game(quiet: bool) -> void:
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
+	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}))
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
@@ -12798,6 +13056,43 @@ func _patch523_card_available(category: String,record: Dictionary) -> bool:
 	option_awakening._sync_native_context()
 	return option_awakening.core.native_material_available(record)
 
+## The active 장비 SET index (0..2).
+func equipment_set_active() -> int:
+	return int(equipment_sets.get("active",0))
+
+## Store the worn equipment into the active SET and wear SET `index`.
+## Items of that SET no longer owned are skipped (reported in "missing").
+func switch_equipment_set(index: int) -> Dictionary:
+	if equipment_sets_preserved_raw != null:
+		hud.show_message("장비 SET 저장 형식 오류 · 기존 저장 보존")
+		return {"ok":false,"code":"equipment_sets_preserved"}
+	if index < 0 or index >= EQUIPMENT_SETS.COUNT: return {"ok":false,"code":"equipment_set_index"}
+	var active: int = equipment_set_active()
+	if index == active: return {"ok":true,"active":index,"changed":false}
+	var current: Dictionary = EQUIPMENT_SETS.capture(equipped_items)
+	var sets: Array = equipment_sets.sets
+	sets[active] = {"slots":current.duplicate()}
+	var target: Dictionary = (sets[index] as Dictionary).get("slots",{}) if not (sets[index] as Dictionary).is_empty() else current.duplicate()
+	sets[index] = {"slots":target.duplicate()}
+	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
+	for pair: Array in steps.remove:
+		var worn: Variant = equipped_items.get(pair[0])
+		if worn is Dictionary: _unequip_item_reference(str(worn.get("name",""))+"@@@"+str(pair[1]))
+	var missing: int = 0
+	for pair: Array in steps.wear:
+		var physical: Variant = item_instances.get(pair[1])
+		if not physical is Dictionary or int(inventory.get(str(physical.get("name","")),0)) < 1:
+			missing += 1
+			continue
+		_equip_reference_in_slot(str(physical.name)+"@@@"+str(pair[1]),str(pair[0]))
+		var worn_now: Variant = equipped_items.get(pair[0])
+		if not worn_now is Dictionary or str(worn_now.get("instance_id",""))!=str(pair[1]): missing += 1
+	equipment_sets["active"] = index
+	_request_deferred_save()
+	_update_hud()
+	hud.show_message("%dSET 장비로 변경했습니다." % (index+1) + ("" if missing == 0 else " (장착하지 못한 장비 %d개)" % missing))
+	return {"ok":true,"active":index,"changed":true,"missing":missing}
+
 func _equip_reference_in_slot(reference: String, target: String) -> void:
 	var parts: PackedStringArray = reference.split("@@@")
 	if parts.size() != 2 or not item_instances.has(parts[1]): return
@@ -13662,7 +13957,7 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 		if not (node is TwilightMonster):
 			continue
 		var monster: TwilightMonster = node
-		if monster.dead or _weapon_cell_distance(monster) > range_cells:
+		if monster.dead or _weapon_cell_distance(monster) > range_cells or ai_users.excluded_from_nearest(monster):
 			continue
 		if automatic_acquisition and not monster.permits_auto_selection(): continue
 		if not _has_line_of_sight_world(player.global_position, monster.global_position):
@@ -14077,7 +14372,7 @@ func _player_silence_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_silence_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.silence_resistance,
 		target.monster_level
 	)
@@ -14111,7 +14406,7 @@ func _player_hold_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_hold_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.hold_resistance,
 		target.monster_level
 	)
@@ -14148,7 +14443,7 @@ func _player_fear_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_fear_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.fear_resistance,
 		target.monster_level
 	)
@@ -14182,7 +14477,7 @@ func _player_poison_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_poison_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.poison_resistance,
 		target.monster_level
 	)
@@ -14216,7 +14511,7 @@ func _player_bleed_chance(target: TwilightMonster) -> float:
 		return 0.05
 	return _status_effect_chance(
 		_bleed_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		target.bleed_resistance,
 		target.monster_level
 	)
@@ -14233,7 +14528,7 @@ func _player_stun_chance(target: TwilightMonster) -> float:
 	if original_skills != null: resistance = int(original_skills.status.effective_resistance(target,"stun"))
 	return _status_effect_chance(
 		_stun_accuracy_stat(),
-		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level),
+		PATCH523_EQUIPMENT_COMBAT.status_caster_level(self,level,target),
 		resistance,
 		target.monster_level
 	)
@@ -14350,6 +14645,32 @@ func _damage_reduction_stat() -> int:
 	total += int(_patch523_protection_effects().get("title_flat",0))
 	return maxi(0, total + totem_combat.barrier_flat())
 
+## Original PvP-only numbers (user decision 2026-12-07, reverting the 2026-11-13
+## and 2026-11-16 PvP -> PvE projection): every source keeps its PvP rows under
+## these keys and they are read only when the other side is a player combatant
+## (an AI user). Each key lists the collection/growth codes that hold it.
+const PVP_STAT_CODES := {
+	"pvp_damage_reduction":["pvp_damage_reduction:flat"],
+	"pvp_damage_reduction_pct":["pvp_damage_reduction:percent","pvp_damage_reduction_rate:percent"],
+	"pvp_melee_damage":["pvp_melee_damage:flat"],"pvp_ranged_damage":["pvp_ranged_damage:flat"],"pvp_magic_damage":["pvp_magic_damage:flat"],
+	"pvp_reduction_ignore":["pvp_reduction_ignore:flat","pvp_ignore_damage_reduction:flat"],
+	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
+
+func _pvp_stat(key: String) -> float:
+	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key)
+	for code: String in PVP_STAT_CODES.get(key, []):
+		total += card_collections.bonus(code) + equipment_collections.bonus(code) + growth.bonus(code)
+	match key:
+		"pvp_damage_reduction": total += titles.pvp_reduction()
+		"pvp_reduction_ignore": total += titles.pvp_pierce() + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self, "melee")
+	return total
+
+## Outgoing PvP addition: typed PvP damage. Reduction ignore is applied by the
+## defender (TwilightAiUser.take_damage), bounded by its actual PvP reduction.
+func _pvp_outgoing_bonus(kind: String) -> int:
+	if kind not in ["melee", "ranged", "magic"]: return 0
+	return maxi(0, int(_pvp_stat("pvp_" + kind + "_damage")))
+
 func _source_dot_damage(raw_damage: int,kind: String) -> int:
 	var percent: float=0.0
 	if kind in PATCH523_ENHANCE.policy().get("source_dot_channels",[]):percent=clampf(_equipment_inven_sum("dot_damage_reduction_pct"),0,90)
@@ -14357,10 +14678,13 @@ func _source_dot_damage(raw_damage: int,kind: String) -> int:
 
 func _pve_damage_after_item_buffs(raw_damage: int,ignore_percent: float=0.0,attack_type: String="",attacker_is_pc:bool=false) -> int:
 	var protection: Dictionary=_patch523_protection_effects()
-	var projection: bool=protection523!=null and bool(protection523.get("state").get("policy",{}).get("project_pvp_to_pve",false))
+	# 가호 PvP numbers are PvP-only (user decision 2026-12-07); the stored
+	# project_pvp_to_pve policy (protection523_runtime, review-pinned) is no
+	# longer read, so old saves holding true do not reach monster combat.
+	var projection: bool=attacker_is_pc
 	var protection_flat: int=int(protection.get("possession_flat",0))+int(protection.get("active_flat",0)) if projection else 0
 	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if projection else 0.0
-	var reduced: int = maxi(1, raw_damage - titles.pve_reduction() - protection_flat - _active_item_buff_total("pve_damage_reduction") - _active_item_buff_total("pvp_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - _catalog_stat_sum("pvp_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")))
+	var reduced: int = maxi(1, raw_damage - protection_flat - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
 	var percent: float = maxf(0.0,_pve_reduction_percent(attack_type,attacker_is_pc)-ignore_percent)
 	if percent > 0:
 		reduced = maxi(1, int(round(float(reduced) * (1.0 - float(percent) / 100.0))))
@@ -14874,7 +15198,16 @@ func _clear_combat_actions() -> void:
 		for corpse: Node in combat_corpses.get_children(): corpse.queue_free()
 
 func show_combat_number(point: Vector2, value: String, color: Color, critical: bool = false, final_blow: bool = false, align_above: bool = false) -> void:
+	# 설정 > 출력 > 데미지 / MISS 표시.
+	if value == "MISS":
+		if not OPTION_PREFS.miss_numbers(): return
+	elif not OPTION_PREFS.damage_numbers() and _is_damage_number(value): return
 	if is_instance_valid(combat_vfx): combat_vfx.number(point,value,color,critical,final_blow,align_above)
+
+## A dealt/taken amount ("123", "-45", "CRIT 300"), not a skill label.
+static func _is_damage_number(value: String) -> bool:
+	var digits: String = value.trim_prefix("CRIT").strip_edges().trim_prefix("-").trim_prefix("+")
+	return digits.is_valid_int()
 
 func _play_original_combat_result(result: String, point: Vector2, align_above: bool = false) -> bool:
 	if not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return false
@@ -14925,25 +15258,68 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		played = player.original_source_preview.notify_current_source_weapon_critical(weapon_type,target.global_position,player.motion.facing8)
 	if not played and not owns_title:
 		played = _play_original_combat_result("critical",target.combat_hit_position())
+		# A critical before the first slow tick prepared the shared Critical:
+		# prepare it now (one-time cost) rather than draw nothing.
+		if not played and not CRITICAL_EFFECT_SELECTION.raw_effects_in_play and not critical_effect_warmup.has(0) and _warm_critical_effect(0):
+			played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
 	if not played and not owns_title: _report_missing_critical_effect()
+
+## Android: the critical effects prepared from the installed original bank
+## this run, weapon type (0 = the shared Critical) -> warm result ("cooked",
+## "raw", "raw_in_play" or why it cannot be drawn). The cooked pack draws only
+## the Axe, DoubleSword and Claw criticals; the other weapon criticals and the
+## shared Critical came only from the downloaded r6 feedback sidecar, so on a
+## phone without it every other critical drew nothing (2026-12-07, fourth
+## report). The original SP2 of every one of them is in the installed 523 pack
+## the phone always has: once per run, outside the hit frame (one per slow
+## tick), its frames are built from there (see warm_current523_critical).
+var critical_effect_warmup: Dictionary = {}
+var _critical_warmup_attempts: Dictionary = {}
+const CRITICAL_WARMUP_ATTEMPTS: int = 3
+const CRITICAL_WARMUP_DRAWABLE: Array[String] = ["cooked","raw","raw_in_play"]
+
+func _warm_critical_effects() -> void:
+	if CRITICAL_EFFECT_SELECTION.raw_effects_in_play or not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return
+	var weapon_type: int = 0
+	if critical_effect_warmup.has(0):
+		weapon_type = _critical_effect_weapon_type()
+		if weapon_type <= 0 or weapon_type in SOURCE_WEAPON_CRITICAL_FALLBACK_TYPES or critical_effect_warmup.has(weapon_type): return
+	_warm_critical_effect(weapon_type)
+
+## Prepares one critical effect now; true when it can be drawn.
+func _warm_critical_effect(weapon_type: int) -> bool:
+	if critical_effect_warmup.has(weapon_type): return str(critical_effect_warmup[weapon_type]) in CRITICAL_WARMUP_DRAWABLE
+	var attempts: int = int(_critical_warmup_attempts.get(weapon_type,0))
+	if attempts >= CRITICAL_WARMUP_ATTEMPTS: return false
+	_critical_warmup_attempts[weapon_type] = attempts + 1
+	var preview: Node = player.original_source_preview
+	var context: Dictionary = preview.get("_reference_request_context")
+	var selected: Dictionary = CRITICAL_EFFECT_SELECTION.select_combat_result("critical",context) if weapon_type <= 0 else CRITICAL_EFFECT_SELECTION.select_weapon_critical(weapon_type,context)
+	var result: String = preview.warm_current523_critical(selected)
+	# Missing tables (the pack is still connecting) are tried again later.
+	if result in CRITICAL_WARMUP_DRAWABLE or attempts + 1 >= CRITICAL_WARMUP_ATTEMPTS: critical_effect_warmup[weapon_type] = result
+	return result in CRITICAL_WARMUP_DRAWABLE
 
 var _critical_effect_missing_reported: bool = false
 ## On the phone the critical effects (every weapon but Axe, DoubleSword and
 ## Claw, and the shared Critical) exist only in the r6 combat feedback
 ## sidecar. When it is not installed a critical drew nothing without a word
-## (2026-12-07, third report). Once per run, name the reason and try the
-## download again if this run still has attempts left.
+## (2026-12-07, third report). Once per run, when neither the cooked pack nor
+## the installed original bank could draw it, name the reason and try the
+## sidecar download again if this run still has attempts left.
 func _report_missing_critical_effect() -> void:
-	if _critical_effect_missing_reported or not is_instance_valid(hud): return
-	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
-	if pack == null or not pack.has_method("cooked_feedback_eligible_host") or not pack.cooked_feedback_eligible_host() or not bool(pack.get("configured")): return
-	var result: String = str(pack.get("cooked_feedback_result"))
-	if result in ["installed","verified_existing","running"]: return
+	if _critical_effect_missing_reported or not is_instance_valid(hud) or CRITICAL_EFFECT_SELECTION.raw_effects_in_play: return
+	# The first second of play, before the shared Critical was prepared.
+	if not critical_effect_warmup.has(0) and int(_critical_warmup_attempts.get(0,0)) < CRITICAL_WARMUP_ATTEMPTS: return
 	_critical_effect_missing_reported = true
-	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + pack.cooked_feedback_status_line(result))
-	pack._start_cooked_feedback()
+	var detail: String = "원본 준비 실패 (%s)" % str(critical_effect_warmup.get(0,"-"))
+	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
+	if pack != null and pack.has_method("cooked_feedback_eligible_host") and pack.cooked_feedback_eligible_host() and bool(pack.get("configured")):
+		detail += " · " + pack.cooked_feedback_status_line(str(pack.get("cooked_feedback_result")))
+		pack._start_cooked_feedback()
+	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + detail)
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
@@ -15693,11 +16069,14 @@ func _mastery_actual_weapon_type_uncached() -> int:
 
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
 	var protection: Dictionary=_patch523_protection_effects()
-	var projection: bool=protection523!=null and bool(protection523.get("state").get("policy",{}).get("project_pvp_to_pve",false))
+	# 가호 PvP numbers are PvP-only (user decision 2026-12-07); the stored
+	# project_pvp_to_pve policy (protection523_runtime, review-pinned) is no
+	# longer read, so old saves holding true do not reach monster combat.
+	var projection: bool=attacker_is_pc
 	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if projection else 0.0
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_guard:int=oracle.oracle_damage_percent(active_item_buffs,attacker_is_pc,"source_manual_pve_guard_pct") if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var percent: float=clampf(protection_percent+oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_active_item_buff_total("pvp_damage_reduction_pct")+_catalog_stat_sum("pvp_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct"),0.0,90.0)
+	var percent: float=clampf(protection_percent+oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct")+(_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else 0.0),0.0,90.0)
 	if attack_type in ["melee","ranged","magic"]:
 		var growth:int=0
 		if attack_type!="melee":
