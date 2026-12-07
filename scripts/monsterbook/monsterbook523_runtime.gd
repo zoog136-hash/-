@@ -176,7 +176,9 @@ func on_death(monster: Node) -> void:
 	# source_m_npc_id is explicit class identity. No name, sprite or map matching.
 	var npc_id: int = int(monster.get("source_m_npc_id"))
 	if npc_id <= 0 or catalog.target_books(npc_id).is_empty(): return
-	var receipt: Variant = credit_authority.call(npc_id, int(monster.get("life_id")), monster.get_instance_id(), catalog.export_state())
+	# The local credit reads only the saved books; other authorities get the full export.
+	var local_credit: bool = credit_authority == Callable(local,"credit")
+	var receipt: Variant = credit_authority.call(npc_id, int(monster.get("life_id")), monster.get_instance_id(), catalog.export_books() if local_credit else catalog.export_state())
 	if not receipt is Dictionary or receipt.get("action") != "count" or int(receipt.get("npc_class_id", -1)) != npc_id: return
 	if credit_authority != Callable(local,"credit"):
 		apply_confirmed(receipt)
@@ -193,7 +195,7 @@ func retry_pending(force: bool = false) -> void:
 	next_retry_ms = Time.get_ticks_msec() + 1000
 	while not pending_deaths.is_empty():
 		var receipt: Dictionary = pending_deaths[0].duplicate(true)
-		var saved: Dictionary = catalog.export_state().books.get(str(int(receipt.book_id)),{})
+		var saved: Dictionary = catalog.book_state(int(receipt.book_id))
 		receipt.sequence = int(saved.get("sequence",0))+1
 		receipt.start_epoch = saved.get("current_epoch","") != receipt.epoch
 		if not apply_confirmed(receipt): return

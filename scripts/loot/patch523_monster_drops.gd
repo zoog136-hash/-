@@ -764,11 +764,12 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		if dated:
 			var clock: Variant=context.get("source_clock_offset_minutes")
 			if not _source_integer(clock) or clock < -720 or clock > 840:document.unresolved_item_ids[id]="current_source_drop_clock_context_required";continue
+			_note_deadline_boundary(current,int(clock))
 			if not deadline_problem(current,int(clock)).is_empty():document.unresolved_item_ids[id]="current_source_item_outside_existing_time_policy";continue
 		# Existing physical equipment, exact typed supplies and the actual Adena
 		# wallet have owners. Other new stacks require their quantity/use owner.
 		var stock: Script=load("res://scripts/loot/current523_native_stack.gd")
-		var stack_supported: bool=stock!=null and not stock.call("supply_profile",item).is_empty()
+		var stack_supported: bool=_stack_supported(stock,item,id)
 		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported:
 			document.unresolved_item_ids[id]="current_native_stack_consumer_pending";continue
 		if retired_label:
@@ -779,6 +780,23 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		document.bindings[id]=link;document.unresolved_item_ids.erase(id);document.host_binding_problems.erase(id)
 		document.binding_provenance[id]={"membership":"current523_original_NpcItemDropView","item_reference":"current523_original_ItemData","game_dto":"current523_original_typed_projection","source_input_identity":CURRENT_SOURCE.identity(),"effect_completion":false,"native_quantity_or_rate_inferred":false}
 	return document
+
+## supply_profile() admission of one catalog record, by original item ID. The
+## profile reads only the record and the fixed original tables, and catalog
+## records are not edited after registration; an entry is reused only for the
+## very same record object (a re-registered catalog builds new records). Each
+## kill re-checked every dropped item of the NPC (~5 ms per kill on desktop).
+static var _stack_memo: Dictionary = {}
+
+static func _stack_supported(stock: Script, item: Dictionary, id: String) -> bool:
+	if stock == null: return false
+	var archive: String = str(CURRENT_SOURCE.identity().get("source_sha256", ""))
+	var cached: Variant = _stack_memo.get(id)
+	if cached is Array and is_same(cached[0], item) and cached[2] == archive: return bool(cached[1])
+	var supported: bool = not stock.call("supply_profile",item).is_empty()
+	if _stack_memo.size() > 4096: _stack_memo.clear()
+	_stack_memo[id] = [item, supported, archive]
+	return supported
 
 static func native(value: Dictionary) -> bool:
 	return value.get("kind") == KIND and int(value.get("source_npc_id", -1)) > 0
@@ -1222,6 +1240,63 @@ static func candidates(value: Dictionary, catalog: Dictionary, defer_variant_rec
 	diagnostics["unavailable_source_definitions"] = document.unavailable_source_definitions.duplicate(false)
 	diagnostics["source_exclusion_evidence"] = document.source_exclusion_evidence.duplicate(false)
 	diagnostics["original_numeric_projection_complete"] = false
+	return groups
+
+## The earliest future start/end/delete time among the dated items the last
+## binding pass checked (deadline_problem's answer can only change there);
+## the largest int when none. Read by candidates_for_roll().
+static var _bind_boundary: int = 9223372036854775807
+
+static func _note_deadline_boundary(item: Dictionary, timezone_minutes: int) -> void:
+	var now: int = int(Time.get_unix_time_from_system())
+	for key: String in ["source_start_time_raw","source_end_time_raw","source_delete_time_raw"]:
+		if not NATIVE_FIELDS.has_field(item,key): continue
+		var deadline := source_deadline_unix(int(NATIVE_FIELDS.field(item,key)),timezone_minutes)
+		if deadline > now: _bind_boundary = mini(_bind_boundary, deadline)
+
+## candidates() for a kill's drop roll, reused for the next death of the same
+## original NPC (same loot identity) while nothing it reads has changed: the
+## same catalog index object and size, every bound catalog record still the
+## very record in that index, the same registered-definition count, archive
+## and expiry policy, and the clock before the next start/end/delete time of
+## any dated item it checked. A rebuild yields the same value, so the roll's
+## candidates and RNG order are unchanged; pick() only reads the groups. Each
+## kill rebuilt them (host/native binding + resolve, ~2.3 ms on desktop).
+## Other callers keep calling candidates() and get their own fresh value.
+static var _roll_memo: Dictionary = {}
+
+static func candidates_for_roll(value: Dictionary, catalog: Dictionary, defer_variant_records: bool = true) -> Dictionary:
+	var index: Variant = catalog.get("patch523_by_name", catalog.get("by_name", {}))
+	if not index is Dictionary: return candidates(value, catalog, defer_variant_records)
+	var key: String = "%d|%s" % [value.hash(), defer_variant_records]
+	var archive: String = str(CURRENT_SOURCE.identity().get("source_sha256", ""))
+	var registered: int = int(data().get("current_native_registered_count", 0))
+	var now: int = int(Time.get_unix_time_from_system())
+	var entry: Variant = _roll_memo.get(key)
+	var npc: String = str(int(value.get("source_npc_id", -1)))
+	# Only while the NPC's membership document is still the cached one: an
+	# evicted or rebuilt membership is read again through candidates().
+	if entry is Dictionary and _current_documents.has(npc) and is_same(_current_documents[npc], entry.document) \
+			and is_same(entry.index, index) and int(entry.size) == index.size() and entry.archive == archive \
+			and int(entry.registered) == registered and bool(entry.rotate) == rotate_ended_dates and now < int(entry.valid_until):
+		var current: bool = true
+		for group: Dictionary in (entry.groups as Dictionary).values():
+			if group.get("retired_label", false): continue
+			if not is_same(index.get(str(group.item.get("name", ""))), group.item): current = false; break
+		if current:
+			# The same recency bump the membership read gives a cached document.
+			var document: Dictionary = _current_documents[npc]
+			_current_documents.erase(npc)
+			_current_documents[npc] = document
+			diagnostics = entry.diagnostics
+			return entry.groups
+	_bind_boundary = 9223372036854775807
+	var groups: Dictionary = candidates(value, catalog, defer_variant_records)
+	# An empty answer can be an input still loading; it is not kept.
+	if groups.is_empty() or not _current_documents.has(npc): return groups
+	if _roll_memo.size() >= 256: _roll_memo.clear()
+	_roll_memo[key] = {"document":_current_documents[npc], "index":index, "size":index.size(), "archive":archive, "registered":registered, "rotate":rotate_ended_dates,
+		"valid_until":_bind_boundary, "groups":groups, "diagnostics":diagnostics}
 	return groups
 
 ## Per-NPC membership documents built (cache misses of _current_source_document).

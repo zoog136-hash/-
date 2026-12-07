@@ -87,6 +87,8 @@ func done(id: String, now: int = -1) -> bool:
 
 func configure(items: Array, monsters: Array) -> bool:
 	quests.clear()
+	_objective_index = {}
+	_objective_index_size = -1
 	index.clear()
 	claimed.clear()
 	progress.clear()
@@ -326,8 +328,40 @@ func full(row: Dictionary, cache: bool = true) -> Dictionary:
 func full_quest(quest_id: String) -> Dictionary:
 	return full(index.get(quest_id, {}))
 
+## Kill/collect objectives by target: kind -> target -> ascending positions in
+## quests. Kills and pickups used to walk every quest (thousands of original
+## "source" rows that never match), ~6 ms per kill/pickup on desktop. Rebuilt
+## when the list is reconfigured or rows are appended (size changes).
+var _objective_index: Dictionary = {}
+var _objective_index_size: int = -1
+
+func _objective_positions(kind: String, targets: Array) -> Array:
+	if _objective_index_size != quests.size() or _objective_index.is_empty():
+		_objective_index = {"kill":{}, "collect":{}}
+		for position: int in quests.size():
+			var objective: Variant = quests[position].get("objective")
+			if not objective is Dictionary: continue
+			var objective_kind: String = str(objective.get("kind", ""))
+			if not _objective_index.has(objective_kind): continue
+			var by_target: Dictionary = _objective_index[objective_kind]
+			var target: String = str(objective.get("target", ""))
+			if not by_target.has(target): by_target[target] = []
+			(by_target[target] as Array).append(position)
+		_objective_index_size = quests.size()
+	var by_kind: Dictionary = _objective_index[kind]
+	var positions: Array = []
+	for target: String in targets:
+		positions.append_array(by_kind.get(target, []))
+	# Same order as the full list walk (progress keys keep insertion order).
+	if targets.size() > 1: positions.sort()
+	return positions
+
 func record_kill(monster_name: String, is_boss: bool) -> void:
-	for quest: Dictionary in quests:
+	var targets: Array = ["*"]
+	if monster_name != "*": targets.append(monster_name)
+	if is_boss and monster_name != "@boss": targets.append("@boss")
+	for position: int in _objective_positions("kill", targets):
+		var quest: Dictionary = quests[position]
 		var id: String = str(quest["id"])
 		if claimed.has(id):
 			continue
@@ -342,7 +376,8 @@ func record_kill(monster_name: String, is_boss: bool) -> void:
 func record_pickup(item_name: String, quantity: int) -> void:
 	if quantity <= 0:
 		return
-	for quest: Dictionary in quests:
+	for position: int in _objective_positions("collect", [item_name]):
+		var quest: Dictionary = quests[position]
 		var id: String = str(quest["id"])
 		if claimed.has(id):
 			continue

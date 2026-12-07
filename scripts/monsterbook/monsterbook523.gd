@@ -527,6 +527,18 @@ func raw_period(book_id: int) -> Dictionary:
 func export_state() -> Dictionary:
 	return _state.duplicate(true)
 
+## One book's saved progress (a copy), without copying the whole state (all
+## books plus source item records) as export_state() does on every kill.
+func book_state(book_id: int) -> Dictionary:
+	var books: Variant = _state.get("books", {})
+	if not books is Dictionary or not books.get(str(book_id)) is Dictionary: return {}
+	return (books[str(book_id)] as Dictionary).duplicate(true)
+
+## {"books": copy}: the part of export_state() the local credit reads.
+func export_books() -> Dictionary:
+	var books: Variant = _state.get("books", {})
+	return {"books": (books as Dictionary).duplicate(true) if books is Dictionary else {}}
+
 func source_items() -> Dictionary:
 	return _state.get("source_items",{}).duplicate(true)
 
