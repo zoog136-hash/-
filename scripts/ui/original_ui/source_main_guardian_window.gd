@@ -32,6 +32,7 @@ const GrowthView=preload("res://scripts/growth/growth_view.gd")
 const LAYOUT_PATH="res://data/growth/guardian_window_layout.json"
 const GRAPH_REUSE_SECONDS: float=8.0
 const GRAPH_CLIP_META: StringName=&"guardian_graph_clip"
+const GRAPH_ITEM_META: StringName=&"guardian_graph_item"
 ## growth guardian id -> original tab button (SkillTreeCategory.Name).
 const STARS={"joe":"Zoewoo","atun":"Atune","gillian":"Zillian","christ":"Crister","isilote":"Ecilote","kerenis":"Kerenis"}
 var selected: String="joe"
@@ -50,8 +51,12 @@ var _graph_lease: int=0
 ## While the window is open: graphs of recently shown stars, hidden and
 ## stopped outside the window, star -> {graph, rows, inputs, summary}. A tab
 ## change back to one of them shows the same unchanged slots.
-const GRAPH_CACHE_STARS: int=2
+const GRAPH_CACHE_STARS: int=4
 var _graph_cache: Dictionary={}
+## Idle prebuild of the neighbouring tabs' graphs (a few slots per frame).
+const PREBUILD_BUDGET_USEC: int=3000
+const MEMORY_PRESSURE=preload("res://scripts/boot/memory_pressure.gd")
+var _prebuild_generation: int=0
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 ## The spec of the mounted window, and the popup's own keys (_restage).
 var _next_spec: Dictionary={}
@@ -86,6 +91,7 @@ func open(parent: Node, id: String="") -> Dictionary:
 	return open_window(parent)
 
 func close() -> void:
+	_prebuild_generation+=1
 	_clear_graph_cache()
 	if is_open() and is_instance_valid(_graph):
 		var parent: Node=_scene.get_parent()
@@ -216,15 +222,24 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var scroll: Variant=located.player.source_nodes.get(located.offset)
 	var content: Variant=(scroll as Node).find_child("SourceOriginalScrollContent",true,false) if is_instance_valid(scroll) else null
 	if not content is Node2D:return _fail("source_guardian_window_graph_missing")
-	var rows: Array=group.get("nodes",[])
-	var owned: Array=runtime.state.get("nodes",[])
-	var opened: Dictionary={}
-	for row: Dictionary in rows:
-		if owned.has(row.id):opened[row.id]=true
-	var representative: String=runtime.guardian_representative(int(group.get("category_id",0)))
-	var inputs: Array=[selected,opened,representative,_layout,_pack.get_instance_id(),_pack.manifest_sha256,_pack.root]
+	var graph_inputs: Dictionary=_graph_inputs_of(runtime,group)
+	var rows: Array=graph_inputs.rows
+	var opened: Dictionary=graph_inputs.opened
+	var representative: String=graph_inputs.representative
+	var inputs: Array=graph_inputs.inputs
 	var reuse: bool=(is_open() or _graph_parked) and is_instance_valid(_graph) and is_same(_graph_rows,rows) and _graph_inputs==inputs
 	if reuse and _graph_parked:reuse=_graph.get_parent()==_parent.get_ref()
+	# The same star after an action in the open window (활성화, 대표 설정,
+	# reset): only the slots and lines whose state changed are built again.
+	# A graph parked by a close is rebuilt when its state changed meanwhile.
+	if not reuse and is_open() and not _graph_parked and is_instance_valid(_graph) and is_same(_graph_rows,rows):
+		var patch_phase: int=FRAME_HITCH.now()
+		var patched: Dictionary=_patch_graph(_graph,rows,_graph_inputs,inputs)
+		if patched.get("ok",false):
+			_graph_summary=patched.summary
+			_graph_inputs=inputs
+			reuse=true
+			FRAME_HITCH.detail("growth.guardian_graph_patch",patch_phase)
 	if not reuse and is_open():
 		var cached: Variant=_graph_cache.get(selected)
 		_graph_cache.erase(selected)
@@ -278,56 +293,212 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_graph_x=clampf(_graph_x,_graph_min,0.0)
 	graph.position.x=_graph_x
 	_shown_spec=_next_spec
+	_schedule_prebuild()
 	return {"ok":true,"selected":selected,"slots":summary.slots,"clips":summary.clips,"lines":summary.lines,
 		"width":summary.width,"effects":effects,"info":info}
 
+## What a star's graph is built from; equal inputs give an equal graph.
+func _graph_inputs_of(runtime: Object, group: Dictionary) -> Dictionary:
+	var rows: Array=group.get("nodes",[])
+	var owned: Array=runtime.state.get("nodes",[])
+	var opened: Dictionary={}
+	for row: Dictionary in rows:
+		if owned.has(row.id):opened[row.id]=true
+	var representative: String=runtime.guardian_representative(int(group.get("category_id",0)))
+	return {"rows":rows,"opened":opened,"representative":representative,
+		"inputs":[str(group.get("id","")),opened,representative,_layout,_pack.get_instance_id(),_pack.manifest_sha256,_pack.root]}
+
 func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative: String) -> Dictionary:
+	var plan: Dictionary=_graph_plan(rows,opened,representative)
+	var stepped: Dictionary=_graph_step(graph,plan,0)
+	if not stepped.get("ok",false):return stepped
+	return {"ok":true,"slots":plan.slots,"clips":plan.clips,"lines":plan.lines,"width":plan.width}
+
+## The graph's lines, then its slots, as steps _graph_step builds in order.
+func _graph_plan(rows: Array, opened: Dictionary, representative: String) -> Dictionary:
 	var centres: Dictionary={}
 	var width: float=0.0
 	for node: Dictionary in rows:
 		centres[str(node.id)]=cell_centre(_layout,int(node.get("ui_x",1)),int(node.get("ui_y",1)))
 		width=maxf(width,(centres[str(node.id)] as Vector2).x+float(_layout.column_pitch)*0.5)
-	var lines: int=0
+	var items: Array=[]
 	for node: Dictionary in rows:
 		for prerequisite: Variant in node.get("prerequisites",[]):
 			if not centres.has(str(prerequisite)):continue
-			var both: bool=opened.has(str(node.id)) and opened.has(str(prerequisite))
-			var built: Dictionary=_line(centres[str(prerequisite)],centres[str(node.id)],both)
-			if not built.get("ok",false):return built
-			graph.add_child(built.scene)
-			lines+=1
-	var slots: int=0
-	var clips: int=0
-	for node: Dictionary in rows:
-		var id: String=str(node.id)
-		var skill: bool=str(node.get("kind",""))!="stat"
-		var open_now: bool=opened.has(id)
-		var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else "Fx_Slot_Off")
-		var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true}}
-		var button_name: String="Btn_Icon_Skill" if skill else "Btn_Icon_Bonus"
-		spec[button_name]={"activate":Callable(self,"_slot_pressed").bind(id)}
-		var slot_nodes: Dictionary={}
-		var member: String=ICON_SKILL if skill else ICON_BONUS
-		var built: Dictionary=_scene_with_clip(member,spec,slot_nodes,"",clip)
-		# Older packs could show a slot even when that animation was absent.
-		if built.get("error")=="source_playback_clip_missing_or_invalid":built=_scene_of(member,spec,slot_nodes)
+			items.append({"line":true,"ids":[str(prerequisite),str(node.id)],"from":centres[str(prerequisite)],"to":centres[str(node.id)],"both":opened.has(str(node.id)) and opened.has(str(prerequisite))})
+	for node: Dictionary in rows:items.append({"line":false,"node":node})
+	return {"centres":centres,"width":width,"items":items,"next":0,"opened":opened,"representative":representative,"lines":0,"slots":0,"clips":0}
+
+## Builds the plan's next steps into `graph`, until `deadline` (ticks usec;
+## 0 = all of them). {"ok":true,"done":bool} or a build failure.
+func _graph_step(graph: Node2D, plan: Dictionary, deadline: int) -> Dictionary:
+	var items: Array=plan.items
+	var centres: Dictionary=plan.centres
+	var opened: Dictionary=plan.opened
+	var representative: String=plan.representative
+	while int(plan.next)<items.size():
+		if deadline>0 and int(plan.next)>0 and Time.get_ticks_usec()>=deadline:return {"ok":true,"done":false}
+		var index: int=int(plan.next)
+		plan.next=index+1
+		var built: Dictionary=_graph_item(graph,plan,index)
 		if not built.get("ok",false):return built
-		var located_button: Dictionary=_locate(built.scene,slot_nodes,button_name)
-		if located_button.get("ok",false):
-			var button_node: Node=located_button.player.source_nodes.get(located_button.offset)
-			if is_instance_valid(button_node) and button_node.has_meta("source_button"):
-				var button: Object=button_node.get_meta("source_button")
-				if is_instance_valid(button):button.set_meta(Router.DRAG_META,Callable(self,"_graph_input"))
-		var at: Vector2=centres[id]
-		built.scene.position=Vector2(at.x,-at.y)
-		graph.add_child(built.scene)
-		# The slot's own clips: Fx_Represent (분류 발동 스킬), Fx_Loop_Yellow
-		# (opened) or Fx_Slot_Off (closed).
-		if built.scene.play(clip,clip!="Fx_Slot_Off").get("ok",false):
-			built.scene.set_meta(GRAPH_CLIP_META,clip)
-			clips+=1
-		slots+=1
-	return {"ok":true,"slots":slots,"clips":clips,"lines":lines,"width":width}
+		if items[index].line:plan.lines=int(plan.lines)+1
+		else:
+			if built.scene.has_meta(GRAPH_CLIP_META):plan.clips=int(plan.clips)+1
+			plan.slots=int(plan.slots)+1
+	return {"ok":true,"done":true}
+
+## One line or slot of the plan added to `graph`, positioned and playing
+## its clip, tagged with its step (GRAPH_ITEM_META) for _patch_graph.
+func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
+	var item: Dictionary=plan.items[index]
+	var centres: Dictionary=plan.centres
+	var opened: Dictionary=plan.opened
+	var representative: String=plan.representative
+	if item.line:
+		var line: Dictionary=_line(item.from,item.to,item.both)
+		if line.get("ok",false):
+			line.scene.set_meta(GRAPH_ITEM_META,index)
+			graph.add_child(line.scene)
+		return line
+	var node: Dictionary=item.node
+	var id: String=str(node.id)
+	var skill: bool=str(node.get("kind",""))!="stat"
+	var open_now: bool=opened.has(id)
+	var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else "Fx_Slot_Off")
+	var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true}}
+	var button_name: String="Btn_Icon_Skill" if skill else "Btn_Icon_Bonus"
+	spec[button_name]={"activate":Callable(self,"_slot_pressed").bind(id)}
+	var slot_nodes: Dictionary={}
+	var member: String=ICON_SKILL if skill else ICON_BONUS
+	var built: Dictionary=_scene_with_clip(member,spec,slot_nodes,"",clip)
+	# Older packs could show a slot even when that animation was absent.
+	if built.get("error")=="source_playback_clip_missing_or_invalid":built=_scene_of(member,spec,slot_nodes)
+	if not built.get("ok",false):return built
+	var located_button: Dictionary=_locate(built.scene,slot_nodes,button_name)
+	if located_button.get("ok",false):
+		var button_node: Node=located_button.player.source_nodes.get(located_button.offset)
+		if is_instance_valid(button_node) and button_node.has_meta("source_button"):
+			var button: Object=button_node.get_meta("source_button")
+			if is_instance_valid(button):button.set_meta(Router.DRAG_META,Callable(self,"_graph_input"))
+	var at: Vector2=centres[id]
+	built.scene.position=Vector2(at.x,-at.y)
+	built.scene.set_meta(GRAPH_ITEM_META,index)
+	graph.add_child(built.scene)
+	# The slot's own clips: Fx_Represent (분류 발동 스킬), Fx_Loop_Yellow
+	# (opened) or Fx_Slot_Off (closed).
+	if built.scene.play(clip,clip!="Fx_Slot_Off").get("ok",false):
+		built.scene.set_meta(GRAPH_CLIP_META,clip)
+	return built
+
+## The graph of the same star and rows with other opened slots / another
+## representative: the changed slots and the lines between changed state
+## are replaced in place. {"ok":false} when the graph is not one built by
+## this plan (then the caller builds a fresh one).
+func _patch_graph(graph: Node2D, rows: Array, before: Array, after: Array) -> Dictionary:
+	if before.size()!=after.size() or before.is_empty() or str(before[0])!=str(after[0]):return {"ok":false}
+	for index: int in range(3,after.size()):
+		if before[index]!=after[index]:return {"ok":false}
+	var old_opened: Dictionary=before[1]
+	var opened: Dictionary=after[1]
+	var plan: Dictionary=_graph_plan(rows,opened,str(after[2]))
+	var children: Dictionary={}
+	for child: Node in graph.get_children():
+		if child.has_meta(GRAPH_ITEM_META):children[int(child.get_meta(GRAPH_ITEM_META))]=child
+	if children.size()!=(plan.items as Array).size():return {"ok":false}
+	var changed: Dictionary={}
+	for node: Dictionary in rows:
+		if old_opened.has(node.id)!=opened.has(node.id):changed[str(node.id)]=true
+	if str(before[2])!=str(after[2]):
+		changed[str(before[2])]=true
+		changed[str(after[2])]=true
+	var replace: Array[int]=[]
+	for index: int in (plan.items as Array).size():
+		var item: Dictionary=plan.items[index]
+		if item.line:
+			var ids: Array=item.ids
+			if (changed.has(ids[0]) or changed.has(ids[1])) and (old_opened.has(ids[0]) and old_opened.has(ids[1]))!=bool(item.both):replace.append(index)
+		elif changed.has(str(item.node.id)):replace.append(index)
+	var clips: int=0
+	for index: int in replace:
+		var built: Dictionary=_graph_item(graph,plan,index)
+		if not built.get("ok",false):return {"ok":false}
+		var old: Node=children[index]
+		graph.move_child(built.scene,old.get_index())
+		children[index]=built.scene
+		graph.remove_child(old)
+		old.queue_free()
+	for index: int in children:
+		if children[index].has_meta(GRAPH_CLIP_META) and not plan.items[index].line:clips+=1
+	plan.lines=0
+	for item: Dictionary in plan.items:
+		if item.line:plan.lines=int(plan.lines)+1
+	return {"ok":true,"replaced":replace.size(),"summary":{"ok":true,"slots":rows.size(),"clips":clips,"lines":plan.lines,"width":plan.width}}
+
+## After a star is shown: the graphs of its neighbouring tabs are built in
+## idle frames (PREBUILD_BUDGET_USEC each) into the tab cache, hidden and
+## stopped, so a tab change to them restores instead of building. Any
+## close / park / later fill / memory pressure stops the run.
+func _schedule_prebuild() -> void:
+	_prebuild_generation+=1
+	if _graph_parked or MEMORY_PRESSURE.low:return
+	_prebuild.call_deferred(_prebuild_generation)
+
+func _prebuild_targets(runtime: Object) -> Array:
+	var stars: Array=[]
+	for group: Dictionary in runtime.config.get("guardians",[]):stars.append(str(group.id))
+	var at: int=stars.find(selected)
+	var targets: Array=[]
+	for offset: int in [1,-1]:
+		var index: int=at+offset
+		if at>=0 and index>=0 and index<stars.size() and not _graph_cache.has(stars[index]):targets.append(stars[index])
+	return targets
+
+func _prebuild(generation: int) -> void:
+	var tree: SceneTree=Engine.get_main_loop() as SceneTree
+	if tree==null:return
+	await tree.process_frame
+	while generation==_prebuild_generation and is_open() and not _graph_parked and not MEMORY_PRESSURE.low:
+		var runtime: Object=_runtime()
+		var content: Node=_graph_content()
+		if runtime==null or not content is Node2D:return
+		var targets: Array=_prebuild_targets(runtime)
+		if targets.is_empty():return
+		var star: String=targets[0]
+		var group: Dictionary={}
+		for candidate: Dictionary in runtime.config.guardians:
+			if str(candidate.id)==star:group=candidate
+		var inputs: Dictionary=_graph_inputs_of(runtime,group)
+		var graph:=Node2D.new()
+		graph.name="GuardianGraphPrebuilt"
+		graph.hide()
+		graph.process_mode=Node.PROCESS_MODE_DISABLED
+		content.add_child(graph)
+		var plan: Dictionary=_graph_plan(inputs.rows,inputs.opened,inputs.representative)
+		while true:
+			var phase: int=FRAME_HITCH.now()
+			var stepped: Dictionary=_graph_step(graph,plan,Time.get_ticks_usec()+PREBUILD_BUDGET_USEC)
+			FRAME_HITCH.detail("growth.guardian_graph_prebuild",phase)
+			if not stepped.get("ok",false):
+				graph.queue_free()
+				return
+			if stepped.done:break
+			await tree.process_frame
+			if generation!=_prebuild_generation or not is_open() or _graph_parked or MEMORY_PRESSURE.low or not is_instance_valid(graph) or graph.get_parent()!=_graph_content():
+				if is_instance_valid(graph):graph.queue_free()
+				return
+		# Inputs may have changed while building (an action): then it is dropped.
+		var now: Dictionary=_graph_inputs_of(runtime,group)
+		if now.inputs!=inputs.inputs or _graph_cache.has(star) or (is_instance_valid(_graph) and str(_graph_inputs[0] if not _graph_inputs.is_empty() else "")==star):
+			graph.queue_free()
+			return
+		_graph_cache[star]={"graph":graph,"rows":inputs.rows,"inputs":inputs.inputs,
+			"summary":{"ok":true,"slots":plan.slots,"clips":plan.clips,"lines":plan.lines,"width":plan.width}}
+		while _graph_cache.size()>GRAPH_CACHE_STARS:
+			var oldest: String=_graph_cache.keys()[0]
+			if is_instance_valid(_graph_cache[oldest].graph):_graph_cache[oldest].graph.queue_free()
+			_graph_cache.erase(oldest)
+		await tree.process_frame
 
 ## Fills a list of this window. On the mounted window (_restage), rows
 ## that differ only in bound text / visibility keep their nodes; otherwise
