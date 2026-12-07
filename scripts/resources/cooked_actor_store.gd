@@ -13,9 +13,9 @@ extends RefCounted
 ## Loaded actors (index + GPU textures) are kept in a bounded LRU by texture
 ## bytes. Evicting only drops this store's reference; actors on screen keep
 ## their textures alive until they are freed.
+const FRAME_HITCH_PATH: String = "res://scripts/boot/frame_hitch_log.gd"
 const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
-const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const POLICY = preload("res://scripts/animation/source_playback_policy.gd")
 const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
 const INSTALL_ROOT := "user://source523"
@@ -303,10 +303,14 @@ static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 		_count("page_demand_read")
 		# Named for the phone record: a synchronous read + Zstd decode on the
 		# main thread (523.1255: player.visual 47-78 ms frames with no stage).
-		var read_started: int = FRAME_HITCH.now()
+		# Loaded here, not preloaded: this store sits on the memory-pressure
+		# preload chain, where the extra script raised the static peak the
+		# definition stream test measures (19.4 -> 22.1 MB, limit 21.6 MB).
+		var hitch: GDScript = load(FRAME_HITCH_PATH)
+		var read_started: int = hitch.now()
 		var file := FileAccess.open(actor.path, FileAccess.READ)
 		if file != null: image = FORMAT.read_page(file, actor.index.pages[page], actor.data_start)
-		FRAME_HITCH.detail("cooked.page_demand_read", read_started)
+		hitch.detail("cooked.page_demand_read", read_started)
 	else:
 		_count("page_demand_reuse_image")
 	if image == null:
