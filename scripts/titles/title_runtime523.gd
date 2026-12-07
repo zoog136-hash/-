@@ -142,6 +142,13 @@ func pve_reduction() -> int:
 func pve_pierce() -> int:
 	return int(bonus("PiercePVPDamageReduction")) if policy.get("pvp_bonus_in_pve",false) else 0
 
+## Original PvP-only reads (user decision 2026-12-07): world._pvp_stat, AI users.
+func pvp_reduction() -> int:
+	return int(bonus("PVPDamageReduction"))
+
+func pvp_pierce() -> int:
+	return int(bonus("PiercePVPDamageReduction"))
+
 func incoming(damage: int, kind: String, draw: float) -> int:
 	if not policy.get("weapon_block_enabled",false) or kind not in ["melee","ranged"] or draw>=clampf(bonus("WeaponBlock")/100.0,0.0,1.0): return damage
 	# Source specifies chance. Full-hit scope and scale are explicit host policy,

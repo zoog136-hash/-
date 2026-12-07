@@ -18,7 +18,7 @@
   },
   "combat": {
     "pvp_numeric_to_pve": {
-      "enabled": true,
+      "enabled": false,
       "reward_ids": [2392, 3152, 3162, 3172, 4492, 4502, 4762],
       "authority": "TWILIGHT existing single-player numeric option compatibility; not original server PvP semantics",
       "basis": "world._normalize_option_policies; world._pve_damage_after_item_buffs; world._equipment_additional_damage; world._catalog_damage_bonus; docs/PVE_ONLY_SCOPE_20261012.md",

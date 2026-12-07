@@ -1,5 +1,6 @@
 extends RefCounted
-## Explicit capability map. PvP and unverified reduction-rate effects stay blocked.
+## Explicit capability map. Unverified reduction-rate effects stay blocked; PvP
+## effects are kept PvP-only (user decision 2026-12-07), read by world._pvp_stat.
 ## This is not the legacy PvP-to-PvE item-description adapter.
 const SUPPORTED: Array = [
 	"max_hp:flat", "max_mp:flat", "melee_hit:flat", "ranged_hit:flat", "magic_hit:flat",
@@ -12,7 +13,9 @@ const SUPPORTED: Array = [
 	"melee_critical_rate:percent", "ranged_critical_rate:percent",
 	"melee_critical_damage:flat", "ranged_critical_damage:flat", "magic_critical_damage:flat",
 	"pve_melee_hit:flat", "pve_ranged_hit:flat", "pve_magic_hit:flat",
-	"pve_melee_damage:flat", "pve_ranged_damage:flat", "pve_magic_damage:flat", "pve_damage_reduction:flat"
+	"pve_melee_damage:flat", "pve_ranged_damage:flat", "pve_magic_damage:flat", "pve_damage_reduction:flat",
+	"pvp_melee_damage:flat", "pvp_ranged_damage:flat", "pvp_magic_damage:flat", "pvp_damage_reduction:flat",
+	"pvp_ignore_damage_reduction:flat", "pvp_damage_reduction_rate:percent", "pvp_ignore_damage_reduction_rate:percent"
 ]
 
 static func record(totals: Dictionary) -> Dictionary:

@@ -1,0 +1,478 @@
+extends RefCounted
+## TWILIGHT AI 유저 관리(docs/ai_users.md).
+##
+## 1단계 사냥: 사냥 필드마다 AI 유저를 배치하고, 몬스터를 사냥·물약·귀환.
+## 2단계 적대: 성향·보라색 이름·PK·원한·혈맹 전쟁(ai_user_state.gd).
+## 3단계 PvP: AI→플레이어는 기존 몬스터 피격 경로(_on_player_hit)에 PvP
+##   공격자(is_player_combatant)로 들어가 플레이어의 PvP 감소·회피 규칙이 적용
+##   됩니다. 플레이어→AI는 기존 공격·스킬 경로 그대로이며 AI의 PvP 대미지
+##   감소가 적용됩니다. 마을(안전 지역)에서는 PvP 불가.
+## 4단계 사망: PvP로 죽으면 경험치만 잃습니다(death/runtime.gd pvp_killer).
+## 5단계 저장·보복: 명단·성향·원한·적대 선포를 저장 키 ai_users 로 보존.
+const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const AI_SCENE = preload("res://scenes/AiUser.tscn")
+const PLAYER := "player"
+const PLAYER_CLAN := "player_clan"
+const SETTING_ENABLED := "ai_users_enabled"
+## Settings toggle (user request 2026-12-07 "지연이 너무 생길시 끄고 킬수 있게"):
+## false draws every AI user with the light procedural figure.
+const SETTING_ORIGINAL_BODIES := "ai_users_original_bodies"
+
+var world: Node = null
+var state = STATE.new()
+var actors: Dictionary = {} # user id -> TwilightAiUser
+var respawn_clock: float = 0.0
+var pending_respawns: int = 0
+var events: Array[Dictionary] = [] # recent notable events for the panel/tests
+var _name_refresh_clock: float = 0.0
+var _populate_pending: bool = false
+
+func configure(host: Node) -> void:
+	world = host
+
+func enabled() -> bool:
+	if world == null: return false
+	var prefs: Variant = world.get("ui_preferences")
+	return not (prefs is Dictionary and (prefs as Dictionary).get(SETTING_ENABLED, true) == false)
+
+func set_enabled(value: bool) -> void:
+	if world == null: return
+	world.ui_preferences[SETTING_ENABLED] = value
+	if value: on_map_changed()
+	else: clear_actors()
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
+
+func original_bodies_enabled() -> bool:
+	if world == null: return false
+	var prefs: Variant = world.get("ui_preferences")
+	return not (prefs is Dictionary and (prefs as Dictionary).get(SETTING_ORIGINAL_BODIES, true) == false)
+
+func set_original_bodies_enabled(value: bool) -> void:
+	if world == null: return
+	world.ui_preferences[SETTING_ORIGINAL_BODIES] = value
+	refresh_source_bodies()
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
+
+func export_state() -> Dictionary:
+	for id: String in actors:
+		var actor: TwilightAiUser = actors[id]
+		if is_instance_valid(actor) and state.state.roster.has(id): state.state.roster[id].potions = actor.potions
+	return state.export_state()
+
+func import_state(raw: Variant) -> void:
+	clear_actors()
+	state.import_state(raw)
+	_populate_pending = true
+
+func _note(kind: String, text: String) -> void:
+	events.append({"kind":kind,"text":text,"at":state.now()})
+	if events.size() > 40: events.pop_front()
+	if world != null and world.get("hud") != null:
+		world.hud.append_log(text)
+
+func _message(text: String) -> void:
+	if world != null and world.get("hud") != null: world.hud.show_message(text)
+
+func player_level() -> int:
+	return int(world.level) if world != null else 1
+
+func player_clan() -> String:
+	return PLAYER_CLAN if world != null and world.clan523 != null and world.clan523.has_clan() else ""
+
+func relation(a: String, b: String) -> String:
+	return state.relation(a, b, player_level(), player_clan())
+
+# ------------------------------------------------------------------ population
+
+## A hunting field: a playable field map that is not a dungeon instance.
+func hunting_field() -> bool:
+	if world == null or world.field_map == null: return false
+	var dungeon: Variant = world.get("dungeon_play")
+	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty(): return false
+	return true
+
+func clear_actors() -> void:
+	for id: String in actors.keys():
+		var actor: Node = actors[id]
+		if is_instance_valid(actor):
+			if world != null and world.get("selected_monster") == actor: world.selected_monster = null
+			if actor.get_parent() != null: actor.get_parent().remove_child(actor)
+			actor.queue_free()
+	actors.clear()
+	pending_respawns = 0
+
+func on_map_changed() -> void:
+	_populate_pending = false
+	clear_actors()
+	if not enabled() or not hunting_field(): return
+	var count: int = int(STATE.rule("population","per_field",5))
+	state.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)
+	for _i: int in range(count): spawn_one()
+
+func spawn_one() -> TwilightAiUser:
+	if world == null or not hunting_field(): return null
+	var candidates: Array = []
+	for id: String in state.state.roster:
+		if not actors.has(id): candidates.append(id)
+	if candidates.is_empty(): return null
+	var id: String = str(candidates[world.rng.randi_range(0, candidates.size()-1)])
+	var position: Vector2 = _spawn_position()
+	if not position.is_finite(): return null
+	var actor: TwilightAiUser = AI_SCENE.instantiate()
+	actor.position = world.monsters_root.to_local(position)
+	world.monsters_root.add_child(actor)
+	actor.configure(self, world, state.member(id), stats_for(state.member(id)))
+	actor.selected.connect(world._select_monster)
+	actor.player_hit.connect(world._on_player_hit)
+	actors[id] = actor
+	return actor
+
+func _spawn_position() -> Vector2:
+	return field_point(world.player.global_position, float(STATE.rule("population","spawn_min_distance",260.0)), float(STATE.rule("population","spawn_max_distance",1100.0)))
+
+func wander_point(actor: TwilightAiUser) -> Vector2:
+	return field_point(actor.global_position, 80.0, 460.0)
+
+## A walkable, non-safe point of the current field between min and max
+## distance of `near`: the world's own landing picker first, then a bounded
+## sample of the field itself.
+func field_point(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
+	var field: Object = world.field_map
+	if field == null: return Vector2.INF
+	for _attempt: int in range(4):
+		var point: Vector2 = world._random_walkable_position(near, min_distance, max_distance)
+		var distance: float = point.distance_to(near) if point.is_finite() else -1.0
+		if point.is_finite() and field.walkable(point) and not field.is_safe(point) and distance >= min_distance * 0.5 and distance <= max_distance * 1.5:
+			return point
+	for _attempt: int in range(40):
+		var point: Vector2 = near + Vector2.from_angle(world.rng.randf_range(0.0, TAU)) * world.rng.randf_range(min_distance, max_distance)
+		if field.walkable(point) and field.point_clear(point) and not field.is_safe(point): return point
+	return Vector2.INF
+
+## Combat numbers follow the player's own power so fights stay meaningful at
+## every stage (TWILIGHT 근사, data/ai_users/ai_user_rules.json "combat").
+func stats_for(entry: Dictionary) -> Dictionary:
+	var cls: Dictionary = STATE.class_record(str(entry.get("class_id","knight")))
+	var gear: float = float(entry.get("gear",1.0))
+	var level_factor: float = clampf(1.0 + float(int(entry.get("level",1)) - player_level()) * 0.04, 0.6, 1.6)
+	var player_hp: int = maxi(50, int(world._effective_max_hp()))
+	var max_hp: int = maxi(30, int(player_hp * float(STATE.rule("combat","hp_per_player_hp",0.9)) * float(cls.get("hp_scale",1.0)) * gear * level_factor))
+	var player_reduction: int = maxi(0, int(world._damage_reduction_stat()))
+	var attack: int = maxi(1, int(float(player_hp) / float(STATE.rule("combat","attack_hits_to_kill_player",14.0)) * float(cls.get("damage_scale",1.0)) * gear * level_factor) + player_reduction)
+	return {"max_hp":max_hp,"attack_power":attack,
+		"armor_class":int(world._effective_ac() * gear),"magic_resistance":int(world._effective_mr() * gear),
+		"accuracy":int(world._melee_accuracy_stat() * level_factor),
+		"damage_reduction":int(player_reduction * gear * 0.5),
+		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
+		"pvp_reduction":int(round(float(STATE.rule("combat","pvp_reduction_per_gear",4)) * gear)),
+		"move_speed":200.0 if str(cls.get("id","")) != "darkelf" else 215.0}
+
+func tick(delta: float) -> void:
+	if world == null: return
+	state.tick(delta)
+	for id: String in actors.keys():
+		if not is_instance_valid(actors[id]) or actors[id].get_parent() != world.monsters_root: actors.erase(id)
+	if not enabled() or not hunting_field(): return
+	if _populate_pending:
+		on_map_changed()
+		return
+	refresh_source_bodies()
+	var wanted: int = int(STATE.rule("population","per_field",5))
+	if actors.size() < wanted:
+		respawn_clock += delta
+		if respawn_clock >= float(STATE.rule("population","respawn_seconds",25.0)):
+			respawn_clock = 0.0
+			spawn_one()
+	else:
+		respawn_clock = 0.0
+	_name_refresh_clock -= delta
+	if _name_refresh_clock <= 0.0:
+		_name_refresh_clock = 1.0
+		for actor: Variant in actors.values():
+			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
+
+# ------------------------------------------------------------------ targeting
+
+func pvp_allowed(a: Vector2, b: Vector2) -> bool:
+	return world.field_map != null and not world.field_map.is_safe(a) and not world.field_map.is_safe(b)
+
+func _player_available(actor: TwilightAiUser) -> bool:
+	return int(world.hp) > 0 and is_instance_valid(world.player) and not world.is_player_concealed() \
+		and not world.death_recovery.blocked() and pvp_allowed(actor.global_position, world.player.global_position)
+
+func foe_valid(actor: TwilightAiUser, foe: Node, kind: String) -> bool:
+	if not is_instance_valid(foe): return false
+	var leash: float = float(STATE.rule("combat","leash_radius",1400.0))
+	match kind:
+		"player":
+			return _player_available(actor) and actor.global_position.distance_to(world.player.global_position) <= leash
+		"ai":
+			return not foe.dead and foe.get_parent() == world.monsters_root and pvp_allowed(actor.global_position, foe.global_position) \
+				and actor.global_position.distance_to(foe.global_position) <= leash
+		"monster":
+			return not foe.dead and not foe.concealed523 and foe.get_parent() == world.monsters_root \
+				and actor.global_position.distance_to(foe.global_position) <= leash
+	return false
+
+## PvP enemies first (on sight), then the current fight, then the nearest
+## monster nobody else (the player or another AI) is already fighting.
+func choose_foe(actor: TwilightAiUser) -> Dictionary:
+	var sight: float = float(STATE.rule("combat","sight_radius",520.0))
+	if actor.foe_kind in ["player","ai"] and foe_valid(actor, actor.foe, actor.foe_kind):
+		var other_id: String = PLAYER if actor.foe_kind == "player" else str(actor.foe.user_id)
+		if relation(actor.user_id, other_id) == "hostile": return {"node":actor.foe,"kind":actor.foe_kind}
+	if _player_available(actor) and actor.global_position.distance_to(world.player.global_position) <= sight \
+			and relation(actor.user_id, PLAYER) == "hostile":
+		return {"node":world.player,"kind":"player"}
+	var best_ai: TwilightAiUser = null
+	var best_distance: float = sight
+	for other: Variant in actors.values():
+		if not is_instance_valid(other) or other == actor or other.dead: continue
+		var distance: float = actor.global_position.distance_to(other.global_position)
+		if distance < best_distance and relation(actor.user_id, other.user_id) == "hostile" and pvp_allowed(actor.global_position, other.global_position):
+			best_distance = distance
+			best_ai = other
+	if best_ai != null: return {"node":best_ai,"kind":"ai"}
+	if actor.foe_kind == "monster" and foe_valid(actor, actor.foe, "monster"): return {"node":actor.foe,"kind":"monster"}
+	var best_monster: TwilightMonster = null
+	best_distance = sight
+	for node: Node in world.monsters_root.get_children():
+		if node is TwilightAiUser or not node is TwilightMonster: continue
+		var monster: TwilightMonster = node
+		if monster.dead or monster.concealed523 or monster == world.selected_monster or monster == world.auto_target: continue
+		if is_instance_valid(monster.ai_user_foe) and monster.ai_user_foe != actor: continue
+		var distance: float = actor.global_position.distance_to(monster.global_position)
+		if distance < best_distance:
+			best_distance = distance
+			best_monster = monster
+	if best_monster != null: return {"node":best_monster,"kind":"monster"}
+	return {}
+
+# ------------------------------------------------------------------ combat
+
+func _variance(value: float) -> int:
+	return maxi(1, int(round(value * world.rng.randf_range(0.8, 1.2))))
+
+func resolve_strike(actor: TwilightAiUser, foe: Node, kind: String, attack_kind: String) -> void:
+	match kind:
+		"monster": _strike_monster(actor, foe as TwilightMonster)
+		"player": _strike_player(actor, attack_kind)
+		"ai": _strike_ai(actor, foe as TwilightAiUser)
+	if attack_kind != "melee" and is_instance_valid(foe): _tracer(actor, foe as Node2D, attack_kind)
+
+func _tracer(actor: TwilightAiUser, foe: Node2D, attack_kind: String) -> void:
+	var line := Line2D.new()
+	line.width = 2.5 if attack_kind == "ranged" else 4.0
+	line.default_color = Color(1.0, 0.92, 0.6, 0.9) if attack_kind == "ranged" else Color(0.6, 0.75, 1.0, 0.9)
+	line.points = PackedVector2Array([actor.combat_hit_position(), foe.global_position + Vector2(0, -32)])
+	line.z_index = 20
+	world.add_child(line)
+	var tween: Tween = line.create_tween()
+	tween.tween_property(line, "modulate:a", 0.0, 0.25)
+	tween.tween_callback(line.queue_free)
+
+func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
+	if monster == null or monster.dead: return
+	var chance: float = world._physical_hit_chance(actor.melee_accuracy, monster.hit_armor_class(), 0)
+	if world.rng.randf() >= chance:
+		monster.show_miss()
+		return
+	var hits: float = float(STATE.rule("combat","monster_hits_to_kill_base",6.0)) * clampf(1.0 + float(monster.monster_level - actor.monster_level) * 0.08, 0.5, 3.0)
+	hits /= maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
+	var critical: bool = world.rng.randf() < 0.1
+	var damage: int = _variance(float(monster.max_hp) / maxf(1.0, hits) * (1.5 if critical else 1.0))
+	monster.ai_user_foe = actor
+	# An AI hit must not pull the monster's pack onto the player.
+	monster.social_alert_cooldown = maxf(monster.social_alert_cooldown, 5.0)
+	monster.set_meta("ai_user_killing_blow", actor.user_id)
+	monster.take_damage(damage, critical, "ai_user")
+	if is_instance_valid(monster) and monster.has_meta("ai_user_killing_blow"): monster.remove_meta("ai_user_killing_blow")
+
+func _strike_player(actor: TwilightAiUser, attack_kind: String) -> void:
+	if not _player_available(actor): return
+	if state.on_attack(actor.user_id, PLAYER): actor.refresh_name()
+	var raw: int = _variance(float(actor.attack_power + actor.pvp_damage))
+	var before_hp: int = int(world.hp)
+	world.death_recovery.pvp_killer = actor.monster_name
+	actor.player_hit.emit(actor, raw, attack_kind)
+	world.death_recovery.pvp_killer = ""
+	if before_hp > 0 and int(world.hp) <= 0:
+		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level())
+		actor.refresh_name()
+		_note("pvp_death", "%s에게 PvP로 사망 · 경험치만 손실%s" % [actor.monster_name, " · %s 성향 하락(PK)" % actor.monster_name if result.innocent else ""])
+
+func _strike_ai(actor: TwilightAiUser, other: TwilightAiUser) -> void:
+	if other == null or other.dead: return
+	if world.rng.randf() >= 0.8:
+		other.show_miss()
+		return
+	if state.on_attack(actor.user_id, other.user_id): actor.refresh_name()
+	var damage: int = maxi(1, _variance(float(actor.attack_power + actor.pvp_damage)) - other.pvp_reduction - other.damage_reduction)
+	if other.foe == null or other.foe_kind == "monster":
+		other.foe = actor; other.foe_kind = "ai"
+	other.receive_damage(damage, actor.user_id)
+
+## Monster retaliation (monster.gd): same basic damage the monster would deal
+## to the player, against the AI's own defence.
+func monster_hits_ai(monster: TwilightMonster, actor: TwilightAiUser) -> void:
+	if world.rng.randf() >= 0.75:
+		actor.show_miss()
+		return
+	var damage: int = maxi(1, _variance(float(monster.attack_power)) - actor.damage_reduction)
+	if actor.foe == null:
+		actor.foe = monster; actor.foe_kind = "monster"
+	actor.receive_damage(damage, "monster")
+
+## The player hit an AI user through the normal combat paths. Returns false
+## when PvP is not allowed there (safe zone) and the hit must not land.
+func on_player_hits_ai(actor: TwilightAiUser) -> bool:
+	if not pvp_allowed(actor.global_position, world.player.global_position):
+		actor.show_status_text("안전 지역")
+		return false
+	if state.on_attack(PLAYER, actor.user_id):
+		_message("무고한 유저를 공격해 보라색 이름이 되었습니다 (%d초)" % int(STATE.rule("purple","duration_seconds",30.0)))
+		_note("purple", "보라색 이름: %s 선공" % actor.monster_name)
+	if actor.foe_kind != "player" and not actor.retreating:
+		actor.foe = world.player; actor.foe_kind = "player"
+	return true
+
+func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
+	var lost: int = state.apply_death_exp_loss(actor.user_id)
+	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
+		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
+		if killer_id == PLAYER:
+			var text: String = "%s 처치(PvP)" % actor.monster_name
+			if result.innocent:
+				text += " · PK! 성향 -%d → %s" % [int(result.penalty), STATE.alignment_label(state.alignment(PLAYER))]
+				_message("PK: 성향이 떨어졌습니다 (%s)" % STATE.alignment_label(state.alignment(PLAYER)))
+			_note("pvp_kill", text)
+			if world.has_method("_request_deferred_save"): world._request_deferred_save()
+		else:
+			var killer: Variant = actors.get(killer_id)
+			if is_instance_valid(killer): killer.refresh_name()
+	elif lost > 0:
+		events.append({"kind":"ai_death","text":"%s 몬스터에게 사망" % actor.monster_name,"at":state.now()})
+	if world.get("selected_monster") == actor: world.selected_monster = null
+
+## Budgeted original art (ai_user_rules.json "visual"): only the nearest
+## source_bodies_max living AI users within source_body_radius of the player get
+## the original 523 class body; at most source_loads_per_tick are built per
+## tick. A context the bank cannot draw (no pack) is remembered and skipped.
+var _body_unavailable: Dictionary = {}
+func refresh_source_bodies() -> void:
+	var limit: int = int(STATE.rule("visual","source_bodies_max",4)) if original_bodies_enabled() else 0
+	var radius: float = float(STATE.rule("visual","source_body_radius",900.0))
+	var loads: int = int(STATE.rule("visual","source_loads_per_tick",1))
+	var fps: float = float(STATE.rule("visual","source_body_fps",12.0))
+	if not is_instance_valid(world.player): return
+	var origin: Vector2 = world.player.global_position
+	var ranked: Array = []
+	for actor: TwilightAiUser in actors.values():
+		if is_instance_valid(actor) and not actor.dead and actor.global_position.distance_to(origin) <= radius:
+			ranked.append(actor)
+	ranked.sort_custom(func(a: TwilightAiUser, b: TwilightAiUser) -> bool: return a.global_position.distance_squared_to(origin) < b.global_position.distance_squared_to(origin))
+	var chosen: Array = ranked.slice(0, maxi(0, limit))
+	for actor: TwilightAiUser in actors.values():
+		if is_instance_valid(actor) and actor.source_body != null and not chosen.has(actor): actor.detach_source_body()
+	for actor: TwilightAiUser in chosen:
+		if actor.source_body != null or loads <= 0: continue
+		var key: String = JSON.stringify(actor.body_context)
+		if _body_unavailable.has(key): continue
+		loads -= 1
+		if not actor.attach_source_body(fps) and actor.source_body_problem != "deferred": _body_unavailable[key] = actor.source_body_problem
+
+func source_body_count() -> int:
+	var count: int = 0
+	for actor: TwilightAiUser in actors.values():
+		if is_instance_valid(actor) and actor.source_body != null: count += 1
+	return count
+
+func corpse_done(actor: TwilightAiUser) -> void:
+	_remove(actor)
+
+## 귀환: an AI out of potions and nearly dead teleports back to town, restocks
+## and returns later as a fresh spawn.
+func retreat(actor: TwilightAiUser) -> void:
+	if state.state.roster.has(actor.user_id): state.state.roster[actor.user_id].potions = 30
+	if world.get("combat_vfx") != null and world.combat_vfx.has_method("ring"):
+		world.combat_vfx.ring(actor.global_position, 36.0, Color(0.6, 0.85, 1.0))
+	events.append({"kind":"retreat","text":"%s 귀환" % actor.monster_name,"at":state.now()})
+	_remove(actor)
+
+func _remove(actor: TwilightAiUser) -> void:
+	actors.erase(actor.user_id)
+	if world.get("selected_monster") == actor: world.selected_monster = null
+	if actor.get_parent() != null: actor.get_parent().remove_child(actor)
+	actor.queue_free()
+
+## world._on_monster_died: a monster whose killing blow came from an AI user
+## rewards that AI (experience, alignment), never the player.
+func claim_monster_kill(monster: TwilightMonster) -> bool:
+	if not monster.has_meta("ai_user_killing_blow"): return false
+	var id: String = str(monster.get_meta("ai_user_killing_blow"))
+	monster.remove_meta("ai_user_killing_blow")
+	monster.set_meta("rewarded_life_id", monster.life_id)
+	monster.ai_user_foe = null
+	var npc_alignment: int = int(monster.source_m_original.get("Alignment", 0)) if monster.source_m_original is Dictionary else 0
+	state.on_monster_kill(id, npc_alignment)
+	var gained: int = state.add_exp(id, maxi(1, monster.exp_reward))
+	var actor: Variant = actors.get(id)
+	if gained > 0 and is_instance_valid(actor) and not actor.dead:
+		var entry: Dictionary = state.member(id)
+		actor.monster_level = int(entry.level)
+		var stats: Dictionary = stats_for(entry)
+		var ratio: float = actor.hp_ratio()
+		actor.max_hp = int(stats.max_hp); actor.hp = maxi(1, int(actor.max_hp * ratio)); actor.attack_power = int(stats.attack_power)
+		actor.hp_bar.max_value = actor.max_hp; actor.hp_bar.value = actor.hp
+		actor.refresh_name()
+		actor.show_status_text("LEVEL UP")
+	if is_instance_valid(actor) and actor.foe == monster:
+		actor.foe = null; actor.foe_kind = ""
+	if world.field_map != null and world.get("field_population") != null: world.field_population.release(monster)
+	if monster == world.selected_monster: world.selected_monster = null
+	if monster == world.auto_target: world.auto_target = null
+	if monster.get_parent() == world.monsters_root and is_instance_valid(world.combat_corpses): monster.reparent(world.combat_corpses, true)
+	world.call_deferred("_ensure_monster_count")
+	return true
+
+## Excluded from "attack the nearest visible target" unless hostile to the
+## player (원본: 공격 버튼은 몬스터 우선, 적대 유저만 자동 지정).
+func excluded_from_nearest(actor: TwilightMonster) -> bool:
+	if not actor is TwilightAiUser: return false
+	return relation(PLAYER, (actor as TwilightAiUser).user_id) != "hostile" and relation((actor as TwilightAiUser).user_id, PLAYER) != "hostile"
+
+# ------------------------------------------------------------------ panel
+
+func describe(id: String) -> Dictionary:
+	var entry: Dictionary = state.member(id)
+	var clan: Dictionary = STATE.clan_record(str(entry.get("clan","")))
+	var mine: String = relation(PLAYER, id)
+	var theirs: String = relation(id, PLAYER)
+	return {"id":id,"name":str(entry.get("name","")),"level":int(entry.get("level",1)),
+		"class":str(STATE.class_record(str(entry.get("class_id",""))).get("name","")),
+		"clan":str(clan.get("name","")),"alignment":int(entry.get("alignment",0)),"name_state":state.name_state(id),
+		"relation":"hostile" if mine == "hostile" or theirs == "hostile" else ("friendly" if mine == "friendly" else "neutral"),
+		"pk":int(entry.get("pk",0)),"online":actors.has(id),"personality":str(entry.get("personality",""))}
+
+func clan_rows() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for raw: Variant in STATE.rules().get("clans", []):
+		var clan_id: String = str(raw.get("id",""))
+		var probe: String = ""
+		for id: String in state.state.roster:
+			if str(state.state.roster[id].get("clan","")) == clan_id:
+				probe = id
+				break
+		rows.append({"id":clan_id,"name":str(raw.get("name","")),"disposition":str(raw.get("disposition","")),
+			"declared":state.declared(clan_id),"at_war":state.at_war(PLAYER, probe) if not probe.is_empty() else state.declared(clan_id)})
+	return rows
+
+func declare_war(clan_id: String, enabled_value: bool) -> bool:
+	var ok: bool = state.declare_war(clan_id, enabled_value)
+	if ok:
+		var clan: Dictionary = STATE.clan_record(clan_id)
+		_note("war", "%s 혈맹에 적대 %s" % [str(clan.get("name",clan_id)), "선포" if enabled_value else "해제"])
+		for actor: Variant in actors.values():
+			if is_instance_valid(actor): actor.refresh_name()
+		if world.has_method("_request_deferred_save"): world._request_deferred_save()
+	return ok

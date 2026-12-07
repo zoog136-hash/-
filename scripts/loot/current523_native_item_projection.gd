@@ -76,9 +76,9 @@ const TYPED={"RangeEvasion":["er","Value"],"MeleeEvasion":["dg","Value"],
 	"MeleeCriticalResist":["melee_critical_resistance","Percentage"],"RangeCriticalResist":["ranged_critical_resistance","Percentage"],
 	"CastSpeedBonus":["castSpeed","Percentage"],"PoisonDamageReductionPercent":["dot_damage_reduction_pct","Percentage"],
 	"StrengthScale":["strPercent","Percentage"],"DexterityScale":["dexPercent","Percentage"],"IntelligenceScale":["intPercent","Percentage"],
-	# User decision 2026-11-13: the same PVP -> single-player interpretation as
-	# the enchantment path (patch523_equipment_combat.pvp_flat_ignore /
-	# status_caster_level, policy-gated), read there through base_integer().
+	# PvP-only (user decision 2026-12-07, reverting 2026-11-13): read through
+	# base_integer() by patch523_equipment_combat.pvp_flat_ignore /
+	# status_caster_level against player combatants (AI users) only.
 	"PiercePVPDamageReduction":["source_pvp_flat_reduction_ignore","Value"],"PVPSpellByLevelAdditionLevel":["source_pvp_status_success_level","Value"]}
 static func typed_value(row: Dictionary) -> Variant:
 	var spec: Array=TYPED.get(str(row.get("bonus_type",{}).get("Name","")),[])
@@ -2144,10 +2144,10 @@ static func source_bless_points(definition: Dictionary,description: String,intan
 ## docs/clan523_missing_rules.md 3-11). The original buff goes to "every clan member";
 ## the local clan has one member, so the user gets it. ClanRewardOnItemUse → Reward
 ## (RewardType Buff, Amount = seconds) → BuffClass. ExperienceAdditionPercent → xp %;
-## PVPDamageReductionPercent → reduction against monsters (user decision 2026-11-16, as
-## player_skills523 PVP_TARGET_TO_NPC: PvP numbers count against monsters). PVPPierceDamageReductionPercent (ignores the
-## target's reduction) has no monster counterpart and is listed, not applied.
-const HORN_PERCENT_FIELDS := {"ExperienceAdditionPercent":"xp","PVPDamageReductionPercent":"pve_damage_reduction_pct"}
+## PVPDamageReductionPercent → PvP-only reduction (user decision 2026-12-07, reverting
+## 2026-11-16): world._pvp_stat reads it against AI users only. PVPPierceDamageReductionPercent (ignores the
+## target's reduction) is listed, not applied.
+const HORN_PERCENT_FIELDS := {"ExperienceAdditionPercent":"xp","PVPDamageReductionPercent":"pvp_damage_reduction_pct"}
 const HORN_LISTED := ["PVPPierceDamageReductionPercent"]
 static func source_clan_horn(definition: Dictionary) -> Dictionary:
 	var raw: Dictionary=definition.get("original_item",{});var category: Dictionary=definition.get("category",{})

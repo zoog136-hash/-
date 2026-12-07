@@ -7,7 +7,7 @@
   "main_benefit_activation": "first achieved sub-stage in that main title",
   "last_hit_attribution": "direct player damage and direct player reflection only; summons/party not counted",
   "scope": "single character save; no network account sharing",
-  "pvp_bonus_in_pve": true,
+  "pvp_bonus_in_pve": false,
   "weapon_block_enabled": true,
   "weapon_block_remaining_damage_scale": 0.5,
   "final_blow_enabled": true,

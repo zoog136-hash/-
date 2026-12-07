@@ -1,0 +1,311 @@
+extends TwilightMonster
+class_name TwilightAiUser
+## TWILIGHT AI 유저 한 명(필드 위 캐릭터).
+##
+## TwilightMonster 를 확장해서 플레이어의 기존 공격·스킬·상태이상·선택 UI가
+## 그대로 대상으로 삼을 수 있습니다. 메타 is_player_combatant=true 로 기존
+## PvP 경로(가디언·원본 조건부 PvP 옵션·장비 PvP 판정)가 켜집니다.
+## 판단(사냥·물약·귀환·적대 대상 공격)은 여기서, 관계·보상·PvP 규칙은
+## ai_user_service.gd 가 담당합니다. 몬스터 보상 경로(_on_monster_died)에는
+## 연결하지 않습니다: AI 유저를 죽여도 몬스터 경험치·드롭이 없습니다.
+
+const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const VISUAL_SCRIPT = preload("res://scripts/ai_users/ai_user_visual.gd")
+const SOURCE_BODY = preload("res://scripts/ai_users/ai_user_source_body.gd")
+const THINK_INTERVAL := 0.2
+const CORPSE_SECONDS := 2.2
+
+var service: Object = null
+var user_id: String = ""
+var class_record: Dictionary = {}
+var personality: String = "defender"
+var clan_id: String = ""
+var potions: int = 30
+var potion_cooldown: float = 0.0
+var pvp_damage: int = 0
+var pvp_reduction: int = 0
+var damage_reduction: int = 0
+var gear: float = 1.0
+## Current enemy: a TwilightMonster, another TwilightAiUser or the player.
+var foe: Node = null
+var foe_kind: String = ""
+var think_clock: float = 0.0
+var wander_goal: Vector2 = Vector2.INF
+var wander_clock: float = 0.0
+var corpse_clock: float = 0.0
+var retreating: bool = false
+var visual: Node2D = null
+## Original 523 class body (budgeted by the service; null = procedural figure).
+var source_body: Node2D = null
+var body_context: Dictionary = {}
+var _strike_kind: String = "melee"
+var _prev_position: Vector2 = Vector2.ZERO
+
+func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats: Dictionary) -> void:
+	service = owner_service
+	world_controller = world_ref
+	target_player = world_ref.get("player") as TwilightPlayer
+	user_id = str(entry.get("id",""))
+	class_record = STATE.class_record(str(entry.get("class_id","knight")))
+	personality = str(entry.get("personality","defender"))
+	clan_id = str(entry.get("clan",""))
+	potions = int(entry.get("potions",30))
+	gear = float(entry.get("gear",1.0))
+	monster_name = str(entry.get("name","AI"))
+	monster_type = "ai_user"
+	monster_level = int(entry.get("level",1))
+	grade = "유저"
+	life_id += 1
+	dead = false
+	retreating = false
+	foe = null; foe_kind = ""
+	corpse_clock = 0.0
+	max_hp = int(stats.get("max_hp",100))
+	hp = max_hp
+	mp = 0; max_mp = 0
+	attack_power = int(stats.get("attack_power",10))
+	armor_class = int(stats.get("armor_class",-10))
+	defense_value = 0
+	magic_resistance = int(stats.get("magic_resistance",20))
+	melee_accuracy = int(stats.get("accuracy",20)); ranged_accuracy = melee_accuracy; magic_accuracy = melee_accuracy
+	melee_critical_rate = 8; ranged_critical_rate = 8; magic_critical_rate = 8
+	damage_reduction = int(stats.get("damage_reduction",0))
+	pvp_damage = int(stats.get("pvp_damage",0))
+	pvp_reduction = int(stats.get("pvp_reduction",0))
+	attack_type = str(class_record.get("attack_type","melee"))
+	committed_attack_type = attack_type
+	configured_attack_range = float(class_record.get("range",70.0))
+	attack_interval = float(class_record.get("interval",1.0))
+	move_speed = float(stats.get("move_speed",200.0)); base_move_speed = move_speed
+	exp_reward = 0; gold_reward = 0
+	drop_items.clear(); loot_source_identity = {}
+	ai = {"aggressive":false}
+	set_meta("is_player_combatant", true)
+	set_meta("ai_user_id", user_id)
+	set_meta("size_class", "small")
+	motion = MOTION.new()
+	motion.profile.hit_position = Vector2(0, -32)
+	motion.strike.connect(_on_strike)
+	motion_connected = true
+	input_pickable = true
+	collision_layer = 2
+	collision_mask = 1
+	sprite.texture = null
+	hp_bar.max_value = max_hp; hp_bar.value = hp; hp_bar.show()
+	name_label.show()
+	if visual == null:
+		visual = VISUAL_SCRIPT.new()
+		visual.name = "AiUserVisual"
+		add_child(visual)
+	visual.dead = false; visual.death_time = 0.0
+	visual.body_color = Color(str(class_record.get("color","8a9bb8")))
+	var clan: Dictionary = STATE.clan_record(clan_id)
+	visual.cape_color = Color(str(clan.get("color","000000"))) if not clan.is_empty() else Color(0,0,0,0)
+	visual.weapon = {"ranged":"bow","magic":"staff"}.get(attack_type, "dagger" if str(class_record.get("id","")) == "darkelf" else "sword")
+	detach_source_body()
+	var gender: int = int(entry.get("gender", 1 + absi(hash(user_id)) % 2))
+	body_context = SOURCE_BODY.context_for(str(class_record.get("name","기사")), gender, str(class_record.get("weapon","한손검")))
+	refresh_name()
+	_prev_position = global_position
+	set_physics_process(true)
+
+## The service grants the original body to the nearest few AI users only.
+## Returns "ok", "deferred" (bank still building; retry later) or the reason.
+var source_body_problem: String = ""
+func attach_source_body(frames_per_second: float) -> bool:
+	if source_body != null or dead: return source_body != null
+	var body: Node2D = SOURCE_BODY.new()
+	body.name = "AiUserOriginalBody"
+	add_child(body)
+	if not body.configure(body_context, frames_per_second):
+		source_body_problem = "deferred" if body.deferred() else body.problem
+		remove_child(body); body.queue_free()
+		return false
+	source_body_problem = ""
+	source_body = body
+	if is_instance_valid(visual): visual.figure_hidden = true; visual.queue_redraw()
+	return true
+
+func detach_source_body() -> void:
+	if source_body != null and is_instance_valid(source_body):
+		source_body.release()
+		remove_child(source_body)
+		source_body.queue_free()
+	source_body = null
+	if is_instance_valid(visual): visual.figure_hidden = false; visual.queue_redraw()
+
+func _on_screen() -> bool:
+	var rect: Rect2 = get_viewport_rect().grow(160.0)
+	return rect.has_point(get_global_transform_with_canvas().origin)
+
+func refresh_name() -> void:
+	if not is_instance_valid(name_label) or service == null: return
+	var clan: Dictionary = STATE.clan_record(clan_id)
+	var prefix: String = "[%s] " % str(clan.get("name","")) if not clan.is_empty() else ""
+	name_label.text = "%s%s Lv.%d" % [prefix, monster_name, monster_level]
+	name_label.add_theme_color_override("font_color", STATE.name_color(service.state.name_state(user_id)))
+
+## Never picked by automatic hunting/targeting (원본: 자동 사냥은 유저를 공격하지 않음).
+func permits_auto_selection() -> bool:
+	return false
+
+func current_attack_range() -> float:
+	return configured_attack_range
+
+func combat_hit_position() -> Vector2:
+	return global_position + Vector2(0, -32)
+
+func combat_caption_position() -> Vector2:
+	return global_position + Vector2(0, -70)
+
+func hp_ratio() -> float:
+	return float(hp) / maxf(1.0, float(max_hp))
+
+# ------------------------------------------------------------------ damage
+
+## Damage dealt through the world's player combat (normal hits, skills,
+## summons, damage over time). PvP: the AI's PvP reduction applies.
+func take_damage(amount: int, critical: bool = false, damage_kind: String = "", _critical_weapon_type: int = 0, final_blow: bool = false) -> void:
+	if dead or amount <= 0: return
+	if service != null and not service.on_player_hits_ai(self): return
+	# Original PvP-only numbers: the player's PvP reduction ignore (title, item,
+	# card, collection rows) pierces only this PvP reduction, never below zero.
+	var pierce: int = int(service.world._pvp_stat("pvp_reduction_ignore")) if service != null and is_instance_valid(service.world) else 0
+	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - damage_reduction)
+	_apply_damage(reduced, critical, final_blow, STATE.PLAYER, damage_kind)
+
+## Damage from a monster or another AI user (no player PvP side effects).
+func receive_damage(amount: int, attacker_id: String, critical: bool = false) -> void:
+	if dead or amount <= 0: return
+	_apply_damage(amount, critical, false, attacker_id, "")
+
+## A monster's retaliation strike (monster.gd _tick_ai_user_foe).
+func receive_monster_hit(attacker: TwilightMonster) -> void:
+	if dead or service == null: return
+	service.monster_hits_ai(attacker, self)
+
+func _apply_damage(amount: int, critical: bool, final_blow: bool, attacker_id: String, _damage_kind: String) -> void:
+	damage_hit_count += 1
+	hp = maxi(0, hp - amount)
+	hp_bar.value = hp
+	_show_damage_number(amount, critical, final_blow)
+	if is_instance_valid(visual): visual.flash()
+	if hp <= 0: _die(attacker_id)
+
+func _die(killer_id: String) -> void:
+	if dead: return
+	dead = true
+	velocity = Vector2.ZERO
+	motion.cancel_attack()
+	motion.die()
+	name_label.hide(); hp_bar.hide()
+	input_pickable = false
+	set_deferred("collision_layer", 0)
+	set_deferred("collision_mask", 0)
+	if is_instance_valid(visual): visual.dead = true
+	# The procedural figure plays the fall; the original body is released.
+	detach_source_body()
+	if service != null: service.on_ai_died(self, killer_id)
+	died.emit(self)
+
+func drink_potion() -> bool:
+	if potions <= 0 or potion_cooldown > 0.0 or dead: return false
+	potions -= 1
+	potion_cooldown = float(STATE.rule("combat","potion_cooldown",1.6))
+	var heal: int = maxi(1, int(max_hp * float(STATE.rule("combat","potion_heal_ratio",0.25))))
+	hp = mini(max_hp, hp + heal)
+	hp_bar.value = hp
+	if is_instance_valid(world_controller) and world_controller.has_method("show_combat_number"):
+		world_controller.show_combat_number(combat_caption_position(), "+%d" % heal, Color(0.45, 1.0, 0.45))
+	return true
+
+# ------------------------------------------------------------------ frame
+
+func _physics_process(delta: float) -> void:
+	if dead:
+		velocity = Vector2.ZERO
+		motion.advance(delta, Vector2.ZERO)
+		corpse_clock += delta
+		if is_instance_valid(visual): visual.advance(delta, motion, Vector2.ZERO)
+		if corpse_clock >= CORPSE_SECONDS and service != null: service.corpse_done(self)
+		return
+	if service == null or not is_instance_valid(world_controller): return
+	_tick_stun(delta); _tick_silence(delta); _tick_hold(delta); _tick_fear(delta)
+	_tick_poison(delta); _tick_bleed(delta); _tick_slow(delta)
+	if dead: return
+	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	repath_cooldown = maxf(0.0, repath_cooldown - delta)
+	potion_cooldown = maxf(0.0, potion_cooldown - delta)
+	think_clock -= delta
+	if think_clock <= 0.0:
+		think_clock = THINK_INTERVAL + float(get_instance_id() % 5) * 0.01
+		_think()
+	if not retreating: _act(delta)
+	var moved: Vector2 = (global_position - _prev_position) / maxf(delta, 0.001)
+	_prev_position = global_position
+	motion.advance(delta, moved)
+	if is_instance_valid(visual): visual.advance(delta, motion, moved)
+	if source_body != null: source_body.advance(delta, motion, _on_screen())
+
+func _think() -> void:
+	if retreating: return
+	var ratio: float = hp_ratio()
+	if ratio < float(STATE.rule("combat","potion_threshold",0.45)) and drink_potion(): return
+	if ratio < float(STATE.rule("combat","retreat_threshold",0.18)) and potions <= 0:
+		retreating = true
+		service.retreat(self)
+		return
+	var choice: Dictionary = service.choose_foe(self)
+	var next: Node = choice.get("node", null)
+	if next != foe:
+		foe = next
+		foe_kind = str(choice.get("kind",""))
+		path = PackedVector2Array(); path_index = 0; repath_cooldown = 0.0
+		if foe_kind in ["player","ai"] and is_instance_valid(foe): show_status_text("적대!")
+
+func _foe_position() -> Vector2:
+	return (foe as Node2D).global_position
+
+func _act(delta: float) -> void:
+	if is_stunned() or is_feared() or is_held():
+		motion.cancel_attack()
+		velocity = _fear_velocity() if is_feared() and not is_held() else Vector2.ZERO
+		if velocity != Vector2.ZERO: _move_on_map()
+		return
+	if foe == null or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind):
+		foe = null; foe_kind = ""
+		_wander(delta)
+		return
+	var target_position: Vector2 = _foe_position()
+	var distance: float = global_position.distance_to(target_position)
+	if motion.active:
+		velocity = Vector2.ZERO
+		return
+	if distance <= configured_attack_range and world_controller._has_line_of_sight_world(global_position, target_position):
+		velocity = Vector2.ZERO
+		if attack_cooldown <= 0.0:
+			attack_cooldown = attack_interval
+			_strike_kind = attack_type
+			var style: String = "slash" if attack_type == "melee" else ("magic" if attack_type == "magic" else "bow")
+			motion.begin_attack(minf(0.6, attack_interval * 0.7), target_position - global_position, style)
+		return
+	_move_toward(target_position, delta)
+
+func _wander(delta: float) -> void:
+	wander_clock -= delta
+	if wander_clock <= 0.0 or wander_goal == Vector2.INF or global_position.distance_to(wander_goal) < 24.0:
+		wander_clock = world_controller.rng.randf_range(4.0, 8.0)
+		wander_goal = service.wander_point(self)
+		path = PackedVector2Array(); path_index = 0; repath_cooldown = 0.0
+	if wander_goal == Vector2.INF:
+		velocity = Vector2.ZERO
+		return
+	_move_toward(wander_goal, delta, 0.6)
+
+func _on_strike(id: int) -> void:
+	if dead or id != motion.sequence or service == null: return
+	if foe == null or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind): return
+	var target_position: Vector2 = _foe_position()
+	if global_position.distance_to(target_position) > configured_attack_range * 1.35: return
+	if not world_controller._has_line_of_sight_world(global_position, target_position): return
+	service.resolve_strike(self, foe, foe_kind, _strike_kind)
