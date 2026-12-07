@@ -30,7 +30,8 @@ func _initialize() -> void:
 	var source: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
 	var fill_at: int = source.find("func _fill(")
 	var settle_at: int = source.find("page_open() and _settle_deal(root,str(DEAL[node]))", fill_at)
-	var loop_at: int = source.find("for index: int in range(", fill_at)
+	# The page loop walks page_cells() since the 11-card bonus page (2026-12-07).
+	var loop_at: int = source.find("for pair: Array in page_cells():", fill_at)
 	check(settle_at > fill_at and settle_at < loop_at, "_fill settles an open page's deal before mounting faces")
 	root.free()
 	other.free()
