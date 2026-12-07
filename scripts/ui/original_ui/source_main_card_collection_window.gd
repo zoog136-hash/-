@@ -14,8 +14,11 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## in the bar's original Text. 효과 (Btn_Sort2): each tap selects the next
 ## effect the listed collections give (TWILIGHT 근사 of the ItemBook_Tab_Filter
 ## popup, not mounted), back to 모든 효과. 초기화 clears both.
-## Not connected: bookmarks and the radial progress of the 현황 circles
-## (their foreground sprites stay hidden).
+## 즐겨찾기 (Icn_BookMark): a tap marks or unmarks the collection (saved per
+## category in world.ui_preferences.card_collection_bookmarks523); marked
+## collections are listed first. The 현황 circles (Graph_Register /
+## Graph_Complete) show their rate as a radial fill of the original ring
+## (source_radial_fill, as the mastery window).
 const Rules=preload("res://scripts/cards/native_collection_rules.gd")
 const SourceUI=preload("res://scripts/ui/source_collection_presentation.gd")
 const ROW="UI/Change/Change_List_Collection.csb"
@@ -25,6 +28,10 @@ const STATES: Array[String]=["전체","진행 중","미완성","완성"]
 const COLLECTION_LIST: String=P+"Nd_Collection/ListView_Button"
 const MEMBER_LIST: String="Panel_Collection/CardListView"
 const ROW_OVERSCAN: int=1
+const RadialFill=preload("res://scripts/ui/original_ui/source_radial_fill.gd")
+const BOOKMARK_KEY: String="card_collection_bookmarks523"
+## 현황 circle suffix -> 0..1 rate (set by _spec, drawn by _fill).
+var _graphs: Dictionary={}
 var focus: String=""
 var grade: String="전체"
 var state: int=0
@@ -74,7 +81,40 @@ func _filtered() -> Array:
 		if not effect_key.is_empty() and not _has_effect(row,effect_key):continue
 		if not query.is_empty() and not _matches(row,query):continue
 		result.append(row)
+	# 즐겨찾기 first, each group in its own order.
+	var marked: Array[String]=bookmarks()
+	if marked.is_empty():return result
+	var first: Array=result.filter(func(row: Dictionary) -> bool:return marked.has(str(row.get("id",""))))
+	var rest: Array=result.filter(func(row: Dictionary) -> bool:return not marked.has(str(row.get("id",""))))
+	return first+rest
+
+## The category's bookmarked collection ids.
+func bookmarks() -> Array[String]:
+	var result: Array[String]=[]
+	var owner: Object=world()
+	var prefs: Variant=owner.get("ui_preferences") if owner!=null else null
+	var stored: Variant=prefs.get(BOOKMARK_KEY,{}) if prefs is Dictionary else {}
+	var ids: Variant=stored.get(category,[]) if stored is Dictionary else []
+	if ids is Array:
+		for id: Variant in ids:result.append(str(id))
 	return result
+
+func _toggle_bookmark(identity: String) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var owner: Object=world()
+	var prefs: Variant=owner.get("ui_preferences") if owner!=null else null
+	if not prefs is Dictionary or identity.is_empty():return _fail("source_collection_bookmark_unavailable")
+	var stored: Dictionary=prefs.get(BOOKMARK_KEY,{}) if prefs.get(BOOKMARK_KEY,{}) is Dictionary else {}
+	var ids: Array[String]=bookmarks()
+	var marked: bool=not ids.has(identity)
+	if marked:ids.append(identity)
+	else:ids.erase(identity)
+	stored[category]=Array(ids)
+	prefs[BOOKMARK_KEY]=stored
+	if owner.has_method("_request_deferred_save"):owner.call("_request_deferred_save")
+	_message("즐겨찾기에 등록했습니다" if marked else "즐겨찾기를 해제했습니다")
+	_stage()
+	return {"ok":true,"id":identity,"bookmarked":marked}
 
 func _spec() -> Dictionary:
 	var runtime: Object=_runtime()
@@ -119,7 +159,9 @@ func _spec() -> Dictionary:
 		spec[base+str(pair[3])]={"role":"source_text","text":"%d%%" % (floori(100.0*float(pair[1])/float(total)) if total>0 else 0)}
 		spec[base+"Text_Num_1"]={"role":"source_text","text":str(pair[1])}
 		spec[base+"Text_Num_3"]={"role":"source_text","text":str(total)}
-		spec[base+("Graph_Register" if pair[0]=="Nd_Item_Register" else "Graph_Complete")]={"visible":false}
+		var graph: String=base+("Graph_Register" if pair[0]=="Nd_Item_Register" else "Graph_Complete")
+		spec[graph]={"visible":true}
+		_graphs[graph]=float(pair[1])/float(total) if total>0 else 0.0
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
@@ -142,7 +184,13 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var effects: Array=_effect_rows()
 	var lines: Dictionary=_optional(_fill_list(root,out,P+"Nd_Info_Set/Nd_Info_Effect/ListView_Effect",effects))
 	if not lines.get("ok",false):return lines
-	return {"ok":true,"category":category,"collections":_rows.size(),"shown":int(listed.rows),"built_rows":int(listed.get("built_rows",0)),"cards":int(listed.get("cards",0)),"card_pictures":int(listed.get("pictures",0)),"effects":effects.size(),"grade":grade,"state":STATES[state],"status":showing_status}
+	var graphs: int=0
+	for graph: String in _graphs:
+		var located: Dictionary=_locate(root,out,graph)
+		var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+		var sprite: Variant=node.get_meta("source_sprite") if is_instance_valid(node) and node.has_meta("source_sprite") else null
+		if sprite is Sprite2D and RadialFill.apply(sprite,float(_graphs[graph])):graphs+=1
+	return {"ok":true,"category":category,"collections":_rows.size(),"shown":int(listed.rows),"built_rows":int(listed.get("built_rows",0)),"cards":int(listed.get("cards",0)),"card_pictures":int(listed.get("pictures",0)),"effects":effects.size(),"graphs":graphs,"grade":grade,"state":STATES[state],"status":showing_status}
 
 func _mount_collection_rows(root: Node2D, out: Dictionary) -> Dictionary:
 	var list: Dictionary=_list(root,out,COLLECTION_LIST)
@@ -256,11 +304,13 @@ func _collection_row(row: Dictionary) -> Dictionary:
 		if effect is Dictionary:effects.append(SourceUI.interval_description(effect))
 	var owner: Object=hud()
 	var identity: String = str(row.get("id",""))
+	var marked: bool=bookmarks().has(identity)
 	var unread: bool = done and not identity.is_empty() and owner!=null and owner.has_method("collection_row_unseen") and owner.collection_row_unseen("card",identity)
 	var spec: Dictionary={"Panel_Include_Collection":{"exclude":true},
 		"Panel_Collection/Bg":{"visible":not done},"Panel_Collection/Bg_Complete":{"visible":done},
 		"Panel_Collection/Fx_Select":{"visible":false},"Panel_Collection/Icon_New":{"visible":unread},
-		"Icn_BookMark/BookMark_On":{"visible":false},
+		"Icn_BookMark/BookMark_On":{"visible":marked,"activate":Callable(self,"_toggle_bookmark").bind(identity)},
+		"Icn_BookMark/BookMark_Off":{"visible":not marked,"activate":Callable(self,"_toggle_bookmark").bind(identity)},
 		"ListView_Title/Label_Title":{"role":"source_text","text":title},
 		"ListView_Title/Image_Complete":{"visible":done},
 		"ListView_Option/Label_Option":{"role":"source_text","text":", ".join(effects)}}
