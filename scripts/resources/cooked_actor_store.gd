@@ -13,9 +13,9 @@ extends RefCounted
 ## Loaded actors (index + GPU textures) are kept in a bounded LRU by texture
 ## bytes. Evicting only drops this store's reference; actors on screen keep
 ## their textures alive until they are freed.
+const FRAME_HITCH_PATH: String = "res://scripts/boot/frame_hitch_log.gd"
 const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
-const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const POLICY = preload("res://scripts/animation/source_playback_policy.gd")
 const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
 const INSTALL_ROOT := "user://source523"
@@ -303,10 +303,14 @@ static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 		_count("page_demand_read")
 		# Named for the phone record: a synchronous read + Zstd decode on the
 		# main thread (523.1255: player.visual 47-78 ms frames with no stage).
-		var read_started: int = FRAME_HITCH.now()
+		# Loaded here, not preloaded: this store sits on the memory-pressure
+		# preload chain, where the extra script raised the static peak the
+		# definition stream test measures (19.4 -> 22.1 MB, limit 21.6 MB).
+		var hitch: GDScript = load(FRAME_HITCH_PATH)
+		var read_started: int = hitch.now()
 		var file := FileAccess.open(actor.path, FileAccess.READ)
 		if file != null: image = FORMAT.read_page(file, actor.index.pages[page], actor.data_start)
-		FRAME_HITCH.detail("cooked.page_demand_read", read_started)
+		hitch.detail("cooked.page_demand_read", read_started)
 	else:
 		_count("page_demand_reuse_image")
 	if image == null:
@@ -489,9 +493,13 @@ static func finish_warm_pages() -> void:
 	_pinned.clear()
 	_warm_request = ""
 
-## Opt-in pilot: only the gameplay NPC view calls this before admission. The
-## player, cards, effects and later animation pages keep synchronous semantics.
-static var npc_page_prewarm: bool = "--twilight-cooked-npc-prewarm" in OS.get_cmdline_user_args() or OS.get_environment("TWILIGHT_COOKED_NPC_PREWARM") == "1"
+## Gameplay NPC first-pose preparation: only the gameplay NPC view calls this
+## before admission. The player, cards, effects and later animation pages keep
+## synchronous semantics. On by default since the 523 original-pack field run
+## (120 s auto-hunt, PC: spawn 17.4 -> 8.3 ms, view setup 6.4 -> 0.9 ms per
+## spawn; phone 523.1260: population.wake 28-35 ms frames in play). Turn off
+## with --twilight-cooked-npc-prewarm-off or TWILIGHT_COOKED_NPC_PREWARM=0.
+static var npc_page_prewarm: bool = not ("--twilight-cooked-npc-prewarm-off" in OS.get_cmdline_user_args() or OS.get_environment("TWILIGHT_COOKED_NPC_PREWARM") == "0")
 const PREPARE_MAX_JOBS: int = 8
 const PREPARE_PACKED_BYTES: int = 8 * 1024 * 1024
 ## Charge twice the unpacked bytes (decompress buffer + Image / upload copy),

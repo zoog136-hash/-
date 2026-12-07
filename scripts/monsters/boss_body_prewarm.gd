@@ -82,7 +82,19 @@ static func warm_selected(selected: Dictionary, in_play: bool) -> String:
 	if STORE.available():
 		var cooked: Dictionary = STORE.lookup(selected)
 		if not cooked.is_empty():
-			_hold(key, cooked, not in_play)
+			if in_play and _hold_prepared(key, cooked) == "pending":
+				# Worker reads of the first pose are still running: ask again
+				# on a later step, never waiting in this frame.
+				var waited: int = int(_steps.get(key, 0)) + 1
+				_steps[key] = waited
+				FRAME_HITCH.detail("boss.prewarm_cooked", started)
+				if waited <= MAX_STEPS:
+					_count("cooked_pending")
+					return "deferred"
+				_count("cooked_step_limit")
+				_hold(key, cooked, false)
+			elif not in_play:
+				_hold(key, cooked, true)
 			FRAME_HITCH.detail("boss.prewarm_cooked", started)
 			_count("cooked")
 			return _remember(key, "cooked")
@@ -120,6 +132,32 @@ static func warm_selected(selected: Dictionary, in_play: bool) -> String:
 		return "deferred"
 	_count("failed")
 	return _remember(key, "failed:" + error)
+
+## In play: the first idle pose's pages through the store's worker
+## preparation (cooked_actor_store.prepare_state: worker read and decode, one
+## upload per frame), so a boss appearing outside a loading screen no longer
+## reads and decodes them synchronously in its spawn frame (phone report:
+## "보스등장시 지연 발생"). "pending" while reads run; "held" once the pose
+## is ready, or held without pages where the store keeps the synchronous path
+## (no idle track, oversized pose), exactly as before.
+static func _hold_prepared(key: String, cooked: Dictionary) -> String:
+	var entry: Dictionary = cooked.entry
+	if not entry.get("runtime_tracks", {}).has("idle"):
+		_hold(key, cooked, false)
+		return "held"
+	var state: int = STORE.initial_state(entry, "idle", posmod(2 + 3, 8))
+	var prepared: Dictionary = STORE.prepare_state(cooked.actor, state) if state >= 0 else {"status":"unsupported"}
+	match str(prepared.get("status", "")):
+		"pending":
+			return "pending"
+		"ready":
+			_held.erase(key)
+			while _held.size() >= HOLD_MAX: _held.erase(_held.keys()[0])
+			_held[key] = {"actor":cooked.actor, "textures":(prepared.textures as Dictionary).values()}
+			_count("cooked_prepared")
+			return "held"
+	_hold(key, cooked, false)
+	return "held"
 
 ## Keeps the cooked index and, under loading, the first idle pose's page
 ## textures (the view's initial role/direction) for the boss spawn.
