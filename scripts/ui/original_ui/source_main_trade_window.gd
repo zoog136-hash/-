@@ -49,6 +49,8 @@ var open_top: int=0
 var category: int=0
 var query: String=""
 var result_item: int=0
+## The bless state of the open offer list (2: 축복받은 주문서 offers).
+var result_bless: int=1
 var popup: String=""
 var popup_key: String=""
 var _editor: LineEdit
@@ -77,6 +79,7 @@ func open(parent: Node, first_tab: String="search", focus_item_class_id: int=0) 
 	# A collection shortcut opens the same exact-ID offer list as a manual
 	# selection. Opening the page neither quotes nor commits a purchase.
 	result_item=focus_item_class_id if tab=="search" and focus_item_class_id>0 else 0
+	result_bless=1
 	if result_item>0:
 		query=""
 		category=0
@@ -96,7 +99,10 @@ func _collect() -> void:
 	if market.has_method("state_problem"):_view["save_problem"]=market.state_problem()
 	match tab:
 		"search":
-			if result_item>0:
+			if result_item>0 and result_bless>1:
+				_view["listings"]=_current_listings()
+				_view["price_reference"]={"basis":Market.BLESSED_BASIS}
+			elif result_item>0:
 				_view["listings"]=market.listings(result_item)
 				if market.has_method("price_reference"):_view["price_reference"]=market.price_reference(result_item)
 			elif category!=0 or not query.is_empty():_view["items"]=market.search(category,query)
@@ -117,6 +123,7 @@ static func _price_basis(basis: String) -> String:
 		"grade":return "동일 등급 추정가"
 		"hero_multiplier":return "영웅 등급 기준 추정가"
 		"local_default":return "기본 추정가"
+		"fixed_blessed":return "고정가 · 개당 %d 다이아" % Market.BLESSED_UNIT_PRICE
 	return "가격 자료 없음"
 
 static func _money(value: int) -> String:
@@ -360,7 +367,7 @@ func _fill_items(root: Node2D, out: Dictionary) -> Dictionary:
 func _item_spec(row: Dictionary) -> Dictionary:
 	var spec: Dictionary=_slot_spec("Common_Slim_ItemSlot/")
 	spec["Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(int(row.item_class_id))}
-	spec["Panel/Btn_SellList"]={"activate":Callable(self,"_item_pressed").bind(int(row.item_class_id))}
+	spec["Panel/Btn_SellList"]={"activate":Callable(self,"_item_pressed").bind(int(row.item_class_id),int(row.get("bless_raw",1)))}
 	var count: int=int(row.count)
 	var label: String="TWILIGHT 매물 %d건 · %s" % [count,_price_basis(str(row.get("price_basis","")))]
 	if count==0:label="가격 자료 없음" if str(row.get("price_basis","" )).is_empty() else "오늘 구매 가능 매물 없음"
@@ -585,7 +592,7 @@ func _mount_popup(root: Node2D) -> Dictionary:
 	spec["Nd_Buy_All/Text_Volume"]={"role":"source_text","text":_money(int(row.get("bundle_price",0)))}
 	spec["Nd_Buy/Text_Volume"]={"role":"source_text","text":_unit(float(row.get("unit_price",0.0)))}
 	spec["Nd_Diamond/Text_Volume"]={"role":"source_text","text":_money(market.diamonds())}
-	var reference: float=market.reference_unit_price(item_class_id)
+	var reference: float=float(row.get("unit_price",0.0)) if int(row.get("bless_raw",1))>1 else market.reference_unit_price(item_class_id)
 	spec["Nd_Notice"]={"visible":float(row.get("unit_price",0.0))>reference*1.2}
 	spec["Text_Message"]={"role":"source_text","text":"구매 하시겠습니까?" if quoted.get("ok",false) else str(quoted.get("reason",""))}
 	spec["Btn_Yes"]={"activate":Callable(self,"_buy_confirmed"),"displaystate":quoted.get("ok",false)}
@@ -650,9 +657,10 @@ func _category_pressed(id: int) -> Dictionary:
 	result_item=0
 	return _stage()
 
-func _item_pressed(id: int) -> Dictionary:
+func _item_pressed(id: int, bless: int=1) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	result_item=id
+	result_bless=bless
 	return _stage()
 
 func _back_to_items() -> Dictionary:
@@ -707,11 +715,16 @@ func _buy_confirmed() -> Dictionary:
 	phase=FRAME_HITCH.detail_next("trade.buy",phase)
 	_message(str(result.get("message",result.get("reason",""))))
 	popup=""
-	if result.get("ok",false) and market.listings(result_item).is_empty():result_item=0
+	if result.get("ok",false) and _current_listings().is_empty():result_item=0
 	phase=FRAME_HITCH.detail_next("trade.listings",phase)
 	_stage()
 	FRAME_HITCH.detail("trade.window_stage",phase)
 	return result
+
+## The offers of the open list: ordinary, or a scroll's blessed offers.
+func _current_listings() -> Array:
+	if result_bless>1:return market.blessed_listings(result_item,result_bless) if market.has_method("blessed_listings") else []
+	return market.listings(result_item)
 
 func _take_back(id: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}

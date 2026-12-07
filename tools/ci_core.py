@@ -304,6 +304,7 @@ CHECKS = [
     ('shop_purchase523_test', []),
     ('original_ui_box_probability_window_test', []),
     ('original_ui_trade_window_test', []),
+    ('trade523_blessed_scrolls_test', []),
     ('original_ui_dungeon_window_test', []),
     ('escaros_original_card_main_test', []),
     ('original_ui_dungeon_extras_window_test', []),
@@ -941,6 +942,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'trade523_blessed_scrolls_test',
     'symbol_guardian_ui_budget_test',
     'craft_substitute_autoselect_test',
     'audited_item_disposition_main_test',
@@ -1408,6 +1410,7 @@ def main():
                       'shop_purchase523_test':'SHOP_PURCHASE523_RESULT',
                       'original_ui_box_probability_window_test':'ORIGINAL_UI_BOX_PROBABILITY_WINDOW_RESULT',
                       'original_ui_trade_window_test':'ORIGINAL_UI_TRADE_WINDOW_RESULT',
+                      'trade523_blessed_scrolls_test':'TRADE523_BLESSED_SCROLLS_RESULT',
                       'original_ui_dungeon_window_test':'ORIGINAL_UI_DUNGEON_WINDOW_RESULT',
                       'escaros_original_card_main_test':'ESCAROS_ORIGINAL_CARD_RESULT',
                       'original_ui_dungeon_extras_window_test':'ORIGINAL_UI_DUNGEON_EXTRAS_WINDOW_RESULT',
