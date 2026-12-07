@@ -24,7 +24,6 @@ var pointer: int = -2
 var origin: Vector2
 var previous: Vector2
 var dragging: bool = false
-var marquee: bool = false
 var first_target: Dictionary = {}
 var gesture_map: String = ""
 var gesture_window_visible: bool = false
@@ -132,7 +131,7 @@ func _follow_click_effects() -> void:
 ## Selection order numbers over each selected monster/NPC.
 func _update_markers() -> void:
 	if not is_instance_valid(overlay): return
-	if selections.is_empty() and overlay.markers.is_empty() and not overlay.active and overlay.trail.is_empty(): return
+	if selections.is_empty() and overlay.markers.is_empty() and overlay.trail.is_empty(): return
 	var markers: Array[Dictionary] = []
 	for index: int in range(selections.size()):
 		var entry: Dictionary = selections[index]
@@ -334,7 +333,6 @@ func begin(event: InputEvent) -> void:
 	previous = origin
 	dragging = false
 	first_target = _target_at(origin)
-	marquee = first_target.is_empty()
 	hold_clock = 0.0
 	hold_repeats = 0
 	gesture_before = {}
@@ -351,7 +349,6 @@ func cancel_gesture() -> void:
 	hold_clock = 0.0
 	hold_repeats = 0
 	if is_instance_valid(overlay):
-		overlay.active = false
 		overlay.trail = PackedVector2Array()
 		overlay.refresh()
 
@@ -376,30 +373,21 @@ func _input(event: InputEvent) -> void:
 	if move:
 		if not dragging and point.distance_to(origin) >= 10.0:
 			dragging = true
-			if not marquee: append_target(first_target)
+			append_target(first_target)
 		if dragging:
-			if marquee:
-				overlay.selection_rect = Rect2(origin,point-origin).abs()
-				overlay.active = true
-				overlay.refresh()
-			else:
-				_sweep(previous,point)
-				var trail: PackedVector2Array = overlay.trail
-				if trail.is_empty(): trail.append(origin)
-				trail.append(point)
-				if trail.size() > TRAIL_POINTS: trail = trail.slice(trail.size() - TRAIL_POINTS)
-				overlay.trail = trail
-				overlay.refresh()
+			# Every drag draws the sweep trail and selects what it crosses
+			# (no rectangle: user 2026-12-08 "사각형은 없애").
+			_sweep(previous,point)
+			var trail: PackedVector2Array = overlay.trail
+			if trail.is_empty(): trail.append(origin)
+			trail.append(point)
+			if trail.size() > TRAIL_POINTS: trail = trail.slice(trail.size() - TRAIL_POINTS)
+			overlay.trail = trail
+			overlay.refresh()
 		previous = point
 	elif release:
 		if dragging:
-			if marquee:
-				var rect: Rect2 = Rect2(origin,point-origin).abs()
-				var candidates: Array[Dictionary] = _all_targets()
-				candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return _screen_center(a).distance_squared_to(origin) < _screen_center(b).distance_squared_to(origin))
-				for entry: Dictionary in candidates:
-					if rect.has_point(_screen_center(entry)): append_target(entry)
-			else: _sweep(previous,point)
+			_sweep(previous,point)
 			# A drag that picked exactly one target is the same as tapping it.
 			var added: Array[Dictionary] = []
 			for entry: Dictionary in selections:
