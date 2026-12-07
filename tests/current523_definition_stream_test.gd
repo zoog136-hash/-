@@ -51,8 +51,10 @@ func many_rows(count: int, mixed_at: int) -> String:
 
 func run() -> void:
 	# (3) transient peak, measured first (MEMORY_STATIC_MAX only grows):
+	# 40000 rows keeps the streaming peak above Main's boot high-water mark,
+	# which otherwise caps the reading (boot grew ~3 MB with #1289).
 	# streaming, then the former whole parse.
-	var large: PackedByteArray = many_rows(20000, -1).to_utf8_buffer()
+	var large: PackedByteArray = many_rows(40000, -1).to_utf8_buffer()
 	var base: int = OS.get_static_memory_usage()
 	var started: int = Time.get_ticks_msec()
 	var streamed: Dictionary = ROWS._convert(large)
@@ -104,7 +106,7 @@ func run() -> void:
 	bom_pretty.append_array("{\r\n  \"rows\": [\r\n    {\r\n      \"ID\": 1,\r\n      \"Name\": \"가\"\r\n    },\r\n    {\r\n      \"ID\": 2,\r\n      \"Name\": \"나\"\r\n    }\r\n  ]\r\n}\r\n".to_utf8_buffer())
 	same_bytes(bom_pretty, "UTF-8 BOM, pretty printed CRLF (original layout)", true)
 	var bom_many := PackedByteArray([0xEF, 0xBB, 0xBF])
-	bom_many.append_array(many_rows(1500, -1).to_utf8_buffer())
+	bom_many.append_array(many_rows(40000, -1).to_utf8_buffer())
 	same_bytes(bom_many, "UTF-8 BOM, 1500 rows across batches", true)
 	var double_bom := PackedByteArray([0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF])
 	double_bom.append_array("{\"rows\":[{\"A\":1}]}".to_utf8_buffer())

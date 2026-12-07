@@ -1494,10 +1494,10 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	for slot: Dictionary in alternatives:
 		var key: String = str(int(slot.slot_index))
 		var eligible: Array[int] = []
-		# Keep explicit user choices. Otherwise try the authored alternatives
-		# in order before falling back to the base material.
-		var candidates: Array = slot.candidates.slice(1)
-		candidates.append(slot.candidates[0])
+		# Keep explicit user choices. Otherwise any owned candidate wins,
+		# base material first (사용자 지시 2026-12-07 "어떤거든 보유중인거
+		# 우선 보유없으면 원재료로표기"); with none owned the base stays shown.
+		var candidates: Array = slot.candidates
 		for material: Dictionary in candidates:
 			var row_id: int = int(material.row_id)
 			if manual.has(key) and row_id!=int(manual[key]):continue
