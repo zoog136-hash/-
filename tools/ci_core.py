@@ -504,6 +504,7 @@ CHECKS = [
     ('items523_storage_items_test', []),
     ('save_journal_trim_test', []),
     ('item_stacking523_test', []),
+    ('stack_catalog_source_merge_test', []),
     ('native_stack_compact_test', []),
     ('native_stack_save_validation_budget_test', []),
     ('monsterbook523_effect_scan_test', []),
@@ -941,6 +942,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'stack_catalog_source_merge_test',
     'symbol_guardian_ui_budget_test',
     'craft_substitute_autoselect_test',
     'audited_item_disposition_main_test',
@@ -1607,6 +1609,7 @@ def main():
                       'items523_storage_items_test':'ITEMS523_STORAGE_ITEMS_RESULT',
                       'save_journal_trim_test':'SAVE_JOURNAL_TRIM_RESULT',
                       'item_stacking523_test':'ITEM_STACKING523_RESULT',
+                      'stack_catalog_source_merge_test':'STACK_CATALOG_SOURCE_MERGE_RESULT',
                       'native_stack_compact_test':'NATIVE_STACK_COMPACT_RESULT',
                       'native_stack_save_validation_budget_test':'NATIVE_STACK_SAVE_VALIDATION_BUDGET_RESULT',
                       'monsterbook523_effect_scan_test':'MONSTERBOOK_EFFECT_SCAN_RESULT',
