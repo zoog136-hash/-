@@ -11,9 +11,9 @@ extends "res://tests/reference_sp2_load_memo_test.gd"
 ##     pose stands for attack, and a dead body without a death action is
 ##     hidden instead of failing the view;
 ##   - no idle action: the walk's first frame is the standing pose;
-##   - no walk action: still required (unchanged cook/runtime contract) for a
-##     sprite the original tables do not use for a boss; a boss body without
-##     walk stands in its idle (installed-pack part, 데우스 21326).
+##   - no walk action: the body stands in its idle, also while moving (any
+##     spawned NPC; 데우스 21326 in the installed-pack part); the cook filter
+##     still requires the walk for a body no boss uses.
 ##
 ## Installed-pack part (runs only where the pinned 523 bank is configured,
 ## e.g. a development PC or Twm runner with the private pack): every boss
@@ -127,10 +127,24 @@ func run() -> void:
 		view.advance(0.25, "chase", 2, 1, false, false)
 		check(view.visible and preview._role == "walk" and preview.has_drawable_pose(), "moving plays the walk")
 		view.free()
-	# 3. No walk action: unchanged contract, the walk stays required.
+	# 3. No walk action (coordinator decision 2026-12-06 "every monster
+	# visible"): the runtime draws the body standing in its idle, also while
+	# it moves; the cook filter still requires the walk for a body no boss
+	# uses (it is drawn from the original bank instead).
+	_fresh()
 	var idle_only: Dictionary = _rewrite_actions(data, [3])
 	roles = SELECTION.core_roles_for(ACTOR, idle_only.path, idle_only.sha)
-	check(roles[0].get("walk") == 0, "a body without walk still requires it: " + str(roles))
+	check(roles[0] == {"idle":3, "walk":3} and str(roles[2]).contains(SELECTION.WALK_FROM_IDLE_STATUS), "a body without walk stands in its idle: " + str(roles))
+	check(SELECTION.cook_core_actions(ACTOR, idle_only.path, idle_only.sha).has(0), "the cook filter still requires the walk of a non-boss body")
+	selected = _selection(idle_only, roles)
+	preview = _configured(selected, "idle-only body")
+	if preview != null:
+		var view: Node2D = _view(preview, selected)
+		view.advance(0.25, "chase", 2, 1, false, false)
+		check(view.visible and preview._role == "walk" and preview.has_drawable_pose(), "moving shows the idle pose")
+		view.advance(0.25, "idle", 2, 1, false, false)
+		check(view.visible and preview._role == "idle" and preview.has_drawable_pose(), "standing shows the idle pose")
+		view.free()
 	# 4. Unknown sprite / manifest: the full set, the bank decides.
 	check(SELECTION.core_roles_for(77, data.path, data.sha)[0] == SELECTION.CORE_ACTIONS, "an unregistered sprite keeps the full role set")
 	check(SELECTION.core_roles_for(ACTOR, data.path, "b".repeat(64))[0] == SELECTION.CORE_ACTIONS, "a manifest of another SHA keeps the full role set")
@@ -199,8 +213,10 @@ const ANDROID_ATTEMPTS_MAX: int = 600
 ## problem, attempts].
 func _android_configure(selected: Dictionary) -> Array:
 	var attempts: int = 0
+	var slowest: int = 0
 	while attempts < ANDROID_ATTEMPTS_MAX:
 		attempts += 1
+		var started: int = Time.get_ticks_usec()
 		var preview: Node2D = PREVIEW.new()
 		preview.cached_frames = true
 		root.add_child(preview)
@@ -210,11 +226,33 @@ func _android_configure(selected: Dictionary) -> Array:
 		var configured: bool = preview._configure_selected_roles(selected.duplicate(true), "idle")
 		BANK.role_build_budget = -1
 		BANK.member_verify_budget = -1
-		if configured: return [preview, "", attempts]
+		slowest = maxi(slowest, Time.get_ticks_usec() - started)
+		if configured: return [preview, "", attempts, slowest]
 		var error: String = str(preview.reference_bank_status.get("error", ""))
 		preview.free()
-		if error != BANK.ROLE_DEFERRED: return [null, "configure: " + error, attempts]
-	return [null, "configure: still deferred after %d spawn attempts" % attempts, attempts]
+		if error != BANK.ROLE_DEFERRED: return [null, "configure: " + error, attempts, slowest]
+	return [null, "configure: still deferred after %d spawn attempts" % attempts, attempts, slowest]
+
+## True when some frame of `role` draws within two seconds of playback.
+func _draws_within(preview: Node2D, role: String, stored: int) -> bool:
+	if not preview.advance_reference_source(0.0, role, stored): return false
+	for _step: int in range(40):
+		if preview.has_drawable_pose(): return true
+		if not preview.advance_reference_source(0.05, role, stored): return false
+	return preview.has_drawable_pose()
+
+## True when every body layer of every idle frame is a client null (the
+## original declares no picture for this idle at all).
+func _original_idle_empty(tracks: Dictionary) -> bool:
+	var track: Variant = tracks.get("idle")
+	if not track is Dictionary or not (track as Dictionary).get("directions") is Array: return false
+	for frames: Variant in track.directions:
+		if not frames is Array: return false
+		for frame: Variant in frames:
+			if not frame is Dictionary or not (frame as Dictionary).get("layers") is Array: return false
+			for layer: Variant in frame.layers:
+				if layer is Dictionary and not layer.has("client_null"): return false
+	return true
 
 ## Every boss NpcClass of the installed original tables through the Android
 ## runtime path (2026-12-06 "보스도 여전히 안보이고": the field-boss-only audit
@@ -235,11 +273,25 @@ func audit_installed_bosses() -> Dictionary:
 	var context: Dictionary = {"current523_source_bank":tables.options}
 	var report: Dictionary = {"skipped":false, "bosses":0, "field_bosses":0, "sprites":0, "cooked_pack":STORE.available(),
 		"android_rules":{"sp2_background_loader":false, "screen_copy":false, "raw_effects_in_play":false, "role_builds_per_attempt":POPULATION.ROLE_BUILDS_PER_SPAWN, "member_verifies_per_attempt":POPULATION.MEMBER_VERIFIES_PER_SPAWN},
-		"paths":{"cooked":0, "bank":0}, "single_direction":[], "not_in_cooked_pack":[], "invisible":[], "adapted":[], "no_original_art":[], "max_attempts":0}
+		"paths":{"cooked":0, "bank":0}, "single_direction":[], "walk_from_idle":[], "slowest_attempts":[], "lead_in_empty":[], "original_frames_empty":[], "not_in_cooked_pack":[], "invisible":[], "adapted":[], "no_original_art":[], "max_attempts":0}
 	var admitted: Dictionary = _ids("NpcSpawnPackNpcClassView", "NpcClassID", true)
 	var ui_boss: Dictionary = _ids("UIBossNpcClass", "NpcClassID")
 	var world_boss: Dictionary = _ids("WorldBossRaidView", "NpcClassID")
 	report["admitted_npc_classes"] = admitted.size()
+	# Optional wider scope (development audit, coordinator 2026-12-06 "every
+	# monster visible"): --boss-audit-scope=spawned audits every NpcClass of
+	# the admitted spawn rows; --boss-audit-shard=k/n audits every n-th body.
+	var scope_spawned: bool = "--boss-audit-scope=spawned" in OS.get_cmdline_user_args()
+	var shard: Array = [0, 1]
+	var only: Dictionary = {}
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--boss-audit-sprites="):
+			for value: String in arg.trim_prefix("--boss-audit-sprites=").split(","): only[int(value)] = true
+		if arg.begins_with("--boss-audit-shard="):
+			var parts: PackedStringArray = arg.trim_prefix("--boss-audit-shard=").split("/")
+			if parts.size() == 2 and int(parts[1]) > 0: shard = [int(parts[0]), int(parts[1])]
+	report["scope"] = "spawned" if scope_spawned else "bosses"
+	report["shard"] = shard
 	var by_sprite: Dictionary = {}
 	var field_sprites: Dictionary = {}
 	for row: Dictionary in SOURCE.table_rows("NpcClass"):
@@ -247,7 +299,7 @@ func audit_installed_bosses() -> Dictionary:
 		var field: bool = SPAWNS._boss(row, {})
 		if not field and not admitted.has(int(row.ID)): continue
 		var reasons: Array = _boss_reasons(row, ui_boss, world_boss)
-		if reasons.is_empty(): continue
+		if reasons.is_empty() and not scope_spawned: continue
 		report.bosses += 1
 		if field: report.field_bosses += 1
 		var sprite: int = int(row.Sprite)
@@ -257,6 +309,13 @@ func audit_installed_bosses() -> Dictionary:
 	report.sprites = by_sprite.size()
 	var sprites: Array = by_sprite.keys()
 	sprites.sort()
+	if int(shard[1]) > 1:
+		var mine: Array = []
+		for index: int in sprites.size():
+			if index % int(shard[1]) == int(shard[0]): mine.append(sprites[index])
+		sprites = mine
+	if not only.is_empty(): sprites = sprites.filter(func(value: int) -> bool: return only.has(value))
+	report["audited_sprites"] = sprites.size()
 	var previous: Array = [LOADER.enabled, EFFECT_SELECT.raw_effects_in_play]
 	LOADER.enabled = false
 	EFFECT_SELECT.raw_effects_in_play = false
@@ -279,8 +338,10 @@ func audit_installed_bosses() -> Dictionary:
 				21326: check(str(selected.core_role_status).contains(SELECTION.WALK_FROM_IDLE_STATUS) and selected.role_actions.get("walk") == 3 and selected.role_actions.get("idle") == 3 and selected.role_actions.get("attack") == 1, "교만의 왕자 데우스 21326 stands in its idle pose: " + str(selected.role_actions))
 			var cooked: bool = STORE.available() and not STORE.lookup(selected).is_empty()
 			if STORE.available() and not cooked: report.not_in_cooked_pack.append({"sprite":sprite, "npcs":by_sprite[sprite]})
+			if str(selected.get("core_role_status", "")).contains(SELECTION.WALK_FROM_IDLE_STATUS): report.walk_from_idle.append(sprite)
 			var configured: Array = _android_configure(selected)
 			report.max_attempts = maxi(int(report.max_attempts), int(configured[2]))
+			report.slowest_attempts.append([int(configured[3]), sprite, int(configured[2])])
 			var preview: Node2D = configured[0]
 			if preview == null:
 				problem = str(configured[1])
@@ -289,13 +350,29 @@ func audit_installed_bosses() -> Dictionary:
 				var stored: int = VIEW.single_body_direction(preview._playback_tracks)
 				if stored >= 0: report.single_direction.append({"sprite":sprite, "stored_direction":stored})
 				else: stored = posmod(2 + 3, 8)
-				if not preview.advance_reference_source(0.0, "idle", stored):
+				var lead_in: bool = false
+				if scope_spawned and preview.advance_reference_source(0.0, "idle", stored) and not preview.has_drawable_pose():
+					# Spawned scope only: an original idle that opens on empty
+					# frames (lead-in) is drawn once its picture frames come;
+					# an idle whose every body frame is empty in the original
+					# has nothing to draw and is listed, never invented.
+					if _original_idle_empty(preview._playback_tracks):
+						report.original_frames_empty.append({"sprite":sprite, "npcs":by_sprite[sprite]})
+						preview.free()
+						ASSETS.reset_for_tests()
+						PREPARED.clear()
+						continue
+					lead_in = _draws_within(preview, "idle", stored)
+					if lead_in: report.lead_in_empty.append(sprite)
+				if not lead_in and not preview.advance_reference_source(0.0, "idle", stored):
 					problem = "first frame: " + str(preview.reference_bank_status.get("error", ""))
-				elif not preview.has_drawable_pose():
+				elif not lead_in and not preview.has_drawable_pose():
 					problem = "empty or transparent first idle pose (%s)" % ("cooked" if preview.cooked_actor() else "bank")
-				elif not preview.advance_reference_source(0.1, "walk", stored):
+				elif lead_in and not _draws_within(preview, "walk", stored):
+					problem = "no drawn walk frame"
+				elif not lead_in and not preview.advance_reference_source(0.1, "walk", stored):
 					problem = "walk frame: " + str(preview.reference_bank_status.get("error", ""))
-				elif not preview.has_drawable_pose():
+				elif not lead_in and not preview.has_drawable_pose():
 					problem = "empty or transparent walk pose"
 				else:
 					report.paths["cooked" if cooked else "bank"] += 1
@@ -308,5 +385,10 @@ func audit_installed_bosses() -> Dictionary:
 		PREPARED.clear()
 	LOADER.enabled = previous[0]
 	EFFECT_SELECT.raw_effects_in_play = previous[1]
-	if not admitted.is_empty(): check(int(report.bosses) > int(report.field_bosses), "the audit covers bosses beyond the field-boss label: " + str(report.bosses))
+	# Desktop main-thread time of the slowest single budgeted spawn attempt
+	# per body (one role build, two member verifications): the per-frame cost
+	# bound of the raw-bank path; ten slowest kept.
+	report.slowest_attempts.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) > int(b[0]))
+	if only.is_empty(): report.slowest_attempts.resize(mini(10, report.slowest_attempts.size()))
+	if not admitted.is_empty() and not scope_spawned: check(int(report.bosses) > int(report.field_bosses), "the audit covers bosses beyond the field-boss label: " + str(report.bosses))
 	return report
