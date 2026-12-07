@@ -22,7 +22,7 @@ class_name TwilightWorldRenderScale
 ## Known limit: world BackBufferCopy rects computed from the root viewport
 ## (source_sp2_compositor screen copies) do not follow the SubViewport; that
 ## copy is already disabled on Android (screen_copy_available).
-const RENDER_SCALE: float = 0.9
+const RENDER_SCALE: float = 0.8
 ## Visibility layer 20. Nothing else in TWILIGHT uses layers above 1.
 const WORLD_VISIBILITY_BIT: int = 1 << 19
 ## Below every CanvasLayer in the project (all are >= 1).
