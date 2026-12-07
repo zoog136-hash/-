@@ -1485,8 +1485,36 @@ func _equipped_numeric_sum(key: String) -> float:
 	return total
 
 
+## Rows of catalog_db["아이템"] already filtered by _filter_catalog_items().
+## Boot rebuilds the item index six times (each supplier appends a few rows);
+## the retired/period filters judge a row by its own fields and constant
+## tables only, so a row that passed once passes again and only the appended
+## tail is filtered (phone 523.1269: about 0.7 s per full pass on 21k rows).
+var _catalog_filtered_rows: Array = []
+var _catalog_filtered_size: int = 0
+var _catalog_filtered_last: Variant = null
+
+func _filter_catalog_items() -> void:
+	if not catalog_db.has("아이템"): return
+	var rows: Array = catalog_db["아이템"]
+	var done: int = _catalog_filtered_size
+	if done > 0 and is_same(rows, _catalog_filtered_rows) and rows.size() >= done and is_same(rows[done - 1], _catalog_filtered_last):
+		if rows.size() == done: return
+		var tail: Array = rows.slice(done)
+		var kept: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(tail))
+		if not is_same(kept, tail):
+			rows = rows.slice(0, done)
+			rows.append_array(kept)
+			catalog_db["아이템"] = rows
+	else:
+		rows = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(rows))
+		catalog_db["아이템"] = rows
+	_catalog_filtered_rows = rows
+	_catalog_filtered_size = rows.size()
+	_catalog_filtered_last = null if rows.is_empty() else rows.back()
+
 func _index_catalog_item_sources() -> void:
-	if catalog_db.has("아이템"):catalog_db["아이템"]=PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(catalog_db["아이템"]))
+	_filter_catalog_items()
 	# Startup suppliers can add to both registries and the name/weight indexes
 	# belong to these same arrays. Keep game_db's alias when filtering.
 	var active_items: Array = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(item_db))
