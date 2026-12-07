@@ -5,6 +5,8 @@ class_name TwilightPresentationAudio
 ## Sound is excluded by the user's original-only installation selection.
 ## Four spatial voices and two UI voices keep bursts bounded without allowing
 ## menu clicks to steal confirmed world feedback. No timers or gameplay calls.
+## 설정 > 환경 > 효과음 scales every effect voice.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const WORLD_VOICES: int = 4
 const UI_VOICES: int = 2
 const WORLD_EVENTS: Dictionary = {
@@ -70,7 +72,7 @@ func play_world(event: String, point: Vector2, critical: bool = false) -> bool:
 	voice.global_position = point
 	voice.stream = profile.stream
 	voice.pitch_scale = float(profile.pitch)
-	voice.volume_db = float(profile.gain) + (2.0 if critical and event == "impact" else 0.0)
+	voice.volume_db = float(profile.gain) + (2.0 if critical and event == "impact" else 0.0) + OPTION_PREFS.effect_gain_db()
 	voice.play()
 	return true
 
@@ -87,7 +89,7 @@ func play_ui(event: String) -> bool:
 	voice.stop()
 	voice.stream = profile.stream
 	voice.pitch_scale = float(profile.pitch)
-	voice.volume_db = float(profile.gain)
+	voice.volume_db = float(profile.gain) + OPTION_PREFS.effect_gain_db()
 	voice.play()
 	return true
 

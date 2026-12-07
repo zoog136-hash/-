@@ -254,6 +254,7 @@ func begin_death(cause: String) -> void:
 		_publish(pending.fields)
 		pending.clear()
 		world.hud.append_log("사망 내역 저장 · 복구 화면에서 손실과 부활을 확인하세요")
+		_refresh_alarm()
 	show_death()
 
 func resume() -> void:
@@ -397,7 +398,13 @@ func recover(request: Dictionary) -> Dictionary:
 	if result != OK: busy = false; return fail("저장 실패 · 재화·무료 횟수·복구 대상을 보존했습니다")
 	state = next; fields.erase(KEY); _publish(fields); busy = false
 	world._update_hud()
+	_refresh_alarm()
 	return {"ok":true,"message":"복구 완료 · 저장했습니다"}
+
+## The top menu's 복구 알림 follows the unclaimed losses.
+func _refresh_alarm() -> void:
+	var controller: Variant = world.hud.get("original_main_ui_controller") if world.hud != null else null
+	if is_instance_valid(controller) and controller.has_method("refresh_menu_state"): controller.refresh_menu_state()
 
 func _exp_gain(amount: int) -> Dictionary:
 	var out: Dictionary = {"experience":world.experience+amount,"level":world.level,"exp_need":world.exp_need,"max_hp":world.max_hp,"max_mp":world.max_mp,"hp":world.hp,"mp":world.mp,"attack":world.attack_power,"defense":world.defense,"stat_points":world.stat_points}

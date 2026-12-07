@@ -282,6 +282,8 @@ CHECKS = [
     ('craft_tabs523_test', []),
     ('card_collection_incremental_test', []),
     ('original_ui_option_window_test', []),
+    ('original_ui_option_rows_test', []),
+    ('original_ui_death_alarm_test', []),
     ('original_ui_minimap_change_card_test', []),
     ('original_ui_oman_tower_window_test', []),
     ('original_ui_reward_select_window_test', []),
@@ -953,6 +955,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'original_ui_option_rows_test',
     'stack_catalog_source_merge_test',
     'trade523_blessed_scrolls_test',
     'symbol_guardian_ui_budget_test',
@@ -1405,6 +1408,8 @@ def main():
                       'card_collection_incremental_test':'CARD_COLLECTION_INCREMENTAL_RESULT',
                       'craft_tabs523_test':'CRAFT_TABS523_RESULT',
                       'original_ui_option_window_test':'ORIGINAL_UI_OPTION_WINDOW_RESULT',
+                      'original_ui_option_rows_test':'ORIGINAL_UI_OPTION_ROWS_RESULT',
+                      'original_ui_death_alarm_test':'ORIGINAL_UI_DEATH_ALARM_RESULT',
                       'original_ui_minimap_change_card_test':'ORIGINAL_UI_MINIMAP_CHANGE_CARD_RESULT',
                       'original_ui_oman_tower_window_test':'ORIGINAL_UI_OMAN_TOWER_WINDOW_RESULT',
                       'original_ui_reward_select_window_test':'ORIGINAL_UI_REWARD_SELECT_WINDOW_RESULT',

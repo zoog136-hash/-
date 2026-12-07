@@ -34,6 +34,21 @@ func _finish(extra: Dictionary = {}) -> void:
 	print("CURRENT523_MAIN_UI_RESULT " + JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
 
+## A real touch at the centre of an original button's own touch area.
+func _touch(node: CanvasItem) -> bool:
+	if not node.has_meta("source_button"): return false
+	var area: Variant = node.get_meta("source_button").get("_input_area")
+	if not area is Control or not (area as Control).is_visible_in_tree(): return false
+	var point: Vector2 = (area as Control).get_global_transform_with_canvas() * ((area as Control).size * 0.5)
+	for pressed: bool in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.pressed = pressed
+		touch.position = point
+		root.push_input(touch, true)
+		await process_frame
+	await process_frame
+	return true
+
 static func _reason(value: Dictionary) -> String:
 	var text: String = str(value.get("code", value.get("error", value.get("reason", value.get("status", "not_mounted")))))
 	for key: String in ["details","offset","member","missing_source_offsets"]:
@@ -177,12 +192,49 @@ func _run() -> void:
 			mounted[component] = "ok" if value is Dictionary and value.get("ok", false) else (_reason(value) if value is Dictionary and not value.is_empty() else "not_attempted")
 		for component: String in REQUIRED:
 			check(mounted.get(component) == "ok", "the original %s component mounts: %s" % [component, mounted.get(component)])
+	# 복구 알림 (Hud_DeathPenalty) beside the top menu: hidden without a loss,
+	# shown for an unclaimed one (an in-memory record, never saved).
+	var injected: Dictionary = {}
+	if is_instance_valid(controller) and mounted.get("menu") == "ok":
+		check(controller.get("death_alarm_result") is Dictionary and controller.get("death_alarm_result").get("ok", false), "the 복구 알림 mounts with the top menu: " + str(controller.get("death_alarm_result")))
+		var alarm: Variant = controller.call("death_alarm")
+		var service: Variant = world.get("death_recovery")
+		if alarm != null and service != null:
+			check(not bool(alarm.refresh().get("shown", true)) or not service.active_losses("exp").is_empty() or not service.active_losses("item").is_empty(), "no unclaimed loss: no 복구 알림")
+			injected = {"id":"alarm-test","at":service.now(),"exp_claimed":false,"item_claimed":true}
+			service.state.records.append(injected)
+			controller.call("refresh_menu_state")
+			check(bool(alarm.last_state.get("shown", false)) and (alarm.scene().source_nodes.get(alarm.PLAIN[0]) as CanvasItem).is_visible_in_tree(), "an unclaimed loss shows the 복구 알림: " + str(alarm.last_state))
+	# 무게패널티 (Label_Penalty) follows the carried weight from 50%.
+	var penalty_state: Dictionary = {}
+	if is_instance_valid(controller) and mounted.get("menu") == "ok":
+		var menu_scene: Variant = controller.get("_menu_scene")
+		var penalty: Variant = menu_scene.source_nodes.get(32008) if is_instance_valid(menu_scene) else null
+		var bag: Variant = hud.get("lineage_inventory_ui")
+		if penalty is CanvasItem and is_instance_valid(bag):
+			penalty_state = bag.character_state.duplicate()
+			bag.character_state.merge({"current_weight": 160, "max_weight": 100}, true)
+			controller.call("refresh_menu_state")
+			check((penalty as CanvasItem).is_visible_in_tree() and str(penalty.get_meta("source_text").original_options.get("text")) == "이동 속도 -35%", "160% carried shows 이동 속도 -35% in 무게패널티")
+			bag.character_state.merge({"current_weight": 10, "max_weight": 100}, true)
+			controller.call("refresh_menu_state")
+			check(not (penalty as CanvasItem).is_visible_in_tree(), "10% carried hides 무게패널티")
+			bag.character_state.merge({"current_weight": 60, "max_weight": 100}, true)
+			controller.call("refresh_menu_state")
+		else:
+			check(false, "the 무게패널티 label is in the top menu scope")
 	var shot: String = arg("--shot=")
 	if not shot.is_empty() and DisplayServer.get_name() != "headless":
 		# The picture is of the playing HUD, not the first-run class picker.
 		if bool(hud.get("class_picker_initial")): hud.call("complete_class_selection")
 		for _frame: int in 30: await process_frame
 		root.get_viewport().get_texture().get_image().save_png(shot)
+	if not penalty_state.is_empty():
+		hud.get("lineage_inventory_ui").character_state.merge(penalty_state, true)
+		controller.call("refresh_menu_state")
+	if not injected.is_empty():
+		world.get("death_recovery").state.records.erase(injected)
+		controller.call("refresh_menu_state")
 	var map: Dictionary = {}
 	if addons.has("world_map") and is_instance_valid(controller):
 		map["input"] = world.get("current523_world_map_status")
@@ -200,6 +252,81 @@ func _run() -> void:
 		map["image_applied"] = chosen.get("image_applied", false)
 		check(bool(chosen.get("image_applied", false)), "the 523 World image is shown: " + _reason(chosen))
 		for _frame: int in 30: await process_frame
+		# Map_All's tab bar: the shown World's tab is On; a touch on 공성전
+		# says there is no siege (no other view in TWILIGHT).
+		if is_instance_valid(presenter) and opened.get("ok", false):
+			var bindings: Variant = presenter.get("_bindings")
+			var current: String = str(bindings.get("map_tab"))
+			var map_all: Dictionary = presenter.get("_scene").project_player([132])
+			var nodes: Dictionary = map_all.player.source_nodes if map_all.get("ok", false) else {}
+			var on_node: Variant = nodes.get(int(bindings.MAP_TABS.get(current, [0])[0]))
+			check(current in ["Island", "Aden", "Dungeon"] and on_node is CanvasItem and (on_node as CanvasItem).is_visible_in_tree(), "the map's own World tab is On: " + current)
+			var siege: Variant = nodes.get(int(bindings.MAP_TABS.Siege[2]))
+			check(siege is CanvasItem and (siege as CanvasItem).is_visible_in_tree() and await _touch(siege), "the 공성전 tab is shown and touched")
+			check(str(bindings.get("last_tab_message")) == "진행 중인 공성전이 없습니다.", "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
+			# NPC filters (상인 / 창고 / 신녀 / 기타): markers of the town's NPCs.
+			var tab: Variant = presenter.call("area_tab")
+			if tab != null:
+				# The whole picture keeps the 필드 / 던전 / 마을 / 거점 filters;
+				# zoomed in (Nd_Page +) the NPC filters and markers replace them.
+				var area_player: Variant = presenter.get("_area")
+				var land: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Land"))
+				var plus: Variant = area_player.source_nodes.get(tab._offset("Nd_Page/Btn_Plus"))
+				check(tab.npc_markers.is_empty() and land is CanvasItem and (land as CanvasItem).is_visible_in_tree(), "the whole map shows the area filters, no NPC markers")
+				check(plus is CanvasItem and await _touch(plus) and tab.zoom_level() == 1 and not (land as CanvasItem).is_visible_in_tree(), "touching + zooms in and swaps the filter row")
+				var shown: Array = tab.npc_markers.map(func(marker: Dictionary) -> String: return str(marker.kind))
+				check(shown.has("shop") and not shown.has("etc"), "the town's 상인 / 창고 markers are on the zoomed map: " + str(shown.size()))
+				var etc_off: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Area/Btn_Etc_Off")) if is_instance_valid(area_player) else null
+				var before: int = tab.npc_markers.size()
+				check(etc_off is CanvasItem and await _touch(etc_off) and bool(tab.npc_shown.etc) and tab.npc_markers.size() > before, "touching 기타 adds the other NPCs' markers: %d -> %d" % [before, tab.npc_markers.size()])
+				var shop_on: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Area/Btn_Shop_On"))
+				check(shop_on is CanvasItem and await _touch(shop_on) and not tab.npc_markers.any(func(marker: Dictionary) -> bool: return marker.kind == "shop"), "touching 상인 hides the shop markers")
+			# 월드맵 / 던전: the original Map_Tab_World / Map_Tab_Dungeon with the
+			# UIMapShortcut markers; a marker tap offers the area's move.
+			var overview: Variant = presenter.call("overview")
+			var world_off: Variant = nodes.get(int(bindings.MAP_TABS.World[2]))
+			check(overview != null and world_off is CanvasItem and await _touch(world_off) and overview.is_open() and overview.mode == "World", "touching 월드맵 opens Map_Tab_World: " + (str(overview.last_result) if overview != null else "none"))
+			if overview != null and overview.is_open():
+				var kinds: Dictionary = {}
+				for marker: Dictionary in overview.markers: kinds[marker.kind] = true
+				check(kinds.has("village") and kinds.has("field") and kinds.has("dungeon"), "the world map marks 마을 / 필드 / 던전: %d markers" % overview.markers.size())
+				check(not (presenter.get("_area") as CanvasItem).is_visible_in_tree(), "the area view hides")
+				if not shot.is_empty() and DisplayServer.get_name() != "headless":
+					for _frame: int in 10: await process_frame
+					root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_world.png")
+				check((nodes.get(int(bindings.MAP_TABS.World[0])) as CanvasItem).is_visible_in_tree() and not (nodes.get(int(bindings.MAP_TABS.World[2])) as CanvasItem).is_visible_in_tree(), "월드맵 is On: " + str(bindings.shown_tab))
+				# A marker inside the view: pan it there, then touch it.
+				var target: Dictionary = {}
+				var view: Control = overview.scroll_control()
+				var view_rect: Rect2 = Rect2(view.get_global_transform_with_canvas().origin, view.size * view.get_global_transform_with_canvas().get_scale())
+				for marker: Dictionary in overview.markers:
+					if marker.kind == "village" and view_rect.grow(-40).has_point((marker.node as Node2D).get_global_transform_with_canvas().origin):
+						target = marker
+						break
+				check(not target.is_empty(), "a 마을 marker is in the view")
+				if not target.is_empty():
+					var point: Vector2 = (target.node as Node2D).get_global_transform_with_canvas().origin
+					for pressed: bool in [true, false]:
+						var touch := InputEventScreenTouch.new()
+						touch.pressed = pressed
+						touch.position = point
+						root.push_input(touch, true)
+						await process_frame
+					check(int(overview.last_result.get("price", -1)) >= 0 and str(overview.last_result.get("offered", "")) != "" or str(overview.last_result.get("message", "")).contains(str(target.name)), "touching a 마을 marker offers its move: " + str(overview.last_result))
+					var confirm: Variant = hud.get_node_or_null("Root/TwilightConfirmation")
+					if confirm != null: confirm.queue_free()
+					await process_frame
+				var village_on: Variant = null
+				var located: Dictionary = overview._tree.locate(overview.scene(), overview._out, "Nd_CheckBox/Btn_Village_On") if overview.scene() != null else {}
+				if located.get("ok", false): village_on = located.player.source_nodes.get(located.offset)
+				var before_markers: int = overview.markers.size()
+				check(village_on is CanvasItem and await _touch(village_on) and overview.markers.size() < before_markers and not overview.markers.any(func(marker: Dictionary) -> bool: return marker.kind == "village"), "touching 마을 hides the village markers")
+				overview.toggle("village")
+			var dungeon_off: Variant = nodes.get(int(bindings.MAP_TABS.Dungeon[2]))
+			if bindings.map_tab != "Dungeon":
+				check(dungeon_off is CanvasItem and await _touch(dungeon_off) and overview.is_open() and overview.mode == "Dungeon" and overview.markers.size() > 0 and overview.markers.all(func(marker: Dictionary) -> bool: return marker.kind == "dungeon"), "touching 던전 opens Map_Tab_Dungeon with the dungeon entrances: %d" % (overview.markers.size() if overview != null else -1))
+			var home_on: Variant = nodes.get(int(bindings.MAP_TABS[bindings.map_tab][2]))
+			check(home_on is CanvasItem and await _touch(home_on) and not overview.is_open() and (presenter.get("_area") as CanvasItem).is_visible_in_tree(), "touching the map's own tab returns to the area view")
 		if not shot.is_empty() and DisplayServer.get_name() != "headless":
 			root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_map.png")
 		controller.call("close_world_map")

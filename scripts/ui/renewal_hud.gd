@@ -779,6 +779,10 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 		if _player_fields & PlayerField.GOLD: changed["gold"] = gold
 		character_state.merge(changed,true)
 		if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.character_state.merge(changed,true)
+	if _player_fields & PlayerField.HP:
+		# 설정 > 알림 > 체력 알림 설정.
+		var hp_warning: String = preload("res://scripts/ui/original_ui/source_option_warnings.gd").hp(hp,max_hp)
+		if not hp_warning.is_empty(): show_message(hp_warning)
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:

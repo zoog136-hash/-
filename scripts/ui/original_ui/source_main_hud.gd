@@ -41,6 +41,7 @@ const SYSTEM_MESSAGE_Z: int=180
 signal world_image_clicked(payload: Dictionary)
 signal inventory_return_to_current_requested(reason: Dictionary)
 signal inventory_closed
+const DeathAlarm=preload("res://scripts/ui/original_ui/source_main_death_alarm.gd")
 const MAIN="UI/MainScene.csb"
 const MAIN_SHA="80c174a87caf5cfbf910336b64616334ac560ed477f7a663aec58ada70d4285f"
 const EXP_PROJECT=23080
@@ -2352,6 +2353,7 @@ func _mount_core_controls() -> void:
 			if _menu_result.get("ok",false):
 				_menu_scene=_menu_result.scene
 				_menu_result.erase("scene")
+				_mount_death_alarm(hud)
 		else:_menu_result=configured
 	sync_legacy_visibility()
 
@@ -2402,7 +2404,23 @@ func _refresh_auto_message() -> Dictionary:
 
 func refresh_menu_state() -> Dictionary:
 	if _menu==null or not is_instance_valid(_menu_scene):return {"ok":true,"source_menu_presented":false}
+	if _death_alarm!=null:_death_alarm.refresh()
 	return _menu.refresh_presented(_menu_scene)
+
+## 복구 알림 (Hud_DeathPenalty) beside the top menu.
+var _death_alarm: RefCounted
+var death_alarm_result: Dictionary={}
+func _mount_death_alarm(hud: Node) -> void:
+	var alarm=DeathAlarm.new()
+	death_alarm_result=alarm.configure(_pack,hud)
+	if not death_alarm_result.get("ok",false):return
+	death_alarm_result=alarm.mount(_menu_scene)
+	if not death_alarm_result.get("ok",false):return
+	_death_alarm=alarm
+	alarm.refresh()
+
+func death_alarm() -> RefCounted:
+	return _death_alarm
 
 func refresh_inventory_notice() -> void:
 	if _menu!=null:_menu.refresh_inventory_notice(_menu_scene)
