@@ -2,6 +2,7 @@ extends SceneTree
 const REPORT = preload("res://scripts/boot/performance_report_session.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const DIR := "user://performance_report_session_test"
 const ACTIVE := "2026-11-23T044501Z-012345678901234567890123"
 const PREV := "2026-11-22T181532Z-abcdefabcdefabcdefabcdef"
@@ -171,11 +172,37 @@ func _lifecycle() -> void:
 	quit_on_go_back = previous_quit_on_back
 	auto_accept_quit = previous_accept_quit
 
+## First-launch diagnosis: the report carries the slowest boot stages and
+## bake misses (names and numbers only), bounded and allowlisted.
+func _boot_summary() -> void:
+	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
+	DirAccess.make_dir_recursive_absolute(DIR.path_join("boot"))
+	var outer: int = BOOT_LOG.begin("world_ready")
+	var inner: int = BOOT_LOG.begin("world_shop") - 50
+	BOOT_LOG.end("world_shop", inner)
+	for i: int in BOOT_LOG.SUMMARY_SLOWEST + 6:
+		BOOT_LOG.end("tiny_%d" % i, Time.get_ticks_msec() - i)
+	BOOT_LOG.end("world_ready", outer - 400)
+	BOOT_LOG.cache("disk_ItemClass", "hit")
+	BOOT_LOG.cache("equipment_rules", "key_changed")
+	var summary: Dictionary = BOOT_LOG.summary()
+	check(summary.slowest.size() == BOOT_LOG.SUMMARY_SLOWEST and summary.slowest[0][0] == "world_ready" and summary.slowest[1] == ["world_shop", summary.slowest[1][1], "world_ready"]
+		and int(summary.slowest[1][1]) >= 50, "boot summary keeps the slowest stage ends, longest first, with their enclosing stage")
+	check(summary.cache_hits == 1 and summary.cache_misses == 1 and summary.missed == [["equipment_rules", "key_changed"]], "bake misses are named with their reason")
+	var raw: Dictionary = {"session":ACTIVE, "boot":{"slowest":[["world_shop", 5309, "world_ready"], ["/data/secret", 9, "-"], ["x", "secret", "-"]],
+		"missed":[["equipment_rules", "key_changed"], ["/sdcard/secret", "miss"]], "cache_hits":3, "cache_misses":2, "last_end_msec":98000, "token":"secret"}}
+	var cleaned: Dictionary = REPORT.clean_snapshot(raw)
+	check(cleaned.boot == {"slowest":[["world_shop", 5309, "world_ready"]], "missed":[["equipment_rules", "key_changed"]], "cache_hits":3, "cache_misses":2, "last_end_msec":98000}
+		and not JSON.stringify(cleaned).contains("secret"), "public boot summary keeps only labelled stages and numbers")
+	check(not REPORT.clean_snapshot({"session":ACTIVE}).has("boot"), "a report without a boot summary has none")
+	BOOT_LOG.reset_for_test("user://")
+
 func _run() -> void:
 	_clear_dir()
 	HITCH.reset_for_test(DIR)
 	_publish_policy()
 	_spool_and_privacy()
+	_boot_summary()
 	_lifecycle()
 	_clear_dir()
 	print("PERFORMANCE_REPORT_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
