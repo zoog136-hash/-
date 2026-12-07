@@ -5810,6 +5810,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
 	var npc_buffs_before: int = player_npc_buff_signature()
+	var growth_before: Array = player_growth_signature()
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
@@ -5829,7 +5830,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 					_publish_timed_buff_hud()
 			else:
 				var hud_started: int = FRAME_HITCH.now()
-				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before)
+				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before, growth_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
@@ -8757,11 +8758,22 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 ## some (IsEraseOnHealed), which changes stats and needs the full publish.
 ## A blessing-only charge already published the new blessing in the effect
 ## commit. Its remaining publication is the bag, weight and quickslot counts.
-func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
+func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before: Array = []) -> int:
 	if result.get("blessing_only",false):return HUD_ITEMS
 	if result.get("blessing_experience",false):return HUD_ITEMS | HUD_VITALS
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
+	# An opened box that gave only bag items (no card, no gold, level or
+	# experience change, no buff erased): the bag publish (stacks folded,
+	# weight, speed, quickslots, the bag itself) is all that changed. The full
+	# publish rebuilt every derived stat for it (PC ~21 ms of a ~52 ms box use,
+	# far more on the phone: "소모품/상자류 사용시 여전히 조금 지연").
+	if result.get("rewards") is Array and (result.get("cards",[]) as Array).is_empty() and not growth_before.is_empty() \
+			and growth_before == player_growth_signature() and player_npc_buff_signature()==buffs_before:return HUD_ITEMS
 	return HUD_FULL
+
+## What a full publish shows besides the bag that an item use can change.
+func player_growth_signature() -> Array:
+	return [gold, level, experience]
 
 func publish_ain_use_hud(refresh_experience: bool) -> void:
 	_refresh_inventory_hud(true,true)
@@ -9301,6 +9313,12 @@ func _perf_log(label: String, started_usec: int) -> void:
 	if elapsed_usec >= PERF_LOG_THRESHOLD_USEC:
 		print("[성능] %s %d ms" % [label, int(elapsed_usec / 1000.0)])
 
+## The one-time pre-migration backups copy the save file on disk; until both
+## are done a check must see the writer's finished file like a real save.
+func _validation_reads_save_file() -> bool:
+	if source_item_backup_checked_path != save_path() and not LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return true
+	return expedition_local != null and expedition_local.get("migration_backup_pending") == true
+
 func _prepare_patch523_item_save_backup() -> Error:
 	if LOOT_DROP.PATCH523_DROPS.pack_identity().is_empty(): return OK
 	var target: String = save_path()
@@ -9362,9 +9380,18 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
 	if background_save_pending():
-		var wait_started: int = FRAME_HITCH.now()
-		_finish_background_save(true)
-		FRAME_HITCH.detail("save.wait", wait_started)
+		if validate_only and not _validation_reads_save_file():
+			# A check reads live state only; the writer owns a frozen copy
+			# (SAVE_SNAPSHOT.freeze). Publish it if it already ended, never
+			# wait: each floor pickup is checked here (523.1255 phone: three
+			# pickups in one frame waited 311 ms on the writer). The next real
+			# save still waits for and publishes the writer's result.
+			_finish_background_save(false)
+			FRAME_HITCH.count("save.check_skipped_wait")
+		else:
+			var wait_started: int = FRAME_HITCH.now()
+			_finish_background_save(true)
+			FRAME_HITCH.detail("save.wait", wait_started)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
