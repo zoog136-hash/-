@@ -1105,7 +1105,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if original_inventory_is_open():
-			if original_inventory_move_pending():
+			if original_inventory_move_pending() or original_main_ui_controller.inventory_multi_pending():
 				original_main_ui_controller.cancel_inventory_move()
 				get_viewport().set_input_as_handled()
 				return
@@ -4658,6 +4658,14 @@ func open_titles523() -> void:
 	_open_window("titles","작위 심사","")
 	if _open_original_feature("titles"):return
 	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	workspace.mount(screen)
+	screen.configure(self)
+## The original 호칭 tab's 개인 호칭 button: the personal title editor
+## (no original editor scene in the 523 UI pack) opened on its section.
+func open_personal_title523() -> void:
+	_open_window("titles","개인 호칭","")
+	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	screen.personal_open=true
 	workspace.mount(screen)
 	screen.configure(self)
 ## original=false (the original window's totem tap) opens the TWILIGHT
