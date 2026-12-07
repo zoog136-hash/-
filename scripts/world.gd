@@ -505,6 +505,8 @@ var class_index: int = 0
 var companion_velocity: Vector2 = Vector2.ZERO
 var active_map: Dictionary = {}
 var active_map_id: String = "aden_world"
+## Calls of _set_map; boot enters the default map only when loading did not.
+var _set_map_entries: int = 0
 var astar: AStarGrid2D = null
 var world_size: Vector2 = Vector2(8192, 4224)
 var tile_size: int = 32
@@ -872,11 +874,17 @@ func _ready() -> void:
 				var candidate_png_map: String = argument.trim_prefix("--png-map=")
 				if maps_by_id.has(candidate_png_map) and REMAKE_REGISTRY.installed(candidate_png_map): requested_png_map = candidate_png_map;active_map_id = candidate_png_map
 	if _boot_overlay_active and not await _show_boot_stage(3, "선택한 캐릭터의 저장과 지도를 불러오는 중…"): return
-	_boot_step("world_set_map")
-	_set_map(active_map_id, false)
-	_boot_step("world_load_game")
 	var creating_character: bool = not FileAccess.file_exists(save_path()) or (not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path() and not bool(CHARACTER_ACCOUNT.session.get("initialized",true)))
+	# An existing save always enters its own saved map from _load_game, which
+	# replaced the default map set here (phone 523.1269: boot.set_map 2.5 s
+	# plus a second boss/drop map prewarm, thrown away). The default map is
+	# entered only for a new character, or when loading did not enter a map.
+	_boot_step("world_set_map")
+	if creating_character: _set_map(active_map_id, false)
+	_boot_step("world_load_game")
+	var map_entries_before_load: int = _set_map_entries
 	_load_game(true)
+	if _set_map_entries == map_entries_before_load: _set_map(active_map_id, false)
 	if creating_character:
 		var starter: Dictionary = preload("res://scripts/loot/current523_starter_kit.gd").stage(self)
 		if starter.get("ok", false):
@@ -2503,6 +2511,7 @@ func _connect_signals() -> void:
 		hud.connect("playtest_aden_grant_requested",_grant_playtest_aden)
 
 func _set_map(map_id: String, keep_position: bool) -> void:
+	_set_map_entries += 1
 	var map_started_usec: int = Time.get_ticks_usec()
 	# Each step is a frame hitch detail ("map.set_<step>"): the phone's map
 	# entry frames were almost all "other" (523.1250).
