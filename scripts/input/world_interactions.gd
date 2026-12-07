@@ -161,7 +161,7 @@ func _update_markers() -> void:
 			foot = actor.global_position
 			height = maxf(56.0, float(actor.get("visual_height")))
 		else: foot = COORD.array_vector(entry.record.position)
-		markers.append({"order": index + 1, "foot": COORD.world_to_screen(get_viewport(), foot),
+		markers.append({"order": index + 1, "kind": str(entry.kind), "foot": COORD.world_to_screen(get_viewport(), foot),
 			"head": COORD.world_to_screen(get_viewport(), foot + Vector2(0, -height - 26.0))})
 	overlay.markers = markers
 	overlay.refresh()

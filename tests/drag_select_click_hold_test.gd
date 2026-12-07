@@ -83,6 +83,12 @@ func run() -> void:
 	interaction._update_markers()
 	var orders: Array = interaction.overlay.markers.map(func(m: Dictionary) -> int: return int(m.order))
 	check(orders == [1, 2, 3], "numbers shown in selection order")
+	check(interaction.overlay.markers.all(func(m: Dictionary) -> bool: return str(m.get("kind")) == "monster"), "markers carry target kind (monster -> original target red)")
+	var original: Dictionary = preload("res://scripts/input/source201_target_marker.gd").marker("red")
+	if OS.get_environment("TWILIGHT_SOURCE201_DIR").is_empty():
+		check(original.get("ok", false) or str(original.get("code")) == "source201_pack_not_installed", "missing source201 pack falls back without error")
+	else:
+		check(original.get("ok", false) and int(original.get("sprite_id")) == 11280, "installed source201 pack gives original 11280 target red")
 	check(world.player.click_path.is_empty(), "multi-target drag does not move")
 
 	# Marquee rectangle is shown while dragging on the floor.

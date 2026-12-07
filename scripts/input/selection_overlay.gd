@@ -18,6 +18,11 @@ const RING := "Effect/Common_Effect_texture/Fx_Circle_01.png"
 const TRAIL_REGION := Rect2(0, 112, 256, 32)
 const TRAIL_WIDTH := 22.0
 const RING_SIZE := Vector2(64, 30)
+## The original Lineage target markers (source201 sprites 11279/11280) when
+## that pack is installed; otherwise the UI pack ring above.
+const TARGET_MARKER = preload("res://scripts/input/source201_target_marker.gd")
+## On-screen width of the original marker's lit ellipse.
+const TARGET_MARKER_WIDTH := 72.0
 const NUMBER_SIZE := 22
 const NUMBER_COLOR := Color(1.0, 0.86, 0.42)
 const PRIMARY_COLOR := Color(1.0, 0.42, 0.28)
@@ -26,7 +31,7 @@ var selection_rect: Rect2
 var active: bool = false
 ## Screen points of the current sweep drag (oldest first).
 var trail: PackedVector2Array = PackedVector2Array()
-## [{"head": Vector2, "foot": Vector2, "order": int}] in selection order.
+## [{"head": Vector2, "foot": Vector2, "order": int, "kind": "monster"|"npc"}] in selection order.
 var markers: Array[Dictionary] = []
 ## Returns the original UI source pack (or null) when asked.
 var pack_provider: Callable
@@ -88,9 +93,16 @@ func _draw() -> void:
 		draw_string(font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, color)
 
 func _draw_additive() -> void:
-	var ring: Texture2D = source_texture(RING) if not markers.is_empty() else null
-	if ring != null:
-		for marker: Dictionary in markers:
+	var ring: Texture2D = null
+	for marker: Dictionary in markers:
+		var original: Dictionary = TARGET_MARKER.marker("red" if str(marker.get("kind", "monster")) == "monster" else "white")
+		if original.get("ok", false):
+			var region: Rect2 = original.region
+			var size := Vector2(TARGET_MARKER_WIDTH, TARGET_MARKER_WIDTH * region.size.y / maxf(1.0, region.size.x))
+			_additive.draw_texture_rect_region(original.texture, Rect2((marker.foot as Vector2) - size * 0.5, size), region)
+			continue
+		if ring == null: ring = source_texture(RING)
+		if ring != null:
 			var tint: Color = PRIMARY_COLOR if int(marker.order) == 1 else NUMBER_COLOR
 			_additive.draw_texture_rect(ring, Rect2((marker.foot as Vector2) - RING_SIZE * 0.5, RING_SIZE), false, tint)
 	if active and selection_rect.size.x > 1.0 and selection_rect.size.y > 1.0:

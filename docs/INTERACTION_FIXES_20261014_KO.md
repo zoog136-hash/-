@@ -38,3 +38,4 @@
 - 드래그 결과 새로 선택된 대상이 **하나뿐이면 그 대상을 누른 것과 동일**하게 처리한다(우선 선택, NPC 방문 등). 여러 개면 기존처럼 이동하지 않는다.
 - AUTO 켜짐: 선택 목록 1번부터 순서대로 공격한다(기존 동작). AUTO 꺼짐에서 공격 버튼: 선택 1번 대상을 **한 번만** 공격하며, 사거리 밖이면 다가간 뒤 한 번 친다. 바닥 클릭·조이스틱·AUTO 켜기·대상 변경 시 취소된다.
 - 검사: `tests/drag_select_click_hold_test.gd` (실제 Main.tscn, 네이티브 터치 주입, 19검사).
+- 선택 대상 발밑 표시는 원작 스프라이트 **11279 `target white`(NPC/캐릭터)**와 **11280 `target red`(몬스터)**를 사용한다. 이름 근거는 `data/skills/source_effects/catalog.json`, 블롭 위치는 커밋 `f64636c`의 그룹 기록이다. 원본은 공개 저장소에 커밋하지 않고, 설치된 source201 팩(`TWILIGHT_SOURCE201_DIR` 또는 `user://source201/`)의 `source201_next_sprites_011.zip`·`016.zip`에서 SHA-256/크기가 고정된 두 블롭만 읽는다. 팩이 없으면 UI 팩 `Fx_Circle_01` 링으로 대체한다. 빨강=몬스터·하양=NPC 구분은 이름에 따른 **TWILIGHT 근사**다.
