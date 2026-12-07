@@ -55,6 +55,31 @@ const FULL_MENU_WARM_PAGES: Array[String] = [
 	"UI/UI_Resource/Atlas_Shop.png",
 	"UI/UI_Resource/Atlas_SkillTree.png",
 ]
+## Scene members the growth windows reached from the full menu mount on
+## their first open: 문양 (its first page, 에바), 수호성 and its card choice.
+const GROWTH_WINDOW_WARM_MEMBERS: Array[String] = [
+	"UI/Symbol/Symbol_All.csb",
+	"UI/Symbol/Symbol_Tap_Eva.csb",
+	"UI/Symbol/Symbol_Eva.csb",
+	"UI/Symbol/Symbol_Eva_Enchant_Parts.csb",
+	"UI/Symbol/Symbol_Eva_Enchant_Parts_Dot.csb",
+	"UI/Symbol/Symbol_Percent.csb",
+	"UI/Symbol/Symbol_Grade.csb",
+	"UI/Symbol/Symbol_Listview_Buff.csb",
+	"UI/Symbol/Symbol_List_Buff.csb",
+	"UI/SkillTree/SkillTree_All.csb",
+	"UI/SkillTree/SkillTree_Icon_Skill.csb",
+	"UI/SkillTree/SkillTree_Icon_Bonus.csb",
+	"UI/SkillTree/SkillTree_Icon_Line.csb",
+	"UI/SkillTree/SkillTree_Text_02.csb",
+	"UI/SkillTree/SkillTree_Text_Buff01.csb",
+	"UI/SkillTree/SkillTree_Popup_SkillInfo.csb",
+	"UI/SkillTreeRandomOpenScene.csb",
+	"UI/SkillTree/SkillTree_RandomOpen.csb",
+	"UI/SkillTree/SkillTree_Card_Default.csb",
+	"UI/SkillTree/SkillTree_Card_Result.csb",
+]
+const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -166,6 +191,9 @@ func map_loading_art_pack() -> RefCounted:
 func warm_full_menu_pages() -> void:
 	if _pack!=null and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256 and _pack.has_method("warm_menu_pages"):
 		_pack.warm_menu_pages(FULL_MENU_WARM_PAGES)
+		# The menu leads to the 문양 / 수호성 windows: their frame textures are
+		# prepared in idle frames so the first open does not decode pages.
+		WINDOW_PREWARM.warm(_pack,GROWTH_WINDOW_WARM_MEMBERS)
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")

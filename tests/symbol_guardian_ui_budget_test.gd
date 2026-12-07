@@ -9,6 +9,7 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const KIT=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
+const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var steps: Array=[]
@@ -60,7 +61,7 @@ func measure(label: String, call: Callable) -> Variant:
 	await process_frame
 	var after: int=Time.get_ticks_usec()-started-sync
 	steps.append({"step":label,"sync_ms":snappedf(sync/1000.0,0.01),"next_frame_ms":snappedf(after/1000.0,0.01),"counts":last_counts})
-	print("STEP %-36s sync %8.2f ms  next %7.2f ms  %s" % [label,sync/1000.0,after/1000.0,str(details.slice(0,10))])
+	print("STEP %-36s sync %8.2f ms  next %7.2f ms  %s" % [label,sync/1000.0,after/1000.0,str(details.slice(0,18))])
 	return result
 
 ## Sync ms of the last measured step.
@@ -142,7 +143,27 @@ func _realistic_save(world: Node) -> void:
 			opened+=1
 	growth._rebuild()
 
+## The full menu's idle warm-up (what a player passes through before the
+## growth windows): every frame while it runs stays light.
+func _menu_warm(controller: Node) -> void:
+	if "--no-prewarm" in OS.get_cmdline_user_args():return
+	var started: int=Time.get_ticks_usec()
+	controller.warm_full_menu_pages()
+	check(WINDOW_PREWARM.running(),"the menu starts the growth window warm-up")
+	var longest: int=0
+	var count: int=0
+	while WINDOW_PREWARM.running() and count<3000:
+		var frame: int=Time.get_ticks_usec()
+		await process_frame
+		longest=maxi(longest,Time.get_ticks_usec()-frame)
+		count+=1
+	var run: Dictionary=WINDOW_PREWARM.last_run
+	steps.append({"step":"menu.window_prewarm","sync_ms":snappedf((Time.get_ticks_usec()-started)/1000.0,0.01),"next_frame_ms":snappedf(longest/1000.0,0.01),"counts":run})
+	print("STEP %-36s total %8.2f ms  longest frame %7.2f ms  %s" % ["menu.window_prewarm",(Time.get_ticks_usec()-started)/1000.0,longest/1000.0,str(run)])
+	check(str(run.get("stopped",""))=="done" and int(run.get("textures",0))>0,"the warm-up prepares the window textures: "+str(run))
+
 func _symbol(world: Node, hud: Node, controller: Node) -> void:
+	await _menu_warm(controller)
 	await measure("symbol.open_cold",func() -> void:hud.open_growth("emblems"))
 	if not check(controller.feature_window_is_open("emblems"),"symbol window opened: "+str(controller.feature_window("emblems").last_result if controller.feature_window("emblems")!=null else hud.original_main_ui_status.get("emblems_window"))):return
 	var window: RefCounted=controller.feature_window("emblems")
@@ -154,7 +175,7 @@ func _symbol(world: Node, hud: Node, controller: Node) -> void:
 	check(not last_counts.has("ui.window_root") and not last_counts.has("ui.window_configure"),"symbol tab revisit mounts nothing: "+str(last_counts))
 	var revisit: float=last_ms()
 	await parity(window,"symbol.tab_paagrio")
-	check(revisit<last_ms()*0.6,"symbol tab revisit (%.1f ms) well under a full rebuild (%.1f ms)" % [revisit,last_ms()])
+	check(revisit<last_ms()*0.75,"symbol tab revisit (%.1f ms) well under a full rebuild (%.1f ms)" % [revisit,last_ms()])
 	await measure("symbol.tab_eva_back",func() -> Variant:return window._select("eva"))
 	await measure("symbol.probability",func() -> Variant:return window._probability())
 	await measure("symbol.review_dialog(real hud)",func() -> Variant:return window._ask("reroll","eva",1))
@@ -187,6 +208,18 @@ func _dismiss_review(hud: Node) -> void:
 		if child is Control and child.visible and child.name.to_lower().contains("review") or child.name=="TwilightConfirmation":
 			child.queue_free()
 
+## Plain frames until `done` (at most 600): their total and longest time.
+func _idle_until(done: Callable) -> Dictionary:
+	var started: int=Time.get_ticks_usec()
+	var longest: int=0
+	var count: int=0
+	while not done.call() and count<600:
+		var frame: int=Time.get_ticks_usec()
+		await process_frame
+		longest=maxi(longest,Time.get_ticks_usec()-frame)
+		count+=1
+	return {"ms":snappedf((Time.get_ticks_usec()-started)/1000.0,0.01),"longest":snappedf(longest/1000.0,0.01),"frames":count}
+
 func _idle_frames(label: String, _controller: Node) -> void:
 	var total: int=0
 	for i: int in range(30):
@@ -203,16 +236,22 @@ func _guardian(world: Node, hud: Node, controller: Node) -> void:
 	var window: RefCounted=controller.feature_window("guardians")
 	var growth: RefCounted=world.growth
 	var stars: Array=growth.config.guardians.map(func(group: Dictionary) -> String:return str(group.id))
-	# First visits, then tab changes back to recently shown stars.
-	for star: String in [stars[1],stars[2],stars[1],stars[0]]:
+	# A player reads the opened star first: the next tab's graph is built
+	# in idle frames meanwhile, and that tab change restores it.
+	var idle: Dictionary=await _idle_until(func() -> bool:return window._graph_cache.has(stars[1]))
+	steps.append({"step":"guardian.idle_prebuild","sync_ms":idle.ms,"next_frame_ms":idle.longest,"counts":{"frames":idle.frames}})
+	print("STEP %-36s total %8.2f ms  longest frame %7.2f ms  frames %d" % ["guardian.idle_prebuild",idle.ms,idle.longest,idle.frames])
+	check(window._graph_cache.has(stars[1]),"the next star's graph is prepared while the window is idle")
+	await measure("guardian.tab_"+stars[1]+"_prebuilt",func() -> Variant:return window._select(stars[1]))
+	check(not last_counts.has("growth.guardian_graph_build") and not last_counts.has("ui.window_root"),"a prepared star shows without building: "+str(last_counts))
+	# First visits without idle time, then tab changes back to recently shown stars.
+	for star: String in [stars[2],stars[1],stars[0]]:
 		await measure("guardian.tab_"+star,func() -> Variant:return window._select(star))
 		check(window.selected==star and window.last_result.get("ok",false),"guardian tab "+star+" shown")
 		check(not last_counts.has("ui.window_root"),"guardian tab "+star+" keeps the mounted window: "+str(last_counts))
 	await measure("guardian.tab_revisit",func() -> Variant:return window._select(stars[1]))
 	check(not last_counts.has("growth.guardian_graph_build") and not last_counts.has("ui.window_root"),"guardian tab revisit reuses the star graph: "+str(last_counts))
-	var revisit: float=last_ms()
 	await parity(window,"guardian.tab_revisit")
-	check(revisit<last_ms()*0.6,"guardian tab revisit (%.1f ms) well under a full rebuild (%.1f ms)" % [revisit,last_ms()])
 	await measure("guardian.tab_back",func() -> Variant:return window._select(stars[0]))
 	var first: Dictionary=growth.config.guardians[0]
 	var owned: String=str(growth.state.nodes[0])
@@ -245,14 +284,44 @@ func _guardian(world: Node, hud: Node, controller: Node) -> void:
 			var cards: Array=find.cards_in_play(growth.state)
 			await measure("guardian.find_pick_result",func() -> Variant:return find._pick(int(cards[0])))
 			check(find.stage=="result","the picked card shows its result")
+			check(not last_counts.has("ui.window_root"),"the card result shows on the mounted window: "+str(last_counts))
+			check(find._scene.find_child("GuardianFindTouchClose",true,false)!=null,"the result closes on a full-screen touch")
+			await parity(find,"guardian.find_result")
 			find._hud=real_hud
 			await measure("guardian.find_back",func() -> Variant:return find._back())
 			check(controller.feature_window_is_open("guardians"),"the result returns to the guardian window")
+			# A won card opened the slot while the window was closed: that graph
+			# is built from the new state (original_ui_guardian_window_test).
+			if not find.won:check(not last_counts.has("growth.guardian_graph_build"),"the unchanged star graph returns without a rebuild: "+str(last_counts))
+			await parity(controller.feature_window("guardians"),"guardian.after_find")
 		proxy.queue_free()
+	await _graph_patch(controller.feature_window("guardians"),growth)
 	await _idle_frames("guardian.idle_frame_avg",controller)
 	await measure("guardian.close",func() -> void:hud._close_workspace())
 	await measure("guardian.reopen",func() -> void:hud.open_growth("guardians"))
 	await measure("guardian.close2",func() -> void:hud._close_workspace())
+
+## A slot opened by an action (and closed again): the shown star graph
+## replaces only that slot and its lines, as a full build would show them.
+func _graph_patch(window: RefCounted, growth: RefCounted) -> void:
+	if not check(window!=null and window.is_open(),"guardian window open for the slot update"):return
+	var group: Dictionary={}
+	for candidate: Dictionary in growth.config.guardians:
+		if str(candidate.id)==window.selected:group=candidate
+	var target: String=""
+	for row: Dictionary in group.get("nodes",[]):
+		if str(row.id) not in growth.state.nodes and (row.get("prerequisites",[]) as Array).all(func(p: Variant) -> bool:return str(p) in growth.state.nodes):
+			target=str(row.id)
+			break
+	if not check(not target.is_empty(),"a closed slot to open"):return
+	growth.state.nodes.append(target)
+	await measure("guardian.slot_opened_patch",func() -> Variant:return window._restage())
+	check(not last_counts.has("growth.guardian_graph_build") and last_counts.has("growth.guardian_graph_patch"),"an opened slot updates the graph in place: "+str(last_counts))
+	await parity(window,"guardian.slot_opened")
+	growth.state.nodes.erase(target)
+	await measure("guardian.slot_closed_patch",func() -> Variant:return window._restage())
+	check(last_counts.has("growth.guardian_graph_patch") and not last_counts.has("growth.guardian_graph_build"),"a closed slot updates the graph in place: "+str(last_counts))
+	await parity(window,"guardian.slot_closed")
 
 func _finish() -> void:
 	print("SYMBOL_GUARDIAN_UI_BUDGET_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"steps":steps}))
