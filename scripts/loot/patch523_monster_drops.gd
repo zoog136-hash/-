@@ -795,7 +795,26 @@ static func item_kind(item: Dictionary) -> String:
 	# wearables. Source skill books/scrolls/reward consumables use that same
 	# seven-grade host path; they must not all become 28%-chance materials.
 	if item.get("source_m_native_item", false) and NATIVE_FIELDS.full(item).get("source_is_consumable", false) and item.get("grade", "") in ["일반", "고급", "희귀", "영웅", "전설", "신화", "유일"]: return "equipment"
+	# 2026-12 "희귀 영웅 이상 재료가 너무 잘 나와": NpcItemDropView rows carry
+	# membership only (ID/NpcClassID/ItemClassID/Bless/RequiredQuestID), no
+	# chance. The 28% material roll picks uniformly and ignores grade, so a
+	# 희귀/영웅 material listed beside a few common ones dropped on ~5% of
+	# kills (50-360x the same grade's gear). TWILIGHT approximation: graded
+	# materials 희귀 and above share the gear rarity roll (normal 희귀 0.1%,
+	# 영웅 0.015% per kill, split with that grade's gear) instead. 특수 (BM,
+	# e.g. 드래곤의 진주) has no rarity interval of its own and takes 희귀's.
+	if item.get("grade", "") in RARE_MATERIAL_GRADES: return "equipment"
 	return "material"
+
+## Material grades that never take the 28%/65% common material roll.
+const RARE_MATERIAL_GRADES: Array[String] = ["희귀", "영웅", "전설", "신화", "유일", "특수"]
+## Grades without a host rarity interval and the interval they share.
+const ROLL_GRADE_ALIASES: Dictionary = {"특수": "희귀"}
+
+## The host rarity interval a drop candidate is selected under.
+static func roll_grade(item: Dictionary) -> String:
+	var grade: String = str(item.get("grade", "일반"))
+	return str(ROLL_GRADE_ALIASES.get(grade, grade))
 
 static func matches(item: Dictionary, link: Dictionary) -> bool:
 	if item.is_empty() or link.is_empty(): return false
@@ -1236,7 +1255,7 @@ static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNum
 	for group: Dictionary in groups.values():
 		if group.kind != kind: continue
 		# This equality retains the host rarity roll. It is not a separate cap.
-		if kind == "equipment" and str(group.item.get("grade", "일반")) != grade: continue
+		if kind == "equipment" and roll_grade(group.item) != grade: continue
 		choices.append(group)
 	if choices.is_empty(): return {}
 	choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.item_class_id) < int(b.item_class_id))
