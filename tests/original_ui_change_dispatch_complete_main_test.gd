@@ -8,6 +8,8 @@ extends SceneTree
 ##   Btn_Swap hides / shows the option panel, and the 도펠겡어 card shows its
 ##   two option rows whose taps explain they are server features.
 ## - 합성 결과: 카드교체 바로가기 opens 카드 다시 뽑기.
+## - 파견 / 탐험 정보: 습득 경험치, 발견 아이템 (a slot opens the item
+##   information) and the log rows of a running job.
 ## - 변신 파견 / 마법인형 탐험 (source_main_card_dispatch_window /
 ##   source_main_doll_explore_window): 오늘 파견 / 탐험 횟수 shows the runtime
 ##   count against the original daily limit, the page notices use the page's
@@ -108,6 +110,8 @@ func run() -> void:
 		w.player.set_physics_process(false)
 		await change_page()
 		await dispatch_pages()
+		await dispatch_info()
+		await holy_altar()
 		await card_change_page()
 		await fusion_result_shortcut()
 	w.queue_free()
@@ -220,6 +224,86 @@ func change_page() -> void:
 	w.ui_preferences["quick_card523"] = {}
 	hud.original_main_ui_controller.close_change_window()
 
+## 파견 / 탐험 정보 popup: 습득 경험치, 발견 아이템 and the log of a running job.
+func dispatch_info() -> void:
+	var item_id: int = 0
+	for id: String in w.skill_awakening.core.cards:
+		var book: Dictionary = w.skill_awakening.core.book_requirement(id)
+		if not book.is_empty():
+			item_id = int(book.item_class_id)
+			break
+	if not check(item_id > 0, "a real item class for the loot"): return
+	for key: String in ["card_dispatch", "doll_explore"]:
+		var opened: Dictionary = hud.original_main_ui_controller.try_open_feature_window(key)
+		await frames(3)
+		var window: RefCounted = hud.original_main_ui_controller._feature_windows.get(key)
+		if not check(opened.get("handled", false) and window != null and window.is_open(), key + " opens for the info popup"): continue
+		var cards: Array = window._owned_cards()
+		var spots: Array = window._spots()
+		if not check(not cards.is_empty() and not spots.is_empty(), key + " has an owned card and a spot"): continue
+		var identity: String = str(cards[0].card.identity)
+		var spot: Dictionary = spots[0]
+		var runtime: Object = w.expedition_local
+		var before: Array = runtime.state.jobs.duplicate(true)
+		var job: Dictionary = {"id": 990001, "spot_id": int(spot.ID), "group_id": 0, "deck_id": window.deck, "cost": 0, "identity": identity, "member_ids": [identity],
+			"duration": 600, "remaining": 300, "status": "running", "completion_reward_id": 0,
+			"sim": {"policy": window.MODEL.policy(), "level": 1, "hp": 80, "max_hp": 100, "elapsed": 300, "next_event": 60, "events": 1, "resurrections": 0,
+				"exp": "1000", "loot": {"%d:1:0" % item_id: 3}, "rng_state": "1", "last_wall": runtime.now(), "last_event": "테스트 사냥"}}
+		runtime.state.jobs.append(job)
+		window._spot_pressed(int(spot.ID))
+		await frames(3)
+		check(window.popup == "info", key + " opens the info popup: " + str(window.last_result).substr(0, 300))
+		var info: Node2D = null
+		for node: Node in window._scene.find_children("*", "Node2D", true, false):
+			if node.get("source_member") == (window.EXPLORE_INFO if key == "doll_explore" else window.INFO_POPUP): info = node
+		if not check(info != null, key + " info popup scene is mounted"):
+			runtime.state.jobs = before
+			continue
+		var slot_button: Node = null
+		var log_rows: int = 0
+		for node: Node in info.find_children("*", "Node2D", true, false):
+			if node.get_meta("original_ui_source", {}).get("scene") == window.SLOT and node.has_meta("source_button"): slot_button = node
+			if node.get_meta("original_ui_source", {}).get("scene") == window.EXPLORE_LOG_ROW and node.has_meta("source_text"): log_rows += 1
+		check(log_rows > 0, key + " shows the run's log rows: %d" % log_rows)
+		var rows: Array = window.exp_rows(runtime.state.jobs[-1])
+		check(rows.size() == 1 and int(rows[0].gain) == 1000, key + " splits the run's experience: " + str(rows))
+		check(window.loot_rows(job).size() == 1 and int(window.loot_rows(job)[0].amount) == 3, key + " lists the run's loot")
+		check(slot_button != null and await tap_node(slot_button) and hud.original_main_ui_controller.item_tooltip_is_open(), key + " 발견 아이템 slot opens the item information")
+		if hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
+		runtime.state.jobs = before
+		window._close_popup()
+		window.close()
+		await frames(2)
+
+## 성물 제단 (Change_PrayView): the 성물 page's Btn_Pray tab opens it, its
+## altars carry the deck-98 spots and a spot opens the 수집 popup.
+func holy_altar() -> void:
+	if not check(await open_change("성물"), "성물 page opens for 성물 제단"): return
+	var tab: Node = null
+	for node: Node in change_window()._scene.find_children("Btn_Pray_Off", "", true, false): tab = node
+	check(tab != null and tab.is_visible_in_tree(), "성물 제단 tab is drawn on the 성물 page")
+	check(await tap_node(tab), "성물 제단 takes a real tap")
+	await frames(3)
+	var window: RefCounted = hud.original_main_ui_controller._feature_windows.get("holy_altar")
+	if not check(window != null and window.is_open(), "성물 제단 opens: " + str(hud.original_main_ui_controller.original_main_ui_status if "original_main_ui_status" in hud.original_main_ui_controller else "")): return
+	var filled: Dictionary = window.last_result.get("filled", {})
+	check(window.deck == 98 and not window._spots().is_empty(), "성물 제단 lists the 성물 deck's spots: %d" % window._spots().size())
+	var count: String = kit_text(window, window._option_path() + "Nd_Retry/Nd_Count/Label")
+	check(count.begins_with("오늘 수집 횟수"), "성물 제단 shows today's count: " + count)
+	check(kit_text(window, "Change_PrayView/Nd/Text_Notice").contains("제단"), "성물 제단 notice names the altars")
+	var marker: Node = null
+	var spot_buttons: int = 0
+	for node: Node in window._scene.find_children("*", "Node2D", true, false):
+		if not node.has_meta("source_button"): continue
+		var spot_button: Variant = node.get_meta("source_button")
+		if spot_button._activation.get_method() == &"_spot_pressed": spot_buttons += 1
+		if not node.is_visible_in_tree(): continue
+		if spot_button._activation.get_method() == &"_spot_pressed" and spot_button._input_available() and marker == null: marker = node
+	check(marker != null and await tap_node(marker) and window.popup == "set", "an altar spot takes a real tap and opens the 수집 popup: %s · marker %s · spots %s · buttons %d" % [window.popup, str(marker), str(filled.get("spots")), spot_buttons])
+	window._close_popup()
+	window.close()
+	await frames(2)
+
 func dispatch_pages() -> void:
 	for key: String in ["card_dispatch", "doll_explore"]:
 		var opened: Dictionary = hud.original_main_ui_controller.try_open_feature_window(key)
@@ -263,8 +347,44 @@ func fusion_result_shortcut() -> void:
 	var result: RefCounted = hud.original_main_ui_controller._feature_windows.get("fusion_result")
 	if not check(result != null and result.is_open(), "the 합성 결과 window opens for a 변신 fusion"): return
 	check(visible_node(kit_node(result, "Nd_Btn_Change")), "카드교체 바로가기 is drawn")
+	check(result.completed_collection().is_empty() == not visible_node(kit_node(result, "Nd_ButtonSet_Collection")), "컬렉션 완성 바로가기 follows an unseen completed collection")
 	check(await tap_node(kit_node(result, "Nd_Btn_Change/Button")), "카드교체 바로가기 takes a real tap")
 	await frames(3)
 	var change: RefCounted = hud.original_main_ui_controller._feature_windows.get("card_change")
 	check(not result.is_open() and change != null and change.is_open(), "카드교체 바로가기 opens 카드 다시 뽑기")
 	if change != null and change.is_open(): change.close()
+	await frames(2)
+	await fusion_collection_shortcut()
+
+## 컬렉션 완성 바로가기 (Nd_ButtonSet_Collection): owning every card of a
+## 변신 collection completes it; the fusion result names it and its
+## 바로가기 opens the 변신 컬렉션 window.
+func fusion_collection_shortcut() -> void:
+	var lookup: Dictionary = {}
+	for record: Variant in hud.catalog_data.get("변신", []):
+		if record is Dictionary: lookup[CHANGE.Cards.card_id(record)] = record
+	var target: Dictionary = {}
+	for row: Dictionary in w.card_collections.snapshot("변신"):
+		if bool(row.get("completed", false)): continue
+		var plain: bool = not (row.get("requirements", []) as Array).is_empty()
+		for requirement: Variant in row.get("requirements", []):
+			if not requirement is Dictionary or bool(requirement.get("awakened", false)) or str(requirement.get("category", "변신")) != "변신" or not lookup.has(str(requirement.get("id", ""))): plain = false
+		if plain and (target.is_empty() or row.requirements.size() < target.requirements.size()): target = row
+	if not check(not target.is_empty(), "a 변신 collection can be completed by owning its cards"): return
+	for requirement: Dictionary in target.requirements: own("변신", lookup[str(requirement.id)])
+	w.card_collections.invalidate()
+	var done: Array[String] = w.card_collections.reconcile()
+	if not done.is_empty(): hud.note_card_collection_completion(done)
+	check(hud.collection_row_unseen("card", str(target.id)), "the completed collection is unseen: " + str(target.get("name", "")))
+	var view: Dictionary = (lookup[str(target.requirements[0].id)] as Dictionary).duplicate(true)
+	hud.present_card_reveal("변신", {"ok": true, "result": view, "success": true}, true)
+	await frames(4)
+	var result: RefCounted = hud.original_main_ui_controller._feature_windows.get("fusion_result")
+	if not check(result != null and result.is_open(), "the 합성 결과 window opens for the collection card"): return
+	var label: String = kit_text(result, "Nd_ButtonSet_Collection/Label_Text")
+	check(visible_node(kit_node(result, "Nd_ButtonSet_Collection/Btn_Collection")) and label.ends_with("컬렉션 완성") and label != " 컬렉션 완성", "컬렉션 완성 바로가기 names the collection: " + label)
+	check(await tap_node(kit_node(result, "Nd_ButtonSet_Collection/Btn_Collection")), "컬렉션 완성 바로가기 takes a real tap")
+	await frames(3)
+	var collection: RefCounted = hud.original_main_ui_controller._feature_windows.get("card_collection")
+	check(not result.is_open() and collection != null and collection.is_open() and collection.category == "변신", "컬렉션 완성 바로가기 opens the 변신 컬렉션 window")
+	if collection != null and collection.is_open(): collection.close()
