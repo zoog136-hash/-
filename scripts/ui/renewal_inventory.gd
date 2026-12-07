@@ -418,6 +418,11 @@ func open_item_info(reference: String) -> bool:
 		# the bag's own use does (or answers why it cannot).
 		if world._quickslot_registration_error("item", reference).is_empty():
 			actions["quickslot"] = Callable(self, "_tooltip_quickslot").bind(reference)
+		# 사용 / 장착 / 해제: the same action the slot's second tap runs.
+		var use_kind: String = item_action_kind(reference)
+		if not use_kind.is_empty():
+			actions["use"] = Callable(self, "_tooltip_use").bind(reference)
+			actions["use_kind"] = use_kind
 	var physical: Dictionary=world.item_instances.get(uid,{}) if owned else {}
 	var held_record: Dictionary=physical.get("record",{})
 	var held_kind: String = world._enhancement_kind_for_record(held_record)
@@ -483,6 +488,13 @@ func _tooltip_quickslot(reference: String) -> Dictionary:
 	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(), reference): return {"ok":false}
 	close_item_info()
 	quickslot_requested.emit(reference)
+	return {"ok":true}
+
+func _tooltip_use(reference: String) -> Dictionary:
+	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(), reference): return {"ok":false}
+	if item_action_kind(reference).is_empty(): return {"ok":false}
+	close_item_info()
+	_activate_selected()
 	return {"ok":true}
 
 func _tooltip_dissolve(reference: String, uid: String) -> Dictionary:
@@ -1220,6 +1232,9 @@ func sort_inventory_now() -> void:
 func sort_inventory_source(field: String, descending: bool) -> bool:
 	if field not in ["expiry","weight","category"]:return false
 	disarm_item_action()
+	# 정렬 also stacks what can stack (user 2026-12-07 "가방 정렬도안되고"):
+	# the world's own validated bag stacking pass, then the bag's new rows.
+	var folded: int = _fold_stacks_for_sort()
 	var order: Array[String]=_acquisition_order(_inventory_entries())
 	var keys: Dictionary={}
 	var groups: Dictionary={}
@@ -1258,12 +1273,21 @@ func sort_inventory_source(field: String, descending: bool) -> bool:
 			if uid_a!=uid_b:return _instance_before(uid_a,uid_b)
 		return int(positions[a])<int(positions[b]))
 	var store: Dictionary = _order_store()
-	if order == store.get("inventory_order", []): return false
+	if order == store.get("inventory_order", []): return folded > 0
 	store["inventory_order"] = Array(order)
 	if grid_scroll != null: grid_scroll.scroll_vertical = 0
 	_refresh_inventory_grid()
 	_request_order_save()
 	return true
+
+## Runs the world's bag stacking (native_stack_merge via
+## world._merge_native_stacks) and republishes the bag when slots folded.
+func _fold_stacks_for_sort() -> int:
+	var world: Node = controller.get_parent() if is_instance_valid(controller) else null
+	if world == null or not world.has_method("_merge_native_stacks"): return 0
+	var folded: int = int(world.call("_merge_native_stacks"))
+	if folded > 0 and world.has_method("_refresh_inventory_hud"): world.call("_refresh_inventory_hud", true)
+	return folded
 
 ## 분류: the original ItemCategory.DisplayPriority of the item's category
 ## (화폐 1, 무기 2, 방어구 3, 장신구 4, 화살 5 … 물약 12, 주문서 13 …), then
