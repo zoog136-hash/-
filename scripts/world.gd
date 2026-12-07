@@ -5689,6 +5689,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
 	var npc_buffs_before: int = player_npc_buff_signature()
+	var growth_before: Array = player_growth_signature()
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
@@ -5706,7 +5707,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 					_publish_timed_buff_hud()
 			else:
 				var hud_started: int = FRAME_HITCH.now()
-				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before)
+				var domains: int = native_use_hud_domains(native_stack, npc_buffs_before, growth_before)
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
@@ -8611,11 +8612,22 @@ func publish_hud(domains: int, refresh_bag: bool = false) -> void:
 ## some (IsEraseOnHealed), which changes stats and needs the full publish.
 ## A blessing-only charge already published the new blessing in the effect
 ## commit. Its remaining publication is the bag, weight and quickslot counts.
-func native_use_hud_domains(result: Dictionary, buffs_before: int) -> int:
+func native_use_hud_domains(result: Dictionary, buffs_before: int, growth_before: Array = []) -> int:
 	if result.get("blessing_only",false):return HUD_ITEMS
 	if result.get("blessing_experience",false):return HUD_ITEMS | HUD_VITALS
 	if str(result.get("effect_kind","")) in ["hp","mp"] and player_npc_buff_signature()==buffs_before:return HUD_VITALS | HUD_ITEMS
+	# An opened box that gave only bag items (no card, no gold, level or
+	# experience change, no buff erased): the bag publish (stacks folded,
+	# weight, speed, quickslots, the bag itself) is all that changed. The full
+	# publish rebuilt every derived stat for it (PC ~21 ms of a ~52 ms box use,
+	# far more on the phone: "소모품/상자류 사용시 여전히 조금 지연").
+	if result.get("rewards") is Array and (result.get("cards",[]) as Array).is_empty() and not growth_before.is_empty() \
+			and growth_before == player_growth_signature() and player_npc_buff_signature()==buffs_before:return HUD_ITEMS
 	return HUD_FULL
+
+## What a full publish shows besides the bag that an item use can change.
+func player_growth_signature() -> Array:
+	return [gold, level, experience]
 
 func publish_ain_use_hud(refresh_experience: bool) -> void:
 	_refresh_inventory_hud(true,true)
