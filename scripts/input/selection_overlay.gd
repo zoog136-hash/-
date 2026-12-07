@@ -108,18 +108,54 @@ func _draw_marquee(rect: Rect2) -> void:
 			var color: Color = _with_alpha(CORE, pass_width[1] * pulse)
 			_additive.draw_polyline(PackedVector2Array([at + Vector2(dir.x * arm, 0), at, at + Vector2(0, dir.y * arm)]), color, pass_width[0], true)
 
+## Catmull-Rom through the drag points, so the ribbon bends smoothly.
+static func smooth_path(points: PackedVector2Array, steps: int = 4) -> PackedVector2Array:
+	if points.size() < 3: return points
+	var result := PackedVector2Array()
+	var last: int = points.size() - 1
+	for index: int in range(last):
+		var p0: Vector2 = points[maxi(index - 1, 0)]
+		var p1: Vector2 = points[index]
+		var p2: Vector2 = points[index + 1]
+		var p3: Vector2 = points[mini(index + 2, last)]
+		for step: int in range(steps):
+			var t: float = float(step) / float(steps)
+			var t2: float = t * t
+			result.append(0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t2 * t))
+	result.append(points[last])
+	return result
+
+## One continuous strip per glow layer: every vertex is shared with the next
+## segment, so nothing overlaps at the joints (no bright beads). Across the
+## strip the alpha falls to zero at both edges for a soft rim.
 func _draw_trail() -> void:
-	var count: int = trail.size()
-	for index: int in range(1, count):
-		var a: Vector2 = trail[index - 1]
-		var b: Vector2 = trail[index]
-		if a.distance_to(b) < 0.5: continue
-		# Older segments are thinner and fainter.
-		var fade: float = float(index) / float(count - 1)
-		var width: float = TRAIL_WIDTH * (0.25 + 0.75 * fade)
-		_additive.draw_line(a, b, _with_alpha(GLOW, 0.22 * fade), width * 1.8, true)
-		_additive.draw_line(a, b, _with_alpha(GLOW, 0.45 * fade), width * 0.8, true)
-		_additive.draw_line(a, b, _with_alpha(CORE, 0.9 * fade), maxf(1.0, width * 0.25), true)
-	var tip: Vector2 = trail[count - 1]
-	for layer: Array in [[TRAIL_WIDTH * 1.2, 0.12], [TRAIL_WIDTH * 0.7, 0.25], [TRAIL_WIDTH * 0.35, 0.7]]:
-		_additive.draw_circle(tip, layer[0], _with_alpha(CORE, layer[1]))
+	var path: PackedVector2Array = PackedVector2Array()
+	for point: Vector2 in smooth_path(trail):
+		if path.is_empty() or path[path.size() - 1].distance_to(point) >= 0.75: path.append(point)
+	var count: int = path.size()
+	if count < 2: return
+	var normals := PackedVector2Array()
+	var fades := PackedFloat32Array()
+	for index: int in range(count):
+		var tangent: Vector2 = path[mini(index + 1, count - 1)] - path[maxi(index - 1, 0)]
+		normals.append(tangent.normalized().orthogonal() if tangent.length() > 0.0 else Vector2.UP)
+		fades.append(float(index) / float(count - 1))
+	# [half width scale, alpha, colour]: wide soft halo, then the bright core.
+	for layer: Array in [[1.6, 0.30, GLOW], [0.7, 0.55, GLOW], [0.22, 1.0, CORE]]:
+		for index: int in range(1, count):
+			var quad_a: Array = _strip_edge(path[index - 1], normals[index - 1], fades[index - 1], layer)
+			var quad_b: Array = _strip_edge(path[index], normals[index], fades[index], layer)
+			for side: int in [0, 1]:
+				_additive.draw_polygon(
+					PackedVector2Array([quad_a[0], quad_a[side + 1], quad_b[side + 1], quad_b[0]]),
+					PackedColorArray([quad_a[3], quad_a[4], quad_b[4], quad_b[3]]))
+	var tip: Vector2 = path[count - 1]
+	for layer: Array in [[TRAIL_WIDTH * 1.0, 0.10], [TRAIL_WIDTH * 0.6, 0.20], [TRAIL_WIDTH * 0.3, 0.6]]:
+		_additive.draw_circle(tip, layer[0], _with_alpha(CORE, layer[1]), true, -1.0, true)
+
+## [centre, left, right, centre colour, rim colour] of the strip at a point.
+func _strip_edge(point: Vector2, normal: Vector2, fade: float, layer: Array) -> Array:
+	var half: float = TRAIL_WIDTH * (0.25 + 0.75 * fade) * float(layer[0])
+	var color: Color = layer[2]
+	return [point, point + normal * half, point - normal * half,
+		_with_alpha(color, float(layer[1]) * fade), _with_alpha(color, 0.0)]
