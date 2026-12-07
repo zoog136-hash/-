@@ -18,9 +18,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - 검색 조건 (Nd_Button_Filter -> Trade_Popup_Filter): 축복 (일반 / 축복 /
 ##   저주) and 등급 (일반 ~ 유일) conditions over the listed items (several
 ##   per group; 전체 clears the group), 조건 초기화 / 적용 / 취소; the applied
-##   conditions are listed under the button (Nd_Details). The 강화 / 속성 강화
-##   panels are left out: their range Sliders are a widget this renderer does
-##   not draw, and every offline offer is +0 without an element.
+##   conditions are listed under the button (Nd_Details). 강화 (+0 ~ +13이상)
+##   and 속성 강화 (화령 / 수령 / 풍령 / 지령, 1단 ~ 5단; the steps stay
+##   locked until an element is chosen) are range pairs of the original
+##   Sliders (source_slider.gd); every offline offer is +0 without an element,
+##   so a narrower range lists none.
 ## - 직업 (Tab_Search_Category Btn_Sort -> Common_ButtonSet_Class): lists only
 ##   the items the chosen class can use (original ItemClassLimit rows,
 ##   source_class_filter.gd); 전체 lists every item.
@@ -68,8 +70,15 @@ const BLESS_NAMES: Dictionary={1:"일반",2:"축복",3:"저주"}
 const FILTER="Nd_Server/Trade_Tab_Search/Popup_Filter/"
 var class_filter: int=0
 var choosing_class: bool=false
-## Applied conditions {grades: [..], bless: [..]} ([] = 전체) and the popup's draft.
-var conditions: Dictionary={"grades":[],"bless":[]}
+## Trade_Popup_Filter 속성 강화 button stems -> listing element.
+const FILTER_ELEMENTS: Dictionary={"Btn_Fire":"fire","Btn_Water":"water","Btn_Wind":"wind","Btn_Ground":"earth"}
+const ELEMENT_NAMES: Dictionary={"fire":"화령","water":"수령","wind":"풍령","earth":"지령"}
+## The 강화 slider's stops (+0 .. +13이상) and the 속성 강화 steps (1단 .. 5단).
+const ENCHANT_TOP: int=13
+const STEP_LOW: int=1
+const STEP_TOP: int=5
+## Applied conditions ([] / full range / "" = 전체) and the popup's draft.
+var conditions: Dictionary=default_conditions()
 var _draft: Dictionary={}
 ## 판매 목록 sort: 0 none, 1 판매 금액 (bundle), 2 개당 판매 금액 (unit).
 var sort_key: int=0
@@ -139,7 +148,10 @@ func _collect() -> void:
 				if market.has_method("price_reference"):_view["price_reference"]=market.price_reference(result_item)
 			elif category!=0 or not query.is_empty():_view["items"]=filtered(market.search(category,query))
 			else:_view["items"]=[]
-			if _view.has("listings"):_view["listings"]=sorted_listings(_view.listings,sort_key,sort_up)
+			if _view.has("listings"):
+				var offers: Array=_view.listings
+				if offer_conditions_active(conditions):offers=offers.filter(func(r: Dictionary)->bool:return offer_matches(r,conditions))
+				_view["listings"]=sorted_listings(offers,sort_key,sort_up)
 		"sell":
 			_view["mine"]=market.my_listings()
 		"calculate":
@@ -153,14 +165,36 @@ func _collect() -> void:
 func filtered(items: Array) -> Array:
 	var grades: Array=conditions.get("grades",[])
 	var bless: Array=conditions.get("bless",[])
-	if class_filter<=0 and grades.is_empty() and bless.is_empty():return items
+	var offers: bool=offer_conditions_active(conditions)
+	if class_filter<=0 and grades.is_empty() and bless.is_empty() and not offers:return items
 	var kept: Array=[]
 	for row: Dictionary in items:
 		if not grades.is_empty() and not grades.has(int(row.get("grade",0))):continue
 		if not bless.is_empty() and not bless.has(int(row.get("bless_raw",1))):continue
+		# An item row stands for its offers (every offline offer is +0
+		# without an element: the row's own fields default to that).
+		if offers and not offer_matches(row,conditions):continue
 		if not ClassFilter.allows(int(row.get("item_class_id",0)),class_filter):continue
 		kept.append(row)
 	return kept
+
+static func default_conditions() -> Dictionary:
+	return {"grades":[],"bless":[],"enchant":[0,ENCHANT_TOP],"element":"","steps":[STEP_LOW,STEP_TOP]}
+
+## Whether 강화 / 속성 강화 narrow the offers.
+static func offer_conditions_active(applied: Dictionary) -> bool:
+	return applied.get("enchant",[0,ENCHANT_TOP])!=[0,ENCHANT_TOP] or not str(applied.get("element","")).is_empty()
+
+## 강화 (+min .. +max; +13 = 13 이상) and 속성 강화 (element at step min .. max).
+static func offer_matches(row: Dictionary, applied: Dictionary) -> bool:
+	var enchant: int=int(row.get("enchant",0))
+	var span: Array=applied.get("enchant",[0,ENCHANT_TOP])
+	if enchant<int(span[0]) or (int(span[1])<ENCHANT_TOP and enchant>int(span[1])):return false
+	var element: String=str(applied.get("element",""))
+	if element.is_empty():return true
+	var steps: Array=applied.get("steps",[STEP_LOW,STEP_TOP])
+	var level: int=int(row.get("element_level",0))
+	return str(row.get("element",""))==element and level>=int(steps[0]) and level<=int(steps[1])
 
 ## Offers by 판매 금액 (key 1) or 개당 판매 금액 (key 2); key 0 keeps the order.
 static func sorted_listings(rows: Array, key: int, ascending: bool) -> Array:
@@ -363,14 +397,17 @@ func _keypad_spec() -> Dictionary:
 func _filter_spec() -> Dictionary:
 	var spec: Dictionary={}
 	var b: String=SEARCH+"Nd_Button_Filter/"
-	var active: bool=not (conditions.grades as Array).is_empty() or not (conditions.bless as Array).is_empty()
+	var active: bool=not (conditions.grades as Array).is_empty() or not (conditions.bless as Array).is_empty() or offer_conditions_active(conditions)
 	var open: bool=popup=="filter"
 	spec[b+"Btn_Normal"]={"visible":not (active or open),"activate":Callable(self,"_open_filter")}
 	spec[b+"Btn_Pressed"]={"visible":active or open,"activate":Callable(self,"_open_filter")}
 	var d: String=SEARCH+"Nd_Details/ListView/"
 	# Unused condition lines are left out so the shown ones stack from the top.
-	spec[d+"Label_Enchant"]={"exclude":true}
-	spec[d+"Label_Elemental"]={"exclude":true}
+	var span: Array=conditions.enchant
+	if span==[0,ENCHANT_TOP]:spec[d+"Label_Enchant"]={"exclude":true}
+	else:spec[d+"Label_Enchant"]={"role":"source_text","text":"강화: %s ~ %s" % [_enchant_name(int(span[0])),_enchant_name(int(span[1]))]}
+	if str(conditions.element).is_empty():spec[d+"Label_Elemental"]={"exclude":true}
+	else:spec[d+"Label_Elemental"]={"role":"source_text","text":"속성 강화: %s %d단 ~ %d단" % [ELEMENT_NAMES.get(conditions.element,""),int(conditions.steps[0]),int(conditions.steps[1])]}
 	if (conditions.bless as Array).is_empty():spec[d+"Label_Bless"]={"exclude":true}
 	else:spec[d+"Label_Bless"]={"role":"source_text","text":"축복: "+_names(conditions.bless,BLESS_NAMES)}
 	if (conditions.grades as Array).is_empty():spec[d+"Label_Grade"]={"exclude":true}
@@ -380,8 +417,7 @@ func _filter_spec() -> Dictionary:
 		return spec
 	spec[SEARCH+"Popup_Filter"]={"visible":true}
 	spec[FILTER+"Bg_World"]={"exclude":true}
-	spec[FILTER+"ListView_Filter/Panel_Enchant"]={"exclude":true}
-	spec[FILTER+"ListView_Filter/Panel_Attribute"]={"exclude":true}
+	spec.merge(_range_spec(),true)
 	spec[FILTER+"Btn_Reset"]={"activate":Callable(self,"_filter_reset")}
 	spec[FILTER+"Btn_Yes"]={"activate":Callable(self,"_filter_apply")}
 	spec[FILTER+"Btn_Cancel"]={"activate":Callable(self,"_close_popup")}
@@ -396,6 +432,60 @@ func _filter_spec() -> Dictionary:
 			spec[p+stem+"_On"]={"visible":on,"activate":Callable(self,"_filter_toggle").bind(str(group[1]),code)}
 			spec[p+stem+"_Off"]={"visible":not on,"activate":Callable(self,"_filter_toggle").bind(str(group[1]),code)}
 	return spec
+
+## 강화 / 속성 강화 panels: the two range sliders, their stop captions and the
+## element buttons (the steps stay locked under Img_Lock until one is chosen).
+func _range_spec() -> Dictionary:
+	var spec: Dictionary={}
+	var e: String=FILTER+"ListView_Filter/Panel_Enchant/Nd_Step/"
+	var span: Array=_draft.get("enchant",[0,ENCHANT_TOP])
+	spec[e+"Slider_Left"]={"role":"source_slider","percent":100.0*int(span[0])/ENCHANT_TOP,"activate":Callable(self,"_filter_slider").bind("enchant",0)}
+	spec[e+"Slider_Right"]={"role":"source_slider","percent":100.0*int(span[1])/ENCHANT_TOP,"activate":Callable(self,"_filter_slider").bind("enchant",1)}
+	for n: int in range(ENCHANT_TOP+1):
+		var on: bool=n>=int(span[0]) and n<=int(span[1])
+		spec[e+"Label_+%d_On" % n]={"visible":on}
+		spec[e+"Label_+%d_Off" % n]={"visible":not on}
+	var a: String=FILTER+"ListView_Filter/Panel_Attribute/"
+	var element: String=str(_draft.get("element",""))
+	spec[a+"Btn_All_On"]={"visible":element.is_empty(),"activate":Callable(self,"_filter_element").bind("")}
+	spec[a+"Btn_All_Off"]={"visible":not element.is_empty(),"activate":Callable(self,"_filter_element").bind("")}
+	for stem: String in FILTER_ELEMENTS:
+		var on: bool=element==FILTER_ELEMENTS[stem]
+		spec[a+stem+"_On"]={"visible":on,"activate":Callable(self,"_filter_element").bind(str(FILTER_ELEMENTS[stem]))}
+		spec[a+stem+"_Off"]={"visible":not on,"activate":Callable(self,"_filter_element").bind(str(FILTER_ELEMENTS[stem]))}
+	var steps: Array=_draft.get("steps",[STEP_LOW,STEP_TOP])
+	var locked: bool=element.is_empty()
+	for side: Array in [["Slider_Left",0],["Slider_Right",1]]:
+		spec[a+"Nd_Step/"+str(side[0])]={"role":"source_slider","displaystate":not locked,"percent":100.0*(int(steps[side[1]])-STEP_LOW)/(STEP_TOP-STEP_LOW),"activate":Callable(self,"_filter_slider").bind("steps",int(side[1]))}
+	for n: int in range(STEP_LOW,STEP_TOP+1):
+		var on: bool=not locked and n>=int(steps[0]) and n<=int(steps[1])
+		spec[a+"Nd_Step/Label_Step_%d_On" % n]={"visible":on}
+		spec[a+"Nd_Step/Label_Step_%d_Off" % n]={"visible":not on}
+	spec[a+"Nd_Step/Img_Lock"]={"visible":locked}
+	return spec
+
+static func _enchant_name(level: int) -> String:
+	return "+%d이상" % level if level>=ENCHANT_TOP else "+%d" % level
+
+## The stop a slider percent lands on: 강화 0..13, 속성 강화 1..5.
+static func slider_stop(group: String, percent: float) -> int:
+	if group=="enchant":return clampi(roundi(percent/100.0*ENCHANT_TOP),0,ENCHANT_TOP)
+	return clampi(STEP_LOW+roundi(percent/100.0*(STEP_TOP-STEP_LOW)),STEP_LOW,STEP_TOP)
+
+## A released range slider (end 0 = 최소, 1 = 최대); the ends never cross.
+func _filter_slider(percent: float, group: String, end: int) -> Dictionary:
+	if popup!="filter":return {"ok":false}
+	var span: Array=(_draft.get(group,[0,ENCHANT_TOP] if group=="enchant" else [STEP_LOW,STEP_TOP]) as Array).duplicate()
+	var stop: int=slider_stop(group,percent)
+	if end==0:span[0]=mini(stop,int(span[1]))
+	else:span[1]=maxi(stop,int(span[0]))
+	_draft[group]=span
+	_stage()
+	return {"ok":true,"range":span}
+
+func _filter_element(element: String) -> Dictionary:
+	_draft["element"]=element
+	return _stage()
 
 static func _names(codes: Array, names: Dictionary) -> String:
 	var parts: PackedStringArray=[]
@@ -878,11 +968,12 @@ func _filter_toggle(group: String, code: int) -> Dictionary:
 	return _stage()
 
 func _filter_reset() -> Dictionary:
-	_draft={"grades":[],"bless":[]}
+	_draft=default_conditions()
 	return _stage()
 
 func _filter_apply() -> Dictionary:
-	conditions={"grades":(_draft.get("grades",[]) as Array).duplicate(),"bless":(_draft.get("bless",[]) as Array).duplicate()}
+	conditions=default_conditions()
+	conditions.merge(_draft.duplicate(true),true)
 	popup=""
 	result_item=0
 	return _stage()

@@ -90,6 +90,34 @@ static func action_area(scene: Node, method: String, args: Array=[]) -> Control:
 		if area is Control:return area
 	return null
 
+## The mounted original Slider `name` under `panel` (its source_slider host node).
+static func slider_of(scene: Node, panel: String, name: String) -> Node2D:
+	if not is_instance_valid(scene):return null
+	for node: Node in scene.find_children(name,"",true,false):
+		if node.has_meta("source_slider") and str(node.get_path()).contains("/"+panel+"/") and (node as CanvasItem).is_visible_in_tree():return node
+	return null
+
+## A real touch (press, drag, release) on `host`'s slider at `percent`.
+func slide(host: Node2D, percent: float, label: String) -> void:
+	if not ck(is_instance_valid(host),label+" slider exists"):return
+	var slider: Node2D=host.get_meta("source_slider")
+	var extent: Vector2=slider._extent
+	var to_canvas: Transform2D=slider.get_global_transform_with_canvas()
+	var point: Vector2=to_canvas*Vector2(extent.x*percent/100.0,-extent.y/2.0)
+	var start: Vector2=slider._canvas_ball() if percent<0.0 else point
+	for step: int in 3:
+		var event: InputEvent
+		if step==1:
+			event=InputEventScreenDrag.new()
+			event.position=point;event.relative=Vector2.ZERO
+		else:
+			event=InputEventScreenTouch.new()
+			event.pressed=step==0;event.position=start if step==0 else point
+		event.index=7
+		root.push_input(event,true)
+		await process_frame
+	await process_frame
+
 static func inert_buttons(scene: Node) -> Array[String]:
 	var found: Array[String]=[]
 	if not is_instance_valid(scene):return found
@@ -139,6 +167,28 @@ func _trade() -> void:
 	await touch(action_area(trade._scene,"_filter_reset"),"조건 초기화")
 	await touch(action_area(trade._scene,"_filter_apply"),"적 용 after reset")
 	ck(trade.conditions.grades.is_empty() and trade._view.get("items",[]).size()==all_items.size(),"조건 초기화 restores every item")
+	# 강화 / 속성 강화 range sliders (original Slider widgets, real touches).
+	await touch(action_area(trade._scene,"_open_filter"),"검색 조건 for the sliders")
+	var low: Node2D=slider_of(trade._scene,"Panel_Enchant","Slider_Left")
+	if ck(low!=null and slider_of(trade._scene,"Panel_Enchant","Slider_Right")!=null,"the 강화 range sliders are mounted"):
+		await slide(low,100.0*5/13,"강화 최소 +5")
+		ck(trade._draft.enchant==[5,13],"dragging the left ball sets +5 (%s)" % str(trade._draft.get("enchant")))
+		await slide(slider_of(trade._scene,"Panel_Enchant","Slider_Left"),100.0*10/13,"강화 최대 +10 (the nearer right ball)")
+		ck(trade._draft.enchant==[5,10],"a touch near the right ball sets +10 (%s)" % str(trade._draft.get("enchant")))
+	var step_low: Node2D=slider_of(trade._scene,"Panel_Attribute","Slider_Left")
+	ck(step_low!=null and not step_low.get_meta("source_slider").enabled,"속성 강화 steps stay locked before an element")
+	if await touch(action_area(trade._scene,"_filter_element",["fire"]),"화 령"):
+		ck(trade._draft.element=="fire","화 령 is chosen")
+		step_low=slider_of(trade._scene,"Panel_Attribute","Slider_Left")
+		if ck(step_low!=null and step_low.get_meta("source_slider").enabled,"choosing an element unlocks the steps"):
+			await slide(step_low,40.0,"속성 3단")
+			ck(trade._draft.steps==[3,5],"the step slider sets 3단 ~ 5단 (%s)" % str(trade._draft.get("steps")))
+	await touch(action_area(trade._scene,"_filter_apply"),"적 용 with ranges")
+	ck(trade.conditions.enchant==[5,10] and trade.conditions.element=="fire" and trade._view.get("items",[]).is_empty(),"+5~+10 화령 lists no +0 offer")
+	await touch(action_area(trade._scene,"_open_filter"),"검색 조건 to reset ranges")
+	await touch(action_area(trade._scene,"_filter_reset"),"조건 초기화 ranges")
+	await touch(action_area(trade._scene,"_filter_apply"),"적 용 after range reset")
+	ck(not TRADE.offer_conditions_active(trade.conditions) and trade._view.get("items",[]).size()==all_items.size(),"조건 초기화 clears the ranges")
 	# 직업.
 	if not await touch(action_area(trade._scene,"_toggle_class"),"직업 sort button"):return
 	ck(trade.choosing_class,"the class buttons open")

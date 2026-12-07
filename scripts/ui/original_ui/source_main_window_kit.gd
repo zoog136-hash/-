@@ -214,6 +214,8 @@ func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, r
 		"ScrollView":
 			if touch:binding={"role":"source_scroll","input":Callable(self,"_ignore_input")}
 		"LoadingBar":binding={"role":"source_percent","percent":0.0}
+		# An unwired Slider stays where it was authored (as an unwired Button).
+		"Slider":binding={"role":"source_slider","activate":Callable(self,"_ignore_percent")}
 	if offset in external and kind=="Sprite":binding={"role":"source_asset_slot","visible":false}
 	elif touch and not binding.has("role") and kind!="ProjectNode":
 		if not list_key.is_empty() and kind in ["Panel","ImageView"]:binding["input"]=Callable(self,"_list_input").bind(list_key)
@@ -631,6 +633,9 @@ func _open_help(member: String) -> Dictionary:
 
 func _ignore() -> Dictionary:
 	return {"ok":true}
+
+func _ignore_percent(_percent: float) -> void:
+	pass
 
 func _ignore_input(_event: InputEvent) -> void:
 	pass
