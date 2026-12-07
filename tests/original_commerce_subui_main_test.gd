@@ -16,6 +16,7 @@ const TRADE=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const CLASS_FILTER=preload("res://scripts/ui/original_ui/source_class_filter.gd")
 const FAIL_LOG=preload("res://scripts/enhancement_fail_log523.gd")
 const ENCHANT=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
+const EXP=preload("res://scripts/experience_progression.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var w: Node
@@ -52,6 +53,7 @@ func run() -> void:
 			await _production()
 			await _enchant()
 			await _auto_enchant()
+			await _grace()
 			await _shop()
 		w.queue_free()
 		await frames()
@@ -369,6 +371,48 @@ func _auto_enchant() -> void:
 				var shown: Array=history._shown({})
 				ck(shown.size()==w.enhancement_fail_log.size(),"일반 장비 복구 lists the 강화 실패 이력 (%d)" % shown.size())
 				history.close()
+	h._close_workspace()
+	c.close_feature_windows("")
+	await frames()
+
+## --- 은총 부여 (성배 from the bag) ---------------------------------------------------------
+
+func _grace() -> void:
+	var rt: Object=w.get("unconfirmed523")
+	if not ck(rt!=null and rt.has_method("stage_item"),"the unconfirmed523 runtime is up"):return
+	var staged: Dictionary={"inventory":w.inventory.duplicate(true),"item_instances":w.item_instances.duplicate(true),"gold":10000000,"next_item_instance_id":int(w.next_item_instance_id),"level":89,"experience":0,"exp_need":EXP.table_requirement(89),"stat_points":int(w.stat_points),"quest_state":w.quest_service.export_state()}
+	for pair: Array in [[338438,1,2],[355334,6,1]]:
+		var error: String=rt.stage_item(staged,int(pair[0]),int(pair[1]),0,int(pair[2]))
+		if not ck(error.is_empty(),"stage source item %d: %s" % [int(pair[0]),error]):return
+	var saved: int=w._save_game(true,staged)
+	if not ck(saved==OK,"grail fixture saved (%d)" % saved):return
+	for key: String in staged:w.set(key,staged[key])
+	rt.rebuild()
+	var offers: Array=ENCHANT.grace_offers(w)
+	if not ck(offers.size()==1 and int(offers[0].scrolls)>0 and int(offers[0].adena)>0 and not bool(offers[0].graced),"one owned grail offers 은총 부여 at the ItemGraceCost price: "+str(offers)):return
+	var uid: String=str(offers[0].instance_id)
+	var name: String=str(w.item_instances.get(uid,{}).get("name",""))
+	ck(rt.try_use(name),"using the 성배 from the bag is handled")
+	await frames()
+	var enchant: RefCounted=c.enchant_window()
+	if not ck(enchant.is_open() and enchant.grace_mode(),"the 성배 opens Enchant_All 은총 부여"):return
+	ck(inert_buttons(enchant._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no inert button on 은총 부여: "+str(inert_buttons(enchant._scene)))
+	var page: Node=enchant._scene.find_child("Nd_Enchant_Grace",true,false)
+	ck(page!=null and page.visible,"Nd_Enchant_Grace is shown")
+	if await touch(action_area(enchant._scene,"_grace_odds"),"부여 확률"):
+		var odds: String=str(enchant._grace_odds().get("notice",""))
+		ck(odds.contains("절대 은총") and odds.contains("%"),"부여 확률 lists the ItemGraceBonus odds: "+odds.left(200))
+	var scrolls_before: int=int(offers[0].owned_scrolls)
+	var gold_before: int=int(w.gold)
+	if not await touch(action_area(enchant._scene,"_grace_requested"),"강화 시작 (은총)"):return
+	var now: Array=ENCHANT.grace_offers(w)
+	ck(now.size()==1 and bool(now[0].graced) and not str(now[0].absolute).is_empty() and not str(now[0].base).is_empty(),"은총 부여 rolls both prefixes: "+str(now))
+	ck(int(now[0].owned_scrolls)==scrolls_before-int(offers[0].scrolls) and gold_before-int(w.gold)==int(offers[0].adena),"은총 부여 spends the ItemGraceCost scrolls and adena")
+	ck(str(enchant._scene.find_child("Enchant_List_Grace_1",true,false).find_child("Label",true,false).get_meta("source_text").original_options.text)==str(now[0].absolute),"Enchant_List_Grace_1 shows the 절대 은총")
+	if await touch(action_area(enchant._scene,"_grace_requested"),"강화 시작 again (은총)"):
+		ck(enchant.confirming(),"re-granting asks first (기존 은총은 초기화됩니다)")
+		await touch(action_area(enchant._scene,"_confirm_cancel"),"취소")
+		ck(not enchant.confirming() and int(ENCHANT.grace_offers(w)[0].owned_scrolls)==int(now[0].owned_scrolls),"취소 keeps the grace and the scrolls")
 	h._close_workspace()
 	c.close_feature_windows("")
 	await frames()

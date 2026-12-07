@@ -235,6 +235,42 @@ func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dic
 	staged.grails[instance_id] = {"item_id": item_id, "grace_id": grace_id, "absolute_prefix_id": absolute_prefix, "base_prefix_id": base_prefix}
 	return _success(staged, [{"kind": "item", "id": _scroll_id, "amount": scrolls}, {"kind": "currency", "id": ADENA_CURRENCY, "amount": adena}])
 
+## The owned grails the original 은총 부여 page lists (Enchant_All
+## Nd_Enchant_Grace): physical id, ItemClass, the saved prefixes by name ("" =
+## no grace yet), the source cost (ItemGraceCost) and why it cannot be rolled.
+func grace_offers(context: Dictionary, state: Dictionary) -> Array:
+	var offers: Array = []
+	if not validate_state(state).is_empty():
+		return offers
+	var owned: Dictionary = _owned_grails(context)
+	for instance_id: Variant in owned:
+		var item_id: int = int(owned[instance_id].sourceID)
+		var grace_id: int = int(_grail[item_id])
+		var saved: Dictionary = state.grails.get(str(instance_id), {})
+		var cost: Dictionary = _grace_cost(grace_id)
+		offers.append({"instance_id": str(instance_id), "item_id": item_id, "grace_id": grace_id, "graced": not saved.is_empty(),
+			"absolute": _prefix_name(int(saved.absolute_prefix_id)) if not saved.is_empty() else "",
+			"base": _prefix_name(int(saved.base_prefix_id)) if not saved.is_empty() else "",
+			"scroll_id": _scroll_id, "scrolls": int(cost.get("ScrollConsumeAmount", 0)), "adena": int(cost.get("AdenaCost", 0)),
+			"owned_scrolls": _count(context.get("owned", {}), _scroll_id), "gold": _count(context.get("currencies", {}), ADENA_CURRENCY),
+			"eligibility": _item_eligibility(_row("ItemClass", item_id), context)})
+	return offers
+
+## Per slot (1 절대 / 2 기본): every prefix name with its chance in percent.
+func grace_odds(grace_id: int) -> Dictionary:
+	var result: Dictionary = {}
+	for slot: int in [1, 2]:
+		var pool: Array = _pools.get("%d:%d" % [grace_id, slot], [])
+		var total: int = 0
+		for link: Dictionary in pool:
+			total += int(link.get("Probability", 0))
+		var denominator: int = _slot_denominator(slot, total)
+		var rows: Array = []
+		for link: Dictionary in pool:
+			rows.append({"name": _prefix_name(int(link.get("GracePrefixID", 0))), "percent": 100.0 * float(link.get("Probability", 0)) / float(maxi(1, denominator))})
+		result[slot] = rows
+	return result
+
 func jade_status(context: Dictionary, state: Dictionary) -> Dictionary:
 	var result: Dictionary = {"active": false, "remaining": 0, "protection_level": 0, "effective_level": 0, "buff_id": 0, "exp_multiplier": 1.0, "adena_multiplier": 1.0, "protected_drops": false, "dispatch": "TWILIGHT adjustable subscription→protection mapping"}
 	if not validate_state(state).is_empty():
