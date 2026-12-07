@@ -74,6 +74,27 @@ var selected_item: String = ""
 var category_filter: String = "전체"
 var max_slots: int = 104
 
+## The bag's slot count readout (사용자 보고 523.1290 "127 / 104"). TWILIGHT
+## never refuses a pickup for slots (only weight), and 104 was a fixed number
+## of no original rule, so a full hunting bag read as over capacity. With the
+## original 523 tables the readout uses their bag size: ConstantData
+## MaxExtendableInventorySlotCount (#851, 312). TWILIGHT 근사: the original
+## starts at DefaultInventorySlotCount (#55272, 112) and is extended with
+## paid slots, which TWILIGHT has no shop for; every extension counts as
+## opened. Without the tables the former 104 stays.
+const SLOT_CAPACITY_CONSTANT: int = 851
+static var _slot_capacity_memo: int = 0
+
+func _slot_capacity() -> int:
+	if _slot_capacity_memo == 0:
+		_slot_capacity_memo = -1
+		var source: Script = preload("res://scripts/resources/current523_definition_rows.gd")
+		if not source.not_installed():
+			var row: Dictionary = source.row("ConstantData", SLOT_CAPACITY_CONSTANT)
+			var value: String = str(row.get("Value", ""))
+			if str(row.get("Name", "")) == "MaxExtendableInventorySlotCount" and value.is_valid_int() and int(value) > 0: _slot_capacity_memo = int(value)
+	return _slot_capacity_memo if _slot_capacity_memo > 0 else max_slots
+
 const CATEGORIES := ["전체", "장비", "소모품", "기타"]
 const GRADE_COLORS := {
 	"일반": Color(0.62, 0.64, 0.66, 1.0),
@@ -208,7 +229,7 @@ func _build_inventory() -> void:
 	gold_label = _label("● 0", 15, Color(0.96,0.80,0.37,1))
 	gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(gold_label)
-	capacity_label = _label("0 / 104", 14, TEXT_DIM)
+	capacity_label = _label("0 / %d" % _slot_capacity(), 14, TEXT_DIM)
 	capacity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	footer.add_child(capacity_label)
 
@@ -474,7 +495,7 @@ func _refresh_inventory_grid() -> void:
 		if not _matches_category(record, item_name) or (search != "" and shown_name.to_lower().find(search) < 0):
 			continue
 		legacy_rows.append({"reference":reference,"name":item_name,"record":record,"shown_name":shown_name,"amount":int(entry["amount"])})
-	capacity_label.text = "%d / %d" % [entries.size(), max_slots]
+	capacity_label.text = "%d / %d" % [entries.size(), _slot_capacity()]
 	_refresh_legacy_visible_window()
 	legacy_scroll.scroll_vertical=old_scroll
 	_refresh_legacy_visible_window()
