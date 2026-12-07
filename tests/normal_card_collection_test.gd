@@ -1,5 +1,6 @@
 extends SceneTree
 const Core=preload("res://scripts/cards/collection_rules.gd")
+const Stats=preload("res://scripts/collections/equipment_collection_stats.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 var checks: int=0
@@ -82,10 +83,12 @@ func run() -> void:
 		for record: Dictionary in catalog[category]:ownership[category][Cards.card_id(record)]=true
 	result=core.derive({"owned":ownership,"spare":{}})
 	check(result.completed.size()==active,"unsupported PvP/evasion/rate, missing IDs and awakening conditions never award partial effects")
-	for key: String in result.totals:check(not key.begins_with("pvp_"),"PvP effects not converted into solo PvE: "+key)
+	# User decision 2026-12-07: PvP effects stay PvP-only (pvp_* keys read by
+	# world._pvp_stat against AI users), never converted into solo PvE keys.
+	for key: String in result.totals:check(not key.begins_with("pvp_") or key in Stats.SUPPORTED,"PvP effects stay PvP-only keys: "+key)
 	var unsafe: Dictionary={"schema_version":1,"collections":[bug.duplicate(true)]}
-	unsafe.collections[0].effects=[{"key":"pvp_damage_reduction","unit":"flat","value":1}]
-	check(core.configure(unsafe,catalog) and core.availability[bug.id].has("effect_unsupported:pvp_damage_reduction:flat"),"the capability guard still rejects unsupported data rather than silently converting PvP to PvE")
+	unsafe.collections[0].effects=[{"key":"pvp_melee_evasion","unit":"flat","value":1}]
+	check(core.configure(unsafe,catalog) and core.availability[bug.id].has("effect_unsupported:pvp_melee_evasion:flat"),"the capability guard still rejects unsupported data rather than silently converting PvP to PvE")
 	unsafe.collections[0].effects=bug.effects.duplicate(true)
 	unsafe.collections[0].source.date="2026-01-01"
 	check(core.configure(unsafe,catalog) and core.availability[bug.id].has("source_version_unverified"),"post-2025 source cannot become active by setting a flag")

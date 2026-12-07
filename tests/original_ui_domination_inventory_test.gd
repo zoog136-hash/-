@@ -71,6 +71,14 @@ func _run() -> void:
 	for index: int in [0,1,2,5,6]:window._inventory_pressed(index)
 	check(window._fusion.size()==5 and not window._inventory_pressed(7).get("ok",true),"the FusionBox holds five")
 	check(window._inventory_pressed(99).get("empty_slot",false),"an empty slot does nothing")
+	# The merge result's Roulette slot opens that stone's item information.
+	check(window._result_info().get("code","")=="domination_no_result","the Roulette slot does nothing before a merge")
+	window._result={"ok":true,"item_class_id":77,"name":"stone","grade":3}
+	var roulette: Dictionary=window._fusion_spec(runtime).get(WINDOW.P_FUSION+"DominationStone_Fusion_Roulette/Nd_Slot/Panel_Mask/Nd_Roulette/Common_Slot_0/Btn",{})
+	var bound: Variant=roulette.get("activate")
+	check(bound is Callable and (bound as Callable).get_method()=="_result_info","the Roulette result slot is bound to its item information")
+	check(window._result_info().get("code","")=="reward_item_popup_unavailable","the result slot asks the original item popup for ItemClass 77")
+	window._result={}
 	hud.free()
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():

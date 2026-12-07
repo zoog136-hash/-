@@ -23,7 +23,13 @@ const CARD_HEAD: float=37.0
 const LINE_HEIGHT: float=33.0
 const CARD_GAP: float=6.0
 const PERCENT: Array[String]=["attack_speed_bonus","move_speed_bonus","skill_cooldown_reduction","melee_critical","ranged_critical","magic_critical"]
+## 즐겨찾기: the stat keys starred with each line's Btn_CheckBox (or a card's
+## Btn_AllCheckBox), kept in world.ui_preferences (saved with the character).
+## Btn_BookMarkOff/On toggles showing only the starred lines.
+const BOOKMARK_KEY="stat_detail_bookmarks"
+const BOOKMARK_MAX: int=50
 signal closed
+var _filter: bool=false
 var _pack: RefCounted
 var _tree: RefCounted
 var _hud: WeakRef
@@ -84,6 +90,7 @@ func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	_filter=false
 	var previous: Node2D=_scene
 	_scene=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
@@ -104,19 +111,85 @@ static func groups(state: Dictionary) -> Dictionary:
 	var used: Dictionary={}
 	for attribute: String in Sheet.ATTRIBUTES:
 		var rows: Array=[]
+		var keys: Array=[]
 		for key: String in Sheet.ATTRIBUTES[attribute]:
 			if state.has(key) and specs.has(key):
 				rows.append([str(specs[key][1]),value_text(key,state[key])])
+				keys.append(key)
 				used[key]=true
-		if not rows.is_empty():left.append({"code":attribute,"rows":rows})
+		if not rows.is_empty():left.append({"code":attribute,"rows":rows,"keys":keys})
 	var ordered: Array=Sheet.OTHER_ORDER.duplicate()
 	for key: String in specs:
 		if not ordered.has(key):ordered.append(key)
 	var other: Array=[]
+	var other_keys: Array=[]
 	for key: String in ordered:
-		if state.has(key) and specs.has(key) and not used.has(key):other.append([str(specs[key][1]),value_text(key,state[key])])
-	var right: Array=[{"code":"ETC","rows":other}] if not other.is_empty() else []
+		if state.has(key) and specs.has(key) and not used.has(key):
+			other.append([str(specs[key][1]),value_text(key,state[key])])
+			other_keys.append(key)
+	var right: Array=[{"code":"ETC","rows":other,"keys":other_keys}] if not other.is_empty() else []
 	return {"left":left,"right":right}
+
+## Only the starred lines; cards left without lines are dropped.
+static func starred(model: Dictionary, marks: Array) -> Dictionary:
+	var result: Dictionary={}
+	for side: String in ["left","right"]:
+		var cards: Array=[]
+		for card: Dictionary in model.get(side,[]):
+			var rows: Array=[]
+			var keys: Array=[]
+			for index: int in (card.rows as Array).size():
+				if marks.has(card.keys[index]):
+					rows.append(card.rows[index])
+					keys.append(card.keys[index])
+			if not rows.is_empty():cards.append({"code":card.code,"rows":rows,"keys":keys})
+		result[side]=cards
+	return result
+
+## --- 즐겨찾기 ---------------------------------------------------------------
+
+func bookmarks() -> Array:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Object=hud.get_parent() if hud!=null else null
+	var prefs: Variant=world.get("ui_preferences") if world!=null else null
+	var marks: Variant=prefs.get(BOOKMARK_KEY,[]) if prefs is Dictionary else []
+	return (marks as Array).duplicate() if marks is Array else []
+
+func _store_bookmarks(marks: Array) -> bool:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Object=hud.get_parent() if hud!=null else null
+	var prefs: Variant=world.get("ui_preferences") if world!=null else null
+	if not prefs is Dictionary:return false
+	(prefs as Dictionary)[BOOKMARK_KEY]=marks
+	if world.has_method("_request_deferred_save"):world.call("_request_deferred_save")
+	return true
+
+func filter_on() -> bool:
+	return _filter
+
+## Star or unstar `keys` (a line, or all lines of a card).
+func set_marked(keys: Array, marked: bool) -> Dictionary:
+	var marks: Array=bookmarks()
+	for key: Variant in keys:
+		if marked and not marks.has(key):
+			if marks.size()>=BOOKMARK_MAX:
+				_notify("즐겨찾기는 최대 %d개까지 등록할 수 있습니다." % BOOKMARK_MAX)
+				break
+			marks.append(key)
+		elif not marked:marks.erase(key)
+	if not _store_bookmarks(marks):return _fail("source_stat_detail_window_preferences_unavailable")
+	_stage()
+	return {"ok":true,"bookmarks":marks.size()}
+
+func toggle_filter() -> Dictionary:
+	_filter=not _filter
+	for column: Column in _columns.values():column.y=0.0
+	_stage()
+	return {"ok":true,"filter":_filter}
+
+func _notify(text: String) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
 
 ## The status sheet's number text.
 static func value_text(key: String, number: Variant) -> String:
@@ -131,9 +204,15 @@ func _stage() -> Dictionary:
 	if parent==null or hud==null:return _fail("source_stat_detail_window_host_unavailable")
 	var state: Variant=hud.get("character_state")
 	var model: Dictionary=groups(state if state is Dictionary else {})
+	var marks: Array=bookmarks()
+	if _filter:model=starred(model,marks)
 	var spec: Dictionary={}
 	spec[P+"Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Btn_BookMarkOn","Btn_BookMarkOff"]:spec[P+name]={"exclude":true}
+	spec[P+"Btn_BookMarkOn"]={"visible":_filter,"activate":Callable(self,"toggle_filter")}
+	spec[P+"Btn_BookMarkOff"]={"visible":not _filter,"activate":Callable(self,"toggle_filter")}
+	spec[P+"Btn_BookMarkOn/Fx_CheckBox"]={"exclude":true}
+	for name: String in ["Btn_BookMarkOn","Btn_BookMarkOff"]:
+		spec[P+name+"/Label_StatNum"]={"role":"source_text","text":"(%d/%d)" % [marks.size(),BOOKMARK_MAX]}
 	spec[P+"Nd_Bg/Label_Notice"]={"visible":false}
 	spec[P+"Nd_Bg/Label_Notice_Left"]={"visible":(model.left as Array).is_empty()}
 	spec[P+"Nd_Bg/Label_Notice_Right"]={"visible":(model.right as Array).is_empty()}
@@ -147,7 +226,7 @@ func _stage() -> Dictionary:
 	var next: Node2D=built.scene
 	var counts: Dictionary={}
 	for side: String in ["left","right"]:
-		var filled: Dictionary=_fill(next,out,side,model[side])
+		var filled: Dictionary=_fill(next,out,side,model[side],marks)
 		if not filled.get("ok",false):
 			next.free()
 			last_result=filled
@@ -165,7 +244,7 @@ func _stage() -> Dictionary:
 	last_result={"ok":true,"handled":true,"member":ROOT,"left_cards":(model.left as Array).size(),"right_cards":(model.right as Array).size(),"left_lines":counts.left,"right_lines":counts.right}
 	return last_result
 
-func _fill(root: Node2D, out: Dictionary, side: String, cards: Array) -> Dictionary:
+func _fill(root: Node2D, out: Dictionary, side: String, cards: Array, marks: Array=[]) -> Dictionary:
 	var suffix: String=P+("ScrollView/ListView_Left" if side=="left" else "ScrollView_2/ListView_Right")
 	var list: Dictionary=NamedTree.locate(root,out,suffix)
 	var node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
@@ -182,8 +261,13 @@ func _fill(root: Node2D, out: Dictionary, side: String, cards: Array) -> Diction
 			"Panel_List":{"input":Callable(_columns[side],"input")},
 			"Panel_List/Bg":{"size":Vector2(374.0,70.0+extra)},
 			"Panel_List/Nd_Title/Text_Title":{"role":"source_text","text":str(card.code)},
-			"Panel_List/Btn_AllCheckBox":{"exclude":true},
 		}
+		var keys: Array=card.get("keys",[])
+		var all_marked: bool=not keys.is_empty()
+		for key: Variant in keys:all_marked=all_marked and marks.has(key)
+		card_spec["Panel_List/Btn_AllCheckBox/Btn_Normal"]={"visible":not all_marked,"activate":Callable(self,"set_marked").bind(keys,true)}
+		card_spec["Panel_List/Btn_AllCheckBox/Btn_Enable"]={"visible":all_marked,"activate":Callable(self,"set_marked").bind(keys,false)}
+		card_spec["Panel_List/Btn_AllCheckBox/Btn_Enable/Fx_BookMarkAll_Select"]={"exclude":true}
 		var card_out: Dictionary={}
 		var built: Dictionary=_tree.scene_of(CARD,card_spec,card_out)
 		if not built.get("ok",false):return built
@@ -200,12 +284,19 @@ func _fill(root: Node2D, out: Dictionary, side: String, cards: Array) -> Diction
 		if not text_content is Node2D:return _fail("source_stat_detail_window_line_content_missing")
 		var text_size: Vector2=NamedTree.list_size(card_out,_pack,CARD,"Panel_List/ListView_Text")
 		for index: int in range(rows.size()):
-			var line: Dictionary=_tree.scene_of(LINE,{
+			var key: String=str(keys[index]) if index<keys.size() else ""
+			var marked: bool=marks.has(key)
+			var line_spec: Dictionary={
 				"Panel_Text":{"input":Callable(_columns[side],"input")},
 				"Panel_Text/Text_Stat":{"role":"source_text","text":str(rows[index][0])},
 				"Panel_Text/Text_Value":{"role":"source_text","text":str(rows[index][1])},
-				"Panel_Text/Btn_CheckBox":{"exclude":true},
-			},{})
+			}
+			if key.is_empty():line_spec["Panel_Text/Btn_CheckBox"]={"exclude":true}
+			else:
+				line_spec["Panel_Text/Btn_CheckBox/Btn_Normal"]={"visible":not marked,"activate":Callable(self,"set_marked").bind([key],true)}
+				line_spec["Panel_Text/Btn_CheckBox/Btn_Enable"]={"visible":marked,"activate":Callable(self,"set_marked").bind([key],false)}
+				line_spec["Panel_Text/Btn_CheckBox/Btn_Enable/Fx_Bookmark_Select"]={"exclude":true}
+			var line: Dictionary=_tree.scene_of(LINE,line_spec,{})
 			if not line.get("ok",false):return line
 			_tree.add_row(text_content,LINE,line.scene,index,text_size)
 			lines+=1

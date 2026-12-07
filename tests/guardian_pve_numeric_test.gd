@@ -25,6 +25,14 @@ func run() -> void:
 		seen.append(int(reward.row.ID))
 		expect(float(reward.value)==1 and float(reward.bonus.Value)==1,"source magnitude stays one for row "+str(reward.row.ID))
 	seen.sort();expect(seen==ROWS,"exact seven source row identities consumed")
+	# User decision 2026-12-07: PvP numbers are PvP-only by default. The
+	# single-player compatibility below is the opt-in configuration.
+	expect(not bool(combat.pve_numeric_policy().get("enabled",true)),"PvE conversion is off by default")
+	expect(combat.pvp_numeric_value("PVPMeleeAdditionDamage",{})==0,"default: no PvP row without PvP context")
+	expect(combat.outgoing(target,100,false,"melee")==100,"default: monsters take no PvP addition")
+	expect(combat.outgoing(target,100,false,"melee",{"pvp":true})==102,"default: PvP addition applies against a player combatant")
+	expect(combat.pve_numeric_detail(IDS[0]).contains("PvP 전용"),"default detail names PvP-only")
+	combat.pve_numeric_policy().enabled=true
 	expect(combat.pvp_numeric_value("PVPMeleeAdditionDamage",{})==2,"two melee rows consumed without PvP context")
 	expect(combat.pvp_numeric_value("PVPRangeAdditionDamage",{})==2,"two ranged rows consumed without PvP context")
 	expect(combat.pvp_numeric_value("PiercePVPDamageReduction",{})==2,"two numeric pierce rows consumed without PvP context")

@@ -16,14 +16,35 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ##   (party slots, time, buffs, synergy, cost, 불러오기, 파견 시작 -> existing
 ##   confirmation -> runtime.start); a spot with a job opens
 ##   Change_Popup_Dispatch_Info (HP, time, 부활 / 파견 중단 / 확 인).
-## Not connected (no TWILIGHT rule or data): 보관함 사용 toggle, 일괄 재파견,
-## daily count, reset, the reward / item / exp / log lists of the popups
-## (the TWILIGHT expedition view keeps storage, settlement and rules).
+## Nd_Option: 오늘 파견 횟수 (the runtime's daily count against the original
+## ExpeditionDailyLimit), 일괄 재파견 (settle every completed / dead job and
+## start it again with the same cards: runtime.claim + runtime.start under
+## one existing confirmation), 보관함 사용 (always on: settlements go to the
+## expedition storage; a tap says so) and the reset button (the count resets
+## at 05:00; a tap says so). The page notices name the real constants.
+## The info popup's lists: 습득 경험치 (each card's share of the run's
+## experience, split as the runtime's claim splits it, as a part of the card's
+## skill awakening level; 0% for a card without an awakened skill), 발견
+## 아이템 (the run's loot as Common_Slot cells, a tap opens the item
+## information) and 파견 로그 (Change_List_Explore_Log rows of the run's
+## events, the last event for 변신 runs).
 const P="Change_DispatchView/Nd_Dispatch/"
 const SPOT_BUTTON="UI/Change/Change_Dispatch_Btn.csb"
 const CARD_STATE="UI/Change/Change_Card_A_Dispatch.csb"
 const SET_POPUP="UI/Change/Change_Popup_Dispatch_Set.csb"
 const INFO_POPUP="UI/Change/Change_Popup_Dispatch_Info.csb"
+const EXPLORE_LOG_ROW="UI/Change/Change_List_Explore_Log.csb"
+const LOG_INDEX="res://data/ui/current523_doll_explore_log_index.json"
+const LOG_SHA="6a8640fae4c2271e93dbe9aa6fb6ad479d09316af354966bedf6bd4da7cab83b"
+const LOG_PATH="Nd_Info/Nd_Log/ListView_Log"
+const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
+const NAMED_TREE=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const SOURCE_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
+const MODEL=preload("res://scripts/expedition/estimated_simulation.gd")
+const SLOT="UI/CommonUi/Common_Slot.csb"
+const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
+const ItemImages=preload("res://scripts/ui/source523_image_assets.gd")
+const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const DECK: int=1
 ## The MagicDollExpedition deck this window shows (2 in the 인형 탐험 subclass).
 var deck: int=DECK
@@ -36,6 +57,7 @@ const SET_SLOTS: Array[String]=["Panel_","Panel__0","Panel__1","Panel__1_0"]
 const BUFF_PANELS: Array[String]=["Panel","Panel_0","Panel_1"]
 const INFO_SLOTS: Array[String]=["Nd_Card01","Nd_Card02","Nd_Card03","Nd_Card04"]
 const GRADE_NAMES={1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"신화",52:"유일"}
+var _log_tree: RefCounted
 var party: Array[String]=[]
 var buffs: Array[int]=[]
 ## "" (no popup), "set" or "info"; spot of the open popup.
@@ -43,7 +65,7 @@ var popup: String=""
 var popup_spot: int=0
 
 func required_members() -> Array[String]:
-	var members: Array[String]=[WIN_TOTAL,GRADE_ROW,CARD_SET,SPOT_BUTTON,CARD_STATE,SET_POPUP,INFO_POPUP]
+	var members: Array[String]=[WIN_TOTAL,GRADE_ROW,CARD_SET,SPOT_BUTTON,CARD_STATE,SET_POPUP,INFO_POPUP,SLOT]
 	for member: String in GRADE_MEMBERS.values():members.append(member)
 	return members
 
@@ -119,13 +141,134 @@ func _prepare() -> Dictionary:
 
 func _spec() -> Dictionary:
 	var spec: Dictionary=_frame_spec()
-	spec[_p()+"Nd_CardList/Nd_Notice"]={"visible":_owned_cards().is_empty()}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Storage/Nd_Use"]={"visible":false}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Storage/Btn_Storage"]={"activate":Callable(self,"_storage")}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Retry"]={"visible":false}
-	spec[_p()+"Nd_Map/Nd_Option/Nd_Reset"]={"visible":false}
-	spec[_p()+"Btn_Help"]={"activate":Callable(self,"_help")}
+	spec[_cards_path()+"Nd_Notice"]={"visible":_owned_cards().is_empty()}
+	var option: String=_option_path()
+	# 보관함 사용: TWILIGHT always settles into the expedition storage, so the
+	# original check box shows its ON state and a tap explains that.
+	spec[option+"Nd_Storage/Nd_Use/Btn_Off"]={"visible":false,"activate":Callable(self,"_storage_use")}
+	spec[option+"Nd_Storage/Nd_Use/Btn_On"]={"visible":true,"activate":Callable(self,"_storage_use")}
+	spec[option+"Nd_Storage/Btn_Storage"]={"activate":Callable(self,"_storage")}
+	spec[option+"Nd_Storage/Sp_New"]={"visible":not _runtime().storage_view().is_empty()}
+	var used: int=_runtime().attempts_used(str(deck))
+	var limit: int=daily_limit()
+	var full: bool=limit>0 and used>=limit
+	var count_text: String="오늘 %s 횟수: %d/%d" % [_verb(),used,limit]
+	spec[option+"Nd_Retry/Nd_Count/Label"]={"role":"source_text","text":count_text,"visible":not full}
+	spec[option+"Nd_Retry/Nd_Count/Label_Max"]={"role":"source_text","text":count_text,"visible":full}
+	spec[option+"Nd_Retry/Btn_Batch"]={"activate":Callable(self,"_batch_retry")}
+	spec[option+"Nd_Retry/Btn_Batch/Label"]={"role":"source_text","text":"일괄 재"+_verb()}
+	spec[option+"Nd_Reset/Btn_reset"]={"activate":Callable(self,"_reset_notice")}
+	var unit: String=_unit()
+	var first: String=_first_notice()
+	var notices: String=_notice_path()
+	spec[notices+"Text_Notice"]={"role":"source_text","text":first % concurrent_limit()}
+	spec[notices+"Text_Notice_2"]={"role":"source_text","text":"◈ %s 가능 횟수는 매일 오전 05시에 초기화됩니다." % _verb()}
+	spec[notices+"Text_Notice_3"]={"role":"source_text","text":"◈ 일괄 재%s은 사망 및 완료 상태의 %s을 일괄 %s하는 기능입니다." % [_verb(),unit,_verb()]}
+	spec[notices+"Btn_Help"]={"activate":Callable(self,"_help")}
 	return spec
+
+## 파견 / 탐험 / 수집 (the page's own verb).
+func _verb() -> String:
+	return {1:"파견",2:"탐험",98:"수집"}.get(deck,"탐험")
+
+## The page's card word (변신 카드 / 마법인형 / 성물).
+func _unit() -> String:
+	return {1:"변신 카드",2:"마법인형",98:"성물"}.get(deck,"마법인형")
+
+## The page title (변신 파견 / 마법인형 탐험 / 성물 수집).
+func _title() -> String:
+	return {1:"변신 파견",2:"마법인형 탐험",98:"성물 수집"}.get(deck,"")
+
+func _first_notice() -> String:
+	if deck==DECK:return "◈ 스팟 당 하나의 파견단만 파견 가능하며, 최대 %d개의 스팟을 동시에 파견할 수 있습니다."
+	if deck==98:return "◈ 제단 당 하나의 성물만 수집 가능하며, 최대 %d개의 제단을 동시에 수집할 수 있습니다."
+	return "◈ 스팟 당 하나의 마법인형만 탐험 가능하며, 최대 %d개의 스팟을 동시에 탐험할 수 있습니다."
+
+## The page's card list node (Nd_CardList) and Nd_Option paths.
+func _cards_path() -> String:
+	return _p()+"Nd_CardList/"
+
+## The node holding Text_Notice* and Btn_Help.
+func _notice_path() -> String:
+	return _p()
+
+func _option_path() -> String:
+	return _p()+"Nd_Map/Nd_Option/"
+
+func _deck_prefix() -> String:
+	return {1:"Polymorph",2:"MagicDoll",98:"HolyStuff"}.get(deck,"")
+
+## The original <deck>ExpeditionDailyLimit constant (15 in 523).
+func daily_limit() -> int:
+	return int(_runtime()._constant(_catalogue(),_deck_prefix()+"ExpeditionDailyLimit"))
+
+## The original <deck>ExpeditionMaxCount constant (5 in 523).
+func concurrent_limit() -> int:
+	return int(_runtime()._constant(_catalogue(),_deck_prefix()+"ExpeditionMaxCount"))
+
+## Jobs of this deck that 일괄 재파견 / 재탐험 settles and restarts: completed
+## (full reward) and dead (stopped: the existing abort settlement).
+func retry_jobs() -> Array:
+	var result: Array=[]
+	for job: Dictionary in _jobs().values():
+		if str(job.get("status","")) in ["completed","dead"]:result.append(job)
+	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.id)<int(b.id))
+	return result
+
+## 일괄 재파견 / 재탐험: every completed or dead job of the deck is settled
+## (runtime.claim, abort for a dead one) and started again at the same spot
+## with the same cards and buffs (runtime.start: its own cost, daily count
+## and rules). One existing confirmation covers the whole batch.
+func _batch_retry() -> Dictionary:
+	var jobs: Array=retry_jobs()
+	var who: String="파견단" if deck==DECK else _unit()
+	if jobs.is_empty():
+		_message("일괄 재%s할 사망 또는 완료 상태의 %s이 없습니다" % [_verb(),who])
+		return {"ok":false,"code":"card_dispatch_batch_empty"}
+	var left: int=daily_limit()-_runtime().attempts_used(str(deck))
+	var cost: int=0
+	for job: Dictionary in jobs:cost+=int(_spot(int(job.spot_id)).get("ExpeditionCost",0))
+	var runtime: Object=_runtime()
+	var verb: String=_verb()
+	var body: String="사망·완료 상태 %d곳을 정산한 뒤 같은 카드로 다시 %s합니다.\n입장 아데나 %s (선택 버프 별도) · 오늘 남은 %s 횟수 %d회\n사망한 %s은 중단 정산(추정 회수율)으로 수령합니다." % [jobs.size(),verb,_number(cost),verb,maxi(0,left),who]
+	hud().call("confirm_action","일괄 재"+verb,body,"일괄 재"+verb,func(_count: int=1) -> void:
+		var report: Dictionary=_run_batch(runtime,jobs)
+		_message(str(report.message))
+		if is_open():_stage())
+	return {"ok":true,"existing_confirmation":true,"jobs":jobs.size()}
+
+func _run_batch(runtime: Object, jobs: Array) -> Dictionary:
+	var restarted: int=0
+	var settled: int=0
+	var problem: String=""
+	for job: Dictionary in jobs:
+		var dead: bool=str(job.get("status",""))=="dead"
+		var members: Array=job.get("member_ids",[job.get("identity","")]).duplicate()
+		var chosen: Array=job.get("buff_ids",[]).duplicate()
+		var claimed: Dictionary=runtime.claim(int(job.id),dead)
+		if not claimed.get("ok",false):
+			problem=str(claimed.get("error",""))
+			continue
+		settled+=1
+		var started: Dictionary=runtime.start(int(job.spot_id),members,chosen)
+		# A buff the player can no longer pay for: the same party without it.
+		if not started.get("ok",false) and not chosen.is_empty():started=runtime.start(int(job.spot_id),members,[])
+		if started.get("ok",false):restarted+=1
+		elif problem.is_empty():problem=str(started.get("error",""))
+	var message: String="일괄 재%s · 정산 %d곳 · 재%s %d곳" % [_verb(),settled,_verb(),restarted]
+	if not problem.is_empty():message+=" · "+problem
+	return {"ok":restarted>0,"settled":settled,"restarted":restarted,"message":message}
+
+## 보관함 사용 (TWILIGHT keeps every settlement in the expedition storage).
+func _storage_use() -> Dictionary:
+	_message("%s 보상은 항상 보관함에 보관됩니다 · 보관함 버튼에서 받을 수 있습니다" % _verb())
+	return {"ok":true,"storage_always":true}
+
+## Nd_Reset: the daily count resets by itself at 05:00 (no paid reset offline).
+func _reset_notice() -> Dictionary:
+	var used: int=_runtime().attempts_used(str(deck))
+	_message("%s 가능 횟수는 매일 오전 05시에 자동 초기화됩니다 · 오늘 %d/%d회 사용" % [_verb(),used,daily_limit()])
+	return {"ok":true,"used":used,"limit":daily_limit()}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var busy: Dictionary=_busy_cards()
@@ -139,7 +282,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if row.is_empty():continue
 		cards.append(row)
 		shown.append(entry)
-	var grid: Dictionary=_optional(_fill_card_grid(root,out,_p()+"Nd_CardList/ListView",cards))
+	var grid: Dictionary=_optional(_fill_card_grid(root,out,_cards_path()+"ListView",cards))
 	if not grid.get("ok",false):return grid
 	var pictures: int=0
 	var states: int=0
@@ -330,9 +473,135 @@ func _info_spec(job: Dictionary) -> Dictionary:
 	var remaining: int=clampi(int(job.get("remaining",0)),0,duration)
 	spec["Nd_Info/Nd_Time/Bar_Time"]={"role":"source_percent","percent":100.0*float(duration-remaining)/float(duration)}
 	spec["Nd_Info/Nd_Time/Label_Time"]={"role":"source_text","text":_clock(remaining)}
-	spec["Nd_Info/Nd_Exp/ListView/Panel"]={"visible":false}
-	spec["Nd_Info/Nd_Exp/ListView/Panel_0"]={"visible":false}
+	var rows: Array=exp_rows(job)
+	for index: int in range(4):
+		var panel: String="Nd_Info/Nd_Exp/ListView/"+("Panel" if index<2 else "Panel_0")+"/"
+		var suffix: String="" if index%2==0 else "_0"
+		var shown: bool=index<rows.size()
+		if index%2==0:spec["Nd_Info/Nd_Exp/ListView/"+("Panel" if index<2 else "Panel_0")]={"visible":shown}
+		spec[panel+"Img_Dot"+suffix]={"visible":shown}
+		spec[panel+"Label_Name"+suffix]={"role":"source_text","text":str(rows[index].name) if shown else "","visible":shown}
+		spec[panel+"Label_Value"+suffix]={"role":"source_text","text":"%.4f%%" % float(rows[index].percent) if shown else "","visible":shown}
 	return spec
+
+## Each member's share of the run's experience (the claim's split) as a part
+## of its skill awakening level: [{name, percent}].
+func exp_rows(job: Dictionary) -> Array:
+	var owner: Object=world()
+	var awakening: Variant=owner.get("skill_awakening") if owner!=null else null
+	var lookup: Dictionary={}
+	for entry: Dictionary in _owned_cards():lookup[str(entry.card.identity)]=entry
+	var recipients: Array=job.get("member_ids",[job.get("identity","")]).duplicate()
+	recipients.sort()
+	var sim: Dictionary=job.get("sim",{})
+	var xp: int=int(str(sim.get("exp","0")))
+	var split: bool=recipients.size()>1 and sim.get("policy",{}).get("dispatch_experience","split_total")=="split_total"
+	var rows: Array=[]
+	for index: int in range(recipients.size()):
+		var identity: String=str(recipients[index])
+		@warning_ignore("integer_division")
+		var gain: int=(xp/recipients.size()+(1 if index<xp%recipients.size() else 0)) if split else xp
+		var percent: float=0.0
+		if awakening!=null:
+			var entry: Dictionary=awakening.progress.get("cards",{}).get(identity,{})
+			var card: Dictionary=awakening.core.cards.get(identity,{})
+			var level: int=int(entry.get("level",0))
+			if level>=1 and level<20 and not card.is_empty():
+				var deck_id: int=int(card.source_card.BuffCardDeckID)
+				var low: int=int(awakening.core.experiences.get("%d:%d" % [deck_id,level-1],{}).get("CumExp",0))
+				var high: int=int(awakening.core.experiences.get("%d:%d" % [deck_id,level],{}).get("CumExp",0))
+				if high>low:percent=100.0*float(gain)/float(high-low)
+		rows.append({"identity":identity,"name":str(lookup.get(identity,{}).get("record",{}).get("name",identity)),"gain":gain,"percent":percent})
+	return rows
+
+## The run's loot so far: [{class_id, amount, title}].
+func loot_rows(job: Dictionary) -> Array:
+	var rows: Array=[]
+	var loot: Variant=job.get("sim",{}).get("loot",{})
+	if not loot is Dictionary:return rows
+	for key: Variant in loot:
+		var parts: PackedStringArray=str(key).split(":")
+		var id: int=int(parts[0]) if parts.size()>0 else 0
+		if id<=0 or int(loot[key])<=0:continue
+		rows.append({"class_id":id,"amount":int(loot[key]),"title":ItemIdentity.original_name(id)})
+	return rows
+
+func _loot_pressed(class_id: int) -> Dictionary:
+	return _open_item_info(class_id)
+
+## 발견 아이템: Common_Slot cells in the popup's item ListView.
+func _fill_loot(scene: Node2D, out: Dictionary, job: Dictionary) -> int:
+	var views: Array=loot_rows(job)
+	var rows: Array=[]
+	for view: Dictionary in views:
+		var spec: Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
+			"Text_Amount":{"role":"source_text","text":_number(int(view.amount)),"visible":int(view.amount)>1},
+			"Btn":{"activate":Callable(self,"_loot_pressed").bind(int(view.class_id))}}
+		for name: String in SLOT_EXCLUDED:spec[name]={"exclude":true}
+		rows.append({"member":SLOT,"spec":spec})
+	var placed: Dictionary=_fill_list(scene,out,"Nd_Info/Nd_Item/ListView",rows,NAN,true)
+	if not placed.get("ok",false):return 0
+	for index: int in range(rows.size()):
+		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Sp_IconSample")
+		if icon.get("ok",false):_show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(views[index].class_id),str(views[index].title)))
+	return rows.size()
+
+## 탐험 / 파견 로그: Change_List_Explore_Log rows, newest first.
+func _fill_explore_log(scene: Node2D, out: Dictionary, sim: Dictionary) -> int:
+	var list: Dictionary=_list(scene,out,LOG_PATH)
+	if not list.get("ok",false):return 0
+	if _log_tree==null:
+		var pack: RefCounted=_pack
+		if pack.manifest.get("files",{}).get(EXPLORE_LOG_ROW,{}).get("sha256")!=LOG_SHA or not pack.manifest.get("scenes",{}).has(EXPLORE_LOG_ROW):
+			pack=COMPLETE.open_selected(LOG_INDEX)
+		if pack==null:return 0
+		_log_tree=NAMED_TREE.new(pack)
+	var rows: Variant=sim.get("doll_log",[])
+	if not rows is Array or rows.is_empty() or rows.size()>MODEL.DOLL_LOG_ROWS:
+		var last: Variant=sim.get("last_event","")
+		rows=[{"label":last,"elapsed":0 if int(sim.get("events",0))==0 else -1}]
+	var exact: bool=SOURCE_ROWS.identity().get("source_sha256","")==SOURCE_ROWS.SOURCE_SHA
+	var reads: Dictionary={}
+	var width: float=float(_log_tree.row_panel(EXPLORE_LOG_ROW,reads).size[0])
+	var count: int=0
+	for index: int in range(rows.size()-1,-1,-1):
+		var entry: Variant=rows[index]
+		if not entry is Dictionary:continue
+		var label: Variant=entry.get("label","")
+		if not label is String or label.is_empty() or label.length()>48:continue
+		var id: Variant=entry.get("event_id",0)
+		if exact and (id is int or id is float) and id>0 and id<10000000:
+			var event: Dictionary=_catalogue().record("MagicDollExpeditionEventView",int(id))
+			var desc_id: int=int(event.get("DescID",0))
+			if desc_id>0:
+				var source_text: String=str(SOURCE_ROWS.row("DescData_Korean",desc_id).get("Description",""))
+				if not source_text.is_empty():
+					var result: int=label.find(" · ")
+					label=source_text+label.substr(result) if result>=0 else source_text
+		var change: Variant=entry.get("hp_change",0)
+		if (change is int or change is float) and absf(float(change))<=10000000 and int(change)!=0:
+			label+=" · HP %+d" % int(change)
+		var elapsed: Variant=entry.get("elapsed",-1)
+		var clock: String=""
+		if (elapsed is int or elapsed is float) and elapsed>=0 and elapsed<=int(sim.get("elapsed",0)):
+			var seconds: int=int(elapsed)
+			clock="%s:%02d" % [_clock(seconds),seconds%60]
+		var row_out: Dictionary={}
+		var built: Dictionary=_log_tree.scene_of(EXPLORE_LOG_ROW,{
+			"Panel_set/Text_Info":{"role":"source_text","text":label},
+			"Panel_set/Text_Time":{"role":"source_text","text":clock}},row_out,reads)
+		if not built.get("ok",false):break
+		_log_tree.add_row(list.content,EXPLORE_LOG_ROW,built.scene,count,list.size,0.0,reads)
+		# The authored row is wider than this popup's list. Keep each text
+		# against its corresponding visible edge without scaling the font.
+		var inset: float=maxf(0.0,width-(list.size as Vector2).x)*0.5
+		built.scene.position.x+=inset
+		var time: Dictionary=_locate(built.scene,row_out,"Panel_set/Text_Time")
+		if time.get("ok",false):time.player.source_nodes[time.offset].position.x-=2.0*inset
+		count+=1
+	return count
+
+
 
 func _open_info(root: Node2D) -> Dictionary:
 	var job: Dictionary=_jobs().get(popup_spot,{})
@@ -349,9 +618,11 @@ func _open_info(root: Node2D) -> Dictionary:
 	for index: int in range(mini(members.size(),INFO_SLOTS.size())):
 		var entry: Dictionary=lookup.get(str(members[index]),{})
 		if not entry.is_empty() and _slot_card(built.scene,out,"Nd_Card/"+INFO_SLOTS[index]+"/Card",entry.record):pictures+=1
+	var items: int=_fill_loot(built.scene,out,job)
+	var log_count: int=_fill_explore_log(built.scene,out,job.get("sim",{}))
 	built.scene.z_index=POPUP_Z
 	root.add_child(built.scene)
-	return {"ok":true,"popup":"info","status":str(job.get("status","")),"members":members.size(),"pictures":pictures}
+	return {"ok":true,"popup":"info","status":str(job.get("status","")),"members":members.size(),"pictures":pictures,"items":items,"log_rows":log_count}
 
 ## --- Actions --------------------------------------------------------------------
 
@@ -421,8 +692,8 @@ func _job_action(action: String) -> Dictionary:
 	if job.is_empty():return _close_popup()
 	var runtime: Object=_runtime()
 	var id: int=int(job.id)
-	var subject: String="변신 파견" if deck==DECK else "마법인형 탐험"
-	var stop: String="파견 중단" if deck==DECK else "탐험 중단"
+	var subject: String=_title()
+	var stop: String=_verb()+" 중단"
 	var body: String="완주 보상과 카드 경험치를 1회 수령합니다."
 	if action=="revive":
 		var offer: Dictionary=runtime.resurrection_preview(id)

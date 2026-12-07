@@ -30,7 +30,7 @@ func play_skill(id: String, point: Vector2, phase: String = "impact") -> bool:
 	player.global_position = point
 	player.stream = cache[id]
 	player.pitch_scale = float(PHASE_PITCH[phase])
-	player.volume_db = -16 if phase == "resist" else -14 if phase == "cast" else -10
+	player.volume_db = (-16 if phase == "resist" else -14 if phase == "cast" else -10) + preload("res://scripts/ui/original_ui/source_option_prefs.gd").effect_gain_db()
 	player.play()
 	played += 1
 	last_skill = id

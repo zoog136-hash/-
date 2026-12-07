@@ -12,6 +12,12 @@ static func create(selection: Dictionary, row: Dictionary) -> Dictionary:
 	if row.has(RECEIPT) and record.get("source_m_native_item",false) and FIELDS.field(record,"source_is_stackable")==true:
 		entry["stock_source"] = str(record.get("sourceId",""))
 		entry["stock_bless"] = int(record.get("source_bless_raw",0))
+	elif not str(record.get("sourceId","")).is_empty():
+		# Any other physical unit (equipment, unreceipted stacks): the same
+		# definition takes over the slot when this unit is gone (enchant
+		# loss, used up and bought again), instead of the slot showing 0.
+		entry["unit_source"] = str(record.sourceId)
+		entry["unit_bless"] = int(record.get("source_bless_raw",0))
 	return entry
 
 static func catalog_entry(key: String, record: Dictionary) -> Dictionary:
@@ -85,7 +91,34 @@ static func resolve_reference(entry: Dictionary, inventory: Dictionary, instance
 			break
 		if not instances.has(id) and not locked_stock.is_empty(): id = locked_stock
 		elif not instances.has(id) and total > physical: return name
+		if not instances.has(id):
+			var unit: String = _same_unit(entry, name, instances, locked)
+			if not unit.is_empty(): id = unit
 	return name+"@@@"+id
+
+## A held unit of the bound unit's definition (unlocked first). Older slots
+## without a stored definition take one only when every held unit of the
+## name is the same definition.
+static func _same_unit(entry: Dictionary, name: String, instances: Dictionary, locked: Callable) -> String:
+	var wanted: String = str(entry.get("unit_source", entry.get("stock_source", "")))
+	var bless: int = int(entry.get("unit_bless", entry.get("stock_bless", 0)))
+	var found: String = ""
+	var found_locked: String = ""
+	var seen: String = ""
+	for candidate: String in instances:
+		var row: Dictionary = instances[candidate]
+		if row.get("name") != name or _physical_quantity(row) <= 0: continue
+		var record: Variant = row.get("record", {})
+		if not record is Dictionary: continue
+		var source: String = str(record.get("sourceId", ""))
+		if wanted.is_empty():
+			if source.is_empty() or (not seen.is_empty() and seen != source): return ""
+			seen = source
+		elif source != wanted or int(record.get("source_bless_raw", 0)) != bless: continue
+		if locked.call(name, candidate):
+			if found_locked.is_empty(): found_locked = candidate
+		elif found.is_empty(): found = candidate
+	return found if not found.is_empty() else found_locked
 
 static func _same_stock(entry: Dictionary, row: Dictionary) -> bool:
 	if row.get("name")!=entry.id or not row.has(RECEIPT): return false

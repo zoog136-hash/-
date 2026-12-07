@@ -26,6 +26,19 @@ const DELETE_BUTTON=24648
 const LOCK_BUTTON=26528
 const MOVE_BUTTON=28988
 const MOVE_CANCEL=17760
+## Original multi-select (일괄 용해) branch: Btn_Delete_Multi shares the
+## Btn_Delete position and enters the mode; Nd_Sub Btn_Cancel / Btn_Dissolve
+## replace the bottom row while slots show their Common_Slot Sp_Check.
+const DELETE_MULTI=22748
+const MULTI_CANCEL=15940
+const DISSOLVE_BUTTON=14108
+const DISSOLVE_NORMAL=14716
+const DISSOLVE_DISABLED=14160
+const HAS_DELETE_MULTI=512
+const HAS_MULTI_CANCEL=1024
+const HAS_DISSOLVE=2048
+const HAS_MULTI=HAS_DELETE_MULTI|HAS_MULTI_CANCEL|HAS_DISSOLVE
+const DISSOLVE_SERVICE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const SORT_DEFAULT_DOWN={"expiry":false,"weight":true}
 const SORT_KEYS={"expiry":8004,"weight":4764,"category":2864}
 const SORT_LABELS: Array[int]=[10096,8780,6804,5540,3560,2968]
@@ -44,6 +57,7 @@ const PARENTS={
 signal model_changed(model: Dictionary)
 signal search_requested
 signal move_mode_changed
+signal multi_changed
 var _pack: RefCounted
 var _inventory: WeakRef
 var _scene: WeakRef
@@ -51,6 +65,11 @@ var _dismiss_presenter: Callable
 var _sort_open: bool=false
 var _sort_directions: Dictionary={}
 var _move_reference: String=""
+var _hud: WeakRef
+var _multi_supported: bool=false
+var _multi: bool=false
+## Checked bag references, in tap order.
+var _checked: Array[String]=[]
 
 
 static func parent_contract(parent_member: String) -> Dictionary:
@@ -65,6 +84,7 @@ func configure(pack: RefCounted, hud: Node, dismiss_presenter: Callable=Callable
 	for method: String in ["hide_inventory","_set_category"]:
 		if not inventory_ui.has_method(method):return {"ok":false,"code":"source_main_inventory_existing_bag_api_missing","method":method}
 	_pack=pack
+	_hud=weakref(hud)
 	_inventory=weakref(inventory_ui)
 	_dismiss_presenter=dismiss_presenter
 	return snapshot(include_rows)
@@ -125,6 +145,7 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 	if bag.has_method("request_selected_delete"):wants|=HAS_DELETE
 	if bag.has_method("_toggle_lock"):wants|=HAS_LOCK
 	if bag.has_method("move_inventory_before"):wants|=HAS_MOVE|HAS_MOVE_CANCEL
+	if _dissolve_owner()!=null:wants|=HAS_MULTI
 	# Full layout geometry and the permitted, filtered active scene may differ.
 	# UI affordances must be admitted by the latter, never by layout alone.
 	if separate_layout and wants!=0:active=_pack.scene(MEMBER)
@@ -180,6 +201,26 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 		bindings[17864]={"role":"static_source_text"}
 		for offset: int in [LOCK_BUTTON,DELETE_BUTTON,SORT_BUTTON]:
 			if bindings.has(offset):bindings[offset]["visible"]=not moving
+	_multi_supported=(found & HAS_MULTI)==HAS_MULTI and (found & HAS_DELETE)!=0
+	if not _multi_supported:
+		_multi=false
+		_checked.clear()
+	if _multi_supported:
+		roots.append_array([DELETE_MULTI,MULTI_CANCEL,DISSOLVE_BUTTON])
+		bindings[DELETE_MULTI]={"role":"button","activate":Callable(self,"start_multi")}
+		bindings[23388]={"visible":true}
+		bindings[22800]={"visible":false}
+		bindings[MULTI_CANCEL]={"role":"button","activate":Callable(self,"cancel_multi")}
+		bindings[DISSOLVE_BUTTON]={"role":"button","activate":Callable(self,"dissolve_checked"),"displaystate":not _checked.is_empty()}
+		for offset: int in [16600,16044,14768,14212]:bindings[offset]={"role":"static_source_text"}
+		bindings[DISSOLVE_NORMAL]={"visible":true}
+		bindings[DISSOLVE_DISABLED]={"visible":true}
+	if found & HAS_EXTENSION:bindings[EXTENSION_BUTTON]["visible"]=true
+	for offset: int in [LOCK_BUTTON,SORT_BUTTON,DELETE_BUTTON,MOVE_BUTTON]:
+		if bindings.has(offset):bindings[offset]["visible"]=true
+	var shown: Dictionary=_mode_visibility(str(model.selected_reference))
+	for offset: int in shown:
+		if bindings.has(offset):bindings[offset]["visible"]=shown[offset]
 	for category: String in TABS:
 		var variants: Array=TABS[category]
 		for index: int in range(variants.size()):
@@ -201,7 +242,7 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 		if int(matches.get(offset,0))!=1:return {"ok":false,"code":"source_main_inventory_core_node_not_unique","offset":offset}
 	for offset: int in selected:
 		if not bindings.has(offset) and remaining.has(offset):bindings[offset]=remaining[offset].duplicate(true)
-	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":selected,"bindings":bindings,"model":model,"expanded":expanded,"background_offset":frame.background,"branch_parent_offset":frame.parent,"original_variant_clip":{"name":"Fx_Extension_On","start_frame":40,"end_frame":70} if expanded else {},"native_parent_required":"original Inventory_All root and retained original ancestor chain","original_root_options":tree.nodeTree.get("options",{}).duplicate(true),"static_source_text_offsets":[],"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":[{"field":"original_inventory_rows_and_slot_placement","scroll_offsets":[55712,43832],"slot_project_offsets":[56036,44156],"slot_member":"UI/FloatingUi/Inventory_Slot_Set.csb","missing":"owned row reference to original slot instance and position"},"original_multi_delete_dissolve_mode_contracts"]}
+	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":selected,"bindings":bindings,"model":model,"expanded":expanded,"background_offset":frame.background,"branch_parent_offset":frame.parent,"original_variant_clip":{"name":"Fx_Extension_On","start_frame":40,"end_frame":70} if expanded else {},"native_parent_required":"original Inventory_All root and retained original ancestor chain","original_root_options":tree.nodeTree.get("options",{}).duplicate(true),"static_source_text_offsets":[],"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":[{"field":"original_inventory_rows_and_slot_placement","scroll_offsets":[55712,43832],"slot_project_offsets":[56036,44156],"slot_member":"UI/FloatingUi/Inventory_Slot_Set.csb","missing":"owned row reference to original slot instance and position"}]}
 
 func bind_presented(scene: Node2D) -> Dictionary:
 	if not is_instance_valid(scene) or str(scene.get("source_member"))!=MEMBER:return _fail("source_main_inventory_scene_mismatch")
@@ -273,6 +314,121 @@ func refresh_selected_controls(scene: Node2D) -> void:
 	if scene.source_nodes.has(MOVE_BUTTON):scene.set_bound_displaystate(MOVE_BUTTON,selected)
 	for entry: Array in [[25284,can_delete],[24700,not can_delete],[27744,selected and not locked],[26584,not selected],[27164,selected and locked],[29620,selected],[29040,not selected]]:
 		if scene.source_nodes.has(entry[0]):scene.set_bound_visible(entry[0],entry[1])
+	_apply_mode(scene)
+
+## Which bottom-row controls the current mode shows. Moving shows only
+## Btn_Cancel_C; multi-select only Nd_Sub Btn_Cancel / Btn_Dissolve; otherwise
+## Btn_Delete for a selected item and Btn_Delete_Multi with nothing selected.
+func _mode_visibility(selected_reference: String) -> Dictionary:
+	var moving: bool=move_pending()
+	var idle: bool=not moving and not _multi
+	var selected: bool=not selected_reference.is_empty()
+	var has_checked: bool=not _checked.is_empty()
+	return {
+		DELETE_BUTTON:idle and (selected or not _multi_supported),
+		DELETE_MULTI:idle and not selected,
+		LOCK_BUTTON:idle,SORT_BUTTON:idle,MOVE_BUTTON:idle,
+		EXTENSION_BUTTON:not _multi,
+		MOVE_CANCEL:moving,
+		MULTI_CANCEL:_multi,DISSOLVE_BUTTON:_multi,
+		DISSOLVE_NORMAL:has_checked,DISSOLVE_DISABLED:not has_checked,
+	}
+
+func _apply_mode(scene: Node2D) -> void:
+	if not is_instance_valid(scene):return
+	var bag: Object=_live_inventory()
+	var shown: Dictionary=_mode_visibility(str(bag.get("selected_item")) if bag!=null else "")
+	for offset: int in shown:
+		if scene.source_nodes.has(offset):scene.set_bound_visible(offset,shown[offset])
+	if scene.source_nodes.has(DISSOLVE_BUTTON):scene.set_bound_displaystate(DISSOLVE_BUTTON,not _checked.is_empty())
+
+## --- 일괄 용해 (multi-select) ---
+func multi_supported() -> bool:
+	return _multi_supported
+
+func multi_pending() -> bool:
+	return _multi
+
+func checked_references() -> Array[String]:
+	return _checked.duplicate()
+
+func is_checked(reference: String) -> bool:
+	return _multi and _checked.has(reference)
+
+func start_multi() -> Dictionary:
+	var bag: Object=_live_inventory()
+	var scene: Node2D=_scene.get_ref() if _scene!=null else null
+	if not _multi_supported or bag==null or not is_instance_valid(scene):return _fail("source_inventory_multi_unavailable")
+	cancel_move()
+	close_sort()
+	if bag.has_method("close_item_info"):bag.call("close_item_info")
+	if bag.has_method("disarm_item_action"):bag.call("disarm_item_action")
+	_multi=true
+	_checked.clear()
+	_apply_mode(scene)
+	_notify("용해할 장비를 선택하세요.")
+	multi_changed.emit()
+	return {"ok":true,"multi":true}
+
+func cancel_multi() -> Dictionary:
+	if _multi:
+		_multi=false
+		_checked.clear()
+		_apply_mode(_scene.get_ref() if _scene!=null else null)
+		multi_changed.emit()
+	return {"ok":true,"multi":false}
+
+## A slot tap while multi-selecting: check or uncheck one physical item.
+## Only items the original 용해 rule accepts can be checked; the refusal
+## reason of that rule is shown otherwise.
+func toggle_check(reference: String) -> Dictionary:
+	if not _multi:return _fail("source_inventory_multi_unavailable")
+	if _checked.has(reference):
+		_checked.erase(reference)
+	else:
+		var world: Node=_world()
+		var uid: String=reference.get_slice("@@@",1) if "@@@" in reference else ""
+		var quote: Dictionary=DISSOLVE_SERVICE.dissolve_quote(world,[uid]) if world!=null and not uid.is_empty() else {"ok":false,"reason":"용해할 수 없는 아이템입니다."}
+		if not quote.get("ok",false):
+			_notify(str(quote.get("reason","용해할 수 없는 아이템입니다.")))
+			return {"ok":false,"reference":reference,"reason":str(quote.get("reason",""))}
+		_checked.append(reference)
+	_apply_mode(_scene.get_ref() if _scene!=null else null)
+	multi_changed.emit()
+	return {"ok":true,"reference":reference,"checked":_checked.has(reference),"count":_checked.size()}
+
+## Btn_Dissolve: the existing original 용해 confirmation for every checked
+## item; its 확인 runs the existing atomic dissolve transaction.
+func dissolve_checked() -> Dictionary:
+	if not _multi or _checked.is_empty():
+		_notify("용해할 장비를 선택하세요.")
+		return _fail("source_inventory_multi_nothing_checked")
+	var owner: Object=_dissolve_owner()
+	var world: Node=_world()
+	if owner==null or world==null:return _fail("source_inventory_multi_unavailable")
+	var uids: Array=[]
+	for reference: String in _checked:uids.append(reference.get_slice("@@@",1))
+	var finished: Callable=func(result: Dictionary) -> void:
+		_notify(str(result.get("detail",result.get("reason","용해"))))
+		if result.get("ok",false):cancel_multi()
+	var opened: Dictionary=owner.call("try_open_dissolve_confirm",world,uids,finished)
+	if not opened.get("handled",opened.get("ok",false)):_notify(str(opened.get("reason","원본 용해 확인창을 열 수 없습니다.")))
+	return opened
+
+func _world() -> Node:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	return world if is_instance_valid(world) and world.get("item_instances") is Dictionary else null
+
+func _dissolve_owner() -> Object:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var owner: Variant=hud.get("original_main_ui_controller") if is_instance_valid(hud) else null
+	if not owner is Object or not is_instance_valid(owner) or not owner.has_method("dissolve_confirm_available") or not owner.has_method("try_open_dissolve_confirm"):return null
+	return owner if owner.call("dissolve_confirm_available") else null
+
+func _notify(text: String) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if is_instance_valid(hud) and hud.has_method("show_message"):hud.call("show_message",text)
 
 func move_pending() -> bool:
 	return not _move_reference.is_empty()
@@ -283,6 +439,7 @@ func start_move() -> Dictionary:
 	if bag==null or not is_instance_valid(scene) or not scene.source_nodes.has(MOVE_CANCEL):return _fail("source_inventory_move_unavailable")
 	var reference: String=str(bag.get("selected_item"))
 	if reference.is_empty() or not bag.get("sorted_references").has(reference):return _fail("source_inventory_existing_selection_required")
+	cancel_multi()
 	close_sort()
 	bag.call("close_item_info")
 	bag.call("disarm_item_action")
@@ -309,10 +466,7 @@ func move_to(reference: String) -> Dictionary:
 	return {"ok":true,"changed":changed}
 
 func _refresh_move_controls(scene: Node2D) -> void:
-	if not is_instance_valid(scene):return
-	if scene.source_nodes.has(MOVE_CANCEL):scene.set_bound_visible(MOVE_CANCEL,move_pending())
-	for offset: int in [MOVE_BUTTON,LOCK_BUTTON,DELETE_BUTTON,SORT_BUTTON]:
-		if scene.source_nodes.has(offset):scene.set_bound_visible(offset,not move_pending())
+	_apply_mode(scene)
 
 func _sort_scene() -> Node2D:
 	var scene: Variant=_scene.get_ref() if _scene!=null else null
@@ -409,6 +563,9 @@ static func _control_presence(node: Dictionary, wanted: int) -> int:
 	elif offset==LOCK_BUTTON:found|=HAS_LOCK
 	elif offset==MOVE_BUTTON:found|=HAS_MOVE
 	elif offset==MOVE_CANCEL:found|=HAS_MOVE_CANCEL
+	elif offset==DELETE_MULTI:found|=HAS_DELETE_MULTI
+	elif offset==MULTI_CANCEL:found|=HAS_MULTI_CANCEL
+	elif offset==DISSOLVE_BUTTON:found|=HAS_DISSOLVE
 	for child: Dictionary in node.get("children",[]):
 		var pending: int=wanted & ~found
 		if pending==0:break
@@ -426,6 +583,8 @@ func close() -> Dictionary:
 	var inventory_ui: Object=_live_inventory()
 	if inventory_ui==null:return _fail("source_main_inventory_existing_bag_unavailable")
 	inventory_ui.call("hide_inventory")
+	_multi=false
+	_checked.clear()
 	var scene: Object=_scene.get_ref() if _scene!=null else null
 	_scene=null
 	if _dismiss_presenter.is_valid():_dismiss_presenter.call()

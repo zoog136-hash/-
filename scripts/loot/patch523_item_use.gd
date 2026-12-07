@@ -198,7 +198,7 @@ static func _flat_buff(world: Node, record: Dictionary, spec: Dictionary) -> voi
 		if not old.has("source_buff_class"): continue
 		var previous: Dictionary = old.source_buff_class
 		if int(previous.ID) == int(source.ID) or (not group.get("IsAllowOverlap", false) and int(previous.BuffGroupID) == int(source.BuffGroupID)): buffs.erase(key)
-	var value: Dictionary = spec.typed_effects.duplicate(true)
+	var value: Dictionary = preload("res://scripts/loot/current523_native_item_projection.gd").runtime_typed_effects(spec).duplicate(true)
 	value.merge({"remaining":duration,"duration":duration,"source_buff_class":source.duplicate(true),"source_buff_group":group.duplicate(true),"source_item_class_id":int(record.source_item_class_id),"source_snapshot":"patch523"})
 	if spec.get("source_trial_tower_territory_id")==10353:value["source_trial_tower_territory_id"]=10353
 	if spec.has("source_buff_weapon_types"):value["source_buff_weapon_types"]=spec.source_buff_weapon_types.duplicate()

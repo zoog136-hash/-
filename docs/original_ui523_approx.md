@@ -15,6 +15,8 @@
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 강화 전후 Lv·Exp·게이지 | 원본 형식 | `Lv.%d`, `Exp` 소수 4자리 % (원본 자리 표시 `00.0000%`), 게이지는 먹인 뒤 경험치 ÷ 필요 경험치 | 원본 CSB 자리 표시 + 기존 levelup quote 값 (#573) |
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 성공 확률 버튼 | 원본 | 기존 levelup quote의 원본 강화 확률(예: 66.7%) | 원본 표 · 실제 후기 "첫 시도 66.7%, 두 번째 33.3%" https://www.inven.co.kr/board/lineagem/5063/10729 |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 뽑기 확률 | 기능 규칙 | 같은 등급 후보 N종 중 1장, 각 1/N(지금 카드 제외). card523_swap execute가 균등하게 뽑음 | `scripts/cards/card_swap523.gd` |
+| 몬스터 도감 (MonsterBook_CollectionView Nd_Story) | 스토리 여는 방법 | TWILIGHT 근사(근거 약함) | 선택한 도감 행을 한 번 더 누르면 스토리, Btn_Close로 닫음. 제목·내용은 원본 StoryTitleDescID·StoryContentDescID, 잠금은 StoryOpenLevel 단계 보상 수령 전 | 원본 CSB에 스토리를 여는 버튼이 따로 없음 |
+| 성물 제단 (Change_PrayView Panel_Altar) | 제단별 장소 | TWILIGHT 근사(근거 약함) | 성물 덱(98) 장소를 원본 순서대로 가운데 제단부터 바깥쪽 제단에 하나씩 배치하고, 표시는 인형 탐험의 Change_Explore_Btn 표식을 그대로 씀 | 원본 데이터에 제단과 장소의 대응이 없음 |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 목록 보기 | 기능 데이터 | quote의 후보 이름(앞 20개 + 나머지 종 수) | quote.candidates |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 주의 사항 | 기능 규칙 | "다시 뽑은 결과는 카드 확정을 눌러야 획득, 확정 전에는 원래 카드 유지, 영웅 이상만" | 사용자 결정 2026-11-16. 원본 문구는 현금·마일리지 안내라 쓰지 않음 |
 

@@ -5,7 +5,7 @@ extends SceneTree
 ## fail-closed configuration. Real input: -- --pack=<private original main UI
 ## pack directory>: Option_All mounts the 환경 tab (master volume steps and is
 ## saved), the 정보 tab (name, version, coupon, 캐릭터 선택, 세부 설정) and
-## refuses the tabs without a TWILIGHT rule; the 조작 tab's 물약 자동 사용 row
+## mounts every other tab (original_ui_option_rows_test taps each row); the 조작 tab's 물약 자동 사용 row
 ## (On / Off and the ratio step through the existing consumable setting) and
 ## the 출력 tab's 오브젝트 간소화 출력 (saved, then the file is restored).
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_option_window.gd")
@@ -87,7 +87,7 @@ func _run() -> void:
 	check(WINDOW.volume_step(100.0)==10 and WINDOW.volume_step(0.0)==0 and WINDOW.volume_step(44.0)==4,"volume steps of ten")
 	check(WINDOW.SETTINGS_PATH==preload("res://scripts/ui/renewal_settings.gd").SETTINGS_PATH,"the TWILIGHT settings file")
 	check(WINDOW.next_potion_percent(70)==80 and WINDOW.next_potion_percent(90)==10 and WINDOW.next_potion_percent(75)==80 and WINDOW.next_potion_percent(5)==10,"the potion ratio steps by 10 and wraps after 90")
-	check(WINDOW.CONNECTED.has("control") and WINDOW.CONNECTED.has("output") and not WINDOW.CONNECTED.has("game") and not WINDOW.CONNECTED.has("notice"),"조작 and 출력 are connected, 기본 and 알림 stay inert")
+	check(WINDOW.CONNECTED.has("control") and WINDOW.CONNECTED.has("output") and WINDOW.CONNECTED.has("game") and WINDOW.CONNECTED.has("notice") and WINDOW.CONNECTED.has("sound") and WINDOW.CONNECTED.has("info"),"every tab (기본, 조작, 환경, 출력, 알림, 정보) is connected")
 	var host: Dictionary=_host()
 	var configured: Dictionary=WINDOW.new().configure(FakePack.new(),host.hud)
 	check(not configured.get("ok",true) and configured.get("code")=="source_window_member_missing","fails closed without Option_All")
@@ -159,17 +159,17 @@ func _real_pack(pack_dir: String) -> void:
 	var before: int=WINDOW.volume_step(WINDOW.volume())
 	var stepped: Dictionary=window._volume_pressed()
 	check(stepped.get("handled",false) and WINDOW.volume_step(WINDOW.volume())==(before+1)%11,"the volume row steps and saves: "+str(stepped.get("volume")))
-	var inert: Dictionary=window._tab_requested("notice")
-	check(not inert.get("handled",true) and window.tab=="sound" and host.hud.shown[-1].contains("세부 설정"),"a tab without a TWILIGHT rule says so")
+	var notice: Dictionary=window._tab_requested("notice")
+	check(notice.get("handled",false) and window.tab=="notice" and _has_key(window,"Nd_Hp/Btn_Sound"),"the 알림 tab mounts its warning rows: "+str(notice).left(200))
 	var settings_before: String=FileAccess.get_file_as_string(WINDOW.SETTINGS_PATH) if FileAccess.file_exists(WINDOW.SETTINGS_PATH) else ""
 	var control: Dictionary=window._tab_requested("control")
 	check(control.get("handled",false) and window.tab=="control","the 조작 tab mounts: "+str(control).left(300))
-	check(_has_key(window,"ListView_AutoControl/Panel_1/Btn_Active_On") and not _has_key(window,"ListView_AutoControl/Panel_PotionPvp") and not _has_key(window,"ListView_Search/Panel_1"),"조작 shows only the 물약 자동 사용 row")
+	check(_has_key(window,"ListView_AutoControl/Panel_1/Btn_Active_On") and _has_key(window,"ListView_AutoControl/Panel_PotionPvp") and not _has_key(window,"ListView_Search/Panel_1"),"조작 shows the 자동 사냥 제어 page (물약 자동 사용 and the rows after it), not the other pages")
 	window._potion_enabled(true)
 	var stepped_potion: Dictionary=window._potion_percent_pressed()
 	check(stepped_potion.get("handled",false) and bool(host.world.consumable.get("hp_enabled",false)) and int(stepped_potion.potion.hp_percent)==80,"On + the selected On step the existing HP auto-use: "+str(stepped_potion.get("potion")))
 	var output: Dictionary=window._tab_requested("output")
-	check(output.get("handled",false) and window.tab=="output" and _has_key(window,"Panel_SimpleNPC/Btn_CheckBox/Btn_Normal") and not _has_key(window,"ListView_1/Panel_DropItem"),"the 출력 tab mounts its 오브젝트 간소화 row only: "+str(output).left(200))
+	check(output.get("handled",false) and window.tab=="output" and _has_key(window,"Panel_SimpleNPC/Btn_CheckBox/Btn_Normal") and _has_key(window,"ListView_2/Panel_Damage"),"the 출력 tab mounts 오브젝트 간소화 and its other rows: "+str(output).left(200))
 	var simple: Dictionary=window._simple_objects_pressed(true)
 	check(simple.get("handled",false) and WINDOW.simple_objects(),"오브젝트 간소화 On saves 간소화 + 동시 이펙트 수 줄이기")
 	window._simple_objects_pressed(false)

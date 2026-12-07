@@ -1339,7 +1339,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if effect.kind=="buff":
 		var source: Dictionary=spec.get("source_buff_class",{});var group: Dictionary=spec.get("source_buff_group",{})
 		if source.is_empty() or group.is_empty() or float(spec.get("duration_seconds",0))<=0:return _failure("원본 버프 수치·기간·그룹 연결 필요")
-		var value: Dictionary=spec.typed_effects.duplicate(true)
+		var value: Dictionary=preload("res://scripts/loot/current523_native_item_projection.gd").runtime_typed_effects(spec).duplicate(true)
 		value.merge({"remaining":float(spec.duration_seconds),"duration":float(spec.duration_seconds),"source_buff_class":source.duplicate(true),"source_buff_group":group.duplicate(true),"source_item_class_id":int(record.source_item_class_id),"source_snapshot":"patch523"})
 		buff_runtime_fields(world,spec,value)
 		speed_only=retained_debit and speed_only_buff(value)
