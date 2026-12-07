@@ -96,6 +96,56 @@ func attackable_without_route(world: HuntWorld) -> void:
 	world.auto_target_next_search_ms = 0
 	world._auto_target_refresh_ms = 0
 
+## 2026-12-07 "자동사냥 AI 좀더 최적화": a target AUTO could not walk to for
+## 2 s is set aside per actor life (AUTO_TARGET_STUCK_RETRY_MS), not only for
+## the 900 ms cell-keyed route backoff: a player stuck in place kept its cell
+## and picked the same target again, stalling another 2 s in a loop.
+func stuck_target_is_set_aside(world: HuntWorld) -> void:
+	world.in_weapon_range = false
+	world.visible_target = false
+	var stuck: TwilightMonster = add_actor(world, Vector2i(3, 0))
+	var other: TwilightMonster = add_actor(world, Vector2i(5, 0))
+	world.auto_target = stuck
+	world._auto_target_refresh_ms = 1 << 40
+	world.player.set_click_path(PackedVector2Array([world.player.global_position + Vector2(16, 0), stuck.global_position]), stuck.global_position)
+	world.auto_repath_timer = 0.0
+	world.auto_stuck_time = 2.5
+	world._run_auto_hunt(0)
+	check(world.auto_target == null and world.auto_target_stuck_until.size() == 1, "a target the walk stalled on for 2 s is dropped and set aside")
+	# The cell-keyed 900 ms route backoff has passed; the life exclusion has not.
+	world.auto_target_failed_paths.clear()
+	world._clear_auto_target_search()
+	world.auto_target_next_search_ms = 0
+	world._run_auto_hunt(1000)
+	check(world.auto_target == other, "after the route backoff AUTO takes the next target, not the stuck one again: " + str(world.auto_target))
+	world.auto_target = null
+	world._clear_auto_target_search()
+	world.auto_target_next_search_ms = 0
+	world.in_weapon_range = true
+	world.visible_target = true
+	world._run_auto_hunt(1001)
+	check(world.auto_target == stuck, "a set-aside target in reach and sight is still attacked")
+	world.auto_target = null
+	world.in_weapon_range = false
+	world.visible_target = false
+	for key: String in world.auto_target_stuck_until.keys(): world.auto_target_stuck_until[key] = 0
+	world._clear_auto_target_search()
+	world.auto_target_next_search_ms = 0
+	world._run_auto_hunt(1002)
+	check(world.auto_target == stuck and world.auto_target_stuck_until.is_empty(), "the exclusion expires and the nearest target is chosen again")
+	stuck.free(); other.free()
+	world.player.clear_click_path()
+	world._clear_auto_target_search()
+	world.auto_target = null
+	world.selected_monster = null
+	world.auto_target_failed_paths.clear()
+	world.auto_target_stuck_until.clear()
+	world.auto_target_next_search_ms = 0
+	world._auto_target_refresh_ms = 0
+	world.auto_stuck_time = 0.0
+	world.in_weapon_range = true
+	world.visible_target = true
+
 func roaming_walk_and_target(world: RoamWorld, field: FIELD_FIXTURE.MemoryField) -> void:
 	var player: TwilightPlayer = world.player
 	var start: Vector2 = player.global_position
@@ -265,6 +315,7 @@ func run() -> void:
 	world.player.global_position = Vector2(528, 528)
 	approaching_target(world)
 	attackable_without_route(world)
+	stuck_target_is_set_aside(world)
 	world.selection_path_calls = 0
 
 	var out_of_range: TwilightMonster = add_actor(world, Vector2i(11, 0))
