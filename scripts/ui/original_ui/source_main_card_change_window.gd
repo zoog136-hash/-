@@ -23,7 +23,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   after 카드 확정 CardChange_Result shows the confirmed card, and a card of
 ##   영웅 이상 lights up in its grade (source_main_card_grade_fx). A tap or
 ##   the close button returns to the list.
-## Left empty (no TWILIGHT data): 상품 안내 (cash goods),
+## 전체 선택 (Nd_CheckBox_All) selects every waiting card for 전체 확정 (off
+## disables it). Left empty (no TWILIGHT data): 상품 안내 (cash goods),
 ## the collection view, the confirm time limit
 ## and the cash notice.
 const ROOT="UI/CardChange/CardChange_All.csb"
@@ -48,6 +49,8 @@ const GRADES: Array[String]=["영웅","전설","신화","유일"]
 const CARD_PAGE_SIZE: int=12
 var _owned_mode: bool=false
 var _owned_page: int=0
+## 전체 선택 (Nd_CheckBox_All): on selects every waiting card for 전체 확정.
+var select_all: bool=true
 ## "" / retry / confirm / confirm_all / pick / gacha / result
 var popup: String=""
 ## The reveal: {before{name,grade,record}, after{name,grade,record}}.
@@ -155,7 +158,13 @@ func shown(entry: Dictionary) -> Dictionary:
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Nd_CheckBox_All","Nd_Touch"]:spec[name]={"exclude":true}
+	spec["Nd_Touch"]={"exclude":true}
+	# 전체 선택: the bulk confirmation covers every waiting card, so the check
+	# box selects all of them (on by default); off leaves 전체 확정 disabled.
+	spec["Nd_CheckBox_All"]={"visible":not _owned_mode}
+	spec["Nd_CheckBox_All/Btn_On"]={"visible":select_all,"activate":Callable(self,"_toggle_select_all")}
+	spec["Nd_CheckBox_All/Btn_Off"]={"visible":not select_all,"activate":Callable(self,"_toggle_select_all")}
+	spec["Nd_CheckBox_All/Btn_On/Fx_CheckBox"]={"exclude":true}
 	spec["Btn_CollectionView"]={"activate":Callable(self,"_toggle_owned"),"displaystate":true}
 	_set_button_text(spec,"Btn_CollectionView","확정 대기" if _owned_mode else "보유 카드")
 	var all: Array=_rows(_owned_mode)
@@ -164,7 +173,7 @@ func _spec() -> Dictionary:
 	_set_button_text(spec,"Btn_Probability","다음 페이지")
 	var waiting: int=pending().size()
 	spec["Nd_PageView/Label_Num"]={"role":"source_text","text":("총 %d개 · %d/%d쪽" % [all.size(),mini(_owned_page,max_page)+1,max_page+1]) if max_page>0 else ("총 %d개" % all.size())}
-	spec["Btn_Confirm"]={"activate":Callable(self,"_confirm_all"),"displaystate":not _owned_mode and not all.is_empty()}
+	spec["Btn_Confirm"]={"activate":Callable(self,"_confirm_all"),"displaystate":not _owned_mode and not all.is_empty() and select_all}
 	for state: String in ["Nd_Normal","Nd_Disable"]:
 		spec["Btn_Confirm/"+state+"/Label"]={"role":"source_text","text":"전체 확정"}
 	var hint: String = "확정 대기 %d장 · 다시 뽑은 카드를 확정하면 획득합니다." % waiting
@@ -334,8 +343,15 @@ func _confirm_entry(entry: Dictionary) -> Dictionary:
 	popup="confirm"
 	return _stage()
 
+func _toggle_select_all() -> Dictionary:
+	select_all=not select_all
+	return _stage()
+
 func _confirm_all() -> Dictionary:
 	if _owned_mode:return {"ok":false}
+	if not select_all:
+		_message("전체 선택을 켜야 대기 중인 카드를 확정할 수 있습니다")
+		return {"ok":false,"code":"card_change_nothing_selected"}
 	var value: Variant=_call("card523_swap_quote_all")
 	quote=value if value is Dictionary else {}
 	if not quote.get("ok",false):

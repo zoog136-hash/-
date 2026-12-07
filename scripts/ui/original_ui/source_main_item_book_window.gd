@@ -41,6 +41,9 @@ const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const AcquisitionPopup=preload("res://scripts/ui/original_ui/source_main_acquisition_popup.gd")
 const EffectRowInput=preload("res://scripts/ui/original_ui/source_button.gd")
 const TradeWindow=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
+## The 거래소 시세 panel is open (CheckBox_Trade) and its market runtime.
+var market_open: bool=false
+var _market_runtime: RefCounted
 const FilterData=preload("res://scripts/ui/original_ui/source_main_item_book_filters.gd")
 const FAVORITES_KEY="item_book_favorites"
 const EFFECTS_KEY="item_book_effect_filter"
@@ -792,12 +795,14 @@ func _item_detail_spec() -> Dictionary:
 		INFO+"Btn_Replace":{"visible":can_replace,"activate":Callable(self,"_open_replacement")},
 		INFO+"Btn_Register":{"visible":not detail.registered,"displaystate":can_register,"activate":Callable(self,"_register_item_detail")},
 		INFO+"Btn_Register/Normal":{"visible":can_register},INFO+"Btn_Register/Disabled":{"visible":not can_register}}
-	for leaf: String in ["Enchant_Info","Node_MarketPrice","CheckBox_Trade"]:
-		spec[INFO+leaf]={"exclude":true}
+	spec[INFO+"Enchant_Info"]={"exclude":true}
 	var show_trade: bool=not detail.registered and supports_local_offer(option) and _trade_members_available()
+	# 서버 / 월드 거래소 choice: one local market, so the pair is not drawn.
 	spec[INFO+"Nd_Btn_Trade"]={"exclude":true}
-	var action: Dictionary={"visible":true,"activate":Callable(self,"_open_item_trade").bind(id,int(option.get("book_item_id",0)))} if show_trade else {"exclude":true}
-	spec[INFO+"Btn_Trade"]=action
+	# The 거래소 checkbox (CheckBox_Trade) replaces the hidden Btn_Trade at
+	# the same place; its 시세 panel has the 거래소 바로 가기.
+	spec[INFO+"Btn_Trade"]={"exclude":true}
+	_market_spec(spec,id,int(option.get("book_item_id",0)),show_trade)
 	var drop_button: String=INFO+"ND_ItemSlot/Btn_ItemDrop"
 	var craft_button: String=INFO+"ND_ItemSlot/Btn_Production"
 	var sources_available: bool=AcquisitionPopup.supported(_pack) and Acquisition.available()
@@ -812,6 +817,55 @@ func _item_detail_spec() -> Dictionary:
 		spec[craft_button]={"exclude":true}
 	for leaf: String in UNUSED_SLOT_NODES:spec[INFO+"ND_ItemSlot/Slot/"+leaf]={"exclude":true}
 	return spec
+
+## 거래소 시세 (Node_MarketPrice): the local market's reference unit price
+## (평균) and today's offers (최고 / 최저, 판매 중 N건) for the item, from
+## trade523_market (the 거래소 window's runtime); 거래소 바로 가기 opens that
+## window on the item when the requirement can be bought (+0 일반).
+func _market_spec(spec: Dictionary, id: int, book_item_id: int, show_trade: bool) -> void:
+	var market: Object=_market() if id>0 and _trade_members_available() else null
+	var M: String=INFO+"Node_MarketPrice/"
+	spec[INFO+"CheckBox_Trade"]={"visible":market!=null,"role":"checkbox","selected":market_open,"activate":Callable(self,"_toggle_market")}
+	var shown: bool=market!=null and market_open
+	spec[M.trim_suffix("/")]={"visible":shown}
+	if not shown:return
+	var reference: Dictionary=market.price_reference(id)
+	var offers: Array=market.listings(id)
+	var high: float=-1.0
+	var low: float=-1.0
+	for offer: Variant in offers:
+		var unit: float=float((offer as Dictionary).get("unit_price",0.0))
+		high=maxf(high,unit)
+		low=unit if low<0.0 else minf(low,unit)
+	var rows: Dictionary={"Nd_Avg":float(reference.get("unit",-1.0)) if not reference.is_empty() else -1.0,"Nd_High":high,"Nd_Low":low}
+	for row: String in rows:
+		var value: float=rows[row]
+		spec[M+"ListView_PriceInfo/Panel_Set/"+row+"/Text_Volume"]={"role":"source_text","text":TradeWindow._unit(value) if value>=0.0 else "-"}
+	spec[M+"ListView_PriceInfo/Panel_Set/Text_1_0_0_0"]={"role":"source_text","text":TradeWindow._price_basis(str(reference.get("basis",""))) if not reference.is_empty() else "시세 자료 없음"}
+	spec[M+"ListView_PriceInfo/Panel_Set/Text_1_0_1"]={"role":"source_text","text":"오늘 판매 중 %d건" % offers.size()}
+	spec[M+"Exchange_On"]={"visible":show_trade}
+	spec[M+"Exchange_On/Button"]={"activate":Callable(self,"_open_item_trade").bind(id,book_item_id)}
+	spec[M+"Exchange_Off"]={"visible":not show_trade}
+	spec[M+"Exchange_Off/Button"]={"activate":Callable(self,"_trade_unavailable")}
+
+func _market() -> Object:
+	if _market_runtime!=null:return _market_runtime
+	var owner: Object=world()
+	if owner==null or owner.get("source_shop")==null:return null
+	var runtime: RefCounted=TradeWindow.Market.new()
+	if not runtime.configure(owner).get("ok",false):return null
+	_market_runtime=runtime
+	return runtime
+
+func _toggle_market(_checked: Variant=null) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	market_open=not market_open
+	return _stage()
+
+func _trade_unavailable() -> Dictionary:
+	var registered: bool=not _detail.is_empty() and bool(_detail.registered)
+	_message("이미 등록한 아이템입니다" if registered else "거래소에서는 +0 일반 아이템만 구매할 수 있어 이 등록 조건은 바로 갈 수 없습니다")
+	return {"ok":false,"code":"source_item_book_trade_condition"}
 
 ## Offline Trade.buy only grants normal +0, so no offer shortcut can present
 ## an enhanced/blessed requirement as satisfied by a different variant.

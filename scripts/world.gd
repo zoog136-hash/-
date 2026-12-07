@@ -1,6 +1,9 @@
 extends Node2D
 class_name TwilightWorld
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+## 설정 (Option_All) choices that steer play: search radius, combat numbers.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warnings.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
@@ -173,6 +176,7 @@ const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
+const ENHANCE_FAIL_LOG = preload("res://scripts/enhancement_fail_log523.gd")
 var item_book523 = ITEM_BOOK523.new()
 ## TWILIGHT 근사: 신화 무기 발동 교체 (ItemInvokeReplacementID) 한 번 추첨 장부.
 const ITEM_INVOKE523 = preload("res://scripts/loot/item_invoke_replacement523.gd")
@@ -282,6 +286,7 @@ const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
@@ -327,6 +332,8 @@ const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_in
 var patch523_owned_material_choices: Dictionary={}
 const LOCAL_BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var crafting_log: Array[Dictionary] = []
+## Failed equipment enchant rolls (enhancement_fail_log523.gd), newest last.
+var enhancement_fail_log: Array = []
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
@@ -649,6 +656,10 @@ var wis_stat: int = 10
 var cha_stat: int = 9
 var stat_points: int = 0
 var bonus_stat_cap_extension: int = 0
+## 장비 1/2/3SET (EQUIPMENT_SETS). An unreadable saved value is kept in
+## equipment_sets_preserved_raw, written back unchanged, and blocks switching.
+var equipment_sets: Dictionary = EQUIPMENT_SETS.default_state()
+var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
 
@@ -4340,7 +4351,9 @@ func _clear_auto_target_search() -> void:
 func _in_auto_target_range(origin: Vector2i, position: Vector2) -> bool:
 	if not position.is_finite(): return false
 	var offset: Vector2i = (_world_to_cell(position) - origin).abs()
-	return maxi(offset.x, offset.y) <= AUTO_TARGET_SEARCH_RADIUS_CELLS
+	# 설정 > 조작 > 자동 탐색 > 탐색 범위 (Off: no limit).
+	var radius: int = OPTION_PREFS.search_radius_cells(AUTO_TARGET_SEARCH_RADIUS_CELLS)
+	return radius <= 0 or maxi(offset.x, offset.y) <= radius
 
 func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array:
 	auto_target = null
@@ -4836,6 +4849,9 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
+	# 설정 > 알림 > 무게 알림 설정.
+	var weight_warning: String = OPTION_WARNINGS.weight(weight, capacity)
+	if not weight_warning.is_empty(): hud.show_message(weight_warning)
 	started = FRAME_HITCH.detail_next("loot.hud_weight",started)
 	var state: Variant = hud.get("character_state")
 	var bag: Variant = hud.get("lineage_inventory_ui")
@@ -7041,6 +7057,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		_enhancement_token_quotes.clear() # old unit-selection no longer authorizes a second roll
 		var result: String=str(outcome.result)
 		_update_hud()
+		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
 			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name}
 			return
@@ -7185,6 +7202,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.refresh_inventory(inventory)
 	_update_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
+	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
@@ -7208,8 +7226,21 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
-func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
+## A failed roll joins the saved 강화 실패 이력 (a series saves once at its end).
+func _note_enhancement_failure(result: String, name: String, record: Dictionary, from_level: int, to_level: int, elemental: bool) -> void:
+	var item: Variant=ENHANCE_FAIL_LOG.entry(result,name,record,from_level,to_level,elemental,int(Time.get_unix_time_from_system()))
+	if not item is Dictionary:return
+	enhancement_fail_log=ENHANCE_FAIL_LOG.appended(enhancement_fail_log,item)
+	if not enhancement_series_quiet:_request_general_save()
+
+## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
+## each target is rolled again until it reaches `goal`, is destroyed or the
+## scrolls run out (at most AUTO_ROLL_LIMIT rolls). `steps` lists every roll.
+const AUTO_ROLL_LIMIT: int=500
+func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
+	var steps: Array=[]
+	var failures_before: int=enhancement_fail_log.size()
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
 	var rolls: int=0
@@ -7233,6 +7264,9 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 			if int(inventory.get(scroll_name,0))<=0:
 				stop="scroll"
 				break
+			if auto and rolls>=AUTO_ROLL_LIMIT:
+				stop="limit"
+				break
 			enhancement_series_last={}
 			var scrolls_before: int=int(inventory.get(scroll_name,0))
 			_attempt_enhancement(scroll_name,str(raw))
@@ -7241,20 +7275,22 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) 
 				break
 			rolls+=1
 			powder+=int(enhancement_series_last.get("powder",0))
+			steps.append({"name":name,"result":str(enhancement_series_last.get("result","")),"from":int(enhancement_series_last.get("from",level)),"to":int(enhancement_series_last.get("to",level))})
 			match str(enhancement_series_last.get("result","")):
 				"success":pass
 				"destroy":stop="destroy"
-				_:stop="fail"
+				_:stop="" if auto else "fail"
 			if not stop.is_empty():stop_name=name
 		if not stop.is_empty():break
 	enhancement_series_quiet=false
-	var texts: Dictionary={"":"다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다"}
+	if enhancement_fail_log.size()!=failures_before or enhancement_fail_log.size()==ENHANCE_FAIL_LOG.LIMIT:_request_general_save()
+	var texts: Dictionary={"":"자동 강화 완료" if auto else "다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다","limit":"자동 강화 %d회에 도달해 멈췄습니다" % AUTO_ROLL_LIMIT}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
 	hud.show_message(message)
 	hud.append_log(message)
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder}
+	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder,"steps":steps,"auto":auto}
 
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
@@ -8129,6 +8165,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
 	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
+	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	if enhancement_series_quiet:
 		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name}
 		return
@@ -8582,6 +8619,10 @@ func _use_quick_item(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
 	_use_quick_item_impl(item_name)
 	_end_use_refusal(scope)
+	# 설정 > 알림 > 체력 회복제 알림 설정 (the stack just drunk from).
+	if item_name.contains("체력 회복"):
+		var potion_warning: String = OPTION_WARNINGS.potions(int(inventory.get(item_name, 0)))
+		if not potion_warning.is_empty(): hud.show_message(potion_warning)
 
 func _use_quick_item_impl(item_name: String) -> void:
 	if death_recovery.blocked(): return
@@ -9643,6 +9684,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
 		"inventory_automation": inventory_automation.state.duplicate(true),
 		"crafting_log": crafting_log,
+		ENHANCE_FAIL_LOG.SAVE_KEY: enhancement_fail_log.duplicate(true),
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": original_population.export_state(),
@@ -9677,6 +9719,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"card_skill_awakening": skill_awakening.export_state(),
 		"halphas_star_enchant": halphas_star.export_state(),
 		"title523": titles.state.duplicate(true),
+		EQUIPMENT_SETS.SAVE_KEY: EQUIPMENT_SETS.copy(equipment_sets_preserved_raw if equipment_sets_preserved_raw != null else equipment_sets),
 
 		"equipment523_set_effects": equipment523.export_state(self),
 		"equipped_items": equipped_items,
@@ -10319,6 +10362,7 @@ func _load_game(quiet: bool) -> void:
 	warehouse.restore(data.get("warehouse", {}))
 	inventory_automation.restore(data.get("inventory_automation", {}))
 	crafting_log.clear()
+	enhancement_fail_log=ENHANCE_FAIL_LOG.restore(data.get(ENHANCE_FAIL_LOG.SAVE_KEY,[]))
 	patch523_crafting_usage=patch523_equipment.CONDITIONS.restore(data.get("patch523_crafting_usage",{}))
 	var old_log: Variant = data.get("crafting_log", [])
 	if old_log is Array:
@@ -10354,6 +10398,12 @@ func _load_game(quiet: bool) -> void:
 	cha_stat = int(data.get("cha", cha_stat))
 	stat_points = maxi(0, int(data.get("stat_points", stat_points)))
 	bonus_stat_cap_extension = int(data.get(BONUS_STAT_CAP.SAVE_KEY, 0))
+	var saved_sets: Variant = data.get(EQUIPMENT_SETS.SAVE_KEY)
+	equipment_sets_preserved_raw = null
+	equipment_sets = EQUIPMENT_SETS.default_state()
+	if saved_sets != null:
+		if EQUIPMENT_SETS.validate(saved_sets).is_empty(): equipment_sets = EQUIPMENT_SETS.load_state(saved_sets)
+		else: equipment_sets_preserved_raw = EQUIPMENT_SETS.copy(saved_sets)
 	rune_slot2_unlocked = data.get(SLOT_EXPANDERS.RUNE_KEY, false)
 	eva_auto_potion_unlocks = int(data.get(EVA_AUTO_POTION.SAVE_KEY, 0))
 	gold = maxi(0, int(data.get("gold", gold)))
@@ -12894,6 +12944,43 @@ func _patch523_card_available(category: String,record: Dictionary) -> bool:
 	option_awakening._sync_native_context()
 	return option_awakening.core.native_material_available(record)
 
+## The active 장비 SET index (0..2).
+func equipment_set_active() -> int:
+	return int(equipment_sets.get("active",0))
+
+## Store the worn equipment into the active SET and wear SET `index`.
+## Items of that SET no longer owned are skipped (reported in "missing").
+func switch_equipment_set(index: int) -> Dictionary:
+	if equipment_sets_preserved_raw != null:
+		hud.show_message("장비 SET 저장 형식 오류 · 기존 저장 보존")
+		return {"ok":false,"code":"equipment_sets_preserved"}
+	if index < 0 or index >= EQUIPMENT_SETS.COUNT: return {"ok":false,"code":"equipment_set_index"}
+	var active: int = equipment_set_active()
+	if index == active: return {"ok":true,"active":index,"changed":false}
+	var current: Dictionary = EQUIPMENT_SETS.capture(equipped_items)
+	var sets: Array = equipment_sets.sets
+	sets[active] = {"slots":current.duplicate()}
+	var target: Dictionary = (sets[index] as Dictionary).get("slots",{}) if not (sets[index] as Dictionary).is_empty() else current.duplicate()
+	sets[index] = {"slots":target.duplicate()}
+	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
+	for pair: Array in steps.remove:
+		var worn: Variant = equipped_items.get(pair[0])
+		if worn is Dictionary: _unequip_item_reference(str(worn.get("name",""))+"@@@"+str(pair[1]))
+	var missing: int = 0
+	for pair: Array in steps.wear:
+		var physical: Variant = item_instances.get(pair[1])
+		if not physical is Dictionary or int(inventory.get(str(physical.get("name","")),0)) < 1:
+			missing += 1
+			continue
+		_equip_reference_in_slot(str(physical.name)+"@@@"+str(pair[1]),str(pair[0]))
+		var worn_now: Variant = equipped_items.get(pair[0])
+		if not worn_now is Dictionary or str(worn_now.get("instance_id",""))!=str(pair[1]): missing += 1
+	equipment_sets["active"] = index
+	_request_deferred_save()
+	_update_hud()
+	hud.show_message("%dSET 장비로 변경했습니다." % (index+1) + ("" if missing == 0 else " (장착하지 못한 장비 %d개)" % missing))
+	return {"ok":true,"active":index,"changed":true,"missing":missing}
+
 func _equip_reference_in_slot(reference: String, target: String) -> void:
 	var parts: PackedStringArray = reference.split("@@@")
 	if parts.size() != 2 or not item_instances.has(parts[1]): return
@@ -14999,7 +15086,16 @@ func _clear_combat_actions() -> void:
 		for corpse: Node in combat_corpses.get_children(): corpse.queue_free()
 
 func show_combat_number(point: Vector2, value: String, color: Color, critical: bool = false, final_blow: bool = false, align_above: bool = false) -> void:
+	# 설정 > 출력 > 데미지 / MISS 표시.
+	if value == "MISS":
+		if not OPTION_PREFS.miss_numbers(): return
+	elif not OPTION_PREFS.damage_numbers() and _is_damage_number(value): return
 	if is_instance_valid(combat_vfx): combat_vfx.number(point,value,color,critical,final_blow,align_above)
+
+## A dealt/taken amount ("123", "-45", "CRIT 300"), not a skill label.
+static func _is_damage_number(value: String) -> bool:
+	var digits: String = value.trim_prefix("CRIT").strip_edges().trim_prefix("-").trim_prefix("+")
+	return digits.is_valid_int()
 
 func _play_original_combat_result(result: String, point: Vector2, align_above: bool = false) -> bool:
 	if not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return false

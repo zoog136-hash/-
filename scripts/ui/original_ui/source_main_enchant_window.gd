@@ -24,10 +24,26 @@ extends RefCounted
 ## target up to the goal; the series stops at the first failure (유지 / 하락),
 ## a destroyed target or too few scrolls. Label_Num shows the fewest scrolls
 ## the goal needs; the picked list (ListView_Item) stays empty.
-## Left inert or empty (no rule for them in this project): the other Enchant_All pages
-## (은총 / 스킬 / 용해 / 삭제), 자동 강화, 실패 기록,
-## the grade filters, 상세보기 / 일괄 선택, tooltips and the other effect
-## layers.
+## 다중 강화 bag tools: 강화 단계 선택 opens Nd_SelectMode (+0..+9 / 전체, 확 인
+## picks the listed targets at those levels) and 동일 장비 선택 picks every
+## target named like the first picked one (both up to MULTI_MAX).
+## 자동 강화 (다중 강화 tab, Nd_Btn_Auto): the Auto switch shows the client's
+## notice and 자동 강화 시작, which asks first (Common_MessageBox) and then
+## runs World.attempt_enhancement_series with auto: a failed roll (유지 /
+## 하락) is rolled again until every picked target reaches the goal, one is
+## destroyed or the scrolls run out; the result screen lists the totals and
+## the last rolls. 실패이력 조회 opens FailHistory_All on the saved 강화
+## 실패 이력 (일반 장비 복구).
+## The 등급 row (Nd_Grade: 일반 / 고급 / 희귀 / 영웅, several at once) narrows
+## the 장비 list; a grade no listed item has stays disabled.
+## 은총 부여 (Nd_Enchant_Grace, opened by using a 성배 from the bag): the owned
+## grails, their 절대 / 기본 은총 (Enchant_List_Grace), 주문서 / 수수료 from
+## ItemGraceCost, 부여 확률 from ItemGraceBonus; 강화 시작 rolls through the
+## existing jade_grail domain (unconfirmed523) and re-granting asks first.
+## Left out (no rule for them in this project): the other Enchant_All pages
+## (스킬 / 용해 / 삭제), 상세보기,
+## tooltips and the other effect layers. The
+## 제련 / 속성 제련 / 속성 세공 / 속성 변환 pages open from their bag materials.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -80,7 +96,13 @@ const TEXT_TAIL: float=20.0
 const MULTI_MAX: int=10
 const P_MULTI="Enchant_All_Layout/Nd_Enchant_Multi/"
 const OTHER_PAGES: Array[String]=["Nd_Enchant_Bless","Nd_Enchant_Smelt","Nd_Enchant_Grace","Nd_ChangeProperty","Nd_Enchant_Properties_Smelt","Nd_Enchant_Skill","Nd_Dissolve","Nd_Delete",
-	"Nd_Btn_Auto","Nd_Enchant_Btn/Nd_Auto_Enchant","Enchant_ToolTip_Bless","Enchant_ToolTip_Skill","Enchant_ToolTip_Smelt","Enchant_ToolTip_Grace","Enchant_ToolTip_Properties_Smelt","Btn_FailHistory"]
+	"Enchant_ToolTip_Bless","Enchant_ToolTip_Skill","Enchant_ToolTip_Smelt","Enchant_ToolTip_Grace","Enchant_ToolTip_Properties_Smelt"]
+## 자동 강화 confirmation (the client's common message box) and its place on
+## the 1200x675 design frame (as the dissolve popup).
+const MESSAGE="UI/CommonUi/Common_MessageBox.csb"
+const MESSAGE_POSITION:=Vector2(600.0,-337.5)
+## The result screen's step lines after its summary line.
+const AUTO_STEP_LINES: int=9
 const OTHER_TABS: Array[String]=["Nd_Properties","Nd_Bless","Nd_Magic","Nd_Smelt","Nd_Grace","Nd_Properties_Smelt","Nd_Label"]
 signal closed
 var _pack: RefCounted
@@ -95,8 +117,16 @@ var _candidates: Array=[]
 var _selected: String=""
 var _tab: String="equip"
 var multi: bool=false
+## 다중 강화 bag tools: 강화 단계 선택 (Nd_SelectMode, levels chosen there;
+## [] = 전체) and 동일 장비 선택.
+var select_mode: bool=false
+var select_levels: Array[int]=[]
 var _picked: Array[String]=[]
 var _goal: int=0
+## 자동 강화 (Nd_Btn_Auto on the 다중 강화 tab) and its pending confirmation.
+var auto: bool=false
+var _confirm: Dictionary={}
+var last_series: Dictionary={}
 var _bag: Scroller=Scroller.new()
 var _text: Scroller=Scroller.new()
 var _last_out: Dictionary={}
@@ -246,6 +276,7 @@ func update(scroll: String, candidates: Array, blessing: bool=false) -> Dictiona
 	_smelt.clear();_smelt_quote.clear();_smelt_status=""
 	_smith_results.clear()
 	_property.clear();_property_choice=""
+	_grace.clear()
 	_blessing=blessing
 	if blessing:multi=false
 	var blessing_reference: String=str(candidates[0].get("scroll_reference",scroll)) if blessing and not candidates.is_empty() else ""
@@ -270,6 +301,8 @@ func update(scroll: String, candidates: Array, blessing: bool=false) -> Dictiona
 func close() -> void:
 	if _screen!=null and _screen.is_open():_screen.close()
 	_blessing=false
+	_grace.clear()
+	_confirm={}
 	_bag_target=""
 	_scroll_row={}
 	_smelt.clear();_smelt_quote.clear();_smelt_status=""
@@ -306,7 +339,8 @@ func _entry() -> Dictionary:
 	return {}
 
 func _listing(hud: Node) -> Array:
-	if _tab=="equip":return _candidates
+	if _tab=="equip":return _graded(hud,_candidates)
+
 	var scrolls: Array=Forge.owned_scrolls(hud)
 	if _bag_target.is_empty():return scrolls
 	var world: Node=hud.get_parent()
@@ -314,6 +348,48 @@ func _listing(hud: Node) -> Array:
 		var physical: Dictionary=world.item_instances.get(row.get("instance_id",""),{})
 		var record: Dictionary=physical.get("record",{})
 		return world._scroll_kind(str(row.name),record) in ["weapon","armor","accessory","source"])
+
+## --- 등급 filter (Enchant_Inventory Nd_Grade) -----------------------------------
+## Nd_Grade button stems -> item grade; several may be on ([] = every grade).
+const GRADE_BUTTONS: Dictionary={"Normal":"일반","Rare":"고급","Unique":"희귀","Legend":"영웅"}
+var grade_filter: Array[String]=[]
+
+## The physical item's grade name ("" without a record).
+static func grade_of(hud: Node, entry: Dictionary) -> String:
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	var instances: Variant=world.get("item_instances") if world!=null else null
+	if not instances is Dictionary:return ""
+	var physical: Variant=(instances as Dictionary).get(str(entry.get("instance_id","")),{})
+	return str((physical as Dictionary).get("record",{}).get("grade","")) if physical is Dictionary else ""
+
+func _graded(hud: Node, rows: Array) -> Array:
+	if grade_filter.is_empty():return rows
+	return rows.filter(func(entry: Variant) -> bool: return entry is Dictionary and grade_of(hud,entry) in grade_filter)
+
+func _grade_spec(hud: Node, spec: Dictionary) -> void:
+	var g: String=P_INV+"Nd_Grade/"
+	if _tab!="equip":
+		spec[P_INV+"Nd_Grade"]={"exclude":true}
+		return
+	spec[P_INV+"Nd_Grade"]={"visible":true}
+	var held: Dictionary={}
+	for entry: Variant in _candidates:
+		if entry is Dictionary:held[grade_of(hud,entry)]=true
+	for stem: String in GRADE_BUTTONS:
+		var grade: String=GRADE_BUTTONS[stem]
+		var on: bool=grade in grade_filter
+		var available: bool=held.has(grade)
+		var p: String=g+"Nd_%s/" % stem
+		spec[p+"Btn_Disabled"]={"visible":not available and not on,"activate":Callable(self,"_notice").bind("%s 등급 장비가 없습니다" % grade)}
+		spec[p+"Btn_%s_Off" % stem]={"visible":available and not on,"activate":Callable(self,"_toggle_grade").bind(grade)}
+		spec[p+"Btn_%s_On" % stem]={"visible":on,"activate":Callable(self,"_toggle_grade").bind(grade)}
+		spec[p+"Btn_%s_On/Fx_DominationStone_Quest_CheckBox" % stem]={"exclude":true}
+
+func _toggle_grade(grade: String) -> Dictionary:
+	if grade in grade_filter:grade_filter.erase(grade)
+	else:grade_filter.append(grade)
+	_bag.y=null
+	return _restage()
 
 ## Stat lines: every stat the item has now or after success, with the
 ## current and the success value.
@@ -388,6 +464,7 @@ func _stage() -> Dictionary:
 	var pictures: int=0
 	var material:Dictionary=Forge.image_record_of(hud,_scroll_row) if not _scroll.is_empty() and _smelt.is_empty() else _smelt.get("record",{})
 	if not _property.is_empty():material=_property.record
+	if not _grace.is_empty():material=_grace.get("scroll_record",{})
 	if not _scroll.is_empty() and _picture(next,out,P_COMMON+"Nd_Slot/Inventory_Slot0/Sp_IconSample",material,_scroll):pictures+=1
 	if not entry.is_empty() and _picture(next,out,P_COMMON+"Nd_Slot/Inventory_Slot1/Sp_IconSample",Forge.image_record_of(hud,entry),str(entry.get("name",""))):pictures+=1
 	var filled: Dictionary=_fill_bag(hud,next,out,listing)
@@ -408,6 +485,7 @@ func _stage() -> Dictionary:
 	_input_below_content(next,out,P_ENCHANT+"Nd_TextSet/ScrollView")
 	_bag.bind(_row(next,out,P_INV+"ScrollView_Item/Inventory_Slot_Set"),maxi(1,ceili(float(listing.size())/float(SET_SLOTS.size()))),ROW_PITCH,ROW_TAIL)
 	_text.bind(_row(next,out,P_ENCHANT+"Nd_TextSet/ScrollView/TextSet"),maxi(1,rows.size()),TEXT_PITCH,TEXT_TAIL)
+	if not _confirm.is_empty():_mount_confirm(next)
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -486,10 +564,14 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"]={"activate":Callable(self,"_enchant_requested"),"displaystate":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Normal"]={"visible":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
+	_auto_spec(spec,has)
+	# 실패이력 조회: FailHistory_All on the saved 강화 실패 이력.
+	spec[P_ALL+"Btn_FailHistory"]={"activate":Callable(self,"_history")}
 	# Enchant_Inventory: 장비 / 주문서 tabs, owned list, Adena, close.
 	spec["Enchant_Inventory_Layout/Nd_Inven/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number","Nd_Grade","Menu_Button"]:spec[P_INV+name]={"exclude":true}
-	spec["Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"]={"exclude":true}
+	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number"]:spec[P_INV+name]={"exclude":true}
+	_grade_spec(hud,spec)
+	_select_spec(spec)
 	var equip: bool=_tab=="equip"
 	spec[P_INV+"Nd_Tab/Nd_Equipment/Btn_All_On"]={"visible":equip}
 	spec[P_INV+"Nd_Tab/Nd_Equipment/Btn_All_Off"]={"visible":not equip,"activate":Callable(self,"_set_tab").bind("equip")}
@@ -514,10 +596,162 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 		spec[P_COMMON+"Enchant_Base_Bless"]={"visible":true}
 		spec[P_COMMON+"Label_Title"]={"role":"source_text","text":str(entry.get("name","장비 선택")).get_slice(" · 원본#",0)+" · 축복 부여"}
 		spec[P_ENCHANT+"Btn_Probability_Bless"]={"visible":has,"activate":Callable(self,"_probability"),"touch_enabled":has}
+	if _blessing or not _smelt.is_empty() or not _property.is_empty():
+		spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
+		spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"exclude":true}
+		spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":true}
+	if not _grace.is_empty():_apply_grace_spec(spec,entry)
 	if _smelt.get("kind")=="elemental_smith":_apply_smith_spec(spec,rows)
 	elif not _smelt.is_empty():_apply_smelt_spec(spec)
 	if not _property.is_empty():_apply_property_spec(spec,entry)
 	return spec
+
+## --- 은총 부여 (Nd_Enchant_Grace over the jade_grail domain) -------------------
+## {offers, scroll_name, scroll_record} while the 은총 부여 page is shown.
+var _grace: Dictionary={}
+const GRACE_DOMAIN="jade_grail"
+
+## The 은총 부여 offers of `world` (the existing unconfirmed523 jade_grail
+## domain: ItemGrace / ItemGraceCost / ItemGraceBonus); [] without it.
+static func grace_offers(world: Node) -> Array:
+	var runtime: Object=world.get("unconfirmed523") if world!=null else null
+	if runtime==null or not runtime.get("domains") is Dictionary or not (runtime.domains as Dictionary).has(GRACE_DOMAIN):return []
+	var domain: Object=runtime.domains[GRACE_DOMAIN]
+	if not domain.has_method("grace_offers") or not runtime.has_method("context"):return []
+	return domain.grace_offers(runtime.context(),runtime.state.domains.get(GRACE_DOMAIN,{}))
+
+## Opens the window's 은총 부여 page on the owned grails (a bag use of a 성배).
+static func open_grace_from(world: Node) -> Dictionary:
+	var hud: Object=world.get("hud") if world!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("enchant_window"):return {"ok":false,"code":"source_enchant_window_unavailable"}
+	if grace_offers(world).is_empty():return {"ok":false,"code":"source_grace_no_grail"}
+	if not bool(hud.call("open_original_enhancement","",[])):return {"ok":false,"code":"source_enchant_window_unavailable"}
+	var window: RefCounted=controller.enchant_window()
+	return window.enter_grace() if window!=null else {"ok":false,"code":"source_enchant_window_unavailable"}
+
+func enter_grace() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var offers: Array=grace_offers(world)
+	if offers.is_empty():return _notice("은총을 부여할 성배가 없습니다")
+	var scroll_id: int=int(offers[0].get("scroll_id",0))
+	var record: Dictionary=world._catalog_item_from_source_id(str(scroll_id)) if world.has_method("_catalog_item_from_source_id") and scroll_id>0 else {}
+	_smelt.clear();_property.clear();_blessing=false;multi=false;_confirm={}
+	_grace={"offers":offers,"scroll_record":record,"scroll_name":str(record.get("name","은총 주문서"))}
+	_scroll=str(_grace.scroll_name)
+	_scroll_row={}
+	_candidates=_grace_entries(world,offers)
+	_tab="equip"
+	if _entry().is_empty():_selected=str(_candidates[0].get("target_id",""))
+	return _restage()
+
+static func _grace_entries(world: Node, offers: Array) -> Array:
+	var entries: Array=[]
+	for offer: Dictionary in offers:
+		var uid: String=str(offer.instance_id)
+		var name: String=str(world.item_instances.get(uid,{}).get("name","성배"))
+		entries.append({"target_id":name+"@@@"+uid,"name":name,"instance_id":uid,"level":0,"count":1,"grace":offer})
+	return entries
+
+func grace_mode() -> bool:
+	return not _grace.is_empty()
+
+func _apply_grace_spec(spec: Dictionary, entry: Dictionary) -> void:
+	var offer: Dictionary=entry.get("grace",{})
+	var has: bool=not offer.is_empty()
+	var ready: bool=has and str(offer.get("eligibility",""))=="" and int(offer.owned_scrolls)>=int(offer.scrolls) and int(offer.gold)>=int(offer.adena)
+	spec[P_COMMON+"Tab/Nd_Single"]={"exclude":true}
+	spec[P_COMMON+"Tab/Nd_Multi"]={"exclude":true}
+	spec[P_COMMON+"Tab/Nd_Grace"]={"visible":true}
+	spec[P_COMMON+"Tab/Nd_Grace/Btn_Grace_On"]={"visible":true}
+	spec[P_COMMON+"Tab/Nd_Grace/Btn_Grace_Off"]={"exclude":true}
+	spec[P_COMMON+"Enchant_Base_Unsafety"]={"visible":false}
+	spec[P_COMMON+"Enchant_Base_Curse"]={"visible":false}
+	spec[P_COMMON+"Enchant_Base_Bless"]={"visible":true}
+	spec[P_COMMON+"Label_Title"]={"role":"source_text","text":(str(entry.get("name","")).get_slice(" · 원본#",0)+" · 은총 부여") if has else "은총을 부여할 성배를 선택하세요"}
+	spec[P_COMMON+"Nd_Slot/Inventory_Slot0/Text_Amount"]={"role":"source_text","text":_number(int(offer.get("owned_scrolls",0))),"visible":has}
+	spec[P_COMMON+"Nd_Slot/Inventory_Slot1/Text_Amount"]={"role":"source_text","text":"","visible":false}
+	spec[P_COMMON+"Nd_Slot/Inventory_Slot0/Btn"]={"activate":Callable(self,"_grace_odds")}
+	spec[P_ALL+"Nd_Enchant"]={"visible":false}
+	spec[P_ALL+"Nd_Enchant_Multi"]={"exclude":true}
+	spec[P_INV+"Nd_Grade"]={"exclude":true}
+	spec[P_INV+"Menu_Button"]={"exclude":true}
+	spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"exclude":true}
+	var g: String=P_ALL+"Nd_Enchant_Grace/"
+	spec[P_ALL+"Nd_Enchant_Grace"]={"visible":true}
+	spec[g+"Btn_Probability"]={"visible":has,"activate":Callable(self,"_grace_odds")}
+	spec[g+"Nd_Money"]={"visible":has}
+	spec[g+"Nd_Money/Sp_Icon_Bless"]={"visible":false}
+	spec[g+"Nd_Money/Nd_Scroll/Text_Price_0"]={"role":"source_text","text":"%s/%s" % [_number(int(offer.get("owned_scrolls",0))),_number(int(offer.get("scrolls",0)))]}
+	spec[g+"Nd_Money/Text_Price"]={"role":"source_text","text":_number(int(offer.get("adena",0)))}
+	var t: String=g+"Enchant_Tab_Grace/"
+	spec[t+"Bg"]={"visible":false}
+	spec[t+"Sp_Glow"]={"exclude":true}
+	spec[t+"Label_Notice"]={"visible":false}
+	for index: int in [1,2]:
+		var row: String=t+"Enchant_List_Grace_%d/" % index
+		var absolute: bool=index==1
+		var text: String=str(offer.get("absolute" if absolute else "base",""))
+		if text.is_empty():text="은총 없음"
+		spec[row+"Nd_Choice_Option"]={"exclude":true}
+		spec[row+"Nd_Absolute"]={"visible":absolute}
+		spec[row+"Nd_Common"]={"visible":not absolute}
+		spec[row+("Nd_Absolute" if absolute else "Nd_Common")+"/Label"]={"role":"source_text","text":text}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":true}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"]={"activate":Callable(self,"_grace_requested"),"displaystate":ready}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Normal"]={"visible":ready}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Disabled"]={"visible":not ready}
+
+## 부여 확률: the source odds of both grace slots.
+func _grace_odds() -> Dictionary:
+	var offer: Dictionary=_entry().get("grace",{})
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var runtime: Object=hud.get_parent().get("unconfirmed523") if hud!=null else null
+	if offer.is_empty() or runtime==null:return _notice("은총을 부여할 성배를 선택하세요")
+	var odds: Dictionary=runtime.domains[GRACE_DOMAIN].grace_odds(int(offer.grace_id))
+	var parts: PackedStringArray=[]
+	for slot: int in [1,2]:
+		var names: PackedStringArray=[]
+		for row: Dictionary in odds.get(slot,[]):names.append("%s %.1f%%" % [str(row.name),float(row.percent)])
+		parts.append(("절대 은총: " if slot==1 else "기본 은총: ")+", ".join(names))
+	return _notice(" / ".join(parts))
+
+## 은총 부여: re-granting asks first (기존 은총은 초기화됩니다).
+func _grace_requested() -> Dictionary:
+	var entry: Dictionary=_entry()
+	var offer: Dictionary=entry.get("grace",{})
+	if offer.is_empty():return _notice("은총을 부여할 성배를 선택하세요")
+	if bool(offer.get("graced",false)) and _pack.manifest.get("scenes",{}).has(MESSAGE):
+		_confirm={"title":"은총 부여","top":"%s의 기존 은총은 초기화됩니다." % str(entry.get("name","")).get_slice(" · 원본#",0),
+			"bottom":"주문서 %s개와 아데나 %s를 사용해 다시 부여하시겠습니까?" % [_number(int(offer.scrolls)),_number(int(offer.adena))],
+			"yes":Callable(self,"_grace_execute")}
+		return _restage()
+	return _grace_execute()
+
+func _grace_execute() -> Dictionary:
+	var entry: Dictionary=_entry()
+	var offer: Dictionary=entry.get("grace",{})
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var runtime: Object=world.get("unconfirmed523") if world!=null else null
+	if offer.is_empty() or runtime==null:return _fail("source_grace_unavailable")
+	var result: Dictionary=runtime.execute(GRACE_DOMAIN,{"op":"grail_roll","instance_id":str(offer.instance_id)})
+	if not result.get("ok",false):
+		var reason: String=str(result.get("error",result.get("reason","")))
+		return _notice({"grail_insufficient_cost":"은총 주문서 또는 아데나가 부족합니다"}.get(reason,"은총을 부여할 수 없습니다 · "+reason))
+	var selected: String=_selected
+	var offers: Array=grace_offers(world)
+	_grace["offers"]=offers
+	_candidates=_grace_entries(world,offers)
+	_selected=selected
+	if _entry().is_empty() and not _candidates.is_empty():_selected=str(_candidates[0].target_id)
+	var now: Dictionary=_entry().get("grace",{})
+	_notice("은총 부여 · 절대: %s · 기본: %s" % [str(now.get("absolute","")),str(now.get("base",""))])
+	var staged: Dictionary=_restage()
+	staged["grace"]=now
+	return staged
 
 func _property_ready(entry: Dictionary) -> bool:
 	return not entry.is_empty() and (_property.kind=="element_remove" or (PROPERTY_BUTTONS.has(_property_choice) and _property_choice!=entry.element))
@@ -846,6 +1080,8 @@ func _multi_spec(hud: Node, spec: Dictionary) -> void:
 	var slot: String=P_MULTI+"Nd_Slot_Multi/Inventory_Slot/"
 	spec[slot+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	spec[slot+"Sp_Select"]={"visible":false}
+	# The picked-targets slot shows the 장비 list they are picked from.
+	spec[slot+"Btn"]={"activate":Callable(self,"_set_tab").bind("equip")}
 	var count: String="%d개" % _picked.size() if not _picked.is_empty() else ""
 	spec[slot+"Text_Amount"]={"role":"source_text","text":count if not count.is_empty() else "0","visible":not count.is_empty()}
 	for n: int in range(1,11):
@@ -869,8 +1105,165 @@ func picked() -> Array[String]:
 func goal() -> int:
 	return _goal
 
+## 다중 강화 bag tools (Enchant_Inventory Menu_Button / Nd_SelectMode): shown
+## on the 장비 list of the 다중 강화 tab only.
+func _select_spec(spec: Dictionary) -> void:
+	var shown: bool=multi and _tab=="equip" and _smelt.is_empty() and _property.is_empty() and not _blessing
+	if not shown:
+		spec[P_INV+"Menu_Button"]={"exclude":true}
+		spec["Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"]={"exclude":true}
+		return
+	spec[P_INV+"Menu_Button"]={"visible":not select_mode}
+	spec[P_INV+"Menu_Button/Btn_ToolTip"]={"exclude":true}
+	spec[P_INV+"Menu_Button/Nd_UseBtn"]={"exclude":true}
+	var any: bool=not _candidates.is_empty()
+	var b: String=P_INV+"Menu_Button/Nd_SelectAllBtn/"
+	spec[b+"Btn_Enchant"]={"activate":Callable(self,"_open_select_mode"),"displaystate":any}
+	spec[b+"Btn_Enchant/Normal"]={"visible":any}
+	spec[b+"Btn_Enchant/Disabled"]={"visible":not any}
+	var same: bool=any and not _same_basis().is_empty()
+	spec[b+"Btn_Equip"]={"activate":Callable(self,"_pick_same"),"displaystate":same}
+	spec[b+"Btn_Equip/Normal"]={"visible":same}
+	spec[b+"Btn_Equip/Disabled"]={"visible":not same}
+	var m: String="Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"
+	if not select_mode:
+		spec[m]={"exclude":true}
+		return
+	spec[m]={"visible":true}
+	spec[m+"/Nd_List/Btn_All_On"]={"visible":select_levels.is_empty(),"activate":Callable(self,"_toggle_level").bind(-1)}
+	spec[m+"/Nd_List/Btn_All_Off"]={"visible":not select_levels.is_empty(),"activate":Callable(self,"_toggle_level").bind(-1)}
+	for n: int in range(10):
+		var on: bool=select_levels.has(n)
+		spec[m+"/Nd_List/Btn_%d_On" % n]={"visible":on,"activate":Callable(self,"_toggle_level").bind(n)}
+		spec[m+"/Nd_List/Btn_%d_Off" % n]={"visible":not on,"activate":Callable(self,"_toggle_level").bind(n)}
+	spec[m+"/Menu_Button/Btn_OK"]={"activate":Callable(self,"_pick_levels")}
+
+func _open_select_mode() -> Dictionary:
+	select_mode=true
+	return _restage()
+
+func _toggle_level(n: int) -> Dictionary:
+	if n<0:select_levels.clear()
+	elif select_levels.has(n):select_levels.erase(n)
+	else:
+		select_levels.append(n)
+		select_levels.sort()
+	return _restage()
+
+## 확 인: picks the listed targets at the chosen levels (전체: every one), in
+## list order, up to MULTI_MAX.
+func _pick_levels() -> Dictionary:
+	select_mode=false
+	var chosen: Array[String]=[]
+	for entry: Variant in _graded(_hud.get_ref() if _hud!=null else null,_candidates):
+		if not entry is Dictionary or chosen.size()>=MULTI_MAX:continue
+		if not select_levels.is_empty() and not select_levels.has(int(entry.get("level",0))):continue
+		chosen.append(str(entry.get("target_id","")))
+	_picked=chosen
+	if chosen.is_empty():_notice("선택한 강화 단계의 장비가 없습니다")
+	return _restage()
+
+## The item name 동일 장비 선택 matches: the first picked (or selected) target's.
+func _same_basis() -> String:
+	var basis: String=_picked[0] if not _picked.is_empty() else _selected
+	for entry: Variant in _candidates:
+		if entry is Dictionary and str(entry.get("target_id",""))==basis and not basis.is_empty():
+			return str(entry.get("name","")).get_slice(" · 원본#",0)
+	return ""
+
+## 동일 장비 선택: every listed target with the basis item's name (up to MULTI_MAX).
+func _pick_same() -> Dictionary:
+	var name: String=_same_basis()
+	if name.is_empty():return _notice("기준이 될 장비를 먼저 고르세요")
+	var chosen: Array[String]=[]
+	for entry: Variant in _graded(_hud.get_ref() if _hud!=null else null,_candidates):
+		if entry is Dictionary and chosen.size()<MULTI_MAX and str(entry.get("name","")).get_slice(" · 원본#",0)==name:
+			chosen.append(str(entry.get("target_id","")))
+	_picked=chosen
+	return _restage()
+
+## 자동 강화 (다중 강화 tab): the Auto switch, its notice and 자동 강화 시작.
+func _auto_spec(spec: Dictionary, has: bool) -> void:
+	var shown: bool=multi and auto
+	if not multi:spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
+	else:
+		spec[P_ALL+"Nd_Btn_Auto/Btn_On"]={"visible":auto,"activate":Callable(self,"_set_auto").bind(false)}
+		spec[P_ALL+"Nd_Btn_Auto/Btn_Off"]={"visible":not auto,"activate":Callable(self,"_set_auto").bind(true)}
+		spec[P_ALL+"Nd_Btn_Auto/Nd_Notice"]={"visible":auto}
+		spec[P_ALL+"Nd_Btn_Auto/Fx_Click"]={"exclude":true}
+		spec[P_ALL+"Nd_Btn_Auto/Fx_Loop"]={"visible":auto}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":not shown}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"visible":shown}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant"]={"activate":Callable(self,"_auto_requested"),"displaystate":has}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant/Normal"]={"visible":has}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
+
+func _set_auto(value: bool) -> Dictionary:
+	auto=value
+	return _restage()
+
+## 자동 강화 시작: asks first (Common_MessageBox), then runs the series.
+func _auto_requested() -> Dictionary:
+	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
+	if _picked.is_empty() or _goal<=0:return _notice("강화할 장비와 목표 단계를 고르세요")
+	if not _pack.manifest.get("scenes",{}).has(MESSAGE):return _multi_requested(true)
+	_confirm={"title":"자동 강화","top":"선택한 장비 %d개를 +%d까지 자동으로 강화합니다." % [_picked.size(),_goal],
+		"bottom":"실패해도 반복하며 소실·주문서 부족 시 멈춥니다 (주문서 최소 %s개)" % _number(scrolls_needed()),
+		"yes":Callable(self,"_multi_requested").bind(true)}
+	return _restage()
+
+func _mount_confirm(root: Node2D) -> void:
+	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
+		"Bg/Text_Title":{"role":"source_text","text":str(_confirm.get("title",""))},
+		"Bg/Text_Info":{"visible":false},
+		"Bg/Nd_Text_Set":{"visible":true},
+		"Bg/Nd_Text_Set/Text_Info_T":{"role":"source_text","text":str(_confirm.get("top",""))},
+		"Bg/Nd_Text_Set/Text_Info_B":{"role":"source_text","text":str(_confirm.get("bottom",""))},
+		"Btn_Cancel":{"activate":Callable(self,"_confirm_cancel")},
+		"Btn_Yes":{"activate":Callable(self,"_confirm_yes")}}
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(MESSAGE,spec,out)
+	if not built.get("ok",false):
+		_confirm={}
+		return
+	var blocker:=Control.new()
+	blocker.name="EnchantConfirmTouch"
+	blocker.mouse_filter=Control.MOUSE_FILTER_STOP
+	blocker.position=Vector2(-4000.0,-4000.0)
+	blocker.size=Vector2(8000.0,8000.0)
+	blocker.z_index=40
+	root.add_child(blocker)
+	var box: Node2D=built.scene
+	box.name="EnchantAutoConfirm"
+	box.position=MESSAGE_POSITION
+	box.z_index=41
+	root.add_child(box)
+
+func confirming() -> bool:
+	return not _confirm.is_empty()
+
+func _confirm_cancel() -> Dictionary:
+	_confirm={}
+	return _restage()
+
+func _confirm_yes() -> Dictionary:
+	var yes: Callable=_confirm.get("yes",Callable())
+	_confirm={}
+	return yes.call() if yes.is_valid() else _restage()
+
+## 실패이력 조회: the FailHistory window on 일반 장비 복구 (강화 실패 이력).
+func _history() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_enchant_history_unavailable")
+	var opened: Dictionary=controller.try_open_overlay_window("fail_history",["Btn_Normal_Equip_Repair"])
+	if not opened.get("ok",false):_notice("실패 이력 화면을 불러올 수 없습니다.")
+	return opened
+
 func _set_multi(value: bool) -> Dictionary:
 	if value and _scroll.is_empty():return _notice("강화 주문서를 먼저 선택하세요")
+	_confirm={}
+	select_mode=false
 	multi=value
 	_tab="equip"
 	return _restage()
@@ -890,7 +1283,7 @@ func _reset_multi() -> Dictionary:
 	_goal=0
 	return _restage()
 
-func _multi_requested() -> Dictionary:
+func _multi_requested(auto_series: bool=false) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_enchant_window_host_unavailable")
 	if _picked.is_empty() or _goal<=0:return _notice("강화할 장비와 목표 단계를 고르세요")
@@ -904,13 +1297,29 @@ func _multi_requested() -> Dictionary:
 	# 강화 시작 starts the series at once (no confirmation step).
 	var world: Node=hud.get_parent()
 	if world==null or not world.has_method("attempt_enhancement_series"):return _fail("source_enchant_window_series_unavailable")
-	var series: Variant=world.call("attempt_enhancement_series",scroll,targets,goal_level)
+	var series: Variant=world.callv("attempt_enhancement_series",[scroll,targets,goal_level,true] if auto_series else [scroll,targets,goal_level])
 	var outcome: Dictionary=series if series is Dictionary else {}
+	last_series=outcome
 	var stop: String=str(outcome.get("stop",""))
+	var label: String="자동 강화" if auto_series else "다중 강화"
 	if int(outcome.get("rolls",0))>0:
-		present("success" if stop.is_empty() else "fail","+%d 다중 강화 완료" % goal_level if stop.is_empty() else "다중 강화 중단",
-			_multi_detail(hud,before,stop))
-	return {"ok":true,"started":"multi","targets":targets.size(),"goal":goal_level,"series":outcome}
+		var detail: Dictionary=_multi_detail(hud,before,stop)
+		if auto_series:detail["rows"]=auto_rows(outcome)
+		present("success" if stop.is_empty() else "fail","+%d %s 완료" % [goal_level,label] if stop.is_empty() else label+" 중단",detail)
+	return {"ok":true,"started":"auto" if auto_series else "multi","targets":targets.size(),"goal":goal_level,"series":outcome}
+
+## 자동 강화 result lines: the totals, then the last rolls (+from -> +to).
+static func auto_rows(outcome: Dictionary) -> Array:
+	var steps: Array=outcome.get("steps",[])
+	var wins: int=steps.filter(func(s: Dictionary) -> bool: return str(s.get("result",""))=="success").size()
+	var rows: Array=[{"label":"자동 강화","now":"%d회" % steps.size(),"next":"성공 %d · 실패 %d" % [wins,steps.size()-wins]}]
+	var first: int=maxi(0,steps.size()-AUTO_STEP_LINES)
+	for index: int in range(first,steps.size()):
+		var step: Dictionary=steps[index]
+		var result: String=str(step.get("result",""))
+		var next: String="소실" if result=="destroy" else ("+%d" % int(step.get("to",0)))+("" if result=="success" else (" 하락" if result=="decrease" else " 유지"))
+		rows.append({"label":"%d회 %s" % [index+1,str(step.get("name","")).get_slice(" · 원본#",0)],"now":"+%d" % int(step.get("from",0)),"next":next})
+	return rows
 
 ## Drops picked targets that left the candidate list (sold, destroyed).
 func _prune_picked() -> void:

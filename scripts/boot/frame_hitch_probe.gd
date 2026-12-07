@@ -7,6 +7,7 @@ const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SP2_ASSETS := preload("res://scripts/resources/reference_sp2_asset_service.gd")
+const OPTION_PREFS := preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 ## Gameplay heartbeat in boot_progress.log (with memory), so the next loading
 ## screen can say what the app was doing when the system closed it.
 const ALIVE_MSEC: int = 5000
@@ -85,7 +86,7 @@ func _process(_delta: float) -> void:
 	var auto_enabled: bool = player is Object and is_instance_valid(player) and bool((player as Object).get("auto_enabled"))
 	# Headless runs (tests, CI) keep the project frame cap.
 	if not _headless:
-		var cap: int = frame_cap(now, auto_enabled, last_input_msec)
+		var cap: int = frame_cap(now, auto_enabled, last_input_msec, OPTION_PREFS.active_fps(), OPTION_PREFS.power_save_msec())
 		if Engine.max_fps != cap: Engine.max_fps = cap
 	if now - _alive_at >= ALIVE_MSEC:
 		_alive_at = now
@@ -163,8 +164,13 @@ const IDLE_AFTER_MSEC: int = 15000
 static var last_input_msec: int = 0
 var _headless: bool = DisplayServer.get_name() == "headless"
 
-static func frame_cap(now_msec: int, auto_enabled: bool, last_input: int) -> int:
-	return IDLE_FPS if not auto_enabled and now_msec - last_input >= IDLE_AFTER_MSEC else ACTIVE_FPS
+## `active`: 설정 > 환경 > 게임 프레임 조절 (0: no cap). `auto_idle_after`:
+## 설정 > 조작 > 절전 모드, the untouched time after which auto hunting also
+## drops to the idle cap (0: auto hunting keeps the active cap).
+static func frame_cap(now_msec: int, auto_enabled: bool, last_input: int, active: int = ACTIVE_FPS, auto_idle_after: int = 0) -> int:
+	var idle: bool = now_msec - last_input >= IDLE_AFTER_MSEC
+	if auto_enabled: idle = auto_idle_after > 0 and now_msec - last_input >= auto_idle_after
+	return IDLE_FPS if idle else active
 
 func _input(event: InputEvent) -> void:
 	# Input is dispatched between the previous draw and the next physics step:
@@ -174,7 +180,8 @@ func _input(event: InputEvent) -> void:
 	FRAME_HITCH.count_untrailed("input.events")
 	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		last_input_msec = Time.get_ticks_msec()
-		if Engine.max_fps != ACTIVE_FPS: Engine.max_fps = ACTIVE_FPS
+		var active: int = OPTION_PREFS.active_fps()
+		if Engine.max_fps != active: Engine.max_fps = active
 	var pressed: bool = (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed)
 	if not pressed: return
 	var control: Control = get_viewport().gui_get_hovered_control()

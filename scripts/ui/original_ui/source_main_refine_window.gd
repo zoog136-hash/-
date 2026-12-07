@@ -302,6 +302,7 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 		spec[key+"Common_Slot/Text_Amount"]={"role":"source_text","text":str(amount) if slot=="Nd_Slot" else "","visible":slot=="Nd_Slot" and has}
 	spec[P_ITEM+"Nd_Slot_Target/Refine_Slot/Nd_Slot/Common_Slot/Btn"]={"activate":Callable(self,"_clear_target")}
 	spec[P_ITEM+"Nd_Slot/Refine_Slot/Nd_Slot/Common_Slot/Btn"]={"activate":Callable(self,"_powder_info")}
+	spec[P_ITEM+"Nd_Slot_Special/Refine_Slot/Nd_Slot/Common_Slot/Btn"]={"activate":Callable(self,"_special_info")}
 	spec[P_ITEM+"Btn_Material"]={"activate":Callable(self,"_preview_requested")}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet"]={"visible":has}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet/Label_Min"]={"role":"source_text","text":"최소:%d" % min_amount}
@@ -521,6 +522,11 @@ func _powder_info() -> Dictionary:
 	if world==null:return _fail("source_refine_window_host_unavailable")
 	var owned: int=int(SERVICE.snapshot(world).get("powder",0))
 	_notice="%s 보유 %s개" % [_item_name(RULES.ADVANCED_BLESS_POWDER_ITEM),_number(owned)]
+	return _restage()
+
+## The locked 특수 재료 slot: this project has no special refine material.
+func _special_info() -> Dictionary:
+	_notice="특수 재료 슬롯이 잠겨 있습니다"
 	return _restage()
 
 func _result_preview_tree() -> RefCounted:

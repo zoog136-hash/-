@@ -97,7 +97,7 @@ func _spec() -> Dictionary:
 	spec["Nd_Tab/Btn_Elixir_On"]={"visible":true}
 	spec["Nd_Tab/Btn_Elixir_Off"]={"visible":false}
 	spec["Nd_Tab/Btn_ElixirProduction_On"]={"visible":false}
-	spec["Nd_Tab/Btn_ElixirProduction_Off"]={"visible":false}
+	spec["Nd_Tab/Btn_ElixirProduction_Off"]=production_tab(world())
 	spec["Nd_Info_Set"]={"visible":false}
 	spec["Elixir_Tab_Recipe"]={"exclude":true}
 	spec["Elixir_Popup_ItemSet"]={"exclude":true}
@@ -215,6 +215,41 @@ func _charge() -> Dictionary:
 		return {"ok":false}
 	var runtime: Object=_runtime()
 	return _quote(runtime.request("charge",id),"%s 1개를 소모해 사용 포인트를 충전합니다." % str(runtime.source.charges[id].name))
+
+## --- 엘릭서 제조 tab ---------------------------------------------------
+## The original ElixirCraft rows name the ItemCraft recipes the 제조 tab
+## lists (by Priority). The tab opens the existing original production
+## window focused on the first such recipe the world's crafting owns; the
+## Elixir_Tab_Recipe page itself stays unbuilt (its materials and craft
+## transaction are the production window's).
+const SOURCE_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
+
+static func elixir_recipe_ids(owner: Object) -> Array[String]:
+	var found: Array[String]=[]
+	var crafting: Variant=owner.get("crafting") if owner!=null else null
+	var recipes: Variant=crafting.get("recipes") if crafting is Object else null
+	if not recipes is Dictionary:return found
+	var rows: Array[Dictionary]=SOURCE_ROWS.rows("ElixirCraft")
+	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.get("Priority",0))<int(b.get("Priority",0)))
+	for row: Dictionary in rows:
+		for recipe_id: Variant in recipes:
+			var recipe: Variant=recipes[recipe_id]
+			if recipe is Dictionary and int(recipe.get("source_craft_id",-1))==int(row.get("ItemCraftID",0)) and not found.has(str(recipe_id)):found.append(str(recipe_id))
+	return found
+
+## The Off tab is shown (and tappable) only when an elixir recipe exists.
+func production_tab(owner: Object) -> Dictionary:
+	return {"visible":not elixir_recipe_ids(owner).is_empty(),"activate":Callable(self,"_production_requested")}
+
+func _production_requested() -> Dictionary:
+	var ids: Array[String]=elixir_recipe_ids(world())
+	var host: Object=hud()
+	if ids.is_empty() or host==null or not host.has_method("open_crafting"):
+		_message("엘릭서 제조식을 찾을 수 없습니다")
+		return {"ok":false}
+	close()
+	host.call("open_crafting",ids[0])
+	return {"ok":true,"recipe_id":ids[0],"recipes":ids}
 
 func _help() -> Dictionary:
 	var shown: Dictionary=_open_help(HelpBox.ELIXIR)

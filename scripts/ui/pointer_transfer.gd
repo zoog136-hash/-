@@ -289,6 +289,11 @@ func _native_skill_gesture_is_live() -> bool:
 func _native_inventory_move() -> bool:
 	return source.get("from")=="inventory" and source.get("source_native",false) and hud.has_method("original_inventory_move_pending") and hud.original_inventory_move_pending()
 
+## The original bag's 일괄 용해 mode: a slot tap checks/unchecks it.
+func _native_inventory_multi() -> bool:
+	var controller: Variant=hud.get("original_main_ui_controller")
+	return controller is Object and is_instance_valid(controller) and controller.has_method("inventory_multi_pending") and controller.inventory_multi_pending()
+
 func _process(_delta: float) -> void:
 	if pointer == -2:
 		set_process(false)
@@ -323,7 +328,7 @@ func _tap(open_skill_detail: bool = false) -> void:
 		"inventory":
 			var reference: String = str(source.id)
 			var native: bool=bool(source.get("source_native",false))
-			if _native_inventory_move():
+			if _native_inventory_move() or (native and _native_inventory_multi()):
 				reset_tap_history()
 				hud.original_inventory_select(reference)
 				return

@@ -277,7 +277,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	return {"ok":true,"nodes":source_nodes.size(),"source":member,"inspection_only":inspection_only,"partial_source_scene":not _requested_source_nodes.is_empty(),"selected_source_offsets":_requested_source_nodes.duplicate(),"unresolved_bindings":unresolved_bindings.duplicate(),"excluded_audio_events":excluded_audio_events.duplicate(true)}
 
 func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 = Vector2(-1,-1)) -> void:
-	if node.get("classname") not in ["Node","SingleNode","Sprite","Panel","ListView","ProjectNode","ImageView","Text","TextBMFont","Button","LoadingBar","Particle","CheckBox","ScrollView","PageView","TextField"]:
+	if node.get("classname") not in ["Node","SingleNode","Sprite","Panel","ListView","ProjectNode","ImageView","Text","TextBMFont","Button","LoadingBar","Particle","CheckBox","ScrollView","PageView","TextField","Slider"]:
 		problems.append("unsupported_node:"+str(node.get("classname"))); return
 	if not str(node.get("customClassName","")).is_empty(): problems.append("custom_class")
 	var binding: Dictionary=_bindings.get(int(node.get("_offset",-1)),{})
@@ -361,8 +361,8 @@ func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 =
 	var item_clip: bool = binding.get("role") == "item_slot_clip" and node.classname == "Panel" and bool(widget.get("touchEnabled",false)) and bool(options.get("clipEnabled",false)) and widget.get("callBackType","") == "" and widget.get("callBackName","") == ""
 	if binding.get("role") == "item_slot_clip" and not item_clip: problems.append("source_item_slot_clip_required")
 	if bool(widget.get("touchEnabled",false)):
-		if inspection_only or (not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field"]):unresolved_bindings.append(str(widget.name)+":source_input")
-		if not inspection_only and not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field"]: problems.append("unconnected_source_input")
+		if inspection_only or (not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field","source_slider"]):unresolved_bindings.append(str(widget.name)+":source_input")
+		if not inspection_only and not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field","source_slider"]: problems.append("unconnected_source_input")
 	if node.classname=="TextField":
 		if binding.get("role")!="source_text_field" or not binding.get("editor") is LineEdit:problems.append("source_text_field_existing_editor_binding_required")
 	if node.classname=="CheckBox":
@@ -384,6 +384,13 @@ func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 =
 		if binding.get("role")=="source_percent" and not connected:problems.append("source_percent_value_missing")
 		if not connected:unresolved_bindings.append(str(widget.name)+":source_percent_requires_live_binding")
 		if not inspection_only and not connected:problems.append("unconnected_source_percent")
+	# Slider: a touch slider needs its live percent handler ("activate":
+	# Callable(percent)); "percent" (0..100) states the ball position.
+	if node.classname=="Slider":
+		var connected: bool=binding.get("role")=="source_slider" and binding.get("activate") is Callable and binding.activate.is_valid()
+		if binding.has("percent") and not ((binding.percent is int or binding.percent is float) and is_finite(float(binding.percent))):problems.append("source_slider_percent_invalid")
+		if not connected:unresolved_bindings.append(str(widget.name)+":source_slider_requires_live_binding")
+		if not inspection_only and bool(widget.touchEnabled) and not connected:problems.append("unconnected_source_slider")
 	if node.classname=="ScrollView":
 		var connected: bool=not bool(widget.touchEnabled) or (binding.get("role")=="source_scroll" and binding.get("input") is Callable and binding.input.is_valid())
 		if not connected:unresolved_bindings.append(str(widget.name)+":original_scroll_input_binding")
@@ -633,6 +640,20 @@ func _build(source: Dictionary) -> Node2D:
 			_build_error=str(configured.error);bar.free();node.free();return null
 		origin.add_child(bar)
 		node.set_meta("source_loading_bar",bar)
+	if source.classname=="Slider":
+		var slider=preload("res://scripts/ui/original_ui/source_slider.gd").new()
+		slider.name="OriginalSlider"
+		var slider_binding: Dictionary=_bindings.get(int(source._offset),{})
+		var slider_options: Dictionary=options.duplicate(true)
+		if slider_binding.has("percent"):slider_options.percent=float(slider_binding.percent)
+		if slider_binding.has("displaystate"):slider_options.displaystate=1 if slider_binding.displaystate else 0
+		var configured: Dictionary=slider.configure(source_pack,slider_options)
+		if not configured.ok:
+			_build_error=str(configured.error)+":"+str(widget.name);slider.free();node.free();return null
+		origin.add_child(slider)
+		node.set_meta("source_slider",slider)
+		if not inspection_only and slider_binding.get("role")=="source_slider" and slider_binding.get("activate") is Callable and slider_binding.activate.is_valid() and bool(slider_binding.get("touch_enabled",widget.touchEnabled)):
+			slider.bind_activation(slider_binding.activate,slider_binding.get("moving",Callable()))
 	if source.classname=="TextField":
 		var field_binding: Dictionary=_bindings.get(int(source._offset),{})
 		var field_font: FontFile=source_pack.font(options.fontResource)
@@ -1275,6 +1296,9 @@ func set_bound_text(source_offset: int, value: String) -> Dictionary:
 
 func set_bound_percent(source_offset: int, value: float) -> Dictionary:
 	var node: Node2D=source_nodes.get(source_offset)
+	if node!=null and node.has_meta("source_slider") and _bindings.get(source_offset,{}).get("role")=="source_slider" and is_finite(value):
+		node.get_meta("source_slider").set_source_percent(value)
+		return {"ok":true}
 	if node==null or _bindings.get(source_offset,{}).get("role")!="source_percent" or not node.has_meta("source_loading_bar") or not is_finite(value):return {"ok":false,"error":"source_percent_binding_missing"}
 	node.get_meta("source_loading_bar").set_source_percent(value)
 	return {"ok":true}

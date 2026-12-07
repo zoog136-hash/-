@@ -206,12 +206,16 @@ func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, r
 		"Text","TextBMFont":binding={"role":"static_source_text"}
 		"ListView":
 			var rows: Array=[]
-			for row: Dictionary in node.get("children",[]):rows.append(int(row.get("_offset",-1)))
+			# An authored row a rule leaves out is not in the mounted scope.
+			for row: Dictionary in node.get("children",[]):
+				if not _excluded(row,key,rules):rows.append(int(row.get("_offset",-1)))
 			binding={"role":"source_list","row_offsets":rows}
 			if touch:binding["input"]=Callable(self,"_list_input").bind(list_key if not list_key.is_empty() else key)
 		"ScrollView":
 			if touch:binding={"role":"source_scroll","input":Callable(self,"_ignore_input")}
 		"LoadingBar":binding={"role":"source_percent","percent":0.0}
+		# An unwired Slider stays where it was authored (as an unwired Button).
+		"Slider":binding={"role":"source_slider","activate":Callable(self,"_ignore_percent")}
 	if offset in external and kind=="Sprite":binding={"role":"source_asset_slot","visible":false}
 	elif touch and not binding.has("role") and kind!="ProjectNode":
 		if not list_key.is_empty() and kind in ["Panel","ImageView"]:binding["input"]=Callable(self,"_list_input").bind(list_key)
@@ -227,6 +231,18 @@ func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, r
 		out[key]={"chain":chain,"offset":offset,"kind":kind,"member":member}
 	if kind=="ProjectNode":return
 	for child: Dictionary in node.get("children",[]):_walk(child,member,key,chain,rules,scope,bindings,external,out,list_key)
+
+## True when a rule {"exclude":true} matches authored child `node` of `parent_key`.
+static func _excluded(node: Dictionary, parent_key: String, rules: Dictionary) -> bool:
+	var options: Dictionary=node.get("options",{})
+	var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
+	var name: String=str(widget.get("name",""))
+	var candidates: Variant=rules.get(name.substr(name.rfind("/")+1) if "/" in name else name)
+	if candidates==null:return false
+	var key: String=parent_key+"/"+name
+	for rule: Array in candidates:
+		if key.ends_with(rule[0]) and bool(rule[1].get("exclude",false)):return true
+	return false
 
 ## A spec rule {"visible":false,"defer_until_shown":true,"lazy_bind":true}
 ## on a ProjectNode with no authored children and no track of its own in
@@ -617,6 +633,9 @@ func _open_help(member: String) -> Dictionary:
 
 func _ignore() -> Dictionary:
 	return {"ok":true}
+
+func _ignore_percent(_percent: float) -> void:
+	pass
 
 func _ignore_input(_event: InputEvent) -> void:
 	pass

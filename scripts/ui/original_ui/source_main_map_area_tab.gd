@@ -18,7 +18,16 @@ extends RefCounted
 ## scrolls back to the player and selects the player's area.
 ## The bookmark filter shows saved UIMapArea IDs from this World. Its stars
 ## select favorites independently of the existing area and movement actions.
-## The NPC filters and Map_All quick teleport slots are outside this tab.
+## NPC filters (CheckBox_Area: 상인 / 창고 / 신녀 / 기타): each toggles the
+## markers of the field's placed town NPCs (field.data.npc_spawn, by their
+## original dialog actions: shop/buyback, warehouse, restore or a 신녀 title,
+## the rest) on the map picture, drawn with the filter's own
+## Com_Icn_Map_*On icon at the NPC's image pixel (current523_map_images
+## image_pixel). The authored defaults (상인, 창고 On) start the session.
+## CheckBox_Area is authored on CheckBox_Land's place: the zoomed-in map
+## (Nd_Page above the first mark) shows the NPC filters and markers, the
+## whole picture the 필드 / 던전 / 마을 / 거점 filters.
+## Map_All quick teleport slots are outside this tab.
 ## An older UI pack (ui42 and before: Map_Tab_Area scoped to the picture and
 ## the world row) has none of these nodes: available() is false and the map
 ## stays as it was.
@@ -51,6 +60,17 @@ const FAVORITES_ROOTS: Array[int]=[584,36212]
 const FAVORITES_NODES: Array[int]=[584,640,692,1032,2076,2128,2472,36212,36264]
 const STAR_REF: Dictionary={"path":"Com_Icn_Star.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
 const STAR_NAME: StringName=&"MapAreaFavorite"
+const MAP_IMAGES=preload("res://scripts/maps/current523_map_images.gd")
+## CheckBox_Area: the NPC filters (key -> button name), authored On/Off.
+const NPC_ROOT=23684
+const NPC_FILTERS: Dictionary={"shop":"Shop","warehouse":"Warehouse","priest":"Priest","etc":"Etc"}
+static var npc_shown: Dictionary={"shop":true,"warehouse":true,"priest":false,"etc":false}
+const NPC_MARKERS: StringName=&"MapNpcMarkers"
+const NPC_MARKER_SCALE: float=0.5
+var _npc_connected: bool=false
+var _npc_textures: Dictionary={}
+## The markers drawn last: [{kind, name, pixel}] (tests and diagnostics).
+var npc_markers: Array=[]
 var _pack: RefCounted
 var _tree: RefCounted
 var _hud: WeakRef
@@ -107,6 +127,8 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	if _zoom_connected:roots.append(ZOOM_ROOT)
 	_favorites_connected=scope is Array and FAVORITES_NODES.all(func(offset: int) -> bool:return offset in scope)
 	if _favorites_connected:roots.append_array(FAVORITES_ROOTS)
+	_npc_connected=_zoom_connected and scope is Array and (scope as Array).has(NPC_ROOT)
+	if _npc_connected:roots.append(NPC_ROOT)
 	_tree=NamedTree.new(pack,{AREA:roots})
 	return {"ok":true,"zoom":_zoom_connected}
 
@@ -149,6 +171,12 @@ func bind(field_map: Object, world_id: int, world_label: String) -> Dictionary:
 	elif _favorites_connected:
 		spec["Btn_CheckBox"]={"exclude":true}
 		spec["Nd_Collection"]={"exclude":true}
+	if _npc_connected:
+		spec["CheckBox_Area"]={"visible":false}
+		for key: String in NPC_FILTERS:
+			var shown: bool=bool(npc_shown.get(key,false))
+			spec["CheckBox_Area/Btn_%s_On" % NPC_FILTERS[key]]={"visible":shown,"activate":Callable(self,"toggle_npc_filter").bind(key)}
+			spec["CheckBox_Area/Btn_%s_Off" % NPC_FILTERS[key]]={"visible":not shown,"activate":Callable(self,"toggle_npc_filter").bind(key)}
 	if _zoom_connected:
 		spec["Nd_Page"]={"visible":true}
 		spec["Nd_Page/Btn_Plus"]={"activate":Callable(self,"zoom").bind(1)}
@@ -192,6 +220,11 @@ func zoom(step: int) -> Dictionary:
 	content.scale=Vector2.ONE*ZOOM_SCALES[next]
 	content.position=middle-content.scale*at
 	_zoom=next
+	if _npc_connected:
+		for root: String in ["CheckBox_Land","CheckBox_Area"]:
+			var filters: int=_offset(root)
+			if filters>=0:player.set_bound_visible(filters,(root=="CheckBox_Area")==(_zoom>0))
+		refresh_npc_markers()
 	for index: int in ZOOM_SCALES.size():
 		for state: String in ["On","Off"]:
 			var offset: int=_offset("Nd_Page/Sp_Page%s_%d" % [state,index])
@@ -232,6 +265,8 @@ func close() -> void:
 	_content=null
 	_area_player=null
 	_star_texture=null
+	_npc_textures.clear()
+	npc_markers=[]
 
 func selected_area() -> Dictionary:
 	return AREAS.area(_world_id,_selected)
@@ -666,6 +701,71 @@ func _player_area() -> Dictionary:
 	if coordinates==null or not is_instance_valid(player):return {}
 	var source: Vector2=coordinates.to_source(player.global_position)
 	return AREAS.nearest(_world_id,_land_id,source) if source.is_finite() else {}
+
+## --- NPC filters -------------------------------------------------------------
+
+static func npc_kind(npc: Dictionary) -> String:
+	var actions: Variant=npc.get("source523_actions",[])
+	var name: String=str(npc.get("name",""))
+	if actions is Array and (actions.has("shop") or actions.has("buyback")):return "shop"
+	if actions is Array and actions.has("warehouse"):return "warehouse"
+	if (actions is Array and actions.has("restore")) or name.contains("신녀"):return "priest"
+	return "etc"
+
+func toggle_npc_filter(key: String) -> Dictionary:
+	if not NPC_FILTERS.has(key):return {"ok":false}
+	npc_shown[key]=not bool(npc_shown.get(key,false))
+	var player: Object=_area_player.get_ref() if _area_player!=null else null
+	if player!=null:
+		for state: String in ["On","Off"]:
+			var offset: int=_offset("CheckBox_Area/Btn_%s_%s" % [NPC_FILTERS[key],state])
+			if offset>=0:player.set_bound_visible(offset,(state=="On")==bool(npc_shown[key]))
+	var drawn: Dictionary=refresh_npc_markers()
+	return {"ok":true,"filter":key,"shown":npc_shown[key],"markers":drawn.get("markers",0)}
+
+## Redraws the NPC markers on the displayed map picture (on a filter change
+## and when a World's picture is applied; never per frame).
+func refresh_npc_markers(sprite: Sprite2D=null) -> Dictionary:
+	npc_markers=[]
+	if sprite==null:
+		var player: Object=_area_player.get_ref() if _area_player!=null else null
+		var owner: Variant=player.get("source_nodes").get(44440) if player!=null else null
+		var found: Variant=owner.get_meta("source_sprite") if is_instance_valid(owner) and owner.has_meta("source_sprite") else null
+		sprite=found if found is Sprite2D else null
+	if sprite==null:return {"ok":false,"code":"source_map_area_tab_map_sprite_missing"}
+	var old: Node=sprite.get_node_or_null(NodePath(String(NPC_MARKERS)))
+	if old!=null:
+		sprite.remove_child(old)
+		old.queue_free()
+	var field: Object=_field.get_ref() if _field!=null else null
+	if sprite.texture==null or field==null or not field.get("data") is Dictionary or _zoom<=0:return {"ok":true,"markers":0}
+	var coordinates: Variant=field.get("coordinates")
+	var layer:=Node2D.new()
+	layer.name=NPC_MARKERS
+	var rect: Rect2=sprite.get_rect()
+	for npc: Variant in field.data.get("npc_spawn",[]):
+		if not npc is Dictionary or not (npc.get("position") is Array) or (npc.position as Array).size()!=2:continue
+		var kind: String=npc_kind(npc)
+		if not bool(npc_shown.get(kind,false)):continue
+		var pixel: Vector2=MAP_IMAGES.image_pixel(coordinates,_world_id,Vector2(float(npc.position[0]),float(npc.position[1])))
+		if not pixel.is_finite() or not Rect2(Vector2.ZERO,rect.size).has_point(pixel):continue
+		var texture: Texture2D=_npc_texture(kind)
+		if texture==null:continue
+		var icon:=Sprite2D.new()
+		icon.texture=texture
+		icon.material=SourceMaterial.original_default(texture)
+		icon.scale=Vector2.ONE*NPC_MARKER_SCALE
+		icon.position=rect.position+pixel
+		layer.add_child(icon)
+		npc_markers.append({"kind":kind,"name":str(npc.get("name","")),"pixel":pixel})
+	sprite.add_child(layer)
+	return {"ok":true,"markers":npc_markers.size()}
+
+func _npc_texture(kind: String) -> Texture2D:
+	if not _npc_textures.has(kind):
+		var ref: Dictionary={"path":"Com_Icn_Map_%sOn.png" % NPC_FILTERS[kind],"plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
+		_npc_textures[kind]=_pack.texture(ref,true) if _pack!=null else null
+	return _npc_textures[kind]
 
 static func _land_of(field: Object) -> int:
 	if field==null:return -1
