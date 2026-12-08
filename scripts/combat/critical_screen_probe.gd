@@ -4,23 +4,28 @@ extends RefCounted
 ## "drawn" count (original_source_preview.note_feedback_drawn) is node state
 ## only: a visible, textured, on-screen sprite. When the phone GPU puts no
 ## pixel on screen for that sprite, the game counted it drawn and said
-## nothing. This probe asks the screen itself, on the device:
-## the first SAMPLES critical effects of a run are read back from the final
-## root picture (what the player sees: world render-scale SubViewport, HUD and
-## all), inside the effect's screen box, on its first drawn frames, and once
-## more right after it ended (same box, no effect). Few changed pixels =
-## the effect was not on screen. A box of the same size away from it is the
-## noise control. Each sample also records how the effect is drawn (material
-## and blend, texture, z, canvas/visibility layers, render-scale SubViewport,
-## BackBufferCopy), so the phone report names the difference.
+## nothing. This probe asks the screen itself, on the device: for the first
+## SAMPLES critical effects of a run, the final root picture (what the player
+## sees: world render-scale SubViewport, HUD and all) is read back on a drawn
+## frame of the effect, then the effect's sprites are hidden for exactly one
+## frame and the picture is read again (then shown again: a one-frame blink
+## of two effects per run). Inside the effect's screen box the pixels that
+## differ are the effect's own; the target's hit reaction barely moves in one
+## frame (a baseline taken after the effect ended counted ~600 such pixels).
+## Few changed pixels = the effect put nothing on screen. A box of the same
+## size away from it is the noise control. Each sample also records how the
+## effect is drawn at that frame (material and blend, texture, z, canvas and
+## visibility layers against the root and render-scale SubViewport masks,
+## top-level, BackBufferCopy), so the phone report names the difference.
 ## Results: world.critical_effect_probe_rows, logcat/boot log "crit_probe",
 ## and the heartbeat fields of critical_fields(). A blank sample is told on the
 ## HUD like any other missing critical effect.
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SAMPLES: int = 2
-## Readbacks while the effect is up (frames after its first drawn frame).
-const DURING_FRAMES: Array[int] = [0, 3]
+## Shown/hidden readback pairs per sample, FRAMES_APART frames apart.
+const PAIRS: int = 2
+const FRAMES_APART: int = 3
 ## A pixel counts as changed when any channel moved by more than this.
 const DELTA: float = 0.08
 ## Changed pixels above the control (and this share of the box) = on screen.
@@ -45,64 +50,69 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 	var root: Viewport = world.get_viewport()
 	var row: Dictionary = {"sprite": int(overlay.reference_bank_status.get("source_actor_id", -1)),
 		"consumer": str(overlay._reference_overlay_parent.get("consumer", "")), "cooked": overlay._cooked != null}
-	row.merge(describe(world, overlay), true)
-	var during: Array = []
-	var box := Rect2i()
 	var first_drawn: int = -1
 	var frame: int = 0
-	# Up to ~2 s for its first drawn frame, then the chosen frames after it.
+	# Up to ~2 s for its first drawn frame.
 	while frame < 120 and is_instance_valid(overlay) and not overlay.is_queued_for_deletion():
 		await RenderingServer.frame_post_draw
 		frame += 1
 		if not is_instance_valid(overlay) or not is_instance_valid(world): break
-		if first_drawn < 0:
-			if int(overlay.get("feedback_drawn_frames")) <= 0: continue
+		if int(overlay.get("feedback_drawn_frames")) > 0:
 			first_drawn = frame
-		var offset: int = frame - first_drawn
-		if not (offset in DURING_FRAMES):
-			if offset > DURING_FRAMES.back(): break
-			continue
-		var started: int = FRAME_HITCH.now()
-		var image: Image = root.get_texture().get_image()
-		var now_box: Rect2i = screen_box(overlay, image.get_size())
-		FRAME_HITCH.detail("diag.crit_probe", started)
-		if not now_box.has_area(): continue
-		box = now_box if not box.has_area() else box.merge(now_box)
-		during.append(image)
+			break
 	row["first_drawn_frame"] = first_drawn
-	if during.is_empty() or not box.has_area():
-		row["verdict"] = "no_drawn_frame" if first_drawn < 0 else "off_screen"
+	if first_drawn < 0:
+		row.merge(describe(world, overlay) if is_instance_valid(overlay) else {}, false)
+		row["verdict"] = "no_drawn_frame"
 		_finish(world, row)
 		return
-	# The same box once the effect has gone (it lives well under 2 s).
-	var waited: int = 0
-	while is_instance_valid(overlay) and not overlay.is_queued_for_deletion() and waited < 180:
-		await RenderingServer.frame_post_draw
-		waited += 1
-	await RenderingServer.frame_post_draw
-	if not is_instance_valid(world):
-		return
-	var started_after: int = FRAME_HITCH.now()
-	var after: Image = root.get_texture().get_image()
-	FRAME_HITCH.detail("diag.crit_probe", started_after)
-	var size: Vector2i = after.get_size()
-	box = box.intersection(Rect2i(Vector2i.ZERO, size))
-	var control: Rect2i = control_box(box, size)
+	row.merge(describe(world, overlay), true)
 	var best: int = -1
 	var best_noise: int = 0
-	for image: Image in during:
-		var hit: int = changed(image, after, box)
-		var noise: int = changed(image, after, control) if control.has_area() else 0
+	var best_box := Rect2i()
+	var size := Vector2i.ZERO
+	for pair: int in PAIRS:
+		if pair > 0:
+			for i: int in FRAMES_APART: await RenderingServer.frame_post_draw
+		if not is_instance_valid(world) or not is_instance_valid(overlay) or overlay.is_queued_for_deletion(): break
+		var started: int = FRAME_HITCH.now()
+		var shown: Image = root.get_texture().get_image()
+		size = shown.get_size()
+		var box: Rect2i = screen_box(overlay, size)
+		if not box.has_area():
+			FRAME_HITCH.detail("diag.crit_probe", started)
+			continue
+		var hidden_sprites: Array = []
+		for sprite: Sprite2D in _sprites(overlay):
+			sprite.visible = false
+			hidden_sprites.append(sprite)
+		FRAME_HITCH.detail("diag.crit_probe", started)
+		await RenderingServer.frame_post_draw
+		started = FRAME_HITCH.now()
+		var without: Image = root.get_texture().get_image() if is_instance_valid(world) else null
+		for sprite: Variant in hidden_sprites:
+			if is_instance_valid(sprite): (sprite as Sprite2D).visible = true
+		FRAME_HITCH.detail("diag.crit_probe", started)
+		if without == null or without.get_size() != size: break
+		var control: Rect2i = control_box(box, size)
+		var hit: int = changed(shown, without, box)
+		var noise: int = changed(shown, without, control) if control.has_area() else 0
 		if hit - noise > best - best_noise:
 			best = hit
 			best_noise = noise
+			best_box = box
+	if not is_instance_valid(world): return
+	if not best_box.has_area():
+		row["verdict"] = "off_screen"
+		_finish(world, row)
+		return
 	row["screen"] = [size.x, size.y]
-	row["box"] = [box.position.x, box.position.y, box.size.x, box.size.y]
+	row["box"] = [best_box.position.x, best_box.position.y, best_box.size.x, best_box.size.y]
 	row["changed"] = best
 	row["control_changed"] = best_noise
-	row["area"] = box.get_area()
-	var shown: bool = best - best_noise >= maxi(MIN_CHANGED, int(box.get_area() * MIN_SHARE))
-	row["verdict"] = "on_screen" if shown else "blank"
+	row["area"] = best_box.get_area()
+	var on_screen: bool = best - best_noise >= maxi(MIN_CHANGED, int(best_box.get_area() * MIN_SHARE))
+	row["verdict"] = "on_screen" if on_screen else "blank"
 	_finish(world, row)
 
 static func _finish(world: Node, row: Dictionary) -> void:
@@ -190,11 +200,15 @@ static func sprite_info(sprite: Sprite2D, root: Viewport, scale: Node) -> Dictio
 	var node: Node = sprite
 	var top_level: bool = false
 	var back_buffer: bool = false
+	# A top-level item is drawn on the canvas itself: its scene parents'
+	# layers do not apply (TwilightWorldRenderScale.follow_world).
 	while node is CanvasItem:
 		var item: CanvasItem = node as CanvasItem
-		if item.top_level: top_level = true
 		if (item.visibility_layer & root_mask) == 0: chain_ok_root = false
 		if sub == null or (item.visibility_layer & sub_mask) == 0: chain_ok_scaled = false
+		if item.top_level:
+			top_level = true
+			break
 		node = node.get_parent()
 	for child: Node in sprite.get_children():
 		if child is BackBufferCopy: back_buffer = (child as BackBufferCopy).copy_mode != BackBufferCopy.COPY_MODE_DISABLED or back_buffer

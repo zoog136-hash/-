@@ -138,7 +138,9 @@ func _run() -> void:
 	if not check(overlay != null,"a second critical effect was spawned"):
 		finish_probe()
 		return
-	overlay.visibility_layer = 0
+	# Every effect sprite (they are top-level: the overlay's own layer does
+	# not reach them) is outside every viewport's canvas_cull_mask.
+	for sprite: Sprite2D in SCREEN_PROBE._sprites(overlay): sprite.visibility_layer = 0
 	check(await probe_rows(2),"the screen probe finished its second sample")
 	var second: Dictionary = world.critical_effect_probe_rows[1] if world.critical_effect_probe_rows.size() > 1 else {}
 	report["culled"] = second
