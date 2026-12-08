@@ -1712,7 +1712,19 @@ func _apply_pvp_only_catalog() -> void:
 	_pvp_only_catalog_index = {}
 	_invalidate_equipment_static()
 
+## Stat reads resolve the same worn 변신/인형/성물 record several times per
+## publish (catalog damage, accuracy, critical and the record list). Within one
+## stat-read scope the worn entry is the same object; reuse its resolution.
 func _verified_catalog_record(category: String, source_record: Dictionary) -> Dictionary:
+	if _stat_memo_depth == 0: return _verified_catalog_record_uncached(category, source_record)
+	var memo_key: String = "verified_catalog:" + category
+	var cached: Variant = _stat_memo.get(memo_key)
+	if cached is Array and is_same(cached[0], source_record): return cached[1]
+	var resolved: Dictionary = _verified_catalog_record_uncached(category, source_record)
+	_stat_memo[memo_key] = [source_record, resolved]
+	return resolved
+
+func _verified_catalog_record_uncached(category: String, source_record: Dictionary) -> Dictionary:
 	if category in ["변신","마법인형","성물"] and BASE508.native(source_record):
 		var canonical: Dictionary=BASE508.canonical(source_record)
 		if canonical.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,canonical):return {}
@@ -2278,6 +2290,12 @@ func _effective_attribute_uncached(stat: String) -> int:
 	return total+(int(round(increase)) if settings.get("attribute_percent_rounding","")=="nearest" else int(floor(increase)))
 
 func _equipment_accuracy_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _equipment_accuracy_bonus_uncached(kind)
+	var memo_key: String = "equip_accuracy:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_accuracy_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _equipment_accuracy_bonus_uncached(kind: String) -> int:
 	var result: int = (_equipped_bless_bonus("accuracy") if kind in ["melee", "ranged"] else 0) + _source_enchantment_extra(ACCESSORY_EQUIPMENT_SLOTS,kind+"_accuracy") + (_source_enchantment_extra(["weapon"],"accuracy") if kind in ["melee","ranged"] else 0)
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var entry: Variant = equipped_items.get(slot, {})
@@ -2301,6 +2319,12 @@ func _equipment_potion_heal_stat(label: String) -> int:
 	return sum
 
 func _equipment_additional_damage(kind: String) -> int:
+	if _stat_memo_depth == 0: return _equipment_additional_damage_uncached(kind)
+	var memo_key: String = "equip_additional_damage:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_additional_damage_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _equipment_additional_damage_uncached(kind: String) -> int:
 	var projected: int=0
 	if PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer")=="existing_typed_flat_damage_projection":projected=PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self,kind)
 	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
@@ -11874,6 +11898,12 @@ func _non_original_skill_rows() -> Array[Dictionary]:
 	return non_original_skill_rows
 
 func _passive_skill_total(key: String) -> int:
+	if _stat_memo_depth == 0: return _passive_skill_total_uncached(key)
+	var memo_key: String = "passive_total:"+key
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _passive_skill_total_uncached(key)
+	return _stat_memo[memo_key]
+
+func _passive_skill_total_uncached(key: String) -> int:
 	var total: int = int(original_skills.stat(key)) if original_skills != null else 0
 	for skill: Dictionary in _non_original_skill_rows():
 		# A row without this key adds 0 whatever its state; the pure ownership
@@ -13888,6 +13918,12 @@ func _enhancement_stat_for_slots(slots: Array[String], stat: String) -> int:
 	return int(_enhancement_float_for_slots(slots,stat))
 
 func _enhancement_float_for_slots(slots: Array[String], stat: String) -> float:
+	if _stat_memo_depth == 0: return _enhancement_float_for_slots_uncached(slots, stat)
+	var memo_key: String = "enhance_slots:%s:%s" % [stat, ",".join(slots)]
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _enhancement_float_for_slots_uncached(slots, stat)
+	return _stat_memo[memo_key]
+
+func _enhancement_float_for_slots_uncached(slots: Array[String], stat: String) -> float:
 	var result: float = 0.0
 	for slot: String in slots:
 		var record_value: Variant = equipped_items.get(slot, {})
@@ -14266,6 +14302,12 @@ func _normal_attack_hit_chance(target: TwilightMonster, attack_kind: String) -> 
 	return PHYSICAL_RESOLUTION.physical_hit_chance(accuracy,target.hit_armor_class(),0)*halphas_star.combat.hit_factor(player)
 
 func _catalog_damage_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _catalog_damage_bonus_uncached(kind)
+	var memo_key: String = "catalog_damage:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _catalog_damage_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _catalog_damage_bonus_uncached(kind: String) -> int:
 	# Native secondary doll effects are counted once, separately from general attack.
 	var source_damage: int=monsterbook523_runtime.flat_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,"")) + option_awakening.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""))+halphas_star.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,"")) + weapon_mastery.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeDamage","ranged":"RangeDamage"}.get(kind,"")))
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
@@ -14290,6 +14332,12 @@ func _catalog_damage_adjustment(kind: String) -> int:
 	return _catalog_damage_bonus(kind) - original_bonus
 
 func _catalog_accuracy_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _catalog_accuracy_bonus_uncached(kind)
+	var memo_key: String = "catalog_accuracy:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _catalog_accuracy_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _catalog_accuracy_bonus_uncached(kind: String) -> int:
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
 	var total: int = option_awakening.accuracy_bonus(kind) + weapon_mastery.catalog_bonus({"melee":"meleeHit","ranged":"rangedHit"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(half_elixir.value(half_kind + "Hit") + half_elixir.value("PVE" + half_kind + "Hit")) + totems.bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,"")) + monsterbook523_runtime.flat_bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))
 	if kind in ["melee","ranged","magic"]:total+=_catalog_stat_sum("pve_"+kind+"_hit")
@@ -14300,6 +14348,12 @@ func _catalog_accuracy_bonus(kind: String) -> int:
 	return total
 
 func _catalog_critical_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _catalog_critical_bonus_uncached(kind)
+	var memo_key: String = "catalog_critical:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _catalog_critical_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _catalog_critical_bonus_uncached(kind: String) -> int:
 	var total: int = weapon_mastery.catalog_bonus({"melee":"meleeCritical","ranged":"rangedCritical","magic":"magicCritical"}.get(kind,""), _mastery_actual_weapon_type())
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
