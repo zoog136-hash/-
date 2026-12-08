@@ -41,6 +41,16 @@ static var _order: Array[String] = []
 static var _weight_store_exact: bool = false
 static var _weight_script: Script = null
 const WEIGHT_FIELDS: Array[String] = ["source_weight_unit","source_original_item","source_weight"]
+static var _heavy_keys: Dictionary = _index_heavy_keys()
+
+static func _index_heavy_keys() -> Dictionary:
+	var keys: Dictionary = {}
+	for key: String in HEAVY: keys[key] = true
+	keys.make_read_only()
+	return keys
+
+static func is_heavy(key: Variant) -> bool:
+	return _heavy_keys.has(key)
 
 static func bind(store: Object, weight_script: Script = null) -> void:
 	_store = store
@@ -59,7 +69,7 @@ static func lazy(record: Variant) -> bool:
 static func slim(record: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	for key: Variant in record:
-		if not key in HEAVY: result[key] = record[key]
+		if not is_heavy(key): result[key] = record[key]
 	result[MARK] = true
 	return result
 
@@ -76,7 +86,7 @@ static func _merge_full(record: Dictionary, template: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	for key: Variant in template:
 		if (record as Dictionary).has(key): result[key] = record[key]
-		elif key in HEAVY: result[key] = _copy(template[key])
+		elif is_heavy(key): result[key] = _copy(template[key])
 	for key: Variant in record:
 		if key != MARK and not result.has(key): result[key] = record[key]
 	return result

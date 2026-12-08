@@ -7,6 +7,7 @@ const DROP_EFFECT = preload("res://scripts/loot/current523_ground_drop_effect.gd
 const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const FIELD_CAMERA = preload("res://scripts/maps/field_camera_scale.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 var source_drop_effect: Node2D
 var source_name_label: Label
 var loot_id: String = ""
@@ -39,11 +40,6 @@ func configure(record: Dictionary, icon: Texture2D, slot: String, source_ground:
 	visible_since = Time.get_ticks_msec()
 	for key: String in ["id", "item_name", "grade", "quantity"]:
 		set_meta(key, record[key])
-	var item_record: Variant = record.get("item_record")
-	if item_record is Dictionary and item_record.get("source_m_native_item") == true:
-		set_meta("source_display_name",str(preload("res://scripts/loot/current523_native_fields.gd").field(item_record,"source_display_name","")))
-	elif source_ground.get("identity_only",false):
-		set_meta("source_display_name",preload("res://scripts/ui/source523_item_identity.gd").display_name(item_record if item_record is Dictionary else {},str(record["item_name"])))
 	set_meta("world_position", Vector2(float(record["position"][0]), float(record["position"][1])))
 	tooltip_text = "%s ×%d" % [preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(record["item_name"])), record["quantity"]]
 	var empty := StyleBoxEmpty.new()
@@ -61,6 +57,7 @@ func configure(record: Dictionary, icon: Texture2D, slot: String, source_ground:
 
 func configure_source_ground(request: Dictionary) -> void:
 	if not request.get("required",false) or not is_instance_valid(visual): return
+	set_meta("source_display_name",str(request.get("display_name","")))
 	# Keep the existing grade beam, selection ring and Button hit target. The
 	# source item body comes only from ItemClass.SpriteID in the pinned SP2 bank.
 	visual.source_missing = true
@@ -72,10 +69,14 @@ func configure_source_ground(request: Dictionary) -> void:
 		visual.source_icon = null
 	visual.queue_redraw()
 	if is_instance_valid(source_ground_view): source_ground_view.free()
+	# Phone attribution of drop.view_configure (SP2 floor body, body action,
+	# drop effect, fallback icon/name).
+	var started: int = FRAME_HITCH.now()
 	source_ground_view = GROUND_SOURCE_VIEW.new()
 	visual.add_child(source_ground_view)
 	var configured: bool = source_ground_view.call("configure_ground_source",request.get("original_item",{}),request.get("source_bank_context",{}),request.get("source_binding",{}),request.get("source_owner_context",{}),loot_id)
 	source_ground_status = source_ground_view.get("selection_status").duplicate(true)
+	started = FRAME_HITCH.detail_next("drop.ground_static", started)
 	if not configured and source_ground_status.get("reason") == "current523_ground_original_member_and_renderer_role_unresolved":
 		var body := DROP_EFFECT.new()
 		visual.add_child(body)
@@ -85,6 +86,7 @@ func configure_source_ground(request: Dictionary) -> void:
 		else:
 			source_ground_status["body_action_status"] = body.status.duplicate(true)
 			body.queue_free()
+		started = FRAME_HITCH.detail_next("drop.ground_body_action", started)
 	if not is_instance_valid(source_ground_label):
 		source_ground_label = Label.new()
 		source_ground_label.text = "" # No developer text on the floor (2026-11-20).
@@ -93,9 +95,12 @@ func configure_source_ground(request: Dictionary) -> void:
 		source_ground_label.add_theme_font_size_override("font_size",10)
 		add_child(source_ground_label)
 	source_ground_label.visible = not configured
+	started = FRAME_HITCH.now()
 	_configure_source_presentation(request)
+	started = FRAME_HITCH.detail_next("drop.ground_effect", started)
 	source_ground_view.connect("source_status_changed",_on_source_ground_status)
 	_refresh_fallback()
+	FRAME_HITCH.detail("drop.ground_fallback", started)
 
 ## Original drop effect behind the item body, and the item name over it in
 ## the original grade color (Grade.ColorID -> ColorTable). Nothing is shown

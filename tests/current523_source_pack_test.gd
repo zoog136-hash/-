@@ -4,6 +4,9 @@ extends SceneTree
 ## adds metadata and every available original S32 read, with no render claim.
 const PACK = preload("res://scripts/maps/current523_source_pack.gd")
 const FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
+const FIELD = preload("res://scripts/maps/current523_source_field.gd")
+const LANDING = preload("res://scripts/maps/current523_landing_availability.gd")
+const VERIFIED = preload("res://scripts/io/verified_source_bytes.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var actual_evidence: Dictionary = {}
@@ -52,16 +55,35 @@ class FixturePack extends PACK:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(directory.path_join(relative)))
 		loaded = true
 
-func check(condition: bool, message: String) -> void:
+func check(condition: bool, message: String) -> bool:
 	checks += 1
 	if not condition: failures.append(message)
+	return condition
 
 func argument(prefix: String) -> String:
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with(prefix): return value.trim_prefix(prefix)
 	return ""
 
+func fixture_field(pack: FixturePack, member: String) -> OriginalPlayableField:
+	var field := FIELD.new()
+	field.loaded = true
+	field._raw = pack
+	field.catalog_root = pack._root
+	field.catalog_sha256 = "1".repeat(64)
+	field.source_asset = pack.source_asset
+	field.source_origins[member] = Vector2i(32768, 32768)
+	field._source_chunks[Vector2i(32768, 32768)] = member
+	field.coordinates.configure([32768, 32768], [64, 64], {})
+	field.width = 64
+	field.height = 64
+	field.source_bounds = Rect2i(32768, 32768, 64, 64)
+	field.policy = {"attribute_rule": FIELD.CLIENT_RULE}
+	return field
+
 func _initialize() -> void:
+	_verify_selection()
+	_verify_streamed_manifest()
 	var empty = PACK.new()
 	check(not empty.load_catalog("/missing/source-pack",""),"catalog requires caller manifest SHA")
 	check(not empty.load_catalog("/missing/source-pack","0".repeat(64)),"missing source manifest denies")
@@ -95,6 +117,23 @@ func _initialize() -> void:
 	zipped.prepare_fixture("user://generic_fixture_gzip","fixture_gzip/",zipped_member,true)
 	var original_meta: Dictionary = zipped.source_metadata(zipped_member)
 	check(not zipped.read_member(zipped_member).is_empty(),"authored gzip fixture preserves valid raw S32 sections")
+	zipped.catalog_loaded = true
+	zipped._catalog_members[zipped_member] = original_meta
+	var in_chunk := Rect2i(32768, 32768, 2, 2)
+	var absent_chunk := Rect2i(32832, 32768, 2, 2)
+	check(LANDING.has_installed_s32(zipped, "fixture_gzip/", in_chunk, false), "the installed gzip chunk covers the exact arrival box")
+	check(not LANDING.has_installed_s32(zipped, "fixture_gzip/", absent_chunk, false), "an installed Land does not make an uncovered arrival box ready")
+	var sparse := fixture_field(zipped, zipped_member)
+	sparse.native_land = {"ID":1}
+	var small: Dictionary = sparse.choose_source_landing([32768,32768,32776,32776], "OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1")
+	var large: Dictionary = sparse.choose_source_landing([0,0,32776,32776], "OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1")
+	check(small.get("ok", false) and large.get("ok", false) and large.source_cell == small.source_cell \
+		and large.inspected_cells == small.inspected_cells, "holes in a large arrival box do not spend its search budget or change the first verified cell")
+	check(not sparse.choose_source_landing([32832,32768,32832,32768]).ok, "an exact missing cell cannot relocate to a nearby chunk")
+	sparse.close()
+	# Closing a field is allowed to release its reader; reuse the original
+	# fixture identity for the remaining codec checks.
+	check(not zipped.read_member(zipped_member).is_empty(), "a landing probe leaves the selected pack readable")
 	zipped._members[zipped_member].stored_sha256 = "0".repeat(64)
 	check(zipped.read_member(zipped_member).is_empty() and zipped.problem.contains("Stored source SHA"),"wrong gzip stored hash denies before decoder")
 	zipped._members[zipped_member] = original_meta.duplicate(true)
@@ -108,11 +147,29 @@ func _initialize() -> void:
 	check(zipped.read_member(zipped_member).is_empty() and zipped.problem.contains("metadata"),"noncanonical gzip path denies before file access")
 	zipped._members[zipped_member] = original_meta.duplicate(true)
 	var gz_path: String = "user://generic_fixture_gzip/"+str(original_meta.path)
+	var prior = fixture_field(zipped, zipped_member)
+	var same = fixture_field(zipped, zipped_member)
+	var old_overview: Texture2D = prior.overview_texture()
+	var snapshot: Dictionary = prior.fallback_overview_snapshot()
+	prior.close()
+	check(same.adopt_fallback_overview(snapshot), "fallback display outlives the source field without keeping its navigation")
+	check(is_same(same.overview, old_overview) and same.cache_metrics().raw_reads == 0, "verified terrain reuses only the fallback minimap pixels")
+	var different = fixture_field(zipped, zipped_member)
+	different.policy.attribute_rule = FIELD.OWN_RULE
+	check(not different.adopt_fallback_overview(snapshot) and different.overview == null, "different movement rules rebuild the fallback minimap")
+	var changed_pin = fixture_field(zipped, zipped_member)
+	changed_pin.catalog_sha256 = "2".repeat(64)
+	check(not changed_pin.adopt_fallback_overview(snapshot), "a different source pin cannot reuse the retained minimap")
+	var shifted = fixture_field(zipped, zipped_member)
+	shifted.source_origins[zipped_member] += Vector2i(64,0)
+	check(not shifted.adopt_fallback_overview(snapshot), "a changed chunk placement cannot reuse the retained minimap")
 	var stored_gzip: PackedByteArray = FileAccess.get_file_as_bytes(gz_path)
 	stored_gzip[0] = 0
 	var bad_gzip := FileAccess.open(gz_path,FileAccess.WRITE)
 	bad_gzip.store_buffer(stored_gzip)
 	bad_gzip.close()
+	var stale = fixture_field(zipped, zipped_member)
+	check(not stale.adopt_fallback_overview(snapshot) and stale.overview == null, "same-size corrupted original cannot reuse the fallback minimap")
 	check(zipped.read_member(zipped_member).is_empty() and zipped.problem.contains("Stored source SHA"),"same-size corrupted gzip payload denies its stored pin")
 	var root: String = argument("--pack-root=")
 	var pin: String = argument("--manifest-sha=")
@@ -122,6 +179,90 @@ func _initialize() -> void:
 	print("CURRENT523_SOURCE_PACK_RESULT "+JSON.stringify({"checks":checks,"failures":failures,
 		"fixture_only":root.is_empty(),"actual_source_evidence":actual_evidence,"native_m_rules_verified":false}))
 	quit(0 if failures.is_empty() else 1)
+
+func _verify_selection() -> void:
+	var path: String = "user://generic_fixture_selection"
+	var asset: String = "selection/"
+	var first: String = "Map/selection/80008000.s32"
+	var second: String = "Map/selection/80018000.s32"
+	var seed := FixturePack.new()
+	seed.prepare_fixture(path, asset, first)
+	seed.prepare_fixture(path, asset, second, true)
+	var pin: String = "1".repeat(64)
+	# Give the authored fixture one catalog selection. Production still needs
+	# the original pinned manifest and all of its declarations.
+	var catalog := PACK.new()
+	catalog.catalog_loaded = true
+	catalog._root = path
+	catalog._manifest_sha256 = pin
+	catalog._lands[1] = {"declaration":{"ID":1,"Name":"Fixture","AssetPath":asset},
+		"policy_status":"classified","excluded_content":[]}
+	catalog._assets[asset] = {"land_ids":[1],"source_inventory_sha256":pin}
+	catalog._catalog_members = seed._members.duplicate()
+	var field := FIELD.new()
+	check(field.configure_verified_catalog(catalog, pin, 1), "one field selects raw and gzip from the same directory")
+	var reader: RefCounted = field.selected_source_reader(path, pin)
+	check(reader != null and reader.supported_s32_members() == [first, second], "renderer receives the exact admitted member set")
+	check(field.selected_source_reader("user://other", pin) == null and field.selected_source_reader(path, "2".repeat(64)) == null,
+		"renderer cannot borrow a reader under another root or digest")
+	field.close()
+	check(field.selected_source_reader(path, pin) == null and reader != null and not reader.read_member_job(first).has("_problem"),
+		"retiring a field leaves previously submitted renderer jobs able to finish")
+	var first_path: String = ProjectSettings.globalize_path(path.path_join(seed.source_metadata(first).path))
+	var second_path: String = ProjectSettings.globalize_path(path.path_join(seed.source_metadata(second).path))
+	var original := FileAccess.get_file_as_bytes(first_path)
+	var file := FileAccess.open(first_path, FileAccess.WRITE)
+	file.store_8(0)
+	file.close()
+	var next: RefCounted = catalog.fork_catalog()
+	check(next.select_asset(asset) and next.supported_s32_members() == [second]
+		and next.source_metadata(first).runtime_status == "missing_or_wrong_size", "fresh selection refuses a damaged leaf and accepts its sibling")
+	check(reader.read_member_job(first).has("_problem"), "worker rechecks the file after the selection")
+	if OS.get_name() in ["Linux", "macOS"]:
+		var directory := DirAccess.open(first_path.get_base_dir())
+		var sibling_path: String = first_path + ".original"
+		file = FileAccess.open(sibling_path, FileAccess.WRITE)
+		file.store_buffer(original)
+		file.close()
+		DirAccess.remove_absolute(first_path)
+		if check(directory != null and directory.create_link(sibling_path, first_path) == OK, "create same-size symlink fixture"):
+			check(next.select_asset(asset) and next.supported_s32_members() == [second]
+				and next.source_metadata(first).runtime_status == "symlink_rejected",
+				"per-leaf selection rejects a same-size symlink")
+			check(reader.read_member_job(first).has("_problem"), "worker rejects a link introduced after selection")
+			DirAccess.remove_absolute(first_path)
+		DirAccess.remove_absolute(sibling_path)
+		var parent: String = second_path.get_base_dir()
+		var held: String = parent + "_held"
+		var base := DirAccess.open(parent.get_base_dir())
+		if check(DirAccess.rename_absolute(parent, held) == OK, "move selection directory for ancestor-link fixture"):
+			if check(base != null and base.create_link(held, parent) == OK, "create ancestor symlink fixture"):
+				check(not next.select_asset(asset), "a linked asset directory cannot publish supported members")
+				DirAccess.remove_absolute(parent)
+			check(DirAccess.rename_absolute(held, parent) == OK, "restore fixture directory")
+	file = FileAccess.open(first_path, FileAccess.WRITE)
+	file.store_buffer(original)
+	file.close()
+	check(next.select_asset(asset) and next.supported_s32_members() == [first, second]
+		and not next.source_metadata(first).has("runtime_status"), "fresh selection recovers without changing the parent catalog")
+
+func _verify_streamed_manifest() -> void:
+	var path: String = "user://source_manifest_digest_fixture"
+	var data := PackedByteArray()
+	data.resize(2 * 256 * 1024 + 37)
+	var digest: String = VERIFIED.sha256(data)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(data)
+	file.close()
+	check(VERIFIED.matches_sha256(FileAccess.open(path, FileAccess.READ), data.size(), digest), "bounded digest covers multiple buffers and the tail")
+	check(not VERIFIED.matches_sha256(FileAccess.open(path, FileAccess.READ), data.size()-1, VERIFIED.sha256(data.slice(0,-1))),
+		"digest rejects a matching prefix with trailing bytes")
+	data[data.size()-1] = 1
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(data)
+	file.close()
+	check(not VERIFIED.matches_sha256(FileAccess.open(path, FileAccess.READ), data.size(), digest), "same-size tail mutation still rejects")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func _actual_sources(root: String, pin: String, asset: String) -> void:
 	var pack = PACK.new()

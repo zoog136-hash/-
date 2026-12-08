@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "basis": "원본 523 SpellClass에 이름·직업 태그가 정확히 같은 행이 있지만 SpellLearnLimit가 없는(보관된) 행. 습득·비용·효과 수치는 기존 TWILIGHT 기록을 유지하고, 원본 CastDelay(재사용)와 원본 이펙트 스프라이트만 연결한다. 공개 바인딩(player_skills523_bindings.json)은 바꾸지 않는다.",
+ "checked": "2026-11-30",
+ "skills": {
+  "lmref_050018bd28f1dfd0": {
+   "spell_id": 104681,
+   "row_sha256": "b68f9651e538ff3bba3a472d4e9ede15924cb592c1d86650831061ca0fecc193"
+  },
+  "lmref_964e41aa9b3083bc": {
+   "spell_id": 104701,
+   "row_sha256": "c89f52d550a34aed8f6595845af00a375622b0d21130d2066c7606828f14b021"
+  },
+  "lmref_2ca9a34d309b2587": {
+   "spell_id": 104711,
+   "row_sha256": "9e2e3d0ac8a5b60313b81c51ac59502e2d44c00862f2eedc8059dea3e143012e"
+  },
+  "lmref_ad190c228820dd8a": {
+   "spell_id": 104691,
+   "row_sha256": "52d9d0b6f098d9c51665dc273317dc7a73326f91c7a2eb45e8a00d172c279041"
+  },
+  "lmref_5660d019a1364de0": {
+   "spell_id": 105151,
+   "row_sha256": "d252909df5af77b514576f9aacb03381f3b95a7be3e58d8b63726a21955fee1e"
+  },
+  "lmref_6c44f6838ea44995": {
+   "spell_id": 105201,
+   "row_sha256": "d2f0f6b091a80b6bda2e34c6f9d0fa652640e18b43472d01b5656885e4fbe025"
+  },
+  "lm_f4de23ba3ed83d50": {
+   "spell_id": 3,
+   "row_sha256": "5612568d5e2fd63b2d055ce2bb7e2e24a5b13d499af52d8ff6bd98501416c43f"
+  }
+ }
+}

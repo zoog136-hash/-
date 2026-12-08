@@ -14,7 +14,8 @@ extends RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
-const MAX_STAGE_TREES: int=8
+const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
+const FRAME_HITCH_LOG=preload("res://scripts/boot/frame_hitch_log.gd")
 signal closed
 var _pack: RefCounted
 var _hud: WeakRef
@@ -65,6 +66,7 @@ func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	_open_trees={}
 	if _help_box!=null:_help_box.close()
 	var previous: Node2D=_scene
 	_scene=null
@@ -97,13 +99,18 @@ func _build_stage() -> Dictionary:
 	for key: String in _scrolls:keep[key]=float(_scrolls[key].get("value",0.0))
 	_scrolls.clear()
 	var out: Dictionary={}
-	var built: Dictionary=_scene_of(_root_member(),_spec(),out)
+	var phase: int=FRAME_HITCH_LOG.now()
+	var spec: Dictionary=_spec()
+	phase=FRAME_HITCH_LOG.detail_next("ui.window_spec",phase)
+	var built: Dictionary=_scene_of(_root_member(),spec,out)
+	phase=FRAME_HITCH_LOG.detail_next("ui.window_root",phase)
 	if not built.get("ok",false):
 		last_result=built
 		return built
 	var next: Node2D=built.scene
 	_out=out
 	var filled: Dictionary=_fill(next,out)
+	phase=FRAME_HITCH_LOG.detail_next("ui.window_fill",phase)
 	if not filled.get("ok",false):
 		next.free()
 		last_result=filled
@@ -118,18 +125,25 @@ func _build_stage() -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
+	FRAME_HITCH_LOG.detail("ui.window_attach",phase)
 	last_result={"ok":true,"handled":true,"member":_root_member(),"filled":filled}
 	return last_result
 
 ## --- Original-tree binding ---------------------------------------------------
 
+## Authored trees read by in-place updates of the open window (tab and
+## popup changes), kept until it closes or its pack changes.
+var _open_trees: Dictionary={}
+var _open_trees_pack: int=0
+func _window_trees() -> Dictionary:
+	var id: int=_pack.get_instance_id() if _pack!=null else 0
+	if id!=_open_trees_pack:
+		_open_trees={}
+		_open_trees_pack=id
+	return _open_trees
+
 func _read_stage_tree(member: String) -> Dictionary:
-	if _stage_trees == null: return _pack.scene(member).get("nodeTree",{})
-	var trees: Dictionary=_stage_trees
-	if trees.has(member): return trees[member]
-	var tree: Dictionary=_pack.scene(member).get("nodeTree",{})
-	if trees.size()<MAX_STAGE_TREES: trees[member]=tree
-	return tree
+	return StageReads.node_tree(_pack,member,_stage_trees if _stage_trees!=null else {})
 
 ## {scope, bindings} for `member` mounted under `key`. `out` maps each node
 ## key to {chain, offset, kind, member}. `list_key` makes touch panels of a
@@ -175,8 +189,16 @@ func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, r
 			if not child_member.begins_with("UI/"):child_member="UI/"+child_member
 			var next_chain: Array=chain.duplicate()
 			next_chain.append(offset)
-			var child: Dictionary=_bind_indexed(child_member,key,next_chain,rules,out,list_key)
-			binding={"role":"project","source_node_offsets":child.scope,"bindings":child.bindings}
+			if _lazy_project(node,member,key,candidates):
+				# A hidden page that the renderer mounts only when shown: its
+				# own bindings are read then (bind_lazy_project), not on every
+				# build of the window.
+				binding={"role":"project","bindings":{}}
+				out[key]={"chain":chain,"offset":offset,"kind":kind,"member":member,
+					"lazy":{"member":child_member,"chain":next_chain,"list_key":list_key}}
+			else:
+				var child: Dictionary=_bind_indexed(child_member,key,next_chain,rules,out,list_key)
+				binding={"role":"project","source_node_offsets":child.scope,"bindings":child.bindings}
 		"Button":
 			binding={"role":"button","activate":Callable(self,"_ignore")}
 			if not str(widget.get("callBackName","")).is_empty():binding["callback_name"]=str(widget.callBackName)
@@ -184,12 +206,16 @@ func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, r
 		"Text","TextBMFont":binding={"role":"static_source_text"}
 		"ListView":
 			var rows: Array=[]
-			for row: Dictionary in node.get("children",[]):rows.append(int(row.get("_offset",-1)))
+			# An authored row a rule leaves out is not in the mounted scope.
+			for row: Dictionary in node.get("children",[]):
+				if not _excluded(row,key,rules):rows.append(int(row.get("_offset",-1)))
 			binding={"role":"source_list","row_offsets":rows}
 			if touch:binding["input"]=Callable(self,"_list_input").bind(list_key if not list_key.is_empty() else key)
 		"ScrollView":
 			if touch:binding={"role":"source_scroll","input":Callable(self,"_ignore_input")}
 		"LoadingBar":binding={"role":"source_percent","percent":0.0}
+		# An unwired Slider stays where it was authored (as an unwired Button).
+		"Slider":binding={"role":"source_slider","activate":Callable(self,"_ignore_percent")}
 	if offset in external and kind=="Sprite":binding={"role":"source_asset_slot","visible":false}
 	elif touch and not binding.has("role") and kind!="ProjectNode":
 		if not list_key.is_empty() and kind in ["Panel","ImageView"]:binding["input"]=Callable(self,"_list_input").bind(list_key)
@@ -201,9 +227,119 @@ func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, r
 		var handler: Callable=binding.get("activate",Callable())
 		if handler.is_valid() and handler.get_method()!=&"_ignore":binding["route_feature_slot"]=true
 	if not binding.is_empty():bindings[offset]=binding
-	out[key]={"chain":chain,"offset":offset,"kind":kind,"member":member}
+	if not out.has(key) or not (out[key] as Dictionary).has("lazy"):
+		out[key]={"chain":chain,"offset":offset,"kind":kind,"member":member}
 	if kind=="ProjectNode":return
 	for child: Dictionary in node.get("children",[]):_walk(child,member,key,chain,rules,scope,bindings,external,out,list_key)
+
+## True when a rule {"exclude":true} matches authored child `node` of `parent_key`.
+static func _excluded(node: Dictionary, parent_key: String, rules: Dictionary) -> bool:
+	var options: Dictionary=node.get("options",{})
+	var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
+	var name: String=str(widget.get("name",""))
+	var candidates: Variant=rules.get(name.substr(name.rfind("/")+1) if "/" in name else name)
+	if candidates==null:return false
+	var key: String=parent_key+"/"+name
+	for rule: Array in candidates:
+		if key.ends_with(rule[0]) and bool(rule[1].get("exclude",false)):return true
+	return false
+
+## A spec rule {"visible":false,"defer_until_shown":true,"lazy_bind":true}
+## on a ProjectNode with no authored children and no track of its own in
+## `member`: the renderer keeps a hidden slot (sprite_scene deferred project).
+func _lazy_project(node: Dictionary, member: String, key: String, candidates: Variant) -> bool:
+	if candidates==null or not node.get("children",[]).is_empty():return false
+	var lazy: bool=false
+	for rule: Array in candidates:
+		if not key.ends_with(rule[0]):continue
+		var values: Dictionary=rule[1]
+		lazy=values.get("lazy_bind")==true and values.get("defer_until_shown")==true and values.get("visible")==false
+	if not lazy:return false
+	var options: Dictionary=node.get("options",{})
+	var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
+	return int(widget.get("actionTag",0)) not in _timeline_tags(member)
+
+## Action tags with a timeline in `member` (one read per pack and member).
+var _timeline_tag_cache: Dictionary={}
+func _timeline_tags(member: String) -> Dictionary:
+	var cache_key: String=str(_pack.get_instance_id())+"|"+member
+	if _timeline_tag_cache.has(cache_key):return _timeline_tag_cache[cache_key]
+	var source: Dictionary=_pack.scope_input(member).tree if _pack.has_method("scope_input") else _pack.scene(member)
+	var tags: Dictionary={}
+	var action: Variant=source.get("action")
+	if action is Dictionary:
+		for timeline: Dictionary in action.get("timeLines",[]):tags[int(timeline.get("actionTag",0))]=true
+	_timeline_tag_cache[cache_key]=tags
+	return tags
+
+## Binds a lazily mounted page (see _lazy_project) with the current `spec`
+## before it is first shown: its node keys join `out` and the renderer's
+## binding receives the page's scope and bindings. True when the page is
+## ready to be shown (bound now or before).
+func bind_lazy_project(root: Node2D, out: Dictionary, suffix: String, spec: Dictionary) -> bool:
+	for key: String in out:
+		if not key.ends_with("/"+suffix):continue
+		var entry: Dictionary=out[key]
+		if not entry.has("lazy"):return true
+		var located: Dictionary=_locate(root,out,suffix)
+		if not located.get("ok",false):return false
+		var binding: Variant=located.player._bindings.get(int(entry.offset))
+		if not binding is Dictionary or not located.player._deferred_projects.has(int(entry.offset)):return false
+		var lazy: Dictionary=entry.lazy
+		var rules: Dictionary={}
+		for pattern: String in spec:
+			var leaf: String=pattern.substr(pattern.rfind("/")+1)
+			if not rules.has(leaf):rules[leaf]=[]
+			rules[leaf].append(["/"+pattern,spec[pattern]])
+		var previous: Variant=_stage_trees
+		if _stage_trees==null:_stage_trees={}
+		var child: Dictionary=_bind_indexed(str(lazy.member),key,lazy.chain,rules,out,str(lazy.list_key))
+		_stage_trees=previous
+		binding["source_node_offsets"]=child.scope
+		binding["bindings"]=child.bindings
+		entry.erase("lazy")
+		return true
+	return false
+
+## Bindings a mounted scene can change in place (sprite_scene set_bound_*).
+const BOUND_PROPERTIES=["text","visible","percent","displaystate"]
+
+## Applies the bound properties that changed from `before` to `after`.
+static func _apply_changed_bindings(scene: Node2D, out: Dictionary, before: Dictionary, after: Dictionary) -> bool:
+	for suffix: String in after:
+		var update: Dictionary=after[suffix]
+		var previous: Dictionary=before.get(suffix,{})
+		if update==previous:continue
+		var target: Dictionary={}
+		for property: String in BOUND_PROPERTIES:
+			if not update.has(property) or update[property]==previous.get(property):continue
+			if target.is_empty():
+				target=_locate(scene,out,suffix)
+				if not target.get("ok",false):return false
+			if not target.player.call("set_bound_"+property,target.offset,update[property]).get("ok",false):return false
+	return true
+
+## Whether two specs differ only in properties a mounted scene can update
+## (BOUND_PROPERTIES). Bound callables compare by target, method and
+## arguments (Callable == ignores the bound arguments).
+static func _same_unbound(before: Dictionary, after: Dictionary) -> bool:
+	if before.size()!=after.size():return false
+	for suffix: String in after:
+		if not before.has(suffix):return false
+		var previous: Dictionary=before[suffix]
+		var update: Dictionary=after[suffix]
+		if previous.size()!=update.size():return false
+		for property: String in update:
+			if not previous.has(property):return false
+			if property in BOUND_PROPERTIES:continue
+			var a: Variant=previous[property]
+			var b: Variant=update[property]
+			if typeof(a)!=typeof(b):return false
+			if a is Callable:
+				if (a as Callable).get_object()!=(b as Callable).get_object() or (a as Callable).get_method()!=(b as Callable).get_method() \
+						or (a as Callable).get_bound_arguments()!=(b as Callable).get_bound_arguments():return false
+			elif a!=b:return false
+	return true
 
 ## The player owning the node at `suffix` and its offset.
 static func _locate(root: Node2D, out: Dictionary, suffix: String) -> Dictionary:
@@ -240,9 +376,15 @@ func _card_effect_extent(located: Dictionary, out: Dictionary, panel: String) ->
 	return _node_size(out,panel)
 
 func _scene_of(member: String, spec: Dictionary, out: Dictionary, list_key: String="") -> Dictionary:
+	return _scene_with_clip(member,spec,out,list_key,"")
+
+func _scene_with_clip(member: String, spec: Dictionary, out: Dictionary, list_key: String, clip: String) -> Dictionary:
+	var phase: int=FRAME_HITCH_LOG.now()
 	var bound: Dictionary=_bind(member,"",[],spec,out,list_key)
+	phase=FRAME_HITCH_LOG.detail_next("ui.window_bind",phase)
 	var scene:=Scene.new()
-	var result: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings)
+	var result: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,clip)
+	FRAME_HITCH_LOG.detail("ui.window_configure",phase)
 	if not result.get("ok",false):
 		scene.free()
 		result["member"]=member
@@ -398,17 +540,18 @@ func _scrolled(_key: String) -> void:
 ## buttons could not be dragged on a phone.
 const ROW_LIST_META="source_window_list_row"
 
-func _forward_row_drags(node: Node, key: String, outer: String="") -> void:
+func _forward_row_drags(node: Node, key: String, outer: String="", forward: Callable=Callable()) -> void:
+	if not forward.is_valid():
+		forward=Callable(self,"_list_input").bind(key) if outer.is_empty() else Callable(self,"_nested_list_input").bind(key,outer)
 	for meta: String in ["source_button","source_checkbox"]:
 		if node.has_meta(meta):
 			var button: Variant=node.get_meta(meta)
 			# A list's default forward (sprite_scene, any ListView row) yields
 			# to the window's own (a nested list's row hands vertical drags out).
 			if is_instance_valid(button) and (not (button as Object).has_meta(Router.DRAG_META) or (button as Object).has_meta(Scene.LIST_DRAG_AUTO_META)):
-				var forward: Callable=Callable(self,"_list_input").bind(key) if outer.is_empty() else Callable(self,"_nested_list_input").bind(key,outer)
 				(button as Object).set_meta(Router.DRAG_META,forward)
 				(button as Object).remove_meta(Scene.LIST_DRAG_AUTO_META)
-	for child: Node in node.get_children():_forward_row_drags(child,key,outer)
+	for child: Node in node.get_children():_forward_row_drags(child,key,outer,forward)
 
 ## The list whose row `node` sits in ("" when it is no list row).
 static func _outer_list_key(node: Node) -> String:
@@ -490,6 +633,9 @@ func _open_help(member: String) -> Dictionary:
 
 func _ignore() -> Dictionary:
 	return {"ok":true}
+
+func _ignore_percent(_percent: float) -> void:
+	pass
 
 func _ignore_input(_event: InputEvent) -> void:
 	pass

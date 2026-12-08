@@ -34,6 +34,15 @@ static var _metadata: Dictionary = {}
 static var _consumable_territories: Variant = null
 static var _problem := ""
 static var _not_installed := false
+## The frame and environment of the last full resolution of the open archive.
+## _open() runs for nearly every row read (~100 per item while item templates
+## rebuild, ~3 million file checks per rebuild), and each call re-resolved the
+## candidate archives through file_exists()/open(). Within one frame and an
+## unchanged TWILIGHT_PATCH523_CONTENT the open archive is reused; every
+## candidate receiver holds the same pinned original (SOURCE_SHA/SOURCE_BYTES),
+## so a receiver appearing mid-frame changes no content. reset() clears it.
+static var _resolved_frame: int = -1
+static var _resolved_env: String = ""
 ## Process-local invalidation epoch for short-lived derived read caches. Even
 ## reopening the same pinned archive after reset is a new read lifetime.
 ## This is not persisted, part of identity(), or a substitute for the source pin.
@@ -43,6 +52,8 @@ static func cache_generation() -> int:
 	return _cache_generation
 
 static func reset() -> void:
+	_resolved_frame = -1
+	_resolved_env = ""
 	_cache_generation += 1
 	if _archive != null: _archive.close()
 	_archive = null
@@ -201,6 +212,15 @@ static func _open() -> bool:
 	_not_installed = false
 	var explicit: bool = OS.has_environment("TWILIGHT_PATCH523_CONTENT")
 	var path: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
+	var env_state: String = ("1:" + path) if explicit else "0:"
+	if _archive != null and _resolved_frame == Engine.get_process_frames() and _resolved_env == env_state: return true
+	var resolved: bool = _open_resolved(explicit, path)
+	if resolved and _archive != null:
+		_resolved_frame = Engine.get_process_frames()
+		_resolved_env = env_state
+	return resolved
+
+static func _open_resolved(explicit: bool, path: String) -> bool:
 	if explicit and path.is_empty():
 		if _archive != null: reset()
 		_problem = "원본523 정의 ZIP 경로를 빈 값으로 명시했습니다. 다른 입력으로 우회하지 않습니다."
@@ -820,9 +840,7 @@ static func _write_disk(table: String, bake_key: String, store: Dictionary) -> b
 	return true
 
 static func _open_disk(table: String, bake_key: String) -> Dictionary:
-	var path: String = BAKE.verified_file("disk_"+table, bake_key)
-	if path.is_empty(): return {}
-	var file := FileAccess.open(path, FileAccess.READ)
+	var file := BAKE.open_verified_file("disk_"+table, bake_key)
 	if file == null or file.get_length() < 8: return {}
 	file.seek(file.get_length() - 8)
 	var index_position: int = file.get_64()
@@ -850,32 +868,47 @@ const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 ## edit here (a new lookup helper, a log line) used to discard every stored
 ## table on the phone, which then re-converted each one from JSON during
 ## play (seconds per large table) after every update.
-const STORE_FORMAT := "twilight.current523.definition-store.v5"
+const STORE_FORMAT := "twilight.current523.definition-store.v6"
 const COMPATIBLE_V1 := "twilight.current523.definition-store.v1"
 const COMPATIBLE_V2 := "twilight.current523.definition-store.v2"
 const COMPATIBLE_V3 := "twilight.current523.definition-store.v3"
 const COMPATIBLE_V4 := "twilight.current523.definition-store.v4"
-const COMPATIBLE_STORE_FORMATS := [COMPATIBLE_V4, COMPATIBLE_V3, COMPATIBLE_V2, COMPATIBLE_V1]
+const COMPATIBLE_V5 := "twilight.current523.definition-store.v5"
+const COMPATIBLE_STORE_FORMATS := [COMPATIBLE_V5, COMPATIBLE_V4, COMPATIBLE_V3, COMPATIBLE_V2, COMPATIBLE_V1]
 const BAKE_CODE: Array[String] = ["res://scripts/resources/current523_bake_cache.gd"]
+## BAKE.code_key(BAKE_CODE) before the storage-reader change. The format of
+## the decoded definitions and relation rows is identical. Editor scripts
+## and the production Godot 4.7.2 tokenized export have different keys.
+const RAW_BAKE_SCRIPT_KEY := "b21055a4cbc91eaab4e5ebb4373bb8a3e0153a57af4b6cdf560ac3ce31dc53a6"
+const RAW_BAKE_EXPORT_KEY := "4361652a6dc343c94d8903404821077117e49ac1d297ba77b1fde0e867dcf5cf"
 static var _bake_code: String = ""
 
 ## These versions encode identical rows and columns. The same key lookup
 ## serves local generations and pinned startup seeds. Readers still verify
 ## the complete digest and schema before accepting either source.
 static func _existing_store_key(name: String, table: String, current: String) -> String:
+	if current.is_empty(): return ""
 	if BAKE.present(name, current): return current
+	var raw_code := _raw_bake_code()
 	for format: String in COMPATIBLE_STORE_FORMATS:
 		var key := _bake_key(table, format)
 		if BAKE.present(name, key): return key
+		var raw_key := _bake_key(table, format, raw_code)
+		if BAKE.present(name, raw_key): return raw_key
 	return ""
 
 static func _stored_read_key(name: String, table: String, current: String) -> String:
 	var existing := _existing_store_key(name, table, current)
 	return current if existing.is_empty() else existing
 
-static func _bake_key(table: String, format: String=STORE_FORMAT) -> String:
-	if _bake_code.is_empty(): _bake_code = BAKE.code_key(BAKE_CODE)
-	return BAKE.key([verified_key(), table, format, _bake_code])
+static func _raw_bake_code() -> String:
+	return RAW_BAKE_SCRIPT_KEY if FileAccess.file_exists(BAKE_CODE[0]) else RAW_BAKE_EXPORT_KEY
+
+static func _bake_key(table: String, format: String=STORE_FORMAT, code: String="") -> String:
+	if code.is_empty():
+		if _bake_code.is_empty(): _bake_code = BAKE.code_key(BAKE_CODE)
+		code = _bake_code
+	return BAKE.key([verified_key(), table, format, code])
 
 static func _valid_store(value: Variant) -> bool:
 	if not value is Dictionary or not _integer(value.get("count")) or int(value.count) < 0: return false
@@ -1050,6 +1083,18 @@ static func row_at(table: String, index: int) -> Dictionary:
 	var store: Dictionary = _store(table)
 	if index < 0 or index >= int(store.get("count", 0)): return {}
 	return _view(table, _row_at(store, index))
+
+## For a synchronous pass over one verified table. Keep the selected store for
+## the pass so each row does not resolve the archive and table again.
+static func row_reader(table: String) -> Dictionary:
+	var store: Dictionary = _store(table)
+	var count: int = int(store.get("count", 0))
+	var generation: int = _cache_generation
+	var read_row := func(index: int) -> Dictionary:
+		if index < 0 or index >= count or generation != _cache_generation: return {}
+		return _view(table, _row_at(store, index))
+	var fields := PackedStringArray() if store.has("rows") else PackedStringArray(store.get("columns", PackedStringArray()))
+	return {"count": count, "fields": fields, "row": read_row}
 
 ## One column's values in table order (a copy-on-write packed array when the
 ## column is uniform); empty when the field is not a column of every row.
@@ -1254,10 +1299,10 @@ const RELATION_FORMAT := "twilight.current523.relation-index.v1"
 const RELATION_SAVE_ROWS: int = 4096
 static var relation_disk_reads: int = 0
 
-static func _relation_key(table: String, foreign_key: String) -> String:
-	# The current writer preserves row positions across v1, v2 and v3.
+static func _relation_key(table: String, foreign_key: String, code: String = "") -> String:
+	# The current writer preserves row positions across the compatible formats.
 	# RELATION_FORMAT versions the layout and row mapping independently.
-	var table_key: String = _bake_key(table,COMPATIBLE_V1)
+	var table_key: String = _bake_key(table,COMPATIBLE_V1,code)
 	return "" if table_key.is_empty() else BAKE.key([RELATION_FORMAT, table_key, foreign_key])
 
 static func _relation_name(table: String, foreign_key: String) -> String:
@@ -1268,7 +1313,9 @@ static func _read_relation(table: String, foreign_key: String, store: Dictionary
 	if count < RELATION_SAVE_ROWS or not foreign_key.is_valid_identifier(): return {}
 	var key: String = _relation_key(table, foreign_key)
 	if key.is_empty(): return {}
-	var value: Variant = BAKE.read(_relation_name(table, foreign_key), key)
+	var name := _relation_name(table, foreign_key)
+	var value: Variant = BAKE.read(name, key)
+	if value == null: value = BAKE.read(name, _relation_key(table, foreign_key, _raw_bake_code()))
 	if not value is Dictionary: return {}
 	var keys: Variant = value.get("keys")
 	var starts: Variant = value.get("starts")

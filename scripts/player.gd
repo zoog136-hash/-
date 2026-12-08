@@ -392,7 +392,11 @@ func _update_visual_timed(delta: float) -> void:
 			original_source_preview.advance_source(_source_visual_delta * _source_walk_clock(), source_move_state(motion.state), motion.facing8, motion.sequence, motion.active)
 			FRAME_HITCH.detail("player.source", source_started)
 			_source_visual_delta = 0.0
+			var warm_started: int = FRAME_HITCH.now()
+			original_source_preview.keep_cooked_warm()
+			FRAME_HITCH.detail("player.cooked_warm", warm_started)
 	elif not source_only_pending:
+		original_source_preview.release_cooked_warm()
 		motion.apply(active_sprite, active_sprite.get_meta("base_scale", Vector2.ONE))
 	if spx_effect_sprite != null and spx_effect_sprite.visible:
 		if spx_effect_sprite.sprite_frames.has_animation(spx_sprite.animation):

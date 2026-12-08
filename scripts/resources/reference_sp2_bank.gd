@@ -101,6 +101,9 @@ var _member_budget_active: bool = false
 ## for exactly its file, identity and file stamp instead of a second read.
 ## false (default) = callers that cannot retry are unchanged.
 static var background_loading: bool = false
+## Budgeted map scenery may retry a running job after the fallback deadline.
+## If no worker has the input, the existing synchronous fallback still applies.
+var defer_running_inputs: bool = false
 ## Set only on the private bank instance a worker builds a role with.
 var _worker_mode: bool = false
 var _worker_missing: bool = false
@@ -179,7 +182,7 @@ static func crc32(bytes: PackedByteArray) -> String:
 	return "%08x" % ((value ^ 0xffffffff) & 0xffffffff)
 
 func _json(path: String, expected: String, manifest_json: bool = false) -> Dictionary:
-	if not manifest_json and LOADER.enabled and not LOADER.idle():
+	if not manifest_json and LOADER.inputs_on() and not LOADER.idle():
 		# Read, SHA-256 checked and parsed by a worker for this exact file stamp.
 		var prepared: Dictionary = LOADER.take(LOADER.json_key(path, expected))
 		if not prepared.is_empty(): return prepared.value
@@ -322,12 +325,15 @@ func _reference_binding(source: Dictionary, instances: Dictionary, layer: Dictio
 		ordered.append(instance.duplicate(true))
 	return {"ok":true,"instances":ordered}
 
+static func _member_input_limit(verified_sha_declared: bool) -> int:
+	return DECODER.MAX_INPUT_BYTES if verified_sha_declared else DECODER.LEGACY_INPUT_BYTES
+
 func _member(member: String) -> Dictionary:
 	var spec: Variant = _index.lookup("members", member) if _index != null else null
 	if not spec is Dictionary or spec.get("member") != member or spec.get("path") != "raw/" + member or not INSTALL.safe_relative(str(spec.get("path", ""))): return fail("Invalid exact raw member path: " + member)
 	var supplied_sha: bool = valid_sha(spec.get("sha256"))
 	var received: bool = spec.has("sha256") and spec.sha256 == null and spec.get("stage") == "received_not_additionally_validated"
-	if not integer(spec.get("bytes"), 1, DECODER.MAX_INPUT_BYTES) or (not supplied_sha and not received): return fail("Invalid raw member identity: " + member)
+	if not integer(spec.get("bytes"), 1, _member_input_limit(supplied_sha)) or (not supplied_sha and not received): return fail("Invalid raw member identity: " + member)
 	if received:
 		var identity: Variant = spec.get("source_identity")
 		if not valid_crc(spec.get("crc32")) or spec.get("source_receipt_id") != member or not identity is Dictionary or identity.get("source_snapshot") != "patch523" or identity.get("basis") != "supplied_exact_current523_member_archive_bytes_crc_domain": return fail("Missing explicit received current523 identity: " + member)
@@ -365,7 +371,7 @@ func _member(member: String) -> Dictionary:
 	var bytes := PackedByteArray()
 	# Read, checked (and parsed/packed) by a worker for this exact file, identity
 	# and stamp (sp2_background_loader.gd); a running task is waited for.
-	var prepared: Dictionary = LOADER.take(LOADER.member_key(file_path, identity_key, int(spec.bytes))) if LOADER.enabled and not LOADER.idle() else {}
+	var prepared: Dictionary = LOADER.take(LOADER.member_key(file_path, identity_key, int(spec.bytes))) if LOADER.inputs_on() and not LOADER.idle() else {}
 	if not prepared.is_empty() and (int(prepared.stamp[0]) != int(spec.bytes) or int(prepared.stamp[1]) != modified): prepared = {}
 	if not verified:
 		if not prepared.is_empty():
@@ -494,7 +500,7 @@ static func _background_member(index: RefCounted, root: String, manifest_sha: St
 	var spec: Variant = index.lookup("members", member) if index != null else null
 	if not spec is Dictionary or spec.get("member") != member or spec.get("path") != "raw/" + member or not INSTALL.safe_relative(str(spec.get("path", ""))): return ""
 	var supplied_sha: bool = valid_sha(spec.get("sha256"))
-	if not integer(spec.get("bytes"), 1, DECODER.MAX_INPUT_BYTES) or (not supplied_sha and not valid_crc(spec.get("crc32"))): return ""
+	if not integer(spec.get("bytes"), 1, _member_input_limit(supplied_sha)) or (not supplied_sha and not valid_crc(spec.get("crc32"))): return ""
 	var file_path: String = root.path_join(str(spec.path))
 	if not FileAccess.file_exists(file_path) or int(FileAccess.get_size(file_path)) != int(spec.bytes): return ""
 	var identity_key: String = ("sha256:" + str(spec.sha256)) if supplied_sha else ("crc32:" + str(spec.crc32))
@@ -531,7 +537,11 @@ func _background_role(role_actor_id: int, action_id: int, waiting: Array) -> boo
 	var key: String = LOADER.json_key(actor_path, str(entry.sha256))
 	var state: String = LOADER.state(key)
 	if state != "ready":
-		if state == "none": LOADER.request_json(actor_path, str(entry.sha256), MAX_JSON, Callable(load(SELF_PATH), "_background_follow").bind(_index, _root, _manifest_sha))
+		if state == "none":
+			# A missing file produces no stamp, so its worker result cannot
+			# become ready. Let the normal reader report the missing input.
+			if not FileAccess.file_exists(actor_path): return true
+			LOADER.request_json(actor_path, str(entry.sha256), MAX_JSON, Callable(load(SELF_PATH), "_background_follow").bind(_index, _root, _manifest_sha))
 		waiting.append(key)
 		return false
 	var prepared: Dictionary = LOADER.take(key, false, true)
@@ -602,7 +612,7 @@ func load_static(manifest_path: String, expected_sha: String, source_sprite_id: 
 	if not admitted.ok: return admitted
 	var entry: Variant = _manifest.static_pictures.get("sprite:" + str(source_sprite_id))
 	if not entry is Dictionary or entry.get("branch") != "client_static_no_action_descriptor" or not entry.get("layers") is Array: return fail("Exact source sprite has no static picture.")
-	if background_loading and LOADER.enabled:
+	if background_loading and LOADER.inputs_on():
 		background_wait.clear()
 		for layer: Variant in entry.layers:
 			if not layer is Dictionary: continue
@@ -1590,7 +1600,9 @@ func _load_bank(manifest_path: String, expected_sha: String, source_actor_id: in
 	record["independent_source_layers"] = independent_by_role
 	record["role_actor_ids"] = {}
 	record["role_body_ids"] = {}
-	var background: bool = background_loading and LOADER.enabled
+	# Inputs on workers wherever allowed (LOADER.inputs_on()); the worker role
+	# build below still needs LOADER.enabled (off on Android).
+	var background: bool = background_loading and LOADER.inputs_on()
 	var role_ready: Dictionary = {}
 	var role_deferred: bool = false
 	if background:
@@ -1638,7 +1650,12 @@ func _load_bank(manifest_path: String, expected_sha: String, source_actor_id: in
 				if not _background_since.has(since_key):
 					while _background_since.size() >= BACKGROUND_SINCE_MAX: _background_since.erase(_background_since.keys()[0])
 					_background_since[since_key] = now
-				if now - int(_background_since[since_key]) < BACKGROUND_WAIT_MAX_MSEC:
+				# Scenery (defer_running_inputs) also keeps waiting while the
+				# loader is full: its own inputs may not have got a slot yet (a
+				# map entry asks for many object banks at once, MAX_INFLIGHT
+				# run), and the fallback would parse them on the main thread.
+				if now - int(_background_since[since_key]) < BACKGROUND_WAIT_MAX_MSEC \
+					or (defer_running_inputs and (LOADER.pending(background_wait) or LOADER.busy())):
 					# Later roles may already be prepared: start/apply them too.
 					FRAME_HITCH.count("sp2.bg_deferred")
 					role_deferred = true

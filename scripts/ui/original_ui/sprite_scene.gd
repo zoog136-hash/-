@@ -30,12 +30,19 @@ var _loop: bool=false
 ## The sprite owns the texture. A held source frame does not touch the pack LRU.
 var _presented_file_frames: Dictionary={}
 var _last_parent_display: Color=UNBOUND_DISPLAY
+## >0 while a nested project scene is built inside another scene's build: its
+## own whole-tree opacity cascade is skipped, because the enclosing scene (its
+## configure, or the deferred mount) cascades the whole tree once after it.
+## Each nesting level used to re-walk every node below it (a 10-card skill
+## draw walked ~75k nodes).
+static var _nested_build_depth: int=0
 var inspection_only: bool=false
 var unresolved_bindings: Array[String]=[]
 var _build_error: String=""
 var _project_ancestry: Array[String]=[]
 var _project_root_options: Dictionary={}
 var _playback_clip: String=""
+var _switch_playback_clip: bool=false
 var _clip_start: float=0.0
 var _clip_end: float=0.0
 var _clip_entry_textures: Dictionary={}
@@ -93,8 +100,9 @@ func configure_project(pack: RefCounted, parent_member: String, project_offset: 
 		set_meta("original_parent_project",{"member":parent_member,"sha256":parent.get("_source_sha256",""),"offset":project_offset})
 	return result
 
-func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary) -> Dictionary:
+func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary, clip: String="") -> Dictionary:
 	_requested_source_nodes=source_nodes_scope.duplicate()
+	_playback_clip=clip
 	return configure(pack,member,false,bindings)
 
 static func _node_at_offset(node: Dictionary, offset: int) -> Dictionary:
@@ -163,9 +171,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			if candidate.name==_playback_clip:
 				clip=candidate
 				break
-		if not _whole(clip.get("startIndex")) or not _whole(clip.get("endIndex")):
-			return {"ok":false,"error":"source_playback_clip_missing_or_invalid"}
-		if clip.startIndex<0 or clip.endIndex<clip.startIndex or clip.endIndex>int(tree.get("action",{}).get("duration",-1)):
+		if not _valid_playback_span(clip,tree.get("action",{})):
 			return {"ok":false,"error":"source_playback_clip_missing_or_invalid"}
 		_clip_start=float(clip.startIndex)
 		_clip_end=float(clip.endIndex)
@@ -230,7 +236,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		for frame_index: int in frames.size():
 			var value: Dictionary=_frame_value(frames[frame_index])
 			if value.get("_type")=="TextureFrame":
-				var required: bool=not scoped_texture_track or frame_index==entry_key or (value.frameIndex>_clip_start and value.frameIndex<=_clip_end)
+				var required: bool=not scoped_texture_track or _in_texture_span(frame_index,entry_key,value.frameIndex,_clip_start,_clip_end)
 				if required and source_pack.texture(value.textureFile,true)==null:
 					source_tree={}; return {"ok":false,"error":"source_texture_missing"}
 			if ordered!=null:
@@ -267,11 +273,11 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			while ancestor!=null and ancestor!=self:
 				if ancestor.has_meta("original_ui_source"):ancestor.set_meta("source_slot_routed",true)
 				ancestor=ancestor.get_parent()
-	_sync_source_display(self,_source_parent_display())
+	if _nested_build_depth==0:_sync_source_display(self,_source_parent_display())
 	return {"ok":true,"nodes":source_nodes.size(),"source":member,"inspection_only":inspection_only,"partial_source_scene":not _requested_source_nodes.is_empty(),"selected_source_offsets":_requested_source_nodes.duplicate(),"unresolved_bindings":unresolved_bindings.duplicate(),"excluded_audio_events":excluded_audio_events.duplicate(true)}
 
 func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 = Vector2(-1,-1)) -> void:
-	if node.get("classname") not in ["Node","SingleNode","Sprite","Panel","ListView","ProjectNode","ImageView","Text","TextBMFont","Button","LoadingBar","Particle","CheckBox","ScrollView","PageView","TextField"]:
+	if node.get("classname") not in ["Node","SingleNode","Sprite","Panel","ListView","ProjectNode","ImageView","Text","TextBMFont","Button","LoadingBar","Particle","CheckBox","ScrollView","PageView","TextField","Slider"]:
 		problems.append("unsupported_node:"+str(node.get("classname"))); return
 	if not str(node.get("customClassName","")).is_empty(): problems.append("custom_class")
 	var binding: Dictionary=_bindings.get(int(node.get("_offset",-1)),{})
@@ -355,8 +361,8 @@ func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 =
 	var item_clip: bool = binding.get("role") == "item_slot_clip" and node.classname == "Panel" and bool(widget.get("touchEnabled",false)) and bool(options.get("clipEnabled",false)) and widget.get("callBackType","") == "" and widget.get("callBackName","") == ""
 	if binding.get("role") == "item_slot_clip" and not item_clip: problems.append("source_item_slot_clip_required")
 	if bool(widget.get("touchEnabled",false)):
-		if inspection_only or (not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field"]):unresolved_bindings.append(str(widget.name)+":source_input")
-		if not inspection_only and not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field"]: problems.append("unconnected_source_input")
+		if inspection_only or (not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field","source_slider"]):unresolved_bindings.append(str(widget.name)+":source_input")
+		if not inspection_only and not item_clip and not direct_input and binding.get("role") not in ["button","checkbox","source_scroll","source_list","consume","source_text_field","source_slider"]: problems.append("unconnected_source_input")
 	if node.classname=="TextField":
 		if binding.get("role")!="source_text_field" or not binding.get("editor") is LineEdit:problems.append("source_text_field_existing_editor_binding_required")
 	if node.classname=="CheckBox":
@@ -378,6 +384,13 @@ func _validate(node: Dictionary, problems: Array[String], parent_size: Vector2 =
 		if binding.get("role")=="source_percent" and not connected:problems.append("source_percent_value_missing")
 		if not connected:unresolved_bindings.append(str(widget.name)+":source_percent_requires_live_binding")
 		if not inspection_only and not connected:problems.append("unconnected_source_percent")
+	# Slider: a touch slider needs its live percent handler ("activate":
+	# Callable(percent)); "percent" (0..100) states the ball position.
+	if node.classname=="Slider":
+		var connected: bool=binding.get("role")=="source_slider" and binding.get("activate") is Callable and binding.activate.is_valid()
+		if binding.has("percent") and not ((binding.percent is int or binding.percent is float) and is_finite(float(binding.percent))):problems.append("source_slider_percent_invalid")
+		if not connected:unresolved_bindings.append(str(widget.name)+":source_slider_requires_live_binding")
+		if not inspection_only and bool(widget.touchEnabled) and not connected:problems.append("unconnected_source_slider")
 	if node.classname=="ScrollView":
 		var connected: bool=not bool(widget.touchEnabled) or (binding.get("role")=="source_scroll" and binding.get("input") is Callable and binding.input.is_valid())
 		if not connected:unresolved_bindings.append(str(widget.name)+":original_scroll_input_binding")
@@ -452,7 +465,10 @@ func _can_defer_project(source: Dictionary, action_tag: int, binding: Dictionary
 	var action: Variant=source_tree.get("action")
 	if action is Dictionary:
 		for timeline: Dictionary in action.get("timeLines",[]):
-			if int(timeline.actionTag)==action_tag:return false
+			if int(timeline.actionTag)!=action_tag:continue
+			# An explicitly opted-in project can carry its authored Scale track
+			# on the hidden slot. Other tracks still need a complete target.
+			if binding.get("defer_with_scale_track")!=true or timeline.property!="Scale":return false
 	return true
 
 func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
@@ -464,6 +480,7 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	var project_binding: Dictionary=_bindings.get(offset,{})
 	if placeholder==null and _can_defer_project(source,action_tag,project_binding):
 		var slot:=Node2D.new()
+		if project_binding.get("defer_with_scale_track")==true:_set_authored_transform(slot,widget)
 		slot.hide()
 		source_nodes[offset]=slot
 		if action_tag!=0:_tags[action_tag]=slot
@@ -476,13 +493,17 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	nested._project_ancestry.append(source_member)
 	nested._project_root_options=widget.duplicate(true)
 	if project_binding.has("visible"):nested._project_root_options.visible=project_binding.visible
-	if not inspection_only:nested._playback_clip=str(project_binding.get("playback_clip",""))
+	if not inspection_only:
+		nested._playback_clip=str(project_binding.get("playback_clip",""))
+		nested._switch_playback_clip=project_binding.get("switch_playback_clip")==true
 	# Keep the same partial scope, original transform and strict renderer
 	# checks for both eager and deferred projects.
 	if project_binding.get("source_node_offsets") is Array:
 		nested._requested_source_nodes.assign(project_binding.source_node_offsets)
+	_nested_build_depth+=1
 	var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))
 	if not result.ok:
+		_nested_build_depth-=1
 		_build_error="project_scene_rejected:"+member+":"+str(result)
 		nested.free()
 		return null
@@ -490,7 +511,11 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	nested.set_meta("source_inner_action_speed",float(options.innerActionSpeed))
 	nested.seek_frame(0.0)
 	nested.stop()
+	_nested_build_depth-=1
 	var actual_root: Node2D=nested.get_child(0)
+	if placeholder!=null and placeholder.has_meta("source_scale"):
+		actual_root.transform=placeholder.transform
+		actual_root.set_meta("source_scale",placeholder.get_meta("source_scale"))
 	source_nodes[offset]=actual_root
 	if action_tag!=0:_tags[action_tag]=actual_root
 	actual_root.set_meta("source_project_player",nested)
@@ -505,6 +530,17 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 		child_origin.add_child(built)
 	return nested
 
+static func _set_authored_transform(node: Node2D, widget: Dictionary) -> void:
+	node.set_meta("source_scale",widget.scale.duplicate())
+	node.set_meta("source_rotation",widget.rotationSkew.duplicate())
+	# CCNode::getNodeToParentTransform with the Y axis reflected for Godot.
+	# Preserve the two distinct serialized rotation/skew angles.
+	var rx: float=deg_to_rad(float(widget.rotationSkew[0]))
+	var ry: float=deg_to_rad(float(widget.rotationSkew[1]))
+	var sx: float=float(widget.scale[0])
+	var sy: float=float(widget.scale[1])
+	node.transform=Transform2D(Vector2(cos(ry)*sx,sin(ry)*sx),Vector2(-sin(rx)*sy,cos(rx)*sy),Vector2(widget.position[0],-widget.position[1]))
+
 func _build(source: Dictionary) -> Node2D:
 	var options: Dictionary=source.options
 	var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
@@ -517,15 +553,7 @@ func _build(source: Dictionary) -> Node2D:
 	node.name=str(widget.name)
 	node.set_meta("source_size",widget.size.duplicate())
 	node.set_meta("original_custom_property",str(widget.get("customProperty","")))
-	node.set_meta("source_scale",widget.scale.duplicate())
-	node.set_meta("source_rotation",widget.rotationSkew.duplicate())
-	# CCNode::getNodeToParentTransform with the Y axis reflected for Godot.
-	# Preserve the two distinct serialized rotation/skew angles.
-	var rx: float=deg_to_rad(float(widget.rotationSkew[0]))
-	var ry: float=deg_to_rad(float(widget.rotationSkew[1]))
-	var sx: float=float(widget.scale[0])
-	var sy: float=float(widget.scale[1])
-	node.transform=Transform2D(Vector2(cos(ry)*sx,sin(ry)*sx),Vector2(-sin(rx)*sy,cos(rx)*sy),Vector2(widget.position[0],-widget.position[1]))
+	_set_authored_transform(node,widget)
 	node.visible=bool(_bindings.get(int(source._offset),{}).get("visible",widget.visible))
 	node.z_index=int(widget.zOrder)
 	var color: Array=widget.color
@@ -612,6 +640,20 @@ func _build(source: Dictionary) -> Node2D:
 			_build_error=str(configured.error);bar.free();node.free();return null
 		origin.add_child(bar)
 		node.set_meta("source_loading_bar",bar)
+	if source.classname=="Slider":
+		var slider=preload("res://scripts/ui/original_ui/source_slider.gd").new()
+		slider.name="OriginalSlider"
+		var slider_binding: Dictionary=_bindings.get(int(source._offset),{})
+		var slider_options: Dictionary=options.duplicate(true)
+		if slider_binding.has("percent"):slider_options.percent=float(slider_binding.percent)
+		if slider_binding.has("displaystate"):slider_options.displaystate=1 if slider_binding.displaystate else 0
+		var configured: Dictionary=slider.configure(source_pack,slider_options)
+		if not configured.ok:
+			_build_error=str(configured.error)+":"+str(widget.name);slider.free();node.free();return null
+		origin.add_child(slider)
+		node.set_meta("source_slider",slider)
+		if not inspection_only and slider_binding.get("role")=="source_slider" and slider_binding.get("activate") is Callable and slider_binding.activate.is_valid() and bool(slider_binding.get("touch_enabled",widget.touchEnabled)):
+			slider.bind_activation(slider_binding.activate,slider_binding.get("moving",Callable()))
 	if source.classname=="TextField":
 		var field_binding: Dictionary=_bindings.get(int(source._offset),{})
 		var field_font: FontFile=source_pack.font(options.fontResource)
@@ -852,16 +894,43 @@ func _node_texture(source: Dictionary, original_reference: Dictionary) -> Textur
 	return resolved.texture
 
 func play(source_clip: String, repeat: bool=false) -> Dictionary:
-	if not _playback_clip.is_empty() and source_clip!=_playback_clip:
+	var change_scope: bool=not _playback_clip.is_empty() and source_clip!=_playback_clip
+	if change_scope and not _switch_playback_clip:
 		return {"ok":false,"error":"source_clip_outside_playback_scope"}
 	for clip: Dictionary in source_tree.get("animationList",[]):
 		if clip.name==source_clip:
+			if change_scope:
+				var action: Dictionary=source_tree.get("action",{})
+				if not _valid_playback_span(clip,action):return {"ok":false,"error":"source_playback_clip_missing_or_invalid"}
+				if not _load_clip_textures(action,clip.startIndex,clip.endIndex):return {"ok":false,"error":"source_texture_missing"}
+				_playback_clip=source_clip
+				_clip_start=float(clip.startIndex)
+				_clip_end=float(clip.endIndex)
 			_clip=clip.duplicate(true)
 			_loop=repeat
 			_playing=true
 			seek_frame(float(clip.startIndex))
 			return {"ok":true}
 	return {"ok":false,"error":"source_clip_missing"}
+
+static func _valid_playback_span(clip: Dictionary, action: Dictionary) -> bool:
+	return _whole(clip.get("startIndex")) and _whole(clip.get("endIndex")) and clip.startIndex>=0 \
+		and clip.endIndex>=clip.startIndex and clip.endIndex<=int(action.get("duration",-1))
+
+static func _in_texture_span(index: int, entry_key: int, frame: float, start: float, end: float) -> bool:
+	return index==entry_key or (frame>start and frame<=end)
+
+## An opted-in component can change clips after mounting. Verify the new
+## clip's actual texture dependencies before changing its visible pose.
+func _load_clip_textures(action: Dictionary, start: float, end: float) -> bool:
+	for timeline: Dictionary in action.get("timeLines",[]):
+		if timeline.property!="FileData":continue
+		var frames: Array=timeline.get("frames",[])
+		var entry_key: int=_texture_key_at(frames,start)
+		for index: int in frames.size():
+			var frame: Dictionary=_frame_value(frames[index])
+			if _in_texture_span(index,entry_key,frame.frameIndex,start,end) and source_pack.texture(frame.textureFile,true)==null:return false
+	return true
 
 func stop() -> void:
 	# Freeze the current original frame; do not clear or replace its pixels.
@@ -1031,12 +1100,35 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 			origin.position=Vector2(-float(anchor[0])*texture.get_width(),float(anchor[1])*texture.get_height())
 
 	var parent_display: Color=_source_parent_display()
-	if force_display or color_changed or _last_parent_display!=parent_display:
+	if _nested_build_depth==0 and (force_display or color_changed or _last_parent_display!=parent_display):
 		_sync_source_display(self,parent_display,force_display)
 		_last_parent_display=parent_display
 
+## A looping clip that is not visible (a closed window kept alive, a hidden
+## card, a nested scene hidden by its own frame) keeps its authored clock but
+## applies nothing: only the frame number moves. When it is shown again the
+## current frame is applied in full, as an explicit seek. One-shot clips keep
+## the full path so their events and clip_finished stay exact. Phone 523.1093
+## spent 165 ms of CPU per second on UI animation while standing in town.
+var _hidden_clock: bool=false
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_VISIBILITY_CHANGED and _hidden_clock and _playing and is_visible_in_tree():
+		_hidden_clock=false
+		seek_frame(_frame)
+
 func _process(delta: float) -> void:
 	if not _playing or _clip.is_empty(): return
+	if _loop and int(_clip.endIndex)>int(_clip.startIndex) and not is_visible_in_tree():
+		var speed_value: float=float(get_meta("source_inner_action_speed",source_tree.get("action",{}).get("speed",1.0)))
+		var next: float=_frame+delta*60.0*speed_value
+		if next>=float(_clip.endIndex):next=float(_clip.startIndex)
+		_frame=next
+		_hidden_clock=true
+		return
+	if _hidden_clock:
+		_hidden_clock=false
+		seek_frame(_frame)
 	var started: int=FRAME_HITCH.now()
 	var nested: int=FRAME_HITCH.nested()
 	_advance_playback(delta)
@@ -1204,6 +1296,9 @@ func set_bound_text(source_offset: int, value: String) -> Dictionary:
 
 func set_bound_percent(source_offset: int, value: float) -> Dictionary:
 	var node: Node2D=source_nodes.get(source_offset)
+	if node!=null and node.has_meta("source_slider") and _bindings.get(source_offset,{}).get("role")=="source_slider" and is_finite(value):
+		node.get_meta("source_slider").set_source_percent(value)
+		return {"ok":true}
 	if node==null or _bindings.get(source_offset,{}).get("role")!="source_percent" or not node.has_meta("source_loading_bar") or not is_finite(value):return {"ok":false,"error":"source_percent_binding_missing"}
 	node.get_meta("source_loading_bar").set_source_percent(value)
 	return {"ok":true}

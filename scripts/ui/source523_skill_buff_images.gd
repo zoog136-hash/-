@@ -3,6 +3,7 @@ extends RefCounted
 ## distinct; an explicitly selected source pack never falls through to host art.
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE = preload("res://scripts/skills/player_skills523.gd")
+const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 static var _bindings: Dictionary = {}
 static var _bindings_sha256: String = ""
 
@@ -96,6 +97,8 @@ static func describe_skill(record: Dictionary, role: String = "IconID") -> Dicti
 	var info: Dictionary = _info("skill",role,host_id)
 	if not info.handled: return info
 	if not role in ["IconID","ActivateIconID"]: return _missing(info,"unsupported_skill_icon_role")
+	if host_id == ELVEN_GRAVITY.SKILL and record.get("source_bag_book", false) and record.get("source_spell_class_id") == ELVEN_GRAVITY.SPELL:
+		return describe_spell_class_row(ELVEN_GRAVITY.SOURCE.row("SpellClass", ELVEN_GRAVITY.SPELL), role)
 	var binding: Dictionary = _binding(host_id)
 	if binding.is_empty(): return _missing(info,"host_skill_binding_missing")
 	var reader: RefCounted=IMAGES.active()

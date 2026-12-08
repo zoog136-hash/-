@@ -2,6 +2,7 @@ extends RefCounted
 ## UNVERIFIED: in-memory input port of tools/equipment/build_patch523_rules.py.
 ## Existing public policies only; no item registration, alias, grant, or save.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const POLICY_PATH = "res://data/crafting/patch523_crafting_policy.json"
@@ -178,6 +179,7 @@ class Part extends RefCounted:
 	var make: Callable
 	var take: Callable
 	var finish: Callable
+	var whole_entry: bool = false
 	var count: int = 0
 const SKIP := &"twilight.patch523.part.skip"
 const FAIL := &"twilight.patch523.part.fail"
@@ -423,6 +425,15 @@ func _bind_catalog(catalog: PackedInt32Array, wallet_records: PackedInt32Array) 
 		var record: Dictionary = {"name":binding.item,"source":"twilight_host_binding","sourceId":key,"slot":"consumable","host_kind":binding.kind,"host_amount":binding.amount,"binding_origin":binding.origin}
 		_by_id[key] = [_records.add(record,false)]; _by_name[binding.item] = 1; _host_materials[key] = record
 	_bind_approx_owners(wallet_records,wallet_names)
+	# Keep original recipe rows and their order. The delivery bound to each
+	# original ID uses the one registered permanent owner's record.
+	for source_id: int in PERIOD.MAP:
+		var old_key: String = str(source_id)
+		var target_key: String = str(PERIOD.canonical(source_id))
+		if not _items.has(old_key) or _by_id.get(target_key,[]).size()!=1 or RETIRED_ITEMS.item(source_id) or RETIRED_ITEMS.item(int(target_key)): continue
+		_by_id[old_key]=_by_id[target_key]
+		if _variants.has(target_key):_variants[old_key]=_variants[target_key]
+		if _owner_bindings.has(target_key):_owner_bindings[old_key]=_owner_bindings[target_key]
 	return true
 
 ## TWILIGHT 근사 2026-11-16 (patch523_craft_approx): original items whose
@@ -640,9 +651,13 @@ func _project_outcome(row: Dictionary) -> Dictionary:
 	return result
 
 func _recipe(craft_id: String, views: Array, ins: Array, outs: Array, restrictions: Array) -> Dictionary:
+	var allowed: Dictionary = RETIRED_ITEMS.craft_inputs(ins)
+	if not allowed.ok:return {"reason":"twilight_retired_enhancement_item","item_id":allowed.item_id}
+	ins=allowed.rows
 	for pair: Array in [["ItemCraftView",views],["ItemCraftInput",ins],["ItemCraftOutputView",outs]]:
 		for row: Dictionary in pair[1]:
 			if RETIRED_ITEMS.item(row.get("ItemClassID")):return {"reason":"twilight_retired_enhancement_item","item_id":row.ItemClassID}
+			if RETIRED_ITEMS.item(row.get("ClanItemClassID")):return {"reason":"twilight_retired_enhancement_item","item_id":row.ClanItemClassID}
 			var exclusion: Dictionary = _declared_exclusion(pair[0],row)
 			if not exclusion.is_empty(): return {"reason":"source_declared_exclusion","source_exclusion":exclusion}
 	# TWILIGHT 근사 2026-11-16: TestItem rows use their same-name substitute.
@@ -653,6 +668,8 @@ func _recipe(craft_id: String, views: Array, ins: Array, outs: Array, restrictio
 	var fixed: Dictionary = APPROX.fix_rows(views,ins,outs,_item_reason,func(id: int) -> Dictionary: return _items.row(str(id)))
 	var overrides: Dictionary = fixed.overrides
 	if not overrides.is_empty(): views = fixed.views; ins = fixed.ins; outs = fixed.outs
+	for mapped: Dictionary in views+ins+outs:
+		if RETIRED_ITEMS.item(mapped.get("ItemClassID")):return {"reason":"twilight_retired_enhancement_item","item_id":mapped.ItemClassID}
 	var view: Dictionary = views[0]
 	var calendar: Variant = _calendar_window(view)
 	var total: int = 0; var valid_outs: bool = true
@@ -893,9 +910,15 @@ func _item_entry(key: String) -> Variant:
 ## set) when its rows are unusable.
 func _item_runtime(key: String) -> Variant:
 	if _excluded.has(key): return SKIP
+	var handle: int = _plan[key]
+	# The private compiler already validates all item relations in _plan_items().
+	# Only equipment has a rank model. Read its slot without rehydrating the
+	# original row or its effects for the other catalog records.
+	if _runtime_reuse != null and not _equipment._slot_has_runtime(_records.field(handle,"slot")):
+		return SKIP
 	var item: Dictionary = _items.row(key)
 	if item.get("TestItem") == true: return SKIP
-	var value: Variant = _runtime_value({"catalog_record":_rec(_plan[key]),"item_class":item,"enchant_effects":_effects(key)})
+	var value: Variant = _runtime_value({"catalog_record":_rec(handle),"item_class":item,"enchant_effects":_effects(key)})
 	if not str(_equipment.problem).is_empty():
 		problem = str(_equipment.problem)
 		return FAIL
@@ -1087,6 +1110,7 @@ static func _stream_part(part: Part, hash: HashingContext, depth: int, size: Arr
 	keys.sort_custom(_key_order)
 	var started: int = BOOT_LOG.begin("rules_stream",{"part":part.name,"keys":keys.size()})
 	var result: Dictionary = {}
+	var entry_depth: int = 0 if part.whole_entry else depth - 1
 	part.count = 0
 	size[0] += _hash_text(hash,"{")
 	for key: Variant in keys:
@@ -1098,7 +1122,7 @@ static func _stream_part(part: Part, hash: HashingContext, depth: int, size: Arr
 			BOOT_LOG.end("rules_stream",started,{"part":part.name,"ok":false})
 			return null
 		size[0] += _hash_text(hash,_stream_member(name,part.count!=0,member_text))
-		var copy: Variant = _stream_value(made,hash,depth-1,size,member_text)
+		var copy: Variant = _stream_value(made,hash,entry_depth,size,member_text)
 		made = null
 		part.count += 1
 		var kept: Variant = part.take.call(name,copy) if part.take.is_valid() else copy
@@ -1209,6 +1233,10 @@ func _build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_s
 	runtime_part.name = "equipment_runtime"
 	runtime_part.keys = _plan.keys()
 	runtime_part.make = _item_runtime
+	# A runtime entry has a fixed small set of String keys. Let the native
+	# serializer hash and normalize that one entry at once; the part still
+	# streams one equipment ID at a time with the same sorted JSON bytes.
+	runtime_part.whole_entry = true
 	# The grouped craft rows are the verbatim ItemCraftID groups;
 	# patch523_rules.recipe_evidence() reads them from the shared reader.
 	# The selected Bonus rows are verbatim original rows: the model keeps their

@@ -104,9 +104,9 @@ func show_shop(item_name: String,record: Dictionary,quantity: int,price: int,own
 	category.text=str(owner_view.selected[2])+" · 보유 "+UI.number_text(owned)+"개"
 	var description: String=str(record.get("desc",record.get("description","")))
 	source.text=UI.safe(description)+("\n\n" if not description.is_empty() else "")
-	source.text+="[b]"+UI.safe(item_name)+" · 구매 정보[/b]\n"+_table([["판매 단가",UI.number_text(price)+" 아데나"],["선택 수량",UI.number_text(quantity)+"개"],["합계",UI.number_text(maxi(0,price)*quantity)+" 아데나"],["보유 아데나",UI.number_text(wallet)]])
+	source.text+="[b]"+UI.safe(item_name)+" · 구매 정보[/b]\n"+_table([["판매 단가",UI.money_text(price)+" 아데나"],["선택 수량",UI.number_text(quantity)+"개"],["합계",UI.money_text(maxi(0,price)*quantity)+" 아데나"],["보유 아데나",UI.money_text(wallet)]])
 	if not owner_view.selected_vendor_id.is_empty():source.text+="\n기본 판매가 · 강화 +0 · 세금 없음"
-	total.text=UI.number_text(price*quantity)+" 아데나" if price>0 else "구매 불가"
+	total.text=UI.money_text(price*quantity)+" 아데나" if price>0 else "구매 불가"
 
 func clear_shop() -> void:
 	UI.clear_item_visual(picture)
@@ -194,7 +194,7 @@ func show_skill() -> void:
 	title.add_theme_color_override("font_color",UI.grade(str(selected.get("grade","일반"))))
 	category.text=str(selected.get("class",""))+" · "+str(selected.get("grade","일반"))+" · "+("패시브" if owner_view.RULES.is_passive(selected) else "액티브")
 	info_text=raw_skill_text
-	var original: bool=selected.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]
+	var original: bool=selected.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
 	var blocked: bool=bool(selected.get("runtime_blocked",false))
 	var learned: bool=false
 	if original and not blocked:
@@ -206,7 +206,7 @@ func show_skill() -> void:
 		category.text+=" · "+("습득 완료" if learned else "미습득")
 		var rows: Array=[]
 		if not owner_view.RULES.is_passive(skill):
-			rows=[["소모 MP / HP","%d / %d" % [int(skill.get("mp",0)),int(skill.get("hp",0))]],["재사용","%.1f초" % (float(skill.get("cooldown",0))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
+			rows=[["소모 MP / HP","%d / %d" % [int(SOURCE523._number(skill.get("mp"))),int(SOURCE523._number(skill.get("hp")))]],["재사용","%.1f초" % (SOURCE523._number(skill.get("cooldown"))*world._skill_cooldown_factor())],["지속시간",SOURCE523.duration_text(skill)]]
 			if str(skill.get("progression523",{}).get("kind",""))=="repeat":
 				var firing: Dictionary=world.original_skills.progression.repeat_skill(selected)
 				if not firing.is_empty():

@@ -27,7 +27,7 @@ func fixture() -> Dictionary:
 		"spawn_relations": [{"ID": 1, "NpcSpawnPackID": 11, "TerritoriesID": 80, "Probability": 0}, {"ID": 2, "NpcSpawnPackID": 12, "TerritoriesID": 80, "Probability": 1}],
 		"spawn_views": [{"ID": 1, "NpcSpawnPackID": 11, "NpcClassID": 90, "NpcLevel": 7, "IsSpawn": 0, "ServerLimitSetID": 274}, {"ID": 2, "NpcSpawnPackID": 11, "NpcClassID": 90, "NpcLevel": 9, "IsSpawn": 1, "ServerLimitSetID": 0}, {"ID": 3, "NpcSpawnPackID": 11, "NpcClassID": 90, "NpcLevel": 10, "IsSpawn": 2, "ServerLimitSetID": 0}],
 		"npc_classes": [{"ID": 90, "IsOccupyLandTile": false}], "unresolved_class_view_packs": [12],
-		"pack_context": {"NpcSpawnPackSchedulePeriod": [{"ID": 1, "NpcSpawnPackID": 11, "WeeklyOpenTimeGroupID": 10, "NaturallyDisappear": false}], "DaynightSpawnPack": [{"ID": 1, "NpcSpawnPackID": 11}, {"ID": 1, "NpcSpawnPackID": 11}], "WorldBossRaidView": [], "NpcRepresentativeSpawnView": []}}
+		"pack_context": {"NpcSpawnPackSchedulePeriod": [{"ID": 1, "NpcSpawnPackID": 11, "WeeklyOpenTimeGroupID": 10, "NaturallyDisappear": false}], "DaynightSpawnPack": [{"ID": 1, "NpcSpawnPackID": 11}, {"ID": 1, "NpcSpawnPackID": 11}, {"ID": 2, "NpcSpawnPackID": 13}], "WorldBossRaidView": [{"ID": 1, "NpcSpawnPackID": 14}], "NpcRepresentativeSpawnView": [{"ID": 1, "NpcSpawnPackID": 12}]}}
 	var shard_spec: Dictionary = write_json(path.path_join("lands/4.json"), shard)
 	shard_spec.file = "lands/4.json"; shard_spec.asset_path = "Aden/"
 	var tables: Dictionary = {}
@@ -67,6 +67,8 @@ func _initialize() -> void:
 	check(conditions.DaynightSpawnPack.size() == 2, "duplicate daynight rows retained")
 	check(conditions.weekly.entities.size() == 2 and conditions.weekly.entities[0].ServiceRegionCode == "KR" and conditions.weekly.entities[1].ServiceRegionCode == "TW", "service region schedules remain separate")
 	check(274 in conditions.unresolved_server_limit_sets and conditions.server_limits.is_empty(), "missing server Set274 is unresolved")
+	check(links.has_spawn_hold(11) and links.has_spawn_hold(13) and links.has_spawn_hold(14), "schedule, day/night and boss rows hold ordinary spawns")
+	check(not links.has_spawn_hold(12) and not links.has_spawn_hold(15), "representative and missing packs add no schedule hold")
 	# DateTimes_Korean is kept packed (one serialized row each): same rows, order and values.
 	var dates: Array = links.context_rows("DateTimes_Korean")
 	check(dates.size() == 4 and int(dates[0].ID) == 5 and int(dates[2].Year) == 2025 and dates[3] == {"Name": "no id"}, "packed calendar table returns every row in order")
@@ -91,6 +93,7 @@ func _initialize() -> void:
 	check(context.separate_land_teleport_routes[0].land_teleport[0].TeleportCost == 10000, "route cost retained")
 	check(context.separate_land_teleport_routes[0].applies_to_portal == "UNVERIFIED_SEPARATE_TRAVEL_ROUTE", "same destination does not grant portal cost/level")
 	check(not links.load_land(spec.root, 4, "4/", spec.sha) and not links.loaded and links.spawn_evidence().is_empty(), "wrong AssetPath rejects and clears active data")
+	check(not links.has_spawn_hold(11), "a rejected replacement discards spawn hold lookups")
 	check(not links.load_land(spec.root, 30, "30/", spec.sha), "numeric Land cannot be substituted")
 	check(not links.load_land(spec.root, 4, "Aden/", "0".repeat(64)), "wrong manifest digest rejects")
 	# Shared read-only data: one parse of conditions.json and of each Land shard.

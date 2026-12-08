@@ -248,6 +248,52 @@ func owned(table: String, id: int) -> Array:
 		for position: int in range(selected.size()): selected[position] = _selected_spell_attack_view(selected[position])
 	return selected
 
+func default_physical_dice(npc_id: int) -> Dictionary:
+	if not source_available or content.get("input_kind")!="twilight.current523.npc-input.v1": return {}
+	var admitted: Dictionary=admitted_source_identities.get(str(npc_id),{})
+	if admitted.get("source_archive_sha256")!=SOURCE_SHA: return {}
+	# This is the already verified closure for this owner, indexed at admission.
+	# The host basic strike has no native selection or follow-up owner.
+	return common_physical_dice(indexes.get("NpcAttack",{}).get(str(npc_id),[]))
+
+static func common_physical_dice(attacks: Array) -> Dictionary:
+	var common: Dictionary={}
+	for attack: Dictionary in attacks:
+		if attack.get("IsSpell")==true:continue
+		if attack.get("IsSpell")!=false or attack.get("IsAbsoluteAtk")!=false:return {}
+		for key: String in ["SpellID","NextAttack","FixedDelayTime","ChangeTarget","WeaponType","AttackType"]:
+			if attack.get(key)!=0:return {}
+		for key: String in ["DiceBonus","DiceCount","DiceSpots"]:
+			if not source_integer(attack.get(key)):return {}
+		var base: int=int(attack.DiceBonus)
+		var count: int=int(attack.DiceCount)
+		var spots: int=int(attack.DiceSpots)
+		if base<0 or count<0 or count>1000 or spots<0 or spots>1000000 or (count>0 and spots==0) or (base==0 and count==0):return {}
+		var dice: Dictionary={"base":base,"count":count,"spots":spots}
+		if not common.is_empty() and common!=dice:return {}
+		common=dice
+	return common
+
+## The naturally admitted Aden orc bow's ordinary action is explicitly
+## typed Bow. The alternate close strike has a different motion ID. The host
+## currently presents only the ordinary action; keep its existing reach.
+func ordinary_bow_ammo_sprite(npc_id: int) -> int:
+	if npc_id!=258 or not source_available: return 0
+	var admitted: Dictionary = admitted_source_identities.get(str(npc_id),{})
+	if admitted.get("source_archive_sha256")!=SOURCE_SHA: return 0
+	var attack_row: Dictionary = row("NpcAttack",67213)
+	if attack_row.get("NpcClassID")!=npc_id or attack_row.get("IsSpell")!=false or attack_row.get("IsAbsoluteAtk")!=false \
+			or attack_row.get("MotionType")!=2 or attack_row.get("WeaponType")!=3 or attack_row.get("NextAttack")!=0:
+		return 0
+	var weapon: Dictionary = DEFINITIONS.row("WeaponType",3)
+	if weapon.get("Name")!="Bow" or weapon.get("DefaultAmmoEffectSpriteID")!=66: return 0
+	return 66
+
+static func roll_damage(dice: Dictionary, rng: RandomNumberGenerator) -> int:
+	var raw: int=int(dice.base)
+	for i: int in int(dice.count):raw+=rng.randi_range(1,int(dice.spots))
+	return raw
+
 func _selected_spell_attack_view(attack: Dictionary) -> Dictionary:
 	# This is an input substitution for an already admitted attack, never an
 	# attack/owner discovery path. A view ID alone does not establish a join.

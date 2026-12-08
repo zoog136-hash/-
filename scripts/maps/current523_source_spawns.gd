@@ -27,7 +27,6 @@ const EXCLUDED_TERRITORY_TAGS: Array[String] = ["[QUEST]", "[퀘스트]", "[메�
 ## Attackable but not field-hunting targets: town people, guards, ambient slimes,
 ## siege, party-escort, gatekeeper and companion actors.
 const NON_HUNT_CATEGORIES: Array[String] = ["Citizen", "Guard", "Slime", "SiegeNpc", "PartyNpc", "PartyImportantNpc", "LastavardGateKeeper", "Companion"]
-const CONDITION_TABLES: Array[String] = ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]
 
 
 ## Existing boss timer rule: "aden_world" for Aden, "other_maps" elsewhere.
@@ -64,13 +63,7 @@ static func _excluded_territory(territory: Dictionary) -> String:
 		if title.contains(tag): return "territory_tag"
 	return ""
 
-static func _conditioned(catalog: RefCounted, pack_id: int) -> bool:
-	var conditions: Dictionary = catalog.pack_conditions(pack_id)
-	for table: String in CONDITION_TABLES:
-		if not conditions.get(table, []).is_empty(): return true
-	return false
-
-static func _enemy(catalog: RefCounted, npc: Dictionary) -> bool:
+static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	if npc.is_empty() or npc.get("TestNPC") != false: return false
 	# Most Aden field monsters ("rn bugbear", "rn orc", wild boar ...) carry
 	# Exp 0 in the original NpcClass, so Exp 0 alone does not mean ambient:
@@ -79,7 +72,7 @@ static func _enemy(catalog: RefCounted, npc: Dictionary) -> bool:
 	# e.g. orc village peasants) or carry a bracketed content label
 	# ([공성전], [전조현상], [드랍정보] ... staged or scripted actors).
 	if int(npc.get("Exp", 0)) <= 0 and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
-	var category: Dictionary = POLICY.row_with_id(catalog.context_rows("NpcCategory"), int(npc.get("Category", -1)))
+	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
 
 ## Field bosses from the current original only: the NpcClass or Territory name
@@ -88,6 +81,39 @@ static func _boss(npc: Dictionary, territory: Dictionary) -> bool:
 	for title: String in [str(npc.get("Name", "")), str(territory.get("Name", ""))]:
 		if title.contains("[필드보스") or title.contains("[필드 보스"): return true
 	return false
+
+## Fixed (walkless) bosses the spawn tables place (2026-12-07 user decision
+## "보스는 보스 드랍으로 처리"; tests/stationary_boss_combat_test.gd). Their
+## NpcClass rows carry no "[필드보스" label, so they used to spawn as ordinary
+## monsters (60-120 s respawn, normal drop rolls, no boss mark). Every one is
+## an original boss row: HighPrioritySelectable (the original boss target
+## priority), and 47734/47744/71684/89102 also have a UIBossNpcClass name card.
+## They spawn as field bosses: one life per boss class, the wall-clock boss
+## timer of boss_respawn_seconds (the original tables declare no respawn
+## period for them, so the same rule as every other field boss of a non-Aden
+## Land: 24 h), the boss mark, and boss drop rolls on their drop rows.
+## `drop_npc`: the NpcClass whose original NpcItemDropView rows are rolled.
+## Five use their own rows. 63981 ([튜토리얼][광전사] 기르타스의 분신) has no
+## drop rows at all: TWILIGHT approximation, it rolls the rows of 64802
+## ([이벤트] 기르타스의 분신, same body Sprite 5620, same name, 73 rows), the
+## closest original drop group of that boss.
+const STATIONARY_BOSSES: Dictionary = {
+	47734: {"drop_npc": 47734},  # [시간의 균열][티칼][보스] 제브 레퀴(남), 38 rows
+	47744: {"drop_npc": 47744},  # [시간의 균열][티칼][보스] 제브 레퀴(여), 38 rows
+	63981: {"drop_npc": 64802, "approximation": "TWILIGHT approximation: no original drop rows; [이벤트] 기르타스의 분신 (64802) rows"},
+	64852: {"drop_npc": 64852},  # [기르타스] 기르타스, 69 rows
+	71684: {"drop_npc": 71684},  # [신념의 탑] 교만의 왕자 데우스, 37 rows
+	89102: {"drop_npc": 89102},  # [공허의 사원][보스] 공허의 기르타스, 39 rows
+}
+
+## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
+static func spawn_boss(npc: Dictionary, territory: Dictionary) -> bool:
+	return _boss(npc, territory) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+
+## The NpcClass whose drop rows a spawned boss rolls (its own id when no
+## substitute is declared).
+static func boss_drop_npc(npc_id: int) -> int:
+	return int(STATIONARY_BOSSES.get(npc_id, {}).get("drop_npc", npc_id))
 
 static func context_key(npc_id: int, view_id: int, link_id: int) -> String:
 	# Stable encounter tuple format shared with the roster/admission gate.
@@ -105,6 +131,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		return summary
 	var boss_seconds: float = boss_respawn_seconds(int(catalog.land.get("ID", -1)))
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()
+	var categories: Array = catalog.context_rows("NpcCategory")
 	var skipped: Dictionary = {}
 	var regions: Array = []
 	var seen: Dictionary = {}
@@ -113,7 +140,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
 		var reason: String = _excluded_territory(territory)
-		if reason.is_empty() and _conditioned(catalog, pack_id): reason = "scheduled_pack"
+		if reason.is_empty() and catalog.has_spawn_hold(pack_id): reason = "scheduled_pack"
 		var box := Rect2i()
 		if reason.is_empty():
 			box = Rect2i(int(territory.StartX), int(territory.StartY), int(territory.EndX) - int(territory.StartX) + 1, int(territory.EndY) - int(territory.StartY) + 1)
@@ -126,7 +153,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
 				if LINKS.definition_state(view) != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": continue
 				if not LINKS._integer(view.get("ServerLimitSetID")) or int(view.ServerLimitSetID) != 0: continue
-				if not _enemy(catalog, catalog.npcs.get(int(view.NpcClassID), {})): continue
+				if not _enemy(categories, catalog.npcs.get(int(view.NpcClassID), {})): continue
 				views.append(view)
 			if views.is_empty(): reason = "no_enemy_view"
 		if not reason.is_empty():
@@ -140,7 +167,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		var normal: Array = []
 		var counts: Dictionary = {}
 		for view: Dictionary in views:
-			if _boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
+			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
 			else: normal.append(view)
 		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 		for index: int in range(mini(budget, normal.size() * MAX_PER_VIEW)):
@@ -154,7 +181,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			var key: String = context_key(npc_id, int(view.ID), int(relation.ID))
 			if seen.has(key): continue
 			seen[key] = true
-			var boss: bool = _boss(catalog.npcs.get(npc_id, {}), territory)
+			var boss: bool = spawn_boss(catalog.npcs.get(npc_id, {}), territory)
 			var region: Dictionary = {"id": "m523:" + key, "source_m_key": key, "monster_types": [key],
 				"source_rect": box, "source_territory_id": int(territory.ID), "source_spawn_pack_id": pack_id,
 				"source_npc_level": int(view.get("NpcLevel", 0)), "mode": "boss" if boss else "normal",
@@ -166,6 +193,9 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 				# Candidate territories of one boss class share one life and timer.
 				region.boss_id = "m523:boss:%d" % npc_id
 				region.respawn_policy = "wall_clock"
+				if boss_drop_npc(npc_id) != npc_id:
+					region.boss_drop_npc_id = boss_drop_npc(npc_id)
+					region.boss_drop_policy = str(STATIONARY_BOSSES[npc_id].get("approximation", ""))
 			else:
 				region.source_respawn_seconds = NORMAL_RESPAWN_WINDOW.duplicate()
 				region.respawn_on_screen = false

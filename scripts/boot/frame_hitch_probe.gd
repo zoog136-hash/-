@@ -1,11 +1,13 @@
 extends Node
 ## First node processed every frame: closes the previous frame's hitch record.
 ## See frame_hitch_log.gd. Runs while paused so a stalled menu is measured too.
+const MEMORY_PRESSURE = preload("res://scripts/boot/memory_pressure.gd")
 const REPORT := preload("res://scripts/boot/performance_report_session.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SP2_ASSETS := preload("res://scripts/resources/reference_sp2_asset_service.gd")
+const OPTION_PREFS := preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 ## Gameplay heartbeat in boot_progress.log (with memory), so the next loading
 ## screen can say what the app was doing when the system closed it.
 const ALIVE_MSEC: int = 5000
@@ -84,7 +86,7 @@ func _process(_delta: float) -> void:
 	var auto_enabled: bool = player is Object and is_instance_valid(player) and bool((player as Object).get("auto_enabled"))
 	# Headless runs (tests, CI) keep the project frame cap.
 	if not _headless:
-		var cap: int = frame_cap(now, auto_enabled, last_input_msec)
+		var cap: int = frame_cap(now, auto_enabled, last_input_msec, OPTION_PREFS.active_fps(), OPTION_PREFS.power_save_msec())
 		if Engine.max_fps != cap: Engine.max_fps = cap
 	if now - _alive_at >= ALIVE_MSEC:
 		_alive_at = now
@@ -94,10 +96,19 @@ func _process(_delta: float) -> void:
 		var window: Dictionary = FRAME_HITCH.take_window()
 		fields["fps"] = window.fps
 		fields["frame_ms"] = window.frame_ms
+		# Average draw per frame (frame_pre_draw -> frame_post_draw on the main
+		# thread) and the last frame's canvas draw calls: splits a slow frame
+		# into game script, rendering and the rest.
+		# An OTA can run on an APK whose earlier frame_hitch_log.gd is already
+		# loaded (no render_ms): read it softly.
+		fields["render_ms"] = window.get("render_ms", 0.0)
+		fields["draw_calls"] = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		if not str(window.cpu_top).is_empty(): fields["cpu_top"] = window.cpu_top
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
-		REPORT.sample(fields, BOOT_LOG.mark("alive", fields))
+		var marked: String = BOOT_LOG.mark("alive", fields)
+		REPORT.sample(fields, marked)
+		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)
 
@@ -114,7 +125,11 @@ static func alive_fields(map_id: String) -> Dictionary:
 	# CPU-side image caches with their own budgets (MB), next to GPU texture MB.
 	# Loaded here, not preloaded: this autoload starts before those scripts' packs.
 	fields["cook_mb"] = int(load("res://scripts/resources/cooked_actor_store.gd").stats().get("bytes", 0)) / 1048576
-	fields["uipage_mb"] = int(load("res://scripts/ui/original_ui/source_pack_page_cache.gd").stats().get("cache_owned_bytes", 0)) / 1048576
+	fields["uipage_mb"] = int(load("res://scripts/ui/original_ui/source_pack_page_cache.gd").owned_bytes()) / 1048576
+	# What one full inventory build added (KB / nodes, last and max).
+	var inventory: Dictionary = load("res://scripts/ui/original_ui/source_main_inventory_view.gd").memory_probe
+	for key: String in ["builds", "tex_kb", "tex_kb_max", "nodes", "nodes_max", "uipage_kb", "uipage_kb_max"]:
+		fields["inv_" + key] = int(inventory.get(key, -1))
 	return fields
 
 ## 523 field/renderer/actor sizes from the world, for the same heartbeat.
@@ -149,13 +164,24 @@ const IDLE_AFTER_MSEC: int = 15000
 static var last_input_msec: int = 0
 var _headless: bool = DisplayServer.get_name() == "headless"
 
-static func frame_cap(now_msec: int, auto_enabled: bool, last_input: int) -> int:
-	return IDLE_FPS if not auto_enabled and now_msec - last_input >= IDLE_AFTER_MSEC else ACTIVE_FPS
+## `active`: 설정 > 환경 > 게임 프레임 조절 (0: no cap). `auto_idle_after`:
+## 설정 > 조작 > 절전 모드, the untouched time after which auto hunting also
+## drops to the idle cap (0: auto hunting keeps the active cap).
+static func frame_cap(now_msec: int, auto_enabled: bool, last_input: int, active: int = ACTIVE_FPS, auto_idle_after: int = 0) -> int:
+	var idle: bool = now_msec - last_input >= IDLE_AFTER_MSEC
+	if auto_enabled: idle = auto_idle_after > 0 and now_msec - last_input >= auto_idle_after
+	return IDLE_FPS if idle else active
 
 func _input(event: InputEvent) -> void:
+	# Input is dispatched between the previous draw and the next physics step:
+	# a long frame whose game work sits there (523.1250: 14-22 s frames with
+	# saves and HUD publishes after frame_post_draw) shows whether it came
+	# from input handlers.
+	FRAME_HITCH.count_untrailed("input.events")
 	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		last_input_msec = Time.get_ticks_msec()
-		if Engine.max_fps != ACTIVE_FPS: Engine.max_fps = ACTIVE_FPS
+		var active: int = OPTION_PREFS.active_fps()
+		if Engine.max_fps != active: Engine.max_fps = active
 	var pressed: bool = (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed)
 	if not pressed: return
 	var control: Control = get_viewport().gui_get_hovered_control()

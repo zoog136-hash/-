@@ -88,6 +88,13 @@ static func _source(record: Dictionary, name_value: String) -> Dictionary:
 	if matches.size() == 1: return _ids[matches[0]]
 	return record
 
+## describe() for a caller that draws only the original 523 image route: any
+## other answer is {} without its older-pack lookups (their first use loads
+## reviewed/A2 art, ~70 ms in one floor-drop frame on PC).
+static func describe_source523(record: Dictionary, fallback_name: String = "", ground: bool = false) -> Dictionary:
+	if not SOURCE523.handles_item(record,ground,fallback_name): return {}
+	return SOURCE523.describe_item(record,fallback_name)
+
 static func describe(record: Dictionary, fallback_name: String = "", images: Dictionary = {}, ground: bool = false) -> Dictionary:
 	# Exact native or source-qualified supplier identity precedes legacy
 	# sourceId/name canonicalization; it never grants a native gameplay flag.
@@ -189,6 +196,11 @@ static func _describe_original(record: Dictionary, fallback_name: String = "", i
 const ORIGINAL_ONLY: bool = true
 
 static func texture(record: Dictionary, name_value: String = "", images: Dictionary = {}, ground: bool = false) -> Texture2D:
+	# Only the original 523 image is shown, and only describe()'s first branch
+	# yields it. Every other route returns null below, so skip its older-pack
+	# lookups: they loaded reviewed/A2 art only to drop it (a first legacy-name
+	# floor drop spent ~67 ms of its frame there on PC).
+	if ORIGINAL_ONLY and not SOURCE523.handles_item(record, ground, name_value): return null
 	var info: Dictionary = describe(record, name_value, images, ground)
 	if info.route == "source523_images": return info.get("texture") as Texture2D
 	# Only the original 523 image is shown. Older pack art (L1J/A2/repo PNGs)

@@ -268,6 +268,44 @@ func _tap(at: Vector2) -> void:
 		root.push_input(event,true)
 		await process_frame
 
+## Regression (user report 2026-12-07): Enchant_All's Fx_Enchant_Start light
+## streak (Fx_Seet_Enchant, 주문서 slot -> 대상 slot) plays on every roll
+## before the 강화 결과 screen; a touch does not skip it.
+func _beam(window: Variant, screen: RefCounted, tag: String) -> void:
+	var NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+	check(window.is_presenting() and window._presentation.get("beam",false) and window._presentation.get("played",[])==["Fx_Enchant_Start"] and not screen.is_open(),
+		tag+"Fx_Enchant_Start plays before the result screen: "+str(window._presentation.get("played",[]))+" "+window.presentation_problem())
+	var fx: Dictionary=NamedTree.locate(window._scene,window._last_out,window.P_FX)
+	var node: Variant=fx.player.source_nodes.get(fx.offset) if fx.get("ok",false) else null
+	check(node is Node2D and (node as Node2D).is_visible_in_tree(),tag+"the streak layer is shown over the window")
+	var streak_seen: bool=false
+	for i: int in range(30):
+		await process_frame
+		var beam: Dictionary=NamedTree.locate(window._scene,window._last_out,window.P_FX+"/Fx_Enchant/Fx_Seet_Enchant")
+		if beam.get("ok",false) and _visible_node(beam.player.source_nodes.get(beam.offset)):streak_seen=true
+		if streak_seen:break
+	if not streak_seen:
+		for i: int in range(60):
+			await process_frame
+			var beam: Dictionary=NamedTree.locate(window._scene,window._last_out,window.P_FX+"/Fx_Enchant/Fx_Seet_Enchant")
+			if beam.get("ok",false) and _visible_node(beam.player.source_nodes.get(beam.offset)):
+				streak_seen=true
+				break
+	check(streak_seen,tag+"the Fx_Seet_Enchant streak sprite is drawn")
+	var blocker: Control=window._blocker
+	if is_instance_valid(blocker):await _tap(_center(blocker) if blocker.size.x<4000.0 else Vector2(800,450))
+	check(window.is_presenting() and not screen.is_open(),tag+"a touch does not skip the streak")
+	for i: int in range(240):
+		if screen.is_open():break
+		await process_frame
+	check(screen.is_open() and not window._presentation.get("beam",false),tag+"the result screen follows the streak")
+
+static func _visible_node(node: Variant) -> bool:
+	if not node is Node2D or not (node as Node2D).is_visible_in_tree():return false
+	var sprite: Variant=(node as Node2D).get_meta("source_sprite") if (node as Node2D).has_meta("source_sprite") else null
+	var color: Color=(node as Node2D).get_meta("source_display_color",Color.WHITE)
+	return color.a>0.05 and (sprite==null or (sprite is Sprite2D and (sprite as Sprite2D).texture!=null))
+
 func _center(control: Control) -> Vector2:
 	return control.get_global_transform_with_canvas()*(control.size*0.5)
 
@@ -331,7 +369,7 @@ func _actual(ui: String) -> void:
 func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	var scroll:="무기 마법 주문서 (각인)"
 	var item:="낡은 장검"
-	world.inventory={item:2,scroll:30}
+	world.inventory={item:3,scroll:30}
 	world.item_instances={}
 	world.enhancement_levels={}
 	world.equipped_items={}
@@ -352,12 +390,41 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	var button: Variant=start.player.source_nodes.get(start.offset).get_meta("source_button") if start.get("ok",false) else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
 	if not check(area is Control,"강 화 시 작 is touchable"):return
+	# A guaranteed 안전 구간 success (+0) has no result screen, but the
+	# streak still plays on the roll.
+	var target_row: Dictionary=window._entry()
+	evidence["safe_probe"]={"level":level_before,"safe_level":target_row.get("safe_level"),"success":target_row.get("success_chance"),"destroy":target_row.get("destroy_chance")}
+	await _tap(_center(area))
+	await _frames(4)
+	if int(world.item_instances.get(id,{}).get("level",0))>level_before and not screen.is_open():
+		check(window.is_presenting() and window._presentation.get("beam_only",false) and window._presentation.get("played",[])==["Fx_Enchant_Start"],"a safe success plays Fx_Enchant_Start: "+window.presentation_problem())
+		for i: int in range(240):
+			if not window.is_presenting():break
+			await process_frame
+		check(not window.is_presenting() and not screen.is_open(),"the safe success streak ends by itself without a result screen")
+		await _frames(4)
+	# Leave the 안전 구간 so the roll presents its result.
+	var safe: int=int(target_row.get("safe_level",6))
+	world.item_instances[id]["level"]=safe
+	world._update_hud()
+	world._on_inventory_item_activated(scroll)
+	await _frames(4)
+	window=controller.enchant_window()
+	window.select_target(chosen)
+	await _frames(2)
+	level_before=int(world.item_instances.get(id,{}).get("level",0))
+	scrolls=int(world.inventory.get(scroll,0))
+	start=preload("res://scripts/ui/original_ui/source_main_named_tree.gd").locate(window._scene,window._last_out,"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant")
+	button=start.player.source_nodes.get(start.offset).get_meta("source_button") if start.get("ok",false) else null
+	area=button.get("_input_area") if is_instance_valid(button) else null
+	if not check(area is Control,"강 화 시 작 is touchable at +%d" % level_before):return
 	await _tap(_center(area))
 	await _frames(4)
 	check(_confirmations(hud)==0,"강 화 시 작 opens no confirmation")
 	var saved: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(int(world.inventory.get(scroll,0))==scrolls-1 and saved is Dictionary and int(saved.inventory.get(scroll,0))==scrolls-1,"the roll is committed and saved before the result shows")
 	var level_after: int=int(world.item_instances.get(id,{}).get("level",-1))
+	await _beam(window,screen,"single: ")
 	if not check(screen.is_open() and screen.is_waiting(),"the 강화 결과 screen opens on its touch prompt: "+window.presentation_problem()+" "+str(screen.last_result)):return
 	await _frames(40)
 	var confirm: Array=_text(screen,"Fx_Seet_Loop/Label_Confilm")
@@ -381,7 +448,7 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	var closing: Array=_text(screen,"Label_TouchScreen")
 	check(screen.is_held() and banner[1] and not str(banner[0]).is_empty() and not str(banner[0]).contains("원본#"),"the committed outcome banner shows: "+str(banner))
 	check(screen.result.get("problems",[]).is_empty() and _shown(screen,"Fx_Enchant_Result"),"the original outcome effect plays: "+str(screen.result.get("problems",[])))
-	check(line[1] and str(line[0])==("+%d" % level_after if level_after>0 else "+0"),"the stat line shows the saved level: "+str(line)+" level %d->%d" % [level_before,level_after])
+	check(line[1] and str(line[0])==("소실" if level_after<0 else ("+%d" % level_after if level_after>0 else "+0")),"the stat line shows the saved level: "+str(line)+" level %d->%d" % [level_before,level_after])
 	check(closing[0]=="화면을 터치하세요.","the closing prompt is the original text: "+str(closing))
 	evidence["single"]={"level":[level_before,level_after],"banner":banner[0],"rows":screen.result.get("shown_rows",[]).size()}
 	await _frames(240)
@@ -413,6 +480,7 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	await _tap(_center(button.get("_input_area")))
 	await _frames(6)
 	check(_confirmations(hud)==0 and int(world.inventory.get(scroll,0))<scrolls,"다중 강화 시작 rolls at once")
+	await _beam(window,screen,"다중: ")
 	check(screen.is_open() and screen.is_waiting() and screen.result.get("multi",false),"다중 강화 opens the same screen on its touch prompt")
 	await _frames(120)
 	check(screen.is_waiting(),"다중 강화 result waits for the touch")

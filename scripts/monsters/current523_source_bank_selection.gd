@@ -19,21 +19,163 @@ const CURRENT_ADMISSION_IDENTITY = "current523_npc_source_identity"
 ## and shows its movement pose while hit, as the original client draws no
 ## damaged motion it does not have. Sprites that declare it are unchanged
 ## (their cooked inputs stay the same).
+##
+## The same holds for the other roles a body can be drawn without (2026-12-06
+## "안보이는 보스가 또있어"): a sprite whose bank declares no attack (1) or
+## death (8) keeps its movement pose while attacking and leaves no body when
+## it dies; a sprite with no breathing/idle action (3), as older field-boss
+## bodies may be, stands in the first frame of its walk (0), the pose the
+## original client shows for such a body. A body without walk stands in its
+## idle (WALK_FROM_IDLE_STATUS below).
+## Only actions the bank manifest declares absent (0) are dropped; an unknown
+## manifest or sprite (-1) keeps the full set and the bank still decides.
+const IDLE_FROM_WALK_STATUS = "source_idle_action_absent_walk_first_frame_used"
+## A body that declares no walk (0) but its idle (3) stands in its idle pose
+## while it moves (2026-12-06 "보스도 여전히 안보이고": 71684 [신념의 탑]
+## 교만의 왕자 데우스, Sprite 21326, declares attack 1 / damaged 2 / idle 3 /
+## death 8 / casts 18 19 30 95 and no walk; requiring the walk failed the
+## whole view and the boss fought with a name plate, HP bar and spell effects
+## but no body). Coordinator decision 2026-12-06 ("every monster visible"):
+## this holds for every spawned NPC body (딥 플라워, 폭탄 꽃, 텐타클, torches,
+## chests ...), not only bosses. The cook filter keeps its walk requirement
+## for non-boss bodies (cook_core_actions; those draw from the original bank).
+const WALK_FROM_IDLE_STATUS = "source_walk_action_absent_idle_pose_used"
 static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
 	var actions: Dictionary = CORE_ACTIONS.duplicate()
 	var loops: Dictionary = LOOPS.duplicate()
 	var status: String = "core_actions_declared"
-	if BANK.declared_action(manifest_path, manifest_sha, sprite_id, int(CORE_ACTIONS.hit)) == 0:
+	var declared: Variant = _declared_actions(sprite_id, manifest_path, manifest_sha)
+	if not declared is Dictionary: return [actions, loops, status]
+	var walk_from_idle: bool = false
+	if not (declared as Dictionary).get(str(int(CORE_ACTIONS.walk))) is Dictionary:
+		var family: Array = _weapon_family_roles(declared)
+		if not family.is_empty(): return family
+		walk_from_idle = (declared as Dictionary).get(str(int(CORE_ACTIONS.idle))) is Dictionary
+	var absent: Array[String] = []
+	for role: String in ["hit", "attack", "death", "idle"]:
+		if not (declared as Dictionary).get(str(int(CORE_ACTIONS[role]))) is Dictionary: absent.append(role)
+	if absent == ["hit"] and not walk_from_idle:
 		actions.erase("hit")
 		loops.erase("hit")
-		status = "source_hit_action_absent_movement_pose_used"
-	return [actions, loops, status]
+		return [actions, loops, "source_hit_action_absent_movement_pose_used"]
+	if absent.is_empty() and not walk_from_idle: return [actions, loops, status]
+	var statuses: Array[String] = []
+	if walk_from_idle:
+		actions["walk"] = int(CORE_ACTIONS.idle)
+		statuses.append(WALK_FROM_IDLE_STATUS)
+	for role: String in absent:
+		if role == "idle":
+			# Only when the walk is declared; otherwise the bank still decides.
+			if not (declared as Dictionary).get(str(int(CORE_ACTIONS.walk))) is Dictionary: continue
+			actions["idle"] = int(CORE_ACTIONS.walk)
+			statuses.append(IDLE_FROM_WALK_STATUS)
+			continue
+		actions.erase(role)
+		loops.erase(role)
+		statuses.append("source_%s_action_absent" % role)
+	return [actions, loops, ",".join(statuses) if not statuses.is_empty() else status]
 
-## Bank actions a cook job requires for an NPC body: exactly the core roles
-## select()/cook_selection() use (core_roles_for), so the cook tool never
-## filters out a sprite the game can draw.
+## True when a non-test NpcClass row of the loaded original tables uses
+## `sprite_id` as a boss: HighPrioritySelectable (the original boss target
+## priority; 데우스, 제브 레퀴, 기르타스), a bracketed name label carrying
+## 보스 ([필드보스 ...], [보스], [잊섬보스] ...) or a UIBossNpcClass row (the
+## original boss name card, when that table is installed). False when the tables are not
+## loaded. Memoised per sprite while the same tables stay loaded.
+static var _boss_body_memo: Dictionary = {}
+static func boss_body_sprite(sprite_id: int) -> bool:
+	var rows: Array[Dictionary] = SOURCE.table_where("NpcClass", "Sprite", sprite_id)
+	if rows.is_empty(): return false
+	var key: String = var_to_str([sprite_id, rows.size(), int(rows[0].get("ID", -1))])
+	if _boss_body_memo.has(key): return bool(_boss_body_memo[key])
+	var found: bool = false
+	var ui_boss: bool = not SOURCE.DEF.table_metadata("UIBossNpcClass").is_empty()
+	for row: Dictionary in rows:
+		if row.get("TestNPC") != false: continue
+		if row.get("HighPrioritySelectable") == true or BOSS_LABEL.search(str(row.get("Name", ""))) != null \
+				or (ui_boss and not SOURCE.DEF.related("UIBossNpcClass", "NpcClassID", int(row.get("ID", -1))).is_empty()):
+			found = true
+			break
+	if _boss_body_memo.size() >= 256: _boss_body_memo.clear()
+	_boss_body_memo[key] = found
+	return found
+static var BOSS_LABEL: RegEx = RegEx.create_from_string("\\[[^\\]]*보스[^\\]]*\\]")
+
+## A body drawn only in one weapon family (2026-12-06 pack audit: 60323
+## [필드보스 리뉴얼]흑기사, Sprite 2337, NpcClass WeaponTypeID 4, declares the
+## spear walk 24 / attack 25 / damaged 26 / idle 27 and death 8, none of the
+## unarmed 0-3): when the unarmed walk is absent and exactly one primary
+## weapon family (current523_source_bank.PRIMARY_ACTIONS, the class-body
+## table) has its idle and walk declared and typed in ListSprAction, the NPC
+## roles use that family; its attack and damaged actions are used when
+## declared, and death (8) when declared. [] when no single family applies
+## (the walk stays required; source tables not loaded count as no family).
+const WEAPON_FAMILY_STATUS = "source_weapon_family_%d_core_actions_used"
+static func _weapon_family_roles(declared: Dictionary) -> Array:
+	var families: Array = []
+	for weapon: int in SOURCE.PRIMARY_ACTIONS:
+		if weapon == 0: continue
+		var primary: Dictionary = SOURCE.PRIMARY_ACTIONS[weapon]
+		if not declared.get(str(int(primary.idle))) is Dictionary or not declared.get(str(int(primary.walk))) is Dictionary: continue
+		var typed: bool = true
+		for role: String in ["idle", "walk"]:
+			var row: Dictionary = SOURCE.table_row("ListSprAction", int(primary[role]))
+			if row.is_empty() or row.get("WeaponType") != weapon or row.get("MotionType") != CORE_MOTIONS[role] or row.get("WeaponAlterType") != 0: typed = false
+		if typed: families.append(weapon)
+	if families.size() != 1: return []
+	var weapon: int = int(families[0])
+	var primary: Dictionary = SOURCE.PRIMARY_ACTIONS[weapon]
+	var actions: Dictionary = {"idle":int(primary.idle), "walk":int(primary.walk)}
+	var attack: Dictionary = SOURCE.table_row("ListSprAction", int(primary.attack))
+	if declared.get(str(int(primary.attack))) is Dictionary and attack.get("WeaponType") == weapon and attack.get("MotionType") == CORE_MOTIONS.attack:
+		actions["attack"] = int(primary.attack)
+	var hit: Dictionary = SOURCE.source_hit_binding(weapon)
+	if hit.get("ok", false) and declared.get(str(int(hit.action.ID))) is Dictionary: actions["hit"] = int(hit.action.ID)
+	if declared.get(str(int(CORE_ACTIONS.death))) is Dictionary: actions["death"] = int(CORE_ACTIONS.death)
+	var loops: Dictionary = {}
+	for role: String in actions: loops[role] = LOOPS[role]
+	return [actions, loops, WEAPON_FAMILY_STATUS % weapon, weapon]
+
+## Reviewed same-creature bodies for NpcClass sprites the pinned bank has no
+## actor for. 19339 (Summon_Barlog, 이계의 발록(변신전), field bosses 64071 /
+## 70352): the pack's bank build rejected its family ("invalid layer target
+## count 19339", source-family-scan-failures) and its SP2 members were not
+## emitted. 20936 (DesireCave_Boss_Balrog_Before, 발록 before its change)
+## declares the same list.spr scripts for attack 1, damaged 2, idle 3, cast
+## 18 and 30 token for token, so the boss is drawn with that original body
+## instead of none. Used only while the bank lacks the original sprite and
+## declares the alternate; nothing else (identity, stats, spawn) changes.
+const BODY_ALTERNATES = {19339: 20936}
+static func body_sprite(sprite_id: int, manifest_path: String, manifest_sha: String) -> int:
+	if not BODY_ALTERNATES.has(sprite_id) or _declared_actions(sprite_id, manifest_path, manifest_sha) != null: return sprite_id
+	var alternate: int = int(BODY_ALTERNATES[sprite_id])
+	return alternate if _declared_actions(alternate, manifest_path, manifest_sha) != null else sprite_id
+
+## The sprite's declared bank actions (one manifest index lookup, the same
+## one BANK.declared_action reads), or null when the manifest or sprite is
+## unknown.
+static func _declared_actions(sprite_id: int, manifest_path: String, manifest_sha: String) -> Variant:
+	if not BANK.valid_sha(manifest_sha): return null
+	var opened: Dictionary = BANK.BANK_INDEX.open(manifest_path, manifest_sha, BANK.MAX_MANIFEST_JSON, true)
+	if not opened.ok: return null
+	var entries: Variant = opened.index.lookup("actors", "sprite:" + str(sprite_id))
+	return entries if entries is Dictionary else null
+
+## True when this selection's idle role is the walk's first frame.
+static func idle_from_walk(selected: Dictionary) -> bool:
+	return str(selected.get("core_role_status", "")).contains(IDLE_FROM_WALK_STATUS)
+
+## Bank actions a cook job requires for an NPC body: the core roles
+## select()/cook_selection() use (core_roles_for), except that a walkless body
+## the original tables do not use for a boss still needs the walk (0): the cook
+## filter keeps its contract (cook_npc_hit_absent_filter_test) and such a body
+## is drawn from the original bank at runtime.
 static func cook_core_actions(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
-	return core_roles_for(sprite_id, manifest_path, manifest_sha)[0].values()
+	var roles: Array = core_roles_for(sprite_id, manifest_path, manifest_sha)
+	if str(roles[2]).contains(WALK_FROM_IDLE_STATUS) and not boss_body_sprite(sprite_id):
+		var actions: Dictionary = (roles[0] as Dictionary).duplicate()
+		actions["walk"] = int(CORE_ACTIONS.walk)
+		return actions.values()
+	return roles[0].values()
 
 static func source_only_request(record: Dictionary) -> bool:
 	# This explicit Sprite request flag is a caller contract, not a saved ABI or
@@ -126,10 +268,11 @@ static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 		if action.is_empty() or action.get("MotionType") != CORE_MOTIONS[role] or action.get("WeaponType") != 0 or action.get("WeaponAlterType") != 0:
 			return fail("current523_existing_npc_core_action_family_differs:" + role,source_only)
 		action_rows[role] = action.duplicate(true)
-	var run_binding: Dictionary = SOURCE.source_run_binding(sprite_id,int(CORE_ACTIONS.walk),0)
-	var roles: Array = core_roles_for(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
+	var body: int = body_sprite(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
+	var roles: Array = core_roles_for(body,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
+	var run_binding: Dictionary = SOURCE.source_run_binding(body,int(roles[0].get("walk",CORE_ACTIONS.walk)),int(roles[3]) if roles.size() > 3 else 0)
 	return {"ok":true,"enabled":true,"status":"selected","consumer":"npc","request_key":request_key,"core_role_status":roles[2],
-		"source_snapshot":"patch523","content_snapshot":"patch523","source_content_snapshot":"patch523","npc_id":npc_id,"sprite_id":sprite_id,
+		"source_snapshot":"patch523","content_snapshot":"patch523","source_content_snapshot":"patch523","npc_id":npc_id,"sprite_id":body,"npc_sprite_id":sprite_id,
 		SOURCE_ONLY_REQUEST:source_only,"source_only":source_only,"legacy_media_fallback_allowed":not source_only,
 		"definition_selection_only":definition_selection_only,"runtime_actor_registry_required":source_only,
 		"runtime_actor_registry_present":not definition_admission.is_empty(),
@@ -159,9 +302,10 @@ static func cook_selection(sprite_id: int, context: Dictionary) -> Dictionary:
 		var action: Dictionary = SOURCE.table_row("ListSprAction",int(CORE_ACTIONS[role]))
 		if action.is_empty() or action.get("MotionType") != CORE_MOTIONS[role] or action.get("WeaponType") != 0 or action.get("WeaponAlterType") != 0:
 			return fail("current523_existing_npc_core_action_family_differs:" + role,true)
-	var run_binding: Dictionary = SOURCE.source_run_binding(sprite_id,int(CORE_ACTIONS.walk),0)
-	var roles: Array = core_roles_for(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
-	return {"ok":true,"consumer":"npc","sprite_id":sprite_id,"source_snapshot":"patch523",
+	var body: int = body_sprite(sprite_id,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
+	var roles: Array = core_roles_for(body,str(supplied.options.manifest_path),str(supplied.options.manifest_sha256))
+	var run_binding: Dictionary = SOURCE.source_run_binding(body,int(roles[0].get("walk",CORE_ACTIONS.walk)),int(roles[3]) if roles.size() > 3 else 0)
+	return {"ok":true,"consumer":"npc","sprite_id":body,"npc_sprite_id":sprite_id,"source_snapshot":"patch523","core_role_status":roles[2],
 		"manifest_path":supplied.options.manifest_path,"manifest_sha256":supplied.options.manifest_sha256,
 		"source_tables_sha256":supplied.source_tables_sha256,
 		"role_actions":roles[0],"loop_policy":roles[1],

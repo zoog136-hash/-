@@ -19,7 +19,11 @@ class Arrival extends RefCounted:
 		return {"land_id":land,"cell":[33442,32798]}
 
 	func enter_source_land_loading(target: int, bounds: Array, waive: Array = [], save: Dictionary = {}) -> bool:
-		return enter_source_land(target,bounds,waive,save)
+		var overlay: Node = world.get_tree().get_first_node_in_group(LOADING.GROUP)
+		var covered: bool = overlay != null and overlay.visible and overlay.first_paint_usec > 0 and (DisplayServer.get_name() == "headless" or overlay.painted)
+		var result: bool = enter_source_land(target,bounds,waive,save)
+		calls[-1]["covered"] = covered
+		return result
 
 	func enter_source_land(target: int, bounds: Array, _waive: Array = [], save: Dictionary = {}) -> bool:
 		calls.append({"target":target,"bounds":bounds,"balance":world.ain_service.blessing,"save":save})
@@ -77,6 +81,7 @@ func exact(archive: String) -> void:
 	await frames()
 	var window: RefCounted=controller.dungeon_window()
 	if not ck(window!=null and window.is_open() and h.original_main_ui_status["dungeon_window"].get("handled",false),"pinned dungeon screen: "+str(h.original_main_ui_status["dungeon_window"])): return
+	ck(not LOADING.busy(w) and arrival.calls.is_empty() and hash_file()==snapshot,"opening the dungeon menu only presents the rows")
 	if not await tap(dungeon_button(window,"Nd_CardOff/Panel_Card/Btn_Plus"),"authored hero Plus"): return
 	if not ck(window.hero==0,"first exact hero selected"): return
 	if not await challenge(window): return
@@ -95,6 +100,7 @@ func exact(archive: String) -> void:
 	var active: Dictionary=w.dungeon_play.state.active
 	var persisted: Variant=JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
 	ck(not window.is_open() and int(w.ain_service.blessing)==40 and arrival.calls.size()==3,"successful original entry closes menu and charges default fee once")
+	ck(arrival.calls.all(func(call: Dictionary) -> bool: return bool(call.get("covered",false))),"every physical entry attempt starts after its loading cover is painted")
 	ck(h.log_history.count(line)==count+1 and h.message_label.text==line,"committed entry displays and logs the original introduction once")
 	ck(int(active.get("land",0))==48752 and active.get("home",{}).get("land_id")==4 and int(active.get("orim",{}).get("character",0))==2 and int(active.get("orim",{}).get("hero_hp",0))==350,"original selected hero, destination, and return field stored")
 	if not ck(persisted is Dictionary,"canonical save is readable"): return
@@ -109,6 +115,7 @@ func challenge(window: RefCounted) -> bool:
 	await frames()
 	var dialog: Control=h.get_node("Root").get_node_or_null("TwilightConfirmation")
 	if not ck(dialog!=null and dialog.get_script().resource_path.ends_with("source_main_awakening_review.gd"),"authored confirmation opens"): return false
+	ck(not LOADING.busy(w),"the authored confirmation appears before loading")
 	if not await tap(dialog.confirm_button,"authored confirmation button"): return false
 	for index: int in 240:
 		await process_frame

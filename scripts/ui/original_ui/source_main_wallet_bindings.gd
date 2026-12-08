@@ -11,6 +11,8 @@ const JEWEL_TEXT=5808
 const INFO_BUTTON=692
 const INFO_OFFSETS: Array[int]=[692,1276,1700]
 const CURRENCY_INFO_MEMBER="UI/FloatingUi/Gem_All.csb"
+## Adena/diamond balances read in 만 units, as the original amount texts.
+const AMOUNT=preload("res://scripts/ui/korean_amount.gd")
 
 ## `info` (the 재화 정보 window) makes Btn_Info a button; without it the
 ## wallet stays read-only as before.
@@ -18,7 +20,7 @@ static func build(pack: RefCounted, gold: int, balances: Dictionary, info: Calla
 	if pack==null or pack.manifest.get("files",{}).get(MEMBER,{}).get("sha256","")!=SHA256:return _fail("source_main_wallet_identity_mismatch")
 	if typeof(balances.get("다이아"))!=TYPE_INT:return _fail("source_main_wallet_existing_diamond_balance_required")
 	var offsets: Array[int]=SOURCE_OFFSETS.duplicate()
-	var bindings: Dictionary={GOLD_TEXT:{"role":"source_text","text":str(gold)},JEWEL_TEXT:{"role":"source_text","text":str(balances["다이아"])}}
+	var bindings: Dictionary={GOLD_TEXT:{"role":"source_text","text":AMOUNT.full(gold)},JEWEL_TEXT:{"role":"source_text","text":AMOUNT.full(int(balances["다이아"]))}}
 	var unresolved: Array[String]=["original_autoslot_and_blesspoint_services","additional_game_currency_display_roles"]
 	if info.is_valid():
 		offsets.append_array(INFO_OFFSETS)
@@ -30,10 +32,10 @@ static func refresh(scene: Node2D, gold: int, balances: Dictionary, gold_changed
 	if not is_instance_valid(scene) or scene.get("source_member")!=MEMBER:return _fail("source_main_wallet_scene_mismatch")
 	if typeof(balances.get("다이아"))!=TYPE_INT:return _fail("source_main_wallet_existing_diamond_balance_required")
 	if gold_changed:
-		var result: Dictionary=scene.set_bound_text(GOLD_TEXT,str(gold))
+		var result: Dictionary=scene.set_bound_text(GOLD_TEXT,AMOUNT.full(gold))
 		if not result.get("ok",false):return result
 	if diamonds_changed:
-		var result: Dictionary=scene.set_bound_text(JEWEL_TEXT,str(balances["다이아"]))
+		var result: Dictionary=scene.set_bound_text(JEWEL_TEXT,AMOUNT.full(int(balances["다이아"])))
 		if not result.get("ok",false):return result
 	return {"ok":true,"gold":gold,"diamonds":balances["다이아"],"game_state_written":false,"complete_screen_contract":false}
 

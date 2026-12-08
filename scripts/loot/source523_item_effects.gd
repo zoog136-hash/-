@@ -54,6 +54,7 @@ const CLASS_USAGE_INTERVAL_AS_DELAY: bool = true
 const REUSABLE_RANDOM_SCROLLS: Array[int] = [203402, 295494]
 const SUMMIT_SCROLL := 160413
 const SUMMIT_ARRIVAL := 43603
+const SUMMIT_ENTRANCE_TERRITORY := 162972
 
 static var _areas: Dictionary = {}
 
@@ -200,20 +201,27 @@ static func _location_from_definition(definition: Dictionary) -> Dictionary:
 
 ## This original scroll's description specifies the summit, level 68, and
 ## the tower entrance/interior, but it has no ItemBonus destination link.
-## Use the named original summit arrival and both towers' authored scroll
-## origin areas as the explicit local interpretation.
+## The named arrival marks the start of the original summit entrance
+## teleport area. Use the existing terrain check within that area.
 static func _summit_location(definition: Dictionary) -> Dictionary:
 	var raw: Dictionary = definition.original_item
 	if raw.get("CategoryID")!=5 or raw.get("LevelLimitMin")!=68 or raw.get("StoryDescID")!=935243 or not definition.get("item_bonus",[]).is_empty():return {}
 	var arrival: Dictionary = SOURCE.row("Locations",SUMMIT_ARRIVAL)
 	var land: int = 22901
-	if arrival.get("LandID")!=land or not _integer(arrival.get("X")) or not _integer(arrival.get("Y")) or SOURCE.row("Land",land).is_empty():return {}
+	if arrival.get("LandID")!=land or SOURCE.row("Land",land).is_empty():return {}
+	var entrance: Dictionary = SOURCE.row("Territories",SUMMIT_ENTRANCE_TERRITORY)
+	if entrance.get("LandID")!=land:return {}
+	for axis: String in ["X","Y"]:
+		var anchor: Variant = arrival.get(axis)
+		var start: Variant = entrance.get("Start"+axis)
+		var end: Variant = entrance.get("End"+axis)
+		if not _integer(anchor) or not _integer(start) or not _integer(end) or start!=anchor or end<start:return {}
 	var usable: Array[int] = [10442,10581]
 	for class_id: int in usable:
 		if SOURCE.row("ConsumeTerritoryClass",class_id).get("ConsumeTerritoryTypeId")!=1:return {}
-	var bounds: Array = [int(arrival.X),int(arrival.Y),int(arrival.X),int(arrival.Y)]
+	var bounds: Array = [int(entrance.StartX),int(entrance.StartY),int(entrance.EndX),int(entrance.EndY)]
 	return {"kind":"teleport_location","land_id":land,"bounds":bounds,"usable_classes":usable,"forbidden_classes":[],
-		"consume_delay_ms":0,"consume_sprite_id":0,"min_level":68,"source":{"table":"Locations","id":SUMMIT_ARRIVAL},
+		"consume_delay_ms":0,"consume_sprite_id":0,"min_level":68,"source":{"table":"Territories","id":SUMMIT_ENTRANCE_TERRITORY},
 		"approximation":"TWILIGHT_summit_scroll_description_and_existing_tower_regions"}
 
 ## 보고서2 NEW04 (원본 소비 규칙): a ConsumeTerritories point is inside when
@@ -251,6 +259,13 @@ static func _inside(world: Node, areas: Array, point: Vector2) -> bool:
 	for area: Dictionary in areas:
 		if int(area.land)==land and (area.rect as Rect2i).has_point(cell): return true
 	return false
+
+## The original acceleration consumables share this restriction (including
+## ItemClass 335 and 887). Prepare only its two rectangles during Main loading.
+## Missing source rows still go through the ordinary, fail-closed use check.
+static func prepare_acceleration_areas() -> void:
+	if not SOURCE.verified_key().is_empty():
+		forbidden_areas({"territory_class_ids":[10301]})
 
 ## Forbidden rectangles [{land, rect}] of a teleport contract, or null when a
 ## referenced territory row is missing or is not a "cannot use" area.
@@ -296,6 +311,11 @@ static func _forbidden(world: Node, areas: Array, point: Vector2) -> bool:
 static func ain(record: Dictionary) -> Dictionary:
 	var definition: Dictionary = _definition(record)
 	if definition.is_empty(): return {}
+	var raw: Dictionary = definition.get("original_item", {})
+	# Test and unused names belong to the original ItemClass row. A public
+	# display name or a valid amount must not override the existing exclusion.
+	var stack: Script = load("res://scripts/loot/current523_native_stack.gd")
+	if not stack.storage_exclusion(raw).is_empty(): return {}
 	var absolute: int = -1; var cap: int = -1; var player: int = -1; var group: int = 0; var level_group: int = 0
 	var experience: int = -1; var experience_group: int = 0
 	for row: Dictionary in definition.get("item_bonus",[]):
@@ -334,7 +354,6 @@ static func ain(record: Dictionary) -> Dictionary:
 				if player!=-1: return {}
 				player = int(bonus.Value)
 			_: return {}
-	var raw: Dictionary = definition.get("original_item",{})
 	var early: bool=player==-1 and EARLY_EXPLICIT_AIN.get(int(raw.get("ID",0)),-2)==absolute and cap==599994000 and group==12 and level_group==0 and experience==-1 and experience_group==0
 	if absolute<0 or (absolute==0 and level_group==0) or cap<=0 or (player!=1 and not early): return {}
 	var variables: Array[Dictionary] = SOURCE.rows_matching("EinasadVariable","EinasadVariableTypeID",{EINASAD_POINT_VARIABLE_TYPE:true})
@@ -363,6 +382,12 @@ static func ain(record: Dictionary) -> Dictionary:
 	var match_result: RegExMatch = RegEx.create_from_string("충전량\\s*:\\s*([0-9,]+)").search(story)
 	if match_result==null or int(match_result.get_string(1).replace(",",""))!=points: return {}
 	return {"kind":"ain","points":points,"cap":cap/unit,"unit":unit,"consume_rate_group":group,"level_recharge_group":0}
+
+## AUTO may spend a verified charge item, never the EXP-granting 성수 family.
+static func auto_charge(record: Dictionary) -> Dictionary:
+	if NATIVE_FIELDS.field(record,"source_category_name") != "EinasadRecharager": return {}
+	var charge: Dictionary = ain(record)
+	return charge if not charge.has("experience") else {}
 
 ## The one Value of an ItemConsumeRate group whose rows all agree, or -1. The
 ## rows are level keyed (group 2: levels 1 and 99); between two rows that
@@ -485,10 +510,6 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		var contract: Dictionary = teleport(record)
 		if contract.is_empty(): return {"ok":false,"reason":"원본 순간이동 정의 확인 실패 · 주문서 보존"}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
-		if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)) and not (world.get("item_possession523") != null and world.item_possession523.ignores_no_teleport()): return {"ok":false,"reason":"원본 규칙상 순간이동 제한 지역입니다 · 주문서 보존"}
-		var areas: Variant = forbidden_areas(contract)
-		if areas==null: return {"ok":false,"reason":"원본 순간이동 불가 지역 자료 확인 실패 · 주문서 보존"}
-		if _forbidden(world, areas, world.player.global_position): return {"ok":false,"reason":"원본 순간 이동 불가 지역입니다 · 주문서 보존"}
 		var candidate_rng: RandomNumberGenerator
 		var original_state: int = world.rng.state
 		if contract.get("reusable",false):
@@ -496,17 +517,14 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 			candidate_rng = RandomNumberGenerator.new()
 			candidate_rng.seed = world.rng.seed
 			candidate_rng.state = original_state
-		for attempt: int in range(8):
-			var destination: Vector2 = world.consumable_service._random_destination(candidate_rng)
-			if destination==Vector2.INF: break
-			if _forbidden(world, areas, destination): continue
-			var result: Dictionary = {"ok":true,"destination":destination,"consume_delay_ms":int(contract.consume_delay_ms),"message":"%s · 현재 지도 임의 위치로 이동" % display}
-			if candidate_rng!=null:
-				result["reusable"] = true
-				result["patch523_transaction_rng"] = {"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}
-				result["landing_rng_state_before"] = original_state
-			return result
-		return {"ok":false,"reason":"이동 가능한 위치가 없습니다 · 주문서 보존"}
+		var destination: Vector2 = world.consumable_service._random_destination(candidate_rng)
+		if destination==Vector2.INF: return {"ok":false,"reason":"이동 가능한 위치가 없습니다 · 주문서 보존"}
+		var result: Dictionary = {"ok":true,"destination":destination,"consume_delay_ms":int(contract.consume_delay_ms),"message":"%s · 현재 지도 임의 위치로 이동" % display}
+		if candidate_rng!=null:
+			result["reusable"] = true
+			result["patch523_transaction_rng"] = {"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}
+			result["landing_rng_state_before"] = original_state
+		return result
 	if kind=="teleport_location":
 		var contract: Dictionary = location_teleport(record)
 		if contract.is_empty(): return {"ok":false,"reason":"원본 지정 위치 이동 정의 확인 실패 · 주문서 보존"}
@@ -514,15 +532,6 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		var minimum: int = int(contract.get("min_level",0))
 		if minimum>0 and world.level<minimum:return {"ok":false,"reason":"%d레벨 이상부터 사용할 수 있습니다 · 주문서 보존" % minimum}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held() or int(world.hp)<=0 or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0: return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
-		var usable: Variant = consume_areas(contract.usable_classes)
-		var forbidden: Variant = consume_areas(contract.forbidden_classes)
-		if usable==null or forbidden==null: return {"ok":false,"reason":"원본 사용 지역 자료 확인 실패 · 주문서 보존"}
-		var position: Vector2 = world.player.global_position
-		if not (contract.usable_classes as Array).is_empty():
-			# The item's own "사용 지역" rows say where it is used.
-			if not _inside(world, usable, position): return {"ok":false,"reason":"원본 사용 지역에서만 사용할 수 있습니다 · 주문서 보존"}
-		elif world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)): return {"ok":false,"reason":"원본 규칙상 순간이동 제한 지역입니다 · 주문서 보존"}
-		if _forbidden(world, forbidden, position): return {"ok":false,"reason":"원본 사용 불가 지역입니다 · 주문서 보존"}
 		var land_rows: Array[Dictionary] = SOURCE.rows_matching("Land","ID",{int(contract.land_id):true})
 		var moving: Dictionary = {"ok":true,"travel":{"land_id":int(contract.land_id),"bounds":contract.bounds},"consume_delay_ms":int(contract.consume_delay_ms),"consume_sprite_id":int(contract.consume_sprite_id),"message":"%s · %s(으)로 이동" % [display, str(land_rows[0].get("Name","")) if land_rows.size()==1 else str(contract.land_id)]}
 		if bool(contract.get("reusable",false)):
@@ -539,9 +548,9 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		if service.blessing>=cap: return {"ok":false,"reason":"아인하사드 축복이 최대치입니다 · 아이템 보존"}
 		var amount: int = world._amount_with_ainhasad_charge_bonuses(points) if world.has_method("_amount_with_ainhasad_charge_bonuses") else int(round(float(points)*(1.0+(world.growth.bonus("blessing_charge:percent")+world.card_collections.bonus("blessing_charge:percent"))/100.0)))
 		amount = mini(amount, cap-service.blessing)
-		var before: Dictionary = service.export_state()
-		var after: Dictionary = before.duplicate(true)
-		after["blessing"] = int(before.blessing)+amount
+		if amount <= 0: return {"ok":false,"reason":"충전할 아인하사드 축복이 없습니다 · 아이템 보존"}
+		var after: Dictionary = service.export_state()
+		after["blessing"] = service.blessing+amount
 		var result: Dictionary = {"ok":true,"ainhasad_state":after,"charged":amount,"message":"%s · 아인하사드 축복 +%d" % [display, amount]}
 		var source_exp: int = source_experience(contract, int(world.level))
 		if source_exp<0: return {"ok":false,"reason":"원본 %d레벨 경험치 배율(ItemConsumeRate %d) 행 범위 밖 · 아이템 보존" % [int(world.level), int(contract.experience_rate_group)]}
@@ -639,12 +648,17 @@ static func _try_use_plain_impl(world: Node, item_name: String, known_record: Va
 	if prepared.has("patch523_transaction_rng"):
 		world.rng.seed = int(prepared.patch523_transaction_rng.seed)
 		world.rng.state = int(prepared.patch523_transaction_rng.state)
-	commit(world, prepared)
-	world.inventory = inventory
+	var blessing_charge: bool = kind=="ain"
+	# Blessing controls also show the balance of the item just spent.
+	if blessing_charge: world.inventory = inventory
+	var leveled_up: bool = commit(world, prepared)
+	if not blessing_charge: world.inventory = inventory
 	if payload.has("item_use_cooldowns"): world.item_use_cooldowns = payload.item_use_cooldowns
 	world.deferred_save.cancel()
-	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	if blessing_charge and not leveled_up: world.publish_ain_use_hud(prepared.has("experience"))
+	else:
+		world.hud.refresh_inventory(world.inventory)
+		world._update_hud()
 	world.hud.show_message(str(prepared.message))
 	world.hud.append_log(str(prepared.message))
 	return true
@@ -656,9 +670,9 @@ static func landing_rng_current(world: Node, prepared: Dictionary) -> bool:
 	if not prepared.has("patch523_transaction_rng"): return true
 	return world.rng.state==prepared.landing_rng_state_before and str(world.rng.seed)==prepared.patch523_transaction_rng.seed
 
-## Applies a saved prepare() result to the running game (the position of a
-## teleport is already applied before its save).
-static func commit(world: Node, prepared: Dictionary) -> void:
+## Applies the saved effect and reports whether EXP changed the level. The
+## item entry point publishes the committed stats and bag after use finishes.
+static func commit(world: Node, prepared: Dictionary) -> bool:
 	if prepared.has("ainhasad_state"):
 		world.ain_service.import_state(prepared.ainhasad_state)
 		world._update_ain_hud()
@@ -667,6 +681,10 @@ static func commit(world: Node, prepared: Dictionary) -> void:
 		# that save and saved again once the current use has finished.
 		world.experience = int(prepared.experience)
 		var level_before: int = int(world.level)
-		world._check_level_up()
-		if int(world.level)!=level_before: world.call_deferred("_save_game", true)
-		world._update_hud()
+		# The item owner publishes after the debit is installed and its busy
+		# guard is released, so the ordinary bag normalization also runs.
+		world._check_level_up(false, false)
+		if int(world.level)!=level_before:
+			world.call_deferred("_save_game", true)
+			return true
+	return false

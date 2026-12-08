@@ -184,18 +184,24 @@ static func _flat_buff(world: Node, record: Dictionary, spec: Dictionary) -> voi
 	var source: Dictionary = spec.get("source_buff_class", {})
 	var group: Dictionary = spec.get("source_buff_group", {})
 	if duration <= 0.0 or source.is_empty() or group.is_empty() or spec.get("typed_effects", {}).is_empty(): return
-	if spec.has("source_trial_tower_territory_id"):
+	if spec.has("source_trial_tower_territory_id") or not spec.get("forbidden_territory_class_ids", []).is_empty():
 		var issue:String=load("res://scripts/loot/current523_native_stack.gd").call("_buff_territory_problem",world,spec)
 		if not issue.is_empty():world.hud.show_message(issue);return
+	if spec.has("source_buff_weapon_types"):
+		var issue: String = load("res://scripts/loot/current523_native_stack.gd").call("buff_rule_problem", world, spec)
+		if not issue.is_empty():
+			world.hud.show_message(issue)
+			return
 	var buffs: Dictionary = world.active_item_buffs.duplicate(true)
 	for key: String in buffs.keys():
 		var old: Dictionary = buffs[key]
 		if not old.has("source_buff_class"): continue
 		var previous: Dictionary = old.source_buff_class
 		if int(previous.ID) == int(source.ID) or (not group.get("IsAllowOverlap", false) and int(previous.BuffGroupID) == int(source.BuffGroupID)): buffs.erase(key)
-	var value: Dictionary = spec.typed_effects.duplicate(true)
+	var value: Dictionary = preload("res://scripts/loot/current523_native_item_projection.gd").runtime_typed_effects(spec).duplicate(true)
 	value.merge({"remaining":duration,"duration":duration,"source_buff_class":source.duplicate(true),"source_buff_group":group.duplicate(true),"source_item_class_id":int(record.source_item_class_id),"source_snapshot":"patch523"})
 	if spec.get("source_trial_tower_territory_id")==10353:value["source_trial_tower_territory_id"]=10353
+	if spec.has("source_buff_weapon_types"):value["source_buff_weapon_types"]=spec.source_buff_weapon_types.duplicate()
 	buffs[MANUAL_SCROLLS.active_key(record,spec,str(record.name))] = value
 	var inventory: Dictionary = debit(world, str(record.name))
 	var cooldowns: Dictionary = next_cooldowns(world, record, spec)
@@ -253,7 +259,7 @@ static func _guaranteed_bag(world: Node, record: Dictionary, spec: Dictionary) -
 	for reward: Dictionary in spec.get("rewards", []):
 		if not class_matches(reward.get("class_ids",[]),class_id): continue
 		if int(reward.get("entity_type_id",1)) == 0 and int(reward.get("probability_raw",0)) <= 0: continue
-		if RETIRED_ITEMS.item(reward.item_class_id):
+		if RETIRED_ITEMS.item(reward.item_class_id) or RETIRED_ITEMS.display_reward(reward):
 			world.hud.show_message(RETIRED_ITEMS.REASON+" · 상자 보존")
 			return
 		if not preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(int(reward.item_class_id)).is_empty():
@@ -280,7 +286,7 @@ static func _commit_rewards(world: Node, record: Dictionary, spec: Dictionary, s
 	for reward: Dictionary in selected:
 		var classes: Array = reward.get("class_ids", [])
 		if not class_matches(classes,class_id): continue
-		if RETIRED_ITEMS.item(reward.item_class_id):
+		if RETIRED_ITEMS.item(reward.item_class_id) or RETIRED_ITEMS.display_reward(reward):
 			world.rng.state=rng_before;world.hud.show_message(RETIRED_ITEMS.REASON+" · 상자 보존");return false
 		if not preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(int(reward.item_class_id)).is_empty():
 			world.rng.state=rng_before

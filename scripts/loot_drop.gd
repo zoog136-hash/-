@@ -9,12 +9,18 @@ extends RefCounted
 const EQUIPMENT_GRADES = ["일반", "고급", "희귀", "영웅", "전설", "신화", "유일"]
 const BOSS_EQUIPMENT_RATES = {"일반":0.001, "고급":0.001, "희귀":0.001, "영웅":0.01, "전설":0.002, "신화":0.00025, "유일":0.00001}
 const NORMAL_EQUIPMENT_RATES = {
-	"일반":0.001, "고급":0.001, "희귀":0.001, "영웅":0.00015,
-	"전설": BOSS_EQUIPMENT_RATES["전설"],
+	# 사용자 지시 2026-12-07: 희귀 1%, 영웅 0.5%, then "희귀~전설까지 1/10으로"
+	"일반":0.001, "고급":0.001, "희귀":0.001, "영웅":0.0005,
+	"전설": 0.0002,
 	"신화": BOSS_EQUIPMENT_RATES["신화"],
 	"유일": BOSS_EQUIPMENT_RATES["유일"],
 }
 const MAX_BOSS_EQUIPMENT_ROLLS: int = 3
+## 사용자 지시 2026-12-07 "보스는 최대 아이템 10개 드랍되게": a boss death
+## repeats its boss roll set (potion, gear, material, currency) up to
+## BOSS_DROP_PASSES times and keeps at most MAX_BOSS_DROP_ITEMS items.
+const BOSS_DROP_PASSES: int = 4
+const MAX_BOSS_DROP_ITEMS: int = 10
 const NORMAL_POTION_RATE: float = 0.45
 const BOSS_POTION_RATE: float = 0.90
 const NAMED_BOSSES = ["흑장로", "이프리트", "드레이크", "거대 드레이크"]
@@ -354,7 +360,7 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 		# actually needs candidates, then reuse exactly one result per death.
 		var provider := func() -> Dictionary:
 			var started: int = FRAME_HITCH.now()
-			var groups: Dictionary = PATCH523_DROPS.candidates(monster_identity, catalog, true)
+			var groups: Dictionary = PATCH523_DROPS.candidates_for_roll(monster_identity, catalog, true)
 			FRAME_HITCH.detail("drop.candidates", started)
 			return groups
 		# Developer drop-source UI observes all admitted killed NPCs, even
@@ -364,19 +370,12 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 	var earned: Array[Dictionary] = []
 	if BASE508_DROPS.native(monster_identity):
 		var source: Dictionary=BASE508_DROPS.candidates(monster_identity,catalog,quest_eligibility)
-		var potion_rate_native: float=BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
-		if rng.randf()<potion_rate_native:
-			var selected: Dictionary=BASE508_DROPS.pick(source,"potion","",rng)
-			if not selected.is_empty(): earned.append(selected)
-		for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
-			var grade: String=_roll_equipment_grade(is_boss,rng)
-			if grade.is_empty(): continue
-			var selected: Dictionary=BASE508_DROPS.pick(source,"equipment",grade,rng)
-			if not selected.is_empty(): earned.append(selected)
-		if rng.randf()<(BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
-			var selected: Dictionary=BASE508_DROPS.pick(source,"material","",rng)
-			if not selected.is_empty(): earned.append(selected)
-		return earned
+		if is_boss:
+			for _pass: int in range(BOSS_DROP_PASSES):
+				earned.append_array(_roll_base508_once(source,true,rng))
+				if earned.size()>=MAX_BOSS_DROP_ITEMS:break
+			return earned.slice(0,MAX_BOSS_DROP_ITEMS)
+		return _roll_base508_once(source,false,rng)
 	# Pre-November drop tables are not used in the game (user decision
 	# 2026-11-10): a monster without original 523/508 drop rows drops nothing.
 	if not bool(catalog.get("legacy_drops_allowed", false)):
@@ -412,8 +411,20 @@ static func roll_patch523_lazy(provider: Callable, is_boss: bool, rng: RandomNum
 	return _roll_patch523({}, provider, is_boss, rng)
 
 static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	# Same host chances and number/order of potion/gear/material rolls.
-	# No name fallback, extra chance for duplicate source rows or inferred currency.
+	if not is_boss: return _roll_patch523_once(groups, provider, false, rng)
+	# Boss deaths always read their candidates (rare; no RNG is consumed).
+	if provider.is_valid(): groups = provider.call()
+	var all: Array[Dictionary] = []
+	for _pass: int in range(BOSS_DROP_PASSES):
+		all.append_array(_roll_patch523_once(groups, Callable(), true, rng))
+		if all.size() >= MAX_BOSS_DROP_ITEMS: break
+	return all.slice(0, MAX_BOSS_DROP_ITEMS)
+
+static func _roll_patch523_once(groups: Dictionary, provider: Callable, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	# Same host chances for potion/gear/currency rolls. No name fallback, extra
+	# chance for duplicate source rows or inferred currency.
+	# Retain the old draws for other rewards. Actual crafting materials
+	# move to their own rolls, with the same grade table and count as gear.
 	var earned: Array[Dictionary] = []
 	var potion_rate: float = BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
 	if rng.randf() < potion_rate:
@@ -435,7 +446,8 @@ static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool
 			groups = provider.call()
 			provider = Callable()
 		var material: Dictionary = PATCH523_DROPS.pick(groups, "material", "", rng)
-		if not material.is_empty(): earned.append(material)
+		if not material.is_empty() and not PATCH523_DROPS.is_crafting_material(material.item_record): earned.append(material)
+	var material_position: int = earned.size()
 	# Same additional currency chance and plain configured-row quantity=1 as
 	# currency_drops.gd. Membership is explicit; no global currency fallback.
 	if rng.randf() < (BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
@@ -444,10 +456,40 @@ static func _roll_patch523(groups: Dictionary, provider: Callable, is_boss: bool
 			provider = Callable()
 		var currency: Dictionary = PATCH523_DROPS.pick(groups, "currency", "", rng)
 		if not currency.is_empty(): earned.append(currency)
+	# Use the same grade table on a separate stream. A crafting-material
+	# roll must not change this monster's later powder or other loot rolls.
+	var material_rng := RandomNumberGenerator.new()
+	material_rng.seed = rng.state ^ 0x6042C4AA3B12D947
+	for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
+		var grade: String = _roll_equipment_grade(is_boss,material_rng)
+		if grade.is_empty(): continue
+		if provider.is_valid():
+			groups = provider.call()
+			provider = Callable()
+		var material: Dictionary = PATCH523_DROPS.pick(groups, "graded_material", grade, material_rng)
+		if not material.is_empty():
+			earned.insert(material_position, material)
+			material_position += 1
 	return earned
 
 static func roll(monster_drops: Array[String], is_boss: bool, catalog: Dictionary, rng: RandomNumberGenerator, monster_name: String = "") -> Array[String]:
 	var earned: Array[String] = []
 	for entry: Dictionary in roll_detailed(monster_drops, is_boss, catalog, rng, monster_name):
 		earned.append(str(entry["item_name"]))
+	return earned
+
+static func _roll_base508_once(source: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var earned: Array[Dictionary] = []
+	var potion_rate_native: float=BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
+	if rng.randf()<potion_rate_native:
+		var selected: Dictionary=BASE508_DROPS.pick(source,"potion","",rng)
+		if not selected.is_empty(): earned.append(selected)
+	for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
+		var grade: String=_roll_equipment_grade(is_boss,rng)
+		if grade.is_empty(): continue
+		var selected: Dictionary=BASE508_DROPS.pick(source,"equipment",grade,rng)
+		if not selected.is_empty(): earned.append(selected)
+	if rng.randf()<(BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
+		var selected: Dictionary=BASE508_DROPS.pick(source,"material","",rng)
+		if not selected.is_empty(): earned.append(selected)
 	return earned

@@ -92,7 +92,9 @@ static func owned_scrolls(controller: Node) -> Array:
 static func selected_scroll(controller: Node, scroll: String, blessing_reference: String="") -> Dictionary:
 	var world: Node=controller.get_parent()
 	var selection: Variant=world.get("_enhancement_scroll_selection")
-	var uid: String=blessing_reference.get_slice("@@@",1) if not blessing_reference.is_empty() else ""
+	# get_slice returns the whole text without "@@@": a name-only scroll (테스트
+	# 지급 이름 수량, 옛 세이브) has no receipt ID.
+	var uid: String=blessing_reference.get_slice("@@@",1) if blessing_reference.contains("@@@") else ""
 	if blessing_reference.is_empty() and selection is Dictionary and selection.get("name")==scroll:uid=str(selection.get("uid",""))
 	if not uid.is_empty():
 		var owned: Dictionary
@@ -171,7 +173,7 @@ func _build() -> void:
 	inventory.add_child(listing)
 	var footer:=HBoxContainer.new()
 	inventory.add_child(footer)
-	wallet=UI.label("아데나  "+UI.number_text(int(hud.character_state.get("gold",0))),12,UI.MUTED)
+	wallet=UI.label("아데나  "+UI.money_text(int(hud.character_state.get("gold",0))),12,UI.MUTED)
 	wallet.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	footer.add_child(wallet)
 	footer.add_child(UI.label(str(values.size())+("개 장비" if mode in ["target","blessing"] else "종 주문서"),12,UI.MUTED))
@@ -279,7 +281,7 @@ func refresh_targets(candidates: Array) -> void:
 		if reference == keep:
 			reselect = listing.item_count-1
 	if is_instance_valid(wallet):
-		wallet.text="아데나  "+UI.number_text(int(hud.character_state.get("gold",0)))
+		wallet.text="아데나  "+UI.money_text(int(hud.character_state.get("gold",0)))
 	if reselect < 0:
 		selected_index = -1
 		UI.clear_item_visual(preview)

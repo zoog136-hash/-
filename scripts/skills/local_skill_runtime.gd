@@ -1,6 +1,8 @@
 extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
+const LINKED_EFFECTS = preload("res://scripts/skills/linked_effect_rows523.gd")
+
 var owner_ref: WeakRef
 var service: RefCounted:
 	get: return owner_ref.get_ref()
@@ -18,6 +20,21 @@ func configure(owner: RefCounted) -> void:
 
 func rows() -> Array:
 	return runtime_rows
+
+## runtime_rows the current job may use (catalog.permitted), for the loops
+## that count only active() rows: other classes' rows can never be enabled.
+var _job_rows: Array = []
+var _job_rows_key: Array = []
+func job_rows() -> Array:
+	var owner_service: Variant = service if owner_ref != null else null
+	var catalog: Variant = owner_service.catalog if owner_service != null else null
+	if catalog == null or catalog.world == null: return runtime_rows
+	var job: String = str(catalog.world.get("job_class"))
+	if _job_rows_key.size() == 3 and is_same(_job_rows_key[0], runtime_rows) and _job_rows_key[1] == runtime_rows.size() and _job_rows_key[2] == job:
+		return _job_rows
+	_job_rows = runtime_rows.filter(func(row: Dictionary) -> bool: return catalog.permitted(row))
+	_job_rows_key = [runtime_rows, runtime_rows.size(), job]
+	return _job_rows
 
 func row_named(name_value: String) -> Dictionary:
 	return service.catalog.record_for(name_value)
@@ -52,7 +69,8 @@ func suspend() -> void:
 	for row: Dictionary in rows():
 		if str(row.mode)=="local_toggle" and (world.hp<=0 or not active(row)): turn_off(row)
 
-func cast(row: Dictionary) -> bool:
+## `manual`: a player's press says why it did nothing (no silent quick slot).
+func cast(row: Dictionary, manual: bool = false) -> bool:
 	if can_disable(row):
 		turn_off(row)
 		# A buff toggle may lose its last few seconds on a crash; it is not a
@@ -61,15 +79,21 @@ func cast(row: Dictionary) -> bool:
 		return true
 	var kind := str(row.local_kind)
 	if kind not in ["pride","berserk","aqua_heal","guardian","shooting","dignity","bloody"]: return false
-	if kind == "aqua_heal" and world.hp >= world._effective_max_hp(): return false
+	if kind == "aqua_heal" and world.hp >= world._effective_max_hp():
+		if manual: world.hud.show_message("HP가 가득 차 있습니다")
+		return false
 	var prepared_landing := Vector2.INF
 	if kind == "guardian":
 		# Validate placement before consuming 600 MP / 100 gems.
-		if service.summons.active(): return false
+		if service.summons.active():
+			if manual: world.hud.show_message("가디언 또는 보호막 유지 중")
+			return false
 		prepared_landing = service.summons.safe_landing(world.player.global_position,30,72)
-		if not prepared_landing.is_finite(): return false
+		if not prepared_landing.is_finite():
+			if manual: world.hud.show_message("소환할 수 있는 자리가 없습니다")
+			return false
 	if not service.spend(row): return false
-	world.skill_cooldowns[str(row.name)] = float(row.cooldown) * world._skill_cooldown_factor()
+	service.set_cooldown(row, float(row.cooldown) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(row.global_cooldown)
 	service.vfx.begin_cast(str(row.id),world.player)
 	service._emit_verified_source_effect(row,"cast",world.player.global_position)
@@ -92,7 +116,7 @@ func cast(row: Dictionary) -> bool:
 
 func stat(key: String) -> float:
 	var result := 0.0
-	for row: Dictionary in rows():
+	for row: Dictionary in job_rows():
 		# A row whose passive stats lack this key adds 0 whatever its state;
 		# skip the ownership check (enabled()) for it. A buff cast sums ~16
 		# keys over every local row (Twm diag 2026-11-28: ~1,050 enabled()).
@@ -124,7 +148,17 @@ func attempt(row: Dictionary, channel: String = "") -> bool:
 	proc_events[str(row.id)] = int(proc_events.get(str(row.id),0))+1
 	return true
 
-func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 = Vector2.INF) -> int:
+## These two rows are peers, not alternate art for the same event. The
+## verified links bind the single-target and area procs to the learned root.
+func _dignity_hit_visual(row: Dictionary, area: bool) -> Dictionary:
+	var id: String = str(row.id)
+	var spell_id: int = 87368 if area else 87338
+	for linked: Dictionary in LINKED_EFFECTS.rows_for(id, service._own_source_effect_row(row)):
+		if int(linked.ID) == spell_id:
+			return {"row":linked, "stage":"impact" if area else "success"}
+	return {}
+
+func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 = Vector2.INF, original_impact: Dictionary = {}) -> int:
 	if not is_instance_valid(target) or target.dead: return 0
 	var before: int = target.hp
 	var amount: int = world._elemental_damage_to_monster(maxi(1,power),str(row.get("element","physical")),target)
@@ -132,14 +166,19 @@ func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 
 	# Direct, tagged proc damage avoids normal-hit/weapon/lifesteal recursion.
 	target.take_damage(amount,false,"local_skill:"+str(row.id))
 	service.vfx.emit_skill(service.presentation_id(row),"impact",target.combat_hit_position(),from)
-	service._emit_verified_source_effect(row,"impact",target.combat_hit_position())
+	var dealt: int = maxi(0,before-target.hp)
+	if original_impact.is_empty():
+		service._emit_verified_source_effect(row,"impact",target.combat_hit_position())
+	elif dealt > 0:
+		world.player.original_source_preview.notify_current_source_spell_event(
+			original_impact.row, original_impact.stage, target.combat_hit_position(), world.player.motion.facing8)
 	service.event_counts[str(row.id)] = int(service.event_counts.get(str(row.id),0))+1
-	return maxi(0,before-target.hp)
+	return dealt
 
 func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if depth > 0 or not source_skill.is_empty() or not is_instance_valid(target) or target.dead: return
 	depth += 1
-	for base: Dictionary in rows():
+	for base: Dictionary in job_rows():
 		var kind := str(base.local_kind)
 		if kind not in ["shooting","dignity","bloody","prison","elemental_weapon","wings"] or not active(base): continue
 		if kind in ["shooting","bloody"] and not is_on(base): continue
@@ -151,8 +190,9 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 				area.shape = "area" if kind != "dignity" or is_on(base) else "single"
 				var victims: Array[TwilightMonster] = service.targets(area,target)
 				var primary_dealt := 0
+				var dignity_visual: Dictionary = _dignity_hit_visual(row, area.shape == "area") if kind == "dignity" else {}
 				for enemy: TwilightMonster in victims:
-					var dealt := damage(row,enemy,int(row.power),world.player.global_position)
+					var dealt := damage(row,enemy,int(row.power),world.player.global_position,dignity_visual)
 					if enemy == target: primary_dealt = dealt
 				if kind=="bloody" and primary_dealt>0: service.heal(row,mini(primary_dealt,int(row.heal_on_hit)))
 			"prison":
@@ -209,6 +249,7 @@ func buy_reagents(row: Dictionary) -> bool:
 		price += int(prices[item])*int(amounts[item])
 	if price <= 0 or world.gold < price: return false
 	world.gold -= price
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	for item: String in amounts: world.inventory[item]=int(world.inventory.get(item,0))+int(amounts[item])
 	world._update_hud();world._save_game(true)
 	return true

@@ -90,7 +90,7 @@ func actual(archive: String) -> void:
 	var journal: Dictionary=w.consumable_service.export_state().get(STACK.MERGES,{})
 	var parts: Array=journal.get(str(unique.owned.receipt.origin.get("merge_id","")),{}).get("components",[])
 	ck(parts.size()==2 and parts.any(func(part: Dictionary) -> bool:return part.physical_id==original_id and part.receipt==original_receipt),"the original 2201-unit physical receipt is still the exact journal component")
-	ck(parts.any(func(part: Dictionary) -> bool:return part.remaining_quantity==2 and part.receipt.origin.get("kind")=="TWILIGHT_title523_existing_exact_key_reconciliation"),"the two migrated units are attributed to existing stock, not a new purchase")
+	ck(parts.any(func(part: Dictionary) -> bool:return part.remaining_quantity==2 and part.receipt.granted_quantity==2 and part.receipt.origin=={"kind":"owned_quantity_grant"}),"the two migrated units keep their exact quantity and omit the historical supplier")
 	ck(FileAccess.get_sha256(w.save_path())==before_load and not t.reconcile_powder_stock(),"validation and second application do not rewrite disk or duplicate units")
 	var h: Node=w.hud
 	var controller: Node=h.original_main_ui_controller

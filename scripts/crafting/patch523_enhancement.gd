@@ -3,6 +3,7 @@ extends RefCounted
 const NATIVE_FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const OPTIONS=preload("res://scripts/inven_option_adapter.gd")
 const POLICY="res://data/crafting/patch523_enhancement_policy.json"
+const POWDER_RULES=preload("res://scripts/refine523/bless_refine523_rules.gd")
 static var _settings: Dictionary={}
 static var _policy_digest: String=""
 static var _invoke_tables: Dictionary={}
@@ -127,6 +128,25 @@ static func safe_success(result: String, from_level: int, to_level: int, chance:
 	return (result == "success" and to_level > from_level and from_level < int(chance.get("safe_level",0))
 		and float(chance.get("success",0.0)) == 100.0 and float(chance.get("no_change",0.0)) == 0.0
 		and float(chance.get("destroy",0.0)) == 0.0 and float(chance.get("decrease",0.0)) == 0.0)
+
+## The caller has already authorized the original equipment transaction.
+## Trust the grade from ItemClass, never a saved or displayed equipment grade.
+static func vaporize_powder(item_class_id: int, level: int) -> int:
+	var item: Dictionary = POWDER_RULES.item_row(item_class_id)
+	if item.get("TestItem") != false:
+		return 0
+	return POWDER_RULES.destruction_powder(item.get("GradeID"), level)
+
+## TWILIGHT 근사 (user report 2026-12-07 "강화 실패시 축복의 가루 안나옴"): the
+## original pays BlessPowderAmount for every vaporized item. An item enhanced by
+## TWILIGHT's own rule (no original ItemClass/scroll group) has no ItemClass row
+## to read, so its shown grade (record source_grade_id, else the grade label
+## through the original Grade table) selects the same BlessPowderAmount row.
+static func approximate_vaporize_powder(record: Dictionary, level: int) -> int:
+	if record.is_empty() or level < 0:
+		return 0
+	var grade: int = preload("res://scripts/loot/current523_item_grade.gd").grade_id(record)
+	return POWDER_RULES.destruction_powder(grade, level) if grade > 0 else 0
 
 static func rule(book: Object, record: Dictionary, scroll_id: String, level: int, blessing: int, scroll_bless: int) -> Dictionary:
 	var id: String=item_id(record)

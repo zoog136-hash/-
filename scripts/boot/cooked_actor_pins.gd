@@ -15,14 +15,20 @@ const COOKED_DIR := "cooked"
 ## pack-b2162b06 (28 parts) or its repack pack-63fb1355 (8 parts) both work).
 const SOURCE_PACK_ID := "63fb13551f0335bcc83efcde79170ec0deebc850a3138fa3b90493af879a357c"
 const SOURCE_BANK_MANIFEST_SHA256 := "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
-## Release cooked-63fb1355-v2 (zoog136-hash/Twm, private), cook run 43850875214
-## from game code cad411297: 3,373 bundles / 8,883 entries, 3.11 GB.
+## Release cooked-63fb1355-v2-r6 (zoog136-hash/Twm, private), cook run 46617400580
+## from game code 6ac6101 (main after #1131), kinds npc,class,transform,effect
+## plus doll,relic: 3,813 bundles / 9,325 entries, 3.37 GB. The same npc / class /
+## transform / effect entry counts as r5 plus the summoned bodies of every non-test
+## magic doll card (167) and relic card (144). Those were not cooked before, so
+## the phone drew each companion from the original SP2 every physics tick
+## (523.1093 in town: preview.cached 132 calls / 153 ms of CPU per second).
+## The previous releases stay published.
 ## Identity of the cooked pack (every part's source523_part.json pack_id).
-const COOKED_ID := "f35bb51523a1a8d439d649916a5351cf3d4ad56badaefd5ed50f9b2823590c0d"
+const COOKED_ID := "27b0ca6b03c0ed9ddb195e3c7fbdac72e9cdaf75a9bc94281850e6e0cb64085a"
 ## SHA-256 of each cooked ZIP part -> [part, parts, file name].
 const PARTS := {
-	"c073475d4cf422217e9e8876d8dece12d829fb8bef5504cfee3ee3f8f12d4118": [1, 2, "twilight523-cooked-1of2.zip"],
-	"c390aa3729bed61639ecc316668b98fd391d9adb18b8b98942e85855ae224b25": [2, 2, "twilight523-cooked-2of2.zip"],
+	"a6188a3bb12413dd5c28545782dc4c4f1a934b8e7de6608ddd4fa67af892268b": [1, 2, "twilight523-cooked-1of2.zip"],
+	"9eb3d57e84bec7f5c7e069cc0cac9d65d3b3c0b0719af06eabb0481f679cdf38": [2, 2, "twilight523-cooked-2of2.zip"],
 }
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID

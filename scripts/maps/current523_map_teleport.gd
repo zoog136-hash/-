@@ -1,24 +1,21 @@
 extends RefCounted
 ## Original 523 map teleport destinations (텔레포터 NPC 지역 이동 / 지도 텔레포트).
 ##
-## Rows: `UIMapArea` (the map's village/dungeon/field/spot areas). Each row
-## names its landing box (`TerritoryID` -> `Territories` LandID/StartX..EndY)
-## and its tariff (`LandTeleportID` -> `LandTeleport` TeleportCost /
-## CurrencyID / AllowMapTeleport) and gate (`LandTeleportPrerequisite` ->
-## `Prerequisite`). Only original rows are listed; nothing is invented.
+## UIMapArea owns the label and the region displayed on the map.
+## LandTeleportID owns the tariff, prerequisite and arrival. The latter
+## joins LandTeleportTerritories -> Territories, even when UIMapArea
+## supplies a region on a different Land.
 ##
 ## Listed: not IsHide, a Territories box, a LandTeleport row with
 ## AllowMapTeleport and CurrencyID 1 (Adena) or 4 (Gem = 다이아: the
 ## "[맵텔] [하딘]" rows of 하딘의 텔레포트, the Map_Tab_Teleport tab Hadin
 ## presents; user report 2026-11-20 "하딘의 텔레포트도 안되고"), no test tag.
-## A Gem row is paid with the game's own 다이아 (no real payment); its
-## TerritoryID 0 row (이계의 균열) lands in its LandTeleportTerritories box.
+## A Gem row is paid with the game's own 다이아 (no real payment).
 ## Rows without a tariff (LandTeleportID 0) are not listed. Prerequisites: MinLevel (type 1) is
 ## judged; a row with any other prerequisite type is listed but locked
 ## ("원본 전제조건 미지원"), never waived.
-## The move itself is world.current523_map_teleport (current Land rules except
-## the item-teleport waive list, auto hunting off on arrival, the Adena debit
-## saved with the arrival).
+## world.current523_map_teleport runs Land entry checks, prepares terrain and
+## saves the currency debit with the successful arrival.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const ID_PREFIX: String = "m523area:"
@@ -65,18 +62,18 @@ static func _destination(area: Dictionary) -> Dictionary:
 	for tag: String in TEST_TAGS:
 		if source_name.contains(tag): return {}
 	var teleport_id: int = int(area.get("LandTeleportID", 0))
-	var territory_id: int = int(area.get("TerritoryID", 0))
 	if teleport_id <= 0: return {}
 	var tariff: Dictionary = DEF.row("LandTeleport", teleport_id)
 	var currency: int = int(tariff.get("CurrencyID", 0))
 	if tariff.is_empty() or tariff.get("AllowMapTeleport") != true or not CURRENCY_NAMES.has(currency): return {}
-	if territory_id <= 0:
-		# The original landing set of the tariff (LandTeleportTerritories).
-		for link: Dictionary in DEF.related("LandTeleportTerritories", "LandTeleportID", teleport_id):
-			if int(link.get("TerritoryID", 0)) > 0: territory_id = int(link.TerritoryID); break
+	var landings: Array[Dictionary] = DEF.related("LandTeleportTerritories", "LandTeleportID", teleport_id)
+	if landings.size() != 1: return {}
+	var territory_id: int = int(landings[0].get("TerritoryID", 0))
 	if territory_id <= 0: return {}
 	var territory: Dictionary = DEF.row("Territories", territory_id)
 	if territory.is_empty(): return {}
+	var land_id: int = int(territory.get("LandID", -1))
+	if land_id < 0 or DEF.row("Land", land_id).is_empty(): return {}
 	var bounds: Array = [int(territory.StartX), int(territory.StartY), int(territory.EndX), int(territory.EndY)]
 	if bounds[2] < bounds[0] or bounds[3] < bounds[1]: return {}
 	var min_level: int = 1
@@ -91,7 +88,7 @@ static func _destination(area: Dictionary) -> Dictionary:
 	if name.is_empty(): name = _strip_tags(source_name)
 	var type_id: int = int(area.get("TypeID", 0))
 	return {"id": ID_PREFIX + str(area_id), "area_id": area_id, "name": name, "source_name": source_name,
-		"land_id": int(territory.LandID), "bounds": bounds, "territory_id": territory_id,
+		"land_id": land_id, "bounds": bounds, "territory_id": territory_id,
 		"land_teleport_id": teleport_id, "price": int(tariff.get("TeleportCost", 0)), "currency_id": currency, "currency_name": str(CURRENCY_NAMES[currency]),
 		"min_level": min_level, "unsupported_prerequisites": unsupported, "type_id": type_id,
 		"world_id": int(area.get("WorldID", 0)), "order": int(TYPE_ORDER.get(type_id, 9)) + (GEM_ORDER_OFFSET if currency == GEM else 0)}
@@ -104,12 +101,29 @@ static func _strip_tags(text: String) -> String:
 		result = result.substr(end + 1).strip_edges()
 	return result if not result.is_empty() else text
 
+## Keep failures at the actual travel stage visible with release UI wording.
+static func arrival_refusal(problem: String) -> String:
+	if problem.contains("source_integrity_failure") or problem.begins_with("원문 필드 보류:"):
+		return "목적지 지형 자료를 불러올 수 없습니다."
+	if problem.contains("no_confirmed_clear_cell"):
+		return "목적지에 확인된 보행 위치가 없습니다."
+	if problem.contains("actor_level_requirement_not_met"):
+		return "이 지역의 입장 레벨 조건에 맞지 않습니다."
+	return "이동 보류: "+problem
+
 ## {"ok", "reason", "price", "changes"} for the move to `id` now.
 static func quote(world: Node, id: String) -> Dictionary:
 	var row: Dictionary = destination(id)
 	if row.is_empty(): return {"ok": false, "reason": "존재하지 않는 이동 목적지입니다"}
 	if not (row.unsupported_prerequisites as Array).is_empty(): return {"ok": false, "reason": "원본 전제조건 미지원 지역입니다", "row": row}
 	if int(world.get("level")) < int(row.min_level): return {"ok": false, "reason": "이 지역은 %d레벨부터 이동 가능합니다" % int(row.min_level), "row": row}
+	var availability: String = ""
+	if world.has_method("source_travel_landing_readiness"):
+		var destinations: Array[Dictionary] = [{"land":int(row.land_id), "bounds":row.bounds}]
+		availability = world.call("source_travel_landing_readiness", destinations)[0]
+	elif world.has_method("dungeon523_land_ready"):
+		availability = world.call("dungeon523_land_ready", int(row.land_id))
+	if not availability.is_empty(): return {"ok": false, "reason": availability, "row": row}
 	var here: Dictionary = world.call("orim_current_land") if world.has_method("orim_current_land") else {}
 	if int(here.get("land_id", -1)) == int(row.land_id) and here.get("cell") is Array:
 		var cell: Array = here.cell

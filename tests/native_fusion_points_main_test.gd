@@ -24,12 +24,16 @@ func reject(_path:String,payload:Dictionary)->Error:
 func run()->void:
 	var legacy:=CARDS.new()
 	legacy.configure({})
-	legacy.pity["변신"]["희귀"]=19
+	legacy.import_state({"version":1,"owned":{},"spare":{},"pity":{"변신":{"희귀":19}}})
 	ck(legacy.export_state().pity["변신"]["희귀"]==19 and not legacy.original_points_active("변신","희귀"),"legacy accrued points are not recategorized before an original action")
 	ck(legacy.credit_original_points("변신","희귀"),"original 20th point remains pending, not a draw")
-	ck(not legacy.credit_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==20,"cap forbids extra spend")
 	legacy.import_state(JSON.parse_string(JSON.stringify(legacy.export_state())))
-	ck(legacy.original_points_active("변신","희귀") and legacy.pity["변신"]["희귀"]==20 and not legacy.fuse("변신","희귀").get("ok",false),"source pending reload kept precisely even without original tables")
+	ck(legacy.can_claim_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==20,"old original save at 20 still has one claim")
+	for point: int in range(20): legacy.credit_original_points("변신","희귀")
+	legacy.import_state(JSON.parse_string(JSON.stringify(legacy.export_state())))
+	ck(legacy.can_claim_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==40 and not legacy.fuse("변신","희귀").get("ok",false),"overflow is retained even while the original rules are unavailable")
+	ck(legacy.claim_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==20 and legacy.can_claim_original_points("변신","희귀"),"claiming once costs 20 and leaves another claim")
+	ck(legacy.claim_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==0 and not legacy.claim_original_points("변신","희귀"),"40 funds two individual claims and no third claim")
 	ck(RULE.choose([{"chance":58000,"source_id":85},{"chance":942000,"source_id":86}],57999).source_id==85 and RULE.choose([{"chance":58000,"source_id":85},{"chance":942000,"source_id":86}],58000).source_id==86 and RULE.choose([],1000000).is_empty(),"source million-point intervals are half-open and never rerolled")
 	normal_fusion()
 	var path:String=OS.get_environment("TWILIGHT_NATIVE_FUSION_POINT_DEFINITIONS")
@@ -40,20 +44,46 @@ func run()->void:
 	quit(0 if failures.is_empty() else 1)
 
 func normal_fusion()->void:
+	var catalog: Dictionary = {}
+	for category: String in CARDS.CATEGORIES:
+		catalog[category] = []
+		for grade: String in ["희귀","영웅","전설","신화"]:
+			catalog[category].append({"name":grade,"grade":grade,"sourceId":grade})
 	var engine:=CARDS.new()
-	engine.configure({"변신":[{"name":"R","grade":"희귀","sourceId":"qa-rare"},{"name":"H","grade":"영웅","sourceId":"qa-hero"}]})
-	engine.owned["변신"]["source:qa-rare"]=true;engine.spare["변신"]["source:qa-rare"]=8
-	engine.pity["변신"]["희귀"]=19
+	engine.configure(catalog)
 	var probe:=RandomNumberGenerator.new()
-	for seed_value:int in range(100):
-		probe.seed=seed_value
-		if probe.randi_range(0,9999)>=CARDS.FUSION_WEIGHTS["희귀"]:
-			engine.rng.seed=seed_value
-			break
-	var fused:Dictionary=engine.fuse_many("변신","희귀",2,true)
-	ck(fused.get("attempts")==1 and fused.get("success_count")==0 and fused.get("pity_progress")==20 and fused.get("results",[]).size()==1,"normal failed batch pauses at 20 without an automatic extra award")
-	ck(engine.total_count("변신","source:qa-rare")==6 and not engine.owned["변신"].has("source:qa-hero"),"only one ordinary set of four spare materials was spent, with the existing same-tier result")
-	ck(engine.claim_original_points("변신","희귀") and engine.pity["변신"]["희귀"]==0 and not engine.claim_original_points("변신","희귀"),"manual claim model resets immediately and cannot repeat")
+	for category: String in CARDS.CATEGORIES:
+		for grade: String in CARDS.ORIGINAL_POINT_GRADES:
+			var lane: String = category+" "+grade
+			var material: String = "source:"+grade
+			var required: int = CARDS.FUSION_MATERIALS[grade]
+			engine.owned[category][material]=true
+			engine.spare[category][material]=100
+			engine.pity[category][grade]=18
+			engine.credit_original_points(category,grade)
+			var expected: Dictionary = engine.pity.duplicate(true)
+			ck(not engine.can_claim_original_points(category,grade) and not engine.claim_original_points(category,grade),"19 points cannot be claimed: "+lane)
+			for seed_value: int in range(100):
+				probe.seed=seed_value
+				var failures_in_batch: int = 0
+				for attempt: int in range(10):
+					if probe.randi_range(0,9999)>=CARDS.FUSION_WEIGHTS[grade]: failures_in_batch+=1
+					probe.randi_range(0,0)
+				if failures_in_batch==10:
+					engine.rng.seed=seed_value
+					break
+			var fused: Dictionary = engine.fuse_many(category,grade,10,true)
+			expected[category][grade]=29
+			ck(fused.get("attempts")==10 and fused.get("success_count")==0 and fused.get("results",[]).size()==10 and engine.pity==expected,"ten ordinary failures each credit only their own lane: "+lane)
+			ck(fused.get("consumed")==required*10 and engine.total_count(category,material)==101-(required-1)*10 and engine.fusion_batch_limit(category,grade)==10,"material rules and ten-fusion eligibility survive the threshold: "+lane)
+			for seed_value: int in range(100):
+				probe.seed=seed_value
+				if probe.randi_range(0,9999)<CARDS.FUSION_WEIGHTS[grade]:
+					engine.rng.seed=seed_value
+					break
+			ck(engine.fuse(category,grade,true).get("success",false) and engine.pity==expected,"a successful single fusion above 20 accrues no failure points: "+lane)
+			expected[category][grade]=9
+			ck(engine.claim_original_points(category,grade) and engine.pity==expected and not engine.claim_original_points(category,grade),"claim subtracts exactly 20, leaving nine and the other lanes intact: "+lane)
 
 func tap(point:Vector2)->void:
 	for pressed:bool in [true,false]:
@@ -134,10 +164,15 @@ func main(path:String)->void:
 	w.equipment_collections.test_save_writer=Callable()
 	use(h,refs[FIRST])
 	ck(cards.pity[category][grade]==20 and STACK.proof(w,uids[FIRST]).get("remaining")==1 and cards.source_card_receipts.is_empty(),"actual used scroll adds one point without receiving a card")
+	var at_threshold: String=FileAccess.get_sha256(w.save_path())
+	w.equipment_collections.test_save_writer=reject
 	use(h,refs[FIRST])
-	ck(cards.pity[category][grade]==20 and STACK.proof(w,uids[FIRST]).get("remaining")==1,"20th point cannot silently spend a second scroll")
+	ck(rejected.get("card_draw_fusion",{}).get("pity",{}).get(category,{}).get(grade)==21 and cards.pity[category][grade]==20 and STACK.proof(w,uids[FIRST]).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==at_threshold,"failed overflow credit keeps both the scroll and the 20 points")
+	w.equipment_collections.test_save_writer=Callable()
+	use(h,refs[FIRST])
+	ck(cards.pity[category][grade]==21 and STACK.proof(w,uids[FIRST]).is_empty(),"a second physical scroll is spent once to add point 21")
 	w._load_game(true)
-	ck(cards.pity[category][grade]==20 and cards.original_points_active(category,grade),"save/reload carries exactly 20 and original provenance")
+	ck(cards.pity[category][grade]==21 and cards.can_claim_original_points(category,grade),"save/reload keeps point 21 and original provenance")
 	for id:int in RULE.SCROLLS:
 		if id==FIRST:continue
 		h.inventory_item_activated.emit(refs[id])
@@ -147,7 +182,7 @@ func main(path:String)->void:
 	var untouched_rng:int=cards.rng.state
 	var pending_hash:String=FileAccess.get_sha256(w.save_path())
 	w._on_card_fusion_requested(category,grade)
-	ck(cards.pity[category][grade]==20 and cards.rng.state==untouched_rng and FileAccess.get_sha256(w.save_path())==pending_hash,"ordinary fusion can't bypass the pending claim")
+	ck(cards.pity[category][grade]==21 and cards.rng.state==untouched_rng and FileAccess.get_sha256(w.save_path())==pending_hash,"a request without spare materials cannot roll or spend points")
 	h.open_card_fusion(category)
 	await process_frame
 	var native:bool=not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty()
@@ -164,23 +199,38 @@ func main(path:String)->void:
 	else:
 		h.card_fusion_view._select_grade(grade,false)
 		button=h.card_fusion_view._point_reward
-	if not ck(is_instance_valid(button) and button.is_visible_in_tree(),"real 보상 받기 UI row is visible at 20 points"):
+	if not ck(is_instance_valid(button) and button.is_visible_in_tree(),"real 보상 받기 UI row is visible at 21 points"):
 		w.queue_free();return
 	var drawn_before:Dictionary=cards.export_state()
 	var wallet_before:Array=[w.inventory.get("마일리지",0),w.inventory.get("다이아",0),w.gold]
+	var next_roll:=RandomNumberGenerator.new()
+	next_roll.seed=cards.rng.seed
+	next_roll.state=untouched_rng
+	var draw: Dictionary=RULE.reward(w,category,grade)
+	var selected: Dictionary=RULE.choose(draw.draw,next_roll.randi_range(0,RULE.WEIGHT-1))
+	var full_card: String=CARDS.card_id(selected.record)
+	cards.owned[category][full_card]=true
+	cards.spare[category][full_card]=1000000
+	var full_collection: Dictionary=cards.export_state()
+	trigger(button,controller)
+	ck(cards.export_state()==full_collection and cards.rng.state==untouched_rng and FileAccess.get_sha256(w.save_path())==pending_hash,
+		"a refused grant preserves every point, card, receipt and the draw RNG")
+	cards.import_state(drawn_before)
 	rejected.clear()
 	w.equipment_collections.test_save_writer=reject
 	trigger(button,controller)
-	ck(rejected.get("card_draw_fusion",{}).get("pity",{}).get(category,{}).get(grade)==0 and rejected.get("card_draw_fusion",{}).get("source_card_receipts",[]).size()==1,"actual claim writer candidate contains precise reset and one original reward")
+	ck(rejected.get("card_draw_fusion",{}).get("pity",{}).get(category,{}).get(grade)==1 and rejected.get("card_draw_fusion",{}).get("source_card_receipts",[]).size()==1,"actual claim writer candidate contains one remaining point and one original reward")
 	ck(cards.export_state()==drawn_before and cards.rng.state==untouched_rng and FileAccess.get_sha256(w.save_path())==pending_hash,"refused claim restores RNG, card and points")
 	w.equipment_collections.test_save_writer=Callable()
+	w.background_transactions_enabled=true
 	trigger(button,controller)
 	var proof:Dictionary=cards.source_card_receipts.back() if not cards.source_card_receipts.is_empty() else {}
 	var pool:Dictionary=RULE.source_lane(category,grade)
-	ck(proof.get("purchase_id")==pool.get("offer") and proof.get("pool_id")==222 and cards.pity[category][grade]==0 and cards.source_card_receipts.size()==1,"one exact original no-payment reward is delivered")
+	ck(proof.get("purchase_id")==pool.get("offer") and proof.get("pool_id")==222 and cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1,"one exact original no-payment reward is delivered and one point remains")
+	ck(w.background_save_pending(),"worker still owns the original staged transaction path")
 	ck([w.inventory.get("마일리지",0),w.inventory.get("다이아",0),w.gold]==wallet_before,"never debits shop mileage, diamonds or Adena")
 	w._load_game(true)
-	ck(cards.pity[category][grade]==0 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"saved reset and one precise receipt prevent replay")
+	ck(cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the worker saved both the remainder and the exact receipt")
 	w.queue_free();await process_frame
 	completed=true
 

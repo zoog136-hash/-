@@ -117,6 +117,10 @@ func _prepares_main() -> bool:
 static func prepared_main() -> PackedScene:
 	return _prepared_main
 
+static func _prepare_main_consumables() -> void:
+	CONSUMABLE_QUERIES.prepare()
+	(load("res://scripts/loot/source523_item_effects.gd") as Script).prepare_acceleration_areas()
+
 func _ready() -> void:
 	add_to_group("twilight_loading")
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -203,7 +207,7 @@ func _ready() -> void:
 	_refresh_ui_pack()
 	_start.call_deferred()
 
-## UI 팩 ui47 (b03daec1); an old pack adds the reinstall notice. The game
+## UI 팩 ui49 (d8a5d843); an old pack adds the reinstall notice. The game
 ## is never held for it.
 func _refresh_ui_pack() -> void:
 	if not is_instance_valid(_ui_pack): return
@@ -290,6 +294,13 @@ func _boot() -> void:
 			await get_tree().process_frame
 			result = PREBAKE.run_result(step)
 		_job = null
+		if step.id == "sp2_manifest" and not PREBAKE.publish_bank(result):
+			# Preserve the existing on-demand bank checks and display fallback
+			# when the optional metadata preparation cannot be adopted.
+			BOOT_LOG.mark("sp2_manifest_handoff_skipped", {"verified":result.get("ok", false)})
+			_progress.complete_task(str(step.id))
+			_render("원본 스프라이트 목록을 미리 준비하지 못했습니다. 게임 준비를 계속합니다.")
+			continue
 		if not result.get("ok", false):
 			_fail("%s 준비 실패 · 파일과 저장 공간을 확인한 뒤 다시 시도하세요." % str(step.label))
 			return
@@ -317,8 +328,10 @@ func _boot() -> void:
 		_render("캐릭터 선택 후 바로 접속할 수 있도록 준비합니다.")
 		await get_tree().process_frame
 		var prepare_started: int = BOOT_LOG.begin("main_scene_prepare", {"scene": MAIN})
-		CONSUMABLE_QUERIES.prepare()
+		_prepare_main_consumables()
+		var resource_started: int = BOOT_LOG.begin("main_scene_resource")
 		_prepared_main = load(MAIN) as PackedScene
+		BOOT_LOG.end("main_scene_resource", resource_started, {"ok": _prepared_main != null})
 		BOOT_LOG.end("main_scene_prepare", prepare_started, {"ok": _prepared_main != null})
 		_progress.complete_task("main_prepare")
 	_progress.begin_task("scene_load", "게임 장면을 불러오는 중…")
@@ -327,7 +340,7 @@ func _boot() -> void:
 	# Main stays on the main thread: Android GL shader preloads failed with
 	# worker-thread ResourceLoader in the prior implementation.
 	var started: int = BOOT_LOG.begin("main_scene_load", {"scene": destination})
-	if destination == MAIN: CONSUMABLE_QUERIES.prepare()
+	if destination == MAIN: _prepare_main_consumables()
 	var scene: PackedScene = _prepared_main if destination == MAIN and _prepared_main != null else (load(destination) as PackedScene if preload("res://scripts/resources/retired_assets.gd").usable(destination) else null)
 	if destination == MAIN: _prepared_main = null
 	BOOT_LOG.end("main_scene_load", started, {"ok": scene != null})

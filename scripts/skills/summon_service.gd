@@ -59,8 +59,26 @@ func spawn(record: Dictionary, prepared_landing: Vector2 = Vector2.INF) -> bool:
 ## This source-grid remake inherits OriginalPlayableField but must NOT use
 ## global chunk sampling for close guardian placements. Work from the actual
 ## A3 walkable cells, active collision clearance, edges and reachable paths.
+# Current523 source fields only offer a map-wide random_landing, which almost never
+# lands inside a short summon radius; sample a local ring with the field's own walkability.
+func _local_landing(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
+	var field: Object = world.field_map
+	if field == null or not near.is_finite() or not is_finite(max_distance): return Vector2.INF
+	if not field.has_method("walkable") or not field.has_method("line_clear"): return Vector2.INF
+	var start_angle: float = world.rng.randf() * TAU
+	for heading: int in range(24):
+		for band: int in range(4):
+			var angle: float = start_angle + TAU * float(heading) / 24.0
+			var point: Vector2 = near + Vector2.from_angle(angle) * lerpf(min_distance,max_distance,float(band+1)/5.0)
+			if not field.walkable(point): continue
+			if field.has_method("is_safe") and field.is_safe(point): continue
+			if field.line_clear(near,point): return point
+	return Vector2.INF
+
 func safe_landing(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
 	if not world.field_map is RemakePlayableField:
+		var local: Vector2 = _local_landing(near,min_distance,max_distance)
+		if local.is_finite(): return local
 		return world._random_walkable_position(near,min_distance,max_distance)
 	var field: RemakePlayableField = world.field_map as RemakePlayableField
 	if not near.is_finite(): return Vector2.INF
@@ -158,7 +176,7 @@ func tick(delta: float) -> void:
 		pending_hit.remaining -= delta
 		if float(pending_hit.remaining) <= 0: release_hit()
 	if not active(): return
-	if not bool(skill.get("elemental_guardian",false)) and float(world.hp)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold):
+	if _converts_to_shield() and float(world.hp)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold):
 		convert_to_shield();return
 	var enemy := choose_target()
 	var destination: Vector2 = world.player.global_position+Vector2(-48,32)
@@ -216,9 +234,15 @@ func release_hit() -> void:
 	hit_events += 1
 
 func intercept(amount: int) -> void:
-	if not active() or amount <= 0 or bool(skill.get("elemental_guardian",false)): return
+	if not active() or amount <= 0 or not _converts_to_shield(): return
 	var after: int = world.hp-amount
 	if float(after)/maxf(1,world._effective_max_hp()) <= float(skill.guardian_hp_threshold): convert_to_shield()
+
+## Only a guardian with a shield profile converts. Reference summons carry
+## guardian_hp_threshold 0.0 and no guardian_shield_* (no conversion): a lethal
+## hit used to reach convert_to_shield and abort on record.guardian_shield_base.
+func _converts_to_shield() -> bool:
+	return not bool(skill.get("elemental_guardian",false)) and float(skill.get("guardian_hp_threshold",0.0)) > 0.0 and skill.has("guardian_shield_base")
 
 func convert_to_shield() -> void:
 	if not active(): return

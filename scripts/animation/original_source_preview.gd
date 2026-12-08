@@ -74,9 +74,30 @@ var _manifest_records: Dictionary = {}
 var _annotation_clock: float = -0.000000001
 var _annotation_track_key: String = ""
 var _overlay_nodes: Array[Node2D] = []
+const COMBAT_FEEDBACK_CONSUMERS: Array = ["damage_effect","weapon_critical","combat_result"]
 var _is_overlay: bool = false
 var _overlay_facing: int = 0
 var _caption_anchor: Vector2 = Vector2.INF
+## Critical effects (weapon critical and the shared Critical). They draw above
+## monster bodies, skill and spell effects (reference_vfx523 4, SkillVFX 12 is
+## the HUD-like number layer above them: CombatVFX numbers stay on top at 12).
+## At z 2 a boss body or a boss/skill effect drawn at the same spot covered
+## the 0.3-0.6 s critical on the phone while the game counted it as shown.
+const CRITICAL_CONSUMERS: Array = ["weapon_critical","combat_result"]
+const CRITICAL_Z: int = 11
+## One rendered frame of a combat feedback one-shot advances its clock by at
+## most this much (one 24 fps source tick). The phone's frames during combat
+## often take 100-300 ms (hit resolution, HUD publish): a 0.33 s critical
+## advanced by the real delta skipped most of its four authored frames and
+## ended after one or two rendered frames, so it looked absent. Clamped, every
+## authored frame is on screen for at least one rendered frame; on a 60 fps
+## frame nothing changes.
+const FEEDBACK_MAX_STEP: float = 1.0 / 24.0
+## Rendered frames on which this critical overlay had a visible drawable
+## layer (read by the world's critical check when the overlay ends).
+var feedback_drawn_frames: int = 0
+## Source frames this critical overlay showed (diagnostics and tests).
+var feedback_shown_frames: Dictionary = {}
 var _effect_nodes: Dictionary = {}
 var _last_token: String = ""
 var _record: Dictionary = {}
@@ -353,7 +374,26 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		return false
 	if COOKED_STORE.available() and COOKED_STORE.cookable_consumer(card_consumer):
 		var cooked: Dictionary = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override))
-		if not cooked.is_empty() and _configure_cooked(cooked,manifest_path,initial_role,card_consumer,source_actor_id): return true
+		var looped_roles: Array = []
+		if cooked.is_empty() and card_consumer == "overlay":
+			# A moving flight (spell EffectSpriteID, arrow) asks its overlay to
+			# loop; the cooked pack holds the same original frames once
+			# (loop false), the only field the loop policy sets on a track.
+			# Without this every flight on the phone rebuilt its frames from
+			# the raw bank SP2 on the main thread.
+			var once: Dictionary = {}
+			for role: Variant in caller_loop_policy:
+				once[role] = false
+				if caller_loop_policy[role] == true: looped_roles.append(role)
+			if not looped_roles.is_empty(): cooked = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,once,card_consumer,role_actor_ids,playback_mode_override))
+		if not cooked.is_empty() and _configure_cooked(cooked,manifest_path,initial_role,card_consumer,source_actor_id):
+			for role: Variant in looped_roles:
+				if not _playback_tracks.has(role) or not _playback_tracks[role] is Dictionary: continue
+				var track: Dictionary = (_playback_tracks[role] as Dictionary).duplicate()
+				track["loop"] = true
+				_playback_tracks[role] = track
+			if not looped_roles.is_empty(): reference_bank_status["cooked_loop_policy"] = "caller_loop_on_cooked_once_frames"
+			return true
 	if require_cooked:
 		reference_bank_status={"ok":false,"error":"current523_item_effect_cooked_overlay_missing"}
 		return false
@@ -429,6 +469,22 @@ func _configure_cooked(cooked: Dictionary, manifest_path: String, initial_role: 
 
 func cooked_actor() -> bool:
 	return _cooked != null
+
+## The local player's body only (player.gd): read this cooked entry's pages on
+## worker threads ahead of use and keep them out of reserve eviction
+## (cooked_actor_store.gd warm_entry). Call once per rendered frame.
+var _cooked_warm: bool = false
+func keep_cooked_warm() -> void:
+	if _cooked == null:
+		release_cooked_warm()
+		return
+	_cooked_warm = true
+	COOKED_STORE.warm_entry(_cooked, _cooked_entry)
+
+func release_cooked_warm() -> void:
+	if not _cooked_warm: return
+	_cooked_warm = false
+	COOKED_STORE.release_warm_pages()
 
 func advance_reference_source(delta: float, explicit_role: String, stored_direction: int) -> bool:
 	if _reference_bank == null or not _playback_tracks.has(explicit_role) or stored_direction < 0 or stored_direction > 7 or not is_finite(delta) or delta < 0.0: return false
@@ -579,6 +635,7 @@ func _prune_source_overlays() -> void:
 	if kept != _overlay_nodes.size(): _overlay_nodes.resize(kept)
 
 func clear() -> void:
+	release_cooked_warm()
 	_reference_bank = null
 	_root_motion_fits.clear()
 	walk_root_motion_offset = Vector2.ZERO
@@ -611,9 +668,19 @@ func clear() -> void:
 	_annotation_clock = -0.000000001
 	_annotation_track_key = ""
 	_is_overlay = false
+	# Combat feedback (hit, weapon critical, result) is a world-anchored
+	# one-shot of an already resolved hit, not part of this actor's pose: a
+	# re-selected body (weapon swap, class card or polymorph refresh) must not
+	# cut it off mid-track. It frees itself when its own track ends, and
+	# clear_current523_combat_feedback() still retires it with the combat.
+	var kept_feedback: Array[Node2D] = []
 	for overlay: Variant in _overlay_nodes:
-		if is_instance_valid(overlay): overlay.free()
-	_overlay_nodes.clear()
+		if not is_instance_valid(overlay) or overlay.is_queued_for_deletion(): continue
+		if overlay._reference_overlay_parent.get("consumer") in COMBAT_FEEDBACK_CONSUMERS and overlay.is_set_as_top_level():
+			kept_feedback.append(overlay)
+			continue
+		overlay.free()
+	_overlay_nodes = kept_feedback
 	_release_reference_texture_charges()
 	_reference_texture_budget = {}
 	_last_token = ""
@@ -659,6 +726,23 @@ func role_cycle_seconds(role: String) -> float:
 	var total: float=0.0
 	for item: Variant in directions[0]:
 		if item is Dictionary:total+=PRESENTATION.duration(item)
+	return total
+
+## Length of one stored direction of `role` (cooked or raw-bank track), as
+## _advance_selected_source plays it; 0 when missing or untimed.
+func role_direction_seconds(role: String, direction: int) -> float:
+	var track: Variant = _playback_tracks.get(role)
+	if not track is Dictionary or bool(track.get("static_pending_timing",false)): return 0.0
+	var directions: Array = track.get("directions",[])
+	if direction < 0 or direction >= directions.size() or not directions[direction] is Array: return 0.0
+	if _cooked != null:
+		var cooked_totals: Variant = track.get("direction_totals")
+		return float(cooked_totals[direction]) if cooked_totals != null and direction < cooked_totals.size() else 0.0
+	var totals: Variant = _prepared_direction_totals.get(role)
+	if totals is PackedFloat64Array and direction < totals.size(): return totals[direction]
+	var total: float = 0.0
+	for item: Variant in directions[direction]:
+		if item is Dictionary: total += PRESENTATION.duration(item)
 	return total
 
 ## --- Walk root motion ------------------------------------------------------
@@ -829,19 +913,6 @@ var _applied_hash: int = 0
 var _applied_body_material: Material = null
 
 ## Forget the applied frame so the next advance re-applies every layer.
-## Verification-only pass for the body layers of an already applied reference
-## frame: the same _source_texture() call per drawn layer as the full path
-## (pins and member bytes are rechecked on every use), without recomputing
-## styles, metas or materials. Returns false after aborting the source.
-func _verify_unchanged_layers(selected: Dictionary) -> bool:
-	for index: int in range(mini(_layers.size(), selected.layers.size())):
-		var layer: Dictionary = selected.layers[index]
-		if layer.has("client_null"): continue
-		var texture: Texture2D = _source_texture(layer)
-		if texture == null: return false
-		if _layers[index].texture != texture: _layers[index].texture = texture
-	return true
-
 ## --- Cached frame plans and composited draw groups (2026-11-16) -----------
 ## Production actors (the player, current523 monsters and their independent
 ## source children) set cached_frames. A reference frame is then planned ONCE
@@ -902,7 +973,9 @@ func _advance_cached_frame(selected: Dictionary, applied_hash: int, track: Dicti
 		_frame_plans[applied_hash] = plan
 		fresh = true
 		FRAME_HITCH.count("preview.plan_built")
-	if not fresh:
+	# The plan already on screen was checked when it was applied; only a frame
+	# change (another plan) rechecks its pins and member stamps.
+	if not fresh and not is_same(plan, _cached_applied_plan):
 		var checked: Dictionary = _reference_bank.recheck_layers(plan.stamps)
 		if not checked.ok:
 			_abort_reference_source(checked)
@@ -1295,11 +1368,9 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 	# clock, events and child sources advance. The host calls this every
 	# physics tick (30/s) while frames change far less often (2026-11-15 phone:
 	# player 136 ms of CPU per second).
-	# Reference banks keep their per-draw byte verification (a changed or
-	# deleted original is rejected on the very next advance): see
-	# _verify_unchanged_layers(). Actors with cached_frames use the frame plan
-	# below instead: one recheck_layers() per advance (file checks shared within
-	# one rendered frame, so a change is rejected on the next rendered frame).
+	# Reference banks verify bytes when a frame is applied, not on every tick
+	# of the same frame. Actors with cached_frames use the frame plan below:
+	# one recheck_layers() when the shown plan changes.
 	# Contents too, not only identities: frame and parent data can be edited in
 	# place. Dictionary.hash() is one native call over the whole frame.
 	var hash_started: int = FRAME_HITCH.now()
@@ -1332,10 +1403,14 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		body_attributes = body_input.attributes
 		body_attributes_unresolved = body_input.unresolved
 		body_projection_verified = body_input.verified
-	# Reference effects always take the full path (their style depends on
-	# per-effect attributes); reference body layers re-run only the per-draw
-	# byte checks when the frame is unchanged (_verify_unchanged_layers).
-	var skip_effects: bool = unchanged and not is_reference
+	# An unchanged frame (same token, same selected objects and the same deep
+	# hash of the frame, parent attachment, body style and mode) is already on
+	# screen exactly: its effects, styles and textures were verified when the
+	# frame was applied. Nothing is re-read or re-verified until the frame
+	# changes (user decision 2026-12-04: verify changed frames only; a changed
+	# or deleted original is rejected when the next frame that reads it is
+	# applied).
+	var skip_effects: bool = unchanged
 	if not skip_effects:
 		for effect_node: Sprite2D in _effect_nodes.values(): effect_node.hide()
 	for effect: Dictionary in ([] if skip_effects else selected.get("effect_layers", [])):
@@ -1398,7 +1473,6 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 	if _is_overlay and not bool(track.loop) and not static_track and _clock >= total:
 		queue_free()
 	var layers_started: int = FRAME_HITCH.now()
-	if unchanged and is_reference and not _verify_unchanged_layers(selected): return
 	for index: int in range(0 if unchanged else _layers.size()):
 		_layers[index].visible = index < selected.layers.size()
 		if not _layers[index].visible: continue
@@ -1561,6 +1635,7 @@ func _release_shared_textures() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		release_cooked_warm()
 		_release_reference_texture_charges()
 		_release_shared_textures()
 
@@ -1606,7 +1681,7 @@ func _source_texture(layer: Dictionary) -> Texture2D:
 			var charge: int = SHARED_ASSETS.entry_bytes("texture",verified_key) if shared else int(result.image.get_width())*int(result.image.get_height())*4
 			var used: int = int(_reference_texture_budget.get("used",0))
 			var limit: int = int(_reference_texture_budget.get("limit",0))
-			if limit > 0 and charge > limit-used:
+			if limit > 0 and charge > limit-used-int(_reference_texture_budget.get("reserved",0)):
 				var problem: Dictionary = {"ok":false,"reason":"source_texture_budget_exceeded","error":"Source effect texture cache would exceed its shared owner budget.","texture_budget_limit_bytes":limit,"texture_budget_used_bytes":used,"texture_allocation_bytes":charge}
 				_abort_reference_source(problem)
 				return null
@@ -1681,9 +1756,34 @@ func _init() -> void:
 
 func _process(delta: float) -> void:
 	if _is_overlay:
+		var feedback: bool = _reference_overlay_parent.get("consumer") in COMBAT_FEEDBACK_CONSUMERS
+		if feedback: delta = minf(delta, FEEDBACK_MAX_STEP)
 		if _reference_bank != null: advance_reference_source(delta,"idle",_overlay_facing)
 		else: advance_source(delta, "idle", _overlay_facing, 0, false)
 		if _caption_anchor.is_finite(): _align_combat_caption()
+		if feedback and _reference_overlay_parent.get("consumer") in CRITICAL_CONSUMERS: note_feedback_drawn()
+
+## Counts this rendered frame when the critical overlay has a visible layer
+## with pixels (no texture readback: textured, non-empty region, not fully
+## transparent, visible in the tree).
+func note_feedback_drawn() -> bool:
+	if is_queued_for_deletion() or not is_visible_in_tree() or modulate.a <= 0.0: return false
+	var sprites: Array = []
+	if _cooked != null: sprites.append_array(_cooked_sprites)
+	else:
+		sprites.append_array(_layers)
+		sprites.append_array(_effect_nodes.values())
+		sprites.append_array(_composite_nodes.values())
+	for value: Variant in sprites:
+		var sprite: Sprite2D = value as Sprite2D
+		if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null: continue
+		if sprite.modulate.a <= 0.0 or sprite.self_modulate.a <= 0.0: continue
+		if sprite.region_enabled and not sprite.region_rect.has_area(): continue
+		if not sprite.region_enabled and not sprite.get_rect().has_area(): continue
+		feedback_drawn_frames += 1
+		feedback_shown_frames[last_source_frame] = true
+		return true
+	return false
 
 static func sprite_world_bounds(sprite: Sprite2D) -> Rect2:
 	if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null or sprite.modulate.a <= 0.0:
@@ -1705,6 +1805,21 @@ func displayed_body_bounds() -> Rect2:
 	var composite: Rect2 = sprite_world_bounds(_composite_nodes.get("body") as Sprite2D)
 	if composite.has_area(): return composite
 	return _sprite_bounds(_layers,true)
+
+## True when the applied pose has at least one shown layer with a texture and
+## a non-empty, non-transparent region, independent of whether this preview is
+## inside a visible tree yet (boss body audit; no texture readback).
+func has_drawable_pose() -> bool:
+	var sprites: Array = []
+	if _cooked != null: sprites.append_array(_cooked_sprites)
+	else:
+		sprites.append_array(_layers)
+		sprites.append_array(_composite_nodes.values())
+	for value: Variant in sprites:
+		var sprite: Sprite2D = value as Sprite2D
+		if not is_instance_valid(sprite) or not sprite.visible or sprite.texture == null or sprite.modulate.a <= 0.0: continue
+		if sprite.get_rect().has_area(): return true
+	return false
 
 ## Apply the authored art's first visible offset once, then let its own
 ## animation move normally. Blank lead-in frames leave the anchor pending.
@@ -2083,6 +2198,51 @@ func notify_current_source_weapon_critical(weapon_type: int, point: Vector2, fac
 	var selected: Dictionary = CURRENT523_EFFECT.select_weapon_critical(weapon_type,_reference_request_context)
 	return _spawn_current523_source_effect(selected,point,facing)
 
+## Android: prepares one critical effect (a select_weapon_critical or
+## select_combat_result selection) outside combat. When the cooked pack (with
+## or without the r6 feedback sidecar) has its track nothing is built. Else
+## its original frames are built once from the installed raw 523 bank and
+## every frame is stepped, so a later critical draws it without a cold load.
+## Returns "cooked", "raw" (now drawable), "raw_in_play" (desktop: always
+## drawable) or the reason it cannot be drawn.
+func warm_current523_critical(selected: Dictionary) -> String:
+	if not bool(selected.get("ok",false)): return str(selected.get("reason","current523_critical_selection_failed"))
+	if str(selected.get("consumer","")) not in CURRENT523_EFFECT.RAW_WARM_CONSUMERS: return "current523_critical_consumer_required"
+	if CURRENT523_EFFECT.raw_effects_in_play: return "raw_in_play"
+	var sprite: int = int(selected.get("sprite_id",-1))
+	if CURRENT523_EFFECT.raw_warmed_sprites.has(sprite): return "raw"
+	var status_before: Dictionary = source_effect_status
+	var cooked: Variant = _make_selected_current_source_effect_internal(selected,0,0,true)
+	if cooked != null:
+		cooked.free()
+		source_effect_status = status_before
+		return "cooked"
+	CURRENT523_EFFECT.raw_warmed_sprites[sprite] = true
+	var built: Variant = _make_selected_current_source_effect_internal(selected,0,0,false)
+	var reason: String = str(source_effect_status.get("reason","current523_source_effect_unavailable"))
+	source_effect_status = status_before
+	if built == null:
+		CURRENT523_EFFECT.raw_warmed_sprites.erase(sprite)
+		return reason
+	# Step every stored direction's frames once (decode now, not mid-fight).
+	var ok: bool = true
+	add_child(built)
+	built.hide()
+	for facing: int in range(8):
+		if not built.advance_reference_source(0.0,"idle",facing):
+			ok = false
+			break
+		var total: float = built.role_direction_seconds("idle",facing)
+		var clock: float = 0.0
+		while clock < total:
+			clock += 1.0 / 24.0
+			built.advance_reference_source(1.0 / 24.0,"idle",facing)
+	built.free()
+	if not ok:
+		CURRENT523_EFFECT.raw_warmed_sprites.erase(sprite)
+		return "current523_source_effect_frame_unavailable"
+	return "raw"
+
 func notify_current_source_combat_result(result: String, point: Vector2, align_above: bool = false) -> bool:
 	var selected: Dictionary = CURRENT523_EFFECT.select_combat_result(result,_reference_request_context)
 	return _spawn_current523_source_effect(selected,point,0,false,align_above)
@@ -2093,7 +2253,7 @@ func clear_current523_combat_feedback() -> void:
 		if not is_instance_valid(overlay):
 			_overlay_nodes.remove_at(index)
 			continue
-		if overlay._reference_overlay_parent.get("consumer") not in ["damage_effect","weapon_critical","combat_result"]: continue
+		if overlay._reference_overlay_parent.get("consumer") not in COMBAT_FEEDBACK_CONSUMERS: continue
 		overlay.hide()
 		overlay.queue_free()
 		_overlay_nodes.remove_at(index)
@@ -2105,13 +2265,14 @@ func notify_current_source_death_pose(world_point: Vector2, facing: int) -> bool
 	var selected: Dictionary = CURRENT523_EFFECT.select_player_death(request_key,_reference_request_context)
 	return _spawn_current523_source_effect(selected,world_point,facing,true)
 
-func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: int, context: Dictionary = {}, texture_budget_bytes: int = 0) -> Node2D:
+func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: int, context: Dictionary = {}, shared_texture_budget: Dictionary = {}) -> Node2D:
 	# The existing owner adopts/positions/advances the returned node. This factory
 	# does not parent it, render its first frame or create a gameplay trigger.
 	var supplied_context: Dictionary = _reference_request_context.duplicate(true)
 	supplied_context.merge(context,true)
 	var selected: Dictionary = CURRENT523_EFFECT.select_spell_row(spell,stage,"patch523",supplied_context)
-	return _make_selected_current_source_effect(selected,facing,texture_budget_bytes)
+	_reference_texture_budget = shared_texture_budget
+	return _make_selected_current_source_effect(selected,facing)
 
 func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2, facing: int, fixed_world_point: bool = false, align_above: bool = false) -> bool:
 	var overlay: Variant = _make_selected_current_source_effect(selected,facing)
@@ -2136,6 +2297,10 @@ func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2,
 	if align_above:
 		overlay._caption_anchor = world_point
 		overlay._align_combat_caption()
+	if overlay._reference_overlay_parent.get("consumer") in CRITICAL_CONSUMERS:
+		overlay.z_index = CRITICAL_Z
+		# The frame it was spawned in draws its first source frame.
+		overlay.note_feedback_drawn()
 	_prune_source_overlays()
 	_overlay_nodes.append(overlay)
 	source_effect_status["status"] = "configured_existing_source_effect"
@@ -2157,6 +2322,9 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 	var overlay = get_script().new()
 	overlay.playback_mode_override = playback_mode_override
 	var configured:bool
+	# Without the cooked frames, Android would decode this effect's raw SP2
+	# bank in the frame of the cast or hit (see raw_effects_in_play).
+	if not require_cooked and not CURRENT523_EFFECT.raw_allowed(selected): require_cooked = true
 	if require_cooked:
 		configured=overlay._configure_reference_bank_internal(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),selected.role_actions,selected.loop_policy,"idle","overlay",{},true)
 	else:
@@ -2185,6 +2353,21 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		var current_limit: int = int(shared_budget.get("limit",0))
 		if current_limit <= 0 or texture_budget_bytes < current_limit: shared_budget["limit"] = texture_budget_bytes
 	overlay._reference_texture_budget = shared_budget
+	# Cooked atlas pages bypass the raw frame cache. Reserve their full
+	# decoded size for the effect lifetime, including pages loaded later.
+	if overlay._cooked != null and int(shared_budget.get("limit",0)) > 0:
+		var atlas_bytes: int = 0
+		for page: Dictionary in overlay._cooked.index.pages:
+			atlas_bytes += int(page.w) * int(page.h) * 4
+		var available: int = int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0))
+		if atlas_bytes > available:
+			source_effect_status["ok"] = false
+			source_effect_status["status"] = "selection_pending"
+			source_effect_status["reason"] = "source_effect_texture_budget_exhausted"
+			overlay.free()
+			return null
+		shared_budget["used"] = int(shared_budget.used) + atlas_bytes
+		overlay._reference_texture_charges["cooked_atlas"] = atlas_bytes
 	overlay._reference_request_context = selected.get("source_bank_context",{}).duplicate(true)
 	overlay._reference_overlay_parent = {"request_key":selected.request_key,"consumer":selected.consumer,"manifest_sha256":selected.manifest_sha256,"source_snapshot":"patch523","request_source_snapshot":selected.get("request_source_snapshot"),"source_reference":selected.source_reference.duplicate(true),"host_policy":selected.host_policy,"ancestor_actor_ids":[]}
 	overlay._is_overlay = true

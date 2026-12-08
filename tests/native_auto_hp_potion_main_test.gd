@@ -44,7 +44,7 @@ func exact(source:String)->void:
 	if not ck(profile.get("kind")=="hp" and meta.get("auto_use_registrable")==true and meta.get("source_consume_delay_ms")==1000 and meta.get("consume_effect_sprite_id")==16007 and dice.get("HPRestoration")==20 and dice.get("HPRestorationDiceNumber")==2 and dice.get("HPRestorationDiceSpotCount")==6,"original 20+2d6 HP, 1000ms, original effect, and auto flag"):
 		w.queue_free();await process_frame;return
 	w.catalog_db["아이템"].append(item);w._index_catalog_item_sources()
-	if not ck(INV.commit(w,[{"item_class_id":ID,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"qa_auto_hp_potion"}),"two physical units through the original supply owner"):
+	if not ck(INV.commit(w,[{"item_class_id":ID,"amount":3,"bless_raw":1,"enchant":0}],{"kind":"qa_auto_hp_potion"}),"three physical units through the original supply owner"):
 		w.queue_free();await process_frame;return
 	var uid:String=""
 	for candidate:String in w.item_instances:
@@ -54,18 +54,30 @@ func exact(source:String)->void:
 	var name:String=str(item.name);var ref:String=name+"@@@"+uid
 	w.hp=w._effective_max_hp()
 	w.hud.inventory_item_activated.emit(ref)
-	ck(STACK.proof(w,uid).get("remaining")==2,"full HP refuses without wasting the original bottle")
+	ck(STACK.proof(w,uid).get("remaining")==3,"full HP refuses without wasting the original bottle")
 	w.hp=10
 	var expected:int=expected_hp(w)
 	var before_hud:Dictionary=w.hud_publish_counts.duplicate()
 	w.hud.inventory_item_activated.emit(ref)
-	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1 and w.item_use_cooldowns.get("m523:item:19473")==1.0,"actual manual bag use keeps source roll, consumes one and starts 1s cooldown: "+w.hud.message_label.text)
+	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==2 and w.item_use_cooldowns.get("m523:item:19473")==1.0,"actual manual bag use keeps source roll, consumes one and starts 1s cooldown: "+w.hud.message_label.text)
 	ck(w.hud_publish_counts.items==before_hud.items+1 and w.hud_publish_counts.vitals==before_hud.vitals+1 and w.hud_publish_counts.full==before_hud.full,"manual potion refreshes the bag and vitals without a full rebuild")
-	ck(w.hud.character_state.get("hp")==expected and w.hud.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==1,"manual potion shows the committed HP and remaining quantity")
+	ck(w.hud.character_state.get("hp")==expected and w.hud.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==2,"manual potion shows the committed HP and remaining quantity")
 	var bag: Control = w.hud.lineage_inventory_ui
-	ck(bag.inventory.get(name)==1 and bag.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==1 and bag._state_publish_depth==0,"bag model receives paired committed quantity and receipt")
+	ck(bag.inventory.get(name)==2 and bag.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==2 and bag._state_publish_depth==0,"bag model receives paired committed quantity and receipt")
 	w.hud.inventory_item_activated.emit(ref)
-	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1,"immediate second press preserves remaining copy")
+	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==2,"immediate second press preserves remaining bottles")
+	w.hp = 10
+	w.item_use_cooldowns.clear()
+	var ledger: Dictionary = w.consumable_service.native_stack_validation_state()[STACK.USES]
+	var rng_before: int = w.rng.state
+	ledger["invalid_closed_row"] = {}
+	w.hud.inventory_item_activated.emit(ref)
+	ck(w.hp==10 and w.rng.state==rng_before and w.item_use_cooldowns.is_empty()
+		and STACK.proof(w,uid).get("remaining")==2, "an unrelated invalid ledger row forces a new proof and preserves healing, stock, and RNG")
+	ledger.erase("invalid_closed_row")
+	expected = expected_hp(w)
+	w.hud.inventory_item_activated.emit(ref)
+	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1,"restoring the journal allows one exact debit")
 	ck(w._save_game(true)==OK,"ordinary coalesced adjustment persists at normal save")
 	w._load_game(true)
 	ck(w.hp==expected and STACK.proof(w,uid).get("remaining")==1,"durable actual HP and debit after reload")
@@ -75,7 +87,7 @@ func exact(source:String)->void:
 	expected=expected_hp(w)
 	w._run_auto_item_quickslots(1.0)
 	ck(w.hp==expected and not w.item_instances.has(uid) and not w.inventory.has(name),"actual auto quickslot consumes same physical bottle, exact roll and no second debit")
-	home_elixir(w)
+	await home_elixir(w)
 	w.queue_free();await process_frame
 
 func refuse(_p:String,payload:Dictionary)->Error:
@@ -86,7 +98,9 @@ func home_elixir(w:Node)->void:
 	var large:int=D.LARGE_HP_ELIXIR_ID
 	var item:Dictionary=D.variant_item(D.definition_id(str(large)).get("native_record",{}),1)
 	var historical:Dictionary=D.variant_item(D.definition_id("234884").get("native_record",{}),1)
-	ck(STACK.profile(historical).is_empty(),"closed older event receives no generic long-HP recovery rule")
+	# store488 (2026-12-01): the older event row now heals with its own original
+	# ClassUsageInterval (1800 s) instead of staying a storage stack.
+	ck(STACK.profile(historical).get("kind")=="hp" and int(STACK.profile(historical).get("metadata",{}).get("source_reuse_delay_seconds",0))==1800,"older event uses its own original long-HP interval")
 	var effect:Dictionary=STACK.profile(item)
 	var meta:Dictionary=effect.get("metadata",{})
 	if not ck(effect.get("kind")=="hp" and item.get("heal_spec",{}).get("HPRestoration")==6000 and meta.get("source_consume_delay_ms")==1000 and meta.get("source_reuse_delay_seconds")==900 and meta.get("consume_effect_sprite_id")==189,"original one-second effect and independent 900-second reuse: "+str(meta)):return
@@ -107,9 +121,27 @@ func home_elixir(w:Node)->void:
 	ck(rejected.get("hp")==6100 and rejected.get("inventory",{}).get(name)==1 and rejected.get("item_use_cooldowns",{}).get(key)==900,"one durable candidate combines exact HP, debit and independent clock")
 	ck(w.hp==100 and STACK.proof(w,uid).get("remaining")==2 and not w.item_use_cooldowns.has(key) and FileAccess.get_sha256(w.save_path())==base,"no HP/clock/receipt change on refused durable commit")
 	w.equipment_collections.test_save_writer=Callable();w._load_game(true)
+	var bag: Control=w.hud.lineage_inventory_ui
+	bag.show_inventory()
+	bag._select_item(ref)
+	w.quickslots[0]={"kind":"item","id":name,"instance_id":uid,"auto":false}
+	w.hud.set_quickslot_state(w.effective_quickslots(),w.inventory,w._combined_active_buffs(),false)
+	await process_frame
+	var builds: int=bag.inventory_list_rebuilds
+	var quantity_revision: int=bag.native_quantity_revision
+	var order: Array=bag.sorted_references.duplicate()
 	w.hud.inventory_item_activated.emit(ref)
 	ck(w.hp==6100 and STACK.proof(w,uid).get("remaining")==1 and w.item_use_cooldowns.get(key)==900,"actual manual elixir uses original full HP amount and long wait: "+w.hud.message_label.text)
+	ck(w.hud.character_state.get("item_instances",{}).get(uid,{}).get(STACK.QUANTITY)==1,"atomic healing publishes the remaining physical quantity")
+	ck(bag.native_quantity_revision==quantity_revision+1 and bag.inventory_list_rebuilds==builds \
+		and bag.inventory.get(name)==1 and bag.sorted_references==order and bag.selected_item==ref,
+		"an open bag patches the retained physical amount without rebuilding or moving selection")
+	ck(w.hud.quickslot_captions[0].text=="1", "the registered physical quickslot shows the same remaining amount")
 	w._load_game(true)
 	base=FileAccess.get_sha256(w.save_path())
 	w.hud.inventory_item_activated.emit(ref)
 	ck(w.hp==6100 and STACK.proof(w,uid).get("remaining")==1 and w.item_use_cooldowns.get(key)==900 and FileAccess.get_sha256(w.save_path())==base,"reload retains long clock and blocks spending the second copy")
+	w.hp=100;w.item_use_cooldowns.clear()
+	w.hud.inventory_item_activated.emit(ref)
+	ck(w.hp==6100 and not w.inventory.has(name) and not w.item_instances.has(uid)
+		and not w.hud.character_state.get("item_instances",{}).has(uid),"the last elixir removes the physical row from the bag and HUD")

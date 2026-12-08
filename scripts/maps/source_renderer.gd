@@ -1,6 +1,7 @@
 extends "res://scripts/maps/field_renderer.gd"
 class_name OriginalSourceRenderer
 const CHUNK=preload("res://scripts/maps/source_chunk.gd")
+const TOWN_NPCS=preload("res://scripts/npc/source523_town_npcs.gd")
 var source: OriginalPlayableField
 var terrain_table: Dictionary={}
 var terrain_packs: Dictionary={}
@@ -11,6 +12,8 @@ const SOURCE_TEXTURE_LIMIT: int = 128
 var source_textures: Dictionary={}
 var source_texture_recency: Array[String]=[]
 var source_markers: Dictionary={}
+var _npc_names_visible: bool = true
+var _town_name_coverage: Dictionary[String,bool]={}
 var last_chunk:=Vector2i(-999,-999)
 var loaded_terrain_chunks: int=0
 var missing_object_markers: int=0
@@ -102,6 +105,23 @@ func refresh_visible() -> void:
 	_refresh_markers()
 	missing_object_markers=0
 	for node: OriginalSourceChunk in chunks.values(): missing_object_markers+=node.object_markers
+## A verified town body draws its own name and handles name taps. The
+## map's name remains available while that body is absent or still preparing.
+func set_town_name_coverage(id: String, covered: bool) -> void:
+	if covered: _town_name_coverage[id] = true
+	else: _town_name_coverage.erase(id)
+	var marker: Node2D = source_markers.get("npc_spawn:"+id)
+	if is_instance_valid(marker): marker.visible = not covered and (_npc_names_visible or not marker.get_meta("toggle_npc_name",true))
+
+func set_npc_names_visible(enabled: bool) -> void:
+	if _npc_names_visible == enabled: return
+	_npc_names_visible = enabled
+	for key: String in source_markers:
+		if not key.begins_with("npc_spawn:"): continue
+		var marker: Node2D = source_markers[key]
+		if is_instance_valid(marker) and marker.get_meta("toggle_npc_name",true):
+			marker.visible = enabled and not _town_name_coverage.has(key.trim_prefix("npc_spawn:"))
+
 func _refresh_markers() -> void:
 	var needed: Dictionary={}
 	for entry: Array in [["npc_spawn",false],["portal",true]]:
@@ -116,11 +136,11 @@ func _refresh_markers() -> void:
 			add_child(node)
 			# No self-drawn placement ring (user rule: no self-made images); the
 			# original name label remains.
-			if not bool(entry[1]) and record.has("source523_earth_object_class_id"):
-				# Original 523 town NPC: its original sprite is not connected yet,
-				# so only the original name is shown (no own art).
-				pass
-			elif not bool(entry[1]):
+			if not bool(entry[1]):
+				var toggle_name: bool = not TOWN_NPCS.is_placed_portal(record)
+				node.set_meta("toggle_npc_name",toggle_name)
+				node.visible = (_npc_names_visible or not toggle_name) and not _town_name_coverage.has(str(record.id))
+			if not bool(entry[1]) and not record.has("source523_earth_object_class_id"):
 				var npc:=Sprite2D.new()
 				# No substitute NPC body (old class sheets retired): empty sprite.
 				npc.texture=null

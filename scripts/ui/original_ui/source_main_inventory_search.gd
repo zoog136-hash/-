@@ -1,5 +1,5 @@
 extends RefCounted
-## The authored inventory and production keypads receive input through their
+## The authored inventory, production and item book keypads receive input through their
 ## current owner's editor. The owner still filters and displays its own list.
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const PARENT="UI/FloatingUiScene.csb"
@@ -10,6 +10,12 @@ const MEMBER="UI/FloatingUi/Inventory_Popup_Keypad.csb"
 const SHA256="3892e910ad1c6b3e04714f26402ed171a98a08fe3e7e97362cd4fe07a79478d5"
 const FIELD=1472
 const SOURCE_OFFSETS: Array[int]=[8316,7940,7556,5072,6444,6020,5524,5132,2808,3996,3604,3216,2868,2424,2040,1472]
+const ITEM_BOOK="UI/ItemBook/ItemBook_All.csb"
+const ITEM_BOOK_SHA="2d772b4cfcd15ad8358c67e1b301f426015602cfc52c72835d210d33ef2ae04d"
+const ITEM_BOOK_KEYPAD="UI/ItemBook/ItemBook_Popup_Keypad.csb"
+const ITEM_BOOK_KEYPAD_PROJECT=2060
+const ITEM_BOOK_KEYPAD_ROOT=172
+const SHARED_CRAFT_KEYPAD_SHA="e4203840af58b4feebc832c4059c1a819f5348085ee3f5b6ecf5a3eb05f82aa8"
 var _pack: RefCounted
 var _bag: WeakRef
 var _scene: Node2D
@@ -19,6 +25,7 @@ var _bounds: Control
 var _parent: WeakRef
 var last_result: Dictionary={}
 var _crafting: bool=false
+var _item_book: bool=false
 var _production_editor: WeakRef
 var _editor_property: String="search_line"
 var _member: String=MEMBER
@@ -56,6 +63,24 @@ func _configure_crafting(pack: RefCounted, owner: Object) -> Dictionary:
 	_member_sha="e4203840af58b4feebc832c4059c1a819f5348085ee3f5b6ecf5a3eb05f82aa8"
 	return {"ok":true,"partial_source_scene":true,"complete_screen_contract":false}
 
+static func supports_item_book(pack: RefCounted) -> bool:
+	if pack==null:return false
+	var files: Dictionary=pack.manifest.get("files",{})
+	return files.get(ITEM_BOOK,{}).get("sha256")==ITEM_BOOK_SHA \
+		and files.get(ITEM_BOOK_KEYPAD,{}).get("sha256")==SHARED_CRAFT_KEYPAD_SHA \
+		and pack.manifest.get("scenes",{}).has(ITEM_BOOK_KEYPAD)
+
+func configure_item_book(pack: RefCounted, owner: RefCounted, editor: LineEdit) -> Dictionary:
+	if not supports_item_book(pack) or owner==null or not owner.has_method("apply_search_query") or not is_instance_valid(editor):
+		return _fail("source_item_book_keypad_unavailable")
+	_pack=pack
+	_bag=weakref(owner)
+	_production_editor=weakref(editor)
+	_item_book=true
+	_member=ITEM_BOOK_KEYPAD
+	_member_sha=SHARED_CRAFT_KEYPAD_SHA
+	return {"ok":true}
+
 func _owner_editor(owner: Object) -> Variant:
 	return _production_editor.get_ref() if _production_editor!=null else owner.get(_editor_property)
 
@@ -68,7 +93,13 @@ func open(parent: Node) -> Dictionary:
 	var bindings: Dictionary={8316:{"role":"consume"},7556:{"role":"consume"},FIELD:{"role":"source_text_field","editor":editor},5072:{"role":"button","activate":Callable(self,"apply_query")},2808:{"role":"button","activate":Callable(self,"_close_requested")},5132:{"role":"static_source_text"},2868:{"role":"static_source_text"}}
 	var next:=Scene.new()
 	var result: Dictionary
-	if _crafting:
+	if _item_book:
+		var scope: Array[int]=SOURCE_OFFSETS.duplicate()
+		scope.append_array([364,412])
+		bindings[364]={"role":"button","activate":Callable(self,"_clear_query_editor")}
+		bindings[ITEM_BOOK_KEYPAD_ROOT]={"visible":true}
+		result=next.configure_project(_pack,ITEM_BOOK,ITEM_BOOK_KEYPAD_PROJECT,bindings,scope)
+	elif _crafting:
 		var scope: Array[int]=SOURCE_OFFSETS.duplicate()
 		if _production_editor!=null:
 			scope.append(364)
@@ -77,7 +108,8 @@ func open(parent: Node) -> Dictionary:
 	else:result=next.configure_nodes(_pack,PARENT,[1572],{1572:{"role":"project","source_node_offsets":[728],"bindings":{728:{"role":"project","visible":true,"source_node_offsets":SOURCE_OFFSETS.duplicate(),"bindings":bindings}}}})
 	if not result.get("ok",false):next.free();return result
 	var project_path: Array[int]=[1572,728]
-	if _crafting:project_path=[628]
+	if _item_book:project_path=[]
+	elif _crafting:project_path=[628]
 	var nested: Dictionary=next.project_player(project_path)
 	if not nested.get("ok",false):next.free();return nested
 	var renderer: Node2D=nested.player
@@ -87,11 +119,12 @@ func open(parent: Node) -> Dictionary:
 	if not is_instance_valid(field) or bounds==null:next.free();return _fail("source_inventory_search_original_input_mount_required")
 	# Same original inventory parent end state; popup visibility is an
 	# explicit response to its own original search entry button, not autoplay.
-	if _crafting:
+	if _crafting or _item_book:
 		result=next.activate_authored_component_opacity()
 		if result.get("ok",false):result=renderer.activate_authored_component_opacity()
 		if not result.get("ok",false):next.free();return result
 	else:next.seek_frame(17.0)
+	if _item_book:next.position=Vector2(600.0,-337.5)
 	parent.add_child(next)
 	next.z_index=151
 	_scene=next
@@ -103,7 +136,7 @@ func open(parent: Node) -> Dictionary:
 	field.unsupported_input.connect(_unsupported_input)
 	parent.tree_exiting.connect(close,CONNECT_ONE_SHOT)
 	_parent=weakref(parent)
-	last_result={"ok":true,"handled":true,"member":_member,"sha256":_member_sha,"source_project":628 if _crafting else 728,"source_field":FIELD,"same_existing_editor":true,"owner_live_filter_preserved":_production_editor==null,"source_result_rows_connected":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
+	last_result={"ok":true,"handled":true,"member":_member,"sha256":_member_sha,"source_project":ITEM_BOOK_KEYPAD_PROJECT if _item_book else project_path[-1],"source_field":FIELD,"same_existing_editor":true,"owner_live_filter_preserved":_production_editor==null,"source_result_rows_connected":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return last_result.duplicate(true)
 
 func apply_query() -> Dictionary:

@@ -63,6 +63,18 @@ func refresh() -> Dictionary:
 		if not result.get("ok",false):return _decline(result)
 	return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}
 
+## All entries and pages are unchanged during an authenticated count update.
+## Refresh only the affected control through the existing scene identity check.
+func refresh_counted_slots(indices: Array[int]) -> bool:
+	if _busy or not is_open(): return false
+	for visible: int in indices:
+		var hit: Dictionary = _hits.get(visible, {})
+		if hit.is_empty(): return false
+		var row: Dictionary = {"visible_index":visible, "absolute_index":hit.slot,
+			"page_index":hit.page_index, "entry":hit.shown_entry}
+		if not _bindings.refresh_slot(hit.native_slot_scene,row).get("ok",false): return false
+	return true
+
 func hit_at(viewport_point: Vector2) -> Dictionary:
 	if not is_open() or not viewport_point.is_finite():return {}
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -146,10 +158,15 @@ func _stage(parent: Node) -> Dictionary:
 			var texture: Texture2D
 			if contract.owner_results.has(offset):
 				var uploaded: Dictionary=slot.player.set_bound_source_visual_result(ICON,contract.owner_results[offset])
-				if not uploaded.get("ok",false) or (not uploaded.get("texture_assigned",false) and not uploaded.get("source_scene_assigned",false)):return _reject(next,uploaded)
-				texture=uploaded.get("texture")
-				result=slot.player.set_bound_visible(ICON,true)
-				if not result.get("ok",false):return _reject(next,result)
+				var assigned: bool=uploaded.get("ok",false) and (uploaded.get("texture_assigned",false) or uploaded.get("source_scene_assigned",false))
+				if assigned:
+					texture=uploaded.get("texture")
+					result=slot.player.set_bound_visible(ICON,true)
+					if not result.get("ok",false):return _reject(next,result)
+				elif row.entry.get("kind")!="item":return _reject(next,uploaded)
+				# Every bag item may occupy a slot (user 2026-12-05). An item icon
+				# this slot cannot take stays blank like an unavailable one; it
+				# never takes down both original pages with every registration.
 			if float(row.cooldown_ratio)>0.0:Bindings.update_cooldown_shade(slot.player,float(row.cooldown_ratio))
 			var button_node: Variant=slot.player.get("source_nodes").get(BUTTON)
 			var button: Variant=(button_node.get_meta("source_button") if button_node.has_meta("source_button") else null) if is_instance_valid(button_node) else null
@@ -158,7 +175,7 @@ func _stage(parent: Node) -> Dictionary:
 			# The item's name, not its bag key (" · 원본#N", "@@@uid").
 			if row.entry.get("kind")=="item":control.tooltip_text=preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(row.entry.get("id","")))
 			var raw: Dictionary=raw_slots[row.absolute_index] if raw_slots is Array and int(row.absolute_index)<raw_slots.size() and raw_slots[row.absolute_index] is Dictionary else row.entry
-			hits[int(row.visible_index)]={"from":"quick","slot":row.absolute_index,"visible":row.visible_index,"entry":raw.duplicate(true),"shown_entry":row.entry.duplicate(true),"texture":texture,"control":control,"source_native":true,"native_slot_scene":slot.player}
+			hits[int(row.visible_index)]={"from":"quick","slot":row.absolute_index,"visible":row.visible_index,"page_index":row.page_index,"entry":raw.duplicate(true),"shown_entry":row.entry.duplicate(true),"texture":texture,"control":control,"source_native":true,"native_slot_scene":slot.player}
 	# Mount both groups together. Unavailable item icons leave active slots blank.
 	var previous: Node2D=_scene
 	for visible: int in hits:

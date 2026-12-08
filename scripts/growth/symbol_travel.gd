@@ -55,10 +55,7 @@ func destination(mark: Dictionary) -> Dictionary:
 
 func allowed() -> bool:
 	if world.field_map==null or world.source_save_blocked or world.hp<=0 or world.player.motion.dead: return false
-	if world.player.is_stunned() or world.player.is_feared(): return false
-	if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules():
-		return bool(world.field_map.definition.rules.get("teleportable",0))
-	return true
+	return not world.player.is_stunned() and not world.player.is_feared()
 
 func marks() -> Array:
 	return runtime.state.get("teleport_bookmarks",[]).duplicate(true)
@@ -75,6 +72,8 @@ func open_native(source: Dictionary = {}) -> void:
 
 func remember(label: String, revision: int) -> Dictionary:
 	if not allowed() or not world._is_walkable_world(world.player.global_position): return runtime.fail("현재 위치를 기억할 수 없습니다")
+	if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)):
+		return runtime.fail("현재 위치를 기억할 수 없습니다")
 	var values: Array=marks()
 	if values.size()>=int(POLICY.bookmark_limit): return runtime.fail("기억 장소가 가득 찼습니다")
 	label=label.strip_edges().left(int(POLICY.name_limit))
@@ -102,7 +101,7 @@ func _commit_marks(values: Array, revision: int, message: String) -> Dictionary:
 func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dictionary:
 	if runtime.busy or revision!=int(runtime.state.revision): return runtime.fail("오래된 요청 · 다시 확인하세요")
 	if not enabled(): return runtime.fail("에바 절대 옵션 III이 필요합니다")
-	if origin!=world.active_map_id or not allowed(): return runtime.fail("현재 상태·지역에서는 순간이동할 수 없습니다")
+	if origin!=world.active_map_id or not allowed(): return runtime.fail("현재 상태나 출발 위치가 바뀌어 순간이동할 수 없습니다")
 	var values: Array=marks()
 	if index<0 or index>=values.size(): return runtime.fail("기억 장소를 선택하세요")
 	var mark: Dictionary=values[index]

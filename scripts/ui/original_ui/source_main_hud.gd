@@ -21,6 +21,7 @@ const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventor
 const QuickslotView=preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
 const QuickslotImages=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
 const PrimaryStats=preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
+const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ButtonRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const AutoMessage=preload("res://scripts/ui/original_ui/source_main_auto_message_bindings.gd")
 const CharacterView=preload("res://scripts/ui/original_ui/source_main_character_view.gd")
@@ -40,12 +41,46 @@ const SYSTEM_MESSAGE_Z: int=180
 signal world_image_clicked(payload: Dictionary)
 signal inventory_return_to_current_requested(reason: Dictionary)
 signal inventory_closed
+const DeathAlarm=preload("res://scripts/ui/original_ui/source_main_death_alarm.gd")
 const MAIN="UI/MainScene.csb"
 const MAIN_SHA="80c174a87caf5cfbf910336b64616334ac560ed477f7a663aec58ada70d4285f"
 const EXP_PROJECT=23080
 const HEADER="UI/HUDScene.csb"
 const HEADER_SHA="969fbd4afc2897f7f6f19dc19abafc5960fb982abb4d24c7aa5c0576e8e16b09"
 const HEADER_PROJECT=1800
+# The UI49 first-paint trace identifies Common2 and Shop as the shared menu
+# pages and SkillTree as the slowest guardian page. They fit the existing
+# decoded-page cache, with no prepared textures or private files in the game.
+const FULL_MENU_WARM_PAGES: Array[String] = [
+	"UI/UI_Resource/Atlas_Common2.png",
+	"UI/UI_Resource/Atlas_Shop.png",
+	"UI/UI_Resource/Atlas_SkillTree.png",
+]
+## Scene members the growth windows reached from the full menu mount on
+## their first open: 문양 (its first page, 에바), 수호성 and its card choice.
+const GROWTH_WINDOW_WARM_MEMBERS: Array[String] = [
+	"UI/Symbol/Symbol_All.csb",
+	"UI/Symbol/Symbol_Tap_Eva.csb",
+	"UI/Symbol/Symbol_Eva.csb",
+	"UI/Symbol/Symbol_Eva_Enchant_Parts.csb",
+	"UI/Symbol/Symbol_Eva_Enchant_Parts_Dot.csb",
+	"UI/Symbol/Symbol_Percent.csb",
+	"UI/Symbol/Symbol_Grade.csb",
+	"UI/Symbol/Symbol_Listview_Buff.csb",
+	"UI/Symbol/Symbol_List_Buff.csb",
+	"UI/SkillTree/SkillTree_All.csb",
+	"UI/SkillTree/SkillTree_Icon_Skill.csb",
+	"UI/SkillTree/SkillTree_Icon_Bonus.csb",
+	"UI/SkillTree/SkillTree_Icon_Line.csb",
+	"UI/SkillTree/SkillTree_Text_02.csb",
+	"UI/SkillTree/SkillTree_Text_Buff01.csb",
+	"UI/SkillTree/SkillTree_Popup_SkillInfo.csb",
+	"UI/SkillTreeRandomOpenScene.csb",
+	"UI/SkillTree/SkillTree_RandomOpen.csb",
+	"UI/SkillTree/SkillTree_Card_Default.csb",
+	"UI/SkillTree/SkillTree_Card_Result.csb",
+]
+const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -125,6 +160,7 @@ var _system_message_priority: int=0
 var _system_message_rendered_priority: int=0
 var _system_message_routing: Dictionary={}
 var _system_message_scene: Node2D
+var _collection_notice: Node2D
 var _system_message_result: Dictionary={}
 var _system_message_model: Dictionary={}
 var _legacy_message: WeakRef
@@ -152,6 +188,13 @@ var _legacy_chrome: Array[Dictionary]=[]
 
 func map_loading_art_pack() -> RefCounted:
 	return _pack
+
+func warm_full_menu_pages() -> void:
+	if _pack!=null and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256 and _pack.has_method("warm_menu_pages"):
+		_pack.warm_menu_pages(FULL_MENU_WARM_PAGES)
+		# The menu leads to the 문양 / 수호성 windows: their frame textures are
+		# prepared in idle frames so the first open does not decode pages.
+		WINDOW_PREWARM.warm(_pack,GROWTH_WINDOW_WARM_MEMBERS)
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")
@@ -261,6 +304,15 @@ func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			_sync_chrome_input_block(hud,event.position)
+		elif _captured_chrome_button(event.index) and _chrome_cover_at(hud,event.position):
+			# The press started on an exposed part of the HUD. Its release over
+			# a window belongs to the same gesture and must not activate either.
+			_cancel_native_buttons()
+			get_viewport().set_input_as_handled()
+			return
 	# A visible CanvasLayer reveal handles its own touch buttons. Native
 	# result windows use a hidden guard and still route through this scene.
 	var reveal: Variant=hud.get("card_reveal_stage")
@@ -292,6 +344,13 @@ func _input(event: InputEvent) -> void:
 		_native_buttons.route(event,event.position,modal)
 		get_viewport().set_input_as_handled()
 		return
+	if acquisition_is_open():
+		var modal: Array=[]
+		_collect_native_buttons(_acquisition_popup.get("_scene"),modal)
+		if _native_buttons.route(event,event.position,modal).get("handled",false):
+			get_viewport().set_input_as_handled()
+		# The popup's GUI handles list drags and taps outside its panel.
+		return
 	var refine_modal: Node2D=_refine_window.modal_input_scene() if _refine_window!=null else null
 	if refine_modal!=null:
 		var modal: Array=[]
@@ -315,14 +374,19 @@ func _input(event: InputEvent) -> void:
 	# modal/keyboard guards and PointerTransfer capture retain precedence.
 	var production_search: bool=_production_window!=null and _production_window.search_is_open()
 	var crafting_search: bool=production_search or (_workspace_controls!=null and _workspace_controls.search_is_open())
-	if inventory_search_is_open() or crafting_search:
+	var item_book: RefCounted=feature_window("item_book")
+	var item_book_search: bool=item_book!=null and item_book.search_is_open()
+	if inventory_search_is_open() or crafting_search or item_book_search:
 		for property: String in ["detail_window","companion_window","workspace"]:
-			if crafting_search and property=="workspace":continue
+			if (crafting_search or item_book_search) and property=="workspace":continue
 			var overlay: Variant=hud.get(property)
 			if overlay is Control and overlay.is_visible_in_tree() and Rect2(Vector2.ZERO,overlay.size).has_point(overlay.get_global_transform_with_canvas().affine_inverse()*event.position):
 				_cancel_native_buttons()
 				return
-		var search_owner: RefCounted=_production_window if production_search else (_workspace_controls if crafting_search else _inventory_view)
+		var search_owner: RefCounted=_inventory_view
+		if production_search:search_owner=_production_window
+		elif crafting_search:search_owner=_workspace_controls
+		elif item_book_search:search_owner=item_book
 		var search: Dictionary=search_owner.search_presentation()
 		var editor: Variant=search.get("editor")
 		var blocked: bool=not editor is Control or hud.get("class_picker_initial")==true or hud.call("blocks_keyboard_input_except_source_editor",editor)
@@ -337,11 +401,19 @@ func _input(event: InputEvent) -> void:
 		# The source popup owns this gesture; it cannot reach a slot/world.
 		get_viewport().set_input_as_handled()
 		return
-	# A current workspace filter may keep keyboard focus while its source
-	# buttons are touched. Ignore that focus alone, retaining every real
-	# death/result/modal/PointerTransfer guard, and route only these controls.
 	var focused: Control=get_viewport().gui_get_focus_owner()
 	if (focused is LineEdit or focused is TextEdit) and not world_map_is_open() and hud.get("class_picker_initial")!=true:
+		var options: RefCounted = feature_window("options")
+		if options != null and options.coupon_editor() == focused and not hud.call("blocks_keyboard_input_except_source_editor", focused):
+			# Confirm, close and tabs remain touchable while the coupon has
+			# focus. Leave touches on the editor itself for normal GUI input.
+			var option_buttons: Array = []
+			_collect_native_buttons(options.get("_scene"), option_buttons)
+			if _native_buttons.route(event, event.position, option_buttons).get("handled", false):
+				get_viewport().set_input_as_handled()
+			return
+		# A current workspace filter may keep keyboard focus while its source
+		# buttons are touched. Keep the other modal and pointer guards.
 		var workspace: Variant=hud.get("workspace")
 		if workspace is Control and workspace.is_visible_in_tree() and workspace.is_ancestor_of(focused) and not hud.call("blocks_keyboard_input_except_source_editor",focused):
 			var obscured: bool=false
@@ -349,7 +421,7 @@ func _input(event: InputEvent) -> void:
 				var overlay: Variant=hud.get(property)
 				if overlay is Control and overlay.is_visible_in_tree() and Rect2(Vector2.ZERO,overlay.size).has_point(overlay.get_global_transform_with_canvas().affine_inverse()*event.position):obscured=true
 			if not obscured and _route_workspace_source_actions(event,event.position):return
-	if world_map_is_open() or hud.get("class_picker_initial")==true or (hud.has_method("blocks_keyboard_input") and hud.call("blocks_keyboard_input")):
+	if (world_map_is_open() and not _teleport_over_world_map) or hud.get("class_picker_initial")==true or (hud.has_method("blocks_keyboard_input") and hud.call("blocks_keyboard_input")):
 		_cancel_native_buttons()
 		return
 	if feature_window_is_open("emblems") and feature_window("emblems").handle_reveal_input(event):
@@ -390,81 +462,77 @@ func _input(event: InputEvent) -> void:
 			if is_instance_valid(name_hint.get("scene")):_collect_native_buttons(name_hint.scene,candidates)
 		var inventory: Dictionary=_inventory_view.presentation()
 		if is_instance_valid(inventory.get("scene")):_collect_native_buttons(inventory.scene,candidates)
-	else:
+	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
 	if routed.get("handled",false) or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
-## The original HUD chrome (combat pad, AUTO, menu, quick slots, joystick:
-## children of the coordinates node drawn below the windows, z < 140, relative
-## z) sits later in the tree than the TWILIGHT workspace, so Godot's GUI
-## picking (which ignores z_index) gave a touch on an open workspace/menu to
-## the hidden chrome button beneath it (menu open + touch → AUTO pressed).
-## While a workspace/detail/companion window covers a chrome button, its
-## input rectangle ignores the pointer; it is restored once uncovered.
-## Original windows (z >= 140) and workspace-attached controls (absolute z)
-## keep their input.
+## Godot's GUI picking follows tree order. Mask chrome at a covered press
+## point so the workspace or the original window above it can own that press.
 const CHROME_Z_LIMIT: int=140
-var chrome_blocked_buttons: int=0
+var _chrome_input_filters: Dictionary[Control,int]={}
 
-## Runs the block before the GUI delivers each press. It lives under the
-## coordinates node (always processing, like the original buttons), so it
-## also runs while the world itself is held.
+## Runs before GUI mouse delivery, including while the world is held. The
+## native touch router applies the same block before it picks a button.
 class ChromeInputSync extends Node:
 	var controller: WeakRef
 	func _input(event: InputEvent) -> void:
-		if not (event is InputEventScreenTouch or event is InputEventMouseButton) or not event.pressed:return
+		if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT or not event.pressed:return
 		var owner: Object=controller.get_ref() if controller!=null else null
 		if owner==null:return
 		var hud: Variant=owner.get("_hud").get_ref() if owner.get("_hud")!=null else null
-		if hud is Node:owner.call("_sync_chrome_input_block",hud)
+		if hud is Node:owner.call("_sync_chrome_input_block",hud,event.position)
 
-func _sync_chrome_input_block(hud: Node) -> void:
-	var covers: Array[Rect2]=[]
+func _sync_chrome_input_block(hud: Node, point: Vector2) -> void:
+	_restore_chrome_input()
+	if not _chrome_cover_at(hud,point):return
+	for scene: Node in _coordinates.get_children():
+		if _is_chrome_layer(scene):_block_chrome_areas_at(scene,point)
+	if not _chrome_input_filters.is_empty():_restore_chrome_input.call_deferred()
+
+func _restore_chrome_input() -> void:
+	for area: Control in _chrome_input_filters:
+		if is_instance_valid(area):area.mouse_filter=_chrome_input_filters[area]
+	_chrome_input_filters.clear()
+
+func _chrome_cover_at(hud: Node, point: Vector2) -> bool:
 	for property: String in ["detail_window","companion_window","workspace"]:
 		var overlay: Variant=hud.get(property)
-		if overlay is Control and overlay.is_visible_in_tree():covers.append((overlay as Control).get_global_rect())
-	# An open original window (z >= CHROME_Z_LIMIT) covers the chrome under
-	# every input area it owns (its buttons, consumed panels and backdrops):
-	# the button router walks the chrome too, so a touch on the window's
-	# panel must not press the HUD button drawn beneath it.
+		if overlay is Control and SourceButton._control_contains(overlay,point):return true
 	for scene: Node in _coordinates.get_children():
-		if scene is CanvasItem and (scene as CanvasItem).z_as_relative and (scene as CanvasItem).z_index>=CHROME_Z_LIMIT and (scene as CanvasItem).is_visible_in_tree():
-			_collect_input_rects(scene,covers)
-	var blocked: int=0
-	for scene: Node in _coordinates.get_children():
-		if not scene is CanvasItem:continue
-		var chrome: bool=(scene as CanvasItem).z_as_relative and (scene as CanvasItem).z_index<CHROME_Z_LIMIT
-		var areas: Array=[]
-		_collect_button_areas(scene,areas)
-		for area: Control in areas:
-			var covered: bool=false
-			if chrome:
-				var rect: Rect2=area.get_global_rect()
-				for cover: Rect2 in covers:
-					if cover.intersects(rect):covered=true;break
-			if covered:
-				if not area.has_meta("chrome_block_filter"):
-					area.set_meta("chrome_block_filter",area.mouse_filter)
-					area.mouse_filter=Control.MOUSE_FILTER_IGNORE
-				blocked+=1
-			elif area.has_meta("chrome_block_filter"):
-				area.mouse_filter=int(area.get_meta("chrome_block_filter"))
-				area.remove_meta("chrome_block_filter")
-	chrome_blocked_buttons=blocked
+		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and _window_covers_point(scene,point):return true
+	return false
 
-## Global rects of the input-taking Controls of an original window.
-static func _collect_input_rects(node: Node, found: Array[Rect2]) -> void:
-	if node is CanvasItem and not (node as CanvasItem).visible:return
-	if node is Control and (node as Control).mouse_filter==Control.MOUSE_FILTER_STOP and (node as Control).size.x>0.0 and (node as Control).size.y>0.0:found.append((node as Control).get_global_rect())
-	for child: Node in node.get_children():_collect_input_rects(child,found)
+static func _window_covers_point(node: Node, point: Vector2) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
+	if node is Control and (node.mouse_filter==Control.MOUSE_FILTER_STOP or node.clip_contents):
+		var inside: bool=SourceButton._control_contains(node,point)
+		if inside and node.mouse_filter==Control.MOUSE_FILTER_STOP:return true
+		if not inside and node.clip_contents:return false
+	for child: Node in node.get_children():
+		if _window_covers_point(child,point):return true
+	return false
 
-static func _collect_button_areas(node: Node, found: Array) -> void:
-	var button: Variant=node.get_meta("source_button") if node.has_meta("source_button") else null
+func _block_chrome_areas_at(node: Node, point: Vector2) -> void:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return
+	if node is Control and node.clip_contents and not SourceButton._control_contains(node,point):return
+	var button: Variant=node.get_meta("source_button") if node.has_meta("source_button") else (node.get_meta("source_checkbox") if node.has_meta("source_checkbox") else null)
 	if is_instance_valid(button):
-		var area: Variant=button.get("_input_area")
-		if area is Control and is_instance_valid(area):found.append(area)
-	for child: Node in node.get_children():_collect_button_areas(child,found)
+		var area: Control=button.get("_input_area")
+		if is_instance_valid(area) and area.mouse_filter!=Control.MOUSE_FILTER_IGNORE and SourceButton._control_contains(area,point):
+			_chrome_input_filters[area]=area.mouse_filter
+			area.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for child: Node in node.get_children():_block_chrome_areas_at(child,point)
+
+func _captured_chrome_button(touch_index: int) -> bool:
+	var node: Node=_native_buttons.captured_button(touch_index)
+	while is_instance_valid(node) and node!=_coordinates:
+		if node.get_parent()==_coordinates:return _is_chrome_layer(node)
+		node=node.get_parent()
+	return false
+
+static func _is_chrome_layer(node: Node) -> bool:
+	return node is CanvasItem and node.z_as_relative and node.z_index<CHROME_Z_LIMIT
 
 ## Meta on an original Common_Slot root whose button the router may activate.
 const SLOT_ROUTED_META="source_slot_routed"
@@ -490,7 +558,20 @@ static func _collect_native_buttons(node: Node, found: Array) -> void:
 func _cancel_native_buttons() -> void:
 	if _native_buttons!=null:_native_buttons.cancel()
 
+## The router uses candidates only to acquire a new finger. An existing
+## capture receives its release/drag directly, even after its node vanished.
+func _native_button_candidates_needed(event: InputEvent) -> bool:
+	return event is InputEventScreenTouch and event.pressed and not event.canceled and not _native_buttons.is_capturing()
+
 func _route_workspace_source_actions(event: InputEvent, point: Vector2) -> bool:
+	var buttons: Array=_workspace_source_buttons() if _native_button_candidates_needed(event) else []
+	var routed: Dictionary=_native_buttons.route(event,point,buttons)
+	if routed.get("handled",false):
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
+func _workspace_source_buttons() -> Array:
 	var buttons: Array=[]
 	if is_instance_valid(_full_menu_shell) and _full_menu_shell.is_visible_in_tree():
 		_collect_native_buttons(_full_menu_shell,buttons)
@@ -507,11 +588,7 @@ func _route_workspace_source_actions(event: InputEvent, point: Vector2) -> bool:
 	if _inventory_lock_view!=null:
 		var shown: Dictionary=_inventory_lock_view.presentation()
 		if is_instance_valid(shown.get("scene")):_collect_native_buttons(shown.scene,buttons)
-	var routed: Dictionary=_native_buttons.route(event,point,buttons)
-	if routed.get("handled",false):
-		get_viewport().set_input_as_handled()
-		return true
-	return false
+	return buttons
 
 func _source_input_captured(hud: Node) -> bool:
 	var pointer: Variant=hud.get("pointer_transfer")
@@ -745,12 +822,12 @@ func close_shop_window() -> void:
 	if _shop_window!=null:_shop_window.close()
 	_release_menu_page_leases()
 
-func try_open_change_window(category: String) -> Dictionary:
+func try_open_change_window(category: String, apply_scroll: Callable = Callable()) -> Dictionary:
 	if _change_window==null:_change_window=_configure_workspace_window(CHANGE_WINDOW_SCRIPT)
 	if _change_window==null or not is_instance_valid(_coordinates):return _fail("source_change_window_pack_scope_unavailable")
 	var trace: int=MENU_TRACE.begin("change")
 	_cancel_native_buttons()
-	var result: Dictionary=_change_window.open(_coordinates,category)
+	var result: Dictionary=_change_window.open(_coordinates,category,apply_scroll)
 	MENU_TRACE.end(trace,result.get("ok",false))
 	return result
 
@@ -876,6 +953,19 @@ func refresh_system_message() -> Dictionary:
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return _system_message_result.duplicate(true)
 
+func show_collection_notice(title: String, effects: String = "") -> bool:
+	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
+	if not result.get("ok",false): return false
+	clear_collection_notice()
+	_collection_notice = result.scene
+	return true
+
+func clear_collection_notice() -> void:
+	if not is_instance_valid(_collection_notice): return
+	_collection_notice.hide()
+	_collection_notice.queue_free()
+	_collection_notice = null
+
 func _system_message_failed(reason: Dictionary) -> Dictionary:
 	if is_instance_valid(_system_message_scene):_system_message_scene.hide()
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
@@ -885,10 +975,17 @@ func _system_message_failed(reason: Dictionary) -> Dictionary:
 	_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 	return _system_message_result.duplicate(true)
 
-func refresh_quickslots() -> Dictionary:
+func refresh_quickslots(counted_slots: Array[int] = []) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return _fail("source_quickslot_host_unavailable")
-	if _source_input_captured(hud):return {"ok":true,"handled":_quickslot_view!=null and _quickslot_view.is_open(),"refresh_pending":true}
+	if _source_input_captured(hud):
+		# A page or AUTO edit can publish while the pointer owns these controls.
+		# Refresh once after cleanup and outside input dispatch.
+		var transfer: Variant=hud.get("pointer_transfer")
+		if _quickslot_view!=null and is_instance_valid(transfer) and transfer.get("pointer")!=-2 and transfer.has_signal("capture_finished"):
+			if not transfer.is_connected("capture_finished",refresh_quickslots):
+				transfer.connect("capture_finished",refresh_quickslots,CONNECT_ONE_SHOT|CONNECT_DEFERRED)
+		return {"ok":true,"handled":_quickslot_view!=null and _quickslot_view.is_open(),"refresh_pending":true}
 	if _icons_refresh_pending:
 		_icons_refresh_pending=false
 		if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
@@ -902,6 +999,8 @@ func refresh_quickslots() -> Dictionary:
 		# entry/page. It waits for the existing active gesture to finish.
 		if _quickslot_view!=null:_quickslot_view.close()
 	if _quickslot_view==null:return {"ok":true,"handled":false,"code":"source_quickslot_pack_scope_unavailable"}
+	if not counted_slots.is_empty() and _quickslot_view.refresh_counted_slots(counted_slots):
+		return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}
 	_quickslot_result=_quickslot_view.refresh() if _quickslot_view.is_open() else _quickslot_view.open(_coordinates)
 	sync_legacy_visibility()
 	return _quickslot_result.duplicate(true)
@@ -985,7 +1084,9 @@ func close_inventory() -> void:
 	_clear_inventory_presentation()
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
-	if owned_open and is_instance_valid(bag) and bag.has_method("_hide_item_name"):bag.call("_hide_item_name")
+	if owned_open and is_instance_valid(bag):
+		if bag.has_method("cancel_solvent_target"):bag.call("cancel_solvent_target")
+		if bag.has_method("_hide_item_name"):bag.call("_hide_item_name")
 
 func _inventory_view_closed() -> void:
 	_clear_inventory_presentation()
@@ -1045,7 +1146,10 @@ func inventory_move_pending() -> bool:
 	return inventory_is_open() and _inventory_view.move_pending()
 
 func cancel_inventory_move() -> void:
-	if inventory_move_pending():_inventory_view.cancel_move()
+	if inventory_move_pending() or inventory_multi_pending():_inventory_view.cancel_move()
+
+func inventory_multi_pending() -> bool:
+	return inventory_is_open() and _inventory_view.multi_pending()
 
 func inventory_refresh_actions() -> Dictionary:
 	return _inventory_view.refresh_actions() if inventory_is_open() else _fail("source_inventory_not_open")
@@ -1073,7 +1177,7 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 	var search: Variant=bag.get("search_line")
 	var grid: Variant=bag.get("item_grid")
 	var state: Variant=bag.get("character_state")
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,state.get("current_weight") if include_header and state is Dictionary else null,state.get("max_weight") if include_header and state is Dictionary else null,state.get("carrying_capacity") if include_header and state is Dictionary else null,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,state.get("current_weight") if include_header and state is Dictionary else null,state.get("max_weight") if include_header and state is Dictionary else null,state.get("carrying_capacity") if include_header and state is Dictionary else null,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted
@@ -1185,8 +1289,8 @@ func skill_window_hit_at(viewport_point: Vector2) -> Dictionary:
 func skill_window_gesture_is_live(epoch: int) -> bool:
 	return _skill_window!=null and _skill_window.gesture_is_live(epoch)
 
-func skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2) -> void:
-	if _skill_window!=null:_skill_window.tap_from_pointer(epoch,skill_id,release)
+func skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2, open_detail: bool = false) -> void:
+	if _skill_window!=null:_skill_window.tap_from_pointer(epoch,skill_id,release,_coordinates if open_detail else null)
 
 func skill_window_gesture_scroll(epoch: int, delta_y: float) -> void:
 	if _skill_window!=null:_skill_window.scroll_from_pointer(epoch,delta_y)
@@ -1284,6 +1388,7 @@ const FEATURE_WINDOW_PATHS={
 	"totems":"res://scripts/ui/original_ui/source_main_totem_window.gd",
 	"card_dispatch":"res://scripts/ui/original_ui/source_main_card_dispatch_window.gd",
 	"doll_explore":"res://scripts/ui/original_ui/source_main_doll_explore_window.gd",
+	"holy_altar":"res://scripts/ui/original_ui/source_main_holy_altar_window.gd",
 	"item_book":"res://scripts/ui/original_ui/source_main_item_book_window.gd",
 	"emblems":"res://scripts/ui/original_ui/source_main_symbol_window.gd",
 	"guardians":"res://scripts/ui/original_ui/source_main_guardian_window.gd",
@@ -1298,7 +1403,6 @@ const FEATURE_WINDOW_PATHS={
 	"currency_info":"res://scripts/ui/original_ui/source_main_currency_window.gd",
 	"skill_cards":"res://scripts/ui/original_ui/source_main_skill_card_window.gd",
 	"memory_places":"res://scripts/ui/original_ui/source_main_memory_window.gd",
-	"trial_dungeon":"res://scripts/ui/original_ui/source_main_trial_dungeon_window.gd",
 	"card_change":"res://scripts/ui/original_ui/source_main_card_change_window.gd",
 	"fusion_result":"res://scripts/ui/original_ui/source_main_fusion_result_window.gd",
 	"forge":"res://scripts/ui/original_ui/source_main_forge_window.gd",
@@ -1345,11 +1449,11 @@ func try_open_feature_window(key: String, args: Array=[]) -> Dictionary:
 ## --- Original 523 boss overhead mark (source_main_boss_overhead)
 const BossOverhead=preload("res://scripts/ui/original_ui/source_main_boss_overhead.gd")
 
-## The playing original boss mark of NPC class `npc_class_id`, or null when
-## the NPC has none or the UI pack lacks NameCardLayout_BossMonster.
-func boss_overhead(npc_class_id: int) -> Node2D:
+## A live boss may use the lowest authored mark when it has no mapped rank.
+func boss_overhead(npc_class_id: int, allow_unranked_boss: bool = false) -> Node2D:
 	if _pack==null:return null
 	var node: String=BossOverhead.resource_name(npc_class_id)
+	if node.is_empty() and allow_unranked_boss: node=BossOverhead.UNRANKED_BOSS_MARK
 	if node.is_empty():return null
 	var built: Dictionary=BossOverhead.build(_pack,node)
 	return built.scene if built.get("ok",false) else null
@@ -1400,13 +1504,22 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
+func discard_parked_symbol(slice_release: bool=false) -> void:
+	var symbol: RefCounted=feature_window("emblems")
+	if symbol!=null:symbol.discard_parked_scene(slice_release)
+
 func feature_window_is_open(key: String="") -> bool:
+	# One named window: look it up instead of walking every window.
+	if not key.is_empty():
+		var window: Variant=_feature_windows.get(key)
+		return window!=null and window.is_open()
 	for name: String in _feature_windows:
 		if (key.is_empty() or name==key) and _feature_windows[name].is_open():return true
 	return false
 
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
+	if _skill_window!=null and _skill_window.detail_is_open(): return true
 	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
 	if _refine_window!=null and _refine_window.modal_input_scene()!=null:return true
 	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result"]:
@@ -1611,20 +1724,39 @@ func close_stat_detail_window() -> void:
 ## --- Original 523 텔레포트 tab for 지역 이동 (source_main_teleport_window;
 ## destinations, prices and the move stay with the existing owners)
 var _teleport_window: RefCounted
+var _teleport_over_world_map: bool=false
 
-func try_open_teleport_window(world: Node) -> Dictionary:
+func try_open_teleport_window(world: Node, from_world_map: bool=false) -> Dictionary:
+	if from_world_map and not world_map_is_open():return _fail("source_hadin_world_map_not_open")
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if _teleport_window==null and _pack!=null and hud!=null:
 		var window=(load("res://scripts/ui/original_ui/source_main_teleport_window.gd") as Script).new()
 		var configured: Dictionary=window.configure(_pack,hud)
 		_window_problems["teleport_window"]=configured
 		if configured.get("ok",false):
-			window.closed.connect(func() -> void:
-				if hud.has_method("_close_workspace"):hud.call("_close_workspace"))
+			window.closed.connect(_teleport_closed)
 			_teleport_window=window
 	if _teleport_window==null or not is_instance_valid(_coordinates):return _window_problem("teleport_window")
 	_cancel_native_buttons()
-	return _teleport_window.open(_coordinates,world)
+	var opened: Dictionary=_teleport_window.open(_coordinates,world,from_world_map)
+	if from_world_map and opened.get("handled",false):
+		_teleport_over_world_map=true
+		_world_map.set_hadin_open(true)
+	return opened
+
+func _teleport_closed(arrived: bool) -> void:
+	if _teleport_over_world_map:
+		_teleport_over_world_map=false
+		if arrived:close_world_map()
+		elif world_map_is_open():_world_map.set_hadin_open(false)
+		return
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("_close_workspace"):hud.call("_close_workspace")
+
+func back_from_hadin_map() -> bool:
+	if not _teleport_over_world_map:return false
+	close_teleport_window()
+	return true
 
 func teleport_window() -> RefCounted:
 	return _teleport_window
@@ -1636,6 +1768,7 @@ func close_teleport_window() -> void:
 	if teleport_window_is_open():
 		_cancel_native_buttons()
 		_teleport_window.close()
+	if _teleport_over_world_map:_teleport_closed(false)
 
 ## --- Original 523 제작 window (source_main_production_window; recipes,
 ## quotes, the confirmation and the craft stay with the existing owners)
@@ -1729,12 +1862,12 @@ func dissolve_confirm_available() -> bool:
 
 ## Opens the original confirmation for `uids`; `on_finished` receives the
 ## existing dissolve transaction's result after 확인.
-func try_open_dissolve_confirm(world: Node, uids: Array, on_finished: Callable=Callable()) -> Dictionary:
+func try_open_dissolve_confirm(world: Node, uids: Array, on_finished: Callable=Callable(), solvent_reference: String="") -> Dictionary:
 	if not dissolve_confirm_available():return _window_problem("dissolve_popup")
 	for connection: Dictionary in _dissolve_popup.finished.get_connections():_dissolve_popup.finished.disconnect(connection.callable)
 	if on_finished.is_valid():_dissolve_popup.finished.connect(on_finished,CONNECT_ONE_SHOT)
 	_cancel_native_buttons()
-	return _dissolve_popup.open(_coordinates,world,uids)
+	return _dissolve_popup.open(_coordinates,world,uids,solvent_reference)
 
 func dissolve_confirm_is_open() -> bool:
 	return _dissolve_popup!=null and _dissolve_popup.is_open()
@@ -1787,10 +1920,10 @@ func try_open_drop_confirm(item_name: String, item_class_id: int, maximum: int, 
 	if not _prepare_quantity_popup(): return _window_problem("drop_popup")
 	return _drop_popup.open(_coordinates,item_name,item_class_id,maximum,on_confirm,permanent_delete)
 
-func try_open_storage_transfer(item_name: String, item_class_id: int, maximum: int, on_confirm: Callable, direction: String, can_confirm: Callable=Callable()) -> Dictionary:
+func try_open_storage_transfer(item_name: String, record: Dictionary, maximum: int, on_confirm: Callable, direction: String, can_confirm: Callable=Callable()) -> Dictionary:
 	if not storage_window_is_open() or not _prepare_quantity_popup():return _window_problem("drop_popup")
 	if _drop_popup.is_open():return {"ok":true,"handled":true}
-	return _drop_popup.open_storage(_coordinates,item_name,item_class_id,maximum,on_confirm,direction,can_confirm)
+	return _drop_popup.open_storage(_coordinates,item_name,record,maximum,on_confirm,direction,can_confirm)
 
 func try_open_quantity(maximum: int, selected: Callable) -> Dictionary:
 	if not _prepare_quantity_popup(): return _window_problem("drop_popup")
@@ -1838,12 +1971,12 @@ func full_menu_shell(on_close: Callable) -> Dictionary:
 	const BG: int=39228
 	const DECOR: int=38104
 	const LIST: int=35788
-	const CLOSE: int=36572
+	const CLOSE: int=MainMenu.ALL_OFF
 	var scene:=Scene.new()
 	var scope: Array[int]=[BG,DECOR,LIST,CLOSE]
-	var built: Dictionary=scene.configure_nodes(_pack,MainMenu.MEMBER,scope,{
+	var built: Dictionary=scene.configure_project(_pack,MAIN,MainMenu.MAIN_PROJECT,{
 		LIST:{"role":"source_list","row_offsets":[],"visible":true},
-		CLOSE:{"role":"button","activate":on_close,"visible":true}})
+		CLOSE:{"role":"button","activate":on_close,"visible":true}},scope)
 	if not built.get("ok",false) or not scene.play("Ani_On").get("ok",false):
 		scene.free()
 		return _fail(str(built.get("error","source_full_menu_original_open_clip_missing")))
@@ -1862,7 +1995,21 @@ func full_menu_shell(on_close: Callable) -> Dictionary:
 	scene.name="OriginalFullMenuShell"
 	scene.z_index=-1
 	scene.position=-shell.position
-	return {"ok":true,"member":MainMenu.MEMBER,"scene":scene,"size":shell.size,"list_rect":Rect2(list.position-shell.position,list.size)}
+	return {"ok":true,"member":MainMenu.MEMBER,"scene":scene,"source_rect":shell,
+		"coordinates":_coordinates,"list_rect":Rect2(list.position-shell.position,list.size)}
+
+func sync_full_menu_header(opened: bool) -> void:
+	if not is_instance_valid(_menu_scene) or not is_instance_valid(_full_menu_shell): return
+	var into_tray: bool = opened and _full_menu_shell.is_visible_in_tree()
+	var trigger: Node2D = _full_menu_shell.source_nodes.get(MainMenu.ALL_OFF) if into_tray else _menu_scene.source_nodes.get(MainMenu.ALL)
+	if not is_instance_valid(trigger): return
+	var header: Node = trigger.get_parent()
+	# In Hud_TopMenu these four groups are siblings above MenuBG. Move the
+	# already bound nodes with their local transforms and live notice/status.
+	for offset: int in MainMenu.HEADER_GROUPS:
+		var icon: Node2D = _menu_scene.source_nodes.get(offset)
+		if is_instance_valid(icon) and icon.get_parent() != header:
+			icon.reparent(header,false)
 
 static func _full_menu_node_rect(scene: Node2D, offset: int) -> Rect2:
 	var node: Node2D=scene.source_nodes.get(offset)
@@ -1880,6 +2027,11 @@ const MENU_HUD_ACTIONS: Dictionary={"inventory":MainMenu.INVENTORY,"skills":Main
 func menu_action_art(section: String) -> Dictionary:
 	if section == "auto":
 		return _auto_pad_art()
+	if section == "schedule" and _pack!=null:
+		const SCHEDULE_ICON: Dictionary={"path":"Hud_Menu_Schedule0.png","plistFile":"UI_Resource/Atlas_Hud.plist","resourceType":1}
+		var texture: Texture2D=_pack.texture(SCHEDULE_ICON,true)
+		if texture!=null:
+			return {"texture":texture,"material":preload("res://scripts/ui/original_ui/source_material.gd").original_default(texture)}
 	if not MENU_HUD_ACTIONS.has(section) or not is_instance_valid(_menu_scene) or _menu_scene.get("source_member")!=MainMenu.MEMBER:return {}
 	var authored:Variant=_menu_scene.source_nodes.get(MENU_HUD_ACTIONS[section])
 	if not is_instance_valid(authored) or not authored.has_meta("source_button"):return {}
@@ -1944,11 +2096,15 @@ func world_map_is_open() -> bool:
 
 func toggle_world_map() -> Dictionary:
 	if not is_instance_valid(_world_map):return _fail("source_world_map_not_configured")
+	if _teleport_over_world_map:return close_world_map()
 	_cancel_native_buttons()
 	return _world_map.toggle()
 
 func close_world_map() -> Dictionary:
 	if not is_instance_valid(_world_map):return {"ok":true,"closed":true}
+	if _teleport_over_world_map:
+		_teleport_over_world_map=false
+		close_teleport_window()
 	var result: Dictionary=_world_map.close()
 	_release_menu_page_leases()
 	return result
@@ -1968,22 +2124,25 @@ func update_map_name(map_name: String) -> Dictionary:
 		_map_name_result=configured
 		return configured
 	var name_contract: Dictionary=_map_bindings.build_name(map_name)
-	_map_name_result=_mount_main_project(21588,name_contract)
+	_map_name_result=_mount_main_project(MainMap.MINIMAP_PROJECT,name_contract)
 	if not _map_name_result.get("ok",false) and bool(name_contract.get("change_card_connected",false)):
 		# The 카드 교체 side button must never cost the map name.
 		var with_card: Dictionary=_map_name_result.duplicate(true)
 		name_contract=_map_bindings.build_name(map_name,true,false)
-		_map_name_result=_mount_main_project(21588,name_contract)
+		_map_name_result=_mount_main_project(MainMap.MINIMAP_PROJECT,name_contract)
 		_map_name_result["optional_change_card_result"]=with_card
 	if not _map_name_result.get("ok",false) and name_contract.get("source_node_offsets",[]).has(MainMap.ZONE_TEXT):
 		# Optional source zone text must not remove the existing complete
 		# owner map-name string when its source font/scope is unavailable.
 		var with_zone: Dictionary=_map_name_result.duplicate(true)
-		_map_name_result=_mount_main_project(21588,_map_bindings.build_name(map_name,false,false))
+		_map_name_result=_mount_main_project(MainMap.MINIMAP_PROJECT,_map_bindings.build_name(map_name,false,false))
 		_map_name_result["optional_safe_label_result"]=with_zone
 	if _map_name_result.get("ok",false):
 		_map_name_scene=_map_name_result.scene
 		_map_name_result.erase("scene")
+	# The shortcut is optional. Its private textures can fail independently
+	# of the map name, zone text and card shortcut mounted above.
+	_mount_main_project(MainMap.MINIMAP_PROJECT,_map_bindings.build_memory_button())
 	sync_legacy_visibility()
 	return _map_name_result.duplicate(true)
 
@@ -2193,10 +2352,11 @@ func _mount_core_controls() -> void:
 		_menu=MainMenu.new()
 		var configured: Dictionary=_menu.configure(_pack,hud)
 		if configured.get("ok",false):
-			_menu_result=_mount_main_project(13420,_menu.build_core())
+			_menu_result=_mount_main_project(MainMenu.MAIN_PROJECT,_menu.build_core())
 			if _menu_result.get("ok",false):
 				_menu_scene=_menu_result.scene
 				_menu_result.erase("scene")
+				_mount_death_alarm(hud)
 		else:_menu_result=configured
 	sync_legacy_visibility()
 
@@ -2247,7 +2407,23 @@ func _refresh_auto_message() -> Dictionary:
 
 func refresh_menu_state() -> Dictionary:
 	if _menu==null or not is_instance_valid(_menu_scene):return {"ok":true,"source_menu_presented":false}
+	if _death_alarm!=null:_death_alarm.refresh()
 	return _menu.refresh_presented(_menu_scene)
+
+## 복구 알림 (Hud_DeathPenalty) beside the top menu.
+var _death_alarm: RefCounted
+var death_alarm_result: Dictionary={}
+func _mount_death_alarm(hud: Node) -> void:
+	var alarm=DeathAlarm.new()
+	death_alarm_result=alarm.configure(_pack,hud)
+	if not death_alarm_result.get("ok",false):return
+	death_alarm_result=alarm.mount(_menu_scene)
+	if not death_alarm_result.get("ok",false):return
+	_death_alarm=alarm
+	alarm.refresh()
+
+func death_alarm() -> RefCounted:
+	return _death_alarm
 
 func refresh_inventory_notice() -> void:
 	if _menu!=null:_menu.refresh_inventory_notice(_menu_scene)
@@ -2360,7 +2536,11 @@ func _notification(what: int) -> void:
 	if not is_inside_tree() or _pack==null:return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
+			if _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
+			var guardian: RefCounted=feature_window("guardians")
+			if guardian!=null:guardian.discard_parked_graph()
+			discard_parked_symbol()
 			MENU_TRACE.lifecycle("paused")
 		NOTIFICATION_APPLICATION_RESUMED:MENU_TRACE.lifecycle("resumed")
 		NOTIFICATION_APPLICATION_FOCUS_IN:MENU_TRACE.lifecycle("focus_in")
@@ -2369,6 +2549,9 @@ func _notification(what: int) -> void:
 
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
+	if not restore_legacy: sync_full_menu_header(false)
+	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
+	discard_parked_symbol()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)

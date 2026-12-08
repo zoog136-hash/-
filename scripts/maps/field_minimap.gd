@@ -5,7 +5,24 @@ const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const REGION_GEOMETRY = preload("res://scripts/maps/map_region_geometry.gd")
 const RASTER_CACHE = preload("res://scripts/maps/minimap_raster_cache.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const RETIRED_MAP_JOBS = preload("res://scripts/maps/current523_retired_map_jobs.gd")
+## Local 523 coordinates drive the view as in the client presentation audit.
+## The camera scale is local presentation policy, in world units per panel pixel.
+const LOCAL_UNITS_PER_PIXEL: float = 10.0
+const NATIVE_CROP_PADDING: int = 48
+const BOSS_MARKER_COLOR := Color("dd7762")
+const BOSS_MARKER_RADIUS: float = 3.0
 var source_overview: Texture2D
+var _native_overview: Image
+var _native_crop_rect := Rect2i()
+var _native_view := Rect2()
+var _previous_native_crop: Dictionary = {}
+var _native_crop_task: int = -1
+var _native_crop_job: Dictionary = {}
+var _native_crop_current: bool = false
+# Two small S32 fallback images keep terrain available for a trip and return.
+const RECENT_SOURCE_OVERVIEWS: int = 2
+var _recent_source_overviews: Array[Dictionary] = []
 ## World rectangle of an original map picture (current523 UIMapImageInfo);
 ## empty when source_overview simply fills the minimap area.
 var overview_world_rect := Rect2()
@@ -14,16 +31,19 @@ var boss_region_mesh: MultiMesh
 var world: Node
 var field: PlayableField
 var bounds := Rect2(0,0,1,1)
+var overlay_interval_seconds: float = 1.0
 var clock: float = 0.0
 var area := Rect2(9,27,204,136)
-# Map geometry is immutable while the minimap redraws at ~8 Hz.
+var follow_local_player: bool = true
+var _drawn_world_rect := Rect2()
+# Full-map geometry is immutable between field changes.
 var cached_structure_floor: Array[PackedVector2Array] = []
 var cached_structure_zones: Array[Dictionary] = []
 var cached_structure_pits: Array[PackedVector2Array] = []
 var cached_hunting_polygons: Dictionary = {}
 var cached_static_geometry_ready: bool = false
 # Static terrain is drawn by this control only when the field or size changes.
-# Moving markers live on a child overlay that alone redraws at ~8 Hz, so the
+# Moving markers live on a child overlay that redraws on its own, so the
 # hundreds of polygons/roads/portals are no longer re-submitted every tick.
 var overlay: MinimapOverlay
 var static_redraws: int = 0
@@ -44,25 +64,69 @@ class MinimapOverlay extends Control:
 		minimap._draw_dynamic(self)
 
 func configure(controller: Node, value: PlayableField) -> void:
+	# A pending crop can hold the previous field's pixels until it finishes.
+	# Keep one job per HUD even if several fields are committed in succession.
+	_native_crop_current = false
 	world = controller
 	field = value
 	bounds = field.bounds if field != null else Rect2(Vector2.ZERO,world.world_size)
 	overview_world_rect = Rect2()
-	var original_picture: Dictionary = MAP_IMAGES.minimap_image(field) if field != null and bool(field.get_meta("current523_source_field", false)) else {}
+	source_overview = null
+	_native_overview = null
+	_native_crop_rect = Rect2i()
+	_native_view = Rect2()
+	_previous_native_crop.clear()
+	var local_world_size: Vector2 = area.size * LOCAL_UNITS_PER_PIXEL if _tracks_local_field() else Vector2.ZERO
+	var original_picture: Dictionary = {}
+	if field != null and bool(field.get_meta("current523_source_field", false)):
+		original_picture = MAP_IMAGES.minimap_image(field, local_world_size)
 	if original_picture.get("ok", false):
-		# Original W_*.png of the Land replaces the own S32 walkability blocks.
 		source_overview = original_picture.texture
+		_native_overview = original_picture.native_image
 		overview_world_rect = original_picture.world_rect
+		if _native_overview != null and is_instance_valid(world.get("player")):
+			_native_view = _display_world_rect()
+			var needed: Rect2i = _native_region_for_view(_native_view)
+			if needed.has_area():
+				var region: Rect2i = _padded_native_region(needed)
+				_install_native_crop(region, _native_overview.get_region(region))
 	else:
-		source_overview = (field as OriginalPlayableField).overview_texture() if field is OriginalPlayableField else null
+		source_overview = _fallback_overview() if field is OriginalPlayableField else null
 	if field is NativePngField: source_overview = field.overview_texture()
-	_prepare_static_geometry()
-	_cache_boss_markers()
+	if _tracks_local_field():
+		release_static()
+		cached_static_geometry_ready = false
+	else:
+		_prepare_static_geometry()
+		_cache_boss_markers()
+	_drawn_world_rect = Rect2()
+	clock = overlay_interval_seconds
 	static_generation += 1
 	raster_cache.invalidate()
 	queue_redraw()
 	if is_instance_valid(overlay): overlay.queue_redraw()
 	call_deferred("_prepare_raster")
+
+func _fallback_overview() -> Texture2D:
+	if not field.has_method("adopt_fallback_overview"):
+		return (field as OriginalPlayableField).overview_texture()
+	for index: int in range(_recent_source_overviews.size()):
+		var snapshot: Dictionary = _recent_source_overviews[index]
+		if not field.call("adopt_fallback_overview", snapshot): continue
+		_recent_source_overviews.remove_at(index)
+		_recent_source_overviews.push_front(snapshot)
+		return (field as OriginalPlayableField).overview_texture()
+	var texture: Texture2D = (field as OriginalPlayableField).overview_texture()
+	var generated: Dictionary = field.call("fallback_overview_snapshot")
+	if not generated.is_empty():
+		for index: int in range(_recent_source_overviews.size()):
+			if _recent_source_overviews[index].identity != generated.identity: continue
+			_recent_source_overviews.remove_at(index)
+			break
+		_recent_source_overviews.push_front(generated)
+		if _recent_source_overviews.size() > RECENT_SOURCE_OVERVIEWS: _recent_source_overviews.pop_back()
+	return texture
+
 
 func set_static_cache_enabled(enabled: bool) -> void:
 	static_cache_enabled = enabled
@@ -70,7 +134,7 @@ func set_static_cache_enabled(enabled: bool) -> void:
 	queue_redraw()
 
 func _prepare_raster() -> void:
-	if static_only or not static_cache_enabled or world == null or not is_inside_tree(): return
+	if static_only or _tracks_local_field() or not static_cache_enabled or world == null or not is_inside_tree(): return
 	raster_cache.prepare(self)
 
 ## Painter side: reuse the owner's prepared geometry for one raster build.
@@ -103,23 +167,46 @@ func _ready() -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clock = overlay_interval_seconds
 	tooltip_text = "클릭: 이동 경로 · 청록: 이동석 · 금색: 마을 · 빨강: 보스"
 	resized.connect(_prepare_raster)
 	get_viewport().size_changed.connect(_prepare_raster)
 
-## Moving markers (player arrow, nearby monster dots, view box) redraw at
-## 4 Hz (was ~8 Hz): a dot moves at most a few minimap pixels between redraws.
-const OVERLAY_INTERVAL: float = .25
-
+## The HUD minimap updates once per second. The local crop reuses its terrain texture.
 func _process(delta: float) -> void:
+	if _native_crop_task >= 0:
+		var pending_current_view: bool = _native_crop_current
+		_collect_native_crop()
+		if pending_current_view: return
 	clock -= delta
-	if clock <= 0.0:
-		clock = OVERLAY_INTERVAL
-		if is_instance_valid(overlay): overlay.queue_redraw()
-		else: queue_redraw()
+	if clock > 0.0: return
+	if _native_overview != null and _tracks_local_field():
+		var view: Rect2 = _display_world_rect()
+		var needed: Rect2i = _native_region_for_view(view)
+		if not _reuse_native_crop(needed):
+			_request_native_crop(needed)
+			return
+		_native_view = view
+	_redraw_overlay()
+
+func _redraw_overlay() -> void:
+	clock = overlay_interval_seconds
+	if is_instance_valid(overlay): overlay.queue_redraw()
+	else: queue_redraw()
+
+func _exit_tree() -> void:
+	_retire_native_crop()
 
 func _point(p: Vector2) -> Vector2:
 	return COORD.world_to_minimap(p,bounds,area)
+
+func _tracks_local_field() -> bool:
+	return follow_local_player and field != null and bool(field.get_meta("current523_source_field",false))
+
+func _display_world_rect() -> Rect2:
+	if not _tracks_local_field(): return bounds
+	var extent: Vector2 = area.size * LOCAL_UNITS_PER_PIXEL
+	return Rect2(world.player.global_position-extent*0.5,extent)
 
 func _draw() -> void:
 	if world == null:
@@ -128,13 +215,15 @@ func _draw() -> void:
 		_draw_static_layer()
 		return
 	draw_style_box(_panel(),Rect2(Vector2.ZERO,size))
-	if static_cache_enabled and raster_cache.ready and raster_cache.texture() != null:
-		draw_texture_rect(raster_cache.texture(),Rect2(raster_cache.logical_origin,raster_cache.logical_extent),false)
-	else:
-		static_redraws += 1
-		_draw_static_layer()
-		# Never add the SubViewport while drawing; build after this frame.
-		if static_cache_enabled and DisplayServer.get_name() != "headless": call_deferred("_prepare_raster")
+	# The local overlay draws the terrain crop and its markers together.
+	if not _tracks_local_field():
+		if static_cache_enabled and raster_cache.ready and raster_cache.texture() != null:
+			draw_texture_rect(raster_cache.texture(),Rect2(raster_cache.logical_origin,raster_cache.logical_extent),false)
+		else:
+			static_redraws += 1
+			_draw_static_layer()
+			# Never add the SubViewport while drawing; build after this frame.
+			if static_cache_enabled and DisplayServer.get_name() != "headless": call_deferred("_prepare_raster")
 	var font: Font = get_theme_default_font()
 	var heading: String = str(field.data.get("minimap",{}).get("title","ADEN  /  WORLD")) if field != null else "REGION  /  MAP"
 	if field is OriginalPlayableField: heading = str(field.data.map_name)
@@ -193,38 +282,132 @@ func _draw_static_layer() -> void:
 
 ## The original picture placed by its own world rectangle, clipped to the area.
 func _draw_original_picture() -> void:
-	var top: Vector2 = _point(overview_world_rect.position)
-	var target := Rect2(top, _point(overview_world_rect.end) - top).abs()
-	var shown: Rect2 = target.intersection(area)
-	if not shown.has_area() or not target.has_area(): return
-	var texture_size: Vector2 = source_overview.get_size()
-	var source := Rect2((shown.position - target.position) / target.size * texture_size, shown.size / target.size * texture_size)
-	draw_texture_rect_region(source_overview, shown, source)
+	_draw_map_crop(self,bounds,overview_world_rect)
+
+func _draw_map_crop(canvas: CanvasItem, view: Rect2, picture: Rect2) -> void:
+	var shown: Rect2 = view.intersection(picture).intersection(bounds)
+	if not shown.has_area() or not picture.has_area(): return
+	var target := Rect2(COORD.world_to_minimap(shown.position,view,area),shown.size/view.size*area.size)
+	var pixel_size: Vector2 = Vector2(_native_overview.get_size()) if _native_overview != null else source_overview.get_size()
+	var source: Rect2 = _picture_pixels(shown, picture, pixel_size)
+	if _native_overview != null:
+		if not _native_crop_rect.encloses(_native_region(source)): return
+		source.position -= Vector2(_native_crop_rect.position)
+	canvas.draw_texture_rect_region(source_overview,target,source)
+
+static func _picture_pixels(shown: Rect2, picture: Rect2, pixel_size: Vector2) -> Rect2:
+	return Rect2((shown.position - picture.position) / picture.size * pixel_size, shown.size / picture.size * pixel_size)
+
+# Keep a gutter for filtering and a margin for movement. Refreshing the HUD
+# reuses the same upload until the requested source pixels leave this region.
+func _native_region(source: Rect2) -> Rect2i:
+	var first := Vector2i(source.position.floor())
+	var last := Vector2i(source.end.ceil())
+	return Rect2i(first, last - first).grow(1).intersection(Rect2i(Vector2i.ZERO, _native_overview.get_size()))
+
+func _native_region_for_view(view: Rect2) -> Rect2i:
+	var shown: Rect2 = view.intersection(overview_world_rect).intersection(bounds)
+	if not shown.has_area(): return Rect2i()
+	return _native_region(_picture_pixels(shown, overview_world_rect, Vector2(_native_overview.get_size())))
+
+func _padded_native_region(needed: Rect2i) -> Rect2i:
+	return needed.grow(NATIVE_CROP_PADDING).intersection(Rect2i(Vector2i.ZERO, _native_overview.get_size()))
+
+func _reuse_native_crop(needed: Rect2i) -> bool:
+	if not needed.has_area() or _native_crop_rect.encloses(needed): return true
+	if _previous_native_crop.is_empty() or not (_previous_native_crop.rect as Rect2i).encloses(needed): return false
+	var previous: Dictionary = _previous_native_crop
+	_previous_native_crop = {"rect": _native_crop_rect, "texture": source_overview}
+	_native_crop_rect = previous.rect
+	source_overview = previous.texture
+	FRAME_HITCH.count("hud.minimap_crop_reused")
+	return true
+
+func _install_native_crop(region: Rect2i, crop: Image) -> void:
+	if _native_crop_rect.has_area():
+		_previous_native_crop = {"rect": _native_crop_rect, "texture": source_overview}
+	var started: int = FRAME_HITCH.now()
+	source_overview = ImageTexture.create_from_image(crop)
+	_native_crop_rect = region
+	FRAME_HITCH.detail("hud.minimap_crop_upload", started)
+
+func _request_native_crop(needed: Rect2i) -> void:
+	if _native_crop_task >= 0 or not RETIRED_MAP_JOBS.accept_new_work(): return
+	_native_crop_job = {"source": _native_overview, "rect": _padded_native_region(needed)}
+	_native_crop_current = true
+	# The worker reads the verified, immutable Image and writes to its own job.
+	_native_crop_task = WorkerThreadPool.add_task(_extract_native_crop.bind(_native_crop_job), false, "HUD minimap crop")
+
+static func _extract_native_crop(job: Dictionary) -> void:
+	job.crop = (job.source as Image).get_region(job.rect)
+
+func _collect_native_crop() -> void:
+	if not WorkerThreadPool.is_task_completed(_native_crop_task): return
+	WorkerThreadPool.wait_for_task_completion(_native_crop_task)
+	var job: Dictionary = _native_crop_job
+	_native_crop_job = {}
+	_native_crop_task = -1
+	if not _native_crop_current: return
+	_native_crop_current = false
+	var view: Rect2 = _display_world_rect()
+	var needed: Rect2i = _native_region_for_view(view)
+	if not _reuse_native_crop(needed):
+		# If the player has moved further, let the next tick request that view.
+		if not (job.rect as Rect2i).encloses(needed): return
+		_install_native_crop(job.rect, job.crop)
+	_native_view = view
+	_redraw_overlay()
+
+func _retire_native_crop() -> void:
+	if _native_crop_task < 0: return
+	RETIRED_MAP_JOBS.retire(_native_crop_task, _native_crop_job)
+	_native_crop_job = {}
+	_native_crop_task = -1
+	_native_crop_current = false
+
+func _draw_local_map(canvas: CanvasItem, view: Rect2) -> void:
+	canvas.draw_rect(area,Color("202e27"))
+	if _native_overview != null or source_overview != null:
+		_draw_map_crop(canvas,view,overview_world_rect if overview_world_rect.has_area() else bounds)
+	for style: Array in [["npc_spawn",2.0,Color("e6c16f")],["portal",3.0,Color("7fddd1")]]:
+		for row: Dictionary in field.data.get(style[0],[]):
+			var spot: Vector2 = COORD.world_to_minimap(COORD.array_vector(row.position),view,area)
+			if area.grow(-style[1]).has_point(spot): canvas.draw_circle(spot,style[1],style[2])
 
 ## Moving markers and the region title, drawn on `canvas` (the overlay).
 func _draw_dynamic(canvas: CanvasItem) -> void:
 	if world == null:
 		return
 	var hitch_started: int = FRAME_HITCH.now()
-	_draw_markers(canvas)
+	_drawn_world_rect = _native_view if _native_view.has_area() else _display_world_rect()
+	if _tracks_local_field(): _draw_local_map(canvas,_drawn_world_rect)
+	_draw_markers(canvas,_drawn_world_rect)
 	FRAME_HITCH.detail("hud.minimap_overlay", hitch_started)
 
-func _draw_markers(canvas: CanvasItem) -> void:
+func _boss_marker_points(view: Rect2) -> PackedVector2Array:
+	var markers := PackedVector2Array()
+	var inset: Rect2 = area.grow(-BOSS_MARKER_RADIUS)
+	for child: Node in world.monsters_root.get_children():
+		var monster := child as TwilightMonster
+		if monster == null or monster.dead or not monster.shows_boss_marker() or not view.has_point(monster.global_position): continue
+		var spot: Vector2 = COORD.world_to_minimap(monster.global_position,view,area)
+		if inset.has_point(spot): markers.append(spot)
+	return markers
+
+func _draw_markers(canvas: CanvasItem, view: Rect2) -> void:
 	overlay_redraws += 1
 	var font: Font = get_theme_default_font()
 	var player_position: Vector2 = world.player.global_position
-	for child: Node in world.monsters_root.get_children():
-		var monster: TwilightMonster = child as TwilightMonster
-		if monster != null and monster.global_position.distance_squared_to(player_position) < 1600000:
-			canvas.draw_circle(_point(monster.global_position),1.3,Color("d68b73"))
+	for spot: Vector2 in _boss_marker_points(view):
+		canvas.draw_circle(spot,BOSS_MARKER_RADIUS,BOSS_MARKER_COLOR)
 	var camera: Camera2D = world.player.camera
 	var extent: Vector2 = get_viewport_rect().size / camera.zoom
 	var camera_center: Vector2 = camera.get_screen_center_position()
-	var top: Vector2 = _point(camera_center-extent*.5)
-	var bottom: Vector2 = _point(camera_center+extent*.5)
+	var top: Vector2 = COORD.world_to_minimap(camera_center-extent*.5,view,area)
+	var bottom: Vector2 = COORD.world_to_minimap(camera_center+extent*.5,view,area)
 	# The map projection can flip an axis (bottom above top): a positive rect.
 	canvas.draw_rect(Rect2(top,bottom-top).abs().intersection(area.abs()),Color(1,1,1,.18),false,1)
-	var p: Vector2 = _point(player_position)
+	var p: Vector2 = COORD.world_to_minimap(player_position,view,area)
 	var direction: Vector2 = [Vector2.DOWN,Vector2.UP,Vector2.LEFT,Vector2.RIGHT][world.player.facing]
 	var side := Vector2(-direction.y,direction.x)
 	canvas.draw_circle(p,5,Color("101a18"))
@@ -375,5 +558,6 @@ func _gui_input(event: InputEvent) -> void:
 		if world.hud.has_method("open_world_map_from_minimap") and bool(world.hud.call("open_world_map_from_minimap")):
 			accept_event()
 			return
-		world._set_click_destination(COORD.minimap_to_world(event.position,bounds,area))
+		var view: Rect2 = _drawn_world_rect if _drawn_world_rect.has_area() else _display_world_rect()
+		world._set_click_destination(COORD.minimap_to_world(event.position,view,area))
 		accept_event()

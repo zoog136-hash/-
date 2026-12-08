@@ -26,17 +26,30 @@ func configure(host: Node) -> void:
 
 func _install_records() -> void:
 	if not source.ready or world == null: return
+	var lists: Array = [world.item_db, world.catalog_db.get("아이템", [])]
+	if is_same(lists[0], lists[1]): lists.pop_back()
+	var name_indexes: Array[Dictionary] = []
+	for list: Array in lists:
+		var names: Dictionary = {}
+		for existing: Dictionary in list:
+			var name_value: String = str(existing.get("name", ""))
+			if not name_value.begins_with("m523-growth-item:"): continue
+			var item_id: int = int(existing.get("growth96_item_id", -1))
+			names[name_value] = item_id if int(names.get(name_value, item_id)) == item_id else -1
+		name_indexes.append(names)
 	for id: String in source.items:
 		var row: Dictionary = source.item_record(int(id))
 		if row.is_empty(): continue
-		for list: Array in [world.item_db,world.catalog_db.get("아이템",[])]:
-			var found := false
-			for existing: Dictionary in list:
-				if str(existing.get("name","")) != str(row.name): continue
-				if int(existing.get("growth96_item_id",-1)) != int(id):
-					problem = "성장 보상 출처 키 충돌"; save_blocked = true; return
-				found = true
-			if not found: list.append(row.duplicate(true))
+		for index: int in lists.size():
+			var names: Dictionary = name_indexes[index]
+			if names.has(row.name):
+				if names[row.name] != int(id):
+					problem = "성장 보상 출처 키 충돌"
+					save_blocked = true
+					return
+			else:
+				(lists[index] as Array).append(row.duplicate(true))
+				names[row.name] = int(id)
 		if world.get("item_weight_index") is Dictionary: world.item_weight_index[row.name] = int(row.weight)
 
 func install_source(path: String) -> Dictionary:
@@ -219,9 +232,9 @@ func _rebuild() -> void:
 			if not state.registrations.has(id): complete = false
 		if not complete: continue
 		for effect: Dictionary in row.effects:
-			var key: String = str({"MeleeHit":"melee_hit:flat","RangeHit":"ranged_hit:flat","MagicHit":"magic_hit:flat","PVPMeleeAdditionDamage":"pve_melee_damage:flat","PVPRangeAdditionDamage":"pve_ranged_damage:flat","PVPMagicAdditionDamage":"pve_magic_damage:flat","CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat"}.get(effect.name,""))
+			var key: String = str({"MeleeHit":"melee_hit:flat","RangeHit":"ranged_hit:flat","MagicHit":"magic_hit:flat","PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat","CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat"}.get(effect.name,""))
 			if key.is_empty() and state.get("effects_policy","source_only") == "twilight_estimates":
-				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"local_ignore:percent","PVPPierceDamageReductionPercent":"local_ignore:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
+				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore:percent","PVPPierceDamageReductionPercent":"pvp_reduction_ignore:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
 			if not key.is_empty(): totals[key] = float(totals.get(key,0)) + float(effect.value)
 
 func bonus(key: String) -> float:

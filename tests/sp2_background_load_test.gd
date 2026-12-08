@@ -24,6 +24,11 @@ const EFFECT = preload("res://scripts/resources/current523_source_effect_selecti
 
 var measured: Dictionary = {}
 
+class SlowJson extends LOADER.Job:
+	func run() -> void:
+		OS.delay_msec(800)
+		super.run()
+
 func _reset() -> void:
 	LOADER.reset_for_tests()
 	PREPARED.clear()
@@ -88,6 +93,29 @@ func _sync_build(data: Dictionary) -> Dictionary:
 	var started: int = Time.get_ticks_usec()
 	var result: Dictionary = shared(BANK.new(), data)
 	return {"result":result,"usec":Time.get_ticks_usec() - started}
+
+func _check_missing_action() -> void:
+	_reset()
+	var data: Dictionary = fixture(scratch.path_join("missing_action"))
+	var action_path: String = data.path.get_base_dir().path_join("actors/%d/action-3.json" % ACTOR)
+	var original: PackedByteArray = FileAccess.get_file_as_bytes(action_path)
+	check(not original.is_empty() and DirAccess.remove_absolute(action_path) == OK, "partial bank fixture is missing its declared action JSON")
+	var owner := BANK.new()
+	owner.defer_running_inputs = true
+	var expected: Dictionary = owner.load_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "current523_map_objects")
+	BANK.background_loading = true
+	var same_rejection: bool = str(expected.get("error", "")).begins_with("Missing or oversized bank JSON:")
+	for _attempt: int in range(6):
+		var result: Dictionary = owner.load_bank(data.path, data.sha, ACTOR, {"idle":3}, {"idle":true}, "current523_map_objects")
+		same_rejection = same_rejection and result == expected
+		await process_frame
+	check(same_rejection and LOADER.requested == 0, "missing action reports the synchronous rejection without requeueing")
+	write_bytes(action_path, original)
+	var restored: Dictionary = await _background_build(data, [])
+	var sync_restored: Dictionary = _sync_build(data).result
+	check(restored.result.get("ok", false) and bytes_equal(restored.result, sync_restored) and LOADER.requested > 0,
+		"restoring the exact action lets the normal verified background path load")
+	_reset()
 
 func _worker_source_clean() -> void:
 	# Static guard: the code that runs on worker threads names no main-thread
@@ -229,6 +257,8 @@ func run() -> void:
 		check(not rejected.result.get("ok", true) and rejected.result.get("error") != BANK.ROLE_DEFERRED, "background build rejects %s" % mutation)
 		check(rejected.result.get("error") == sync_rejected.get("error") and (expected.is_empty() or str(rejected.result.get("error")).begins_with(expected)), "same rejection as the synchronous path (%s): %s" % [mutation, str(rejected.result.get("error"))])
 
+	await _check_missing_action()
+
 	# 6. Population: a pending load defers the spawn (no block, no backoff, no
 	# drop); the slot is not set up again until its inputs are ready.
 	_reset()
@@ -300,8 +330,18 @@ func run() -> void:
 	objects.manifest_path = data.path
 	objects.manifest_sha256 = data.sha
 	objects.sprite_load_budget_usec = objects.FRAME_SPRITE_LOAD_BUDGET_USEC
+	var slow := SlowJson.new()
+	slow.kind = "json"
+	slow.path = data.path.get_base_dir().path_join("actors/%d/action-3.json" % ACTOR)
+	slow.sha256 = FileAccess.get_sha256(slow.path)
+	slow.key = LOADER.json_key(slow.path, slow.sha256)
+	slow.max_bytes = BANK.MAX_MANIFEST_JSON
+	check(LOADER._dispatch(slow), "a slow original map-object input is in flight")
+	var deadline_key: String = var_to_str([data.path,data.sha,ACTOR,"idle",3,ACTOR,objects.SCOPE])
+	BANK._background_since[deadline_key] = Time.get_ticks_msec() - BANK.BACKGROUND_WAIT_MAX_MSEC - 1
 	var first_sprite: Dictionary = objects._sprite(ACTOR)
 	check(first_sprite.get("background_pending", false) and not objects._sprites.has(ACTOR) and LOADER.busy(), "a cold map object sprite waits for its worker tasks and is not cached")
+	check(LOADER.waited == 0, "map objects do not join a running input after the fallback deadline")
 	var object_sprite: Dictionary = first_sprite
 	frames = 0
 	while object_sprite.get("background_pending", false) and frames < 600:

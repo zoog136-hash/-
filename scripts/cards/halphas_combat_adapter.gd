@@ -21,8 +21,8 @@ func state(actor: Node) -> Dictionary:
 	if found.target.get_ref()!=actor or int(found.generation)!=int(world().combat_generation) or (actor is TwilightMonster and int(found.life)!=actor.life_id):
 		states.erase(actor.get_instance_id());return {}
 	return found
-func remaining(actor: Node, kind: String) -> float:return float(state(actor).get(kind,0)) if enabled() else 0.0
-func frozen(actor: Node) -> bool:return owner.settings.get("custom_combat",{}).get("ice_blocks_movement_and_actions",true)==true and remaining(actor,"ice")>0.0
+func remaining(actor: Node, kind: String) -> float:return 0.0 if states.is_empty() else float(state(actor).get(kind,0)) if enabled() else 0.0
+func frozen(actor: Node) -> bool:return not states.is_empty() and owner.settings.get("custom_combat",{}).get("ice_blocks_movement_and_actions",true)==true and remaining(actor,"ice")>0.0
 func hit_factor(actor: Node) -> float:return number("dark_hit_multiplier",.5,.05,1.0) if remaining(actor,"dark")>0.0 else 1.0
 func resistance(actor: Node, kind: String) -> float:
 	if actor==world().get("player"):

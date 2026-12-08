@@ -4,6 +4,7 @@ class_name TwilightConsumableService
 # An isolated runtime extension; world map/rendering/combat animation are not changed.
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const RULES = preload("res://scripts/consumable_rules.gd")
+const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
@@ -62,15 +63,15 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 			if int(source_inventory[item_name])==0:source_inventory.erase(item_name)
 			source_overrides["inventory"]=source_inventory
 		var returned: Dictionary
-		if loading: returned = await world.return_current523_source_to_aden_loading(source_overrides)
-		else: returned = world.return_current523_source_to_aden(source_overrides)
+		if loading: returned = await world.return_current523_source_to_aden_loading(source_overrides,[],239)
+		else: returned = world.return_current523_source_to_aden(source_overrides,[],239)
 		if not returned.get("ok",false):result.merge(returned,true);return result
 		world.inventory=source_overrides.inventory
 		if source_overrides.has("item_instances"):world.item_instances=source_overrides.item_instances
 		if source_overrides.has("quest_state"):world.quest_service.import_state(source_overrides.quest_state)
 		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
 		result.merge(returned,true)
-		result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"source_item_id":239,"message":"기란 마을로 귀환했습니다 · 자체 지정 목적지"},true)
+		result.merge({"ok":true,"saved":true,"handled":true,"consumed":1,"source_item_id":239,"message":str(returned.reason)},true)
 		if is_quest:result["physical_id"]=physical_id;result["ownership_origin"]="quest523_receipt"
 		return result
 	if str(world.active_map_id)!="aden_world" or world.field_map==null:
@@ -158,7 +159,7 @@ func export_state() -> Dictionary:
 func native_stack_validation_state() -> Dictionary:
 	return _export_state(false)
 
-## The synchronous timed-use owner calls this only after its saved override
+## The native use owner calls this only after its checked or saved override
 ## proved the selected receipt and the single committed ledger row.
 func publish_native_stack_use(physical_id: String, row: Dictionary) -> void:
 	source_native_stack_uses_present = true
@@ -344,10 +345,11 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 		if stack.get("requires_original_selection",false) and open_owned_original_selection(item_name,stack):return true
 		_message(str(stack.get("message",stack.get("reason","원본 물리 수량 확인 필요"))))
 		if stack.get("ok",false):
-			world.hud.refresh_inventory(world.inventory)
-			# An HP/MP potion publishes its vitals and the bag only (B09/I09).
-			if world.has_method("publish_hud"):world.publish_hud(world.native_use_hud_domains(stack,buffs_before))
-			else:world._update_hud()
+			if world.has_method("publish_native_quick_use_hud"):
+				world.publish_native_quick_use_hud(stack,buffs_before)
+			else:
+				world.hud.refresh_inventory(world.inventory)
+				world._update_hud()
 		return true
 	var native: Dictionary=world.option_awakening.use_source_awakening_item(item_name,selected_instance)
 	if native.get("handled",false):
@@ -415,7 +417,9 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 		"instant_mp":
 			_use_instant_mp(item_name, spec)
 		"ain_charge", "ain_orb":
-			if bool(world.call("_apply_ain_consumable", item_name, spec)):
+			if kind == "ain_charge" and RULES.normalize_name(item_name) in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
+				world._use_legacy_ain_charge(item_name)
+			elif bool(world.call("_apply_ain_consumable", item_name, spec)):
 				_consume(item_name)
 		"return":
 			if loading: await _use_return_impl(item_name,true)
@@ -544,21 +548,20 @@ func _use_source_aden_return(item_name: String) -> void:
 func _use_source_aden_return_impl(item_name: String, loading: bool) -> void:
 	var stack: Dictionary=world.regional_return_stack(item_name)
 	var count: int=int(world.inventory.get(item_name,0))
-	if int(stack.get("item_class_id",0))==126424 and not REGIONAL_RETURN.DATA.data.lands.has(str(world._regional_return_land())):
-		_message("잊혀진 귀환 주문서는 원본 지정 지역에서만 사용할 수 있습니다 · 주문서 보존");return
 	if stack.is_empty() or count<1 or _player_busy_for_travel() or world._item_locked(item_name,"") or not world._patch523_item_allowed() or world.patch523_npc_spells.blocks("CannotTeleport"):
 		_message("현재 귀환 주문서의 소지·잠금·이동 조건이 맞지 않아 보존합니다.");return
-	var changes: Dictionary={}
+	# Save the new cursor for unlimited scrolls too, with their count unchanged.
+	var inventory: Dictionary=world.inventory.duplicate(true)
 	if not bool(stack.get("infinite",false)):
-		var inventory: Dictionary=world.inventory.duplicate(true)
 		inventory[item_name]=count-1
 		if int(inventory[item_name])==0:inventory.erase(item_name)
-		changes["inventory"]=inventory
+	var changes: Dictionary={"inventory":inventory}
+	var item_id: int = int(stack.item_class_id)
 	var result: Dictionary
-	if loading: result = await world.return_current523_source_to_aden_loading(changes)
-	else: result = world.return_current523_source_to_aden(changes)
+	if loading: result = await world.return_current523_source_to_aden_loading(changes,[],item_id)
+	else: result = world.return_current523_source_to_aden(changes,[],item_id)
 	if result.get("ok",false):
-		if changes.has("inventory"):world.inventory=changes.inventory
+		world.inventory=inventory
 		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
 	_message(str(result.get("reason","아덴 귀환 결과 확인 필요")))
 
@@ -567,7 +570,6 @@ func _random_destination(candidate_rng: RandomNumberGenerator = null) -> Vector2
 	var start: Vector2 = world.player.global_position
 	var rng: RandomNumberGenerator = candidate_rng if candidate_rng != null else world.rng
 	if field is OriginalPlayableField:
-		if field.uses_original_gameplay_rules() and not bool(field.definition.rules.get("teleportable",0)) and not (world.get("item_possession523") != null and world.item_possession523.ignores_no_teleport()): return Vector2.INF
 		return field.random_landing(rng,start)
 	if field is NativePngField:
 		# A PNG canvas can be almost entirely closed terrain. Sample the cached,
@@ -1121,9 +1123,6 @@ func _use_regional_return(item_name: String) -> void:
 		_message("현재 상태에서는 귀환할 수 없습니다")
 		return
 	var land: int = world._regional_return_land()
-	if not REGIONAL_RETURN.DATA.data.lands.has(str(land)):
-		_message("잊혀진 귀환 주문서는 잊혀진 섬에서만 사용할 수 있습니다")
-		return
 	var field: Variant = world.field_map
 	var binding: Dictionary = REGIONAL_RETURN.DATA.data.host_bindings.get(world.active_map_id, {})
 	if field == null or binding.is_empty() or int(binding.get("land_id", 0)) != land or str(binding.get("return_mode", "")) != "spawn" or str(binding.get("return_map", "")) != str(world.active_map_id):
@@ -1136,10 +1135,13 @@ func _use_regional_return(item_name: String) -> void:
 	var old_position: Vector2 = world.player.global_position
 	var old_count: int = int(world.inventory.get(item_name, 0))
 	_teleport_player(destination)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[item_name] = old_count - 1
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	if old_count == 1: world.inventory.erase(item_name)
 	var save_error: Error = world._save_game(true)
 	if save_error != OK:
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[item_name] = old_count
 		_teleport_player(old_position)
 		world._update_hud()

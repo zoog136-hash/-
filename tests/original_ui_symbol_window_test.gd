@@ -18,6 +18,8 @@ class FakeGrowth extends RefCounted:
 	var rerolls: Dictionary={"x":1}
 	var source523=SOURCE523.new()
 	var executed: Array=[]
+	var quoted_absolute: Array=[]
+	var development: bool=false
 	var refuse: Dictionary={}
 	func _init() -> void:
 		for id: String in ["eva","paagrio","maphr","sayha","grankain","einhasad","shilen"]:config.emblems.append({"id":id,"name":id})
@@ -28,6 +30,7 @@ class FakeGrowth extends RefCounted:
 	func symbol_stage_limit() -> int:
 		return 30
 	func quote(action: String, id: String="", count: int=1) -> Dictionary:
+		if action in ["absolute","absolute_chance"]: quoted_absolute.append(count)
 		if refuse.has(action):return {"ok":false,"message":str(refuse[action])}
 		return {"ok":true,"message":"%s %s %d" % [action,id,count],"points":100*count,"revision":7}
 	func execute(action: String, id: String, count: int, revision: int, day: int=-1) -> Dictionary:
@@ -40,11 +43,14 @@ class FakeWorld extends Node:
 class FakeHud extends Node:
 	var messages: Array[String]=[]
 	var confirmations: Array=[]
+	var hold_confirmation: bool=false
+	var pending_confirmation: Callable
 	func show_message(text: String) -> void:
 		messages.append(text)
 	func confirm_action(title: String, body: String, action: String, callback: Callable, _maximum: int=0) -> Control:
 		confirmations.append([title,body,action])
-		callback.call(1)
+		if hold_confirmation:pending_confirmation=callback
+		else:callback.call(1)
 		return null
 
 func check(ok: bool, label: String) -> void:
@@ -112,18 +118,37 @@ func _real_pack(pack_dir: String) -> void:
 	check(int(filled.get("stage",-1))==7 and int(filled.get("attempts",-1))==4,"stage and attempts follow the runtime: "+str(filled))
 	check(int(filled.get("clips",0))==WINDOW.PARTS+1,"every enchant part and the grade play their original clip: "+str(filled.get("clips")))
 	check(int(filled.get("rows",0))>5,"option rows are listed: "+str(filled.get("rows")))
+	check(growth.quoted_absolute.is_empty(),"opening below max stage does not quote disabled absolute buttons")
+	var options: Array = window._option_rows(growth,30,[1,2])
+	check(growth.quoted_absolute==[3,3] and options.size()==int(filled.get("rows")), "only the next unopened grade has live costs without losing any rows")
+	growth.quoted_absolute.clear()
+	window._option_rows(growth,30,[1,2,3,4,5])
+	check(growth.quoted_absolute.is_empty(), "a completed symbol never quotes hidden absolute buttons")
+
 	var mounted: Node2D=window._scene
-	var rows: Array=window._option_scenes.duplicate()
+	var grade: Node2D=window._play(mounted,window._out,WINDOW.GRADE_PART,"Grade_6",false)
+	check(grade!=null and grade.playback_status().clip=="Grade_6","the settled grade opens on its authored clip")
+	var eighth: String="Symbol_Tap_Eva/Nd_Symbol/Nd_Parts/Enchant_8"
+	var part: Node2D=window._play(mounted,window._out,eighth,"Off",false)
+	check(part!=null and part.playback_status().clip=="Off","an inactive part starts on its authored Off clip")
+	if part!=null:
+		var rising: Node2D=window._play(mounted,window._out,eighth,"On",false)
+		check(rising==part and rising.playback_status().clip=="On","enhancement enters the authored On clip in place")
+		var running: Node2D=window._play(mounted,window._out,eighth,"On_Loop",true)
+		check(running==part and running.playback_status().loop,"the upgraded part keeps its original loop on the same node")
+		check(window._play(mounted,window._out,eighth,"Off",false)==part,"the same part can return to Off on reset")
 	var list_key: String=window._list(mounted,window._out,WINDOW.OPTION_LIST).key
 	window._scroll_to(list_key,-100.0)
 	var scroll: float=window._scrolls[list_key].value
+	var rows: Dictionary=window._option_views.duplicate()
+	check(rows.size()<int(filled.rows),"only visible option rows and neighbors are mounted")
 	growth.state.emblems["eva"]={"stage":2,"attempts":1,"spent":20}
 	growth.state.points=1214
 	growth.refuse["enhance"]="fixture exhausted"
 	var lowered: Dictionary=window._refresh_progress()
 	check(lowered.filled.stage==2 and lowered.filled.attempts==1 and lowered.filled.clips==WINDOW.PARTS,
 		"resetting updates parts, grade and attempts")
-	check(window._scene==mounted and window._option_scenes==rows and window._scrolls[list_key].value==scroll,
+	check(window._scene==mounted and window._option_views==rows and window._scrolls[list_key].value==scroll,
 		"the original page and each scrolled row stay mounted")
 	var upgrade: Dictionary=window._locate(mounted,window._out,"Nd_Button/Btn_Upgrade")
 	var button: Node=upgrade.player.source_nodes[upgrade.offset].get_meta("source_button")
@@ -132,10 +157,41 @@ func _real_pack(pack_dir: String) -> void:
 	growth.refuse.clear()
 	check(window._refresh_progress().filled.clips==WINDOW.PARTS+1 and window._scene==mounted
 		and button.current_state=="normal","crossing into a new grade and restoring the button keep the page")
+	check(grade!=null and grade.playback_status().clip=="Grade_3","changing grade plays the new authored clip on the same layer")
+	window._scroll_to(list_key,float(window._scrolls[list_key].min))
+	var last: Dictionary=window._option_views.get(int(filled.rows)-1,{})
+	check(not last.is_empty() and window._locate(last.scene,last.out,"Panel_List/Nd_On_MaxOption/Label_Buff").get("ok",false),
+		"scrolling to the end mounts the final authored absolute option")
+	host.hud.hold_confirmation=true
+	window._ask("enhance","eva",1)
+	var old_confirm: Callable=host.hud.pending_confirmation
+	host.hud.pending_confirmation=Callable()
+	window.close()
+	check(not window.is_open() and not mounted.is_visible_in_tree()
+		and mounted.process_mode==Node.PROCESS_MODE_DISABLED,"the parked page takes no input and advances no animation")
+	growth.state.emblems["eva"]={"stage":4,"attempts":3,"spent":50}
+	growth.refuse["enhance"]="quote changed while closed"
+	var reopened: Dictionary=window.open(parent,"eva")
+	check(reopened.get("handled",false) and window._scene==mounted and mounted.is_visible_in_tree(),
+		"the same authored page opens again before the lease expires")
+	check(reopened.filled.stage==4 and reopened.filled.attempts==3 and window._scrolls[list_key].value==0.0
+		and button.current_state=="disabled","reopen uses current progress and quote and resets the list to the first row")
+	var executed: int=growth.executed.size()
+	if old_confirm.is_valid():old_confirm.call(1)
+	check(old_confirm.is_valid() and growth.executed.size()==executed,"a confirmation from the closed presentation cannot run on the reused page")
+	host.hud.hold_confirmation=false
+	window.close()
+	window._expire_parked_scene(window._open_generation)
+	check(window._parked_scene==null and is_instance_valid(mounted) and not mounted.is_queued_for_deletion(),
+		"expiry retires the page immediately and releases it in batches")
+	check(window.open(parent,"eva").get("handled",false) and window._scene!=mounted,"opening after expiry mounts a new revision")
+	for _step: int in 40:await process_frame
+	check(not is_instance_valid(mounted) and window.is_open(),"the retired page is freed without affecting the newly opened one")
 	for id: String in WINDOW.GODS:
 		var shown: Dictionary=window._select(id)
 		check(id=="eva" or shown.get("handled",false),"god page mounts: "+id+" "+str(shown.get("code",shown.get("error",""))))
 	window.close()
+	window.discard_parked_scene()
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()

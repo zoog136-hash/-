@@ -92,8 +92,9 @@ const RenewalWindowScript = preload("res://scripts/ui/renewal_window.gd")
 const Inventory = preload("res://scripts/ui/renewal_inventory.gd")
 const CharacterUI = preload("res://scripts/ui/renewal_character.gd")
 const Source523SkillImages = preload("res://scripts/ui/source523_skill_buff_images.gd")
-var _source523_buff_signature: Dictionary = {}
-var _source523_buff_views: Dictionary = {}
+var _buff_view_context: Array = []
+var _buff_views: Dictionary = {}
+var _empty_buff_label: Label
 const ClassSelectUI = preload("res://scripts/ui/renewal_class_select.gd")
 var dungeon_progress_refresh_pending: bool = false
 const CraftUI = preload("res://scripts/ui/renewal_crafting.gd")
@@ -119,6 +120,8 @@ var menu_category_buttons: Array[Button] = []
 var menu_category_index: int = 0
 var menu_tiles: Array[Control] = []
 var menu_original_spaces: Array[Control] = []
+var menu_extra_heading: Label
+var menu_extra_group_labels: Array[Label] = []
 var menu_original_shell: Dictionary={}
 var _menu_shell_controller_id: int=0
 var active_section: String = ""
@@ -133,7 +136,6 @@ var quickslot_icons: Array[TextureRect] = []
 var quickslot_captions: Array[Label] = []
 var quickslot_auto_badges: Array[Label] = []
 var refresh_clock: float = 0
-var active_buffs_view: Dictionary = {}
 var log_history: Array[String] = []
 var map_records: Array = []
 var catalog_grade_filter: String = "전체"
@@ -148,6 +150,10 @@ var catalog_drag_origin: Vector2 = Vector2.ZERO
 var catalog_drag_position: Vector2 = Vector2.ZERO
 var catalog_drag_ready: bool = false
 var playtest_grant_button: Button
+## 2026-11-30: original skill materials are spent by the hundred (정제석 3000,
+## 인장석 500): one press hands out 100 of a stackable selected item.
+var playtest_grant_bulk_button: Button
+const PLAYTEST_BULK_AMOUNT := 100
 var playtest_aden_button: Button
 var playtest_scroll_buttons: Array[Button] = []
 var catalog_body_left: VBoxContainer
@@ -172,6 +178,7 @@ var transaction_view: Control
 var shop_view: Control
 var catalog_view_state: Dictionary = {}
 var _catalog_restore_id: String = ""
+var catalog_quickslot_button: Button
 var pending_quickslot_binding: Dictionary = {}
 var quickslot_picker_hint: Label
 var catalog_test_toggle: Button
@@ -367,6 +374,7 @@ func set_character_state(value: Dictionary) -> void:
 	if is_instance_valid(companion_detail_view):companion_detail_view.refresh()
 	if is_instance_valid(relic_reference_view):relic_reference_view.refresh_state()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
+	if active_section == "menu" and is_instance_valid(menu_page) and menu_page.is_visible_in_tree(): refresh_collection_menu_notice()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_primary_stats()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_character_stats()
 
@@ -603,6 +611,27 @@ func _build_v20_bottom_bar() -> void:
 	_place(coordinates_readout,1038,238,1268,258)
 	coordinates_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	v20_layer.add_child(coordinates_readout)
+	# Tapping the coordinates toggles the 523 map tile inspector (labels of the
+	# TI2 blocks near the player, so a screenshot names a broken block).
+	coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
+	coordinates_readout.gui_input.connect(_on_coordinates_input)
+
+func _on_coordinates_input(event: InputEvent) -> void:
+	if not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
+	coordinates_readout.accept_event()
+	toggle_tile_inspector()
+
+## Toggles the tile inspector of the current 523 map renderer; returns the new
+## state, or null when the current map has none.
+func toggle_tile_inspector() -> Variant:
+	var world: Node = get_parent()
+	var renderer: Variant = world.get("field_renderer") if world != null else null
+	if not is_instance_valid(renderer) or not (renderer as Object).has_method("toggle_tile_inspector"):
+		show_message("타일 검사는 523 원문 지도에서만 사용할 수 있습니다.")
+		return null
+	var on: bool = (renderer as Object).call("toggle_tile_inspector")
+	show_message("타일 검사 켜짐 · 빨강=미해석 플래그(8/128) · 노랑=반투명 규칙 · 하늘=덮개/오브젝트 · 바닥 일반 타일은 테두리만" if on else "타일 검사 꺼짐")
+	return on
 
 func quickslot_index(visible_index: int) -> int:
 	return Layout.quick_index(visible_index,get_parent()._quickslot_pages())
@@ -750,6 +779,10 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 		if _player_fields & PlayerField.GOLD: changed["gold"] = gold
 		character_state.merge(changed,true)
 		if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.character_state.merge(changed,true)
+	if _player_fields & PlayerField.HP:
+		# 설정 > 알림 > 체력 알림 설정.
+		var hp_warning: String = preload("res://scripts/ui/original_ui/source_option_warnings.gd").hp(hp,max_hp)
+		if not hp_warning.is_empty(): show_message(hp_warning)
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:
@@ -790,6 +823,16 @@ func _refresh_currency_readout(refresh_balance: bool, refresh_tooltip: bool) -> 
 	for currency_name: String in ["명예 코인", "변신 제작 코인", "마법인형 제작 코인", "성물 제작 코인"]:
 		currency_readout.tooltip_text += "\n%s  %s" % [currency_name, lineage_inventory_ui._format_number(int(currency_balances.get(currency_name, 0)))]
 
+var _counted_quickslot_name: String = ""
+var _quickslot_render_context: Array = []
+## Visible slot index -> hash signature of what the slot shows (see _render_quickslots).
+var _quickslot_slot_signatures: Dictionary = {}
+
+func set_quickslot_count_state(entries: Array,inventory: Dictionary,buffs: Dictionary,self_enabled: bool,item_name: String) -> void:
+	if quickslot_entries==entries: _counted_quickslot_name=item_name
+	set_quickslot_state(entries,inventory,buffs,self_enabled)
+	_counted_quickslot_name=""
+
 func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,self_enabled: bool) -> void:
 	super.set_quickslot_state(entries,inventory,buffs,self_enabled)
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_combat()
@@ -797,89 +840,121 @@ func set_quickslot_state(entries: Array,inventory: Dictionary,buffs: Dictionary,
 	# Main supplies its inventory here even on a fresh game without a save file.
 	lineage_inventory_ui.set_inventory(inventory)
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_menu_state()
-	var presentation: Dictionary={}
+	if active_section == "menu" and is_instance_valid(menu_page) and menu_page.is_visible_in_tree(): refresh_collection_menu_notice()
+	_publish_active_buffs(buffs)
+
+## The bag already published the exact retained row. Only the matching
+## quickslots, weight and any open recipe quote need the new count.
+func publish_counted_item_debit(entries: Array, inventory: Dictionary, self_enabled: bool, item_name: String) -> void:
+	if quickslot_entries == entries:
+		_counted_quickslot_name = item_name
+		_render_quickslots(inventory, {})
+		_counted_quickslot_name = ""
+	else:
+		super.set_quickslot_state(entries, inventory, {}, self_enabled)
+	if v20_quick_item_buttons.has(item_name):
+		v20_quick_item_buttons[item_name].text = str(int(inventory.get(item_name, 0)))
+	lineage_inventory_ui._refresh_weight()
+	_refresh_open_production()
+
+func publish_speed_buff_state(buffs: Dictionary, updates: Dictionary) -> void:
+	if is_instance_valid(lineage_side_ui):
+		lineage_side_ui.character_state.merge(updates, true)
+		if is_instance_valid(lineage_side_ui.character_panel) and lineage_side_ui.character_panel.is_visible_in_tree():
+			lineage_side_ui.set_character_state(character_state)
+	if character_panel != null and character_panel.is_visible_in_tree(): _refresh_character_panel()
+	if is_instance_valid(status_view) and status_view.is_visible_in_tree():
+		status_view.refresh(character_state, updates.keys())
+	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.refresh_character_stats()
+	_publish_active_buffs(buffs)
+
+func _publish_active_buffs(buffs: Dictionary) -> void:
+	var images: Script = preload("res://scripts/ui/source523_image_assets.gd")
 	var source_images_selected: bool = Source523SkillImages.selected()
-	if source_images_selected:
-		var image_pack: RefCounted = preload("res://scripts/ui/source523_image_assets.gd").active()
-		presentation["__source523_pack"] = image_pack.get_instance_id() if image_pack != null else -1
-	for key: Variant in buffs:
-		var effect: Variant=buffs[key]
-		presentation[key]=int(ceil(float(effect.get("remaining",0)))) if effect is Dictionary else 0
-		if source_images_selected and effect is Dictionary:
-			var native_buff: Variant = effect.get("source_buff_class")
-			presentation[key] = [presentation[key],effect.get("skill_id",""),effect.get("source_snapshot",""),native_buff.get("ID",-1) if native_buff is Dictionary else -1]
-	if active_buffs_view == presentation:
-		return
-	active_buffs_view = presentation
-	var visible_keys: Array=buffs.keys().slice(0,8)
-	var source_signature: Dictionary={}
-	if source_images_selected:
-		var identities: Dictionary={}
-		for key: Variant in buffs:
-			var effect: Variant=buffs[key]
-			if effect is Dictionary:
-				var identity: Dictionary=effect.duplicate(true)
-				identity.erase("remaining")
-				identities[key]=identity
-		var images=preload("res://scripts/ui/source523_image_assets.gd")
-		source_signature={"pack":presentation.get("__source523_pack",-1),"ui_revision":images.original_ui_revision(),"keys":visible_keys,"effects":identities}
-		if source_signature==_source523_buff_signature:
-			var reusable: bool=true
-			for key: Variant in visible_keys:
-				var row: Dictionary=_source523_buff_views.get(key,{})
-				if not is_instance_valid(row.get("button")) or not is_instance_valid(row.get("remaining")):
-					reusable=false
-					break
-			if reusable:
-				for key: Variant in visible_keys:
-					var effect: Variant=buffs[key]
-					var time: int=int(ceil(float(effect.get("remaining",0)))) if effect is Dictionary else 0
-					var row: Dictionary=_source523_buff_views[key]
-					(row.remaining as Label).text="%ds" % time
-					(row.button as Button).tooltip_text=str(key)+" · %d초" % time+str(row.get("missing_hint",""))
-				return
-	_source523_buff_views.clear()
-	_source523_buff_signature=source_signature
-	_clear_children(buff_row)
-	if buffs.is_empty():
-		buff_row.add_child(UI.label("활성 효과 없음",11,UI.MUTED))
-	for key: Variant in visible_keys:
-		var effect: Variant = buffs[key]
-		var time: int = int(ceil(float(effect.get("remaining",0)))) if effect is Dictionary else 0
-		var b := UI.button("",open_buff_info,Vector2(36,42))
-		var icon := TextureRect.new()
-		var source_image: Dictionary = _source523_buff_image(effect if effect is Dictionary else {})
-		if source_image.handled:
-			source_image=Source523SkillImages.apply(icon,source_image,"active_buff_row")
-			b.set_meta("source523_buff_image",Source523SkillImages.evidence(source_image))
-		else:
-			icon.texture=null
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.position = Vector2(5,2)
-		icon.size = Vector2(26,25)
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(icon)
-		var remaining := UI.label("%ds" % time,10,UI.GOLD)
-		remaining.position = Vector2(0,27)
-		remaining.size = Vector2(36,15)
-		remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.add_child(remaining)
-		b.add_theme_font_size_override("font_size",10)
-		b.tooltip_text = str(key)+" · %d초" % time
-		var missing_hint: String=""
-		if source_image.handled and icon.texture == null and not source_image.get("scene_result",{}).get("ok",false):
-			missing_hint=" · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
-			b.tooltip_text += missing_hint
-		buff_row.add_child(b)
-		if source_images_selected: _source523_buff_views[key]={"button":b,"remaining":remaining,"missing_hint":missing_hint}
-	if source_images_selected:
-		_source523_buff_signature["ui_revision"]=preload("res://scripts/ui/source523_image_assets.gd").original_ui_revision()
+	var image_pack: RefCounted = images.active() if source_images_selected else null
+	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected]
+	if context != _buff_view_context:
+		_clear_children(buff_row)
+		_buff_views.clear()
+		_empty_buff_label = null
+		_buff_view_context = context
+	var passives: Dictionary = passive_buff_rows()
+	var keys: Array = buffs.keys().slice(0, 8)
+	if keys.size() < 8: keys.append_array(passives.keys().slice(0, 8 - keys.size()))
+	for key: Variant in _buff_views.keys():
+		if keys.has(key): continue
+		var button: Button = _buff_views[key].button
+		buff_row.remove_child(button)
+		button.queue_free()
+		_buff_views.erase(key)
+	if keys.is_empty():
+		if not is_instance_valid(_empty_buff_label):
+			_empty_buff_label = UI.label("활성 효과 없음", 11, UI.MUTED)
+			buff_row.add_child(_empty_buff_label)
+	elif is_instance_valid(_empty_buff_label):
+		buff_row.remove_child(_empty_buff_label)
+		_empty_buff_label.queue_free()
+		_empty_buff_label = null
+	for index: int in keys.size():
+		var key: Variant = keys[index]
+		var entry: Variant = buffs.get(key, passives.get(key))
+		var effect: Dictionary = entry if entry is Dictionary else {}
+		var passive: bool = effect.get("passive", false)
+		var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
+		var identity: Dictionary = effect.duplicate()
+		identity.erase("remaining")
+		var row: Dictionary = _buff_views.get(key, {})
+		if row.is_empty() or row.identity != identity:
+			if not row.is_empty():
+				buff_row.remove_child(row.button)
+				row.button.queue_free()
+			row = _add_active_buff_view(str(key), identity)
+			_buff_views[key] = row
+		if row.button.get_index() != index: buff_row.move_child(row.button, index)
+		if not row.has("time") or row.time != time:
+			row.time = time
+			row.remaining.text = "" if passive else "%ds" % time
+			var label: String = str(effect.get("display_name", key))
+			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+	_buff_view_context[1] = images.original_ui_revision()
+
+func passive_buff_detail_values(id: String) -> Dictionary:
+	var service: Variant = get_parent().get("original_skills")
+	return service.catalog.passive_detail_values(id) if service is Object and service.get("catalog") is Object else {}
+
+func passive_buff_rows() -> Dictionary:
+	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
+	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+
+func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
+	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))
+	var icon := TextureRect.new()
+	var source_image: Dictionary = _source523_buff_image(identity)
+	if source_image.handled:
+		source_image = Source523SkillImages.apply(icon, source_image, "active_buff_row")
+		button.set_meta("source523_buff_image", Source523SkillImages.evidence(source_image))
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.position = Vector2(5, 2)
+	icon.size = Vector2(26, 25)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(icon)
+	var remaining := UI.label("", 10, UI.GOLD)
+	remaining.position = Vector2(0, 27)
+	remaining.size = Vector2(36, 15)
+	remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.add_child(remaining)
+	button.add_theme_font_size_override("font_size", 10)
+	var missing_hint: String = ""
+	if source_image.handled and icon.texture == null and not source_image.get("scene_result", {}).get("ok", false):
+		missing_hint = " · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
+	buff_row.add_child(button)
+	return {"button":button, "remaining":remaining, "identity":identity.duplicate(true), "missing_hint":missing_hint}
 
 ## A tap on the active effect row: the original 523 버프 정보 window
 ## (source_main_buff_info_window); the character window without it.
-func open_buff_info() -> void:
-	if _open_original_feature("buff_info"):return
+func open_buff_info(key: String = "") -> void:
+	if _open_original_feature("buff_info", [key]):return
 	open_character()
 
 func _source523_buff_image(effect: Dictionary) -> Dictionary:
@@ -894,11 +969,69 @@ func _source523_buff_image(effect: Dictionary) -> Dictionary:
 	return Source523SkillImages.describe_buff(effect,"OnIconID",source,record)
 
 func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
+	var host: Node = get_parent()
+	var pages: Array = host._quickslot_pages()
+	var context: Array = [pages[0],pages[1],host.get("job_class"),
+		lineage_inventory_ui.native_inventory_asset_revision if is_instance_valid(lineage_inventory_ui) else -1,
+		preload("res://scripts/ui/source523_image_assets.gd").original_ui_revision()]
+	if not _counted_quickslot_name.is_empty() and context==_quickslot_render_context:
+		var affected: Array[int] = []
+		for index: int in quickslot_captions.size():
+			var absolute: int = quickslot_index(index)
+			if absolute>=quickslot_entries.size() or not quickslot_entries[absolute] is Dictionary: continue
+			var entry: Dictionary = quickslot_entries[absolute]
+			if entry.get("kind")!="item" or entry.get("id")!=_counted_quickslot_name: continue
+			var count: int = host._quickslot_item_count(entry) if entry.has("instance_id") or entry.has("catalog_source") else int(inventory.get(_counted_quickslot_name,0))
+			if quickslot_captions[index].text == str(count): continue
+			quickslot_captions[index].text=str(count)
+			quickslot_icons[index].modulate=Color.WHITE if count>0 else Color(.4,.4,.4)
+			affected.append(index)
+		if not affected.is_empty() and is_instance_valid(original_main_ui_controller):
+			original_main_ui_controller.refresh_quickslots(affected)
+		return
+	# Each slot keeps the hash signature of what it shows (entry, item record
+	# and count, or skill record). A publish redraws only slots whose
+	# signature changed; a count-only change updates the caption. Pages, job,
+	# catalog images and original UI revision are in `context`: any change
+	# there redraws every slot as before. Guardian skill pictures also follow
+	# growth state, so those slots are always redrawn.
+	var same_context: bool = context == _quickslot_render_context
+	if not same_context: _quickslot_slot_signatures.clear()
+	_quickslot_render_context = context
+	var full_refresh: bool = not same_context
+	var counted: Array[int] = []
 	for index: int in range(quickslot_icons.size()):
 		var button: Button = v20_quickslot_buttons[index]
 		var absolute: int = quickslot_index(index)
 		var valid_entry: bool=absolute<quickslot_entries.size() and quickslot_entries[absolute] is Dictionary and not quickslot_entries[absolute].is_empty()
 		var visual_kind: String=("item" if quickslot_entries[absolute].get("kind","")=="item" else "skill") if valid_entry else "empty"
+		var slot_count: int = 0
+		var slot_record: Dictionary = {}
+		var slot_skill: Dictionary = {}
+		var signature: Variant = ["empty"]
+		if visual_kind == "item":
+			var item_entry: Dictionary = quickslot_entries[absolute]
+			var item_id: String = str(item_entry.get("id",""))
+			slot_count = host._quickslot_item_count(item_entry) if item_entry.has("instance_id") or item_entry.has("catalog_source") else int(inventory.get(item_id,0))
+			slot_record = host._quickslot_display_item(item_entry) if item_entry.has("catalog_source") \
+				else lineage_inventory_ui._find_item_record(host._quickslot_item_reference(item_entry))
+			signature = ["item", hash(item_entry), hash(slot_record), slot_count]
+		elif visual_kind == "skill":
+			var skill_entry: Dictionary = quickslot_entries[absolute]
+			slot_skill = get_parent()._skill_record(str(skill_entry.get("skill_id",skill_entry.get("id",""))))
+			signature = null if slot_skill.get("origin") == "TWILIGHT_GUARDIAN523" else ["skill", hash(skill_entry), hash(slot_skill)]
+		var previous: Variant = _quickslot_slot_signatures.get(index)
+		if same_context and signature != null and previous == signature: continue
+		if same_context and signature is Array and previous is Array and signature[0] == "item" and previous[0] == "item" \
+				and signature[1] == previous[1] and signature[2] == previous[2]:
+			quickslot_captions[index].text = str(slot_count)
+			quickslot_icons[index].modulate = Color.WHITE if slot_count > 0 else Color(.4,.4,.4)
+			_quickslot_slot_signatures[index] = signature
+			counted.append(index)
+			continue
+		full_refresh = true
+		if signature == null: _quickslot_slot_signatures.erase(index)
+		else: _quickslot_slot_signatures[index] = signature
 		if visual_kind=="empty" or quickslot_icons[index].get_meta("source523_quickslot_kind","")!=visual_kind:
 			UI.clear_item_visual(quickslot_icons[index])
 			Source523SkillImages.clear(quickslot_icons[index])
@@ -916,13 +1049,11 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var id: String = str(entry.get("id",""))
 		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
-			var reference: String = get_parent()._quickslot_item_reference(entry)
-			var count: int = int(inventory.get(id,0)) if not entry.has("instance_id") else get_parent()._quickslot_item_count(entry)
-			UI.apply_item_visual(quickslot_icons[index],lineage_inventory_ui._find_item_record(reference),id,item_image_index.get("아이템",{}),"quickslot")
-			quickslot_captions[index].text = str(count)
-			quickslot_icons[index].modulate = Color.WHITE if count > 0 else Color(.4,.4,.4)
+			UI.apply_item_visual(quickslot_icons[index],slot_record,id,item_image_index.get("아이템",{}),"quickslot")
+			quickslot_captions[index].text = str(slot_count)
+			quickslot_icons[index].modulate = Color.WHITE if slot_count > 0 else Color(.4,.4,.4)
 		else:
-			var skill: Dictionary = get_parent()._skill_record(str(entry.get("skill_id",id)))
+			var skill: Dictionary = slot_skill
 			var source_image: Dictionary = Source523SkillImages.describe_guardian_skill(skill,get_parent().get("growth")) if skill.get("origin") == "TWILIGHT_GUARDIAN523" else Source523SkillImages.describe_skill(skill)
 			if source_image.handled:
 				source_image=Source523SkillImages.apply(quickslot_icons[index],source_image,"skill_quickslot")
@@ -936,11 +1067,13 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		if bool(entry.get("auto",false)):
 			quickslot_auto_badges[index].text = "AUTO"
 			button.add_theme_stylebox_override("normal",UI.slot_frame(Color("4db3d5"),true))
-	var pages: Array = get_parent()._quickslot_pages()
-	if is_instance_valid(quickslot_picker_hint): quickslot_picker_hint.text = "왼쪽 %d페이지 · 오른쪽 %d페이지" % [int(pages[0])+1,int(pages[1])+1]
-	for i: int in range(quick_page_buttons.size()):
-		quick_page_buttons[i].add_theme_stylebox_override("normal",UI.tab_frame(i%5 == int(pages[i/5])))
-	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_quickslots()
+	if not same_context:
+		if is_instance_valid(quickslot_picker_hint): quickslot_picker_hint.text = "왼쪽 %d페이지 · 오른쪽 %d페이지" % [int(pages[0])+1,int(pages[1])+1]
+		for i: int in range(quick_page_buttons.size()):
+			quick_page_buttons[i].add_theme_stylebox_override("normal",UI.tab_frame(i%5 == int(pages[i/5])))
+	if is_instance_valid(original_main_ui_controller):
+		if full_refresh: original_main_ui_controller.refresh_quickslots()
+		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
 	var release_lines: String = preload("res://scripts/ui/release_text.gd").body(value)
@@ -986,6 +1119,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if is_enhancement_presenting() or is_option_awakening_busy():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.back_from_hadin_map():
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
 			get_viewport().set_input_as_handled()
 			return
@@ -1008,7 +1144,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if original_inventory_is_open():
-			if original_inventory_move_pending():
+			if original_inventory_move_pending() or original_main_ui_controller.inventory_multi_pending():
 				original_main_ui_controller.cancel_inventory_move()
 				get_viewport().set_input_as_handled()
 				return
@@ -1166,6 +1302,8 @@ func _open_window(section: String,title: String,description: String) -> void:
 	switching_workspace = true
 	_hide_aux_panels()
 	switching_workspace = false
+	if section not in ["menu","emblems"] and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("discard_parked_symbol"):
+		original_main_ui_controller.discard_parked_symbol(true)
 	_park_shared_panels()
 	workspace.clear()
 	workspace.open(section,title,description)
@@ -1180,6 +1318,8 @@ func _sync_screen_focus() -> void:
 	if not is_instance_valid(screen_backdrop):return
 	var shown: bool=is_instance_valid(workspace) and workspace.visible
 	screen_backdrop.visible=shown
+	if is_instance_valid(original_main_ui_controller) and is_instance_valid(menu_original_shell.get("scene")):
+		original_main_ui_controller.sync_full_menu_header(shown and workspace.current_section == "menu")
 	if not shown:return
 	var browsing: bool=workspace.current_section not in ["inventory","quickbind","character","stats","warehouse","sell","dialogue"]
 	screen_backdrop.color=Color(.015,.013,.01,.54 if browsing else .17)
@@ -1266,8 +1406,10 @@ func complete_class_selection() -> void:
 ## TWILIGHT screens taken off the player's screens (user list 2026-11-21:
 ## #1 스킬 계열 전환, #5 불멸·파멸 가호, #6 혈맹 문장). Their saved state stays
 ## in the save file untouched; only the menu tiles and entries are gone.
+## 사용자 결정 2026-12-05: 아이템 도감 ("아이템" catalog browser and its test
+## grant tools) is removed the same way. The original 아이템 컬렉션 stays.
 const MONSTERBOOK_RUNTIME := preload("res://scripts/monsterbook/monsterbook523_runtime.gd")
-const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523"]
+const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523","아이템"]
 
 func _navigate(section: String) -> void:
 	if class_picker_initial:
@@ -1326,6 +1468,7 @@ func _navigate(section: String) -> void:
 		"save": save_now()
 		"auto": open_schedule()
 		"log": open_combat_log()
+		"ai_users": open_ai_users()
 		"enhance": _open_enhance_chooser()
 		"warehouse": open_warehouse()
 		"crafting": open_crafting()
@@ -1501,7 +1644,7 @@ func open_shop() -> void:
 	# quotes, confirmation, payment and the order box.
 	var native: Dictionary=original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("can_open_shop_window") and original_main_ui_controller.can_open_shop_window() and shop.has_method("_open_source523"):
-		shop.call("_open_source523")
+		shop.call("_open_source523", true)
 		var panel: Variant=shop.get("source523_panel")
 		if panel is Control and is_instance_valid(panel):
 			native=original_main_ui_controller.try_open_shop_window(panel)
@@ -1545,10 +1688,14 @@ func refresh_shop() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_store_window"): original_main_ui_controller.refresh_store_window()
 
 func refresh_service() -> void:
-	if active_section in ["warehouse","sell"] and is_instance_valid(transaction_view): transaction_view._refresh()
+	if active_section in ["warehouse","sell"] and is_instance_valid(transaction_view) and transaction_view.is_visible_in_tree():
+		transaction_view._refresh()
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_storage_window"): original_main_ui_controller.refresh_storage_window()
 
 func open_warehouse() -> void:
+	var world: Node = get_parent()
+	if is_instance_valid(world) and world.has_method("_warehouse_transfer"):
+		preload("res://scripts/loot/current523_native_stack.gd").fold_warehouse(world)
 	_open_window("warehouse","창고지기","아이템 보관/찾기 · 개별 강화 상태 보존")
 	var screen = _window_script("res://scripts/ui/renewal_warehouse.gd").new()
 	workspace.mount(screen)
@@ -1580,6 +1727,13 @@ func open_npc_teleport() -> void:
 	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
 	workspace.mount(screen)
 	screen.configure(self)
+
+func open_hadin_from_map() -> Dictionary:
+	if not is_instance_valid(original_main_ui_controller):return {"ok":false,"code":"source_hadin_window_unavailable"}
+	var result: Dictionary=original_main_ui_controller.try_open_teleport_window(get_parent(),true)
+	original_main_ui_status["teleport_window"]=result
+	if not result.get("handled",false):show_message("하딘의 텔레포트 자료를 사용할 수 없습니다.")
+	return result
 
 func open_crafting(recipe_id: String = "") -> void:
 	if not recipe_id.is_empty():
@@ -1642,14 +1796,29 @@ func publish_committed_ticket_hud(publish: Callable) -> void:
 ## A craft (or any bag change) refreshes the open original 제작 window.
 func refresh_inventory(items: Dictionary) -> void:
 	super.refresh_inventory(items)
+	_refresh_open_production()
+
+func _refresh_open_production() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("production_window_is_open") and original_main_ui_controller.production_window_is_open():
 		original_main_ui_status["production_window"] = original_main_ui_controller.refresh_production_window()
 
 func _refresh_inventory_notice() -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.refresh_inventory_notice()
 
+func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_return(item_name,quantity,physical_id)
+
+func note_bag_acquisition(item_name: String, source_class: int) -> void:
+	if is_instance_valid(lineage_inventory_ui):
+		lineage_inventory_ui.note_bag_acquisition(item_name,source_class)
+
 func reset_inventory_notice() -> void:
 	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.reset_new_items_notice()
+	_fresh_collection_rows.card.clear()
+	_fresh_collection_rows.item.clear()
+	_collection_notice_generation += 1
+	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.clear_collection_notice()
 
 func open_patch523_equipment_info(scroll_id: String = "", scroll_uid: String = "") -> void:
 	if not scroll_id.is_empty() and _hold_original_inventory_window("장비 강화",original_main_ui_bind_problem):return
@@ -1948,6 +2117,8 @@ func toggle_menu() -> void:
 	if active_section=="menu" and workspace.visible:
 		_close_workspace()
 		return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("warm_full_menu_pages"):
+		original_main_ui_controller.warm_full_menu_pages()
 	_open_window("menu","전체 메뉴","")
 	var controller_id: int=original_main_ui_controller.get_instance_id() if is_instance_valid(original_main_ui_controller) else 0
 	if controller_id!=_menu_shell_controller_id:
@@ -1968,7 +2139,7 @@ func toggle_menu() -> void:
 	menu_category_filter.visible=not native
 	menu_scroll_view.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_NEVER if native else ScrollContainer.SCROLL_MODE_AUTO
 	if native:
-		workspace.use_original_menu_frame(menu_original_shell.size)
+		workspace.use_original_menu_frame(menu_original_shell.source_rect,menu_original_shell.coordinates)
 		if shell.get_parent()==null:workspace.content.add_child(shell)
 		else:shell.reparent(workspace.content,false)
 		shell.show()
@@ -1976,7 +2147,11 @@ func toggle_menu() -> void:
 		menu_page.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		menu_page.position=list.position
 		menu_page.size=list.size
+		original_main_ui_controller.sync_full_menu_header(true)
 	menu_page.show()
+	# Opening the menu rescans once (a user action, not a frame); later HUD
+	# refreshes while it stays open reuse the runtime's cached answer.
+	refresh_collection_menu_notice(true)
 	# A freshly opened menu always starts on "전체" at the top, as before.
 	_select_menu_category(0)
 
@@ -1988,6 +2163,9 @@ func _select_menu_category(index: int) -> void:
 	var category: String = names[menu_category_index]
 	for tile: Control in menu_tiles: tile.visible = category == "전체" or tile.get_meta("menu_category") == category
 	for space: Control in menu_original_spaces:space.visible=category=="전체" and menu_original_shell.get("ok",false)
+	if is_instance_valid(menu_extra_heading):menu_extra_heading.visible=category=="전체"
+	for group_label: Label in menu_extra_group_labels:
+		if is_instance_valid(group_label):group_label.visible=category=="전체"
 	if is_instance_valid(menu_scroll_view): menu_scroll_view.scroll_vertical = 0
 
 const MENU_CATEGORY_NAMES: Array[String] = ["전체","캐릭터·성장","사냥·모험","상점·생활"]
@@ -2001,28 +2179,74 @@ const MENU_VISIBLE_ROWS: int = 7
 
 ## Pinned original 523 MainMenuUIButtons.FixedRow/FixedColumn, joined by
 ## AssetView.FilePath, flattened to 7×5. Empty is a reserved original cell
-## without an equivalent active owner here, not an invitation to compress.
-## MainMenu_Schedule (5,2) is not TWILIGHT's auto-combat options.
+## without an equivalent active owner here. The schedule tile routes to
+## Schedule_All, whose Options tab still opens the auto-combat options.
 const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","","","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
 	"","refine523","","guardians","emblems",
-	"half_elixir","","weapon_mastery","totems","domination_stone",
+	"half_elixir","auto","weapon_mastery","totems","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
 ]
 
+## The TWILIGHT-only tiles below the original block, in groups (user
+## 523.1260 "줄세개 매뉴 정렬 필요"). The client has no cell for them, so they
+## follow the original block's own reading order: movement/hunting first
+## (월드맵 leads, as before), then the character and its growth, then
+## shops, storage and system. Each group starts on its own row under its
+## name; the group is also the tile's category filter in the pack-free menu.
+const MENU_EXTRA_GROUPS: Array = [
+	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users"]],
+	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
+	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
+]
+
+## Category of a menu section (the pack-free filter, and the extra groups).
+static func menu_category_of(section_id: String) -> String:
+	for group: Array in MENU_EXTRA_GROUPS:
+		if section_id in group[1]:return str(group[0])
+	if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"]:return "캐릭터·성장"
+	if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"]:return "사냥·모험"
+	return "상점·생활"
+
+## Index of a TWILIGHT-only tile's group (MENU_EXTRA_GROUPS; unknown last).
+static func menu_extra_group(section_id: String) -> int:
+	for index: int in MENU_EXTRA_GROUPS.size():
+		if section_id in MENU_EXTRA_GROUPS[index][1]:return index
+	return MENU_EXTRA_GROUPS.size()-1
+
 ## Preserve source cell indices even for unavailable/paused owners. Only
-## available local tiles go after the entire seven-row original block.
+## available local tiles go after the entire seven-row original block,
+## ordered by MENU_EXTRA_GROUPS (group, then the group's own order).
 static func place_menu_pairs(pairs: Array) -> Array:
 	var by_section: Dictionary = {}
 	for pair: Array in pairs:by_section[str(pair[0])]=pair
 	var result: Array = []
 	for id: String in ORIGINAL_MENU_CELLS:result.append(by_section.get(id,[]))
+	var extras: Array = []
 	for pair: Array in pairs:
-		if not str(pair[0]) in ORIGINAL_MENU_CELLS:result.append(pair)
+		if not str(pair[0]) in ORIGINAL_MENU_CELLS:extras.append(pair)
+	var rank: Callable = func(pair: Array) -> int:
+		var id: String = str(pair[0])
+		var group: int = menu_extra_group(id)
+		var within: int = (MENU_EXTRA_GROUPS[group][1] as Array).find(id) if group < MENU_EXTRA_GROUPS.size() else -1
+		return group*1000+(within if within >= 0 else 999)
+	var stable: Array = []
+	for index: int in extras.size():stable.append([rank.call(extras[index]),index,extras[index]])
+	stable.sort()
+	for entry: Array in stable:result.append(entry[2])
 	return result
+
+static func _new_menu_grid(name_value: String) -> GridContainer:
+	var grid:=GridContainer.new()
+	grid.name=name_value
+	grid.columns=MENU_GRID_COLUMNS
+	grid.mouse_filter=Control.MOUSE_FILTER_PASS
+	grid.add_theme_constant_override("h_separation",0)
+	grid.add_theme_constant_override("v_separation",0)
+	return grid
 
 func _build_menu_page() -> void:
 	var col := VBoxContainer.new()
@@ -2054,26 +2278,69 @@ func _build_menu_page() -> void:
 	menu_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
 	menu_scroll.scroll_deadzone=8
 	# No panel inset: the 470-high original list shows exactly seven 67 rows.
-	menu_scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	menu_scroll.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+	var transparent := StyleBoxEmpty.new()
+	menu_scroll.add_theme_stylebox_override("panel",transparent)
+	menu_scroll.add_theme_stylebox_override("focus",transparent)
 	col.add_child(menu_scroll)
 	# 원본 그리드: Hud_TopMenu ListView 350x470, MainMenu_* Panel 70x67, item
 	# margin 0, MainMenuUIButtons FixedColumn 1-5 / FixedRow 1-7 (5열, 7행 표시).
-	var grid:=GridContainer.new()
-	grid.name="MenuGrid"
-	grid.columns=MENU_GRID_COLUMNS
-	grid.mouse_filter = Control.MOUSE_FILTER_PASS
-	grid.add_theme_constant_override("h_separation",0)
-	grid.add_theme_constant_override("v_separation",0)
+	var grid:=_new_menu_grid("MenuGrid")
 	var grid_center:=CenterContainer.new()
 	grid_center.name="MenuGridCenter"
 	grid_center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	grid_center.mouse_filter = Control.MOUSE_FILTER_PASS
-	grid_center.add_child(grid)
 	menu_scroll.add_child(grid_center)
+	var native: bool=menu_original_shell.get("ok",false)
+	var extra_grid: GridContainer=grid
+	var extra_grids: Array[GridContainer] = []
+	var sections: VBoxContainer = null
+	menu_extra_heading=null
+	menu_extra_group_labels=[]
+	if native:
+		# Reserved cells have no button, but a finger can start scrolling there.
+		workspace.register_scroll_drag(menu_scroll,grid_center)
+		sections=VBoxContainer.new()
+		sections.mouse_filter=Control.MOUSE_FILTER_PASS
+		sections.add_theme_constant_override("separation",6)
+		grid_center.add_child(sections)
+		sections.add_child(grid)
+		menu_extra_heading=UI.label("추가 기능",12,UI.GOLD)
+		menu_extra_heading.name="MenuExtraHeading"
+		menu_extra_heading.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		sections.add_child(menu_extra_heading)
+		# One labelled grid per group, each starting on its own row.
+		for group_index: int in MENU_EXTRA_GROUPS.size():
+			var group:=VBoxContainer.new()
+			group.name="MenuExtraGroup_%d" % group_index
+			group.mouse_filter=Control.MOUSE_FILTER_PASS
+			group.add_theme_constant_override("separation",2)
+			var group_label: Label=UI.label(str(MENU_EXTRA_GROUPS[group_index][0]),11,UI.TEXT)
+			group_label.name="MenuExtraGroupLabel"
+			group_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			group.add_child(group_label)
+			menu_extra_group_labels.append(group_label)
+			var group_grid: GridContainer=_new_menu_grid("MenuExtraGrid")
+			group.add_child(group_grid)
+			sections.add_child(group)
+			extra_grids.append(group_grid)
+		extra_grid=extra_grids[0]
+	else:
+		grid_center.add_child(grid)
 	var tiles: Array[Control] = []
 	menu_tiles = tiles
-	var menu_pairs: Array = [["character","캐릭터·장비"],["class_select","클래스 선택"],["inventory","인벤토리"],["skills","스킬"],["skill_card523","스킬 카드"],["spell_groups","스킬 계열 전환"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],["card_swap523","카드 다시 뽑기"],["아이템","아이템 도감"],["equipment_collections","장비 컬렉션"],["protection523","불멸·파멸 가호"],["combinations","조합"],["emblems","문양"],["clan523","혈맹"],["clan_emblem523","혈맹 문장"],["guardians","수호성"],["half_elixir","하프 엘릭서"],["domination_stone","지배석"],["titles","작위"],["totems","토템"],["weapon_mastery","무기 숙련"],["expedition","인형 탐험"],["map","월드맵"],["memory_places","기억 장소"],["monsterbook523","몬스터 도감"],["quests","퀘스트"],["status_board","현황판"],["source_dungeons","던전"],["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["shop","잡화 상점"],["exchange","거래소"],["enhance","장비 강화"],["auto","자동사냥"],["warehouse","창고"],["crafting","제작"],["bless_refine523","용해·질서의 연금"],["refine523","질서의 연금"],["forge523","대장간"],["death523","사망 복구"],["promo_code","쿠폰 코드"],["settings","설정"],["restart","재시작"],["save","저장"],["log","전투 기록"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"]]
+	var menu_pairs: Array = [
+		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
+		["source_dungeons","던전"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
+		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],["totems","토템"],
+		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
+		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
+		["아이템","아이템 도감"],["enhance","장비 강화"],["forge523","대장간"],["warehouse","창고"],["shop","잡화 상점"],
+		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
+		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
+		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],
+	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
 		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()))
@@ -2098,12 +2365,18 @@ func _build_menu_page() -> void:
 			button.scroll_host = workspace
 			button.scroll_area = menu_scroll
 		button.name = "MenuTile_"+section_id
-		button.set_meta("menu_category", "캐릭터·성장" if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"] else ("사냥·모험" if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"] else "상점·생활"))
-		button.add_theme_stylebox_override("normal",UI.slot_frame())
+		button.set_meta("menu_category", menu_category_of(section_id))
+		var source_cell: bool = native and index < ORIGINAL_MENU_CELLS.size()
+		# The authored main-menu panels are transparent between tiles.
+		button.add_theme_stylebox_override("normal",transparent if source_cell else UI.slot_frame())
 		button.add_theme_stylebox_override("hover",UI.slot_frame(UI.GOLD,true))
 		button.add_theme_stylebox_override("pressed",UI.slot_frame(UI.GOLD,true))
 		var artwork := TextureRect.new()
-		if section_id in ["inventory","skills","quests","auto","shop"]:
+		var source_schedule: bool = native and section_id == "auto"
+		if source_schedule:
+			artwork.name="SourceScheduleIcon"
+			_set_menu_source_action_art("schedule",artwork)
+		elif section_id in ["inventory","skills","quests","auto","shop"]:
 			artwork.name="SourceActionIcon"
 			_set_menu_source_action_art(section_id,artwork)
 		else:
@@ -2112,6 +2385,10 @@ func _build_menu_page() -> void:
 		artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		artwork.position = Vector2(19,4)
 		artwork.size = Vector2(32,32)
+		if source_schedule and artwork.texture != null:
+			# The atlas frame has transparent margins like the other source tiles.
+			artwork.size = artwork.texture.get_size()
+			artwork.position = (MENU_TILE_SIZE - artwork.size) * 0.5
 		artwork.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(artwork)
 		# A tile without a client MainMenu_* scene: picture on top, the caption
@@ -2120,6 +2397,9 @@ func _build_menu_page() -> void:
 		caption.anchor_right=1
 		caption.offset_left=1;caption.offset_right=-1
 		caption.offset_top=37;caption.offset_bottom=66
+		if source_schedule and artwork.texture != null:
+			caption.offset_top = 48
+			caption.offset_bottom = 62
 		caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2128,7 +2408,15 @@ func _build_menu_page() -> void:
 		button.add_child(caption)
 		if section_id == "domination_stone": _mount_domination_menu_tile(button,artwork,caption)
 		else: _mount_original_menu_tile(section_id,button,artwork,caption)
-		grid.add_child(button)
+		# A caption-only tile (no picture) centres its caption in the cell
+		# instead of hanging under an empty picture area.
+		if caption.visible and artwork.texture == null and not artwork.name in ["SourceActionIcon","SourceScheduleIcon"]:
+			caption.offset_top = 2
+			caption.offset_bottom = MENU_TILE_SIZE.y - 2
+		var tile_grid: GridContainer=grid
+		if index>=ORIGINAL_MENU_CELLS.size():
+			tile_grid=extra_grids[mini(menu_extra_group(section_id),extra_grids.size()-1)] if not extra_grids.is_empty() else extra_grid
+		tile_grid.add_child(button)
 		tiles.append(button)
 		workspace.register_scroll_drag(menu_scroll,button)
 
@@ -2180,6 +2468,46 @@ func _mount_original_menu_tile(section_id: String, button: Button, artwork: Text
 	preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd")._ignore_input(scene)
 	artwork.texture = null
 	caption.hide()
+	if tile.get("notice") is Node2D:button.set_meta("source_notice",tile.notice)
+
+## 장비 컬렉션 menu tile red dot (컬렉션 등록 가능): on while world.item_book523
+## (아이템 컬렉션 and its 96레벨 증표 rows) has a registrable collection. The
+## answer is the runtime's cached summary (rescanned only on a bag or
+## registration change, or `rescan`), so a HUD refresh costs a key compare.
+## The original MainMenu_Collection tile shows its own authored Panel/Sp_New
+## (Hud_IconNew); without that tile a small TWILIGHT dot sits in the corner.
+const COLLECTION_NOTICE_SECTION: String = "equipment_collections"
+var collection_menu_notice: bool = false
+
+func refresh_collection_menu_notice(rescan: bool = false) -> bool:
+	var owner: Node = get_parent()
+	var book: Variant = owner.get("item_book523") if owner != null else null
+	if rescan and book is Object and book.has_method("mark_registrable_dirty"): book.mark_registrable_dirty()
+	collection_menu_notice = book is Object and book.has_method("any_registrable") and bool(book.any_registrable())
+	var tile: Control = null
+	for candidate: Control in menu_tiles:
+		if is_instance_valid(candidate) and candidate.name == "MenuTile_"+COLLECTION_NOTICE_SECTION: tile = candidate
+	if tile == null: return collection_menu_notice
+	var source_dot: Variant = tile.get_meta("source_notice") if tile.has_meta("source_notice") else null
+	var fallback: Control = tile.get_node_or_null("CollectionNotice") as Control
+	if source_dot is Node2D and is_instance_valid(source_dot):
+		(source_dot as Node2D).visible = collection_menu_notice
+		if fallback != null: fallback.hide()
+		return collection_menu_notice
+	if fallback == null:
+		if not collection_menu_notice: return false
+		fallback = Panel.new()
+		fallback.name = "CollectionNotice"
+		var dot := StyleBoxFlat.new()
+		dot.bg_color = Color(0.86, 0.12, 0.1)
+		dot.set_corner_radius_all(6)
+		fallback.add_theme_stylebox_override("panel", dot)
+		fallback.size = Vector2(12, 12)
+		fallback.position = Vector2(MENU_TILE_SIZE.x - 15, 3)
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(fallback)
+	fallback.visible = collection_menu_notice
+	return collection_menu_notice
 
 ## The original 523 콘텐츠 현황판 (StatusBoard_All, world.routines).
 func open_status_board() -> void:
@@ -2200,6 +2528,17 @@ func open_status_board() -> void:
 ## The local 523 혈맹 (world.clan523): creation, level, donation, weekly
 ## reward, level buffs. The original Clan_All window CSBs are not in the 523
 ## UI add-on (only the emblem popup is), so this panel uses plain controls.
+## TWILIGHT AI 유저 · PvP · 적대 (scripts/ai_users, docs/ai_users.md).
+func open_ai_users() -> void:
+	_open_window("ai_users","AI 유저","성향 · PvP · 적대 혈맹")
+	var scroll := ScrollContainer.new()
+	scroll.name = "AiUsersScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/ai_users/ai_user_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
 func open_clan523() -> void:
 	_open_window("clan523","혈맹","원본 523 혈맹 표 · 로컬 1인 혈맹")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
@@ -2258,9 +2597,9 @@ func open_item_acquisition523(item_class_id: int, item_name: String = "", blessi
 	original_main_ui_status["acquisition_popup"] = native
 	return native
 
-func open_bag_item_collection(item_class_id: int, uid: String) -> Dictionary:
+func open_bag_item_collection(item_class_id: int, uid: String, register: bool=false) -> Dictionary:
 	if not is_instance_valid(original_main_ui_controller): return {"ok":false,"handled":false}
-	var native: Dictionary=original_main_ui_controller.try_open_overlay_window("item_book",[item_class_id,uid])
+	var native: Dictionary=original_main_ui_controller.try_open_overlay_window("item_book",[item_class_id,uid,register])
 	original_main_ui_status["item_book_window"]=_inventory_status_summary(native)
 	if native.get("handled",false):
 		original_main_ui_controller.close_inventory()
@@ -2269,7 +2608,7 @@ func open_bag_item_collection(item_class_id: int, uid: String) -> Dictionary:
 		active_section="item_book"
 		_sync_screen_focus()
 	else:
-		show_message("이 아이템의 원본 컬렉션을 열 수 없습니다.")
+		show_message("현재 등록할 수 있는 컬렉션이 없습니다." if native.get("code")=="source_item_book_has_no_registration" else "이 아이템의 원본 컬렉션을 열 수 없습니다.")
 	return native
 
 ## Opens the original 523 feature window `key` (source_main_hud
@@ -2364,6 +2703,8 @@ func _open_catalog_browser(category: String) -> void:
 	item_slot_filter = "all"
 	_refresh_item_filter_controls()
 	collection_slot_filter.visible = category=="아이템"
+	catalog_quickslot_button.visible = category == "아이템"
+	catalog_quickslot_button.disabled = true
 	collection_slot_filter.select(0)
 	catalog_search.set_text(str(saved.get("query","")))
 	collection_status.text = "아이템 정보" if category=="아이템" else "현재 적용: "+str(character_state.get("equipped",{}).get(category,{}).get("name","없음"))
@@ -2371,6 +2712,9 @@ func _open_catalog_browser(category: String) -> void:
 		catalog_grade_buttons[grade_name].set_pressed_no_signal(grade_name == catalog_grade_filter)
 	playtest_grant_button.visible = category == "아이템"
 	playtest_grant_button.disabled = true
+	if playtest_grant_bulk_button != null:
+		playtest_grant_bulk_button.visible = category == "아이템"
+		playtest_grant_bulk_button.disabled = true
 	playtest_aden_button.visible = category == "아이템"
 	for grant: Button in playtest_scroll_buttons:
 		grant.visible = category == "아이템"
@@ -2422,9 +2766,20 @@ func _open_catalog_browser(category: String) -> void:
 
 ## The original 523 Change_WinTotal shows the owned cards; applying a card
 ## still goes through catalog_equip_requested (World._equip_catalog).
-func _open_original_change_window(category: String) -> bool:
+func open_primary_card_scroll(category: String, confirm: Callable) -> bool:
+	_open_window(category, category, "")
+	catalog_category = category
+	if _open_original_change_window(category, confirm) and original_main_ui_controller.change_window_is_open():
+		return true
+	_close_workspace()
+	return false
+
+
+func _open_original_change_window(category: String, apply_scroll: Callable = Callable()) -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_change_window"):return false
-	var native: Dictionary=original_main_ui_controller.try_open_change_window(category)
+	var native: Dictionary
+	if apply_scroll.is_valid():native=original_main_ui_controller.try_open_change_window(category,apply_scroll)
+	else:native=original_main_ui_controller.try_open_change_window(category)
 	original_main_ui_status["change_window"]=native
 	if not native.get("handled",false):return false
 	_reset_catalog_drag()
@@ -2479,6 +2834,10 @@ func _build_catalog_panel() -> void:
 		collection_slot_filter.add_item(str(pair[1]))
 	collection_slot_filter.item_selected.connect(_select_catalog_group_index)
 	top.add_child(collection_slot_filter)
+	catalog_quickslot_button = UI.button("퀵슬롯 등록", _register_catalog_quickslot, Vector2(90, 40))
+	catalog_quickslot_button.set_script(OptionAwakeningTouchButton)
+	catalog_quickslot_button.name = "CatalogQuickslot"
+	top.add_child(catalog_quickslot_button)
 	collection_status = UI.label("",12,UI.MUTED)
 	collection_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(collection_status)
@@ -2669,6 +3028,9 @@ func _build_catalog_panel() -> void:
 	playtest_grant_button = UI.button("선택 아이템 1개 임시 지급",_request_playtest_catalog_grant,Vector2(0,42))
 	playtest_grant_button.name = "PlaytestGrantSelected"
 	catalog_test_tools.add_child(playtest_grant_button)
+	playtest_grant_bulk_button = UI.button("선택 아이템 %d개 임시 지급" % PLAYTEST_BULK_AMOUNT,_request_playtest_catalog_grant.bind(PLAYTEST_BULK_AMOUNT),Vector2(0,42))
+	playtest_grant_bulk_button.name = "PlaytestGrantSelectedBulk"
+	catalog_test_tools.add_child(playtest_grant_bulk_button)
 	playtest_aden_button = UI.button("아데나 1억 맞추기",_request_playtest_aden,Vector2(0,42))
 	playtest_aden_button.name = "PlaytestAden"
 	catalog_test_tools.add_child(playtest_aden_button)
@@ -2908,15 +3270,16 @@ func _preview_card_reveal_grades() -> void:
 		return
 	_new_card_reveal_stage().present_showcase()
 
-## Reveal the committed skill identity. The inventory debit and grant stay with
-## the draw owner and never run again while a card is being opened.
+## Reveal the committed skill cards (already saved in the skill card deck).
+## The debit and grant stay with the draw owner and never run again while a
+## card is being opened.
 func present_skill_card_draw(results: Array, title: String = "스킬 카드 뽑기") -> void:
 	if is_card_reveal_busy(): return
 	var cards: Array[Dictionary] = []
 	var skill_cards: RefCounted = get_parent().skill_cards523
 	for result: Dictionary in results:
 		var spell: Dictionary = skill_cards.card(int(result.get("source_buff_card_id", 0)))
-		if spell.is_empty() or int(result.get("item_class_id",0)) <= 0: continue
+		if spell.is_empty(): continue
 		var card: Dictionary = result.duplicate()
 		card["name"] = skill_cards.card_name(int(spell.ID))
 		card["grade"] = skill_cards.grade_name(int(spell.GradeID))
@@ -2924,6 +3287,9 @@ func present_skill_card_draw(results: Array, title: String = "스킬 카드 뽑�
 		card["spell_class_id"] = int(spell.get("SpellClassID",0))
 		cards.append(card)
 	if cards.is_empty(): return
+	# The bag key of a pack carries identity markers ("· 원본#…", "· 상점#…"): the
+	# window title shows the plain name only.
+	title = RegEx.create_from_string(" · (원본|상점)#\\d+").sub(title, "", true).strip_edges()
 	if _present_original_gacha(cards,"스킬 카드",title,Callable()): return
 	_present_skill_draw_page(cards, 0)
 
@@ -3145,9 +3511,6 @@ func _claim_source_fusion_reward(category:String,grade:String)->Dictionary:
 
 func _confirm_card_fusion_request(category: String, grade_name: String, selection: Array[String] = []) -> void:
 	if not CARD_RULES.CATEGORIES.has(category) or not CARD_RULES.FUSION_MATERIALS.has(grade_name) or is_card_reveal_busy(): return
-	if source_fusion_progress(category,grade_name).get("pending",false):
-		show_message("합성 시도 보상을 먼저 받으세요")
-		return
 	var required: int = int(CARD_RULES.FUSION_MATERIALS[grade_name])
 	# Like the 11-card draw, several fusions can run at once (up to 10).
 	var available: int = 0
@@ -3493,14 +3856,14 @@ func _layout_catalog_icon_views() -> void:
 		view.position = Vector2(cell.position.x + floorf((cell.size.x - icon.x) * 0.5), cell.position.y + margin - scroll)
 		view.size = icon
 
-func _request_playtest_catalog_grant() -> void:
+func _request_playtest_catalog_grant(amount: int = 1) -> void:
 	if not catalog_grant_tools_visible() or catalog_category != "아이템" or selected_catalog_record.is_empty():
 		return
 	var source_id: String = str(selected_catalog_record.get("sourceId", ""))
 	if source_id != "":
-		playtest_catalog_variant_grant_requested.emit(source_id, 1)
+		playtest_catalog_variant_grant_requested.emit(source_id, amount)
 	else:
-		playtest_catalog_grant_requested.emit(str(selected_catalog_record.get("name", "")), 1)
+		playtest_catalog_grant_requested.emit(str(selected_catalog_record.get("name", "")), amount)
 
 func _request_playtest_aden() -> void:
 	if catalog_grant_tools_visible(): playtest_aden_grant_requested.emit()
@@ -3531,12 +3894,18 @@ func _catalog_pinned_instance_id(record: Dictionary) -> String:
 func _on_catalog_item_selected(index: int) -> void:
 	UI.clear_item_visual(catalog_preview)
 	super._on_catalog_item_selected(index)
+	catalog_quickslot_button.disabled = catalog_category != "아이템" or selected_catalog_record.is_empty() \
+		or get_parent()._quickslot_catalog_key(selected_catalog_record).is_empty()
 	if selected_catalog_record.is_empty():
 		if playtest_grant_button != null: playtest_grant_button.disabled = true
+		if playtest_grant_bulk_button != null: playtest_grant_bulk_button.disabled = true
 		_refresh_option_awakening_entry()
 		return
 	if playtest_grant_button != null:
 		playtest_grant_button.disabled = catalog_category != "아이템"
+	if playtest_grant_bulk_button != null:
+		# The world keeps equipment at the usual small grant (its own limit).
+		playtest_grant_bulk_button.disabled = catalog_category != "아이템"
 	var item_name := str(selected_catalog_record.get("name",""))
 	var grade_name := str(selected_catalog_record.get("grade","일반"))
 	var option_lines := PackedStringArray()
@@ -3764,6 +4133,31 @@ func open_skills_workspace(focus: String="") -> void:
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
 
+## A vacant HUD slot is the player-facing entry point, even while the
+## item catalogue (and its grant controls) stays retired.
+func open_quickslot_item_search(slot_index: int) -> bool:
+	if class_picker_initial or not active_section.is_empty() or workspace.visible or original_inventory_is_open():
+		return false
+	var world: Node = get_parent()
+	if slot_index < 0 or slot_index >= world.quickslots.size() or not (world.quickslots[slot_index] as Dictionary).is_empty():
+		return false
+	_open_window("quickbind", "퀵슬롯 아이템 등록", "")
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var picker: Control = _window_script("res://scripts/ui/quickslot_item_search.gd").new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(picker)
+	picker.configure(world, slot_index, _emit_quickslot_assignment)
+	workspace.fit_viewport()
+	return true
+
+func _register_catalog_quickslot() -> void:
+	if catalog_category != "아이템" or selected_catalog_record.is_empty(): return
+	var key: String = get_parent()._quickslot_catalog_key(selected_catalog_record)
+	if not key.is_empty():
+		_open_quickslot_picker("catalog_item", key, str(selected_catalog_record.get("name", "")))
+
 func _open_quickslot_picker(entry_kind: String,entry_id: String,display_name: String) -> void:
 	var reason: String = get_parent()._quickslot_registration_error(entry_kind,entry_id)
 	if not reason.is_empty(): show_message(reason); return
@@ -3851,18 +4245,33 @@ func _original_enchant_window() -> Variant:
 	var window: Variant = original_main_ui_controller.enchant_window()
 	return window if window != null and window.has_method("present_result") else null
 
-func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int) -> void:
+## A guaranteed 안전 구간 success: no result screen, but the original window
+## still plays its Fx_Enchant_Start streak (주문서 -> 대상) for the roll.
+func play_enhancement_beam() -> bool:
+	if is_enhancement_presenting(): return false
+	var window: Variant = _original_enchant_window()
+	return window != null and window.has_method("play_beam") and bool(window.call("play_beam"))
+
+func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
 	if is_enhancement_presenting(): return
+	# 소실 pays 축복의 가루 (BlessPowderAmount); the committed amount is shown
+	# with the result instead of only the combat log.
+	var powder_text: String = "축복의 가루 %s개 획득" % preload("res://scripts/ui/korean_amount.gd").full(powder) if powder > 0 else ""
 	# Over the original window the client's own in-window presentation plays
 	# (Fx_Enchant_Start + Enchant_Popup_Message); no full-screen layer covers
 	# the window, so its texts never mix with result texts.
 	var window: Variant = _original_enchant_window()
-	if window != null and bool(window.call("present_result",result_type,from_level,to_level)): return
+	if window != null:
+		if window.has_method("set_result_reward"): window.call("set_result_reward", {"label":"축복의 가루","amount":powder} if powder > 0 else {})
+		if bool(window.call("present_result",result_type,from_level,to_level)):
+			if not powder_text.is_empty(): show_message(powder_text)
+			return
 	if requires_original_inventory_ui():
 		var result: String=str({"success":"강화 성공","decrease":"강화 하락","destroy":"장비 소실","maintain":"강화 유지"}.get(result_type,"강화 결과"))
-		show_message("%s · %s%s" % [result,item_name," +%d → +%d" % [from_level,to_level] if result_type != "destroy" else ""])
+		show_message("%s · %s%s%s" % [result,item_name," +%d → +%d" % [from_level,to_level] if result_type != "destroy" else ""," · "+powder_text if not powder_text.is_empty() else ""])
 		return
+	if not powder_text.is_empty(): show_message(powder_text)
 	var layer := CanvasLayer.new()
 	layer.name = "EnhancementRevealLayer"
 	layer.layer = 110
@@ -3983,6 +4392,41 @@ func open_normal_card_collections(category: String,identity: String="") -> void:
 	normal_card_collection_view=preload("res://scripts/cards/collection_view.gd").new()
 	workspace.mount(normal_card_collection_view)
 	normal_card_collection_view.configure(self,category,identity)
+
+var _fresh_collection_rows: Dictionary = {"card":{}, "item":{}}
+var _collection_notice_generation: int = 0
+
+func collection_row_unseen(kind: String, identity: String) -> bool:
+	return _fresh_collection_rows[kind].has(identity)
+
+func acknowledge_collection_row(kind: String, identity: String) -> void:
+	_fresh_collection_rows[kind].erase(identity)
+
+func note_item_collection_registration(identity: String, title: String, completed: bool) -> void:
+	_fresh_collection_rows.item[identity] = true
+	_show_collection_notice(("컬렉션 완성 · " if completed else "등록 완료 · ") + title)
+
+func note_card_collection_completion(identities: Array[String]) -> void:
+	for identity: String in identities: _fresh_collection_rows.card[identity] = true
+	var runtime: Object = get_parent().get("card_collections")
+	var first: String = identities[0]
+	for row: Dictionary in runtime.core.definitions:
+		if str(row.id) != first: continue
+		var title: String = "컬렉션 완성 · " + str(row.name)
+		if identities.size() > 1: title += " 외 %d개" % (identities.size()-1)
+		_show_card_collection_notice.call_deferred(title,_collection_notice_generation)
+		return
+
+func _show_card_collection_notice(title: String, generation: int) -> void:
+	if generation != _collection_notice_generation: return
+	if is_card_reveal_busy():
+		card_reveal_stage.tree_exited.connect(_show_card_collection_notice.bind(title,generation).call_deferred,CONNECT_ONE_SHOT)
+	else:
+		_show_collection_notice(title)
+
+func _show_collection_notice(title: String) -> void:
+	if is_instance_valid(original_main_ui_controller):
+		original_main_ui_controller.show_collection_notice(title)
 
 func refresh_normal_card_collections() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_feature_window"):original_main_ui_controller.refresh_feature_window("card_collection")
@@ -4151,14 +4595,6 @@ func open_memory_places(source: Dictionary = {}) -> bool:
 	_open_window("teleport","기억 장소","")
 	return _open_original_feature("memory_places",[source])
 
-## The 던전 window's 시련 tab → 시련 던전: the original 523 Dungeon_Trial_All
-## window (source_main_trial_dungeon_window) over the existing Challenge
-## feature; the dungeon screen when it cannot open.
-func open_trial_dungeon() -> void:
-	_open_window("source_dungeons","시련 던전","")
-	if _open_original_feature("trial_dungeon"):return
-	open_source_dungeons()
-
 ## 메뉴 카드 다시 뽑기: the original 523 CardChange_All window
 ## (source_main_card_change_window) over the existing card swap feature.
 func open_card_change() -> void:
@@ -4186,11 +4622,12 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	var view = _window_script("res://scripts/dungeons/source_dungeon_view.gd").new()
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
-	view.configure(get_parent(),6 if tab=="world" else 0)
+	var fallback_family: int = 6 if tab=="world" else 0
+	view.prepare_native(get_parent(), fallback_family)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
 		var world: Node = get_parent()
-		if is_instance_valid(world) and world.has_method("_release_idle_original_models"): world._release_idle_original_models())
+		if is_instance_valid(world) and world.has_method("_release_idle_dungeon_model"): world._release_idle_dungeon_model())
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_dungeon_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_dungeon_window(view,tab,focus)
 		original_main_ui_status["dungeon_window"] = native
@@ -4200,6 +4637,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			_sync_screen_focus()
 			return
 		_report_original_fallback(title,native)
+	view.family.select(fallback_family)
+	view._refresh()
 	if focus>0:
 		view.hide()
 		var service: RefCounted=get_parent().content523
@@ -4218,8 +4657,8 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 				var checked: Dictionary=service.escaros_entry_quote()
 				if not checked.get("ok",false):show_message(str(checked.reason));return
 				confirm_action("에스카로스 · 입장","%s · 아데나 %d" % [str(route.land_name),int(route.cost)],"입장",func(_count: int) -> void:
-					var result: Dictionary=service.enter_escaros()
-					if result.get("ok",false):_close_workspace();show_message("에스카로스에 입장했습니다.")
+					var result: Dictionary=await get_parent().run_dungeon_loading(Callable(service,"enter_escaros_loading"),func(_arrival: Dictionary) -> void: _close_workspace())
+					if result.get("ok",false):show_message("에스카로스에 입장했습니다.")
 					else:show_message(str(result.get("reason","에스카로스 입장 불가")))),Vector2(0,43))
 			box.add_child(enter)
 
@@ -4232,9 +4671,11 @@ func refresh_source_dungeon_progress() -> void:
 func _refresh_source_dungeon_progress_deferred() -> void:
 	dungeon_progress_refresh_pending = false
 	if active_section not in ["source_dungeons","content523"] or not is_instance_valid(workspace): return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.dungeon_window_is_open():
+		original_main_ui_controller.refresh_dungeon_window()
+		return
 	var view: Node = workspace.find_child("SourceDungeonView",true,false)
 	if is_instance_valid(view) and not view.is_queued_for_deletion(): view._select(int(view.selected))
-	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_dungeon_window"): original_main_ui_controller.refresh_dungeon_window()
 
 func _request_halphas_star_enchant() -> void:
 	open_halphas_star_enchant(catalog_category, CARD_RULES.card_id(selected_catalog_record))
@@ -4275,6 +4716,14 @@ func open_titles523() -> void:
 	_open_window("titles","작위 심사","")
 	if _open_original_feature("titles"):return
 	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	workspace.mount(screen)
+	screen.configure(self)
+## The original 호칭 tab's 개인 호칭 button: the personal title editor
+## (no original editor scene in the 523 UI pack) opened on its section.
+func open_personal_title523() -> void:
+	_open_window("titles","개인 호칭","")
+	var screen := preload("res://scripts/titles/title_view523.gd").new()
+	screen.personal_open=true
 	workspace.mount(screen)
 	screen.configure(self)
 ## original=false (the original window's totem tap) opens the TWILIGHT
@@ -4351,6 +4800,28 @@ func open_bless_refine523(entry_solvent_uid: String="") -> void:
 		show_message("원본 용해제 대상 선택 화면이 연결되지 않았습니다. 용해제는 그대로 보관됩니다.")
 		return
 	_mount_bless_refine_panel(entry_solvent_uid)
+
+func open_selected_solvent(reference: String) -> Dictionary:
+	var result: Dictionary={"handled":true,"saved":false,"consumed":0}
+	var service=preload("res://scripts/refine523/bless_refine523_service.gd")
+	var exact: Dictionary=service.solvent_from_reference(get_parent(),reference)
+	if exact.is_empty():
+		result["reason"]="선택한 원본 용해제의 보유·잠금·기간을 다시 확인하세요"
+		return result
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.dissolve_confirm_available():
+		if not original_inventory_is_open():toggle_inventory()
+		if original_inventory_is_open():
+			original_main_ui_controller.close_inventory_search()
+			original_main_ui_controller.cancel_inventory_move()
+			lineage_inventory_ui.begin_solvent_target(reference,int(exact.spec.method))
+			result["silent"]=true
+			return result
+	if not requires_original_inventory_ui() and not str(exact.uid).is_empty() and int(exact.spec.method) in [24,34]:
+		_mount_bless_refine_panel(str(exact.uid))
+		result["silent"]=true
+		return result
+	result["reason"]="원본 용해제 대상 선택 화면을 열 수 없습니다 · 아이템 보존"
+	return result
 
 func _mount_bless_refine_panel(entry_solvent_uid: String="") -> void:
 	_open_window("bless_refine523","용해 · 질서의 연금","원본523 축복의 가루 용해 · 상급 축복의 가루 질서의 연금")
@@ -4443,8 +4914,8 @@ func original_skill_window_is_open() -> bool:
 func original_skill_window_gesture_is_live(epoch: int) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.skill_window_gesture_is_live(epoch)
 
-func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2) -> void:
-	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release)
+func original_skill_window_gesture_tap(epoch: int, skill_id: String, release: Vector2, open_detail: bool = false) -> void:
+	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_tap(epoch,skill_id,release,open_detail)
 
 func original_skill_window_gesture_scroll(epoch: int, delta_y: float) -> void:
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.skill_window_gesture_scroll(epoch,delta_y)
@@ -4543,6 +5014,7 @@ func original_inventory_activate_selected(reference: String) -> Dictionary:
 func _restore_current_inventory_view(reason: Dictionary) -> void:
 	# Diagnostics must not keep a retired native scene's textures/controls.
 	original_main_ui_status["inventory"]=_inventory_status_summary(reason)
+	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.cancel_solvent_target()
 	if active_section!="inventory":return
 	if requires_original_inventory_ui():
 		_close_workspace()
@@ -4558,6 +5030,7 @@ func _restore_current_inventory_view(reason: Dictionary) -> void:
 
 func _original_inventory_closed() -> void:
 	original_main_ui_status["inventory"]={"ok":true,"closed":true,"handled":false}
+	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.cancel_solvent_target()
 	if pointer_transfer!=null:pointer_transfer.cancel()
 	if active_section=="inventory" and workspace!=null and not workspace.visible:active_section=""
 

@@ -1,0 +1,133 @@
+extends RefCounted
+## The values the original 523 설정 window (Option_All, source_main_option_window)
+## stores for its rows: one ConfigFile (OPTION_PATH, section "option523"),
+## keyed "<tab>/<row path>" (the row's original node path under its page),
+## each value the row's original choice name ("Active" / "Inactive", "30",
+## "60", "All", "Low", ...) or a 0..100 slider percent. A static cache keeps
+## reads cheap for the game code that applies them (frame cap, auto-hunt
+## search range, combat numbers, warnings): no file read per frame.
+## Rows whose TWILIGHT owner already has a setting (master volume, HP 회복제
+## auto-use, 이펙트 간소화 ...) keep that owner; only the remaining rows live here.
+const OPTION_PATH="user://twilight_option523.cfg"
+const SECTION="option523"
+
+## Rows the game applies (window key -> meaning):
+const FPS_KEY="sound/Content_1/FPS"
+const SCREEN_KEY="sound/Content_1/Screen"
+const SEARCH_KEY="control/ListView_Search/Panel_1"
+const QUEST_FIRST_KEY="control/ListView_Search/Panel_2"
+const AGGRESSIVE_FIRST_KEY="control/ListView_Search/Panel_3"
+const POWER_SAVE_KEY="control/ListView_AutoControl/Panel_12"
+const PAD_KEY="game/ListView/Panel_Pad"
+const DAMAGE_KEY="output/ListView_2/Panel_Damage"
+const MISS_KEY="output/ListView_2/Panel_Miss"
+const EXP_FX_KEY="output/ListView_2/Panel_Exp"
+const ADENA_FX_KEY="output/ListView_2/Panel_Adena"
+const WARN_POTION_KEY="notice/Nd_Potion"
+const WARN_HP_KEY="notice/Nd_Hp"
+const WARN_WEIGHT_KEY="notice/Nd_Weight"
+const WARN_ATTACK_KEY="notice/Nd_Attack"
+
+## 게임 프레임 조절: 낮음 30, 보통 60 (the TWILIGHT cap), 높음 0 (no cap: the
+## display's own refresh rate).
+const FPS_CAPS={"Low":30,"Normal":60,"High":0}
+## 탐색 범위 (Lineage M cells): the TWILIGHT auto-hunt radius is 10 cells
+## (60 셀, the authored default); 30 셀 halves it, 90 셀 is 15 cells, Off has
+## no range limit (the whole map's reachable monsters).
+const SEARCH_RADIUS={"30":5,"60":10,"90":15,"off":0}
+## 자동 절전모드: minutes without a touch during auto hunting before the frame
+## cap drops to the idle cap (frame_hitch_probe).
+const POWER_SAVE_MSEC={"5m":300000,"30m":1800000,"60m":3600000}
+## Slider rows: default percent, unit text and the value range they map to.
+const SLIDERS={
+	"notice/Nd_Potion":{"default":50,"min":0,"max":100,"format":"%d개 이하"},
+	"notice/Nd_Hp":{"default":35,"min":5,"max":95,"format":"%d%% 미만"},
+	"notice/Nd_Weight":{"default":80,"min":5,"max":100,"format":"%d%% 초과"},
+	"control/ListView_AutoControl/Panel_Hp_Minimum":{"default":0,"min":0,"max":100,"format":"%d%%"},
+	"control/ListView_AutoControl/Panel_Mp":{"default":0,"min":0,"max":100,"format":"%d%%"},
+	"sound/Content_0/AmbientSound":{"default":100,"min":0,"max":100,"format":"%d"},
+	"sound/Content_0/EffectSound":{"default":100,"min":0,"max":100,"format":"%d"},
+	"sound/Content_1/WarningSound":{"default":100,"min":0,"max":100,"format":"%d"},
+}
+
+static var _cache: Dictionary={}
+static var _loaded: bool=false
+## Bumped on every change (callers that cache derived values compare it).
+static var revision: int=0
+
+static func _load() -> void:
+	if _loaded:return
+	_loaded=true
+	_cache={}
+	var file:=ConfigFile.new()
+	if file.load(OPTION_PATH)!=OK or not file.has_section(SECTION):return
+	for key: String in file.get_section_keys(SECTION):_cache[key]=file.get_value(SECTION,key)
+
+## Drops the cache (tests that replace the file; a new character session).
+static func reload() -> void:
+	_loaded=false
+	_load()
+	revision+=1
+
+static func has(key: String) -> bool:
+	_load()
+	return _cache.has(key)
+
+static func value(key: String, fallback: Variant=null) -> Variant:
+	_load()
+	return _cache.get(key,fallback)
+
+static func store(key: String, stored: Variant) -> bool:
+	_load()
+	var file:=ConfigFile.new()
+	file.load(OPTION_PATH)
+	file.set_value(SECTION,key,stored)
+	if file.save(OPTION_PATH)!=OK:return false
+	_cache[key]=stored
+	revision+=1
+	return true
+
+static func enabled(key: String, fallback: bool=true) -> bool:
+	var stored: Variant=value(key)
+	if stored==null:return fallback
+	return str(stored) in ["Active","Normal","on","true"]
+
+static func slider(key: String) -> int:
+	var spec: Dictionary=SLIDERS.get(key,{})
+	return clampi(int(value(key+"#slider",spec.get("default",0))),0,100)
+
+## The slider's value in its own range (e.g. 5..95 %).
+static func slider_amount(key: String) -> int:
+	var spec: Dictionary=SLIDERS.get(key,{"min":0,"max":100})
+	return int(round(lerpf(float(spec.get("min",0)),float(spec.get("max",100)),float(slider(key))/100.0)))
+
+static func active_fps() -> int:
+	return int(FPS_CAPS.get(str(value(FPS_KEY,"Normal")),60))
+
+## Chebyshev cells of the auto-hunt search (0: no limit).
+static func search_radius_cells(default_cells: int) -> int:
+	var choice: String=str(value(SEARCH_KEY,"60"))
+	if not SEARCH_RADIUS.has(choice):return default_cells
+	return int(SEARCH_RADIUS[choice])
+
+## Milliseconds without a touch while auto hunting before the idle frame cap
+## (0: never during auto hunting, the TWILIGHT default).
+static func power_save_msec() -> int:
+	return int(POWER_SAVE_MSEC.get(str(value(POWER_SAVE_KEY,"off")),0))
+
+## 설정 > 환경 > 효과음: the gain (dB) the effect voices add to their own.
+static func effect_gain_db() -> float:
+	return linear_to_db(maxf(0.001,float(slider("sound/Content_0/EffectSound"))/100.0))
+
+static func damage_numbers() -> bool:
+	return enabled(DAMAGE_KEY,true)
+
+static func miss_numbers() -> bool:
+	return enabled(MISS_KEY,true)
+
+static func virtual_pad() -> bool:
+	return enabled(PAD_KEY,true)
+
+## {vibrate, sound, amount} of a 알림 warning row (Nd_Potion / Nd_Hp / ...).
+static func warning(key: String) -> Dictionary:
+	return {"vibrate":enabled(key,true),"sound":enabled(key+"/Btn_Sound",true),"amount":slider_amount(key) if SLIDERS.has(key) else 0}

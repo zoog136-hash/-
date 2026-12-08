@@ -7,6 +7,7 @@ extends SceneTree
 ## distribution of many draws matches the original group weights, and the
 ## real Main quotes, executes (book + material + 아데나 consumed, the drawn
 ## item granted with its ItemAmount/ItemEnchant/bless), saves and reloads.
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const GACHA = preload("res://scripts/crafting/patch523_gacha_craft.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -44,7 +45,13 @@ func synthetic() -> void:
 func original_tables() -> void:
 	var callers: Array = GACHA.callers()
 	evidence["callers"] = callers.size()
-	check(callers.size() >= 10, "usable original 비법서 (%d)" % callers.size())
+	check(callers == [754, 98094, 122804, 138263, 142922, 145734, 155812, 160443],
+		"exactly the eight original books with retained requirements are offered")
+	# Admitted before label retirement. Both sides use exact ItemClass IDs.
+	var removed: Dictionary = {137734:137714,155213:26,207454:3732,225028:3732,241892:3732}
+	for id: int in removed:
+		check((RETIRED.item(id) or RETIRED.item(removed[id])) and GACHA.spec(id).is_empty(),
+			"a retired book or its mandatory material disables only its own original formula")
 	var classes: Array = [1,2,3,4,5,7,8,34,52,81,94,111,142]
 	var problems: Array = []; var fallback: Dictionary = {}
 	for id: int in callers:

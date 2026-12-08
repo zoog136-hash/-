@@ -4,6 +4,7 @@ const ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_stock.gd"
 const EMPTY_ITEM_ROWS: Array = []
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const SOURCE_ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NATIVE_BUTTON = preload("res://scripts/ui/native_touch_button.gd")
@@ -20,6 +21,8 @@ var item_name_hint: Label
 var item_tooltip_open: bool = false
 var item_name_reference: String = ""
 var item_name_until: int = 0
+var _solvent_reference: String = ""
+var _solvent_method: int = 0
 var controller: Node
 var search_row: HBoxContainer
 var expand_button: Button
@@ -37,11 +40,20 @@ var _inventory_notice_seeded: bool = false
 var _item_notice_pending_update: bool = false
 var _observed_inventory: Dictionary = {}
 var _observed_physical_amounts: Dictionary = {}
+var _bag_return_counts: Dictionary[String, int] = {}
+var _bag_return_ids: Dictionary[String, int] = {}
+var _bag_acquired_classes: Dictionary[String, Dictionary] = {}
+var _pending_bag_returns: Array[Array] = []
+var _pending_bag_acquisitions: Dictionary[String, Dictionary] = {}
 var _unread_items: Dictionary = {}
 var _unread_grouped_rows: Dictionary = {}
 var inventory_fingerprint: int = -1
 var inventory_list_rebuilds: int = 0
 var inventory_grid_dirty: bool = true
+var native_quantity_revision: int = 0
+var native_quantity_reference: String = ""
+var _published_ownership_revision: int = -1
+var _published_instance_sync_key: int = 0
 var _prepared_inventory_order: Array = []
 var _prepared_inventory_search: String = ""
 var _prepared_inventory_category: String = ""
@@ -301,14 +313,17 @@ func item_action_label(reference: String) -> String:
 	return item_action_kind(reference)
 
 func item_action_kind(reference: String) -> String:
+	var uid: String = _ref_instance_id(reference)
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	if not _solvent_reference.is_empty():
+		if host==null or uid.is_empty() or host.item_instances.get(uid,{}).get("name")!=_base_item_name(reference):return ""
+		return "용해" if SOURCE_DISSOLVE.dissolve_quote(host,[uid],_solvent_method).get("ok",false) else ""
 	if _is_item_equipped(reference): return "해제"
 	var record: Dictionary = _find_item_record(reference)
-	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	if record.get("type") == "문양 재료" and is_instance_valid(host) and host.has_method("source_symbol_reward_record"):
 		var entry: Dictionary = host.item_instances.get(_ref_instance_id(reference), {})
 		if entry.get("name") == _base_item_name(reference) and host.growth.source523.material(entry):
 			return "사용"
-	var uid: String = _ref_instance_id(reference)
 	if uid.is_empty() and is_instance_valid(host) and host.has_method("source_symbol_reward_record"):
 		if record.get("type") == "문양 재료" and not host.growth.source523.plain_recharge(host,record).is_empty(): return "사용"
 		if not CATALOG_STACK.action_record(host,record).is_empty() and CATALOG_STACK.holds_plain(host,reference): return "사용"
@@ -340,13 +355,27 @@ static func material_direct_use(record: Dictionary) -> bool:
 	if smelt.known(int(record.get("source_item_class_id",0))) and not smelt.kind(record).is_empty():return true
 	var category: String = str(NATIVE_FIELDS.field(record,"source_category_name"))
 	if category == "ScrollEnchant":return preload("res://scripts/crafting/patch523_enhance_source_book.gd").declares_scroll(record)
-	return category=="TeleportAmulet" and preload("res://scripts/loot/current523_native_stack.gd").profile(record).get("kind")=="teleport_location"
+	if category not in ["TeleportAmulet","Solvent"]:return false
+	return preload("res://scripts/loot/current523_native_stack.gd").profile(record).get("kind") in ["teleport_location","solvent_refine"]
 
 ## The second tap on the same slot while its marker shows uses/equips it.
 func item_action_armed(reference: String) -> bool:
 	return not item_action_label(reference).is_empty()
 
 func disarm_item_action() -> void:
+	_hide_item_name()
+
+func begin_solvent_target(reference: String, method: int) -> void:
+	_solvent_reference=reference
+	_solvent_method=method
+	close_item_info()
+	_hide_item_name()
+	controller.show_message("용해할 장비를 선택하고 한 번 더 누르세요.")
+
+func cancel_solvent_target() -> void:
+	if _solvent_reference.is_empty():return
+	_solvent_reference=""
+	_solvent_method=0
 	_hide_item_name()
 
 func _source_info_record(record: Dictionary) -> Dictionary:
@@ -356,6 +385,7 @@ func _source_info_record(record: Dictionary) -> Dictionary:
 
 const SOURCE_DISSOLVE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const SOURCE_DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const INVENTORY_DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 
 ## Long press or the selected original detail button.
@@ -384,16 +414,40 @@ func open_item_info(reference: String) -> bool:
 	if owned:
 		actions["locked"] = locked
 		actions["lock"] = Callable(self, "_tooltip_set_lock").bind(reference, not locked)
+		# Every held item can go on a quick slot; its touch then does what
+		# the bag's own use does (or answers why it cannot).
+		if world._quickslot_registration_error("item", reference).is_empty():
+			actions["quickslot"] = Callable(self, "_tooltip_quickslot").bind(reference)
+		# 사용 / 장착 / 해제: the same action the slot's second tap runs.
+		var use_kind: String = item_action_kind(reference)
+		if not use_kind.is_empty():
+			actions["use"] = Callable(self, "_tooltip_use").bind(reference)
+			actions["use_kind"] = use_kind
 	var physical: Dictionary=world.item_instances.get(uid,{}) if owned else {}
 	var held_record: Dictionary=physical.get("record",{})
-	if not held_record.is_empty() and not str(world._enhancement_kind_for_record(held_record)).is_empty():
+	var held_kind: String = world._enhancement_kind_for_record(held_record)
+	if not held_kind.is_empty():
+		if held_kind == "accessory":
+			var prepared: Dictionary = world._physical_enhancement_record({"instance_id":uid})
+			var rank: int = int(physical.get("level", 0))
+			if prepared.get("patch523_effect_basis", {}).get("selection") == "source_exact_level":
+				actions["accessory_enhancement"] = world.ENCHANT.stat_values(held_kind, rank, prepared)
+				actions["accessory_invoke_text"] = world.PATCH523_EQUIPMENT_COMBAT.summary(prepared, rank)
 		var rule: Dictionary=world._source_enhancement_rule(held_record,0,"normal","",physical)
 		var confirmed_rule: bool=rule.get("source_rule",false) and rule.has("group") and rule.has("safe_level")
 		if confirmed_rule:
 			actions["safe_level"]=int(rule.safe_level)
 		if not restricted and (confirmed_rule or held_record.get("source_m_native_item",false)):
 			actions["enhance"]=Callable(self,"_tooltip_enhance").bind(reference)
-	if not uid.is_empty() and original_hud.has_method("dissolve_confirm_available") and original_hud.dissolve_confirm_available() and SOURCE_DISSOLVE.dissolve_quote(world,[uid]).get("ok",false):
+	elif not physical.is_empty() and int(physical.get("level", 0)) > 0 and world._enhancement_kind_for_record(record) == "accessory":
+		# Catalog (name-stacked) accessories keep no stored record; show the
+		# same enchant rows the stat sheet applies when this unit is worn.
+		var catalog_worn: Dictionary = record.duplicate()
+		catalog_worn["instance_id"] = uid
+		var enchant_rows: Dictionary = world.ENCHANT.stat_values("accessory", int(physical.level), world._physical_enhancement_record(catalog_worn))
+		if not enchant_rows.is_empty(): actions["accessory_enhancement"] = enchant_rows
+	var method: int=14 if _solvent_reference.is_empty() else _solvent_method
+	if not uid.is_empty() and original_hud.has_method("dissolve_confirm_available") and original_hud.dissolve_confirm_available() and SOURCE_DISSOLVE.dissolve_quote(world,[uid],method).get("ok",false):
 		actions["dissolve"]=Callable(self,"_tooltip_dissolve").bind(reference,uid)
 	var information: Dictionary = _source_info_record(physical_record)
 	var item_id: int=_item_class_id(information)
@@ -401,9 +455,16 @@ func open_item_info(reference: String) -> bool:
 		actions["acquisition"]=Callable(self,"_tooltip_acquisition").bind(reference)
 		if owned and not ACQUISITION523.connected_crafts(item_id,world.crafting.recipes).is_empty():
 			actions["craft"]=Callable(self,"_tooltip_craft").bind(reference,item_id)
-		if not physical.is_empty() and information.get("source_m_native_item",false) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("item_book") and not SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",item_id).is_empty():
-			var access: String="registration" if not restricted and not world._is_instance_equipped(uid) and held_record.get("source_m_native_item",false) else "collection"
-			actions[access]=Callable(self,"_tooltip_registration").bind(reference,item_id,uid)
+	var held_class_id: int=_item_class_id(held_record)
+	if held_class_id>0 and held_record.get("source_m_native_item",false) and original_hud.has_method("feature_window_available"):
+		var book: RefCounted=world.item_book523
+		var requirements: Array=[]
+		for id: int in PERIOD_ITEMS.source_ids(held_class_id):
+			requirements.append_array(SOURCE_DEFINITIONS.related("ItemBookItem","ItemClassID",id))
+		if not requirements.is_empty() and original_hud.feature_window_available("item_book"):
+			var register: bool=not restricted and book.can_offer_bag_registration(held_class_id,uid,requirements)
+			var access: String="registration" if register else "collection"
+			actions[access]=Callable(self,"_tooltip_registration").bind(reference,held_class_id,uid,register)
 	if BOX_PROBABILITY.has_probability(information) and original_hud.has_method("feature_window_available") and original_hud.feature_window_available("box_probability"):
 		var host: Node=controller.get_parent()
 		if BOX_PROBABILITY.disclosed(information,int(host.BASE508.source_class_id(str(host.job_class)))):
@@ -423,23 +484,43 @@ func _tooltip_set_lock(reference: String, locked: bool) -> Dictionary:
 		return {"ok":false}
 	return {"ok":_set_selected_lock(reference, locked)}
 
+func _tooltip_quickslot(reference: String) -> Dictionary:
+	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(), reference): return {"ok":false}
+	close_item_info()
+	quickslot_requested.emit(reference)
+	return {"ok":true}
+
+func _tooltip_use(reference: String) -> Dictionary:
+	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(), reference): return {"ok":false}
+	if item_action_kind(reference).is_empty(): return {"ok":false}
+	close_item_info()
+	_activate_selected()
+	return {"ok":true}
+
 func _tooltip_dissolve(reference: String, uid: String) -> Dictionary:
 	if not _owns_open_item_tooltip(reference): return {"ok":false}
+	return _open_dissolve_confirmation(uid)
+
+func _open_dissolve_confirmation(uid: String) -> Dictionary:
 	var world: Node = controller.get_parent()
-	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],func(result: Dictionary) -> void:
+	var finished := func(result: Dictionary) -> void:
 		if is_instance_valid(controller):
-			controller.show_message(str(result.get("detail",result.get("reason","용해")))))
-	if native.get("handled",false): close_item_info()
-	else: controller.show_message(str(native.get("reason","원본 용해 확인창을 열 수 없습니다.")))
+			controller.show_message(str(result.get("detail",result.get("reason","용해"))))
+	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],finished,_solvent_reference)
+	if native.get("handled",false):
+		close_item_info()
+		cancel_solvent_target()
+	else:
+		controller.show_message(str(native.get("reason","원본 용해 확인창을 열 수 없습니다.")))
 	return native
 
 func _tooltip_enhance(reference: String) -> Dictionary:
 	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(),reference): return {"ok":false}
 	return controller.open_bag_item_enhancement(reference)
 
-func _tooltip_registration(reference: String, item_class_id: int, uid: String) -> Dictionary:
+func _tooltip_registration(reference: String, item_class_id: int, uid: String, register: bool) -> Dictionary:
 	if not _owns_open_item_tooltip(reference) or not _owns_bag_reference(controller.get_parent(),reference):return {"ok":false}
-	var native: Dictionary=controller.open_bag_item_collection(item_class_id,uid)
+	var native: Dictionary=controller.open_bag_item_collection(item_class_id,uid,register)
 	if native.get("handled",false):close_item_info()
 	return native
 
@@ -618,6 +699,7 @@ func open_detail() -> void:
 ## For a native open, establish the same host width and gesture state without
 ## building the discarded legacy slots. The failure path calls show_inventory.
 func prepare_native_inventory() -> void:
+	cancel_solvent_target()
 	gesture_dragged = false
 	inventory_panel.hide()
 	_reflow()
@@ -687,29 +769,108 @@ func set_catalog_data(data: Dictionary, images: Dictionary) -> void:
 	super.set_catalog_data(data,images)
 
 func set_inventory(value: Dictionary) -> void:
-	if not _inventory_notice_seeded or inventory != value: _queue_item_notice_update()
+	var has_acquisition_event: bool = _publish_bag_notice_events()
+	if not _inventory_notice_seeded or inventory != value or has_acquisition_event:
+		_queue_item_notice_update()
 	super.set_inventory(value)
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	_published_ownership_revision = -1
+	_published_instance_sync_key = 0
+	if is_instance_valid(host) and host.has_method("_commit_native_play_use_items") and is_same(value, host.inventory) \
+			and is_same(character_state.get("item_instances"), host.item_instances):
+		_published_ownership_revision = host.ownership_revision
+		_published_instance_sync_key = host._instance_sync_key
+
+## The native owner just debited one unit from a retained, ungrouped row.
+## Reuse the current order and notice inputs only from the preceding publish.
+func publish_counted_debit(state: Dictionary, updates: Dictionary, committed: Dictionary, change: Dictionary) -> bool:
+	if _published_ownership_revision != change.before or _published_instance_sync_key != change.before_sync \
+			or _item_notice_pending_update or not _inventory_notice_seeded \
+			or not _pending_bag_acquisitions.is_empty() or not _pending_bag_returns.is_empty() \
+			or not is_same(character_state, state) or not is_same(state.get("item_instances"), change.before_instances) \
+			or not is_same(_observed_inventory, inventory):
+		return false
+	var visible_bag: bool = inventory_panel.is_visible_in_tree()
+	if visible_bag and (inventory_grid_dirty or _fallback_model_inputs_changed()): return false
+	var name_value: String = change.name
+	var uid: String = change.id
+	var reference: String = name_value + "@@@" + uid
+	if _grouped_bag_references.has(reference) or _grouped_reward_amounts.has(reference): return false
+	var before: Dictionary = change.before_instances.get(uid, {})
+	var row: Dictionary = updates.item_instances.get(uid, {})
+	var count: int = int(committed.get(name_value, 0))
+	var amount: int = _owned_slot_amount(row)
+	if count <= 0 or inventory.get(name_value, 0) != change.before_count or count != int(change.before_count) - 1 \
+			or row.get("name") != name_value or before.get("name") != name_value \
+			or _observed_physical_amounts.get(reference, 0) != _owned_slot_amount(before) \
+			or amount < 1 or amount != _owned_slot_amount(before) - 1:
+		return false
+	inventory[name_value] = count
+	_observed_physical_amounts[reference] = amount
+	state.merge(updates, true)
+	inventory_fingerprint = -1 # Next ordinary publish must check the full layout.
+	_published_ownership_revision = change.after
+	_published_instance_sync_key = change.after_sync
+	native_quantity_reference = reference
+	native_quantity_revision += 1
+	if visible_bag:
+		var button: Button = slot_buttons.get(reference)
+		if is_instance_valid(button): _bind_reusable_slot(button, reference)
+		if selected_item == reference: _refresh_detail(reference)
+	return true
 
 func _queue_item_notice_update() -> void:
 	if _item_notice_pending_update: return
 	_item_notice_pending_update = true
 	_update_item_notices.call_deferred()
 
+## A committed withdrawal or the player's own drop returns goods they
+## already acquired. Subtract only those units from the next bag publish.
+func note_bag_return(item_name: String, quantity: int, physical_id: String) -> void:
+	if _inventory_notice_seeded and quantity > 0:
+		_pending_bag_returns.append([item_name,quantity,physical_id])
+
+## Called after the original reward or floor owner commits to the bag.
+func note_bag_acquisition(item_name: String, source_class: int) -> void:
+	if not _inventory_notice_seeded or source_class<=0 or WALLET_ONLY.has(item_name): return
+	(_pending_bag_acquisitions.get_or_add(item_name,{}) as Dictionary)[source_class] = true
+
+## Pickup schedules the next bag publication. An old deferred redraw may
+## still run first, so it must only consume events from its own publication.
+func _publish_bag_notice_events() -> bool:
+	if _pending_bag_returns.is_empty() and _pending_bag_acquisitions.is_empty(): return false
+	for entry: Array in _pending_bag_returns:
+		var item_name: String = entry[0]
+		var amount: int = entry[1]
+		var physical_id: String = entry[2]
+		_bag_return_counts[item_name] = _bag_return_counts.get(item_name,0) + amount
+		if not physical_id.is_empty(): _bag_return_ids[physical_id] = _bag_return_ids.get(physical_id,0) + amount
+	for item_name: String in _pending_bag_acquisitions:
+		var received: Dictionary = _bag_acquired_classes.get_or_add(item_name,{})
+		received.merge(_pending_bag_acquisitions[item_name],true)
+	_pending_bag_returns.clear()
+	_pending_bag_acquisitions.clear()
+	return true
+
 func _update_item_notices() -> void:
 	if not _item_notice_pending_update: return
 	_item_notice_pending_update = false
+	# Live physical rows may already contain the pickup, while the bag counts
+	# still describe the previous frame. Wait for their common publication.
+	if not _pending_bag_acquisitions.is_empty() or not _pending_bag_returns.is_empty(): return
 	# A committed transaction can publish counts before its full HUD state and
 	# fold native stacks in that same transaction. Compare the final inputs once.
 	var gains: Dictionary = {}
 	if _inventory_notice_seeded:
 		for name: String in inventory:
-			if not WALLET_ONLY.has(name) and int(inventory[name]) > int(_observed_inventory.get(name,0)):
+			if not WALLET_ONLY.has(name) and int(inventory[name]) - int(_observed_inventory.get(name,0)) > _bag_return_counts.get(name,0):
 				gains[name] = true
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	var instances: Dictionary = host.item_instances if is_instance_valid(host) and host.has_method("_sync_item_instances") else character_state.get("item_instances",{})
 	var physical_amounts: Dictionary = {}
 	var physical_names: Dictionary = {}
 	var changed: bool = false
+	var exact_gain: bool = false
 	for id: String in instances:
 		var physical: Dictionary = instances[id]
 		var name: String = str(physical.get("name",""))
@@ -718,10 +879,18 @@ func _update_item_notices() -> void:
 		var amount: int = _owned_slot_amount(physical)
 		physical_amounts[reference] = amount
 		physical_names[name] = true
-		if gains.has(name) and amount > int(_observed_physical_amounts.get(reference,0)) and not _unread_items.has(reference):
+		var delta: int = amount - int(_observed_physical_amounts.get(reference,0)) - _bag_return_ids.get(id,0)
+		if delta <= 0: continue
+		var acquired: bool = gains.has(name)
+		if _bag_acquired_classes.has(name):
+			var source_class: int = int(physical.get("record",{}).get("source_item_class_id",0))
+			acquired = _bag_acquired_classes[name].has(source_class)
+			exact_gain = exact_gain or acquired
+		if acquired and not _unread_items.has(reference):
 			_unread_items[reference] = true
 			changed = true
 	for name: String in gains:
+		if not (_bag_acquired_classes.has(name) and physical_names.has(name)): exact_gain = true
 		if not physical_names.has(name) and not _unread_items.has(name):
 			_unread_items[name] = true
 			changed = true
@@ -730,13 +899,16 @@ func _update_item_notices() -> void:
 		if not retained and int(physical_amounts.get(reference,0)) <= 0:
 			_unread_items.erase(reference)
 			changed = true
+	_bag_return_counts.clear()
+	_bag_return_ids.clear()
+	_bag_acquired_classes.clear()
 	_observed_inventory = inventory
 	_observed_physical_amounts = physical_amounts
 	_inventory_notice_seeded = true
 	if changed:
 		_project_grouped_item_notices()
 		item_notice_revision += 1
-	if not gains.is_empty() and not new_items_pending:
+	if exact_gain and not new_items_pending:
 		new_items_pending = true
 		new_items_notice_changed.emit()
 
@@ -769,13 +941,18 @@ func reset_new_items_notice() -> void:
 	_inventory_notice_seeded=false
 	_observed_inventory = {}
 	_observed_physical_amounts.clear()
+	_bag_return_counts.clear()
+	_bag_return_ids.clear()
+	_bag_acquired_classes.clear()
+	_pending_bag_returns.clear()
+	_pending_bag_acquisitions.clear()
 	if not _unread_items.is_empty(): item_notice_revision += 1
 	_unread_items.clear()
 	_unread_grouped_rows.clear()
 	acknowledge_new_items()
 
 func set_character_state(value: Dictionary) -> void:
-	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),value.get("item_instances",{}),value.get("item_locks",{})])
+	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{})),value.get("item_locks",{})])
 	character_state = value
 	gold_label.text = "아데나  "+_format_number(int(value.get("gold",0)))
 	_refresh_weight()
@@ -868,7 +1045,7 @@ func prepare_source_inventory_model(native_view: bool = false) -> Variant:
 	_prepared_inventory_category = category_filter
 	_prepared_inventory_catalog = catalog_data.get("아이템", EMPTY_ITEM_ROWS)
 	_prepared_inventory_catalog_size = _prepared_inventory_catalog.size()
-	capacity_label.text = "%d / %d" % [entries.size(),max_slots]
+	capacity_label.text = "%d / %d" % [entries.size(),_slot_capacity()]
 	return entries
 
 func _new_reusable_slot() -> Button:
@@ -939,14 +1116,15 @@ func _bind_reusable_slot(button: Button,reference: String) -> void:
 	UI.apply_item_visual(button.get_node("Icon") as TextureRect,record,item_name,item_image_index.get("아이템",{}),"inventory")
 	(button.get_node("Level") as Label).text = "+%d" % level if level>0 else ""
 	var count: Label = button.get_node("Count") as Label
-	count.text = "E" if equipped else UI.number_text(amount) if amount>1 or _ref_instance_id(reference).is_empty() else ""
+	var currency: bool=preload("res://scripts/ui/korean_amount.gd").is_currency_name(item_name)
+	count.text = "E" if equipped else (preload("res://scripts/ui/korean_amount.gd").compact(amount) if currency else UI.number_text(amount)) if amount>1 or _ref_instance_id(reference).is_empty() else ""
 	if equipped and item_name in ["화살", "총알"]:
 		# Worn ammo keeps showing how many are left (gold = worn).
 		count.text = "E " + UI.number_text(amount)
 	count.position=Vector2(27 if locked else 7,50)
 	count.size=Vector2(42 if locked else 62,20)
 	count.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	count.tooltip_text="보유 "+UI.number_text(amount)+"개"
+	count.tooltip_text="보유 "+(UI.money_text(amount) if currency else UI.number_text(amount)+"개")
 	count.add_theme_color_override("font_outline_color",Color.BLACK)
 	count.add_theme_constant_override("outline_size",2)
 	count.add_theme_color_override("font_color",UI.GOLD if equipped else UI.TEXT)
@@ -1041,51 +1219,103 @@ func move_inventory_before(source: String, target: String) -> bool:
 	_request_order_save()
 	return true
 
-## Sort once by grade (highest first), then name, then physical ID, and keep it
-## as the stored order. Later pickups stack after it again.
+## Player-facing default sort. Later pickups append to the saved order.
 func sort_inventory_now() -> void:
 	sort_inventory_source("category",false)
 
-## One-shot original criteria. Keep old acquisition order as the stable
-## tie-breaker, and keep unknown/undated items after verified values.
+## One-shot original criteria. Keep unknown/undated items after verified
+## values. Every criterion then falls back to the original category order
+## (분류) and old acquisition order, so 기간/무게 still produce a complete,
+## visible order when most items have no lifetime or the same weight (523.1260
+## "인벤토리 정렬키 동작 안함": 기간 on an undated bag moved nothing). Return
+## whether any slots actually moved.
 func sort_inventory_source(field: String, descending: bool) -> bool:
 	if field not in ["expiry","weight","category"]:return false
 	disarm_item_action()
+	# 정렬 also stacks what can stack (user 2026-12-07 "가방 정렬도안되고"):
+	# the world's own validated bag stacking pass, then the bag's new rows.
+	var folded: int = _fold_stacks_for_sort()
 	var order: Array[String]=_acquisition_order(_inventory_entries())
 	var keys: Dictionary={}
+	var groups: Dictionary={}
 	var positions: Dictionary={}
+	var priorities: Dictionary={}
+	var source_clock: int=int(_order_store().get("patch523_source_clock_offset_minutes",540))
 	for reference: String in order:
 		positions[reference]=positions.size()
-		var record: Dictionary=_source_info_record(_find_item_record(reference))
+		var held: Dictionary=_item_visual_record(reference,_find_item_record(reference))
+		var record: Dictionary=_source_info_record(held)
 		var key: Variant
 		match field:
 			"expiry":
-				key=NATIVE_FIELDS.field(record,"source_delete_time_raw",null)
-				if (not key is int and not key is float) or not is_finite(float(key)):key=null
-				elif str(int(key)).length() not in [10,12]:key=null
-				elif str(int(key)).length()==10:key=int(key)*100
-			"weight":key=NATIVE_FIELDS.field(record,"source_weight",record.get("source_weight_raw"))
-			"category":key=_catalog_sort_key(record,reference)
+				var raw: Variant=NATIVE_FIELDS.field(held,"source_delete_time_raw",NATIVE_FIELDS.field(record,"source_delete_time_raw",null))
+				if (raw is int or raw is float) and is_finite(float(raw)) and raw==floorf(float(raw)):
+					key=SOURCE_ITEMS.source_deadline_unix(int(raw),source_clock)
+			"weight":
+				var units: Variant=NATIVE_FIELDS.field(held,"source_weight",NATIVE_FIELDS.field(record,"source_weight",record.get("source_weight_raw")))
+				if (units is int or units is float) and is_finite(float(units)) and units>=0:
+					# Sort the weight of each displayed slot, including the
+					# current amount of a merged stack or a separate receipt.
+					key=float(units)*_bag_display_amount(reference)
+		var group: Vector2i=_catalog_sort_key(record,reference,priorities)
+		groups[reference]=group
+		if field=="category":key=group
 		if key is Vector2i or ((key is int or key is float) and is_finite(float(key)) and float(key)>=0.0):keys[reference]=key
 	order.sort_custom(func(a: String,b: String) -> bool:
 		if keys.has(a)!=keys.has(b):return keys.has(a)
 		if keys.has(a) and keys[a]!=keys[b]:return keys[a]>keys[b] if descending else keys[a]<keys[b]
+		if groups[a]!=groups[b]:return groups[a]<groups[b]
+		# Equal ItemClass IDs keep their physical acquisition order even
+		# after a weight sort moved separate stacks of different sizes.
+		if groups[a].y<2147483647:
+			var uid_a: String=_ref_instance_id(a)
+			var uid_b: String=_ref_instance_id(b)
+			if uid_a!=uid_b:return _instance_before(uid_a,uid_b)
 		return int(positions[a])<int(positions[b]))
-	_order_store()["inventory_order"]=Array(order)
+	var store: Dictionary = _order_store()
+	if order == store.get("inventory_order", []): return folded > 0
+	store["inventory_order"] = Array(order)
+	if grid_scroll != null: grid_scroll.scroll_vertical = 0
 	_refresh_inventory_grid()
 	_request_order_save()
 	return true
 
-func _catalog_sort_key(record: Dictionary, reference: String) -> Vector2i:
+## Runs the world's bag stacking (native_stack_merge via
+## world._merge_native_stacks) and republishes the bag when slots folded.
+func _fold_stacks_for_sort() -> int:
+	var world: Node = controller.get_parent() if is_instance_valid(controller) else null
+	if world == null or not world.has_method("_merge_native_stacks"): return 0
+	var folded: int = int(world.call("_merge_native_stacks"))
+	if folded > 0 and world.has_method("_refresh_inventory_hud"): world.call("_refresh_inventory_hud", true)
+	return folded
+
+## 분류: the original ItemCategory.DisplayPriority of the item's category
+## (화폐 1, 무기 2, 방어구 3, 장신구 4, 화살 5 … 물약 12, 주문서 13 …), then
+## ItemClass ID. Categories the original leaves at 0 follow the ranked ones;
+## records with no original category use the bag's own coarse kind at the
+## nearest original rank (재화 1, 장비 2, 소모품 12, 기타 last).
+const SORT_UNRANKED_CATEGORY: int=900
+const SORT_UNKNOWN_CATEGORY: int=1000
+func _catalog_sort_key(record: Dictionary, reference: String, priorities: Dictionary={}) -> Vector2i:
 	var slot: String=str(record.get("slot","")).to_lower()
 	var kind: String=str(record.get("type",""))
-	var category: int=3
-	if slot=="currency" or kind=="재화" or NATIVE_FIELDS.field(record,"source_category_id",null)==122:
-		category=0
-	elif slot in BAG_EQUIPMENT_SLOTS:
-		category=1
-	elif slot=="consumable" or kind=="소모품" or NATIVE_FIELDS.field(record,"source_is_consumable",false)==true:
-		category=2
+	var category: int=SORT_UNKNOWN_CATEGORY
+	var category_id: Variant=NATIVE_FIELDS.field(record,"source_category_id",null)
+	if (category_id is int or category_id is float) and is_finite(float(category_id)) and float(category_id)>=0.0:
+		var id_value: int=int(category_id)
+		if not priorities.has(id_value):
+			var row: Dictionary=SOURCE_DEFINITIONS.row("ItemCategory",id_value) if not SOURCE_DEFINITIONS.not_installed() else {}
+			var rank: Variant=row.get("DisplayPriority")
+			priorities[id_value]=(int(rank) if int(rank)>0 else SORT_UNRANKED_CATEGORY) if (rank is int or rank is float) and is_finite(float(rank)) else -1
+		category=int(priorities[id_value])
+	if category<0 or category==SORT_UNKNOWN_CATEGORY:
+		category=SORT_UNKNOWN_CATEGORY
+		if slot=="currency" or kind=="재화" or category_id==122:
+			category=1
+		elif slot in BAG_EQUIPMENT_SLOTS:
+			category=2
+		elif slot=="consumable" or kind=="소모품" or NATIVE_FIELDS.field(record,"source_is_consumable",false)==true:
+			category=12
 	var item_id: int=_item_class_id(record)
 	if item_id<1:
 		var source_key: String=str(record.get("sourceId",""))
@@ -1225,7 +1455,18 @@ func _refresh_detail(item_reference: String) -> void:
 		if not description.is_empty(): lines.append(UI.safe(description))
 	var source_use: String = preload("res://scripts/crafting/patch523_item_use.gd").summary(controller.get_parent()._patch523_use_record(item_reference) if controller!=null else item)
 	if not source_use.is_empty(): lines.append(UI.safe(source_use))
-	if not selected_id.is_empty(): lines.append("강화  +%d" % _enhance_level(item_reference))
+	if not selected_id.is_empty():
+		var enhance_level: int = _enhance_level(item_reference)
+		lines.append("강화  +%d" % enhance_level)
+		var enchant_host: Node = controller.get_parent() if is_instance_valid(controller) else null
+		if enhance_level > 0 and is_instance_valid(enchant_host) and enchant_host.has_method("_physical_enhancement_record") and str(enchant_host.call("_enhancement_kind_for_record", item)) == "accessory":
+			# Catalog (name-stacked) units carry no stored record: the worn
+			# record fallback must be the catalog record, as when equipped.
+			var enchant_worn: Dictionary = item.duplicate()
+			enchant_worn["instance_id"] = selected_id
+			var enchant_record: Dictionary = enchant_host.call("_physical_enhancement_record", enchant_worn)
+			if not enchant_host.ENCHANT.stat_values("accessory", enhance_level, enchant_record).is_empty():
+				lines.append("강화 효과  " + UI.safe(enchant_host.ENCHANT.summary("accessory", enhance_level, enchant_record)))
 	if preload("res://scripts/shop/source523_inventory_tickets.gd").claims(item):
 		lines.append(preload("res://scripts/shop/source523_inventory_tickets.gd").UI_POLICY_TEXT)
 	detail_text.text = verified_source_text if item.get("source_m_native_item",false) else "\n".join(lines) if not lines.is_empty() else "표시할 추가 효과가 없습니다."
@@ -1302,7 +1543,7 @@ func _open_acquisition() -> void:
 		if not blessing.is_empty():
 			controller.open_crafting(blessing)
 			return
-	var data: Dictionary = ACQUISITION523.sources(id)
+	var data: Dictionary = ACQUISITION523.sources(id,controller.has_method("open_trial_dungeon"))
 	var lines: PackedStringArray = ACQUISITION523.summary_lines(data)
 	if lines.is_empty(): lines.append(str(data.get("problem","원본 표에 획득처 행이 없습니다")))
 	last_acquisition["lines"] = lines
@@ -1327,6 +1568,9 @@ func _open_box_probability() -> void:
 
 func _activate_selected() -> void:
 	if selected_item.is_empty(): return
+	if not _solvent_reference.is_empty():
+		if item_action_kind(selected_item)=="용해":_open_dissolve_confirmation(_ref_instance_id(selected_item))
+		return
 	if _is_item_equipped(selected_item): controller.get_parent()._unequip_item_reference(selected_item)
 	else: item_activate_requested.emit(selected_item)
 func mount_window_header(window: Control) -> void:

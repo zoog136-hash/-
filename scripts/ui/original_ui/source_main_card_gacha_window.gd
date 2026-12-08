@@ -22,9 +22,24 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   Which clip runs for which grade and the full-screen tap opening the rest
 ##   are TWILIGHT 근사 (the client code is not in the data).
 ## - Label_Title: the opened box's name.
+## - A draw's bonus card (result "bonus": true, the last one: e.g. the 11th
+##   card of a 10-card 뽑기팩, user 523.1260 "뽑기팩은 보너스 포함 11장") takes
+##   the ten-card set's own bonus cell Card_10 with its 보너스 mark (Nd_Bonus)
+##   on the last page, beside the ten cards.
 ## Left out (no TWILIGHT feature): the roulette, 재 구매 / 재사용 / 자동 사용 /
-## 합성하러 가기, the bonus slot, the collection notice and 카드교체 바로가기.
-## Skill draws use the authored skill sets with the same paging and input.
+## 합성하러 가기, the collection notice and 카드교체 바로가기.
+## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
+## SkillCard_Fusion_Card) with the same paging and input: dealt face down
+## (Img_SkillCard_Back), a tap spins the card's candidate reel in place of the
+## back (Card_Roultte: SkillCard_Fusion_Roultte, SkillCard.spin) until it stops
+## on the drawn skill, then the client's skill grade light
+## (UI/SkillCard/Fx_Active_<grade> at Fx_Result_Start, 영웅 이상 also
+## Fx_Skill_ActiveGreade_<grade> at Fx_Greade, clip Fx_Active each), the face
+## (SkillCard_Slot_A: grade frame and the spell's own icon) at the card's
+## place and the name (Fx_Cardname). A card new to the deck shows the cell's
+## Nd_Info/Icon_New. Which clips and light run for a draw and the NEW mark are
+## TWILIGHT 근사 (the client code is not in the data); the scenes and clips
+## are the client's.
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
@@ -33,6 +48,9 @@ const CARD="UI/Change/Change_Fusion_Card.csb"
 const PER_PAGE: int=10
 ## Set node, cells used, the set's own bonus cell left out.
 const SETS: Array=[["Nd_CardSet_One",1,""],["Nd_CardSet_Five",5,"Card_05"],["Nd_CardSet",10,"Card_10"]]
+## The ten-card set's bonus cell (Card_10) and its 보너스 mark.
+const BONUS_SET="Nd_CardSet"
+const BONUS_CELL: int=10
 const SKILL_CATEGORY="스킬 카드"
 const SKILL_SETS: Array=[["Nd_SkillCardSet_One",1,""],["Nd_SkillCardSet_Five",5,"Card_05"],["Nd_SkillCardSet",10,"Card_10"]]
 ## The set's dealing clip (BM_Gacha animationList).
@@ -40,6 +58,11 @@ const DEAL={"Nd_CardSet_One":"CardSet_One","Nd_CardSet_Five":"CardSet_Five","Nd_
 	"Nd_SkillCardSet_One":"SkillCardSet_One","Nd_SkillCardSet_Five":"SkillCardSet_Five","Nd_SkillCardSet":"Skill_Fx_Start"}
 ## The card back clip of each category (Change_Fusion_Card animationList).
 const BACK={"변신":"Fx_Start_Change","마법인형":"Fx_Start_Doll","성물":"Fx_Start_HolyStuff"}
+## SkillCard_Fusion_Card's empty light ProjectNodes are filled per grade
+## (GradeID: [Fx_Greade member, Fx_Result_Start member]).
+const SKILL_LIGHT={1:["","UI/SkillCard/Fx_Active_Common.csb"],4:["UI/SkillCard/Fx_Skill_ActiveGreade_Legend.csb","UI/SkillCard/Fx_Active_Legend.csb"],
+	5:["UI/SkillCard/Fx_Skill_ActiveGreade_Epic.csb","UI/SkillCard/Fx_Active_Epic.csb"],32:["UI/SkillCard/Fx_Skill_ActiveGreade_Myth.csb","UI/SkillCard/Fx_Active_Myth.csb"]}
+const SKILL_LIGHT_CLIP="Fx_Active"
 ## The inner clip name the sets give their cells.
 const SET_CELL_CLIP="Fx_Start"
 const NAME_CLIP="Fx_Cardname"
@@ -96,20 +119,37 @@ func _size_opened() -> void:
 
 ## True when every card of the current page is open.
 func page_open() -> bool:
-	for index: int in range(page*PER_PAGE,mini(results.size(),(page+1)*PER_PAGE)):
-		if not is_opened(index):return false
+	for pair: Array in page_cells():
+		if not is_opened(int(pair[0])):return false
 	return true
+
+## The last result is a bonus card shown in the set's bonus cell.
+func has_bonus() -> bool:
+	return category!=SKILL_CATEGORY and results.size()>1 and results.back() is Dictionary and bool(results.back().get("bonus",false))
+
+## Results dealt into the ordinary cells (all but a bonus card).
+func _dealt_count() -> int:
+	return results.size()-(1 if has_bonus() else 0)
+
+## [result index, cell index] of every card of the current page.
+func page_cells() -> Array:
+	var cells: Array=[]
+	for index: int in range(page*PER_PAGE,mini(_dealt_count(),(page+1)*PER_PAGE)):cells.append([index,index-page*PER_PAGE])
+	if has_bonus() and page==pages()-1:cells.append([results.size()-1,BONUS_CELL])
+	return cells
 
 static func back_clip(card_category: String) -> String:
 	return str(BACK.get(card_category,BACK["변신"]))
 
 func pages() -> int:
-	return maxi(1,ceili(float(results.size())/float(PER_PAGE)))
+	return maxi(1,ceili(float(_dealt_count())/float(PER_PAGE)))
 
 ## [set node, cells, bonus cell] for the current page.
 func _card_set() -> Array:
-	var count: int=mini(PER_PAGE,results.size()-page*PER_PAGE)
+	var count: int=mini(PER_PAGE,_dealt_count()-page*PER_PAGE)
 	var sets: Array=SKILL_SETS if category==SKILL_CATEGORY else SETS
+	# Only the ten-card set has the bonus cell.
+	if has_bonus() and page==pages()-1:return SETS[SETS.size()-1]
 	for entry: Array in sets:
 		if count<=int(entry[1]):return entry
 	return sets.back()
@@ -125,40 +165,47 @@ func _spec() -> Dictionary:
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
 	var chosen: Array=_card_set()
-	var start: int=page*PER_PAGE
 	for entry: Array in SETS+SKILL_SETS:
 		var node: String=str(entry[0])
 		if entry!=chosen:
 			spec[node]={"exclude":true}
 			continue
 		spec[node]={"visible":true}
-		for extra: String in ["Nd_Bonus","Fx_Card_Recall"]:
-			spec[node+"/"+extra]={"exclude":true}
-		if not str(entry[2]).is_empty():spec[node+"/"+str(entry[2])]={"exclude":true}
-		for index: int in range(int(entry[1])):
+		var bonus: bool=node==BONUS_SET and has_bonus() and page==pages()-1
+		spec[node+"/Fx_Card_Recall"]={"exclude":true}
+		if bonus:spec[node+"/Nd_Bonus"]={"visible":true}
+		else:spec[node+"/Nd_Bonus"]={"exclude":true}
+		if not str(entry[2]).is_empty() and not bonus:spec[node+"/"+str(entry[2])]={"exclude":true}
+		var cells: Dictionary={}
+		for pair: Array in page_cells():cells[int(pair[1])]=int(pair[0])
+		for index: int in range(int(entry[1])+(1 if bonus else 0)):
 			var key: String="%s/Card_%02d/" % [node,index]
-			if start+index>=results.size():
+			if not cells.has(index):
 				spec[key.trim_suffix("/")]={"exclude":true}
 				continue
-			var card: Dictionary=results[start+index]
+			var result_index: int=int(cells[index])
+			var card: Dictionary=results[result_index]
 			var grade: String=str(card.get("grade",""))
-			var opened_card: bool=is_opened(start+index)
+			var opened_card: bool=is_opened(result_index)
 			if category==SKILL_CATEGORY:
-				for child: String in ["Panel/Fx_Result_Loop_2","Fx_Result_Loop_1","Card_Roultte","Nd_Info","Fx_Glow/Fx_Greade","Fx_Glow/Fx_Result_Start"]:
+				for child: String in ["Panel/Fx_Result_Loop_2","Fx_Result_Loop_1","Fx_Glow/Fx_Greade","Fx_Glow/Fx_Result_Start","Nd_Info/Text","Nd_Info/Sp_Change"]:
 					spec[key+child]={"exclude":true}
+				# A closed card keeps the client's turning reel (Card_Roultte).
+				if opened_card:spec[key+SkillCard.REEL_HOST]={"exclude":true}
+				else:SkillCard.reel_spec(spec,key,int(card.get("grade_id",1)))
+				spec[key+"Nd_Info"]={"visible":opened_card and bool(card.get("new",false))}
 			else:
 				GradeFx.cell_spec(self,spec,key,grade,not opened_card)
 			if category!=SKILL_CATEGORY and not opened_card:
 				# Fx_Glow holds Card_Back; the outline lights only once open.
 				spec.erase(key+"Fx_Glow")
 			spec[key+"Text_Card_Name"]={"role":"source_text","text":str(card.get("name","")),"visible":opened_card}
-			spec[key+"Btn_Card"]={"activate":Callable(self,"open_card").bind(start+index)}
+			spec[key+"Btn_Card"]={"activate":Callable(self,"open_card").bind(result_index)}
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var chosen: Array=_card_set()
 	var node: String=str(chosen[0])
-	var start: int=page*PER_PAGE
 	var pictures: int=0
 	var lights: int=0
 	var shown: int=0
@@ -168,28 +215,29 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	# transparent; that opacity cascades into each mounted result face. Rest
 	# the set on the deal's last frame first, as an open page does.
 	var settled: bool=page_open() and _settle_deal(root,str(DEAL[node]))
-	for index: int in range(mini(int(chosen[1]),results.size()-start)):
-		var card: Dictionary=results[start+index]
-		var cell: String="%s/Card_%02d" % [node,index]
+	for pair: Array in page_cells():
+		var result_index: int=int(pair[0])
+		var card: Dictionary=results[result_index]
+		var cell: String="%s/Card_%02d" % [node,int(pair[1])]
 		shown+=1
 		if category==SKILL_CATEGORY:
 			var skill_cell: Node2D=GradeFx.project(self,root,out,cell)
 			if skill_cell==null:return _fail("source_skill_gacha_cell_missing")
-			if is_opened(start+index):
-				if _show_skill_face(skill_cell,card,false):pictures+=1
+			if is_opened(result_index):
+				if _show_skill_face(root,out,cell,card,false):pictures+=1
 			else:
 				skill_cell.seek_frame(60)
 				backs+=1
 			continue
-		var face: Dictionary=GradeFx.prepare_face(self,root,out,cell,card,is_opened(start+index))
+		var face: Dictionary=GradeFx.prepare_face(self,root,out,cell,card,is_opened(result_index))
 		if not face.get("ok",false):return face
 		if face.picture:pictures+=1
-		if is_opened(start+index):
+		if is_opened(result_index):
 			if _reveal(root,out,cell,card).get("lit",false):lights+=1
 		elif _show_back(root,out,cell,str(card.get("category",category))):backs+=1
 	# The set deals its cells in; each cell then holds its card back.
 	var dealing: bool=backs>0 and root.play(str(DEAL[node]),false).get("ok",false)
-	return {"ok":true,"set":node,"page":page,"pages":pages(),"shown":shown,"pictures":pictures,"lights":lights,"backs":backs,"dealing":dealing,"deal_settled":settled}
+	return {"ok":true,"set":node,"page":page,"pages":pages(),"shown":shown,"bonus":has_bonus() and page==pages()-1,"pictures":pictures,"lights":lights,"backs":backs,"dealing":dealing,"deal_settled":settled}
 
 ## Seeks `root` to the last frame of its deal clip `clip_name` and stops.
 static func _settle_deal(root: Node2D, clip_name: String) -> bool:
@@ -239,33 +287,92 @@ func _set_visible(root: Node2D, out: Dictionary, suffix: String, value: bool) ->
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	if node is CanvasItem:(node as CanvasItem).visible=value
 
-func _show_skill_face(cell: Node2D, card: Dictionary, animate: bool) -> bool:
-	if not is_instance_valid(cell) or cell.get_node_or_null("SkillCardResultFace")!=null:return false
-	var face: Dictionary=SkillCard.mount_result_face(self,cell,card)
-	if not animate or not cell.play(NAME_CLIP,false).get("ok",false):cell.seek_frame(155)
+## Mounts the face of the skill card at `cell` (SkillCard_Slot_A) in the cell's
+## Panel (the client's face layer, under Fx_Glow and Nd_Info) at the card's
+## center (where Card_Back lies). The cell's nested player sits at the set's
+## origin, its nodes carry the cell's place, so the center is read from them.
+func _show_skill_face(root: Node2D, out: Dictionary, cell: String, card: Dictionary, animate: bool) -> bool:
+	var host: Node2D=GradeFx.cell_node(self,root,out,cell+"/Panel")
+	var anchor: Node2D=GradeFx.cell_node(self,root,out,cell+"/Fx_Glow/Card_Back")
+	var nested: Node2D=GradeFx.project(self,root,out,cell)
+	if host==null or anchor==null or nested==null or host.get_node_or_null("SkillCardResultFace")!=null:return false
+	host.show()
+	var face: Dictionary=SkillCard.mount_result_face(self,host,card)
+	if face.get("face") is Node2D:(face.face as Node2D).global_position=anchor.global_position
+	if not animate or not nested.play(NAME_CLIP,false).get("ok",false):nested.seek_frame(155)
+	_set_bound_visible(root,out,cell+"/Nd_Info",bool(card.get("new",false)))
 	return face.get("picture",false)
 
-func _reveal_skill_cell(cell: Node2D, card: Dictionary) -> void:
-	if not is_instance_valid(cell):return
-	var settings: Variant=world().get("presentation_settings")
-	var motion: bool=not (settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0))
-	if not SkillCard.reveal_intro(cell,_show_skill_face.bind(cell,card,true),motion):
-		_show_skill_face(cell,card,false)
+## Visibility through the scene's own binding (a bound node is kept by it).
+func _set_bound_visible(root: Node2D, out: Dictionary, suffix: String, value: bool) -> void:
+	var located: Dictionary=_locate(root,out,suffix)
+	if not located.get("ok",false):return
+	if located.player.has_method("set_bound_visible") and located.player.set_bound_visible(int(located.offset),value).get("ok",false):return
+	var node: Variant=located.player.source_nodes.get(located.offset)
+	if node is CanvasItem:(node as CanvasItem).visible=value
+
+## The client's skill grade light at the cell's Fx_Glow: {lit, scenes}.
+func _light_skill_cell(root: Node2D, out: Dictionary, cell: String, grade_id: int) -> Dictionary:
+	var host: Node2D=GradeFx.cell_node(self,root,out,cell+"/Fx_Glow")
+	if host==null:return {"lit":false,"scenes":0}
+	var scenes: int=0
+	for member: String in SKILL_LIGHT.get(grade_id,[]):
+		if member.is_empty() or not _pack.manifest.get("scenes",{}).has(member):continue
+		var built: Dictionary=_scene_of(member,{},{})
+		if not built.get("ok",false):continue
+		built.scene.name="SkillCardGradeLight"
+		host.add_child(built.scene)
+		if built.scene.play(SKILL_LIGHT_CLIP,false).get("ok",false):scenes+=1
+	return {"lit":scenes>0,"scenes":scenes}
+
+## The other skills of the page (the reel's other slots).
+func _page_spells(index: int) -> Array:
+	var spells: Array=[]
+	for other: int in range(page*PER_PAGE,mini(results.size(),(page+1)*PER_PAGE)):
+		if other!=index:spells.append(int(results[other].get("spell_class_id",0)))
+	spells.shuffle()
+	return spells
+
+## A tap: the candidate reel spins (SkillCard.spin), then the face, the name and the
+## grade light at the card's place. Reduced motion shows the face at once.
+func _reveal_skill_cell(index: int, cell: String, card: Dictionary) -> Dictionary:
+	var nested: Node2D=GradeFx.project(self,_scene,_out,cell)
+	if not is_instance_valid(nested):return {"lit":false}
+	var scene: Node2D=_scene
+	var out: Dictionary=_out
+	var settle: Callable=func() -> void:
+		if not is_open() or _scene!=scene:return
+		_light_skill_cell(scene,out,cell,int(card.get("grade_id",0)))
+		_show_skill_face(scene,out,cell,card,true)
+	if SkillCard.motion_allowed(world()):
+		var spells: Array=SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(index))
+		if SkillCard.prepare_reel(self,scene,out,cell,spells)>0 and SkillCard.spin(self,scene,out,cell,settle):
+			return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
+	_show_skill_face(scene,out,cell,card,false)
+	return {"lit":false}
+
+func _light_available(grade_id: int) -> bool:
+	for member: String in SKILL_LIGHT.get(grade_id,[]):
+		if not member.is_empty() and _pack!=null and _pack.manifest.get("scenes",{}).has(member):return true
+	return false
 
 ## --- Actions --------------------------------------------------------------------
 
 ## A tap on a card: opens it once (an open card does nothing).
 func open_card(index: int) -> Dictionary:
-	if index<page*PER_PAGE or index>=mini(results.size(),(page+1)*PER_PAGE):return {"ok":false}
+	var cell_index: int=-1
+	for pair: Array in page_cells():
+		if int(pair[0])==index:cell_index=int(pair[1])
+	if cell_index<0:return {"ok":false}
 	if is_opened(index):return {"ok":true,"opened":false}
 	_size_opened()
 	_finish_deal()
 	opened[index]=true
 	var lit: Dictionary={}
 	if is_open():
-		var cell: String="%s/Card_%02d" % [str(_card_set()[0]),index-page*PER_PAGE]
+		var cell: String="%s/Card_%02d" % [str(_card_set()[0]),cell_index]
 		var card: Dictionary = results[index]
-		if category==SKILL_CATEGORY:_reveal_skill_cell(GradeFx.project(self,_scene,_out,cell),card)
+		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(index,cell,card)
 		else:
 			var settled: Callable = _reveal.bind(_scene, _out, cell, card)
 			if _play_card_effect(reveal_effect, _scene, _out, cell + "/Panel", card, settled):
@@ -280,8 +387,8 @@ func open_card(index: int) -> Dictionary:
 func open_all() -> Dictionary:
 	var count: int=0
 	var lit: int=0
-	for index: int in range(page*PER_PAGE,mini(results.size(),(page+1)*PER_PAGE)):
-		var result: Dictionary=open_card(index)
+	for pair: Array in page_cells():
+		var result: Dictionary=open_card(int(pair[0]))
 		if result.get("opened",false):count+=1
 		if result.get("lit",false):lit+=1
 	return {"ok":true,"opened":count,"lit":lit}

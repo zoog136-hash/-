@@ -137,6 +137,15 @@ func _run() -> void:
 	var target: Node = current_scene
 	current_scene = null
 	target.queue_free()
+	var bank_path := "user://loading_unavailable_bank.json"
+	var settings: String = LOADER.PREBAKE.SOURCE_BANK.SETTINGS
+	var file := FileAccess.open(bank_path, FileAccess.WRITE)
+	file.store_string("unverified input")
+	file.close()
+	file = FileAccess.open(settings, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"schema":1,"source_snapshot":"patch523","enabled":true,
+		"manifest_path":bank_path,"manifest_sha256":"0".repeat(64),"tables_zip":"unused"}))
+	file.close()
 	var initial: Control = (load("res://scenes/boot/Loading.tscn") as PackedScene).instantiate()
 	initial.destination = DESTINATION
 	root.add_child(initial)
@@ -144,6 +153,9 @@ func _run() -> void:
 	_watch(initial)
 	await _wait_outcome(initial, 1)
 	check(outcomes == [true] and not premature_complete, "initial Loading.tscn completes the explicit readiness contract")
+	check(events.any(func(value: Dictionary) -> bool: return value.current == "sp2_manifest"), "an unverified optional bank runs without blocking entry")
+	DirAccess.remove_absolute(settings)
+	DirAccess.remove_absolute(bank_path)
 	check(observed_overlay and initial.get_parent() is CanvasLayer, "initial scene reparents itself before replacing current_scene")
 	await process_frame
 	await process_frame

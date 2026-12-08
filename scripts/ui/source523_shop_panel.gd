@@ -1,9 +1,12 @@
 extends VBoxContainer
+## Price and wallet amounts in 만 units ("123만4567").
+const KR_AMOUNT=preload("res://scripts/ui/korean_amount.gd")
 ## The source catalog is a separate view; legacy purchases keep their policy.
 signal back_requested
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
+const ShopCatalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const Browser = preload("res://scripts/ui/renewal_browser.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
@@ -30,7 +33,7 @@ var filtered: Array = []
 var page: int = 0
 const PAGE_SIZE: int = 80
 
-func configure(source_catalog: RefCounted, controller: Node = null) -> void:
+func configure(source_catalog: RefCounted, controller: Node = null, native_market: bool = false) -> void:
 	catalog = source_catalog
 	hud = controller
 	if hud != null:
@@ -126,9 +129,11 @@ func configure(source_catalog: RefCounted, controller: Node = null) -> void:
 	next = UI.button("다음", func() -> void: page += 1; _render_page(), Vector2(64, 36))
 	next.name = "SourceShopNext"
 	pagination.add_child(next)
-	_build_entries()
+	# The authored market scrolls its own cards and only reads this panel's
+	# entries here. The order box builds its own visible list when opened.
+	_build_entries(not native_market)
 
-func _build_entries() -> void:
+func _build_entries(show_list: bool = true) -> void:
 	entries.clear()
 	all_definitions.visible = mode.selected == 0
 	quantity.visible = mode.selected in [0,1]
@@ -141,26 +146,32 @@ func _build_entries() -> void:
 		return
 	var table: String = ["MarketPurchase_Korean", "MerchantGoods", "Currency", "CumulativePurchase"][mode.selected]
 	var displayed: Dictionary = {}
-	if mode.selected == 0:
+	var listed_only: bool = mode.selected == 0 and not all_definitions.button_pressed
+	if listed_only:
 		for row: Dictionary in catalog.rows("MarketDisplay"): displayed[int(row.PurchaseID)] = true
-	for row: Dictionary in catalog.rows(table):
+	var source_rows: Array = catalog.market_purchases_matching(displayed) if listed_only and catalog is ShopCatalog else catalog.rows(table)
+	for row: Dictionary in source_rows:
 		var id: int = int(row.ID)
 		var title: String = str(row.get("Name", ""))
 		if mode.selected == 0:
-			if not all_definitions.button_pressed and not displayed.has(id): continue
+			if listed_only and not displayed.has(id): continue
+			if catalog.market_offer_retired(id):continue
 			# One row per converted cash offer; other store copies and diamond top-ups stay hidden.
-			if not all_definitions.button_pressed and CashMarket.hidden(id, catalog.record("MarketPayment_Korean", int(row.get("MarketPaymentID", 0)))): continue
+			if listed_only and CashMarket.hidden(id, catalog.record("MarketPayment_Korean", int(row.get("MarketPaymentID", 0)))): continue
 			title = catalog.label(int(row.get("DescID", 0)))
 			if CashMarket.listed(id): title += " · 다이아 %d" % int(CashMarket.entry(id).diamonds)
 		elif mode.selected == 1:
 			if RETIRED_ITEMS.item(row.get("ItemClassID")):continue
+			var item_id: int = int(row.ItemClassID)
+			var item: Dictionary = catalog.record("ItemClass", item_id)
+			if runtime != null and not runtime.merchant_class_problem(row, item).is_empty(): continue
 			var seller: String=runtime.npc_label(int(row.MerchantsID)) if runtime!=null else ""
-			title = _item_name(int(row.ItemClassID)) + " · " + (seller if not seller.is_empty() else "NPC %d" % int(row.MerchantsID))
+			title = _item_name(item_id, item) + " · " + (seller if not seller.is_empty() else "NPC %d" % int(row.MerchantsID))
 		elif mode.selected == 2:
 			var translated: String = catalog.label(int(row.get("DescID", 0)))
 			if not translated.is_empty(): title = translated
 		entries.append({"id":id, "title":title,"source_table":table,"source_row":row})
-	_filter()
+	if show_list: _filter()
 
 func _filter() -> void:
 	var query: String = search.text.strip_edges().to_lower()
@@ -297,8 +308,8 @@ func _refresh_payout_images() -> void:
 	purchase.set_meta("source523_image_provenance", selected_image.get("provenance", {}).duplicate(true))
 	purchase.set_meta("source523_image_status", str(selected_image.get("source_status", selected_image.get("status", selected_image.get("reason", "")))))
 
-func _item_name(id: int) -> String:
-	var item: Dictionary = catalog.record("ItemClass", id)
+func _item_name(id: int, item: Dictionary = {}) -> String:
+	if item.is_empty(): item = catalog.record("ItemClass", id)
 	var title: String = catalog.label(int(item.get("DescID", 0)))
 	return title if not title.is_empty() else str(item.get("Name", "아이템 #%d" % id))
 
@@ -341,7 +352,7 @@ func _refresh_action() -> void:
 		purchase.text = "실제 게임에서 이용할 수 있습니다"
 		return
 	var world: Node = hud.get_parent()
-	wallet_label.text = "보유 아데나 %d · 다이아 %d · 마일리지 %d · 미수령 주문 %d" % [int(world.gold),int(world.inventory.get("다이아",0)),int(world.inventory.get("마일리지",0)),runtime.orders().size()]
+	wallet_label.text = "보유 아데나 %s · 다이아 %s · 마일리지 %d · 미수령 주문 %d" % [KR_AMOUNT.full(int(world.gold)),KR_AMOUNT.full(int(world.inventory.get("다이아",0))),int(world.inventory.get("마일리지",0)),runtime.orders().size()]
 	if selected_id < 0:
 		purchase.text = "항목 선택"
 		return
@@ -359,7 +370,7 @@ func _refresh_action() -> void:
 			purchase.text="%d회 구매 · 보관함 지급" % int(quantity.value) if quote.ok else "구매 불가"
 			if quote.ok:
 				var provenance: String="TWILIGHT 자체 가격 · 오프라인 가정" if quote.has("rule_origin") else ("TWILIGHT 자체 가격" if str(quote.price_origin).contains("TWILIGHT") else "가격 출처: 상세 내용")
-				availability_label.text="%d회 · %d %s\n%s" % [int(quantity.value),int(quote.payment.amount),_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),provenance]
+				availability_label.text="%d회 · %s %s\n%s" % [int(quantity.value),KR_AMOUNT.full(int(quote.payment.amount)),_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),provenance]
 			else:availability_label.text=str(quote.reason)
 			purchase.tooltip_text=str(quote.get("quota_text",availability_label.text))
 		2: purchase.text = "재화 원천 안내"
@@ -408,7 +419,7 @@ func _act() -> void:
 	if current_mode in [0,1]:
 		var quote: Dictionary = runtime.quote(id, count) if current_mode==0 else runtime.quote_merchant(id,count)
 		if not quote.ok: _refresh_action(); return
-		body = "%s ×%d회\n차감: %s ×%d\n\n%s" % [str(quote.name),count,_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),int(quote.payment.amount),body]
+		body = "%s ×%d회\n차감: %s ×%s\n\n%s" % [str(quote.name),count,_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),KR_AMOUNT.full(int(quote.payment.amount)),body]
 		if quote.has("price_origin"):body+="\n"+str(quote.price_origin)
 		if quote.has("rule_origin"):body+="\n"+str(quote.npc_label)+"\n"+str(quote.rule_origin)
 		if quote.has("use_origin"):body+="\n"+str(quote.use_origin)
@@ -470,7 +481,7 @@ func _market_detail(id: int) -> Array[String]:
 		elif int(payment.UnitID) == 37:
 			result.append("외부 결제 상품 · TWILIGHT 다이아 환산가 미등록")
 		elif int(payment.MarketPaymentTypeID) == 4:
-			result.append("결제 금액: %d · %s" % [int(payment.Amount), _value_name(int(payment.UnitID), int(payment.ClassID))])
+			result.append("결제 금액: %s · %s" % [KR_AMOUNT.full(int(payment.Amount)), _value_name(int(payment.UnitID), int(payment.ClassID))])
 		else:
 			result.append("무료·쿠폰·시스템 지급 자격 확인 필요")
 		if payment.get("ClassChangeDiscount") == true: result.append("클래스체인지 할인: 조건 확인 필요")
@@ -486,8 +497,9 @@ func _market_detail(id: int) -> Array[String]:
 	result.append("\n기간: %s ~ %s\n원본 판매 플래그: %s" % [_date_text(offer.effective_from), _date_text(offer.effective_to), "켜짐" if offer.purchase.OnSale else "꺼짐"])
 	result.append("기간의 시간 기준과 서버 활성 여부는 별도 확인합니다.")
 	for limit: Dictionary in offer.server_limits: result.append("서버 조건: Set %d" % int(limit.ServerLimitSetID))
-	result.append("\n구매 제한: %d개" % offer.restrictions.size())
-	for restriction: Dictionary in offer.restrictions:
+	var restrictions: Array = catalog.market_purchase_restrictions(offer)
+	result.append("\n구매 제한: %d개" % restrictions.size())
+	for restriction: Dictionary in restrictions:
 		result.append("유형 %d · %s %d · %s %d" % [int(restriction.MarketRestrictionTypeId), catalog.unit_name(int(restriction.ValueUnitId)), int(restriction.Value), catalog.unit_name(int(restriction.DurationUnitId)), int(restriction.DurationValue)])
 	if runtime != null:
 		var quote: Dictionary = runtime.quote(id, int(quantity.value))
@@ -512,7 +524,7 @@ func _merchant_detail(id: int) -> Array[String]:
 	if runtime!=null:
 		var price: Dictionary=runtime.merchant_price(id)
 		if price.ok:
-			result.insert(4,"1회 가격: %d · %s\n%s\n" % [int(price.amount),_value_name(int(price.unit_id),int(price.class_id)),str(price.origin)])
+			result.insert(4,"1회 가격: %s · %s\n%s\n" % [KR_AMOUNT.full(int(price.amount)),_value_name(int(price.unit_id),int(price.class_id)),str(price.origin)])
 			if not str(price.get("reference_url","")).is_empty():result.append("기본가 참고: "+str(price.reference_url))
 		else:result.append(str(price.reason))
 		var quote: Dictionary=runtime.quote_merchant(id,int(quantity.value))

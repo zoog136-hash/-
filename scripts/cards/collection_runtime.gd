@@ -60,6 +60,19 @@ func set_source_server_context(context: Dictionary) -> bool:
 			world.set("equipment_effects_dirty",true)
 	return valid
 
+## The server profile a 변신/마법인형/성물 collection is completed against.
+## 사용자 보고 "변신 인형 성물 컬렉션이 완료가 안돼 이미 보유중인데": 520 of the
+## original 1,793 collections carry a ServerLimitSetID, and without a saved
+## server context every one of them stayed "현재 서버 문맥 미설정" (적용 보류)
+## even with all member cards owned. Like the original 아이템 컬렉션
+## (item_book523_source REGION/WORLD_NO, a user decision), a local game with no
+## saved context plays as KR world 1. A context the player saved (TJ server
+## setting / collection policy) still wins, and other consumers keep reading
+## the explicit source_server_context() unchanged.
+const DEFAULT_COLLECTION_CONTEXT: Dictionary={"source_snapshot":"base508","ServiceRegionCode":"KR","WorldNo":1}
+func collection_server_context() -> Dictionary:
+	return _source_server_context.duplicate(true) if not _source_server_context.is_empty() else DEFAULT_COLLECTION_CONTEXT.duplicate(true)
+
 func configure(host: Node) -> bool:
 	world=host
 	# UNVERIFIED: old collection files remain preserved, but are neither final
@@ -92,11 +105,12 @@ func _ensure() -> void:
 	_option_version=option_version
 	_dirty=false
 	var owned: Dictionary=world.card_draw_fusion.owned
-	var signature: int=hash([owned,_source_server_context,_option_version,policy_values]) if core is NativeRules else hash(owned)
+	var context: Dictionary=collection_server_context()
+	var signature: int=hash([owned,context,_option_version,policy_values]) if core is NativeRules else hash(owned)
 	if _has_cache and signature==_owned_hash:return
-	var inputs: int=hash([_source_server_context,policy_values]) if core is NativeRules else 0
+	var inputs: int=hash([context,policy_values]) if core is NativeRules else 0
 	var flat: Dictionary=_flat_owned(owned)
-	var state: Dictionary={"owned":owned,"source_server_context":_source_server_context}
+	var state: Dictionary={"owned":owned,"source_server_context":context}
 	var earned: Dictionary={}
 	var option_bindings: Dictionary={}
 	if core is NativeRules:
@@ -124,6 +138,7 @@ func _ensure() -> void:
 	var derived: Dictionary=core.derive(state)
 	totals=derived.totals;_completed=derived.completed
 	_view_deltas.clear()
+	_card_requirement_size=-1 # definitions may have been reconfigured in place
 	_interval_rewards.clear()
 	var rows: Array=derived.rows
 	_row_completed.clear()
@@ -234,12 +249,35 @@ func snapshot(category: String="",card_id: String="") -> Array:
 	if not _aligned():_has_cache=false;_dirty=true;_ensure()
 	var rows: Array=[]
 	if not _aligned():return rows
+	if not card_id.is_empty():
+		# One card's rows (the awakening form after every commit) read a
+		# requirement index instead of testing every collection's requirements.
+		for index: int in _requirement_index().get(category+"\n"+card_id,[]):
+			rows.append(_view(core.definitions[index],_view_deltas[index]))
+		return rows
 	for index: int in core.definitions.size():
 		var definition: Dictionary=core.definitions[index]
-		if card_id.is_empty() and not category.is_empty() and str(definition.category)!=category:continue
-		if not card_id.is_empty() and not definition.requirements.any(func(requirement: Dictionary) -> bool:return str(requirement.id)==card_id and str(requirement.category)==category):continue
+		if not category.is_empty() and str(definition.category)!=category:continue
 		rows.append(_view(definition,_view_deltas[index]))
 	return rows
+
+## category + "\n" + card id -> ascending definition indices that require it.
+## Rebuilt only when core.definitions is replaced or resized.
+var _card_requirement_index: Dictionary={}
+var _card_requirement_source: Array=[]
+var _card_requirement_size: int=-1
+func _requirement_index() -> Dictionary:
+	if is_same(_card_requirement_source,core.definitions) and _card_requirement_size==core.definitions.size():return _card_requirement_index
+	_card_requirement_index={}
+	for index: int in core.definitions.size():
+		for requirement: Dictionary in core.definitions[index].requirements:
+			var key: String=str(requirement.category)+"\n"+str(requirement.id)
+			var hits: Array=_card_requirement_index.get(key,[])
+			if hits.is_empty():_card_requirement_index[key]=hits
+			if hits.is_empty() or hits[-1]!=index:hits.append(index)
+	_card_requirement_source=core.definitions
+	_card_requirement_size=core.definitions.size()
+	return _card_requirement_index
 
 ## True when the kept deltas belong to the current core.definitions rows (a
 ## core reconfigured underneath the runtime is derived again before use).

@@ -3,6 +3,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const NATIVE_SMELT = preload("res://scripts/equipment523/native_smelt_input.gd")
 const NATIVE_SMITH = preload("res://scripts/equipment523/native_elemental_smith.gd")
 const SMELT_RULES = preload("res://scripts/equipment523/native_smelt_rules.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 ## World bridge. Quotes are read-only; transactions persist staged copies first.
 const Common = preload("res://scripts/equipment523/common.gd")
@@ -34,9 +35,8 @@ var alchemy_adoption_status: Dictionary = {}
 
 func _host_property(object: Object, name: String) -> Variant:
 	if not is_instance_valid(object): return null
-	for field: Dictionary in object.get_property_list():
-		if str(field.name) == name: return object.get(name)
-	return null
+	# Null for an undeclared property, as the former property-list scan.
+	return object.get(name)
 
 func _render_source_visual(world: Node, spell: Dictionary, field: String, point: Variant) -> Dictionary:
 	var player: Variant = _host_property(world,"player")
@@ -357,6 +357,7 @@ func native_smelt_offer(world: Node,uid:String) -> Dictionary:
 	if uid.is_empty():return Common.fail("제련 재료의 실제 가방 개체를 선택하세요.")
 	var owned:Dictionary=NATIVE_STACK.proof(world,uid)
 	if owned.is_empty():return Common.fail("선택한 원본 제련 재료를 확인할 수 없습니다.")
+	if RETIRED.record(owned.record):return Common.fail(RETIRED.REASON)
 	var material:Dictionary=_info(world,uid,world.item_instances.get(uid,{}),{},rules)
 	var kind:String=NATIVE_SMELT.kind(owned.record)
 	if kind.is_empty() or material.is_empty() or material.get("locked",false) or material.get("equipped",false):return Common.fail("선택한 제련 재료가 잠겼거나 원본 제련 조건에 맞지 않습니다.")
@@ -371,9 +372,9 @@ func native_smelt_offer(world: Node,uid:String) -> Dictionary:
 		if id==uid:continue
 		var item:Dictionary=world.item_instances[id]
 		var record:Dictionary=item.get("record",{})
-		if not sources.has(_source_hint(record)):continue
+		if RETIRED.record(record) or not sources.has(_source_hint(record)):continue
 		var info:Dictionary=_info(world,id,item,{},rules)
-		if info.is_empty() or not sources.has(int(info.source_id)):continue
+		if info.is_empty() or RETIRED.item(info.source_id) or not sources.has(int(info.source_id)):continue
 		targets.append({"target_id":id,"name":info.name,"level":info.level,"record":record,"source_id":info.source_id})
 	return {"ok":true,"kind":kind,"name":material.name,"uid":uid,"quantity":material.quantity,"record":owned.record,"targets":targets}
 
@@ -388,7 +389,7 @@ func native_smith_offer(world: Node, uid: String) -> Dictionary:
 		var item: Variant=world.item_instances[id]
 		if not item is Dictionary:continue
 		var record: Dictionary=item.get("record",{})
-		if record.get("slot")!="weapon" or item.get("element")!=contract.element or int(item.get("element_level",0))<3:continue
+		if RETIRED.record(record) or record.get("slot")!="weapon" or item.get("element")!=contract.element or int(item.get("element_level",0))<3:continue
 		if item.has("quest_reward_receipt"):continue
 		var rules: Dictionary=NATIVE_SMITH.scope(_source_hint(record),contract.item_id)
 		if rules.is_empty():continue
@@ -411,6 +412,7 @@ func _native_smith_material_error(world: Node, uid: String, owned: Dictionary) -
 	if (health!=null and int(health)<=0) or (recovery!=null and recovery.blocked()):return "현재 상태에서는 속성 세공을 할 수 없습니다"
 	if world.has_method("_option_awakening_busy") and world.call("_option_awakening_busy"):return "각성 처리가 끝난 뒤 사용할 수 있습니다"
 	var record: Dictionary=owned.get("record",{})
+	if RETIRED.record(record):return RETIRED.REASON
 	var contract: Dictionary=NATIVE_SMITH.input(record)
 	if contract.is_empty() or not int(record.get("source_bless_raw",0)) in [1,2]:return "가방에서 원본 속성 세공 주문서를 선택하세요"
 	var name: String=str(record.name)
@@ -460,8 +462,9 @@ func _quote(world: Node, action: Dictionary) -> Dictionary:
 		for uid:String in [target_id,str(ids[0])]:
 			var physical:Variant=world.item_instances.get(uid,{})
 			if not physical is Dictionary:continue
+			if RETIRED.record(physical.get("record",{})):return Common.fail(RETIRED.REASON)
 			var info:Dictionary=_info(world,uid,physical,{},rules)
-			if not info.is_empty():by_id[uid]=info
+			if not info.is_empty() and not RETIRED.item(info.source_id):by_id[uid]=info
 	else:
 		for info: Dictionary in _entries(world):by_id[str(info.instance_id)]=info
 	var target: Dictionary = by_id.get(target_id,{})
@@ -530,6 +533,7 @@ func _quote(world: Node, action: Dictionary) -> Dictionary:
 			var source: int = int(result.get("ItemClassID",0))
 			var bless: int = int(result.get("BlessCode",0))
 			var output_key: String = _variant_key(source,bless)
+			if RETIRED.item(source):return Common.fail(RETIRED.REASON)
 			if output_records.has(output_key): continue
 			var registered: Dictionary = _output_record(world,source,registered_outputs,bless)
 			if registered.is_empty(): return Common.fail("연금 결과의 원본 식별 정보가 없습니다. 재료를 보존합니다.")
@@ -943,8 +947,9 @@ func _entries(world: Node) -> Array:
 	for key: Variant in world.item_instances:
 		var physical: Variant = world.item_instances[key]
 		if not physical is Dictionary or invalid_quantities.has(str(physical.get("name",""))) or int(reserved.get(str(physical.get("name","")),0)) > int(world.inventory.get(str(physical.get("name","")),0)): continue
+		if RETIRED.record(physical.get("record",{})):continue
 		var info: Dictionary = _info(world,str(key),physical)
-		if not info.is_empty(): out.append(info)
+		if not info.is_empty() and not RETIRED.item(info.source_id): out.append(info)
 	var candidates: Dictionary = {}
 	var source_names: Dictionary = {}
 	var owned_sources: Dictionary = {}
@@ -955,7 +960,7 @@ func _entries(world: Node) -> Array:
 		# records for an owned name still participate in ambiguity checks below.
 		if int(world.inventory.get(name,0)) <= 0: continue
 		var source: int = _source(record)
-		if source <= 0 or _is_equipment(world,record): continue
+		if source <= 0 or RETIRED.item(source) or _is_equipment(world,record): continue
 		var bless: int = _bless_code(record)
 		if bless not in [1,2]: continue
 		var variant: String = _variant_key(source,bless)
@@ -974,7 +979,7 @@ func _entries(world: Node) -> Array:
 		var hint: int = _source_hint(record)
 		if not owned_sources.has(hint): continue
 		var source: int = _source(record)
-		if source <= 0 or _is_equipment(world,record): continue
+		if source <= 0 or RETIRED.item(source) or _is_equipment(world,record): continue
 		var bless: int = _bless_code(record)
 		if bless not in [1,2]: continue
 		var variant: String = _variant_key(source,bless)
@@ -1083,6 +1088,10 @@ func _consume(inventory: Dictionary, physical: Dictionary, info: Dictionary, amo
 	if int(inventory[name]) == 0: inventory.erase(name)
 	return ""
 
+## Quote -> commit change check. The bag goes through BAG_DIGEST (locked
+## records hashed once); the item catalogs only grow by appending
+## registrations, so their sizes stand for them (their every record was
+## deep-hashed on each quote and commit).
 func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) -> int:
 	if native_smith:
 		# Re-quote validates both exact inputs again. The fingerprint only needs
@@ -1094,7 +1103,7 @@ func _fingerprint(world: Node, action: Dictionary={}, native_smith: bool=false) 
 			var name: String=str(entry.get("name",""))
 			inputs.append([entry,world.inventory.get(name,0),world.call("_item_locked",name,id),world.call("_item_locked",name)])
 		return hash([inputs,world.gold,world.equipped_items,world.ui_preferences.get("patch523_source_clock_offset_minutes",540),policy])
-	return hash([world.inventory,world.item_instances,world.gold,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.next_item_instance_id,world.level,world.catalog_db.get("아이템",[]),world.item_db,policy,store.sha256])
+	return hash([world.inventory,preload("res://scripts/loot/bag_digest.gd").of(world.item_instances),world.gold,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.next_item_instance_id,world.level,(world.catalog_db.get("아이템",[]) as Array).size(),world.item_db.size(),policy,store.sha256])
 
 func _weight(world: Node, inventory: Dictionary) -> int:
 	var result: int = 0

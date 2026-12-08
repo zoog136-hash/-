@@ -165,7 +165,7 @@ func configure(controller: Node, at_npc: bool = false) -> void:
 	_refresh()
 	if source_catalog.available() and not is_instance_valid(source523_panel): _open_source523.call_deferred()
 
-func _open_source523() -> void:
+func _open_source523(native_market: bool = false) -> void:
 	if is_instance_valid(source523_panel) or not SOURCE523.session().available(): return
 	_cancel_listing_touch()
 	var prior_visibility: Dictionary = {}
@@ -175,7 +175,7 @@ func _open_source523() -> void:
 			child.hide()
 	source523_panel = SOURCE523_PANEL.new()
 	add_child(source523_panel)
-	source523_panel.configure(SOURCE523.session(), hud)
+	source523_panel.configure(SOURCE523.session(), hud, native_market)
 	source523_panel.back_requested.connect(func() -> void:
 		source523_panel.hide()
 		source523_panel.queue_free()
@@ -190,7 +190,7 @@ func _refresh() -> void:
 	filtered.clear()
 	listing.clear()
 	selected = []
-	wallet.text = "보유 아데나  "+UI.number_text(int(hud.character_state.get("gold",0)))
+	wallet.text = "보유 아데나  "+UI.money_text(int(hud.character_state.get("gold",0)))
 	var query := search_field.text.strip_edges().to_lower()
 	var category := category_filter.get_item_text(category_filter.selected)
 	for entry: Array in _goods():
@@ -359,7 +359,7 @@ func _refresh_selection() -> void:
 		price = int(offer.get("price", -1))
 	var quantity: int = int(purchase_quantity.value)
 	var available: int = int(hud.character_state.get("gold",0))
-	wallet.text = "보유 아데나  "+UI.number_text(available)
+	wallet.text = "보유 아데나  "+UI.money_text(available)
 	var info: Dictionary = {}
 	for record: Variant in hud.catalog_data.get("아이템",[]):
 		if record is Dictionary and str(record.get("name","")) == name:
@@ -368,13 +368,13 @@ func _refresh_selection() -> void:
 	var count: int = int(hud.lineage_inventory_ui.inventory.get(name,0))
 	var total: int = maxi(0, price) * quantity
 	detail.text = "[color=#d8b878][font_size=18]%s[/font_size][/color]\n%s\n\n[table=2]" % [UI.safe(name),UI.safe(selected[2])]
-	for row: Array in [["단가",UI.number_text(price)+" 아데나"],["수량",UI.number_text(quantity)+"개"],["합계",UI.number_text(total)+" 아데나"],["보유",UI.number_text(count)+"개"],["아데나",UI.number_text(available)]]:
+	for row: Array in [["단가",UI.money_text(price)+" 아데나"],["수량",UI.number_text(quantity)+"개"],["합계",UI.money_text(total)+" 아데나"],["보유",UI.number_text(count)+"개"],["아데나",UI.money_text(available)]]:
 		detail.text += "[cell]%s[/cell][cell expand=1][right]%s[/right][/cell]" % [row[0],row[1]]
 	detail.text += "[/table]\n\n"+UI.safe(info.get("desc",info.get("description","기존 게임 데이터의 소모품 / 강화 주문서")))
 	if not selected_vendor_id.is_empty():
 		detail.text += "\n\n기본 판매가 · 1개 · 강화 +0 · 세금 없음"
 	purchase.disabled = price <= 0 or available < total or (name == "드래곤의 용옥" and quantity != 1)
-	purchase.text = "구매 불가" if purchase.disabled else "%s개 구매 · %s 아데나" % [UI.number_text(quantity),UI.number_text(total)]
+	purchase.text = "구매 불가" if purchase.disabled else "%s개 구매 · %s 아데나" % [UI.number_text(quantity),UI.money_text(total)]
 	purchase.tooltip_text = "판매하지 않는 상품입니다" if price <= 0 else ("아데나가 부족합니다" if available < total else ("한 번에 1개만 구매할 수 있습니다" if name == "드래곤의 용옥" and quantity != 1 else "구매 내용을 확인합니다"))
 	purchase_state.text = purchase.tooltip_text if purchase.disabled else "선택한 상품 · 확인 후 구매"
 	purchase_state.add_theme_color_override("font_color",UI.GOLD if purchase.disabled else UI.MUTED)
@@ -389,7 +389,7 @@ func _buy() -> void:
 	var total: int = int(selected[1])*quantity
 	# Never send a payment amount from the UI. World rechecks the price, stock
 	# rules, wallet, weight and special consumable restrictions atomically.
-	hud.confirm_action("구매 확인","%s ×%s\n합계 %s 아데나" % [name,UI.number_text(quantity),UI.number_text(total)],"구매",func(_count: int) -> void:
+	hud.confirm_action("구매 확인","%s ×%s\n합계 %s 아데나" % [name,UI.number_text(quantity),UI.money_text(total)],"구매",func(_count: int) -> void:
 		if not vendor.is_empty() and hud.has_signal("reviewed_shop_buy_requested"):
 			hud.emit_signal("reviewed_shop_buy_requested",vendor,name,quantity)
 		elif hud.has_signal("shop_bulk_buy_requested"):

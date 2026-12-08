@@ -1,0 +1,43 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ai_users/ai_user_actor.gd" id="1_ai_user"]
+
+[sub_resource type="CircleShape2D" id="Circle_ai_user"]
+radius = 16.0
+
+[node name="AiUser" type="CharacterBody2D"]
+collision_layer = 2
+input_pickable = true
+script = ExtResource("1_ai_user")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+position = Vector2(0, -15)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("Circle_ai_user")
+
+[node name="NavigationAgent2D" type="NavigationAgent2D" parent="."]
+path_desired_distance = 8.0
+target_desired_distance = 42.0
+radius = 16.0
+
+[node name="NameLabel" type="Label" parent="."]
+offset_left = -96.0
+offset_top = -88.0
+offset_right = 96.0
+offset_bottom = -64.0
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.9)
+theme_override_constants/outline_size = 3
+theme_override_font_sizes/font_size = 13
+text = "AI"
+horizontal_alignment = 1
+
+[node name="HPBar" type="ProgressBar" parent="."]
+offset_left = -32.0
+offset_top = -64.0
+offset_right = 32.0
+offset_bottom = -58.0
+show_percentage = false
+value = 100.0
+mouse_filter = 2

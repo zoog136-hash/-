@@ -1,5 +1,9 @@
 extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+## Same rule as patch523_monster_drops.RARE_MATERIAL_GRADES: graded materials
+## 희귀+ share the gear rarity roll, not the common 28%/65% material roll.
+const RARE_MATERIAL_GRADES: Array[String] = ["희귀", "영웅", "전설", "신화", "유일", "특수"]
+const ROLL_GRADE_ALIASES: Dictionary = {"특수": "희귀"}
 ## Native memberships select only verified existing item IDs. Host rolls remain authoritative.
 const DATA_SHA="df3ebf9c5bc2bd18d97014e377ee434fce7b412385a7cb720b037f30f6f18151"
 const DATA_PATH="res://data/lineagem_base508/monster_drops.bin"
@@ -65,7 +69,7 @@ static func resolve_candidates(document: Dictionary, identity_value: Dictionary,
   if item.is_empty() or str(item.get("sourceId",""))!=str(link.game_source_id) or item.get("source","")!=link.game_source or item.get("sourceUrl","")!=link.game_source_url or item.get("name","")!=link.game_name or item.get("slot","")!=link.game_slot or item.get("type","")!=link.game_type: report.missing_item_bindings+=1;continue
   var bless: int=int(row.Bless)
   if bless not in [1,2,3] or (bless!=1 and (not _equipment(item) or item.get("slot","")=="consumable")): report.unsupported_bless_variants+=1;continue
-  if not groups.has(item_id): groups[item_id]={"item_class_id":int(item_id),"item":item,"variants":{},"kind":"equipment"if _equipment(item)else("potion"if _potion(item)else"material")}
+  if not groups.has(item_id): groups[item_id]={"item_class_id":int(item_id),"item":item,"variants":{},"kind":"equipment"if _equipment(item) or (not _potion(item) and str(item.get("grade","")) in RARE_MATERIAL_GRADES)else("potion"if _potion(item)else"material")}
   var key: String=str(bless)
   if groups[item_id].variants.has(key): report.duplicate_rows_ignored+=1;continue
   groups[item_id].variants[key]={"bless_raw":bless,"bless_state":str(document.get("bless_codes",{}).get(key,"Normal")).to_lower(),"source_drop_row_id":int(row.ID),"required_quest_id":quest}
@@ -83,7 +87,7 @@ static func pick(groups: Dictionary, kind: String, grade: String, rng: RandomNum
   var group: Dictionary=groups[key]
   if group.kind!=kind: continue
   # Equality implements the unchanged rarity roll; it is not an upper-grade ban.
-  if kind=="equipment" and str(group.item.get("grade","일반"))!=grade: continue
+  if kind=="equipment" and str(ROLL_GRADE_ALIASES.get(str(group.item.get("grade","일반")),str(group.item.get("grade","일반"))))!=grade: continue
   choices.append(group)
  if choices.is_empty(): return {}
  choices.sort_custom(func(a: Dictionary,b: Dictionary)->bool:return int(a.item_class_id)<int(b.item_class_id))

@@ -53,7 +53,7 @@ static func stage_failure(world: Node, core: Object, plan: Dictionary) -> Dictio
 		"target_grade":int(plan.target_grade_id),"class_id":STACK.current_class(world),"time":core.clock(),
 		"context":context(world),"success_candidates":ids,"fail_candidates":[]})
 
-## Build both the result book and coupon debit against the same inventory snapshot.
+## Build both the result card and coupon debit against the same snapshot.
 ## RNG is private to the staged result; a failed write consumes neither a roll nor an item.
 static func redeem(runtime: Object, prepared: Dictionary, physical_id: String) -> Dictionary:
 	var w: Node = runtime.world
@@ -79,17 +79,22 @@ static func redeem(runtime: Object, prepared: Dictionary, physical_id: String) -
 	var chance := int(rule.SuccessProbability)
 	var success := rng.randi_range(0,999999) < chance
 	var result := {}
+	var staged := {}
 	if success:
 		result = pool[rng.randi_range(0,pool.size()-1)]
-		var grant: Dictionary = BOOK.stage_one(w,payload.get("inventory",w.inventory),payload.get("item_instances",w.item_instances),int(payload.gold),int(result.item_class_id),1,1,{"kind":"tj_skill_merge","deck_id":41,"card_id":int(result.card_id),"source_grade_id":grade})
-		if not grant.get("ok",false): return {"ok":false,"error":str(grant.get("error","스킬 카드 지급 실패"))}
-		payload.merge(grant.overrides,true)
+		# The result is a skill card of the deck (skill_card523), as a synthesis.
+		staged = w.skill_cards523.stage_cards([int(result.card_id)])
+		if not staged.get("ok",false): return {"ok":false,"error":str(staged.get("reason","스킬 카드 지급 실패"))}
+		if staged.has("original_skill_state"): payload["original_skill_state"] = staged.original_skill_state
 	var next: Dictionary = prepared.state
 	next["rng_state"] = str(rng.state)
 	next.receipts.append({"revision":next.revision,"coupon":prepared.item,"event":event.id,"success":success,"time":next.last_time,"adapter":"skill_fusion","card":str(result.get("card_id","")),"probability":chance})
 	payload[core.KEY] = next
-	if w._save_game(true,payload) != OK: return {"ok":false,"error":"저장 실패 · 쿠폰과 실패 이력을 보존했습니다"}
+	if w._save_game(true,payload) != OK:
+		if not staged.is_empty(): w.skill_cards523.rollback_cards(staged)
+		return {"ok":false,"error":"저장 실패 · 쿠폰과 실패 이력을 보존했습니다"}
 	core.import_state(next)
 	w.skill_cards523._commit_world(payload)
+	if not staged.is_empty(): w.skill_cards523.finish_cards(staged)
 	var message := "스킬 재합성 성공 · %s" % str(result.name) if success else "스킬 재합성 실패"
 	return {"ok":true,"success":success,"result":result,"error":message}

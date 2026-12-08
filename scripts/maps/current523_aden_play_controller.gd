@@ -10,6 +10,9 @@ const SOURCE_POPULATION=preload("res://scripts/maps/current523_source_population
 const TOWN_NPCS=preload("res://scripts/npc/source523_town_npcs.gd")
 const TOWN_NPC_BODIES=preload("res://scripts/npc/source523_town_npc_bodies.gd")
 const HOST=preload("res://scripts/maps/current523_host.gd")
+## Land travel steps are frame hitch details ("land.<step>"): the phone's
+## Land teleport frames were almost all "other" (523.1250: 9.5 s, 6.6 s).
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 var active: bool = false
 ## Source-field actors live in their own root/population. The host Aden root
 ## and population stay paused for return and keep their saved boss state.
@@ -71,6 +74,7 @@ var _last_recovery_notice_msec: int = -100000
 var _portal_definition_generation: int=0
 const GENERIC_CATALOG=preload("res://scripts/maps/current523_source_pack.gd")
 const GENERIC_TILES=preload("res://scripts/maps/current523_tile_pack.gd")
+const LANDING_AVAILABILITY = preload("res://scripts/maps/current523_landing_availability.gd")
 const PREBAKE_HANDOFF=preload("res://scripts/boot/source523_prebake_handoff.gd")
 var _cached_catalog: RefCounted
 var _cached_tiles: RefCounted
@@ -184,10 +188,11 @@ func _with_map_time_quote(context: Dictionary, actor_state: Dictionary, policy: 
 	result.source_travel_hold="native_definition_conditions_require_policy" if not holds.is_empty() else ""
 	return result
 
-func _entry_context(land_id: int, asset: String, source_cell: Vector2i, actor_state: Dictionary, time_policy: String="") -> Dictionary:
+func _entry_context(land_id: int, asset: String, source_cell: Vector2i, actor_state: Dictionary, time_policy: String="", arrival_waive: Array=[]) -> Dictionary:
 	if _source_portal_provider==null or not _source_portal_provider.has_method("land_entry_context_for_actor_state"):
 		return {"source_travel_hold":"map_entry_definition_provider_required"}
-	var waive: Array=_content_entry_waive if land_id==_content_entry_land else []
+	var waive: Array=arrival_waive
+	if waive.is_empty() and land_id==_content_entry_land: waive=_content_entry_waive
 	# The in-Land re-check (level up, policy change) keeps the declarations the
 	# arrival into this same Land already passed; MinLevel is never waived.
 	if waive.is_empty() and land_id==int(_active_entry_context.get("Land",{}).get("ID",-1)):
@@ -456,7 +461,10 @@ func _build_notice(world: Node) -> void:
 	_notice.layer = 18
 	world.add_child(_notice)
 	var row := HBoxContainer.new()
-	row.position = Vector2(16, 106)
+	# Left column under the HUD's ActiveEffects buff row (renewal_hud
+	# 12,84-430,128): this return control, then the boss-skill button
+	# (patch523_npc_panel LEFT_COLUMN_SECOND_Y) below it, never under a buff.
+	row.position = Vector2(12, 136)
 	row.add_theme_constant_override("separation", 12)
 	_notice.add_child(row)
 	# Development status text (map name, rule notes, spawn counts) is not shown
@@ -738,6 +746,7 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 		# Original town NPC bodies: Y-sorted with the player and monsters but
 		# never part of monsters_root (not targetable, not attackable).
 		_town_npc_bodies = TOWN_NPC_BODIES.new()
+		_town_npc_bodies.name_coverage_changed.connect(_set_town_name_coverage)
 		_town_npc_bodies.z_index = _host_monsters.z_index
 		world.add_child(_town_npc_bodies)
 		world.move_child(_town_npc_bodies, _source_monsters.get_index()+1)
@@ -753,15 +762,28 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 		world.monsters_root = _source_monsters; world.field_population = _source_population
 	else:
 		_clear_source_actors(world)
+	var mark: int = FRAME_HITCH.now()
 	spawn_summary = SOURCE_SPAWNS.apply(field)
+	mark = FRAME_HITCH.detail_next("land.source_spawns", mark)
 	# Original 523 town NPCs of this Land (talk: original NpcDialogue_All).
 	spawn_summary["town_npcs"] = TOWN_NPCS.apply(field)
+	set_npc_names_visible(world.get("npc_names_visible") != false)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,field)
+	mark = FRAME_HITCH.detail_next("land.town_npcs", mark)
 	_source_population.configure(world,field)
 	spawn_summary.merge(_source_population.source_metrics(),true)
+	mark = FRAME_HITCH.detail_next("land.population", mark)
 	# Drops on a source field stay on that field's own map identity.
 	world.ground_loot.activate(str(field.data.map_id))
 	world.loot_pickup.map_changed()
+	FRAME_HITCH.detail("land.ground_loot", mark)
+
+func set_npc_names_visible(enabled: bool) -> void:
+	if is_instance_valid(_renderer): _renderer.set_npc_names_visible(enabled)
+	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.set_npc_names_visible(enabled)
+
+func _set_town_name_coverage(id: String, covered: bool) -> void:
+	if is_instance_valid(_renderer): _renderer.set_town_name_coverage(id,covered)
 
 func _detach_source_population(world: Node) -> void:
 	if is_instance_valid(world) and is_instance_valid(_source_monsters):
@@ -1111,10 +1133,10 @@ var _content_entry_land: int=-1
 var _content_entry_waive: Array=[]
 ## Resuming at the character's saved spot in this Land (see resume_saved_spot).
 var _resume_land: int=-1
-## A saved spot inside a "no teleporting in" Territory (Aden hunting grounds
-## have them) must still reopen: the character is standing there, it does
-## not arrive by teleport. Every other hold is kept.
+## A saved point can be inside a NoTeleportCome territory.
 const RESUME_WAIVE := ["NoTeleportCome"]
+## Geographic restrictions ignored during normal teleport and return.
+const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Source cell of the start village (Giran, the return destination), for
 ## resuming a character whose saved spot cannot reopen.
 static func village_source_position() -> Array:
@@ -1137,11 +1159,11 @@ func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
-func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}) -> bool:
+func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}, prioritize_atlases: bool=false) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
-	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true)
+	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1232,23 +1254,64 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 	last_walk_in_portal={"ok":moved,"id":id,"land_id":int(territory.LandID),"bounds":bounds,"reason":"" if moved else problem}
 	return last_walk_in_portal
 
-## Whether `land_id` can be entered by enter_source_land at all: the 523
-## original field is active and the installed map pack holds a ready bundle
-## for that Land. "" when it can; otherwise the reason shown to the player.
-## Reads only the already loaded catalog; nothing is moved or saved.
+## Availability of the Land as a whole, for callers without an arrival box.
 func source_land_ready(land_id: int) -> String:
-	var world: Node=_world()
-	if not active or not source_owned or not is_instance_valid(world) or str(settings.get("navigation_profile",""))!=OPTIONS.GENERIC:
-		return "원본 지도에서만 입장할 수 있습니다."
-	var catalog: RefCounted=_catalog_for(settings)
-	if catalog==null: return "지도 자료를 읽을 수 없어 입장할 수 없습니다."
+	return source_lands_ready([land_id])[land_id]
+
+func source_lands_ready(land_ids: Array[int]) -> Dictionary:
+	var destinations: Array[Dictionary] = []
+	for land_id: int in land_ids: destinations.append({"land":land_id})
+	var reasons: Array[String] = source_landing_readiness(destinations)
+	var results: Dictionary = {}
+	for i: int in land_ids.size(): results[land_ids[i]] = reasons[i]
+	return results
+
+## Check exact original arrival boxes for the visible destinations. Reuse the
+## catalog already verified for this session; the travel owner re-verifies it.
+func source_landing_readiness(destinations: Array[Dictionary]) -> Array[String]:
+	var results: Array[String] = []
+	if destinations.is_empty(): return results
+	var catalog: RefCounted
+	var unavailable: String = "원본 지도에서만 입장할 수 있습니다."
+	if active and source_owned and is_instance_valid(_world()) and settings.get("navigation_profile") == OPTIONS.GENERIC:
+		unavailable = "지도 자료를 읽을 수 없어 입장할 수 없습니다."
+		if _cached_catalog != null and _cached_catalog.catalog_directory() == settings.raw_root \
+				and _cached_catalog.catalog_identity().get("manifest_sha256") == settings.source_manifest_sha256:
+			catalog = _cached_catalog
+		else:
+			catalog = _catalog_for(settings)
+	var checked: Dictionary = {}
+	for destination: Dictionary in destinations:
+		if catalog == null:
+			results.append(unavailable)
+			continue
+		var area := Rect2i()
+		if destination.has("bounds"):
+			var bounds: Variant = destination.bounds
+			if not bounds is Array or not valid_landing_bounds(bounds):
+				results.append("원본 도착 범위를 확인할 수 없습니다.")
+				continue
+			var first := Vector2i(int(bounds[0]), int(bounds[1]))
+			var last := Vector2i(int(bounds[2]), int(bounds[3]))
+			area = Rect2i(first, last - first + Vector2i.ONE)
+		results.append(_land_ready_reason(catalog, int(destination.get("land", -1)), area, checked))
+	return results
+
+func _land_ready_reason(catalog: RefCounted, land_id: int, area: Rect2i, checked: Dictionary) -> String:
 	var land: Dictionary=catalog.call("land_record",land_id)
 	if land.is_empty(): return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
+	if land.policy_status!="classified" or not land.excluded_content.is_empty():
+		return "현재 이동 대상에서 제외된 지역입니다."
 	var declaration: Variant=land.get("declaration",{})
 	var asset_path: String=str(declaration.get("AssetPath","")) if declaration is Dictionary else ""
 	var asset: Dictionary=catalog.call("asset_record",asset_path) if not asset_path.is_empty() else {}
 	if asset.is_empty() or str(asset.get("status",""))!="ready" or int(asset.get("ready_count",0))<=0:
 		return "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
+	var key: Array = [asset_path, area]
+	if not checked.has(key):
+		checked[key] = LANDING_AVAILABILITY.has_installed_s32(catalog, asset_path, area, bool(settings.get("aden_inferred_placement_enabled", true)))
+	if not checked[key]:
+		return "목적지의 원본 지도 조각이 설치되지 않았습니다." if area.has_area() else "설치된 리소스 팩에 이 던전 지도가 없어 입장할 수 없습니다."
 	return ""
 
 ## Result of the last save-carrying transition: {"ok","saved","uncertain"}.
@@ -1261,14 +1324,14 @@ func last_source_transition() -> Dictionary:
 static func valid_landing_bounds(bounds: Array) -> bool:
 	if bounds.size()!=4: return false
 	for value: Variant in bounds:
-		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or float(value)!=floorf(float(value)) or float(value)<0.0: return false
+		if not GENERIC_CATALOG.S32_FORMAT._uint(value, 65535): return false
 	return int(bounds[0])<=int(bounds[2]) and int(bounds[1])<=int(bounds[3])
 
 func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}) -> bool:
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
 
-func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool) -> bool:
+func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool, prioritize_atlases: bool=false) -> bool:
 	problem=""
 	if not valid_landing_bounds(bounds):
 		problem="도착 범위 오류: "+str(bounds); return false
@@ -1281,19 +1344,18 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 	if catalog!=null:
 		var script: Script=load("res://scripts/maps/current523_source_field.gd")
 		var proposed: OriginalPlayableField=script.new()
-		if proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
+		var mark: int=FRAME_HITCH.now()
+		var verified: bool=proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)})
+		mark=FRAME_HITCH.detail_next("land.field_verify",mark)
+		if verified:
 			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
-					var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog)
+					var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,prioritize_atlases)
 					if is_instance_valid(candidate): completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate)
 					else: proposed.close()
 				else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes)
-				if not completed and problem.contains("native_definition_conditions_require_policy"):
-					var holds: Array=[]
-					for hold: Variant in _entry_context(land_id,str(proposed.get("source_asset")),landing.source_cell,_actor_state(world)).get("source_travel_holds",[]):
-						holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
-					problem+=" "+", ".join(holds)
 			else:problem="도착 셀 없음: "+str(landing.get("reason",""));proposed.close()
 		else:problem="원문 필드 보류: "+str(proposed.get("problem"));proposed.close()
 	_source_travel_busy=false
@@ -1309,29 +1371,33 @@ func current_source_land() -> Dictionary:
 	var cell: Vector2i=_source_field.world_to_cell(_world().player.global_position)+_source_field.coordinates.origin
 	return {"land_id":int(settings.get("native_land_id",-1)),"cell":[cell.x,cell.y]}
 
-func _village_return_point(field: OriginalPlayableField, radius: int) -> Dictionary:
-	var center:=START_VILLAGE.cell()
+const RETURN_DESTINATION = preload("res://scripts/maps/current523_return_destination.gd")
+
+func _village_return_point(field: OriginalPlayableField, radius: int, destination: Dictionary = {}) -> Dictionary:
+	var route: Dictionary = RETURN_DESTINATION.start_village() if destination.is_empty() else destination
+	var center := Vector2i(route.location.X,route.location.Y)
+	var village: Rect2i = route.village
 	for ring: int in range(radius+1):
 		for y: int in range(center.y-ring,center.y+ring+1):
 			for x: int in range(center.x-ring,center.x+ring+1):
 				if maxi(absi(x-center.x),absi(y-center.y))!=ring:continue
 				var cell:=Vector2i(x,y)
+				if not village.has_point(cell): continue
 				var info: Dictionary=field.call("source_cell_info",cell)
 				if info.get("status")!="allowed" or info.get("walkable")!=true:continue
 				var position: Vector2=field.coordinates.to_world(Vector2(cell))
 				if field.point_clear(position,4.0):return {"ok":true,"source_cell":cell,"position":position,"ring":ring}
-	return {"ok":false,"reason":"기란 마을 원문 리스타트 좌표 주변에 자체 통행에서 확인된 착지 셀이 없습니다."}
+	return {"ok":false,"reason":"%s에 안전하게 귀환할 위치가 없습니다." % str(route.name)}
 
-## `departure_waive`: in-Land rule names whose departure hold does not stop
-## this return (a 특수 던전 sends the player out of its own Land, e.g. under
-## NoTeleport, when its time is over or on 나가기). Empty: every hold stops it.
-func return_to_aden(save_changes: Dictionary={}, departure_waive: Array=[]) -> Dictionary:
-	return call("_return_to_aden_impl",save_changes,departure_waive,false)
+## Special dungeon exits may waive their own in-Land rules in addition to
+## the geographic teleport rules shared by normal returns.
+func return_to_aden(save_changes: Dictionary={}, departure_waive: Array=[], item_id: int=0) -> Dictionary:
+	return call("_return_to_aden_impl",save_changes,departure_waive,false,item_id)
 
-func return_to_aden_loading(save_changes: Dictionary, departure_waive: Array) -> Dictionary:
-	return await _return_to_aden_impl(save_changes,departure_waive,true)
+func return_to_aden_loading(save_changes: Dictionary, departure_waive: Array, item_id: int=0) -> Dictionary:
+	return await _return_to_aden_impl(save_changes,departure_waive,true,item_id)
 
-func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool) -> Dictionary:
+func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int) -> Dictionary:
 	problem="";_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	var world: Node=_world()
 	if _source_travel_busy or not active or not source_owned or not is_instance_valid(world):
@@ -1339,36 +1405,45 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	var permitted: Dictionary=TRAVEL_PAYMENT.quote(world,0)
 	if not permitted.get("ok",false):return permitted
 	if int(world.hp)<=0 or world.player.movement_locked or world.player.auto_enabled or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0:
-		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 기란 마을로 귀환할 수 없습니다."}
+		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다."}
+	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
 	var completed: bool=false
 	if settings.navigation_profile==OPTIONS.GENERIC:
 		var current_cell: Vector2i=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
 		var departure: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),current_cell,_actor_state(world))
-		if not departure_waive.is_empty() and departure.get("source_travel_holds") is Array:
+		var allowed_departure: Array=TELEPORT_AREA_WAIVE + departure_waive
+		if departure.get("source_travel_holds") is Array:
 			var kept: Array=[]
 			for hold: Variant in departure.source_travel_holds:
-				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in departure_waive):kept.append(hold)
+				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in allowed_departure):kept.append(hold)
 			if kept.is_empty():departure.source_travel_hold=""
 		if not str(departure.get("source_travel_hold","missing")).is_empty():
 			problem="현재 원문 지역의 이동 제한으로 귀환을 보류합니다."
 			_source_travel_busy=false
 			return {"ok":false,"saved":false,"handled":true,"reason":problem}
+		if item_id > 0:
+			destination = RETURN_DESTINATION.for_scroll(item_id,int(settings.native_land_id),current_cell)
+			if destination.is_empty():
+				_source_travel_busy = false
+				return {"ok":false,"saved":false,"handled":true,"reason":"이 주문서의 귀환 위치를 확인할 수 없습니다."}
+		var arrival_waive: Array = TELEPORT_AREA_WAIVE + START_VILLAGE.ENTRY_WAIVE + destination.get("entry_waive",[])
+		var landing_land: int = int(destination.location.LandID)
 		var catalog: RefCounted=_catalog_for(settings)
 		if catalog!=null:
 			var script: Script=load("res://scripts/maps/current523_source_field.gd")
 			var proposed: OriginalPlayableField=script.new()
-			if proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,4,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
-				var landing: Dictionary=_village_return_point(proposed,int(settings.get("aden_return_radius",8)))
+			if proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,landing_land,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
+				var landing: Dictionary=_village_return_point(proposed,int(settings.get("aden_return_radius",8)),destination)
 				if landing.get("ok",false):
 					if loading:
-						var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog)
+						var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,false,arrival_waive)
 						if is_instance_valid(candidate):
-							completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate)
+							completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate,arrival_waive)
 						else: proposed.close()
-					else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes)
+					else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,null,arrival_waive)
 				else:problem=str(landing.reason);proposed.close()
-			else:problem=str(proposed.get("problem"));proposed.close()
+			else:problem="귀환할 마을의 지도 자료를 불러올 수 없습니다.";proposed.close()
 	elif loading:
 		var landing: Dictionary = _village_return_point(_source_field,int(settings.get("aden_return_radius",8)))
 		if not landing.get("ok",false): problem=str(landing.reason)
@@ -1376,7 +1451,9 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	else: completed=_return_within_aden(world,save_changes)
 	_source_travel_busy=false
 	var result: Dictionary=_last_source_transition.duplicate(true)
-	result.merge({"ok":completed,"handled":true,"policy":ADEN_RETURN_POLICY,"source_location":ADEN_RETURN_LOCATION.duplicate(true),"native_return_relation_verified":false,"reason":"기란 마을로 귀환했습니다 · 자체 지정 목적지" if completed else problem},true)
+	result.merge({"ok":completed,"handled":true,"policy":destination.policy,
+		"source_location":destination.location.duplicate(true),"native_return_relation_verified":false,
+		"reason":"%s로 귀환했습니다." % str(destination.name) if completed else problem},true)
 	return result
 
 func _return_within_aden(world: Node,save_changes: Dictionary) -> bool:
@@ -1443,11 +1520,28 @@ var arrival_timeout_msec: int = 60000
 
 ## No save/fee/map ownership change until visible ground has actually rendered.
 ## Only the loading UI opts into yielding; synchronous fixtures/API stay intact.
-func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dictionary, destination: Vector2i, catalog: RefCounted) -> Node:
+func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dictionary, destination: Vector2i, catalog: RefCounted, prioritize_atlases: bool=false, arrival_waive: Array=[]) -> Node:
 	var loader = preload("res://scripts/boot/dungeon_loading.gd")
+	# Check the chosen cell before allocating destination render targets. The
+	# commit still evaluates the rules and time at the end of preparation.
+	var entry: Dictionary = _entry_context(int(proposed.get("native_land").ID),str(proposed.get("source_asset")),destination,_actor_state(world),"",arrival_waive)
+	var hold: String = str(entry.get("source_travel_hold","map_entry_definition_missing"))
+	if not hold.is_empty():
+		problem = "원문 지역 조건 보류: " + hold
+		_explain_arrival_hold(entry)
+		return null
 	loader.report(world,"도착 지역의 바닥을 준비하는 중")
 	var tiles: RefCounted = _tiles_for(options)
 	if tiles == null: return null
+	var tree: SceneTree = world.get_tree()
+	if tree.paused and is_instance_valid(_renderer) and _renderer is RENDERER:
+		_renderer.trim_departure_cache()
+		# Let queued buffers go before starting the destination uploads. The
+		# source's visible blocks and its gameplay state still belong to it.
+		await tree.process_frame
+		if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
+			problem = "도착 화면 준비가 취소되었습니다."
+			return null
 	var player: Node2D = world.player
 	var position: Vector2 = player.global_position
 	var camera: Camera2D = player.camera
@@ -1457,23 +1551,31 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	camera.limit_right=ceili(proposed.bounds.end.x); camera.limit_bottom=ceili(proposed.bounds.end.y)
 	camera.reset_smoothing(); camera.force_update_scroll()
 	var candidate = RENDERER.new()
+	candidate.prioritize_arrival_atlases = prioritize_atlases
 	candidate.process_mode=Node.PROCESS_MODE_DISABLED
 	candidate.hide()
 	world.add_child(candidate)
-	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles)
+	var configure_started: int = FRAME_HITCH.now()
+	var valid: bool = candidate.try_configure(proposed,player,options.raw_root,options.tile_root,Vector2(options.offset_x,options.offset_y),str(options.tile_manifest_sha256),catalog,tiles,true)
+	FRAME_HITCH.detail("land.arrival_configure", configure_started)
 	# Configuration still validates the real destination projection. Restore
 	# the source actor before yielding; the candidate streams that saved view.
-	var screen: Rect2 = candidate._view_rect()
 	if is_instance_valid(player): player.global_position=position
 	if is_instance_valid(camera):
 		camera.limit_left=limits[0]; camera.limit_top=limits[1]; camera.limit_right=limits[2]; camera.limit_bottom=limits[3]
 		camera.reset_smoothing(); camera.force_update_scroll()
 	if valid:
-		candidate._arrival_view = screen
+		# The opaque loading cover has already painted. Skip submitting the
+		# departing terrain behind it; keep its scene and collision for rollback.
+		var cover: Node = tree.get_first_node_in_group(loader.GROUP)
+		var departure: Node2D = _renderer
+		var hide_departure: bool = cover != null and cover.visible and cover.painted \
+			and is_instance_valid(departure) and departure.visible
+		if hide_departure: departure.hide()
 		valid = await _wait_arrival(world,candidate)
-		if is_instance_valid(candidate): candidate._arrival_view = Rect2()
+		if hide_departure and is_instance_valid(departure) and not departure.is_queued_for_deletion(): departure.show()
 	else:
-		problem = "도착 화면 확인 실패: " + str(candidate.problem)
+		problem = "도착 화면 확인 실패: " + str(candidate.arrival_readiness().get("reason",""))
 	if not valid:
 		if problem.is_empty(): problem="도착 화면 확인 실패"
 		if is_instance_valid(candidate): candidate.queue_free()
@@ -1498,8 +1600,16 @@ func _wait_arrival(world: Node, candidate: Node) -> bool:
 	problem="도착 화면 준비가 취소되었습니다."
 	return false
 
-func _commit_source_destination(world: Node,proposed: OriginalPlayableField,options: Dictionary,destination: Vector2i,catalog: RefCounted,context: Dictionary={},id: int=-1,save_changes: Dictionary={},prepared_candidate: Node=null) -> bool:
+func _explain_arrival_hold(entry: Dictionary) -> void:
+	if not problem.ends_with("native_definition_conditions_require_policy"): return
+	var holds: Array[String] = []
+	for hold: Variant in entry.get("source_travel_holds",[]):
+		holds.append(str(hold.get("reason",""))+":"+str(hold.get("type",{}).get("Name","")) if hold is Dictionary else str(hold))
+	if not holds.is_empty(): problem += " " + ", ".join(holds)
+
+func _commit_source_destination(world: Node,proposed: OriginalPlayableField,options: Dictionary,destination: Vector2i,catalog: RefCounted,context: Dictionary={},id: int=-1,save_changes: Dictionary={},prepared_candidate: Node=null,arrival_waive: Array=[]) -> bool:
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	var mark: int=FRAME_HITCH.now()
 	var target_id: int=int(proposed.get("native_land").ID)
 	var position: Vector2=proposed.coordinates.to_world(Vector2(destination))
 	proposed.data.spawn_position=[position.x,position.y]
@@ -1528,6 +1638,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		world.player.global_position=previous_position
 		camera.limit_left=previous_camera.left; camera.limit_top=previous_camera.top; camera.limit_right=previous_camera.right; camera.limit_bottom=previous_camera.bottom
 		camera.reset_smoothing(); camera.force_update_scroll()
+	mark=FRAME_HITCH.detail_next("land.commit_renderer",mark)
 	var actor_state: Dictionary=_actor_state(world)
 	# Rendering may take wall time. Consume the current source AND target
 	# conditions again before committing a transition across a date boundary.
@@ -1544,10 +1655,19 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		final_context=_with_map_time_quote(final_context,actor_state)
 		if not str(final_context.get("source_travel_hold","missing")).is_empty():
 			problem="이동 직전 원문 조건 또는 잔여시간이 보류되었습니다.";candidate.queue_free();proposed.close();return false
-	var entry_context: Dictionary=_entry_context(target_id,str(proposed.get("source_asset")),destination,actor_state)
-	if not _prepare_map_session(entry_context,actor_state):candidate.queue_free();proposed.close();return false
+	var entry_context: Dictionary=_entry_context(target_id,str(proposed.get("source_asset")),destination,actor_state,"",arrival_waive)
+	var session_ready: bool=_prepare_map_session(entry_context,actor_state)
+	mark=FRAME_HITCH.detail_next("land.commit_conditions",mark)
+	if not session_ready:
+		# Keep the evaluated entry reasons before closing the proposed field
+		# clears its source asset identity.
+		if id<0: _explain_arrival_hold(entry_context)
+		candidate.queue_free()
+		proposed.close()
+		return false
 	var physics: StaticBody2D=proposed.build_physics(world)
 	physics.collision_layer=0; physics.process_mode=Node.PROCESS_MODE_DISABLED
+	mark=FRAME_HITCH.detail_next("land.build_physics",mark)
 	options.native_land_id=target_id; options.source_position=[destination.x+0.5,destination.y+0.5]
 	var previous_options: Dictionary=OPTIONS.read()
 	var previous_settings: Dictionary=settings.duplicate(true)
@@ -1556,7 +1676,9 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if OPTIONS.write(options)!=OK:
 		problem="목적지 위치를 저장하지 못해 현재 원문 필드를 보존합니다."
 		candidate.queue_free(); physics.queue_free(); proposed.close(); return false
-	if not _switch_map_session(target_id,entry_context,actor_state,previous_options):
+	var switched: bool=_switch_map_session(target_id,entry_context,actor_state,previous_options)
+	mark=FRAME_HITCH.detail_next("land.switch_session",mark)
+	if not switched:
 		candidate.queue_free();physics.queue_free();proposed.close();return false
 	# All fallible validation and the atomic checkpoint precede the commit.
 	# The initial host snapshot/paused actors are retained across every hop.
@@ -1577,6 +1699,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	camera.reset_smoothing(); camera.force_update_scroll()
 	var payment: Dictionary={"ok":true,"saved":false,"uncertain":false}
 	if not save_changes.is_empty():payment=TRAVEL_PAYMENT.commit(world,save_changes)
+	mark=FRAME_HITCH.detail_next("land.payment",mark)
 	_last_source_transition=payment.duplicate(true)
 	if not payment.get("ok",false) and not payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 실패"))
@@ -1600,15 +1723,22 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if payment.get("ok",false) and save_changes.has("gold"):world.set("gold",int(save_changes.gold))
 	physics.collision_layer=4; physics.process_mode=Node.PROCESS_MODE_INHERIT
 	_wire_renderer(candidate)
+	if prepared_candidate != null: candidate.publish_prepared_arrival()
 	candidate.process_mode=Node.PROCESS_MODE_INHERIT; candidate.show()
+	mark=FRAME_HITCH.detail_next("land.publish_arrival",mark)
 	world.field_minimap.configure(world,proposed); world.region_id=""; world.hud.set_map_name(str(proposed.data.map_name))
+	mark=FRAME_HITCH.detail_next("land.minimap",mark)
 	_attach_source_population(world,proposed)
+	mark=FRAME_HITCH.now()
 	if is_instance_valid(_notice): _notice.queue_free()
 	_build_notice(world)
 	_start_map_time_monitor(world)
 	world.portal_cooldown=2.0
+	mark=FRAME_HITCH.detail_next("land.notice",mark)
 	previous_renderer.queue_free(); previous_physics.queue_free(); previous_field.close()
+	mark=FRAME_HITCH.detail_next("land.release_previous",mark)
 	if world.has_method("_refresh_regional_return_slots"):world.call("_refresh_regional_return_slots")
+	FRAME_HITCH.detail("land.regional_slots",mark)
 	if payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")

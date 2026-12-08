@@ -13,6 +13,7 @@ extends RefCounted
 ## Every rule the tables do not state is a "TWILIGHT 근사" below and in
 ## docs/PATCH523_CRAFTING_EQUIPMENT.md ("비법서 제작").
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const DUMMY = preload("res://scripts/quests/source_dummy523.gd")
@@ -44,6 +45,7 @@ const ORIGIN := "TWILIGHT 근사 2026-11-16 · 비법서 제작 (docs/PATCH523_C
 
 const BONUS_TYPES := {2302:"gacha",2312:"material",2322:"material_amount",2332:"cost"}
 static var _specs: Dictionary = {}
+static var _retired_tables: Dictionary = {}
 static var _spec_identity: Dictionary = {}
 
 static func _fail(reason: String, code: String = "refused") -> Dictionary:
@@ -63,7 +65,11 @@ static func _name(item_class_id: int) -> String:
 ## {gacha_id, material_id, material_amount, cost, change_cost} of a calling
 ## item (empty when it is not a usable original 비법서).
 static func spec(item_class_id: int) -> Dictionary:
-	if SOURCE.identity() != _spec_identity: _specs.clear(); _spec_identity = SOURCE.identity()
+	if RETIRED.item(item_class_id):return {}
+	if SOURCE.identity() != _spec_identity:
+		_specs.clear()
+		_retired_tables.clear()
+		_spec_identity=SOURCE.identity()
 	if _specs.has(item_class_id): return _specs[item_class_id]
 	var result: Dictionary = {}
 	var raw: Dictionary = SOURCE.row("ItemClass",item_class_id)
@@ -76,7 +82,8 @@ static func spec(item_class_id: int) -> Dictionary:
 			if kind != null and _int(bonus[-1].get("Value")): found[kind] = int(bonus[-1].Value)
 		var craft: Array = SOURCE.related("GachaCraft","ID",int(found.get("gacha",0)))
 		# The material must be an item the game can own (not TestItem / dummy).
-		var material_ok: bool = int(found.get("material",0)) == 26 or _drawable(int(found.get("material",0)))
+		var material_id: int = int(found.get("material",0))
+		var material_ok: bool = not RETIRED.item(material_id) and (material_id == 26 or _drawable(material_id))
 		if found.size() == 4 and craft.size() == 1 and int(found.material_amount) > 0 and int(found.cost) >= 0 and material_ok:
 			result = {"item_class_id":item_class_id,"name":_name(item_class_id),"gacha_id":int(found.gacha),"material_id":int(found.material),
 				"material_name":_name(int(found.material)),"material_amount":int(found.material_amount),"cost":int(found.cost),"change_cost":int(craft[0].get("ChangeCost",0))}
@@ -136,7 +143,14 @@ static func table(gacha_id: int, class_id: int) -> Dictionary:
 		var kept: Array = []; var row_total: int = 0
 		for row: Dictionary in chosen:
 			if int(row.get("Probability",0)) <= 0 or int(row.get("ItemAmount",0)) < 1: continue
-			if not _drawable(int(row.get("ItemClassID",0))): notes["test_rows_removed"] = int(notes.get("test_rows_removed",0))+1; continue
+			var id: int = int(row.get("ItemClassID",0))
+			if not _drawable(id): notes["test_rows_removed"] = int(notes.get("test_rows_removed",0))+1; continue
+			if RETIRED.item(id):return _fail(RETIRED.REASON,"retired_reward")
+			if int(row.get("BoundItemProbability",0))>0:
+				var mapping: Array = SOURCE.related("GachaCraftBoundItem","ItemClassID",id)
+				if not mapping.is_empty():
+					var bound: int = int(mapping[0].get("BoundItemClassID",0))
+					if RETIRED.item(bound) and _drawable(bound):return _fail(RETIRED.REASON,"retired_reward")
 			kept.append(row); row_total += int(row.Probability)
 		if kept.is_empty(): continue
 		for row: Dictionary in kept:
@@ -199,10 +213,18 @@ static func owned_callers(world: Node) -> Array:
 		var owned: Dictionary = STACK.proof(world,str(uid))
 		if owned.is_empty(): continue
 		var id: int = int(owned.record.get("source_item_class_id",0))
-		if spec(id).is_empty(): continue
+		var item: Dictionary = spec(id)
+		if item.is_empty():continue
 		counts[id] = int(counts.get(id,0)) + int(owned.remaining)
 	var result: Array = []
-	for id: int in counts: result.append({"item_class_id":id,"name":spec(id).name,"owned":counts[id],"spec":spec(id)})
+	var class_id: int = class_of(world)
+	for id: int in counts:
+		var item: Dictionary = spec(id)
+		var key:=Vector2i(int(item.gacha_id),class_id)
+		if not _retired_tables.has(key):
+			_retired_tables[key]=table(key.x,key.y).get("code")=="retired_reward"
+		if _retired_tables[key]:continue
+		result.append({"item_class_id":id,"name":item.name,"owned":counts[id],"spec":item})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.item_class_id) < int(b.item_class_id))
 	return result
 
@@ -291,6 +313,7 @@ static func execute(world: Node, item_class_id: int, roll: int = -1, bound_roll:
 	world.item_instances = overrides.item_instances
 	world.gold = int(overrides.gold)
 	world.consumable_service.import_state(overrides.consumable_state)
+	SUPPLY.note_committed_acquisitions(world,staged.acquired_classes)
 	if world.get("hud") != null and world.hud != null:
 		world.hud.refresh_inventory(world.inventory)
 	world._update_hud()

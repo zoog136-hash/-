@@ -4,6 +4,8 @@ extends "res://tests/source_option_awakening_main_test.gd"
 const MIX = preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")
 const REVIEW = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const POINTS = preload("res://scripts/cards/source_fusion_points523.gd")
+const MILEAGE = MIX.P+"Nd_CardMix/Nd_Mileage_Reward/"
 
 class FusionReviewWorld extends "res://scripts/potion_feedback_world.gd":
 	var fusion_requests: Array[Dictionary]=[]
@@ -24,20 +26,33 @@ func _first_copy(page: RefCounted, suffix: String) -> Control:
 
 var _confirmed_fusion_usec: Dictionary={}
 
-func fusion() -> void:
-	root.size=Vector2i(2048,919)
+func _enter_fusion_world() -> Node:
 	var w: Node=load("res://Main.tscn").instantiate()
 	w.set_script(FusionReviewWorld)
 	root.add_child(w)
 	current_scene=w
 	w.set_process(false)
-	if not check(QA.enter_game(w),"normal Main entry"): w.queue_free(); return
+	if not check(QA.enter_game(w),"normal Main entry"): w.queue_free(); return null
 	await settle()
 	w.player.set_physics_process(false)
 	w.field_population.set_process(false)
 	w.save_timer=-100000
-	for category: String in CARDS.CATEGORIES:
-		await fusion_category(w,category)
+	return w
+
+func fusion() -> void:
+	root.size=Vector2i(2048,919)
+	var w: Node=await _enter_fusion_world()
+	if w==null:return
+	if "--mileage-only" not in OS.get_cmdline_user_args():
+		for category: String in CARDS.CATEGORIES:
+			await fusion_category(w,category)
+	var ready_to_claim: bool=await fusion_overflow(w)
+	w.queue_free()
+	await settle()
+	if not ready_to_claim:return
+	w=await _enter_fusion_world()
+	if w==null:return
+	await claim_overflow(w)
 	w.queue_free()
 	await settle()
 
@@ -122,8 +137,126 @@ func fusion_category(w: Node, category: String) -> void:
 				check(page.is_open() and page._scene!=setup and page._scene.is_visible_in_tree() and page.last_result.filled.registered==0,"dismissing results refreshes the setup from the committed cards")
 				check(_ledger(w)==committed,"dismissal cannot roll or consume again")
 
+func _fusion_mileage(w: Node) -> RefCounted:
+	w.hud.open_card_fusion("변신")
+	await settle()
+	var page: RefCounted=w.hud.original_main_ui_controller.feature_window("card_fusion")
+	if not check(page!=null and page.is_open(),"original mileage form is mounted"):return null
+	page._select_filter("희귀")
+	await settle()
+	return page
+
+func _check_points(page: RefCounted, count: int) -> bool:
+	var number: Node2D=_node(page,MILEAGE+"Label_Num")
+	var cap: Node2D=_node(page,MILEAGE+"Label_Num_1")
+	var text: Variant=number.get_meta("source_text",null) if is_instance_valid(number) else null
+	var limit: Variant=cap.get_meta("source_text",null) if is_instance_valid(cap) else null
+	var reward: Node2D=_node(page,MILEAGE+"Btn_Reward")
+	return check(text!=null and number.is_visible_in_tree() and text.original_options.text=="%02d" % count
+		and limit!=null and limit.original_options.text=="20" and (is_instance_valid(reward) and reward.is_visible_in_tree())==(count>=20),
+		"the original form shows %d/20 and the correct claim visibility" % count)
+
+func fusion_overflow(w: Node) -> bool:
+	var cards: RefCounted=w.card_draw_fusion
+	var material: String=""
+	for row: Dictionary in w.catalog_db["변신"]:
+		if row.get("grade")=="희귀" and MIX._eligible(row):
+			material=CARDS.card_id(row)
+			if not material.is_empty():break
+	if not check(not material.is_empty() and POINTS.reward(w,"변신","희귀").get("ok",false),"exact source material and point-reward pool are available"):return false
+	cards.owned["변신"][material]=true
+	cards.spare["변신"]={material:130}
+	cards.pity["변신"]["희귀"]=18
+	cards.credit_original_points("변신","희귀")
+	w._update_hud()
+	if not check(w._save_game(true)==OK,"save the isolated character at 19 points"):return false
+	var page: RefCounted=await _fusion_mileage(w)
+	if page==null:return false
+	_check_points(page,19)
+	var path: String=w.save_path()
+	var original_sha: String=FileAccess.get_sha256(path)
+	check(not w.claim_source_fusion_reward("변신","희귀").get("ok",false) and FileAccess.get_sha256(path)==original_sha,
+		"the production owner refuses a claim at 19 without writing a save")
+	var simulator:=RandomNumberGenerator.new()
+	var failure_seed: int=-1
+	for seed_value: int in range(100):
+		simulator.seed=seed_value
+		var failures_in_batch: int=0
+		for attempt: int in range(10):
+			if simulator.randi_range(0,9999)<CARDS.FUSION_WEIGHTS["희귀"]:break
+			failures_in_batch+=1
+			simulator.randi_range(0,cards.pools["변신"]["희귀"].size()-1)
+		if failures_in_batch==10:
+			failure_seed=seed_value
+			break
+	if not check(failure_seed>=0,"test seed yields ten ordinary failures with the real card pool"):return false
+	var controller: Node=w.hud.original_main_ui_controller
+	var total: int=19
+	for count: int in [10,10,1]:
+		var prior_history: int=w.tj_coupons.core.state.history.size()
+		cards.rng.seed=failure_seed
+		await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Auto")))
+		if not check(page._registered.size()==40 and page._can_fuse(),"the original auto control registers 40 copies at %d points" % total):return false
+		await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Merge")))
+		var keypad: RefCounted=controller.drop_confirm_popup()
+		if not check(keypad!=null and keypad.is_open(),"the original quantity panel opens at %d points" % total):return false
+		if count==10:await keypad_tap(keypad,"Btn_Max")
+		check(keypad.count()==count,"the selected quantity is available at %d points" % total)
+		await keypad_tap(keypad,"Btn_Select")
+		if not await _confirm(w.hud,false):return false
+		var reveal: RefCounted=controller.feature_window("fusion_result")
+		var rolls: int=reveal.results.size() if reveal!=null and reveal.is_open() else 0
+		print("SOURCE_FUSION_MILEAGE_CASE ",JSON.stringify({"before":total,"requested":count,"rolls":rolls,"after":cards.pity["변신"]["희귀"]}))
+		if not check(rolls==count,"the native result shows all %d rolls (got %d)" % [count,rolls]):return false
+		total+=count
+		check(cards.pity["변신"]["희귀"]==total and w.tj_coupons.core.state.history.size()==prior_history+count
+			and cards.source_card_receipts.is_empty(),"each failed roll advances points and its TJ history once, reaching %d" % total)
+		await _tap(_hit(_node(reveal,"Nd_TopMenu/Btn_Close")))
+		if not check(not reveal.is_open(),"the touch closes the native fusion result"):return false
+		_check_points(page,total)
+	return check(total==40 and cards.pity["변신"]["희귀"]==40,"the character reached 40 without claiming")
+
+func claim_overflow(w: Node) -> void:
+	var cards: RefCounted=w.card_draw_fusion
+	if not check(cards.pity["변신"]["희귀"]==40 and cards.source_card_receipts.is_empty(),"a newly entered Main restores the same character at 40 points"):return
+	var page: RefCounted=await _fusion_mileage(w)
+	if page==null:return
+	_check_points(page,40)
+	var controller: Node=w.hud.original_main_ui_controller
+	var history: Array=w.tj_coupons.core.state.history.duplicate(true)
+	var path: String=w.save_path()
+	var sha: String=FileAccess.get_sha256(path)
+	w.background_transactions_enabled=true
+	if not check(DirAccess.make_dir_absolute(path+".tmp")==OK,"force a write-open failure in the disposable profile"):return
+	var claim: Control=_hit(_node(page,MILEAGE+"Btn_Reward"))
+	var at: Vector2=_point(claim) if is_instance_valid(claim) else Vector2.ZERO
+	await _tap(claim)
+	w._finish_background_save(true)
+	DirAccess.remove_absolute(path+".tmp")
+	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==20 and cards.source_card_receipts.size()==1,
+		"worker failure leaves the old file intact and keeps the in-session debit and grant together")
+	var result: RefCounted=controller.feature_window("card_gacha_result")
+	if not check(result!=null and result.is_open() and result.results.size()==1,"one original reward opens one result"):return
+	_pointer(at,true)
+	await process_frame
+	_pointer(at,false)
+	await settle()
+	check(cards.pity["변신"]["희귀"]==20 and cards.source_card_receipts.size()==1,"another touch at the reward position cannot spend the next 20 under the result")
+	check(w._save_game(true)==OK,"retry saves the existing debit and reward together")
+	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
+	_check_points(page,20)
+	await _tap(_hit(_node(page,MILEAGE+"Btn_Reward")))
+	w._finish_background_save(true)
+	check(cards.pity["변신"]["희귀"]==0 and cards.source_card_receipts.size()==2,"the next distinct claim costs 20 and grants one more card")
+	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
+	_check_points(page,0)
+	w._load_game(true)
+	check(cards.pity["변신"]["희귀"]==0 and cards.source_card_receipts.size()==2 and w.tj_coupons.core.state.history==history
+		and not w.claim_source_fusion_reward("변신","희귀").get("ok",false),"both claims survive reload, with unchanged TJ history and no third claim")
+
 func run() -> void:
 	if OS.get_environment("TWILIGHT_FUSION_SOURCE_REVIEW")!="1": quit(2); return
+	if FileAccess.file_exists("user://twilight_v20_save.json"):quit(2);return
 	await fusion()
 	print("SOURCE_CARD_FUSION_REVIEW_RESULT ",JSON.stringify({"checks":_checks,"failures":_errors,"confirm_release_usec":_confirmed_fusion_usec}))
 	quit(0 if _errors.is_empty() else 1)

@@ -35,6 +35,24 @@ const SHOP_TAB_PRESSED=14484
 const STORAGE_TAB_NORMAL=12376
 const STORAGE_TAB_PRESSED=10248
 const STORAGE_NEW=9868
+## 보관함 tab: Shop_All's Shop_Tab_Storage page (Bg, the item list project,
+## Nd_All 총 N건 / 모두 받기, the 상품 보관함 tab, the empty notice). The page
+## names no row scene of its own: each pending order is the shop's own
+## Shop_List_Slot card (TWILIGHT 근사): its title, product picture and the
+## card button (받기 · quantity) that receives the order.
+const STORAGE_PROJECT=9256
+const STORAGE="UI/Shop/Shop_Tab_Storage.csb"
+const STORAGE_SCOPE: Array[int]=[13888,13564,10876,6620,532]
+const STORAGE_ITEMS=13564
+const STORAGE_LIST=144
+const STORAGE_LIST_WIDTH: float=1167.0
+const STORAGE_COUNT=12184
+const STORAGE_ALL=10932
+const STORAGE_ALL_LABEL=10980
+const STORAGE_TAB_ON=8480
+const STORAGE_TAB_OFF=7016
+const STORAGE_TAB_NEW=6684
+const STORAGE_EMPTY=532
 ## Img_Line_1, Bg, ListView. The page's left column (Img_Line_2 over the
 ## Tab_2 / Shop_Tab_Recommend side list, 276 wide) is not mounted: this game
 ## has no side list, so the column was an empty space (user list 2026-11-21
@@ -106,6 +124,10 @@ var products: Array[Dictionary]=[]
 var _cards: Dictionary={}
 var card_builds: int=0
 var last_purchase: Dictionary={}
+## True while the 보관함 tab (Shop_Tab_Storage) is shown; its pending orders.
+var storage: bool=false
+var orders: Array=[]
+var last_claim: Dictionary={}
 var last_result: Dictionary={}
 
 func configure(pack: RefCounted, hud: Node) -> Dictionary:
@@ -119,14 +141,57 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
+## --- 상점 이벤트 panels -----------------------------------------------------------
+## 데일리 상품 (Shop_Tab_List_Daily), 랭킹 이벤트 (Panel_Rank / Shop_Tab_Rank),
+## 판도라 빙고 (Btn_Bingo) and 누적 구매 보상 (Node_Box) are event panels the
+## client shows only while their event runs. The pack has no reward or
+## schedule table for the first three (SiegeBingo is the siege bingo);
+## CumulativePurchase / CumulativePurchaseStep name six Reward steps per season
+## but no purchase amount per step, and every season has ended (EndTimeID in
+## DateTimes_Korean). The panels stay unmounted, as in the client between
+## events, and the first opening of the shop says so once.
+const PROJECTION=preload("res://scripts/loot/current523_native_item_projection.gd")
+var event_notice_shown: bool=false
+
+## The cumulative-purchase seasons: [{id, name, start, end}] (yyyymmddhhmm).
+static func cumulative_seasons() -> Array:
+	var seasons: Array=[]
+	for row: Dictionary in DEF.rows("CumulativePurchase"):
+		seasons.append({"id":int(row.get("ID",0)),"name":str(row.get("Name","")),
+			"start":PROJECTION.date_value(DEF.row("DateTimes_Korean",int(row.get("StartTimeID",0)))),
+			"end":PROJECTION.date_value(DEF.row("DateTimes_Korean",int(row.get("EndTimeID",0)))),
+			"steps":DEF.rows_matching("CumulativePurchaseStep","CumulativePurchaseID",{int(row.get("ID",0)):true}).size()})
+	return seasons
+
+## The line the shop shows when no event panel can run at `now`
+## (yyyymmddhhmm); "" when a season is live (it would need its step amounts).
+static func event_notice(now: int, seasons: Array) -> String:
+	var last: int=0
+	for season: Dictionary in seasons:
+		if int(season.start)>0 and int(season.start)<=now and now<int(season.end):
+			return "누적 구매 보상: 단계별 구매 기준이 원본 표에 없어 진행할 수 없습니다"
+		last=maxi(last,int(season.end))
+	var ended: String=" · 누적 구매 보상 %d월 %d일 종료" % [last/1000000%100,last/10000%100] if last>0 else ""
+	return "진행 중인 상점 이벤트가 없습니다%s · 데일리 상품 / 랭킹 / 판도라 빙고 미개최" % ended
+
+static func now_stamp() -> int:
+	var t: Dictionary=Time.get_datetime_dict_from_system()
+	return int("%04d%02d%02d%02d%02d" % [int(t.year),int(t.month),int(t.day),int(t.hour),int(t.minute)])
+
 func open(parent: Node, panel: Control) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(panel):return _fail("source_shop_window_host_unavailable")
+	if not event_notice_shown:
+		event_notice_shown=true
+		var hud: Node=_hud.get_ref() if _hud!=null else null
+		var notice: String=event_notice(now_stamp(),cumulative_seasons())
+		if hud!=null and hud.has_method("show_message") and not notice.is_empty():hud.call("show_message",notice)
 	_parent=weakref(parent)
 	_panel=weakref(panel)
 	_scroll=0.0
 	_tab_scroll=0.0
 	tabs=tabs_of(served_entries(panel.get("entries")))
 	tab=0
+	storage=false
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -205,7 +270,8 @@ func _stage() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if parent==null or panel==null or hud==null:return _fail("source_shop_window_host_unavailable")
 	var world: Object=hud.get_parent()
-	var bindings: Dictionary={CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},SHOP_TAB_NORMAL:{"role":"button","visible":false,"activate":Callable(self,"_ignore")},SHOP_TAB_PRESSED:{"role":"button","visible":true,"activate":Callable(self,"_ignore")},STORAGE_TAB_NORMAL:{"role":"button","visible":true,"activate":Callable(self,"_storage_requested")},STORAGE_TAB_PRESSED:{"role":"button","visible":false,"activate":Callable(self,"_storage_requested")},STORAGE_NEW:{"visible":false}}
+	if storage:return _stage_storage(parent,panel,world)
+	var bindings: Dictionary={CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},SHOP_TAB_NORMAL:{"role":"button","visible":false,"activate":Callable(self,"_shop_requested")},SHOP_TAB_PRESSED:{"role":"button","visible":true,"activate":Callable(self,"_shop_requested")},STORAGE_TAB_NORMAL:{"role":"button","visible":true,"activate":Callable(self,"_storage_requested")},STORAGE_TAB_PRESSED:{"role":"button","visible":false,"activate":Callable(self,"_storage_requested")},STORAGE_NEW:{"visible":_pending_orders(world).size()>0}}
 	bindings[MILEAGE_TEXT]={"role":"source_text","text":str(int(world.get("inventory").get("마일리지",0))) if world!=null else "0"}
 	var page_bindings: Dictionary={LIST:{"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")}}
 	var page_roots: Array[int]=PAGE_SCOPE.duplicate()
@@ -248,6 +314,7 @@ func _stage() -> Dictionary:
 	_scene=next
 	_content=content
 	_tab_content=tab_content if tab_content is Node2D else null
+	orders=[]
 	if _tab_content!=null:
 		_tab_scroll_min=minf(0.0,fit_list(_tab_content,TAB_BAR_WIDTH)-TAB_PITCH*float(tabs.size()))
 		_tab_scroll=clampf(_tab_scroll,_tab_scroll_min,0.0)
@@ -291,7 +358,7 @@ func card_columns(margin: int) -> Vector2i:
 
 ## Builds the cards of columns that came near the view; frees far ones.
 func _sync_cards() -> void:
-	if not is_instance_valid(_content):return
+	if not is_instance_valid(_content) or storage:return
 	var panel: Object=_panel.get_ref() if _panel!=null else null
 	if panel==null:return
 	var keep: Vector2i=card_columns(KEEP_COLUMNS)
@@ -381,29 +448,40 @@ static func _forward_drag(scene: Node2D, offset: int, input: Callable) -> void:
 	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
 
 func _card(entry: Dictionary, panel: Object) -> Dictionary:
-	var id: int=int(entry.id)
+	return _card_for(entry,panel)
+
+## `order` (보관함): the card shows that pending order and receives it.
+func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictionary:
+	var id: int=int(entry.get("id",0))
 	var row: Dictionary=entry.get("source_row",{})
-	var title: String=str(panel.get("catalog").label(int(row.get("DescID",0)))) if panel.get("catalog")!=null else str(entry.get("title",""))
+	var title: String=str(panel.get("catalog").label(int(row.get("DescID",0)))) if panel.get("catalog")!=null and not row.is_empty() else str(entry.get("title",""))
 	if title.is_empty():title=str(entry.get("title",""))
 	var price: String=""
 	var catalog: Object=panel.get("catalog")
-	if catalog!=null:
+	if catalog!=null and order.is_empty():
 		var quote: Dictionary=catalog.payment_quote(id,1)
 		if quote.get("ok",false) and int(quote.get("total",0))>0:
-			price="%s %d"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),int(quote.total)]
-	var bindings: Dictionary={BUY:{"role":"button","activate":Callable(self,"_buy").bind(id)},PRICE:{"role":"source_text","text":price,"visible":not price.is_empty()},TITLE:{"role":"source_text","text":title}}
+			price="%s %s"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),preload("res://scripts/ui/korean_amount.gd").full(int(quote.total))]
+	var action: Callable=Callable(self,"_buy").bind(id)
+	if not order.is_empty():
+		if title.is_empty():title=str(order.get("display_name",""))
+		price="받기 · %d개" % maxi(1,int(order.get("quantity",1)))
+		action=Callable(self,"claim").bind(str(order.get("id","")))
+	var bindings: Dictionary={BUY:{"role":"button","activate":action},PRICE:{"role":"source_text","text":price,"visible":not price.is_empty()},TITLE:{"role":"source_text","text":title}}
 	for offset: int in HIDDEN_TEXTS:bindings[offset]={"role":"static_source_text","visible":false}
-	var picture: Dictionary=panel.call("_entry_image",entry)
-	var has_picture: bool=picture.get("texture") is Texture2D
-	if has_picture:bindings[PICTURE]={"role":"source_asset_slot","visible":false}
-	else:bindings[PICTURE]={"visible":false}
+	# The authored card declares a runtime-owned picture slot. Keep it
+	# pending when the product has no verified image so the rest of the card
+	# and its original purchase button can still be constructed.
+	var picture_slot: bool = PICTURE in _pack.manifest.get("externally_bound_texture_nodes", {}).get(CARD, [])
+	var picture: Dictionary = panel.call("_entry_image", entry) if picture_slot and not entry.is_empty() else {}
+	bindings[PICTURE] = {"role":"source_asset_slot","visible":false} if picture_slot else {"visible":false}
 	var tree: Dictionary=_pack.scene(CARD).get("nodeTree",{})
 	var scope: Array[int]=_subtree(tree,CARD_SCOPE)
 	_consume_touch(tree,scope,bindings)
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,CARD,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
-	if has_picture:
+	if picture.get("texture") is Texture2D:
 		var owner: Dictionary=picture.duplicate()
 		owner["ok"]=true
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(PICTURE,owner)
@@ -469,17 +547,125 @@ func purchase(amount: int, id: int) -> Dictionary:
 	refresh()
 	return result
 
+## 보관함 tab: the original Shop_Tab_Storage page over the pending orders.
 func _storage_requested() -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
-	# The order box (보관함) stays in the existing shop panel.
+	if storage:return {"ok":true,"storage":true}
+	storage=true
+	_scroll=0.0
+	var shown: Dictionary=_stage()
+	if not shown.get("ok",false):
+		storage=false
+		_stage()
+	return shown
+
+## 상점 tab: back to the market cards.
+func _shop_requested() -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
+	if not storage:return {"ok":true,"storage":false}
+	storage=false
+	_scroll=0.0
+	return _stage()
+
+static func _pending_orders(world: Object) -> Array:
+	var runtime: Object=world.get("source_shop") if world!=null else null
+	return runtime.call("orders") if runtime!=null and runtime.has_method("orders") else []
+
+func _stage_storage(parent: Object, panel: Object, world: Object) -> Dictionary:
+	orders=_pending_orders(world)
+	var bindings: Dictionary={CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},
+		SHOP_TAB_NORMAL:{"role":"button","visible":true,"activate":Callable(self,"_shop_requested")},SHOP_TAB_PRESSED:{"role":"button","visible":false,"activate":Callable(self,"_shop_requested")},
+		STORAGE_TAB_NORMAL:{"role":"button","visible":false,"activate":Callable(self,"_storage_requested")},STORAGE_TAB_PRESSED:{"role":"button","visible":true,"activate":Callable(self,"_storage_requested")},STORAGE_NEW:{"visible":false}}
+	bindings[MILEAGE_TEXT]={"role":"source_text","text":str(int(world.get("inventory").get("마일리지",0))) if world!=null else "0"}
+	var page_tree: Dictionary=_pack.scene(STORAGE).get("nodeTree",{})
+	var page_bindings: Dictionary={
+		STORAGE_ITEMS:{"role":"project","source_node_offsets":[STORAGE_LIST],"bindings":{STORAGE_LIST:{"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")}}},
+		STORAGE_COUNT:{"role":"source_text","text":"총 %d건" % orders.size()},
+		STORAGE_ALL:{"role":"button","activate":Callable(self,"claim_all"),"displaystate":not orders.is_empty()},
+		STORAGE_TAB_ON:{"role":"button","activate":Callable(self,"_storage_requested")},
+		STORAGE_TAB_OFF:{"role":"button","visible":false,"activate":Callable(self,"_storage_requested")},STORAGE_TAB_NEW:{"visible":false},
+		STORAGE_EMPTY:{"role":"static_source_text","visible":orders.is_empty()}}
+	_consume_touch(page_tree,STORAGE_SCOPE,page_bindings)
+	bindings[STORAGE_PROJECT]={"role":"project","visible":true,"source_node_offsets":_subtree(page_tree,STORAGE_SCOPE),"bindings":page_bindings}
+	var scope: Array[int]=ROOT_SCOPE.duplicate()
+	scope.erase(TAB_PROJECT)
+	scope.append(STORAGE_PROJECT)
+	var root_tree: Dictionary=_pack.scene(ROOT).get("nodeTree",{})
+	_consume_touch(root_tree,scope,bindings)
+	var next:=Scene.new()
+	var result: Dictionary=next.configure_nodes(_pack,ROOT,_subtree(root_tree,scope),bindings)
+	if not result.get("ok",false):next.free();return result
+	var list: Dictionary=next.project_player([STORAGE_PROJECT,STORAGE_ITEMS])
+	if not list.get("ok",false):next.free();return list
+	var list_node: Variant=list.player.get("source_nodes").get(STORAGE_LIST)
+	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
+	if not content is Node2D:next.free();return _fail("source_shop_window_storage_list_missing")
+	var previous: Node2D=_scene
+	next.position=Vector2(600.0,-337.5)
+	parent.add_child(next)
+	next.z_index=150
+	_scene=next
+	_content=content
+	_tab_content=null
+	_cards.clear()
+	products=[]
+	var by_id: Dictionary={}
+	for entry: Dictionary in panel.get("entries"):
+		if str(entry.get("source_table",""))==MARKET:by_id[int(entry.id)]=entry
+	var built: int=0
+	for index: int in range(orders.size()):
+		var order: Dictionary=orders[index]
+		var entry: Dictionary=by_id.get(int(order.get("offer_id",0)),{}) if str(order.get("kind",""))=="market" else {}
+		var card: Dictionary=_card_for(entry,panel,order)
+		if not card.get("ok",false):continue
+		card.scene.position=Vector2(CARD_X+COLUMN_WIDTH*float(index/2),-CARD_Y[index%2])
+		content.add_child(card.scene)
+		_cards[index]=card.scene
+		built+=1
+	_scroll_min=minf(0.0,fit_list(content,STORAGE_LIST_WIDTH)-COLUMN_WIDTH*float(ceili(float(orders.size())/2.0)))
+	_scroll=clampf(_scroll,_scroll_min,0.0)
+	content.position.x=_scroll
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
+		previous.hide()
+		previous.queue_free()
+	last_result={"ok":true,"handled":true,"member":ROOT,"storage":true,"orders":orders.size(),"built_cards":built}
+	return last_result
+
+## 받기: receives one pending order into the bag (the runtime's claim).
+func claim(order_id: String) -> Dictionary:
+	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
+	var result: Dictionary=_claim(order_id)
 	var hud: Object=_hud.get_ref() if _hud!=null else null
-	var panel: Object=_panel.get_ref() if _panel!=null else null
-	close()
-	if panel!=null and panel.get("mode")!=null:
-		panel.mode.select(4)
-		panel.call("_build_entries")
-	if hud!=null and hud.get("workspace") is CanvasItem:hud.workspace.show()
-	return {"ok":true,"existing_order_box":true}
+	if hud!=null:hud.call("show_message",str(result.get("reason","수령했습니다")) if not result.get("ok",false) else "보관함 상품을 받았습니다")
+	refresh()
+	return result
+
+## 모두 받기: every pending order in turn; stops at the first refusal.
+func claim_all() -> Dictionary:
+	var done: int=0
+	var last: Dictionary={}
+	for order: Dictionary in orders.duplicate():
+		last=_claim(str(order.get("id","")))
+		if not last.get("ok",false):break
+		done+=1
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var text: String="보관함 상품 %d건을 받았습니다" % done if done>0 else str(last.get("reason","받을 상품이 없습니다"))
+	if done>0 and not last.get("ok",true):text+=" · "+str(last.get("reason",""))
+	if hud!=null:hud.call("show_message",text)
+	refresh()
+	return {"ok":done>0,"claimed":done,"last":last}
+
+func _claim(order_id: String) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var world: Object=hud.get_parent() if hud!=null else null
+	var runtime: Object=world.get("source_shop") if world!=null else null
+	if runtime==null or not runtime.has_method("claim"):return _fail("source_shop_window_runtime_missing")
+	var result: Dictionary=runtime.call("claim",order_id)
+	last_claim=result
+	if result.get("ok",false):
+		world.call("_update_hud")
+		hud.call("refresh_inventory",world.get("inventory"))
+	return result
 
 func _ignore() -> Dictionary:
 	return {"ok":true}

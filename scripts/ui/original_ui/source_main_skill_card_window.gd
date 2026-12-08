@@ -10,19 +10,29 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   (SkillCard_Tab_Skill_Info: name, grade, the UIBuffCardLevelUpDesc stage
 ##   texts, the stage gauge, 스킬 강화 / MAX, 스킬 바로가기 -> skills).
 ## - 스킬 강화 (SkillCard_Popup_Enchant): the card (SkillCard_Slot_B), its
-##   stage texts, the same-grade material books (3 x 3 per page, ◀ ▶,
+##   stage texts, the same-grade duplicate cards (3 x 3 per page, ◀ ▶,
 ##   자동 선택 / 취소, tap to toggle), the experience before / after, the
-##   original success chance and the Adena price; 강화 feeds the chosen books
+##   original success chance and the Adena price; 강화 feeds the chosen cards
 ##   and tries when the gauge is full (else feeds only).
 ## - 합성 tab (SkillCard_Tab_Compose): the source grades 일반 / 영웅 / 전설
-##   with their unlearned books, tap to register (SkillCard_Slot_A), 카드 자동
+##   with their duplicate cards (중복 카드, as 변신 합성), tap to register (SkillCard_Slot_A), 카드 자동
 ##   등록, the registered cards, the target and the original merge chance;
-##   합 성 runs the existing merge (failure loses the books: OnFailReward false),
-##   then presents the saved result inside the original compose panel.
+##   합 성 runs the existing merge (failure loses the cards: OnFailReward false).
+##   A success opens the client's result page as 변신 합성 (Change_Fusion_All
+##   with SkillCard_Fusion_CardSet: the card back, a tap spins its candidate reel);
+##   a failure, or a UI pack without that page, shows the saved result inside
+##   the original compose panel. 확정 합성 shows as the client's off tab.
 ## - The popup's 성공 확률 shows the levelup quote's chance; its 전체 button
-##   orders the books 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
-## Left empty (no TWILIGHT feature or data): 확정 합성, 실패 이력
-## 조회 and 실패 횟수 / 합성 시도 보상 gauges, the lock buttons, the grade filter
+##   orders the cards 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
+## - The deck (skill_card523): skill cards held as cards (draws, synthesis) and
+##   cards registered by a skill book; the 스킬 tab shows a card's held copies.
+## 실패 이력 조회 opens the original FailHistory_All on 스킬 합성.
+## 확정 합성 (Nd_TabMenu Btn_Fixed_*, Nd_Fixed): skill_card523.fixed_merge_rule.
+## 실패 횟수 / 보상 받기 (Nd_Reward): deck 41 has RewardFailPoint 0, so the
+## gauge counts the grade's recorded merge failures still open for a TJ의
+## 쿠폰 retry and 보상 받기 opens that retry (see _reward_spec).
+## Left empty (no TWILIGHT feature or data): the four-lane
+## 합성 시도 보상 gauges (deck 41 has no point lane), the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
 const ROOT="UI/SkillCard/SkillCard_All.csb"
 const POPUP="UI/SkillCard/SkillCard_Popup_Enchant.csb"
@@ -37,6 +47,10 @@ const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const RESULT_PAGE="res://scripts/ui/original_ui/source_main_fusion_result_window.gd"
+## The draw / fusion category of skill cards (source_main_card_gacha_window.SKILL_CATEGORY).
+const RESULT_CATEGORY="스킬 카드"
 ## Skill card GradeID -> name and the client's per-grade picture suffix.
 const GRADES={1:"일반",4:"영웅",5:"전설",32:"신화"}
 const GRADE_SUFFIX={1:"Common",4:"Legend",5:"Epic",32:"Myth"}
@@ -54,11 +68,22 @@ const ENCHANT_STAGES="Nd_Skill/Nd_Info/ListView"
 const COMPOSE_INFO="SkillCard_Tab_Compose_Info/Nd_Compose/"
 const COMPOSE_GRID="SkillCard_Tab_Compose/Nd_SkillList/ListView"
 const REGISTERED_LIST=COMPOSE_INFO+"Nd_Card/ListView"
+## The client's row of that list, SkillCard_List_Compose: 466 x 113, five
+## 90 x 113 panels centered at x 45 + 94 n. SkillCard_Slot_A (102 x 102)
+## sits at its authored scale 1 (8 px over the next panel), as Change_Card_A
+## (124 wide) does in Change_Card_Set (pitch 116) for 변신 합성.
+const REGISTERED_COLUMNS: int=5
+const REGISTERED_FIRST_X: float=45.0
+const REGISTERED_PITCH_X: float=94.0
+const REGISTERED_ROW: float=113.0
 ## skill / compose / enchant
 var tab: String="skill"
 var grade: int=1
 var selected: int=-1
 var compose_grade: int=1
+## 확정 합성 tab (skill_card523.fixed_merge_rule: TWILIGHT 근사 of the original
+## BuffCardRuleFixedMergeView deck-41 rows, IsUse false on the 523 servers).
+var fixed_mode: bool=false
 var registered: Dictionary={}
 var feed: Dictionary={}
 var page: int=0
@@ -91,6 +116,7 @@ func open(parent: Node) -> Dictionary:
 	if world()==null or not world().has_method("skill_card523_deck"):return _fail("source_skill_card_window_runtime_unavailable")
 	tab="skill"
 	selected=-1
+	fixed_mode=false
 	_showing_stages=false
 	registered.clear()
 	feed.clear()
@@ -144,6 +170,8 @@ func _spec() -> Dictionary:
 	if tab=="enchant":return _enchant_spec()
 	var spec: Dictionary={}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
+	# The backdrop particle is left out as in the other original full windows.
+	spec["FullFrameType_A/Fx_Img_BG_Particle"]={"exclude":true}
 	spec["Nd_SkillCard_Tab/Btn_BMStore"]={"activate":Callable(self,"_route").bind("open_shop")}
 	spec["Nd_SkillCard_Tab/Icon_New"]={"visible":false}
 	spec["Nd_SkillCard_Tab/Icon_New_1"]={"visible":false}
@@ -196,14 +224,26 @@ func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
 func _compose_spec(spec: Dictionary) -> void:
 	var p: String="SkillCard_Tab_Compose/"
 	spec[p+"Nd_SelectEffect"]={"exclude":true}
-	spec[p+"Nd_Fail_History"]={"exclude":true}
+	# 실패 이력 조회: the original FailHistory_All on 스킬 합성 (the TJ failure
+	# records of the deck-41 synthesis, HistoryType 31), as 변신 합성.
+	spec[p+"Nd_Fail_History"]={"visible":true}
+	spec[p+"Nd_Fail_History/Btn_History"]={"activate":Callable(self,"_fail_history")}
 	spec[p+"Nd_SkillList/Label_Notice"]={"visible":materials(compose_grade).is_empty()}
 	var c: String=COMPOSE_INFO
 	var target: int=int(MERGE_TARGET.get(compose_grade,0))
 	spec[c+"Label_Tip"]={"role":"source_text","text":"%s 1장 획득 가능!" % str(GRADES.get(target,""))}
 	spec[c+"Btn_Probability"]={"activate":Callable(self,"_merge_probability")}
-	for name: String in ["Nd_TabMenu/Btn_Fixed_On","Nd_TabMenu/Btn_Fixed_Off","Nd_TabMenu/Btn_Normal_Off","Nd_Reward","Nd_Fixed","Nd_Reward_All","Nd_Message"]:spec[c+name]={"exclude":true}
-	spec[c+"Nd_TabMenu/Btn_Normal_On"]={"activate":Callable(self,"_ignore")}
+	for name: String in ["Nd_Reward_All","Nd_Message"]:spec[c+name]={"exclude":true}
+	_reward_spec(spec,c)
+	# 일반 합성 / 확정 합성: the client's on / off tab pairs.
+	spec[c+"Nd_TabMenu/Btn_Normal_On"]={"visible":not fixed_mode,"activate":Callable(self,"_ignore")}
+	spec[c+"Nd_TabMenu/Btn_Normal_Off"]={"visible":fixed_mode,"activate":Callable(self,"_set_fixed").bind(false)}
+	spec[c+"Nd_TabMenu/Btn_Fixed_On"]={"visible":fixed_mode,"activate":Callable(self,"_ignore")}
+	spec[c+"Nd_TabMenu/Btn_Fixed_Off"]={"visible":not fixed_mode,"activate":Callable(self,"_set_fixed").bind(true)}
+	# Nd_Fixed: the client's line "희귀 25장 합성 시 영웅 1장 획득" with the fixed rule.
+	var fixed_rule: Dictionary=_fixed_rule()
+	spec[c+"Nd_Fixed"]={"visible":fixed_mode and not fixed_rule.is_empty()}
+	spec[c+"Nd_Fixed/Label"]={"role":"source_text","text":"%s %d장 합성 시 %s 1장 획득" % [str(GRADES.get(compose_grade,"")),int(fixed_rule.get("SourceAmount",0)),str(GRADES.get(int(fixed_rule.get("SuccessGradeID",0)),""))]}
 	if not _fusion_result.is_empty():
 		var title: String="카드를 눌러 결과 확인"
 		if _fusion_opened:title="합성 성공" if _fusion_result.success else "합성 실패"
@@ -215,7 +255,7 @@ func _compose_spec(spec: Dictionary) -> void:
 		spec[c+"Btn_Auto"]={"visible":false}
 		spec[c+"Btn_Compose"]={"visible":_fusion_opened,"activate":Callable(self,"_dismiss_fusion")}
 		spec[c+"Btn_Compose/Normal"]={"visible":true}
-		spec[c+"Btn_Compose/Normal/Text"]={"role":"source_text","text":"확인"}
+		spec[c+"Btn_Compose/Normal/Label"]={"role":"source_text","text":"확인"}
 		spec[c+"Btn_Compose/Disabled"]={"visible":false}
 		return
 	spec[c+"Btn_Compose"]={"activate":Callable(self,"_merge")}
@@ -330,6 +370,108 @@ static func bind_spell_icon(window: RefCounted, root: Node2D, keys: Dictionary, 
 	var info: Dictionary=spell_icon(spell_class_id)
 	return window._show_item_icon(located.player,located.offset,info)
 
+## The candidate reel of SkillCard_Fusion_Card: its Card_Roultte holds the
+## client's SkillCard_Fusion_Roultte, six SkillCard_Slot_A of the result
+## grade in a 103-wide clipping panel that its own clips scroll sideways
+## (Fx_Skill_Roultte/Panel Position only). Fx_Roultte_Start runs the six slots
+## once in 24 frames; Fx_Stop_Tornado runs them once more slowing down and
+## stops on the sixth slot, the result. The card itself does not move: the
+## cell's Fx_Tornado (the Card_Roultte X-scale flips and the Fx_Seet_Skill_Card
+## turning frames, i.e. the card turning over) is not played — user request
+## 2026-12-01 "원본처럼 카드 후보만 돌아가라고". The other five slots show other
+## skills. Two Fx_Roultte_Start runs before the stop and their use for a draw /
+## fusion reveal are TWILIGHT 근사 (the client code is not in the data).
+const REEL_SPIN_CLIP="Fx_Roultte_Start"
+const REEL_STOP_CLIP="Fx_Stop_Tornado"
+const REEL_SPINS: int=2
+const REEL_SIZE: int=6
+const REEL_HOST="Card_Roultte"
+
+static func reel_spec(spec: Dictionary, prefix: String, grade_id: int) -> void:
+	# SkillCard_Fusion_Card targets the roulette project with a Scale track.
+	# The hidden slot carries that transform until this card is tapped.
+	spec[prefix+REEL_HOST]={"visible":false,"defer_until_shown":true,"defer_with_scale_track":true}
+	for index: int in range(1,REEL_SIZE+1):
+		var slot: String=prefix+REEL_SLOTS+str(index)+"/"
+		var panel: String=slot+"Panel/"
+		slot_art_spec(spec,panel,grade_id,-1,"Panel_Slot/")
+		# This strip has a fixed result grade and no level. The unused grade
+		# frames and level label have no tracks in SkillCard_Slot_A.
+		for suffix: String in SUFFIXES:
+			if suffix!=str(GRADE_SUFFIX.get(grade_id,"")):spec[panel+"Nd_Grade/Item_"+suffix]={"exclude":true}
+		spec[panel+"Nd_Grade/Item_Disabled"]={"exclude":true}
+		spec[panel+"Label_Level"]={"exclude":true}
+		spec[slot+"Panel_Fx"]={"exclude":true}
+
+## Five other skills (in turn), then the result on the stopping slot.
+static func reel_spells(result_spell: int, others: Array) -> Array:
+	var pool: Array=[]
+	for spell: Variant in others:
+		if int(spell)>0 and int(spell)!=result_spell and not pool.has(int(spell)):pool.append(int(spell))
+	var spells: Array=[]
+	for index: int in range(REEL_SIZE-1):spells.append(pool[index%pool.size()] if not pool.is_empty() else result_spell)
+	spells.append(result_spell)
+	return spells
+
+## Mounts and binds just the tapped card's candidate reel. It stays hidden
+## until the original spin clip starts. A missing reel leaves the face path.
+static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell: String, spells: Array) -> int:
+	var prefix: String=cell+"/" if not cell.is_empty() else ""
+	var located: Dictionary=window._locate(root,out,prefix+REEL_HOST)
+	if not located.get("ok",false) or not SkillImages.selected():return 0
+	var icons: Dictionary={}
+	var slots: int=mini(spells.size(),REEL_SIZE)
+	var has_picture: bool=false
+	for index: int in slots:
+		var id: int=int(spells[index])
+		if icons.has(id):continue
+		var info: Dictionary=spell_icon(id)
+		icons[id]=info
+		has_picture=has_picture or info.get("ok",false) or info.get("reason")=="unsupported_csb"
+	if not has_picture or not located.player.set_bound_visible(int(located.offset),true).get("ok",false):return 0
+	var host: Node2D=located.player.source_nodes.get(located.offset) as Node2D
+	if host==null:return 0
+	host.hide()
+	var bound: int=0
+	for index: int in slots:
+		var key: String=prefix+REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
+		var target: Dictionary=window._locate(root,out,key)
+		if target.get("ok",false) and window._show_item_icon(target.player,target.offset,icons[int(spells[index])]):bound+=1
+	host.set_meta("skill_reel_icons",bound)
+	return bound
+
+## Spins the reel of the cell at `cell` in place of its card back; `done`
+## runs once the reel has stopped on the result. False without the reel.
+static func spin(window: RefCounted, root: Node2D, out: Dictionary, cell: String, done: Callable) -> bool:
+	var host: Node2D=GradeFx.cell_node(window,root,out,cell+"/"+REEL_HOST)
+	var reel: Node2D=GradeFx.project(window,root,out,cell+"/"+REEL_HOST)
+	var backs: Array=[GradeFx.cell_node(window,root,out,cell+"/Fx_Glow/Card_Back"),GradeFx.cell_node(window,root,out,cell+"/Fx_Glow/Fx_Card_BackGlow")]
+	return spin_reel(host,reel,backs,done)
+
+## The reel in `host` (its nested player `reel`) replaces the nodes `backs`.
+static func spin_reel(host: Node2D, reel: Node2D, backs: Array, done: Callable) -> bool:
+	if host==null or reel==null or not reel.is_inside_tree() or int(host.get_meta("skill_reel_icons",0))<=0:return false
+	var lengths: Dictionary={}
+	for clip: Dictionary in reel.source_tree.get("animationList",[]):lengths[str(clip.name)]=float(clip.endIndex)-float(clip.startIndex)
+	if not lengths.has(REEL_SPIN_CLIP) or not lengths.has(REEL_STOP_CLIP):return false
+	if not reel.play(REEL_SPIN_CLIP,true).get("ok",false):return false
+	for back: Variant in backs:
+		if back is CanvasItem:(back as CanvasItem).hide()
+	host.show()
+	var speed: float=maxf(0.01,float(reel.source_tree.get("action",{}).get("speed",1.0)))
+	var timer: Tween=reel.create_tween()
+	timer.tween_interval(float(REEL_SPINS)*float(lengths[REEL_SPIN_CLIP])/60.0/speed)
+	timer.tween_callback(func() -> void: reel.play(REEL_STOP_CLIP,false))
+	timer.tween_interval(float(lengths[REEL_STOP_CLIP])/60.0/speed)
+	timer.tween_callback(func() -> void:
+		if is_instance_valid(host):host.hide()
+		done.call())
+	return true
+
+static func motion_allowed(owner: Object) -> bool:
+	var settings: Variant=owner.get("presentation_settings") if owner!=null else null
+	return not (settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0))
+
 static func reveal_intro(effect: Node2D, done: Callable, motion: bool) -> bool:
 	if not is_instance_valid(effect) or not effect.is_inside_tree() or not motion:return false
 	if not effect.play("Fx_Start_Active",false).get("ok",false):return false
@@ -392,15 +534,8 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 	var spec: Dictionary={"Text_Card_Name":{"role":"source_text","text":caption,"visible":_fusion_opened},
 		"Panel/Fx_Result_Loop_2":{"exclude":true},"Nd_Info":{"exclude":true},
 		"Fx_Glow/Fx_Greade":{"exclude":true},"Fx_Glow/Fx_Result_Start":{"exclude":true}}
-	var reel_rows: Array=[]
 	if not _fusion_opened and success and not _fusion_candidates.is_empty() and _pack.manifest.get("scenes",{}).has(FUSION_REEL):
-		for index: int in range(6):
-			var candidate: Dictionary=_fusion_candidates[index%_fusion_candidates.size()]
-			var spell: int=int(Rows.row("BuffCard",int(candidate.card_id)).get("SpellClassID",0))
-			reel_rows.append(spell)
-			var reel_slot: String=REEL_SLOTS+str(index+1)+"/"
-			slot_art_spec(spec,reel_slot+"Panel/",int(_fusion_result.target_grade_id),-1,"Panel_Slot/")
-			spec[reel_slot+"Panel_Fx"]={"exclude":true}
+		reel_spec(spec,"",int(_fusion_result.target_grade_id))
 	else: spec["Card_Roultte"]={"exclude":true}
 	spec["Btn_Card"]={"exclude":true} if _fusion_opened else {"activate":Callable(self,"_open_fusion_result")}
 	if not success:
@@ -414,18 +549,9 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 	host.add_child(effect)
 	effect.name="SkillFusionResultCard"
 	if not _fusion_opened:
-		var reel: Dictionary=_locate(effect,bound,"Card_Roultte")
-		var reel_icons: int=0
-		if reel.get("ok",false):
-			var reel_host: Node2D=reel.player.source_nodes[reel.offset]
-			reel_host.name="SkillFusionCandidateReel"
-			reel_host.hide()
-			for index: int in range(reel_rows.size()):
-				var key: String=REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
-				if bind_spell_icon(self,effect,bound,key,int(reel_rows[index])):reel_icons+=1
-			reel_host.set_meta("skill_fusion_reel_icons",reel_icons)
+		effect.set_meta("skill_result_bindings",bound)
 		effect.seek_frame(60)
-		filled["fusion_result"]={"revealed":false,"member":FUSION_CARD,"candidate_icons":reel_icons}
+		filled["fusion_result"]={"revealed":false,"member":FUSION_CARD}
 		return filled
 	if success:
 		var face: Dictionary=mount_result_face(self,effect,item.merged({"grade_id":_fusion_result.target_grade_id},true))
@@ -443,13 +569,32 @@ func _open_fusion_result() -> Dictionary:
 	var effect: Node2D=_scene.find_child("SkillFusionResultCard",true,false)
 	var settings: Variant=world().get("presentation_settings")
 	var reduced: bool=settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0)
-	if not reveal_intro(effect,Callable(self,"_finish_fusion_result").bind(_fusion_result),not reduced):return _finish_fusion_result()
-	var reel_host: Node2D=effect.find_child("SkillFusionCandidateReel",true,false) as Node2D
-	if reel_host!=null and int(reel_host.get_meta("skill_fusion_reel_icons",0))>0 and reel_host.has_meta("source_project_player"):
-		var reel: Node2D=reel_host.get_meta("source_project_player") as Node2D
-		if reel!=null and reel.play("Fx_Roultte_Start",true).get("ok",false):reel_host.show()
+	var finish: Callable=Callable(self,"_finish_fusion_result").bind(_fusion_result)
+	if not reduced and is_instance_valid(effect) and _fusion_result.get("success",false) and not _fusion_candidates.is_empty():
+		var bound: Dictionary=effect.get_meta("skill_result_bindings",{})
+		if _locate(effect,bound,REEL_HOST).get("ok",false):
+			var others: Array=[]
+			for candidate: Dictionary in _fusion_candidates:
+				others.append(int(Rows.row("BuffCard",int(candidate.card_id)).get("SpellClassID",0)))
+			var item: Dictionary=_fusion_result.get("result",{})
+			var count: int=prepare_reel(self,effect,bound,"",reel_spells(int(item.get("spell_class_id",0)),others))
+			if count>0:
+				var reel_host: Node2D=GradeFx.cell_node(self,effect,bound,REEL_HOST)
+				var reel: Node2D=GradeFx.project(self,effect,bound,REEL_HOST)
+				reel_host.name="SkillFusionCandidateReel"
+				if _tornado(effect,reel_host,reel,finish):
+					_fusion_opening=true
+					return {"ok":true,"opening":true}
+	if not reveal_intro(effect,finish,not reduced):return _finish_fusion_result()
 	_fusion_opening=true
 	return {"ok":true,"opening":true}
+
+## The reel of the sealed result (as spin, on the bare SkillCard_Fusion_Card):
+## Card_Back and Fx_Card_BackGlow give way to it.
+func _tornado(effect: Node2D, reel_host: Node2D, reel: Node2D, done: Callable) -> bool:
+	# SkillCard_Fusion_Card offsets: Card_Back 5260, Fx_Card_BackGlow 3584.
+	var backs: Array=[effect.source_nodes.get(5260),effect.source_nodes.get(3584)]
+	return spin_reel(reel_host,reel,backs,done)
 
 func _finish_fusion_result(expected: Dictionary={}) -> Dictionary:
 	if not is_open() or _fusion_result.is_empty() or (not expected.is_empty() and not is_same(expected,_fusion_result)):return {"ok":false}
@@ -466,12 +611,28 @@ func _prepare_registered(root: Node2D, out: Dictionary, books: Array) -> Diction
 	var slots: Dictionary={}
 	var ordered: Array[Node2D]=[]
 	var created: Array[Node2D]=[]
+	var discard: Array[Node2D]=[]
 	var icons: int=0
 	for entry: Dictionary in books:
 		var id: String=str(entry.physical_id)
 		var count: int=int(registered.get(id,0))
 		if count<=0:continue
 		var existing: Array=previous.get(id,[])
+		if fixed_mode:
+			# 확정 합성 takes up to 414 copies: one slot per card with its count
+			# (Common_Slot/Text_Amount) — TWILIGHT 근사 for the phone.
+			var held: Dictionary=existing[0] if not existing.is_empty() and int(existing[0].get("amount",0))==count else {}
+			if held.is_empty():
+				held=_new_registered_slot(root,key,entry,id,count)
+				if not held.get("ok",false):
+					for pending: Node2D in created:pending.free()
+					return held
+				created.append(held.scene)
+				if not existing.is_empty():discard.append(existing[0].scene)
+			ordered.append(held.scene)
+			if held.icon:icons+=1
+			slots[id]=[held]
+			continue
 		var copies: Array=[]
 		for n: int in count:
 			var slot: Dictionary
@@ -491,14 +652,16 @@ func _prepare_registered(root: Node2D, out: Dictionary, books: Array) -> Diction
 	list["slots"]=slots
 	list["ordered"]=ordered
 	list["created"]=created
+	list["discard"]=discard
 	list["icons"]=icons
 	list["geometry"]=_row_geometry(SLOT)
 	list["gap"]=float(_node_options(out,REGISTERED_LIST).get("itemMargin",0))
 	return list
 
-func _new_registered_slot(root: Node2D, key: String, entry: Dictionary, id: String) -> Dictionary:
+func _new_registered_slot(root: Node2D, key: String, entry: Dictionary, id: String, amount: int=0) -> Dictionary:
 	var spec: Dictionary={}
 	_slot_spec(spec,"",int(entry.grade_id),-1)
+	if amount>0:spec["Common_Slot/Text_Amount"]={"role":"source_text","text":str(amount),"visible":true}
 	spec["Label_Level"]={"visible":false}
 	spec["Panel_Fx"]={"exclude":true}
 	spec["Common_Slot/Btn"]["touch_enabled"]=false
@@ -510,10 +673,14 @@ func _new_registered_slot(root: Node2D, key: String, entry: Dictionary, id: Stri
 	scene.set_meta(ROW_LIST_META,key)
 	_forward_row_drags(scene,key,_outer_list_key(root))
 	built["icon"]=_slot_icon(scene,out,entry)
+	built["amount"]=amount
 	return built
 
 func _commit_registered(plan: Dictionary) -> void:
 	var content: Node2D=plan.content
+	for replaced: Node2D in plan.get("discard",[]):
+		if replaced.get_parent()==content:content.remove_child(replaced)
+		replaced.queue_free()
 	for id: String in plan.previous:
 		var old: Array=plan.previous[id]
 		var kept: Array=plan.slots.get(id,[])
@@ -529,15 +696,15 @@ func _commit_registered(plan: Dictionary) -> void:
 	var first: int=content.get_child_count()-(ordered.size()-plan.created.size())
 	for index: int in ordered.size():
 		var scene: Node2D=ordered[index]
-		var at: Vector2=_grid_slot_position(size,geometry.size,gap,index)-(geometry.origin as Vector2)
+		var at: Vector2=_registered_slot_position(size,geometry.size,gap,index)-(geometry.origin as Vector2)
 		scene.position=Vector2(at.x,-at.y)
 		if scene.get_parent()==null:content.add_child(scene)
 		if scene.get_index()!=first+index:content.move_child(scene,first+index)
 	content.set_meta("registered_slots",plan.slots)
 	var key: String=plan.key
 	var offset: float=float(_scrolls.get(key,{}).get("value",0.0))
-	var rows: int=ceili(float(ordered.size())/GRID_COLUMNS)
-	var minimum: float=minf(0.0,size.y-(rows*(float(geometry.size.y)+gap)-gap))
+	var rows: int=ceili(float(ordered.size())/REGISTERED_COLUMNS)
+	var minimum: float=minf(0.0,size.y-(rows*(REGISTERED_ROW+gap)-gap))
 	_scrolls[key]={"content":content,"min":minimum,"value":0.0}
 	_scroll_to(key,offset)
 
@@ -593,6 +760,13 @@ func _mount_skill_grid(key: String, state: Dictionary, value: float) -> Dictiona
 	state.span=span
 	return {"ok":true,"icons":prepared.icons}
 
+## Lower-left corner (y up from the list bottom) of registered slot `index`.
+static func _registered_slot_position(size: Vector2, extent: Vector2, gap: float, index: int) -> Vector2:
+	@warning_ignore("integer_division")
+	var row: int=index/REGISTERED_COLUMNS
+	var center: Vector2=Vector2(REGISTERED_FIRST_X+float(index%REGISTERED_COLUMNS)*REGISTERED_PITCH_X,float(row)*(REGISTERED_ROW+gap)+REGISTERED_ROW*0.5)
+	return Vector2(center.x-extent.x*0.5,size.y-center.y-extent.y*0.5)
+
 static func _grid_slot_position(size: Vector2, extent: Vector2, gap: float, index: int) -> Vector2:
 	var left: float=(size.x-extent.x*GRID_COLUMNS-gap*(GRID_COLUMNS-1))*0.5
 	@warning_ignore("integer_division")
@@ -609,6 +783,8 @@ func _prepare_skill_slots(key: String, cards: Array, mounted: Dictionary, span: 
 		var remaining: int=int(entry.get("remaining",0))
 		_slot_spec(spec,"",int(entry.grade_id),int(entry.get("level",0)) if tab=="skill" else -1)
 		spec["Label_Level"]={"role":"source_text","text":"Lv.%d" % int(entry.get("level",0)) if tab=="skill" else str(remaining),"visible":true}
+		# Held copies of a deck card (the card and its duplicates), as a 변신 card's count.
+		if tab=="skill" and int(entry.get("count",0))>1:spec["Common_Slot/Text_Amount"]={"role":"source_text","text":str(int(entry.count)),"visible":true}
 		spec["Panel_Fx"]={"exclude":true}
 		# The inner icon button has no action here. Let the slot own touches
 		# across its entire surface, including drags that start on the icon.
@@ -754,12 +930,26 @@ func _registered_count() -> int:
 	return total
 
 func _merge_quote() -> Dictionary:
-	var value: Variant=_call("skill_card523_merge_quote",[compose_grade,registered.duplicate()])
+	var value: Variant=_call("skill_card523_merge_quote",[compose_grade,registered.duplicate(),fixed_mode])
 	return value if value is Dictionary else {}
 
 func _merge_preview(selection: Dictionary) -> Dictionary:
-	var value: Variant=_call("skill_card523_merge_preview",[compose_grade,selection])
+	var value: Variant=_call("skill_card523_merge_preview",[compose_grade,selection,fixed_mode])
 	return value if value is Dictionary else {}
+
+func _fixed_rule() -> Dictionary:
+	var cards: Variant=world().get("skill_cards523") if world()!=null else null
+	return cards.fixed_merge_rule(compose_grade) if cards!=null and cards.has_method("fixed_merge_rule") else {}
+
+## 일반 합성 <-> 확정 합성: the registration starts over.
+func _set_fixed(value: bool) -> Dictionary:
+	if not _fusion_result.is_empty():return _fail("source_skill_card_fusion_result_open")
+	if value and _fixed_rule().is_empty():
+		_message("이 등급은 확정 합성을 할 수 없습니다")
+		return {"ok":false}
+	fixed_mode=value
+	registered.clear()
+	return _stage()
 
 func _levelup_quote() -> Dictionary:
 	var card: Dictionary=_card()
@@ -1027,6 +1217,9 @@ func _refresh_registered(grid: Dictionary, books: Array) -> Dictionary:
 
 func _merge_probability() -> Dictionary:
 	var quote: Dictionary=_merge_preview(registered)
+	if fixed_mode:
+		_message("확정 합성 (%s %d장 → %s 1장, 100%%)" % [str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(quote.get("target_grade_id",0)),""))])
+		return {"ok":true}
 	_message("합성 확률 %s (%s %d장 → %s 1장, 실패 시 재료 소멸)" % [percent_text(float(quote.get("probability_percent",0.0))),str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(MERGE_TARGET.get(compose_grade,0)),""))])
 	return {"ok":true}
 
@@ -1046,6 +1239,7 @@ func _merge() -> Dictionary:
 	var body: String="%s %d장 → %s 1장\n성공 확률 %s · 실패하면 재료가 사라집니다" % [
 		str(GRADES.get(compose_grade,"")),int(quote.source_amount),str(GRADES.get(int(MERGE_TARGET.get(compose_grade,0)),"")),
 		percent_text(float(quote.get("probability_percent",0.0)))]
+	if fixed_mode:body="%s %d장 → %s 1장\n확정 합성 · 반드시 1장을 얻습니다" % [str(GRADES.get(compose_grade,"")),int(quote.source_amount),str(GRADES.get(int(quote.get("target_grade_id",0)),""))]
 	var method: String="confirm_awakening_action" if owner.has_method("confirm_awakening_action") else "confirm_action"
 	var raw_candidates: Variant=quote.get("candidates",[])
 	var candidates: Array=raw_candidates if raw_candidates is Array else []
@@ -1068,6 +1262,7 @@ func _confirm_fusion(_count: int, token: String, quoted_grade: int, selection: D
 	if not is_open():
 		_message(str(done.get("message","합성 성공" if done.get("success",false) else "합성 실패")))
 		return
+	if _present_result_page(done,candidates):return
 	_fusion_result=done
 	_fusion_candidates=candidates
 	_fusion_opened=false
@@ -1077,6 +1272,94 @@ func _confirm_fusion(_count: int, token: String, quoted_grade: int, selection: D
 		_fusion_candidates=[]
 		_message(str(done.get("message","합성 성공" if done.get("success",false) else "합성 실패")))
 		_stage()
+
+## A successful 합성 opens the client's result page as 변신 합성 does
+## (Change_Fusion_All with SkillCard_Fusion_CardSet, source_main_fusion_result_window);
+## this window stays under it, covered, and refreshes when it closes.
+func _present_result_page(done: Dictionary, candidates: Array) -> bool:
+	if not done.get("success",false) or not load(RESULT_PAGE).skill_available(_pack):return false
+	var owner: Object=hud()
+	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return false
+	var spells: Array=[]
+	for candidate: Variant in candidates:
+		if candidate is Dictionary:spells.append(int(Rows.row("BuffCard",int(candidate.get("card_id",0))).get("SpellClassID",0)))
+	var target: int=int(done.get("target_grade_id",0))
+	var view: Dictionary=(done.get("result",{}) as Dictionary).merged({"grade_id":target,"grade":str(GRADES.get(target,"")),"category":RESULT_CATEGORY,"candidate_spells":spells},true)
+	_stage()
+	var scene: Node2D=_scene
+	var release: Callable=func() -> void:
+		if is_open():
+			if _scene==scene and is_instance_valid(scene):scene.show()
+			_stage()
+	var opened: Dictionary=controller.try_open_overlay_window("fusion_result",[[view],RESULT_CATEGORY,true,release,Callable()])
+	if not opened.get("ok",false) and not opened.get("handled",false):return false
+	if is_instance_valid(scene):scene.hide()
+	return true
+
+## --- 실패 횟수 / 보상 받기 (Nd_Reward) -------------------------------------------
+## Deck 41 has no failure points (RewardFailPoint 0), so its failure reward
+## is the TJ의 쿠폰 retry: the gauge counts the recorded deck-41 merge
+## failures of the compose grade (TJ history type 31) not yet retried
+## against all of them, and 보상 받기 opens the original 합성 재도전 for 스킬
+## when an owned coupon can retry one (else says what it needs).
+
+## {failures, open, usable} of the compose grade.
+func reward_progress() -> Dictionary:
+	var owner: Object=world()
+	var tj: Variant=owner.get("tj_coupons") if owner!=null else null
+	var core: Variant=tj.get("core") if tj is Object else null
+	var state: Variant=core.get("state") if core is Object else null
+	var failures: int=0
+	var open: int=0
+	if state is Dictionary:
+		var used: Dictionary=state.get("used",{}) if state.get("used") is Dictionary else {}
+		for event: Variant in state.get("history",[]):
+			if not event is Dictionary or int(event.get("history_type",-1))!=31 or int(event.get("grade",0))!=compose_grade:continue
+			failures+=1
+			if not used.has(str(event.get("id",""))):open+=1
+	return {"failures":failures,"open":open,"usable":open>0 and _skill_retry_usable()}
+
+func _skill_retry_usable() -> bool:
+	var retry=load("res://scripts/ui/original_ui/source_main_tj_retry_window.gd").new()
+	retry._hud=_hud
+	for row: Dictionary in retry.usable_records():
+		if str(row.kind)=="skill_fusion" and int(row.grade)==compose_grade:return true
+	return false
+
+func _reward_spec(spec: Dictionary, c: String) -> void:
+	var shown: bool=not fixed_mode and MERGE_TARGET.has(compose_grade)
+	spec[c+"Nd_Reward"]={"visible":shown}
+	spec[c+"Nd_Reward/Fx_Gauge"]={"exclude":true}
+	if not shown:return
+	var progress: Dictionary=reward_progress()
+	var usable: bool=bool(progress.usable)
+	spec[c+"Nd_Reward/Label_Title"]={"role":"source_text","text":"실패 횟수"}
+	spec[c+"Nd_Reward/Gauge_Bar"]={"role":"source_percent","percent":100.0*float(progress.open)/float(maxi(1,int(progress.failures)))}
+	spec[c+"Nd_Reward/Label_Num"]={"role":"source_text","text":"%02d" % int(progress.open)}
+	spec[c+"Nd_Reward/Label_Num_1"]={"role":"source_text","text":"%02d" % int(progress.failures)}
+	spec[c+"Nd_Reward/Btn_Reward"]={"activate":Callable(self,"_claim_reward"),"displaystate":usable}
+	spec[c+"Nd_Reward/Btn_Reward/Normal"]={"visible":usable}
+	spec[c+"Nd_Reward/Btn_Reward/Disabled"]={"visible":not usable}
+
+func _claim_reward() -> Dictionary:
+	var progress: Dictionary=reward_progress()
+	if not bool(progress.usable):
+		if int(progress.open)==0:_message("보상 받기: 재도전할 %s 스킬 합성 실패 기록이 없습니다" % str(GRADES.get(compose_grade,"")))
+		else:_message("보상 받기: 스킬 합성 재도전용 TJ의 쿠폰이 있어야 실패한 합성을 다시 시도할 수 있습니다")
+		return {"ok":false,"code":"skill_card_reward_unavailable","progress":progress}
+	var owner: Object=hud()
+	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+	if not is_instance_valid(controller):return _fail("source_tj_controller_unavailable")
+	var opened: Dictionary=controller.try_open_feature_window("tj_coupons",["skill_fusion","스킬"])
+	if not opened.get("handled",false):_message("TJ의 쿠폰 재도전 창을 열 수 없습니다")
+	return opened
+
+func _fail_history() -> Dictionary:
+	var owner: Object=hud()
+	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_fail_history_controller_unavailable")
+	return controller.try_open_overlay_window("fail_history",["Btn_Skill_Mix"])
 
 func _dismiss_fusion() -> Dictionary:
 	if not _fusion_opened:return {"ok":false}

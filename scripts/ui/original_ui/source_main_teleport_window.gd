@@ -15,6 +15,7 @@ const POLICY=preload("res://scripts/npc/teleport_policy.gd")
 ## On an original 523 Land: the original UIMapArea / LandTeleport destinations.
 const MAP_TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const OmanTower=preload("res://scripts/ui/original_ui/source_main_oman_tower_window.gd")
+const OMAN_TRAVEL=preload("res://scripts/maps/current523_oman_travel.gd")
 const ALL="UI/Map/Map_All.csb"
 const TAB="UI/Map/Map_Tab_Teleport.csb"
 const ROW="UI/Map/Map_List_Button.csb"
@@ -31,7 +32,8 @@ const GEM_ICON={"path":"Com_Icn_Gem.png","plistFile":"UI_Resource/Atlas_Common.p
 ## Map_Tab_Teleport's opening clip (frames 5-45).
 const INTRO_CLIP: String="NPC_On"
 const OTHER_TABS: Array[String]=["Btn_World","Btn_Island","Btn_Aden","Btn_Dungeon","Btn_Siege"]
-signal closed
+const ROW_OVERSCAN: int = 1
+signal closed(arrived: bool)
 var _pack: RefCounted
 var _tree: RefCounted
 var _hud: WeakRef
@@ -40,10 +42,16 @@ var _parent: WeakRef
 var _scene: Node2D
 var _selected: String=""
 var _content: Node2D
+var _rows: Array[Dictionary] = []
+var _row_scenes: Dictionary = {}
+var _list_size: Vector2
+var _row_height: float = 0.0
 var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
 var _moved: float=0.0
+var _travel_pending: bool = false
+var _hadin_only: bool = false
 var _last_out: Dictionary={}
 var last_result: Dictionary={}
 
@@ -62,21 +70,25 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
-func open(parent: Node, world: Node) -> Dictionary:
+func open(parent: Node, world: Node, hadin_only: bool=false) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_teleport_window_host_unavailable")
+	if hadin_only and not source523(world):return _fail("source_teleport_window_hadin_requires_original_map")
 	_parent=weakref(parent)
 	_world=weakref(world)
+	_hadin_only=hadin_only
 	_selected=""
 	_scroll=0.0
 	return _stage()
 
 func refresh() -> Dictionary:
-	return _stage() if is_open() else {"ok":true,"handled":false}
+	return _stage() if is_open() and not _travel_pending else {"ok":true,"handled":false}
 
 func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_content=null
+	_rows.clear()
+	_row_scenes.clear()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -118,10 +130,11 @@ func _stage() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_teleport_window_host_unavailable")
 	var rows: Array[Dictionary]=destinations(world)
+	if _hadin_only:rows=rows.filter(_gem)
 	var chosen: Dictionary={}
 	for row: Dictionary in rows:
 		if row.id==_selected:chosen=row
-	if chosen.is_empty() and not rows.is_empty():
+	if chosen.is_empty() and not rows.is_empty() and not _hadin_only:
 		chosen=rows[0]
 		_selected=str(chosen.id)
 	var quote: Dictionary=_quote(world,_selected) if not chosen.is_empty() else {}
@@ -140,14 +153,18 @@ func _stage() -> Dictionary:
 		next.free()
 		return _fail("source_teleport_window_list_content_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,TAB,"Map_Tab_Teleport/ListView_Button")
-	var height: float=0.0
-	for index: int in range(rows.size()):
-		var row: Dictionary=_row(world,rows[index])
-		if not row.get("ok",false):
-			next.free()
-			last_result=row
-			return row
-		height+=_tree.add_row(content,ROW,row.scene,index,size)
+	var row_height: float = float(_tree.row_panel(ROW).size[1])
+	if size.y <= 0.0 or row_height <= 0.0:
+		next.free()
+		return _fail("source_teleport_window_list_geometry_missing")
+	var scroll_min: float = minf(0.0,size.y-row_height*rows.size())
+	var scroll: float = clampf(_scroll,scroll_min,0.0)
+	var row_scenes: Dictionary = {}
+	var mounted: Dictionary = _mount_rows(world,content,rows,row_scenes,size,_visible_rows(rows.size(),scroll,size.y,row_height))
+	if not mounted.get("ok",false):
+		next.free()
+		last_result=mounted
+		return mounted
 	var previous: Node2D=_scene
 	_intro(next,out,not is_instance_valid(previous) or previous.is_queued_for_deletion())
 	next.position=LAYOUT_POSITION
@@ -156,14 +173,44 @@ func _stage() -> Dictionary:
 	_scene=next
 	_last_out=out
 	_content=content
-	_scroll_min=minf(0.0,size.y-height)
-	_scroll=clampf(_scroll,_scroll_min,0.0)
+	_rows=rows
+	_row_scenes=row_scenes
+	_list_size=size
+	_row_height=row_height
+	_scroll_min=scroll_min
+	_scroll=scroll
 	content.position.y=_scroll
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
 	last_result={"ok":true,"handled":true,"member":ALL,"destinations":rows.size(),"selected":_selected,"quote_ok":quote.get("ok",false),"quote_reason":str(quote.get("reason","")),"adena_icon":paid}
 	return last_result
+
+static func _visible_rows(count: int, scroll: float, height: float, row_height: float) -> Vector2i:
+	var top: float = -scroll
+	return Vector2i(maxi(0,floori(top/row_height)-ROW_OVERSCAN),mini(count,ceili((top+height)/row_height)+ROW_OVERSCAN))
+
+## Keep the authored row index, clipping and bindings while mounting only
+## the viewport range. A bad row leaves the previous view and hits in place.
+func _mount_rows(world: Node, content: Node2D, rows: Array[Dictionary], mounted: Dictionary, size: Vector2, span: Vector2i) -> Dictionary:
+	var prepared: Dictionary = {}
+	for index: int in range(span.x,span.y):
+		if mounted.has(index): continue
+		var built: Dictionary = _row(world,rows[index])
+		if not built.get("ok",false):
+			for unused: Node2D in prepared.values(): unused.free()
+			return built
+		prepared[index]=built.scene
+	for index: int in mounted.keys():
+		if index >= span.x and index < span.y: continue
+		var previous: Node2D = mounted[index]
+		mounted.erase(index)
+		previous.hide()
+		previous.queue_free()
+	for index: int in prepared:
+		_tree.add_row(content,ROW,prepared[index],index,size)
+		mounted[index]=prepared[index]
+	return {"ok":true}
 
 func _spec(world: Node, chosen: Dictionary, quote: Dictionary) -> Dictionary:
 	var spec: Dictionary={}
@@ -176,7 +223,7 @@ func _spec(world: Node, chosen: Dictionary, quote: Dictionary) -> Dictionary:
 		spec["Nd_TabMenu/"+name+"_Off"]={"visible":false}
 	# 오만의 탑 (TWILIGHT 근사): the 던전 tab opens the original 오만의 탑 리스트,
 	# whose floor picks select that destination here.
-	if _oman_available():
+	if not _hadin_only and _oman_available():
 		spec["Nd_TabMenu/Btn_Dungeon_Off"]={"visible":true,"activate":Callable(self,"_open_oman")}
 		spec["Nd_TabMenu/Btn_Dungeon_Off/Label"]={"role":"source_text","text":"오만의 탑"}
 	spec["Map_Tab_Teleport"]={"visible":true}
@@ -247,7 +294,7 @@ func _price_icon(root: Node2D, out: Dictionary, icon: Dictionary) -> bool:
 ## --- Actions -----------------------------------------------------------------
 
 func _list_input(event: InputEvent) -> void:
-	if not is_instance_valid(_content):return
+	if _travel_pending or not is_instance_valid(_content):return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
 		_drag=event.pressed
 		if event.pressed:_moved=0.0
@@ -261,7 +308,12 @@ func _list_input(event: InputEvent) -> void:
 	var scale_y: float=absf(_content.get_global_transform_with_canvas().get_scale().y)
 	if scale_y>0.0 and not event is InputEventMouseButton:delta/=scale_y
 	_moved+=absf(delta)
-	_scroll=clampf(_scroll+delta,_scroll_min,0.0)
+	var scroll: float = clampf(_scroll+delta,_scroll_min,0.0)
+	var span: Vector2i = _visible_rows(_rows.size(),scroll,_list_size.y,_row_height)
+	if span != _visible_rows(_rows.size(),_scroll,_list_size.y,_row_height):
+		var world: Node = _world.get_ref() if _world!=null else null
+		if world==null or not _mount_rows(world,_content,_rows,_row_scenes,_list_size,span).get("ok",false): return
+	_scroll=scroll
 	_content.position.y=_scroll
 
 func _controller() -> Object:
@@ -272,8 +324,6 @@ func _controller() -> Object:
 func _oman_available() -> bool:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var controller: Object=_controller()
-	# The 오만의 탑 floors are old-map ids, which are not the original 523 world.
-	if source523(world):return false
 	return controller!=null and controller.feature_window_available("oman_tower") and not OmanTower.floors(world).is_empty()
 
 func _open_oman() -> Dictionary:
@@ -284,11 +334,39 @@ func _open_oman() -> Dictionary:
 ## A floor picked in the 오만의 탑 리스트: selected here (price, level, 이동하기).
 func _select_oman(map_id: String) -> Dictionary:
 	_moved=0.0
+	if map_id.begins_with(OMAN_TRAVEL.PREFIX): return _source_oman_selected(map_id)
 	_selected=map_id
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
+func _source_oman_selected(map_id: String) -> Dictionary:
+	var world: Node=_world.get_ref() if _world!=null else null
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if not source523(world) or hud==null:return _fail("source_oman_tower_unavailable")
+	if map_id==OMAN_TRAVEL.LOBBY:
+		var quote: Dictionary=world.competition523_quote(OMAN_TRAVEL.ENTRANCE)
+		if not quote.get("ok",false):
+			hud.show_message(str(quote.get("reason","입구 이동 불가")))
+			return {"ok":false,"handled":true}
+		hud.confirm_source_action(str(OMAN_TRAVEL.entrance().label),"%s 아데나" % _number(int(quote.row.tariff.TeleportCost)),"입구 이동",func(_amount: int) -> void:
+			var entered: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(OMAN_TRAVEL.ENTRANCE,quote.ticket))
+			hud.show_message(str(entered.get("reason","입구 이동 보류")))
+			if entered.get("ok",false) and is_open():_close_requested(true))
+		return {"ok":true,"handled":true}
+	for floor: Dictionary in OMAN_TRAVEL.floors():
+		if str(floor.map_id)!=map_id:continue
+		var reference: String=OMAN_TRAVEL.owned_travel_item(world,int(floor.land_id))
+		if reference.is_empty():
+			hud.show_message("%s 이동 주문서 또는 이동 부적이 필요합니다." % str(floor.label))
+			return {"ok":false,"handled":true}
+		var item: String=preload("res://scripts/ui/source523_item_identity.gd").clean_message(str(world._parse_enhancement_target(reference).name))
+		hud.confirm_source_action("오만의 탑 "+str(floor.label),item+" 사용","이동하기",func(_amount: int) -> void:
+			await world._activate_inventory_input(reference)
+			if int(world.orim_current_land().get("land_id",-1))==int(floor.land_id) and is_open():_close_requested(true))
+		return {"ok":true,"handled":true}
+	return _fail("source_oman_tower_destination_required")
+
 func _select(map_id: String) -> Dictionary:
-	if _moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if _travel_pending or _moved>12.0:return {"ok":true,"ignored_after_drag":true}
 	_selected=map_id
 	return _stage()
 
@@ -302,35 +380,44 @@ func _teleport_requested() -> Dictionary:
 
 
 func _teleport_requested_impl(loading: bool) -> Dictionary:
+	if _travel_pending: return {"ok":false,"busy":true}
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or _selected.is_empty():return _fail("source_teleport_window_destination_required")
-	var quote: Dictionary=_quote(world,_selected)
-	if not quote.get("ok",false):
-		if hud.has_method("show_message"):hud.call("show_message",str(quote.get("reason","")))
-		return {"ok":false,"reason":str(quote.get("reason",""))}
-	if MAP_TELEPORT.is_destination_id(_selected):
-		# Original 523 map teleport: the world rechecks, moves and saves the debit.
-		var result: Dictionary
-		if loading and world.has_method("current523_map_teleport_loading"): result = await world.call("current523_map_teleport_loading",_selected)
-		else: result = world.call("current523_map_teleport",_selected)
-		if hud.has_method("show_message"):hud.call("show_message",str(result.get("reason","")))
-		if result.get("ok",false):_close_requested()
-		elif is_open():_stage()
-		return {"ok":true,"requested":_selected,"moved":bool(result.get("ok",false)),"result":result}
-	# The existing move: the world rechecks, moves and debits.
 	var target: String=_selected
+	var original: bool = MAP_TELEPORT.is_destination_id(target)
+	var use_travel_owner: bool = original and loading and world.has_method("current523_map_teleport_loading")
+	if not use_travel_owner:
+		var quote: Dictionary=_quote(world,target)
+		if not quote.get("ok",false):
+			if hud.has_method("show_message"):hud.call("show_message",str(quote.get("reason","")))
+			return {"ok":false,"reason":str(quote.get("reason",""))}
+	if original:
+		# The original travel owner reads the fresh quote on confirmation and
+		# saves the debit with arrival. Selection still supplies the preview.
+		_travel_pending=true
+		var previous: Node2D=_scene
+		var result: Dictionary
+		if use_travel_owner: result = await world.call("current523_map_teleport_loading",target)
+		else: result = world.call("current523_map_teleport",target)
+		_travel_pending=false
+		if is_instance_valid(hud) and hud.has_method("show_message"):hud.call("show_message",str(result.get("reason","")))
+		if is_open() and _scene==previous:
+			if result.get("ok",false):_close_requested(true)
+			else:_stage()
+		return {"ok":bool(result.get("ok",false)),"handled":true,"requested":target,"moved":bool(result.get("ok",false)),"result":result}
+	# The existing move: the world rechecks, moves and debits.
 	hud.emit_signal("npc_teleport_requested",target)
 	var moved: bool=str(world.get("active_map_id"))==target
 	# Arrived: the window closes like the existing panel's move; refused or
 	# failed: the world's message stays and the window shows the new state.
-	if moved:_close_requested()
+	if moved:_close_requested(true)
 	elif is_open():_stage()
 	return {"ok":true,"requested":target,"moved":moved}
 
-func _close_requested() -> Dictionary:
+func _close_requested(arrived: bool=false) -> Dictionary:
 	close()
-	closed.emit()
+	closed.emit(arrived)
 	return {"ok":true,"closed":true}
 
 static func _number(value: int) -> String:

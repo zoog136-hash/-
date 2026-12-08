@@ -10,33 +10,23 @@ extends RefCounted
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
 const LINKS_PATH: String = "res://data/npc/source523_npc_dialog_links.json"
-const ID_PREFIX: String = "m523npc:"
-const PLACEMENT: String = "EARTH_OBJECT_SPAWN_TERRITORY_CELL_V1"
-## Test and unused rows stay out.
-const EXCLUDED_NAME_TAGS: Array[String] = ["[테스트]", "[미사용]"]
-## Event, rotating, fishing, clan and hideout NPCs: the user asked for them to
-## be placed too (2026-11-16 "근사치로 다 넣어"); recorded as TWILIGHT 근사.
-const APPROX_NAME_TAGS: Array[String] = ["[이벤트]", "[랜덤]", "[낚시]", "혈맹", "아지트", "할로윈"]
-const APPROX_CATEGORIES: Array[String] = ["AgitMerchant", "AgitTeleporter"]
-## Server-set NPCs are placed when their set names the KR world 1 server
-## (ServerLimit rows) — the local game stands in for that server (TWILIGHT 근사).
-const LOCAL_SERVER_REGION: String = "KR"
-const LOCAL_SERVER_WORLD: int = 1
-## DialogActionType -> existing TWILIGHT service. Quest rows open the quest
-## window (accept/complete stay there) and RestoreItemsAndExps the death
-## recovery window. Other action types (buff, agit, landmark) have no local
-## owner and stay unconnected.
-const ACTIONS: Dictionary = {"SellList": "shop", "BuyList": "buyback", "CraftList": "craft",
-	"TeleportList": "teleport", "RequestTeleport": "teleport",
-	"ShowCanStorageItems": "warehouse", "ShowCanPickupItems": "warehouse", "StorageItems": "warehouse",
-	"PickupItems": "warehouse", "UseAccountStorage": "warehouse",
-	"QuestAccept": "quest", "QuestRewardGet": "quest", "QuestLvAchievement": "quest",
-	"RestoreItemsAndExps": "restore"}
+const INPUTS = preload("res://scripts/npc/source523_town_npc_inputs.gd")
+const LAND_TRAVEL = preload("res://scripts/content523/escaros523.gd")
+const TRAVEL_PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
+const ID_PREFIX: String = INPUTS.ID_PREFIX
+const PLACEMENT: String = INPUTS.PLACEMENT
+const ACTIONS: Dictionary = INPUTS.ACTIONS
+const EXCLUDED_NAME_TAGS: Array[String] = INPUTS.EXCLUDED_NAME_TAGS
+const APPROX_NAME_TAGS: Array[String] = INPUTS.APPROX_NAME_TAGS
+const APPROX_CATEGORIES: Array[String] = INPUTS.APPROX_CATEGORIES
 ## A tapped NPC opens one function directly, without the talk window (user
 ## request 2026-11-19 "NPC는 누르면 대화 안나오고 바로 상점 메뉴로"); with
 ## several, the shop first.
 const PRIMARY_ORDER: Array[String] = ["shop", "warehouse", "teleport", "craft", "buyback", "restore", "quest"]
 const INTERACT_DISTANCE: float = 190.0
+## Original placeable portal visuals used by RequestTeleport. The same
+## action on a character sprite must keep that NPC's service window.
+const PORTAL_SPRITES: Array[int] = [16044,16046,16048,16050,16051,16052,16053,16054,16980,19099,19710,25849,28852]
 static var _links: Dictionary = {}
 static var _links_loaded: bool = false
 
@@ -44,35 +34,19 @@ static func is_town_npc_id(id: String) -> bool:
 	return id.begins_with(ID_PREFIX)
 
 static func _first(table: String, id: int) -> Dictionary:
-	# related() does not record a missing-ID problem in the shared reader.
-	var found: Array[Dictionary] = DEF.related(table, "ID", id)
-	return found[0] if found.size() == 1 else {}
+	return INPUTS._first(table, id)
 
 static func _tagged(text: String, tags: Array[String] = EXCLUDED_NAME_TAGS) -> bool:
-	for tag: String in tags:
-		if text.contains(tag): return true
-	return false
+	return INPUTS._tagged(text, tags)
 
 static func local_server_set(set_id: int) -> bool:
-	for row: Dictionary in DEF.related("ServerLimit", "ServerLimitSetID", set_id):
-		if str(row.get("ServiceRegionCode", "")) == LOCAL_SERVER_REGION and int(row.get("WorldNo", -1)) == LOCAL_SERVER_WORLD: return true
-	return false
+	return INPUTS.local_server_set(set_id)
 
-## "title^name" -> {name, title, display}; DialogData NPC name rows use "[title] name".
 static func display_name(full: String) -> Dictionary:
-	var parts: PackedStringArray = full.split("^")
-	var name: String = parts[parts.size() - 1].strip_edges()
-	var title: String = parts[0].strip_edges() if parts.size() > 1 else ""
-	return {"name": name, "title": title, "display": ("[%s] %s" % [title, name]) if not title.is_empty() else name}
+	return INPUTS.display_name(full)
 
 static func actions_for_class(class_id: int) -> Array[String]:
-	var result: Array[String] = []
-	var names: Dictionary = {}
-	for row: Dictionary in DEF.rows("DialogActionType"): names[int(row.ID)] = str(row.Name)
-	for link: Dictionary in DEF.related("EarthObjectDialogActions", "EarthObjectClassID", class_id):
-		var action: String = str(ACTIONS.get(names.get(int(link.EarthActionTypeID), ""), ""))
-		if not action.is_empty() and not result.has(action): result.append(action)
-	return result
+	return INPUTS.actions_for_class(class_id)
 
 ## Rebuilds field.data.npc_spawn from the original town NPC rows of its Land.
 static func apply(field: Object) -> Dictionary:
@@ -80,57 +54,41 @@ static func apply(field: Object) -> Dictionary:
 	if field == null or not field.get("data") is Dictionary: summary.reason = "no_field"; return summary
 	field.data.npc_spawn = []
 	var identity: Dictionary = SPAWNS.land_identity(field)
-	if identity.is_empty() or DEF.row_count("EarthObjectSpawn") <= 0:
+	if identity.is_empty():
 		summary.reason = "definition_unavailable"
 		field.set_meta("current523_town_npc_summary", summary)
 		return summary
 	var land_id: int = int(identity.land_id)
+	var candidates: Variant = INPUTS.region(land_id)
+	if candidates == null:
+		if DEF.row_count("EarthObjectSpawn") <= 0:
+			summary.reason = "definition_unavailable"
+			field.set_meta("current523_town_npc_summary", summary)
+			return summary
+		candidates = INPUTS.project_regions(land_id).get(land_id, [])
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()
-	var categories: Dictionary = {}
-	for row: Dictionary in DEF.rows("EarthObjectCategory"): categories[int(row.ID)] = str(row.Name)
-	var skipped: Dictionary = {}
 	var cells: Dictionary = {}
 	var placed: Array = []
-	for index: int in DEF.row_count("EarthObjectSpawn"):
-		var spawn: Dictionary = DEF.row_at("EarthObjectSpawn", index)
-		var territory: Dictionary = _first("Territories", int(spawn.get("TerritoriesID", -1)))
-		if territory.is_empty() or int(territory.get("LandID", -1)) != land_id: continue
-		var reason: String = ""
-		var object_class: Dictionary = _first("EarthObjectClass", int(spawn.get("EarthObjectClassID", -1)))
-		var description: Dictionary = _first("DescData_Korean", int(object_class.get("DescID", -1))) if not object_class.is_empty() else {}
-		var full_name: String = str(description.get("Description", ""))
-		var approximations: Array[String] = []
-		if object_class.is_empty() or full_name.is_empty(): reason = "class_or_name_missing"
-		elif _tagged(str(spawn.get("Name", ""))) or _tagged(str(object_class.get("Name", ""))) or _tagged(full_name): reason = "excluded_content"
-		elif int(spawn.get("ServerLimitSetID", 0)) != 0:
-			if local_server_set(int(spawn.ServerLimitSetID)): approximations.append("server_set_kr_world1")
-			else: reason = "server_limited"
-		if reason.is_empty() and not object_class.is_empty():
-			if spawn.get("SpawnManually") == true: approximations.append("spawn_manually_always_placed")
-			if _tagged(str(spawn.get("Name", "")), APPROX_NAME_TAGS) or _tagged(str(object_class.get("Name", "")), APPROX_NAME_TAGS) or _tagged(full_name, APPROX_NAME_TAGS) \
-					or APPROX_CATEGORIES.has(str(categories.get(int(object_class.get("EarthObjectCategoryID", -1)), ""))):
-				approximations.append("event_clan_hideout_or_fishing_included")
-		var cell := Vector2i((int(territory.StartX) + int(territory.EndX)) / 2, (int(territory.StartY) + int(territory.EndY)) / 2)
-		if reason.is_empty() and bounds.has_area() and not bounds.has_point(cell): reason = "outside_field"
-		if reason.is_empty() and cells.has(cell): reason = "same_cell"
+	for candidate: Dictionary in candidates:
+		var reason: String = str(candidate.get("skip", ""))
 		if not reason.is_empty():
-			skipped[reason] = int(skipped.get(reason, 0)) + 1
+			summary.skipped[reason] = int(summary.skipped.get(reason, 0)) + 1
 			continue
-		var point: Vector2 = field.coordinates.to_world(Vector2(cell.x, cell.y))
-		if not point.is_finite(): skipped["invalid_point"] = int(skipped.get("invalid_point", 0)) + 1; continue
+		var cell := Vector2i(candidate.source_position[0], candidate.source_position[1])
+		if bounds.has_area() and not bounds.has_point(cell): reason = "outside_field"
+		elif cells.has(cell): reason = "same_cell"
+		if not reason.is_empty():
+			summary.skipped[reason] = int(summary.skipped.get(reason, 0)) + 1
+			continue
+		var point: Vector2 = field.coordinates.to_world(Vector2(cell))
+		if not point.is_finite(): summary.skipped["invalid_point"] = int(summary.skipped.get("invalid_point", 0)) + 1; continue
 		cells[cell] = true
-		var named: Dictionary = display_name(full_name)
-		var actions: Array[String] = actions_for_class(int(object_class.ID))
-		placed.append({"id": ID_PREFIX + str(int(spawn.ID)), "name": named.display, "role": actions[0] if not actions.is_empty() else "dialogue",
-			"source523_earth_object_spawn_id": int(spawn.ID), "source523_earth_object_class_id": int(object_class.ID),
-			"source523_category": str(categories.get(int(object_class.get("EarthObjectCategoryID", -1)), "")),
-			"source523_sprite_id": int(object_class.get("SpriteID", 0)), "source523_direction_id": int(spawn.get("DirectionID", -1)), "source523_actions": actions,
-			"source_land_id": land_id, "source_position": [cell.x, cell.y], "position": [point.x, point.y],
-			"placement_policy": PLACEMENT, "twilight_approximation": approximations})
-		if not approximations.is_empty(): summary.approximated = int(summary.get("approximated", 0)) + 1
+		var record: Dictionary = candidate.duplicate(true)
+		record.position = [point.x, point.y]
+		placed.append(record)
+		if not record.twilight_approximation.is_empty(): summary.approximated = int(summary.get("approximated", 0)) + 1
 	field.data.npc_spawn = placed
 	summary.placed = placed.size()
-	summary.skipped = skipped
 	summary.ok = true
 	field.set_meta("current523_town_npc_summary", summary)
 	return summary
@@ -150,7 +108,7 @@ static func pages_for_class(class_id: int) -> Array[Dictionary]:
 	var link: Dictionary = _load_links().get(class_id, {})
 	for page: Variant in link.get("pages", []):
 		if not page is Dictionary: continue
-		var row: Dictionary = _first("DialogData_Korean", int(page.get("id", -1)))
+		var row: Dictionary = INPUTS._first("DialogData_Korean", int(page.get("id", -1)))
 		# The archive row must still carry the linked name: otherwise nothing is shown.
 		if row.is_empty() or str(row.get("Name", "")) != str(page.get("name", "")):
 			result.clear()
@@ -175,6 +133,54 @@ static func nearby(world: Node, npc: Dictionary) -> bool:
 	if npc.is_empty() or not is_instance_valid(world.get("player")): return false
 	var p: Array = npc.get("position", [])
 	return p.size() == 2 and world.player.global_position.distance_to(Vector2(float(p[0]), float(p[1]))) <= INTERACT_DISTANCE
+
+static func is_placed_portal(npc: Dictionary) -> bool:
+	return int(npc.get("source523_sprite_id",0)) in PORTAL_SPRITES and "teleport" in npc.get("source523_actions",[])
+
+## The ordinary interaction radius is still required. A portal with an
+## authored Range (type 15, cells) also checks the exact same-Land cell.
+static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> bool:
+	var placed: Array = npc.source_position
+	var pos: Vector2 = field.coordinates.to_source(point)
+	if placed.size()!=2 or not pos.is_finite(): return false
+	for row: Dictionary in DEF.related("EarthObjectAttribute","EarthObjectClassID",int(npc.source523_earth_object_class_id)):
+		if int(row.EarthObjectAttributeTypeID)==15:
+			return LAND_TRAVEL.cell_distance([floori(pos.x),floori(pos.y)],placed)<=int(row.Value)
+	return true
+
+## An EarthObject's RequestTeleport has its own tariff and destination.
+## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
+static func portal_quote(world: Node, npc_id: String) -> Dictionary:
+	var npc: Dictionary = record(world,npc_id)
+	if not is_placed_portal(npc): return {"ok":false,"reason":"현재 지도에 연결된 원본 포털이 없습니다."}
+	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
+		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
+	var class_id: int = int(npc.source523_earth_object_class_id)
+	if DEF.row_count("EarthObjectAttribute")<=0:
+		return {"ok":false,"reason":"포털의 원본 접근 조건을 확인할 수 없습니다."}
+	var actions: Array[Dictionary] = DEF.related("EarthObjectDialogActions","EarthObjectClassID",class_id)
+	if not actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == 19) or actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == 5):
+		return {"ok":false,"reason":"포털의 원본 이동 동작을 확인할 수 없습니다."}
+	var units: Array[Dictionary] = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id)
+	var targets: Array[Dictionary] = units.filter(func(row: Dictionary) -> bool: return row.UnitID == 32)
+	if targets.size()!=1: return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
+	if int(route.get("targets",0))>1:
+		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
+	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
+		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다."}
+	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level)}
+	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level)}
+	var price: int = int(route.cost)
+	if int(route.currency)!=TRAVEL_PAYMENT.CURRENCY_ID and (int(route.currency)!=0 or price!=0):
+		return {"ok":false,"reason":"포털의 원본 이동 화폐를 지원하지 않습니다."}
+	var missing: String = world.dungeon523_land_ready(int(route.land_id))
+	if not missing.is_empty(): return {"ok":false,"reason":missing}
+	var paid: Dictionary = TRAVEL_PAYMENT.quote(world,price)
+	if not paid.get("ok",false): return paid
+	var changes: Dictionary = paid.changes if price>0 else {"gold":world.gold}
+	return {"ok":true,"route":route,"changes":changes}
 
 ## One talk page: {ok, npc_id, npc_name, node_id, text, choices}. Page i links
 ## to page i+1; the last page carries the NPC's original function (if any).

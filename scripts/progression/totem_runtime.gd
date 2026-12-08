@@ -4,6 +4,9 @@ class_name TwilightTotemRuntime
 # Existing file packs and the already held original archive share this parser.
 # Neither input synthesizes odds or writes an installation/save.
 const ORIGINAL_INPUT = preload("res://scripts/progression/current523_totem_input.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const INPUT_BAKE := "totem523_input"
 const CORE_COUNTS = {"Totem":3,"TotemLevel":33,"TotemMaterial":60,"TotemBonus":94,"TotemResonance":4,"TotemResetCost":2,"TotemConstant":8}
 var tables: Dictionary = {}
 var state: Dictionary = {}
@@ -37,6 +40,13 @@ func configure_input() -> bool:
 	return load_original()
 
 func load_original() -> bool:
+	var digest: String = SOURCE.verified_key()
+	var key: String = BAKE.producer_key(INPUT_BAKE, INPUT_BAKE, "totem-input.v1", digest) if not digest.is_empty() else ""
+	var cached: Variant = BAKE.read(INPUT_BAKE, key) if not key.is_empty() else null
+	if _valid_cached_input(cached):
+		if _accept_input(cached.get("body"), cached.get("counts", {}), cached.sha):
+			_set_original_input(SOURCE.identity(), cached.deferred, cached.recipes)
+			return true
 	var input = ORIGINAL_INPUT.new()
 	var body: Dictionary = input.build()
 	if body.is_empty():
@@ -49,12 +59,23 @@ func load_original() -> bool:
 	# identity is a separate field and is never substituted for a model/file SHA.
 	var payload_sha: String = JSON.stringify(body,"",true,true).sha256_text()
 	if not _accept_input(body,counts,payload_sha): return false
-	source_mode = "current523_original"
-	source_identity = input.source_identity.duplicate(true)
-	source_recipe_references = input.recipe_references.duplicate(true)
-	source_status = {"mode":source_mode,"problem":"","deferred":input.deferred.duplicate(true),
-		"recipe_execution":"selection_and_condition_owner_pending","text":"source_text_not_loaded"}
+	_set_original_input(input.source_identity, input.deferred, input.recipe_references)
+	if not key.is_empty() and SOURCE._store_failures.is_empty():
+		BAKE.write(INPUT_BAKE, key, {"body": body, "counts": counts, "sha": payload_sha,
+			"deferred": input.deferred, "recipes": input.recipe_references})
 	return true
+
+static func _valid_cached_input(value: Variant) -> bool:
+	return value is Dictionary and value.get("counts") is Dictionary \
+		and value.get("deferred") is Array and value.get("recipes") is Array \
+		and value.get("sha") is String and value.sha.length() == 64 and value.sha.is_valid_hex_number(false)
+
+func _set_original_input(identity: Dictionary, deferred: Array, recipes: Array) -> void:
+	source_mode = "current523_original"
+	source_identity = identity.duplicate(true)
+	source_recipe_references = recipes.duplicate(true)
+	source_status = {"mode":source_mode,"problem":"","deferred":deferred.duplicate(true),
+		"recipe_execution":"selection_and_condition_owner_pending","text":"source_text_not_loaded"}
 
 func install(root: String) -> bool:
 	var manifest: Variant = _json(root.path_join("manifest.json"))

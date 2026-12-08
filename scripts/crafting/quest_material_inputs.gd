@@ -1,5 +1,6 @@
 extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Typed selected quest materials for the existing compiled recipe executor.
 ## Source row selection and physical ownership selection are separate inputs.
 const Own=preload("res://scripts/quests/quest_reward_ownership.gd")
@@ -12,17 +13,43 @@ const FIELD="source_quest_craft_receipts"
 
 static func fail(reason: String) -> Dictionary:return {"ok":false,"reason":reason}
 
-## An alternative slot may spend a receipted native stack after its original
-## item, blessing and row have been matched. Quest rewards still require the
-## player's explicit selection.
-static func automatic_stock(world: Node, alternatives: Array[Dictionary]) -> Dictionary:
+## Collect native stacks for the original input rows of a recipe with
+## alternatives. Quest rewards still require the player's explicit choice.
+static func automatic_stock(world: Node, slots: Array[Dictionary]) -> Dictionary:
 	var possible: Dictionary={}
-	for slot: Dictionary in alternatives:
+	for slot: Dictionary in slots:
 		for material: Dictionary in slot.candidates:
 			var key: String=_automatic_key(material)
 			if not key.is_empty():possible[key]=true
 	var result: Dictionary={}
 	if possible.is_empty() or not str(world.get("patch523_owner_state_problem")).is_empty() or world.hp<=0:return result
+	if _memo_depth>0:
+		# One production build quotes hundreds of recipes over the same bag:
+		# scan every receipted stack once, then answer each recipe's keys.
+		var memo_key: int=world.get_instance_id()
+		if not _memo.has(memo_key):_memo[memo_key]=_scan_stock(world,{})
+		var full: Dictionary=_memo[memo_key]
+		for key: String in possible:
+			if full.has(key):result[key]=(full[key] as Dictionary).duplicate(true)
+		return result
+	return _scan_stock(world,possible)
+
+## Scan memo of automatic_stock while a caller holds memo_begin (nothing in
+## the bag changes until the matching memo_end; 제작 창 한 번의 빌드).
+static var _memo_depth: int=0
+static var _memo: Dictionary={}
+
+static func memo_begin() -> void:
+	_memo_depth+=1
+
+static func memo_end() -> void:
+	_memo_depth=maxi(0,_memo_depth-1)
+	if _memo_depth==0:_memo.clear()
+
+## Receipted native stacks by "class:bless" key, in physical ID order. An
+## empty `possible` collects every key.
+static func _scan_stock(world: Node, possible: Dictionary) -> Dictionary:
+	var result: Dictionary={}
 	var ids: Array=world.item_instances.keys()
 	ids.sort()
 	for uid: String in ids:
@@ -30,7 +57,7 @@ static func automatic_stock(world: Node, alternatives: Array[Dictionary]) -> Dic
 		if not instance.has(Stock.RECEIPT) or instance.has(Stock.TOKEN_RANK):continue
 		var item: Dictionary=instance.get("record",{})
 		var key: String="%d:%d" % [int(item.get("source_item_class_id",0)),int(item.get("source_bless_raw",0))]
-		if not possible.has(key):continue
+		if not possible.is_empty() and not possible.has(key):continue
 		var label: String=str(instance.get("name",""))
 		if world._item_locked(label,uid) or world._item_locked(label) or world._is_instance_equipped(uid):continue
 		var owned: Dictionary=Stock.proof(world,uid)
@@ -42,7 +69,9 @@ static func automatic_stock(world: Node, alternatives: Array[Dictionary]) -> Dic
 
 static func _automatic_key(material: Dictionary) -> String:
 	if material.get("physical",true) or material.get("wallet",false) or int(material.get("level",-1))!=0:return ""
-	return "%s:%d" % [str(material.source_id),int(material.bless_code)]
+	var source_id: int=int(material.source_id)
+	var stock_id: String=str(PERIOD.canonical(source_id)) if PERIOD.MAP.has(source_id) else str(material.source_id)
+	return "%s:%d" % [stock_id,int(material.bless_code)]
 
 static func automatic_units(material: Dictionary, stock: Dictionary, alternatives: Dictionary) -> int:
 	if not alternatives.has(str(int(material.get("slot_index",-1)))):return 0
@@ -115,7 +144,11 @@ static func review(world: Node,book: RefCounted,recipe_id: String,batches: int,c
 			var amount: int=Own.positive(allocation.get("quantity"))
 			if row_id<1 or amount<1 or seen_rows.has(row_id) or not rows.has(str(row_id)) or sum>9007199254740991-amount:return fail("현재 선택 제작식의 재료 행·수량 불일치")
 			var material: Dictionary=rows[str(row_id)]
-			var entry: Dictionary=book.item_entry(str(material.get("source_id","")))
+			# The recipe row is still checked against its original ID. Only the
+			# proof of the concrete native stock follows the permanent owner.
+			var source_id: String=str(material.get("source_id",""))
+			var item_id: String=str(PERIOD.canonical(int(source_id))) if is_native and PERIOD.MAP.has(int(source_id)) else source_id
+			var entry: Dictionary=book.item_entry(item_id)
 			if material.get("physical",true) or material.get("wallet",false) or int(material.get("level",-1))!=0 or int(material.get("bless_code",0))!=int(owned.bless_code_id) or not Same.same(entry.get("item_class"),owned.source_item):return fail("원본 행·품목·축복·강화가 같은 비장비 재료만 선택할 수 있습니다")
 			var canonical: Dictionary=book.record(str(material.source_id),int(material.bless_code))
 			if canonical.is_empty():return fail("원본 재료의 현재 제작 카탈로그 정체 확인 필요")
@@ -200,7 +233,9 @@ static func join(world: Node,book: RefCounted,transaction: Dictionary,context: D
 		if net>0:
 			var adjusted: Dictionary=request.duplicate(true);adjusted.quantity=net;adjusted.expected_remaining=int(request.expected_quantity)-net
 			native_requests.append(adjusted)
-	var native: Dictionary=Stock.stage_debit(world,native_requests)
+	# Only the debited entries are read back below (and copied again), so the
+	# staged table shares every other entry instead of deep-copying the bag.
+	var native: Dictionary=Stock.stage_debit(world,native_requests,true)
 	if not native.get("ok",false):return fail(str(native.get("reason","원본 물리 재료 차감 확인 필요")))
 	var all_inputs: Array=step.selections.duplicate(true);all_inputs.append_array(native.selections)
 	for row: Dictionary in step.selections:

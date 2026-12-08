@@ -25,6 +25,7 @@ var remaining_buff_ids: Array[int] = []
 var remaining_buff_choice: OptionButton
 var remaining_status: Label
 var _open_button: Button
+const LEFT_COLUMN_SECOND_Y: float = 184.0
 
 ## The button sits on layer 120 above the HUD; hide it (and its status line)
 ## while an original 523 window or a HUD window (the workspace, e.g. the
@@ -53,14 +54,16 @@ func _ready() -> void:
 	var open := Button.new()
 	open.name = "BossSkillsButton"
 	open.text = "보스 기술"
-	open.position = Vector2(18,150)
+	# Left column under the HUD's ActiveEffects buff row (y 84-128) and the
+	# 150x42 기란 마을로 return button at y 136 (current523_aden_play_controller).
+	open.position = Vector2(12,LEFT_COLUMN_SECOND_Y)
 	open.pressed.connect(func() -> void:
 		panel.visible = not panel.visible
 		if panel.visible: refresh_npc())
 	add_child(open)
 	_open_button = open
 	status = Label.new()
-	status.position = Vector2(18,190)
+	status.position = Vector2(12,LEFT_COLUMN_SECOND_Y+42)
 	status.add_theme_color_override("font_color",Color("f5d49c"))
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(status)
@@ -101,7 +104,7 @@ func _ready() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
 	var effect_note := Label.new()
-	effect_note.text = "원본 효과 팩 %d종 · 픽셀 해석·합성·기본 속도는 추정 설정입니다.\n명시된 SPR 속도가 있으면 우선하며 전투 시간·피해에는 영향을 주지 않습니다." % service.source_effects.records.size()
+	effect_note.text = "기존 미리보기 목록 %d종 · 전투의 원본 효과는 기술별 리소스를 확인합니다.\n명시된 SPR 속도가 있으면 우선하며 전투 시간·피해에는 영향을 주지 않습니다." % service.source_effects.records.size()
 	effect_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; column.add_child(effect_note)
 	var effect_toggle := CheckButton.new(); effect_toggle.name = "SourceEffectToggle"
 	effect_toggle.text = "원본 효과 표시 · 추정 재생"; effect_toggle.button_pressed = service.source_effects.enabled

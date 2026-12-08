@@ -25,6 +25,7 @@ const ROW_PROGRESS="UI/Quest/Quest_List_Progress.csb"
 const ROW_COMPLETE="UI/Quest/Quest_List_Complete.csb"
 const SLOT_SET="UI/Quest/Quest_Slot_Set.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const RewardInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const MAIN_PROJECT=1728
 const CLOSE=2412
@@ -384,7 +385,9 @@ func _page_bindings(selected: Dictionary, empty: bool) -> Dictionary:
 	for reward: Variant in selected.get("source_rewards",[]):
 		if not reward is Dictionary:continue
 		if reward.get("type_name")=="Einasad":blessing_points+=preload("res://scripts/quests/source_quest523.gd").base_blessing_points(reward)
-		if int(reward.get("RewardEnhancementTypeID",1))==1 and reward.get("source_item") is Dictionary:rewards.append(reward)
+		if int(reward.get("RewardEnhancementTypeID",1))!=1 or not reward.get("source_item") is Dictionary:continue
+		if not RETIRED.item(reward.get("RewardClassID")) and not RETIRED.item(reward.source_item.get("ItemClassID",reward.source_item.get("ID"))):
+			rewards.append(reward)
 	if blessing_points>0:
 		# Points are not an ItemClass: use the existing detail text instead
 		# of rendering a fake clickable item or manufacturing an icon.
@@ -424,7 +427,7 @@ func _reward_picture(reward: Dictionary, offset: int) -> Dictionary:
 	var world: Object=_world.get_ref() if _world!=null else null
 	if hud==null or world==null:return {"ok":false}
 	var item: Dictionary=reward.get("source_item",{})
-	var record: Dictionary=world.call("_catalog_item_from_source_id","m523:item:%d"%int(item.get("ItemClassID",item.get("ID",0))))
+	var record: Dictionary=RewardInfo.record_of(world,int(item.get("ItemClassID",item.get("ID",0))))
 	if record.is_empty():return {"ok":false}
 	var name: String=str(record.get("name",""))
 	var context: Dictionary={"member":SLOT,"node_offset":SLOT_ICON,"slot_project_offset":offset,"reference":name}

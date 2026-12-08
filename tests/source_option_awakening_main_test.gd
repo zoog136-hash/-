@@ -360,6 +360,36 @@ func _paid_skill(w: Node) -> void:
 	await settle()
 	check(runtime.export_state() == saved and w.gold == cost_before - int(required.fee), "committed skill, cost and revision survive reload")
 
+func _check_bonus_ownership(w: Node, identity: String) -> void:
+	var runtime: RefCounted = w.option_awakening
+	var previous: Dictionary = w.equipped_catalog.get("마법인형", {})
+	w.equipped_catalog["마법인형"] = runtime.core.catalog["마법인형"][identity]
+	var origin: String = "마법인형:" + identity
+	var owned_bonuses: Array[Dictionary] = runtime.bonus_records()
+	check(owned_bonuses.any(func(record: Dictionary) -> bool: return record.origin == origin),
+		"the newly awakened and equipped original card contributes live bonuses")
+	var relevant: Dictionary = {CARDS.card_id(w.equipped_catalog.get("변신", {})):true}
+	for collection: Dictionary in runtime.core.collections:
+		for requirement: Dictionary in collection.requirements:
+			if requirement.category == "변신": relevant[requirement.id] = true
+	var other: String = ""
+	for candidate: String in w.card_draw_fusion.known_ids["변신"]:
+		if not relevant.has(candidate) and not w.card_draw_fusion.owned["변신"].has(candidate):
+			other = candidate
+			break
+	if check(not other.is_empty(), "an unrelated unowned transform is available"):
+		var previous_key: Variant = runtime._bonus_signature
+		w.card_draw_fusion.owned["변신"][other] = true
+		check(runtime.bonus_records() == owned_bonuses and is_same(previous_key, runtime._bonus_signature),
+			"unrelated ownership does not rebuild the awakening stat cache")
+		w.card_draw_fusion.owned["마법인형"].erase(identity)
+		check(not runtime.bonus_records().any(func(record: Dictionary) -> bool: return record.origin == origin),
+			"losing the exact selected card invalidates the bonus immediately")
+		w.card_draw_fusion.owned["변신"].erase(other)
+		w.card_draw_fusion.owned["마법인형"][identity] = true
+		check(runtime.bonus_records() == owned_bonuses, "restoring exact ownership also restores the bonus")
+	w.equipped_catalog["마법인형"] = previous
+
 func _native() -> void:
 	root.size=Vector2i(2048,919)
 	var w: Node=load("res://Main.tscn").instantiate()
@@ -498,7 +528,7 @@ func _native() -> void:
 		check(view._scene==doll_form and view._snapshot.awakened and not view._can_submit(),"successful attempt keeps the existing original materials and disables submission")
 		var runtime: RefCounted=w.card_collections
 		var full: Dictionary=runtime.core.derive({"owned":w.card_draw_fusion.owned,
-			"source_server_context":runtime.source_server_context(),"source_option_awakening":options.native_collection_state()})
+			"source_server_context":runtime.collection_server_context(),"source_option_awakening":options.native_collection_state()})
 		check(runtime.incremental_count==incremental_before+1 and runtime.totals==full.totals and runtime.snapshot()==full.rows,
 			"the successful option publishes the same collection rows and totals as a full derive")
 		var kept_unrelated: bool=deltas_before.size()==runtime._view_deltas.size()
@@ -524,6 +554,7 @@ func _native() -> void:
 		await settle()
 		check(options.view("마법인형",doll.target).awakened and options.view("변신",transform.target).experience==failed.experience
 			and w.skill_awakening.export_state()==base.skill,"real reload keeps actual independent option outcomes")
+		_check_bonus_ownership(w, str(doll.target))
 	var relic: Dictionary = _seed(w,"성물")
 	if check(not relic.is_empty(),"eligible installed relic and its own material"):
 		w._update_hud()

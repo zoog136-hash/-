@@ -1,11 +1,6 @@
 extends SceneTree
-## A touch on an open TWILIGHT window (menu/workspace) or an open original
-## window's panel must not reach the
-## original HUD chrome button drawn beneath it (menu open + tap → AUTO).
-## Synthetic: a chrome button covered by a visible workspace stops taking the
-## pointer, an uncovered one, an original window (z >= 140) and a
-## workspace-attached control (absolute z) keep it, and closing the workspace
-## restores the covered button.
+## A press on a covering panel cannot reach the HUD below. Exposed points of
+## the same button, original windows and workspace controls keep their input.
 const HUD_SCRIPT=preload("res://scripts/ui/original_ui/source_main_hud.gd")
 const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
 var checks: int=0
@@ -46,7 +41,7 @@ func _run() -> void:
 	var hud:=FakeHud.new()
 	root.add_child(hud)
 	hud.workspace=Control.new()
-	hud.workspace.position=Vector2(800,80)
+	hud.workspace.position=Vector2(1095,80)
 	hud.workspace.size=Vector2(460,600)
 	canvas.add_child(hud.workspace)
 	var controller=HUD_SCRIPT.new()
@@ -66,28 +61,43 @@ func _run() -> void:
 	attached.z_as_relative=false
 	attached.z_index=1
 	coordinates.add_child(attached)
-	var attached_area: Control=_button(attached,Rect2(900,400,100,40))
-	controller.call("_sync_chrome_input_block",hud)
-	check(auto_area.mouse_filter==Control.MOUSE_FILTER_IGNORE,"the chrome AUTO button under the open workspace stops taking the pointer")
+	var attached_area: Control=_button(attached,Rect2(1095,469,51,101))
+	var covered := Vector2(1120,510)
+	var exposed := Vector2(1060,510)
+	controller.call("_sync_chrome_input_block",hud,covered)
+	check(auto_area.mouse_filter==Control.MOUSE_FILTER_IGNORE,"the covered half of AUTO cannot take this press")
 	check(menu_area.mouse_filter==Control.MOUSE_FILTER_STOP,"the uncovered menu button keeps its input")
 	check(window_area.mouse_filter==Control.MOUSE_FILTER_STOP,"an original window above the workspace keeps its input")
 	check(attached_area.mouse_filter==Control.MOUSE_FILTER_STOP,"a workspace-attached original control keeps its input")
-	check(int(controller.get("chrome_blocked_buttons"))==1,"one chrome button is blocked")
+	controller.call("_sync_chrome_input_block",hud,exposed)
+	check(auto_area.mouse_filter==Control.MOUSE_FILTER_STOP,"the exposed half of AUTO receives the next press while the workspace stays open")
+	controller.call("_sync_chrome_input_block",hud,covered)
+	await process_frame
+	check(auto_area.mouse_filter==Control.MOUSE_FILTER_STOP,"the temporary filter is restored after input delivery")
 	hud.workspace.hide()
-	controller.call("_sync_chrome_input_block",hud)
-	check(auto_area.mouse_filter==Control.MOUSE_FILTER_STOP and not auto_area.has_meta("chrome_block_filter"),"closing the workspace restores the AUTO button")
+	controller.call("_sync_chrome_input_block",hud,covered)
+	check(auto_area.mouse_filter==Control.MOUSE_FILTER_STOP,"after the workspace closes its former covered point receives input")
 	# An open original window's panel covers the chrome button beneath it
 	# (the button router walks the chrome too); closing it restores the button.
-	var panel:=Control.new()
-	panel.position=Vector2(1000,440)
-	panel.size=Vector2(200,200)
+	var clip := Control.new()
+	clip.position=Vector2(1095,440)
+	clip.size=Vector2(120,200)
+	clip.scale=Vector2(1.25,0.8)
+	clip.clip_contents=true
+	clip.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	window.add_child(clip)
+	var panel := Control.new()
+	panel.position=Vector2(-70,0)
+	panel.size=Vector2(180,200)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
-	window.add_child(panel)
-	controller.call("_sync_chrome_input_block",hud)
-	check(auto_area.mouse_filter==Control.MOUSE_FILTER_IGNORE and menu_area.mouse_filter==Control.MOUSE_FILTER_STOP,"an open original window's panel blocks the chrome AUTO button under it only")
+	clip.add_child(panel)
+	controller.call("_sync_chrome_input_block",hud,covered)
+	check(auto_area.mouse_filter==Control.MOUSE_FILTER_IGNORE and menu_area.mouse_filter==Control.MOUSE_FILTER_STOP,"the transformed original panel covers points inside its clip")
 	check(window_area.mouse_filter==Control.MOUSE_FILTER_STOP,"the window's own button keeps its input")
+	controller.call("_sync_chrome_input_block",hud,exposed)
+	check(auto_area.mouse_filter==Control.MOUSE_FILTER_STOP,"the part of the panel outside its clip does not block input")
 	window.hide()
-	controller.call("_sync_chrome_input_block",hud)
+	controller.call("_sync_chrome_input_block",hud,covered)
 	check(auto_area.mouse_filter==Control.MOUSE_FILTER_STOP,"closing the original window restores the AUTO button")
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")
 	check(text.contains("class ChromeInputSync") and text.contains("_coordinates.add_child(input_sync)"),"every press syncs the block before the GUI delivers it")

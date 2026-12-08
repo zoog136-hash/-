@@ -16,9 +16,10 @@ const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd
 const JOBS := {1:"기사",2:"요정",3:"마법사",4:"다크엘프",5:"투사",7:"광전사",8:"군주",34:"총사",52:"암흑기사",81:"신성검사",94:"사신",111:"뇌신",142:"마검사"}
 const SHARED := ["warehouse","card_draw_fusion","equipment_collections","card_collection_policy","growth","card_option_awakening","card_skill_awakening","halphas_star_enchant","next_item_instance_id"]
 ## Existing gameplay roots cannot be reclassified as unknown shared data.
-const PRIVATE_ROOTS := ["death_recovery523","map_id","map_layout_revision","position","level","experience","exp_need","experience_progression_version","hp","max_hp","mp","max_mp","hp_recovery_elapsed","mp_recovery_elapsed","source_item_regen_elapsed","attack","defense","str","dex","con","int","wis","cha","stat_points",BONUS_STAT_CAP.SAVE_KEY,"gold","inventory","ground_drops","crafting_log","monster_world","original_monster_world","original_position","class_index","job_class","quickslots","ui_preferences","self_mode_enabled","active_skill_buffs","skill_cooldowns","skill_global_cooldown","original_skill_state","original_combat_state","active_item_buffs","item_use_cooldowns","ainhasad_state","equipped_catalog","equipped_items","enhancement_levels","item_instances","native_png_plan_sha256","native_png_review_sha256","oman_png_index_sha256","source_visual_context","character_source_cursor","character_name","source_map84_layouts","source_map84_doors","source_map_migrations","source_item_catalog","source_item_catalog_history","quest_state","monsterbook523","tj_coupons523","protection523","totem_state","growth96","half_elixir523","domination_stone523","routine523","emblem523","inventory_automation","patch523_crafting_usage","patch523_transaction_rng","spell_group_conversion","combination523","title523","equipment523_set_effects","equipped_ammo","ammo_unequipped","weapon_mastery523","expedition523_local","source_shop","source_dungeon_play","source_dungeon523","unconfirmed523"]
+const PRIVATE_ROOTS := ["equipment_sets523","death_recovery523","map_id","map_layout_revision","position","level","experience","exp_need","experience_progression_version","hp","max_hp","mp","max_mp","hp_recovery_elapsed","mp_recovery_elapsed","source_item_regen_elapsed","attack","defense","str","dex","con","int","wis","cha","stat_points",BONUS_STAT_CAP.SAVE_KEY,"gold","inventory","ground_drops","crafting_log","enhancement_fail_log523","monster_world","original_monster_world","original_position","class_index","job_class","quickslots","ui_preferences","self_mode_enabled","active_skill_buffs","skill_cooldowns","skill_global_cooldown","original_skill_state","original_combat_state","active_item_buffs","item_use_cooldowns","ainhasad_state","equipped_catalog","equipped_items","enhancement_levels","item_instances","native_png_plan_sha256","native_png_review_sha256","oman_png_index_sha256","source_visual_context","character_source_cursor","character_name","source_map84_layouts","source_map84_doors","source_map_migrations","source_item_catalog","source_item_catalog_history","quest_state","monsterbook523","tj_coupons523","protection523","totem_state","growth96","half_elixir523","domination_stone523","routine523","emblem523","inventory_automation","patch523_crafting_usage","patch523_transaction_rng","spell_group_conversion","combination523","title523","equipment523_set_effects","equipped_ammo","ammo_unequipped","weapon_mastery523","expedition523_local","source_shop","source_dungeon_play","source_dungeon523","unconfirmed523"]
 const LEGACY_PRIVATE_OPTION := ["native_subslot_identity","native_relic_subslot_identity","native_doll_unlock","native_relic_unlock"]
-const PRIVATE_OPTION := ["native_subslot_identity","native_relic_subslot_identity","native_doll_unlock","native_relic_unlock","native_relic_summon_time"]
+const PRIVATE_OPTION := ["native_subslot_identity","native_relic_subslot_identity","native_doll_unlock","native_relic_unlock","native_relic_summon_time","native_doll_summon_time"]
+const SUMMON_SCROLL=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 ## Proofs follow warehouse items. Sharing these journals does not share the
 ## resulting learned skill, permanent stat, quest, cooldown or active buff.
 const SHARED_PROOFS := ["source_native_stack_uses","source_native_stack_partitions","source_native_stack_merges"]
@@ -46,20 +47,31 @@ static func name_problem(value: String) -> String:
 		if code<32 or code==127 or code in [47,92]: return "이름에는 제어 문자나 경로 구분자를 사용할 수 없습니다."
 	return ""
 
-static func _shared_fields(payload: Dictionary, private_options: Array) -> Dictionary:
+## Validation can compare projections without cloning the nested save data.
+## Callers that retain the projection use the detached public methods below.
+static func _shared_view(payload: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
 	for key: String in SHARED:
-		if payload.has(key): result[key] = _copy(payload[key])
+		if payload.has(key): result[key] = payload[key]
 	if result.get("card_option_awakening") is Dictionary:
-		for key: String in private_options: result.card_option_awakening.erase(key)
+		var options: Dictionary = result.card_option_awakening.duplicate(false)
+		for key: String in PRIVATE_OPTION: options.erase(key)
+		result["card_option_awakening"] = options
 	var proofs: Dictionary = {}
 	if payload.get("consumable_state") is Dictionary:
 		for key: String in SHARED_PROOFS:
-			if payload.consumable_state.has(key): proofs[key] = _copy(payload.consumable_state[key])
+			if payload.consumable_state.has(key): proofs[key] = payload.consumable_state[key]
 	if not proofs.is_empty(): result["consumable_state"] = proofs
+	# Retain unknown canonical shared namespaces without reclassifying old
+	# unknown flat fields, which remain with their original character.
+	var account: Variant = payload.get(KEY,{})
+	if account is Dictionary and account.get("schema")==SCHEMA and account.get("shared") is Dictionary:
+		for key: String in account.shared:
+			if key not in SHARED and key!="consumable_state" and key!=KEY:
+				result[key]=payload.get(key,account.shared[key])
 	return result
 
-static func _private_fields(payload: Dictionary, private_options: Array) -> Dictionary:
+static func _private_fields(payload: Dictionary, private_options: Array, detached: bool = true) -> Dictionary:
 	# Filter first. The discarded account can hold several complete characters,
 	# and the shared quantity journals may be larger than the active character.
 	var result: Dictionary = payload.duplicate(false)
@@ -75,26 +87,21 @@ static func _private_fields(payload: Dictionary, private_options: Array) -> Dict
 		for key: String in SHARED_PROOFS: private_consumables.erase(key)
 		if private_consumables.is_empty(): result.erase("consumable_state")
 		else: result["consumable_state"] = private_consumables
-	return result.duplicate(true)
+	return result.duplicate(true) if detached else result
 
-static func shared_fields(payload: Dictionary) -> Dictionary:
-	var result: Dictionary = _shared_fields(payload, PRIVATE_OPTION)
-	# Retain unknown canonical shared namespaces without reclassifying old
-	# unknown flat fields, which remain with their original character.
-	var account: Variant = payload.get(KEY,{})
-	if account is Dictionary and account.get("schema")==SCHEMA and account.get("shared") is Dictionary:
-		for key: String in account.shared:
-			if key not in SHARED and key!="consumable_state" and key!=KEY:
-				result[key]=_copy(payload.get(key,account.shared[key]))
-	return result
-
-static func private_fields(payload: Dictionary) -> Dictionary:
-	var result: Dictionary = _private_fields(payload, PRIVATE_OPTION)
+static func _private_view(payload: Dictionary) -> Dictionary:
+	var result: Dictionary = _private_fields(payload,PRIVATE_OPTION,false)
 	var account: Variant = payload.get(KEY,{})
 	if account is Dictionary and account.get("schema")==SCHEMA and account.get("shared") is Dictionary:
 		for key: String in account.shared:
 			if key not in ["card_option_awakening","consumable_state"]: result.erase(key)
 	return result
+
+static func shared_fields(payload: Dictionary) -> Dictionary:
+	return _shared_view(payload).duplicate(true)
+
+static func private_fields(payload: Dictionary) -> Dictionary:
+	return _private_view(payload).duplicate(true)
 
 static func _same(left: Variant, right: Variant) -> bool:
 	return JSON.stringify(left,"",true,true)==JSON.stringify(right,"",true,true)
@@ -168,10 +175,24 @@ static func _allocator(payload: Dictionary, account: Dictionary) -> Dictionary:
 static func seal_payload(payload: Dictionary) -> Dictionary:
 	return _seal(payload.duplicate(true))
 
+## The worker already owns these journals. Normal account projections still
+## copy from live inputs, and unrelated shared fields keep their usual copy.
+static func _writer_shared_fields(data: Dictionary, frozen_proofs: bool) -> Dictionary:
+	var state: Variant = data.get("consumable_state")
+	if not frozen_proofs or not state is Dictionary: return shared_fields(data)
+	var without_proofs := data.duplicate(false)
+	without_proofs.erase("consumable_state")
+	var result := shared_fields(without_proofs)
+	var proofs: Dictionary = {}
+	for key: String in SHARED_PROOFS:
+		if state.has(key): proofs[key] = state[key]
+	if not proofs.is_empty(): result["consumable_state"] = proofs
+	return result
+
 ## data is owned by the caller (already a private copy). The sealed body is
 ## built as _project(shared, state) from this very data, so validate() need
 ## not re-prove that identity with three sorted JSON copies of the save.
-static func _seal(data: Dictionary, compact_consumer: bool = false) -> Dictionary:
+static func _seal(data: Dictionary, compact_consumer: bool = false, frozen_proofs: bool = false) -> Dictionary:
 	if not data.get(KEY) is Dictionary or data[KEY].get("schema")!=SCHEMA: return fail("계정 v2 저장으로 먼저 안전하게 이전해 주세요.")
 	var account: Dictionary=data[KEY]
 	if not account.get("characters") is Array or not account.get("selected") is String or not account.get("shared") is Dictionary: return fail("계정 공유·캐릭터 목록 저장 형식 오류")
@@ -188,7 +209,7 @@ static func _seal(data: Dictionary, compact_consumer: bool = false) -> Dictionar
 	var cursor: Dictionary=_legacy_cursor(data,false)
 	if not cursor.ok: return cursor
 	data["character_source_cursor"]=cursor.cursor
-	var shared: Dictionary=shared_fields(data)
+	var shared: Dictionary=_writer_shared_fields(data, frozen_proofs)
 	var state: Dictionary=private_fields(data)
 	account.shared=shared
 	selected.state=state
@@ -200,10 +221,9 @@ static func _seal(data: Dictionary, compact_consumer: bool = false) -> Dictionar
 static func reseal_migration(payload: Dictionary) -> Dictionary:
 	return seal_payload(payload)
 
-## For the private compact writers only, both arguments are detached owned
-## dictionaries from _seal. The writer reads the projection and immediately
-## replaces the selected state with its file marker. Ordinary callers still
-## get independent state and projection copies that can be mutated separately.
+## Validation and roster drafts may borrow nested fields until sealing.
+## Compact writers may share fields that already belong to the writer.
+## Ordinary callers get independent state and projection copies.
 static func _project(shared: Dictionary, state: Dictionary, compact_consumer: bool = false) -> Dictionary:
 	var result: Dictionary = state.duplicate(not compact_consumer)
 	for key: String in shared:
@@ -318,6 +338,10 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 			if not legacy and record.state.card_option_awakening.has("native_relic_summon_time"):
 				var timer_error: String=_timer_problem(record.state.card_option_awakening.native_relic_summon_time,str(record.state.card_option_awakening.get("native_relic_subslot_identity","")))
 				if not timer_error.is_empty(): return timer_error
+			if not legacy and record.state.card_option_awakening.has("native_doll_summon_time"):
+				var options: Dictionary=record.state.card_option_awakening
+				if not SUMMON_SCROLL.valid_timer(options.native_doll_summon_time,SUMMON_SCROLL.DOLL,options.get("native_subslot_identity","")):
+					return "추가 인형 소환 시간과 캐릭터 선택 식별자가 일치하지 않습니다."
 		if record.state.get("job_class",JOBS[int(record.class_id)])!=JOBS[int(record.class_id)]: return "캐릭터 직업 식별자 불일치"
 		if record.id==account.selected: selected=record
 		var items: Variant = record.state.get("item_instances",{})
@@ -338,7 +362,7 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 	for key: String in ["card_option_awakening","consumable_state"]:
 		if payload.has(key) and not payload[key] is Dictionary: return "공유/캐릭터 상태 분리 형식 오류"
 	if legacy:
-		if not _same(_private_fields(payload,LEGACY_PRIVATE_OPTION),selected.state): return "선택 캐릭터 상태와 저장 본문이 일치하지 않습니다."
+		if not _same(_private_fields(payload,LEGACY_PRIVATE_OPTION,false),selected.state): return "선택 캐릭터 상태와 저장 본문이 일치하지 않습니다."
 	else:
 		var shared: Dictionary=account.shared
 		if shared.get("card_option_awakening") is Dictionary:
@@ -348,9 +372,9 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 			for key: String in shared.consumable_state:
 				if key not in SHARED_PROOFS: return "개별 소비 상태가 계정 공유 상태에 중복되어 있습니다."
 		if not projection_built:
-			if not _same(shared_fields(payload),shared) or not _same(private_fields(payload),selected.state): return "계정 공유·캐릭터 상태와 저장 본문이 일치하지 않습니다."
-			var flat: Dictionary=payload.duplicate(true);flat.erase(KEY)
-			if not _same(flat,_project(shared,selected.state)): return "계정 정본과 선택 캐릭터 호환 저장이 일치하지 않습니다."
+			if not _same(_shared_view(payload),shared) or not _same(_private_view(payload),selected.state): return "계정 공유·캐릭터 상태와 저장 본문이 일치하지 않습니다."
+			var flat: Dictionary=payload.duplicate(false);flat.erase(KEY)
+			if not _same(flat,_project(shared,selected.state,true)): return "계정 정본과 선택 캐릭터 호환 저장이 일치하지 않습니다."
 		if not _whole(shared.get("next_item_instance_id"),1): return "계정 물리 아이템 할당자 형식 오류"
 	var warehouse: Variant=payload.get("warehouse",{})
 	if not warehouse is Dictionary or not warehouse.get("instances",{}) is Dictionary or not warehouse.get("stacks",{}) is Dictionary: return "공유 창고 저장 형식 오류"
@@ -361,24 +385,33 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 func open() -> Dictionary:
 	_loaded.clear(); _opened=false
 	if DirAccess.dir_exists_absolute(path): return fail("저장 경로가 파일이 아닙니다.")
-	_hash=FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
-	if not _hash.is_empty():
+	_hash=""
+	if FileAccess.file_exists(path):
 		var file:=FileAccess.open(path,FileAccess.READ)
 		if file==null or file.get_length()>128*1024*1024: return fail("저장 파일을 읽을 수 없거나 허용 크기를 초과했습니다.")
+		var size: int=file.get_length()
+		var bytes: PackedByteArray=file.get_buffer(size)
+		if bytes.size()!=size: return fail("저장 파일을 끝까지 읽을 수 없습니다. 기존 파일을 보존합니다.")
+		# The stale-write guard identifies the same bytes that are parsed here.
+		var digest := HashingContext.new()
+		digest.start(HashingContext.HASH_SHA256)
+		if not bytes.is_empty(): digest.update(bytes)
+		_hash=digest.finish().hex_encode()
+		var text: String=bytes.get_string_from_utf8()
+		bytes=PackedByteArray()
 		var parser:=JSON.new()
-		if parser.parse(file.get_as_text())!=OK or not parser.data is Dictionary: return fail("저장 파일이 손상되었습니다. 기존 파일을 보존합니다.")
+		if parser.parse(text)!=OK or not parser.data is Dictionary: return fail("저장 파일이 손상되었습니다. 기존 파일을 보존합니다.")
 		_loaded=parser.data
 		expand(_loaded)
 		var error: String=validate(_loaded)
 		if not error.is_empty(): return fail(error)
-	elif FileAccess.file_exists(path): return fail("저장 파일 무결성을 확인하지 못했습니다.")
 	_opened=true
 	var account: Dictionary=_loaded.get(KEY,{})
 	var characters: Array=[]
 	for entry: Dictionary in account.get("characters",[]):
-		var brief: Dictionary=entry.duplicate(true); brief.erase("state")
+		var brief: Dictionary=entry.duplicate(false); brief.erase("state")
 		brief["level"]=entry.state.get("level",1)
-		characters.append(brief)
+		characters.append(brief.duplicate(true))
 	return {"ok":true,"legacy":not _loaded.is_empty() and not _loaded.has(KEY),"upgrade":account.get("schema")==LEGACY_SCHEMA,"characters":characters,"selected":account.get("selected",""),"revision":account.get("revision",0)}
 
 func _commit(payload: Dictionary) -> Dictionary:
@@ -396,7 +429,9 @@ func _commit(payload: Dictionary) -> Dictionary:
 		if actual!=expected:
 			if actual!=_hash: _opened=false
 			return fail("저장 결과를 확인하지 못했습니다. 목록을 다시 불러오세요. 오류 %d"%result)
-	_loaded=payload.duplicate(true); _hash=FileAccess.get_sha256(path)
+	# Every caller hands off a sealed payload detached from the previous roster.
+	_loaded=payload
+	_hash=FileAccess.get_sha256(path)
 	remember_durable(path,payload.get(KEY))
 	return {"ok":true}
 
@@ -474,8 +509,8 @@ func upgrade_account() -> Dictionary:
 		if not options.is_empty(): record.state["card_option_awakening"]=options
 	if has_timer:
 		account["legacy_relic_timer_migration"]={"source_schema":LEGACY_SCHEMA,"source_save_sha256":_hash,"historical_timer":timer.duplicate(true),"unresolved_character_ids":unresolved.duplicate()}
+	account.shared=shared_fields(data)
 	account.schema=SCHEMA
-	account.shared=_shared_fields(data,PRIVATE_OPTION)
 	account.revision=int(account.revision)+1
 	var selected: Dictionary=selected_record(data)
 	data=_project(account.shared,selected.state);data[KEY]=account
@@ -496,7 +531,7 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 	if not _loaded.is_empty() and not _loaded.has(KEY): return fail("기존 저장을 먼저 안전하게 이전해 주세요.")
 	var error: String=name_problem(character_name)
 	if not error.is_empty(): return fail(error)
-	var account: Dictionary=_loaded.get(KEY,{"schema":SCHEMA,"revision":0,"selected":"","shared":{},"characters":[]}).duplicate(true)
+	var account: Dictionary=_loaded.get(KEY,{"schema":SCHEMA,"revision":0,"selected":"","shared":{},"characters":[]}).duplicate(false)
 	if account.characters.size()>=MAX_CHARACTERS: return fail("캐릭터는 계정당 최대 13개입니다.")
 	for record: Dictionary in account.characters:
 		if record.name.to_lower()==character_name.to_lower(): return fail("이미 사용 중인 캐릭터 이름입니다.")
@@ -509,12 +544,15 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 	for key: String in ["str","dex","con","int","wis","cha"]:
 		if not _whole(stats.get(key)): return fail("원본 클래스 초기 능력치가 없습니다.")
 		state[key]=int(stats[key])
-	account.characters.append({"id":id,"name":character_name,"class_id":class_id,"gender_id":gender_id,"initialized":false,"source_class":profile.get("source",{}).duplicate(true),"state":state})
+	var characters: Array = account.characters.duplicate(false)
+	characters.append({"id":id,"name":character_name,"class_id":class_id,"gender_id":gender_id,"initialized":false,"source_class":profile.get("source",{}).duplicate(true),"state":state})
+	account.characters=characters
 	account.revision=int(account.revision)+1
-	var data: Dictionary=_loaded.duplicate(true)
+	# The draft changes only its top-level fields. Sealing owns the deep copy.
+	var data: Dictionary=_loaded.duplicate(false)
 	if account.selected.is_empty():
 		account.selected=id
-		data=_project(shared_fields(_loaded),state)
+		data=_project(_shared_view(_loaded),state,true)
 	data[KEY]=account
 	var result: Dictionary=_write_sealed(data)
 	if result.ok: result["id"]=id
@@ -523,12 +561,12 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 func select_character(id: String) -> Dictionary:
 	if not _opened or not _loaded.has(KEY): return fail("캐릭터 목록을 먼저 불러오세요.")
 	if _upgrade_needed(): return fail("v1 캐릭터 계정을 먼저 백업 후 v2로 이전해 주세요.")
-	var account: Dictionary=_loaded[KEY].duplicate(true)
+	var account: Dictionary=_loaded[KEY].duplicate(false)
 	var selected: Dictionary={}
 	for record: Dictionary in account.characters:
 		if record.id==id: selected=record
 	if selected.is_empty(): return fail("선택한 캐릭터가 없습니다.")
-	var data: Dictionary=_project(account.shared,selected.state)
+	var data: Dictionary=_project(account.shared,selected.state,true)
 	account.selected=id; account.revision=int(account.revision)+1
 	data[KEY]=account
 	var result: Dictionary=_write_sealed(data)
@@ -565,13 +603,15 @@ static func stage_save(path: String, payload: Dictionary) -> Dictionary:
 static func stage_checkpoint_write(path: String, payload: Dictionary) -> Dictionary:
 	return stage_compact_write(path,payload)
 
-static func stage_compact_write(path: String, payload: Dictionary) -> Dictionary:
-	var result:=_stage_save(path,payload,true)
+## The background writer alone transfers journals from its already frozen
+## job. The returned envelope and file view share those read-only journals.
+static func stage_compact_write(path: String, payload: Dictionary, frozen_proofs: bool = false) -> Dictionary:
+	var result:=_stage_save(path,payload,true,frozen_proofs)
 	if not result.ok: return result
 	var full: Dictionary=result.payload
 	return {"ok":true,"payload":compact(full),"envelope":full.get(KEY)}
 
-static func _stage_save(path: String, payload: Dictionary, compact_consumer: bool) -> Dictionary:
+static func _stage_save(path: String, payload: Dictionary, compact_consumer: bool, frozen_proofs: bool = false) -> Dictionary:
 	if session.is_empty() or session.get("path")!=path:
 		if payload.has(KEY): return fail("캐릭터 계정 접속 정보가 없습니다. 로비에서 다시 접속하세요.")
 		if FileAccess.file_exists(path):
@@ -582,7 +622,8 @@ static func _stage_save(path: String, payload: Dictionary, compact_consumer: boo
 	# The file this process last wrote and validated, unchanged on disk (same
 	# SHA-256), needs no second parse + full validate per save.
 	var prior_envelope: Variant=null
-	var trusted: bool=_durable.get("path")==path and not str(_durable.get("sha","")).is_empty() and FileAccess.get_sha256(path)==_durable.sha
+	var trusted: bool=_durable.get("path")==path and not str(_durable.get("sha","")).is_empty() \
+		and preload("res://scripts/save/disk_stamp.gd").current_hash(path,_durable.get("stamp",[]),_durable.sha)==_durable.sha
 	if trusted:
 		prior_envelope=_durable.envelope
 	else:
@@ -620,7 +661,7 @@ static func _stage_save(path: String, payload: Dictionary, compact_consumer: boo
 	account["characters"]=characters
 	var data: Dictionary=payload.duplicate(false)
 	data[KEY]=account
-	var staged: Dictionary=_seal(data,compact_consumer)
+	var staged: Dictionary=_seal(data,compact_consumer,frozen_proofs)
 	if not staged.ok: return staged
 	var changed: bool=staged.payload[KEY]!=prior_envelope if trusted else not _same(staged.payload[KEY],prior_envelope)
 	if changed: staged.payload[KEY].revision=int(account.revision)+1
@@ -646,11 +687,14 @@ static func remember_verified_durable(path: String, envelope: Variant, payload_s
 ## Consumes the envelope from an exclusive compact writer. All of its roots
 ## were detached from live state in _stage_save/_seal. The disk view may
 ## share these roots while writing, so both views are read-only.
-static func adopt_verified_envelope(path: String, envelope: Variant, payload_sha: String) -> void:
+## `stamp`: DISK_STAMP.of(path) taken together with the hash that proved
+## `payload_sha` on disk (never later): while the file keeps that stamp the
+## next save trusts it without hashing the whole file again.
+static func adopt_verified_envelope(path: String, envelope: Variant, payload_sha: String, stamp: Array = []) -> void:
 	if not envelope is Dictionary or payload_sha.is_empty():
 		forget_durable()
 		return
-	_durable={"path":path,"sha":payload_sha,"envelope":envelope}
+	_durable={"path":path,"sha":payload_sha,"envelope":envelope,"stamp":stamp}
 
 ## Only the finished background job can hand off its private sealed graph:
 ## the scene never exposed its data, the worker is joined, and commit_written
@@ -661,7 +705,7 @@ static func adopt_verified_worker_envelope(path: String, job: Dictionary, verifi
 	if verified_sha!=job.get("payload_hash"):
 		forget_durable()
 		return
-	adopt_verified_envelope(path, owned, verified_sha)
+	adopt_verified_envelope(path, owned, verified_sha, job.get("written_stamp",[]) if job.get("written_stamp") is Array else [])
 
 static func forget_durable() -> void:
 	_durable = {}

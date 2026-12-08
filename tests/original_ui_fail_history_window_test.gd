@@ -15,7 +15,8 @@ class FakeCore extends RefCounted:
 		{"id":"failure-1","history_type":1,"deck":1,"grade":4,"time":1700000000},
 		{"id":"failure-2","history_type":1,"deck":1,"grade":5,"time":1700003600},
 		{"id":"failure-3","history_type":11,"deck":2,"grade":4,"time":1700007200},
-		{"id":"failure-4","history_type":41,"deck":1,"grade":4,"time":1700010800}],"used":{"failure-1":"3"}}
+		{"id":"failure-4","history_type":41,"deck":1,"grade":4,"time":1700010800},
+		{"id":"failure-5","history_type":31,"deck":41,"grade":1,"time":1700014400}],"used":{"failure-1":"3"}}
 
 class FakeTj extends RefCounted:
 	var core:=FakeCore.new()
@@ -38,6 +39,10 @@ func _run() -> void:
 	check(WINDOW.date_text(0)=="1970.01.01 09:00","dates in the TJ offset (UTC+9)")
 	var fusion_window: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")
 	check(fusion_window.contains("\"Nd_Fail_History/Btn_History\"]={\"activate\":Callable(self,\"_fail_history\")}") and fusion_window.contains("\"fail_history\",[start]"),"the card fusion window's 실패 이력 조회 opens the window")
+	# 2026-12-01: 스킬 합성 failures are the deck-41 TJ records (HistoryType 31).
+	check(WINDOW.KINDS["Btn_Skill_Mix"]==["스킬 합성",31] and WINDOW.records(state,31).size()==1,"스킬 합성 lists the deck-41 synthesis failures")
+	var skill_window: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
+	check(skill_window.contains("\"Nd_Fail_History/Btn_History\"]={\"activate\":Callable(self,\"_fail_history\")}") and skill_window.contains("\"fail_history\",[\"Btn_Skill_Mix\"]"),"the skill card window's 실패 이력 조회 opens it on 스킬 합성")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
@@ -66,7 +71,7 @@ func _real_pack(pack_dir: String) -> void:
 	check(window._toggle_choose().filled.choosing,"조회할 이력 선택 opens the kinds")
 	var magic: Dictionary=window._choose("Btn_Magic_Mix")
 	check(magic.get("handled",false) and int(magic.filled.records)==1 and not magic.filled.choosing,"a kind switches the list")
-	check(int(window._choose("Btn_Skill_Mix").filled.records)==0,"스킬 합성 has no record")
+	check(int(window._choose("Btn_Skill_Mix").filled.records)==1,"스킬 합성 lists its record")
 	window.close()
 	await process_frame
 	parent.queue_free()

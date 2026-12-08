@@ -75,9 +75,11 @@ func _node(offset: int, kind: String, name: String, options: Dictionary={}, chil
 func _registry() -> void:
 	var hud:=FakeHud.new()
 	root.add_child(hud)
-	for key: String in ["card_dispatch", "trial_dungeon"]:
-		check(not ResourceLoader.has_cached(HUD_CONTROLLER.FEATURE_WINDOW_PATHS[key]),
-			"loading the HUD leaves the %s window cold" % key)
+	check(not ResourceLoader.has_cached(HUD_CONTROLLER.FEATURE_WINDOW_PATHS["card_dispatch"]),
+		"loading the HUD leaves the card dispatch window cold")
+	check(not HUD_CONTROLLER.FEATURE_WINDOW_PATHS.has("trial_dungeon")
+		and not ResourceLoader.has_cached("res://scripts/ui/original_ui/source_main_trial_dungeon_window.gd"),
+		"the dormant trial dungeon stays cold and unregistered")
 	check(not ResourceLoader.has_cached("res://scripts/ui/renewal_settings.gd"),
 		"loading the HUD leaves the settings panel cold")
 	for key: String in HUD_CONTROLLER.FEATURE_WINDOW_PATHS:
@@ -91,7 +93,7 @@ func _registry() -> void:
 		var result: Dictionary=window.configure(FakePack.new(),hud)
 		check(not result.get("ok",true) and result.get("code")=="source_window_member_missing" and not result.get("handled",true),key+" fails closed without its members")
 		check(not window.is_open(),key+" is closed before opening")
-	check(HUD_CONTROLLER.FEATURE_WINDOW_PATHS.keys()==["card_collection","card_fusion","option_awakening","awakening_result","card_awakening","titles","half_elixir","stat_points","monsterbook","totems","card_dispatch","doll_explore","item_book","emblems","guardians","guardian_enchant","weapon_mastery","schedule","tj_coupons","mystery_card","guardian_find","buff_info","oman_tower","currency_info","skill_cards","memory_places","trial_dungeon","card_change","fusion_result","forge","fail_history","reward_select","craft_result","quick_change","quick_summon","box_probability","trade","options","card_gacha_result","combat_log"],"the registered feature windows")
+	check(HUD_CONTROLLER.FEATURE_WINDOW_PATHS.keys()==["card_collection","card_fusion","option_awakening","awakening_result","card_awakening","titles","half_elixir","stat_points","monsterbook","totems","card_dispatch","doll_explore","holy_altar","item_book","emblems","guardians","guardian_enchant","weapon_mastery","schedule","tj_coupons","mystery_card","guardian_find","buff_info","oman_tower","currency_info","skill_cards","memory_places","card_change","fusion_result","forge","fail_history","reward_select","craft_result","quick_change","quick_summon","box_probability","trade","options","card_gacha_result","combat_log"],"the registered feature windows")
 	_option_awakening_admission(hud)
 	hud.free()
 

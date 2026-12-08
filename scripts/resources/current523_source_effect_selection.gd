@@ -6,7 +6,9 @@ const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const STAGES = {"cast":"CasterEffectSpriteID", "effect":"EffectSpriteID", "impact":"EffectExplosionSpriteID", "success":"SuccessEffectSpriteID", "fail":"FailEffectSpriteID", "critical":"CriticalEffectSpriteID"}
 const GLOBALS = {"polymorph":"PolymorphEffectSpriteID"}
-const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"]}
+## level_up: SpecialSprite LevelUpEffect (8688) on the character when a level
+## is reached (user report 2026-12-07: the original effect never played).
+const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"]}
 const FEEDBACK_BANK_SHA = "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
 # The published raw bank predates source_action_domains. Its action-outcomes
 # and family failures confirm exactly action 0 and a compiled track for these
@@ -118,6 +120,32 @@ static func _source_integer(value: Variant) -> int:
 const COOKED_STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 ## The cook tool sets the index it derived (same shape as the cooked pack's).
 static var cooked_domain_index: Dictionary = {}
+## Whether an effect missing from the cooked pack may be built from the raw
+## bank during play. Android has no SP2 background loader (#605): there the
+## first such effect read, hashed and parsed the whole ~45 MB bank manifest
+## (1.1 s on a PC, several seconds on a phone, with a large parsed copy kept)
+## and every new effect decoded its SP2 frames in GDScript (0.6 s on a PC per
+## effect) inside the frame of the cast or hit. On Android an effect is shown
+## from the cooked pack only; without it the effect is skipped
+## ("current523_effect_cooked_pack_required") instead of freezing the game.
+static var raw_effects_in_play: bool = not OS.has_feature("android")
+const COOKED_REQUIRED := "current523_effect_cooked_pack_required"
+## Critical effect sprites whose original frames this run already built from
+## the installed raw bank outside combat (warm_current523_critical in
+## original_source_preview.gd). A critical of such a sprite may then be drawn
+## from the raw bank on Android too: its bank index and SP2 frames are already
+## parsed, so the hit frame only configures the overlay (about 3 ms on a PC)
+## instead of the cold load raw_effects_in_play guards against. The phone's
+## cooked pack carries only Axe, DoubleSword and Claw criticals; every other
+## critical (and the shared Critical) otherwise needed the downloaded r6
+## feedback sidecar, and on the phone it stayed invisible (2026-12-07, fourth
+## report "크리티컬 이펙트 여전히 안나오고").
+static var raw_warmed_sprites: Dictionary = {}
+const RAW_WARM_CONSUMERS: Array[String] = ["weapon_critical","combat_result"]
+
+static func raw_allowed(selected: Dictionary) -> bool:
+	if raw_effects_in_play: return true
+	return str(selected.get("consumer","")) in RAW_WARM_CONSUMERS and raw_warmed_sprites.has(int(selected.get("sprite_id",-1)))
 
 ## Action selection from the cooked pack's cook-time action domains (same
 ## rules as below: dummy exclusion, sole or declared action in the domain,
@@ -140,6 +168,7 @@ static func _action(options: Dictionary, sprite: int, explicit_action: int = -1)
 	var sha: String = str(options.get("manifest_sha256","")).to_lower()
 	var cooked: Dictionary = cooked_domain_index if not cooked_domain_index.is_empty() and str(cooked_domain_index.get("manifest_sha256","")) == sha else COOKED_STORE.effect_index(sha)
 	if not cooked.is_empty(): return _cooked_action(cooked,sprite,explicit_action)
+	if not raw_effects_in_play: return fail(COOKED_REQUIRED)
 	var loaded: Dictionary = _bank(options)
 	if not loaded.ok: return loaded
 	var index: Dictionary = loaded.manifest
@@ -383,23 +412,22 @@ static func select_global(event_name: String, legacy_definition: Dictionary = {}
 		{"table":"ConstantData","row":row.duplicate(true),"field":"Value","event":event_name,
 		"gameplay_admission":"existing_apply_event_only; no_new_game_event"},"patch523" if current_card else "base508")
 
-## One direct (IsPossession false, Character/0) ItemBonus row of `bonus_name`
-## with unit SpriteID on the complete ItemClass row: {sprite, chain}; sprite 0
-## when the item has no such row, -1 when the row is conditional/ambiguous.
-static func _item_sprite(native: Dictionary, bonus_name: String) -> Dictionary:
-	var found: Array[Dictionary] = []
+## A direct (IsPossession false, Character/0) typed item bonus. Zero is absent
+## or explicitly empty, and -1 indicates an unresolved rule.
+static func _item_value(native: Dictionary, bonus_name: String, unit_name: String, minimum: int = 1) -> int:
+	var values: Dictionary = {}
 	for link: Dictionary in SOURCE.table_where("ItemBonus","ItemClassID",int(native.ID)):
 		var bonus: Dictionary = SOURCE.table_row("Bonus",int(link.get("BonusID",-1)))
 		var kind: Dictionary = SOURCE.table_row("BonusType",int(bonus.get("BonusTypeID",-1)))
 		if kind.get("Name") != bonus_name: continue
 		var unit: Dictionary = SOURCE.table_row("Unit",int(kind.get("UnitID",-1)))
-		if link.get("IsPossession") != false or not BANK.integer(bonus.get("BonusApplicationTypeID")) or int(bonus.BonusApplicationTypeID) != 0 or not BANK.integer(bonus.get("BonusApplicationTargetID")) or int(bonus.BonusApplicationTargetID) != 0 or unit.get("Name") != "SpriteID": return {"sprite":-1}
-		found.append({"ItemBonus":link.duplicate(true),"Bonus":bonus.duplicate(true),"BonusType":kind.duplicate(true)})
-	if found.is_empty(): return {"sprite":0}
-	var sprites: Dictionary = {}
-	for chain: Dictionary in found: sprites[_source_integer(chain.Bonus.get("Value"))] = true
-	if sprites.size() != 1 or int(sprites.keys()[0]) <= 0: return {"sprite":-1}
-	return {"sprite":int(sprites.keys()[0]),"chains":found}
+		if link.get("IsPossession") != false or bonus.get("BonusApplicationTypeID") != 0 \
+				or bonus.get("BonusApplicationTargetID") != 0 or unit.get("Name") != unit_name: return -1
+		var value: int = _source_integer(bonus.get("Value"))
+		if value < minimum: return -1
+		values[value] = true
+	if values.is_empty(): return 0
+	return int(values.keys()[0]) if values.size() == 1 else -1
 
 const AMMO_STAGES = {"flight":["AmmoEffectSpriteIDByWeapon","AmmoEffectSpriteID","DefaultAmmoEffectSpriteID"],"explosion":["","AmmoExplosionSpriteID","DefaultAmmoExplosionSpriteID"]}
 ## Original sprite of a normal ranged attack's projectile, from tables only:
@@ -419,18 +447,28 @@ static func ammo_sprite(weapon_item: Dictionary, ammo_items: Array, stage: Strin
 	var reference: Dictionary = {"stage":stage,"weapon_item_class_id":int(weapon.ID),"gameplay_admission":"existing_normal_ranged_attack_flight_only; no_damage_ammo_or_bonus_change_by_visual_loader"}
 	var sprite: int = 0
 	if not str(fields[0]).is_empty():
-		var own: Dictionary = _item_sprite(weapon,str(fields[0]))
-		if int(own.sprite) < 0: return fail("current523_ammo_effect_weapon_row_unresolved",reference)
-		if int(own.sprite) > 0: sprite = int(own.sprite); reference["field"] = fields[0]
+		sprite = _item_value(weapon,str(fields[0]),"SpriteID")
+		if sprite < 0: return fail("current523_ammo_effect_weapon_row_unresolved",reference)
+		if sprite > 0: reference["field"] = fields[0]
+	var implicit_ammo: int = _item_value(weapon,"ShotWithoutArrow","ItemClassID") if sprite == 0 else 0
+	if implicit_ammo > 0:
+		var original: Dictionary = SOURCE.table_row("ItemClass",implicit_ammo)
+		if original.get("TestItem") == false:
+			sprite = _item_value(original,str(fields[1]),"SpriteID",0)
+			if sprite < 0: return fail("current523_ammo_effect_ammo_row_unresolved",reference)
+			if sprite > 0:
+				reference.merge({"field":fields[1],"ammo_item_class_id":implicit_ammo,"weapon_field":"ShotWithoutArrow"})
+		# This shot never uses the physical arrow the player happens to own.
+		ammo_items = []
 	if sprite == 0:
 		for value: Variant in ammo_items:
 			if not value is Dictionary or not BANK.integer(value.get("ID"),1): continue
 			var native: Dictionary = SOURCE.table_row("ItemClass",int(value.ID))
 			if native.is_empty() or native != value or native.get("TestItem") != false: return fail("current523_ammo_effect_complete_ammo_definition_differs",reference)
-			var row: Dictionary = _item_sprite(native,str(fields[1]))
-			if int(row.sprite) < 0: return fail("current523_ammo_effect_ammo_row_unresolved",reference)
-			if int(row.sprite) > 0:
-				sprite = int(row.sprite); reference["field"] = fields[1]; reference["ammo_item_class_id"] = int(native.ID)
+			var item_sprite: int = _item_value(native,str(fields[1]),"SpriteID")
+			if item_sprite < 0: return fail("current523_ammo_effect_ammo_row_unresolved",reference)
+			if item_sprite > 0:
+				sprite = item_sprite; reference["field"] = fields[1]; reference["ammo_item_class_id"] = int(native.ID)
 				break
 	if sprite == 0:
 		var weapon_type: Dictionary = _item_sprite_type(weapon)
@@ -439,6 +477,21 @@ static func ammo_sprite(weapon_item: Dictionary, ammo_items: Array, stage: Strin
 		reference["field"] = "WeaponType."+str(fields[2]); reference["weapon_type_id"] = int(weapon_type.ID)
 	if sprite <= 0: return fail("current523_ammo_effect_source_sprite_absent",reference)
 	return {"ok":true,"sprite_id":sprite,"stage":stage,"source_reference":reference,"options":supplied.options}
+
+## Only the presentation of a typed ammunition ItemClass selected by the
+## existing cast. The caller owns the spell relationship and its execution.
+static func spell_ammo(ammo_id: int, context: Dictionary = {}) -> Dictionary:
+	if ammo_id<=0: return fail("current523_spell_ammo_absent")
+	var supplied: Dictionary = SOURCE.source_tables(context,["ItemClass","ItemCategory","ItemBonus"])
+	if not supplied.ok: return supplied
+	var ammo: Dictionary = SOURCE.table_row("ItemClass",ammo_id)
+	var category: Dictionary = SOURCE.table_row("ItemCategory",int(ammo.get("CategoryID",0)))
+	if ammo.get("TestItem")!=false or category.get("Name") not in ["Arrow","Bullet","Sting"]:
+		return fail("current523_spell_ammo_wrong_item")
+	var flight: int = _item_value(ammo,"AmmoEffectSpriteID","SpriteID",0)
+	var explosion: int = _item_value(ammo,"AmmoExplosionSpriteID","SpriteID",0)
+	if flight<0 or explosion<0: return fail("current523_spell_ammo_sprite_unresolved")
+	return {"ok":true,"item_class_id":ammo_id,"flight":flight,"explosion":explosion,"options":supplied.options}
 
 ## The weapon's sole direct WeaponType row (unit WeaponTypeID) -> WeaponType row.
 static func _item_sprite_type(native: Dictionary) -> Dictionary:

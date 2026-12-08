@@ -12,6 +12,14 @@ TABLES = (
     # Large members read together on first admission of a spell-using NPC.
     "NpcAttack", "NpcAttribute", "NpcSpecialResistance",
     "SpellBonus", "BuffClass", "BuffBonus",
+    # Main loads these tables while preparing original slots and their
+    # craft/acquisition references. Keep their payload in the installed ZIP.
+    "DescData_Korean", "ItemBonus", "ItemCraftInput", "ItemCraftOutputView",
+    "DateTimes_Korean", "LuckyBagEntityView",
+    # The largest remaining conversions on an empty first-launch profile.
+    "NpcSpawnPackNpcClassView", "Reward", "Territories", "NpcItemDropView",
+    "AssetView", "MerchantGoods", "GotChaEntityView", "ItemEnchantBonus",
+    "MarketPurchase_Korean", "UIStaticTextData_Korean",
 )
 MAX_ROWS, MAX_BYTES = 512, 1048576
 
@@ -56,7 +64,7 @@ def generate(path):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == PIN
     result = ['extends RefCounted', '## Byte spans and column kinds only. Regenerate from the pinned ZIP with',
               '## tools/build_current523_boot_row_spans.py. [start, end, row count] per batch.',
-              '## Includes the four original boot tables and the large first-encounter NPC tables.',
+              '## Includes startup card and equipment inputs and first-encounter NPC tables.',
               'const TABLES = {']
     with zipfile.ZipFile(path) as archive:
         for table in TABLES:

@@ -2,7 +2,9 @@ extends SceneTree
 ## Private original pack integration. Install the normal 523 definitions and UI
 ## before process startup. Use one isolated XDG_DATA_HOME for three launches with
 ## TWILIGHT_POWDER_BAG_PHASE=seed, combat and reload, in that order. "control"
-## exercises the same mixed save and pickup against the pre-fix Main.
+## exercises the same mixed save and pickup against the pre-fix Main. With the
+## pinned SP2 bank mounted, "floor" can replace "combat" to check both pickup
+## controls and the actual powder sprite, then "floor_reload" verifies the save.
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -135,22 +137,25 @@ func open_powder_box(world: Node) -> void:
 	check(receipt_quantities(world) == [3, BOX_REWARD], "the merge accounts for both original quantities")
 	check(world._save_game(true) == OK, "write the opened box and the merged ownership")
 
-func auto_pickup(world: Node) -> void:
-	# A full field pack is optional. Only the empty test field's walkable
-	# geometry is synthetic. The title's NPC row, roll, floor and auto pickup
-	# all go through World and the ordinary inventory publication.
+func prepare_floor_grid(world: Node) -> void:
+	# Only the test field's walkable geometry is synthetic when the map pack
+	# is absent. The Original ItemClass, sprite, suppliers and controls are real.
 	if world.field_map == null:
 		world.astar = AStarGrid2D.new()
 		world.astar.region = Rect2i(0, 0, 16, 16)
 		world.astar.update()
 		world.player.global_position = world._cell_to_world(Vector2i(8, 8))
+		world.player.movement_locked = false
+
+func spawn_powder(world: Node) -> TwilightGroundLoot:
+	prepare_floor_grid(world)
 	var npc_id: int = int(world.titles.source.powder_npcs.keys()[0])
 	var monster := TwilightMonster.new()
 	monster.position = world.player.global_position
 	monster.source_m_npc_id = npc_id
 	monster.source_m_original = world.titles.source.powder_npcs[npc_id]
 	world.rng.seed = 523117544
-	var drop: Button
+	var drop: TwilightGroundLoot
 	for attempt: int in 200:
 		world._roll_drop(monster)
 		for uid: String in world.ground_loot.records:
@@ -159,12 +164,81 @@ func auto_pickup(world: Node) -> void:
 				break
 		if is_instance_valid(drop): break
 	monster.free()
+	return drop
+
+func auto_pickup(world: Node) -> void:
+	var drop: TwilightGroundLoot = spawn_powder(world)
 	if not check(is_instance_valid(drop), "an eligible original NPC's title drop spawned"): return
 	drop.set("visible_since", Time.get_ticks_msec() - 1000)
 	world.player.auto_enabled = true
 	check(world._run_auto_ground_pickup() and not world.ground_loot.valid_view(drop), "automatic combat pickup takes the actual visible drop")
 	world.player.auto_enabled = false
 	await frames()
+
+func verify_powder_picture(world: Node, drop: TwilightGroundLoot) -> bool:
+	if not check(is_instance_valid(drop), "the eligible original NPC's powder is on the floor"): return false
+	var selection: Dictionary = drop.source_ground_status
+	var source: Dictionary = world.ground_loot.source_item_context(drop.loot_id)
+	var sprite: Sprite2D = drop.source_ground_view.get_node_or_null("StaticBody")
+	check(source.get("original_item",{}).get("ID") == ITEM and not source.get("ownership_authorized",true),
+		"the floor picture uses the same ItemClass without granting ownership")
+	check(selection.get("basis") == "ItemClass.SpriteID" and selection.get("sprite_id") == 7633
+		and sprite != null and sprite.texture != null and sprite.texture.get_width() > 0,
+		"exact original 7633 floor pixels (%s)" % selection.get("reason",selection.get("status")))
+	check(is_instance_valid(drop.source_name_label) and drop.source_name_label.visible and drop.source_name_label.text == LABEL,
+		"original Korean name and grade-color label")
+	return true
+
+func floor_pickup(world: Node) -> void:
+	check(int(world.inventory.get(CANONICAL,0)) == 2205, "mixed stock has one canonical balance before pickup")
+	var drop: TwilightGroundLoot = spawn_powder(world)
+	if not verify_powder_picture(world,drop): return
+	drop.visible_since = Time.get_ticks_msec() - 1000
+	world.player.auto_enabled = true
+	check(world._run_auto_ground_pickup() and not world.ground_loot.valid_view(drop) and int(world.inventory.get(CANONICAL,0)) == 2206,
+		"auto pickup credits the visible eligible drop exactly once")
+	world.player.auto_enabled = false
+	await frames()
+	drop = spawn_powder(world)
+	if not verify_powder_picture(world,drop): return
+	var floor_id: String = drop.loot_id
+	drop.visible_since = Time.get_ticks_msec() - 1000
+	if not await touch(drop): return
+	check(world.loot_pickup.selected_id == floor_id and world.loot_pickup.pickup_button.icon != null,
+		"floor touch selects the same powder and its original pickup icon")
+	# The selected floor object's second touch performs the same manual pickup
+	# as the overlay button and is available with the original HUD installed.
+	if not await touch(drop): return
+	check(int(world.inventory.get(CANONICAL,0)) == 2207 and not world.ground_loot.records.has(floor_id), "manual pickup credits exactly one")
+	await frames()
+	check(await visible_amounts(world) == [2207], "the original bag has one powder row after both pickups")
+	check(world._save_game(true) == OK, "save the powder and removed floor entries")
+
+func bag_floor_roundtrip(world: Node) -> void:
+	prepare_floor_grid(world)
+	var stacks: Array = REFINE.powder_owned(world).stacks
+	if not check(stacks.size() == 1, "one exact powder stack can be selected from the bag"): return
+	var reference: String = CANONICAL + "@@@" + str(stacks[0].uid)
+	var requested: Dictionary = world.request_inventory_ground_drop(reference,world.player.global_position)
+	if not check(requested.get("ok",false) and world.hud.original_drop_confirm_is_open(), "original quantity/confirm route for droppable #117544"): return
+	var popup: RefCounted = world.hud.original_main_ui_controller.drop_confirm_popup()
+	popup._set_count(1)
+	popup._keypad_done()
+	var confirmed: Dictionary = popup._confirm()
+	if not check(confirmed.get("result",false) and int(world.inventory.get(CANONICAL,0)) == 2206, "confirm moves exactly one existing unit to the floor"): return
+	world.hud.toggle_inventory()
+	await frames()
+	var drop: TwilightGroundLoot
+	for row: Dictionary in world.ground_loot.records.values():
+		if row.get("player_dropped") == true and row.get("item_name") == CANONICAL:
+			drop = world.ground_loot.views.get(row.id)
+			break
+	if not verify_powder_picture(world,drop): return
+	var floor_id: String = drop.loot_id
+	drop.visible_since = Time.get_ticks_msec() - 1000
+	if not await touch(drop) or not await touch(drop): return
+	check(int(world.inventory.get(CANONICAL,0)) == 2207 and not world.ground_loot.records.has(floor_id), "manual pickup returns the same unit to the same pile")
+	check(await visible_amounts(world) == [2207] and world._save_game(true) == OK, "the merged bag keeps its original total and saves")
 
 func receipt_quantities(world: Node) -> Array[int]:
 	var amounts: Array[int] = []
@@ -177,7 +251,7 @@ func receipt_quantities(world: Node) -> Array[int]:
 		check(part.receipt.item_class_id == ITEM and part.receipt.bless_raw == 1, "component retains source identity and blessing")
 		amounts.append(int(part.remaining_quantity))
 		if part.remaining_quantity == 2202:
-			check(part.receipt.origin.get("kind") == "TWILIGHT_existing_shop_powder_117544", "only historical shop stock was reconciled")
+			check(part.receipt.granted_quantity == 2202 and part.receipt.origin == {"kind":"owned_quantity_grant"}, "historic stock keeps its quantity without identifying its supplier")
 	amounts.sort()
 	return amounts
 
@@ -232,6 +306,11 @@ func actual(phase: String) -> void:
 					check(await visible_amounts(world) == [3 + BOX_REWARD], "the same combined row survives a cold restart")
 					check(REFINE.powder_owned(world).total == 3 + BOX_REWARD and receipt_quantities(world) == [3, BOX_REWARD],
 						"the box has not credited or consumed any extra units across restart")
+				"floor": await floor_pickup(world)
+				"floor_reload":
+					check(await visible_amounts(world) == [2207] and not world.titles.reconcile_powder_stock(), "both pickups and a single row survive a fresh process")
+					check(receipt_quantities(world) == [1, 1, 3, 2202], "both pickup quantities and original stocks survive")
+					await bag_floor_roundtrip(world)
 				"combat", "control":
 					var control: bool = phase == "control"
 					check(await visible_amounts(world) == ([3, 2202] if control else [2205]), "all powder rows after cold load")

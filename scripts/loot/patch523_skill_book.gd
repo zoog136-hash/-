@@ -15,7 +15,29 @@ static func resolve(adapter: Object, spec: Dictionary) -> Dictionary:
 		if str(profile.row_json).sha256_text() != spec.get("source_spell_row_sha256"): continue
 		if profile.get("row",{}) != spec.get("source_spell_class",{}): continue
 		matches.append({"local_skill_id":key,"profile":profile})
+	if matches.is_empty() and adapter.has_method("elven_gravity_book"):
+		var gravity: Dictionary = adapter.elven_gravity_book(spec)
+		if not gravity.is_empty(): return gravity
+	if matches.is_empty(): return named_local(spec)
 	return matches[0] if matches.size() == 1 else {}
+
+## TWILIGHT 근사 (user report 2026-11-30, 기란 혈맹 상인 린): original spells
+## the compiled spell pack binds to no skill, while TWILIGHT already has that
+## skill under the same name and stage (군주 글로잉 오라 1·2·3단계 = the local
+## 글로잉 오라 passive and its two upgrades; 총사 셋팅 업 = 세팅 업, the
+## official roster's own alias, whose original passive rows
+## player_skills523.NAMED_SOURCE_PASSIVES applies). The book's own original
+## SpellClass row stays its identity; learning gives the existing skill with
+## its existing values, class, level and 선행 스킬 rules.
+const NAMED_LOCAL: Dictionary = {377:"lm_67a562a21c491bd8", 378:"lmref_27fce1a2027a5545", 30941:"lmref_56e95f66864baebd", 17694:"lm_bb72bb1d8a2a8d4d"}
+static func named_local(spec: Dictionary) -> Dictionary:
+	var spell: int = int(spec.get("spell_class_id", 0))
+	if not NAMED_LOCAL.has(spell): return {}
+	var row: Dictionary = preload("res://scripts/resources/current523_definition_rows.gd").row("SpellClass", spell)
+	if row.is_empty() or spec.get("source_spell_class") != row: return {}
+	var json: Variant = spec.get("source_spell_row_json")
+	if not json is String or str(json).sha256_text() != spec.get("source_spell_row_sha256"): return {}
+	return {"local_skill_id":str(NAMED_LOCAL[spell]), "profile":{"row":row}, "named_local_approximation":true}
 
 static func _adapter(catalog: Object) -> Object:
 	for property: Dictionary in catalog.get_property_list():

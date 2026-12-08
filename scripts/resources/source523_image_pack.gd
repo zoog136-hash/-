@@ -9,6 +9,9 @@ const IMAGE_TYPES: Array[int] = [1, 3, 5, 6, 7, 9, 10, 11, 82, 143, 161]
 const CONSUMER_FIELDS: Dictionary = {"ItemClass":["IconID"], "SpellClass":["IconID","ActivateIconID"], "BuffClass":["OnIconID","OffIconID"]}
 const TABLE_KEYS: Dictionary = {"AssetView":"AssetId", "AssetType":"ID", "Icon":"ID", "ItemClass":"ID", "SpellClass":"ID", "BuffClass":"ID"}
 const DUMMY_IMAGE_TABLE: String = "UIBuffCardDummyImagePath"
+# The published 523 pack whose consumer row checksums were audited against
+# its exact source tables. Its manifest pins the complete bytes of each table.
+const VERIFIED_CONSUMER_MANIFEST_SHA := "db51444bcd65d89c8775b67f321db0c1aa6bcb801f5e4375f6d50a0de2d3cb1f"
 ## Members may come from the earlier handoff components or, for a pack built
 ## from the complete client (tools/images/client523_image_inputs.py), from
 ## containers identified by the 523 files_info SHA-1/size.
@@ -326,7 +329,10 @@ func _open_verified() -> Dictionary:
 ## Checks one consumer record against its exact source row and registers it.
 func _consumer_row(table: String, index: int, row: Dictionary, item: Variant) -> Dictionary:
 	if not item is Dictionary or item.get("id") != row.get("ID") or item.get("row_index_zero") != index or not _sha_valid(str(item.get("source_row_canonical_sha256",""))) or not item.get("roles") is Dictionary or item.roles.size() != CONSUMER_FIELDS[table].size(): return _failure("consumer_contract","Consumer source row differs.")
-	if _canonical_row_sha(row) != item.source_row_canonical_sha256: return _failure("consumer_contract","Consumer source row SHA differs.")
+	# Both readers have already verified the entire table file against the
+	# manifest. Only the audited byte-for-byte manifest can reuse that proof.
+	if _manifest_sha != VERIFIED_CONSUMER_MANIFEST_SHA and _canonical_row_sha(row) != item.source_row_canonical_sha256:
+		return _failure("consumer_contract","Consumer source row SHA differs.")
 	for field: String in CONSUMER_FIELDS[table]:
 		if item.roles.get(field) != row.get(field) or not _integer(item.roles.get(field)): return _failure("consumer_contract","Consumer role differs from exact source.")
 	_consumers[table][int(row.ID)] = item

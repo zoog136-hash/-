@@ -2,6 +2,9 @@ extends RefCounted
 ## UNVERIFIED: current523 definitions are the final input, never an old pack.
 ## Only the existing public build_collections numeric adapters are reproduced.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
+const BAKE_NAME := "card_collection523_projection"
 const CATEGORIES = {1:"변신",2:"마법인형",98:"성물"}
 const TABLES = ["BuffCardCollection","BuffCardForCollection","BuffCardCollectionBonus","BuffCard","BuffCardDeck","Bonus","BonusType","BonusApplicationType","Unit","UIUnit","Grade","ServerLimit","IntervalBonusCategory","IntervalBonus","SpecialResistanceType","SpellClass","SpellTag","DescData_Korean"]
 const TARGET_TABLES = ["SpecialResistanceType","SpellClass","SpellTag","IntervalBonusCategory","IntervalBonus"]
@@ -13,12 +16,12 @@ const FLAT = {
 	"PVEDamageReduction":"pve_damage_reduction","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage",
 	"PVEMeleeHit":"pve_melee_hit","PVERangeHit":"pve_ranged_hit","PVEMagicHit":"pve_magic_hit","CriticalMeleeDamage":"melee_critical_damage","CriticalRangeDamage":"ranged_critical_damage","CriticalMagicDamage":"magic_critical_damage","MeleeEvasion":"melee_evasion",
 	"MeleeDamageReduction":"melee_damage_reduction","RangeDamageReduction":"ranged_damage_reduction","MagicDamageReduction":"magic_damage_reduction","CriticalDamageReduction":"critical_damage_reduction","PoisonDamageReduction":"poison_damage_reduction",
-	"PVPDamageReduction":"pve_damage_reduction","PVPMeleeAdditionDamage":"pve_melee_damage","PVPRangeAdditionDamage":"pve_ranged_damage","PVPMagicAdditionDamage":"pve_magic_damage","PiercePVPDamageReduction":"damage_reduction_ignore","PVPPierceMeleeEvasion":"melee_evasion_ignore","PVPPierceRangeEvasion":"ranged_evasion_ignore","PVPMeleeEvasion":"melee_evasion","PVPRangeEvasion":"er",
+	"PVPDamageReduction":"pvp_damage_reduction","PVPMeleeAdditionDamage":"pvp_melee_damage","PVPRangeAdditionDamage":"pvp_ranged_damage","PVPMagicAdditionDamage":"pvp_magic_damage","PiercePVPDamageReduction":"pvp_reduction_ignore","PVPPierceMeleeEvasion":"pvp_melee_evasion_ignore","PVPPierceRangeEvasion":"pvp_ranged_evasion_ignore","PVPMeleeEvasion":"pvp_melee_evasion","PVPRangeEvasion":"pvp_ranged_evasion",
 	"PierceDamageReduction":"damage_reduction_ignore","PierceMeleeDamageReduction":"melee_reduction_ignore","PierceRangeDamageReduction":"ranged_reduction_ignore","PierceMagicDamageReduction":"magic_reduction_ignore","PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","AbsoluteRegenMP":"absolute_mp_regeneration","FinalBlowAdditionalDmg":"final_blow_damage","KarmaLife":"life","KarmaDeath":"death"}
 const PERCENT = {
 	"MagicCritical":"magic_critical_rate","PVEDamageReductionPercent":"pve_damage_reduction","ExperienceAdditionPercent":"experience_bonus","AttackSpeedBonus":"attack_speed","MoveSpeedBonus":"movement_speed","HPPotionIncreasePercent":"potion_heal","MeleeCritical":"melee_critical_rate","RangeCritical":"ranged_critical_rate",
 	"MeleeDamageReductionPercent":"melee_damage_reduction","RangeDamageReductionPercent":"ranged_damage_reduction","MagicDamageReductionPercent":"magic_damage_reduction","PoisonDamageReductionPercent":"poison_damage_reduction",
-	"PVPDamageReductionPercent":"pve_damage_reduction","IgnorePVPDamageReductionPercent":"damage_reduction_ignore","PVPPierceDamageReductionPercent":"pve_damage_amplification",
+	"PVPDamageReductionPercent":"pvp_damage_reduction","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore","PVPPierceDamageReductionPercent":"pvp_reduction_ignore",
 	"IgnoreDamageReductionPercent":"damage_reduction_ignore","IgnoreMeleeDamageReductionPercent":"melee_reduction_ignore","IgnoreRangeDamageReductionPercent":"ranged_reduction_ignore","IgnoreMagicDamageReductionPercent":"magic_reduction_ignore","PVEPierceDamageReductionPercent":"pve_damage_amplification",
 	"MeleeCriticalResist":"melee_critical_resistance","RangeCriticalResist":"ranged_critical_resistance","MagicCriticalResist":"magic_critical_resistance","ElementalCriticalResistance":"elemental_critical_resistance","HPHealIncreasePercent":"magic_heal","WeaponBlock":"weapon_block","EinasadBlessAbsolutePercent":"blessing_charge","FinalBlowProbability":"final_blow_probability","FinalBlowAdditionalScale":"final_blow_amplification",
 	"PierceMagicShieldPercent":"magic_penetration","ResistIgnoreDamageReductionPercent":"reduction_efficiency","MeleeDmgSpellDefensivePowerPercent":"physical_magic_defense","FinalBlowResistance":"final_blow_resistance"}
@@ -224,7 +227,7 @@ func _effect(link: Dictionary) -> Dictionary:
 		elif type_name == "CarryPlus" and unit_name == "Weight" and denominator > 0:
 			key = "weight_bonus"; local_unit = "flat"; amount = float(amount)/denominator; supported = true
 	if supported and ESTIMATED.has(type_name): policy = ESTIMATED[type_name]
-	if supported and (type_name in PVP_FLAT or type_name in PVP_PERCENT): policy = "existing_single_player_pvp_to_pve"
+	if supported and (type_name in PVP_FLAT or type_name in PVP_PERCENT): policy = "original_pvp_only"
 	if key == "ac" and local_unit == "flat": amount = -amount
 	if (local_unit == "flat" or (key == "potion_heal" and local_unit == "percent")) and not _integer(amount): supported = false
 	if _integer(amount): amount = int(amount)
@@ -236,7 +239,6 @@ func _effect(link: Dictionary) -> Dictionary:
 		display_amount = float(bonus.Value)/denominator; display_unit = "percent" if unit_name in ["Percentage","ValuePercent"] else "flat"
 	var target_label: String = _text(int(target_raw.get("DescID",0)),target_name)
 	var label: String = (target_label+" · " if not target_label.is_empty() else "")+_text(int(type.DescID),type_name)+" "+_display_amount(display_amount)+("%" if display_unit == "percent" else "")
-	if policy == "existing_single_player_pvp_to_pve": label = label.replace("PVP","PVE").replace("PvP","PvE")
 	var nested: Array = []
 	if unit_name == "IntervalBonusCategoryID":
 		var category: Dictionary = _row("IntervalBonusCategory",int(bonus.Value),false)
@@ -254,6 +256,40 @@ static func _group(rows: Array, field: String) -> Dictionary:
 	return result
 
 func build(catalog: Dictionary) -> Dictionary:
+	problem = ""
+	if SOURCE.identity().get("source_sha256") != SOURCE.SOURCE_SHA:
+		return _project(catalog)
+	# Bind the ordered catalog inputs actually used by the projection, including
+	# the full verified card row. Ownership and awakening never enter the bake.
+	var inputs: Array = []
+	for category: String in CATEGORIES.values():
+		var rows: Variant = catalog.get(category)
+		if not rows is Array:
+			return _project(catalog)
+		var bound: Array = []
+		for record: Variant in rows:
+			if not record is Dictionary:
+				return _project(catalog)
+			bound.append([record.get("source"), record.get("sourceId"), record.get("source_card_id"),
+				record.get("source_deck_id"), record.get("source_original_card"), record.get("name"), record.get("grade")])
+		inputs.append([category, bound])
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(var_to_bytes(inputs))
+	var input_sha := digest.finish().hex_encode()
+	var bake_key := BAKE.producer_key(BAKE_NAME, BAKE_NAME, "v1", BAKE.key([SOURCE.SOURCE_SHA, input_sha]))
+	var started := BOOT_LOG.begin(BAKE_NAME)
+	var cached: Variant = BAKE.read(BAKE_NAME, bake_key)
+	if cached is Dictionary and cached.get("source_snapshot") == "patch523" and cached.get("source_zip_sha256") == SOURCE.SOURCE_SHA and cached.get("collections") is Array:
+		BOOT_LOG.end(BAKE_NAME, started, {"hit": true, "rows": cached.collections.size()})
+		return cached
+	var result := _project(catalog)
+	if not result.is_empty() and OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP") == "1":
+		BAKE.write(BAKE_NAME, bake_key, result)
+	BOOT_LOG.end(BAKE_NAME, started, {"hit": false, "rows": result.get("collections", []).size()})
+	return result
+
+func _project(catalog: Dictionary) -> Dictionary:
 	problem = ""
 	_tables.clear(); _indexes.clear(); _by_id.clear(); _hashes.clear(); _descriptions.clear(); _records.clear(); _ui.clear(); _exclusions.clear()
 	if not _read() or not _bind_catalog(catalog): return {}

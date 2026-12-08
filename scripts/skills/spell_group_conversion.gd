@@ -273,7 +273,7 @@ func _read_verified_spell_row(id:int)->Dictionary:
 
 
 func owns_source(id:int)->bool:
- for record:Dictionary in world.original_skills.catalog.records:
+ for record:Dictionary in world.original_skills.catalog.class_records():
   if source_id(record)==id and world.original_skills.catalog.owned(record):return true
  return false
 func allows(record:Dictionary)->bool:

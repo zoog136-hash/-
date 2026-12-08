@@ -1,5 +1,7 @@
 extends Node2D
 class_name Source523TownNpcBodies
+
+signal name_coverage_changed(id: String, covered: bool)
 ## Visible bodies of the original 523 town NPCs placed by source523_town_npcs.gd
 ## (field.data.npc_spawn). Pixels come only from the installed original source
 ## bank (the same current523 SP2 bank and shared prepared snapshots the field
@@ -38,11 +40,14 @@ var world: Node = null
 var records: Array = []
 var bodies: Dictionary = {} ## npc id -> Node2D (holder with preview + label)
 var _body_order: Array[Node2D] = [] # dictionary insertion order; changed on admission/release only
+var _names_visible: bool = true
 var _idle_clock: float = 0.0
 var missing: Dictionary = {} ## npc id -> reason (no original body)
 var _deferrals: Dictionary = {}
 var _queue: Array[int] = []
 var _scan_clock: float = 0.0
+var _record_positions: PackedVector2Array = []
+var _settled_scan_position: Vector2 = Vector2.INF
 var _action_memo: Dictionary = {} ## sprite id -> working action id, or -1
 var loads: int = 0
 var released: int = 0
@@ -58,19 +63,25 @@ func configure(controller: Node, field: Object) -> void:
 	world = controller
 	records = field.data.get("npc_spawn", []) if field != null and field.get("data") is Dictionary else []
 	records = records.filter(func(record: Dictionary) -> bool: return TOWN.is_town_npc_id(str(record.get("id", ""))))
+	for record: Dictionary in records:
+		_record_positions.append(record_position(record))
 	_scan_clock = 0.0
 
 func clear() -> void:
-	for holder: Node in bodies.values():
+	for id: String in bodies:
+		var holder: Node = bodies[id]
 		if is_instance_valid(holder):
 			remove_child(holder)
 			holder.queue_free()
+		name_coverage_changed.emit(id,false)
 	bodies.clear()
 	_body_order.clear()
 	_idle_clock=0.0
 	missing.clear()
 	_deferrals.clear()
 	_queue.clear()
+	_record_positions.clear()
+	_settled_scan_position = Vector2.INF
 	records = []
 
 func _player_position() -> Vector2:
@@ -83,14 +94,13 @@ static func record_position(record: Dictionary) -> Vector2:
 
 func _scan() -> void:
 	var at: Vector2 = _player_position()
-	if not at.is_finite(): return
+	if not at.is_finite() or at == _settled_scan_position: return
 	_queue.clear()
 	var wanted: Array = []
 	for index: int in records.size():
 		var record: Dictionary = records[index]
 		var id: String = str(record.id)
-		var point: Vector2 = record_position(record)
-		var distance: float = point.distance_to(at)
+		var distance: float = _record_positions[index].distance_to(at)
 		if bodies.has(id):
 			if distance > RELEASE_RADIUS: _release(id)
 			continue
@@ -98,8 +108,12 @@ func _scan() -> void:
 		wanted.append([distance, index])
 	wanted.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for entry: Array in wanted: _queue.append(int(entry[1]))
+	# A deferred admission can leave the queue empty before the body exists.
+	# Only a scan with no remaining candidates can settle this position.
+	_settled_scan_position = at if wanted.is_empty() else Vector2.INF
 
 func _release(id: String) -> void:
+	_settled_scan_position = Vector2.INF
 	var holder: Node = bodies.get(id)
 	bodies.erase(id)
 	_body_order.erase(holder)
@@ -107,6 +121,7 @@ func _release(id: String) -> void:
 	if is_instance_valid(holder):
 		remove_child(holder)
 		holder.queue_free()
+	name_coverage_changed.emit(id,false)
 
 func _process(delta: float) -> void:
 	if records.is_empty(): return
@@ -140,10 +155,22 @@ const TOWN_FRAME_PLANS: int = 24
 const ADVANCE_EVERY_FRAMES: int = 2
 const ANIMATE_RADIUS: float = 1000.0
 var _advance_cursor: int = 0
+func set_npc_names_visible(enabled: bool) -> void:
+	if _names_visible == enabled: return
+	_names_visible = enabled
+	for holder: Node2D in _body_order:
+		if not is_instance_valid(holder) or holder.get_meta("source523_placed_portal",false): continue
+		var label := holder.get_node_or_null("NpcName") as Label
+		if label != null: label.visible = enabled
+
 func _register_body(id: String, holder: Node2D) -> void:
+	var label := holder.get_node_or_null("NpcName") as Label
+	if label != null: label.visible = _names_visible or holder.get_meta("source523_placed_portal",false)
+	_settled_scan_position = Vector2.INF
 	holder.set_meta("last_idle_clock",_idle_clock)
 	bodies[id]=holder
 	_body_order.append(holder)
+	if holder.has_node("NpcName"): name_coverage_changed.emit(id,true)
 
 func _pending_idle(holder: Node2D) -> float:
 	return _idle_clock-float(holder.get_meta("last_idle_clock",_idle_clock))
@@ -170,9 +197,58 @@ func _advance_body_frame(delta: float, frame: int) -> void:
 		var preview: Node = holder.get_meta("preview") if holder.has_meta("preview") else null
 		if not is_instance_valid(preview): continue
 		var pending: float = _pending_idle(holder)
+		# The shown idle frame cannot change before this much banked time:
+		# the advance would only move the clock (523.1250 phone: 6-12 ms per
+		# frame in town). The time stays banked, so the clock is unchanged.
+		if pending < float(holder.get_meta("idle_due", -1.0)):
+			skipped_advances += 1
+			continue
 		holder.set_meta("last_idle_clock",_idle_clock)
-		preview.advance_reference_source(pending,str(holder.get_meta("role")),int(holder.get_meta("direction")))
+		var role: String = str(holder.get_meta("role"))
+		var direction: int = int(holder.get_meta("direction"))
+		preview.advance_reference_source(pending,role,direction)
+		holder.set_meta("idle_due", until_frame_change(preview,role,direction))
 		advanced += 1
+
+## Seconds of further clock time before `preview` would show another frame
+## of its looping `role` track, or -1 when that is not known exactly (stub or
+## cooked previews, static/one-shot tracks, child layers or overlays, which
+## have their own timing): those bodies keep advancing on every turn.
+## Mirrors original_source_preview._advance_selected_source() frame choice; a
+## small margin makes the advance land at or just before the boundary, never
+## after it.
+const DUE_MARGIN: float = 0.000001
+var skipped_advances: int = 0
+static func until_frame_change(preview: Object, role: String, direction: int) -> float:
+	if not is_instance_valid(preview) or preview.get("_cooked") != null: return -1.0
+	var tracks: Variant = preview.get("_playback_tracks")
+	var clock: Variant = preview.get("_clock")
+	if not tracks is Dictionary or not (clock is float or clock is int): return -1.0
+	var children: Variant = preview.get("_reference_source_children")
+	var overlays: Variant = preview.get("_reference_overlay_parents")
+	var record: Variant = preview.get("_record")
+	if not children is Dictionary or not (children as Dictionary).is_empty() or not overlays is Dictionary or not (overlays as Dictionary).is_empty() or not record is Dictionary: return -1.0
+	var layers: Variant = (record as Dictionary).get("independent_source_layers", {})
+	if not layers is Dictionary or not ((layers as Dictionary).get(role, []) as Array).is_empty(): return -1.0
+	var track: Variant = (tracks as Dictionary).get(role)
+	if not track is Dictionary or not bool(track.get("loop", false)) or bool(track.get("static_pending_timing", false)): return -1.0
+	var directions: Variant = track.get("directions")
+	if not directions is Array or direction < 0 or direction >= (directions as Array).size(): return -1.0
+	var frames: Variant = directions[direction]
+	if not frames is Array or (frames as Array).size() < 2: return -1.0
+	var total: float = 0.0
+	for item: Variant in frames:
+		if not item is Dictionary: return -1.0
+		total += float(item.get("presentation_duration", item.get("duration", 0.0)))
+	if not is_finite(total) or total <= 0.0: return -1.0
+	var epsilon: float = 0.000000001 if (frames[0] as Dictionary).has("presentation_duration") else 0.0
+	var time: float = fmod(float(clock), total)
+	if total - time <= epsilon: time = 0.0
+	for item: Dictionary in frames:
+		var shown: float = float(item.get("presentation_duration", item.get("duration", 0.0)))
+		if time + epsilon < shown: return maxf(0.0, shown - time - epsilon - DUE_MARGIN)
+		time -= shown
+	return -1.0
 
 func _selected(sprite_id: int, action: int, options: Dictionary) -> Dictionary:
 	return {"manifest_path": str(options.manifest_path), "manifest_sha256": str(options.manifest_sha256),
@@ -233,12 +309,14 @@ func _create(record: Dictionary) -> void:
 	holder.position = record_position(record)
 	holder.set_meta("source523_npc_id", id)
 	holder.set_meta("source523_sprite_id", sprite_id)
+	holder.set_meta("source523_placed_portal",TOWN.is_placed_portal(record))
 	holder.set_meta("role", "idle")
 	var direction: int = int(record.get("source523_direction_id", 4))
 	holder.set_meta("direction", direction if direction >= 0 and direction <= 7 else 4)
 	holder.set_meta("preview", preview)
 	holder.add_child(preview)
 	var label := Label.new()
+	label.name="NpcName"
 	label.text = str(record.get("name", ""))
 	label.position = NAME_OFFSET
 	label.size = Vector2(180, 24)
@@ -253,6 +331,9 @@ func _create(record: Dictionary) -> void:
 	# Same screen size under the field camera zoom, around the head point.
 	FIELD_CAMERA.keep_screen_size(label, Vector2(0.0, NAME_OFFSET.y + label.size.y) - NAME_OFFSET)
 	add_child(holder)
+	var font: Font=label.get_theme_font("font")
+	var width: float=minf(label.size.x,font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x+8.0)
+	label.set_meta("touch_bounds",Rect2((label.size.x-width)*0.5,0.0,width,label.size.y))
 	_finish_first_frame(id,holder,preview)
 
 func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
@@ -263,7 +344,25 @@ func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
 		holder.queue_free()
 		missing[id]="original_first_frame_unavailable"
 		return
+	holder.set_meta("idle_due", until_frame_change(preview,"idle",int(holder.get_meta("direction"))))
 	_register_body(id,holder)
+
+## Name taps use the same camera and zoom as the visible label.
+func name_at(point: Vector2) -> String:
+	var closest: String=""
+	var distance: float=INF
+	for holder: Node2D in _body_order:
+		if not is_instance_valid(holder) or not holder.is_visible_in_tree():continue
+		var label: Label=holder.get_node_or_null("NpcName")
+		if label==null or not label.is_visible_in_tree():continue
+		var transform: Transform2D=label.get_global_transform_with_canvas()
+		var bounds: Rect2=label.get_meta("touch_bounds")
+		if not bounds.has_point(transform.affine_inverse()*point):continue
+		var candidate: float=point.distance_squared_to(transform*bounds.get_center())
+		if candidate<distance:
+			distance=candidate
+			closest=str(holder.get_meta("source523_npc_id"))
+	return closest
 
 func metrics() -> Dictionary:
 	var reasons: Dictionary = {}
@@ -271,5 +370,5 @@ func metrics() -> Dictionary:
 		var key: String = str(reason).get_slice(":", 0)
 		reasons[key] = int(reasons.get(key, 0)) + 1
 	return {"records": records.size(), "bodies": bodies.size(), "missing": missing.size(), "missing_reasons": reasons,
-		"queued": _queue.size(), "loads": loads, "released": released, "sprites_known": _action_memo.size(),
+		"queued": _queue.size(), "loads": loads, "released": released, "skipped_advances": skipped_advances, "sprites_known": _action_memo.size(),
 		"create_ms_total": create_usec_total / 1000.0, "create_ms_max": create_usec_max / 1000.0}

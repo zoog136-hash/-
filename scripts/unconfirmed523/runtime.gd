@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## One existing World save owns costs, rewards, event progress and durable RNG.
 const Source = preload("res://scripts/unconfirmed523/source523.gd")
@@ -45,7 +46,9 @@ func configure(host: Node) -> void:
 		var path: String = "res://scripts/unconfirmed523/%s.gd" % DOMAIN_PATHS[key]
 		if not FileAccess.file_exists(path): continue
 		domains[key] = load(path).new()
-		if source.ready(): domains[key].setup(source)
+		# Challenge is closed to new runs. Its original tables are only needed
+		# to validate and settle the character's saved progress.
+		if source.ready() and key != "challenge": domains[key].setup(source)
 		state.domains[key] = domains[key].initial_state()
 	_load_policy_file()
 	rebuild()
@@ -64,6 +67,7 @@ func validate(value: Variant) -> String:
 	for key: Variant in value.domains:
 		if not key is String or not DOMAIN_PATHS.has(key) or not value.domains[key] is Dictionary: return "추가 콘텐츠 저장 영역 오류"
 		if source.ready() and domains.has(key):
+			if key == "challenge": domains[key].setup_for_saved_progress(source,value.domains[key])
 			var error: String = domains[key].validate_state(value.domains[key])
 			if not error.is_empty(): return error
 	for key: Variant in value.event_counters:
@@ -261,6 +265,7 @@ func bind_presentation(adapter: Callable) -> void:
 
 func request_presentation(section: String = "events", focus: Dictionary = {}) -> Dictionary:
 	if not DOMAIN_PATHS.has(section): return _fail("콘텐츠 영역 오류")
+	if section == "challenge": return {"ok":false,"code":"trial_dungeon_disabled","error":"시련 던전은 이용할 수 없습니다."}
 	if not _presentation_adapter.is_valid():
 		source_ui.close()
 		return {"ok":false,"code":"presentation_unavailable","error":"원본 UI 연결이 필요합니다"}
@@ -277,6 +282,7 @@ func request_presentation(section: String = "events", focus: Dictionary = {}) ->
 	return response.duplicate(true)
 
 func page(key: String) -> Dictionary:
+	if key == "challenge": return {"title":"","notes":[],"rows":[]}
 	if not source.ready() or not _source_configured: return {"title":"원본523 콘텐츠","notes":["기존 비공개 공통523 ZIP을 설치하면 사용할 수 있습니다.",source.last_error],"rows":[]}
 	if not problem.is_empty(): return {"title":"저장 보호","notes":[problem],"rows":[]}
 	if not domains.has(key): return {"title":"콘텐츠","notes":["소비자 연결 없음"],"rows":[]}
@@ -292,6 +298,8 @@ func fingerprint() -> String:
 	return JSON.stringify([world.inventory,world.item_instances,world.gold,world.level,world.experience,world.exp_need,world.stat_points,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.ain_service.export_state(),quest_state,state.revision]).sha256_text()
 
 func execute(key: String, request: Dictionary, revision: int = -1, expected: String = "") -> Dictionary:
+	if key == "challenge" and str(request.get("op","")) in ["challenge_start","challenge_instant"]:
+		return {"ok":false,"code":"trial_dungeon_disabled","error":"시련 던전은 이용할 수 없습니다."}
 	if busy: return _fail("거래 처리 중")
 	if save_blocked or not problem.is_empty(): return _fail(problem)
 	if not source.ready() or not _source_configured or not domains.has(key): return _fail("원본523 팩을 먼저 설치하고 재시작하세요")
@@ -799,7 +807,9 @@ func record_event(kind: String, payload: Dictionary = {}) -> void:
 	# Event progress reads only clock, level, class, region, map, counters and
 	# policies (challenge/events domains' event()); never the full bag/quest
 	# export context() builds for claims (was ~100 ms per kill/pickup).
+	var phase: int = FRAME_HITCH.now()
 	var event_context: Dictionary = _fresh_context(state)
+	phase = FRAME_HITCH.detail_next("unconfirmed.context", phase)
 	if kind in ["kill","item_use","territory_enter","npc_transform","npc_hp","player_death","map_change"] and domains.has("challenge") and domains.challenge.has_method("event"):
 		var event: Dictionary = payload.duplicate(true)
 		event.kind = kind
@@ -807,12 +817,14 @@ func record_event(kind: String, payload: Dictionary = {}) -> void:
 		if not event.has("npc_id"): event.npc_id = source_id
 		var response: Dictionary = domains.challenge.event(event,event_context,state.domains.challenge)
 		if bool(response.get("ok",false)): state.domains.challenge = response.state
+	phase = FRAME_HITCH.detail_next("unconfirmed.challenge", phase)
 	if domains.has("events") and domains.events.has_method("event"):
 		var event: Dictionary = payload.duplicate(true)
 		event.kind = kind
 		event.event_id = event_id
 		var response: Dictionary = domains.events.event(event,event_context,state.domains.events)
 		if bool(response.get("ok",false)): state.domains.events = response.state
+	FRAME_HITCH.detail("unconfirmed.events", phase)
 	state.revision = int(state.revision)+1
 
 func rebuild() -> void:
@@ -902,8 +914,17 @@ func catalog_bonus(key: String) -> int:
 const BOX_UNAVAILABLE := "원본 보상 구성을 지원하지 않는 상자라 열 수 없습니다 · 상자 보존"
 const WINDOW_UNAVAILABLE := "원본 사용 화면이 연결되지 않은 아이템입니다 · 아이템 보존"
 
+## The ItemClass categories this consumer opens (jade grail, events, boxes).
+const BOX_CATEGORIES: Array[int] = [78,10381,10394]
+const OWNED_USE_CATEGORIES: Array[int] = [10291,10622,78,10381,10394]
+
 func try_use(item_name: String) -> bool:
 	if not source.ready(): return false
+	# Every bag use passes here first. The full account context below (every
+	# physical, stack, currency and quest) is built only when one of the IDs
+	# this name can resolve to is one of the categories handled here; for any
+	# other item the loop below ends with false without opening anything.
+	if not _may_own_use(item_name): return false
 	var ctx: Dictionary = context()
 	for item_id: String in ctx.owned:
 		var id: int = int(item_id)
@@ -913,7 +934,7 @@ func try_use(item_name: String) -> bool:
 		if ctx.stacks.has(item_name): matches = matches or int(ctx.stacks[item_name].sourceID) == id
 		if not matches: continue
 		var category: int = int(source.row("ItemClass",id).get("CategoryID",0))
-		if category not in [10291,10622,78,10381,10394]: return false
+		if category not in OWNED_USE_CATEGORIES: return false
 		# A box or selection box with an exact native 523 use rule opens from
 		# the bag itself (current523_native_stack); only boxes without one are
 		# kept for this events window.
@@ -927,6 +948,9 @@ func try_use(item_name: String) -> bool:
 		# A box whose native rule refuses it says why from the bag, and a 성장
 		# 보상 상자 (m523-growth-item) opens through its original box rule.
 		if box and (item_name.begins_with("m523-growth-item:") or str(NATIVE_FIELDS.full(rule).get("source_use_spec",{}).get("kind","")) in ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]): return false
+		# A 성배 opens the original Enchant_All 은총 부여 page when the main
+		# original UI is up; that page rolls through this same jade_grail domain.
+		if category == 10622 and world != null and bool(load("res://scripts/ui/original_ui/source_main_enchant_window.gd").open_grace_from(world).get("ok",false)): return true
 		var opened: Dictionary = request_presentation("jade_grail" if category in [10291,10622] else "events",{"item_id":id})
 		# The item belongs to this consumer even while the original UI is absent.
 		# Falling through could consume it through an unrelated item handler.
@@ -935,6 +959,37 @@ func try_use(item_name: String) -> bool:
 			world.hud.show_message(BOX_UNAVAILABLE if box else WINDOW_UNAVAILABLE)
 		return true
 	return false
+
+## True when some ID this bag name may resolve to (a physical copy of that
+## name or its catalog stack record) is one of OWNED_USE_CATEGORIES. A superset
+## of the IDs context() admits for the name, so false is exact.
+func _may_own_use(item_name: String) -> bool:
+	var ids: Dictionary = {}
+	for physical: Variant in world.item_instances.values():
+		if physical is Dictionary and str(physical.get("name","")) == item_name:
+			var record: Variant = physical.get("record",{})
+			if record is Dictionary: ids[native_id(record)] = true
+	var catalog: Dictionary = world._find_catalog_item_record(item_name)
+	ids[native_id(catalog)] = true
+	# A box opened by its own native rule (every 상자 in the bag) leaves here
+	# before context() — that full account context cost ~300 ms per box use on
+	# a big bag. The rule of a plain name is its catalog record whatever the ID,
+	# so this is exact; a quest-held "[원본 보상] …" name keeps the full check.
+	var plain_rule: bool = not item_name.begins_with("[원본 보상] ")
+	for id: int in ids:
+		if id <= 0: continue
+		var category: int = int(source.row("ItemClass",id).get("CategoryID",0))
+		if category not in OWNED_USE_CATEGORIES: continue
+		if plain_rule and category in BOX_CATEGORIES and _box_opens_elsewhere(item_name,catalog): continue
+		return true
+	return false
+
+## A box (BOX_CATEGORIES) that try_use() leaves to its other owners, by the
+## same two rules it applies after context(): an exact native bag/selection
+## rule (current523_native_stack), or a refusing/growth box rule.
+func _box_opens_elsewhere(item_name: String, rule: Dictionary) -> bool:
+	if str(preload("res://scripts/loot/current523_native_stack.gd").profile(rule).get("kind","")) in ["bag","selection"]: return true
+	return item_name.begins_with("m523-growth-item:") or str(NATIVE_FIELDS.full(rule).get("source_use_spec",{}).get("kind","")) in ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]
 
 ## The catalog record of a bag name, or for a quest-held reward (a physical
 ## "[원본 보상] …" with its quest receipt) the native record of its exact ID.

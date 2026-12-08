@@ -90,6 +90,15 @@ func fallback() -> void:
 	await tap(bag.find_child("InventoryClearSearch",true,false),"fallback clear search")
 	ck(bag.search_line.text.is_empty() and bag.sorted_references.has(label) and bag.sorted_references.has(other),"fallback clear restores both rows")
 	ck(w.inventory==entire and hash_file()==saved,"search and clear leave items and save unchanged")
+	w.deferred_save_enabled=true
+	var sort_button: Control=bag.find_child("InventorySort",true,false)
+	if not await tap(sort_button,"fallback sort"):return
+	var order: Array=bag.sorted_references.duplicate()
+	var rebuilds: int=bag.inventory_list_rebuilds
+	var requests: int=w.deferred_save.requests
+	if not await tap(sort_button,"repeat unchanged fallback sort"):return
+	ck(bag.sorted_references==order and bag.inventory_list_rebuilds==rebuilds and w.deferred_save.requests==requests,"unchanged fallback order skips a rebuild and extra save request")
+	w.deferred_save.cancel()
 	await restart_routes()
 
 func type_query(editor: LineEdit, query: String) -> bool:
@@ -266,6 +275,9 @@ func exact(archive: String) -> void:
 			var reversed: Array=w.ui_preferences.inventory_order
 			ck(reversed.find(weapon)>reversed.find(a) and (reversed.find(a)<reversed.find(b))==(initial_order.find(a)<initial_order.find(b)),"reversed weight still preserves same-weight ties")
 		if criterion=="category":ck(order.find(weapon)<order.find(a),"exact category grouping")
+		# 523.1260: 기간 on undated items fell through to the old order and
+		# moved nothing; undated rows now follow the original category order.
+		if criterion=="expiry":ck(order.find(weapon)<order.find(a) and order.find(weapon)<order.find(b),"undated rows follow the original category order")
 	await tap(native_button(Chrome.SORT_BUTTON),"close authored sort menu")
 	ck(not view._inventory_scene.source_nodes[Chrome.SORT_OPTIONS].is_visible_in_tree(),"sort menu closes without changing inventory")
 	# Apply a real bag category filter after the one-shot sort; the full order

@@ -2,6 +2,8 @@ extends Node
 
 # One pointer owns one gesture. Input is captured through release/cancel, even
 # outside the source window. Source references are IDs, never array positions.
+signal capture_finished
+
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 var hud: Node
@@ -29,6 +31,7 @@ const SKILL_HOLD_STILL_PX: float=3.0
 ## A quick slot moved before the hold time: a pull, not a held drag (held
 ## drags still move/remove slots and decide AUTO on release).
 var quick_pull_armed: bool = false
+var skill_hold_moved: bool = false
 
 func reset_tap_history() -> void:
 	last_tap_id = ""
@@ -191,6 +194,7 @@ func _input(event: InputEvent) -> void:
 		position = event.position
 		var distance: Vector2 = position-origin
 		var scroll_delta: float=position.y-previous.y
+		if skill_window and distance.length() > L.TOUCH_SCROLL_DISTANCE: skill_hold_moved = true
 		if mode == "pending" and distance.length() > (L.TOUCH_SCROLL_DISTANCE if pointer >= 0 else L.MOUSE_DRAG_DISTANCE):
 			if skill_window:
 				var stationary_hold: bool=elapsed>=L.TOUCH_HOLD_SECONDS and previous.distance_to(origin)<=SKILL_HOLD_STILL_PX
@@ -235,7 +239,11 @@ func _input(event: InputEvent) -> void:
 	elif release:
 		position = event.position
 		if event is InputEventScreenTouch: _quick_pull_at_touch_end(position)
-		if mode == "pending": _tap()
+		var stationary_skill_hold: bool = skill_window and mode in ["pending", "drag"] \
+			and not skill_hold_moved and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE \
+			and Time.get_ticks_msec() - pressed_at >= L.TOUCH_HOLD_SECONDS * 1000.0
+		if stationary_skill_hold: _tap(true)
+		elif mode == "pending": _tap()
 		elif mode == "drag" and source.from == "inventory" and pointer >= 0 and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE*2.0 and hud.lineage_inventory_ui.has_method("open_item_info") and not _native_inventory_move():
 			# A long press released where it started: the item information
 			# popup (the original detail gesture; a single tap never opens it).
@@ -281,6 +289,11 @@ func _native_skill_gesture_is_live() -> bool:
 func _native_inventory_move() -> bool:
 	return source.get("from")=="inventory" and source.get("source_native",false) and hud.has_method("original_inventory_move_pending") and hud.original_inventory_move_pending()
 
+## The original bag's 일괄 용해 mode: a slot tap checks/unchecks it.
+func _native_inventory_multi() -> bool:
+	var controller: Variant=hud.get("original_main_ui_controller")
+	return controller is Object and is_instance_valid(controller) and controller.has_method("inventory_multi_pending") and controller.inventory_multi_pending()
+
 func _process(_delta: float) -> void:
 	if pointer == -2:
 		set_process(false)
@@ -302,7 +315,7 @@ func _process(_delta: float) -> void:
 		mode="drag"
 		_show_drag()
 
-func _tap() -> void:
+func _tap(open_skill_detail: bool = false) -> void:
 	match str(source.from):
 		"quick":
 			var slot: int = int(source.slot)
@@ -315,7 +328,7 @@ func _tap() -> void:
 		"inventory":
 			var reference: String = str(source.id)
 			var native: bool=bool(source.get("source_native",false))
-			if _native_inventory_move():
+			if _native_inventory_move() or (native and _native_inventory_multi()):
 				reset_tap_history()
 				hud.original_inventory_select(reference)
 				return
@@ -360,7 +373,7 @@ func _tap() -> void:
 					break
 		"skill":
 			if bool(source.get("source_skill_window",false)):
-				hud.original_skill_window_gesture_tap(int(source.skill_window_epoch),str(source.id),position)
+				hud.original_skill_window_gesture_tap(int(source.skill_window_epoch),str(source.id),position,open_skill_detail)
 				return
 			for i: int in range(hud.skills_view.filtered.size()):
 				if str(hud.skills_view.filtered[i].get("id",hud.skills_view.filtered[i].name)) == str(source.id):
@@ -465,11 +478,13 @@ func cancel() -> void:
 	_finish_gesture()
 
 func _finish_gesture() -> void:
+	var had_capture: bool = pointer != -2
 	set_process(false)
 	pointer = -2
 	source.clear()
 	mode = ""
 	quick_pull_armed = false
+	skill_hold_moved = false
 	suppress_click = false
 	if is_instance_valid(preview): preview.hide()
 	if is_instance_valid(preview): preview.material=null
@@ -480,6 +495,7 @@ func _finish_gesture() -> void:
 			var control: Control=_quickslot_control(index)
 			if is_instance_valid(control):control.modulate=Color.WHITE
 		for button: Button in hud.lineage_side_ui.equipment_buttons.values(): button.modulate = Color.WHITE
+	if had_capture:capture_finished.emit()
 
 func _inventory_gesture_frame() -> Control:
 	if bool(source.get("source_native",false)):

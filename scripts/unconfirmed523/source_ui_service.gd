@@ -25,13 +25,13 @@ func open_section(section: String, focus: Dictionary = {}) -> Dictionary:
 	close()
 	if not _valid_host(): return _fail("host_unavailable")
 	if not runtime.DOMAIN_PATHS.has(section): return _fail("unknown_domain")
+	if section == "challenge": return _fail("trial_dungeon_disabled")
 	var content: Dictionary = runtime.page(section).duplicate(true)
 	var context: Dictionary = runtime.context()
 	var progress: Dictionary = runtime.state.get("domains",{}).get(section,{}).duplicate(true)
 	# UI owns no random stream and receives existing progress, not a save copy.
 	progress.erase("rng_state")
 	progress.erase("rng")
-	if section == "challenge": context["active_challenge_id"] = progress.get("active",{}).get("challenge_id",0)
 	var rows: Array = []
 	for original: Dictionary in content.get("rows",[]):
 		var row: Dictionary = original.duplicate(true)

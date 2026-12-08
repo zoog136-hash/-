@@ -15,6 +15,8 @@ const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const ItemUse=preload("res://scripts/loot/patch523_item_use.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const CASH=preload("res://scripts/shop/source523_cash_packages.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -62,16 +64,19 @@ static func _draw_rows(record: Dictionary, class_id: int) -> Array:
 	var found: Array=[]
 	for draw: Dictionary in spec.get("draws",[]):
 		for entry: Dictionary in draw.entries:
+			if RETIRED.reward(entry):continue
 			if not CASH.skill_draw_allows_class(SOURCE.row("BuffCard",int(entry.spell_card_id)),class_id):return []
-			var item: Dictionary=DROPS.cached_definition(str(int(entry.item_class_id))).get("native_record",{})
-			if item.is_empty():item=DROPS.definition_id(str(int(entry.item_class_id))).get("native_record",{})
-			found.append({"item_class_id":int(entry.item_class_id),"amount":1,"given":false,
+			var id: int=PERIOD.canonical(int(entry.item_class_id))
+			var item: Dictionary=DROPS.cached_definition(str(id)).get("native_record",{})
+			if item.is_empty():item=DROPS.definition_id(str(id)).get("native_record",{})
+			found.append({"item_class_id":id,"amount":1,"given":false,
 				"name":str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?"))),
 				"percent":100.0*float(entry.probability)/float(draw.total) if int(draw.total)>0 else -2.0})
 	return found
 
 ## ItemClass.IsShowProbability controls the original tooltip's entry point.
 static func disclosed(record: Dictionary, class_id: int) -> bool:
+	if RETIRED.record(record):return false
 	if is_skill_draw(record):
 		var source_row: Dictionary=IDENTITY.row(int(record.get("source_item_class_id",0)))
 		return source_row.get("TestItem")==false and source_row.get("IsShowProbability")==true and not _draw_rows(record,class_id).is_empty()
@@ -80,7 +85,7 @@ static func disclosed(record: Dictionary, class_id: int) -> bool:
 	if source.get("TestItem")!=false or source.get("IsShowProbability")!=true:return false
 	var spec: Dictionary=NATIVE_FIELDS.field_view(record,"source_use_spec",{})
 	for reward: Dictionary in spec.get("rewards",[]):
-		if not ItemUse.class_matches(reward.get("class_ids",[]),class_id):continue
+		if RETIRED.reward(reward) or not ItemUse.class_matches(reward.get("class_ids",[]),class_id):continue
 		var raw: Variant=reward.get("probability_raw")
 		if int(reward.get("entity_type_id",0))==1 or (typeof(raw) in [TYPE_INT,TYPE_FLOAT] and raw>0):return true
 	return false
@@ -88,26 +93,28 @@ static func disclosed(record: Dictionary, class_id: int) -> bool:
 static func available_for(record: Dictionary, class_id: int) -> bool:
 	if int(record.get("source_item_class_id",0))>0 or record.get("source_m_native_item",false):
 		return disclosed(record,class_id)
-	return is_bag(record)
+	return not RETIRED.record(record) and is_bag(record)
 
 ## The bag's rows for class `class_id`: [{item_class_id, name, amount,
 ## percent (-1 for 확정), given}].
 static func bag_rows(record: Dictionary, class_id: int) -> Array:
+	if RETIRED.record(record):return []
 	if is_skill_draw(record):return _draw_rows(record,class_id)
 	var spec: Dictionary=NATIVE_FIELDS.field_view(record,"source_use_spec",{})
 	var denominator: int=int(spec.get("source_probability_denominator",0))
 	if denominator<=0:denominator=int(spec.get("class_probability_totals",{}).get(str(class_id),0))
 	var found: Array=[]
 	for reward: Dictionary in spec.get("rewards",[]):
-		if not ItemUse.class_matches(reward.get("class_ids",[]),class_id):continue
+		if RETIRED.reward(reward) or not ItemUse.class_matches(reward.get("class_ids",[]),class_id):continue
 		var given: bool=int(reward.get("entity_type_id",0))==1
 		var raw: int=int(reward.get("probability_raw",0)) if typeof(reward.get("probability_raw")) in [TYPE_INT,TYPE_FLOAT] else 0
 		if not given and raw<=0:continue
-		var item: Dictionary=DROPS.cached_definition(str(int(reward.item_class_id))).get("native_record",{})
-		if item.is_empty():item=DROPS.definition_id(str(int(reward.item_class_id))).get("native_record",{})
+		var id: int=PERIOD.canonical(int(reward.item_class_id))
+		var item: Dictionary=DROPS.cached_definition(str(id)).get("native_record",{})
+		if item.is_empty():item=DROPS.definition_id(str(id)).get("native_record",{})
 		var enchant: int=int(reward.enchant) if reward.get("enchant")!=null else 0
 		var name: String=str(NATIVE_FIELDS.field(item,"source_display_name",item.get("name","?")))
-		found.append({"item_class_id":int(reward.item_class_id),"amount":int(reward.get("amount",1)),"given":given,
+		found.append({"item_class_id":id,"amount":int(reward.get("amount",1)),"given":given,
 			"name":"%s%s%s" % ["+%d " % enchant if enchant>0 else "",str(BLESSING.get(int(reward.get("bless_raw",1)),"")),name],
 			"percent":-1.0 if given else (100.0*float(raw)/float(denominator) if denominator>0 else -2.0)})
 	return found

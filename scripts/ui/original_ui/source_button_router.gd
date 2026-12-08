@@ -19,6 +19,9 @@ var _dragged: float=0.0
 func is_capturing() -> bool:
 	return _touch_index>=0
 
+func captured_button(touch_index: int) -> Node2D:
+	return _captured.get_ref() if _captured!=null and _touch_index==touch_index else null
+
 func route(event: InputEvent, viewport_point: Vector2, candidates: Array) -> Dictionary:
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag):return {"handled":false,"activated":false}
 	if _touch_index>=0:

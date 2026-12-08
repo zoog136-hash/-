@@ -124,6 +124,9 @@ var max_hp: int:
 		return source523.extensions.remaining.maximum_hp(self,base) if source523 != null else base
 	set(value): _guardian_base_max_hp = value
 var attack_power: int = 8
+var _source_basic_dice: Dictionary = {}
+var _source_bow_ammo_sprite: int = 0
+const SOURCE_NPC_CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
 var melee_accuracy: int = 12
 var ranged_accuracy: int = 12
 var magic_accuracy: int = 12
@@ -185,6 +188,9 @@ var exp_reward: int = 25
 var gold_reward: int = 40
 var grade: String = "일반"
 var is_boss: bool = false
+## Original field spawn slots can identify a boss independently of the
+## combat record. Keep that classification on the presentation path.
+var field_boss_presentation: bool = false
 var status_immunities: Array = []
 var drop_items: Array[String] = []
 var loot_source_identity: Dictionary = {}
@@ -211,6 +217,8 @@ var roaming_radius: float = 180.0
 var roam_clock: float = 0.0
 
 func retire_for_pool() -> void:
+	ai_user_foe = null
+	_ai_user_strike_sequence = -1
 	var source523 = _patch523_service()
 	if source523 != null: source523.forget(self)
 	source_targeting.clear()
@@ -265,15 +273,13 @@ func retire_for_pool() -> void:
 
 ## The map a spawned actor's record must be bound to: the same identity the
 ## population bound it with (its field's map_id). On a 523 source field that is
-## the source field ("m523_land_N"), not the starting world underneath it;
-## using the world id there held every 523 monster at this last check.
+## already installed when the first bosses spawn, before the world flag updates.
 static func spawn_host_map_id(world_ref: Node) -> String:
 	if world_ref == null: return ""
-	if bool(world_ref.get("current523_aden_play_active")):
-		var field: Variant = world_ref.get("field_map")
-		if field is OriginalPlayableField:
-			var field_map: String = str((field as OriginalPlayableField).data.get("map_id", ""))
-			if not field_map.is_empty(): return field_map
+	var field: Variant = world_ref.get("field_map")
+	if field is OriginalPlayableField and (field.get_meta("current523_source_field",false) or bool(world_ref.get("current523_aden_play_active"))):
+		var field_map: String = str((field as OriginalPlayableField).data.get("map_id", ""))
+		if not field_map.is_empty(): return field_map
 	return str(world_ref.get("active_map_id"))
 
 const SETUP_TRACE = preload("res://scripts/monsters/spawn_setup_trace.gd")
@@ -393,7 +399,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	var context: Variant=record.get("collection_combat_context",{})
 	collection_combat_context=context.duplicate(true) if context is Dictionary else {}
 	source_action_contract_required = not record.get("source_m_host_action_contract", {}).is_empty()
-	source_host_stationary = source_action_contract_required and bool(record.get("source_m_host_stationary",false)) and bool(record.get("source_m_host_action_contract",{}).get("host_stationary",false))
+	source_host_stationary = (source_action_contract_required and bool(record.get("source_m_host_stationary",false)) and bool(record.get("source_m_host_action_contract",{}).get("host_stationary",false))) or walkless_body()
 	# Reset with every pooled life. Keep only the small reviewed identity tuple.
 	trace.phase("loot_identity")
 	loot_source_identity = LOOT_DROP.SOURCE3_REVIEWED.identity(record)
@@ -453,6 +459,12 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	mp = max_mp
 	hp = max_hp
 	attack_power = maxi(3, int(record.get("atk", record.get("attack", record.get("공격력", 8)))))
+	_source_basic_dice = {}
+	_source_bow_ammo_sprite = 0
+	if record.get("source_m_default_basic_attack")==true and current_catalog!=null:
+		_source_basic_dice=current_catalog.default_physical_dice(source_m_npc_id)
+		if not source_action_contract_required:
+			_source_bow_ammo_sprite=current_catalog.ordinary_bow_ammo_sprite(source_m_npc_id)
 	var default_accuracy: int = monster_level + 10 + int(round(float(attack_power) * 0.25))
 	melee_accuracy = maxi(1, int(record.get("melee_accuracy", record.get("accuracy", record.get("hit", record.get("명중", default_accuracy))))))
 	ranged_accuracy = maxi(1, int(record.get("ranged_accuracy", record.get("원거리 명중", melee_accuracy))))
@@ -501,6 +513,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	gold_reward = int(record.get("gold", 0)) if not source_m_original.is_empty() else maxi(10, int(record.get("gold", record.get("아데나", int(float(source_523_base_max_hp) / 3.0)))))
 	grade = str(record.get("grade", record.get("등급", "일반")))
 	is_boss = LOOT_DROP.is_boss_record(record)
+	field_boss_presentation = false
 	drop_items.clear()
 	var drop_value: Variant = record.get("drop", [])
 	if drop_value is Array:
@@ -587,6 +600,14 @@ func _reject_patch523_spawn(reason: String) -> bool:
 	queue_free()
 	return false
 
+## A fixed (고정형) actor: its original body declares no walk action
+## (current523_source_bank_selection WALK_FROM_IDLE_STATUS: 교만의 왕자 데우스,
+## 기르타스, 공허의 기르타스, 제브 레퀴 ...). The original cannot draw it
+## walking, so it never leaves its spot: no chase, patrol, return walk, charge,
+## blink or knockback. It still turns, attacks in reach, takes damage and dies.
+func walkless_body() -> bool:
+	return source_m_view is CURRENT523_SOURCE_M_VIEW and str(source_m_view.selection_status.get("core_role_status", "")).contains(CURRENT523_SOURCE_M_VIEW.SELECTION.WALK_FROM_IDLE_STATUS)
+
 func _clear_source_m_view() -> void:
 	if is_instance_valid(source_m_view):
 		source_m_view.hide()
@@ -640,6 +661,7 @@ func retry_source_view() -> bool:
 	_clear_source_m_view()
 	source_m_view = view
 	add_child(source_m_view)
+	if walkless_body(): source_host_stationary = true
 	set_meta("current523_source_bank_selection", status)
 	set_meta("current523_source_view_recovery", {"state":"recovered", "attempts":_source_view_retry_attempts, "previous_reason":str(previous_status.get("reason", ""))})
 	if has_meta("current523_source_only_visual"):
@@ -792,10 +814,13 @@ func _tick_ai(delta: float) -> void:
 	special_cooldown = maxf(0.,special_cooldown-delta)
 	blink_cooldown = maxf(0.,blink_cooldown-delta)
 	sight_clock = maxf(0.,sight_clock-delta)
+	if ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
 	var enrage_settings: Dictionary = enrage_value as Dictionary if enrage_value is Dictionary else {}
-	var next_enraged: bool = AI_POLICY.should_enrage(is_boss, hp, max_hp, enrage_settings)
+	# Only a boss can enrage: an ordinary monster skips the effective-max-HP
+	# lookup (growth delta + 523 extension) on every AI tick.
+	var next_enraged: bool = AI_POLICY.should_enrage(is_boss, hp, max_hp if is_boss else 0, enrage_settings)
 	if next_enraged and not enraged:
 		show_status_text("ENRAGE")
 	enraged = next_enraged
@@ -883,7 +908,7 @@ func _tick_ai(delta: float) -> void:
 	if is_boss and ai.has("special") and special_cooldown<=0. and distance<=620. and sight and not is_silenced():
 		_begin_special()
 		return
-	if bool(ai.get("blink",false)) and distance<105. and blink_cooldown<=0. and not is_held():
+	if bool(ai.get("blink",false)) and distance<105. and blink_cooldown<=0. and not is_held() and not source_host_stationary:
 		blink_cooldown = 8.
 		var goal: Vector2 = target_player.global_position+target_player.global_position.direction_to(global_position)*190.
 		if field_active and _patrol_allows(goal) and world_controller.field_map.walkable(goal) and world_controller.field_map.point_clear(goal) and not world_controller.field_map.is_safe(goal):
@@ -904,7 +929,7 @@ func _tick_ai(delta: float) -> void:
 			attack_cooldown = AI_POLICY.attack_interval(attack_interval, enraged)/source_speed
 			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
 			motion.begin_attack(minf(.68,attack_interval*.75)/source_speed,target_player.global_position-global_position,style,motion.profile.marker_for(style))
-			committed_attack_type = kind
+			committed_attack_type = "ranged" if kind=="melee" and _source_bow_ammo_sprite>0 else kind
 		return
 	if is_held():
 		velocity = Vector2.ZERO
@@ -915,18 +940,61 @@ func _tick_ai(delta: float) -> void:
 		return
 	_move_toward(target_player.global_position,delta)
 
+## TWILIGHT AI 유저(docs/ai_users.md): 이 몬스터를 공격한 AI 유저에게 반격합니다.
+## 플레이어 대상 AI·보상 경로는 바뀌지 않으며, 반격 대상이 사라지거나 멀어지면
+## 기존 판단으로 돌아갑니다.
+var ai_user_foe: Node = null
+var _ai_user_strike_sequence: int = -1
+const AI_USER_FOE_DROP_DISTANCE: float = 900.0
+
+func _tick_ai_user_foe(delta: float) -> bool:
+	if not is_instance_valid(ai_user_foe) or ai_user_foe.dead or source_action_contract_required \
+			or global_position.distance_to(ai_user_foe.global_position) > AI_USER_FOE_DROP_DISTANCE:
+		ai_user_foe = null
+		return false
+	if is_stunned() or is_feared() or custom_frozen() or source_option_cannot_see(): return false
+	var goal: Vector2 = ai_user_foe.global_position
+	if motion.active:
+		velocity = Vector2.ZERO
+		return true
+	if global_position.distance_to(goal) <= current_attack_range():
+		velocity = Vector2.ZERO
+		if attack_cooldown <= 0.0:
+			attack_cooldown = AI_POLICY.attack_interval(attack_interval, enraged)
+			var kind: String = current_attack_type()
+			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
+			_ai_user_strike_sequence = motion.begin_attack(minf(.68,attack_interval*.75),goal-global_position,style,motion.profile.marker_for(style))
+		return true
+	if is_held():
+		velocity = Vector2.ZERO
+		return true
+	_move_toward(goal,delta)
+	return true
+
 const OVERHEAD_UI_DISTANCE: float = 520.0
+
+func shows_boss_marker() -> bool:
+	return is_boss or field_boss_presentation
+
+## Boss drop rolls (2026-12-07 user decision "보스는 보스 드랍으로 처리"): a
+## boss record or a field-boss spawn (mode "boss" slot: [필드보스 rows and the
+## fixed bosses of current523_source_spawns.STATIONARY_BOSSES) rolls its drop
+## rows with the boss chances (loot_drop BOSS_* rates, 3 equipment rolls).
+## Combat stays keyed by is_boss only.
+func rolls_boss_drops() -> bool:
+	return is_boss or field_boss_presentation
 
 ## Name and HP bar are only shown for actors near the player.
 ## The original 523 boss mark (UIBossNpcClass -> NameCardLayout_BossMonster)
 ## centred on top of the name label; it shows and hides with the label.
-func _attach_boss_overhead() -> void:
+func _attach_boss_overhead(npc_class_id: int = -1) -> void:
 	var old: Node = name_label.get_node_or_null("SourceBossOverhead")
 	if old != null:
 		name_label.remove_child(old)
 		old.queue_free()
-	if not is_boss or source_m_npc_id < 0 or not is_instance_valid(world_controller) or not world_controller.has_method("original_boss_overhead"): return
-	var mark: Variant = world_controller.original_boss_overhead(source_m_npc_id)
+	var original_id: int = npc_class_id if npc_class_id >= 0 else source_m_npc_id
+	if not shows_boss_marker() or original_id < 0 or not is_instance_valid(world_controller) or not world_controller.has_method("original_boss_overhead"): return
+	var mark: Variant = world_controller.original_boss_overhead(original_id)
 	if not mark is Node2D: return
 	(mark as Node2D).position = Vector2(name_label.size.x * 0.5, 0.0)
 	name_label.add_child(mark)
@@ -1050,7 +1118,7 @@ func _resolve_special() -> void:
 	var relative: Vector2 = target_player.global_position-center
 	var radius: float = float(skill.get("radius",200))
 	var hit: bool = BOSS_GEOMETRY.contains(kind, radius, relative, aim)
-	if kind=="charge" and not is_held():
+	if kind=="charge" and not is_held() and not source_host_stationary:
 		var goal: Vector2 = center+aim*minf(radius*2.,relative.length())
 		if world_controller.field_map!=null and _patrol_allows(goal) and world_controller.field_map.walkable(goal) and world_controller.field_map.point_clear(goal) and world_controller.field_map.line_clear(center,goal):
 			global_position = goal
@@ -1081,7 +1149,7 @@ func _stop_chasing_concealed_player() -> void:
 	path_index = 0
 
 func _roam_field(delta: float) -> void:
-	if is_held():
+	if is_held() or source_host_stationary:
 		velocity = Vector2.ZERO
 		return
 	roam_clock -= delta
@@ -1335,7 +1403,7 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	hp_bar.value = hp
 	_show_damage_number(amount,critical,final_blow)
 	if world_controller is TwilightWorld:
-		world_controller.monster_combat_feedback(self, critical, damage_kind, critical_weapon_type)
+		world_controller.monster_combat_feedback(self, critical, damage_kind, critical_weapon_type, final_blow)
 	elif is_instance_valid(world_controller) and world_controller.has_method("monster_combat_feedback"):
 		world_controller.monster_combat_feedback(self, critical, damage_kind)
 	motion.react(critical, target_player.global_position.direction_to(global_position) if is_instance_valid(target_player) else Vector2.ZERO)
@@ -1557,6 +1625,11 @@ func _release_attack(id: int) -> void:
 func _release_attack_timed(id: int) -> void:
 	if dead or id != motion.sequence or id == released_sequence or not motion.active or not motion.released: return
 	released_sequence = id
+	if id == _ai_user_strike_sequence:
+		_ai_user_strike_sequence = -1
+		if is_instance_valid(ai_user_foe) and not ai_user_foe.dead and global_position.distance_to(ai_user_foe.global_position) <= current_attack_range()*1.35:
+			ai_user_foe.receive_monster_hit(self)
+		return
 	var source523 = _patch523_service()
 	if source523 != null and source523.release(self,id): return
 	if source_boss_combat.release(id): return
@@ -1586,8 +1659,13 @@ func _launch_projectile(id: int, kind: String, delay: float = 0., ratio: float =
 	var aim: Vector2 = target_player.combat_hit_position()
 	var origin: Vector2 = combat_hit_position()+motion.direction*visual_height*.18
 	var color: Color = {"fire":Color(1,.35,.10),"water":Color(.2,.7,1),"wind":Color(.5,1,.75),"earth":Color(.8,.65,.35),"dark":Color(.75,.4,1)}.get(attack_element,Color(1,.87,.5))
-	world_controller.combat_flights.launch(origin,target_player,kind,_resolve_attack.bind(id,kind,life_id,ratio,context.duplicate(true)),800. if kind=="magic" else 1100.,delay,
-		{"aim":aim,"hit_radius":30.,"obstruction":_projectile_clear,"color":color})
+	var options: Dictionary = {"aim":aim,"hit_radius":30.,"obstruction":_projectile_clear,"color":color}
+	if kind=="ranged" and _source_bow_ammo_sprite>0 and context.is_empty() and source_m_view is CURRENT523_SOURCE_M_VIEW:
+		var bank: Dictionary = source_m_view.selection_status.get("source_bank_context",{}).get("current523_source_bank",{})
+		var visual: Dictionary = preload("res://scripts/animation/current523_ammo_flight.gd").npc_arrow_options(
+			world_controller.combat_flights,origin,aim,_source_bow_ammo_sprite,bank)
+		options.merge(visual)
+	world_controller.combat_flights.launch(origin,target_player,kind,_resolve_attack.bind(id,kind,life_id,ratio,context.duplicate(true)),800. if kind=="magic" else 1100.,delay,options)
 
 func _projectile_clear(from: Vector2, to: Vector2) -> bool:
 	if dead: return false
@@ -1600,11 +1678,15 @@ func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., c
 	if dead or (born!=-1 and born!=life_id) or not _target_attackable(): return
 	if kind=="melee" and (id!=motion.sequence or global_position.distance_to(target_player.global_position)>current_attack_range()): return
 	if not world_controller._has_line_of_sight_world(global_position,target_player.global_position): return
-	_emit_symbol_hit(maxi(1,int(attack_power*ratio)),kind,context)
+	var raw: int = maxi(1,int(attack_power*ratio))
+	if not _source_basic_dice.is_empty() and context.is_empty() and is_equal_approx(ratio,1.0) and kind in ["melee","ranged"]:
+		raw=SOURCE_NPC_CATALOG.roll_damage(_source_basic_dice,world_controller.rng)
+	_emit_symbol_hit(raw,kind,context,kind=="magic" and context.is_empty())
 
-func _emit_symbol_hit(amount: int, kind: String, context: Dictionary) -> void:
+func _emit_symbol_hit(amount: int, kind: String, context: Dictionary, ordinary_magic: bool = false) -> void:
 	var previous: Dictionary=symbol_hit_context
 	symbol_hit_context=context.duplicate(true)
+	if ordinary_magic: symbol_hit_context["ordinary_magic_damage"] = true
 	player_hit.emit(self,amount,kind)
 	symbol_hit_context=previous
 

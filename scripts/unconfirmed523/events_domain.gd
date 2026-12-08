@@ -45,6 +45,10 @@ func setup(source: Object) -> void:
 	_source = source
 	_servers.clear()
 	_goal_kinds_by_quest.clear()
+	_event_candidates.clear()
+	_validated_event_state_hash = 0
+	_timestamps.clear()
+	_server_memo.clear()
 	_attendance.clear()
 	_levels.clear()
 	_quests.clear()
@@ -169,19 +173,23 @@ func setup(source: Object) -> void:
 	var bonus_ids: Variant = _shared_column("ItemBonus", "BonusID")
 	var link_items: Variant = _shared_column("ItemBonus", "ItemClassID") if bonus_ids != null else null
 	var possessions: Variant = _shared_column("ItemBonus", "IsPossession") if link_items != null else null
+	var consumable_bonus_ids: Variant = _consumable_bonus_ids() if link_items != null else null
 	var links: Array = _rows("ItemBonus") if link_items == null else []
 	var link_count: int = links.size() if link_items == null else (link_items as Variant).size()
 	for link_index: int in link_count:
 		var link: Dictionary = links[link_index] if link_items == null else {}
-		var bonus := _row("Bonus", int(link.get("BonusID", 0)) if link_items == null else int(bonus_ids[link_index]))
-		var item_id := int(link.get("ItemClassID", 0)) if link_items == null else int(link_items[link_index])
+		var bonus_id := int(link.get("BonusID", 0)) if link_items == null else int(bonus_ids[link_index])
+		if consumable_bonus_ids != null and not consumable_bonus_ids.has(bonus_id): continue
+		# Keep the unique-row lookup for admitted IDs, including duplicate checks.
+		var bonus := _row("Bonus", bonus_id)
 		var type_id := int(bonus.get("BonusTypeID", 0))
+		if type_id not in [110, 5031, 5774]: continue
 		var possession: bool
 		if link_items == null: possession = bool(link.get("IsPossession", false))
 		elif possessions != null: possession = bool(possessions[link_index])
 		else: possession = bool(_source.call("shared_row_at", "ItemBonus", link_index).get("IsPossession", false))
-		if possession or type_id not in [110, 5031, 5774]:
-			continue
+		if possession: continue
+		var item_id := int(link.get("ItemClassID", 0)) if link_items == null else int(link_items[link_index])
 		var item := _row("ItemClass", item_id)
 		var category := _row("ItemCategory", int(item.get("CategoryID", 0)))
 		if not bool(category.get("IsConsumable", false)):
@@ -195,6 +203,22 @@ func setup(source: Object) -> void:
 		contracts.append(type_id)
 		contracts.append(int(bonus.get("Value", 0)))
 		_item_contracts[str(item_id)] = contracts
+	# Built here, under the loading screen, instead of on the first kill or
+	# blessing use (27 ms each on desktop).
+	_build_event_candidates()
+
+## A small candidate set from the verified shared columns keeps the common
+## loader from expanding every Bonus row referenced by ItemBonus at startup.
+func _consumable_bonus_ids() -> Variant:
+	var columns: Array = _shared_columns("Bonus", ["ID", "BonusTypeID"])
+	if columns.is_empty(): return null
+	var ids: Variant = columns[0]
+	var types: Variant = columns[1]
+	if ids.size() != types.size(): return null
+	var admitted: Dictionary = {}
+	for index: int in ids.size():
+		if int(types[index]) in [110, 5031, 5774]: admitted[int(ids[index])] = true
+	return admitted
 
 func initial_state() -> Dictionary:
 	return {"schema": 1, "attendance": {}, "passes": {}, "rng_state": "52338039", "roulette_pool": 0, "uses": {}, "quest_progress": {}, "quest_claims": {}, "latest_at": 0, "final_progress": {}}
@@ -743,7 +767,19 @@ func _window(start_id: int, end_id: int, context: Dictionary) -> String:
 			return "기간이 끝났습니다."
 	return ""
 
+## DateTimes_Korean id + UTC offset -> unix time. Both ways below read only the
+## fixed table row and the offset; every pass/quest window check of an event
+## repeated the same few dates (row read + calendar conversion each).
+var _timestamps: Dictionary = {}
+
 func _timestamp(id: int, context: Dictionary) -> int:
+	var memo_key := Vector2i(id, _offset_minutes(context))
+	if _timestamps.has(memo_key): return _timestamps[memo_key]
+	var value := _timestamp_uncached(id, context)
+	_timestamps[memo_key] = value
+	return value
+
+func _timestamp_uncached(id: int, context: Dictionary) -> int:
 	if _source != null and _source.has_method("timestamp"):
 		return int(_source.call("timestamp", id, context))
 	var date := _row("DateTimes_Korean", id)
@@ -770,9 +806,19 @@ func _local_day(context: Dictionary) -> int:
 	var policy: Dictionary = context.get("time_policy", {})
 	return int(floor(float(int(context.get("now", 0)) + _offset_minutes(context) * 60 - int(policy.get("attendance_reset_hour", 5)) * 3600) / 86400.0))
 
+## ServerLimitSetID + region + world -> allowed (fixed ServerLimit rows).
+var _server_memo: Dictionary = {}
+
 func _server_ok(set_id: int, context: Dictionary) -> bool:
 	if set_id == 0:
 		return true
+	var memo_key := "%d|%s|%d" % [set_id, str(context.get("region", "KR")), int(context.get("world_no", 1))]
+	if _server_memo.has(memo_key): return _server_memo[memo_key]
+	var allowed := _server_ok_uncached(set_id, context)
+	_server_memo[memo_key] = allowed
+	return allowed
+
+func _server_ok_uncached(set_id: int, context: Dictionary) -> bool:
 	for server in _server_rows(str(set_id)):
 		if str(server.get("ServiceRegionCode", "")) == str(context.get("region", "KR")) and int(server.get("WorldNo", -1)) == int(context.get("world_no", 1)):
 			return true
@@ -1344,7 +1390,13 @@ func _fixture_reward_choices(reward_id: int, depth: int = 0) -> Array:
 func event(event_data: Dictionary, context: Dictionary, state: Dictionary) -> Dictionary:
 	# Only the real gameplay host calls this adapter. There is no completion
 	# request that can manufacture quest counts.
-	var error := validate_state(state)
+	var mark: int = FRAME_HITCH.now()
+	# The host passes back the state this adapter returned for the previous
+	# event (built from a validated state, progress capped by each goal); the
+	# same content (same hash) needs no second check. The check walked every
+	# saved pass quest token per kill/pickup and grew all season.
+	var error := "" if _validated_event_state_hash != 0 and state.hash() == _validated_event_state_hash else validate_state(state)
+	mark = FRAME_HITCH.detail_next("events.validate", mark)
 	if not error.is_empty():
 		return _failure(error)
 	if int(context.get("now", 0)) < int(state.get("latest_at", 0)):
@@ -1352,6 +1404,7 @@ func event(event_data: Dictionary, context: Dictionary, state: Dictionary) -> Di
 	if not _whole(event_data.get("amount", 1), 1) or not _whole(event_data.get("source_id", 0), 0):
 		return _failure("패스 진행 이벤트가 올바르지 않습니다.")
 	var next := state.duplicate(true)
+	mark = FRAME_HITCH.detail_next("events.copy", mark)
 	next.latest_at = int(context.get("now", 0))
 	if not next.has("quest_progress"):
 		next.quest_progress = {}
@@ -1361,7 +1414,11 @@ func event(event_data: Dictionary, context: Dictionary, state: Dictionary) -> Di
 	# skipped the same way (each scan was ~100 ms per kill/pickup).
 	var kind := str(event_data.get("kind", ""))
 	if goal_kind_filter and not GOAL_TYPES_BY_KIND.has(kind):
-		return _success(next, [], [])
+		return _event_success(next)
+	if goal_kind_filter:
+		_indexed_event_scan(kind, event_data, context, state, next)
+		FRAME_HITCH.detail("events.scan", mark)
+		return _event_success(next)
 	for pass_row in _rows("PassSystem"):
 		if int(pass_row.get("PassSystemTypeID", 0)) != 12 or not _pass_available(pass_row, context).is_empty():
 			continue
@@ -1387,8 +1444,117 @@ func event(event_data: Dictionary, context: Dictionary, state: Dictionary) -> Di
 						progress[key] = mini(int(goal.get("Amount", 0)), int(progress.get(key, 0)) + int(event_data.get("amount", 1)))
 				if not progress.is_empty():
 					next.quest_progress[token] = progress
+	FRAME_HITCH.detail("events.scan", mark)
 	return _success(next, [], [])
 
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+## hash() of the last state event() returned (0: none). See event().
+var _validated_event_state_hash: int = 0
+
+func _event_success(next: Dictionary) -> Dictionary:
+	_validated_event_state_hash = next.hash()
+	return _success(next, [], [])
+## Event kind -> [[pass row, [[quest row, [goal rows]] ...]] ...]: the pass
+## quests that can ever take this kind, i.e. the season pass rows (type 12,
+## active) and their list quests (first list wins, as in the full scan) whose
+## table-only eligibility holds (_static_quest_eligible) and that have a goal
+## of the kind. Tables are fixed after setup(); clock, server, class and the
+## per-goal match stay per event. The full scan walked every pass quest with
+## ~10 table reads each (17-42 ms per kill on desktop).
+var _event_candidates: Dictionary = {}
+
+func _candidates_for(kind: String) -> Array:
+	if _event_candidates.is_empty(): _build_event_candidates()
+	return _event_candidates.get(kind, [])
+
+## One pass over the pass quests fills the candidates of every event kind.
+func _build_event_candidates() -> void:
+	for name: String in GOAL_TYPES_BY_KIND: _event_candidates[name] = []
+	for pass_row in _rows("PassSystem"):
+		if int(pass_row.get("PassSystemTypeID", 0)) != 12 or not bool(pass_row.get("IsActive", false)):
+			continue
+		var by_kind: Dictionary = {}
+		var seen: Dictionary = {}
+		for list_id in [int(pass_row.get("PassSystemQuestListID", 0)), int(pass_row.get("PassSystemDailyQuestListID", 0))]:
+			for quest_id in _quests.get(str(list_id), []):
+				if seen.has(str(quest_id)):
+					continue
+				seen[str(quest_id)] = true
+				# _quest_has_goal_kind fills the quest's kinds memo.
+				var kinds: Array = []
+				for name: String in GOAL_TYPES_BY_KIND:
+					if _quest_has_goal_kind(str(quest_id), name): kinds.append(name)
+				if kinds.is_empty():
+					continue
+				var quest := _row("QuestView", int(quest_id))
+				if not _static_quest_eligible(pass_row, quest):
+					continue
+				var goals: Array = []
+				for link in _quest_goal_links(str(quest_id)):
+					goals.append(_row("Goal", int(link.get("GoalID", 0))))
+				for name: String in kinds:
+					if not by_kind.has(name): by_kind[name] = []
+					(by_kind[name] as Array).append([quest, goals])
+		for name: String in by_kind:
+			(_event_candidates[name] as Array).append([pass_row, by_kind[name]])
+
+## The context-free part of _pass_quest_eligible (same checks, same tables).
+func _static_quest_eligible(pass_row: Dictionary, quest: Dictionary) -> bool:
+	if quest.is_empty() or int(quest.get("TypeID", 0)) != 102:
+		return false
+	var quest_id := int(quest.ID)
+	var membership := false
+	for list_id in [int(pass_row.get("PassSystemQuestListID", 0)), int(pass_row.get("PassSystemDailyQuestListID", 0))]:
+		membership = membership or quest_id in _quests.get(str(list_id), [])
+	if not membership or _has_quest_prerequisites(str(quest_id)) or int(quest.get("QuestResetType", 0)) not in [0, 11]:
+		return false
+	var links: Array = _quest_goal_links(str(quest_id))
+	if links.is_empty():
+		return false
+	for link in links:
+		var goal := _row("Goal", int(link.get("GoalID", 0)))
+		if int(link.get("GoalPredicateTypeID", 0)) != 1 or int(goal.get("Amount", 0)) <= 0:
+			return false
+		if int(goal.get("GoalTypeID", 0)) not in [10, 17, 21, 62, 72, 142, 211, 324, 742, 851]:
+			return false
+	return true
+
+## event()'s pass quest scan over the indexed candidates; the clock-, server-
+## and class-dependent checks of _pass_quest_eligible run here per event.
+func _indexed_event_scan(kind: String, event_data: Dictionary, context: Dictionary, state: Dictionary, next: Dictionary) -> void:
+	var claims: Dictionary = state.get("quest_claims", {})
+	var class_id := int(context.get("class_id", 0))
+	var amount := int(event_data.get("amount", 1))
+	for entry: Array in _candidates_for(kind):
+		var pass_row: Dictionary = entry[0]
+		if not _pass_available(pass_row, context).is_empty():
+			continue
+		var pass_context := _pass_ctx(pass_row, context)
+		for candidate: Array in entry[1]:
+			var quest: Dictionary = candidate[0]
+			var goals: Array = candidate[1]
+			if not _server_ok(int(quest.get("ServerLimitSetID", 0)), pass_context):
+				continue
+			if not _window(int(quest.get("StartTime", 0)), int(quest.get("EndTime", 0)), pass_context).is_empty():
+				continue
+			var other_class := false
+			for goal: Dictionary in goals:
+				var goal_class := int(goal.get("CharacterClassID", 0))
+				if goal_class != 0 and goal_class != class_id:
+					other_class = true
+					break
+			if other_class:
+				continue
+			var token := _quest_token(pass_row, quest, pass_context)
+			if claims.has(token):
+				continue
+			var progress: Dictionary = next.quest_progress.get(token, {}).duplicate(true)
+			for goal: Dictionary in goals:
+				if _goal_event_matches(goal, event_data, context):
+					var key := str(int(goal.ID))
+					progress[key] = mini(int(goal.get("Amount", 0)), int(progress.get(key, 0)) + amount)
+			if not progress.is_empty():
+				next.quest_progress[token] = progress
 const GOAL_TYPES_BY_KIND := {"kill":[62,72],"blessing_use":[10],"enchant_success":[17],"craft":[21],"card_compose":[142],"challenge_complete":[211],"party_dungeon_complete":[324],"card_buy_adena":[742],"fishing_success":[851]}
 var _goal_kinds_by_quest: Dictionary = {}
 ## Test seam: false runs the full scan (the result must be identical).

@@ -278,7 +278,7 @@ func village_fallback(world: Node) -> void:
 	print("GIRAN_FALLBACK ", JSON.stringify(evidence.village_fallback))
 	check(opened and str(recovery.get("kind","")) == "village_return", "a stranded spot opens through the village fallback")
 	check(START_VILLAGE.in_village(cell) and world.field_renderer.actor_point_ok(world.player.global_position), "the village fallback lands in Giran town on a clear cell (%s)" % str(cell))
-	# The return scroll destination (own policy, no original Territory->village table) is Giran too.
+	# The explicit return to the start village still uses Giran.
 	var returned: Dictionary = world.return_current523_source_to_aden()
 	for frame: int in 30: await process_frame
 	here = world.orim_current_land() if world.current523_aden_source_active() else {}

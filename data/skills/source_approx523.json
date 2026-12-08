@@ -34,6 +34,7 @@
     "MagicResist": {"stat": "mr", "unit": "Value", "scale": 1},
     "HPPlus": {"stat": "hp", "unit": "Value", "scale": 1},
     "MPPlus": {"stat": "mp", "unit": "Value", "scale": 1},
+    "CarryPlus": {"stat": "weight", "unit": "Weight", "scale": 0.01, "note": "원본 Weight 단위는 UIUnit Denominator 100으로 표시(장비·엘븐 그래비티와 같은 환산): 30000 -> 무게 +300."},
     "Strength": {"stat": "str", "unit": "Value", "scale": 1},
     "Dexterity": {"stat": "dex", "unit": "Value", "scale": 1},
     "Intelligence": {"stat": "int", "unit": "Value", "scale": 1},

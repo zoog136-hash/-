@@ -1,7 +1,7 @@
 extends SceneTree
 ## The TWILIGHT 근사 sort / filter options of the original 523 windows
 ## (docs/original_ui523_approx.md): 아이템 컬렉션 Btn_Sort (전체 / 진행 중 /
-## 미완성 / 완성), 몬스터 도감 Btn_Sort (모두 보기 / 진행 중 / 완료), 제작
+## 완성 / 미완성 / 즐겨찾기), 몬스터 도감 Btn_Sort (모두 보기 / 진행 중 / 완료), 제작
 ## Btn_Sort (제작 가능 우선) and the 변신 list's 전체 Btn_Sort2 (전체 / 등급순 /
 ## 이름순). No original files are needed.
 const ITEM_BOOK=preload("res://scripts/ui/original_ui/source_main_item_book_window.gd")
@@ -18,8 +18,10 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	var rows: Array=[{"name":"a","registered":0,"complete":false},{"name":"b","registered":1,"complete":false},{"name":"c","registered":2,"complete":true}]
 	var names: Callable=func(list: Array) -> Array:return list.map(func(row: Dictionary) -> String:return str(row.name))
-	check(ITEM_BOOK.STATES==["전체","진행 중","미완성","완성"],"item book states")
-	check(names.call(ITEM_BOOK.filtered(rows,0))==["a","b","c"] and names.call(ITEM_BOOK.filtered(rows,1))==["b"] and names.call(ITEM_BOOK.filtered(rows,2))==["a","b"] and names.call(ITEM_BOOK.filtered(rows,3))==["c"],"item book filter")
+	check(ITEM_BOOK.STATES==["전체","진행 중","완성","미완성","즐겨찾기"],"item book states")
+	check(names.call(ITEM_BOOK.filtered(rows,0))==["a","b","c"] and names.call(ITEM_BOOK.filtered(rows,1))==["b"] and names.call(ITEM_BOOK.filtered(rows,2))==["c"] and names.call(ITEM_BOOK.filtered(rows,3))==["a","b"],"item book filter accepts summary rows")
+	var marked: Array=rows+[{"id":"4","owner":"item_book523","name":"d"}]
+	check(names.call(ITEM_BOOK.filtered(marked,4,{"item_book523:4":true}))==["d"],"bookmarked rows require the exact owner and ID")
 	var books: Array=[{"ID":1},{"ID":2},{"ID":3}]
 	var done: Callable=func(id: int) -> bool:return id==2
 	var ids: Callable=func(list: Array) -> Array:return list.map(func(row: Dictionary) -> int:return int(row.ID))

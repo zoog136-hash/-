@@ -5,6 +5,8 @@ const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const CONSUMPTION=preload("res://scripts/quests/quest_reward_consumption.gd")
 const ORIGINAL=preload("res://scripts/resources/current523_definition_rows.gd")
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
 const IDS=[3252,370562,346921,365748,365758,75184,75194,95624,118992,243043]
 const QUANTITY="source_awakening_quantity"
 static func integer(value: Variant) -> bool:return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=0 and float(value)<=9007199254740991
@@ -46,13 +48,16 @@ static func key(value: Dictionary) -> String:
 	if value.get("source_current523_awakening_supply")==true:return str(value.get("name",""))
 	var wallet: String=D.currency_identity_name(value)
 	return str(value.get("name","")) if wallet.is_empty() else wallet
-static func stage_grant(value: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary) -> Dictionary:
+## `shallow`: `instances` is already the caller's own staged table (the craft
+## transaction's), so the grant only adds its entry to a new table sharing the
+## others instead of deep-copying the whole bag.
+static func stage_grant(value: Dictionary,quantity: int,instances: Dictionary,origin: Dictionary,shallow: bool=false) -> Dictionary:
 	var id: int=int(value.get("source_item_class_id",0))
-	if quantity<1 or not integer(quantity) or not exact(value,id) or origin.is_empty():return {"ok":false}
-	var next: Dictionary=instances.duplicate(true)
+	if RETIRED.item(id) or quantity<1 or not integer(quantity) or not exact(value,id) or origin.is_empty():return {"ok":false}
+	var next: Dictionary=instances.duplicate(not shallow)
 	var uid: String=Crypto.new().generate_random_bytes(16).hex_encode()
 	while next.has(uid):uid=Crypto.new().generate_random_bytes(16).hex_encode()
-	next[uid]={"name":key(value),"level":0,"record":value.duplicate(true),QUANTITY:quantity,"source_awakening_supply":{"schema":2,"item_class_id":id,"granted_quantity":quantity,"source_definition_archive":ORIGINAL.identity(),"origin":origin.duplicate(true)}}
+	next[uid]={"name":key(value),"level":0,"record":TRIM.record(value).duplicate(true),QUANTITY:quantity,"source_awakening_supply":{"schema":2,"item_class_id":id,"granted_quantity":quantity,"source_definition_archive":ORIGINAL.identity(),"origin":{"kind":TRIM.GRANT_KIND}}}
 	return {"ok":true,"item_instances":next,"id":uid}
 static func prepare_pickup(drop: Dictionary,instances: Dictionary,next_id: int) -> Dictionary:
 	var unchanged: Dictionary={"item_instances":instances,"next_item_instance_id":next_id,"created":0}
@@ -91,6 +96,7 @@ static func proof(world: Node,physical_id: String,item_id: int) -> Dictionary:
 		return {"ok":true,"receipt_kind":"legacy","physical_id":physical_id,"inventory_key":str(entry.name),"quantity":int(amount),"record":entry.record,"item_class_id":item_id}
 	return {"ok":false}
 static func available(world: Node,item_id: int) -> int:
+	if RETIRED.item(item_id):return 0
 	var total: int=0
 	var names: Dictionary={}
 	for uid: String in world.item_instances:
@@ -154,6 +160,7 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 	if not catalog.get("아이템",[]) is Array:return {"ok":false,"error":"item_catalog"}
 	var records: Array=catalog.get("아이템",[]);var pending: Array=[]
 	for id: int in IDS:
+		if RETIRED.item(id):continue
 		var current: Dictionary=record(id)
 		if current.is_empty():pending.append({"item_class_id":id,"reason":"current_source_definition_unavailable"});continue
 		var positions: Array=[]

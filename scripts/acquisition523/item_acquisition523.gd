@@ -21,10 +21,16 @@ extends RefCounted
 ##    ("patch523:<ItemCraftID>").
 ## Without the archive sources() returns ok=false and nothing is shown.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Rows the popup lists at most (the original ListView limit is not in the
 ## tables; counts are always reported in full).
 const MAX_DROP_ROWS: int = 80
 const MAX_CRAFT_ROWS: int = 40
+## The ordinary Challenge dungeon. The tower and Orim have separate source
+## descriptions. The original acquisition text for the transform coin is 231401.
+const TRIAL_DUNGEON_SOURCE_DESC: int = 231401
+const TRIAL_DUNGEON_PLACE: String = "시련 던전"
 
 static var _text_cache: Dictionary = {}
 
@@ -53,12 +59,13 @@ static func available() -> bool:
 
 ## Recipes already admitted by production. Both an output and an ingredient
 ## can link here, but browsing never treats a table-only recipe as usable.
-static func connected_crafts(item_class_id: int, recipes: Dictionary) -> Array[Dictionary]:
+static func connected_crafts(item_class_id: int, recipes: Dictionary, exact_item_class: bool = false) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if item_class_id <= 0 or recipes.is_empty(): return result
+	if item_class_id <= 0 or RETIRED.item(item_class_id) or recipes.is_empty(): return result
+	var ids: Dictionary = {item_class_id:true} if exact_item_class else PERIOD.source_ids(item_class_id)
 	var seen: Dictionary = {}
 	for table: String in ["ItemCraftOutputView", "ItemCraftInput"]:
-		for row: Dictionary in SOURCE.related(table,"ItemClassID",item_class_id):
+		for row: Dictionary in SOURCE.rows_matching(table,"ItemClassID",ids):
 			var craft_id: int = int(row.get("ItemCraftID",0))
 			var recipe_id: String = "patch523:" + str(craft_id)
 			if craft_id <= 0 or not recipes.has(recipe_id) or seen.has(recipe_id): continue
@@ -115,23 +122,36 @@ static func _special_dungeon_name(dungeon_id: int) -> String:
 ##  crafts:[{craft_id, item_class_id, name}], mode} or {"ok":false,"problem"}.
 ## mode: "drop" (몬스터/획득 장소 list), "acquirement" (획득 방법 list),
 ## "craft" (제작 list) or "none".
-static func sources(item_class_id: int) -> Dictionary:
+static func sources(item_class_id: int, trial_dungeon_open: bool = true) -> Dictionary:
+	if RETIRED.item(item_class_id): return {"ok":false,"problem":RETIRED.REASON}
 	if not available(): return {"ok":false,"problem":"원본523 정의 ZIP 미설치: "+SOURCE.problem()}
+	var ids: Dictionary = PERIOD.source_ids(item_class_id)
+	item_class_id=PERIOD.canonical(item_class_id)
 	var item: Dictionary = _row("ItemClass",item_class_id)
 	if item.is_empty(): return {"ok":false,"problem":"ItemClass #%d 없음" % item_class_id}
 	var result: Dictionary = {"ok":true,"item_class_id":item_class_id,"name":text(int(item.get("DescID",0))),
-		"classification":classification(int(item.get("CategoryID",0))),"drops":[],"acquirements":[],"crafts":[]}
+		"classification":classification(int(item.get("CategoryID",0))),"drops":[],"acquirements":[],"crafts":[],
+		"retired_drops":[],"retired_acquirements":[]}
 	# Monster drops (one row per monster name and shown place).
 	var seen: Dictionary = {}
 	var monsters: Dictionary = {}
+	var retired_npcs: Dictionary = {}
 	var total: int = 0
-	for drop: Dictionary in SOURCE.rows_matching("NpcItemDropView","ItemClassID",{item_class_id:true}):
+	for drop: Dictionary in SOURCE.rows_matching("NpcItemDropView","ItemClassID",ids):
 		var npc: Dictionary = _shown_npc(int(drop.get("NpcClassID",0)))
 		if npc.is_empty(): continue
 		var npc_name: String = text(int(npc.get("DescId",0)))
 		if npc_name.is_empty(): npc_name = str(npc.get("Name",""))
-		monsters[npc_name] = true
 		var places: Array[String] = npc_places(int(npc.ID))
+		if not trial_dungeon_open and TRIAL_DUNGEON_PLACE in places:
+			var id: int = int(npc.ID)
+			if not retired_npcs.has(id):
+				retired_npcs[id] = true
+				result.retired_drops.append({"npc":npc_name,"npc_class_id":id,"location":TRIAL_DUNGEON_PLACE})
+			places.erase(TRIAL_DUNGEON_PLACE)
+			# A monster whose only listed location is retired has no active row.
+			if places.is_empty(): continue
+		monsters[npc_name] = true
 		if places.is_empty(): places = [""]
 		for place: String in places:
 			var key: String = npc_name+"\n"+place
@@ -142,11 +162,17 @@ static func sources(item_class_id: int) -> Dictionary:
 	result["drop_monsters"] = monsters.size()
 	result["drop_rows_total"] = total
 	# Non-drop sources.
-	var inputs: Array[Dictionary] = SOURCE.rows_matching("ItemCraftInputSource","ItemClassID",{item_class_id:true})
+	var inputs: Array[Dictionary] = SOURCE.rows_matching("ItemCraftInputSource","ItemClassID",ids)
 	inputs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("SourceOrder",0))<int(b.get("SourceOrder",0)))
 	for row: Dictionary in inputs:
-		var line: String = text(int(row.get("DescID",0)))
-		if not line.is_empty(): result.acquirements.append({"text":line,"kind":"craft_input_source","row_id":int(row.ID),"destination":""})
+		var desc_id: int = int(row.get("DescID",0))
+		var line: String = text(desc_id)
+		if line.is_empty():continue
+		var entry: Dictionary = {"text":line,"kind":"craft_input_source","row_id":int(row.ID),"destination":""}
+		if not trial_dungeon_open and desc_id==TRIAL_DUNGEON_SOURCE_DESC:
+			result.retired_acquirements.append(entry)
+		else:
+			result.acquirements.append(entry)
 	var place_id: int = int(item.get("GettablePlaceID",0))
 	if place_id>0:
 		for link: Dictionary in SOURCE.rows_matching("TooltipMarketDisplayCategory","GettablePlaceID",{place_id:true}):
@@ -154,7 +180,7 @@ static func sources(item_class_id: int) -> Dictionary:
 			var tab: String = text(int(market.get("DescID",0)))
 			if not tab.is_empty(): result.acquirements.append({"text":"상점 · "+tab.replace(" ",""),"kind":"market","market_display_category":int(market.ID),"destination":"shop"})
 	var dungeons: Dictionary = {}
-	for row: Dictionary in SOURCE.rows_matching("ItemDropBySpecialDungeonView","ItemClassID",{item_class_id:true}):
+	for row: Dictionary in SOURCE.rows_matching("ItemDropBySpecialDungeonView","ItemClassID",ids):
 		var dungeon: int = int(row.get("DungeonID",0))
 		if dungeons.has(dungeon): continue
 		dungeons[dungeon] = true
@@ -162,7 +188,7 @@ static func sources(item_class_id: int) -> Dictionary:
 		if not name.is_empty(): result.acquirements.append({"text":"던전 · "+name,"kind":"special_dungeon","special_dungeon_id":dungeon,"destination":"source_dungeons"})
 	# Crafts producing the item.
 	var crafts: Dictionary = {}
-	for output: Dictionary in SOURCE.rows_matching("ItemCraftOutputView","ItemClassID",{item_class_id:true}):
+	for output: Dictionary in SOURCE.rows_matching("ItemCraftOutputView","ItemClassID",ids):
 		var craft: int = int(output.get("ItemCraftID",0))
 		if craft<=0 or crafts.has(craft): continue
 		crafts[craft] = true

@@ -46,6 +46,7 @@ const ARTIFACT_BUFF_MINUTES_PER_UNIT := 1
 const APPROX_ROUNDS := true
 const APPROX_ROUND_CYCLE_FALLBACK := 30
 const DOMINATION_WEEK = preload("res://scripts/domination/domination_stone_runtime.gd")
+const MAP_PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const BUFF_SECONDS_MAX := 86400
 ## Buff keys the existing consumers read (world._active_item_buff_total), the
 ## same BonusType mapping as clan523 PERCENT_FIELDS.
@@ -303,19 +304,32 @@ static func landing_windows(box: Array) -> Array:
 ## Original LandTeleport: level/adena check, travel to its Territory box,
 ## then the adena fee (charged only after the move succeeded).
 func travel(route: Dictionary, waive: Array = ENTRY_WAIVE) -> Dictionary:
+	return call("_travel",route,waive,false)
+
+func _travel(route: Dictionary, waive: Array, loading: bool) -> Dictionary:
 	var reason: String = _route_check(route)
 	if not reason.is_empty(): return {"ok":false,"reason":reason}
-	if not world.has_method("content523_enter_land"): return {"ok":false,"reason":"원본 지도 이동 연결 없음"}
+	var method: String = "content523_enter_land_loading" if loading else "content523_enter_land"
+	if world==null or not world.has_method(method): return {"ok":false,"reason":"원본 지도 이동 연결 없음"}
+	var land_id: int = int(route.land_id)
+	var cost: int = int(route.cost)
+	var changes: Dictionary = {}
+	if loading:
+		if not problem.is_empty(): return {"ok":false,"reason":"콘텐츠 저장을 읽지 못해 진행을 막았습니다: "+problem}
+		var payment: Dictionary = MAP_PAYMENT.quote(world,cost)
+		if not payment.get("ok",false): return payment
+		changes = payment.changes
 	var moved: Dictionary = {}
 	for bounds: Array in landing_windows(route.box):
-		moved = world.call("content523_enter_land",int(route.land_id),bounds,waive)
-		if moved.get("ok",false) or not str(moved.get("reason","")).contains("도착 셀 없음"): break
-	if not moved.get("ok",false): return {"ok":false,"reason":"원본 지도 이동 실패: "+str(moved.get("reason",""))}
+		if loading: moved = await world.call(method,land_id,bounds,waive,changes)
+		else: moved = world.call(method,land_id,bounds,waive)
+		if moved.get("ok",false) or moved.get("uncertain",false) or not str(moved.get("reason","")).contains("도착 셀 없음"): break
+	if not moved.get("ok",false): return {"ok":false,"reason":"원본 지도 이동 실패: "+str(moved.get("reason","")),"uncertain":moved.get("uncertain",false)}
 	_zone_id = -1; _artifact_since.clear()
-	if int(route.cost)<=0: return {"ok":true,"land_id":int(route.land_id),"cost":0}
-	var paid: Dictionary = _commit(state.duplicate(true),{"gold":int(world.get("gold"))-int(route.cost)})
-	if not paid.get("ok",false): return {"ok":false,"reason":"이동 후 비용 저장 실패: "+str(paid.reason)}
-	return {"ok":true,"land_id":int(route.land_id),"cost":int(route.cost)}
+	if not loading and cost > 0:
+		var paid: Dictionary = _commit(state.duplicate(true),{"gold":int(world.get("gold"))-cost})
+		if not paid.get("ok",false): return {"ok":false,"reason":"이동 후 비용 저장 실패: "+str(paid.reason)}
+	return {"ok":true,"land_id":land_id,"cost":cost}
 
 func escaros_entry_quote() -> Dictionary:
 	var model: Dictionary = models().escaros
@@ -325,9 +339,17 @@ func escaros_entry_quote() -> Dictionary:
 	return {"ok":reason.is_empty(),"reason":reason,"route":route}
 
 func enter_escaros() -> Dictionary:
+	return call("_enter_escaros",false)
+
+func enter_escaros_loading() -> Dictionary:
+	return await _enter_escaros(true)
+
+func _enter_escaros(loading: bool) -> Dictionary:
 	var quote: Dictionary = escaros_entry_quote()
 	if not quote.get("ok",false): return quote
-	var result: Dictionary = travel(quote.route)
+	var result: Dictionary
+	if loading: result = await _travel(quote.route,ENTRY_WAIVE,true)
+	else: result = travel(quote.route)
 	if result.get("ok",false): last_note = "에스카로스 입장 · %s" % str(quote.route.land_name)
 	return result
 

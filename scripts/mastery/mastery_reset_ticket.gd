@@ -58,8 +58,12 @@ func install(world) -> Dictionary:
 	var target: Dictionary = record()
 	if target.is_empty(): return {"ok":false,"reason":"ticket_source_missing"}
 	for item: Dictionary in world.catalog_db.get("아이템",[]):
+		# Both identity keys stay in the light catalog record. Expand only a
+		# candidate that can match, preserving the first conflict in catalog order.
+		if item.get("name") != target.name and item.get("sourceId") != target.sourceId:
+			continue
 		if exact(item): return {"ok":true,"existing":true}
-		if item.get("name") == target.name or item.get("sourceId") == target.sourceId: return {"ok":false,"reason":"ticket_catalog_conflict"}
+		return {"ok":false,"reason":"ticket_catalog_conflict"}
 	world.catalog_db["아이템"].append(target)
 	world._index_catalog_item_sources()
 	world._index_item_weights()

@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Private 523 rules. Existing TWILIGHT recipes and economic tables stay separate.
 const BLESS = preload("res://scripts/equipment_blessing.gd")
@@ -70,6 +71,8 @@ const NATIVE_PROJECTION = preload("res://scripts/loot/current523_native_item_pro
 const BAKE_NAME := "equipment_rules"
 ## Everything the compiled model depends on besides the inputs in the key.
 const BAKE_CODE: Array[String] = ["res://scripts/crafting/patch523_rules.gd","res://scripts/crafting/patch523_rules_projection.gd",
+	"res://scripts/loot/item_period_aliases523.gd",
+	"res://scripts/loot/retired_enhancement_items523.gd","res://scripts/loot/item_label_exclusions523.gd","res://scripts/quests/retired_quest_items523.gd",
 	"res://scripts/crafting/patch523_enchantment_projection.gd","res://scripts/crafting/current523_equipment_spell_profiles.gd","res://scripts/crafting/patch523_packed_records.gd",
 	"res://scripts/crafting/patch523_equipment_spells.gd",
 	"res://scripts/crafting/patch523_craft_approx.gd","res://scripts/resources/current523_bake_cache.gd","res://data/crafting/patch523_crafting_policy.json",
@@ -358,6 +361,8 @@ func _load_candidate(projection: Variant, candidate: Dictionary, key: String) ->
 		elif int(size[0]) > MAX_BYTES: problem = "원본523 제작 규칙 파일 크기를 확인하세요"
 		return REJECTED
 	var sha: String = hash.finish().hex_encode()
+	var stored_catalog: BAKE.RecordFile
+	var stored_runtime: BAKE.RecordFile
 	if offload:
 		started = BOOT_LOG.begin("rules_records_commit",{"records":record_count,"runtime":runtime_count})
 		var committed: bool = BAKE.finish_records(record_writer)
@@ -368,17 +373,18 @@ func _load_candidate(projection: Variant, candidate: Dictionary, key: String) ->
 		runtime_writer = null
 		# Read back before anything depends on them.
 		if committed:
-			var stored: Object = BAKE.open_records(RECORDS_NAME,key)
-			committed = stored != null and stored.offsets.size() == record_count
-			stored = BAKE.open_records(RUNTIME_NAME,key) if committed and runtime_count > 0 else null
-			if committed and runtime_count > 0: committed = stored != null and stored.offsets.size() == runtime_count
+			stored_catalog = BAKE.open_records(RECORDS_NAME,key)
+			committed = stored_catalog != null and stored_catalog.offsets.size() == record_count
+			if committed and runtime_count > 0:
+				stored_runtime = BAKE.open_records(RUNTIME_NAME,key)
+				committed = stored_runtime != null and stored_runtime.offsets.size() == runtime_count
 		BOOT_LOG.end("rules_records_commit",started,{"ok":committed})
 		if not committed:
 			store_failure = {"stage":"commit","message":"원본523 장비 규칙 기록 파일을 저장하지 못했습니다"}
 			return RESIDENT_RETRY
 		_model_key = key
 	started = BOOT_LOG.begin("rules_accept")
-	var accepted: bool = _accept(parsed,sha)
+	var accepted: bool = _accept(parsed,sha,stored_catalog,stored_runtime)
 	BOOT_LOG.end("rules_accept",started,{"ok":accepted})
 	if not accepted: return REJECTED
 	if offload:
@@ -565,9 +571,14 @@ func _source_recipe_contract(recipe: Dictionary) -> Dictionary:
 	if not CONDITIONS.integer(craft_id,1,2147483647) or recipe.get("id") != "patch523:"+str(int(craft_id)):
 		return denied("제작 원본 ID 관계가 필요합니다 · 재료 보존")
 	var source: Dictionary = recipe_evidence(int(craft_id))
+	if source.get("inputs") is Array:
+		var allowed: Dictionary=RETIRED_ITEMS.craft_inputs(source.inputs)
+		if not allowed.ok:return denied(RETIRED_ITEMS.REASON)
+		source=source.duplicate()
+		source.inputs=allowed.rows
 	for group: String in ["inputs","outputs","views"]:
 		for row: Dictionary in source.get(group,[]):
-			if RETIRED_ITEMS.item(row.get("ItemClassID")):return denied(RETIRED_ITEMS.REASON)
+			if RETIRED_ITEMS.item(row.get("ItemClassID")) or RETIRED_ITEMS.item(row.get("ClanItemClassID")):return denied(RETIRED_ITEMS.REASON)
 	# TWILIGHT 근사 2026-11-16 (patch523_craft_approx.TEST_ITEM_SUBSTITUTES):
 	# the recorded TestItem substitutes are joined again from the const table.
 	var recorded: Dictionary = recipe.get("twilight_approx",{}).get("test_item_substitutes",{})
@@ -1101,7 +1112,7 @@ func catalog_identity_matches(item: Dictionary, source_id: String, stack_bless: 
 	if owner=="wallet": return not canonical.is_empty() and str(item.get("name",""))==str(canonical.get("wallet_inventory_key"))
 	if canonical.is_empty() or item.get("name")!=canonical.get("name") or item.get("source")!=canonical.get("source") or item.get("sourceId")!=canonical.get("sourceId"): return false
 	if owner=="supply": return load("res://scripts/cards/native_awakening_supply.gd").call("exact",item,int(source_id))
-	if owner=="owner": return int(item.get("source_item_class_id",0))==int(source_id) and item.get("source_m_native_item",false)!=true
+	if owner=="owner": return int(item.get("source_item_class_id",0))==PERIOD.canonical(int(source_id)) and item.get("source_m_native_item",false)!=true
 	if canonical.get("source")=="inven": return str(item.sourceId)==source_id
 	if canonical.get("source")!="lineagem_patch523" or not canonical.get("source_m_native_item",false): return false
 	for key: String in ["source_snapshot","source_item_class_id","source_display_name","source_is_stackable","source_test_item","source_level_limit_min","source_level_limit_max","slot"]:
@@ -1120,8 +1131,9 @@ func catalog_identity_matches(item: Dictionary, source_id: String, stack_bless: 
 		# TWILIGHT 근사 2026-11-16: an item limited only to ClassID 0 is for every class.
 		if key=="source_class_ids" and _source_ids_match(NATIVE_FIELDS.field_view(canonical,key),[0],true) and _source_ids_match(NATIVE_FIELDS.field_view(item,key),[0],true): allow_zero=true
 		if not _source_ids_match(NATIVE_FIELDS.field_view(item,key),NATIVE_FIELDS.field_view(canonical,key),allow_zero): return false
-	if stack_bless!=1:return NATIVE_FIELDS.field_view(canonical,"source_is_stackable",false) and int(item.get("source_bless_raw",0))==stack_bless and str(item.sourceId)=="m523:item:"+source_id+":bless:"+str(stack_bless)
-	return identity({"record":item})==source_id
+	var stock_id: String = str(PERIOD.canonical(int(source_id))) if PERIOD.MAP.has(int(source_id)) else source_id
+	if stack_bless!=1:return NATIVE_FIELDS.field_view(canonical,"source_is_stackable",false) and int(item.get("source_bless_raw",0))==stack_bless and str(item.sourceId)=="m523:item:"+stock_id+":bless:"+str(stack_bless)
+	return identity({"record":item})==stock_id
 
 static func bless_code(physical: Dictionary) -> int:
 	var pinned: Dictionary = physical.get("record", {})
@@ -1217,29 +1229,126 @@ static func _stack_has_owned_entities(material: Dictionary, physical: Dictionary
 	# Pending rewards/quest materials have an owner-maintained quantity and
 	# receipt. A plain name-keyed debit must never leave that entity unchanged.
 	# Until that owner's deduction contract is installed, preserve the stack.
+	if _names_depth > 0:
+		if not is_same(_names_of, physical):
+			_names_of = physical
+			_names = {}
+			for instance: Variant in physical.values():
+				if instance is Dictionary: _names[str(instance.get("name",""))] = true
+		return _names.has(owned_key) or _names.has(str(material.item))
 	for instance: Variant in physical.values():
 		if instance is Dictionary and str(instance.get("name","")) in [owned_key,str(material.item)]:return true
 	return false
+
+## While a read-only pass (the 제작 window quoting its rows) holds the bag
+## unchanged, the physical names are read once instead of scanning every
+## physical item for each material of each quote (~720 entries, several scans
+## a quote). Transactions never run inside such a pass.
+static var _names_depth: int = 0
+static var _names_of: Variant = null
+static var _names: Dictionary = {}
+
+static func names_memo_begin() -> void:
+	_names_depth += 1
+
+static func names_memo_end() -> void:
+	_names_depth = maxi(0, _names_depth - 1)
+	if _names_depth == 0:
+		_names_of = null
+		_names = {}
+		_suppliable = {}
+		_suppliable_of = null
+
+static var _suppliable: Dictionary = {}
+static var _suppliable_of: Variant = null
+
+## can_supply() reads every physical item of the bag; inside a read-only pass
+## its answer per output is the same for every quote of that output.
+static func _output_suppliable(native_stacks: Script, output: Dictionary, current: Dictionary, inventory: Dictionary, physical: Dictionary) -> bool:
+	if _names_depth == 0: return native_stacks.call("can_supply",current,inventory,physical)
+	if not is_same(_suppliable_of, physical):
+		_suppliable_of = physical
+		_suppliable = {}
+	var key: String = str(output.source_id) + "|" + str(output.get("bless_code","")) + "|" + str(current.get("name",""))
+	if not _suppliable.has(key): _suppliable[key] = native_stacks.call("can_supply",current,inventory,physical)
+	return bool(_suppliable[key])
+
+static func _can_add_period_result(output: Dictionary, record: Dictionary, inventory: Dictionary, physical: Dictionary, context: Dictionary) -> bool:
+	if not PERIOD.MAP.has(int(output.source_id)):return false
+	if record.get("type")!="문양 재료":return load("res://scripts/loot/current523_native_stack.gd").can_supply(record,inventory,physical)
+	var world: Variant = context.get("awakening_world")
+	if not is_instance_valid(world) or int(output.bless_code)!=1:return false
+	var name_value: String = str(record.get("name",""))
+	var count: int = 0
+	for entry: Variant in physical.values():
+		if not entry is Dictionary or entry.get("name")!=name_value:continue
+		if not world.growth.source523.material(entry):return false
+		count+=1
+	return int(inventory.get(name_value,0))>=count
 
 ## TWILIGHT 근사 2026-11-17 (docs/PATCH523_CRAFTING_EQUIPMENT.md): a 각성서 held as an
 ## awakening supply entity (native_awakening_supply: own quantity + receipt) is a craft
 ## input — its source/legacy receipts are counted and debited entity by entity
 ## (quest-receipt entities keep their own consumption owner and are not used here).
 const AWAKENING_SUPPLY=preload("res://scripts/cards/native_awakening_supply.gd")
-static func awakening_pool(material: Dictionary, physical: Dictionary, locks: Dictionary, context: Dictionary) -> Dictionary:
+static func awakening_pool(material: Dictionary, physical: Dictionary, locks: Dictionary, context: Dictionary, inventory: Dictionary = {}) -> Dictionary:
 	var world: Variant=context.get("awakening_world")
 	var id: int=int(material.get("source_id",0))
 	if bool(material.get("physical",false)) or id not in AWAKENING_SUPPLY.IDS or not world is Node or not is_instance_valid(world) or int(material.get("bless_code",1))!=1 or int(material.get("level",0))!=0:return {}
 	var result: Dictionary={}
+	# Every same-key entity's quantity (locked ones too): the bag count above
+	# it is a plain remainder.
+	var held: Dictionary={}
+	var unproven: Dictionary={}
 	for uid: String in physical:
 		var owned: Dictionary=AWAKENING_SUPPLY.proof(world,uid,id)
-		if not owned.get("ok",false) or str(owned.receipt_kind) not in ["source","legacy"]:continue
+		if not owned.get("ok",false):
+			var entry: Variant=physical[uid]
+			if entry is Dictionary:unproven[str(entry.get("name",""))]=true
+			continue
 		var key: String=str(owned.inventory_key)
+		held[key]=int(held.get(key,0))+int(owned.quantity)
+		if str(owned.receipt_kind) not in ["source","legacy"]:continue
 		if bool(locks.get(key,false)) or bool(locks.get(key+"@@@"+uid,false)):continue
 		if not result.has(key):result[key]={"amount":0,"record":owned.record,"awakening_supply":true,"entities":[]}
 		result[key].amount=int(result[key].amount)+int(owned.quantity)
 		result[key].entities.append(uid)
+	# 사용자 보고 2026-12-07 "제작 여전히 대체 재료 우선 선택 안됨 (각성서 조각
+	# 등)": a crafted 각성서 is added to the bag as a plain count (execute), so
+	# a bag holding crafted and supplied copies counted the supplied entities
+	# alone (2 crafted + 3 dropped 영웅 각성서 = 3: 전설 각성서 kept showing the
+	# absent 각성서 조각). The plain remainder of the same key counts too and is
+	# spent first (execute).
+	for key: String in result:
+		var counted: Variant=inventory.get(key,0)
+		if unproven.has(key) or not (counted is int or counted is float):continue
+		var plain: int=int(counted)-int(held.get(key,0))
+		if plain<1:continue
+		result[key].amount=int(result[key].amount)+plain
+		result[key]["plain"]=plain
 	return result
+
+## The physical items a transaction stages from: every entry is its own
+## shallow copy (an entry field such as a supplied quantity is edited in place,
+## _debit_awakening), while a locked record (SAVE_TRIM.lock_records) is shared:
+## it can only be replaced, never edited, so the staged save reuses its trimmed
+## on-disk form instead of re-trimming a deep copy of the whole bag (제작 저장
+## 2026-12-07: ~300 ms a craft on a ~720-item bag).
+static func staged_instances(physical: Dictionary) -> Dictionary:
+	var staged: Dictionary = {}
+	for uid: Variant in physical:
+		var entry: Variant = physical[uid]
+		if not entry is Dictionary:
+			staged[uid] = entry
+			continue
+		var copy: Dictionary = (entry as Dictionary).duplicate(false)
+		for key: Variant in copy:
+			var value: Variant = copy[key]
+			if value is Dictionary or value is Array:
+				if key == "record" and value is Dictionary and (value as Dictionary).is_read_only(): continue
+				copy[key] = value.duplicate(true)
+		staged[uid] = copy
+	return staged
 
 ## Debits `quantity` of `key` from the awakening supply entities of `physical`.
 static func _debit_awakening(world: Node, physical: Dictionary, key: String, item_id: int, quantity: int) -> bool:
@@ -1267,7 +1376,7 @@ func available_material(material: Dictionary, inventory: Dictionary, items: Dict
 		for value: Dictionary in EXPEDITION_MATERIALS.owned(self,material,inventory,physical,locks,context).values():total+=int(value.amount)
 		for value: Dictionary in QUEST_MATERIALS.owned(material,context).values():total+=int(value.row_limit)
 		if _stack_has_owned_entities(material,physical,ownership_key(material)):
-			for value: Dictionary in awakening_pool(material,physical,locks,context).values():total+=int(value.amount)
+			for value: Dictionary in awakening_pool(material,physical,locks,context,inventory).values():total+=int(value.amount)
 		return total
 	var eligible: int = 0
 	for id: Variant in physical:
@@ -1295,14 +1404,36 @@ static func recipe_cost(recipe: Dictionary, count: int) -> int:
 		if bool(material.get("wallet",false)) and str(material.source_id)=="26": cost+=int(material.quantity)*count
 	return cost
 
+## Source-row contracts are pure functions of the immutable definitions and
+## the recipe entry. Every quote of every list row asked them again (제작 창
+## 지연 2026-12-06: ~0.2 ms per call, several calls per recipe per build).
+## Remembered per recipe content hash and selected rows; a replaced registry
+## data object or edited recipe entry is checked afresh.
+var _contract_memo: Dictionary = {}
+var _contract_memo_data: Variant = null
+var _contract_memo_items: int = -1
+
+func _memo_contract(key: String, recipe_hash: int, compute: Callable) -> Dictionary:
+	var item_count: int = (data.get("items",{}) as Dictionary).size() if data.get("items") is Dictionary else -1
+	if not is_same(_contract_memo_data, data) or item_count != _contract_memo_items:
+		_contract_memo = {}
+		_contract_memo_data = data
+		_contract_memo_items = item_count
+	var entry: Variant = _contract_memo.get(key)
+	if entry is Array and int(entry[0]) == recipe_hash: return entry[1]
+	var result: Dictionary = compute.call()
+	_contract_memo[key] = [recipe_hash, result]
+	return result
+
 func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaults: bool = false) -> Dictionary:
 	if not recipes.has(recipe_id): return denied("원본 제작법이 없습니다")
 	var recipe: Dictionary = recipes[recipe_id].duplicate(true)
-	var contract: Dictionary = _source_recipe_contract(recipe)
-	if not contract.get("ok",false): return contract
+	var recipe_hash: int = recipe.hash()
+	var contract: Dictionary = _memo_contract(recipe_id, recipe_hash, func() -> Dictionary: return _source_recipe_contract(recipe))
+	if not contract.get("ok",false): return contract.duplicate(true)
 	if not recipe.has("material_slots"):
-		var material_contract: Dictionary = _source_material_contract(recipe,contract.source)
-		return {"ok":true,"recipe":recipe} if material_contract.get("ok",false) else material_contract
+		var material_contract: Dictionary = _memo_contract(recipe_id+"|fixed", recipe_hash, func() -> Dictionary: return _source_material_contract(recipe,contract.source))
+		return {"ok":true,"recipe":recipe} if material_contract.get("ok",false) else material_contract.duplicate(true)
 	var selected: Array = []
 	var missing: bool = false
 	for slot: Dictionary in recipe.material_slots:
@@ -1321,57 +1452,108 @@ func material_selection(recipe_id: String, choices: Dictionary = {}, show_defaul
 		selected.append(chosen)
 	recipe["materials"] = selected
 	if not missing:
-		var material_contract: Dictionary = _source_material_contract(recipe,contract.source)
-		if not material_contract.get("ok",false): return material_contract
+		var rows: PackedStringArray = []
+		for chosen: Dictionary in selected: rows.append(str(chosen.get("row_id","")))
+		var material_contract: Dictionary = _memo_contract(recipe_id+"|"+",".join(rows), recipe_hash, func() -> Dictionary: return _source_material_contract(recipe,contract.source))
+		if not material_contract.get("ok",false): return material_contract.duplicate(true)
 	return {"ok":not missing,"recipe":recipe,"reason":"각 재료 슬롯의 후보를 직접 선택하세요" if missing else ""}
 
 func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, items: Dictionary, physical: Dictionary, equipped: Dictionary, current_weight: int, capacity: int, locks: Dictionary = {}, choices: Dictionary = {}, context: Dictionary = {}) -> Dictionary:
 	var check_choice: Callable = _quote_choice.bind(recipe_id,count,inventory,gold,items,physical,equipped,current_weight,capacity,locks,context)
 	var recipe: Dictionary = recipes.get(recipe_id,{})
-	if not context.get("auto_materials",false) or not recipe.get("requires_material_selection",false):
+	# Every original recipe's fixed slots can be paid from issued native stacks
+	# (drop, shop and quest grants all carry a physical receipt) with the same
+	# exact receipt review and debit used by alternative recipes. This was only
+	# the three fixed iron recipes (13/18/19); 사용자 보고 2026-12-05 "재료가
+	# 있는데 제작이 안되는게 많음": a receipted stack counted as zero elsewhere.
+	var fixed_iron_recipe: bool = recipe.has("material_slots")
+	if not context.get("auto_materials",false) or (not recipe.get("requires_material_selection",false) and not fixed_iron_recipe):
 		return check_choice.call(choices)
 	var preferred: Dictionary = {}
+	var manual: Dictionary = {}
 	var alternatives: Array[Dictionary] = []
 	for slot: Dictionary in recipe.material_slots:
 		var candidates: Array = slot.candidates
 		if candidates.size() < 2: continue
 		var key: String = str(int(slot.slot_index))
-		var wanted: int = int(choices.get(key,candidates[0].row_id))
+		var wanted: int = int(choices.get(key,-1))
 		preferred[key] = int(candidates[0].row_id)
 		for candidate: Dictionary in candidates:
 			if int(candidate.row_id) == wanted:
 				preferred[key] = wanted
+				manual[key] = wanted
 				break
 		alternatives.append(slot)
 	var first: Dictionary = check_choice.call(preferred)
-	if first.get("ok",false):
+	var first_ok: bool = first.get("ok",false)
+	if first_ok:
 		first["material_choices"] = preferred
-		return first
-	if not first.get("material_unavailable",false): return first
+		if manual.size()==alternatives.size():return first
+	# A non-material block (level, limits, 1회씩) still shows the owned
+	# alternative in the material cells (사용자 보고 2026-12-06 "보유중인
+	# 대체재료가 바로 등록되게"); only recipes without alternatives return here.
+	if fixed_iron_recipe and not first.get("material_unavailable",false) and (first_ok or alternatives.is_empty()):return first
+	# Qualification, output and other non-material errors still block the
+	# transaction. The original material cells can show owned choices anyway.
+	var can_retry: bool=first_ok or first.get("material_unavailable",false)
 	var craft_world: Variant = context.get("awakening_world")
-	var stock: Dictionary = QUEST_MATERIALS.automatic_stock(craft_world,alternatives) if craft_world is Node else {}
-	var alternate_context: Dictionary = context.merged({"automatic_native_stock":stock,"automatic_slots":preferred})
+	var stock_slots: Array[Dictionary] = alternatives.duplicate()
+	var automatic_slots: Dictionary = preferred.duplicate()
+	# Review the complete original recipe for native stock. Fixed inputs
+	# still participate in the debit even though they have no alternate.
+	for slot: Dictionary in recipe.material_slots:
+		var candidates: Array = slot.candidates
+		if candidates.size()!=1:continue
+		stock_slots.append(slot)
+		automatic_slots[str(int(slot.slot_index))]=int(candidates[0].row_id)
+	var stock: Dictionary = QUEST_MATERIALS.automatic_stock(craft_world,stock_slots) if craft_world is Node else {}
+	var alternate_context: Dictionary = context.merged({"automatic_native_stock":stock,"automatic_slots":automatic_slots})
 	check_choice = _quote_choice.bind(recipe_id,count,inventory,gold,items,physical,equipped,current_weight,capacity,locks,alternate_context)
 	var groups: Array[Dictionary] = []
+	var display_choices: Dictionary = preferred.duplicate()
+	var can_supply_all: bool = true
 	var allow_smelt_loss: bool = int(recipe.get("popup_text_id",0)) != 0
 	for slot: Dictionary in alternatives:
 		var key: String = str(int(slot.slot_index))
 		var eligible: Array[int] = []
-		for material: Dictionary in slot.candidates:
+		# Keep explicit user choices. Otherwise any owned candidate wins,
+		# base material first (사용자 지시 2026-12-07 "어떤거든 보유중인거
+		# 우선 보유없으면 원재료로표기"); with none owned the base stays shown.
+		var candidates: Array = slot.candidates
+		for material: Dictionary in candidates:
+			var row_id: int = int(material.row_id)
+			if manual.has(key) and row_id!=int(manual[key]):continue
 			var backed: int = QUEST_MATERIALS.automatic_units(material,stock,preferred)
 			var available: int = available_material(material,inventory,items,physical,equipped,locks,allow_smelt_loss,gold,context)
 			if int(material.quantity) * count > available+backed: continue
-			var row_id: int = int(material.row_id)
-			if preferred[key] == row_id: eligible.push_front(row_id)
-			else: eligible.append(row_id)
-		if eligible.is_empty(): return first
+			eligible.append(row_id)
+		if eligible.is_empty():
+			can_supply_all=false
+			continue
+		display_choices[key]=eligible[0]
 		groups.append({"key":key,"rows":eligible})
+	if first_ok and display_choices==preferred:return first
 	# Most recipes have one alternative slot. When individually viable
 	# candidates share a stack or instance, only the complete quote can
 	# approve their combined debit. Bound retries in unusually large recipes.
-	var attempt: Dictionary = {"left":128}
-	var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},attempt)
-	return found if not found.is_empty() else first
+	if can_retry and can_supply_all:
+		var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},{"left":128})
+		if not found.is_empty():return found
+	if first_ok:return first
+	# The panel can still show an owned alternate when another required
+	# material or the wallet blocks the whole transaction.
+	var preview_stock: Dictionary={}
+	for slot: Dictionary in stock_slots:
+		var key: String = str(int(slot.slot_index))
+		var displayed: int = int(display_choices.get(key,automatic_slots[key]))
+		for material: Dictionary in slot.candidates:
+			if int(material.row_id)!=displayed:continue
+			var amount: int=QUEST_MATERIALS.automatic_units(material,stock,automatic_slots)
+			if amount>0:preview_stock[displayed]=amount
+			break
+	first["material_choices"]=display_choices
+	first["preview_native_stock"]=preview_stock
+	return first
 
 static func _quote_alternatives(check_choice: Callable, groups: Array[Dictionary], index: int, choices: Dictionary, attempt: Dictionary) -> Dictionary:
 	if int(attempt.left) <= 0: return {}
@@ -1426,7 +1608,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		return denied("현재 게임에서 원본 결과 아이템을 사용할 수 없습니다")
 	if not output.physical and not wallet_output and owner_kind not in ["wallet","supply"] and _stack_has_owned_entities(output,physical,ownership_key(output)):
 		var native_stacks: Script=load("res://scripts/loot/current523_native_stack.gd")
-		if not native_stacks.call("can_supply",current_output,inventory,physical):return denied("결과 아이템의 기존 개체/영수증 소유자 확인 필요 · 재료 보존")
+		if not _can_add_period_result(output,current_output,inventory,physical,context) and not _output_suppliable(native_stacks,output,current_output,inventory,physical):return denied("결과 아이템의 기존 개체/영수증 소유자 확인 필요 · 재료 보존")
 	var costs: Dictionary = {}
 	var selections: Array[String] = []
 	var provenance: Dictionary={}
@@ -1448,7 +1630,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 			if not _stack_has_owned_entities(material,physical,owned_key) and _stack_identity_matches(item,material):pools[owned_key]={"amount":maxi(0,int(inventory.get(owned_key,0))),"record":item}
 			pools.merge(EXPEDITION_MATERIALS.owned(self,material,inventory,physical,locks,context))
 			pools.merge(QUEST_MATERIALS.owned(material,context))
-			if _stack_has_owned_entities(material,physical,owned_key):pools.merge(awakening_pool(material,physical,locks,context))
+			if _stack_has_owned_entities(material,physical,owned_key):pools.merge(awakening_pool(material,physical,locks,context,inventory))
 			var need: int=required
 			var keys: Array=pools.keys();keys.sort()
 			# Keep exact native ownership first; the remaining typed key is
@@ -1467,6 +1649,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 				if take<=0:continue
 				costs[key]=int(costs.get(key,0))+take
 				provenance[key]={"source_id":str(material.source_id),"bless_code":int(material.bless_code),"level":int(material.level),"record":pools[key].record,"expedition":pools[key].has("tuple"),"quest_material":pools[key].get("quest_material",false),"awakening_supply":pools[key].get("awakening_supply",false)}
+				if pools[key].has("plain"):provenance[key]["plain"]=int(pools[key].plain)
 				material_rows.append({"key":key,"quantity":take,"source_id":str(material.source_id),"material_row_id":int(material.get("row_id",0)),"quest_material":pools[key].get("quest_material",false)})
 				net_weight-=maxi(0,int(pools[key].get("carried_weight",pools[key].record.get("weight",3))))*take
 				need-=take
@@ -1502,8 +1685,10 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 	for outcome: Dictionary in recipe.get("outcomes",[]):
 		if outcome.get("empty_result",false):continue
 		if ownership_key(outcome).is_empty(): return denied("확률 결과 재화의 정확한 보유 키가 필요합니다")
-		if not outcome.physical and _stack_has_owned_entities(outcome,physical,ownership_key(outcome)):return denied("확률 결과의 기존 개체 소유자 확인 필요 · 재료 보존")
 		var candidate: Dictionary=items.get(str(outcome.item),{})
+		if not outcome.physical and _stack_has_owned_entities(outcome,physical,ownership_key(outcome)):
+			if not _can_add_period_result(outcome,candidate,inventory,physical,context):
+				return denied("확률 결과의 기존 개체 소유자 확인 필요 · 재료 보존")
 		if not catalog_identity_matches(candidate,str(outcome.source_id),1 if outcome.physical else int(outcome.bless_code)) or record(str(outcome.source_id),1 if outcome.physical else int(outcome.bless_code)).get("name","")!=outcome.item:
 			return denied("모든 확률 결과의 정확한 아이템 ID 연결이 필요합니다")
 		output_weight=maxi(output_weight,maxi(0,int(candidate.get("weight",3)))*int(outcome.quantity))
@@ -1513,7 +1698,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		if not catalog_identity_matches(bonus_item,str(bonus.source_id),int(bonus.bless_code)) or record(str(bonus.source_id),int(bonus.bless_code)).get("name","")!=bonus.item: return denied("추가 지급(%s)의 정확한 아이템 ID 연결이 필요합니다" % str(bonus.label))
 		if _stack_has_owned_entities(bonus,physical,ownership_key(bonus)):
 			var native_stacks: Script=load("res://scripts/loot/current523_native_stack.gd")
-			if not native_stacks.call("can_supply",bonus_item,inventory,physical):return denied("추가 지급 아이템의 기존 개체 소유자 확인 필요 · 재료 보존")
+			if not _can_add_period_result(bonus,bonus_item,inventory,physical,context) and not native_stacks.call("can_supply",bonus_item,inventory,physical):return denied("추가 지급 아이템의 기존 개체 소유자 확인 필요 · 재료 보존")
 		output_weight+=maxi(0,int(bonus_item.get("weight",3)))*int(bonus.quantity)*count
 	net_weight += output_weight
 	if net_weight < 0 or net_weight > capacity:
@@ -1556,7 +1741,7 @@ func execute(recipe_id: String, count: int, inventory: Dictionary, gold: int, it
 			approval.materials={}
 			approval.consumed_ids=[]
 	var staged_inventory: Dictionary = inventory.duplicate(true)
-	var staged_physical: Dictionary = physical.duplicate(true)
+	var staged_physical: Dictionary = staged_instances(physical)
 	for item_name: String in (approval.materials if consume_materials else {}):
 		staged_inventory[item_name] = int(staged_inventory.get(item_name, 0)) - int(approval.materials[item_name])
 		if int(staged_inventory[item_name]) == 0:
@@ -1566,7 +1751,10 @@ func execute(recipe_id: String, count: int, inventory: Dictionary, gold: int, it
 	for key: String in (approval.materials if consume_materials else {}):
 		var proof: Dictionary=approval.material_provenance.get(key,{})
 		if not proof.get("awakening_supply",false):continue
-		if not _debit_awakening(context.get("awakening_world"),staged_physical,key,int(proof.source_id),int(approval.materials[key])):return denied("각성서 공급 개체 차감 확인 필요 · 재료 보존")
+		# The plain remainder (a crafted count) is spent first; the rest
+		# comes from the supply entities.
+		var from_entities: int=int(approval.materials[key])-mini(int(approval.materials[key]),int(proof.get("plain",0)))
+		if from_entities>0 and not _debit_awakening(context.get("awakening_world"),staged_physical,key,int(proof.source_id),from_entities):return denied("각성서 공급 개체 차감 확인 필요 · 재료 보존")
 	var output_record: Dictionary = record(str(output.source_id),1 if output.physical else int(output.bless_code))
 	var output_name: String = str(output.item)
 	var wallet_reward: int = int(approval.result_quantity) if bool(output.get("wallet_currency",false)) and str(output.source_id)=="26" else 0

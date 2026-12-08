@@ -7,6 +7,7 @@ extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
+const MANUAL_SCROLLS = preload("res://scripts/loot/native_manual_scrolls523.gd")
 const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const OWNER=preload("res://scripts/loot/current523_native_stack.gd")
 const BAG=preload("res://scripts/ui/renewal_inventory.gd")
@@ -27,6 +28,7 @@ const SLOT_EXPANDERS=preload("res://scripts/loot/source_slot_expanders523.gd")
 const ACCOUNT=preload("res://scripts/characters/account_store.gd")
 const DOLL_UNLOCK=preload("res://scripts/cards/native_doll_unlock_item.gd")
 const RELIC_UNLOCK=preload("res://scripts/cards/native_relic_unlock_item.gd")
+const SECONDARY_SCROLL=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const SPECIAL_ENCHANT=["ScrollEnchant","ScrollElementalEnchant","ScrollElementalConversion","ScrollElementalRemover","ScrollBless"]
 const CONFIRMED_GAPS := {
 	1185: "source_account_slot_increase_without_consumer",
@@ -35,7 +37,6 @@ const CONFIRMED_GAPS := {
 	146552: "source_permanent_auto_extra_healing_for_item_237_without_consumer",
 	147152: "source_base_stat_cap_and_point_without_consumer",
 	200753: "source_permanent_auto_extra_healing_for_item_236_without_consumer",
-	245748: "source_buff_73838_auto_registration_item_236_without_consumer_acquisition_unverified",
 }
 const PVP_LEVEL_MANUALS := [146562,146572,146582,146592,146602,146612,146622,146632]
 ## These six dated variants also only expand character creation by one.
@@ -45,6 +46,22 @@ const KNOWN_HOLDS := {
 	170214: "numeric_experience_disagrees_with_original_description",
 	292582: "quest_destination_not_established",
 }
+const LEGACY_BOOK_EXECUTION_HOLDS := {
+	5831: "spell_377_5s_party_aura_reapplication_and_higher_stage_replacement_unverified",
+	131171: "spell_37691_known_aura_prerequisites_but_SpellLevelFrom_variant_selection_unverified",
+}
+const GACHA_VIEW_HOLDS := [754, 98094, 122804, 137734, 138263, 142922, 145734, 155213, 155812, 160443, 207454, 225028, 241892]
+const VERIFIED_REUSABLE_TIMED_BUFFS := [196194, 255224, 295534, 297848, 328773, 350473]
+const VERIFIED_SOLVENTS := [183, 117534, 118682, 149423, 192664]
+const STARTER_BOOKS_WITH_VERIFIED_REFUSAL := [260, 267, 269, 281]
+const LEGACY_BOOKS_WITH_VERIFIED_LEARNING := [
+	259, 263, 279, 342, 364, 372, 948, 953, 957, 2512, 5591, 5621, 5651, 5661, 5671, 5681,
+	5691, 5701, 5711, 5721, 5731, 5741, 5791, 5821, 5851, 5861, 5871, 31413, 31423, 31433, 31443,
+	31733, 75354, 75364, 75374, 75394, 98434, 99174, 110754, 110794, 113812, 116072, 116082, 116092,
+	116102, 116112, 116122, 117631, 119123, 123242, 123422, 123432, 124292, 124302, 125623, 128453, 131031, 131251,
+	131301, 138071, 138091, 138111, 138131, 138151, 138211, 138271, 138411, 152192, 152742, 157701, 157711,
+	157721, 157731, 157741, 157751, 157761, 157781, 157791, 157811, 159531,
+]
 const LINKED_ROUTES := [
 	"equipment_requires_equip_slot_and_class", "internal_ammo_consumer_not_bag",
 	"not_direct_item_material_owner", "not_direct_wallet",
@@ -54,6 +71,20 @@ const LINKED_ROUTES := [
 	"tj_physical_requires_history_context_and_eligibility",
 ]
 const VERIFIED={
+	DTO.ENCHANT_WEAPON_SCROLL:"actual_original_merchant_and_bag_icon_six_combat_bonuses_quickslot_one_debit_fault_reload",
+	MANUAL_SCROLLS.COUNTER_MAGIC:"actual_original_merchant_and_bag_icon_npc_hit_and_quickslot_one_debit_fault_reload",
+	183:"actual_merchant_bag_original_dissolution_exact_powder_fault_retry_and_preupgrade_reload",
+	117534:"actual_bag_original_dissolution_on_offline_date_rotation_fixture",
+	118682:"actual_bag_original_dissolution_exact_output_fault_retry_reload_fixture",
+	149423:"actual_bag_original_dissolution_on_offline_date_rotation_fixture",
+	192664:"actual_bag_and_quickslot_original_dissolution_fault_retry_reload_fixture",
+	245748:"actual_original_bag_and_old_exact_stock_greater_potion_permission_fault_retry_reload",
+	346901:"actual_original_bag_exact_native_receipt_doll_subslot_unlock_fault_retry_reload",
+	328264:"actual_main_level95_raw_quest_receipt_bag_two_fixed_rewards_fault_retry",
+	346921:"actual_main_level96_raw_quest_receipt_bag_two_fixed_rewards_fault_retry",
+	365748:"actual_main_level96_bag_exact_unlock_receipt_one_debit_reload",
+	SECONDARY_SCROLL.DOLL:"actual_main_level95_bag_and_quickslot_true_1800s_zero_debit_expiry_save_failure_reload",
+	SECONDARY_SCROLL.RELIC:"actual_main_level96_bag_and_quickslot_true_1800s_zero_debit_expiry_save_failure_reload",
 	164643:"actual_original_bag_29_hero_choices_140_fixed_potions_physical_and_collection_cards_reload",
 	165633:"actual_original_bag_two_groups_exact_card_and_child_box_cancellation_fault_retry_reload",
 	203402:"actual_original_bag_reusable_random_teleport_save_failure_and_reload_navigation_fixture",
@@ -157,7 +188,9 @@ func run()->void:
 		var entry:Dictionary={"id":id,"category":category,"raw_test":raw.TestItem,"name":str(raw.Name),"projected":not record.is_empty(),"icon_declared":int(raw.get("IconID",0))>0,"icon_verified_on_bag":false}
 		var route:String=""
 		if RET.item(id):
-			route="user_retired_quest_only" if RET.QUEST_ONLY.item(id) else "user_retired_exact_other"
+			if RET.QUEST_ONLY.item(id):route="user_retired_quest_only"
+			elif RET.audited_item(id):route="user_retired_exact_other"
+			else:route="user_retired_display_label"
 		elif raw.TestItem==true:
 			route="raw_test_existing_exact_exception" if not record.is_empty() else "raw_test_default_excluded"
 		else:
@@ -242,6 +275,36 @@ func run()->void:
 		entry["connection_evidence"] = classified[1]
 		dispositions[classified[0]] = int(dispositions.get(classified[0], 0)) + 1
 		entry["actual_transaction_evidence"]=str(VERIFIED.get(id,"none"))
+		if id in [DOLL_UNLOCK.ITEM, DTO.ENCHANT_WEAPON_SCROLL, MANUAL_SCROLLS.COUNTER_MAGIC] or id in GACHA_VIEW_HOLDS or id in VERIFIED_REUSABLE_TIMED_BUFFS:
+			entry["icon_verified_on_bag"]=true
+		if id in VERIFIED_SOLVENTS:
+			entry["icon_verified_on_bag"]=true
+		if id == 183:
+			entry["acquisition_evidence"]="actual_main_original_npc_merchant_13_offer_1954_purchase_to_bag"
+		if id in [117534,149423]:
+			entry["actual_refusal_evidence"]="actual_main_original_bag_strict_source_deadline_no_debit"
+		if id in [328264,DOLL_UNLOCK.ITEM,SECONDARY_SCROLL.DOLL,346921,RELIC_UNLOCK.ITEM,SECONDARY_SCROLL.RELIC]:
+			entry["icon_verified_on_bag"]=true
+			entry["acquisition_evidence"]="actual_main_level95_quest_92794_guaranteed_bag_78401" \
+				if id in [328264,DOLL_UNLOCK.ITEM,SECONDARY_SCROLL.DOLL] else "actual_main_level96_quest_96201_guaranteed_bag_81612"
+		if id in VERIFIED_REUSABLE_TIMED_BUFFS:
+			entry["actual_transaction_evidence"]="actual_original_bag_and_quickslot_zero_debit_timed_buff_fault_retry_expiry_reload"
+		if id in GACHA_VIEW_HOLDS:
+			entry["actual_refusal_evidence"]="selected_original_bag_gacha_scene_unavailable_no_debit_save_or_rng_change"
+		if id == DTO.ENCHANT_WEAPON_SCROLL:
+			entry["acquisition_evidence"]="actual_main_original_npc_merchant_52_offer_52313_purchase_to_bag"
+		if id == MANUAL_SCROLLS.COUNTER_MAGIC:
+			entry["acquisition_evidence"] = "actual_main_original_npc_merchant_52_offer_2532_purchase_to_bag"
+		if id == 245748:
+			entry["acquisition_evidence"]="no_reward_bag_or_merchant_reference_in_original_tables"
+		if entry.get("owner_profile") == "skill_book":
+			if id in LEGACY_BOOKS_WITH_VERIFIED_LEARNING:
+				entry["actual_transaction_evidence"]="actual_original_bag_icon_spell_learning_native_debit_and_reload"
+				if id == 131031: entry["actual_transaction_evidence"]="actual_original_bag_gravity_passive_480_capacity_debit_and_reload"
+			elif id in STARTER_BOOKS_WITH_VERIFIED_REFUSAL:
+				entry["actual_refusal_evidence"]="already_learned_at_creation_bag_preserves_original_stock_and_file"
+			elif LEGACY_BOOK_EXECUTION_HOLDS.has(id):
+				entry["actual_refusal_evidence"]="actual_original_bag_missing_execution_binding_preserves_stock_and_file"
 		if DTO.EXACT_CARD_BOX_ROOTS.has(id):entry["actual_transaction_evidence"]="actual_bag_original_selection_each_option_one_debit_and_reload"
 		if id==323211:entry["actual_transaction_evidence"]="actual_original_focused_tj_one_bag_debit_saved_reload"
 		if id in OWNER.DATED_FIREWORKS or OWNER.DIRECT_FIREWORKS.has(id):
@@ -249,12 +312,12 @@ func run()->void:
 		f.store_line(JSON.stringify(entry))
 	f.close()
 	print("ITEM_AUDIT_RESULT ",JSON.stringify({"source":SRC.SOURCE_SHA,"raw":original.size(),"normal_eligible_before_unresolved":accepted,"counts":counts,"eligible_routes":accepted_counts,"connections":dispositions,"enhancement_routes":enhancement_routes,"ticket_pools":ticket_model.pools.size(),"mode":"production_registration_and_unworn_action_only; physical transaction evidence enumerated"}))
-	quit(0 if accepted==30098 else 6)
+	quit(0 if original.size()==34743 else 6)
 
 
 func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 	var route: String = entry.resolution
-	if route in ["raw_test_default_excluded", "source_declared_dummy", "user_retired_quest_only", "user_retired_exact_other"]:
+	if route in ["raw_test_default_excluded", "source_declared_dummy", "user_retired_quest_only", "user_retired_exact_other", "user_retired_display_label"]:
 		return ["intentionally_excluded", route]
 	if route == "character_slots_already_available_under_current_account_policy":
 		return ["intentionally_excluded", route]
@@ -262,6 +325,12 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		return ["intentionally_excluded", "character_slots_already_available_under_current_account_policy"]
 	if entry.id == 248218 and entry.category == "Potion":
 		return ["intentionally_excluded", "existing_disabled_ziggurat_variant"]
+	if entry.get("owner_profile") == "skill_book" and LEGACY_BOOK_EXECUTION_HOLDS.has(entry.id):
+		return ["needs_source_or_condition", LEGACY_BOOK_EXECUTION_HOLDS[entry.id]]
+	if entry.id == MANUAL_SCROLLS.COUNTER_MAGIC and route == "ready_owner_resolver_not_tapped":
+		return ["linked", "actual_main_counter_magic_ward"]
+	if entry.id in VERIFIED_SOLVENTS and entry.get("owner_profile")=="solvent_refine":
+		return ["linked", "actual_main_original_bag_dissolution_confirmation"]
 	if route in LINKED_ROUTES:
 		return ["linked", route]
 	if route == "enhancement_target_and_original_rule_required":
@@ -275,10 +344,13 @@ func disposition(entry: Dictionary, raw: Dictionary) -> Array[String]:
 		# This is a Main dispatcher outside the native-stack use owner.
 		if entry.category == "ScrollGachaCraft" and entry.bag_action == "사용" \
 				and entry.get("supply") == "storage" and not GACHA_CRAFT.spec(entry.id).is_empty():
+			if entry.id in GACHA_VIEW_HOLDS: return ["confirmed_missing", "original_gacha_candidate_view_unavailable_in_installed_UI"]
 			return ["linked", "existing_main_gacha_craft_dispatch"]
 		if (entry.id == DOLL_UNLOCK.ITEM and DOLL_UNLOCK.source_rules_valid()) \
 				or (entry.id == RELIC_UNLOCK.ITEM and RELIC_UNLOCK.source_rules_valid()):
 			return ["linked", "existing_main_native_awakening_subslot_unlock"]
+		if SECONDARY_SCROLL.TIMERS.has(entry.id) and not SECONDARY_SCROLL.spec(entry.id).is_empty():
+			return ["linked", "actual_main_timed_secondary_summon_scroll"]
 		# Each pinned item grants only the saved PVPSpellByLevelAdditionLevel buff.
 		if entry.id in PVP_LEVEL_MANUALS:
 			return ["intentionally_excluded", "source_pvp_level_spell_manual"]

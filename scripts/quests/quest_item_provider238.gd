@@ -213,7 +213,7 @@ func _scan_startup_rewards(world: Node, exact_source: bool) -> void:
 		var complete: Dictionary = world.quest_service.full(quest,false) if world.quest_service.has_method("full") else quest
 		for reward: Dictionary in complete.get("source_rewards",[]):
 			var id: int = int(reward.get("RewardClassID",0))
-			if _definition_ids.has(id) or not QUEST_SOURCE.startup_reward_item(reward): continue
+			if _definition_ids.has(id) or RETIRED_ITEMS.DISPLAY_IDS.item(id) or not QUEST_SOURCE.startup_reward_item(reward): continue
 			var raw: Variant = reward.get("source_item")
 			if declined_rows.has(id) and declined_rows[id] == raw: continue
 			var definition: Dictionary = D.definition_id(str(id))
@@ -251,7 +251,7 @@ func resolve(reward: Dictionary) -> Dictionary:
 	# Newly connected source rows retain actual quest-owned stacks until the
 	# player selects use. Do not mass-convert grants or expand old save schemas.
 	var shared_material: bool = id in GRANTS.SHARED_SHOP_MATERIAL_IDS
-	if id not in REVIEWED_IDS and not shared_material:return {}
+	if id not in REVIEWED_IDS and not shared_material:return _resolve_bag_stack(world,reward)
 	var definition: Dictionary = D.definition_id(str(id)) if shared_material else bound_definition(id)
 	if definition.is_empty() or definition.original_item!=reward.get("source_item",{}): return {}
 	var bless: int = int(reward.ItemBlessCodeID)
@@ -268,10 +268,38 @@ func resolve(reward: Dictionary) -> Dictionary:
 	if not D.matches(world._catalog_item_from_source_id(str(record.sourceId)),record): return {}
 	return {"record":record,"pack_sha256":str(D.pack_identity().get("sha256","")),"source_input_marker":D.pack_identity()}
 
-## The old quest provider stored this ordinary crafting material under a
-## pending-reward key. Transfer proved, untouched rewards to the same owner
-## as a new claim, keeping the quest and reward identity in the claim ledger.
+## 사용자 결정 2026-12-05 ("또 안겹쳐지는게 있다 특히 퀘스트쪽", "어디서 얻었는지
+## 영수증에 쓰지 말라", "재료가 있는데 제작이 안되는게 많음"): a quest reward of an
+## ordinary (non-equipment) item goes into the bag exactly as the same item from
+## a shop or the floor: the registered catalog key, one physical receipt with
+## generic provenance, merged with the stack already owned. Only items the bag's
+## own supplier accepts (registered row, physical stack owner) take this path;
+## the quest/reward identity stays in the quest claim ledger, not on the item.
+## Anything else (equipment, coins, symbol materials, awakening supply, rows
+## without a stack owner) keeps its former held form.
+func _resolve_bag_stack(world: Node, reward: Dictionary) -> Dictionary:
+	var id: int = int(reward.get("RewardClassID",0))
+	var bless: int = int(reward.get("ItemBlessCodeID",0))
+	if id <= 0 or bless not in [1,2,3] or id in preload("res://scripts/cards/native_awakening_supply.gd").IDS or not GRANTS.coin_wallet(id).is_empty(): return {}
+	var definition: Dictionary = D.definition_id(str(id))
+	if definition.is_empty() or definition.get("original_item",{})!=reward.get("source_item",{}) or definition.original_item.get("TestItem",true): return {}
+	var record: Dictionary = D.variant_item(definition.get("native_record",{}),bless)
+	if record.is_empty() or D.equipment(record) or not D.currency_identity_name(record).is_empty(): return {}
+	if not D.deadline_problem(record,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))).is_empty(): return {}
+	if world._catalog_item_from_source_id(str(definition.native_record.get("sourceId",""))).get("type") == "문양 재료": return {}
+	if not GRANTS.quote_grant(world, {"item_class_id":id,"amount":reward.get("Amount"),"bless_raw":bless,"enchant":0}).get("ok", false): return {}
+	return {"record":record,"pack_sha256":str(D.pack_identity().get("sha256","")),"source_input_marker":D.pack_identity()}
+
+## Former name (6241 only); every held reward the bag supplier accepts moves.
 func reconcile_held_arc_material(world: Node) -> bool:
+	return reconcile_held_bag_stacks(world)
+
+## The old quest provider stored ordinary items under a pending-reward key
+## ("[원본 보상] …"): their own row, never merged, never a crafting material.
+## Transfer proved, untouched rewards to the bag owner as a new claim, keeping
+## the quest and reward identity in the claim ledger. A partly used, locked or
+## unsupported held reward stays as it is.
+func reconcile_held_bag_stacks(world: Node) -> bool:
 	if not ready or world.quest_service.save_blocked or world.quest_auto.busy: return false
 	var inventory: Dictionary = {}
 	var instances: Dictionary = {}
@@ -280,7 +308,7 @@ func reconcile_held_arc_material(world: Node) -> bool:
 	var receipts: Array = []
 	for uid: String in world.item_instances:
 		var entry: Dictionary = world.item_instances[uid]
-		if not entry.has("quest_reward_receipt") or entry.get("record", {}).get("source_item_class_id") != 6241: continue
+		if not entry.has("quest_reward_receipt") or entry.get("record", {}).get("source_pending_use") != true: continue
 		if entry.size() != 5 or not entry.has_all(["name","level","record","source_reward_quantity","quest_reward_receipt"]): continue
 		var owned: Dictionary = OWN.proof(world, uid)
 		if not owned.get("ok", false) or owned.source_use_immediately or owned.quantity != owned.original_quantity: continue
@@ -289,7 +317,7 @@ func reconcile_held_arc_material(world: Node) -> bool:
 		if existing.any(func(row: Dictionary) -> bool: return row.reward_id == owned.reward_id): continue
 		var binding: Dictionary = resolve({"RewardClassID":owned.item_class_id,"ItemBlessCodeID":owned.bless_code_id,
 			"Amount":owned.quantity,"source_item":owned.source_item})
-		if binding.is_empty() or world._item_locked(binding.record.name): continue
+		if binding.is_empty() or D.equipment(binding.record) or world._item_locked(binding.record.name): continue
 		if grants.is_empty():
 			inventory = world.inventory.duplicate()
 			instances = world.item_instances.duplicate()

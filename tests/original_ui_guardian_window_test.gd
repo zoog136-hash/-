@@ -188,9 +188,21 @@ func _real_pack(pack_dir: String) -> void:
 	check(window._graph==graph and graph.position.x==scroll_x,"the popup reuses all mounted slots and keeps horizontal scroll")
 	check(window._close_info().get("handled",false) and window.info.is_empty(),"닫기 closes the popup")
 	check(window._graph==graph,"closing the popup leaves the original graph in place")
-	growth.state.nodes.append(str(growth.config.guardians[0].nodes[1].id))
-	check(window.refresh().filled.effects==2 and window._graph!=graph,"an ownership change builds the graph with both open slots")
 	window.close()
+	check(not window.is_open() and not graph.visible and graph.process_mode==Node.PROCESS_MODE_DISABLED,
+		"the recently closed graph takes no input and runs no animations")
+	var lease: int=window._graph_lease
+	check(window.open(parent,str(growth.config.guardians[0].id)).get("handled",false) and window._graph==graph
+		and graph.visible and graph.position.x==0.0,"a quick reopen mounts the same unchanged graph from its initial scroll")
+	window._expire_graph(lease)
+	check(window._graph==graph and not graph.is_queued_for_deletion(),"the old expiry cannot remove a reattached graph")
+	window.close()
+	growth.state.nodes.append(str(growth.config.guardians[0].nodes[1].id))
+	check(window.open(parent,str(growth.config.guardians[0].id)).filled.effects==2 and window._graph!=graph,
+		"ownership changed during the close builds the graph with both open slots")
+	window.close()
+	window._expire_graph(window._graph_lease)
+	check(window._graph==null,"expiry frees the graph parked after close")
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()

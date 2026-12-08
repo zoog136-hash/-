@@ -62,9 +62,11 @@ const STYLE = preload("res://scripts/boot/boot_style.gd")
 ## cooked-*). Each part is accepted only when its SHA-256 is pinned in
 ## cooked_actor_pins.gd; then its members are extracted like a pack part.
 const COOKED_PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
+const COOKED_FEEDBACK = preload("res://scripts/boot/cooked_feedback_supplement.gd")
 const COOKED_FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const COOKED_STATE := "cooked_actors.json"
 const STARTUP_BAKES := preload("res://scripts/boot/startup_bake_pack.gd")
+const STARTUP_CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
 const HASH_CHUNK: int = 8 * 1024 * 1024
 
 ## Install target; tests use a scratch directory instead of ROOT.
@@ -72,6 +74,8 @@ var root: String = ROOT
 ## The runtime-pinned tables ZIP; tests substitute their fixture's pin.
 var tables_sha: String = TABLES_SHA
 var configured: bool = false
+var _configured_bank_sha: String = ""
+var startup_source_key: String = ""
 var problem: String = ""
 ## The pack directory this run connected (requested root or the install root).
 var _base: String = ""
@@ -104,6 +108,9 @@ var _hash_index: Dictionary = {}
 var _hash_path: String = ""
 var _cooked: bool = false
 var _startup_install: RefCounted
+var _startup_download: HTTPRequest
+var _startup_downloads: Array[Dictionary] = []
+var _startup_recovery := false
 
 static func _safe_relative(value: Variant) -> bool:
 	if not value is String or value.is_empty() or value.length() > 1024: return false
@@ -309,7 +316,8 @@ func _configure_pack() -> void:
 	var applied: Dictionary = apply(selections(base, read.descriptor, addons))
 	configured = applied.ok
 	if configured:
-		STARTUP_BAKES.select(base, str(STARTUP_BAKES.pin().get("index_sha256", "")), _startup_source_key(read.descriptor, addons))
+		_configured_bank_sha = str(read.descriptor.bank.manifest_sha256).to_lower()
+		startup_source_key = _startup_source_key(read.descriptor, addons)
 	addon_needed = configured and exported and requested.is_empty() and not missing_addons(read.descriptor, addons).is_empty()
 	_missing = missing_addons(read.descriptor, addons)
 	if not configured:
@@ -318,8 +326,71 @@ func _configure_pack() -> void:
 
 func _ready() -> void:
 	set_process(false)
+	if configured:
+		var updater := get_node_or_null("/root/Updater")
+		var mounted: Variant = updater.get("active") if updater != null else null
+		var builtin_apk: bool = mounted is Dictionary and mounted.is_empty()
+		STARTUP_BAKES.select(_base, str(STARTUP_BAKES.pin().get("index_sha256", "")), startup_source_key, builtin_apk)
+		# An unsealed development OTA has no startup receipt: keep the
+		# installed startup data whose producer key is unchanged.
+		var carried: int = STARTUP_CARRY.carry(_base)
+		if carried > 0: BOOT_LOG.mark("startup_carry", {"entries": carried})
 	if needed or addon_needed: _show_installer.call_deferred()
 	elif _failed_on_device(): _show_failure.call_deferred()
+	elif configured and OS.has_feature("android") and _requested_root().is_empty():
+		_start_optional_resources.call_deferred()
+
+func _start_optional_resources() -> void:
+	if not _start_startup_recovery(): _start_cooked_feedback()
+
+## The r6 combat feedback sidecar carries the critical effects of every weapon
+## except Axe, DoubleSword and Claw, and the shared original Critical the six
+## incomplete weapon tracks use. Its first request starts while the game is
+## still loading, where one long frame can use the whole download budget, so a
+## failed transfer is tried again a little later in the same run.
+var cooked_feedback_retry_seconds: float = 45.0
+const COOKED_FEEDBACK_ATTEMPTS: int = 3
+const COOKED_FEEDBACK_RETRY_RESULTS: Array[String] = ["download_failed","request_failed","storage_unavailable"]
+## Last sidecar outcome this run ("" before the first attempt).
+var cooked_feedback_result: String = ""
+var _cooked_feedback: Node
+var _cooked_feedback_attempts: int = 0
+
+func _start_cooked_feedback() -> void:
+	if not cooked_feedback_eligible_host() or not configured or not _requested_root().is_empty(): return
+	if is_instance_valid(_cooked_feedback) or cooked_feedback_result in ["installed","verified_existing"]: return
+	if _cooked_feedback_attempts >= COOKED_FEEDBACK_ATTEMPTS: return
+	_cooked_feedback_attempts += 1
+	var supplement: Node = _new_cooked_feedback()
+	add_child(supplement)
+	if not supplement.begin(root,_configured_bank_sha):
+		cooked_feedback_result = "ineligible"
+		supplement.queue_free()
+		return
+	_cooked_feedback = supplement
+	cooked_feedback_result = "running"
+	supplement.finished.connect(_cooked_feedback_finished,CONNECT_ONE_SHOT)
+
+func _cooked_feedback_finished(result: String) -> void:
+	_cooked_feedback = null
+	cooked_feedback_result = result
+	if result in COOKED_FEEDBACK_RETRY_RESULTS and _cooked_feedback_attempts < COOKED_FEEDBACK_ATTEMPTS and is_inside_tree():
+		get_tree().create_timer(cooked_feedback_retry_seconds,true,false,true).timeout.connect(_start_cooked_feedback)
+
+## Tests substitute the host check and the delivery node.
+func cooked_feedback_eligible_host() -> bool:
+	return OS.has_feature("android")
+
+func _new_cooked_feedback() -> Node:
+	return COOKED_FEEDBACK.new()
+
+static func cooked_feedback_status_line(result: String) -> String:
+	match result:
+		"installed", "verified_existing": return "전투 효과 보충 파일: 설치됨 (%s)" % COOKED_FEEDBACK.ARCHIVE_SHA.left(8)
+		"running": return "전투 효과 보충 파일: 확인/다운로드 중"
+		"": return "전투 효과 보충 파일: 확인 전"
+		"ineligible": return "전투 효과 보충 파일: 받을 수 없음 (변환 액터 팩 r6 설치 필요)"
+	return "전투 효과 보충 파일: 받지 못함 (%s) · 다음 실행 때 다시 시도" % result
 
 ## The pack is installed on the device but could not be connected. Before this
 ## the game started silently without it (no pictures, no original UI).
@@ -351,6 +422,7 @@ func status_lines() -> PackedStringArray:
 		elif section in OPTIONAL_ADDONS:lines.append("%s: 선택 설치 → %s" % [ADDON_NAMES[section],ADDON_FILES[section]])
 		else: lines.append("%s: 없음 → %s 설치 필요" % [ADDON_NAMES[section], ADDON_FILES[section]])
 	lines.append(cooked_status_line(cooked_state(root)))
+	if cooked_feedback_eligible_host() and configured: lines.append(cooked_feedback_status_line(cooked_feedback_result))
 	return lines
 
 static func _smelt_file_intact(path:String)->bool:
@@ -422,9 +494,10 @@ func _hash_step() -> void:
 	_hash_file = null
 	_hash_context = null
 	if _hash_index.get("startup") == true:
+		var expected := STARTUP_BAKES.installation_pin(startup_source_key, length, sha)
 		_startup_install = STARTUP_BAKES.new()
-		if not _startup_install.begin(_hash_path, root, STARTUP_BAKES.pin(), sha):
-			_fail_part("이 빌드에 맞는 시작 데이터 팩인지 확인하지 못했습니다.")
+		if not _startup_install.begin(_hash_path, root, expected, sha):
+			_fail_startup_pack("after_sha", _startup_install.problem, length, sha)
 		return
 	var accepted: Dictionary = cooked_part_accepted(sha, _hash_index)
 	if not accepted.ok:
@@ -442,16 +515,21 @@ func _actor_pack_needed() -> bool:
 	var actor: Node = get_node_or_null("/root/ActorPack")
 	return actor != null and bool(actor.get("needed"))
 
-func _show_installer() -> void:
+func _show_installer(recovery: bool = false) -> void:
 	get_tree().paused = true
 	_layer = CanvasLayer.new()
 	_layer.layer = 127
 	_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().root.add_child(_layer)
 	var box: VBoxContainer = STYLE.installer_frame(_layer)
-	box.add_child(STYLE.label("원본 리소스 팩 설치", 26, STYLE.GOLD))
+	box.add_child(STYLE.label("시작 데이터 준비" if recovery else "원본 리소스 팩 설치", 26, STYLE.GOLD))
 	_status = STYLE.label("", 20)
 	box.add_child(_status)
+	if recovery:
+		_later = STYLE.button("건너뛰고 시작", false, 52)
+		_later.pressed.connect(_finish_startup_recovery.bind("skipped"))
+		box.add_child(_later)
+		return
 	_choose = STYLE.button("리소스 팩(.zip) 선택")
 	_choose.pressed.connect(func() -> void: _picker.popup_centered_ratio(0.8))
 	box.add_child(_choose)
@@ -471,6 +549,50 @@ func _show_installer() -> void:
 	_picker.file_selected.connect(func(path: String) -> void: _queue_parts(PackedStringArray([path])))
 	_layer.add_child(_picker)
 	_status.text = _waiting_text()
+
+func _start_startup_recovery() -> bool:
+	if _layer != null or not configured or _actor_pack_needed(): return false
+	_startup_downloads = STARTUP_BAKES.pending_downloads(startup_source_key)
+	if _startup_downloads.is_empty() or DirAccess.make_dir_recursive_absolute(root) != OK: return false
+	_startup_recovery = true
+	_show_installer(true)
+	_request_startup_part()
+	return true
+
+func _request_startup_part() -> void:
+	var part: Dictionary = _startup_downloads.pop_front()
+	_copy_name = part.name
+	_incoming = root.path_join("startup-recovery-download.zip.part")
+	_status.text = "시작 데이터 다운로드 중 · %s (%d MB)" % [_copy_name, ceili(float(part.bytes) / 1_000_000.0)]
+	_startup_download = HTTPRequest.new()
+	_startup_download.use_threads = true
+	_startup_download.timeout = 90.0
+	_startup_download.body_size_limit = part.bytes
+	_startup_download.download_file = _incoming
+	add_child(_startup_download)
+	_startup_download.request_completed.connect(_startup_part_downloaded.bind(part.bytes), CONNECT_ONE_SHOT)
+	if _startup_download.request(part.url) != OK: _finish_startup_recovery("request_failed")
+
+func _startup_part_downloaded(result: int, status: int, _headers: PackedStringArray, _body: PackedByteArray, length: int) -> void:
+	_startup_download.queue_free()
+	_startup_download = null
+	if result != HTTPRequest.RESULT_SUCCESS or status != 200 or FileAccess.get_size(_incoming) != length:
+		_finish_startup_recovery("download_failed")
+		return
+	_start_pinned_hash(_incoming, {"startup": true})
+
+func _finish_startup_recovery(result: String) -> void:
+	if _startup_download != null:
+		_startup_download.cancel_request()
+		_startup_download.queue_free()
+		_startup_download = null
+	_release_part()
+	STARTUP_BAKES.refresh_published(root)
+	_startup_downloads.clear()
+	_startup_recovery = false
+	BOOT_LOG.mark("startup_recovery", {"result": result})
+	_close_installer()
+	_start_cooked_feedback()
 
 ## Opens the installer from the settings screen so a newer add-on ZIP
 ## (for example a rebuilt twilight523-addon-ui.zip) can replace the installed
@@ -498,6 +620,9 @@ func _close_installer() -> void:
 	if _layer != null: _layer.queue_free()
 	_layer = null
 	if not _actor_pack_needed(): get_tree().paused = false
+	# "나중에" on the add-on prompt starts the game with the pack connected:
+	# the optional combat feedback sidecar still applies to it.
+	_start_cooked_feedback()
 
 func _state() -> Dictionary:
 	if not FileAccess.file_exists(root.path_join("installed_parts.json")): return {}
@@ -524,8 +649,12 @@ func _waiting_text() -> String:
 			if not files.has(str(ADDON_FILES[section])): files.append(str(ADDON_FILES[section]))
 		return "원본 리소스 팩은 설치되어 있습니다.\n추가 리소스가 더 필요합니다: %s\n%s 을(를) 선택하세요.\n(조각을 다시 받을 필요는 없습니다)" % [", ".join(names), ", ".join(files)]
 	var state: Dictionary = _state()
-	if int(state.get("parts", 0)) > 0:
-		return "원본 리소스 팩 설치 중: %d / %d 조각 완료.\n남은 조각(twilight523-resources-*.zip)을 선택하세요." % [state.get("done", []).size(), int(state.parts)]
+	var parts := int(state.get("parts", 0))
+	var installed: int = state.get("done", []).size()
+	if parts > 0:
+		if installed >= parts:
+			return "원본 리소스 팩 설치 기록: %d / %d 조각 완료." % [installed, parts]
+		return "원본 리소스 팩 설치 중: %d / %d 조각 완료.\n남은 조각(twilight523-resources-*.zip)을 선택하세요." % [installed, parts]
 	return "게임을 시작하려면 원본 리소스 팩이 필요합니다.\ntwilight523-resources-*.zip 조각을 모두 선택하세요.\n(한 번에 여러 개, 또는 하나씩 선택할 수 있습니다)"
 
 func _queue_parts(paths: PackedStringArray) -> void:
@@ -535,7 +664,32 @@ func _queue_parts(paths: PackedStringArray) -> void:
 	DirAccess.make_dir_recursive_absolute(root)
 	_next_part()
 
+## Include only reproducible installer facts, never the selected SAF URI.
+func _fail_startup_pack(stage: String, reason: String, length: int, sha: String = "") -> void:
+	var descriptions := {
+		"source_unconfigured": "원본 리소스가 연결되지 않았습니다.",
+		"source_mismatch": "선택한 원본 리소스와 준비팩의 원본 구성이 다릅니다.",
+		"receipt_unavailable": "현재 실행 빌드에서 이 원본 구성의 준비팩 승인 목록을 찾지 못했습니다.",
+		"archive_size_mismatch": "선택한 ZIP의 크기가 승인 목록과 다릅니다.",
+		"archive_sha_mismatch": "선택한 ZIP의 SHA-256이 승인 목록과 다릅니다.",
+		"archive_open_failed": "검증한 ZIP을 다시 열 수 없습니다.",
+		"archive_index_invalid": "ZIP 안의 시작 데이터 목록을 검증하지 못했습니다.",
+		"install_directory_failed": "시작 데이터 설치 폴더를 만들지 못했습니다."
+	}
+	var updater := get_node_or_null("/root/Updater")
+	var base_version := str(updater.builtin.get("version_name", "?")) if updater != null else "?"
+	var active_version := str(updater.version_name()) if updater != null else "?"
+	var source := startup_source_key.left(8) if not startup_source_key.is_empty() else "-"
+	var detail := "APK %s / 실행 %s · 원본 %s · %d bytes · %s/%s" % [
+		base_version, active_version, source, length, stage, reason]
+	print("STARTUP_PACK_REJECT ", JSON.stringify({"apk":base_version,"active":active_version,
+		"source":source,"bytes":length,"hash_prefix":sha.left(12),"stage":stage,"reason":reason}))
+	_fail_part(str(descriptions.get(reason, "시작 데이터 팩을 설치할 수 없습니다.")) + "\n" + detail)
+
 func _fail_part(message: String) -> void:
+	if _startup_recovery:
+		_finish_startup_recovery("archive_failed")
+		return
 	_release_part()
 	_queue.clear()
 	set_process(false)
@@ -605,9 +759,9 @@ func _open_part(path: String) -> void:
 		return
 	if reader.file_exists(STARTUP_BAKES.INDEX):
 		reader.close()
-		var expected := STARTUP_BAKES.pin()
-		if expected.is_empty() or FileAccess.get_size(path) != int(expected.archive_bytes):
-			_fail_part("이 빌드에 맞는 시작 데이터 팩인지 확인하지 못했습니다.")
+		var length := FileAccess.get_size(path)
+		if STARTUP_BAKES.installation_pin(startup_source_key, length).is_empty():
+			_fail_startup_pack("before_sha", STARTUP_BAKES.installation_preflight_issue(startup_source_key), length)
 			return
 		_start_pinned_hash(path, {"startup":true})
 		return
@@ -682,7 +836,10 @@ func _process(_delta: float) -> void:
 			_fail_part("시작 데이터 팩을 설치하지 못했습니다: " + _startup_install.problem)
 		elif _startup_install.done:
 			_release_part()
-			if not _queue.is_empty():
+			if _startup_recovery:
+				if _startup_downloads.is_empty(): _finish_startup_recovery("complete")
+				else: _request_startup_part()
+			elif not _queue.is_empty():
 				_next_part()
 			else:
 				_status.text = "시작 데이터 팩 설치 완료.\n앱을 완전히 닫고 다시 실행하세요."

@@ -1,0 +1,179 @@
+extends "res://tests/quickslot_ui_paths523_main_test.gd"
+## User 2026-12-07 (523.1279) "큇슬롯에 안올라가는게 많아" -> "각인장비상자류".
+## The engraved equipment box family (각인 장비 상자, 상급/최상급/빛나는 각인
+## 장비 상자, class boxes, "(각인)" boxes) on a phone screen, through the real
+## controls only:
+##  1. register: open the original bag, tap the box, its detail (magnifier),
+##     퀵슬롯, then touch a bottom quick slot (the drag and the empty-slot
+##     search are swept by quickslot_ui_paths523_main_test);
+##  2. use: with the bag closed, touch that quick slot. It must do what the
+##     bag's own use does: open the box (the stack goes down, or the original
+##     selection / confirmation window opens), never a refusal.
+## Every definition row whose name holds 각인 and 상자 is granted (--match=
+## narrows it, --limit=N takes an even spread of N rows).
+const BOX_PARTS := ["각인", "상자"]
+var use_audit: Dictionary = {}
+var granted_rows: Dictionary = {}
+var bag_refuses: Dictionary = {}
+
+func box_rows() -> Array:
+	var parts: Array = BOX_PARTS
+	for arg: String in args():
+		if arg.begins_with("--match="): parts = Array(arg.trim_prefix("--match=").split(",", false))
+	var rows: Array = []
+	for raw: Variant in w.catalog_db.get("아이템", []):
+		if not raw is Dictionary: continue
+		var row: Dictionary = raw
+		var name: String = str(row.get("name", ""))
+		if parts.any(func(part: String) -> bool: return not name.contains(part)): continue
+		if Retired.record(row) or Retired.retired_reference(name) or not Dummy.reason(row).is_empty(): continue
+		rows.append(row)
+	return rows
+
+func grant_boxes() -> Array:
+	var names: Dictionary = {}
+	# An even spread of --limit=N definitions (default 60: a bag of every
+	# engraved box row is far over the weight limit, which refuses use).
+	var rows: Array = box_rows()
+	# Without the original pack (CI) the boxes are the TWILIGHT catalogue
+	# rows and have no original bag rule: 12 rows, registration only.
+	var limit: int = 60 if native else 12
+	for arg: String in args():
+		if arg.begins_with("--limit="): limit = int(arg.trim_prefix("--limit="))
+	if limit > 0 and rows.size() > limit:
+		var spread: Array = []
+		for i: int in limit: spread.append(rows[int(float(i) * rows.size() / limit)])
+		rows = spread
+	evidence["box_definitions_granted"] = rows.size()
+	for row: Dictionary in rows:
+		grant_row(row, 3)
+		names[str(row.get("name", ""))] = true
+		granted_rows[str(row.get("name", ""))] = row
+	w._update_hud(); hud.refresh_inventory(w.inventory)
+	await frames(4)
+	var refs: Array = []
+	for entry: Dictionary in bag._inventory_entries():
+		var ref: String = str(entry.get("reference", ""))
+		if names.has(ref.get_slice("@@@", 0)) and held(ref): refs.append(ref)
+	evidence["box_definitions"] = box_rows().size()
+	evidence["box_names"] = names.size()
+	return refs
+
+func grant_row(row: Dictionary, amount: int) -> void:
+	var name: String = str(row.get("name", ""))
+	var before: int = int(w.inventory.get(name, 0))
+	var source_id: String = str(row.get("sourceId", ""))
+	if not source_id.is_empty(): w._grant_playtest_catalog_variant(source_id, amount)
+	else: w._grant_playtest_catalog_item(name, amount)
+	if int(w.inventory.get(name, 0)) <= before:
+		# A name several definitions share: drops and boxes leave it as a
+		# name stack (see quickslot_ui_paths523_main_test).
+		w.inventory[name] = before + amount
+		w.mark_ownership_changed()
+
+func stock(ref: String) -> int:
+	return int(w.inventory.get(ref.get_slice("@@@", 0), 0))
+
+## Touch the registered quick slot with the bag closed; "" when the box
+## opened (stack spent, or a selection / confirmation window took over).
+func via_tap(ref: String) -> String:
+	await close_bag()
+	w.item_use_cooldowns = {}
+	hud.message_label.text = ""
+	var before: int = stock(ref)
+	var entry: Variant = w.quickslots[slot_index()]
+	if not entry is Dictionary or (entry as Dictionary).is_empty(): return "tap: slot empty before the touch"
+	var quick: Control = quick_control()
+	if not is_instance_valid(quick) or not quick.is_visible_in_tree(): return "tap: quick slot hidden"
+	await tap(center(quick))
+	await frames(6)
+	var message: String = str(hud.message_label.text)
+	var opened: String = ""
+	if stock(ref) < before: opened = "spent"
+	elif hud.reward_choice_blocks_pointer(): opened = "selection window"
+	elif hud._source_modal_owns_pointer() or feature_window_open(): opened = "original window"
+	elif popup_open(): opened = "choice dialog"
+	elif hud.get_node("Root").get_children().any(func(n: Node) -> bool: return n.name == "TwilightConfirmation" and not n.is_queued_for_deletion()): opened = "confirmation"
+	elif hud.workspace != null and hud.workspace.visible: opened = "window " + str(hud.active_section)
+	elif is_instance_valid(w.get_node_or_null("Source523CashSelect")): opened = "selection window"
+	use_audit[ref] = [opened, message]
+	for dialog: Node in hud.get_node("Root").get_children():
+		if dialog.name == "TwilightConfirmation": dialog.queue_free()
+	if hud._source_modal_owns_pointer() and hud.original_main_ui_controller.has_method("close_modal_windows"): hud.original_main_ui_controller.close_modal_windows()
+	await close_windows()
+	if opened.is_empty():
+		# The same box used from the open bag (tap, then tap again while its
+		# 사용 marker shows). A refusal the bag gives as well is the item's
+		# own rule, not a quick slot problem; it is listed, not failed.
+		var bag_answer: String = await bag_use(ref)
+		if bag_answer == message and not message.is_empty():
+			bag_refuses[ref.get_slice("@@@", 0)] = message
+			return ""
+		return "tap: nothing opened (%s; the bag: %s)" % [message, bag_answer]
+	return ""
+
+
+func run() -> void:
+	snapshot_user("user://")
+	root.size = Vector2i(2408, 1080)
+	for arg: String in args():
+		if arg.begins_with("--size="): root.size = Vector2i(int(arg.trim_prefix("--size=").get_slice("x", 0)), int(arg.trim_prefix("--size=").get_slice("x", 1)))
+	evidence["screen"] = [root.size.x, root.size.y, VISIBLE]
+	w = load("res://Main.tscn").instantiate()
+	root.add_child(w); w.set_process(false); w.save_timer = -100000
+	if check(QA.enter_game(w, "기사"), "actual Main map entry"):
+		hud = w.hud; bag = hud.lineage_inventory_ui
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		w._clear_monsters(); w._clear_drops()
+		w.level = 85
+		# Room for every box and what they hold: a bag over the weight limit
+		# refuses every use (무거워서 사용할 수 없습니다), not what this audits.
+		w.con_stat = 100000
+		await frames(20)
+		native = hud.has_method("requires_original_inventory_ui") and hud.requires_original_inventory_ui() and is_instance_valid(hud.get("original_main_ui_controller"))
+		evidence["use_checked"] = native
+		var refs: Array = await grant_boxes()
+		evidence["box_rows"] = refs.size()
+		if check(refs.size() >= 1, "engraved boxes in the bag (%d rows)" % refs.size()):
+			var counts: Dictionary = {}
+			for ref: String in refs:
+				if not held(ref): continue
+				var reason: String = await via_detail(ref)
+				if reason.is_empty() and native: reason = await via_tap(ref)
+				var key: String = "ok" if reason.is_empty() else reason.get_slice(" (", 0)
+				print("QUICKSLOT_ENGRAVED_BOX_ITEM ", JSON.stringify([ref.get_slice("@@@", 0), reason, use_audit.get(ref, [])]))
+				counts[key] = int(counts.get(key, 0)) + 1
+				if not reason.is_empty():
+					print("QUICKSLOT_ENGRAVED_BOX_REFUSED ", JSON.stringify([ref.get_slice("@@@", 0), reason]))
+					check(false, "%s: %s" % [ref.get_slice("@@@", 0), reason])
+			evidence["counts"] = counts
+			var how: Dictionary = {}
+			for ref: String in use_audit: how[str(use_audit[ref][0])] = int(how.get(str(use_audit[ref][0]), 0)) + 1
+			evidence["opened_by"] = how
+			evidence["no_original_picture_in_bag_either"] = no_picture
+			evidence["bag_refuses_too"] = bag_refuses
+			# Every bottom quick slot (both groups) takes a box from the open
+			# bag (drag) and from its detail (퀵슬롯 then the slot).
+			var first: String = ""
+			for ref: String in refs:
+				if held(ref): first = ref; break
+			var slots: Dictionary = {}
+			var shown: int = VISIBLE
+			for visible: int in hud.v20_quickslot_buttons.size():
+				VISIBLE = visible
+				for path: String in ["drag", "detail"]:
+					if first.is_empty() or not held(first): break
+					var reason: String
+					if path == "drag": reason = await via_drag(first)
+					else: reason = await via_detail(first)
+					slots["%d:%s" % [visible, path]] = reason
+					check(reason.is_empty(), "visible quick slot %d via %s: %s" % [visible, path, reason])
+			VISIBLE = shown
+			evidence["every_slot"] = slots
+		await close_bag()
+		await clear_slot()
+	if is_instance_valid(w): w.queue_free()
+	await frames(4)
+	restore_user("user://")
+	print("QUICKSLOT_ENGRAVED_BOX_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	quit(0 if failures.is_empty() else 1)

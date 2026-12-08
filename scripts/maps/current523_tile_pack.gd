@@ -9,6 +9,7 @@ const MAX_METADATA_BYTES = 64 * 1024 * 1024
 const MAX_TILES = 20000
 const TI2_DECODER = preload("res://scripts/maps/current523_ti2_decoder.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const VERIFIED = preload("res://scripts/io/verified_source_bytes.gd")
 ## Atlases are swapped to GPU block compression off the main thread.
 const TILE_GPU = preload("res://scripts/maps/current523_tile_gpu.gd")
 var gpu := TILE_GPU.new()
@@ -226,8 +227,10 @@ func verified_identity() -> Dictionary:
 func matches_manifest(directory: String, expected_sha256: String) -> bool:
 	if not loaded or directory!=_root or expected_sha256!=_manifest_sha256: return false
 	var file:=FileAccess.open(directory.path_join(MANIFEST_NAME),FileAccess.READ)
-	if file==null or file.get_length()<2 or file.get_length()>MAX_METADATA_BYTES: return false
-	return _hash(file.get_buffer(file.get_length()))==expected_sha256
+	if file == null: return false
+	var length: int = file.get_length()
+	if length < 2 or length > MAX_METADATA_BYTES: return false
+	return VERIFIED.matches_sha256(file, length, expected_sha256)
 
 func has_tile(tile_id: int) -> bool:
 	return loaded and _blocks.has(tile_id)
@@ -243,6 +246,10 @@ func source_usage_identity(tile_id: int) -> Dictionary:
 
 func has_subimage(tile_id: int, frame8bit: int) -> bool:
 	return has_tile(tile_id) and frame8bit>=0 and frame8bit<int(_blocks[tile_id])
+
+## An arrival may share a texture already owned by the verified pack.
+func resident_atlas(tile_id: int) -> Texture2D:
+	return _cache.get(tile_id, _held.get(tile_id))
 
 func texture_for(tile_id: int) -> Texture2D:
 	problem = ""
@@ -280,10 +287,10 @@ func prefetch(tile_id: int) -> bool:
 
 ## A shared pack may service the active map and a covered arrival at once.
 ## Attach each block's demand to the existing decode, without owning the node.
-func prefetch_for_block(tile_id: int, renderer: Node, cell: Vector2i) -> bool:
-	return _offer_atlas(tile_id, renderer.get_instance_id(), cell)
+func prefetch_for_block(tile_id: int, renderer: Node, cell: Vector2i, arrival: bool = false) -> bool:
+	return _offer_atlas(tile_id, renderer.get_instance_id(), cell, arrival)
 
-func _offer_atlas(tile_id: int, owner: int, cell: Vector2i) -> bool:
+func _offer_atlas(tile_id: int, owner: int, cell: Vector2i, arrival: bool = false) -> bool:
 	if _cache.has(tile_id) or _held.has(tile_id): return true
 	# Ready means the request finished, including a verified read failure.
 	# The block assembler can then report it and skip only the failed tiles.
@@ -291,7 +298,9 @@ func _offer_atlas(tile_id: int, owner: int, cell: Vector2i) -> bool:
 	if not _jobs.has(tile_id):
 		if not has_tile(tile_id) or _jobs.size() >= MAX_DECODE_JOBS: return false
 		var decode: Dictionary = _new_job(tile_id)
-		var task: int = WorkerThreadPool.add_task(_decode_job.bind(decode), false, "TI2 atlas decode")
+		# Visible ground gates an arrival. Give those decodes priority over
+		# read-ahead and scenery while keeping the same decode and upload caps.
+		var task: int = WorkerThreadPool.add_task(_decode_job.bind(decode), arrival, "TI2 atlas decode")
 		_jobs[tile_id] = {"task": task, "decode": decode}
 		if owner != 0: _jobs[tile_id].claims = {}
 	var pending: Dictionary = _jobs[tile_id]
@@ -319,9 +328,7 @@ func _still_requested(pending: Dictionary, views: Dictionary) -> bool:
 			if bounds.has_point(cell): return true
 	return false
 
-## Publishes completed decodes within a shared per-frame allowance. Returns
-## completed results (including diagnosed failures); never waits for a decode.
-func pump_jobs() -> int:
+func _begin_publication_frame() -> void:
 	var frame: int = Engine.get_process_frames()
 	if _publish_frame != frame:
 		_publish_frame = frame
@@ -330,10 +337,31 @@ func pump_jobs() -> int:
 		_publish_usec = 0
 		for tile_id: int in _priority.keys():
 			if int(_priority[tile_id]) < frame - 1: _priority.erase(tile_id)
+
+func _can_publish() -> bool:
+	return _published_this_frame < MAX_PUBLISH_PER_FRAME and (_published_this_frame == 0 or _publish_usec < PUBLISH_BUDGET_USEC)
+
+## Temporary arrival pages use the same texture size and share the normal
+## atlas upload budget. Their source subimages have already been verified.
+func upload_arrival_page(image: Image) -> Texture2D:
+	_begin_publication_frame()
+	if not _can_publish(): return null
+	var started: int = Time.get_ticks_usec()
+	var texture := ImageTexture.create_from_image(image)
+	_publish_usec += Time.get_ticks_usec() - started
+	_published_this_frame += 1
+	FRAME_HITCH.count("map.arrival_pages_uploaded")
+	return texture
+
+## Publishes completed decodes within a shared per-frame allowance. Returns
+## completed results (including diagnosed failures); never waits for a decode.
+func pump_jobs() -> int:
+	_begin_publication_frame()
+	var frame: int = _publish_frame
 	var done: int = 0
 	if _jobs.is_empty(): return done
 	var views: Dictionary = {}
-	while not _jobs.is_empty() and _published_this_frame < MAX_PUBLISH_PER_FRAME and (_published_this_frame == 0 or _publish_usec < PUBLISH_BUDGET_USEC):
+	while not _jobs.is_empty() and _can_publish():
 		var selected: int = -1
 		for tile_id: int in _jobs.keys():
 			var job: Dictionary = _jobs[tile_id]

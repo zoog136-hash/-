@@ -198,7 +198,9 @@ func export_state() -> Dictionary:
 	return out
 
 func _read_state(data: Dictionary) -> Dictionary:
-	return data.get(SAVE_KEY,Core.fresh_state()).duplicate(true) if data.get(SAVE_KEY,Core.fresh_state()) is Dictionary else {}
+	if not data.has(SAVE_KEY): return Core.fresh_state()
+	var saved: Variant = data[SAVE_KEY]
+	return saved if saved is Dictionary else {}
 
 func check_load(data: Dictionary) -> String:
 	if not problem.is_empty(): return problem
@@ -225,13 +227,14 @@ func accept_load(data: Dictionary) -> bool:
 			save_blocked = true
 			world.hud.show_message("컬렉션 저장 이전 백업 실패 · 기존 저장 보존")
 			return false
-	progress = _read_state(data)
-	extra_save_fields = data.duplicate(true)
-	# Only unknown top-level fields are retained, not old map hashes or live state.
-	for key: String in KNOWN_SAVE_KEYS: extra_save_fields.erase(key)
+	progress = _read_state(data).duplicate(true)
+	var extra: Dictionary = data.duplicate(false)
+	for key: String in KNOWN_SAVE_KEYS: extra.erase(key)
+	extra_save_fields = extra.duplicate(true)
 	save_blocked = false
 	_disk_path = path
 	_disk_hash = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	_disk_stamp = DISK_STAMP.of(path)
 	_last_payload_hash = ""
 	_last_payload_snapshot.clear()
 	_last_payload_snapshot_valid = false
@@ -244,11 +247,20 @@ func next_safe_id() -> int:
 		if id.is_valid_int() and id.length() <= 18: result = maxi(result,int(id)+1)
 	return result
 
+const DISK_STAMP = preload("res://scripts/save/disk_stamp.gd")
+## [modified time, length] of the save file right after _disk_hash was taken.
+var _disk_stamp: Array = []
+
+## The save file's hash: the recorded one while the file is still exactly as
+## this process left it (same stamp), otherwise a fresh SHA-256.
+func _current_disk_hash(path: String) -> String:
+	return DISK_STAMP.current_hash(path, _disk_stamp if path == _disk_path else [], _disk_hash if path == _disk_path else "")
+
 ## Background save (world._save_game background): the same disk-identity
 ## checks as write_save, on the main thread before the worker writes.
 func precheck_write(path: String) -> Error:
 	if save_blocked or not problem.is_empty(): return ERR_UNAVAILABLE
-	var current_hash: String = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	var current_hash: String = _current_disk_hash(path)
 	if _disk_path == path and current_hash != _disk_hash:
 		save_blocked = true
 		world.hud.append_log("외부 저장 변경 감지 · 다시 불러오기 전 저장 차단")
@@ -257,6 +269,8 @@ func precheck_write(path: String) -> Error:
 	return OK
 
 ## Background save finished writing `payload_hash` bytes of `data` to path.
+## The published file is hashed here, at publication, so bytes another writer
+## put there after the worker finished are caught now (even at equal length).
 func commit_written(path: String, _data: Dictionary, payload_hash: String) -> Error:
 	var actual_hash: String=FileAccess.get_sha256(path)
 	if actual_hash != payload_hash:
@@ -265,6 +279,7 @@ func commit_written(path: String, _data: Dictionary, payload_hash: String) -> Er
 		return ERR_BUSY
 	_disk_path = path
 	_disk_hash = actual_hash
+	_disk_stamp = DISK_STAMP.of(path)
 	_last_payload_hash = payload_hash if _disk_hash==payload_hash else ""
 	# No revision can be reused without a typed snapshot (invalid below).
 	# Hashing this entire payload on the main thread served no consumer.
@@ -283,7 +298,8 @@ func verified_payload_sha(path: String) -> String:
 ## detached from the game and stays read-only after this call.
 func write_save(path: String, data: Dictionary, retain_typed_snapshot: bool = true, owns_payload: bool = false) -> Error:
 	if save_blocked or not problem.is_empty(): return ERR_UNAVAILABLE
-	# Refuse an external/stale save replacement rather than resurrecting consumed gear.
+	# This path can acknowledge unchanged bytes or write without the worker's
+	# final hash guard. A same-second, same-size replacement must still be refused.
 	var current_hash: String = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
 	if _disk_path == path and current_hash != _disk_hash:
 		save_blocked = true
@@ -306,7 +322,7 @@ func write_save(path: String, data: Dictionary, retain_typed_snapshot: bool = tr
 	payload_json_builds+=1
 	# Keep the serialised text: the writer below stores these exact bytes, so a
 	# changed save is stringified once instead of once for the hash and again to write.
-	var payload_json: String=JSON.stringify(data,"",true,true)
+	var payload_json: String=preload("res://scripts/save/save_json.gd").stringify(data)
 	var payload_hash: String=payload_json.sha256_text()
 	if _disk_path==path and not current_hash.is_empty() and payload_hash==_last_payload_hash and current_hash==payload_hash:
 		_last_payload_revision=payload_revision
@@ -322,6 +338,7 @@ func write_save(path: String, data: Dictionary, retain_typed_snapshot: bool = tr
 	if error == OK:
 		_disk_path = path
 		_disk_hash = FileAccess.get_sha256(path)
+		_disk_stamp = DISK_STAMP.of(path)
 		_last_payload_hash = payload_hash if _disk_hash==payload_hash else ""
 		_last_payload_revision=payload_revision
 		_last_payload_snapshot_valid=retain_typed_snapshot and not _last_payload_hash.is_empty()
@@ -472,4 +489,4 @@ static func fail(code: String, message: String) -> Dictionary:
 	return {"ok":false,"code":code,"message":message}
 
 # Generated from the current World save dictionary; CI asserts exact parity.
-const KNOWN_SAVE_KEYS: Array = ["death_recovery523", "map_id", "map_layout_revision", "position", "level", "experience", "exp_need", "experience_progression_version", "hp", "max_hp", "mp", "max_mp", "hp_recovery_elapsed", "mp_recovery_elapsed", "attack", "defense", "str", "dex", "con", "int", "wis", "cha", "stat_points", "gold", "inventory", "ground_drops", "warehouse", "crafting_log", "monster_world", "original_monster_world", "original_position", "class_index", "job_class", "quickslots", "ui_preferences", "self_mode_enabled", "active_skill_buffs", "skill_cooldowns", "skill_global_cooldown", "original_skill_state", "original_combat_state", "active_item_buffs", "item_use_cooldowns", "consumable_state", "ainhasad_state", "equipped_catalog", "card_draw_fusion", "card_option_awakening", "equipped_items", "enhancement_levels", "item_instances", "next_item_instance_id", "native_png_plan_sha256", "native_png_review_sha256", "equipment_collections", "growth"]
+const KNOWN_SAVE_KEYS: Array = ["equipment_sets523", "death_recovery523", "map_id", "map_layout_revision", "position", "level", "experience", "exp_need", "experience_progression_version", "hp", "max_hp", "mp", "max_mp", "hp_recovery_elapsed", "mp_recovery_elapsed", "attack", "defense", "str", "dex", "con", "int", "wis", "cha", "stat_points", "gold", "inventory", "ground_drops", "warehouse", "crafting_log", "monster_world", "original_monster_world", "original_position", "class_index", "job_class", "quickslots", "ui_preferences", "self_mode_enabled", "active_skill_buffs", "skill_cooldowns", "skill_global_cooldown", "original_skill_state", "original_combat_state", "active_item_buffs", "item_use_cooldowns", "consumable_state", "ainhasad_state", "equipped_catalog", "card_draw_fusion", "card_option_awakening", "equipped_items", "enhancement_levels", "item_instances", "next_item_instance_id", "native_png_plan_sha256", "native_png_review_sha256", "equipment_collections", "growth"]

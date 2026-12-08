@@ -1,4 +1,5 @@
 extends RefCounted
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## Original 523 blessing powder (용해, BlessPowderAmount) and 질서의 연금
 ## (Refine*) rules, read only from the installed original definition archive.
 ##
@@ -32,6 +33,8 @@ const BLESS_POWDER_ITEM: int = 3732
 const ADVANCED_BLESS_POWDER_ITEM: int = 117544
 const ADENA_CURRENCY_ID: int = 1
 const REFINE_CONTENTS: String = "Refine"
+static var _powder_generation: int = -1
+static var _powder_by_grade: Dictionary = {}
 
 static func _integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and absf(float(value))<=9007199254740991.0
@@ -87,6 +90,27 @@ static func refine_contents_enabled() -> Variant:
 static func item_row(item_class_id: int) -> Dictionary:
 	return SOURCE.row("ItemClass",item_class_id) if item_class_id>0 else {}
 
+static func _base_powder_row(grade: Variant, enchant: int) -> Dictionary:
+	if not _integer(grade) or enchant < 0 or SOURCE.verified_key().is_empty():
+		return {}
+	var generation: int = SOURCE.cache_generation()
+	if _powder_generation != generation:
+		_powder_by_grade.clear()
+		for row: Dictionary in SOURCE.rows("BlessPowderAmount"):
+			if not _integer(row.get("GradeID")) or not _integer(row.get("Enchant")):
+				continue
+			var levels: Dictionary = _powder_by_grade.get_or_add(int(row.GradeID), {})
+			var level: int = int(row.Enchant)
+			levels[level] = {} if levels.has(level) else row
+		_powder_generation = generation
+	return _powder_by_grade.get(int(grade), {}).get(enchant, {})
+
+## Destruction uses the base amount for the equipment grade and pre-roll rank.
+## Solvent, blessing and elemental modifiers belong to other actions.
+static func destruction_powder(grade: Variant, enchant: int) -> int:
+	var amount: Variant = _base_powder_row(grade, enchant).get("Amount")
+	return int(amount) if _integer(amount) and amount >= 0 else 0
+
 ## {ok, item_class_id, amount, grade_id, enchant} for one normal dissolution.
 static func dissolve_yield(item_class_id: int, enchant: int, element_level: int, count: int = 1) -> Dictionary:
 	if not installed(): return _fail("원본 523 정의 ZIP 미설치 · 용해 보류","source_not_installed")
@@ -105,17 +129,15 @@ static func dissolve_yield(item_class_id: int, enchant: int, element_level: int,
 	if not _integer(rate) or int(rate)!=100: return _fail("BlessPowderRate 의미 미확정 · 용해 보류","powder_rate_unresolved")
 	if not _integer(raw.get("GradeID")) or enchant<0: return _fail("원본 등급·강화 수치 확인 실패","grade_or_enchant")
 	var grade: int = int(raw.GradeID)
-	var rows: Array = []
-	for row: Dictionary in SOURCE.rows_matching("BlessPowderAmount","GradeID",{grade:true}):
-		if _integer(row.get("Enchant")) and int(row.Enchant)==enchant: rows.append(row)
-	if rows.size()!=1 or not _integer(rows[0].get("Amount")) or int(rows[0].Amount)<1:
+	var row: Dictionary = _base_powder_row(grade, enchant)
+	if not _integer(row.get("Amount")) or int(row.Amount)<1:
 		return _fail("이 등급·강화 수치의 원본 가루 수량 행이 없습니다","amount_row_missing")
 	var powder: Dictionary = item_row(BLESS_POWDER_ITEM)
 	if powder.is_empty() or powder.get("TestItem")!=false: return _fail("원본 축복의 가루 아이템 정의 확인 실패","powder_item_missing")
 	if count<1: return _fail("용해 수량 확인 실패","count")
-	var amount: int = normal_amount(int(rows[0].Amount),amplify,count)
+	var amount: int = normal_amount(int(row.Amount),amplify,count)
 	if amount<0:return _fail("용해 수량이 안전한 정수 범위를 초과합니다","amount_overflow")
-	var result: Dictionary = {"ok":true,"item_class_id":BLESS_POWDER_ITEM,"amount":amount,"grade_id":grade,"enchant":enchant,"count":count,"source_row":rows[0].duplicate(true)}
+	var result: Dictionary = {"ok":true,"item_class_id":BLESS_POWDER_ITEM,"amount":amount,"grade_id":grade,"enchant":enchant,"count":count,"source_row":row.duplicate(true)}
 	if amplify>0: result.merge({"amplify_percent":amplify,"formula":"NATIVE_BASE_PLUS_CEILF32_RATE"})
 	return result
 
@@ -237,6 +259,7 @@ static func special_registration(entry: Dictionary, amount: int) -> Dictionary:
 
 ## Original refine recipe for one target ItemClassID at its exact enchant.
 static func refine_entry(item_class_id: int, enchant: int) -> Dictionary:
+	if RETIRED.item(item_class_id):return _fail(RETIRED.REASON,"retired_item")
 	if not installed(): return _fail("원본 523 정의 ZIP 미설치 · 질서의 연금 보류","source_not_installed")
 	var targets: Array = []
 	for row: Dictionary in SOURCE.rows_matching("RefineItem","ItemClassID",{item_class_id:true}):
@@ -249,8 +272,11 @@ static func refine_entry(item_class_id: int, enchant: int) -> Dictionary:
 	for row: Dictionary in SOURCE.rows_matching("RefineInput","RefineItemGroupID",{group:true}):
 		for field: String in ["ItemClassID","MinAmount","MaxAmount","MinProbability","MaxProbability","SlotIndex"]:
 			if not _integer(row.get(field)): return _fail("원본 연금 재료 행 형식 확인 실패","input_format")
-		if row.get("IsSpecialInput")==true: special.append(row)
-		elif row.get("IsSpecialInput")==false and int(row.SlotIndex)==1: main.append(row)
+		if row.get("IsSpecialInput")==true:
+			if not RETIRED.item(row.ItemClassID):special.append(row)
+		elif row.get("IsSpecialInput")==false and int(row.SlotIndex)==1:
+			if RETIRED.item(row.ItemClassID):return _fail(RETIRED.REASON,"retired_material")
+			main.append(row)
 		else: return _fail("원본 연금 재료 슬롯 의미 미확정","input_slot")
 	if main.size()!=1: return _fail("원본 연금 기본 재료 행이 하나가 아닙니다","main_input")
 	var input: Dictionary = main[0]
@@ -262,6 +288,7 @@ static func refine_entry(item_class_id: int, enchant: int) -> Dictionary:
 			if not _integer(row.get(field)): return _fail("원본 연금 결과 행 형식 확인 실패","output_format")
 		# ClassID 0 throughout 523; a class-limited output has no stated rule.
 		if int(row.ClassID)!=0 or int(row.Amount)!=1 or int(row.Probability)<0 or int(row.Enchant)<0: return _fail("원본 연금 결과의 직업·수량 조건 미지원","output_unsupported")
+		if RETIRED.item(row.ItemClassID):return _fail(RETIRED.REASON,"retired_reward")
 		var output_raw: Dictionary = item_row(int(row.ItemClassID))
 		if output_raw.is_empty() or output_raw.get("TestItem")!=false: return _fail("원본 연금 결과 아이템 정의 확인 실패","output_item")
 		outputs.append(row); total += int(row.Probability)

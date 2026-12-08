@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Game menu view for verified dungeon declarations; actions expose actual readiness.
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
+const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 var world: Node
 var family: OptionButton
 var listing: ItemList
@@ -23,21 +24,43 @@ var play_settings_text: TextEdit
 var orim_hero: OptionButton
 const FAMILIES: Array = [["tower",false],["tower",true],["orim",false],["orim",true],["special",false],["rechargers",false],["world",false],["master",false]]
 
-func configure(controller: Node, initial_family: int=0) -> void:
+func configure(controller: Node, initial_family: int=0, refresh_on_open: bool=true) -> void:
+	prepare_native(controller, initial_family)
+	_build_fallback_controls()
+	if refresh_on_open: _refresh()
+
+## Selection and action state used by the authored Special, World and Orim
+## windows. The separate fallback controls are built only if they are shown.
+func prepare_native(controller: Node, initial_family: int) -> void:
 	world = controller
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var tools := HBoxContainer.new()
-	add_child(tools)
 	family = OptionButton.new()
 	family.name = "DungeonFamily"
 	family.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for caption: String in ["시련의 탑 · 일반","시련의 탑 · 하드","오림의 흔적 · 일반","오림의 흔적 · 하드","특수던전","시간 충전석"]:
+	for caption: String in ["시련의 탑 · 일반","시련의 탑 · 하드","오림의 흔적 · 일반","오림의 흔적 · 하드","특수던전","시간 충전석","",""]:
 		family.add_item(caption)
-	for kind: String in ["world", "master"]: family.add_item(COMPETITION.title(kind))
 	family.select(clampi(initial_family,0,FAMILIES.size()-1))
+	family.hide()
+	add_child(family)
+	notice = Label.new()
+	notice.name = "DungeonNotice"
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice.hide()
+	add_child(notice)
+	orim_hero = OptionButton.new()
+	orim_hero.name = "OrimHero"
+	orim_hero.hide()
+	add_child(orim_hero)
+
+func _build_fallback_controls() -> void:
+	var tools := HBoxContainer.new()
+	add_child(tools)
+	family.set_item_text(6, COMPETITION.title("world"))
+	family.set_item_text(7, COMPETITION.title("master"))
 	family.item_selected.connect(func(_index: int) -> void: _refresh())
-	tools.add_child(family)
+	family.reparent(tools, false)
+	family.show()
 	var load_button := Button.new()
 	load_button.name = "DungeonLoadPack"
 	load_button.text = "자료 불러오기"
@@ -62,10 +85,8 @@ func configure(controller: Node, initial_family: int=0) -> void:
 	adaptation.add_child(local_time_scale)
 	local_toggle.toggled.connect(func(_value: bool) -> void: _save_local_settings())
 	local_time_scale.value_changed.connect(func(_value: float) -> void: _save_local_settings())
-	notice = Label.new()
-	notice.name = "DungeonNotice"
-	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(notice)
+	move_child(notice, -1)
+	notice.show()
 	listing = preload("res://scripts/ui/native_touch_list.gd").new()
 	listing.name = "DungeonEntries"
 	listing.custom_minimum_size.y = 100
@@ -106,7 +127,33 @@ func configure(controller: Node, initial_family: int=0) -> void:
 		execution_buttons[action] = button
 		actions.add_child(button)
 	_build_play_panel()
-	_refresh()
+
+## The authored window draws its own rows and details. Keep only the action
+## selection here while it owns the screen.
+func bind_native_family(index: int) -> void:
+	family.select(index)
+	var kind: String = _kind()
+	var hard: bool = bool(FAMILIES[index][1])
+	if kind == "tower":
+		# The floor picker only reads the verified rows. Copying every floor's
+		# rewards here is unnecessary. The action owner still reads its stage.
+		var floors: Array = world.source_dungeons.data.get("tower", [])
+		rows = floors.filter(func(entry: Dictionary) -> bool: return bool(entry.stage.IsHard) == hard)
+	else: rows = world.source_dungeon_entries(kind, hard)
+	selected = -1 if rows.is_empty() else 0
+	notice.text = _missing_declarations_text() if rows.is_empty() else ""
+	if kind == "orim": _fill_orim_heroes()
+
+func _missing_declarations_text() -> String:
+	var text: String = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
+	var reason: String = str(world.source_dungeons.last_error)
+	return text if reason.is_empty() else text + " " + reason
+
+func _fill_orim_heroes() -> void:
+	if orim_hero.item_count != 0: return
+	for hero: Dictionary in ORIM_RUN.selectable({"characters":ORIM_RUN.MODEL.menu_characters()}):
+		var title: String = hero.title if not hero.title.is_empty() else hero.name
+		orim_hero.add_item("%s · HP %d · %s" % [title,int(hero.hp),str(hero.subtitle)],int(hero.id))
 
 func _build_play_panel() -> void:
 	play_panel=VBoxContainer.new();play_panel.name="DungeonExtendedPlay";add_child(play_panel)
@@ -115,10 +162,7 @@ func _build_play_panel() -> void:
 	for pair: Array in [["settings","자체 실행 설정"],["begin","현재 지역에서 시작"],["claim","보상 받기"],["stop","종료 / 정산 폐기"],["recharge","충전석 사용"],["buy_charge","자체 충전석 구입"],["retry","저장 재시도"],["cancel","미실행 저장 취소"]]:
 		var action:=str(pair[0]);var button:=Button.new();button.text=str(pair[1]);button.name="DungeonPlay_"+action;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_play_action.bind(action));row.add_child(button);play_buttons[action]=button
-	# OrimsTrailCharacter heroes (hidden heroes stay locked: no unlock rule in the tables).
-	orim_hero=OptionButton.new();orim_hero.name="OrimHero";play_panel.add_child(orim_hero)
-	for hero: Dictionary in preload("res://scripts/orim523/orim523_run.gd").selectable(world.dungeon_play.orim_model()):
-		orim_hero.add_item("%s · HP %d · %s" % [str(hero.title) if not str(hero.title).is_empty() else str(hero.name),int(hero.hp),str(hero.subtitle)],int(hero.id))
+	orim_hero.reparent(play_panel, false)
 	var buffs:=HBoxContainer.new();buffs.name="OrimPreparation";play_panel.add_child(buffs)
 	for pair: Array in [[71672,"가속 20만"],[71682,"용기 30만"],[71692,"진주 50만"],[72362,"증표 강화 20다이아"],[0,"스킬 다시 고르기"]]:
 		var button:=Button.new();button.text=str(pair[1]);button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -129,6 +173,7 @@ func _build_play_panel() -> void:
 		buffs.add_child(button)
 
 func _update_play() -> void:
+	if play_panel == null: return
 	play_panel.visible=_kind() in ["orim","special","rechargers"]
 	if not play_panel.visible:return
 	var service: RefCounted=world.dungeon_play
@@ -145,11 +190,16 @@ func _update_play() -> void:
 	play_buttons.stop.disabled=service.state.active.is_empty() or service.save_blocked
 	play_buttons.retry.disabled=service.pending.is_empty() or service.save_blocked
 	play_buttons.cancel.visible=not service.pending.is_empty();play_buttons.cancel.disabled=service.save_blocked
-	play_panel.get_node("OrimPreparation").visible=_kind()=="orim"
-	orim_hero.visible=_kind()=="orim";orim_hero.disabled=not service.state.active.is_empty()
-	for button: Button in play_panel.get_node("OrimPreparation").get_children():
-		button.disabled=service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
-		_set_orim_buff_icon(button,service)
+	var orim: bool = _kind()=="orim"
+	var preparation: Node = play_panel.get_node("OrimPreparation")
+	preparation.visible = orim
+	orim_hero.visible = orim
+	if orim:
+		_fill_orim_heroes()
+		orim_hero.disabled = not service.state.active.is_empty()
+		for button: Button in preparation.get_children():
+			button.disabled = service.state.active.is_empty() or service.state.active.get("kind","")!="orim" or service.state.active.get("status","")!="active"
+			_set_orim_buff_icon(button,service)
 	if _kind()=="special" and selected>=0:
 		for target: Dictionary in rows[selected].destinations:
 			for group: Dictionary in target.place.time_groups:
@@ -186,6 +236,17 @@ func _set_orim_buff_icon(button: Button, service: RefCounted) -> void:
 	button.set_meta("source523_image_provenance",provenance)
 	button.set_meta("source523_image_status",str(image.get("status",image.get("reason",""))))
 
+func _entry_operation(hero_id: int = 0) -> Callable:
+	if selected < 0 or selected >= rows.size(): return Callable()
+	var entry: Dictionary = rows[selected]
+	match _kind():
+		"tower": return Callable(world,"source_dungeon_action").bind("begin",int(entry.stage.ID))
+		"special": return Callable(world.dungeon_play,"begin_loading").bind("special",int(entry.row.ID))
+		"orim":
+			if hero_id <= 0 and orim_hero.item_count > 0: hero_id = orim_hero.get_selected_id()
+			return Callable(world.dungeon_play,"begin_loading").bind("orim",int(entry.stage.ID),-1,hero_id)
+	return Callable()
+
 func _play_action(action: String) -> Dictionary:
 	if action=="settings":
 		if not is_instance_valid(play_settings_dialog):
@@ -202,7 +263,7 @@ func _play_action(action: String) -> Dictionary:
 	if selected<0 or selected>=rows.size():return {}
 	var service: RefCounted=world.dungeon_play;var result: Dictionary
 	match action:
-		"begin":result=await world.run_dungeon_loading(Callable(service,"begin_loading").bind(_kind(),int(rows[selected].stage.ID) if _kind()=="orim" else int(rows[selected].row.ID),-1,orim_hero.get_selected_id() if _kind()=="orim" and orim_hero.item_count>0 else 0))
+		"begin":result=await world.run_dungeon_loading(_entry_operation())
 		"claim":result=service.claim()
 		"stop":result=await service.stop_loading()
 		"recharge":result=service.recharge(int(rows[selected].item.row.ID))
@@ -234,6 +295,7 @@ func _kind() -> String:
 	return str(FAMILIES[family.selected][0])
 
 func _refresh() -> void:
+	if listing == null: _build_fallback_controls()
 	selected = -1
 	local_toggle.get_parent().visible=_kind()=="tower"
 	listing.clear()
@@ -246,8 +308,7 @@ func _refresh() -> void:
 	condition_button.text = "입구 이동 조건" if COMPETITION.FAMILY.has(_kind()) else "입장 조건 확인"
 	for button: Button in execution_buttons.values(): button.visible = _kind() == "tower"; button.disabled = true
 	if rows.is_empty():
-		notice.text = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
-		if not str(world.source_dungeons.last_error).is_empty(): notice.text += " " + str(world.source_dungeons.last_error)
+		notice.text = _missing_declarations_text()
 		_update_play();return
 	notice.text = "%d개 항목 · %s" % [rows.size(),"시간 충전 연결 준비 중" if _kind() == "rechargers" else "입장·전투 연결 준비 중"]
 	for entry: Dictionary in rows:
@@ -306,6 +367,7 @@ func _deletion_lines(item: Dictionary) -> Array[String]:
 func _select(index: int) -> void:
 	if index < 0 or index >= rows.size(): return
 	selected = index
+	if listing == null: return
 	var entry: Dictionary = rows[index]
 	var lines: Array[String] = []
 	if COMPETITION.FAMILY.has(_kind()):
@@ -476,7 +538,7 @@ func _update_actions(entry: Dictionary) -> void:
 func _perform(action: String) -> void:
 	if selected < 0 or selected >= rows.size() or _kind() != "tower": return
 	var result: Dictionary
-	if action == "begin": result = await world.run_dungeon_loading(Callable(world,"source_dungeon_action").bind(action,int(rows[selected].stage.ID)))
+	if action == "begin": result = await world.run_dungeon_loading(_entry_operation())
 	else: result = world.source_dungeon_action(action,int(rows[selected].stage.ID))
 	_select(selected)
 	notice.text = "처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))

@@ -148,7 +148,8 @@ func _ready() -> void:
 	$Root/MenuPanel/MenuMargin/MenuVBox/TransformButton.pressed.connect(func() -> void: open_catalog("변신"))
 	$Root/MenuPanel/MenuMargin/MenuVBox/DollButton.pressed.connect(func() -> void: open_catalog("마법인형"))
 	$Root/MenuPanel/MenuMargin/MenuVBox/RelicButton.pressed.connect(func() -> void: open_catalog("성물"))
-	$Root/MenuPanel/MenuMargin/MenuVBox/ItemDBButton.pressed.connect(func() -> void: open_catalog("아이템"))
+	# 사용자 결정 2026-12-05: 아이템 도감 removed (renewal_hud RETIRED_SECTIONS).
+	$Root/MenuPanel/MenuMargin/MenuVBox/ItemDBButton.visible = false
 	$Root/MenuPanel/MenuMargin/MenuVBox/WorldMapButton.pressed.connect(func() -> void: map_pressed.emit())
 	$Root/MenuPanel/MenuMargin/MenuVBox/SaveButton.pressed.connect(func() -> void: save_pressed.emit())
 	$Root/MenuPanel/MenuMargin/MenuVBox/LoadButton.pressed.connect(func() -> void: load_pressed.emit())
@@ -375,7 +376,7 @@ func show_target(monster_name: String, hp: int, max_hp: int) -> void:
 func clear_target() -> void:
 	target_panel.visible = false
 
-func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int) -> void:
+func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	var overlay: Label = Label.new()
 	overlay.z_index = 400
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -395,6 +396,7 @@ func show_enhancement_result(result_type: String, item_name: String, from_level:
 			overlay.add_theme_color_override("font_color", Color(1.0, 0.86, 0.35, 1.0))
 		"destroy":
 			overlay.text = "강화 실패\n%s 소실" % item_name
+			if powder > 0: overlay.text += "\n축복의 가루 %d개 획득" % powder
 			overlay.add_theme_color_override("font_color", Color(1.0, 0.25, 0.18, 1.0))
 		"decrease":
 			overlay.text = "강화 하락\n+%d → +%d" % [from_level, to_level]
@@ -414,7 +416,20 @@ func show_enhancement_result(result_type: String, item_name: String, from_level:
 	tween.tween_property(overlay, "modulate:a", 0.0, 0.30)
 	tween.tween_callback(overlay.queue_free)
 
+## "skill" / "item" while a skill cast or an item use runs: a refusal shows
+## the player wording (use_refusal_text.gd), never an owner's internal reason.
+var use_refusal_scope: String = ""
+
+func begin_use_refusal(kind: String) -> String:
+	var previous: String = use_refusal_scope
+	use_refusal_scope = kind
+	return previous
+
+func end_use_refusal(previous: String) -> void:
+	use_refusal_scope = previous
+
 func show_message(text: String) -> void:
+	if not use_refusal_scope.is_empty(): text = preload("res://scripts/ui/use_refusal_text.gd").scoped(text, use_refusal_scope)
 	# Internal item keys (" · 원본#N", "[원본 보상] ") never reach the screen.
 	# Release: developer words inside a sentence go first (line by line), so
 	# a needed message is not replaced by the generic notice.

@@ -73,6 +73,10 @@ func capture_spec() -> void:
 	popup._detail_available = false
 	popup.open(parent, "held@@@1", "장검", 702, 0, {"small_damage":8,"large_damage":12}, {"acquisition":action}, null, true)
 	check(capture.member == TOOLTIP.MEMBER, "a header-only pack keeps the common popup")
+	check(capture.spec.get("Nd_Btn",{}).get("exclude",false), "the common popup has no registration without a bag action")
+	popup.open(parent, "held@@@1", "장검", 702, 0, {}, {"registration":action}, null, true)
+	check(capture.member == TOOLTIP.MEMBER and capture.spec.get("Nd_Btn/Registration_On/Button",{}).get("activate") == action, "the original common registration button binds the real bag action")
+	check(capture.spec.get("Nd_Btn/Registration_Off",{}).get("exclude",false) and capture.spec.get("Nd_Btn/ItemDrop_On",{}).get("exclude",false), "unrelated common button states remain excluded")
 	popup._detail_available = true
 	popup.open(parent, "m523:item:702", "장검", 702, 0, {}, {"acquisition":action})
 	check(capture.member == TOOLTIP.MEMBER, "a reward/other caller keeps the common popup")
@@ -99,6 +103,12 @@ func capture_spec() -> void:
 	check(not spec.has("ND_ItemList/Slot/Sp_IconSample") and not spec.has("Nd_Btn"), "no CommonType-only node names in the bag tooltip spec")
 	popup.open(parent, "held@@@2", "물약", 233, 0, {}, {}, null, true)
 	check(capture.spec.get("ToolTip_Button/ItemDrop_On",{}).get("exclude",false), "no acquisition action: 획득처 is out")
+	# Every held bag item: 퀵슬롯 등록 on the unused 비 교 face (user 2026-12-06).
+	popup.open(parent, "held@@@2", "물약", 233, 0, {}, {"quickslot":action}, null, true)
+	var quick: Dictionary = capture.spec
+	check(quick.get("ToolTip_Button/Compare_On",{}).get("visible",false) and quick.get("ToolTip_Button/Compare_On/Button",{}).get("activate") == action
+		and quick.get("ToolTip_Button/Compare_On/Label",{}).get("text") == "퀵슬롯" and quick.get("ToolTip_Button/Compare_On/Icon",{}).get("exclude",false),
+		"a held item's detail shows 퀵슬롯 on the free original button face")
 	parent.free()
 
 func real_pack() -> void:

@@ -1,7 +1,9 @@
 extends SceneTree
 const LOADER_PATH = "res://scripts/boot/loading_screen.gd"
-const PROFILE = preload("res://scripts/characters/save_profile.gd")
-const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
+## Feature windows whose first opening builds device bakes (Twm diag bag sweep).
+const PREPARED_WINDOWS: Array[String] = ["inventory","equipment_collections","card_collections","monsterbook523","map","skills","status_board","quests","crafting","growth96","titles","guardians"]
+var PROFILE: Script
+var OPTIONS: Script
 var failures: Array[String] = []
 var phases: Dictionary = {}
 var bag_probe: Dictionary = {}
@@ -36,6 +38,17 @@ func _wait_pass() -> bool:
 	return _check(pass_ok and last_percent==100,"finished_"+phase)
 func _run() -> void:
 	started=Time.get_ticks_usec()
+	var expected_ota := OS.get_environment("TWILIGHT_EXPECT_STARTUP_OTA_SHA")
+	if not expected_ota.is_empty():
+		var updater := root.get_node_or_null("Updater")
+		if not _check(updater != null and updater.active.get("sha256") == expected_ota,"verified_startup_ota_mounted"): _write();return
+	var expected_source := OS.get_environment("TWILIGHT_EXPECT_STARTUP_SOURCE")
+	if not expected_source.is_empty():
+		var source_pack := root.get_node_or_null("Source523Pack")
+		if not _check(source_pack != null and source_pack.get("startup_source_key") == expected_source,"same_verified_source_for_ota"): _write();return
+	# Resolve the code only after the existing autoload has mounted the OTA.
+	PROFILE = load("res://scripts/characters/save_profile.gd")
+	OPTIONS = load("res://scripts/maps/current523_aden_play_options.gd")
 	if not _check(PROFILE.allows_roster(),"production_roster_gate"): _write();return
 	var value: Variant=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("TWILIGHT_ENTRY_OPTIONS")))
 	if not _check(value is Dictionary and OPTIONS.write(value)==OK,"production_options"): _write();return
@@ -90,13 +103,65 @@ func _run() -> void:
 	if not _check(readiness.get("ready",false) and not readiness.get("failed",true),"actual_main_readiness"): _write();return
 	_check(world.current523_aden_play_active and not world.source_save_blocked and not world.map_bootstrap_blocked,"source_world_active_unblocked")
 	phases.main_ready_us=Time.get_ticks_usec()-started
+	if OS.get_environment("TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE")=="1":await _probe_movement(world)
+	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
+		var begin: int=Time.get_ticks_usec()
+		# Optional producers must resolve from the mounted PCK. Preloading
+		# here also loads their dependencies before the Updater autoload.
+		var market := load("res://scripts/exchange/trade523_market.gd") as Script
+		if not _check(market != null, "mounted_market_producer_available"): _write();return
+		while not world.skill_cards523.build_index_step(12000): await process_frame
+		while not market.build_index_step(world, 12000): await process_frame
+		_check(world.skill_cards523.index_ready() and market.index_ready(),"prepared_skill_and_market_indexes")
+		phases.build_static_indexes_us=Time.get_ticks_usec()-begin
+		# First openings of the original feature windows read their tables and
+		# build their projections (e.g. 장비 컬렉션 1.5 s on PC, ~6 s on a phone).
+		# Open each once here so those device bakes are produced by the build
+		# and shipped in the seed (user decision 2026-12-04: move first-use work
+		# into the build). Only the windows' own data producers run; nothing is
+		# saved from this pass.
+		var windows_begin: int=Time.get_ticks_usec()
+		var hud: Node=world.get("hud")
+		var opened: Array=[]
+		if hud!=null and hud.has_method("_navigate") and hud.has_method("_close_workspace"):
+			for section: String in PREPARED_WINDOWS:
+				hud.call("_navigate",section)
+				for _frame: int in 4: await process_frame
+				hud.call("_close_workspace")
+				await process_frame
+				opened.append(section)
+		phases.build_window_bakes_us=Time.get_ticks_usec()-windows_begin
+		_check(opened.size()==PREPARED_WINDOWS.size(),"prepared_feature_windows")
 	phases.first_character_save_setup_us=0
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
 		var save_started: int=Time.get_ticks_usec()
 		_check(world._save_game(true)==OK,"official_initial_character_save")
 		phases.first_character_save_setup_us=Time.get_ticks_usec()-save_started
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_BAG_PROBE")=="1":await _probe_bag(world)
+	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
+		var begin: int = Time.get_ticks_usec()
+		var town_npcs := load("res://scripts/npc/source523_town_npc_inputs.gd") as Script
+		if not _check(town_npcs != null, "mounted_town_npc_producer_available"): _write();return
+		var regions: Dictionary = town_npcs.prepare()
+		phases.build_town_npc_regions_us = Time.get_ticks_usec() - begin
+		_check(regions.ok, "prepared_town_npc_regions:" + str(regions.get("reason", "")))
 	_write()
+
+func _probe_movement(world: Node) -> void:
+	var before: Vector2 = world.player.global_position
+	var begin := Time.get_ticks_usec()
+	var moved := false
+	for action: String in ["move_right", "move_down", "move_left", "move_up"]:
+		Input.action_press(action)
+		for tick: int in range(8): await physics_frame
+		Input.action_release(action)
+		if world.player.global_position.distance_to(before) > 0.1:
+			moved = true
+			break
+	phases.first_movement_us = Time.get_ticks_usec() - begin
+	phases.first_movement_engine_us = Time.get_ticks_usec()
+	_check(moved, "first_player_movement")
+
 func _probe_bag(world: Node) -> void:
 	var before: PackedByteArray=var_to_bytes([world.inventory,world.item_instances,world.equipped_items])
 	var save_path: String=world.save_path()
@@ -133,6 +198,11 @@ func _write() -> void:
 	if done:return
 	done=true
 	var record: Dictionary={"ok":failures.is_empty(),"failures":failures,"phases_us":phases,"bag_probe":bag_probe,"samples":samples,"total_us":Time.get_ticks_usec()-started,"scope":"Actual Loading.tscn, zero-wait title input, production Characters store/buttons and Loading.open(Main) readiness. Existing locally selected source inputs; no download/install/GPU/Android claim."}
+	var selected := root.get_node_or_null("Source523Pack")
+	if selected != null and selected.get("configured") == true:
+		record.startup_source_key = str(selected.get("startup_source_key"))
+	var version := Engine.get_version_info()
+	record.startup_engine = str(version.get("string", "")) + "|" + str(version.get("hash", ""))
 	var file:=FileAccess.open(OS.get_environment("TWILIGHT_ENTRY_RESULT"),FileAccess.WRITE)
 	if file==null:printerr("FULLSTARTUP_FAIL result_write");quit(2);return
 	file.store_string(JSON.stringify(record,"  "));file.close()

@@ -57,6 +57,15 @@ func _run() -> void:
 	view.set_collection_state(service.export_state())
 	check(overall.text.contains("총 1장"), "updated collection state refreshes count immediately")
 	check(confirm.disabled, "permanent unlock alone cannot be spent")
+	service.import_state({
+		"owned":{"변신":{"source:변신-희귀":true}}, "spare":{"변신":{"source:변신-희귀":40}},
+		"pity":{"변신":{"희귀":29}}, "source_fusion_point_lanes":{"변신":{"희귀":true}}
+	})
+	view.set_collection_state(service.export_state())
+	view._select_grade("희귀",false)
+	view._auto_register()
+	check(view._pity.text.contains("희귀 29/20") and view._point_reward.is_visible_in_tree(), "fallback displays the full balance and its claim")
+	check(not confirm.disabled and view.registered_materials[0].count==40, "a pending claim leaves ten fusions available on the fallback form")
 	view.queue_free()
 	await process_frame
 	if failures.is_empty(): print("CARD_FUSION_VIEW_OK")

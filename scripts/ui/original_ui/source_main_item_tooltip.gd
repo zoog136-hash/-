@@ -49,6 +49,9 @@ const ROW_STEP: float=23.0
 const MAX_ROWS: int=8
 const LIST_OFFSET: int=35388
 const Z_INDEX: int=165
+## Labels of the bag's own use action (renewal_inventory.item_action_kind),
+## spaced like the authored two-letter side buttons (강 화, 용 해, 수 리).
+const USE_LABELS: Dictionary={"사용":"사 용","장착":"장 착","해제":"해 제","용해":"용 해"}
 var _pack: RefCounted
 var _tree: RefCounted
 var _scene: Node2D
@@ -153,6 +156,21 @@ static func stat_rows(record: Dictionary) -> Array:
 		if (value is int or value is float) and int(value)!=0:rows.append([pair[1],str(pair[2]) % int(value)])
 	return rows
 
+static func accessory_rows(stats: Dictionary) -> Array:
+	var rows: Array = []
+	for key: String in stats:
+		var value: float = float(stats[key])
+		if is_zero_approx(value): continue
+		var label: String = TwilightOriginalEnhancement.stat_label(key)
+		var percent: bool = label.ends_with("(%)") or key in ["potion_heal_pct", "xp_pct", "ain_saving_pct", "potion_cooldown_pct", "stun_resistance"]
+		if label.ends_with("(%)"): label = label.trim_suffix("(%)")
+		var text: String = "%+.2f" % value if not is_equal_approx(value, roundf(value)) else "%+d" % int(value)
+		if key == "defense":
+			label = "AC"
+			text = "%+d" % -int(value)
+		rows.append([label, text + ("%" if percent else "")])
+	return rows
+
 static func stats(record: Dictionary) -> String:
 	var lines: PackedStringArray=[]
 	for row: Array in stat_rows(record):lines.append("%s %s" % [row[0],row[1]])
@@ -217,6 +235,28 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	if not detail:spec["ItemInfo/Img_Title"]={"visible":false}
 	spec["ItemInfo/Text_1"]={"visible":false}
 	spec["ItemInfo/Text_1_0"]={"visible":false}
+	if not detail:
+		# Nd_Btn's authored stack (Registration_On +88, ItemDrop_On +44):
+		# 등록, and the bag's 퀵슬롯 shortcut on the unused 획득처 face (the
+		# common popup's acquisition is Icon_Set/Detail_On), like the bag
+		# detail's 퀵슬롯 on its unused 비 교 face.
+		var register: Callable=actions.get("registration",Callable())
+		var quick_common: Callable=actions.get("quickslot",Callable())
+		if register.is_valid() or quick_common.is_valid():
+			spec["Nd_Btn"]={"visible":true}
+			for group: String in ["Registration_Off","ItemDrop_Off"]:
+				spec["Nd_Btn/"+group]={"exclude":true}
+			if register.is_valid():
+				spec["Nd_Btn/Registration_On"]={"visible":true}
+				spec["Nd_Btn/Registration_On/Button"]={"activate":register,"touch_enabled":true}
+				spec["Nd_Btn/Registration_On/Label_Num"]={"visible":false}
+			else:spec["Nd_Btn/Registration_On"]={"exclude":true}
+			if quick_common.is_valid():
+				spec["Nd_Btn/ItemDrop_On"]={"visible":true}
+				spec["Nd_Btn/ItemDrop_On/Icon"]={"exclude":true}
+				spec["Nd_Btn/ItemDrop_On/Label"]={"role":"source_text","text":"퀵슬롯"}
+				spec["Nd_Btn/ItemDrop_On/Button"]={"activate":quick_common,"touch_enabled":true}
+			else:spec["Nd_Btn/ItemDrop_On"]={"exclude":true}
 	if detail:
 		var lock_action: Callable = actions.get("lock", Callable())
 		var locked: bool = actions.get("locked", false) == true
@@ -240,13 +280,41 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 			spec[path+"/Icon"]={"exclude":true}
 			spec[path+"/Label"]={"role":"source_text","text":"제작"}
 			spec[path+"/Button"]={"activate":craft}
+		# 퀵슬롯 등록 (user 2026-12-06 "큇슬롯에 안올라가는거"): every held bag
+		# item. TWILIGHT shortcut on the unused authored 비 교 button face,
+		# its icon left out like 제작 above.
+		var quick: Callable=actions.get("quickslot",Callable())
+		if quick.is_valid():
+			var quick_path: String="ToolTip_Button/Compare_On"
+			spec[quick_path]={"visible":true}
+			spec[quick_path+"/Icon"]={"exclude":true}
+			spec[quick_path+"/Label"]={"role":"source_text","text":"퀵슬롯"}
+			spec[quick_path+"/Button"]={"activate":quick}
+		# 사용 / 장착 / 해제 (user 2026-12-07 "아이템 상세 ui 누락된버튼"): the
+		# bag's own use of the item, on the unused 수 리 face (no durability
+		# in TWILIGHT), its icon left out like 제작 above.
+		var use: Callable=actions.get("use",Callable())
+		if use.is_valid():
+			var use_path: String="ToolTip_Button/Repair_On"
+			spec[use_path]={"visible":true}
+			spec[use_path+"/Icon"]={"exclude":true}
+			spec[use_path+"/Label"]={"role":"source_text","text":USE_LABELS.get(str(actions.get("use_kind","사용")),"사 용")}
+			spec[use_path+"/Button"]={"activate":use}
 		var collection: Callable=actions.get("collection",Callable())
-		if collection.is_valid():
+		# Collection_On and the 제작 face share one authored position
+		# (BasicInfo, 109.92/-131.24). With both, the registration face
+		# (등록 and 컬렉션 never both apply) shows 컬렉션 instead of covering 제작.
+		var collection_on_registration: bool=collection.is_valid() and craft.is_valid()
+		if collection.is_valid() and not collection_on_registration:
 			spec["ToolTip_Button/Collection_On"]={"visible":true}
 			spec["ToolTip_Button/Collection_On/Button"]={"activate":collection}
 		for group: Array in [["Enchant","enhance"],["Solution","dissolve"],["Registration","registration"]]:
 			var action: Callable = actions.get(group[1],Callable())
 			var path: String = "ToolTip_Button/"+group[0]+"_On"
+			if group[0]=="Registration" and collection_on_registration:
+				action=collection
+				spec[path+"/Icon"]={"exclude":true}
+				spec[path+"/Label"]={"role":"source_text","text":"컬렉션"}
 			if action.is_valid():spec[path+"/Button"]={"activate":action}
 			else:spec[path]={"exclude":true}
 		# The baked preview number is an editor sample. The native collection
@@ -262,7 +330,9 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	var values: Array=stat_rows(record)
 	if values.is_empty():values=stat_rows(native_record(item_class_id))
 	var story: String=description(item_class_id) if item_class_id>0 else ""
-	var rows: Array=values+text_rows(story,28 if detail else 20)
+	var enhancements: Array = accessory_rows(actions.get("accessory_enhancement", {}))
+	var invokes: String = str(actions.get("accessory_invoke_text", ""))
+	var rows: Array = values + enhancements + text_rows(invokes, 28 if detail else 20) + text_rows(story, 28 if detail else 20)
 	rows=rows.slice(0,DETAIL_MAX_ROWS if detail else MAX_ROWS)
 	var body: String=story
 	spec["ListView_BasicInfo/Panel_set/Text_Compare"]={"visible":false}

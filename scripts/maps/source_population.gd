@@ -1,19 +1,28 @@
 extends "res://scripts/maps/field_population.gd"
 class_name OriginalSourcePopulation
 const MAX_ACTIVE: int=96
+## Live actors farther than this from the player return to the pool.
+const PARK_DISTANCE: float=1800.0
+## New actors land inside the parking radius with a margin. The 81x81-cell
+## sampling window reaches ~1944 px on its diagonal, so a corner spawn was
+## parked at the next wake and its slot spawned again: a continuous
+## spawn/park churn (~30 full setups a second near bosses, 523.1279).
+const SPAWN_DISTANCE: float=PARK_DISTANCE-200.0
 func _zone_active(region: Dictionary) -> bool:
 	return field!=null and (field as OriginalPlayableField).source_spawn_active(region,world.player.global_position)
+func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
+	return field!=null and (field as OriginalPlayableField).source_spawn_active(region,at if at.is_finite() else world.player.global_position)
 func _spawn_slot(slot: Dictionary) -> void:
 	if world.monsters_root.get_child_count()<MAX_ACTIVE: super._spawn_slot(slot)
 func _spawn_point(region: Dictionary) -> Vector2:
-	return (field as OriginalPlayableField).sample_source_spawn(region,world.player.global_position,world.rng) if field!=null else Vector2.INF
+	return (field as OriginalPlayableField).sample_source_spawn(region,world.player.global_position,world.rng,SPAWN_DISTANCE) if field!=null else Vector2.INF
 func _process(delta: float) -> void:
 	if field==null: return
 	if wake_clock<=0:
 		for slot: Dictionary in _wake_list():
 			if not is_instance_valid(slot.monster): continue
 			var monster: TwilightMonster=slot.monster as TwilightMonster
-			if monster.dead or monster.global_position.distance_squared_to(world.player.global_position)<=1800*1800: continue
+			if monster.dead or monster.global_position.distance_squared_to(world.player.global_position)<=PARK_DISTANCE*PARK_DISTANCE: continue
 			if str(slot.region.get("mode","")) == "boss":
 				boss_director.capture(str(field.data.map_id),slot.region,monster)
 			slot.monster=null

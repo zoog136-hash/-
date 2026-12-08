@@ -26,6 +26,8 @@ const ShopCatalog=preload("res://scripts/shop/source523_shop_catalog.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
+const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const ROOT="UI/Store/Store_All.csb"
 const BAG="UI/Store/Store_Inventory.csb"
 const GOODS="UI/Store/Store_PurchaseAuto.csb"
@@ -125,7 +127,7 @@ func node_keys() -> Dictionary:
 ## --- Model ------------------------------------------------------------------
 
 ## Every bag stack and physical item (the bag's own identities).
-static func rows_of(inventory: Dictionary, instances: Dictionary) -> Array:
+static func rows_of(inventory: Dictionary, instances: Dictionary, world: Node=null) -> Array:
 	var by_name: Dictionary={}
 	for raw_id: Variant in instances.keys():
 		var entry: Variant=instances[raw_id]
@@ -140,12 +142,66 @@ static func rows_of(inventory: Dictionary, instances: Dictionary) -> Array:
 		var name: String=str(raw_name)
 		var count: int=int(inventory[raw_name])
 		if count<=0 or name=="아데나":continue
+		if world!=null and name.begins_with(HELD_TRADE.PREFIX):
+			var grouped: Array[Dictionary]=HELD_TRADE.rows(world,name,by_name.get(name,[]))
+			if not grouped.is_empty():
+				rows.append_array(grouped)
+				continue
 		if by_name.has(name):
 			var ids: Array=by_name[name]
 			ids.sort()
-			for id: String in ids:rows.append({"name":name,"count":1,"instance_id":id,"level":int(instances[id].get("level",0))})
+			var receipted: bool=false
+			var backed: int=0
+			for id: String in ids:
+				# A receipted original stack (드랍·상점·상자·테스트 지급 묶음) is one
+				# slot holding its remaining count, as in the bag and the warehouse.
+				if (instances[id] as Dictionary).has(STACK.RECEIPT):
+					receipted=true
+					var remaining: int=int(STACK.proof_entry(instances[id],id).get("remaining",0))
+					backed+=remaining
+					rows.append({"name":name,"count":remaining,"instance_id":id,"native_stack":true})
+				else:rows.append({"name":name,"count":1,"instance_id":id,"level":int(instances[id].get("level",0))})
+			if world!=null and receipted and count>backed:
+				var legacy: int=STACK.warehouse_legacy_quantity(world,name,count,instances,ids,false)
+				if legacy>0:rows.append({"name":name,"count":legacy,"instance_id":"","legacy_stack":true})
 		else:rows.append({"name":name,"count":count,"instance_id":""})
 	return rows
+
+## A goods row's one-unit price: the quote's payment, else the merchant's
+## original price (runtime.merchant_price). A quote refused for this buyer
+## (e.g. "NPC 구매 재화 부족": no 혈맹 코인 yet at the 혈맹 상인, a level or
+## stock limit) still lists the row's real price (user report 2026-12-05
+## "혈맹상점에 가격이 안보여": every 혈맹 상인 row showed "-").
+## {amount (-1: no price), unit_id, class_id}.
+static func listed_price(quote: Dictionary, merchant: Variant) -> Dictionary:
+	var payment: Variant=quote.get("payment")
+	if quote.get("ok",false) and payment is Dictionary and int(payment.get("amount",-1))>=0:
+		return {"amount":int(payment.amount),"unit_id":int(payment.get("unit_id",0)),"class_id":int(payment.get("class_id",0))}
+	if merchant is Dictionary and merchant.get("ok",false) and int(merchant.get("amount",-1))>=0:
+		return {"amount":int(merchant.amount),"unit_id":int(merchant.get("unit_id",0)),"class_id":int(merchant.get("class_id",0))}
+	return {"amount":-1,"unit_id":0,"class_id":0}
+
+## 아데나 (ItemClass 26): the 가 격 column shows its plain number as before.
+const ADENA_UNIT: int=4
+const ADENA_CLASS: int=26
+
+## The price's currency name: "" for 아데나, else the original Currency
+## (unit 201) / ItemClass (unit 4) label, e.g. 혈맹 코인 at the 혈맹 상인.
+static func currency_name(catalog: Object, unit: int, class_id: int) -> String:
+	if catalog==null or class_id<=0 or (unit==ADENA_UNIT and class_id==ADENA_CLASS):return ""
+	var table: String="Currency" if unit==201 else ("ItemClass" if unit==ADENA_UNIT else "")
+	if table.is_empty():return ""
+	var record: Variant=catalog.call("record",table,class_id)
+	if not record is Dictionary or record.is_empty():return ""
+	var title: String=str(catalog.call("label",int(record.get("DescID",0))))
+	return title if not title.is_empty() else str(record.get("Name",""))
+
+## The 가 격 column text: the amount (만 units from 1만, "16만"), then its
+## currency unless 아데나.
+static func price_label(amount: int, currency: String) -> String:
+	if amount<0:return "-"
+	var shown: String=preload("res://scripts/ui/korean_amount.gd").full(amount)
+	return shown if currency.is_empty() else shown+" "+currency
 
 static func price_text(value: int) -> String:
 	var digits: String=str(absi(value))
@@ -177,17 +233,22 @@ func _merchant_goods(world: Object) -> Array:
 	var wanted: Dictionary={}
 	for merchant: int in _merchants:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
+	var stock: Dictionary=world.get("inventory")
 	var rows: Array=[]
 	for row: Dictionary in catalog.rows("MerchantGoods"):
 		if not wanted.has(int(row.ID)) or int(row.get("DialogActionTypeID",0))!=1:continue
 		var class_id: int=int(row.get("ItemClassID",0))
 		if RETIRED_ITEMS.item(class_id):continue
 		var item: Dictionary=catalog.record("ItemClass",class_id)
+		if not runtime.merchant_class_problem(row, item).is_empty(): continue
 		var title: String=catalog.label(int(item.get("DescID",0)))
 		var quote: Dictionary=runtime.call("quote_merchant",int(row.ID),1)
-		var payment: Dictionary=quote.get("payment",{}) if quote.get("payment") is Dictionary else {}
-		rows.append({"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
-			"price":int(payment.get("amount",-1)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))})
+		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",int(row.ID)))
+		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
+			"price":int(price.amount),"currency":currency_name(catalog,int(price.unit_id),int(price.class_id)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))}
+		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
+			entry["owned_count"]=runtime.restoration_stock_count(class_id,stock)
+		rows.append(entry)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
 	return rows
 
@@ -207,13 +268,18 @@ func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
-	var world: Object=hud.get_parent()
+	var world: Node=hud.get_parent()
 	_goods=_merchant_goods(world)
-	var all_rows: Array=rows_of(world.get("inventory"),world.get("item_instances"))
+	var instances: Dictionary=world.get("item_instances")
+	var all_rows: Array=rows_of(world.get("inventory"),instances,world)
 	var classify: Callable=func(row: Dictionary) -> String:
+		if row.has("tab_hint"):return str(row.tab_hint)
 		var record: Dictionary=_record(world,row)
 		return Storage.kind_of(record,not str(world.call("_enhancement_kind_for_record",record)).is_empty())
-	_bag_rows=Storage.filter(all_rows,_tab,classify)
+	var eligible: Array=all_rows.filter(func(row: Dictionary) -> bool:
+		var record: Dictionary=instances.get(str(row.instance_id),{}).get("record",{})
+		return not RETIRED_ITEMS.retired_reference(str(row.name)) and not RETIRED_ITEMS.record(record))
+	_bag_rows=Storage.filter(eligible,_tab,classify)
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
@@ -224,7 +290,7 @@ func _stage() -> Dictionary:
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size())}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(_bag,"input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
-	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"구매 목록"}
+	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "구매 목록"}
 	spec[P_GOODS+"Label_Volume"]={"role":"source_text","text":"가 격"}
 	spec[P_GOODS+"ListView"]={"input":Callable(_list,"input")}
 	var out: Dictionary={}
@@ -272,8 +338,8 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 		var row_built: Dictionary=_tree.scene_of(ROW,{
 			"Panel":{"input":Callable(_list,"input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
-			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(owned.get(name,0)))},
-			"Panel/Label_Amount_On":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 else "-"},
+			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",owned.get(name,0))))},
+			"Panel/Label_Amount_On":{"role":"source_text","text":price_label(int(entry.price),str(entry.get("currency","")))},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
 			"Panel/Nd_Lock":{"exclude":true},
@@ -364,14 +430,17 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var id: String=str(row.get("instance_id",""))
 	# The original buy row first (source523 BuyList), else the existing sale.
 	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
-	if not quote.get("ok",false):
+	var original_sale: bool=quote.get("ok",false)
+	# Both rows of a mixed original stack use the original buy row.
+	if not original_sale and not (row.get("native_stack",false) or row.get("legacy_stack",false) or name.begins_with(HELD_TRADE.PREFIX)):
 		var existing: Dictionary=world.get("inventory_automation").call("sale_quote",name,1,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
 		if existing.get("ok",false):quote=existing
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
-	var limit: int=1 if not id.is_empty() else clampi(int(world.get("inventory").get(name,0)),1,SELL_MAX)
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id))
+	# The keypad edits the selected row's quantity, including the older remainder.
+	var limit: int=clampi(int(row.get("count",1)),1,int(quote.get("held",{}).get("maximum",SELL_MAX)))
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id,original_sale))
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
 	return opened
@@ -380,14 +449,13 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 const SELL_MAX: int=99
 
 ## Sells `amount` of `name` (equipment: its physical `id`) for adena.
-func sell(amount: int, name: String, id: String) -> Dictionary:
+func sell(amount: int, name: String, id: String, original_sale: bool) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	var gold_before: int=int(world.get("gold"))
 	var count_before: int=int(world.get("inventory").get(name,0))
-	var original: Dictionary=world.get("source_shop").call("sale_quote",name,amount,id)
-	if original.get("ok",false):
+	if original_sale:
 		var sold: Dictionary=world.get("source_shop").call("sell_to_merchant",name,amount,id)
 		hud.show_message(str(sold.get("reason","판매할 수 없습니다")))
 		if sold.get("ok",false):

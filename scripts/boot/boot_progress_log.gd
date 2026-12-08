@@ -59,9 +59,12 @@ static func end(stage: String, started_msec: int, fields: Dictionary = {}) -> vo
 		if _stack[position] == name:
 			_stack.remove_at(position)
 			break
+	var parent: String = _stack[_stack.size() - 1] if not _stack.is_empty() else "-"
+	var elapsed: int = Time.get_ticks_msec() - started_msec
+	_note_slow(name, elapsed, parent)
 	_mutex.unlock()
 	var with_time: Dictionary = fields.duplicate()
-	with_time["ms"] = Time.get_ticks_msec() - started_msec
+	with_time["ms"] = elapsed
 	_emit("end", stage, with_time, true)
 
 ## A bake lookup outcome: reason "hit" or a miss reason from REASONS.
@@ -70,6 +73,12 @@ static func cache(name: String, reason: String, fields: Dictionary = {}) -> void
 	var normalized: String = normalize_reason(reason)
 	with_reason["result"] = "hit" if normalized == "hit" else "miss"
 	with_reason["reason"] = normalized
+	_mutex.lock()
+	if normalized == "hit": _summary_hits += 1
+	else:
+		_summary_misses += 1
+		if _summary_missed.size() < SUMMARY_MISSED: _summary_missed.append([_clean(name), normalized])
+	_mutex.unlock()
 	_emit("cache", name, with_reason, true)
 
 ## A bake write/commit/rename/verify outcome ("ok" or a failure reason).
@@ -94,6 +103,37 @@ static func step(name: String, fields: Dictionary = {}) -> void:
 	if not _step_name.is_empty(): end(_step_name, _step_started)
 	_step_name = name
 	if not name.is_empty(): _step_started = begin(name, fields)
+
+## In-memory summary of this run for the performance report (the phone
+## record had boot hitch frames but not which stages or bake misses made a
+## first launch slow). Bounded: the SUMMARY_SLOWEST longest stage ends with
+## their enclosing stage, bake lookup hit/miss counts and the first
+## SUMMARY_MISSED missed bake names with the miss reason. Names are code
+## stage and bake identifiers only; no game data or paths.
+const SUMMARY_SLOWEST: int = 24
+const SUMMARY_MISSED: int = 40
+static var _summary_slowest: Array = []
+static var _summary_hits: int = 0
+static var _summary_misses: int = 0
+static var _summary_missed: Array = []
+static var _summary_last_end_msec: int = 0
+
+## Caller holds _mutex.
+static func _note_slow(stage: String, elapsed: int, parent: String) -> void:
+	_summary_last_end_msec = Time.get_ticks_msec()
+	var count: int = _summary_slowest.size()
+	if count >= SUMMARY_SLOWEST and elapsed <= int(_summary_slowest[count - 1][1]): return
+	var at: int = count
+	while at > 0 and int(_summary_slowest[at - 1][1]) < elapsed: at -= 1
+	_summary_slowest.insert(at, [stage, elapsed, parent])
+	if _summary_slowest.size() > SUMMARY_SLOWEST: _summary_slowest.resize(SUMMARY_SLOWEST)
+
+static func summary() -> Dictionary:
+	_mutex.lock()
+	var result: Dictionary = {"slowest":_summary_slowest.duplicate(true), "cache_hits":_summary_hits, "cache_misses":_summary_misses,
+		"missed":_summary_missed.duplicate(true), "last_end_msec":_summary_last_end_msec}
+	_mutex.unlock()
+	return result
 
 ## A one-off event (e.g. "boot_done").
 static func mark(event: String, fields: Dictionary = {}) -> String:
@@ -210,6 +250,11 @@ static func reset_for_test(directory: String, cap: int = CAP_BYTES, echo: bool =
 	_stack = PackedStringArray()
 	_step_name = ""
 	_previous_unfinished = ""
+	_summary_slowest = []
+	_summary_hits = 0
+	_summary_misses = 0
+	_summary_missed = []
+	_summary_last_end_msec = 0
 	_mutex.unlock()
 
 # --- internals ---------------------------------------------------------------

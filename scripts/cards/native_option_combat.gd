@@ -42,12 +42,12 @@ func active() -> Dictionary:
 		if category in ["변신","성물"] and runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},category,identity):
 			var verified: Dictionary = preload("res://scripts/lineagem_base508.gd").canonical(record)
 			var base_rows: Array = verified.get("source_card_base_invokes",[])
-			if not base_rows.is_empty() and runtime.core.native_material_available(verified):
+			if not base_rows.is_empty() and (category=="변신" or runtime.core.native_material_available(verified)):
 				_append_base_invokes(out,identity,verified.get("source_original_card",{}),base_rows)
 	var main: Dictionary=runtime.world.equipped_catalog.get("마법인형",{})
 	if preload("res://scripts/lineagem_base508.gd").native(main):
 		var identity: String=Cards.card_id(main)
-		if runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",identity) and runtime.core.native_material_available(main):_add_doll_invokes(out,identity,false)
+		if runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",identity):_add_doll_invokes(out,identity,false)
 	var secondary: String=runtime.active_subslot_identity()
 	if not secondary.is_empty():_add_doll_invokes(out,secondary,true)
 	var relic: String=runtime.active_subslot_identity(true)

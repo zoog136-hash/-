@@ -29,6 +29,7 @@ var _stat_read_signature: String = ""
 var stat_signature: String = ""
 var static_stat_totals: Dictionary = {}
 var weighted_stat_entries: Dictionary = {}
+var _passive_detail_entries: Dictionary = {}
 var static_speed: float = 1.0
 ## TWILIGHT 근사 invoke options of learned approximated passives (rebuilt with the stat index).
 var approx_invokes: Array = []
@@ -44,6 +45,13 @@ var _combat_record_revision: int = -1
 var _combat_record_learned: Dictionary = {}
 var _proc_records: Array[Dictionary] = []
 var _possible_owned_records: Array[Dictionary] = []
+var _combat_record_job: String = ""
+var _passive_buff_source: Array = []
+var _passive_buff_source_revision: int = -1
+var _passive_buff_rows: Dictionary = {}
+var _passive_card_buff_rows: Dictionary = {}
+var _class_records: Array[Dictionary] = []
+var _class_records_key: Array = []
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -94,6 +102,11 @@ func configure(owner: Node) -> void:
 		row.class_references[job]=fact.duplicate(true)
 	relations.merge(current_official.local_design.get("relations",{}))
 	source523.configure_arguments()
+	var gravity: Dictionary = source523.elven_gravity_record()
+	if not gravity.is_empty():
+		records.append(gravity)
+		by_id[gravity.id] = gravity
+		by_name[gravity.name] = gravity.id
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
 	for record: Dictionary in records:
 		source523.prepare_estimate(record)
@@ -104,6 +117,15 @@ func configure(owner: Node) -> void:
 			if not relations.has(str(record.id)):relations[str(record.id)]={}
 			relations[str(record.id)]["requires_skill"]=required.duplicate()
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
+		# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
+		preload("res://scripts/skills/archived_rows523.gd").apply(record)
+		# An official reference row the native 523 route admitted keeps the
+		# roster's unpublished (null) MP / HP / delay / duration; the skill
+		# window and cost checks read them as numbers (the detail view aborted
+		# on float(null), leaving 고스트 아머 ... without buttons).
+		if not bool(record.get("runtime_blocked", false)):
+			for field: String in ["mp", "hp", "cooldown", "duration"]:
+				if record.has(field) and not (record[field] is int or record[field] is float): record[field] = 0
 		record["effect"] = effect_for(record)
 	# TWILIGHT 근사: skills given by worn equipment (EquipSpellClassID).
 	for record: Dictionary in source523.equipment_spell_records(source523.bindings.get("class_ids",{}).keys()):
@@ -113,6 +135,25 @@ func configure(owner: Node) -> void:
 		by_name[str(record.name)] = str(record.id)
 	seed_starters()
 
+
+## The records the current class may use (permitted(): its classes list
+## names the job), in catalog order. Every other class's record can never be
+## owned or enabled, so loops that end in owned()/enabled() walk only these
+## (user 2026-12-01: "스킬은 해당 캐릭터 직업만 보게해"). Rebuilt when the
+## catalog or the job changes.
+func class_records() -> Array[Dictionary]:
+	var job: String = str(world.get("job_class")) if world != null else ""
+	if _class_records_key.size() == 4 and _class_records_key[0] == revision and _class_records_key[1] == records.size() \
+		and is_same(_class_records_key[2], records) and _class_records_key[3] == job:
+		return _class_records
+	var mine: Array[Dictionary] = []
+	for record: Dictionary in records:
+		# Without a host there is no job yet: keep every record (the receivers'
+		# own checks decide, as before).
+		if world == null or permitted(record): mine.append(record)
+	_class_records = mine
+	_class_records_key = [revision, records.size(), records, job]
+	return _class_records
 
 ## Base records that can receive combat trigger events, in catalog order.
 ## Keep live class, equipment, level and ownership checks in the receiver.
@@ -126,17 +167,56 @@ func possible_owned_records() -> Array[Dictionary]:
 	_ensure_combat_record_index()
 	return _possible_owned_records
 
+## Presentation only. Use the original passive's declared, visible BuffClass
+## icon, without registering a timed effect or changing combat/save state.
+func passive_buff_rows() -> Dictionary:
+	var candidates: Array[Dictionary] = possible_owned_records()
+	if not is_same(candidates, _passive_buff_source) or _passive_buff_source_revision != source523.revision:
+		_passive_buff_source = candidates
+		_passive_buff_source_revision = source523.revision
+		_passive_buff_rows = {}
+		_passive_card_buff_rows.clear()
+		for record: Dictionary in candidates:
+			if record.get("activation") != "passive" or record.get("runtime_blocked", false): continue
+			var id: String = str(record.get("id", ""))
+			if int(learned.get(id, 0)) <= 0 or not source_learning_status(record).is_empty(): continue
+			var profile: Dictionary = source523.profiles.get(id, {})
+			var spell: Dictionary = profile.get("row", {})
+			if int(spell.get("SpellTypeID", 0)) != 3 or spell.get("TestSpell") != false: continue
+			var ids: Array = SOURCE523.scalar_values(profile, "BuffClassID", "BuffClassID")
+			if ids.size() != 1 or profile.get("buffs", []).size() != 1: continue
+			var buff: Dictionary = profile.buffs[0].get("row", {})
+			if buff.get("ID") != ids[0] or buff.get("IsShownBuffIcon") != true or buff.get("IsHide") != false or int(buff.get("OnIconID", 0)) <= 0: continue
+			var key: String = "passive:" + id
+			var effect: Dictionary = {"passive":true, "display_name":str(record.name), "desc":str(record.get("desc", "")),
+				"skill_id":id, "source_snapshot":"patch523", "source_buff_class":buff}
+			if int(record.get("approx_required_card", 0)) > 0:
+				_passive_card_buff_rows[key] = {"record":record, "effect":effect}
+			else:
+				_passive_buff_rows[key] = effect
+	if _passive_card_buff_rows.is_empty(): return _passive_buff_rows
+	# Card possession can change independently of the learned skills.
+	var result: Dictionary = _passive_buff_rows.duplicate()
+	for key: String in _passive_card_buff_rows:
+		var entry: Dictionary = _passive_card_buff_rows[key]
+		if owned(entry.record): result[key] = entry.effect
+	return result
+
 func _ensure_combat_record_index() -> void:
+	var job: String = str(world.get("job_class")) if world != null else ""
 	if _combat_record_revision == revision and _combat_record_count == records.size() \
-		and is_same(_combat_record_source, records) and _combat_record_learned == learned:
+		and is_same(_combat_record_source, records) and _combat_record_learned == learned and _combat_record_job == job:
 		return
 	_combat_record_source = records
 	_combat_record_count = records.size()
 	_combat_record_revision = revision
 	_combat_record_learned = learned.duplicate()
+	_combat_record_job = job
 	var procs: Array[Dictionary] = []
 	var possible: Array[Dictionary] = []
-	for base: Dictionary in records:
+	# Only the current class's records: every receiver ends in owned() or
+	# enabled(), which require permitted().
+	for base: Dictionary in class_records():
 		if str(base.get("mode", "")) in COMBAT_PROC_MODES:
 			procs.append(base)
 		if base.has("equipment_spell523") or int(learned.get(str(base.get("id", "")), 0)) > 0:
@@ -167,7 +247,12 @@ func seed_starters() -> void:
 			learned[str(record.id)] = maxi(1, int(learned.get(str(record.id), 0)))
 
 func record_for(key: String) -> Dictionary:
-	return by_id.get(key, by_id.get(by_name.get(key, ""), current_official.record_for(key)))
+	# Lookups in order; the official roster is asked only on a miss (a nested
+	# get() default evaluated it on every call).
+	if by_id.has(key): return by_id[key]
+	var named: Variant = by_name.get(key, "")
+	if by_id.has(named): return by_id[named]
+	return current_official.record_for(key)
 
 func minimum_level_for(record: Dictionary) -> int:
 	var native: Dictionary=_source_learning_input(record)
@@ -207,19 +292,41 @@ func owned(record: Dictionary) -> bool:
 	return permitted(record) and int(learned.get(str(record.get("id", "")), 0)) > 0
 
 var _equip_spells: Dictionary = {}
+## [worn item IDs] the last answer was computed from.
+var _equip_spells_items: Array = []
+## Item ID -> [SpellClass IDs], inverted from source523.equip_spell_items.
+var _equip_spell_by_item: Dictionary = {}
+var _equip_spell_source: Dictionary = {}
 ## SpellClass IDs given by the currently worn items (TWILIGHT 근사, EquipSpellClassID).
+## owned() asks this for every equipment-granted record: the worn item IDs are
+## read each call (the slots can change at any time), but the spells are
+## looked up per worn item and recomputed only when those IDs change.
 func equipment_spells() -> Dictionary:
-	_equip_spells = {}
-	if world == null or source523.equip_spell_items.is_empty(): return _equip_spells
+	if world == null or source523.equip_spell_items.is_empty():
+		_equip_spells = {}
+		_equip_spells_items = []
+		return _equip_spells
+	if not is_same(_equip_spell_source, source523.equip_spell_items):
+		_equip_spell_source = source523.equip_spell_items
+		_equip_spell_by_item = {}
+		for spell_id: Variant in _equip_spell_source:
+			for item: Variant in _equip_spell_source[spell_id]:
+				if not _equip_spell_by_item.has(int(item)): _equip_spell_by_item[int(item)] = []
+				_equip_spell_by_item[int(item)].append(int(spell_id))
+		_equip_spells_items = [null]
+	var worn_ids: Array = []
 	for slot: Variant in world.equipped_items:
 		var worn: Variant = world.equipped_items[slot]
 		if not worn is Dictionary: continue
 		var physical: Variant = world.item_instances.get(str((worn as Dictionary).get("instance_id","")), {})
 		var record: Dictionary = (physical as Dictionary).get("record", {}) if physical is Dictionary else {}
 		var item_id: int = int(record.get("source_item_class_id", (worn as Dictionary).get("source_item_class_id",0)))
-		if item_id <= 0: continue
-		for spell_id: Variant in source523.equip_spell_items:
-			if (source523.equip_spell_items[spell_id] as Dictionary).has(item_id): _equip_spells[int(spell_id)] = true
+		if item_id > 0: worn_ids.append(item_id)
+	if worn_ids == _equip_spells_items: return _equip_spells
+	_equip_spells_items = worn_ids
+	_equip_spells = {}
+	for item_id: int in worn_ids:
+		for spell_id: int in _equip_spell_by_item.get(item_id, []): _equip_spells[spell_id] = true
 	return _equip_spells
 
 func enabled(record: Dictionary) -> bool:
@@ -260,9 +367,18 @@ func reason(record: Dictionary, buying: bool = false, supplied_book: String = ""
 
 func buy_book(key: String) -> bool:
 	var record := record_for(key)
+	if record.get("source_bag_book", false):
+		world.hud.show_message("획득한 원본 스킬서를 가방에서 사용하세요")
+		return false
 	var blocked := reason(record, true)
 	if not blocked.is_empty():
 		world.hud.show_message(blocked)
+		return false
+	# Rows without a host book price (native 523 rows learned from the original
+	# skill book sold by the skill merchant) have no adena purchase here.
+	# int(null) used to abort with a script error on every press.
+	if not (record.get("book_cost") is int or record.get("book_cost") is float) or str(record.get("book_name", "")).is_empty() or record.get("book_name") == null:
+		world.hud.show_message("원본 스킬서는 스킬 상인에게서 구입하세요")
 		return false
 	var price := maxi(0, int(record.get("book_cost", 0)))
 	if int(world.gold) < price:
@@ -271,13 +387,16 @@ func buy_book(key: String) -> bool:
 	var book: String = str(record.book_name)
 	var previous_count: int = int(world.inventory.get(book, 0))
 	world.gold -= price
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[book] = previous_count + 1
 	world._update_hud()
 	var result: Error = world._save_game(true)
-	if result != OK and bool(record.get("reference_approx523", false)):
+	if result != OK and (bool(record.get("reference_approx523", false)) or bool(record.get("reference_book523", false))):
 		world.gold += price
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		if previous_count > 0: world.inventory[book] = previous_count
 		else: world.inventory.erase(book)
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world._update_hud()
 		world.hud.show_message("교본 구매 저장 실패 · 아데나 복구")
 		return false
@@ -285,6 +404,9 @@ func buy_book(key: String) -> bool:
 
 func learn(key: String, supplied_book: String = "") -> bool:
 	var record := record_for(key)
+	if record.get("source_bag_book", false):
+		world.hud.show_message("획득한 원본 스킬서를 가방에서 사용하세요")
+		return false
 	if not supplied_book.is_empty() and not preload("res://scripts/shop/source523_skill_books.gd").registered(world,supplied_book,key):
 		world.hud.show_message("스킬북 원본 정체 불일치 · 보존")
 		return false
@@ -303,12 +425,14 @@ func learn(key: String, supplied_book: String = "") -> bool:
 	var before_revision: int = revision
 	var before_learned: Dictionary = learned.duplicate(true)
 	var before_buffs: Dictionary = world.active_skill_buffs.duplicate(true)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[book] = before_count - 1
 	learned[str(record.id)] = 1
 	revision += 1
 	world.original_skills.refresh_buffs_after_learning(str(record.id))
-	var atomic_learning: bool = not supplied_book.is_empty() or bool(record.get("reference_approx523", false))
+	var atomic_learning: bool = not supplied_book.is_empty() or bool(record.get("reference_approx523", false)) or bool(record.get("reference_book523", false))
 	if atomic_learning and world._save_game(true) != OK:
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.inventory[book] = before_count
 		learned = before_learned
 		world.active_skill_buffs = before_buffs
@@ -446,17 +570,22 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 static func _can_add_static_stats(fields: Dictionary) -> bool:
 	return fields.get("mode", "") == "stats" or fields.has("stats") or fields.has("source_approx523") or fields.has("id")
 
-func _upgrades_can_add_static_stats() -> bool:
+func _static_stat_upgrade_ancestors() -> Dictionary[String, bool]:
+	var ancestors: Dictionary[String, bool] = {}
 	for relation: Dictionary in relations.values():
-		if _can_add_static_stats(relation.get("patch", {})):
-			return true
-	return false
+		if not _can_add_static_stats(relation.get("patch", {})): continue
+		var parent: String = str(relation.get("upgrades_from", ""))
+		while not parent.is_empty() and not ancestors.has(parent):
+			ancestors[parent] = true
+			parent = str(relations.get(parent, {}).get("upgrades_from", ""))
+	return ancestors
 
 func _ensure_stat_index() -> void:
 	var signature: String = _refresh_resolved_cache()
 	if signature==stat_signature:return
 	stat_signature=signature
 	static_stat_totals.clear();weighted_stat_entries.clear()
+	_passive_detail_entries.clear()
 	static_speed=1.0
 	approx_invokes.clear()
 	approx_transforms.clear()
@@ -466,14 +595,14 @@ func _ensure_stat_index() -> void:
 	var approx_groups: Dictionary = {}
 	var approx_weapon: int = source_weapon_type_id()
 	var job: String = str(world.job_class)
-	var stat_upgrades: bool = _upgrades_can_add_static_stats()
+	var upgrade_ancestors := _static_stat_upgrade_ancestors()
 	for record: Dictionary in possible_owned_records():
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
 		var reference_stats: bool = bool(record.get("reference_approx523", false)) \
 			and record.get("activation") == "passive" and not record.get("stats", {}).is_empty()
-		var may_project_stats: bool = stat_upgrades or record.get("mode", "") == "stats" or reference_stats \
+		var may_project_stats: bool = upgrade_ancestors.has(str(record.id)) or record.get("mode", "") == "stats" or reference_stats \
 			or record.has("source_approx523") or source523.may_project_static_stats(str(record.id)) \
 			or _can_add_static_stats(record.get("class_costs", {}).get(job, {}))
 		if not (local_design or may_project_stats) or not enabled(record): continue
@@ -501,14 +630,16 @@ func _ensure_stat_index() -> void:
 		if str(resolved.mode)!="stats" and not reference_stats:continue
 		static_speed=maxf(static_speed,float(resolved.get("stats",{}).get("speed",1)))
 		var stats: Dictionary=resolved.get("stats",{})
+		var aura_count := 0
 		if record.has("reference_aura_steps"):
-			var aura_count := 0
 			for aura_id: String in record.reference_aura_steps:
 				if owned(record_for(aura_id)): aura_count += 1
 			static_stat_totals["meleeDamage"] = float(static_stat_totals.get("meleeDamage", 0)) + aura_count
 			static_stat_totals["rangedDamage"] = float(static_stat_totals.get("rangedDamage", 0)) + aura_count
 			static_stat_totals["referenceArmor"] = float(static_stat_totals.get("referenceArmor", 0)) - aura_count
 		var conditions: Dictionary=resolved.get("stat_conditions",{})
+		if record.get("activation")=="passive" and not stats.is_empty():
+			_passive_detail_entries[str(record.id)]={"stats":stats,"conditions":conditions,"aura":aura_count}
 		for key: String in stats:
 			var condition: Dictionary=conditions.get(key,{})
 			var value: float=float(stats[key])
@@ -518,6 +649,7 @@ func _ensure_stat_index() -> void:
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
+		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+float(chosen.stats[key])
@@ -544,6 +676,26 @@ func approx_invoke_list() -> Array:
 	_ensure_stat_index()
 	return approx_invokes
 
+## Read the selected passive from the same resolved stat index used by
+## combat. Only the details popup needs a copy of this one skill's values.
+func passive_detail_values(id: String) -> Dictionary:
+	_ensure_stat_index()
+	var active: Dictionary = _passive_detail_entries.get(id,{})
+	if active.is_empty(): return {}
+	var stats: Dictionary = active.stats.duplicate()
+	if not active.conditions.is_empty():
+		var weight_percent: float = float(world._inventory_total_weight())/maxf(1.0,float(world._carrying_capacity()))*100.0
+		for key: String in active.conditions:
+			var condition: Dictionary = active.conditions[key]
+			if condition.has("weight_min_percent") and weight_percent<float(condition.weight_min_percent): stats.erase(key)
+	var aura: int=int(active.aura)
+	if aura>0:
+		stats["meleeDamage"]=float(stats.get("meleeDamage",0))+aura
+		stats["rangedDamage"]=float(stats.get("rangedDamage",0))+aura
+		stats["referenceArmor"]=float(stats.get("referenceArmor",0))-aura
+	var speed: float=maxf(float(stats.get("speed",1.0)),1.0+float(stats.get("moveSpeedPct",0))/100.0)
+	return {"skill_stats":stats,"speed":speed if speed>=static_speed else 1.0}
+
 func stat(key: String) -> float:
 	_ensure_stat_index()
 	var total: float=float(static_stat_totals.get(key,0.0))
@@ -558,7 +710,24 @@ func speed() -> float:
 	_ensure_stat_index()
 	return static_speed
 
-func _source_learning_input(record: Dictionary)->Dictionary:
+## The skill's original learning inputs that do not change while the session's
+## definitions, skill pack and class stay the same (the public bindings file
+## read and compared, the SpellClass row fingerprint, the class row and the full
+## SpellLearnLimit set), per skill id: {message} or {spell_id, native_class,
+## limits}. A level up asked this for every held card, reading the bindings file
+## each time.
+var _learning_static_memo: Dictionary={}
+var _learning_static_source: Array=[]
+func _learning_static(record: Dictionary)->Dictionary:
+	var source: Array=[LEARNING_SOURCE.cache_generation(),source523.bindings,source523.profiles,str(world.job_class),by_id]
+	if _learning_static_source.size()!=5 or _learning_static_source[0]!=source[0] or not is_same(_learning_static_source[1],source[1]) or not is_same(_learning_static_source[2],source[2]) or _learning_static_source[3]!=source[3] or not is_same(_learning_static_source[4],source[4]):
+		_learning_static_memo={}
+		_learning_static_source=source
+	var id: String=str(record.get("id",""))
+	if not _learning_static_memo.has(id):_learning_static_memo[id]=_learning_static_uncached(record)
+	return _learning_static_memo[id]
+
+func _learning_static_uncached(record: Dictionary)->Dictionary:
 	var id: String=str(record.get("id",""))
 	# Existing canonical skill IDs only. An absent optional original profile
 	# neither invents a native ID nor changes the host's other skill contracts.
@@ -589,6 +758,15 @@ func _source_learning_input(record: Dictionary)->Dictionary:
 	# a stale compiled subset cannot become the new learning qualification.
 	if limits.is_empty() or limits!=profile.get("learn_limits"):
 		return {"message":"원본 전체 학습 조건 입력 연결 확인 필요"}
+	return {"spell_id":spell_id,"native_class":native_class,"limits":limits}
+
+
+func _source_learning_input(record: Dictionary)->Dictionary:
+	var inputs: Dictionary=_learning_static(record)
+	if inputs.is_empty() or inputs.has("message"):return inputs.duplicate()
+	var spell_id: int=int(inputs.spell_id)
+	var native_class: Variant=inputs.native_class
+	var limits: Array[Dictionary]=inputs.limits
 	var ordinary_levels: Array[int]=[]
 	var matched: bool=false
 	for limit: Dictionary in limits:

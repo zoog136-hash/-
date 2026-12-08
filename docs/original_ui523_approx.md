@@ -15,6 +15,8 @@
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 강화 전후 Lv·Exp·게이지 | 원본 형식 | `Lv.%d`, `Exp` 소수 4자리 % (원본 자리 표시 `00.0000%`), 게이지는 먹인 뒤 경험치 ÷ 필요 경험치 | 원본 CSB 자리 표시 + 기존 levelup quote 값 (#573) |
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 성공 확률 버튼 | 원본 | 기존 levelup quote의 원본 강화 확률(예: 66.7%) | 원본 표 · 실제 후기 "첫 시도 66.7%, 두 번째 33.3%" https://www.inven.co.kr/board/lineagem/5063/10729 |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 뽑기 확률 | 기능 규칙 | 같은 등급 후보 N종 중 1장, 각 1/N(지금 카드 제외). card523_swap execute가 균등하게 뽑음 | `scripts/cards/card_swap523.gd` |
+| 몬스터 도감 (MonsterBook_CollectionView Nd_Story) | 스토리 여는 방법 | TWILIGHT 근사(근거 약함) | 선택한 도감 행을 한 번 더 누르면 스토리, Btn_Close로 닫음. 제목·내용은 원본 StoryTitleDescID·StoryContentDescID, 잠금은 StoryOpenLevel 단계 보상 수령 전 | 원본 CSB에 스토리를 여는 버튼이 따로 없음 |
+| 성물 제단 (Change_PrayView Panel_Altar) | 제단별 장소 | TWILIGHT 근사(근거 약함) | 성물 덱(98) 장소를 원본 순서대로 가운데 제단부터 바깥쪽 제단에 하나씩 배치하고, 표시는 인형 탐험의 Change_Explore_Btn 표식을 그대로 씀 | 원본 데이터에 제단과 장소의 대응이 없음 |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 목록 보기 | 기능 데이터 | quote의 후보 이름(앞 20개 + 나머지 종 수) | quote.candidates |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 주의 사항 | 기능 규칙 | "다시 뽑은 결과는 카드 확정을 눌러야 획득, 확정 전에는 원래 카드 유지, 영웅 이상만" | 사용자 결정 2026-11-16. 원본 문구는 현금·마일리지 안내라 쓰지 않음 |
 
@@ -24,11 +26,29 @@
 
 | 창 | 버튼 | TWILIGHT 근사(근거 약함) |
 |---|---|---|
-| 아이템 컬렉션 (ItemBook_Tab_Collection Btn_Sort) | 전체 | 전체 / 진행 중 / 미완성 / 완성. 같은 원본 버튼에 카드 컬렉션 창이 이미 쓰는 선택지 |
 | 몬스터 도감 (MonsterBook_CollectionView Btn_Sort) | 모두 보기 | 모두 보기 / 진행 중 / 완료. 완료는 모든 단계 보상을 받은 도감 |
 | 제작 목록 (Production_Tab_List Btn_Sort) | 아이콘 토글 | 제작 가능 우선. 기존 quote가 허용하는 제작이 먼저 오고, 각 묶음은 원래 순서를 유지 |
 | 변신·인형·성물 목록 (Change_DetailView Btn_Sort2) | 전체 | 전체(원래 순서) / 등급순(높은 등급 먼저) / 이름순 |
 | 스킬 카드 강화 재료 (SkillCard_Popup_Enchant Btn_Sort) | 전체 | 전체(기능 순서) / 수량순(많은 것 먼저) / 이름순 |
+
+## 각성 카드 표시 (Change_Card_A / Change_Card_A_Amount)
+
+사용자 보고(2026-12-05 "카드 보기에서 각성카드들 각성이펙트가 안보여 … 카드컬렉션에서 구분이 안돼 원본참조"). `scripts/ui/original_ui/source_main_card_awaken_mark.gd`.
+
+- 원본 노드: 각 등급 카드 프리팹의 숨김 `Panel_Root/Panel_Fx`(희귀 이상은 Fx_Border_Glow `Fx_Simbol_01.png`@Atlas_Common과 Fx_Border_Seet `Fx_Seet_CardBorder_White_00.png`@Atlas_Z_Fx_Seet_CardBorder_White 테두리 빛), `Change_Card_A_Amount`의 숨김 `Panel/Sp_Awaken`(`Com_Icn_Awaken.png`@Atlas_Common2).
+- TWILIGHT 근사(근거 약함): 어느 패널을 각성 상태에서 켜는지는 원본 표에 없다. 옵션 각성(BuffCardOptionAwakenGroup)과 컬렉션 IsAwaken 카드가 모두 영웅 이상이고 Panel_Fx 테두리 빛도 그 등급용(일반·고급 프리팹의 노드 이름 Sp_Fx_Legend)이므로, 각성한 카드(카드 보기)와 IsAwaken 컬렉션 카드에 Panel_Fx와 Sp_Awaken을 켠다. Amount 패널은 왼쪽 아래 기준(62,71)이라 가운데 기준 카드 칸에 (-62,71)만큼 옮겨 얹는다.
+- 테두리 시트는 첫 프레임만 정지 표시한다. 카드 프리팹의 어느 클립이 이 시트를 돌리는지 데이터에 없다.
+- 팩에 장면이나 텍스처가 없으면 카드는 전과 같이 그대로 둔다(대체 그림 없음). 상세 화면의 `CardSample_Awaken`(빈 Default/Sprite.png 자리)은 원본이 채우는 자산을 알 수 없어 비워 둔다.
+- 컬렉션 카드를 누르면 이름 뒤에 카드의 덱(변신·마법인형·성물)과 "각성 카드"를 함께 알린다. 마법인형 컬렉션 10개는 변신 카드를 요구하고, 41개 이름은 변신·마법인형 덱에 모두 있다.
+
+## 아이템 컬렉션 (ItemBook_All)
+
+- 분류는 ItemBookCollectionSubCategory와 UIItemBookDisplayTabCategory의 연결·표시 우선순위를 따른다. ‘진행 중’은 남은 슬롯이 적은 컬렉션을 먼저 보여 준다. 상단 상태 버튼은 한 번 누를 때마다 상태를 바꾼다.
+- ‘모든 효과’는 ItemBook_Tab_Filter를 열고, CollectionBonusFilter에서 UseItemBook인 항목을 우선순위대로 표시한다. 효과를 선택하고 적용하거나, 선택을 저장해 다시 불러올 수 있다. 선택 저장은 TWILIGHT의 기존 캐릭터별 UI 설정을 사용한다. [리니지M 컬렉션 조회 기능 개선 안내](https://lounge.plaync.com/feed/51721)
+- 상세의 획득처 버튼은 선택한 원본 ItemClass의 일반 획득처를 연다. 제작 버튼은 같은 ID에 연결된 활성 제작식만 보여 주고 선택한 제작식으로 이동한다. 출처나 제작식 목록을 닫으면 컬렉션 선택이 유지된다.
+- 거래소 시세와 일괄 구매, 상세 강화 비교, 별도 효과 상세 패널은 연결되지 않았다.
+- 등록 가능 알림(레드닷)과 맨 위 정렬: 가방에 있는 장비·스택이 아직 등록하지 않은 카드의 원본 조건(ItemClassID·강화·축복·수량, 착용 중 제외)을 채우면 그 컬렉션은 등록 가능하다. 96레벨 증표 컬렉션은 증표가 있고 미등록 카드가 남았을 때 등록 가능하다. 등록 가능한 행은 정렬·필터를 거친 목록의 맨 위로 올라가고(나머지 순서 유지), 행의 원본 Icon_New(Icn_Slot_New)가 켜진다. 전체 메뉴의 장비 컬렉션 타일은 원본 MainMenu_Collection의 Panel/Sp_New(Hud_IconNew)를 켠다. 원본 타일이 없으면 타일 모서리에 작은 빨간 점(TWILIGHT 그림)을 쓴다. 판정은 item_book523 런타임이 캐시하고, 가방(ownership_revision, 동기화 키)·등록 리비전·증표 상태가 바뀔 때만 다시 계산한다. 메뉴를 열 때 한 번 다시 계산한다.
+- TWILIGHT 근사(근거 약함) · 맨 위 정렬과 탭 레드닷: 원본 클라이언트의 정렬 규칙과 탭 알림 노드는 확인하지 못했다. 탭은 버튼 아래에 Sp_New나 Sp_RedDot라는 원본 노드가 있을 때만 켜고, 그 노드가 없으면 아무것도 그리지 않는다. 카드 컬렉션(변신·마법인형)은 첫 획득 때 자동으로 완성되고 등록 단계가 없어 이 알림의 대상이 아니다. 원본 UI 팩이 없을 때 여는 TWILIGHT 장비 컬렉션 화면(447개 가이드 데이터)도 정렬을 바꾸지 않는다.
 
 ## 보류한 것
 

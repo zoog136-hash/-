@@ -5,6 +5,8 @@ extends SceneTree
 ## creates/clears the layer with the source field.
 const BODIES = preload("res://scripts/npc/source523_town_npc_bodies.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
+const RENDERER = preload("res://scripts/maps/source_renderer.gd")
+const ORIGINAL_FIELD = preload("res://scripts/maps/source_field.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -24,6 +26,10 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	check(TOWN.is_placed_portal({"source523_sprite_id":16046,"source523_actions":["teleport"]}),"the fire dungeon portal has its own action")
+	check(TOWN.is_placed_portal({"source523_sprite_id":16052,"source523_actions":["teleport"]}),"the tower portal has its own action")
+	check(not TOWN.is_placed_portal({"source523_sprite_id":8168,"source523_actions":["teleport"]}),"the original character teleporter retains its menu")
+	check(not TOWN.is_placed_portal({"source523_sprite_id":16052,"source523_actions":[]}),"the portal visual alone grants no travel action")
 	var world := FakeWorld.new()
 	root.add_child(world)
 	world.add_child(world.player)
@@ -40,29 +46,77 @@ func _run() -> void:
 	check(bodies.records.size() == 3, "only original town npc_spawn records")
 	check(bodies.y_sort_enabled and bodies.name == "Current523TownNpcs", "Y-sorted body layer")
 	world.player.global_position = Vector2(110, 100)
+	bodies._scan()
+	check(bodies._queue == [0, 1], "the nearest candidates keep their original distance order")
+	# The streaming attempt can consume its queue position before it is ready.
+	bodies._queue.clear()
+	bodies._scan()
+	check(bodies._queue == [0, 1], "stationary player still retries unfinished body admission")
 	for frame: int in 6: await process_frame
 	var metrics: Dictionary = bodies.metrics()
 	check(bodies.missing.get("m523npc:1") == "earth_object_sprite_missing", "sprite 0 -> no body, recorded")
 	# The test profile has no installed current523 source bank: nothing is drawn.
 	check(bodies.bodies.is_empty() and bodies.missing.has("m523npc:2"), "no bank -> no body, recorded")
 	check(not bodies.missing.has("m523npc:3") and not bodies.bodies.has("m523npc:3"), "far NPC is not loaded")
+	bodies._scan()
+	check(bodies._queue.is_empty() and bodies._settled_scan_position == world.player.global_position,
+		"only finished work settles an unchanged position")
 	check(world.monsters_root.get_child_count() == 0, "bodies never join monsters_root")
 	check(int(metrics.records) == 3 and int(metrics.bodies) == 0, "metrics report records/bodies")
 	var images: int = 0
 	for node: Node in bodies.find_children("*", "Sprite2D", true, false): images += 1
 	check(images == 0, "no substitute image is created")
-	# A created body releases when the player walks away (holder bookkeeping).
+	var renderer := RENDERER.new()
+	world.add_child(renderer)
+	renderer.player = world.player
+	renderer.source = ORIGINAL_FIELD.new()
+	var original_npc: Dictionary = field.data.npc_spawn[1].duplicate()
+	original_npc["source523_earth_object_class_id"] = 2
+	var portal := {"id":"portal", "name":"포털", "position":original_npc.position}
+	var placed := {"id":"placed", "name":"이동", "position":original_npc.position,
+		"source523_earth_object_class_id":3, "source523_sprite_id":16044, "source523_actions":["teleport"]}
+	renderer.source.data = {"npc_spawn":[original_npc,placed],"portal":[portal]}
+	bodies.name_coverage_changed.connect(renderer.set_town_name_coverage)
+	renderer._refresh_markers()
+	var marker: Node2D = renderer.source_markers["npc_spawn:m523npc:2"]
+	check(marker.is_visible_in_tree(), "an unavailable body leaves the original name visible")
 	var holder := Node2D.new()
+	var body_name := Label.new()
+	body_name.name = "NpcName"
+	body_name.text = original_npc.name
+	holder.add_child(body_name)
 	bodies.add_child(holder)
 	bodies._register_body("m523npc:2",holder)
+	check(body_name.is_visible_in_tree() and not marker.is_visible_in_tree(), "the body name replaces the duplicate map title")
+	renderer.set_npc_names_visible(false)
+	bodies.set_npc_names_visible(false)
+	check(holder.is_visible_in_tree() and not body_name.is_visible_in_tree() and not marker.is_visible_in_tree(),
+		"turning NPC names off hides both labels but leaves the body")
+	check(renderer.source_markers["portal:portal"].is_visible_in_tree()
+		and renderer.source_markers["npc_spawn:placed"].is_visible_in_tree(),
+		"the NPC preference leaves both ordinary and exact placed portal titles visible")
+	renderer.set_npc_names_visible(true)
+	bodies.set_npc_names_visible(true)
+	check(body_name.is_visible_in_tree() and not marker.is_visible_in_tree(), "showing names again restores only the body label")
+	renderer._refresh_markers()
+	check(not marker.is_visible_in_tree(), "ordinary map streaming does not re-show the duplicate title")
 	bodies.missing.erase("m523npc:2")
 	world.player.global_position = Vector2(100000, 5000)
 	bodies._scan()
 	check(not bodies.bodies.has("m523npc:2") and bodies.released == 1, "far body is released")
+	check(marker.is_visible_in_tree(), "releasing the body restores its map title")
+	renderer.set_npc_names_visible(false)
+	check(not marker.is_visible_in_tree(), "the marker-only fallback follows the same name preference")
+	renderer.set_npc_names_visible(true)
+	check(marker.is_visible_in_tree(), "the marker restores without remounting the field")
+	world.player.global_position = Vector2(89990, 100)
+	bodies._scan()
+	check(bodies._queue == [2], "a new position immediately queues the now-near NPC")
 	bodies.configure(world, null)
-	check(bodies.records.is_empty() and bodies.bodies.is_empty(), "clear on field change")
+	check(bodies.records.is_empty() and bodies.bodies.is_empty() and bodies._record_positions.is_empty()
+		and not bodies._settled_scan_position.is_finite(), "field change clears bodies and the placement cache")
 	# Placement rows keep the original facing for the body.
-	var source: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npcs.gd")
+	var source: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npc_inputs.gd")
 	check(source.contains("\"source523_direction_id\": int(spawn.get(\"DirectionID\""), "original DirectionID kept on placement")
 	var controller: String = FileAccess.get_file_as_string("res://scripts/maps/current523_aden_play_controller.gd")
 	check(controller.contains("TOWN_NPC_BODIES.new()") and controller.contains("_town_npc_bodies.configure(world,field)") and controller.contains("_town_npc_bodies.queue_free()"), "controller owns the body layer")

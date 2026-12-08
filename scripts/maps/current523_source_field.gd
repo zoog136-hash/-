@@ -3,6 +3,7 @@ extends "res://scripts/maps/current523_aden_source_field.gd"
 ## Logical identity is never inferred from a numeric physical folder name.
 const GEOGRAPHIC_CONTRACT="CURRENT523_S32_OWN_SOURCE_FIELD_V1"
 const SOURCE_PACK = preload("res://scripts/maps/current523_source_pack.gd")
+const CHECKED_BYTES = preload("res://scripts/resources/checked_resource_bytes.gd")
 const MAP_IMAGES = preload("res://scripts/maps/current523_map_images.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const MAP_BACKGROUND = preload("res://scripts/maps/current523_map_background.gd")
@@ -35,6 +36,13 @@ func configure_catalog(directory: String, expected_manifest_sha256: String, land
 	if not originals.load_catalog(directory,expected_manifest_sha256): return _fail(originals.problem)
 	return configure_verified_catalog(originals,expected_manifest_sha256,land_id,interpretation)
 
+## Each admission selects its own verified reader. The renderer uses its
+## read-only job API and keeps a reference even when the field is retired.
+func selected_source_reader(root: String, manifest_sha256: String) -> RefCounted:
+	if not loaded or _raw.get_script() != SOURCE_PACK or root != catalog_root or manifest_sha256 != catalog_sha256:
+		return null
+	return _raw
+
 func configure_verified_catalog(catalog: RefCounted, expected_manifest_sha256: String, land_id: int, interpretation: Dictionary = {}) -> bool:
 	close()
 	problem = ""
@@ -59,17 +67,17 @@ func configure_verified_catalog(catalog: RefCounted, expected_manifest_sha256: S
 	var supported: Dictionary = {}
 	for member: String in originals.supported_s32_members(): supported[member]=true
 	for member: String in originals.source_members():
-		var metadata: Dictionary = originals.source_metadata(member)
+		var ready: bool = supported.has(member)
 		var origin: Variant = SOURCE_PACK.candidate_origin(member)
-		if origin==null and supported.has(member): origin=_inferred_origin(member,metadata)
+		if origin == null and ready: origin = _inferred_origin(member, originals.source_metadata(member))
 		if origin==null:
-			if supported.has(member): unplaced_members.append(member)
-			else: unavailable_sources[member]=str(metadata.get("status","unsupported"))
+			if ready: unplaced_members.append(member)
+			else: unavailable_sources[member]=str(originals.source_metadata(member).get("status","unsupported"))
 			continue
 		# Missing expected chunks contribute only to declared extent, never floor.
 		minimum = minimum.min(origin)
 		maximum = maximum.max(origin+Vector2i(64,64))
-		if not supported.has(member): unavailable_sources[member]=str(metadata.get("status","unavailable")); continue
+		if not ready: unavailable_sources[member]=str(originals.source_metadata(member).get("status","unavailable")); continue
 		if _source_chunks.has(origin): return _fail("서로 다른 원문이 같은 후보 청크에 대응합니다.")
 		source_origins[member]=origin
 		_source_chunks[origin]=member
@@ -101,6 +109,38 @@ func source_background_binding() -> Dictionary:
 	if not loaded or not has_meta("current523_generic_field"):
 		return {"ok": false, "reason": "background_requires_current523_field", "draw_ready": false}
 	return MAP_BACKGROUND.describe(int(native_land.get("ID", -1)))
+
+## The minimap may retain this small display copy after the field is closed.
+## No live field, navigation cache, or previous verdict is retained.
+func fallback_overview_snapshot() -> Dictionary:
+	if not loaded or overview == null or not _raw_failures.is_empty(): return {}
+	return {"identity": _fallback_overview_identity().duplicate(true), "texture": overview}
+
+func _fallback_overview_identity() -> Array:
+	return [catalog_root, catalog_sha256, source_asset, source_bounds, policy, source_origins]
+
+func adopt_fallback_overview(snapshot: Dictionary) -> bool:
+	if not loaded or not snapshot.get("texture") is ImageTexture or snapshot.get("identity") != _fallback_overview_identity(): return false
+	# Confirm the same stored bytes without decoding/validating the sections a
+	# second time for display. Navigation still verifies its own reads.
+	var asset_root: String = SOURCE_PACK._asset_root(source_asset).trim_suffix("/")
+	if asset_root.is_empty(): return false
+	var source_directory: String = catalog_root.path_join("originals").path_join(asset_root)
+	if not SOURCE_PACK._no_links(source_directory): return false
+	var directory := DirAccess.open(source_directory)
+	if directory == null: return false
+	for member: String in source_origins:
+		var metadata: Dictionary = _raw.source_metadata(member)
+		var storage: Dictionary = SOURCE_PACK._storage(metadata)
+		if storage.is_empty() or metadata.get("path") != storage.path: return false
+		var path: String = catalog_root.path_join(storage.path)
+		if path.get_base_dir() != source_directory or directory.is_link(path.get_file()): return false
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null or file.get_length() != int(storage.bytes): return false
+		if CHECKED_BYTES.read(file, int(storage.bytes), storage.sha256).is_empty(): return false
+	overview = snapshot.texture
+	return true
+
 
 func region_at(point: Vector2) -> Dictionary:
 	# Original UIMapArea zone name (e.g. 기란 마을) when the player stands in
@@ -207,18 +247,37 @@ func choose_source_landing(declared_bounds: Array, selection_policy: String = "E
 	if minimum.x>maximum.x or minimum.y>maximum.y: result.reason="inverted_bounds"; return result
 	if selection_policy not in ["EXACT_POINT_ONLY","OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1"]: result.reason="unknown_landing_policy"; return result
 	if minimum!=maximum and selection_policy=="EXACT_POINT_ONLY": result.reason="area_target_requires_explicit_own_policy"; return result
+	var rows: Dictionary = _landing_chunk_rows(_source_origin(minimum), _source_origin(maximum))
+	var row_origins: Array = rows.keys()
+	row_origins.sort()
 	var inspected: int=0
-	for y: int in range(minimum.y,maximum.y+1):
-		for x: int in range(minimum.x,maximum.x+1):
-			if inspected>=search_budget: result.reason="search_budget_exhausted"; result.inspected_cells=inspected; return result
-			inspected+=1
-			var cell:=Vector2i(x,y)
-			var info: Dictionary=source_cell_info(cell)
-			if info.status=="source_integrity_failure": result.reason="source_integrity_failure"; return result
-			if not info.walkable: continue
-			var position: Vector2=coordinates.to_world(Vector2(cell))
-			if not point_clear(position,4.0): continue
-			result.merge({"ok":true,"reason":"","source_cell":cell,"source_components":[x+0.5,y+0.5],"world_position":position,"source_info":info.duplicate(true),"inspected_cells":inspected,"declared_bounds":declared_bounds.duplicate(),"geographic_contract":source_geographic_contract()},true)
-			return result
+	for row_y: int in row_origins:
+		var columns: Array = rows[row_y]
+		columns.sort()
+		for y: int in range(maxi(minimum.y, row_y), mini(maximum.y, row_y + 63) + 1):
+			for column_x: int in columns:
+				for x: int in range(maxi(minimum.x, column_x), mini(maximum.x, column_x + 63) + 1):
+					if inspected>=search_budget: result.reason="search_budget_exhausted"; result.inspected_cells=inspected; return result
+					inspected+=1
+					var cell:=Vector2i(x,y)
+					var info: Dictionary=source_cell_info(cell)
+					if info.status=="source_integrity_failure": result.reason="source_integrity_failure"; return result
+					if not info.walkable: continue
+					var position: Vector2=coordinates.to_world(Vector2(cell))
+					if not point_clear(position,4.0): continue
+					result.merge({"ok":true,"reason":"","source_cell":cell,"source_components":[x+0.5,y+0.5],"world_position":position,"source_info":info.duplicate(true),"inspected_cells":inspected,"declared_bounds":declared_bounds.duplicate(),"geographic_contract":source_geographic_contract()},true)
+					return result
 	result.reason="no_confirmed_clear_cell"; result.inspected_cells=inspected
 	return result
+
+## An uninstalled chunk cannot supply a landing cell. Keep row-major order
+## within the installed chunks without spending the search budget on holes.
+func _landing_chunk_rows(first: Vector2i, last: Vector2i) -> Dictionary:
+	if first == last:
+		return {first.y:[first.x]} if _source_chunks.has(first) else {}
+	var rows: Dictionary = {}
+	for origin: Vector2i in _source_chunks:
+		if origin.x < first.x or origin.x > last.x or origin.y < first.y or origin.y > last.y: continue
+		var columns: Array = rows.get_or_add(origin.y, [])
+		columns.append(origin.x)
+	return rows

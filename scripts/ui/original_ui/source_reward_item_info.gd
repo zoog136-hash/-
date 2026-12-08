@@ -4,19 +4,22 @@ extends RefCounted
 ## item information popup (source_main_item_tooltip, ToolTip_CommonType) of
 ## that reward, as a bag item does. A second tap on the same reward closes it.
 ## Information only: nothing here changes an item or a reward.
+const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 
 ## The catalog record of original ItemClass `item_class_id` ({} when the
 ## catalog has none).
 static func record_of(world: Object, item_class_id: int) -> Dictionary:
-	if world==null or item_class_id<=0 or not world.has_method("_catalog_item_from_source_id"):return {}
-	var record: Variant=world.call("_catalog_item_from_source_id","m523:item:%d" % item_class_id)
+	if world==null or item_class_id<=0 or RETIRED.item(item_class_id) or not world.has_method("_catalog_item_from_source_id"):return {}
+	var record: Variant=world.call("_catalog_item_from_source_id","m523:item:%d" % PERIOD.canonical(item_class_id))
 	return record if record is Dictionary else {}
 
 ## Opens (or, for the reward already shown, closes) the popup of ItemClass
 ## `item_class_id` through the HUD's original controller.
 static func toggle(hud: Object, item_class_id: int) -> Dictionary:
-	if hud==null or item_class_id<=0:return {"ok":false,"handled":false,"code":"reward_item_unknown"}
+	if hud==null or item_class_id<=0 or RETIRED.item(item_class_id):return {"ok":false,"handled":false,"code":"reward_item_unknown"}
+	item_class_id=PERIOD.canonical(item_class_id)
 	var controller: Variant=hud.get("original_main_ui_controller")
 	if not is_instance_valid(controller) or not controller.has_method("try_open_item_tooltip"):return {"ok":false,"handled":false,"code":"reward_item_popup_unavailable"}
 	var record: Dictionary=record_of(hud.get_parent(),item_class_id)

@@ -634,6 +634,7 @@ func install_inventory_definitions() -> void:
 	if world == null or not world.get_expedition_catalog().ready() or int(state.get("version", 0)) != 2: return
 	for key: String in state.issued:
 		var id := int(key.split(":")[0])
+		if preload("res://scripts/loot/retired_enhancement_items523.gd").DISPLAY_IDS.item(id): continue
 		var item: Dictionary = world.get_expedition_catalog().record("ItemClass", id)
 		if item.is_empty(): continue
 		var found := false

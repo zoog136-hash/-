@@ -27,6 +27,9 @@ const Craft=preload("res://scripts/ui/renewal_crafting.gd")
 const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
 const QueryEdit=preload("res://scripts/ui/native_touch_line_edit.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+## Receipted-stack scan shared by every recipe quote of one build.
+const STOCK_MEMO=preload("res://scripts/crafting/quest_material_inputs.gd")
+const RULES_MEMO=preload("res://scripts/crafting/patch523_rules.gd")
 ## ProductionScene is a layout source only; Production_All is mounted at
 ## its Production_All_Layout position (600, 337.5).
 const ALL="UI/Production/Production_All.csb"
@@ -51,6 +54,7 @@ const SEARCH_KEYPAD="UI/Production/Production_Popup_Keypad.csb"
 ## Original-table tabs (craft_tabs523): tab -> its Nd_TabMenu button.
 const SOURCE_TABS: Dictionary={"main":"Btn_Main","limited":"Btn_LimitedAccount","server":"Btn_LimitedServer"}
 const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
+const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 ## The recipe ids of the shown original-table tab (made when the tab opens).
 var _source_ids: Array[String]=[]
 signal closed
@@ -73,7 +77,7 @@ var _shown_duplicates: Dictionary={}
 var last_result: Dictionary={}
 ## The recipe list builds only the rows near its visible part (a tab holds
 ## hundreds of recipes; building every row stalled and ran out of memory).
-const ITEM_WINDOW: int=10
+const ITEM_WINDOW_OVERSCAN: int=1
 ## Recipe rows another stage may keep (index -> [recipe id, row scene]):
 ## a selection or amount change rebuilds only the rows whose state changed.
 var _reusable: Dictionary={}
@@ -145,19 +149,69 @@ func open(parent: Node, world: Node) -> Dictionary:
 	_parent=weakref(parent)
 	_world=weakref(world)
 	_count=1
+	_detail_choices_for=""
+	_fresh_detail_choices(world,_selected)
 	if SOURCE_TABS.has(_tab):_source_ids=source_tab_ids(world,_tab)
 	for scroll: ListScroll in _scrolls.values():scroll.y=0.0
 	(_scrolls.items as ListScroll).on_move=Callable(self,"_sync_item_rows")
 	return _stage()
 
-## After a craft (or any inventory change) with the same selection.
-## After a game change (craft, bag): rows whose shown state (recipe, selection,
-## 제작 가능) is unchanged are moved into the new tree instead of rebuilt
-## (2026-11-19 measure: ~16 ms per row, ~0.4 s per refresh of ten rows).
+## A fresh quote drives the post-craft refresh. Retain the original scene
+## when the recipe list and selected recipe still show the same state.
 func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
-	_reuse_by_state=true
-	return _stage()
+	_refresh_keeps_order=true
+	var result: Dictionary=_stage(true)
+	_refresh_keeps_order=false
+	return result
+
+## A bag refresh (제작 완료, 물약 사용, 습득) keeps the shown 제작 가능 우선
+## order while the same recipes are listed: only the mounted rows and the
+## selected recipe are quoted again, not every recipe of the tab (제작 지연
+## 2026-12-06: ~820 full quotes per craft). Opening the window, a tab,
+## category, search or the sort button orders the list afresh.
+var _refresh_keeps_order: bool=false
+
+func _kept_order(world: Node) -> Array[String]:
+	if not _refresh_keeps_order or not _ready_first or _item_ids.is_empty() or not is_open():return []
+	if last_result.get("tab")!=_tab or last_result.get("category")!=_category:return []
+	var listed: Array[String]=_recipes(world,false)
+	if listed.size()!=_item_ids.size():return []
+	var shown: Dictionary={}
+	for id: String in _item_ids:shown[id]=true
+	for id: String in listed:
+		if not shown.has(id):return []
+	return _item_ids.duplicate()
+
+## The listed order of the last build and what it was ordered from. Reopening
+## 제작 (or returning to a tab) with the same bag, wallet, level and choices
+## reuses it instead of quoting every recipe of the tab again for the 제작
+## 가능 우선 sort (first open ~0.4 s PC / ~1 s phone). Only the order is kept:
+## every mounted row still asks its own craftable mark when it is built. A
+## hand-picked 대체 choice is not part of the key (opening a detail clears it),
+## nor is the physical table's shape: the per-name balances already change
+## with every spend or gain, while folding stacks after a craft does not.
+var _order_key: Array=[]
+var _order_ids: Array[String]=[]
+
+func _order_inputs(world: Node) -> Array:
+	var preferences: Variant=world.get("ui_preferences")
+	var locks: Variant=preferences.get("item_locks",{}) if preferences is Dictionary else {}
+	return [_tab,_category,_query,_search_kind,_ready_first,_source_ids.hash(),
+		(world.inventory as Dictionary).hash(),int(world.gold),int(world.level),
+		(locks as Dictionary).hash() if locks is Dictionary else 0,_favorites(world).hash(),
+		(world.get("patch523_owned_material_choices") as Dictionary).hash() if world.get("patch523_owned_material_choices") is Dictionary else 0,
+		(world.get("patch523_crafting_usage") as Dictionary).hash() if world.get("patch523_crafting_usage") is Dictionary else 0,
+		(world.crafting.recipes as Dictionary).size()]
+
+func _cached_order(world: Node) -> Array[String]:
+	var key: Array=_order_inputs(world) if _ready_first else []
+	if _ready_first and key==_order_key and not _order_ids.is_empty():return _order_ids.duplicate()
+	var ids: Array[String]=_recipes(world)
+	_order_key=key
+	_order_ids.clear()
+	if _ready_first:_order_ids.assign(ids)
+	return ids
 
 func close() -> void:
 	close_search()
@@ -202,7 +256,7 @@ func node_keys() -> Dictionary:
 ## --- Model ------------------------------------------------------------------
 
 ## Recipe ids of the tab (and category), in the existing registry order.
-func _recipes(world: Node) -> Array[String]:
+func _recipes(world: Node, sort: bool=true) -> Array[String]:
 	var ids: Array[String]=[]
 	var registry: Dictionary=world.crafting.recipes
 	if LOOKUP_TABS.has(_tab):
@@ -213,12 +267,12 @@ func _recipes(world: Node) -> Array[String]:
 			if _tab=="favorites":
 				if favorites.get(id)==true:ids.append(id)
 			elif _matches_recipe(registry[id],id,needle,_search_kind):ids.append(id)
-		if _ready_first:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+		if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
 		return ids
 	if SOURCE_TABS.has(_tab):
 		for id: String in _source_ids:
 			if registry.has(id) and (_category.is_empty() or str((registry[id] as Dictionary).get("category",""))==_category):ids.append(id)
-		if _ready_first:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+		if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
 		return ids
 	var allowed: Array=TABS.get(_tab,[])
 	for raw: Variant in registry.keys():
@@ -226,7 +280,7 @@ func _recipes(world: Node) -> Array[String]:
 		if not allowed.has(category_name):continue
 		if not _category.is_empty() and category_name!=_category:continue
 		ids.append(str(raw))
-	if _ready_first:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+	if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
 	return ids
 
 static func _matches_recipe(recipe: Dictionary, id: String, needle: String, kind: String) -> bool:
@@ -265,10 +319,10 @@ func _max_count(world: Node) -> int:
 
 ## Material rows: every fixed material, then one row per candidate slot (the
 ## chosen candidate, or the first one while none is chosen).
-func _material_rows(world: Node, quote: Dictionary) -> Array[Dictionary]:
+func _material_rows(world: Node, quote: Dictionary, prepared_recipe: Variant=null) -> Array[Dictionary]:
 	var rows: Array[Dictionary]=[]
 	if _selected.is_empty():return rows
-	var recipe: Dictionary=Craft.recipe_of(world,_selected)
+	var recipe: Dictionary=prepared_recipe if prepared_recipe is Dictionary else Craft.recipe_of(world,_selected)
 	var slot_rows: Dictionary={}
 	for slot: Dictionary in recipe.get("material_slots",[]):
 		if (slot.candidates as Array).size()<2:continue
@@ -296,8 +350,22 @@ func _material_rows(world: Node, quote: Dictionary) -> Array[Dictionary]:
 		matched["picked"]=picked
 		rows.append(matched)
 	var recipe_cost: int=int(quote.get("cost",0)) if _selected.begins_with("patch523:") else int(recipe.get("adena",0))*_count
-	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":world._craft_item_index().get("아데나",{}),"source_id":"","material":{}})
+	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":_record(world,"아데나",""),"source_id":"","material":{}})
 	return rows
+
+## 보유 대체 재료 자동 등록 (사용자 보고 2026-12-06 "보유중인 대체재료가 바로
+## 등록되게"): the existing quote already registers an owned alternative, but a
+## 대체 tap was kept for the whole session, so a recipe opened again still
+## showed the earlier hand-picked (often unowned) candidate. A recipe detail
+## that is newly shown (window opened, another recipe selected) starts from the
+## automatic choice; the 대체 button still overrides it while it stays shown.
+var _detail_choices_for: String=""
+
+func _fresh_detail_choices(world: Node, id: String) -> void:
+	if id==_detail_choices_for or not is_instance_valid(world):return
+	_detail_choices_for=id
+	var choices: Variant=world.get("patch523_material_choices")
+	if choices is Dictionary and not id.is_empty():(choices as Dictionary).erase(id)
 
 ## --- Stage ------------------------------------------------------------------
 
@@ -322,7 +390,11 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 		_preview_quote=world.production_preview_quote()
 	_ok_memo={}
 	_building=true
+	STOCK_MEMO.memo_begin()
+	RULES_MEMO.names_memo_begin()
 	var result: Dictionary=_stage_built(quantity_only)
+	RULES_MEMO.names_memo_end()
+	STOCK_MEMO.memo_end()
 	_building=false
 	_preview_quote=Callable()
 	_ok_memo={}
@@ -330,8 +402,12 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	FRAME_HITCH.add_self("ui_crafting",started,nested)
 	return result
 
+## Full craftable quotes asked so far (the budget test reads it).
+var craftable_checks: int=0
+
 func _craftable(world: Node, id: String) -> bool:
 	if _building and _ok_memo.has(id):return bool(_ok_memo[id])
+	craftable_checks+=1
 	var ready: bool = world.production_recipe_craftable(id, _preview_quote) if world.has_method("production_recipe_craftable") else bool(_quote(world,id,1).get("ok",false))
 	if _building:_ok_memo[id]=ready
 	return ready
@@ -344,26 +420,35 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_production_window_host_unavailable")
 	var started: int=FRAME_HITCH.now()
-	var ids: Array[String]=_recipes(world)
+	var ids: Array[String]=_kept_order(world)
+	if ids.is_empty():ids=_cached_order(world)
+	elif _ready_first:
+		# The kept order is the one on screen: reopening with this bag shows it.
+		_order_key=_order_inputs(world)
+		_order_ids.assign(ids)
 	started=FRAME_HITCH.detail_next("craft.recipe_order",started)
 	if not ids.has(_selected):_selected=ids[0] if not ids.is_empty() else ""
+	_fresh_detail_choices(world,_selected)
 	_count=clampi(_count,1,_max_count(world))
 	var quote: Dictionary=_quote(world,_selected,_count) if not _selected.is_empty() else {}
-	var materials: Array[Dictionary]=_material_rows(world,quote)
 	var recipe: Dictionary=Craft.recipe_of(world,_selected) if not _selected.is_empty() else {}
+	var materials: Array[Dictionary]=_material_rows(world,quote,recipe)
 	var product: Dictionary=recipe.get("result",{})
 	var quantity: Dictionary=_quantity_spec(int(product.get("quantity",0))*_count,_max_count(world),bool(quote.get("ok",false)))
 	started=FRAME_HITCH.detail_next("craft.recipe_detail",started)
 	if quantity_only:
 		if _can_refresh_quantity(world,ids,recipe):
 			var updated: Dictionary=_refresh_quantity(world,quantity,materials)
+			if updated.get("ok",false) and not _stale_rows.is_empty():updated=_rebuild_stale_rows(updated)
 			if updated.get("ok",false):
 				FRAME_HITCH.detail("craft.quantity_nodes",started)
 				return _publish_stage(ids.size(),materials.size(),quote,int(updated.pictures),_item_rows.size())
 		_reuse_by_state=true
 	var spec: Dictionary=_spec(world,ids,recipe,quantity)
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	# Root projects and rows can share read-only source geometry this stage.
+	var reads: Dictionary={}
+	var built: Dictionary=_tree.scene_of(ROOT,spec,out,reads)
 	if not built.get("ok",false):
 		last_result=built
 		return built
@@ -373,14 +458,12 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	if not _selected.is_empty():
 		if _picture(next,out,"Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample",_record(world,str(product.get("item","")),str(product.get("source_id",""))),str(product.get("item",""))):pictures+=1
 	var list_started: int=FRAME_HITCH.detail_next("craft.window_root",started)
-	# The visible list rows all use the same few authored members. Geometry
-	# and bindings can read those records once during this synchronous build.
-	var reads: Dictionary={}
 	var lists: Array=[
 		_fill(next,out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads),
 		_fill_items(next,out,ids,reads),
-		_fill(next,out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials),reads),
 	]
+	if not _selected.is_empty():
+		lists.append(_fill(next,out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials),reads))
 	var reused: int=int(lists[1].get("reused",0))
 	for filled: Dictionary in lists:
 		if not filled.get("ok",false):
@@ -396,6 +479,13 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_last_out=out
+	if _selected.is_empty():
+		_fill_rows.erase("materials")
+		var scroll: ListScroll=_scrolls.materials
+		scroll.content=null
+		scroll.y=0.0
+		scroll.drag=false
+		scroll.moved=0.0
 	_shown_recipe=recipe.duplicate(true)
 	_shown_quantity=quantity
 	_shown_duplicates=duplicates
@@ -413,18 +503,42 @@ func _publish_stage(recipes: int, materials: int, quote: Dictionary, pictures: i
 ## definition changed. A count edit alone does not need another scene.
 func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) -> bool:
 	if not is_open() or _selected.is_empty() or last_result.get("selected")!=_selected or _shown_quantity.is_empty():return false
+	if last_result.get("tab")!=_tab or last_result.get("category")!=_category:return false
 	if ids!=_item_ids or recipe!=_shown_recipe or not is_instance_valid(_item_content):return false
 	var row_height: float=_item_height()
 	var top: float=-row_height*float(ids.find(_selected))
 	var scroll: ListScroll=_scrolls.items
 	if scroll.y<top or scroll.y>top+_item_size.y-row_height:return false
+	var favorites: Dictionary=_favorites(world)
+	_stale_rows.clear()
 	for index: int in _item_rows:
 		var row: Node2D=_item_rows[index]
-		if index>=ids.size() or not is_instance_valid(row) or bool(row.get_meta("row_ok",false))!=_craftable(world,ids[index]):return false
+		if index>=ids.size() or not is_instance_valid(row) or str(row.get_meta("recipe_id",""))!=ids[index]:return false
+		# A row whose 제작 가능 mark or favorite changed (the crafted recipe
+		# used up its materials) is rebuilt alone in the kept scene; the whole
+		# window was rebuilt for it (~100 ms a craft on PC).
+		if bool(row.get_meta("row_ok",false))!=_craftable(world,ids[index]) or bool(row.get_meta("row_favorite",false))!=(favorites.get(ids[index])==true):_stale_rows.append(index)
 	return true
 
+## Mounted rows _can_refresh_quantity found out of date.
+var _stale_rows: Array[int]=[]
+
+func _rebuild_stale_rows(updated: Dictionary) -> Dictionary:
+	for index: int in _stale_rows:
+		var old: Variant=_item_rows.get(index)
+		_item_rows.erase(index)
+		if is_instance_valid(old):
+			(old as Node).get_parent().remove_child(old)
+			(old as Node).queue_free()
+	_stale_rows.clear()
+	var synced: Dictionary=_sync_item_rows()
+	if not synced.get("ok",false):return synced
+	updated["pictures"]=int(updated.get("pictures",0))+int(synced.get("pictures",0))
+	return updated
+
 func _refresh_quantity(world: Node, quantity: Dictionary, materials: Array[Dictionary]) -> Dictionary:
-	if not _write_quantity_fields(quantity):
+	var quantity_changed: bool=quantity!=_shown_quantity
+	if quantity_changed and not _write_quantity_fields(quantity):
 		_write_quantity_fields(_shown_quantity)
 		return {"ok":false}
 	var rows: Array=_material_set_rows(world,materials)
@@ -432,7 +546,7 @@ func _refresh_quantity(world: Node, quantity: Dictionary, materials: Array[Dicti
 	if not _update_material_amounts(rows):
 		filled=_fill(_scene,_last_out,P_PROD+"Material/ListView_Material","materials",rows)
 	if not filled.get("ok",false):
-		_write_quantity_fields(_shown_quantity)
+		if quantity_changed:_write_quantity_fields(_shown_quantity)
 		return filled
 	_shown_quantity=quantity
 	return filled
@@ -459,17 +573,17 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec[P_ALL+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for name: String in TABS:
 		var tab_name: String="Btn_Equip" if name=="equip" else "Btn_Other"
-		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_On"]={"visible":_tab==name}
-		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_Off"]={"visible":_tab!=name,"activate":Callable(self,"_set_tab").bind(name)}
+		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_On"]={"visible":true,"exclude":_tab!=name}
+		spec[P_ALL+"Nd_TabMenu/"+tab_name+"_Off"]={"visible":true,"exclude":_tab==name,"activate":Callable(self,"_set_tab").bind(name)}
 	for name: String in SOURCE_TABS:
-		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_On"]={"visible":_tab==name}
-		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_Off"]={"visible":_tab!=name,"activate":Callable(self,"_set_tab").bind(name)}
+		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_On"]={"visible":true,"exclude":_tab!=name}
+		spec[P_ALL+"Nd_TabMenu/"+str(SOURCE_TABS[name])+"_Off"]={"visible":true,"exclude":_tab==name,"activate":Callable(self,"_set_tab").bind(name)}
 	for key: String in LOOKUP_TABS:
 		var tab_name: String=P_ALL+"Nd_TabMenu/"+str(LOOKUP_TABS[key])
 		var available: bool=key!="search" or _search_supported
-		spec[tab_name+"_On"]={"visible":available and _tab==key}
-		spec[tab_name+"_Off"]={"visible":available and _tab!=key,"activate":Callable(self,"_set_tab").bind(key)}
-	spec[P_ALL+"Nd_TabMenu/Btn_Event_On"]={"visible":false}
+		spec[tab_name+"_On"]={"visible":true,"exclude":not available or _tab!=key}
+		spec[tab_name+"_Off"]={"visible":true,"exclude":not available or _tab==key,"activate":Callable(self,"_set_tab").bind(key)}
+	spec[P_ALL+"Nd_TabMenu/Btn_Event_On"]={"exclude":true}
 	spec[P_ALL+"Nd_TabMenu/Btn_Event_Off"]={"activate":Callable(self,"_notice").bind("이 탭은 원본 규칙이 없어 열 수 없습니다")}
 	# 비법서 제작 (TWILIGHT 근사): the original has no GachaCraft entry here, so
 	# the 이벤트 tab opens the existing 비법서 제작 panel (renewal_crafting).
@@ -480,20 +594,32 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	if _tab=="search" and _search_supported:spec.merge(_search_spec())
 	else:spec[P_ALL+"Nd_SearchBar"]={"exclude":true}
 	spec[P_ALL+"Production_Popup_Keypad_Layout"]={"exclude":true}
-	spec[P_ALL+"Nd_Notice"]={"visible":ids.is_empty()}
+	spec[P_ALL+"Nd_Notice"]={"visible":true,"exclude":not ids.is_empty()}
 	# Tab_List: lists.
 	for name: String in ["Nd_Block","Btn_Back","Nd_List/Nd_Button_List","Nd_ItemList/Common_ButtonSet_Class"]:spec[P_LIST+name]={"exclude":true}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort"]={"activate":Callable(self,"_toggle_ready_first")}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal"]={"visible":not _ready_first}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable"]={"visible":_ready_first}
+	# The caption names the order the button holds (its authored text is the
+	# class filter's 전체; the button is the 제작 가능 우선 toggle here).
+	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal/Text_Class"]={"role":"source_text","text":"전체"}
+	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable/Text_Class"]={"role":"source_text","text":"제작 가능"}
 	spec[P_LIST+"Nd_ItemList/Label_Notice"]={"visible":ids.is_empty()}
 	spec[P_LIST+"Nd_List/ListView_Sort"]={"input":Callable(_scrolls.sort,"input")}
 	spec[P_LIST+"Nd_ItemList/ListView"]={"input":Callable(_scrolls.items,"input")}
 	spec[P_LIST+"Label_Notice"]={"visible":_selected.is_empty() and not ids.is_empty()}
 	# Nd_Production: the selected recipe.
-	var has: bool=not _selected.is_empty()
-	spec[P_LIST+"Nd_Production"]={"visible":has}
-	for name: String in ["Panel_Limited","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_Collection","Btn_DetailInfo","Btn_Production_Cancel","ProgressBar/ProgressBar","ProgressBar/Label_Loading"]:spec[P_PROD+name]={"exclude":true}
+	if _selected.is_empty():
+		spec[P_LIST+"Nd_Production"]={"exclude":true}
+		return spec
+	spec[P_LIST+"Nd_Production"]={"visible":true}
+	for name: String in ["Panel_Limited","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_DetailInfo","Btn_Production_Cancel","ProgressBar/ProgressBar","ProgressBar/Label_Loading"]:spec[P_PROD+name]={"exclude":true}
+	# 컬렉션 이동: the product's original collections (item_book523), their count.
+	var collections: int=_collection_count(world,recipe)
+	spec[P_PROD+"Btn_Collection"]={"visible":true,"activate":Callable(self,"_collection_pressed"),"displaystate":collections>0}
+	spec[P_PROD+"Btn_Collection/Normal"]={"visible":collections>0}
+	spec[P_PROD+"Btn_Collection/Disabled"]={"visible":collections<=0}
+	for state: String in ["Normal","Disabled"]:spec[P_PROD+"Btn_Collection/%s/Label_Amount" % state]={"role":"source_text","text":"(%d)" % collections}
 	# Fx_Slot_Gauge holds the product slot (its glow is an effect layer).
 	spec[P_PROD+"Fx_Slot_Gauge"]={"visible":true}
 	spec[P_PROD+"Fx_Slot_Gauge/Slot_Gauge"]={"visible":true}
@@ -501,6 +627,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_Select"]={"visible":false}
 	spec[P_PROD+"Fx_Slot_Gauge/Btn_Tooltip"]={"activate":Callable(self,"_product_info")}
+	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Btn"]={"activate":Callable(self,"_product_info")}
 	var level: int=int(result.get("level",0))
 	spec[P_PROD+"ProgressBar/Label_Item_Name"]={"role":"source_text","text":("+%d " % level if level>0 else "")+str(result.get("item","")).get_slice(" · 원본#",0)}
 	spec[P_PROD+"Material/Label_Notice"]={"visible":recipe.has("outcomes")}
@@ -521,7 +648,7 @@ func _search_spec() -> Dictionary:
 		bar+"Btn_Reset_All/Disabled":{"visible":_query.is_empty()},
 		bar+"Btn_Select/Btn_Material":{"visible":_search_kind=="material","activate":Callable(self,"_toggle_search_kind")},
 		bar+"Btn_Select/Btn_Result":{"visible":_search_kind=="result","activate":Callable(self,"_toggle_search_kind")},
-		bar+"Nd_Popup_Select":{"visible":_search_picker},
+		bar+"Nd_Popup_Select":{"visible":true,"exclude":not _search_picker},
 		picker+"Btn_All_On":{"visible":_search_kind=="material","activate":Callable(self,"_set_search_kind").bind("material")},
 		picker+"Btn_All_Off":{"visible":_search_kind!="material","activate":Callable(self,"_set_search_kind").bind("material")},
 		picker+"Btn_Premium_On":{"visible":_search_kind=="result","activate":Callable(self,"_set_search_kind").bind("result")},
@@ -645,8 +772,9 @@ func _sync_item_rows(reads: Dictionary={}) -> Dictionary:
 	if world==null:return _fail("source_production_window_host_unavailable")
 	var row_height: float=_item_height(reads)
 	if row_height<=0.0:return _fail("source_production_item_geometry_missing")
-	var first: int=maxi(0,floori(-(_scrolls.items as ListScroll).y/row_height)-2)
-	var last: int=mini(_item_ids.size(),first+ITEM_WINDOW)
+	var top: float=-(_scrolls.items as ListScroll).y
+	var first: int=maxi(0,floori(top/row_height)-ITEM_WINDOW_OVERSCAN)
+	var last: int=mini(_item_ids.size(),ceili((top+_item_size.y)/row_height)+ITEM_WINDOW_OVERSCAN)
 	for index: Variant in _item_rows.keys():
 		if int(index)<first or int(index)>=last:
 			var old: Node2D=_item_rows[index]
@@ -927,6 +1055,7 @@ func _select(id: String) -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
 	_reuse_except=[_selected,id]
 	if id!=_selected:
+		_fresh_detail_choices(_world.get_ref() if _world!=null else null,id)
 		_selected=id
 		_count=1
 		(_scrolls.materials as ListScroll).y=0.0
@@ -939,6 +1068,7 @@ func select_recipe(id: String) -> Dictionary:
 	for name: String in TABS:
 		if (TABS[name] as Array).has(category_name):_tab=name
 	_category=""
+	_fresh_detail_choices(world,id)
 	_selected=id
 	_count=1
 	return _stage()
@@ -960,6 +1090,16 @@ func _change_count(value: int) -> Dictionary:
 	return result
 
 ## 대체: the next candidate of a material slot (the existing choice store).
+## 사용자 보고 2026-12-07 (Android, 523.1290) "각성서 조각 제작도 대체 재료
+## 등록안돼": the 각성서 조각 slot has ~120 alternative skill books and the
+## button stepped to the next row of that list, almost always a book the
+## player does not hold; the tap replaced the automatically registered held
+## book with an unowned one (0/1, 제 작 disabled) and getting back took up to
+## ~120 taps. While other candidates are held in the needed amount the
+## button steps through the held candidates only (TWILIGHT 근사: the original
+## opens a substitute picker); from an unheld candidate it returns to the
+## next held one. With one held candidate shown it steps on to the next row
+## (the next tap comes back); with none held it walks the whole list.
 func _replace(slot_key: String) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
@@ -972,12 +1112,58 @@ func _replace(slot_key: String) -> Dictionary:
 		var effective: Dictionary=quote.get("material_choices",{})
 		var current: int=-1
 		for index: int in range(candidates.size()):
-			if int(candidates[index].row_id)==int(chosen.get(slot_key,effective.get(slot_key,-3))):current=index
-		chosen[slot_key]=int(candidates[(current+1)%candidates.size()].row_id)
+			if int(candidates[index].row_id)==int(effective.get(slot_key,chosen.get(slot_key,-3))):current=index
+		var held: Array[int]=held_candidates(world,candidates,_count)
+		var next: int=(current+1)%candidates.size()
+		if not held.is_empty():
+			next=held[0]
+			for index: int in held:
+				if index>current:
+					next=index
+					break
+			# The only held candidate is shown: step on through the list (to
+			# look at the other substitutes); the next tap comes back to it.
+			if next==current:next=(current+1)%candidates.size()
+		chosen[slot_key]=int(candidates[next].row_id)
 		world.patch523_material_choices[_selected]=chosen
 		_reuse_except=[_selected]
 		return _stage()
 	return _fail("source_production_window_slot_missing")
+
+## A 교체 choice whose material the committed craft used up gives way to the
+## automatic (held-first) choice; before, the spent book stayed in the cell
+## (0/1, 제 작 disabled) while another held book was in the bag.
+func _drop_spent_choices(world: Node, recipe_id: String) -> void:
+	var store: Variant=world.get("patch523_material_choices")
+	if not store is Dictionary or not (store as Dictionary).has(recipe_id):return
+	var chosen: Dictionary=(store[recipe_id] as Dictionary).duplicate()
+	for slot: Dictionary in world.crafting.recipes.get(recipe_id,{}).get("material_slots",[]):
+		var key: String=str(int(slot.slot_index))
+		if not chosen.has(key):continue
+		var candidates: Array=slot.candidates
+		var held: Array[int]=held_candidates(world,candidates,1)
+		var still_held: bool=false
+		for index: int in held:
+			if int(candidates[index].row_id)==int(chosen[key]):still_held=true
+		if not still_held:chosen.erase(key)
+	if chosen.is_empty():(store as Dictionary).erase(recipe_id)
+	else:store[recipe_id]=chosen
+
+## Indexes of the slot candidates the bag holds in the amount `count` crafts
+## need (the bag's own count of the candidate's key: plain balance plus every
+## receipted stack and supply entity under it). The quote still decides.
+static func held_candidates(world: Object, candidates: Array, count: int) -> Array[int]:
+	var held: Array[int]=[]
+	var bag: Variant=world.get("inventory")
+	if not bag is Dictionary:return held
+	for index: int in range(candidates.size()):
+		var candidate: Dictionary=candidates[index]
+		if candidate.get("wallet",false):continue
+		var key: String=str(candidate.get("inventory_key",candidate.get("item","")))
+		if key.is_empty():key=str(candidate.get("item",""))
+		var need: int=maxi(1,int(candidate.get("quantity",1)))*maxi(1,count)
+		if int((bag as Dictionary).get(key,0))>=need or int((bag as Dictionary).get(str(candidate.get("item","")),0))>=need:held.append(index)
+	return held
 
 func _notice(text: String) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -1003,6 +1189,33 @@ func _product_info() -> Dictionary:
 	if detail.get("handled",false):return detail
 	var quote: Dictionary=world._craft_quote(_selected,_count)
 	return _notice("제작 가능" if quote.get("ok",false) else str(quote.get("reason","제작 불가")))
+
+## The product's original ItemClassID (0 without a source record).
+func _product_class_id(world: Node, recipe: Dictionary) -> int:
+	var row: Dictionary=recipe.get("result",{})
+	return int(_record(world,str(row.get("item","")),str(row.get("source_id","")),row.get("record",{})).get("source_item_class_id",0))
+
+## How many original collections list the product (0: none / no book).
+func _collection_count(world: Node, recipe: Dictionary) -> int:
+	var book: Object=world.get("item_book523")
+	var id: int=_product_class_id(world,recipe)
+	if id<=0 or book==null or not book.has_method("has_collection_item") or not bool(book.call("has_collection_item",id)):return 0
+	var source: Object=book.get("source")
+	return maxi(1,(source.call("item_rows",PERIOD.canonical(id)) as Array).size()) if source!=null and source.has_method("item_rows") else 1
+
+## 컬렉션 이동: the product's collection page over this window.
+func _collection_pressed() -> Dictionary:
+	var world: Node=_world.get_ref() if _world!=null else null
+	if world==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
+	var recipe: Dictionary=Craft.recipe_of(world,_selected)
+	if _collection_count(world,recipe)<=0:return _notice("이 아이템이 포함된 컬렉션이 없습니다.")
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_production_collection_controller_unavailable")
+	var opened: Dictionary=controller.try_open_overlay_window("item_book",[_product_class_id(world,recipe),"",false])
+	if not opened.get("ok",false):return _notice("이 아이템의 원본 컬렉션을 열 수 없습니다.")
+	controller.close_feature_windows("item_book")
+	return opened
 
 func _recipe_item_info(world: Node, row: Dictionary) -> Dictionary:
 	var record: Dictionary=_record(world,str(row.get("item","")),str(row.get("source_id","")),row.get("record",{}))
@@ -1035,6 +1248,7 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 	hud.emit_signal("craft_requested",recipe,count)
 	var entry: Dictionary=_last_craft(world)
 	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:return
+	_drop_spent_choices(world,recipe)
 	var controller: Variant=hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("try_open_feature_window"):
 		controller.try_open_feature_window("craft_result",[craft_result(world,entry)])

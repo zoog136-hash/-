@@ -206,6 +206,9 @@ func _prepare(tables: Dictionary) -> Dictionary:
 	_elemental_targets = elemental_targets; _extra_fields = extra_fields; _bless_bonus = tables.get("ItemBlessBonus",[])
 	return {"ok":true}
 
+static func _slot_has_runtime(slot: Variant) -> bool:
+	return slot not in ["consumable","material","currency",""]
+
 ## The runtime of one bound item {catalog_record,item_class,enchant_effects}:
 ## its Dictionary, null when the item has none (test item or non-equipment
 ## slot), or {} with `problem` set when its rows are unusable.
@@ -218,8 +221,15 @@ func item_runtime(item: Variant, bonuses: Variant) -> Variant:
 	if not item is Dictionary or not item.get("item_class") is Dictionary or not item.get("catalog_record") is Dictionary: return _fail("bound equipment item")
 	var raw: Dictionary = item.item_class
 	var canonical: Dictionary = item.catalog_record
-	if bool(raw.get("TestItem",false)) or canonical.get("slot") in ["consumable","material","currency",""]: return null
+	if bool(raw.get("TestItem",false)) or not _slot_has_runtime(canonical.get("slot")): return null
 	if not item.get("enchant_effects") is Array: return _fail("enchant_effects")
+	var groups: Dictionary = {}
+	for row: Variant in item.enchant_effects:
+		if not row is Dictionary or not _required(row,["ItemEnchantBonusGroupID","BlessCode","EnchantLevel"],"enchant effect"): return _fail("enchant effect row")
+		if not _integer(row.ItemEnchantBonusGroupID) or not _integer(row.BlessCode) or not _integer(row.EnchantLevel): return _fail("enchant effect condition")
+		var group: int = int(row.ItemEnchantBonusGroupID)
+		if not groups.has(group): groups[group] = []
+		groups[group].append(row)
 	var options: Dictionary = {}
 	var extras: Dictionary = {}
 	var invokes: Dictionary = {}
@@ -228,26 +238,22 @@ func item_runtime(item: Variant, bonuses: Variant) -> Variant:
 		var by_rank: Dictionary = {}
 		var extra_rank: Dictionary = {}
 		var invoke_rank: Dictionary = {}
-		var groups: Dictionary = {}
-		for row: Variant in item.enchant_effects:
-			if not row is Dictionary or not _required(row,["ItemEnchantBonusGroupID","BlessCode","EnchantLevel"],"enchant effect"): return _fail("enchant effect row")
-			if not _integer(row.ItemEnchantBonusGroupID) or not _integer(row.BlessCode) or not _integer(row.EnchantLevel): return _fail("enchant effect condition")
-			var group: int = int(row.ItemEnchantBonusGroupID)
-			if not groups.has(group): groups[group] = []
-			groups[group].append(row)
-		var selected: Array = []
+		var selected_by_level: Dictionary = {}
 		for rows: Array in groups.values():
 			var codes: Dictionary = {}
 			for row: Dictionary in rows: codes[int(row.BlessCode)] = true
 			var code: int = bless if codes.has(bless) else 0
 			for row: Dictionary in rows:
-				if row.BlessCode==code: selected.append(row)
+				if row.BlessCode != code: continue
+				var rank: int = int(row.EnchantLevel)
+				if not selected_by_level.has(rank): selected_by_level[rank] = []
+				selected_by_level[rank].append(row)
+		var base_effects: Array = selected_by_level.get(0,[])
 		for level: int in range(22):
 			var totals: Dictionary = {}
 			var extra: Dictionary = {}
 			var live_invokes: Array = []
-			for row: Dictionary in selected:
-				if row.EnchantLevel!=level: continue
+			for row: Dictionary in selected_by_level.get(level,[]):
 				if not row.has("ID") or not _integer(row.ID): return _fail("enchant effect ID")
 				var detail: Dictionary = _bonus(row,bonuses,types)
 				if detail.is_empty(): return {}
@@ -283,8 +289,7 @@ func item_runtime(item: Variant, bonuses: Variant) -> Variant:
 					extra[key] = extra.get(key,0)+float(b.Value)/float(spec[1])
 				else: skipped[int(row.ID)] = true
 			var zero_keys: Dictionary = {}
-			for row: Dictionary in selected:
-				if row.EnchantLevel!=0: continue
+			for row: Dictionary in base_effects:
 				var detail: Dictionary = _bonus(row,bonuses,types)
 				if detail.is_empty(): return {}
 				var name: Variant = qualified_name(detail.bonus,str(detail.type.Name),resistance_types,elemental_targets)
@@ -296,8 +301,7 @@ func item_runtime(item: Variant, bonuses: Variant) -> Variant:
 				var host: Variant = spec[1]
 				if totals.has(key) and host!=null and not str(host).is_empty():
 					totals[key] = {"total":totals[key],"base_key":host,"scale":100 if host=="xp" else 1}
-			for row: Dictionary in selected:
-				if row.EnchantLevel!=0: continue
+			for row: Dictionary in base_effects:
 				var detail: Dictionary = _bonus(row,bonuses,types)
 				if detail.is_empty(): return {}
 				var name: Variant = qualified_name(detail.bonus,str(detail.type.Name),resistance_types,elemental_targets)

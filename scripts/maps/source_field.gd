@@ -217,15 +217,17 @@ func source_spawn_active(region: Dictionary, player_position: Vector2) -> bool:
 		_spawn_source_coordinates = coordinates
 		_spawn_source_point = coordinates.to_source(player_position)
 	return Rect2(Vector2(box.position),Vector2(box.size)).grow(40).has_point(_spawn_source_point)
-func sample_source_spawn(region: Dictionary, player_position: Vector2, random: RandomNumberGenerator) -> Vector2:
+func sample_source_spawn(region: Dictionary, player_position: Vector2, random: RandomNumberGenerator, max_distance: float=INF) -> Vector2:
 	var source: Vector2=coordinates.to_source(player_position)
 	var box: Rect2i=(region.source_rect as Rect2i).intersection(Rect2i(Vector2i(source)-Vector2i(40,40),Vector2i(81,81)))
 	if not box.has_area(): return Vector2.INF
 	for attempt: int in range(96):
 		var p: Vector2=coordinates.to_world(Vector2(random.randi_range(box.position.x,box.end.x-1),random.randi_range(box.position.y,box.end.y-1)))
+		if p.distance_to(player_position)>max_distance: continue
 		if walkable(p) and not is_safe(p): return p
 	return Vector2.INF
 func random_landing(random: RandomNumberGenerator, near: Vector2, min_distance: float=160.0,max_distance: float=INF) -> Vector2:
+	if chunk_table.is_empty(): return Vector2.INF
 	var keys: Array=chunk_table.keys()
 	for attempt: int in range(1500):
 		var key: Vector2i=keys[random.randi_range(0,keys.size()-1)]

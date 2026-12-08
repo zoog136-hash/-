@@ -23,6 +23,9 @@ const SLOT_MAP={"Head":"helmet","Torso":"body","Shirt":"tshirt","Cloak":"cloak",
 const FLAT={"WeaponSmallDamage":"small_damage","WeaponLargeDamage":"large_damage","WeaponHitBonus":"hit","WeaponDamageBonus":"additionalDamage","ArmorClass":"def","ArmorClassBonus":"def","Strength":"strFlat","Dexterity":"dexFlat","Constitution":"conFlat","Intelligence":"intFlat","Wisdom":"wisFlat","Charisma":"chaFlat","HPPlus":"hpFlat","MPPlus":"mpFlat","MagicResist":"mr","DamageReduction":"damage_reduction","SpellPower":"sp","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeHit":"meleeHit","RangeHit":"rangedHit","MagicHit":"magicHit","PVEDamageReduction":"pve_damage_reduction","PVPDamageReduction":"pvp_damage_reduction","PVPMeleeAdditionDamage":"pvp_melee_damage","PVPRangeAdditionDamage":"pvp_ranged_damage","PVPMagicAdditionDamage":"pvp_magic_damage","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage","PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","PierceMeleeDamageReduction":"melee_reduction_ignore","PierceRangeDamageReduction":"ranged_reduction_ignore","PierceMagicDamageReduction":"magic_reduction_ignore","HPPotionIncreaseStatic":"potionHealFlat"}
 const HP=["HPRestoration","HPRestorationDiceNumber","HPRestorationDiceSpotCount"]
 const MP=["MPRestoration","MPRestorationDiceNumber","MPRestorationDiceSpotCount"]
+const ENCHANT_WEAPON_SCROLL := 355153
+const ENCHANT_WEAPON_BUFF := 94003
+const ENCHANT_WEAPON_GROUP := 81
 
 static func integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and absf(float(value))<=9007199254740991.0
@@ -73,9 +76,9 @@ const TYPED={"RangeEvasion":["er","Value"],"MeleeEvasion":["dg","Value"],
 	"MeleeCriticalResist":["melee_critical_resistance","Percentage"],"RangeCriticalResist":["ranged_critical_resistance","Percentage"],
 	"CastSpeedBonus":["castSpeed","Percentage"],"PoisonDamageReductionPercent":["dot_damage_reduction_pct","Percentage"],
 	"StrengthScale":["strPercent","Percentage"],"DexterityScale":["dexPercent","Percentage"],"IntelligenceScale":["intPercent","Percentage"],
-	# User decision 2026-11-13: the same PVP -> single-player interpretation as
-	# the enchantment path (patch523_equipment_combat.pvp_flat_ignore /
-	# status_caster_level, policy-gated), read there through base_integer().
+	# PvP-only (user decision 2026-12-07, reverting 2026-11-13): read through
+	# base_integer() by patch523_equipment_combat.pvp_flat_ignore /
+	# status_caster_level against player combatants (AI users) only.
 	"PiercePVPDamageReduction":["source_pvp_flat_reduction_ignore","Value"],"PVPSpellByLevelAdditionLevel":["source_pvp_status_success_level","Value"]}
 static func typed_value(row: Dictionary) -> Variant:
 	var spec: Array=TYPED.get(str(row.get("bonus_type",{}).get("Name","")),[])
@@ -517,7 +520,7 @@ class TemplateStore extends RefCounted:
 			if own.has(key): result[key] = own[key]
 			# get_var() owns fresh containers on every read; transfer these
 			# uncached fields instead of duplicating their entire nested values.
-			elif key in FIELDS.HEAVY: result[key] = light[key] if light.has(key) else heavy.fields[key]
+			elif FIELDS.is_heavy(key): result[key] = light[key] if light.has(key) else heavy.fields[key]
 		# Preserve empty/missing-template caching through the generic path.
 		if result.is_empty(): return null
 		for key: Variant in own:
@@ -538,12 +541,12 @@ class TemplateStore extends RefCounted:
 		for key: Variant in heavy.keys:
 			if not (key is String or key is StringName): return null
 			if not expandable and (light.has(key) or heavy.fields.has(key)):
-				expandable = own.has(key) or key in FIELDS.HEAVY
+				expandable = own.has(key) or FIELDS.is_heavy(key)
 		if not expandable: return null
 		var result: Dictionary = {}
 		for key: String in fields:
 			if own.has(key): result[key] = own[key]
-			elif key in FIELDS.HEAVY and key in heavy.keys:
+			elif FIELDS.is_heavy(key) and key in heavy.keys:
 				if light.has(key): result[key] = light[key]
 				elif heavy.fields.has(key): result[key] = heavy.fields[key]
 		return result
@@ -571,8 +574,8 @@ class TemplateStore extends RefCounted:
 		return value
 
 ## Streams native records into the template bake one at a time. Every step
-## reports its result: add() is false once a write failed (the writer then
-## stays failed), finish() is {ok, stage} and removes its part file on any
+## reports its result: add() returns the stored light fields, or null after a
+## write failure. finish() is {ok, stage} and removes its part file on any
 ## failure; abort() discards it.
 class TemplateWriter extends RefCounted:
 	var file: FileAccess
@@ -593,17 +596,17 @@ class TemplateWriter extends RefCounted:
 		writer.file=FileAccess.open(writer.part,FileAccess.WRITE)
 		if injected.begins_with("write:"):writer.fault_at=int(injected.trim_prefix("write:"))
 		return writer if writer.file!=null else null
-	func add(id: String,record: Dictionary) -> bool:
-		if not ok or file==null:return false
+	func add(id: String,record: Dictionary) -> Variant:
+		if not ok or file==null:return null
 		var light: Dictionary={};var fields: Dictionary={}
 		for key: Variant in record:
-			if key in FIELDS.HEAVY:fields[key]=record[key]
+			if FIELDS.is_heavy(key):fields[key]=record[key]
 			else:light[key]=record[key]
 		ids.append(id);positions.append(file.get_position())
 		var stored: bool=file.store_var(light)
 		stored=file.store_var({"keys":record.keys(),"fields":fields}) and stored
 		ok=stored and file.get_error()==OK and ids.size()!=fault_at
-		return ok
+		return light if ok else null
 	func abort() -> void:
 		if file!=null:file.close()
 		file=null
@@ -628,9 +631,7 @@ class TemplateWriter extends RefCounted:
 		return {"ok":true}
 
 static func _open_templates() -> TemplateStore:
-	var path: String=BAKE.verified_file(TEMPLATE_BAKE,_template_key())
-	if path.is_empty():return null
-	var file:=FileAccess.open(path,FileAccess.READ)
+	var file:=BAKE.open_verified_file(TEMPLATE_BAKE,_template_key())
 	if file==null or file.get_length()<8:return null
 	file.seek(file.get_length()-8)
 	var index_position: int=file.get_64()
@@ -880,7 +881,7 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 	var item_ids: Variant = []
 	var item_names: Variant = []
 	var test_flags: Variant = []
-	if templates != null and register_inputs == null:
+	if register_inputs == null:
 		item_ids = SOURCE.column("ItemClass", "ID")
 		item_names = SOURCE.column("ItemClass", "Name")
 		test_flags = SOURCE.column("ItemClass", "TestItem")
@@ -891,9 +892,12 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 			"ID":item_ids[row_index], "Name":item_names[row_index], "TestItem":test_flags[row_index],
 		}) if slim else src.row_at("ItemClass", row_index)
 		if not integer(raw.get("ID")) or int(raw.ID)<=0 or raw.get("TestItem")!=false or not src.declared_exclusion("ItemClass",raw).is_empty():continue
+		# Ownership still resolves the pinned definition on demand. These rows
+		# need neither a playable DTO nor a startup template.
+		if RETIRED_ITEMS.DISPLAY_IDS.item(raw.ID) or preload("res://scripts/loot/item_period_aliases523.gd").MAP.has(int(raw.ID)): continue
 		var id: String=str(int(raw.ID));var cached: bool=bool(owner.call("has_definition",id)) if indexed else (references.has(id) or definitions.has(id))
 		var current: Dictionary={}
-		var built: bool=false
+		var cold_light: Variant = null
 		var baked: Variant=(templates.light(id) if lazy else templates.record(id)) if templates!=null else null
 		if baked is Dictionary:
 			current=baked
@@ -909,15 +913,20 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 			definition={}
 			if not cached and not indexed:
 				references.erase(id);definitions.erase(id)
-			if writer!=null and not writer.add(id,current):
-				if lazy:return _template_stop("write",writer,src.identity(),value_key)
-				# Eager comparison mode keeps full records anyway; it only
-				# loses the bake, as before.
-				writer.abort();writer=null
-			built=writer!=null and lazy
+			if writer != null:
+				var stored: Variant = writer.add(id,current)
+				if stored == null:
+					if lazy: return _template_stop("write",writer,src.identity(),value_key)
+					writer.abort()
+					writer = null
+				elif lazy: cold_light = stored
 		if current.is_empty():pending[id]="current_native_dto_unavailable";continue
 		# Retain the canonical template for old receipts, never register it as playable.
 		if RETIRED_ITEMS.item(raw.ID):continue
+		# Reuse the light dictionary that just went to disk. Only the live
+		# record receives the marker, leaving the serialized bytes identical.
+		var placed_record: Dictionary = current if cold_light == null else cold_light
+		if cold_light != null: placed_record[FIELDS.MARK] = true
 		var key: String=str(current.sourceId);var previous: Array=positions.get(key,[])
 		if previous.size()>1:pending[id]="ambiguous_registered_source_identity";continue
 		if previous.size()==1:
@@ -928,13 +937,13 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 			var saved_display: Variant=staged_display[int(previous[0])] if staged_display.has(int(previous[0])) else FIELDS.field(saved,"source_display_name")
 			if saved.get("source")!="lineagem_patch523" or saved.get("source_snapshot")!="patch523" or saved.get("source_item_class_id")!=raw.ID or saved.get("source_m_native_item")!=true or saved.get("name")!=current.name or saved_display!=FIELDS.field(current,"source_display_name"):
 				pending[id]="unverified_registered_source_identity_preserved";continue
-			records[int(previous[0])]=_placed(current,cached,built)
-			if built:staged_display[int(previous[0])]=FIELDS.field(current,"source_display_name")
+			records[int(previous[0])]=placed_record.duplicate(true) if cached else placed_record
+			if cold_light != null:staged_display[int(previous[0])]=FIELDS.field(current,"source_display_name")
 			else:staged_display.erase(int(previous[0]))
 			placed.append(int(previous[0]))
 		else:
-			records.append(_placed(current,cached,built));positions[key]=[records.size()-1]
-			if built:staged_display[records.size()-1]=FIELDS.field(current,"source_display_name")
+			records.append(placed_record.duplicate(true) if cached else placed_record);positions[key]=[records.size()-1]
+			if cold_light != null:staged_display[records.size()-1]=FIELDS.field(current,"source_display_name")
 			placed.append(records.size()-1)
 		admitted.append(id)
 		current={}
@@ -978,15 +987,6 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 	catalog["patch523_crafting_catalog_contract"]={"mode":"current_original_native_projection","source_definition_archive":identity,"registered_definition_ids":admitted.duplicate(),"normal_ids":admitted.size(),"pending":pending.duplicate(),"full_native_coverage_observed":false}
 	document["native_item_ids"]=admitted.duplicate();document["current_registration_pending"]=pending.duplicate();document["current_native_registered_count"]=admitted.size()
 	return {"ok":true,"registered_count":admitted.size(),"pending":pending,"source_definition_archive":identity,"ownership_changed":false,"executed_gameplay":false}
-
-## The record registration places in the catalog: a cold-built record is
-## reduced to its light form at once (FIELDS.slim(), as the former end-of-loop
-## pass did); a cached owner definition is never shared with the catalog.
-static func _placed(current: Dictionary,cached: bool,built: bool) -> Dictionary:
-	if built:
-		var light: Dictionary=FIELDS.slim(current)
-		return light.duplicate(true) if cached else light
-	return current.duplicate(true) if cached else current
 
 # Existing equipment stat consumer, evaluated from the same current original
 # ItemEnchantBonus/Bonus/BonusType/Unit rows as the public compiler. Saved item
@@ -1035,19 +1035,24 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	if buff.get("ID")!=id or group.get("ID")!=buff.get("BuffGroupID") or not SOURCE.declared_exclusion("BuffClass",buff).is_empty() or not SOURCE.declared_exclusion("BuffGroup",group).is_empty():return {}
 	var raw: Dictionary=definition.original_item
 	var acceleration: int=acceleration_stage(graph)
+	var weapon_scroll: bool = whole(raw.get("ID")) == ENCHANT_WEAPON_SCROLL and id == ENCHANT_WEAPON_BUFF
 	var tower:bool=whole(raw.get("ID")) in TRIAL_COIN_IDS and id in [57793,57803,57823] and group.get("ID")==1063 and group.get("IsAllowOverlap")==false
 	var permitted: Dictionary={"BuffClassID":"BuffClassID","BuffDuration":"Seconds","ItemConsumeDelay":"MilliSeconds","ItemConsumeEffectSpriteID":"SpriteID"}
 	permitted.merge(BUFF_ITEM_RULE_UNITS)
 	if acceleration>0:permitted.merge(ACCELERATION_ITEM_UNITS)
 	if tower:permitted["ConsumeTerritoryClassID"]="ConsumeTerritoryClassID"
+	if weapon_scroll: permitted["WeaponGroup"] = "WeaponGroupID"
 	# TWILIGHT 근사: an item without ItemConsumeDelay uses no consume delay.
 	var spec: Dictionary=consume_metadata(rows,raw,definition.category,permitted,false)
 	if spec.get("consume_delay_ms")==null:spec["consume_delay_ms"]=0
 	var ignore_during: bool=false;var blocked_groups: Array=[]
+	var item_weapon_groups: Array[int] = []
 	for row: Dictionary in rows:
 		if not direct(row) or not integer(row.get("bonus",{}).get("Value")):continue
 		if row.bonus_type.Name=="IgnoreUseItemDuringBuff" and int(row.bonus.Value)==1:ignore_during=true
 		elif row.bonus_type.Name=="CannotUseBuffGroup" and int(row.bonus.Value)>0:blocked_groups.append(int(row.bonus.Value))
+		elif weapon_scroll and row.bonus_type.Name == "WeaponGroup" and row.unit.Name == "WeaponGroupID":
+			item_weapon_groups.append(int(row.bonus.Value))
 	var reasons: Array=spec.blocked_reasons;var durations: Array=[]
 	for row: Dictionary in rows:
 		if row.bonus_type.Name=="BuffDuration" and direct(row) and row.unit.Name=="Seconds" and integer(row.bonus.get("Value")):durations.append(int(row.bonus.Value))
@@ -1066,6 +1071,7 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	var erase_level: int=0
 	var buff_deadline: int = 0
 	var valid_tower_lands:Dictionary={}
+	var buff_weapon_groups: Array[int] = []
 	var linked: Array=[];var typed: Dictionary={}
 	for effect: Dictionary in graph.get("bonuses",[]):
 		var row: Dictionary=effect.get("link",{}).duplicate(true);var bonus: Dictionary=effect.get("bonus",{});var kind: Dictionary=effect.get("type",{});var unit: Dictionary=effect.get("unit",{})
@@ -1090,6 +1096,10 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 				reasons.append("original_trial_tower_land_scope_mismatch")
 			else:valid_tower_lands[target_land]=true
 			continue
+		if weapon_scroll and name_value == "WeaponGroup" and not conditional \
+				and unit.get("Name") == "WeaponGroupID" and integer(bonus.get("Value")):
+			buff_weapon_groups.append(int(bonus.Value))
+			continue
 		# The acceleration stage (RunSpritePoint, applied per RunSpriteLevel)
 		# selects the run motion; the player reads it from the preserved
 		# source_buff_class (scripts/animation/source_run_points.gd).
@@ -1110,6 +1120,14 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 		if name_value=="IncreaseNpcItemDropAmount" and id in [75683,78858,83491,83664] and group.get("ID")==2903 and group.get("IsAllowOverlap")==false and kind.get("ID")==6322 and unit.get("ID")==211 and unit.get("Name")=="ValuePercent" and row.get("CharacterLevel")==0 and row.get("CharacterClass")==0 and row.get("MinSpellLevel")==0 and bonus.get("BonusApplicationTypeID")==5 and bonus.get("BonusApplicationTargetID")==26 and whole(bonus.get("Value"))==20 and label(raw.get("StoryDescID")).contains("아데나 드롭량 +20%"):
 			if typed.has("source_npc_adena_drop_pct"):reasons.append("duplicate_npc_adena_drop_bonus")
 			else:typed["source_npc_adena_drop_pct"]=20
+			continue
+		# #356301 reuses the same original growth buff as finite #355213.
+		# Leave InfiniteAmount to the existing receipt-backed reusable owner.
+		if whole(raw.get("ID")) == 356301 and id == 93993 and group.get("ID") == 5683 \
+				and not conditional and row.get("ID") == 376863 and bonus.get("ID") == 2249143 \
+				and name_value == "EinasadBlessAbsolutePercent" and unit.get("Name") == "ValuePercent" \
+				and whole(bonus.get("Value")) == 5:
+			typed["source_manual_blessing_charge_pct"] = int(bonus.Value)
 			continue
 		if conditional:reasons.append("conditional_buff_effect:"+name_value)
 		elif (percent_fields.has(name_value) or acceleration>0 and ACCELERATION_PERCENT_FIELDS.has(name_value)) and unit.get("Name")=="Percentage" and integer(bonus.get("Value")):
@@ -1139,6 +1157,17 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 		elif unit.get("Name")!="Value" or not integer(bonus.get("Value")) or not fields.has(name_value):reasons.append("unsupported_buff_effect:"+name_value)
 		else:typed[fields[name_value]]=int(typed.get(fields[name_value],0))+int(bonus.Value)
 	if linked.is_empty() or typed.is_empty():reasons.append("no_supported_buff_effects")
+	if weapon_scroll:
+		# The item gates casting and the buff gates its bonuses. Both refer to
+		# group 81 in the pinned source. Other item variants keep their own rules.
+		var weapon_types: Dictionary = {}
+		if item_weapon_groups == [ENCHANT_WEAPON_GROUP] and buff_weapon_groups == [ENCHANT_WEAPON_GROUP]:
+			for weapon_type: int in preload("res://scripts/skills/player_skills523.gd").weapon_group_types(ENCHANT_WEAPON_GROUP):
+				if weapon_type > 0: weapon_types[str(weapon_type)] = true
+		if weapon_types.is_empty():
+			reasons.append("original_enchant_weapon_group_mismatch")
+		else:
+			spec["source_buff_weapon_types"] = weapon_types
 	if tower:
 		var territory:Array=[]
 		for row:Dictionary in rows:
@@ -2115,10 +2144,27 @@ static func source_bless_points(definition: Dictionary,description: String,intan
 ## docs/clan523_missing_rules.md 3-11). The original buff goes to "every clan member";
 ## the local clan has one member, so the user gets it. ClanRewardOnItemUse → Reward
 ## (RewardType Buff, Amount = seconds) → BuffClass. ExperienceAdditionPercent → xp %;
-## PVPDamageReductionPercent → reduction against monsters (user decision 2026-11-16, as
-## player_skills523 PVP_TARGET_TO_NPC: PvP numbers count against monsters). PVPPierceDamageReductionPercent (ignores the
-## target's reduction) has no monster counterpart and is listed, not applied.
+## PVPDamageReductionPercent → PvP-only reduction (user decision 2026-12-07, reverting
+## 2026-11-16): world._pvp_stat reads it against AI users only. The baked spec keeps
+## the published field (the native_item_templates startup model is pinned to the
+## published archive); runtime_typed_effects() moves it to pvp_damage_reduction_pct
+## when the horn is used or shown. PVPPierceDamageReductionPercent (ignores the
+## target's reduction) is listed, not applied.
 const HORN_PERCENT_FIELDS := {"ExperienceAdditionPercent":"xp","PVPDamageReductionPercent":"pve_damage_reduction_pct"}
+## The PvP-only view of a source_timed_buff spec's typed effects. Only the clan
+## horn (approx_listed_effects) baked PVPDamageReductionPercent as a PvE field.
+static func runtime_typed_effects(spec: Dictionary) -> Dictionary:
+	var typed: Dictionary=spec.get("typed_effects",{})
+	if not spec.has("approx_listed_effects"):return typed
+	var moved: int=0
+	for link: Variant in spec.get("source_buff_bonus",[]):
+		if link is Dictionary and str(link.get("bonus_type",{}).get("Name",""))=="PVPDamageReductionPercent" and integer(link.get("bonus",{}).get("Value")):moved+=int(link.bonus.Value)/10000
+	if moved<=0 or int(typed.get("pve_damage_reduction_pct",0))<moved:return typed
+	var result: Dictionary=typed.duplicate(true)
+	result.pve_damage_reduction_pct=int(result.pve_damage_reduction_pct)-moved
+	if int(result.pve_damage_reduction_pct)==0:result.erase("pve_damage_reduction_pct")
+	result["pvp_damage_reduction_pct"]=int(result.get("pvp_damage_reduction_pct",0))+moved
+	return result
 const HORN_LISTED := ["PVPPierceDamageReductionPercent"]
 static func source_clan_horn(definition: Dictionary) -> Dictionary:
 	var raw: Dictionary=definition.get("original_item",{});var category: Dictionary=definition.get("category",{})

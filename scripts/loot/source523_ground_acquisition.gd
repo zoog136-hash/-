@@ -1,4 +1,7 @@
 extends RefCounted
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
+const STAGE = preload("res://scripts/loot/patch523_stage_view.gd")
+const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Native monster floor -> exact source ownership + removed floor + receipt.
 ## Uses existing data/physical suppliers and the existing full save writer.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
@@ -58,6 +61,7 @@ static func _proof_problem(item: Dictionary,proof: Dictionary,quantity: int) -> 
 	return ""
 
 func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
+	var acquire_mark: int=FRAME_HITCH.now()
 	var source: Dictionary=_source(pending)
 	if source.is_empty():return {"handled":false}
 	if _busy:return _fail("원본 습득 저장 중 · 중복 요청 보존")
@@ -67,22 +71,29 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	var target:=Vector2(float(point[0]),float(point[1]))
 	if not target.is_finite() or world.player.global_position.distance_to(target)>world.GROUND_PICKUP_RADIUS or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,target):return _fail("기존 습득 거리·표시 시간·시야 조건 미충족")
 	var quantity: int=_integer(pending.get("quantity"),1)
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_checks",acquire_mark)
 	var problem: String=_proof_problem(source.item,source.proof,quantity)
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_proof",acquire_mark)
 	if not problem.is_empty():return _fail(problem)
 	if source.item.get("name")!=pending.get("item_name"):return _fail("바닥 원본 소지 키 불일치")
 	var pack: Dictionary=D.pack_identity()
 	if pack.get("source_snapshot")!="patch523" or pack.get("schema") not in [3,4]:return _fail("원본 습득 입력 정체 확인 필요")
 	if pack.get("schema")==4 and pack.get("source_definition_archive")!=preload("res://scripts/resources/current523_definition_rows.gd").identity():return _fail("새 원문 정의 출처 불일치 · 바닥 보존")
-	var deadline: String=D.deadline_problem(source.item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+	var alias: bool=PERIOD.record_alias(source.item)
+	var delivery: Dictionary=ITEMS.period_record(world,int(source.item.source_item_class_id),int(source.item.source_bless_raw)) if alias else source.item
+	if delivery.is_empty():return _fail("기간 통합 본품 정의 확인 필요 · 바닥 보존")
+	var deadline: String=D.deadline_problem(delivery,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 	if not deadline.is_empty():return _fail(deadline)
 	var id: String=str(pending.get("id",""))
 	if id.is_empty():return _fail("바닥 개체 ID 확인 필요 · 원본 보존")
 	# No per-floor pickup receipt is kept (save_provenance_trim.gd): the floor
 	# entry leaves in this same save, so it cannot be picked up twice.
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_identity",acquire_mark)
 	var state: Dictionary=world.consumable_service.export_state()
 	state.erase(FIELD)
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_consumables",acquire_mark)
 	var wallet: String=D.wallet_name(source.item)
-	var key: String=wallet if not wallet.is_empty() else str(pending.item_name)
+	var key: String=wallet if not wallet.is_empty() else str(delivery.name)
 	var inventory: Dictionary=world.inventory.duplicate(true)
 	var gold: int=world.gold
 	if wallet=="아데나":
@@ -94,6 +105,7 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 		inventory[key]=before+quantity
 		var unit_weight: int=maxi(0,int(world.item_weight_index.get(key,3)))
 		if world._inventory_total_weight()+quantity*unit_weight>world._carrying_capacity():return _fail("기존 소지 무게 한도 초과 · 바닥 아이템 보존")
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_bag",acquire_mark)
 	var physical:=PhysicalView.new()
 	# Shallow: the suppliers below only add new physical IDs (each returns its
 	# own copy); existing entries are never edited here, and shared entries keep
@@ -105,16 +117,30 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	var instances: Dictionary=symbols.item_instances
 	var next_id: int=int(symbols.next_item_instance_id)
 	var stock: Script=load("res://scripts/loot/current523_native_stack.gd")
-	var granted: Dictionary=stock.call("stage_floor_grant",source.item,quantity,instances)
-	if granted.get("handled",false):
-		if not granted.get("ok",false):physical.free();return _fail("원본 물리 수량 영수증 생성 실패 · 바닥 보존")
-		instances=granted.item_instances
+	if alias:
+		var issued: Dictionary=STAGE.stage_one(world,world.inventory,world.item_instances,world.gold,int(source.item.source_item_class_id),quantity,
+			int(source.item.source_bless_raw),{"kind":"source523_floor","source_drop_proof":source.proof})
+		if not issued.get("ok",false):physical.free();return _fail(str(issued.get("error","기간 통합 본품 지급 실패")))
+		inventory=issued.overrides.inventory
+		gold=int(issued.overrides.gold)
+		instances=issued.overrides.item_instances
+	else:
+		var granted: Dictionary=stock.call("stage_floor_grant",source.item,quantity,instances)
+		if granted.get("handled",false):
+			if not granted.get("ok",false):physical.free();return _fail("원본 물리 수량 영수증 생성 실패 · 바닥 보존")
+			instances=granted.item_instances
 	physical.free()
 	# Newly created entries only: existing ones must stay byte-identical here.
 	for uid: String in instances:
 		if not world.item_instances.has(uid) and instances[uid] is Dictionary:instances[uid]=TRIM.entry(instances[uid])
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_physical",acquire_mark)
 	var receipt: Dictionary={"item_class_id":int(source.item.source_item_class_id),"bless_raw":int(source.item.source_bless_raw),"quantity":quantity,"inventory_key":key}
-	var floor: Array=world._ground_drops_snapshot()
+	# Read-only here: the payload below is only validated (validate_only), so
+	# the live floor records are borrowed (same expiry boundary) instead of a
+	# deep copy of every floor record on each pickup.
+	var floor_started: int=FRAME_HITCH.now()
+	var floor: Array=world.ground_loot.native_stack_validation_records() if world.ground_loot.has_method("native_stack_validation_records") else world._ground_drops_snapshot()
+	FRAME_HITCH.detail("loot.pickup_floor",floor_started)
 	var after: Array=[];var found: bool=false
 	for entry: Dictionary in floor:
 		if str(entry.get("id",""))==id:
@@ -129,21 +155,29 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	# serialises and writes the whole save in its frame. The floor removal and
 	# the grant are written by the same save, so a crash before it loses both
 	# together (the item is back on the floor, never duplicated).
-	_busy=true;_candidate=payload.duplicate(true)
+	# Only checked here (validate_only returns before observe_staged_owner,
+	# the one reader of authorizes()), and nothing changes the payload during
+	# the check: the candidate is the payload itself, not a deep copy of the
+	# whole bag on every pickup. Reset by assignment so the payload survives.
+	_busy=true;_candidate=payload
 	var validation_started: int=FRAME_HITCH.now()
 	var checked: Error=world._save_game(true,payload,{},true)
 	FRAME_HITCH.detail("loot.validate_staged_pickup",validation_started)
-	_candidate.clear()
+	_candidate={}
 	if checked!=OK:
 		_busy=false
 		return _fail("원본 습득 검증 실패 · 바닥·소유 보존")
+	acquire_mark=FRAME_HITCH.now()
 	var taken: Dictionary=world.ground_loot.take(view,world.player.global_position,world.GROUND_PICKUP_RADIUS)
+	acquire_mark=FRAME_HITCH.detail_next("loot.acq_take",acquire_mark)
 	if taken.is_empty():
 		world.patch523_owner_state_problem="원본 습득은 저장됐지만 바닥 상태 채택 미확정 · 다시 불러오기 필요"
 		_busy=false
 		return _fail(world.patch523_owner_state_problem)
 	world.inventory=inventory;world.item_instances=instances;world.next_item_instance_id=next_id;world.gold=gold
 	world.consumable_service.import_state(state)
+	FRAME_HITCH.detail("loot.acq_import",acquire_mark)
 	_busy=false
 	world._request_deferred_save()
+	if alias:taken=taken.merged({"item_name":key,"item_record":delivery},true)
 	return {"handled":true,"ok":true,"saved":false,"save_pending":true,"record":taken,"receipt":receipt}

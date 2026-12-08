@@ -22,14 +22,18 @@ static func untagged(name:String)->String:
 
 static func protected_reason(item:Dictionary)->String:
 	if item.is_empty():return "원본 아이템 정의 없음 · 아이템 보존"
+	if preload("res://scripts/loot/retired_enhancement_items523.gd").DISPLAY_IDS.item(item.get("ID")):
+		return "사용할 수 없는 물품입니다."
 	if EXCLUDED.has(int(item.ID)):return "사용자가 제외한 콘텐츠의 보상입니다 · 아이템 보존"
 	if bool(item.get("TestItem",true)):return "원본 테스트 아이템입니다 · 일반 사용 차단·아이템 보존"
 	return ""
 
+## Object.get() is null for a property the host does not declare, exactly as
+## the former get_property_list() scan returned (no host defines _get). That
+## scan built the world's whole property list (hundreds of entries) on every
+## call; every save called it twice (~1 ms each on PC, measured).
 static func host_property(host:Node,name:String)->Variant:
-	for property:Dictionary in host.get_property_list():
-		if property.name==name:return host.get(name)
-	return null
+	return host.get(name)
 
 static func provider()->Variant:
 	return load(DROP_SCRIPT) if preload("res://scripts/resources/retired_assets.gd").usable(DROP_SCRIPT) else null

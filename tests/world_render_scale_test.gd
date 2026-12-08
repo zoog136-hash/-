@@ -58,7 +58,7 @@ func _initialize() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _logic_check() -> void:
-	check(is_equal_approx(SCALE.RENDER_SCALE, 0.9), "one render scale constant, 0.9")
+	check(is_equal_approx(SCALE.RENDER_SCALE, 0.8), "one render scale constant, 0.8")
 	check(FileAccess.get_file_as_string("res://scripts/world.gd").contains('preload("res://scripts/boot/world_render_scale.gd").new()'), "World installs the render scale node")
 	# Automatic mode follows the Android flag only.
 	SCALE.force_mode = -1
@@ -93,9 +93,9 @@ func _logic_check() -> void:
 	world.add_child(scaler)
 	check(scaler.active and scaler.viewport != null, "flag on: scaler active")
 	check(SCALE.render_target_size(host) == Vector2(1920, 1080), "render target is the stretched 1920x1080: " + str(SCALE.render_target_size(host)))
-	check(scaler.viewport.size == Vector2i(1728, 972), "world SubViewport is 90%: " + str(scaler.viewport.size))
+	check(scaler.viewport.size == Vector2i(1536, 864), "world SubViewport is 80%: " + str(scaler.viewport.size))
 	var pixel_ratio: float = float(scaler.viewport.size.x * scaler.viewport.size.y) / (1920.0 * 1080.0)
-	check(absf(pixel_ratio - 0.81) < 0.001, "world pixels drop to 81%: " + str(pixel_ratio))
+	check(absf(pixel_ratio - 0.64) < 0.001, "world pixels drop to 64%: " + str(pixel_ratio))
 	check(scaler.viewport.world_2d == host.world_2d, "SubViewport draws the same World2D (no reparenting)")
 	check(world.visibility_layer == SCALE.WORLD_VISIBILITY_BIT, "World moved to the world visibility layer")
 	check(host.canvas_cull_mask & SCALE.WORLD_VISIBILITY_BIT == 0 and host.canvas_cull_mask | SCALE.WORLD_VISIBILITY_BIT == mask_before | SCALE.WORLD_VISIBILITY_BIT, "root stops drawing only the world layer")
@@ -189,8 +189,8 @@ func _render_check() -> void:
 	check(_color_at(image, Vector2(650, 250) * factor).is_equal_approx(Color(0, 0, 1)), "top-level world node drawn at its place")
 	check(_color_at(image, Vector2(950, 250) * factor).is_equal_approx(Color(0, 1, 0)), "HUD drawn")
 	var sub_image: Image = scaler.viewport.get_texture().get_image()
-	check(_color_at(sub_image, Vector2(250, 250) * factor * 0.9).is_equal_approx(Color(1, 0, 0)), "world is inside the 90% SubViewport")
-	check(not _color_at(sub_image, Vector2(950, 250) * factor * 0.9).is_equal_approx(Color(0, 1, 0)), "HUD is not inside the scaled SubViewport")
+	check(_color_at(sub_image, Vector2(250, 250) * factor * SCALE.RENDER_SCALE).is_equal_approx(Color(1, 0, 0)), "world is inside the scaled SubViewport")
+	check(not _color_at(sub_image, Vector2(950, 250) * factor * SCALE.RENDER_SCALE).is_equal_approx(Color(0, 1, 0)), "HUD is not inside the scaled SubViewport")
 	# Without the scaled image the root itself draws no world pixels.
 	scaler.display.hide()
 	for i: int in 3: await process_frame

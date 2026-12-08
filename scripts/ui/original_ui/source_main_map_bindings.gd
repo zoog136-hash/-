@@ -4,8 +4,10 @@ extends RefCounted
 ## Map image selection and original UI target role remain explicit inputs.
 const MINIMAP_MEMBER="UI/Main/Set_R_Top_MiniMapLayout.csb"
 const MINIMAP_SHA256="df599c77516838bfd1b22e021b1e761343c8d1e6d649f38ef15bb0ffb5cb351f"
+const MINIMAP_PROJECT=21588
 const MAP_NAME_TEXT=14376
 const ZONE_TEXT=13992
+const MEMORY_BUTTON=13404
 const EXISTING_SAFE_SUFFIX=" · 안전 지역"
 const MAP_SCENE="UI/MapScene.csb"
 const MAP_SCENE_SHA="52334e683d2691c1f4e623933c26e6ea5f94add6485b636ad47b92e02816eafb"
@@ -24,6 +26,27 @@ const OwnerPixels=preload("res://scripts/ui/original_ui/source_asset_pixels.gd")
 const AreaTab=preload("res://scripts/ui/original_ui/source_main_map_area_tab.gd")
 ## Map_All Btn_AreaInfo (지역 정보) and its two label states.
 const AREA_INFO_SCOPE: Array[int]=[2032,3856,4612,4280,3916,2084,3300,2864,2528,2148]
+const HADIN_TAB_BUTTON: int=15584
+const HADIN_TAB_SCOPE: Array[int]=[9052,HADIN_TAB_BUTTON,15980,15636]
+## Map_All's other tabs: [On button, its Label, Off button, its Label].
+const MAP_TABS: Dictionary={
+	"World":[26684,27144,25276,25328],"Island":[23460,23920,22048,22100],"Aden":[20240,20700,18832,18884],
+	"Dungeon":[13776,14236,12372,12424],"Siege":[10560,11020,9152,9204],
+}
+## UIMapWorld IDs of the two continents (말하는 섬, 아덴 대륙; 클라우디아 and
+## the VIP field sit on Aden's tab); any other offered World of a Land is a
+## dungeon floor's own map (BackgroundTypeId 4).
+const ISLAND_WORLD: int=1
+const ADEN_WORLDS: Array[int]=[5,3,6]
+## The tab the map opened on: the shown World's own tab.
+var map_tab: String=""
+## The notice the last other-tab touch gave (tests and diagnostics).
+var last_tab_message: String=""
+## The presenter's 월드맵 / 던전 view (Map_Tab_World / Map_Tab_Dungeon): name
+## -> result; "" returns to the area view.
+var overview_handler: Callable
+## The tab whose view is shown (map_tab, or 월드맵 / 던전 over it).
+var shown_tab: String=""
 var area_tab: RefCounted
 var _displayed_world_id: int=0
 var _displayed_texture: Texture2D
@@ -70,6 +93,24 @@ func _change_card_pressed() -> Dictionary:
 	if hud==null or not hud.has_method("_navigate"):return _fail("source_main_map_hud_unavailable")
 	hud.call("_navigate","card_swap523")
 	return {"ok":true,"routed":"card_swap523"}
+
+## The authored Nd_Point/Btn_Point uses Hud_Btn_Memory0/1. It opens the
+## same remembered-locations screen as the existing full-menu entry.
+func build_memory_button() -> Dictionary:
+	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
+	var node: Dictionary=_node_at(_pack.scene(MINIMAP_MEMBER).get("nodeTree",{}),MEMORY_BUTTON)
+	if node.get("classname")!="Button" or not bool(node.get("options",{}).get("widgetOptions",{}).get("touchEnabled",false)):
+		return _fail("source_main_map_memory_button_not_in_scope")
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("_navigate"):return _fail("source_main_map_hud_unavailable")
+	return {"ok":true,"member":MINIMAP_MEMBER,"source_node_offsets":[MEMORY_BUTTON],
+		"bindings":{MEMORY_BUTTON:{"role":"button","activate":Callable(self,"_memory_button_pressed")}}}
+
+func _memory_button_pressed() -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null:return _fail("source_main_map_hud_unavailable")
+	hud.call("_navigate","memory_places")
+	return {"ok":true,"routed":"memory_places"}
 
 func build_name(map_name: String, include_safe_label: bool=true, include_change_card: bool=true) -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
@@ -164,7 +205,7 @@ func minimap_source_contract() -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
 	# Retain exact source identity without treating preview/chrome as the
 	# dynamic World image or inventing a map-open action for size/point/toggle.
-	return {"ok":true,"member":MINIMAP_MEMBER,"sha256":MINIMAP_SHA256,"main_project_offset":21588,"source_nodes":{"map_size_panel":16604,"minimap_chrome":16260,"literal_preview_image":15012,"map_name_text":14376,"zone_text":13992,"size_button":15664,"point_button":13404,"on_button":12632,"off_button":12052},"bindings":{},"unresolved_fields":requirements(),"complete_screen_contract":false}
+	return {"ok":true,"member":MINIMAP_MEMBER,"sha256":MINIMAP_SHA256,"main_project_offset":MINIMAP_PROJECT,"source_nodes":{"map_size_panel":16604,"minimap_chrome":16260,"literal_preview_image":15012,"map_name_text":MAP_NAME_TEXT,"zone_text":ZONE_TEXT,"size_button":15664,"point_button":MEMORY_BUTTON,"on_button":12632,"off_button":12052},"bindings":{},"unresolved_fields":requirements(),"complete_screen_contract":false}
 
 func build_area(field_map: Object, offered_world_id: int, world_label: String, role_declaration: Dictionary={}, scroll_binding: Dictionary={}) -> Dictionary:
 	var identities: Dictionary=_map_identities()
@@ -224,6 +265,26 @@ func build_map_scene(field_map: Object, offered_world_id: int, world_label: Stri
 		# Aden tab IDs, category types or preview On variants are guessed.
 		31656:{"role":"project","visible":true,"source_node_offsets":area.source_node_offsets,"bindings":area.bindings}
 	}
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var supplied_scope: Variant=_pack.manifest.get("node_scopes",{}).get(MAP_ALL)
+	if hud!=null and hud.has_method("open_hadin_from_map") and (not supplied_scope is Array or HADIN_TAB_SCOPE.all(func(offset: int) -> bool:return supplied_scope.has(offset))):
+		all_scope.append_array(HADIN_TAB_SCOPE)
+		all_bindings[HADIN_TAB_BUTTON]={"role":"button","activate":Callable(hud,"open_hadin_from_map")}
+		all_bindings[15636]={"role":"static_source_text"}
+	# The tab bar: the shown World's tab is On. The other tabs hold no view in
+	# TWILIGHT (the map shows the current Land's World only; no siege): each
+	# says why in the client's notice line.
+	map_tab=tab_for_world(offered_world_id)
+	shown_tab=map_tab
+	if not all_scope.has(9052):all_scope.append(9052)
+	for name: String in MAP_TABS:
+		var tab_nodes: Array=MAP_TABS[name]
+		# An older pack's supplied Map_All scope without the tab bar keeps it out.
+		if supplied_scope is Array and not tab_nodes.all(func(offset: int) -> bool:return supplied_scope.has(offset)):continue
+		for offset: int in tab_nodes:all_scope.append(offset)
+		all_bindings[tab_nodes[0]]={"role":"button","activate":Callable(self,"map_tab_pressed").bind(name),"visible":name==map_tab}
+		all_bindings[tab_nodes[2]]={"role":"button","activate":Callable(self,"map_tab_pressed").bind(name),"visible":name!=map_tab}
+		for label: int in [tab_nodes[1],tab_nodes[3]]:all_bindings[label]={"role":"static_source_text"}
 	if area_tab!=null:
 		all_scope.append_array(AREA_INFO_SCOPE)
 		all_bindings[AREA_INFO_SCOPE[0]]=area_tab.area_info_binding()
@@ -235,6 +296,48 @@ func build_map_scene(field_map: Object, offered_world_id: int, world_label: Stri
 			all_bindings.merge(self_position)
 	var bindings: Dictionary={132:{"role":"project","source_node_offsets":all_scope,"bindings":all_bindings}}
 	return {"ok":true,"member":MAP_SCENE,"sha256":MAP_SCENE_SHA,"source_node_offsets":[132],"bindings":bindings,"child_member":MAP_ALL,"child_sha256":MAP_ALL_SHA,"child_source_node_offsets":all_scope,"child_bindings":all_bindings,"area_contract":area,"native_parent":map_scene_contract(),"partial_source_scene":true,"complete_screen_contract":false}
+
+static func tab_for_world(world_id: int) -> String:
+	if world_id==ISLAND_WORLD:return "Island"
+	if world_id in ADEN_WORLDS:return "Aden"
+	return "Dungeon"
+
+## A Map_All tab: the open World's tab keeps the view; the others say why
+## they hold no other view here.
+func map_tab_pressed(name: String) -> Dictionary:
+	if name==map_tab:
+		if shown_tab!=map_tab and overview_handler.is_valid():
+			overview_handler.call("")
+			_show_tab(map_tab)
+		return {"ok":true,"handled":true,"tab":name,"current":true}
+	if name in ["World","Dungeon"] and overview_handler.is_valid():
+		var shown: Variant=overview_handler.call(name)
+		if shown is Dictionary and shown.get("ok",false):
+			_show_tab(name)
+			return {"ok":true,"handled":true,"tab":name,"current":false,"overview":shown}
+	var text: String=""
+	match name:
+		"World":text="월드맵은 현재 지역 지도로 표시됩니다. 다른 대륙 지도는 그 지역에서 열 수 있습니다."
+		"Island":text="말하는 섬 지도는 말하는 섬 지역에서 열 수 있습니다."
+		"Aden":text="아덴 대륙 지도는 아덴 대륙 지역에서 열 수 있습니다."
+		"Dungeon":text="던전 지도는 던전 안에서 열 수 있습니다."
+		"Siege":text="진행 중인 공성전이 없습니다."
+	last_tab_message=text
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
+	return {"ok":true,"handled":true,"tab":name,"current":false,"message":text}
+
+## The tab bar's On / Off faces for the shown view.
+func _show_tab(name: String) -> void:
+	shown_tab=name
+	var scene: Object=_map_scene.get_ref() if _map_scene!=null else null
+	var all: Dictionary=scene.project_player([132]) if scene!=null else {}
+	if not all.get("ok",false):return
+	for tab: String in MAP_TABS:
+		var nodes: Array=MAP_TABS[tab]
+		if not all.player.source_nodes.has(nodes[0]):continue
+		all.player.set_bound_visible(nodes[0],tab==name)
+		all.player.set_bound_visible(nodes[2],tab!=name)
 
 func bind_area_presented(scene: Node2D, field_map: Object) -> Dictionary:
 	# Caller passes rootScene.project_player([132,31656]).player, not the
@@ -293,6 +396,8 @@ func select_world(world_id: int, source_cell: Variant=null) -> Dictionary:
 	if selected.image_applied:
 		_displayed_world_id=world_id
 		_displayed_texture=target.sprite.texture
+		# 상인 / 창고 / 신녀 / 기타 markers over the applied picture.
+		if area_tab!=null:selected["npc_markers"]=area_tab.refresh_npc_markers(target.sprite).get("markers",0)
 	selected["image_adapter_result"]=image_result
 	selected["owner_pixel_consumption"]=consumed
 	selected["source_asset_result"]=source_asset_result

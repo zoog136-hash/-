@@ -15,15 +15,27 @@ extends RefCounted
 ##   - 강화 비용 화폐: 아데나. 실패하면 FailureExperience를 받는다.
 ##   - 단계 효과: SpellBonus MinSpellLevel>0 행을 기존 주문 단계 소비자
 ##     (cards/relic_spell_effects.gd, 성물 스킬 레벨과 같은 경로)로 켠다.
+## 사용자 요청 2026-11-30 (원본 523 카드 규칙):
+##   - 스킬 카드는 변신 카드처럼 카드 보유 목록(덱 41, CharacterBased)에 쌓인다. 뽑기·합성·
+##     다시 뽑기·재합성 결과는 스킬서 아이템이 아니라 카드 1장(state.owned[card_id] += 1)이다.
+##     원본 스킬서도 BuffCardDrawer(변신 카드와 같은 분류)라 사용하면 카드가 등록된다.
+##   - 카드 보유 = 스킬 습득: 카드를 처음 받으면 그 카드의 원본 스킬(스킬서와 같은 SpellClass
+##     정체)을 배운다. 원본 직업 조건(SpellLearnLimit)·레벨이 아직 안 되면 카드만 보유하고,
+##     레벨을 올리면 배운다(learn_pending).
+##   - 첫 1장은 등록(습득) 카드, 나머지는 중복 카드: 합성·강화·다시 뽑기 재료는 중복 카드만
+##     쓴다(변신 카드 합성과 같다). 스킬서로 이미 배운 카드는 받은 카드가 모두 중복이다.
+##   - 기존 저장: 가방의 스킬서와 이미 배운 스킬·학습 영수증은 그대로 둔다. 가방의 스킬서를
+##     쓰면 예전처럼 배우고, 이미 배운 스킬의 스킬서는 중복 카드 1장으로 등록된다.
 ## TWILIGHT 해석 (표에 없음, 문서에 기록):
-##   - 강화 대상("덱 카드")은 스킬서를 써서 배운 카드(스킬서 학습 영수증의 card_id).
+##   - 강화 대상("덱 카드")은 스킬서를 써서 배운 카드(스킬서 학습 영수증의 card_id)와
+##     보유한 카드(state.owned).
 ##   - 재료 경험치 비용 BuffCardExperience.Cost는 재료 1장마다, 강화 시도 비용
 ##     BuffCardLevelUp.Cost는 시도 1회마다 아데나로 낸다.
 ##   - 경험치 게이지는 현재 단계의 RequiredExperience에서 멈춘다(넘친 양은 사라짐, 견적에 표시).
 ##     시도하면 게이지를 비우고, 성공은 다음 단계 0부터, 실패는 FailureExperience로 채운다.
-##   - 합성 결과로 받는 스킬서는 그 카드의 정상(TestItem false, 바로 학습 가능) 스킬서 중
-##     원본 ItemClassID가 가장 작은 것, 일반 축복으로 1장.
-##   - 재료는 원본 영수증이 있는 일반 소지 스킬서만(퀘스트 보상 스킬서·잠금 아이템 제외).
+##   - 카드가 가르치는 스킬은 그 카드의 정상(TestItem false, 바로 학습 가능) 스킬서 중
+##     원본 ItemClassID가 가장 작은 것의 SpellClass 정체로 찾는다(스킬서 학습과 같은 정체).
+##   - 재료는 중복 스킬 카드(state.owned, 등록 1장 제외).
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SERVER = preload("res://scripts/loot/current523_server_profile.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -37,6 +49,12 @@ const SCHEMA := 1
 const DECK := 41
 const PROBABILITY_SCALE := 1000000
 const MAX_GOLD := 9007199254740991
+## Card copies held in the deck (state key): {card_id: copies}.
+const OWNED := "owned"
+const MAX_COPIES := 1000000
+const CARD_PREFIX := "card:"
+const SKILL_BOOK = preload("res://scripts/loot/patch523_skill_book.gd")
+const CASH_PACKAGES_PATH := "res://scripts/shop/source523_cash_packages.gd"
 
 var world: Object = null
 var state: Dictionary = empty_state()
@@ -74,6 +92,10 @@ static func validate(value: Variant) -> String:
 		if not value.swaps is Dictionary: return "스킬 카드 다시 뽑기 기록 오류"
 		for key: Variant in value.swaps:
 			if not key is String or not (key as String).is_valid_int() or not _whole(value.swaps[key]): return "스킬 카드 다시 뽑기 기록 오류"
+	if value.has(OWNED):
+		if not value[OWNED] is Dictionary: return "스킬 카드 보유 기록 오류"
+		for key: Variant in value[OWNED]:
+			if not key is String or not (key as String).is_valid_int() or not _whole(value[OWNED][key]) or int(value[OWNED][key]) < 1 or int(value[OWNED][key]) > MAX_COPIES: return "스킬 카드 보유 기록 오류"
 	return ""
 
 func export_state() -> Variant:
@@ -103,6 +125,9 @@ func import_state(value: Variant) -> void:
 	if value.has("swaps"):
 		state["swaps"] = {}
 		for key: String in value.swaps: state.swaps[key] = int(value.swaps[key])
+	if value.has(OWNED):
+		state[OWNED] = {}
+		for key: String in value[OWNED]: state[OWNED][key] = int(value[OWNED][key])
 
 ## Enhancement stage (0..3) of a deck-41 card. Unknown cards are 0.
 func level(card_id: int) -> int:
@@ -137,6 +162,17 @@ func merge_rule(grade_id: int) -> Dictionary:
 		if int(row.get("BuffCardDeckID",-1)) == DECK and int(row.get("GradeID",-1)) == grade_id and _admitted(row.get("ServerLimitSetID",0)): found.append(row)
 	return found[0] if found.size() == 1 else {}
 
+## 확정 합성 — TWILIGHT 근사: the original 523 BuffCardRuleFixedMergeView deck-41
+## rows (일반 414 → 영웅, 영웅 7 → 전설, 전설 8 → 신화) have IsUse false (off on
+## the 523 servers); 사용자 지시 2026-12-01 "원본과 다른 건 검색해서 추정치 적용해"
+## turns them on as written: SourceAmount duplicates always give one card of
+## SuccessGradeID (this class's merge candidates), no failure record.
+func fixed_merge_rule(grade_id: int) -> Dictionary:
+	var found: Array = []
+	for row: Dictionary in SOURCE.rows("BuffCardRuleFixedMergeView"):
+		if int(row.get("BuffCardDeckID",-1)) == DECK and int(row.get("GradeID",-1)) == grade_id and _admitted(row.get("ServerLimitSetID",0)): found.append(row)
+	return found[0] if found.size() == 1 else {}
+
 ## Next-stage LevelUp row of a card at `stage` ({} at the top or unmapped).
 func levelup_row(card_id: int, stage: int) -> Dictionary:
 	var found: Array = []
@@ -164,45 +200,338 @@ func feed_allowed(target_grade: int, source_grade: int) -> bool:
 
 ## --- owned cards -------------------------------------------------------------
 
-## Unused skill books (deck 41 cards) the player holds with an original receipt.
-## [{physical_id, name, card_id, grade_id, grade, remaining, locked}], physical-ID order.
+## Card copies of `card_id` held as cards in `from` (default: the live state).
+func copies(card_id: int, from: Variant = null) -> int:
+	var source: Dictionary = state if from == null else from
+	return int(source.get(OWNED, {}).get(str(card_id), 0))
+
+## Deck-41 cards registered by an original skill book (the learning receipts).
+func book_cards() -> Dictionary:
+	var found: Dictionary = {}
+	if world == null: return found
+	var receipts: Variant = world.consumable_service.get("source_skill_book_receipts")
+	if not receipts is Array: return found
+	for receipt: Variant in receipts:
+		if receipt is Dictionary and _whole(receipt.get("card_id")) and not card(int(receipt.card_id)).is_empty(): found[int(receipt.card_id)] = true
+	return found
+
+## Duplicate copies of `card_id` (every copy but the one registered).
+func spare(card_id: int, from: Variant = null, books: Variant = null) -> int:
+	var by_book: Dictionary = book_cards() if books == null else books
+	return maxi(0, copies(card_id, from) - (0 if by_book.has(card_id) else 1))
+
+## Duplicate skill cards (synthesis / enhancement / reroll material), card-ID
+## order: [{physical_id "card:<id>", name, card_id, card_name, grade_id, grade, remaining, locked}].
 func materials(grade_id: int = -1) -> Array:
 	var result: Array = []
 	if world == null: return result
-	var ids: Array = world.item_instances.keys()
+	var books: Dictionary = book_cards()
+	var ids: Array = []
+	for key: String in state.get(OWNED, {}): ids.append(int(key))
 	ids.sort()
-	for uid: Variant in ids:
-		var owned: Dictionary = STACK.proof(world, str(uid))
-		if owned.is_empty(): continue
-		var spec: Dictionary = NATIVE_FIELDS.full(owned.record).get("source_use_spec", {})
-		if spec.get("kind") != "source_skill_book" or int(spec.get("deck_id", -1)) != DECK: continue
-		var raw: Dictionary = card(int(spec.get("card_id", 0)))
+	for card_id: int in ids:
+		var raw: Dictionary = card(card_id)
 		if raw.is_empty(): continue
 		if grade_id >= 0 and int(raw.GradeID) != grade_id: continue
-		var name_value: String = str(owned.record.name)
-		result.append({"physical_id":str(uid), "name":name_value, "card_id":int(raw.ID), "card_name":card_name(int(raw.ID)), "grade_id":int(raw.GradeID), "grade":grade_name(int(raw.GradeID)),
-			"remaining":int(owned.remaining), "locked":bool(world._item_locked(name_value, str(uid)) or world._item_locked(name_value)), "receipt":owned.receipt})
+		var extra: int = spare(card_id, null, books)
+		if extra <= 0: continue
+		var name_value: String = card_name(card_id)
+		result.append({"physical_id":CARD_PREFIX + str(card_id), "name":name_value, "card_id":card_id, "card_name":name_value, "grade_id":int(raw.GradeID), "grade":grade_name(int(raw.GradeID)),
+			"remaining":extra, "locked":false, "spell_class_id":int(raw.get("SpellClassID", 0))})
 	return result
 
-## Cards the player has learned from a skill book (the deck), with stage info.
+## The deck: cards registered by a skill book or held as cards, with stage info.
 func deck_cards() -> Array:
 	var result: Array = []
 	if world == null: return result
-	var seen: Dictionary = {}
-	var receipts: Variant = world.consumable_service.export_state().get("source_skill_book_receipts", [])
-	if not receipts is Array: return result
-	for receipt: Variant in receipts:
-		if not receipt is Dictionary or not _whole(receipt.get("card_id")) or seen.has(int(receipt.card_id)): continue
-		var raw: Dictionary = card(int(receipt.card_id))
+	var books: Dictionary = book_cards()
+	var ids: Dictionary = books.duplicate()
+	for key: String in state.get(OWNED, {}): ids[int(key)] = true
+	for card_id: int in ids:
+		var raw: Dictionary = card(card_id)
 		if raw.is_empty(): continue
-		seen[int(raw.ID)] = true
-		var stage: int = level(int(raw.ID))
-		var next: Dictionary = levelup_row(int(raw.ID), stage)
-		result.append({"card_id":int(raw.ID), "name":card_name(int(raw.ID)), "grade_id":int(raw.GradeID), "grade":grade_name(int(raw.GradeID)), "spell_class_id":int(raw.get("SpellClassID",0)),
-			"level":stage, "max_level":max_stage(int(raw.ID)), "exp":experience(int(raw.ID)), "required_exp":int(next.get("RequiredExperience", 0)), "enhanceable":not next.is_empty(),
-			"stage_descriptions":stage_descriptions(int(raw.ID))})
+		var stage: int = level(card_id)
+		var next: Dictionary = levelup_row(card_id, stage)
+		var total: int = copies(card_id) + (1 if books.has(card_id) else 0)
+		result.append({"card_id":card_id, "name":card_name(card_id), "grade_id":int(raw.GradeID), "grade":grade_name(int(raw.GradeID)), "spell_class_id":int(raw.get("SpellClassID",0)),
+			"level":stage, "max_level":max_stage(card_id), "exp":experience(card_id), "required_exp":int(next.get("RequiredExperience", 0)), "enhanceable":not next.is_empty(),
+			"stage_descriptions":stage_descriptions(card_id), "count":total, "spare":maxi(0, total - 1)})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.card_id) < int(b.card_id))
 	return result
+
+## --- card acquisition (카드 보유 = 스킬 습득) ------------------------------------
+
+## The existing skill id a deck-41 card teaches (its original skill book's
+## SpellClass identity, as the bag's skill-book learning resolves it), "" if none.
+## Static card index (build stage / loading): every deck-41 card's book item
+## and skill id plus class levels, derived from the verified original selection, the
+## reviewed skill bindings and this code. Read from the startup bake (a private
+## build seed ships it). Lookup falls back to the requested card if it is absent.
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const INDEX_BAKE := "skill_card523_index"
+const INDEX_SCHEMA := "twilight.skillcard523.index.v2"
+## The scripts the index answers depend on (book pick, book projection and
+## skill resolution); a change in any of them rebuilds it. Not the global code
+## key: every app update would rebuild it on the phone.
+const INDEX_CODE: Array[String] = [
+	"res://scripts/cards/skill_card523.gd", "res://scripts/loot/patch523_skill_book.gd",
+	"res://scripts/loot/current523_native_item_projection.gd", "res://scripts/loot/current523_native_fields.gd",
+	"res://scripts/loot/patch523_monster_drops.gd", "res://scripts/loot/current523_native_stack.gd",
+	"res://scripts/shop/source523_cash_packages.gd", "res://scripts/skills/player_skills523.gd",
+	"res://scripts/skills/elven_gravity523.gd",
+	"res://scripts/resources/current523_definition_rows.gd",
+]
+var _index: Dictionary = {}
+var _index_generation: int = -1
+var _index_profile_revision: int = -1
+var _index_profiles: Variant = null
+var _index_key: String = ""
+var _index_pending: Array = []
+var _index_building: Dictionary = {}
+
+func _skill_profiles() -> Variant:
+	return world.original_skills.catalog.get("source523") if world != null and world.get("original_skills") != null else null
+
+func index_ready() -> bool:
+	return _index_generation == SOURCE.cache_generation() and _index_profiles != null \
+		and is_same(_index_profiles, _skill_profiles()) and _index_profile_revision == _index_profiles.revision
+
+func _use_index(rows: Dictionary) -> void:
+	_index = rows
+	_index_generation = SOURCE.cache_generation()
+	_index_profiles = _skill_profiles()
+	_index_profile_revision = _index_profiles.revision
+
+func _prepared_index_key() -> String:
+	var pack: Variant = _skill_profiles()
+	if pack == null or not pack.get("profiles") is Dictionary or (pack.get("profiles") as Dictionary).is_empty(): return ""
+	# An explicitly supplied compiled skill pack may have different admissions.
+	if not str(pack.get("active_sha256")).is_empty(): return ""
+	var bindings_sha: String = FileAccess.get_sha256(preload("res://scripts/skills/player_skills523.gd").BINDINGS_PATH)
+	return BAKE.key([INDEX_SCHEMA, SOURCE.verified_key(), bindings_sha, BAKE.code_key(INDEX_CODE), BAKE.engine_key()])
+
+func load_prepared_index() -> bool:
+	if index_ready(): return true
+	var cached: Variant = BAKE.read(INDEX_BAKE, _prepared_index_key())
+	if not cached is Dictionary or cached.get("schema") != INDEX_SCHEMA or not cached.get("cards") is Dictionary: return false
+	_use_index(cached.cards)
+	return true
+
+## Only the private startup build calls this. The game keeps the per-card
+## lookups for entries absent from a verified prepared index.
+func build_index_step(budget_usec: int) -> bool:
+	if index_ready(): return true
+	if _index_key.is_empty():
+		_index_key = _prepared_index_key()
+		if _index_key.is_empty(): return true
+		for row: Dictionary in SOURCE.related("BuffCard", "BuffCardDeckID", DECK): _index_pending.append(int(row.get("ID", 0)))
+		_index_pending.sort()
+	var started: int = Time.get_ticks_usec()
+	while not _index_pending.is_empty() and Time.get_ticks_usec() - started < budget_usec:
+		var card_id: int = int(_index_pending.pop_back())
+		if card_id <= 0: continue
+		var spell: int = int(card(card_id).get("SpellClassID", 0))
+		_index_building[card_id] = {"book": _book_item_for(card_id), "skill": _resolve_skill_key(card_id), "levels": _learning_levels(spell)}
+	if not _index_pending.is_empty(): return false
+	if BAKE.write(INDEX_BAKE, _index_key, {"schema": INDEX_SCHEMA, "cards": _index_building}):
+		_use_index(_index_building)
+	_index_building = {}
+	_index_key = ""
+	return true
+
+## card id -> skill id, for one definitions generation and one skill pack
+## (SKILL_BOOK.resolve walks every class's spell profiles per card, and a level
+## up asked it for every held card).
+var _skill_keys: Dictionary = {}
+var _skill_keys_source: Array = []
+func skill_key(card_id: int) -> String:
+	if world == null or world.get("original_skills") == null: return ""
+	if _index.has(card_id) and index_ready(): return str(_index[card_id].get("skill", ""))
+	var source: Array = [SOURCE.cache_generation(), world.original_skills.catalog.get("source523")]
+	if _skill_keys_source.size() != 2 or _skill_keys_source[0] != source[0] or not is_same(_skill_keys_source[1], source[1]):
+		_skill_keys = {}
+		_skill_keys_source = source
+	if _skill_keys.has(card_id): return _skill_keys[card_id]
+	var key: String = _resolve_skill_key(card_id)
+	# Only once the skill pack's profiles are in: an early miss is not kept.
+	var pack: Variant = source[1]
+	if pack != null and pack.get("profiles") is Dictionary and not (pack.get("profiles") as Dictionary).is_empty(): _skill_keys[card_id] = key
+	return key
+
+func _resolve_skill_key(card_id: int) -> String:
+	var book: int = _book_item_for(card_id)
+	if book <= 0: book = int(load(CASH_PACKAGES_PATH).skill_book_for(card_id))
+	if book <= 0: return ""
+	var record: Dictionary = D.variant_item(D.definition_id(str(book)).get("native_record", {}), 1)
+	var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
+	if spec.get("kind") != "source_skill_book" or int(spec.get("card_id", -1)) != card_id: return ""
+	var catalog: Object = world.original_skills.catalog
+	var identity: Dictionary = SKILL_BOOK.resolve(SKILL_BOOK._adapter(catalog), spec)
+	return str(identity.get("local_skill_id", ""))
+
+## Learns into `learned` (an exported catalog state) the skills of the held
+## cards in `from` that this character can learn now: the class and level rule
+## of the skill book (catalog.reason). [skill ids] learned.
+func _learn_into(learned: Dictionary, from: Dictionary, only: Array = []) -> Array:
+	var taught: Array = []
+	if world == null or world.get("original_skills") == null: return taught
+	var catalog: Object = world.original_skills.catalog
+	var ids: Array = only if not only.is_empty() else from.get(OWNED, {}).keys().map(func(key: String) -> int: return int(key))
+	# All held cards (a level up): a card whose original spell has no ordinary
+	# learning row for this class at or below this level cannot be learned, so
+	# its skill is not resolved (the first resolve of a card after a load reads
+	# its book's whole definition; a level up resolved every held card).
+	var native_class: Variant = null
+	if only.is_empty():
+		var source523: Variant = catalog.get("source523")
+		var bindings: Variant = source523.get("bindings") if source523 != null else null
+		if bindings is Dictionary: native_class = (bindings as Dictionary).get("class_ids", {}).get(str(world.job_class))
+	for card_id: int in ids:
+		if copies(card_id, from) < 1: continue
+		if native_class != null and (not may_learn_at(card_id, int(native_class), int(world.level)) or _spell_skills_learned(card_id, catalog, learned)): continue
+		var key: String = skill_key(card_id)
+		if key.is_empty() or taught.has(key) or int(learned.learned.get(key, 0)) > 0: continue
+		var record: Dictionary = catalog.record_for(key)
+		if record.get("id") != key or bool(record.get("runtime_blocked", false)) or not catalog.permitted(record): continue
+		if int(world.level) < catalog.minimum_level_for(record): continue
+		var ready: bool = true
+		var relations: Dictionary = catalog.relations.get(key, {})
+		for required: String in relations.get("requires_skill", []):
+			if int(learned.learned.get(required, 0)) < int(relations.get("requires_skill_level", {}).get(required, 1)): ready = false
+		if not ready or not catalog.source_learning_status(record, true).is_empty(): continue
+		learned.learned[key] = 1
+		taught.append(key)
+	return taught
+
+## True when every skill bound to card `card_id`'s original spell is already
+## learned in `learned` (an exported state): the card teaches nothing new.
+## False when the binding cannot tell (named local / 엘븐 그래비티 books).
+var _spell_keys: Dictionary = {}
+var _spell_keys_source: Variant = null
+func _spell_skills_learned(card_id: int, catalog: Object, learned: Dictionary) -> bool:
+	var spell: int = int(card(card_id).get("SpellClassID", 0))
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return false
+	var source523: Variant = catalog.get("source523")
+	var bindings: Variant = source523.get("bindings") if source523 != null else null
+	if not bindings is Dictionary: return false
+	if not is_same(_spell_keys_source, bindings):
+		_spell_keys_source = bindings
+		_spell_keys = {}
+		var skills: Variant = (bindings as Dictionary).get("skills", {})
+		if skills is Dictionary:
+			for key: String in skills:
+				var binding: Variant = skills[key]
+				if not binding is Dictionary: continue
+				var bound: Variant = (binding as Dictionary).get("spell_id")
+				if not (bound is int or bound is float): continue
+				if not _spell_keys.has(int(bound)): _spell_keys[int(bound)] = []
+				_spell_keys[int(bound)].append(key)
+	var keys: Array = _spell_keys.get(spell, [])
+	if keys.is_empty(): return false
+	for key: String in keys:
+		if int(learned.learned.get(key, 0)) <= 0: return false
+	return true
+
+## Necessary for learning card `card_id`'s skill as native class `class_id` at
+## `level`: its spell has an ordinary (non-tutorial) SpellLearnLimit row of
+## that class at or below `level`. True when the rows cannot tell (no spell,
+## no rows, the named local and 엘븐 그래비티 books whose host rules decide).
+func may_learn_at(card_id: int, class_id: int, level: int) -> bool:
+	var entry: Variant = _index.get(card_id) if index_ready() else null
+	var limits: Variant = entry.levels if entry is Dictionary and entry.has("levels") else _learning_levels(int(card(card_id).get("SpellClassID", 0)))
+	return limits == null or (limits.has(class_id) and int(limits[class_id]) <= level)
+
+func _learning_levels(spell: int) -> Variant:
+	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return null
+	var rows: Array = SOURCE.related("SpellLearnLimit", "SpellClassID", spell)
+	if rows.is_empty(): return null
+	var limits: Dictionary = {}
+	for row: Dictionary in rows:
+		var row_class: Variant = row.get("ClassID")
+		var row_level: Variant = row.get("CharacterMinLevel")
+		if not (row_class is int or row_class is float) or not (row_level is int or row_level is float): return null
+		if row.get("IsTutorialSpell") != false: continue
+		var job: int = int(row_class)
+		var minimum: int = int(row_level)
+		limits[job] = mini(int(limits.get(job, minimum)), minimum)
+	return limits
+
+## Adds one copy per entry of `card_ids` to the live deck and learns the new
+## cards' skills. The caller saves (the live state is in the save) and then
+## calls finish_cards(stage) or, when the save failed, rollback_cards(stage).
+## {ok, reason, results[{card_id, name, grade_id, grade, spell_class_id, new, learned}], original_skill_state?}
+func stage_cards(card_ids: Array) -> Dictionary:
+	var issue: String = _base_problem()
+	if not issue.is_empty(): return _fail(issue)
+	var books: Dictionary = book_cards()
+	var next: Dictionary = state.duplicate(true)
+	if not next.has(OWNED): next[OWNED] = {}
+	var results: Array = []
+	var fresh: Array = []
+	for value: Variant in card_ids:
+		var card_id: int = int(value)
+		var raw: Dictionary = card(card_id)
+		if raw.is_empty(): return _fail("스킬 카드 정의를 찾을 수 없습니다 (%d)" % card_id)
+		var before: int = copies(card_id, next)
+		if before >= MAX_COPIES: return _fail("스킬 카드 보유 한도 초과")
+		var new: bool = before == 0 and not books.has(card_id)
+		next[OWNED][str(card_id)] = before + 1
+		if new: fresh.append(card_id)
+		results.append({"card_id":card_id, "source_buff_card_id":card_id, "name":card_name(card_id), "grade_id":int(raw.GradeID), "grade":grade_name(int(raw.GradeID)),
+			"spell_class_id":int(raw.get("SpellClassID", 0)), "new":new, "category":"스킬 카드"})
+	var stage: Dictionary = {"ok":true, "reason":"", "results":results, "before":state.duplicate(true), "revision":revision}
+	if not fresh.is_empty() and world.get("original_skills") != null:
+		var learned: Dictionary = world.original_skills.catalog.export_state()
+		var taught: Array = _learn_into(learned, next, fresh)
+		if not taught.is_empty():
+			stage["original_skill_state"] = learned
+			stage["taught"] = taught
+			for entry: Dictionary in results:
+				entry["learned"] = taught.has(skill_key(int(entry.card_id)))
+	state = next
+	revision += 1
+	return stage
+
+func rollback_cards(stage: Dictionary) -> void:
+	if not stage.has("before"): return
+	state = stage.before
+	revision += 1
+
+## After the save holding a staged deck: the learned skills go live.
+func finish_cards(stage: Dictionary) -> void:
+	if not stage.has("original_skill_state") or world.get("original_skills") == null: return
+	var catalog: Object = world.original_skills.catalog
+	catalog.learned = stage.original_skill_state.learned.duplicate(true)
+	catalog.revision += 1
+	for key: String in stage.get("taught", []): world.original_skills.refresh_buffs_after_learning(key)
+	if world.has_method("_refresh_speed_modifiers"): world.call("_refresh_speed_modifiers")
+	for key: String in stage.get("taught", []): _log("%s 습득 · 스킬 카드" % str(catalog.record_for(key).get("name", key)))
+
+## Held cards whose skill was not yet learnable (level) are learned now (after
+## a level up); the general save writes them. Returns the learned skill ids.
+func learn_pending() -> Array:
+	if world == null or world.get("original_skills") == null or not problem.is_empty() or state.get(OWNED, {}).is_empty(): return []
+	if SOURCE.identity().is_empty(): return []
+	var learned: Dictionary = world.original_skills.catalog.export_state()
+	var taught: Array = _learn_into(learned, state)
+	if taught.is_empty(): return []
+	finish_cards({"original_skill_state":learned, "taught":taught})
+	if world.has_method("_request_general_save"): world.call("_request_general_save")
+	return taught
+
+## Saves `card_ids` as acquired cards with `payload` in one save:
+## {ok, reason, results, saved} (nothing changes when the save fails).
+func acquire(card_ids: Array, payload: Dictionary = {}) -> Dictionary:
+	var stage: Dictionary = stage_cards(card_ids)
+	if not bool(stage.get("ok", false)): return stage
+	var full: Dictionary = payload.duplicate()
+	if stage.has("original_skill_state"): full["original_skill_state"] = stage.original_skill_state
+	if world.call("_save_game", true, full) != OK:
+		rollback_cards(stage)
+		return _fail("스킬 카드 저장 실패")
+	_commit_world(full)
+	finish_cards(stage)
+	return {"ok":true, "reason":"", "saved":true, "results":stage.results}
 
 ## UIBuffCardLevelUpDesc text per stage (1..4). The table's enhancement reaches
 ## stage 3; stage 4 text is listed but no enhancement reaches it.
@@ -217,6 +546,42 @@ func _in_deck(card_id: int) -> bool:
 		if int(entry.card_id) == card_id: return true
 	return false
 
+## The lowest eligible book for one card. The original Bonus ID index is
+## shared with cash packs; only this card's linked item definitions are read.
+var _book_item_memo: Dictionary = {}
+var _book_item_memo_key: int = -1
+func _book_item_for(card_id: int) -> int:
+	if _index.has(card_id) and index_ready(): return int(_index[card_id].get("book", 0))
+	if _item_index_key == SOURCE.cache_generation() and not _item_index.is_empty(): return int(_item_index.get(card_id, 0))
+	if _book_item_memo_key != SOURCE.cache_generation():
+		_book_item_memo = {}
+		_book_item_memo_key = SOURCE.cache_generation()
+	if _book_item_memo.has(card_id): return _book_item_memo[card_id]
+	var ids: Dictionary = {}
+	for bonus_id: int in load(CASH_PACKAGES_PATH).buff_card_bonus_ids(card_id):
+		for link: Dictionary in SOURCE.related("ItemBonus", "BonusID", bonus_id):
+			ids[int(link.get("ItemClassID", 0))] = true
+	var sorted: Array = ids.keys()
+	sorted.sort()
+	for id: int in sorted:
+		var row: Dictionary = SOURCE.row("ItemClass", id)
+		if SOURCE.row("ItemCategory", int(row.get("CategoryID", 0))).get("Name") != "BuffCardDrawer": continue
+		if _book_card_of(row) == card_id:
+			_book_item_memo[card_id] = id
+			return id
+	_book_item_memo[card_id] = 0
+	return 0
+
+## The card a drawer item teaches as a learnable book (-1 when it is not one).
+func _book_card_of(row: Dictionary) -> int:
+	if row.get("TestItem") != false: return -1
+	var record: Dictionary = D.variant_item(D.definition_id(str(int(row.ID))).get("native_record", {}), 1)
+	if record.is_empty(): return -1
+	var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
+	if spec.get("kind") != "source_skill_book" or spec.get("activation_status") != "unrestricted" or int(spec.get("deck_id",-1)) != DECK: return -1
+	if STACK.supply_profile(record).is_empty(): return -1
+	return int(spec.get("card_id", 0))
+
 ## Skill book items per deck-41 card: the lowest original ItemClassID whose
 ## native record is an unrestricted (learnable) skill book of that card.
 func _book_items() -> Dictionary:
@@ -230,13 +595,8 @@ func _book_items() -> Dictionary:
 	var rows: Array = SOURCE.rows_matching("ItemClass", "CategoryID", categories)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 	for row: Dictionary in rows:
-		if row.get("TestItem") != false: continue
-		var record: Dictionary = D.variant_item(D.definition_id(str(int(row.ID))).get("native_record", {}), 1)
-		if record.is_empty(): continue
-		var spec: Dictionary = NATIVE_FIELDS.full(record).get("source_use_spec", {})
-		if spec.get("kind") != "source_skill_book" or spec.get("activation_status") != "unrestricted" or int(spec.get("deck_id",-1)) != DECK: continue
-		if STACK.supply_profile(record).is_empty(): continue
-		var card_id: int = int(spec.get("card_id", 0))
+		var card_id: int = _book_card_of(row)
+		if card_id < 0: continue
 		if not _item_index.has(card_id): _item_index[card_id] = int(row.ID)
 	return _item_index
 
@@ -246,7 +606,6 @@ func merge_candidates(grade_id: int) -> Array:
 	var result: Array = []
 	var class_id: int = STACK.current_class(world)
 	if class_id <= 0: return result
-	var books: Dictionary = _book_items()
 	for raw: Dictionary in SOURCE.related("BuffCard", "BuffCardDeckID", DECK):
 		if int(raw.get("GradeID",-1)) != grade_id: continue
 		# TWILIGHT 근사: the extra cards (skill_card_extra523.gd) are synthesis
@@ -255,11 +614,13 @@ func merge_candidates(grade_id: int) -> Array:
 		if not extra and raw.get("IsNoMergeOut") != false: continue
 		if not extra and SOURCE.row("BuffCardSourceView", int(raw.ID)).get("IsMergeOut") != true: continue
 		if int(raw.get("StartDateTimeID",0)) != 0 or int(raw.get("EndDateTimeID",0)) != 0 or not _admitted(raw.get("ServerLimitSetID",0)): continue
-		if not books.has(int(raw.ID)): continue
 		var learnable: bool = false
 		for limit: Dictionary in SOURCE.related("SpellLearnLimit", "SpellClassID", int(raw.get("SpellClassID", 0))):
 			if int(limit.get("ClassID",-1)) == class_id and limit.get("IsTutorialSpell") == false: learnable = true
-		if learnable: result.append({"card_id":int(raw.ID), "name":card_name(int(raw.ID)), "item_class_id":int(books[int(raw.ID)])})
+		if not learnable: continue
+		var card_id: int = int(raw.ID)
+		var item_id: int = _book_item_for(card_id)
+		if item_id > 0: result.append({"card_id":card_id, "name":card_name(card_id), "item_class_id":item_id})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.card_id) < int(b.card_id))
 	return result
 
@@ -299,9 +660,32 @@ func _select(selection: Dictionary, grade_id: int, amount: int, require_exact: b
 	var shown: Array = []
 	for pick: Dictionary in chosen:
 		var entry: Dictionary = pick.entry
-		requests.append({"physical_id":str(entry.physical_id), "quantity":int(pick.quantity), "expected_quantity":int(entry.remaining), "expected_remaining":int(entry.remaining) - int(pick.quantity), STACK.RECEIPT:entry.receipt.duplicate(true)})
+		requests.append({"physical_id":str(entry.physical_id), "card_id":int(entry.card_id), "quantity":int(pick.quantity), "expected_spare":int(entry.remaining)})
 		shown.append({"physical_id":str(entry.physical_id), "name":str(entry.name), "card_id":int(entry.card_id), "card_name":str(entry.card_name), "quantity":int(pick.quantity)})
 	return {"ok":true, "requests":requests, "materials":shown, "count":total}
+
+## Removes the requested duplicate copies from a copy of the live state:
+## {ok, reason, state}. The registered copy is never taken.
+func _debit(requests: Array) -> Dictionary:
+	var books: Dictionary = book_cards()
+	var next: Dictionary = state.duplicate(true)
+	if not next.has(OWNED): next[OWNED] = {}
+	for request: Dictionary in requests:
+		var card_id: int = int(request.card_id)
+		var extra: int = spare(card_id, next, books)
+		if extra != int(request.expected_spare) - _taken(requests, request) or int(request.quantity) > extra: return _fail("중복 스킬 카드 수량이 바뀌었습니다 · 다시 확인하세요")
+		var left: int = copies(card_id, next) - int(request.quantity)
+		if left <= 0: next[OWNED].erase(str(card_id))
+		else: next[OWNED][str(card_id)] = left
+	return {"ok":true, "reason":"", "state":next}
+
+## Copies of the same card taken by earlier requests of `requests`.
+static func _taken(requests: Array, until: Dictionary) -> int:
+	var total: int = 0
+	for request: Dictionary in requests:
+		if request == until: break
+		if int(request.card_id) == int(until.card_id): total += int(request.quantity)
+	return total
 
 func _new_token(fingerprint: Dictionary) -> String:
 	var token: String = Crypto.new().generate_random_bytes(16).hex_encode()
@@ -317,20 +701,21 @@ func _base_problem() -> String:
 
 ## --- synthesis ---------------------------------------------------------------
 
-func _merge_plan(grade_id: int, selection: Dictionary) -> Dictionary:
+func _merge_plan(grade_id: int, selection: Dictionary, fixed: bool = false) -> Dictionary:
 	var issue: String = _base_problem()
 	if not issue.is_empty(): return _fail(issue)
-	var rule: Dictionary = merge_rule(grade_id)
+	var rule: Dictionary = fixed_merge_rule(grade_id) if fixed else merge_rule(grade_id)
 	if rule.is_empty(): return _fail("이 등급은 스킬 카드 합성 대상이 아닙니다 (원본 표)")
 	var target: int = int(rule.SuccessGradeID)
 	var amount: int = int(rule.SourceAmount)
+	var probability: int = PROBABILITY_SCALE if fixed else int(rule.SuccessProbability)
 	var pool: Array = merge_candidates(target)
 	var info: Dictionary = {"grade_id":grade_id, "grade":grade_name(grade_id), "target_grade_id":target, "target_grade":grade_name(target), "source_amount":amount,
-		"probability":int(rule.SuccessProbability), "probability_percent":float(rule.SuccessProbability) * 100.0 / PROBABILITY_SCALE, "fail_reward":rule.get("OnFailReward") == true,
-		"candidates":pool, "candidate_count":pool.size(), "owned_count":0}
+		"probability":probability, "probability_percent":float(probability) * 100.0 / PROBABILITY_SCALE, "fail_reward":rule.get("OnFailReward") == true,
+		"candidates":pool, "candidate_count":pool.size(), "owned_count":0, "fixed":fixed}
 	for entry: Dictionary in materials(grade_id):
 		if not bool(entry.locked): info.owned_count = int(info.owned_count) + int(entry.remaining)
-	if rule.get("OnFailReward") != false: return _fail("원본 실패 보상 규칙은 지원하지 않습니다", info)
+	if not fixed and rule.get("OnFailReward") != false: return _fail("원본 실패 보상 규칙은 지원하지 않습니다", info)
 	if pool.is_empty(): return _fail("내 직업이 받을 수 있는 %s 스킬 카드가 없습니다" % str(info.target_grade), info)
 	var picked: Dictionary = _select(selection, grade_id, amount, true)
 	if not bool(picked.get("ok", false)): return _fail(str(picked.reason), info)
@@ -341,16 +726,16 @@ func _merge_plan(grade_id: int, selection: Dictionary) -> Dictionary:
 ## (empty: the first usable books). {ok, reason, token, grade_id, grade, target_grade_id,
 ## target_grade, source_amount, probability (of 1,000,000), probability_percent, candidates,
 ## candidate_count, owned_count, materials[...]}
-func merge_quote(grade_id: int, selection: Dictionary = {}) -> Dictionary:
-	var plan: Dictionary = _merge_plan(grade_id, selection)
+func merge_quote(grade_id: int, selection: Dictionary = {}, fixed: bool = false) -> Dictionary:
+	var plan: Dictionary = _merge_plan(grade_id, selection, fixed)
 	if not bool(plan.get("ok", false)): return plan
-	plan["token"] = _new_token({"kind":"merge", "grade_id":grade_id, "requests":plan.requests, "revision":revision})
+	plan["token"] = _new_token({"kind":"merge", "grade_id":grade_id, "requests":plan.requests, "revision":revision, "fixed":fixed})
 	return _merge_display(plan)
 
 ## A repaint or automatic material selection must leave a pending review
 ## token valid. The actual confirm action still creates a fresh quote.
-func merge_preview(grade_id: int, selection: Dictionary = {}) -> Dictionary:
-	return _merge_display(_merge_plan(grade_id, selection))
+func merge_preview(grade_id: int, selection: Dictionary = {}, fixed: bool = false) -> Dictionary:
+	return _merge_display(_merge_plan(grade_id, selection, fixed))
 
 static func _merge_display(plan: Dictionary) -> Dictionary:
 	var shown: Dictionary = plan.duplicate()
@@ -363,51 +748,51 @@ func merge_execute(token: String) -> Dictionary:
 	if held.is_empty() or held.get("kind") != "merge": return _fail("견적이 없거나 만료되었습니다 · 다시 확인하세요")
 	var selection: Dictionary = {}
 	for request: Dictionary in held.requests: selection[str(request.physical_id)] = int(request.quantity)
-	var plan: Dictionary = _merge_plan(int(held.grade_id), selection)
+	var plan: Dictionary = _merge_plan(int(held.grade_id), selection, bool(held.get("fixed", false)))
 	_quotes.erase(token)
 	if not bool(plan.get("ok", false)): return plan
 	if plan.requests != held.requests or int(held.revision) != revision: return _fail("재료가 바뀌었습니다 · 다시 확인하세요")
-	var paid: Dictionary = STACK.stage_debit(world, plan.requests)
-	if not bool(paid.get("ok", false)): return _fail(str(paid.get("reason", paid.get("error", "스킬 카드 재료 차감 실패"))))
+	var paid: Dictionary = _debit(plan.requests)
+	if not bool(paid.get("ok", false)): return _fail(str(paid.reason))
 	var roll_before: int = rng.state
+	var state_before: Dictionary = state.duplicate(true)
 	var success: bool = rng.randi_range(0, PROBABILITY_SCALE - 1) < int(plan.probability)
-	var payload: Dictionary = paid.overrides.duplicate(true)
+	var payload: Dictionary = {}
 	var result: Dictionary = {}
+	var staged: Dictionary = {}
+	state = paid.state
+	revision += 1
 	if success:
 		var pool: Array = plan.candidates
 		var chosen: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
-		var issued: Dictionary = STAGE.stage_one(world, payload.inventory, payload.item_instances, int(world.gold), int(chosen.item_class_id), 1, 1, {"kind":"skill_card523_merge", "deck_id":DECK, "card_id":int(chosen.card_id), "source_grade_id":int(plan.grade_id)})
-		if not bool(issued.get("ok", false)):
-			rng.state = roll_before
-			return _fail(str(issued.get("error", "합성 결과 스킬 카드 지급 실패")) + " · 재료 보존")
-		payload.inventory = issued.overrides.inventory
-		payload.item_instances = issued.overrides.item_instances
-		var item: String = ""
-		var physical_id: String = ""
-		for uid: Variant in payload.item_instances:
-			if not world.item_instances.has(uid) and int(NATIVE_FIELDS.full(payload.item_instances[uid].get("record", {})).get("source_item_class_id", -1)) == int(chosen.item_class_id):
-				item = str(payload.item_instances[uid].name)
-				physical_id = str(uid)
-				break
 		var card_id: int = int(chosen.card_id)
-		result = {"card_id":card_id, "name":str(chosen.name), "item_class_id":int(chosen.item_class_id), "item":item,
-			"physical_id":physical_id, "spell_class_id":int(SOURCE.row("BuffCard",card_id).get("SpellClassID",0))}
+		staged = stage_cards([card_id])
+		if not bool(staged.get("ok", false)):
+			state = state_before; revision += 1
+			rng.state = roll_before
+			return _fail(str(staged.reason) + " · 재료 보존")
+		if staged.has("original_skill_state"): payload["original_skill_state"] = staged.original_skill_state
+		result = (staged.results[0] as Dictionary).duplicate()
+		result.merge({"card_id":card_id, "name":str(chosen.name), "item_class_id":int(chosen.item_class_id), "item":"", "physical_id":"", "spell_class_id":int(SOURCE.row("BuffCard",card_id).get("SpellClassID",0))}, true)
 	elif world.get("tj_coupons") != null:
 		var tj: Object = world.tj_coupons.core
 		var history := TJ_SKILL.stage_failure(world,tj,plan)
 		if history.is_empty():
+			state = state_before; revision += 1
 			rng.state = roll_before
 			return _fail("스킬 합성 이력을 기록할 수 없습니다 · 재료 보존")
 		payload[tj.KEY] = history
 	var saved: Error = world.call("_save_game", true, payload)
 	if saved != OK:
+		state = state_before; revision += 1
 		rng.state = roll_before
 		return _fail("합성 저장 실패 · 재료를 그대로 두었습니다")
 	if payload.has("tj_coupons523"): world.tj_coupons.core.import_state(payload.tj_coupons523)
 	_commit_world(payload)
+	if success: finish_cards(staged)
 	var message: String = ("스킬 카드 합성 성공 · %s" % str(result.name)) if success else ("스킬 카드 합성 실패 · %s %d장 소멸" % [str(plan.grade), int(plan.source_amount)])
 	_log(message)
-	return {"ok":true, "reason":"", "saved":true, "success":success, "result":result, "consumed":int(plan.source_amount), "grade_id":int(plan.grade_id), "target_grade_id":int(plan.target_grade_id), "message":message}
+	return {"ok":true, "reason":"", "saved":true, "success":success, "result":result, "consumed":int(plan.source_amount), "grade_id":int(plan.grade_id), "target_grade_id":int(plan.target_grade_id), "message":message, "fixed":bool(plan.fixed)}
 
 ## --- reroll (다시 뽑기) — TWILIGHT 근사 -----------------------------------------
 ## 사용자 지시 2026-11-16 11:40 "근사치로 다 넣어": the deck-41 BuffCardRuleSwap /
@@ -452,7 +837,7 @@ func _swap_plan(physical_id: String) -> Dictionary:
 	var material: Dictionary = {}
 	for entry: Dictionary in materials():
 		if str(entry.physical_id) == physical_id: material = entry
-	if material.is_empty(): return _fail("다시 뽑을 스킬 카드(스킬서)가 없습니다")
+	if material.is_empty(): return _fail("다시 뽑을 중복 스킬 카드가 없습니다")
 	if bool(material.locked): return _fail("잠긴 스킬 카드는 다시 뽑을 수 없습니다")
 	var card_id: int = int(material.card_id); var grade_id: int = int(material.grade_id)
 	var rule: Dictionary = swap_rule(grade_id)
@@ -467,7 +852,7 @@ func _swap_plan(physical_id: String) -> Dictionary:
 	info.merge({"cost":{"currency":DIAMOND, "amount":int(cost.Cost)}, "candidates":pool, "candidate_count":pool.size(), "swap_count":used + 1}, true)
 	if pool.is_empty(): return _fail("내 직업이 받을 수 있는 같은 등급 스킬 카드가 없습니다", info)
 	if int(info.diamonds) < int(cost.Cost): return _fail("다이아가 부족합니다 (필요 %d · 보유 %d)" % [int(cost.Cost), int(info.diamonds)], info)
-	info.merge({"ok":true, "reason":"", "requests":[{"physical_id":physical_id, "quantity":1, "expected_quantity":int(material.remaining), "expected_remaining":int(material.remaining) - 1, STACK.RECEIPT:material.receipt.duplicate(true)}]}, true)
+	info.merge({"ok":true, "reason":"", "requests":[{"physical_id":physical_id, "card_id":card_id, "quantity":1, "expected_spare":int(material.remaining)}]}, true)
 	return info
 
 ## {ok, reason, token, card_id, name, grade, used, max, remaining, cost{currency,amount}, diamonds, candidates, candidate_count}
@@ -487,35 +872,34 @@ func swap_execute(token: String) -> Dictionary:
 	var plan: Dictionary = _swap_plan(str(held.physical_id))
 	if not bool(plan.get("ok", false)): return plan
 	if plan.requests != held.requests or int(held.revision) != revision or int(held.count) != int(plan.used) or int(held.cost) != int(plan.cost.amount): return _fail("스킬 카드·횟수가 바뀌었습니다 · 다시 확인하세요")
-	var paid: Dictionary = STACK.stage_debit(world, plan.requests)
-	if not bool(paid.get("ok", false)): return _fail(str(paid.get("reason", paid.get("error", "스킬 카드 차감 실패"))))
+	var paid: Dictionary = _debit(plan.requests)
+	if not bool(paid.get("ok", false)): return _fail(str(paid.reason))
 	var roll_before: int = rng.state
 	var pool: Array = plan.candidates
 	var chosen: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
-	var payload: Dictionary = paid.overrides.duplicate(true)
-	var issued: Dictionary = STAGE.stage_one(world, payload.inventory, payload.item_instances, int(world.gold), int(chosen.item_class_id), 1, 1, {"kind":"skill_card523_swap", "deck_id":DECK, "card_id":int(chosen.card_id), "from_card_id":int(plan.card_id), "approximation":"TWILIGHT"})
-	if not bool(issued.get("ok", false)):
-		rng.state = roll_before
-		return _fail(str(issued.get("error", "다시 뽑기 결과 지급 실패")) + " · 스킬 카드 보존")
-	payload.inventory = issued.overrides.inventory
-	payload.item_instances = issued.overrides.item_instances
+	var payload: Dictionary = {"inventory":world.inventory.duplicate(true)}
 	payload.inventory[DIAMOND] = int(payload.inventory.get(DIAMOND, 0)) - int(plan.cost.amount)
 	if int(payload.inventory[DIAMOND]) <= 0: payload.inventory.erase(DIAMOND)
 	var state_before: Dictionary = state.duplicate(true)
+	state = paid.state
 	if not state.has("swaps"): state["swaps"] = {}
 	state.swaps[str(plan.card_id)] = int(plan.used) + 1
 	revision += 1
+	var staged: Dictionary = stage_cards([int(chosen.card_id)])
+	if not bool(staged.get("ok", false)):
+		state = state_before; revision += 1
+		rng.state = roll_before
+		return _fail(str(staged.reason) + " · 스킬 카드 보존")
+	if staged.has("original_skill_state"): payload["original_skill_state"] = staged.original_skill_state
 	if world.call("_save_game", true, payload) != OK:
 		state = state_before; revision += 1
 		rng.state = roll_before
 		return _fail("다시 뽑기 저장 실패 · 스킬 카드와 다이아를 그대로 두었습니다")
 	_commit_world(payload)
-	var item: String = ""
-	for uid: Variant in payload.item_instances:
-		if not paid.overrides.item_instances.has(uid) and int(NATIVE_FIELDS.full(payload.item_instances[uid].get("record", {})).get("source_item_class_id", -1)) == int(chosen.item_class_id): item = str(payload.item_instances[uid].name)
+	finish_cards(staged)
 	var message: String = "스킬 카드 다시 뽑기 · %s → %s (다이아 %d · TWILIGHT 근사)" % [str(plan.name), str(chosen.name), int(plan.cost.amount)]
 	_log(message)
-	return {"ok":true, "reason":"", "saved":true, "from":{"card_id":int(plan.card_id), "name":str(plan.name)}, "result":{"card_id":int(chosen.card_id), "name":str(chosen.name), "item_class_id":int(chosen.item_class_id), "item":item}, "cost":plan.cost, "swap_count":int(plan.used) + 1, "message":message}
+	return {"ok":true, "reason":"", "saved":true, "from":{"card_id":int(plan.card_id), "name":str(plan.name)}, "result":{"card_id":int(chosen.card_id), "name":str(chosen.name), "item_class_id":int(chosen.item_class_id), "item":"", "new":bool(staged.results[0].new)}, "cost":plan.cost, "swap_count":int(plan.used) + 1, "message":message}
 
 ## --- enhancement -------------------------------------------------------------
 
@@ -582,13 +966,13 @@ func levelup_execute(token: String) -> Dictionary:
 	if not bool(plan.get("ok", false)): return plan
 	if plan.requests != held.requests or int(plan.cost.amount) != int(held.cost) or int(plan.level) != int(held.level) or int(plan.exp) != int(held.exp) or int(held.revision) != revision: return _fail("재료·단계·아데나가 바뀌었습니다 · 다시 확인하세요")
 	var payload: Dictionary = {}
+	var before: Dictionary = state.duplicate(true)
 	if not (plan.requests as Array).is_empty():
-		var paid: Dictionary = STACK.stage_debit(world, plan.requests)
-		if not bool(paid.get("ok", false)): return _fail(str(paid.get("reason", paid.get("error", "스킬 카드 재료 차감 실패"))))
-		payload = paid.overrides.duplicate(true)
+		var paid: Dictionary = _debit(plan.requests)
+		if not bool(paid.get("ok", false)): return _fail(str(paid.reason))
+		state = paid.state
 	payload["gold"] = int(world.gold) - int(plan.cost.amount)
 	var key: String = str(int(plan.card_id))
-	var before: Dictionary = state.duplicate(true)
 	var roll_before: int = rng.state
 	var stage: int = int(plan.level)
 	var exp_value: int = int(plan.exp_after_feed)

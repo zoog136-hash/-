@@ -122,6 +122,7 @@ static func equipment(id: int, enchant: int, bless: int = 1) -> Dictionary:
 func _run() -> void:
 	_source()
 	_runtime()
+	_retired_registration()
 	_legacy()
 	_window()
 	_effects()
@@ -211,6 +212,40 @@ func _runtime() -> void:
 	host.queue_free()
 	other.queue_free()
 
+func _retired_registration() -> void:
+	var host := _host()
+	var book = host.item_book523
+	var rows: Array = book.test_reader.tables.ItemBookItem
+	rows[0].ItemClassID=122734
+	rows[2].ItemClassID=133134
+	rows[3].ItemClassID=122734
+	var saved: Dictionary = Runtime.fresh()
+	saved.registered["100"]={"1001":{"item_class_id":122734,"bless":1},"1002":{"item_class_id":133134,"bless":1}}
+	book.import_state(saved)
+	check(book.prepare() and book.source.order==["120","160","110","100"] and book.source.active_order==["120","160"],"archive retains a collection with an unavailable required slot")
+	check(book.complete("100") and book.export_state()==saved and book.effect_totals().totals.get("max_hp:flat")==30.0,"retired requirement preserves earned history and effect")
+	check(book.rows("Btn_All").all(func(row: Dictionary) -> bool: return row.id!="100") and book.quote("100","1001").code=="retired_material","even a still-available slot cannot register against a blocked collection")
+	var partial: Dictionary=saved.duplicate(true)
+	partial.registered["100"].erase("1002")
+	book.import_state(partial)
+	check(book.prepare() and book.registered_count("100")==1 and book.source.collection("100").cards.size()==2 and not book.complete("100"),"saving a partial collection cannot shorten its required slot count")
+	check(book.effect_totals().totals.is_empty() and book.export_state()==partial,"partially registered retired collection earns no bonus")
+	book.import_state(saved)
+	var alternative: Dictionary=rows[3].duplicate()
+	alternative.merge({"ID":7,"ItemClassID":503,"Amount":2},true)
+	rows.append(alternative)
+	book.test_reader.tables.ItemBookCardForItem.append({"ID":11,"ItemBookCardID":1101,"ItemBookItemID":7})
+	# Rebuild from the fixture with one legal substitute; existing save stays.
+	check(book.source.load_source(book.test_reader),"reload fixture after changing one card alternative")
+	host.inventory={"장비#503":2,"장비#505":1}
+	host.item_instances={"31":equipment(503,7),"32":equipment(503,7),"33":equipment(505,7)}
+	var active: Dictionary=book.source.registration("110")
+	check(active.cards.size()==2 and active.cards[0].items.size()==1 and active.cards[0].items[0].amount==2,"remove just the retired choice and keep the two-item original alternative")
+	var offer: Dictionary=book.quote("110","1101")
+	check(offer.get("ok",false) and offer.items.size()==2 and book.quote("110","1101",{"item_class_id":122734}).code=="retired_material","only legal physical instances can fill the alternative")
+	check(book.execute("110","1101",int(offer.get("revision",0))).get("ok",false) and not host.inventory.has("장비#503") and host.inventory.get("장비#505")==1,"then normal registration charges both units and keeps the other required slot")
+	host.queue_free()
+
 func _legacy() -> void:
 	var host := _host()
 	var legacy: Legacy = host.equipment_collections
@@ -238,12 +273,16 @@ func _legacy() -> void:
 	host.queue_free()
 
 func _window() -> void:
-	var rows: Array = []
-	for index: int in range(WINDOW.PAGE*2+5): rows.append({"id":str(index),"complete":index % 2 == 0,"registered":1})
-	var first: Dictionary = WINDOW.page_of(rows, 0)
-	var last: Dictionary = WINDOW.page_of(rows, 9)
-	check(first.pages == 3 and (first.rows as Array).size() == WINDOW.PAGE and last.page == 2 and (last.rows as Array).size() == 5, "pages of PAGE rows, clamped")
-	check(WINDOW.page_of([], 0).pages == 1, "an empty tab has one page")
+	check(WINDOW._list_span(100,0,400,100)==Vector2i(0,5) and WINDOW._list_span(100,-9600,400,100)==Vector2i(95,100),
+		"the scroll covers the first and last rows while mounting only neighboring rows")
+	check(WINDOW._list_span(0,0,400,100)==Vector2i.ZERO, "the empty tab mounts no rows")
+	var rows: Array = [{"id":"1","owner":"item_book523","complete":false,"registered":1,"required":5},
+		{"id":"2","owner":"item_book523","complete":false,"registered":2,"required":3},
+		{"id":"3","owner":"item_book523","complete":true,"registered":4,"required":4},
+		{"id":"4","owner":"item_book523","complete":false,"registered":1,"required":2}]
+	check(WINDOW.filtered(rows,1)==[rows[1],rows[3],rows[0]], "in-progress rows put the fewest remaining slots first and preserve ties")
+	check(WINDOW.filtered(rows,2)==[rows[2]] and WINDOW.filtered(rows,3)==[rows[0],rows[1],rows[3]] and
+		WINDOW.filtered(rows,4,{"item_book523:4":true})==[rows[3]], "complete, incomplete and bookmarked filters use exact rows")
 	check(WINDOW.TABS == ["Btn_All","Btn_UnIdentified","Btn_Identified","Btn_Dungeon","Btn_Event","Btn_Level","Btn_Alchemy"] and Source.TAB_BUTTONS.values().all(func(b: String) -> bool: return WINDOW.TABS.has(b)), "every original tab button has a source tab")
 	var host := _host()
 	var window := WINDOW.new()
@@ -356,5 +395,5 @@ func _bake() -> void:
 	again.reader = Source.CommonReader.new()
 	check(again._read_bake(key), "a second load reads the bake")
 	for loaded: Source in [first, again]:
-		check(loaded.order == fresh.order and loaded.card_owner == fresh.card_owner and loaded.excluded == fresh.excluded and loaded.collections == fresh.collections, "baked rows equal a fresh walk (%d collections)" % fresh.order.size())
+		check(loaded.order == fresh.order and loaded.active_order == fresh.active_order and loaded.card_owner == fresh.card_owner and loaded.excluded == fresh.excluded and loaded.collections == fresh.collections, "baked rows equal a fresh walk (%d collections)" % fresh.order.size())
 	check(again.effects_of(again.order[0]) == fresh.effects_of(fresh.order[0]), "effect lines resolve the same from baked rows")

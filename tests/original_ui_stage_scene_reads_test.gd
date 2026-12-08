@@ -117,6 +117,27 @@ func deferred_projects() -> void:
 		"a parent timeline keeps its original target")
 	scene.free()
 
+	var scale_slot: Dictionary=lazy.merged({"defer_with_scale_track":true},true)
+	scene=SpriteScene.new()
+	check(scene.configure(pack,WINDOW,false,{100:scale_slot,101:eager}).ok and scene.project_player([100]).ok,
+		"a visibility track still keeps its complete target")
+	scene.free()
+
+	animated.action={"duration":20,"timeLines":[{"actionTag":100,"property":"Scale","_offset":220,"frames":[
+		{"scaleFrame":{"_type":"ScaleFrame","_offset":200,"frameIndex":10,"tween":false,"scale":[0.25,1.5]}}]}]}
+	pack.scenes[WINDOW]=var_to_bytes(animated)
+	scene=SpriteScene.new()
+	var staged: Dictionary=scene.configure(pack,WINDOW,false,{100:scale_slot,101:eager})
+	check(staged.ok and not scene.project_player([100]).ok,"an opted-in hidden slot carries its Scale track without a child")
+	if staged.ok:
+		root.add_child(scene)
+		scene.seek_frame(10)
+		var transform: Transform2D=scene.source_nodes[100].transform
+		check(transform.get_scale().is_equal_approx(Vector2(0.25,1.5)),"the hidden slot follows the authored scale")
+		check(scene.set_bound_visible(100,true).ok and scene.source_nodes[100].transform.is_equal_approx(transform),
+			"the first mount inherits the current authored transform")
+	scene.free()
+
 func menu_nodes(weight: bool) -> Dictionary:
 	var nodes: Array=[]
 	for offset: int in Menu.CORE_ROOT_OFFSETS+[Menu.QUEST,27336]:

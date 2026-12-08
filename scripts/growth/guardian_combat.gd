@@ -57,7 +57,7 @@ func pve_numeric_detail(id: String) -> String:
 		if pve_numeric_row(int(reward.row.ID)):
 			parts.append(str(labels.get(str(reward.bonus_type.Name),reward.label))+" %+d" % int(reward.get("value",reward.bonus.Value)))
 	if parts.is_empty():return ""
-	if not bool(policy.get("enabled",false)):return "단독 플레이 수치 호환 꺼짐 · 원본 PvP 조건 유지"
+	if not bool(policy.get("enabled",false)):return "PvP 전용(AI 유저 대상) · 원본 PvP 조건 유지 · 단독 플레이 수치 호환 꺼짐"
 	var pierce: String="리덕션 무시는 PvE 추가 피해로 적용 (기존 단독 정책)" if str(policy.get("pierce_mode","bounded_restoration"))=="flat_addition" else "리덕션 무시는 실제 감소량까지만 복원"
 	return "TWILIGHT 단독 플레이 호환 · "+" / ".join(parts)+"\n활성화한 노드에 적용 · 원본 PvP 명칭/값 보존 · "+pierce
 func status_hit(kind: String) -> float:

@@ -34,9 +34,18 @@ var _bounds: Control
 var _refreshing: bool=false
 # One hidden bounded viewport for somebody reopening the same bag soon.
 # It is never input-active, never retained across pack/controller changes,
-# and is released by the HUD after this short inactivity window.
-const REOPEN_WINDOW_MS: int=5000
+# and is released by the HUD after this inactivity window. Phone report
+# 2026-12-06T093645Z measured a full build at ~1.3MB GPU textures and ~1.1k
+# nodes (UI page cache peak 16MB), with 13 full rebuilds in a 19 minute
+# session; a parked view is hidden and PROCESS_MODE_DISABLED, so one minute
+# of keep-alive costs little and removes most 400ms+ reopen rebuilds.
+const REOPEN_WINDOW_MS: int=60000
 const REOPEN_HIT_LIMIT: int=80
+## Memory a full inventory build adds (user 2026-12-06: measure before
+## lengthening REOPEN_WINDOW_MS). GPU texture KB and node count around the
+## initial-open stage, plus the UI page cache bytes it pinned. Read by the
+## phone performance report (frame_hitch_probe.alive_fields "inv_*").
+static var memory_probe: Dictionary={"builds":0,"tex_kb":-1,"tex_kb_max":-1,"nodes":0,"nodes_max":0,"uipage_kb":0,"uipage_kb_max":0}
 var _parked_until: int=0
 var _resume_process_mode: int=Node.PROCESS_MODE_INHERIT
 var _bound_inputs: Array=[]
@@ -111,6 +120,8 @@ func configure(pack: RefCounted, hud: Node, image_owner_provider: Callable=Calla
 	_chrome.model_changed.connect(_on_category_changed)
 	_chrome.search_requested.connect(_open_search)
 	_chrome.move_mode_changed.connect(_sync_detail_control)
+	_chrome.multi_changed.connect(_on_multi_changed)
+	_slots.checked_provider=Callable(_chrome,"is_checked")
 	_slots.selection_changed.connect(_on_selection_changed)
 	if pack.manifest.get("scenes",{}).has(Search.MEMBER):
 		var candidate=Search.new()
@@ -188,7 +199,7 @@ func _owner_inputs() -> Array:
 	var revision: Variant=bag.get("inventory_list_rebuilds")
 	if not revision is int or bag.get("inventory_grid_dirty")!=false:return []
 	var search: Variant=bag.get("search_line")
-	return [revision,bag.get("category_filter"),search.text if search is LineEdit else "",bag.get("selected_item"),_marker_inputs()]
+	return [revision,bag.get("category_filter"),search.text if search is LineEdit else "",bag.get("selected_item"),_marker_inputs(),bag.get("native_quantity_revision")]
 
 func _try_reopen(parent: Node) -> Dictionary:
 	expire_cache()
@@ -260,12 +271,15 @@ func refresh_rows() -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if _chrome==null or _slots==null or not is_instance_valid(_inventory_scene) or _layout==0 or _source_asset_key()!=_bound_asset_key:return refresh()
 	var started: int=FRAME_HITCH.now()
-	var model: Dictionary=_eligible_model()
-	if not model.get("ok",false) or _layout_key(model)!=_layout:return refresh()
+	var inputs: Array=_owner_inputs()
+	var patched: int=_patch_counted_debit(inputs)
+	if patched<0:
+		var model: Dictionary=_eligible_model()
+		if not model.get("ok",false) or _layout_key(model)!=_layout:return refresh()
+		patched=_patch_current_rows(model)
+		if patched<0:return refresh()
 	var result: Dictionary=_chrome.refresh_existing(_inventory_scene)
 	if not result.get("ok",false):return refresh()
-	var patched: int=_patch_current_rows(model)
-	if patched<0:return refresh()
 	_bound_inputs=_owner_inputs()
 	stats.rows_only+=1
 	stats.slot_patches+=patched
@@ -276,6 +290,28 @@ func refresh_rows() -> Dictionary:
 	shown["rows_only"]=true
 	shown["slots_patched"]=patched
 	return shown
+
+## A single retained-row debit preserves the owner's order and receipt. Use
+## the existing visible slot proof; future input still resolves live entries.
+func _patch_counted_debit(inputs: Array) -> int:
+	if inputs.size()!=6 or _bound_inputs.size()!=6 or not inputs[5] is int or not _bound_inputs[5] is int \
+			or inputs[5]!=int(_bound_inputs[5])+1 or inputs.slice(0,5)!=_bound_inputs.slice(0,5) \
+			or _opening_line_tree!=null:
+		return -1
+	var bag: Object=_bag.get_ref() if _bag!=null else null
+	var reference: String=str(bag.get("native_quantity_reference")) if bag!=null else ""
+	if reference.is_empty() or not _slots._identities().get("ok",false):return -1
+	var hit: Dictionary=_hits.get(reference,{})
+	if hit.is_empty():return 0 # The next visible window will read the current amount.
+	var row: Dictionary=hit.owned_row.duplicate()
+	var amount: int=bag.call("_bag_display_amount",reference)
+	if amount<1 or amount!=int(row.get("amount",0))-1:return -1
+	row.amount=amount
+	var unique: Dictionary={reference:1}
+	var model: Dictionary={"ok":true,"owned_by_reference":{reference:row},"owned_reference_counts":unique,"displayed_reference_counts":unique}
+	if not _slots.refresh_slot(hit.native_slot_scene,reference,model).get("ok",false):return -1
+	hit.owned_row=row
+	return 1
 
 ## Shared by a live refresh and a still-hidden eligible reopen. A failed
 ## patch must not expose any partially refreshed slot.
@@ -302,6 +338,7 @@ func _patch_current_rows(model: Dictionary) -> int:
 func select(reference: String) -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if move_pending():return _chrome.move_to(reference)
+	if multi_pending():return _chrome.toggle_check(reference)
 	return _slots.select_reference(reference)
 
 func move_pending() -> bool:
@@ -309,6 +346,22 @@ func move_pending() -> bool:
 
 func cancel_move() -> void:
 	if move_pending():_chrome.cancel_move()
+	if multi_pending():_chrome.cancel_multi()
+
+## 일괄 용해 selection mode of the original bottom row (Nd_Sub).
+func multi_pending() -> bool:
+	return is_open() and _chrome != null and _chrome.multi_pending()
+
+func _on_multi_changed() -> void:
+	if _parked_until!=0 or _hits.is_empty():return
+	# A finished 일괄 용해 leaves the mode after the checked items are gone:
+	# the bag refresh that removal already requested rebuilds those slots
+	# (without check marks); patching the stale ones here would fail.
+	var model: Dictionary=_slots.entries()
+	var owned: Variant=model.get("owned_by_reference")
+	for reference: String in _hits:
+		if not owned is Dictionary or not (owned as Dictionary).has(reference):return
+	_on_selection_changed("")
 
 ## The bag armed or disarmed an item (single tap / timeout / use): update
 ## the original Label_Center marker on every built slot.
@@ -324,6 +377,7 @@ func refresh_actions() -> Dictionary:
 func activate_selected(reference: String) -> Dictionary:
 	if not is_open():return _unsupported("source_inventory_view_not_open")
 	if move_pending():return _chrome.move_to(reference)
+	if multi_pending():return {"ok":true,"multi":true,"use_requested":false}
 	# The existing PointerTransfer/host decides double-tap or explicit use.
 	return _slots.activate_existing_selection(reference)
 
@@ -431,10 +485,30 @@ func _stage(parent: Node, initial_open: bool) -> Dictionary:
 	var started: int=FRAME_HITCH.now()
 	var previous_probe: bool=_slots.profile_icon_owner
 	_slots.profile_icon_owner=initial_open
+	var before: Array=_memory_now() if initial_open else []
 	var result: Dictionary=_stage_impl(parent,initial_open)
 	_slots.profile_icon_owner=previous_probe
 	FRAME_HITCH.detail("ui.inventory_stage",started)
+	if initial_open: record_build_memory(before,_memory_now())
 	return result
+
+## [texture KB or -1 headless, node count, UI page cache KB].
+static func _memory_now() -> Array:
+	var tex: int=-1
+	if DisplayServer.get_name()!="headless": tex=int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))/1024
+	var pages: int=int(preload("res://scripts/ui/original_ui/source_pack_page_cache.gd").owned_bytes())/1024
+	return [tex,int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),pages]
+
+static func record_build_memory(before: Array, after: Array) -> void:
+	if before.size()!=3 or after.size()!=3: return
+	memory_probe.builds=int(memory_probe.builds)+1
+	if int(before[0])>=0 and int(after[0])>=0:
+		memory_probe.tex_kb=maxi(0,int(after[0])-int(before[0]))
+		memory_probe.tex_kb_max=maxi(int(memory_probe.tex_kb_max),int(memory_probe.tex_kb))
+	memory_probe.nodes=maxi(0,int(after[1])-int(before[1]))
+	memory_probe.nodes_max=maxi(int(memory_probe.nodes_max),int(memory_probe.nodes))
+	memory_probe.uipage_kb=maxi(0,int(after[2])-int(before[2]))
+	memory_probe.uipage_kb_max=maxi(int(memory_probe.uipage_kb_max),int(memory_probe.uipage_kb))
 
 func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	_stop_opening_lines()
@@ -571,7 +645,11 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	# Present the authored row on the opening input frame. Further visible
 	# rows are mounted on successive frames using the same source bindings.
 	phase=FRAME_HITCH.detail_next("ui.inventory_bind_slots",phase)
-	var lined: Dictionary=_sync_lines(model,previous_hits,COLD_OPEN_BUILD_LINES if initial_open else BUILD_LINES,0 if initial_open else -1)
+	# A refresh replaces the shown scene in this frame, so every row in view and
+	# the partially visible edge row are built now. The second offscreen row is
+	# not (523.1209: 460-494 ms per refresh after using an item from the bag);
+	# scrolling still builds the full BUILD_LINES margin before it is reached.
+	var lined: Dictionary=_sync_lines(model,previous_hits,COLD_OPEN_BUILD_LINES,0 if initial_open else -1)
 	FRAME_HITCH.detail("ui.inventory_visible_lines",phase)
 	if not lined.get("ok",false):
 		_refreshing=false
@@ -615,8 +693,12 @@ func _fallback(reason: Dictionary) -> Dictionary:
 	return_to_current_requested.emit(reason.duplicate(true))
 	return reason
 
-func _on_category_changed(_model: Dictionary) -> void:
-	if is_open() and not _refreshing:refresh()
+func _on_category_changed(model: Dictionary) -> void:
+	if not is_open() or _refreshing: return
+	# A changed sort starts at the first row, unlike ordinary row refreshes.
+	if model.get("order_changed",false) and is_instance_valid(_scroll_content):
+		_scroll_content.position.y = _scroll_top
+	refresh()
 
 func _on_selection_changed(_reference: String) -> void:
 	if _parked_until!=0 or _hits.is_empty():return
@@ -647,7 +729,7 @@ func _clear_detail_control() -> void:
 
 func _sync_detail_control() -> void:
 	if not _detail_supported:return
-	if _chrome.move_pending():
+	if _chrome.move_pending() or _chrome.multi_pending():
 		_clear_detail_control()
 		return
 	var bag: Object=_bag.get_ref() if _bag!=null else null
@@ -945,8 +1027,12 @@ func _layout_key(model: Dictionary) -> int:
 		parts.append([shown,physical])
 	return hash(parts)
 
-## Stack counts of a physical item (lineage_inventory_ui._inventory_entries).
-const QUANTITY_FIELDS: Array[String]=["source_native_stack_quantity","source_reward_quantity","source_awakening_quantity","source_card_currency_quantity"]
+## A native use advances the receipt's used count along with the visible
+## remaining count. Neither changes slot identity, order or authored art.
+const QUANTITY_FIELDS: Array[String] = [
+	"source_native_stack_quantity", "source_native_stack_used_quantity",
+	"source_reward_quantity", "source_awakening_quantity", "source_card_currency_quantity",
+]
 
 func _marker_inputs() -> int:
 	var bag: Object=_bag.get_ref() if _bag!=null else null

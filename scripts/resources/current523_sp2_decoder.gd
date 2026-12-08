@@ -10,14 +10,24 @@ extends RefCounted
 ## end exactly on its stored end under one of the two readings and keep every
 ## sample inside; anything else is rejected. The canvas covers the samples.
 ## RGB expansion, alpha and overwrite compositing remain configurable estimates.
-const MAX_INPUT_BYTES = 2 * 1024 * 1024
+const LEGACY_INPUT_BYTES = 2 * 1024 * 1024
+# Original 523 boss roles reference pinned members up to 14,398,067 bytes.
+# The input guard stays independent of the decompressed body and raster caps.
+const MAX_INPUT_BYTES = 16 * 1024 * 1024
 const MAX_BODY_BYTES = 32 * 1024 * 1024
 const MAX_DIMENSION = 4096
 const MAX_CANVAS_PIXELS = 16 * 1024 * 1024
-const MAX_SAMPLES = 16 * 1024 * 1024
-const MAX_REFERENCES = 131072
-const MAX_BLOCKS = 65536
-const MAX_COMMANDS = 1024 * 1024
+# Structure caps. The largest pinned 523 boss members (발라카스 16313/16326/
+# 16327 death and action-144 parts, up to 29,475,038 body bytes) hold 144,291
+# blocks, 2,602,838 commands, 146,900 references and 23,096,394 samples: the
+# previous 65,536-block / 1M-command / 131,072-reference / 16M-sample caps
+# rejected these complete, otherwise valid files, so the boss had no body.
+# Every sample is one body byte, every command two and every block at least
+# three, so the body cap above still bounds all of them.
+const MAX_SAMPLES = MAX_BODY_BYTES
+const MAX_REFERENCES = 524288
+const MAX_BLOCKS = 524288
+const MAX_COMMANDS = 4 * 1024 * 1024
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
 class Reader:

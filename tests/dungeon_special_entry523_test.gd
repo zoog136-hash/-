@@ -44,8 +44,16 @@ class Host extends Node:
 	var moves: Array = []
 	var returns: int = 0
 	var messages: Array = []
+	var readiness_batches: Array = []
+	var readiness_checks: Array[int] = []
 	func dungeon523_land_ready(land_id: int) -> String:
+		readiness_checks.append(land_id)
 		return str(land_ready_map.get(land_id, ""))
+	func dungeon523_preview_land_readiness(ids: Array[int]) -> Dictionary:
+		readiness_batches.append(ids.duplicate())
+		var out: Dictionary = {}
+		for id: int in ids: out[id] = str(land_ready_map.get(id, ""))
+		return out
 	func dungeon523_enter_land(land_id: int, bounds: Array, save: Dictionary) -> Dictionary:
 		moves.append([land_id, bounds])
 		if not move_ok: return {"ok": false, "reason": "도착 셀 없음"}
@@ -70,6 +78,19 @@ class Hud extends Node:
 	var messages: Array = []
 	func show_message(text: String) -> void: messages.append(text)
 
+class LandingHost extends Host:
+	var blocked_x: Array[int] = [32600]
+	var queried: int = 0
+	func source_travel_landing_readiness(destinations: Array[Dictionary]) -> Array[String]:
+		queried += destinations.size()
+		var reasons: Array[String] = []
+		for destination: Dictionary in destinations:
+			reasons.append("원본 조각 없음" if int(destination.bounds[0]) in blocked_x else "")
+		return reasons
+	func dungeon523_enter_land(land_id: int, bounds: Array, save: Dictionary) -> Dictionary:
+		if int(bounds[0]) in blocked_x: return {"ok":false,"reason":"원본 조각 없음"}
+		return super.dungeon523_enter_land(land_id, bounds, save)
+
 class Runs extends RefCounted:
 	var state: Dictionary = {"active": {}}
 
@@ -86,6 +107,27 @@ static func entry(id: int, land: int, group: int, cost: int, min_level: int, max
 	var pre: Array = [{"type": "MinLevel", "row": {"Value": min_level}}]
 	if max_level > 0: pre.append({"type": "MaxLevel", "row": {"Value": max_level}})
 	return {"row": {"ID": id}, "teleport": {"CurrencyID": 1, "TeleportCost": cost}, "currency": {"name": "아데나"}, "destinations": destinations, "prerequisites": pre}
+
+func landing_alternatives() -> void:
+	var host := LandingHost.new()
+	host.hud = Hud.new()
+	host.add_child(host.hud)
+	host.source_dungeon_runs = Runs.new()
+	root.add_child(host)
+	var rules := Rules.new()
+	var dungeon: Dictionary = entry(51, 22801, 81, 10000, 60, 0, 2)
+	rules.special_by_id[51] = dungeon
+	rules.time_by_id[81] = {"row":{"ID":81,"TimeLimit":3600,"MaxRechargeTime":7200},"reset":{"Name":"Daily"}}
+	var play = PLAY.new()
+	play.configure(host, rules)
+	check(play.special_block(dungeon).is_empty() and host.queried == 2, "a missing first arrival box does not hide a valid second box")
+	host.blocked_x.append(32610)
+	var refused: Dictionary = play.begin("special", 51, 1800000000)
+	check(not refused.ok and host.saved.is_empty() and host.gold == 1000000, "removing the second box after preview leaves the wallet and session untouched")
+	host.blocked_x.erase(32610)
+	var entered: Dictionary = play.begin("special", 51, 1800000000)
+	check(entered.ok and host.land == 22801 and host.gold == 990000 and host.saved.size() == 1, "the remaining box enters the original Land and charges once")
+	host.free()
 
 func fixture() -> void:
 	check(PAYMENT._OVERRIDE_KEYS.has("source_dungeon_play"), "the dungeon session may be saved with the arrival")
@@ -165,6 +207,18 @@ func fixture() -> void:
 	var r999: Dictionary = play.begin("special", 999, now)
 	check(not r999.ok and str(r999.reason).contains("지도가 없어") and host.gold == gold3 and host.moves.size() == moves and play.state.active.is_empty() and not play.state.pools.has("999"), "a dungeon without its map is refused with the reason, nothing charged")
 	check(not play.special_block(rules.special_by_id[999]).is_empty() and play.special_block(rules.special_by_id[41]).is_empty(), "the window lock reads the same reason")
+	host.readiness_checks.clear()
+	var cards: Array[Dictionary] = [rules.special_by_id[41], rules.special_by_id[999], rules.special_by_id[41], {}]
+	var preview: Array[String] = play.special_preview_blocks(cards)
+	var blocked_land: int = int(PLAY.special_lands(cards[1])[0])
+	check(preview == ["", host.land_ready_map[blocked_land], "", play.special_block({})]
+		and host.readiness_batches == [[22701, blocked_land]] and host.readiness_checks.is_empty(),
+		"visible cards validate each unique destination once and preserve refusal order")
+	host.land_ready_map[22701] = "지도가 없어 입장할 수 없습니다."
+	var after_preview: Dictionary = play.begin("special", 41, now)
+	check(not after_preview.get("ok", false) and host.readiness_checks == [22701] and host.gold == gold3
+		and host.moves.size() == moves and play.state.active.is_empty(), "entry rechecks after its preview and a new refusal leaves the save and wallet alone")
+	host.land_ready_map.erase(22701)
 	host.level = 85
 	var r324: Dictionary = play.begin("special", 324, now)
 	check(not r324.ok and host.gold == gold3 and host.moves.size() == moves, "MaxLevel 84 refuses Lv85, nothing charged")
@@ -241,6 +295,7 @@ func actual() -> void:
 
 func run() -> void:
 	await fixture()
+	landing_alternatives()
 	if not SOURCE.not_installed(): await actual()
 	print("DUNGEON_SPECIAL_ENTRY523_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
 	quit(0 if failures.is_empty() else 1)

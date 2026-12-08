@@ -23,6 +23,12 @@ func _fail(message: String) -> void:
 func _position(table: String, raw: Dictionary) -> int:
 	# Preserve the compiler's zero-based original-row coordinates. Index only
 	# identities/coordinates; original rows remain in the common held reader.
+	if raw.has("ID") and _integer(raw.ID) and SOURCE.integer_field(table,"ID"):
+		var positions: PackedInt32Array = SOURCE.related_indices(table,"ID",int(raw.ID))
+		if positions.size() != 1 or SOURCE.row_at(table,positions[0]) != raw:
+			_fail("relic_acquisition_original_row_mismatch:"+table)
+			return -1
+		return positions[0]
 	if not _positions.has(table):
 		var indexed: Dictionary = {}
 		var rows: Array[Dictionary] = SOURCE.rows(table)

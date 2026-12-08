@@ -45,6 +45,7 @@ func audit_catalog() -> void:
 	var affected := 0
 	var retained_native := 0
 	var other_holds := 0
+	var admitted_pvp := 0
 	for id: String in profiles:
 		var row: Dictionary = catalog.record_for(id)
 		var profile: Dictionary = profiles[id]
@@ -55,6 +56,15 @@ func audit_catalog() -> void:
 			excluded = excluded or PROFILES._other_player_target(required, catalog.source523.profiles.get(required, {}))
 		if excluded:
 			affected += 1
+			# 2026-12-06 "미구현 스킬 구현" + user decision 2026-11-16 (PvP effects
+			# apply to monsters): a formerly held public profile now runs on NPCs.
+			if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC and row.get("reference_pvp_to_npc523", false):
+				admitted_pvp += 1
+				check(not row.runtime_blocked and not row.has("reference_offline_hold523") and row.get("reference_approx523", false)
+					and row.reference_visual523.has("shape") and str(row.desc).contains("몬스터에게 적용"), "player-only profile admitted against monsters " + id)
+				if row.activation == "active":
+					check(service.CAST_MODES.has(str(row.mode)) and float(row.cooldown) > 0, "reachable cast mode " + str(row.name))
+				continue
 			check(not row.has("reference_approx523") and not row.has("reference_visual523"), "no new fallback execution or preview for " + id)
 			if row.runtime_blocked:
 				check(row.has("reference_offline_hold523") and not catalog.owned(row) and not service.ready(row), "held effect cannot execute " + id)
@@ -89,7 +99,10 @@ func audit_catalog() -> void:
 	metrics["fallbacks"] = fallbacks
 	metrics["bound_fallbacks"] = bound_fallbacks
 	metrics["public_only_fallbacks"] = fallbacks - bound_fallbacks
-	metrics["runnable_candidates"] = profiles.size() - (affected - retained_native) - other_holds
+	metrics["runnable_candidates"] = profiles.size() - (affected - retained_native - admitted_pvp) - other_holds
+	metrics["admitted_pvp_to_npc"] = admitted_pvp
+	if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC:
+		check(admitted_pvp + retained_native == affected and (has_source or admitted_pvp >= 23), "every player-only profile runs against monsters or keeps its native route")
 	metrics["other_player_scope"] = affected
 	metrics["retained_preexisting_native"] = retained_native
 	metrics["other_holds"] = other_holds
@@ -107,7 +120,16 @@ func audit_offline_admission() -> void:
 	catalog.source523.profiles[id] = {"row":{"TargetKindID":52}, "target_kind":{"Name":"PCButMe"}}
 	var held := {"id":id, "runtime_blocked":true}
 	PROFILES.install(held, entry, catalog)
-	check(held.runtime_blocked and held.has("reference_offline_hold523"), "present native classification keeps an otherwise missing fallback held")
+	if PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC:
+		# A test-spell row still refuses (no verified cost); a playable one is admitted against monsters.
+		check(held.runtime_blocked and not held.has("reference_approx523"), "unverified native player-only row stays unexecuted")
+		catalog.source523.profiles[id] = {"row":{"TargetKindID":52, "TestSpell":false}, "target_kind":{"Name":"PCButMe"}}
+		var admitted := {"id":id, "name":"검사 고정값", "class":"마법사", "runtime_blocked":true}
+		PROFILES.install(admitted, entry, catalog)
+		check(not admitted.runtime_blocked and not admitted.has("reference_offline_hold523") and admitted.get("reference_pvp_to_npc523", false)
+			and admitted.get("reference_approx523", false), "present native player-only classification runs its fallback against monsters")
+	else:
+		check(held.runtime_blocked and held.has("reference_offline_hold523"), "present native classification keeps an otherwise missing fallback held")
 	var prior := {"id":id, "runtime_blocked":false, "source_approx523_active":{"pvp_only_to_npc":true}}
 	var before: Dictionary = prior.duplicate(true)
 	PROFILES.install(prior, entry, catalog)
@@ -134,6 +156,13 @@ func audit_offline_admission() -> void:
 	catalog.import_state({"original_skill_state":saved})
 
 func setup_grid() -> Vector2:
+	if not bool(service.catalog.record_for("고스트 아머").get("reference_approx523", false)):
+		# With the original 523 pack the field is the source map, whose line of
+		# sight a synthetic AStar grid does not replace: use real combat ground.
+		var ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(world.tile_size * 2, 0), Vector2(world.tile_size * 2, world.tile_size * 2)])
+		if ground.is_finite():
+			world.player.global_position = ground
+			return ground
 	var grid := AStarGrid2D.new()
 	grid.region = Rect2i(-17, -17, 38, 38)
 	grid.cell_size = Vector2.ONE * world.tile_size
@@ -184,27 +213,41 @@ func reaper(origin: Vector2) -> void:
 	check(not catalog.buy_book(str(armor_book.id)) and world.gold == gold_before and not world.inventory.has(str(armor_book.book_name)),
 		"unwritable save does not debit a new book or grant an item")
 	world.source_save_blocked = false
+	# With the original 523 pack these official rows run on their native route
+	# (original BuffBonus values) instead of the public TWILIGHT approximation.
+	var native: bool = not bool(armor_book.get("reference_approx523", false))
 	learn("고스트 아머")
-	check(world._effective_ac() == armor_class_before - 5 and service.stat("stunResistance") >= 9, "Ghost Armor is a real passive")
+	if native: check(world._effective_ac() == armor_class_before - 5, "Ghost Armor native passive applies its original AC")
+	else: check(world._effective_ac() == armor_class_before - 5 and service.stat("stunResistance") >= 9, "Ghost Armor is a real passive")
+	var stun_resistance_base: float = service.stat("stunResistance")
 	learn("고스트 아머(레퀴엠)")
-	check(world._effective_ac() == armor_class_before - 8 and service.stat("stunResistance") >= 15, "Ghost Armor upgrade replaces its base strength")
+	if native: check(world._effective_ac() <= armor_class_before - 5 and service.stat("stunResistance") > stun_resistance_base, "Ghost Armor Requiem native upgrade adds its original stun resistance")
+	else: check(world._effective_ac() == armor_class_before - 8 and service.stat("stunResistance") >= 15, "Ghost Armor upgrade replaces its base strength")
 	learn("데스 크리티컬")
 	var critical: float = service.stat("meleeCrit")
 	learn("데스 크리티컬(레퀴엠)")
 	check(service.stat("meleeCrit") > critical, "Death Critical Requiem boosts the existing stable base")
 	var stun := learn("데스 스턴")
-	var key := PROFILES.local_item_name(stun,"영혼석")
+	var key := PROFILES.local_item_name(stun,"영혼석") if not native else "영혼석"
 	var hp0: int = world.hp
 	var mp0: int = world.mp
 	world.selected_monster = target
 	check(not world._cast_job_skill(str(stun.id)) and world.mp == mp0 and world.hp == hp0, "missing local soul stones refuse the cast before payment")
-	check(PROFILES.buy_reagents(catalog,stun) and int(world.inventory.get(key,0)) == 150, "local shop buys ten casts worth of separately identified soul stones")
-	check(not world.inventory.has("영혼석"), "local reagent does not grant native material")
+	if native:
+		# Native route: the original material (영혼석 15 per cast) from the bag.
+		world.inventory[key] = 150
+	else:
+		check(PROFILES.buy_reagents(catalog,stun) and int(world.inventory.get(key,0)) == 150, "local shop buys ten casts worth of separately identified soul stones")
+		check(not world.inventory.has("영혼석"), "local reagent does not grant native material")
 	world.selected_monster = distant
 	check(not world._cast_job_skill(str(stun.id)) and world.mp == mp0 and int(world.inventory[key]) == 150, "out of range preserves prepaid reagents and MP")
 	world.selected_monster = target
 	clear_cooldowns()
-	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - 13 and int(world.inventory[key]) == 135, "actual Main cast reserves Death Stun and consumes exactly one use")
+	if native:
+		# The original row's CastRange (melee reach) replaces the approximation's
+		# two-tile range: step the target inside it as a player would.
+		target.global_position = origin + Vector2(minf(world.tile_size * 2, float(catalog.resolve(stun).get("range", world.tile_size * 2)) * 0.6), 0)
+	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - int(catalog.resolve(stun).get("mp", 13)) and int(world.inventory[key]) == 135, "actual Main cast reserves Death Stun and consumes exactly one use")
 	release()
 	for attempt: int in 8:
 		if target.stun_remaining > 0: break
@@ -238,10 +281,11 @@ func reaper(origin: Vector2) -> void:
 	clear_cooldowns()
 	world.selected_monster = target
 	var resolved: Dictionary = catalog.resolve(genocide)
+	if native: nearby.global_position = target.global_position + Vector2(0, minf(world.tile_size * 2, float(resolved.get("radius", world.tile_size * 2)) * 0.6))
 	check(service.targets(resolved,target).has(nearby) and not service.targets(resolved,target).has(distant), "targeted explosion centers on chosen enemy and filters range")
 	var had_fx: int = 0
 	if is_instance_valid(service.vfx.reference_effects): had_fx = service.vfx.reference_effects.live.size()
-	check(had_fx > 0, "combat publishes procedural art when no verified effect pack is installed")
+	if not service.vfx._source_only(): check(had_fx > 0, "combat publishes procedural art when no verified effect pack is installed")
 	check(world._save_game(true) == OK, "save actual learned references")
 	var before: Dictionary = catalog.export_state()
 	catalog.learned.erase(str(stun.id))
@@ -264,12 +308,18 @@ func skill_ui() -> void:
 	view = world.hud.skills_view
 	check(view.use_button.is_visible_in_tree() and not view.use_button.disabled, "actual skill detail opens manual cast")
 	check(view.quick_button.is_visible_in_tree() and not view.quick_button.disabled, "actual skill detail opens quickslot")
-	check(view.reagent_button.is_visible_in_tree() and not view.reagent_button.disabled, "skill window offers local material purchase")
+	var approx: bool = bool(view.selected.get("reference_approx523", false))
+	if approx: check(view.reagent_button.is_visible_in_tree() and not view.reagent_button.disabled, "skill window offers local material purchase")
 	metrics["skill_window"] = {"use_disabled":view.use_button.disabled,"quick_disabled":view.quick_button.disabled,
 		"reagent_visible":view.reagent_button.visible,"reagent_in_tree":view.reagent_button.is_visible_in_tree(),
 		"owned":service.catalog.owned(view.selected),"class":world.job_class,"level":world.level}
-	check(view.selection_sheet.category.text.contains("TWILIGHT 추정") and not view.selection_sheet.category.text.contains("실행 보류"),
+	if approx: check(view.selection_sheet.category.text.contains("TWILIGHT 추정") and not view.selection_sheet.category.text.contains("실행 보류"),
 		"playable approximation is labeled in the skill details")
+	else: check(not view.selection_sheet.category.text.contains("실행 보류"), "native Death Stun details carry no execution hold")
+	if service.vfx._source_only():
+		# A verified original effect pack replaces the procedural preview art.
+		world.hud.workspace.visible = false
+		return
 	var player_state: Array = [world.hp, world.mp, world.gold, world.inventory.duplicate(true)]
 	view.preview_button.pressed.emit()
 	check(is_instance_valid(view.preview_vfx.reference_effects) and view.preview_vfx.reference_effects.live.size() == 2,
@@ -278,6 +328,7 @@ func skill_ui() -> void:
 	world.hud.workspace.visible = false
 
 func mobile_cap() -> void:
+	if service.vfx._source_only(): return  # procedural art is off with a verified effect pack
 	service.vfx.clear()
 	service.vfx.set_detail("low", true)
 	for effect: int in 24:

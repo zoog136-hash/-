@@ -11,9 +11,11 @@ extends RefCounted
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const POLICY: String = "OWN_SOURCE_CELL_CENTER_FIELD_RATIO_V1"
-## Display copy for the minimap only: the original picture is shrunk on the
-## device (no new pixels) so a 3200 px map does not stay resident at full size.
+## Whole-map copies stay small. The HUD can instead hold one decoded original
+## on the CPU and upload a small region at the original pixel resolution.
 const MINIMAP_MAX_EDGE: int = 1024
+const MINIMAP_NATIVE_VIEW_EDGE: float = 512.0
+const MINIMAP_NATIVE_MAX_PIXELS: int = 8 * 1024 * 1024
 const EXCLUDED_NAME_TAGS: Array[String] = ["[테스트]"]
 static var _cache: Dictionary = {}
 
@@ -68,9 +70,9 @@ static func image_pixel(coordinates: Object, world_id: int, point: Vector2) -> V
 	if not rect.has_area() or not point.is_finite(): return Vector2.INF
 	return (point - rect.position) / float(info.Ratio)
 
-## {ok, texture, world_rect, world_id, image_info_id, path} for the field's
-## Land, or {ok:false, reason}. The texture is a shrunk display copy.
-static func minimap_image(field: Object) -> Dictionary:
+## A bounded HUD view can use native_image. Whole-map callers get a small
+## display texture. Both are registered against the original image size.
+static func minimap_image(field: Object, local_world_size: Vector2 = Vector2.ZERO) -> Dictionary:
 	if field == null or not bool(field.get_meta("current523_source_field", false)) or not field.get("data") is Dictionary:
 		return {"ok": false, "reason": "current523_source_field_required"}
 	var land_id: int = int(field.data.get("source_land_id", -1))
@@ -83,28 +85,46 @@ static func minimap_image(field: Object) -> Dictionary:
 	var path: String = str(type.get("Path", "")) + str(asset.get("FilePath", ""))
 	if asset.is_empty() or type.is_empty(): return {"ok": false, "reason": "original_map_asset_row_missing", "image_id": int(info.ImageID)}
 	var key: String = "%d:%d:%s" % [int(world.ID), int(info.ID), path]
-	var texture: Texture2D = null
-	var source_size := Vector2.ZERO
-	if _cache.has(key) and is_instance_valid(_cache[key].texture) and _cache[key].pack == IMAGES.active():
-		texture = _cache[key].texture
-		source_size = _cache[key].source_size
-	else:
-		var decoded: Dictionary = _decode_original(int(info.ImageID), int(asset.AssetTypeId), path)
-		if not decoded.get("ok", false):
-			return {"ok": false, "reason": "original_map_picture_unavailable:" + str(decoded.get("reason", "")), "path": path}
-		var image: Image = decoded.image
-		source_size = Vector2(image.get_size())
-		var longest: float = maxf(source_size.x, source_size.y)
-		if longest > MINIMAP_MAX_EDGE:
-			var scale: float = float(MINIMAP_MAX_EDGE) / longest
-			image.resize(maxi(1, roundi(source_size.x * scale)), maxi(1, roundi(source_size.y * scale)), Image.INTERPOLATE_BILINEAR)
-		texture = ImageTexture.create_from_image(image)
-		_cache.clear()
-		_cache[key] = {"texture": texture, "source_size": source_size, "pack": IMAGES.active()}
-	var rect: Rect2 = world_rect(field.get("coordinates"), info, source_size)
+	var pack: RefCounted = IMAGES.active()
+	var picture: Dictionary = _cache.get(key, {})
+	if picture.get("pack") != pack:
+		picture = {}
+	var source_size: Vector2i = picture.get("source_size", Vector2i.ZERO)
+	var bounded_local_view: bool = local_world_size.x > 0 and local_world_size.y > 0 \
+		and maxf(local_world_size.x, local_world_size.y) / float(info.Ratio) <= MINIMAP_NATIVE_VIEW_EDGE
+	var use_native: bool = bounded_local_view and (source_size == Vector2i.ZERO or _can_keep_native_minimap(source_size))
+	var wanted: String = "native_image" if use_native else "texture"
+	if not is_instance_valid(picture.get(wanted)):
+		if picture.is_empty(): _cache.clear()
+		var image: Image = picture.get("native_image")
+		if image == null:
+			var decoded: Dictionary = _decode_original(int(info.ImageID), int(asset.AssetTypeId), path)
+			if not decoded.get("ok", false):
+				return {"ok": false, "reason": "original_map_picture_unavailable:" + str(decoded.get("reason", "")), "path": path}
+			image = decoded.image
+		source_size = image.get_size()
+		use_native = bounded_local_view and _can_keep_native_minimap(source_size)
+		if use_native:
+			picture.native_image = image
+		else:
+			var longest: int = maxi(source_size.x, source_size.y)
+			if longest > MINIMAP_MAX_EDGE:
+				if picture.has("native_image"): image = image.duplicate()
+				var scale: float = float(MINIMAP_MAX_EDGE) / longest
+				image.resize(maxi(1, roundi(source_size.x * scale)), maxi(1, roundi(source_size.y * scale)), Image.INTERPOLATE_BILINEAR)
+			picture.texture = ImageTexture.create_from_image(image)
+		picture.source_size = source_size
+		picture.pack = pack
+		_cache[key] = picture
+	var rect: Rect2 = world_rect(field.get("coordinates"), info, Vector2(source_size))
 	if not rect.has_area(): return {"ok": false, "reason": "original_map_registration_invalid"}
-	return {"ok": true, "texture": texture, "world_rect": rect, "world_id": int(world.ID), "image_info_id": int(info.ID),
-		"path": path, "source_size": source_size, "coordinate_policy": POLICY, "native_image_info_formula_confirmed": false}
+	return {"ok": true, "texture": null if use_native else picture.texture,
+		"native_image": picture.native_image if use_native else null, "world_rect": rect, "world_id": int(world.ID),
+		"image_info_id": int(info.ID), "path": path, "source_size": Vector2(source_size), "coordinate_policy": POLICY,
+		"native_image_info_formula_confirmed": false}
+
+static func _can_keep_native_minimap(size: Vector2i) -> bool:
+	return maxi(size.x, size.y) > MINIMAP_MAX_EDGE and size.x * size.y <= MINIMAP_NATIVE_MAX_PIXELS
 
 ## Verified original bytes of one map asset decoded for the minimap copy only.
 ## The pack's own checks (typed AssetView row, verified status, declared path,

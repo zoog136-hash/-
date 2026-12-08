@@ -11,8 +11,9 @@ extends RefCounted
 ##   IsStorable ...) from the one installed definition;
 ## - the receipt's copy of the definition archive identity (the item record
 ##   keeps its own, which profile() checks);
-## - a first grant's origin detail (floor id, the drop proof, box/package
-##   inputs): only its kind stays. Partition/merge origins are structure and
+## - a first grant's acquisition source (floor ID, monster, box/package,
+##   shop and producer kind): only the quantity-grant marker stays.
+##   Partition/merge origins are structure and
 ##   are kept (their nested receipts are trimmed the same way);
 ## - consumable_state.source_ground_acquisitions (per-floor pickup receipts;
 ##   the floor entry leaves the same save, so it cannot be picked up twice).
@@ -29,18 +30,23 @@ extends RefCounted
 ## A record is only shortened when that round trip is exact, and without an
 ## installed definition a marked record is kept marked (never saved bare).
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const RECEIPT := "source_native_stack_receipt"
 const AWAKENING := "source_awakening_supply"
 const DROP := "source_m_drop_proof"
 const GROUND := "source_ground_acquisitions"
 const STRUCTURAL := ["owned_quantity_partition","owned_quantity_merge"]
 const RECEIPT_STATES := ["source_native_stack_uses","source_native_stack_partitions","source_native_stack_merges","source_native_ammo_equipped"]
+const GRANT_KIND := "owned_quantity_grant"
 
 static func _whole(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=1.0 and float(value)<=9007199254740991.0
 
-static func _origin(origin: Variant) -> Variant:
+static func _origin(origin: Variant, first_grant: bool = false) -> Variant:
 	if not origin is Dictionary or origin.is_empty(): return origin
+	if first_grant:
+		if origin.size() == 1 and origin.get("kind") == GRANT_KIND: return origin
+		return {"kind":GRANT_KIND}
 	var kind: Variant = origin.get("kind")
 	if kind in STRUCTURAL:
 		if kind == "owned_quantity_partition" and origin.get("parent_receipt") is Dictionary:
@@ -63,7 +69,7 @@ static func receipt(value: Dictionary) -> Dictionary:
 	if result.has("source_definition_archive") and (NATIVE_FIELDS.lazy(result) or not result.has("source_original_item")):
 		if is_same(result, value): result = value.duplicate(false)
 		result.erase("source_definition_archive")
-	var origin: Variant = _origin(result.get("origin"))
+	var origin: Variant = _origin(result.get("origin"), result.get("schema") == 1)
 	if not is_same(origin, result.get("origin")):
 		if is_same(result, value): result = value.duplicate(false)
 		result.origin = origin
@@ -90,7 +96,7 @@ static func entry(value: Dictionary) -> Dictionary:
 			if is_same(result, value): result = value.duplicate(false)
 			result[RECEIPT] = trimmed_receipt
 	if value.get(AWAKENING) is Dictionary and value[AWAKENING].get("origin") is Dictionary:
-		var origin: Variant = _origin(value[AWAKENING].origin)
+		var origin: Variant = _origin(value[AWAKENING].origin, true)
 		if not is_same(origin, value[AWAKENING].origin):
 			if is_same(result, value): result = value.duplicate(false)
 			var stamp: Dictionary = value[AWAKENING].duplicate(false); stamp.origin = origin
@@ -201,6 +207,8 @@ static func payload(data: Dictionary) -> Dictionary:
 ## items keep one identical receipt form.
 static func loaded_save(data: Dictionary) -> void:
 	_expand_in_place(data)
+	lock_records(data.get("item_instances"))
+	if data.get("warehouse") is Dictionary: lock_records(data.warehouse.get("instances"))
 	var account_value: Variant = data.get("character_account")
 	if account_value is Dictionary:
 		if account_value.get("shared") is Dictionary: _expand_in_place(account_value.shared)
@@ -230,6 +238,111 @@ const SAVED_TEMPLATE := "twilight_saved_template_fields"
 static func _record_template(value: Dictionary) -> Dictionary:
 	if value.get("source_m_native_item") != true or not _whole(value.get("source_item_class_id")): return {}
 	return NATIVE_FIELDS._template(str(int(value.source_item_class_id)))
+
+## Per physical ID: [template, the record's HEAVY values (or ABSENT), the keys
+## slim_record() dropped]. Every save shortened every bag record again by
+## deep-comparing each HEAVY field with its template (~60 us a record, ~19 ms
+## a save on PC for 300 items). HEAVY fields are template projections that
+## are replaced, never edited in place, so while each is the same value
+## (is_same) and the template is the same object the decision is the same.
+static var _slim_memo: Dictionary = {}
+const ABSENT := &"__twilight_heavy_absent__"
+
+static func _slim_for(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
+	if value.has(SAVED_TEMPLATE) or NATIVE_FIELDS.lazy(value): return value
+	# A locked record (lock_records) cannot change in place: the same record
+	# object is the same content, so its earlier on-disk form is reused as is
+	# (no HEAVY comparison, no copy). Only a replaced record is trimmed again.
+	var locked_hit: Variant = _locked_form(uid, value, seen)
+	if locked_hit != null: return locked_hit
+	var trimmed: Dictionary = _slim_decided(uid, value, seen)
+	if value.is_read_only() and seen.has(uid):
+		if not is_same(trimmed, value): trimmed.make_read_only()
+		_locked_slim[uid] = [value, trimmed, NATIVE_FIELDS._store]
+	return trimmed
+
+## Per physical ID: [locked live record, its on-disk form, template store].
+static var _locked_slim: Dictionary = {}
+
+## The remembered on-disk form of a locked record that is the same object as
+## when it was decided (null otherwise). A locked record cannot change in
+## place, so this also holds for a staged bag that shares the live bag's
+## locked records (box, trade and cash package saves): only its new or
+## replaced records are trimmed again.
+static func _locked_form(uid: String, value: Dictionary, seen: Dictionary) -> Variant:
+	var locked_hit: Variant = _locked_slim.get(uid)
+	if value.is_read_only() and locked_hit is Array and is_same(locked_hit[0], value) and is_same(locked_hit[2], NATIVE_FIELDS._store):
+		seen[uid] = true
+		return locked_hit[1]
+	return null
+
+## Locks every item record of `instances` (deep, read-only): a record is then
+## changed only by replacing it, so savers can skip records that are the same
+## object as last time. An in-place edit is refused by the engine (and fails
+## the core gate), never silently missed.
+static func lock_records(instances: Variant) -> void:
+	if not instances is Dictionary: return
+	for uid: Variant in instances:
+		var entry: Variant = instances[uid]
+		if entry is Dictionary and entry.get("record") is Dictionary and not (entry.record as Dictionary).is_read_only(): _lock(entry.record)
+
+static func _lock(value: Variant) -> void:
+	if value is Dictionary:
+		if value.is_read_only(): return
+		for child: Variant in value.values(): _lock(child)
+		value.make_read_only()
+	elif value is Array:
+		if value.is_read_only(): return
+		for child: Variant in value: _lock(child)
+		value.make_read_only()
+
+static func _slim_decided(uid: String, value: Dictionary, seen: Dictionary) -> Dictionary:
+	# Same item class from the same template store, every HEAVY value the
+	# same object: the earlier decision stands without asking the template
+	# store again (its 512-entry LRU is cycled by play between saves, so the
+	# per-save template read was a store read for most of a large bag).
+	var hit: Variant = _slim_memo.get(uid)
+	if hit is Array and hit.size() == 5 and is_same(hit[4], NATIVE_FIELDS._store) and value.get("source_m_native_item") == true \
+			and _whole(value.get("source_item_class_id")) and int(value.source_item_class_id) == int(hit[3]):
+		var same: bool = true
+		var kept_heavy: Array = hit[1]
+		for index: int in NATIVE_FIELDS.HEAVY.size():
+			if not is_same(value.get(NATIVE_FIELDS.HEAVY[index], ABSENT), kept_heavy[index]): same = false; break
+		if same:
+			seen[uid] = true
+			return _without(value, hit[2])
+	var template: Dictionary = _record_template(value)
+	if template.is_empty(): return value
+	seen[uid] = true
+	var dropped: Array = []
+	var fresh: bool = true
+	if hit is Array and is_same(hit[0], template):
+		var heavy: Array = hit[1]
+		fresh = false
+		for index: int in NATIVE_FIELDS.HEAVY.size():
+			var key: String = NATIVE_FIELDS.HEAVY[index]
+			if not is_same(value.get(key, ABSENT), heavy[index]): fresh = true; break
+		if not fresh: dropped = hit[2]
+	if fresh:
+		var kept: bool = false
+		for key: String in NATIVE_FIELDS.HEAVY:
+			if not template.has(key): continue
+			if not value.has(key): kept = true; break # would come back on load: keep as is
+			if value[key] == template[key]: dropped.append(key)
+		if kept: dropped = []
+		var heavy: Array = []
+		for key: String in NATIVE_FIELDS.HEAVY: heavy.append(value.get(key, ABSENT))
+		_slim_memo[uid] = [template, heavy, dropped, int(value.source_item_class_id), NATIVE_FIELDS._store]
+	elif hit is Array and hit.size() == 3:
+		_slim_memo[uid] = [template, hit[1], dropped, int(value.source_item_class_id), NATIVE_FIELDS._store]
+	return _without(value, dropped)
+
+static func _without(value: Dictionary, dropped: Array) -> Dictionary:
+	if dropped.is_empty(): return value
+	var result: Dictionary = value.duplicate(false)
+	for key: String in dropped: result.erase(key)
+	result[SAVED_TEMPLATE] = true
+	return result
 
 ## The on-disk form of one item record.
 static func slim_record(value: Dictionary) -> Dictionary:
@@ -267,23 +380,38 @@ static func _map_records(entry_value: Dictionary, map: Callable) -> Dictionary:
 	var result: Dictionary = entry_value.duplicate(false); result.record = mapped
 	return result
 
-static func _records_in(data: Dictionary, map: Callable) -> Dictionary:
+static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reuse_item_decisions: bool = true) -> Dictionary:
 	var result: Dictionary = data
-	var each: Callable = func(values: Variant) -> Variant:
+	var seen: Dictionary = {}
+	var each: Callable = func(values: Variant, reuse_decisions: bool) -> Variant:
 		if not values is Dictionary: return values
 		var out: Dictionary = values
+		# One pass without a callable per entry (a bag save walks ~600 entries).
 		for uid: Variant in values:
-			if not values[uid] is Dictionary: continue
-			var mapped: Dictionary = _map_records(values[uid], map)
-			if is_same(mapped, values[uid]): continue
+			var entry_value: Variant = values[uid]
+			if not entry_value is Dictionary: continue
+			var record: Variant = (entry_value as Dictionary).get("record")
+			if not record is Dictionary: continue
+			var mapped: Dictionary
+			if reuse_decisions: mapped = _slim_for(str(uid), record, seen)
+			else:
+				# A staged bag is decided from its current contents (a borrowed
+				# record may share an edited field), except a locked record that
+				# is the very object decided before: it cannot have changed.
+				# Every staged item save (box, trade, cash package) re-trimmed
+				# the whole bag and then forgot every earlier decision.
+				var locked: Variant = _locked_form(str(uid), record, seen) if memo else null
+				mapped = locked if locked != null else map.call(record)
+			if is_same(mapped, record): continue
+			var next: Dictionary = (entry_value as Dictionary).duplicate(false); next.record = mapped
 			if is_same(out, values): out = values.duplicate(false)
-			out[uid] = mapped
+			out[uid] = next
 		return out
-	var instances: Variant = each.call(data.get("item_instances"))
+	var instances: Variant = each.call(data.get("item_instances"), memo and reuse_item_decisions)
 	if data.has("item_instances") and not is_same(instances, data.item_instances):
 		result = data.duplicate(false); result.item_instances = instances
 	if data.get("warehouse") is Dictionary and data.warehouse.has("instances"):
-		var stored: Variant = each.call(data.warehouse.instances)
+		var stored: Variant = each.call(data.warehouse.instances, memo)
 		if not is_same(stored, data.warehouse.instances):
 			if is_same(result, data): result = data.duplicate(false)
 			var warehouse: Dictionary = data.warehouse.duplicate(false); warehouse.instances = stored; result.warehouse = warehouse
@@ -307,11 +435,27 @@ static func _records_in(data: Dictionary, map: Callable) -> Dictionary:
 				if is_same(result, data): result = data.duplicate(false)
 				result.ground_drops = floor
 			floor[index] = next
+	if memo:
+		for uid: Variant in _slim_memo.keys():
+			if not seen.has(uid): _slim_memo.erase(uid)
+		for uid: Variant in _locked_slim.keys():
+			if not seen.has(uid): _locked_slim.erase(uid)
 	return result
 
 ## What a world save writes: trimmed history and template-shortened records.
-static func for_file(data: Dictionary) -> Dictionary:
-	return _records_in(payload(data), slim_record)
+static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true) -> Dictionary:
+	var started: int = FRAME_HITCH.now()
+	var flat: Dictionary = payload(data)
+	started = FRAME_HITCH.detail_next("save.trim_payload", started)
+	var result: Dictionary = _records_in(flat, slim_record, true, reuse_item_decisions)
+	FRAME_HITCH.detail("save.trim_records", started)
+	# These trims only remove fields or build new containers from the same
+	# root's children. A root already detached from live state stays detached.
+	if not detached.is_empty():
+		for key: String in ["item_instances", "warehouse", "ground_drops", "consumable_state"]:
+			if detached.has(key) and result.has(key) and is_same(data.get(key), detached[key]):
+				detached[key] = result[key]
+	return result
 
 static func _expand_in_place(data: Dictionary) -> void:
 	var expanded: Dictionary = _records_in(data, expand_record)

@@ -2,11 +2,15 @@ extends RefCounted
 ## Extra summon slot, never another awakening purchase/level or a main-slot sum.
 const INPUT=preload("res://scripts/cards/current523_option_combat_input.gd")
 const Slots=preload("res://scripts/cards/option_slot_definitions.gd")
+const Scroll=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const FIELD: String="native_subslot_identity"
 const MAP={"HPPlus":"hpFlat","HPPlusPercent":"hpPct","Strength":"strFlat","Dexterity":"dexFlat","Intelligence":"intFlat","CarryPlus":"weightBonus","ArmorClass":"def","ArmorClassBonus":"def","AttackSpeedBonus":"attackSpeed","MoveSpeedBonus":"moveSpeedPct","PierceDamageReduction":"damage_reduction_ignore","MeleeHit":"meleeHit","RangeHit":"rangedHit","MagicHit":"magicHit","SpellPower":"sp","Constitution":"conFlat","MPPlus":"mpFlat","DamageReduction":"damageReduction","MagicResist":"mr","MeleeEvasion":"dg","RangeEvasion":"er","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeCritical":"meleeCrit","RangeCritical":"rangedCrit","HPPotionIncreaseStatic":"potionHealFlat","HPPotionIncreasePercent":"potionHealPct","PVEDamageReduction":"pve_damage_reduction","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage"}
 static func validate(value: Dictionary) -> String:
 	var unlock_error: String=preload("res://scripts/cards/native_doll_unlock_item.gd").validate(value)
 	if not unlock_error.is_empty():return unlock_error
+	var timer_key: String=Scroll.TIMERS[Scroll.DOLL]
+	if value.has(timer_key) and not Scroll.valid_timer(value[timer_key],Scroll.DOLL,value.get(FIELD,"")):
+		return "추가 인형 소환 시간 저장 형식 오류"
 	if not value.has(FIELD):return ""
 	var id: Variant=value[FIELD]
 	if not id is String:return "추가 인형 저장 ID 형식 오류"
@@ -24,18 +28,13 @@ static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: D
 	if not unlocked(level,buffs,runtime.progress):return {"ok":false,"code":"subslot_locked","error":"95레벨 및 에바의 부름 습득이 필요합니다"}
 	var row: Dictionary=subslot_row(identity)
 	if row.is_empty():return {"ok":false,"code":"source_identity","error":"원본 추가 인형 ID 연결 없음"}
-	# A zero DeleteTime value with a DateTime target is an absolute source
-	# expiry clause, not a zero-duration/no-limit marker. Collection-only
-	# period overrides never remove summon-buff conditions.
-	for effect: Dictionary in row.effects:
-		if effect.type.Name=="DeleteTime":return {"ok":false,"code":"subslot_expiry_condition","error":"추가 인형 원본 만료 조건 확인 필요 · DateTime "+str(int(effect.bonus.BonusApplicationTargetID)),"source_bonus":effect.duplicate(true)}
-	var record: Dictionary=runtime.core.catalog["마법인형"].get(identity,{})
-	if not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",identity) or not runtime.core.native_material_available(record):return {"ok":false,"code":"ownership_condition","error":"인형 보유·원본 서버 조건 확인 필요"}
+	var catalog: Dictionary=runtime.core.catalog["마법인형"]
+	if not catalog.has(identity) or not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",identity):return {"ok":false,"code":"ownership_condition","error":"보유한 인형만 추가로 소환할 수 있습니다"}
 	var main: Dictionary=runtime.world.equipped_catalog.get("마법인형",{})
 	if main.is_empty() or not preload("res://scripts/lineagem_base508.gd").native(main):return {"ok":false,"code":"main_required","error":"주 인형 소환 필요"}
 	var main_id: String=preload("res://scripts/card_draw_fusion.gd").card_id(main)
-	if not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",main_id) or not runtime.core.native_material_available(main):return {"ok":false,"code":"main_ownership_condition","error":"주 인형 보유·원본 서버 조건 확인 필요"}
-	if int(main.get("source_card_id",0))==int(row.card.ID) or int(main.get("source_grade_id",0))==int(row.card.GradeID):return {"ok":false,"code":"same_card_grade","error":"주 인형과 다른 카드·등급 필요"}
+	if not catalog.has(main_id) or not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",main_id):return {"ok":false,"code":"main_ownership_condition","error":"주 인형 보유를 확인하세요"}
+	if int(main.get("source_card_id",0))==int(row.card.ID):return {"ok":false,"code":"same_card","error":"주 인형에 사용 중인 카드는 추가로 소환할 수 없습니다"}
 	return {"ok":true}
 static func effects(runtime: RefCounted,identity: String) -> Dictionary:
 	var out: Dictionary={"stats":{},"pending":[],"status_effect_ids":[],"slot_index":11,"summon_binding":{},"invoke_options":[],"source_zero_effects":[]}

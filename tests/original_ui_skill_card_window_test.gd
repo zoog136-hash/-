@@ -24,12 +24,12 @@ class FakeWorld extends Node:
 		if grade_id not in [-1,1]:return []
 		return [{"physical_id":"b1","name":"스킬서 A","card_id":4102,"card_name":"A","grade_id":1,"grade":"일반","remaining":5,"locked":false},
 			{"physical_id":"b2","name":"스킬서 B","card_id":4103,"card_name":"B","grade_id":1,"grade":"일반","remaining":4,"locked":false}]
-	func skill_card523_merge_quote(grade_id: int, selection: Dictionary={}) -> Dictionary:
+	func skill_card523_merge_quote(grade_id: int, selection: Dictionary={}, _fixed: bool=false) -> Dictionary:
 		calls.append(["merge_quote",grade_id,selection.duplicate()])
 		var result: Dictionary=skill_card523_merge_preview(grade_id,selection)
 		result["token"]="m%d" % calls.size()
 		return result
-	func skill_card523_merge_preview(grade_id: int, selection: Dictionary) -> Dictionary:
+	func skill_card523_merge_preview(grade_id: int, selection: Dictionary, _fixed: bool=false) -> Dictionary:
 		var picked: Array=[{"physical_id":"b1","quantity":5},{"physical_id":"b2","quantity":3}] if selection.is_empty() else []
 		return {"ok":true,"grade_id":grade_id,"source_amount":8,"probability_percent":1.0,"materials":picked}
 	func skill_card523_merge_execute(token: String) -> Dictionary:

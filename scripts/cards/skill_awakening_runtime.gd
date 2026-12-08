@@ -71,7 +71,10 @@ func view(identity: String,preview_level: int=1) -> Dictionary:
 		snapshot.presentation.presentation_registered = registered
 		snapshot.presentation.original_renderer_registered = registered
 		snapshot.can_awaken=bool(snapshot.can_awaken) and registered
-		snapshot.can_feed=bool(snapshot.growth_progress.get("can_feed",false)) and not save_blocked and Presentation.available(Presentation.GROWTH)
+		var growth_shown: bool=_growth_presented(identity)
+		snapshot.growth_progress.presentation.presentation_registered=growth_shown
+		snapshot.growth_progress.presentation.original_renderer_registered=growth_shown
+		snapshot.can_feed=bool(snapshot.growth_progress.get("can_feed",false)) and not save_blocked and growth_shown
 		snapshot.growth_progress.can_feed=bool(snapshot.can_feed)
 	return snapshot
 func _save_staged_state(next: Dictionary,override: Dictionary={}) -> Error:
@@ -83,8 +86,20 @@ func _save_staged_state(next: Dictionary,override: Dictionary={}) -> Error:
 			if staged.has(key):world.set(key,staged[key])
 	return error
 
+## The original 스킬 각성 경험치 page (source_main_card_awakening_window,
+## Change_Awaken_SkillExp) is open on `identity`: the only screen that may
+## present and request growth. Without it the request keeps the terminal
+## refusal, before any world access.
+func _growth_presented(identity: String) -> bool:
+	if Presentation.available(Presentation.GROWTH):return true
+	var hud: Variant=world.get("hud") if is_instance_valid(world) else null
+	var controller: Variant=hud.get("original_main_ui_controller") if is_instance_valid(hud) else null
+	if not is_instance_valid(controller) or not controller.has_method("feature_window"):return false
+	var page: Variant=controller.feature_window("card_awakening")
+	return page!=null and page.is_open() and str(page.identity)==identity and str(page.get("tab"))=="exp"
+
 func request_experience_feed(identity: String,material_id: String,expected_revision: int=-1) -> Dictionary:
-	if not Presentation.available(Presentation.GROWTH):return Presentation.request(Presentation.GROWTH)
+	if not _growth_presented(identity):return Presentation.request(Presentation.GROWTH)
 	if _reroll_busy:return Core.fail("busy","이전 각성 거래 처리 중")
 	if save_blocked or not problem.is_empty():return Core.fail("save_blocked","각성 저장 보호 중")
 	_context();_reroll_busy=true

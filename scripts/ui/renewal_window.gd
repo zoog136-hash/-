@@ -36,7 +36,8 @@ var header_filters: Control
 var filters_home: Node
 var filters_home_index: int
 var filter_drag_handle: Label
-var _menu_source_extent: Vector2=Vector2.ZERO
+var _menu_source_rect: Rect2
+var _menu_source_coordinates: Node2D
 var _window_title_row: Control
 var _window_divider: Control
 var _close_button: Button
@@ -110,7 +111,7 @@ func _ready() -> void:
 	title_row.add_child(compact_menu_button)
 	teleport_button = UI.button("지역 이동",func() -> void: navigate.emit("teleport"),Vector2(82,32))
 	teleport_button.name = "MenuTeleportShortcut"
-	teleport_button.tooltip_text = "기존 텔레포트 안내 · 비용과 이동 제한 유지"
+	teleport_button.tooltip_text = "텔레포트 목적지와 이동 비용 확인"
 	teleport_button.hide()
 	title_row.add_child(teleport_button)
 	# Text instead of the removed self-drawn close icon (still tappable).
@@ -222,16 +223,12 @@ func _scroll_by_drag(scroll: ScrollContainer, delta_y: float) -> void:
 	scroll.scroll_vertical = clampi(scroll.scroll_vertical-roundi(delta_y),0,max_scroll)
 
 func fit_viewport() -> void:
+	var available: Rect2 = SafeArea.available(get_viewport())
+	if current_section == "menu" and is_instance_valid(_menu_source_coordinates):
+		_fit_original_menu(available)
+		return
 	var stretch: float = maxf(.01,get_viewport().get_final_transform().get_scale().x)
 	scale = Vector2.ONE/maxf(.01,minf(1.0,stretch))
-	var available: Rect2 = SafeArea.available(get_viewport())
-	if current_section=="menu" and _menu_source_extent.x>0.0:
-		var fit: float=minf(scale.x,minf(available.size.x/_menu_source_extent.x,available.size.y/_menu_source_extent.y))
-		scale=Vector2.ONE*fit
-		set_anchors_preset(Control.PRESET_TOP_LEFT)
-		size=_menu_source_extent
-		position=Vector2(available.end.x-size.x*fit,available.position.y)
-		return
 	var viewport: Vector2 = available.size/scale
 	var shelf: bool = current_section in ["inventory","skills","menu","quickbind"]
 	var left: bool = current_section in ["character","stats","warehouse","sell"]
@@ -330,7 +327,7 @@ func _on_title_drag_input(event: InputEvent) -> void:
 
 func open(section: String, title: String, description: String) -> void:
 	current_section = section
-	_menu_source_extent=Vector2.ZERO
+	_menu_source_coordinates = null
 	_window_title_row.show()
 	_window_divider.show()
 	_apply_frame()
@@ -355,7 +352,7 @@ func bind_source_chrome(skin: Dictionary, source_theme: Theme) -> void:
 	_close_button.add_theme_stylebox_override("normal",_default_close)
 	_close_button.text = "X" if close_styles.is_empty() else ""
 	SourceChrome.apply_button(_close_button,close_styles)
-	if _menu_source_extent == Vector2.ZERO: _apply_frame()
+	if not is_instance_valid(_menu_source_coordinates): _apply_frame()
 
 func _apply_frame() -> void:
 	var full_browser: bool = current_section in ["변신","마법인형","성물","아이템","shop","equipment_collections","card_collections"]
@@ -369,13 +366,31 @@ func _apply_frame() -> void:
 		for side: int in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]: frame.set_content_margin(side,8)
 		add_theme_stylebox_override("panel",frame)
 
-func use_original_menu_frame(extent: Vector2) -> void:
-	_menu_source_extent=extent
+func use_original_menu_frame(source_rect: Rect2, coordinates: Node2D) -> void:
+	_menu_source_rect = source_rect
+	_menu_source_coordinates = coordinates
 	_window_title_row.hide()
 	_window_divider.hide()
 	get_node("WindowMaterialSurface").hide()
 	add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	fit_viewport()
+
+func _fit_original_menu(available: Rect2) -> void:
+	var viewport_to_parent: Transform2D = get_parent_control().get_global_transform_with_canvas().affine_inverse()
+	var source_to_parent: Transform2D = viewport_to_parent * _menu_source_coordinates.get_global_transform_with_canvas()
+	var origin: Vector2 = source_to_parent * _menu_source_rect.position
+	var fit: float = source_to_parent.get_scale().x
+	# The authored background extends past the top edge. The viewport clips it
+	# on a normal screen; a safe-area inset moves the tray inside the usable area.
+	if not available.is_equal_approx(get_viewport().get_visible_rect()):
+		var safe: Rect2 = viewport_to_parent * available
+		var extent: Vector2 = _menu_source_rect.size
+		fit = minf(fit, minf(safe.size.x / extent.x, safe.size.y / extent.y))
+		origin = origin.clamp(safe.position, safe.end - extent * fit)
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	scale = Vector2.ONE * fit
+	size = _menu_source_rect.size
+	position = origin
 
 func set_back_available(enabled: bool) -> void:
 	if is_instance_valid(back_button):

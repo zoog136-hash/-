@@ -23,8 +23,17 @@ extends RefCounted
 ## existing star-enchant owner (native_halphas_star_enchant, its view);
 ## BuffCardTranscendence rows have no cost or rule table, so other cards keep
 ## the button hidden as authored for them.
-## Not connected (no TWILIGHT feature): 변신 등록 (quick registration), the keypad's result list, 도펠겡어/이름 옵션,
-## 사용 가능 기간 and the 합성 시도 보상 gauges.
+## 합성 시도 보상 (Nd_Mileage): the category's 희귀 / 영웅 / 전설 failure points
+## (world.source_fusion_progress, the same gauges as the 합성 tab; the
+## fourth lane has no verified data and stays out), 도움말 explains them.
+## 변신 등록 / 소환 등록 (Btn_ChangeAdd) puts the selected card in (or takes it
+## out of) the 빠른 변신 / 빠른 소환 list (source_main_quick_card_base: the
+## save's ui_preferences quick_card523); 성물 has no quick list, so its
+## button says so. Btn_Swap hides / shows the option panel over the card
+## front. The 도펠겡어 card shows its Nd_D_Option rows; both options are
+## server presentation features, so a tap says so.
+## Not connected (no TWILIGHT feature): the keypad's result list and
+## 사용 가능 기간 (no TWILIGHT card has a period; it stays hidden as authored).
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const CardPage=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
@@ -51,6 +60,9 @@ const COLLECTION_ON=17856
 const COLLECTION_OFF=16428
 const EXPLORE_ON=12820
 const EXPLORE_OFF=11392
+## Nd_Change_Tab/Btn_Pray_On/Off (성물 제단, the 성물 window's fourth tab).
+const PRAY_ON=9244
+const PRAY_OFF=7824
 const TITLE=3328
 const CLOSE=2556
 const DETAIL_PROJECT=1496
@@ -139,7 +151,31 @@ const OPTION_HEIGHT: float=18.0
 ## 고 급, Node_Unique 희 귀, Node_Legend 영 웅, Node_Epic 전 설).
 const GRADE_MEMBERS=CardPage.GRADE_MEMBERS
 const CARD_NODES=CardPage.CARD_NODES
+const AwakenMark=preload("res://scripts/ui/original_ui/source_main_card_awaken_mark.gd")
 const MAX_CARDS: int=150
+## Change_DetailView Nd_Mileage: node, title, 도움말 (+ its icon) and per
+## gauge [node, background, bar, count, slash, limit].
+const MILEAGE=40096
+const MILEAGE_PARTS: Array[int]=[50384,49152,49200]
+const MILEAGE_HELP=49152
+const MILEAGE_GAUGES: Array=[[46792,48592,48224,47816,47488,47120],[44584,46248,45892,45564,45236,44912],[42376,44040,43684,43356,43028,42704],[40168,41832,41476,41148,40820,40496]]
+## Btn_ChangeAdd (변신 등록) with its Normal / Disabled label groups.
+const CHANGE_ADD=19448
+const CHANGE_ADD_STATES: Array[int]=[20104,19500]
+const CHANGE_ADD_LABELS: Array[int]=[20156,19552]
+## Btn_Swap and its glow / icon.
+const SWAP=27712
+const SWAP_PARTS: Array[int]=[28108,27764]
+## Nd_D_Option (도펠겡어): node, background, [Off, On] per option with children.
+const D_OPTION=29160
+const D_OPTION_PARTS: Array[int]=[36832,35300,35772,35352,32968,34192,33796,33404,33028,31496,31908,31548,29228,30436,30040,29648,29288]
+const D_OPTION_BUTTONS: Array[int]=[35300,32968,31496,29228]
+const D_OPTION_ON: Array[int]=[32968,29228]
+const DOPPELGANGER="도펠겡어"
+const QUICK_SAVE_KEY="quick_card523"
+const QUICK_SLOTS: int=9
+## Btn_Swap: false hides the option panel over the card front.
+var _info_shown: bool=true
 signal closed
 var _pack: RefCounted
 var _hud: WeakRef
@@ -160,6 +196,8 @@ var _card_range:=Vector2i(-1,-1)
 var _card_refresh_queued: bool=false
 var _card_hold_indices: Array[int]=[]
 var _selected: String=""
+var _apply_scroll: Callable
+var _scroll_mode: bool=false
 var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
@@ -193,7 +231,7 @@ func is_open() -> bool:
 func category() -> String:
 	return _category
 
-func open(parent: Node, category_name: String) -> Dictionary:
+func open(parent: Node, category_name: String, apply_scroll: Callable = Callable()) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_change_window_host_unavailable")
 	if category_name not in ["변신","마법인형","성물"]:return _fail("source_change_window_category_unsupported")
 	_parent=weakref(parent)
@@ -205,12 +243,17 @@ func open(parent: Node, category_name: String) -> Dictionary:
 		_type=0
 		_query=""
 	_category=category_name
-	return _stage()
+	_apply_scroll=apply_scroll
+	_scroll_mode=apply_scroll.is_valid()
+	var result: Dictionary=_stage()
+	if not result.get("ok",false):_apply_scroll=Callable()
+	return result
 
 func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	_apply_scroll=Callable()
 	_release_field()
 	var previous: Node2D=_scene
 	_scene=null
@@ -345,6 +388,9 @@ func _stage() -> Dictionary:
 		for offset: int in CHANGE_LABELS:bindings[offset]={"role":"source_text","text":"마법인형"}
 		for offset: int in COLLECTION_LABELS:bindings[offset]={"role":"source_text","text":"마법인형 컬렉션"}
 	elif _category=="성물":
+		roots.append_array([PRAY_ON,PRAY_OFF])
+		bindings[PRAY_ON]={"role":"button","visible":false,"activate":Callable(self,"_pray_requested")}
+		bindings[PRAY_OFF]={"role":"button","visible":true,"activate":Callable(self,"_pray_requested")}
 		bindings[TITLE]={"role":"source_text","text":"성 물"}
 		for offset: int in CHANGE_LABELS:bindings[offset]={"role":"source_text","text":"성 물"}
 		for offset: int in COLLECTION_LABELS:bindings[offset]={"role":"source_text","text":"성물 컬렉션"}
@@ -491,7 +537,7 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 	var bindings: Dictionary={LIST:{"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")},
 		NOTICE:{"visible":_cards.is_empty()},NOTICE_TEXT:{"role":"static_source_text"},
 		SAMPLE:{"role":"source_asset_slot","visible":false},
-		APPLY:{"role":"button","displaystate":not selected.is_empty() and not applied,"activate":Callable(self,"_apply_selected")},
+		APPLY:{"role":"button","displaystate":not selected.is_empty() and (not applied or _apply_scroll.is_valid()),"activate":Callable(self,"_apply_selected")},
 		COLLECTION_BUTTON:{"role":"button","activate":Callable(self,"_collection_requested")}}
 	var scope: Array[int]=[CARD_PANEL_BG,CARD_PANEL_DECO,DETAIL_BG,DETAIL_FX_BG,SAMPLE_PANEL,SAMPLE,APPLY,TAB_BG,LIST,NOTICE,NOTICE_TEXT]
 	scope.append_array(GROUP_LINES)
@@ -557,6 +603,7 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 			KEYPAD_CANCEL:{"role":"button","activate":Callable(self,"_clear_query")},
 			5132:{"role":"static_source_text"},2868:{"role":"static_source_text"}}
 		bindings[KEYPAD_PROJECT]={"role":"project","visible":false,"defer_until_shown":true,"source_node_offsets":KEYPAD_NODES.duplicate(),"bindings":keypad_bindings}
+	_extra_detail_bindings(scope,bindings,selected)
 	var info_scope: Array[int]=[int(info_nodes.name),int(info_nodes.grade),int(info_nodes.title),int(info_nodes.list)]
 	for offset: Variant in info_nodes.decor:info_scope.append(int(offset))
 	var info_bindings: Dictionary={int(info_nodes.name):{"role":"source_text","text":str(selected.get("name",""))},
@@ -564,7 +611,7 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 		int(info_nodes.title):{"role":"static_source_text"},
 		int(info_nodes.list):{"role":"source_list","row_offsets":[],"input":Callable(self,"_option_list_input")}}
 	_consume_touch(INFO,info_scope,info_bindings,reads)
-	bindings[INFO_PROJECT]={"role":"project","visible":true,"source_node_offsets":info_scope,"bindings":info_bindings}
+	bindings[INFO_PROJECT]={"role":"project","visible":_info_shown,"source_node_offsets":info_scope,"bindings":info_bindings}
 	_consume_touch(DETAIL,scope,bindings,reads)
 	scope.append(INFO_PROJECT)
 	return {"scope":scope,"bindings":bindings}
@@ -577,16 +624,31 @@ func _card(record: Dictionary) -> Dictionary:
 	var bindings: Dictionary={int(nodes.root):{"input":Callable(self,"_list_input")},
 		int(nodes.sample):{"role":"source_asset_slot","visible":false},
 		int(nodes.check):{"role":"checkbox","selected":id==_selected,"activate":Callable(self,"_card_pressed").bind(id)}}
+	# 각성 카드: the prefab's own Panel_Fx border light and the Amount
+	# Sp_Awaken mark (source_main_card_awaken_mark).
+	var awakened: bool=AwakenMark.shows(str(record.grade)) and _awakened(id)
+	var fx: Array[int]=AwakenMark.panel_fx_scope(_pack,member) if awakened else ([] as Array[int])
+	if not fx.is_empty():
+		scope.append_array(fx)
+		bindings[int(AwakenMark.PANEL_FX[member])]={"visible":true}
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,member,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
+	var marked: bool=AwakenMark.add_mark(_pack,scene) if awakened else false
 	var owner: Dictionary=_picture(Presentation.detail(record,true,false))
 	var picture: bool=false
 	if owner.get("ok",false):
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(int(nodes.sample),owner)
 		picture=uploaded.get("ok",false) and scene.set_bound_visible(int(nodes.sample),true).get("ok",false)
-	scene.set_meta("source_change_card",{"id":id,"member":member,"picture":picture,"status":str(owner.get("status","")),"reason":str(owner.get("reason",""))})
+	scene.set_meta("source_change_card",{"id":id,"member":member,"picture":picture,"status":str(owner.get("status","")),"reason":str(owner.get("reason","")),
+		"awakened":awakened,"awaken_fx":not fx.is_empty(),"awaken_mark":marked})
 	return {"ok":true,"scene":scene,"picture":picture}
+
+## The existing option awakening owner's saved state for a card of this window.
+func _awakened(id: String) -> bool:
+	var world: Node=_world_node()
+	var runtime: Variant=world.get("option_awakening") if world!=null else null
+	return runtime!=null and runtime.has_method("is_awakened") and bool(runtime.is_awakened(_category,id))
 
 ## Bind the selected original texture and its source role to the authored slot.
 static func _picture(shown: Dictionary) -> Dictionary:
@@ -604,6 +666,13 @@ func _show_selected() -> Dictionary:
 	var nodes: Dictionary=INFO_DOLL if _category=="마법인형" else INFO_CARD
 	_info.set_bound_text(int(nodes.name),str(record.get("name","")))
 	_info.set_bound_text(int(nodes.grade),str(record.get("grade","")))
+	# 변신 등록 and 도펠겡어 follow the selection without a restage.
+	var can_add: bool=not record.is_empty()
+	_detail.set_bound_displaystate(CHANGE_ADD,can_add)
+	_detail.set_bound_visible(CHANGE_ADD_STATES[0],can_add)
+	_detail.set_bound_visible(CHANGE_ADD_STATES[1],not can_add)
+	for offset: int in CHANGE_ADD_LABELS:_detail.set_bound_text(offset,quick_label())
+	_detail.set_bound_visible(D_OPTION,is_doppelganger(record))
 	var picture: bool=false
 	# Change_DetailView's CardSample is a 46x46 card placeholder (scale 1.5)
 	# whose siblings CardSample_Screen / _Awaken / _Multi overlay the same card
@@ -650,7 +719,7 @@ func _show_selected() -> Dictionary:
 	_option_scroll_min=minf(0.0,list_height-float(options)*OPTION_HEIGHT)
 	_option_content.position.y=0.0
 	var applied: bool=not _selected.is_empty() and _selected==_equipped_id()
-	_detail.set_bound_displaystate(APPLY,not record.is_empty() and not applied)
+	_detail.set_bound_displaystate(APPLY,not record.is_empty() and (not applied or _apply_scroll.is_valid()))
 	_detail.set_bound_displaystate(AWAKEN,not record.is_empty())
 	_detail.set_bound_visible(AWAKEN_STATES[0],not record.is_empty())
 	_detail.set_bound_visible(AWAKEN_STATES[1],record.is_empty())
@@ -709,6 +778,11 @@ func _apply_selected() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var record: Dictionary=_record(_selected)
 	if hud==null or record.is_empty():return _fail("source_change_window_card_unselected")
+	if _scroll_mode:
+		if not is_open() or not _apply_scroll.is_valid():return _fail("source_change_window_scroll_closed")
+		var applied: bool=_apply_scroll.call(record)
+		if applied:_close_requested()
+		return {"ok":applied,"id":_selected,"scroll_applied":applied}
 	if _selected==_equipped_id():return {"ok":true,"already_applied":true,"id":_selected}
 	hud.emit_signal("catalog_equip_requested",_category,record.duplicate(true))
 	var shown: Dictionary=_show_selected()
@@ -725,6 +799,122 @@ func _fusion_requested() -> Dictionary:
 static func star_target(world: Object, category: String, identity: String) -> bool:
 	if world==null or identity.is_empty() or category!=StarEnchant.CATEGORY:return false
 	return bool(StarEnchant.from_world(world,category,identity).get("ok",false))
+
+## --- 합성 시도 보상, 변신 등록, Btn_Swap, 도펠겡어 옵션 ---------------------------
+
+func _extra_detail_bindings(scope: Array[int], bindings: Dictionary, selected: Dictionary) -> void:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	# 합성 시도 보상: the same failure-point lanes as the 합성 tab.
+	var pity: Dictionary=hud.get("card_collection_state").get("pity",{}).get(_category,{}) if hud!=null and hud.get("card_collection_state") is Dictionary else {}
+	scope.append(MILEAGE)
+	scope.append_array(MILEAGE_PARTS)
+	bindings[MILEAGE_PARTS[0]]={"role":"static_source_text"}
+	bindings[MILEAGE_HELP]={"role":"button","activate":Callable(self,"_mileage_help")}
+	for index: int in range(MILEAGE_GAUGES.size()):
+		var gauge: Array=MILEAGE_GAUGES[index]
+		var tier: String=Cards.ORIGINAL_POINT_GRADES[index] if index<Cards.ORIGINAL_POINT_GRADES.size() else ""
+		var shown: bool=not tier.is_empty() and (tier in Cards.PITY_GRADES or bool(point_progress(tier).get("known",false)))
+		scope.append(int(gauge[0]))
+		bindings[int(gauge[0])]={"visible":shown}
+		if not shown:continue
+		for offset: Variant in gauge.slice(1):scope.append(int(offset))
+		var count: int=int(pity.get(tier,0))
+		bindings[int(gauge[2])]={"role":"source_percent","percent":clampf(100.0*float(count)/float(Cards.PITY_LIMIT),0.0,100.0)}
+		bindings[int(gauge[3])]={"role":"source_text","text":"%02d" % count}
+		bindings[int(gauge[4])]={"role":"static_source_text"}
+		bindings[int(gauge[5])]={"role":"source_text","text":"%02d" % Cards.PITY_LIMIT}
+	# 변신 등록 / 소환 등록: the quick list of the category.
+	var can_add: bool=not selected.is_empty()
+	scope.append(CHANGE_ADD)
+	scope.append_array(CHANGE_ADD_STATES)
+	scope.append_array(CHANGE_ADD_LABELS)
+	bindings[CHANGE_ADD]={"role":"button","displaystate":can_add,"activate":Callable(self,"_quick_register")}
+	bindings[CHANGE_ADD_STATES[0]]={"visible":can_add}
+	bindings[CHANGE_ADD_STATES[1]]={"visible":not can_add}
+	for offset: int in CHANGE_ADD_LABELS:bindings[offset]={"role":"source_text","text":quick_label()}
+	scope.append(SWAP)
+	scope.append_array(SWAP_PARTS)
+	bindings[SWAP]={"role":"button","activate":Callable(self,"_swap_info")}
+	# 도펠겡어: its two option check rows (authored hidden for other cards).
+	scope.append(D_OPTION)
+	scope.append_array(D_OPTION_PARTS)
+	bindings[D_OPTION]={"visible":is_doppelganger(selected)}
+	for offset: int in D_OPTION_BUTTONS:
+		bindings[offset]={"role":"button","visible":not D_OPTION_ON.has(offset),"activate":Callable(self,"_doppelganger_option").bind(D_OPTION_BUTTONS.find(offset)/2)}
+	for offset: int in [35352,33028,31548,29288]:bindings[offset]={"role":"static_source_text"}
+
+static func is_doppelganger(record: Dictionary) -> bool:
+	return str(record.get("name",""))==DOPPELGANGER
+
+func point_progress(grade: String) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	return hud.call("source_fusion_progress",_category,grade) if hud!=null and hud.has_method("source_fusion_progress") else {}
+
+func _notice(text: String) -> void:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
+
+func _mileage_help() -> Dictionary:
+	var known: bool=false
+	for tier: String in Cards.ORIGINAL_POINT_GRADES:known=known or bool(point_progress(tier).get("known",false))
+	if known:_notice("합성 실패나 전용 주문서로 점수를 모으세요. %d점마다 합성 탭에서 보상을 한 번 받고, 남은 점수는 이월됩니다." % Cards.PITY_LIMIT)
+	else:_notice("TWILIGHT 기본 합성: 희귀·영웅 실패 %d회 누적 시 상위 등급 카드 1장 추가" % Cards.PITY_LIMIT)
+	return {"ok":true,"known":known}
+
+## 변신 등록 label: 소환 등록 for 마법인형, 등록 해제 once in the quick list.
+func quick_label() -> String:
+	if not _selected.is_empty() and quick_registered().has(_selected):return "등록 해제"
+	return "소환 등록" if _category=="마법인형" else "변신 등록"
+
+## The quick list ids of the category (the 빠른 변신 / 빠른 소환 save list).
+func quick_registered() -> Array[String]:
+	var world: Node=_world_node()
+	var prefs: Variant=world.get("ui_preferences") if world!=null else null
+	var stored: Variant=prefs.get(QUICK_SAVE_KEY,{}).get(_category,[]) if prefs is Dictionary and prefs.get(QUICK_SAVE_KEY,{}) is Dictionary else []
+	var result: Array[String]=[]
+	if stored is Array:
+		for value: Variant in stored:
+			if not str(value) in result:result.append(str(value))
+	return result
+
+func _quick_register() -> Dictionary:
+	if _category=="성물":
+		_notice("성물은 빠른 등록 목록이 없습니다")
+		return {"ok":false,"code":"change_quick_list_unavailable"}
+	if _record(_selected).is_empty():
+		_notice("등록할 카드를 선택하세요")
+		return {"ok":false,"code":"change_quick_card_unselected"}
+	var world: Node=_world_node()
+	var prefs: Variant=world.get("ui_preferences") if world!=null else null
+	if not prefs is Dictionary:return _fail("change_quick_preferences_unavailable")
+	var ids: Array[String]=quick_registered()
+	var list_name: String="빠른 소환" if _category=="마법인형" else "빠른 변신"
+	var result: Dictionary={"ok":true,"id":_selected}
+	if _selected in ids:
+		ids.erase(_selected)
+		result["removed"]=true
+		_notice("%s 목록에서 뺐습니다" % list_name)
+	elif ids.size()>=QUICK_SLOTS:
+		_notice("%s 목록은 %d칸까지입니다" % [list_name,QUICK_SLOTS])
+		return {"ok":false,"full":true}
+	else:
+		ids.append(_selected)
+		result["added"]=true
+		_notice("%s 목록 %d번에 등록했습니다" % [list_name,ids.size()])
+	if not prefs.get(QUICK_SAVE_KEY) is Dictionary:prefs[QUICK_SAVE_KEY]={}
+	prefs[QUICK_SAVE_KEY][_category]=Array(ids)
+	if world.has_method("_request_deferred_save"):world.call("_request_deferred_save")
+	_stage()
+	return result
+
+func _swap_info() -> Dictionary:
+	_info_shown=not _info_shown
+	_stage()
+	return {"ok":true,"info_shown":_info_shown}
+
+func _doppelganger_option(index: int) -> Dictionary:
+	_notice(("다른 변신 시 도펠겡어 옵션 적용" if index==0 else "캐릭터 이름 변경")+"은 서버 기능으로 TWILIGHT에서는 사용할 수 없습니다")
+	return {"ok":false,"code":"change_doppelganger_option_server_only","option":index}
 
 func _world_node() -> Node:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
@@ -743,9 +933,10 @@ func _star_requested() -> Dictionary:
 func _collection_requested() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var target: String=_category
-	var focus: String=_selected
 	close()
-	if hud!=null and hud.has_method("open_normal_card_collections"):hud.call("open_normal_card_collections",target,focus)
+	# The collection tab belongs to the whole deck. A card detail shortcut
+	# can still open the collection window filtered to that specific card.
+	if hud!=null and hud.has_method("open_normal_card_collections"):hud.call("open_normal_card_collections",target)
 	return {"ok":true,"existing_collection":true}
 
 func _explore_requested() -> Dictionary:
@@ -754,6 +945,15 @@ func _explore_requested() -> Dictionary:
 	# The HUD owns both the menu tile and the real Change_WinTotal tab. It
 	# closes this view only when the original destination can be opened.
 	return hud.call("open_doll_explore")
+
+## 성물 제단 (source_main_holy_altar_window): the expedition runtime for the
+## 성물 deck, opened in place of this view.
+func _pray_requested() -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.feature_window_available("holy_altar"):return _fail("source_holy_altar_unavailable")
+	close()
+	return controller.try_open_feature_window("holy_altar")
 
 ## 각 성: the same request as the catalog's 각성 tab (World opens the
 ## existing option awakening for the card, or reports why it cannot).

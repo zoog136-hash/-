@@ -1,4 +1,5 @@
 extends RefCounted
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## World-owned domination stone (지배석) state: the three original slots, the
 ## active set ("권능"), merging and the weekly tower quest board.
 ## Slot 1 is the existing equipment slot equipped_items["domination_stone"]
@@ -177,6 +178,7 @@ func bag_stones() -> Array[Dictionary]:
 		var physical: Dictionary = world.item_instances[raw]
 		if int(world.inventory.get(str(physical.get("name","")),0)) <= 0 or world._is_instance_equipped(id): continue
 		var record: Dictionary = _record_of(id)
+		if RETIRED.record(record):continue
 		var info: Dictionary = stone_info(record)
 		if info.is_empty(): continue
 		result.append({"instance_id":id,"record":record,"info":info,"locked":world._item_locked(str(physical.get("name","")),id)})
@@ -278,6 +280,7 @@ func merge_quote(ids: Array) -> Dictionary:
 		seen[id] = true
 		if world._is_instance_equipped(id): return _fail("장착 중인 지배석은 합성 재료가 될 수 없습니다")
 		var record: Dictionary = _record_of(id)
+		if RETIRED.record(record):return _fail(RETIRED.REASON)
 		var info: Dictionary = stone_info(record)
 		if info.is_empty(): return _fail("원본 지배석이 아닙니다")
 		if int(info.merge_price) <= 0: return _fail("원본 합성 재료(DominationStoneMergeInput)가 아닌 지배석입니다")
@@ -319,19 +322,24 @@ func merge(ids: Array) -> Dictionary:
 	for raw: Variant in ids:
 		var id: String = str(raw)
 		var name: String = str(world.item_instances[id].get("name",""))
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.item_instances.erase(id)
 		var left: int = int(world.inventory.get(name,0)) - 1
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		if left > 0: world.inventory[name] = left
 		else: world.inventory.erase(name)
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		consumed.append(name)
 	var output_name: String = str(output.get("name",""))
 	var before: Dictionary = {}
 	for key: Variant in world.item_instances: before[str(key)] = true
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	world.inventory[output_name] = int(world.inventory.get(output_name,0)) + 1
 	world._sync_item_instances()
 	var new_id: String = ""
 	for key: Variant in world.item_instances:
 		if not before.has(str(key)) and str(world.item_instances[key].get("name","")) == output_name: new_id = str(key)
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	if not new_id.is_empty() and not world.item_instances[new_id].has("record"): world.item_instances[new_id]["record"] = output.duplicate(true)
 	state.merges = int(state.merges) + 1
 	var divination: int = divination_grade(grade,int(quote.min_grade))
@@ -399,6 +407,7 @@ func _pay(currency_id: int, amount: int) -> void:
 	var world: Object = _w()
 	if currency_id == 1: world.gold = int(world.gold) - amount
 	else: world.inventory[DIAMOND] = int(world.inventory.get(DIAMOND,0)) - amount
+	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 
 ## Rerolls every slot of one floor by the original quest probabilities.
 func reroll(floor_id: int) -> Dictionary:

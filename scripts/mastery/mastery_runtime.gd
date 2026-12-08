@@ -2,6 +2,7 @@ extends RefCounted
 const Core = preload("res://scripts/mastery/mastery523.gd")
 const View = preload("res://scripts/mastery/mastery_view.gd")
 const ResetTicket = preload("res://scripts/mastery/mastery_reset_ticket.gd")
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 var reset_ticket = ResetTicket.new()
 var core = Core.new()
 var state: Dictionary = Core.fresh()
@@ -66,7 +67,10 @@ func configure(host: Node) -> void:
 		enabled = core.load_original()
 		if enabled: problem = ""
 		elif not core.problem.is_empty(): problem = core.problem
-	if enabled: install_reset_ticket()
+	if enabled:
+		var started := BOOT_LOG.begin("world_mastery_ticket_register")
+		install_reset_ticket()
+		BOOT_LOG.end("world_mastery_ticket_register", started)
 
 func install_reset_ticket() -> Dictionary:
 	if not reset_ticket.configure(core.operations.get("reset_ticket",{})): return Core.fail("ticket_source_missing")

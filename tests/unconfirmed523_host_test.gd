@@ -626,13 +626,6 @@ func _staged_owner_events() -> void:
 	if directory.is_empty(): print("HOST_SOURCE_EVENT_JOINS_NOT_RUN: set TWILIGHT_523_SOURCE_DIR and TWILIGHT_523_ALLOW_TEST_SOURCE=1")
 	else: _actual_source_event_joins(directory)
 
-func _goal_progress(runtime, candidate: Dictionary, type_id: int) -> int:
-	var total: int = 0
-	for progress: Dictionary in candidate.domains.events.get("quest_progress",{}).values():
-		for goal_id: String in progress:
-			if int(runtime.source.row("Goal",int(goal_id)).get("GoalTypeID",0)) == type_id: total += int(progress[goal_id])
-	return total
-
 func _actual_source_event_joins(directory: String) -> void:
 	var f: Dictionary = fixture()
 	var runtime = f.runtime
@@ -649,8 +642,8 @@ func _actual_source_event_joins(directory: String) -> void:
 		if int(raw.get("EinhasadCost",0)) == 20 and runtime.domains.challenge.eligibility(int(raw.ID),runtime.context()).is_empty(): challenge_id = int(raw.ID); break
 	check(challenge_id > 0,"actual active eligible Challenge retains source twenty blessing entry cost")
 	var result: Dictionary = runtime.execute("challenge",{"op":"challenge_start","challenge_id":challenge_id,"local_policy":true})
-	check(result.ok and world.ain_service.saved.blessing == 80 and world.disk.ainhasad_state.blessing == 80 and int(world.disk.unconfirmed523.event_counters.blessing_use) == 20 and _goal_progress(runtime,world.disk.unconfirmed523,10) > 0,"actual source Challenge blessing debit and goal10 progress commit in the same writer")
-	check(int(runtime.state.revision) == 1 and world.save_calls == 1 and runtime.state.event_receipts.has("source_grant:unconfirmed523:blessing_use:1"),"blessing join neither saves twice nor synthesizes a World kill occurrence")
+	check(result.get("code") == "trial_dungeon_disabled" and world.ain_service.saved.blessing == 100 and world.disk.is_empty(),"retired trial denies an otherwise eligible source challenge without deducting blessing")
+	check(int(runtime.state.revision) == 0 and world.save_calls == 0 and runtime.state.event_receipts.is_empty(),"disabled trial records neither an attempt nor a pass event")
 	world.free()
 	var quest_pack: String = OS.get_environment("TWILIGHT_QUEST523_PACK")
 	if quest_pack.is_empty(): print("HOST_GENUINE_QUEST_CONSUMPTION_NOT_RUN: set TWILIGHT_QUEST523_PACK to the verified existing projection ZIP")
@@ -702,15 +695,16 @@ func _presentation_boundary() -> void:
 	runtime.bind_presentation(func(section: String) -> Dictionary:
 		sections.append(section)
 		return adapter_response)
-	var response: Dictionary = runtime.request_presentation("challenge")
-	check(response.get("ok",false) and response.get("opened",false) and sections == ["challenge"],"bound presentation adapter receives the exact requested backend domain")
+	check(runtime.request_presentation("challenge").get("code") == "trial_dungeon_disabled" and sections.is_empty(),"retired trial never reaches a bound presentation adapter")
+	var response: Dictionary = runtime.request_presentation("events")
+	check(response.get("ok",false) and response.get("opened",false) and sections == ["events"],"bound presentation adapter receives the exact requested backend domain")
 	response.details.owner = "caller_mutation"
 	check(adapter_response.details.owner == "test_adapter","presentation response copy cannot mutate the bound owner's response")
-	check(not runtime.request_presentation("unknown").get("ok",false) and sections == ["challenge"],"unknown presentation domain is rejected before invoking the adapter")
-	check(runtime.try_use("native stack") and sections == ["challenge","events"],"recognized container routes to bound events adapter")
+	check(not runtime.request_presentation("unknown").get("ok",false) and sections == ["events"],"unknown presentation domain is rejected before invoking the adapter")
+	check(runtime.try_use("native stack") and sections == ["events","events"],"recognized container routes to bound events adapter")
 	world.catalog["native jade"] = {"source_item_class_id":300,"sourceId":"m523:item:300"}
 	world.inventory["native jade"] = 1
-	check(runtime.try_use("native jade") and sections == ["challenge","events","jade_grail"],"recognized jade category routes to bound jade_grail adapter")
+	check(runtime.try_use("native jade") and sections == ["events","events","jade_grail"],"recognized jade category routes to bound jade_grail adapter")
 	world.inventory.erase("native jade"); world.catalog.erase("native jade")
 	check([world.inventory,world.item_instances,world.gold,runtime.state,world.save_calls] == before,"opening presentation adapter commits no backend transaction or source RNG")
 	runtime.bind_presentation(func(_section: String): return true)

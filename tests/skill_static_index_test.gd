@@ -77,6 +77,13 @@ func check_upgrades(owner: SkillWorld, failures: Array[String]) -> void:
 	catalog.revision += 1
 	if catalog.stat("weight") != 2.0:
 		failures.append("an upgrade can turn a non-stat base into a passive")
+	# Keep the intermediate upgrade owned but ineligible as its own stat row.
+	sibling["weapons"] = ["staff"]
+	catalog.relations.sibling = {"upgrades_from":"unrelated", "patch":{}}
+	catalog.relations.later = {"upgrades_from":"sibling", "patch":{"mode":"stats", "stats":{"weight":3}}}
+	catalog.revision += 1
+	if catalog.stat("weight") != 3.0:
+		failures.append("a stat upgrade still projects its base through a tier without stats")
 
 func run() -> void:
 	var failures: Array[String]=[]
@@ -85,20 +92,20 @@ func run() -> void:
 	var catalog:=TwilightOriginalSkillCatalog.new()
 	catalog.world=owner
 	var record: Dictionary={"id":"fixture","class":"기사","classes":["기사"],"mode":"stats",
-		"weapons":["staff"],"stats":{"atk":3,"speed":1.1,"weight_bonus":5},
+		"weapons":["staff"],"activation":"passive","stats":{"atk":3,"speed":1.1,"weight_bonus":5},
 		"stat_conditions":{"weight_bonus":{"weight_min_percent":50}}}
 	catalog.records=[record]
 	catalog.by_id={"fixture":record}
 	catalog.learned={"fixture":1}
-	if catalog.stat("atk")!=0.0:failures.append("weapon condition ignored")
+	if catalog.stat("atk")!=0.0 or not catalog.passive_detail_values("fixture").is_empty():failures.append("weapon condition ignored")
 	owner.equipped_items={"weapon":{"type":"staff"}}
 	if catalog.stat("atk")!=3.0:failures.append("weapon invalidation")
 	var rebuilds: int=catalog.stat_rebuild_count
 	for _i: int in range(40):catalog.stat("atk")
 	if catalog.stat_rebuild_count!=rebuilds:failures.append("unchanged static stats rebuilt")
-	if catalog.stat("weight_bonus")!=0.0:failures.append("weight gate ignored")
+	if catalog.stat("weight_bonus")!=0.0 or catalog.passive_detail_values("fixture").skill_stats.has("weight_bonus"):failures.append("weight gate ignored")
 	owner.weight=60
-	if catalog.stat("weight_bonus")!=5.0 or catalog.stat_rebuild_count!=rebuilds:failures.append("dynamic weight frozen or static cache rebuilt")
+	if catalog.stat("weight_bonus")!=5.0 or catalog.passive_detail_values("fixture").skill_stats.get("weight_bonus")!=5.0 or catalog.stat_rebuild_count!=rebuilds:failures.append("dynamic weight frozen or static cache rebuilt")
 	var editable: Dictionary=catalog.resolve(record)
 	editable.stats.atk=99
 	if int(catalog.resolve(record).stats.atk)!=3:failures.append("cached lineage exposed to mutation")

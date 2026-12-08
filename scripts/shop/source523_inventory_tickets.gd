@@ -1,6 +1,7 @@
 extends RefCounted
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## Owned-ticket redemption; no market purchase, new card pool, or free issuance.
 ## Every original LinMarketProduct draw ticket whose products are whole
 ## GotChaClassID pools is redeemable (current523_ticket_input.gd); others are
@@ -16,6 +17,8 @@ const CATEGORY:String="LinMarketProduct"
 ## Most draws one shop purchase may make (11회 x 10; TWILIGHT 근사, keeps a
 ## save and the reveal bounded).
 const MAX_MARKET_DRAWS:int=110
+## 뽑기팩 bonus card: the cash package rule (CASH_PACKAGES.pack_bonus_draws),
+## so an owned ten-card 뽑기팩 gives 10 + 보너스 1 on either route.
 const UI_POLICY_TEXT:String="TWILIGHT 소지 티켓1개 소비 정책 · 원본 무작위 풀/지급량 · 추가 구매 비용 없음 · 미연결 대상은 소지품 보존"
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const CardEngine=preload("res://scripts/card_draw_fusion.gd")
@@ -25,9 +28,10 @@ const BAKE=preload("res://scripts/resources/current523_bake_cache.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const CASH_PACKAGES=preload("res://scripts/shop/source523_cash_packages.gd")
-## Original skill cards (BuffCardDeck 41 "Spell") are learned through their
-## original skill book item, as the cash-market packs deliver them; a drawn
-## skill card is granted as that book's physical stack.
+## Original skill cards (BuffCardDeck 41 "Spell"): a drawn skill card joins the
+## skill card deck as a card (skill_card523.stage_cards), duplicates counted,
+## as a drawn 변신 card joins its collection. The book identity below only
+## proves which skill the card teaches.
 const SPELL_DECK:int=41
 const SKILL_BOOKS:String="스킬서"
 const SKILL_EXTRA=preload("res://scripts/cards/skill_card_extra523.gd")
@@ -112,16 +116,23 @@ func _accept_input(data:Dictionary,actual_sha:String,input_identity:Dictionary) 
 	if data.get("schema") not in SCHEMAS or data.get("source_sha256")!=runtime.Catalog.SOURCE_SHA256 or not data.get("tickets") is Dictionary or data.tickets.is_empty() or data.tickets.size()>100000 or not data.get("pools") is Dictionary or data.get("owned_use_policy")!="twilight_one_owned_ticket_for_linked_products" or not data.get("redeem_owned_when_market_not_on_sale") is bool:return _reject("티켓 확장팩 원본·정책 불일치")
 	var legacy:bool=data.schema==SCHEMAS[0]
 	if legacy and data.tickets.size()!=IDS.size():return _reject("티켓 확장팩 원본·정책 불일치")
+	# Tickets may share a purchase. Read its immutable source products once
+	# during validation, then compare every ticket's own grant rows.
+	var rewards_by_offer: Dictionary = {}
 	for key:Variant in data.tickets:
 		if not key is String or not key.is_valid_int() or str(int(key))!=key:return _reject("티켓 원본 아이템·결과 연결 오류")
 		var id:int=int(key);var ticket:Variant=data.tickets[key];var item:Dictionary=runtime.catalog.record("ItemClass",id)
 		if legacy and id not in IDS:return _reject("티켓 원본 아이템·결과 연결 오류")
 		if not ticket is Dictionary or item.is_empty() or item.get("TestItem",true) or (legacy and ticket.get("original_item")!=item) or (not legacy and int(ticket.get("item_id",0))!=id) or ticket.get("name")!=runtime.catalog.label(int(item.DescID)) or not ticket.get("grants") is Array or ticket.grants.is_empty():return _reject("티켓 원본 아이템·결과 연결 오류")
-		var actual:Array=[]
-		for relation:Dictionary in runtime.catalog._related("MarketPurchaseProduct",int(ticket.get("market_id",0)))+runtime.catalog._related("MarketBonusForPurchase",int(ticket.get("market_id",0))):
-			var product:Dictionary=runtime.catalog.record("MarketProduct",int(relation.MarketProductID))
-			if int(product.get("UnitID",0))!=35:return _reject("미지원 티켓 결과 단위")
-			actual.append({"product_id":int(product.ID),"pool_id":int(product.ClassID),"count":int(product.Amount)})
+		var market_id: int = int(ticket.get("market_id",0))
+		if not rewards_by_offer.has(market_id):
+			var rewards: Array[Dictionary] = []
+			for relation: Dictionary in runtime.catalog._related("MarketPurchaseProduct",market_id) + runtime.catalog._related("MarketBonusForPurchase",market_id):
+				var product: Dictionary = runtime.catalog.record("MarketProduct",int(relation.MarketProductID))
+				if int(product.get("UnitID",0))!=35:return _reject("미지원 티켓 결과 단위")
+				rewards.append({"product_id":int(product.ID),"pool_id":int(product.ClassID),"count":int(product.Amount)})
+			rewards_by_offer[market_id] = rewards
+		var actual: Array = rewards_by_offer[market_id]
 		if actual.size()!=ticket.grants.size():return _reject("티켓 원본 지급량 불일치")
 		for position:int in range(actual.size()):
 			var grant:Variant=ticket.grants[position]
@@ -154,7 +165,7 @@ func install() -> Dictionary:
 	var bindings:Dictionary={}
 	if loaded_sha.is_empty() or not problem.is_empty():return bindings
 	for id:int in IDS:
-		if not document.tickets.has(str(id)):continue
+		if RETIRED_ITEMS.item(id) or not document.tickets.has(str(id)):continue
 		var spec:Dictionary=document.tickets[str(id)];var item:Dictionary=runtime.catalog.record("ItemClass",id)
 		var name:String=str(spec.name)
 		var record:Dictionary=runtime.world._find_catalog_item_record(name)
@@ -167,6 +178,7 @@ func install() -> Dictionary:
 	return bindings
 
 func _identity(name:String,spec:Dictionary,record:Dictionary) -> bool:
+	if RETIRED_ITEMS.record(record) or RETIRED_ITEMS.retired_reference(name):return false
 	var id:int=int(record.get("source_item_class_id",0))
 	var original:Dictionary=runtime.catalog.record("ItemClass",id)
 	if spec.is_empty() or original.is_empty() or record.get("source_bless_raw",1)!=1 or int(record.get("source_enchant",0))!=0:return false
@@ -229,7 +241,12 @@ func _quote(name:String,selection:Dictionary,internal:bool,materialize_pool:bool
 	var window:Dictionary=runtime._window(runtime.catalog.record("DateTimes_Korean",int(market.get("EffectiveFromId",0))),runtime.catalog.record("DateTimes_Korean",int(market.get("EffectiveToId",0))))
 	if not window.ok:return window
 	var sets:Array=[]
-	for row:Dictionary in runtime.catalog._related("MarketPurchaseServerLimitGroup",int(spec.market_id)):sets.append(int(row.ServerLimitSetID))
+	for row:Dictionary in runtime.catalog._related("MarketPurchaseServerLimitGroup",int(spec.market_id)):
+		# TWILIGHT 근사: a server set the original ServerLimit table lists no
+		# world for (e.g. set 274 of 최상급 변신 뽑기권(혈맹상점)) names no server;
+		# an owned ticket is redeemed as with no set (user report 2026-11-30).
+		if runtime.catalog._related("ServerLimit",int(row.ServerLimitSetID)).is_empty():continue
+		sets.append(int(row.ServerLimitSetID))
 	var server:Dictionary=runtime._server(sets)
 	if not server.ok:return server
 	var drawn:Dictionary=_candidates(spec.grants,materialize_pool)
@@ -238,7 +255,14 @@ func _quote(name:String,selection:Dictionary,internal:bool,materialize_pool:bool
 	if mileage>0:
 		var balance:Variant=runtime.world.inventory.get(PermanentMileage.WALLET,0)
 		if runtime.INTANGIBLE_BINDINGS.get(1)!=PermanentMileage.WALLET or drawn.category!="마법인형" or not runtime.integer(balance) or int(balance)>runtime.LIMIT-mileage:return runtime.fail("원본 마일리지 수령 조건 불일치 · 티켓 보존")
-	return {"ok":true,"can_use":true,"inventory_key":name,"source_item_id":id,"bless_raw":1,"enchant":0,"draw_count":drawn.count,"category":drawn.category,"grants":spec.grants.duplicate(true),"pools":drawn.pools,"original_mileage":mileage,"origin":"TWILIGHT 소지 티켓1개 소비 · 원본 풀/가중치/지급량 · 마켓 판매 상태는 유지"}
+	var grants:Array=spec.grants.duplicate(true)
+	var bonus:int=pack_bonus_draws(str(runtime.catalog.record("ItemClass",id).get("Name",record.get("name",""))),str(drawn.category),int(drawn.count))
+	if bonus>0:grants.append({"product_id":int(grants.back().get("product_id",0)),"pool_id":int(grants.back().pool_id),"count":bonus,"bonus":true})
+	return {"ok":true,"can_use":true,"inventory_key":name,"source_item_id":id,"bless_raw":1,"enchant":0,"draw_count":int(drawn.count)+bonus,"bonus_draws":bonus,"category":drawn.category,"grants":grants,"pools":drawn.pools,"original_mileage":mileage,"origin":"TWILIGHT 소지 티켓1개 소비 · 원본 풀/가중치/지급량 · 마켓 판매 상태는 유지"}
+
+## Bonus draws of an owned ticket: 1 for a ten-card 변신/마법인형/성물 뽑기팩.
+static func pack_bonus_draws(original_name:String,category:String,count:int) -> int:
+	return CASH_PACKAGES.pack_bonus_draws(original_name,category,count)
 
 ## The original candidates of `grants` ([{pool_id, count}], pools of this
 ## model): {ok, pools, category, count} or the refusal.
@@ -331,25 +355,25 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		if int(inventory[name])==0:inventory.erase(name)
 	var mileage:int=int(prepared.get("original_mileage",0))
 	if mileage>0:inventory[PermanentMileage.WALLET]=int(inventory.get(PermanentMileage.WALLET,0))+mileage
-	if prepared.category==SKILL_BOOKS:
-		# Drawn skill cards arrive as their original skill book stacks.
-		var counts:Dictionary={}
-		for result:Dictionary in results:counts[int(result.item_class_id)]=int(counts.get(int(result.item_class_id),0))+1
-		var grants:Array=[]
-		for book:int in counts:grants.append({"item_class_id":book,"amount":int(counts[book]),"bless_raw":1,"enchant":0})
-		var view:=STACK.SupplierView.new();view.host=runtime.world;view.inventory=inventory;view.item_instances=instances;view.gold=int(runtime.world.gold)
-		var staged:Dictionary=load("res://scripts/loot/patch523_item_inventory.gd").stage(view,grants,{"kind":"source523_inventory_ticket_skill_card","ticket_item_class_id":int(prepared.source_item_id),"policy_sha256":loaded_sha})
-		view.free()
-		if not staged.get("ok",false):runtime._busy=false;return runtime.fail(str(staged.get("error","원본 스킬서 지급 후보 실패"))+" · 티켓/난수 보존")
-		inventory=staged.overrides.inventory;instances=staged.overrides.item_instances
+	var skill_stage:Dictionary={}
 	var next:Dictionary=runtime.export_state()
 	var uses:int=int(previous.get("uses",0))
 	if uses>=runtime.LIMIT:runtime._busy=false;return runtime.fail("티켓 소비 이력 범위 초과")
 	next["ticket_redemption"]={"version":1,"policy_sha256":loaded_sha,"rng_state":str(rng.state),"uses":uses+1}
+	if prepared.category==SKILL_BOOKS:
+		# Drawn skill cards join the skill card deck (deck 41) as cards, as
+		# 변신 cards join theirs; a new card teaches its skill (skill_card523).
+		skill_stage=stage_skill_cards(results)
+		if not skill_stage.ok:runtime._busy=false;return runtime.fail(str(skill_stage.reason)+" · 티켓/난수 보존")
+		results=skill_stage.results
+		if skill_stage.has("original_skill_state"):extra["original_skill_state"]=skill_stage.original_skill_state
 	measure=HITCH.now()
 	var saved:Dictionary=runtime._commit(next,inventory,int(runtime.world.gold),instances,int(runtime.world.next_item_instance_id),extra)
 	HITCH.detail("card.ticket_commit",measure)
-	if not saved.ok:return saved
+	if not saved.ok:
+		if not skill_stage.is_empty():runtime.world.skill_cards523.rollback_cards(skill_stage)
+		return saved
+	if not skill_stage.is_empty():runtime.world.skill_cards523.finish_cards(skill_stage)
 	random.state=rng.state
 	runtime.world.card_draw_fusion.import_state(scratch.export_state())
 	# The full publication already invalidates/reconciles card-derived stats
@@ -361,13 +385,16 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		runtime.world._update_hud()
 	HITCH.detail("card.ticket_hud_publish",measure)
 	var outcome:Dictionary={"ok":true,"category":prepared.category,"results":results,"count":results.size(),"consumed":1,"inventory_key":name,"source_item_id":prepared.source_item_id,"message":"소지 티켓1개 소비 · 원본 가중치 %d회 추첨 · TWILIGHT 소지품 소비 정책" % results.size()}
+	if int(prepared.get("bonus_draws",0))>0:
+		outcome["bonus_draws"]=int(prepared.bonus_draws)
+		outcome.message="소지 뽑기팩1개 소비 · %d장 + 보너스 %d장 · 원본 가중치 추첨" % [results.size()-int(prepared.bonus_draws),int(prepared.bonus_draws)]
 	if mileage>0:
 		outcome["mileage"]=mileage
 		outcome.message+=" · 마일리지 +%d" % mileage
 	if prepared.category==SKILL_BOOKS:
 		var names:PackedStringArray=[]
 		for result:Dictionary in results:names.append(str(result.name))
-		outcome.message="소지 티켓1개 소비 · 원본 스킬 카드 %d회 추첨 · 원본 스킬서 지급: %s" % [results.size(),", ".join(names)]
+		outcome.message="소지 티켓1개 소비 · 원본 스킬 카드 %d회 추첨 · 스킬 카드 획득: %s" % [results.size(),", ".join(names)]
 		runtime.world.hud.refresh_inventory(runtime.world.inventory)
 		runtime.world.hud.append_log(str(outcome.message))
 		if runtime.world.hud.has_method("present_skill_card_draw"): runtime.world.hud.present_skill_card_draw(results,name)
@@ -397,6 +424,7 @@ func draw(prepared:Dictionary,rng:RandomNumberGenerator,scratch) -> Dictionary:
 			var received:Dictionary=scratch._receive(str(prepared.category),chosen)
 			received["source_buff_card_id"]=int(chosen.record.source_card_id)
 			received["category"]=str(prepared.category)
+			if bool(grant.get("bonus",false)):received["bonus"]=true
 			results.append(received)
 	return {"ok":true,"results":results}
 
@@ -438,20 +466,24 @@ func market_draw(plan:Dictionary,inventory:Dictionary,instances:Dictionary) -> D
 	var scratch=CardEngine.new();scratch.configure(runtime.world.catalog_db);scratch.import_state(runtime.world.card_draw_fusion.export_state())
 	var drawn:Dictionary=draw(plan,rng,scratch)
 	if not drawn.ok:return runtime.fail(str(drawn.reason))
-	if plan.category==SKILL_BOOKS:
-		var counts:Dictionary={}
-		for result:Dictionary in drawn.results:counts[int(result.item_class_id)]=int(counts.get(int(result.item_class_id),0))+1
-		var books:Array=[]
-		for book:int in counts:books.append({"item_class_id":book,"amount":int(counts[book]),"bless_raw":1,"enchant":0})
-		var view:=STACK.SupplierView.new();view.host=runtime.world;view.inventory=inventory;view.item_instances=instances;view.gold=int(runtime.world.gold)
-		var staged:Dictionary=load("res://scripts/loot/patch523_item_inventory.gd").stage(view,books,{"kind":"source523_market_draw_skill_card","policy_sha256":loaded_sha})
-		view.free()
-		if not staged.get("ok",false):return runtime.fail(str(staged.get("error","원본 스킬서 지급 후보 실패")))
-		inventory=staged.overrides.inventory;instances=staged.overrides.item_instances
 	var uses:int=int(previous.get("uses",0))
 	if uses>=runtime.LIMIT:return runtime.fail("뽑기 이력 범위 초과")
-	return {"ok":true,"results":drawn.results,"card_state":scratch.export_state(),"inventory":inventory,"item_instances":instances,"rng_state":rng.state,
+	var outcome:Dictionary={"ok":true,"results":drawn.results,"card_state":scratch.export_state(),"inventory":inventory,"item_instances":instances,"rng_state":rng.state,
 		"ticket_state":{"version":1,"policy_sha256":loaded_sha,"rng_state":str(rng.state),"uses":uses+1}}
+	if plan.category==SKILL_BOOKS:
+		# The shop saves this staged deck; it calls finish_cards or rollback_cards.
+		var skill_stage:Dictionary=stage_skill_cards(drawn.results)
+		if not skill_stage.ok:return runtime.fail(str(skill_stage.reason))
+		outcome.results=skill_stage.results
+		outcome["skill_stage"]=skill_stage
+	return outcome
+
+## Stages drawn skill-card rows ({source_buff_card_id}) into the live skill
+## card deck (skill_card523.stage_cards): {ok, reason, results, original_skill_state?}.
+func stage_skill_cards(rows:Array) -> Dictionary:
+	var ids:Array=[]
+	for row:Dictionary in rows:ids.append(int(row.source_buff_card_id))
+	return runtime.world.skill_cards523.stage_cards(ids)
 
 ## After the shop saved a market draw: live card state, stream and the reveal.
 func market_draw_presented(plan:Dictionary,outcome:Dictionary,name:String) -> String:
@@ -462,7 +494,7 @@ func market_draw_presented(plan:Dictionary,outcome:Dictionary,name:String) -> St
 	if plan.category==SKILL_BOOKS:
 		var names:PackedStringArray=[]
 		for result:Dictionary in results:names.append(str(result.name))
-		var line:String="%s · 원본 스킬 카드 %d회 추첨 · 원본 스킬서 지급: %s" % [name,results.size(),", ".join(names)]
+		var line:String="%s · 원본 스킬 카드 %d회 추첨 · 스킬 카드 획득: %s" % [name,results.size(),", ".join(names)]
 		runtime.world.hud.append_log(line)
 		if runtime.world.hud.has_method("present_skill_card_draw"): runtime.world.hud.present_skill_card_draw(results,name)
 		return line

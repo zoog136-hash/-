@@ -44,20 +44,51 @@ static func _make(world: Node, inputs: Dictionary, stage: String, facing: int) -
 	var picked: Dictionary = SELECT.ammo_sprite(inputs.weapon,inputs.ammo,stage)
 	last_status[stage] = picked.duplicate(true)
 	if not picked.get("ok",false): return null
+	var detail: Dictionary = {}
+	var uses_bound_arrow: bool = picked.source_reference.get("weapon_field") == "ShotWithoutArrow"
+	var view: Node2D = _sprite(picked.options,int(picked.sprite_id),stage,facing,detail,uses_bound_arrow)
+	if view==null:
+		last_status[stage] = {"ok":false,"reason":"current523_ammo_effect_bank_unavailable","error":detail.get("error",""),"sprite_id":int(picked.sprite_id)}
+		return null
+	last_status[stage]["status"] = "configured_original_ammo_effect"
+	last_status[stage].erase("options")
+	return view
+
+static func _sprite(options: Dictionary, sprite_id: int, stage: String, facing: int, detail: Dictionary = {}, verify_action: bool = false) -> Node2D:
+	if sprite_id<=0: return null
+	if verify_action and not SELECT._action(options,sprite_id,ACTION).get("ok",false): return null
 	var view = PREVIEW.new()
-	var options: Dictionary = picked.options
 	view.playback_mode_override = POLICY.mode(str(options.manifest_path).get_base_dir())
-	if not view._configure_reference_bank(str(options.manifest_path),str(options.manifest_sha256),int(picked.sprite_id),{"idle":ACTION},{"idle":stage=="flight"},"idle","overlay"):
-		last_status[stage] = {"ok":false,"reason":"current523_ammo_effect_bank_unavailable","error":str(view.reference_bank_status.get("error","")),"sprite_id":int(picked.sprite_id)}
+	var roles := {"idle":ACTION}
+	var loops := {"idle":stage=="flight"}
+	var configured: bool
+	if verify_action and not SELECT.raw_effects_in_play:
+		configured=view._configure_reference_bank_internal(str(options.manifest_path),str(options.manifest_sha256),sprite_id,roles,loops,"idle","overlay",{},true)
+	else:
+		configured=view._configure_reference_bank(str(options.manifest_path),str(options.manifest_sha256),sprite_id,roles,loops,"idle","overlay")
+	if not configured:
+		detail["error"]=str(view.reference_bank_status.get("error",""))
 		view.free()
 		return null
 	view._is_overlay = true
 	view._overlay_facing = posmod(facing+3,8)
 	view.source_facing = view._overlay_facing
 	view.z_index = 2
-	last_status[stage]["status"] = "configured_original_ammo_effect"
-	last_status[stage].erase("options")
 	return view
+
+## Source NPC ammunition is selected by its original WeaponType owner.
+## The existing flight remains responsible for obstruction, arrival and hit.
+static func npc_arrow_options(flights: Node2D, origin: Vector2, aim: Vector2, sprite_id: int, bank: Dictionary) -> Dictionary:
+	if not is_instance_valid(flights) or bank.is_empty(): return {}
+	var node: Node2D = _sprite(bank,sprite_id,"flight",_facing(aim-origin),{},true)
+	if node==null: return {}
+	node.set_as_top_level(true)
+	node.global_position=origin
+	node.hide()
+	flights.add_child(node)
+	TwilightWorldRenderScale.follow_world(node)
+	var token: Dictionary = {"node":node}
+	return {"visual_step":_step.bind(token),"visual_end":_remove_flight_visual.bind(token)}
 
 ## Flight options for TwilightCombatFlights.launch ({} for a non-native weapon).
 ## The original explosion, when present, can play independently of the flight sprite.
@@ -76,6 +107,37 @@ static func options(world: Node, origin: Vector2, target: Node2D) -> Dictionary:
 		TwilightWorldRenderScale.follow_world(flight_node)
 	var token: Dictionary = {"node":flight_node,"inputs":inputs,"world":weakref(world),"target":weakref(target),"point":origin}
 	return {"visual_step":_step.bind(token),"visual_end":_end.bind(token),"current523_ammo_flight":last_status.duplicate(true)}
+
+## Resolve once for the whole existing cast, even when it schedules several
+## hits. Its direct SpellClass explosion still belongs to the spell itself.
+static func source_spell_ammo(row: Dictionary, ammo_id: int, preview: Node) -> Dictionary:
+	if ammo_id<=0 or not is_instance_valid(preview): return {}
+	var selected: Dictionary = SELECT.spell_ammo(ammo_id,preview._reference_request_context)
+	if not selected.get("ok",false): return {}
+	if int(row.get("EffectExplosionSpriteID",0))>0: selected.explosion=0
+	return selected
+
+static func spell_ammo_options(world: Node, origin: Vector2, target: Node2D, ammo: Dictionary) -> Dictionary:
+	if ammo.is_empty() or world.combat_flights==null or not is_instance_valid(target): return {}
+	var aim: Vector2 = target.combat_hit_position() if target.has_method("combat_hit_position") else target.global_position
+	var node: Node2D = _sprite(ammo.options,ammo.flight,"flight",_facing(aim-origin),{},true)
+	if node==null and int(ammo.explosion)==0: return {}
+	if node!=null:
+		node.set_as_top_level(true)
+		node.global_position=origin
+		node.hide()
+		world.combat_flights.add_child(node)
+		TwilightWorldRenderScale.follow_world(node)
+	var token: Dictionary = {"node":node}
+	var options: Dictionary = {"visual_step":_step.bind(token),"visual_end":_remove_flight_visual.bind(token)}
+	if int(ammo.explosion)>0: options["visual_impact"]=_spell_ammo_explosion.bind(weakref(world.combat_flights),ammo)
+	return options
+
+static func _spell_ammo_explosion(point: Vector2, owner: WeakRef, ammo: Dictionary) -> void:
+	var flights: Node2D = owner.get_ref()
+	if not is_instance_valid(flights): return
+	var blast: Node2D = _sprite(ammo.options,ammo.explosion,"explosion",0,{},true)
+	if blast!=null: _place_blast(flights,blast,point)
 
 ## One exact already-admitted class spell uses its own EffectSpriteID for
 ## travel. No general Arrow category or physical player stack is introduced.
@@ -132,8 +194,11 @@ static func _end(token: Dictionary) -> void:
 	if (token.point as Vector2).distance_to(end) > 1.0: return
 	var blast: Node2D = _make(world,token.inputs,"explosion",0)
 	if blast == null: return
-	blast.set_as_top_level(true)
-	blast.global_position = end
-	world.combat_flights.add_child(blast)
-	TwilightWorldRenderScale.follow_world(blast)
+	_place_blast(world.combat_flights,blast,end)
 	token["explosion_started"] = true
+
+static func _place_blast(flights: Node2D, blast: Node2D, point: Vector2) -> void:
+	blast.set_as_top_level(true)
+	blast.global_position = point
+	flights.add_child(blast)
+	TwilightWorldRenderScale.follow_world(blast)

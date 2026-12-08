@@ -90,11 +90,14 @@ func sweep(at: int = -1) -> Array:
 			if worn is Dictionary and str((worn as Dictionary).get("instance_id","")) == key: world.equipped_items[slot] = {}
 		var name_value: String = str(physical.get("name",""))
 		var held: Dictionary = STACK.proof(world, key)
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		world.item_instances.erase(key)
 		var quantity: int = int(held.get("remaining", 1)) if not held.is_empty() else 1
 		var count: int = int(world.inventory.get(name_value, 0)) - quantity
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		if count > 0: world.inventory[name_value] = count
 		else: world.inventory.erase(name_value)
+		preload("res://scripts/loot/ownership_mark.gd").touch(world)
 		state.acquired.erase(key)
 		removed.append(name_value)
 	return removed

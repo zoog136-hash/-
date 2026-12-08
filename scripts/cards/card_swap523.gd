@@ -227,7 +227,7 @@ func _last_copy_guard(category: String, identity: String) -> String:
 		if not before.is_empty():
 			var owned: Dictionary = world.card_draw_fusion.owned.duplicate(true)
 			(owned[category] as Dictionary).erase(identity)
-			var input: Dictionary = {"owned":owned, "source_server_context":collections.source_server_context()}
+			var input: Dictionary = {"owned":owned, "source_server_context":collections.collection_server_context() if collections.has_method("collection_server_context") else collections.source_server_context()}
 			if collections.core is NATIVE_COLLECTIONS: input["source_option_awakening"] = world.option_awakening.native_collection_state()
 			var after: Dictionary = collections.core.derive(input).get("completed", {})
 			for key: Variant in before:
@@ -250,7 +250,7 @@ func progress_report(category: String, identity: String) -> Dictionary:
 		if not before.is_empty():
 			var owned: Dictionary = world.card_draw_fusion.owned.duplicate(true)
 			(owned[category] as Dictionary).erase(identity)
-			var input: Dictionary = {"owned":owned, "source_server_context":collections.source_server_context()}
+			var input: Dictionary = {"owned":owned, "source_server_context":collections.collection_server_context() if collections.has_method("collection_server_context") else collections.source_server_context()}
 			if collections.core is NATIVE_COLLECTIONS: input["source_option_awakening"] = world.option_awakening.native_collection_state()
 			var after: Dictionary = collections.core.derive(input).get("completed", {})
 			for key: Variant in before:

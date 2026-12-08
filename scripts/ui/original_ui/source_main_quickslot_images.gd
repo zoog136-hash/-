@@ -14,8 +14,13 @@ static func resolve(hud: Node, row: Dictionary, context: Dictionary={}) -> Dicti
 		var bag: Variant=hud.get("lineage_inventory_ui")
 		if not is_instance_valid(bag) or not bag.has_method("_find_item_record") or not preload("res://scripts/resources/retired_assets.gd").usable(ITEM_API):return _fail("source_quickslot_item_image_owner_required")
 		var reference: String=world._quickslot_item_reference(entry) if world.has_method("_quickslot_item_reference") else id
-		var record: Variant=bag.call("_find_item_record",reference)
+		var record: Variant = world._quickslot_display_item(entry) if entry.has("catalog_source") and world.has_method("_quickslot_display_item") else bag.call("_find_item_record",reference)
 		if not record is Dictionary or record.is_empty():return _fail("source_quickslot_existing_item_record_required")
+		# The same picture the bag slot shows for this held unit (a held quest
+		# copy keeps its receipt-proven presentation record).
+		if not entry.has("catalog_source") and bag.has_method("_item_visual_record"):
+			var visual: Variant=bag.call("_item_visual_record",reference,record)
+			if visual is Dictionary and not visual.is_empty():record=visual
 		var api: Script=load(ITEM_API)
 		if not _has_api(api,"describe_item"):return _fail("source_quickslot_item_image_owner_version_required")
 		info=api.describe_item(record,id)

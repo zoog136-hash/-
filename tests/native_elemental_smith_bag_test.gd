@@ -11,6 +11,7 @@ const REFINE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const ENCHANT=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const NAMED=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const FIRST_SLOT=ENCHANT.P_INV+"ScrollView_Item/Inventory_Slot_Set/Nd_Slot/Slot_1/Btn"
+const EXPIRED:=298492
 
 var checks: int=0
 var failures: Array[String]=[]
@@ -36,6 +37,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _exercise() -> void:
+	root.size=Vector2i(2048,919)
 	var world: TwilightWorld=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
@@ -51,17 +53,19 @@ func _exercise() -> void:
 func _exercise_bag(world: TwilightWorld) -> void:
 	check(world.equipment523.store.pack.is_empty(),"the same installed definition ZIP is sufficient without the separate equipment rules pack")
 	var rows: Array[Dictionary]=[]
-	for item: Array in [[27,2],[223762,2],[223772,1],[224978,1],[365311,1]]:
+	for item: Array in [[27,2],[365311,2],[223772,1],[EXPIRED,1]]:
 		rows.append({"item_class_id":item[0],"amount":item[1],"bless_raw":1,"enchant":0})
 	rows.append({"item_class_id":223762,"amount":1,"bless_raw":2,"enchant":0})
-	if not check(INV.commit(world,rows,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"native stock and equipment issued through the regular owner"):
+	check(not INV.quote_grant(world,{"item_class_id":224978,"amount":1,"bless_raw":1,"enchant":0}).get("ok",false),"retired event scroll remains outside new supply")
+	var issued: bool=INV.commit(world,rows,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	if not check(issued,"native stock and equipment issued through the regular owner: "+world.hud.message_label.text):
 		return
 	var by_id: Dictionary={}
 	for uid: String in world.item_instances:
 		var id: int=int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0))
 		if not by_id.has(id):by_id[id]=[]
 		by_id[id].append(uid)
-	if not check(by_id.get(27,[]).size()==2 and by_id.has(223762) and by_id.has(224978) and by_id.has(365311),"physical IDs for both weapons and the normal and limited materials"):
+	if not check(by_id.get(27,[]).size()==2 and by_id.has(223762) and by_id.has(EXPIRED) and not by_id.has(365311),"fresh period reward issues the permanent material's physical ID"):
 		return
 	var weapon: String=by_id[27][0]
 	var weaker: String=by_id[27][1]
@@ -72,8 +76,7 @@ func _exercise_bag(world: TwilightWorld) -> void:
 		else:blessed_scroll=uid
 	if not check(not scroll.is_empty() and not blessed_scroll.is_empty(),"normal and blessed original scrolls retain separate owned references"):
 		return
-	var expired: String=by_id[224978][0]
-	var limited: String=by_id[365311][0]
+	var expired: String=by_id[EXPIRED][0]
 	for uid: String in [weapon,weaker]:
 		world.item_instances[uid]["element"]="fire"
 		world.item_instances[uid]["element_level"]=3 if uid==weapon else 2
@@ -83,29 +86,29 @@ func _exercise_bag(world: TwilightWorld) -> void:
 	var rng_before: int=world.rng.state
 	var gold_before: int=world.gold
 	var time_zone: int=int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))
-	var date: Dictionary=SMITH.input(world.item_instances[limited].record)
+	var date: Dictionary=SMITH.input(DROPS.definition_id("365311").get("native_record",{}))
 	var cutoff: int=DROPS.source_deadline_unix(int(date.get("cutoff",0)),time_zone)
 	check(cutoff>0 and SMITH.period_error(date,cutoff-1,time_zone).is_empty() and not SMITH.period_error(date,cutoff,time_zone).is_empty(),"the referenced original deadline changes exactly at the boundary")
-	var limited_available: bool=SMITH.period_error(date,int(Time.get_unix_time_from_system()),time_zone).is_empty()
-	_use(world,limited,"사용")
-	var dated_window: Variant=world.hud._original_enchant_window()
-	check((dated_window!=null and dated_window.last_result.get("candidates")==1) if limited_available else dated_window==null,"the dated bag route follows the original absolute deadline")
+	check(int(SMITH.input(world.item_instances[scroll].record).get("cutoff",-1))==0,"the new permanent grant uses the normal use contract")
 	var normal_rows: Array=FORGE.owned_scrolls(world.hud)
 	check(normal_rows.any(func(row: Dictionary)->bool:return row.get("instance_id")==scroll) and not normal_rows.any(func(row: Dictionary)->bool:return row.get("instance_id")==expired),"original scroll tab lists usable stacks and hides expired stacks")
-	_use(world,expired,"사용")
-	check(world.hud._original_enchant_window()==null and world.hud.message_label.text.contains("만료") and world.item_instances.has(expired),"an expired source scroll keeps its stock and explains why from the bag")
+	await _use(world,expired,"사용")
+	var expired_rule: Dictionary=SMITH.input(world.item_instances.get(expired,{}).get("record",{}))
+	check(world.hud._original_enchant_window()==null and not world.hud.message_label.text.is_empty()
+		and not SMITH.period_error(expired_rule,int(Time.get_unix_time_from_system()),time_zone).is_empty()
+		and STACK.proof(world,expired).get("remaining",0)==1,"an expired source scroll refuses use and keeps its exact stock")
 	if by_id.has(223772):
-		_use(world,by_id[223772][0],"사용")
+		await _use(world,by_id[223772][0],"사용")
 		var water: Variant=world.hud._original_enchant_window()
 		check(water!=null and water.last_result.get("mode")=="elemental_smith" and water.last_result.get("candidates")==0,"a water scroll lists neither fire weapon")
-	_use(world,blessed_scroll,"사용")
+	await _use(world,blessed_scroll,"사용")
 	var blessed_window: Variant=world.hud._original_enchant_window()
 	if check(blessed_window!=null and blessed_window.last_result.get("material_uid")==blessed_scroll,"the blessed scroll opens with its own physical ID"):
 		await _press(blessed_window,FIRST_SLOT)
 		var pools: Array=[]
 		for slot: Dictionary in blessed_window._smelt_quote.get("slots",[]):pools.append(int(slot.raw.ElementalSmithProbGroupID))
 		check(pools==[24,34],"blessed source rates use their own two probability groups")
-	_use(world,scroll,"사용")
+	await _use(world,scroll,"사용")
 	check(FileAccess.get_sha256(world.save_path())==saved and world.rng.state==rng_before and world.gold==gold_before,"opening these windows preserves the save, currency and RNG")
 	var window: RefCounted=world.hud._original_enchant_window()
 	var window_status: Variant=window.last_result if window!=null else world.hud.original_main_ui_status.get("enchant_window",{})
@@ -129,7 +132,7 @@ func _exercise_bag(world: TwilightWorld) -> void:
 	check(REFINE.equipment(world,weapon).get("code")=="extra_record","refine refuses the newly processed exact weapon with a controlled ownership reason")
 	check(window._smith_results.size()==2 and window.last_result.get("stat_rows")==2,"committed option values are displayed in Korean in the source window")
 	check(not window._smelt_execute().get("ok",false) and STACK.proof(world,scroll).get("remaining",0)==1,"a repeated confirm does not spend the second copy")
-	_use(world,weapon,"장착")
+	await _use(world,weapon,"장착")
 	check(world._is_instance_equipped(weapon),"the processed weapon still equips via the bag")
 	check(_combat_connected(world),"equipped damage and critical chance reach the combat stat path")
 	check(world._save_game(true)==OK,"equipped state also saves")
@@ -148,10 +151,34 @@ func _use(world: TwilightWorld, uid: String, action: String) -> void:
 	var hud: Node=world.hud
 	hud._close_workspace()
 	hud.toggle_inventory()
+	await process_frame
 	var reference: String=str(world.item_instances[uid].name)+"@@@"+uid
-	if not check(hud.original_inventory_is_open() and hud.original_inventory_select(reference).get("ok",false),"original bag selects "+reference):return
-	check(hud.lineage_inventory_ui.item_action_label(reference)==action,"the bag shows the correct action "+action)
-	check(hud.original_inventory_activate_selected(reference).get("emitted",false),"the same owned reference goes through the original bag action")
+	if not check(hud.original_inventory_is_open(),"original bag is open"):return
+	var view: RefCounted=hud.original_main_ui_controller._inventory_view
+	hud.original_inventory_scroll_by(4096.0)
+	for _attempt: int in 30:
+		var slot: Control=view._hits.get(reference,{}).get("control")
+		if is_instance_valid(slot):
+			var point: Vector2=slot.get_global_transform_with_canvas()*(slot.size*0.5)
+			if hud.original_inventory_hit_at(point).get("reference")==reference:
+				hud.pointer_transfer.reset_tap_history()
+				hud.lineage_inventory_ui.disarm_item_action()
+				_tap(point)
+				check(hud.lineage_inventory_ui.item_action_label(reference)==action,"the bag shows the correct action "+action)
+				_tap(point)
+				await process_frame
+				return
+		hud.original_inventory_scroll_by(-164.0)
+		await process_frame
+	check(false,"owned item is reachable in the original bag")
+
+func _tap(point: Vector2) -> void:
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.index=0
+		event.pressed=pressed
+		event.position=point
+		root.push_input(event,true)
 
 func _press(window: RefCounted, suffix: String) -> void:
 	var located: Dictionary=NAMED.locate(window._scene,window.node_keys(),suffix)

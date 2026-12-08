@@ -22,7 +22,72 @@ func fixtures() -> Dictionary:
 		rows.append({"ID":values[0], "NpcClassID":100, "ItemClassID":values[1], "Bless":values[2], "RequiredQuestID":values[3], "source_row_1based":values[0]})
 	return {"document":{"npcs":{"100":{"sprite_id":70,"source_name":"fixture-npc","attackable":true,"test_npc":false,"show_drop_info":true,"display_name":"fixture"}}, "drops":{"100":rows}, "bindings":{"1":gear,"2":potion,"3":material}, "bless_codes":{"1":"normal","2":"blessed","3":"cursed"}}, "catalog":{"by_name":{gear.name:gear,potion.name:potion,material.name:material}}, "identity":{"kind":DROPS.KIND,"source_npc_id":100,"source_sprite_id":70,"source_name":"fixture-npc"}}
 
+func source_condition_checks() -> void:
+	var first := {"excluded": true}
+	var missing := {"reason": "source_row_missing_or_ambiguous", "id": 16}
+	var unresolved := {"blockers": [null, "source_spell_unavailable", "already_active"], "unresolved": [missing]}
+	var item := {"ID": 195371}
+	var broken := {"item_class": item, "graph": [first, "literal", {7: unresolved}], "ok": false}
+	var admission: Dictionary = DROPS._current_host_condition_admission(broken)
+	check(admission == {"reason": "missing_source_reference", "item_data_ok": false, "evidence": [
+		{"path": "item_data.graph[2].7", "blocker": "source_spell_unavailable"},
+		{"path": "item_data.graph[2].7", "reference": missing},
+		{"table": "ItemClass", "field": "ServiceRegionCode", "row": item, "reason": "source_field_missing_or_invalid"},
+	]}, "missing source references retain their exact order and take precedence over exclusions")
+	var second := {"excluded": true, "row": 2}
+	var expiry := {"type": {"Name": "DeleteTime"}}
+	var valid := {"item_class": {"ServiceRegionCode": ""}, "graph": [first, [second]], "bonuses": [expiry], "ok": true}
+	admission = DROPS._current_host_condition_admission(valid)
+	check(admission == {"reason": "unsupported_source_item_condition", "item_data_ok": true, "evidence": [
+		{"path": "item_data.graph[0]", "reason": "source_child_declared_exclusion", "reference": first},
+		{"path": "item_data.graph[1][0]", "reason": "source_child_declared_exclusion", "reference": second},
+		{"table": "ItemBonus", "reference": expiry, "reason": "source_item_lifetime_not_represented_by_exact_host_DTO"},
+	]}, "child exclusions and lifetime policy retain their exact paths and order")
+	check(DROPS._current_host_condition_admission({"item_class": {"ServiceRegionCode": ""}, "graph": [null, 0, {"ok": true}]}).is_empty(),
+		"valid source item conditions remain admitted")
+	var document := {"_static_item_conditions": {}}
+	var cached: Dictionary = DROPS._document_item_condition(document, "195371", valid)
+	check(cached == admission and document._static_item_conditions.has("195371"), "static conditions remember the exact rejection and its evidence")
+	cached.evidence[0]["path"] = "changed by caller"
+	cached.evidence.clear()
+	check(DROPS._document_item_condition(document, "195371", valid) == admission, "returned evidence cannot alter the cached condition")
+	var second_npc := {"_static_item_conditions": {"195371": document._static_item_conditions["195371"]}}
+	check(DROPS._document_item_condition(second_npc, "195371", valid) == admission, "NPCs sharing the exact item entry share its static condition")
+	var ordinary := {"item_class": {"ServiceRegionCode":""}}
+	check(DROPS._document_item_condition(document, "2", ordinary).is_empty() and document._static_item_conditions.has("2"),
+		"an admitted condition is also remembered")
+	check(DROPS._document_item_condition({"_static_item_conditions": {}}, "195371", ordinary).is_empty(),
+		"a new source document does not inherit an earlier item's decision")
+
+func drop_index_checks() -> void:
+	const LARGE_ID: int = 4398046511104
+	var sorted_ids := PackedFloat64Array([0, 4, 8, float(LARGE_ID)])
+	check(DROPS._strictly_ordered_drop_ids(sorted_ids), "numeric ordered row IDs qualify for direct search")
+	for ids: Array in [[8, 4], [4, 4], [1.5], [INF], [NAN], [9007199254740992.0]]:
+		check(not DROPS._strictly_ordered_drop_ids(PackedFloat64Array(ids)), "invalid or unordered IDs take the existing validator")
+	var previous: Dictionary = DROPS._current_drop_positions
+	DROPS._current_drop_positions = {"ordered_ids": sorted_ids}
+	check(DROPS._current_drop_position(0) == 1 and DROPS._current_drop_position(8) == 3 and DROPS._current_drop_position(LARGE_ID) == 4,
+		"direct ID search preserves the original 1-based row positions")
+	check(DROPS._current_drop_position(5) == 0 and DROPS._current_drop_position(9007199254740992) == 0, "missing row IDs stay missing")
+	DROPS._current_drop_positions = previous
+	var host: Dictionary = item("523", "weapon")
+	var source := {"name":"native", "sourceId":"m523:item:523","source_m_native_item":true}
+	var conflict := {"name":"conflict", "sourceId":"m523:item:523"}
+	var unique := {host.name: host, source.name: source, conflict.name: conflict}
+	check(DROPS._catalog_index(unique, "host") == {"523":[host]}, "legacy catalog index stays isolated from native items")
+	check(DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:523":[source,conflict]}, "source index keeps all keys and exact ambiguities")
+	unique.erase("conflict")
+	check(DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:523":[source]}, "a resized catalog rebuilds its exact indexes")
+	var replacement: Dictionary = source.duplicate()
+	replacement["sourceId"] = "m523:item:524"
+	unique[source.name] = replacement
+	check(not DROPS._index_current(unique, [source]) and DROPS._catalog_index(unique, "source") == {"523":[host],"m523:item:524":[replacement]},
+		"an in-place catalog entry replacement invalidates the previous source binding")
+
 func unit_checks() -> void:
+	source_condition_checks()
+	drop_index_checks()
 	var f: Dictionary = fixtures()
 	var groups: Dictionary = DROPS.resolve(f.document, f.identity, f.catalog)
 	check(groups.size() == 3 and groups["1"].variants.size() == 2, "fixture distinct bless variants preserved; quest blocked")
@@ -82,12 +147,13 @@ func unit_checks() -> void:
 		check(not DROPS.pick(changed, "equipment", grade, rng).is_empty(), "candidate has no upper grade cap: "+grade)
 	var field_rates: Dictionary = LOOT.NORMAL_EQUIPMENT_RATES
 	for grade: String in ["일반", "고급", "희귀", "영웅"]:
-		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.00015}[grade], "existing positive field chance preserved: "+grade)
+		check(field_rates[grade] == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.0005}[grade], "field chance (희귀 0.1%, 영웅 0.05%, 2026-12-07): "+grade)
 	var edge: float = 0.0
 	for grade: String in LOOT.EQUIPMENT_GRADES:
 		var rate: float = float(field_rates.get(grade, 0.0))
 		check(rate > 0 and LOOT.equipment_grade_for_draw(field_rates, edge+rate*0.5) == grade, "every field grade has an executable draw interval: "+grade)
-		if grade in ["전설", "신화", "유일"]: check(rate == LOOT.BOSS_EQUIPMENT_RATES[grade], "new field rank reuses existing host rate: "+grade)
+		if grade in ["신화", "유일"]: check(rate == LOOT.BOSS_EQUIPMENT_RATES[grade], "new field rank reuses existing host rate: "+grade)
+		if grade == "전설": check(is_equal_approx(rate, 0.0002), "field 전설 is 1/10 of the boss rate (2026-12-07)")
 		edge += rate
 	for grade: String in ["전설", "신화", "유일"]:
 		var high: Dictionary = {"1":groups["1"].duplicate(true)}
@@ -95,9 +161,15 @@ func unit_checks() -> void:
 		for variant: Dictionary in high["1"].variants.values(): variant.variant_record.grade = grade
 		# The real PCG RNG seed exercises the unchanged production roll chain.
 		# No probability or random method is overridden.
-		rng.seed = {"전설":501, "신화":2607, "유일":67649}[grade]
-		var entries: Array[Dictionary] = LOOT.roll_patch523(high, false, rng)
-		check(not entries.is_empty() and entries[0].item_record.grade == grade, "ordinary production loot roll can yield "+grade)
+		# Search a seed (rates change with balance decisions, e.g. 영웅 0.5%).
+		var yielded: bool = false
+		for seed_value: int in range(2000000):
+			rng.seed = seed_value
+			var entries: Array[Dictionary] = LOOT.roll_patch523(high, false, rng)
+			if not entries.is_empty() and entries[0].item_record.grade == grade:
+				yielded = true
+				break
+		check(yielded, "ordinary production loot roll can yield "+grade)
 	check(LOOT.BOSS_EQUIPMENT_RATES == {"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.01,"전설":0.002,"신화":0.00025,"유일":0.00001}, "boss grade chances unchanged")
 	for attempt: int in range(1000):
 		var result: Array[Dictionary] = LOOT.roll_patch523(groups, false, rng)
