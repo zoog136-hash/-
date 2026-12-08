@@ -3,6 +3,7 @@ extends SceneTree
 ## live feedback through the play-save window. Requires the private archive.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -22,7 +23,7 @@ func ck(value:bool,message:String)->bool:
 
 func run()->void:
 	ck(ITEMS.size()==3,"fixture separates original first-, second- and third-stage buffs")
-	var archive:String=OS.get_environment("TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")
+	var archive:String=PACK.definitions("TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")
 	if not archive.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated real save"):
 		await live(archive)
 		ck(trips==6,"three original physical buffs through both real touch entry points")

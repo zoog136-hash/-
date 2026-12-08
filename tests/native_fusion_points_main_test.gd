@@ -1,6 +1,7 @@
 extends SceneTree
 const RULE=preload("res://scripts/cards/source_fusion_points523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const CARDS=preload("res://scripts/card_draw_fusion.gd")
 const CARD_SOURCE=preload("res://scripts/cards/current523_card_catalog.gd")
@@ -37,7 +38,7 @@ func run()->void:
 	ck(legacy.claim_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==0 and not legacy.claim_original_points("변신","희귀"),"40 funds two individual claims and no third claim")
 	ck(RULE.choose([{"chance":58000,"source_id":85},{"chance":942000,"source_id":86}],57999).source_id==85 and RULE.choose([{"chance":58000,"source_id":85},{"chance":942000,"source_id":86}],58000).source_id==86 and RULE.choose([],1000000).is_empty(),"source million-point intervals are half-open and never rerolled")
 	normal_fusion()
-	var path:String=OS.get_environment("TWILIGHT_NATIVE_FUSION_POINT_DEFINITIONS")
+	var path:String=PACK.definitions("TWILIGHT_NATIVE_FUSION_POINT_DEFINITIONS")
 	if not path.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		await main(path)
 		ck(completed,"Main finished the entire controlled test")

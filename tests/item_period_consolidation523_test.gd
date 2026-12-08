@@ -2,6 +2,7 @@ extends SceneTree
 
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -49,7 +50,9 @@ func run() -> void:
 	var target := {"source_item_class_id":BASE,"name":"본품"}
 	var catalog: Array = [raw,target]
 	check(PERIOD.catalog(catalog)==[target] and catalog.size()==2,"registration filters old identity without mutating definitions")
-	if "--runtime" in OS.get_cmdline_user_args():
+	# Pack launch: the pinned definitions are installed, so the Main part runs.
+	var runtime: bool = PACK.mode("--runtime" in OS.get_cmdline_user_args())
+	if runtime:
 		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/"),"isolated Main profile") \
 				and check(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA,"pinned original definitions"):
 			await actual_main()
@@ -57,7 +60,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("ITEM_PERIOD_CONSOLIDATION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, "--runtime" in OS.get_cmdline_user_args(), "period consolidation on actual Main", "-- --runtime")))
+	print("ITEM_PERIOD_CONSOLIDATION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, runtime, "period consolidation on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func actual_main() -> void:

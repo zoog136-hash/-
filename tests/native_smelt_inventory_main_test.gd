@@ -1,6 +1,7 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const SMELT=preload("res://scripts/equipment523/native_smelt_input.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -17,6 +18,7 @@ const SOURCE_RULES_SHA:="e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f395
 var checks:int=0
 var failures:Array[String]=[]
 var rejected:Dictionary={}
+var installed_sidecar:bool=false
 func ck(ok:bool,message:String)->bool:
 	checks+=1
 	if not ok:failures.append(message);printerr("NATIVE_SMELT_INVENTORY_FAIL ",message)
@@ -45,13 +47,21 @@ func run()->void:
 	ck(SMELT.POOLS.size()==12 and SMELT.kind({}).is_empty() and not SMELT.known(359722),"supported permanent and active issues only; no legacy blanket enable")
 	var cutoff:int=Time.get_unix_time_from_datetime_string("2027-02-23T20:00:00")
 	ck(SMELT.period_allows(374544,cutoff-1,540) and not SMELT.period_allows(374544,cutoff,540) and SMELT.period_allows(INPUT,cutoff,540),"exact Korean end with permanent same-name variant separate")
-	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_SMELT_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_NATIVE_SMELT_DEFINITIONS")
 	var rules:String=OS.get_environment("TWILIGHT_NATIVE_SMELT_RULES")
 	var addon:String=OS.get_environment("TWILIGHT_NATIVE_SMELT_ADDON")
-	if not definitions.is_empty() and (not rules.is_empty() or not addon.is_empty()) and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
+	# A pack launch with the equipment-smelt add-on installed already selected
+	# its verified compact rule (TWILIGHT_NATIVE_SMELT_SIDECAR) before Main: the
+	# same state prepare_addon() reaches, so Main runs the compact path. Only the
+	# add-on ZIP installer checks still need TWILIGHT_NATIVE_SMELT_ADDON.
+	installed_sidecar=PACK.pack_configured() and rules.is_empty() and addon.is_empty() and not SIDECAR.read(OS.get_environment(SIDECAR.ENV)).is_empty()
+	var ready:bool=not definitions.is_empty() and (not rules.is_empty() or not addon.is_empty() or installed_sidecar)
+	if ready and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		if not addon.is_empty():prepare_addon(addon)
 		await exact(definitions,rules)
-	print("NATIVE_SMELT_INVENTORY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty() and (not rules.is_empty() or not addon.is_empty()), "exact smelt inventory on actual Main", "TWILIGHT_NATIVE_SMELT_DEFINITIONS and TWILIGHT_NATIVE_SMELT_RULES or _ADDON")))
+	var result:Dictionary=PRESENCE.partial({"checks":checks,"failures":failures}, ready, "exact smelt inventory on actual Main", "TWILIGHT_NATIVE_SMELT_DEFINITIONS and TWILIGHT_NATIVE_SMELT_RULES or _ADDON")
+	if installed_sidecar:result=PRESENCE.partial(result, false, "equipment-smelt add-on ZIP installer checks", "TWILIGHT_NATIVE_SMELT_ADDON (the add-on ZIP; --source523-pack gives only its extracted rule)")
+	print("NATIVE_SMELT_INVENTORY_RESULT ",JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
 
 func prepare_addon(addon:String)->void:
@@ -95,7 +105,7 @@ func exact(definitions:String,rules:String)->void:
 	w.field_population.set_process(false);w.player.set_physics_process(false)
 	OS.set_environment("TWILIGHT_PATCH523_CONTENT",definitions);SRC.reset()
 	ck(SRC.identity().get("source_sha256")==SRC.SOURCE_SHA,"exact original definition archive")
-	var compact:bool=not OS.get_environment("TWILIGHT_NATIVE_SMELT_ADDON").is_empty()
+	var compact:bool=not OS.get_environment("TWILIGHT_NATIVE_SMELT_ADDON").is_empty() or installed_sidecar
 	if compact:
 		var deadline:int=Time.get_ticks_msec()+1000
 		while w.equipment523.compact_smelt_rules.is_empty() and Time.get_ticks_msec()<deadline:
@@ -142,7 +152,8 @@ func exact(definitions:String,rules:String)->void:
 	var equipment:RefCounted=w.equipment523
 	var native:Dictionary=equipment.native_smelt_offer(w,chosen)
 	ck(native.get("ok",false) and native.get("quantity")==2 and native.get("targets",[]).size()==1 and native.get("targets",[{}])[0].get("target_id")==target,"source target resolver admits the one owned source badge only")
-	var exact_ui:bool=OS.get_environment("TWILIGHT_NATIVE_SMELT_REQUIRE_UI")=="1"
+	# A pack launch selects the installed original UI: require it there too.
+	var exact_ui:bool=OS.get_environment("TWILIGHT_NATIVE_SMELT_REQUIRE_UI")=="1" or (PACK.pack_configured() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty())
 	if exact_ui and not is_instance_valid(w.hud.original_main_ui_controller):
 		w.hud._bind_selected_original_main_ui()
 	ck(not exact_ui or is_instance_valid(w.hud.original_main_ui_controller),"real original UI configured: "+str(w.hud.original_main_ui_bind_problem))

@@ -3,6 +3,7 @@ extends SceneTree
 ## lifetime at opening and at claim. Keep failures out of source payout.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -18,7 +19,7 @@ func ck(ok:bool,label:String)->bool:
 func _initialize()->void:run.call_deferred()
 func run()->void:
 	ck(PROJ.exact_selection_life({"original_item":{"ID":189834},"category":{"Name":"LuckyBag"},"item_bonus":[]})==0,"no blanket lifetime adapter for other bags")
-	var source:String=OS.get_environment("TWILIGHT_TIMED_SELECTION_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_TIMED_SELECTION_DEFINITIONS")
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated file"):
 		await exact(source)
 	print("TIMED_SELECTION_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact timed selection boxes on actual Main", "TWILIGHT_TIMED_SELECTION_DEFINITIONS")))

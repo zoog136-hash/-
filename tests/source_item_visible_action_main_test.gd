@@ -3,6 +3,7 @@ extends SceneTree
 ## native/Common_Slot and fallback bag share the real ItemClass action owner.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -20,9 +21,10 @@ func ck(ok:bool,message:String)->bool:
 	return ok
 func _initialize()->void:run.call_deferred()
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_VISIBLE_ACTION_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_VISIBLE_ACTION_DEFINITIONS")
 	if not source.is_empty():await main(source)
-	else:
+	# The input-free check also runs when the pack launch supplied the input.
+	if source.is_empty() or PACK.pack_configured():
 		ck(not BAG.material_direct_use({"slot":"material","source_category_name":"TeleportAmulet"}),"category text alone cannot prove a direct-use action")
 	print("ITEM_VISIBLE_ACTION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "visible item actions on actual Main with exact definitions", "TWILIGHT_VISIBLE_ACTION_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)

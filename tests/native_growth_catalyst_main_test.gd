@@ -1,6 +1,7 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const C=preload("res://scripts/loot/native_growth_catalyst523.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -21,7 +22,7 @@ func run()->void:
 	ck(C.profile({},{}).is_empty() and not STACK.authorizes_experience_reward({"experience":1}),"no unrelated/unauthenticated item owner")
 	var source_end:int=Time.get_unix_time_from_datetime_string("2027-03-23T20:00:00")
 	ck(C.before_issue_end(source_end-1,540) and not C.before_issue_end(source_end,540),"source issue stops at the exact Korean boundary; not an offline recurrence")
-	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_CATALYST_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_NATIVE_CATALYST_DEFINITIONS")
 	if not definitions.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main profile"):
 		await exact(definitions)
 	print("NATIVE_GROWTH_CATALYST_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checked,"failures":failures}, not definitions.is_empty(), "exact growth catalyst on actual Main", "TWILIGHT_NATIVE_CATALYST_DEFINITIONS")))

@@ -9,6 +9,7 @@ extends "res://tests/native_symbol_reward_bag_test.gd"
 ## a level change and a reload.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const PACK_INPUT = preload("res://tests/pack_profile.gd")
 const LABEL_OWNER = preload("res://scripts/ui/renewal_inventory.gd")
 const WORLD = preload("res://scripts/world.gd")
 ## 윈다우드성 던전 이동 주문서 (각인): NoSpell. 보물지도 주문서: BlockLoginEnter.
@@ -150,6 +151,8 @@ func actual() -> void:
 
 func run() -> void:
 	constants()
-	if OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1": await actual()
-	print("ITEM_SCROLL_ARRIVAL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures}, OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1", "scroll arrival on the original map", "TWILIGHT_ITEM_SCROLL_ARRIVAL=1")))
+	# Pack launch: the original map and definitions are selected.
+	var arrival: bool = PACK_INPUT.mode(OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1")
+	if arrival: await actual()
+	print("ITEM_SCROLL_ARRIVAL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures}, arrival, "scroll arrival on the original map", "TWILIGHT_ITEM_SCROLL_ARRIVAL=1")))
 	quit(0 if failures.is_empty() else 1)

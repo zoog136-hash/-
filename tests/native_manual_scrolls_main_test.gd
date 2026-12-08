@@ -1,6 +1,7 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const MANUAL=preload("res://scripts/loot/native_manual_scrolls523.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -29,7 +30,7 @@ func run()->void:
 	ck(MANUAL.profile({},{}).is_empty() and not MANUAL.RULES.has(EXCLUDED_OLD),"manual profile never activates the expired similarly named event")
 	var bad:Dictionary={MANUAL.ORACLE_KEY:{"source_manual_pve_amp_pct":2,"remaining":5.0}}
 	ck(MANUAL.oracle_damage_percent(bad,false)==0,"PvE effect requires exact identity, not copied label")
-	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_MANUAL_SCROLL_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_NATIVE_MANUAL_SCROLL_DEFINITIONS")
 	if not definitions.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		await exact(definitions)
 		ck(exercised_main,"Main reached full save and lifecycle verification")

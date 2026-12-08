@@ -5,6 +5,7 @@ extends SceneTree
 ## reads and full serialized output hashes; timings never determine pass/fail.
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const SEED = preload("res://scripts/boot/startup_bake_pack.gd")
 var checks: int = 0
@@ -146,10 +147,14 @@ func _run() -> void:
 	check(var_to_bytes(ROWS.row("ZzLookup",1)) == var_to_bytes(regular[0]), "same source reset keeps exact returned values")
 	ROWS.reset()
 	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
+	var original: String = ""
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--row-lookup-original="):
-			_real(argument.trim_prefix("--row-lookup-original="))
-	print("CURRENT523_DEFINITION_ROW_LOOKUP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"measurements":measurements}, Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--row-lookup-original=")), "lookups over the real original ItemClass archive", "-- --row-lookup-original=<tables zip>")))
+			original = argument.trim_prefix("--row-lookup-original=")
+	# Pack launch: the pinned tables archive the autoload selected.
+	if original.is_empty(): original = PACK.definitions("")
+	if not original.is_empty(): _real(original)
+	print("CURRENT523_DEFINITION_ROW_LOOKUP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"measurements":measurements}, not original.is_empty(), "lookups over the real original ItemClass archive", "-- --row-lookup-original=<tables zip>")))
 	quit(0 if failures.is_empty() else 1)
 
 func _check_compatible_disk_keys(table: String, packed: Dictionary, rows: Array) -> void:

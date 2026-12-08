@@ -3,6 +3,7 @@ extends SceneTree
 ## inventory receipts through Main. Expired event items keep their deadlines.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -23,10 +24,12 @@ func refuse(_path:String,payload:Dictionary)->Error:
 func _initialize()->void:run.call_deferred()
 func run()->void:
 	preload("res://tests/native_growth_deadline_cases.gd").clock_cases(ck)
-	var source:String=OS.get_environment("TWILIGHT_GROWTH_ADENA_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_GROWTH_ADENA_DEFINITIONS")
+	var ran:bool=false
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
-		await exact(source)
-	else:
+		await exact(source);ran=true
+	# The input-free check also runs when the pack launch supplied the input.
+	if not ran or PACK.pack_configured():
 		ck(SOURCE_IDS.size()==24 and not SOURCE_IDS.has(193431),"separate exploration-loot probability contract is excluded")
 	print("GROWTH_ADENA_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact growth adena potions on actual Main", "TWILIGHT_GROWTH_ADENA_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)

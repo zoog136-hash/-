@@ -2,6 +2,7 @@ extends SceneTree
 
 const Boxes = preload("res://scripts/loot/native_event_boxes523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const Source = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const Fields = preload("res://scripts/loot/current523_native_fields.gd")
@@ -31,7 +32,7 @@ func run() -> void:
 			check(row.size() == 4 and row[0] != id and row[1] > 0 and row[2] >= 0 and (row[3] == -1) == Retired.IDS.has(row[0]), "valid row or expressly retired output #"+str(id))
 			if row[3] >= 0: required[row[0]] = true
 	check(Boxes.RULES[212671][1] == [[212661,1,7,0]] and Boxes.RULES[229702][1] == [[229662,1,0,-1],[229622,1,0,0],[229712,1,0,0]],"correct Balrog +7 weapon and first growth cube")
-	var archive := OS.get_environment("TWILIGHT_EVENT_BOX_DEFINITIONS")
+	var archive := PACK.definitions("TWILIGHT_EVENT_BOX_DEFINITIONS")
 	if not archive.is_empty() and check(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated QA profile"):
 		await exact(archive,required)
 	print("NATIVE_EVENT_BOX_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"opened":opened,"failures":failures}, not archive.is_empty(), "every reviewed event box opened on actual Main", "TWILIGHT_EVENT_BOX_DEFINITIONS")))

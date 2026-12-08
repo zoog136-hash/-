@@ -1,6 +1,7 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -22,11 +23,18 @@ func reject(_path:String,data:Dictionary)->Error:
 	return ERR_CANT_CREATE
 func run()->void:
 	ck(STACK.DIRECT_FIREWORKS.size()==IDS.size() and STACK.DATED_FIREWORKS.size()==27 and not STACK.DIRECT_FIREWORKS.has(126543),"permanent and dated fireworks are separate source declarations")
-	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")
+	# The bank overlay part needs the bank directory together with its cooked
+	# effect index (<bank>/../cooked) or TWILIGHT_NATIVE_FIREWORK_COOKED. A pack
+	# launch selects the bank but installs no cooked effect index, so that part
+	# still waits for TWILIGHT_NATIVE_FIREWORK_BANK.
+	var bank:String=OS.get_environment("TWILIGHT_NATIVE_FIREWORK_BANK")
 	if not definitions.is_empty():
 		if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main profile"):
-			await exact(definitions,OS.get_environment("TWILIGHT_NATIVE_FIREWORK_BANK"))
-	print("NATIVE_FIREWORK_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty(), "exact fireworks on actual Main", "TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")))
+			await exact(definitions,bank)
+	var result:Dictionary=PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty(), "exact fireworks on actual Main", "TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")
+	if PACK.pack_configured():result=PRESENCE.partial(result, not bank.is_empty(), "original firework overlays from the bank", "TWILIGHT_NATIVE_FIREWORK_BANK (bank with its cooked effect index; --source523-pack installs no cooked effect index)")
+	print("NATIVE_FIREWORK_MAIN_RESULT ",JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(definitions:String,bank:String)->void:

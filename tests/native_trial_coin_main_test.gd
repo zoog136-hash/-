@@ -4,6 +4,7 @@ extends SceneTree
 ## This test does not certify that the device has the tower S32 map installed.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
 const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const E=preload("res://scripts/loot/source523_item_effects.gd")
@@ -31,10 +32,12 @@ func refuse(_path:String,payload:Dictionary)->Error:
 	return ERR_CANT_CREATE
 func _initialize()->void:run.call_deferred()
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_TRIAL_COIN_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_TRIAL_COIN_DEFINITIONS")
+	var ran:bool=false
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated file"):
-		await exact(source)
-	else:
+		await exact(source);ran=true
+	# The input-free check also runs when the pack launch supplied the input.
+	if not ran or PACK.pack_configured():
 		ck(DTO.TRIAL_COIN_IDS.size()==21 and not DTO.TRIAL_COIN_IDS.has(208612),"active source identities only")
 	print("TRIAL_COIN_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"basis":"actual_main_bag_source_coordinate_fixture; live_Map_pack_entry_not_tested"}, not source.is_empty(), "exact trial coins on actual Main; also needs TWILIGHT_TRIAL_COIN_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)

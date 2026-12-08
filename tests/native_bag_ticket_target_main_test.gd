@@ -3,6 +3,7 @@ extends SceneTree
 ## exact original stack has the identical catalog name. Source ZIP optional.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -26,10 +27,12 @@ func refuse(_file:String,payload:Dictionary)->Error:
 	rejected=payload
 	return ERR_CANT_CREATE
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")
+	var ran:bool=false
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
-		await exact(source)
-	else:
+		await exact(source);ran=true
+	# The input-free check also runs when the pack launch supplied the input.
+	if not ran or PACK.pack_configured():
 		ck(MAIN_ID!=CROSS_ID,"two distinct exact source identities in the optional test")
 	print("BAG_TICKET_TARGET_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"consumed":consumed,"mixed_consumed":mixed_consumed}, not source.is_empty(), "exact bag ticket targets on actual Main; also needs TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
