@@ -53,14 +53,11 @@ func configure(body_context: Dictionary, frames_per_second: float) -> bool:
 	preview.frame_plan_max = FRAME_PLANS
 	preview.cancel_walk_root_motion = true
 	add_child(preview)
-	# Original inputs on worker threads (also on Android), as town NPC bodies:
-	# a cold class bank parsed 8-14 ms per member on the main thread.
-	SP2_BANK.background_loading = SP2_LOADER.inputs_on()
-	SP2_BANK.background_wait.clear()
+	# Built on the main thread as before 523 worker inputs: each attempt is a
+	# fresh preview, so a worker-deferred build never kept its progress and
+	# the body never attached (a ~16 ms deferral about every second instead).
 	var configured: bool = preview.configure("class:current523", manifest, context)
-	SP2_BANK.background_loading = false
-	input_wait = SP2_BANK.background_wait.duplicate()
-	SP2_BANK.background_wait.clear()
+	input_wait = []
 	if not configured or not preview.installed():
 		problem = str(preview.source_selection_status.get("reason", preview.reference_bank_status.get("error", "current523_class_unavailable")))
 		release()
