@@ -253,7 +253,8 @@ func windows() -> void:
 		["현황판", "open_status_board"], ["무기 숙련", "open_weapon_mastery"], ["장비 컬렉션", "open_equipment_collections"],
 		["스킬 카드", "open_skill_cards"], ["카드 파견", "open_card_dispatch"], ["성장", "open_growth96"], ["일정", "open_schedule"],
 		["설정 정보", "open_settings_info"], ["메뉴", "toggle_menu"], ["지도", "toggle_map"], ["콘텐츠", "open_content523"],
-		["아이템 도감", "open_item_book"], ["도미네이션", "open_domination_stone"], ["TJ 쿠폰", "open_tj_coupons"], ["원정", "open_expedition"]]
+		["아이템 도감", "open_item_book"], ["도미네이션", "open_domination_stone"], ["원정", "open_expedition"]]
+	check(not hud.has_method("open_tj_coupons"), "the removed TJ 쿠폰 window has no opener")
 	for entry: Array in openers:
 		if not hud.has_method(str(entry[1])): continue
 		await close_all()

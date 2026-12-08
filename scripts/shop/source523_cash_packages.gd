@@ -629,7 +629,14 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 	var name: String = _box_name(world,item_id,lookup)
 	var registered: Dictionary = _find_record(world,name,"",lookup)
 	if not registered.is_empty():
-		return {} if RETIRED_ITEMS.record(registered) else {"kind":"item", "name":name, "record":registered}
+		if RETIRED_ITEMS.record(registered): return {}
+		# A TWILIGHT cash item that is exactly this 523 item (빛나는 장비 보호
+		# 주문서 #166044, whose seal owner reads the 523 key): the box gives
+		# the 523 item with the supplier's receipt (user decision 2026-12-08).
+		if allow_native and EXACT_GRANT.item_class_id(world, name, registered, item_id) == item_id:
+			var native_item: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % item_id)
+			return {"kind":"exact_native", "name":str(native_item.name), "record":native_item}
+		return {"kind":"item", "name":name, "record":registered}
 	var usable: bool = not mastery_spec(item_id).is_empty()
 	var record: Dictionary = _register(world, {"name":name, "grade":_grade(item_id), "type":"소모품" if usable else "재료", "slot":"consumable" if usable else "material", "stackable":true,
 		"weight":_weight(item_id), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":ITEM_TAG, "source_item_class_id":item_id,

@@ -186,7 +186,8 @@ func _spec() -> Dictionary:
 		"Fx_Result":{"exclude":true},"Fx_Awaken":{"exclude":true},"Fx_Whitescreen_0":{"exclude":true},
 		"Particle_9_0":{"exclude":true},"Sprite_81":{"exclude":true},
 		"Nd_Content/Btn_Back":{"activate":Callable(self,"_back")},
-		"Nd_Fail_History/Btn_History":{"activate":Callable(self,"_history")},
+		# 실패 이력 (TJ coupon records) was removed with the coupon system (2026-12-08).
+		"Nd_Fail_History":{"visible":false},
 		P+"Btn_HelpBox":{"activate":Callable(self,"_explain")},
 		LEVEL+"Label_Title":_text(str(_snapshot.target_record.get("name",""))),
 		LEVEL+"Panel_Exp_After/Label_Level":{"visible":false},
@@ -497,13 +498,6 @@ func _open_skill() -> Dictionary:
 
 func _back() -> Dictionary:
 	return _route("open_catalog",[category])
-
-func _history() -> Dictionary:
-	var controller: Object=hud().get("original_main_ui_controller")
-	if controller==null:return _fail("source_option_awakening_history_unavailable")
-	var opened: Dictionary=controller.try_open_overlay_window("fail_history",[{"변신":"Btn_Change_Awaken","마법인형":"Btn_Magic_Awaken","성물":"Btn_HolyRelics_Awaken"}[category]])
-	if not opened.get("ok",false):_message("실패 이력 화면을 불러올 수 없습니다.")
-	return opened
 
 func _explain() -> Dictionary:
 	var text: String="성공 확률 %.2f%% · 각성 시도 %s 아데나\n실패하면 경험치 %.4f%%가 유지됩니다." % [

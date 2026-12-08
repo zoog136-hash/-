@@ -176,14 +176,9 @@ func _transact(category: String, target_id: String, materials: Dictionary, is_at
 		return result
 	var next: Dictionary = result.state
 	next["rng_state"] = str(staged_rng.state)
-	var tj_before: Dictionary={}
 	var override: Dictionary = {SAVE_KEY: next, "card_draw_fusion": result.card_state, "gold": result.gold}
-	if is_attempt and world.has_method("_tj_capture_awakening"):
-		tj_before=world._tj_capture_awakening(category,target_id,result)
-		override["tj_coupons523"]=world.tj_coupons.core.export_state()
 	var error: Error = world._save_game(true, override)
 	if error != OK:
-		if not tj_before.is_empty():world.tj_coupons.core.state=tj_before.duplicate(true)
 		_busy = false
 		return {"ok": false, "code": "save_failed", "error": "저장 실패 · 재료·아데나·각성 진행은 변경하지 않았습니다", "snapshot": view(category, target_id)}
 	# No live mutation or result presentation occurs before this durable commit.
@@ -461,8 +456,31 @@ func _source_item_locks(item_name: String) -> Dictionary:
 		if world._item_locked(item_name,id):locks[id]=true
 	return locks
 
+## The 마법인형 제작 코인 wallet (patch523_item_inventory.COIN_WALLETS[3252])
+## is where every original 523 coin row and every dropped coin is owned
+## (user decision 2026-12-08: one key per item). The 네메시스 card craft
+## counts that wallet with any older receipted physical coins and pays from
+## it. Returns the unlocked wallet balance that is not a physical entry's
+## quantity under the same key.
+const WALLET_COIN_ID: int=3252
+func _coin_wallet_name() -> String:
+	return preload("res://scripts/loot/patch523_item_inventory.gd").coin_wallet(WALLET_COIN_ID)
+func _coin_wallet_free() -> int:
+	var wallet: String=_coin_wallet_name()
+	if wallet.is_empty() or (world.has_method("_item_locked") and world._item_locked(wallet)):return 0
+	var balance: Variant=world.inventory.get(wallet,0)
+	if not Supply.integer(balance):return 0
+	var physical: int=0
+	for uid: String in world.item_instances:
+		var entry: Variant=world.item_instances[uid]
+		if not entry is Dictionary or str(entry.get("name",""))!=wallet:continue
+		var quantity: Variant=entry.get(Acquisition.QUANTITY,entry.get(Supply.QUANTITY,1))
+		physical+=int(quantity) if Supply.integer(quantity) else int(balance)
+	return maxi(0,int(balance)-physical)
+
 func nemesis_craft_view() -> Dictionary:
 	var available: int=Supply.available(world,3252)
+	if not Supply.record(3252).is_empty():available+=_coin_wallet_free()
 	if Supply.record(3252).is_empty():available=Acquisition.available_coins(world.inventory,world.item_instances,_source_item_locks(str(Acquisition.record(3252).get("name",""))))
 	var allowed: bool=Acquisition.rules_valid() and Acquisition.time_available() and core.catalog["마법인형"].has(Acquisition.CARD) and not save_blocked and problem.is_empty()
 	return {"available_coins":available,"required_coins":Acquisition.REQUIRED,"can_craft":Presentation.available(Presentation.CRAFT) and allowed and available>=Acquisition.REQUIRED,"save_blocked":save_blocked,"conditions_verified":allowed,"presentation":Presentation.capability(Presentation.CRAFT)}
@@ -570,17 +588,39 @@ func _craft_native_nemesis() -> Dictionary:
 	if _busy or save_blocked or not problem.is_empty():return Core.fail("save_blocked","각성 저장 보호 중")
 	if not Acquisition.rules_valid() or not Acquisition.time_available() or not core.catalog["마법인형"].has(Acquisition.CARD):return Core.fail("source_rules","원본 제작 규칙·카드 연결 확인 필요")
 	_busy=true
-	var paid: Dictionary=Supply.prepare_debit(world,3252,Acquisition.REQUIRED)
-	if not paid.get("ok",false):_busy=false;return Core.fail("source_currency",str(paid.get("error","원본 제작 코인 부족")))
+	var staged: Dictionary=stage_native_nemesis_craft()
+	if not staged.get("ok",false):_busy=false;return staged
+	if world._save_game(true,staged.payload)!=OK:_busy=false;return Core.fail("save_failed","저장 실패 · 제작 재료·결과 보존")
+	Supply.publish(world,staged.payload);_busy=false
+	return {"ok":true,"ticket_instance_id":staged.ticket_instance_id,"consumed_source_coins":Acquisition.REQUIRED}
+
+## The craft's whole transaction, staged without any change to the world:
+## {"ok", "payload" (inventory/item_instances[/quest_state] to save),
+## "consumed", "ticket_instance_id"} or the refusal. Older receipted physical
+## coins pay first, the rest comes from the 마법인형 제작 코인 wallet. The
+## committing caller (_craft_native_nemesis) keeps the original-presentation
+## gate (source_card_operation_presentation: intentionally unregistered).
+func stage_native_nemesis_craft() -> Dictionary:
+	var physical: int=mini(Supply.available(world,3252),Acquisition.REQUIRED)
+	var from_wallet: int=Acquisition.REQUIRED-physical
+	var wallet: String=_coin_wallet_name()
+	if from_wallet>0 and (wallet.is_empty() or _coin_wallet_free()<from_wallet):return Core.fail("source_currency","마법인형 제작 코인 %d개 필요 · 보유 %d개" % [Acquisition.REQUIRED,physical+_coin_wallet_free()])
+	var paid: Dictionary={"ok":true,"overrides":{"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true)},"consumed":[],"quest_step":{}}
+	if physical>0:paid=Supply.prepare_debit(world,3252,physical)
+	if not paid.get("ok",false):return Core.fail("source_currency",str(paid.get("error","원본 제작 코인 부족")))
+	if from_wallet>0:
+		var left: int=int(paid.overrides.inventory.get(wallet,0))-from_wallet
+		if left<0:return Core.fail("source_currency","마법인형 제작 코인 지갑 잔량 확인 필요 · 재료 보존")
+		if left==0:paid.overrides.inventory.erase(wallet)
+		else:paid.overrides.inventory[wallet]=left
+		paid.consumed.append({"item_class_id":3252,"quantity":from_wallet,"inventory_key":wallet,"origin":"coin_wallet"})
 	var ticket: Dictionary=Supply.record(370562)
 	var staged: Dictionary=Supply.stage_grant(ticket,1,paid.overrides.item_instances,{"kind":"card_craft","recipe_id":Acquisition.RECIPE,"inputs":paid.consumed})
-	if ticket.is_empty() or not staged.get("ok",false):_busy=false;return Core.fail("source_rules","원본 카드권 정의 확인 필요")
+	if ticket.is_empty() or not staged.get("ok",false):return Core.fail("source_rules","원본 카드권 정의 확인 필요")
 	var next: Dictionary=paid.overrides;next.item_instances=staged.item_instances
 	next.inventory[ticket.name]=int(next.inventory.get(ticket.name,0))+1
-	if not Supply.matches_payload(world,paid,next):_busy=false;return Core.fail("source_receipt","원본 제작 코인의 선택 잔량·사용 영수증 불일치 · 재료 보존")
-	if world._save_game(true,next)!=OK:_busy=false;return Core.fail("save_failed","저장 실패 · 제작 재료·결과 보존")
-	Supply.publish(world,next);_busy=false
-	return {"ok":true,"ticket_instance_id":staged.id,"consumed_source_coins":Acquisition.REQUIRED}
+	if not Supply.matches_payload(world,paid,next):return Core.fail("source_receipt","원본 제작 코인의 선택 잔량·사용 영수증 불일치 · 재료 보존")
+	return {"ok":true,"payload":next,"consumed":paid.consumed,"ticket_instance_id":staged.id}
 
 func quickslot_item_supported(item_name: String, selected: String, record: Dictionary) -> bool:
 	var id: int=int(record.get("source_item_class_id",0))

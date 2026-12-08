@@ -18,8 +18,6 @@ const TICKET_INPUT=preload("res://scripts/shop/current523_ticket_input.gd")
 const MILEAGE=preload("res://scripts/shop/source523_permanent_mileage_tickets.gd")
 const RETURN=preload("res://scripts/quickslots/regional_return.gd")
 const SMELT=preload("res://scripts/equipment523/native_smelt_input.gd")
-const TJ_SOURCE=preload("res://scripts/tj/source523.gd")
-const TJ_WINDOW=preload("res://scripts/ui/original_ui/source_main_tj_retry_window.gd")
 const ENHANCEMENT=preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ELEMENT_MANAGEMENT=preload("res://scripts/equipment523/element_management.gd")
 const NATIVE_SMITH=preload("res://scripts/equipment523/native_elemental_smith.gd")
@@ -68,7 +66,6 @@ const LINKED_ROUTES := [
 	"original_trial_tower_land_and_cell_required", "ready_owner_resolver_not_tapped",
 	"regional_return_owner_requires_map", "smelt_requires_exact_material_and_equipped_target",
 	"ticket_original_full_pool_model_not_tapped", "ticket_permanent_card_and_mileage_live_tested",
-	"tj_physical_requires_history_context_and_eligibility",
 ]
 const VERIFIED={
 	DTO.ENCHANT_WEAPON_SCROLL:"actual_original_merchant_and_bag_icon_six_combat_bonuses_quickslot_one_debit_fault_reload",
@@ -172,9 +169,6 @@ func run()->void:
 		printerr("ITEM_AUDIT ticket production model refused ",ticket_inputs.problem);quit(7);return
 	var supported_tickets:Dictionary=ticket_model.tickets
 	var blocked_tickets:Dictionary=ticket_model.unsupported
-	var tj: Dictionary=TJ_SOURCE.load_zip(args[0])
-	if tj.is_empty():
-		printerr("ITEM_AUDIT original TJ source refused ",TJ_SOURCE.problem);quit(8);return
 	var counts:Dictionary={}
 	var accepted:int=0
 	var accepted_counts:Dictionary={}
@@ -223,10 +217,6 @@ func run()->void:
 					route="ticket_original_model_refusal"
 					entry["ticket_original_blocker"]=blocked_tickets[ticket_key]
 				else:route="market_package_not_direct_bag"
-			elif tj.coupons.has(str(id)):
-				var retry: Dictionary=TJ_WINDOW.physical_route(tj.coupons[str(id)])
-				entry["coupon_ui"]=retry
-				route="tj_physical_requires_history_context_and_eligibility" if not retry.is_empty() else "tj_policy_present_original_adapter_unavailable"
 			elif category=="ScrollSmelt" and SMELT.known(id) and not SMELT.kind(record).is_empty():
 				route="smelt_requires_exact_material_and_equipped_target"
 			elif id == SLOT_EXPANDERS.CHARACTER_SEAL and ACCOUNT.MAX_CHARACTERS == 13 \
@@ -306,7 +296,6 @@ func run()->void:
 			elif LEGACY_BOOK_EXECUTION_HOLDS.has(id):
 				entry["actual_refusal_evidence"]="actual_original_bag_missing_execution_binding_preserves_stock_and_file"
 		if DTO.EXACT_CARD_BOX_ROOTS.has(id):entry["actual_transaction_evidence"]="actual_bag_original_selection_each_option_one_debit_and_reload"
-		if id==323211:entry["actual_transaction_evidence"]="actual_original_focused_tj_one_bag_debit_saved_reload"
 		if id in OWNER.DATED_FIREWORKS or OWNER.DIRECT_FIREWORKS.has(id):
 			entry["actual_transaction_evidence"]="actual_bag_firework_original_overlay_one_debit"
 		f.store_line(JSON.stringify(entry))

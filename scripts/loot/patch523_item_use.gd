@@ -184,8 +184,8 @@ static func _flat_buff(world: Node, record: Dictionary, spec: Dictionary) -> voi
 	var source: Dictionary = spec.get("source_buff_class", {})
 	var group: Dictionary = spec.get("source_buff_group", {})
 	if duration <= 0.0 or source.is_empty() or group.is_empty() or spec.get("typed_effects", {}).is_empty(): return
-	if spec.has("source_trial_tower_territory_id") or not spec.get("forbidden_territory_class_ids", []).is_empty():
-		var issue:String=load("res://scripts/loot/current523_native_stack.gd").call("_buff_territory_problem",world,spec)
+	if spec.has("source_trial_tower_territory_id"):
+		var issue:String=load("res://scripts/loot/current523_native_stack.gd").call("_trial_tower_problem",world,spec)
 		if not issue.is_empty():world.hud.show_message(issue);return
 	if spec.has("source_buff_weapon_types"):
 		var issue: String = load("res://scripts/loot/current523_native_stack.gd").call("buff_rule_problem", world, spec)
@@ -391,10 +391,9 @@ static func _open_selection(world: Node, record: Dictionary) -> void:
 	if is_instance_valid(existing):
 		world.hud.show_message("열려 있는 원본 선택 보상을 먼저 확인하세요")
 		return
-	var dialog: Control = preload("res://scripts/ui/patch523_reward_choice.gd").new()
-	dialog.configure(world, record)
-	world.hud.set_meta("patch523_reward_choice", dialog)
-	world.hud.add_child(dialog)
+	# The HUD builds the window: item use stays free of UI code (it is an
+	# input of the narrow bake producer keys, current523_bake_producers.gd).
+	world.hud.open_patch523_reward_choice(world, record)
 
 static func claim_selection(world: Node, saved: Dictionary, entity_id: int, ownership: Dictionary={}) -> bool:
 	var current: Dictionary=canonical(saved)

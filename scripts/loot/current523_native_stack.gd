@@ -68,6 +68,17 @@ static func sealed_save(world: Node,payload: Dictionary) -> Error:
 	_candidate={};busy=false
 	return saved
 
+## Saves a permanent bag deletion (inventory_item_delete.gd) under its own
+## seal. The ordinary transition proof still requires the exact debit and its
+## use-ledger row for every receipted stack; the seal only lets a ranked
+## non-equipment token (TOKEN_RANK) leave by deletion.
+static func sealed_delete_save(world: Node,payload: Dictionary) -> Error:
+	if busy:return ERR_BUSY
+	busy=true;_candidate_kind="inventory_delete";_candidate=payload.duplicate(true)
+	var saved: Error=world._save_game(true,payload)
+	_candidate={};_candidate_kind="";busy=false
+	return saved
+
 static func integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and value>=0 and value<=9007199254740991.0
 ## Table and save JSON numbers are floats; `in` is type-strict, so an integral
@@ -75,7 +86,20 @@ static func integer(value: Variant) -> bool:
 static func whole(value: Variant) -> Variant:
 	return int(value) if typeof(value)==TYPE_FLOAT and is_finite(value) and value==floorf(value) and absf(value)<=9007199254740991.0 else value
 
+## Use profile of a native consumable. The baked template's legacy area ids
+## (current523_native_item_projection.LEGACY_TERRITORY_KEY, kept only for bake
+## identity) are dropped: buffs have no forbidden areas (2026-12-08).
 static func profile(record: Dictionary) -> Dictionary:
+	var result: Dictionary = _profile(record)
+	var spec: Variant = result.get("spec")
+	var legacy: String = preload("res://scripts/loot/current523_native_item_projection.gd").LEGACY_TERRITORY_KEY
+	if spec is Dictionary and (spec as Dictionary).has(legacy):
+		var kept: Dictionary = (spec as Dictionary).duplicate()
+		kept.erase(legacy)
+		result["spec"] = kept
+	return result
+
+static func _profile(record: Dictionary) -> Dictionary:
 	if record.get("source_m_native_item")!=true or record.get("source_projection")!="current523_original_typed_game_dto_v1" or record.get("source_definition_archive")!=SOURCE.identity():return {}
 	var definition: Dictionary=D.item_definition(record)
 	if definition.is_empty() or definition.get("original_item",{}).get("TestItem")!=false or not NATIVE_FIELDS.field(record,"source_condition_pending",[]).is_empty() or record.get("source_delete_time_unresolved",false):return {}
@@ -1212,8 +1236,6 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if named_profile.get("kind")=="buff" and MANUAL_SCROLLS.RULES.has(int(named.get("source_item_class_id",0))) and plain_spec.get("activation_status")=="unrestricted":
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 		if named_profile.get("kind")=="buff" and not named_profile.get("reusable",false) and int(plain_spec.get("acceleration_stage",0))>0 and plain_spec.get("activation_status")=="unrestricted":
-			var restriction: String=_buff_territory_problem(world,plain_spec)
-			if not restriction.is_empty():return _failure(restriction)
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 	if not catalog_bag and uid.is_empty() and selected.is_empty():
 		var adopted: Dictionary=adopt_plain_balance(world,item_name,named)
@@ -1258,10 +1280,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var cooldown_key: String="m523:item:"+str(record.source_item_class_id)
 	if float(world.item_use_cooldowns.get(cooldown_key,0.0))>0:return _failure("원본 아이템 재사용 대기")
 	if effect.kind=="buff":
-		var territory_started:int=FRAME_HITCH.now()
-		var restriction: String=_buff_territory_problem(world,spec)
-		FRAME_HITCH.detail("item.buff_territory",territory_started)
-		if not restriction.is_empty():return _failure(restriction)
+		var tower: String=_trial_tower_problem(world,spec)
+		if not tower.is_empty():return _failure(tower)
 		var rule: String=buff_rule_problem(world,spec)
 		if not rule.is_empty():return _failure(rule)
 	if effect.kind=="elixir":
@@ -1490,15 +1510,16 @@ static func timed_buff_spec(world: Node, record: Dictionary, effect: Dictionary)
 		spec = NATIVE_FIELDS.full(resolved).get("source_use_spec", {})
 	return spec if spec.get("activation_status") == "unrestricted" else {}
 
-static func _buff_territory_problem(world: Node,spec: Dictionary) -> String:
-	if spec.has("source_trial_tower_territory_id"):
-		if int(spec.source_trial_tower_territory_id)!=10353 or not world._trial_tower_item_land_active():return "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
-		var allowed:Variant=EFFECTS.consume_areas([10353])
-		if not allowed is Array or allowed.size()!=100 or not EFFECTS._inside(world,allowed,world.player.global_position):return "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
-	if spec.get("forbidden_territory_class_ids",[]).is_empty():return ""
-	var areas: Variant=EFFECTS.forbidden_areas({"territory_class_ids":spec.forbidden_territory_class_ids})
-	if areas==null:return "원본 사용 불가 지역 입력 확인 실패 · 아이템 보존"
-	return "원본 조건: 이 지역에서는 사용할 수 없습니다" if EFFECTS._forbidden(world,areas,world.player.global_position) else ""
+## Buff items have no forbidden-area rule (user decision 2026-12-08: 버프
+## 사용 금지구역 제거). The original ConsumeTerritoryClass "cannot use" rows
+## stay in the pack but no buff reads them. Only the 시련의 탑 items, which
+## the original lets work nowhere else, keep their required-area rule.
+static func _trial_tower_problem(world: Node,spec: Dictionary) -> String:
+	if not spec.has("source_trial_tower_territory_id"):return ""
+	if int(spec.source_trial_tower_territory_id)!=10353 or not world._trial_tower_item_land_active():return "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
+	var allowed:Variant=EFFECTS.consume_areas([10353])
+	if not allowed is Array or allowed.size()!=100 or not EFFECTS._inside(world,allowed,world.player.global_position):return "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
+	return ""
 
 # Existing save/load owner uses these pure candidate guards. No game load or
 # validation command is executed while implementing this boundary.
@@ -1881,7 +1902,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			if before.is_empty():return "기존 원본 물리 증명 보존 필요"
 			if next==previous:continue
 			if token_owner and uid==_partition_parent:continue
-			if previous.has(TOKEN_RANK):return "강화된 비착용 토큰의 사용·이전 소유자 미연결"
+			if previous.has(TOKEN_RANK) and not (_authorized_once(auth,overrides) and _candidate_kind=="inventory_delete"):return "강화된 비착용 토큰의 사용·이전 소유자 미연결"
 			if _authorized_once(auth,overrides) and _candidate_kind in ["partition_warehouse","partition_drop"] and uid==_partition_parent:continue
 			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="warehouse_transfer" and warehouse.get("instances",{}).get(uid)==previous:continue
 			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="floor_drop" and floor_physical(floor,uid)==previous:continue

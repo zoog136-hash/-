@@ -1,10 +1,9 @@
 extends SceneTree
 ## Real taps on original 523 skill / book controls that used to stay hidden
 ## (actual Main, the private 523 pack):
-## - 스킬 카드 합성 (source_main_skill_card_window): Nd_Reward shows 실패 횟수 for
-##   the compose grade (deck-41 merge failures recorded by the TJ feature, open
-##   against all) and 보상 받기 answers: no record / no coupon says what it
-##   needs; with a record the count follows it.
+## - 스킬 카드 합성 (source_main_skill_card_window): Nd_Reward (실패 횟수 /
+##   보상 받기, the TJ coupon retry) and 실패 이력 조회 were removed with the TJ
+##   coupon system (2026-12-08) and stay hidden on the 합성 tab.
 ## - 몬스터 도감 (source_main_monsterbook_window, progression enabled for the
 ##   run): 일반 도감 / 미션 도감 / 도감 컬렉션 tabs take real taps; 미션 도감
 ##   lists only the books that reset, 도감 컬렉션 shows Nd_Effect with the
@@ -97,22 +96,9 @@ func skill_card_reward() -> void:
 	await frames(2)
 	window = skill_window()
 	var c: String = SKILL.COMPOSE_INFO
-	check(visible_node(kit_node(window, c + "Nd_Reward")), "실패 횟수 / 보상 받기 is drawn on the 합성 tab")
-	check(kit_text(window, c + "Nd_Reward/Label_Title") == "실패 횟수", "the gauge is titled 실패 횟수")
-	check(kit_text(window, c + "Nd_Reward/Label_Num") == "00" and kit_text(window, c + "Nd_Reward/Label_Num_1") == "00", "no recorded failure counts 00 / 00")
-	check(await tap_node(kit_node(window, c + "Nd_Reward/Btn_Reward")) and message().contains("실패 기록이 없습니다"), "보상 받기 without a record says so: " + message())
-	# A recorded deck-41 failure of the compose grade (TJ history type 31).
-	var state: Dictionary = w.tj_coupons.core.state
-	var before: Array = state.get("history", []).duplicate(true)
-	state["history"] = before + [{"id": "test-skill-fail", "history_type": 31, "deck": 41, "grade": int(window.compose_grade), "time": 1}]
-	window._stage()
-	await frames(2)
-	check(kit_text(window, c + "Nd_Reward/Label_Num") == "01" and kit_text(window, c + "Nd_Reward/Label_Num_1") == "01", "a recorded failure counts 01 / 01")
-	check(await tap_node(kit_node(window, c + "Nd_Reward/Btn_Reward")) and message().contains("TJ의 쿠폰"), "보상 받기 without a coupon says what it needs: " + message())
-	if window._set_fixed(true).get("ok", false):
-		await frames(2)
-		check(not visible_node(kit_node(window, c + "Nd_Reward")), "확정 합성 shows its own line instead of the gauge")
-	state["history"] = before
+	check(not visible_node(kit_node(window, c + "Nd_Reward")), "the removed 실패 횟수 / 보상 받기 (TJ retry) is not drawn on the 합성 tab")
+	check(not visible_node(kit_node(window, "SkillCard_Tab_Compose/Nd_Fail_History")), "the removed 실패 이력 조회 is not drawn on the 합성 tab")
+	check(not window.has_method("reward_progress") and not window.has_method("_claim_reward") and not window.has_method("_fail_history") and w.get("tj_coupons") == null, "no TJ reward / history code remains")
 	window.close()
 
 func book_window() -> RefCounted:
