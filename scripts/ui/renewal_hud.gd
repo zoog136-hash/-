@@ -1483,6 +1483,10 @@ func _navigate(section: String) -> void:
 ## same save_pressed as 설정 > 세부 설정 "지금 저장"); the menu stays open.
 func save_now() -> void:
 	save_pressed.emit()
+	# 진단용: a read-only copy of the committed save into Download/TWILIGHT.
+	if OS.has_feature("android"):
+		var exported: String = preload("res://scripts/boot/save_copy_export.gd").export_copy()
+		if not exported.is_empty(): show_message("세이브 사본을 다운로드/TWILIGHT/%s 에 저장했습니다" % exported)
 
 func original_world_name_font() -> FontFile:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("original_font"):
