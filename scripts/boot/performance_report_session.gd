@@ -2,6 +2,7 @@ extends Node
 ## One Android report per game run, independent of loading/world scene changes.
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
+const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
 const PREVIOUS_EXIT = preload("res://scripts/boot/previous_exit.gd")
 const NODE_NAME := "TwilightPerformanceReport"
@@ -106,8 +107,13 @@ func _snapshot(state: String) -> Dictionary:
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
 		"clock_sync":{"start":_start_clock,"capture":captured},
-		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":BOOT_LOG.summary(),
+		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
 		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true)}
+
+static func _boot_summary() -> Dictionary:
+	var boot: Dictionary = BOOT_LOG.summary()
+	boot["adopt"] = SEED_ADOPTION.summary()
+	return boot
 
 ## Bracket a system realtime read in the same monotonic clock as frame
 ## boundaries. Called only at report capture, not once per frame. Width is
@@ -304,6 +310,13 @@ static func _boot(value: Variant) -> Dictionary:
 			if stage_name.is_empty() or not (row[1] is int or row[1] is float): continue
 			growth.append([stage_name, int(_number(row[1]))])
 	if not growth.is_empty(): out["rss_growth"] = growth
+	# Whole-pack seed adoption after boot (current523_seed_adoption.gd).
+	var adopt: Variant = value.get("adopt")
+	if adopt is Dictionary:
+		var keys: Array = ["seeds", "local", "queued", "by_cache"]
+		keys.append_array(Array(SEED_ADOPTION.REASONS))
+		var counts: Dictionary = _numbers(adopt, keys)
+		if not counts.is_empty(): out["adopt"] = counts
 	return out
 
 static func _clean_clock(value: Variant) -> Dictionary:
