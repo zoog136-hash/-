@@ -154,7 +154,7 @@ func _run() -> void:
 	_finish(world)
 
 func _finish(world: Node) -> void:
-	print("HUD_STAT_MEMO_EQUIVALENCE_RESULT ", JSON.stringify({"checks": checks, "steps": steps, "distinct": distinct.keys(), "catalog_values_seen": catalog_values_seen, "failures": failures.size()}))
+	print("HUD_STAT_MEMO_EQUIVALENCE_RESULT ", JSON.stringify({"checks": checks, "steps": steps, "distinct": distinct.keys(), "catalog_values_seen": catalog_values_seen, "failures": failures}))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
