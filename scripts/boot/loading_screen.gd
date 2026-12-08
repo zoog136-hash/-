@@ -16,6 +16,7 @@ const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows
 const ERROR_RECORD := preload("res://scripts/boot/error_record.gd")
 const UI_SELECTION := preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
+const SOURCE_LOADING_SCOPE := preload("res://scripts/ui/original_ui/source_loading_scope.gd")
 const SOURCE_ART := preload("res://scripts/boot/source_loading_art.gd")
 const PACK_VERSION := preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const ICON_STATUS := preload("res://scripts/ui/item_icon_resource_status.gd")
@@ -473,6 +474,17 @@ func _attach_original_loading_fx() -> void:
 		return
 	if not UI_PACK.baked(sha):
 		fx_loading_status = {"ok": false, "reason": "original_ui_pack_not_baked"}
+		return
+	# Without the small scoped cache, open_loading_fx() (and the full-open
+	# fallback below) would verify and open the whole ~108 MB original UI bake
+	# here; 523.1433 phones closed on that path about 2.6 s into boot. Draw no
+	# original indicator this time; the HUD writes the scope in the world
+	# (SOURCE_LOADING_SCOPE.rebuild_from), so the next boot shows it again.
+	var reusable: bool = _incoming_loading_fx != null and _incoming_loading_fx.can_reuse_loading_fx(root, sha)
+	if not reusable and not SOURCE_LOADING_SCOPE.present(sha):
+		_incoming_loading_fx = null
+		fx_loading_status = {"ok": false, "reason": "original_ui_loading_scope_missing", "deferred_to_world": true}
+		BOOT_LOG.mark("original_fx_loading", fx_loading_status)
 		return
 	var selected := UI_SELECTION.selected_pack(true, _incoming_loading_fx)
 	_incoming_loading_fx = null
