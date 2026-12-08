@@ -1466,6 +1466,7 @@ func _navigate(section: String) -> void:
 		"settings": open_settings_info()
 		"restart": _request_character_restart()
 		"save": save_now()
+		"save_export": export_save_copy()
 		"auto": open_schedule()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
@@ -1483,6 +1484,12 @@ func _navigate(section: String) -> void:
 ## same save_pressed as 설정 > 세부 설정 "지금 저장"); the menu stays open.
 func save_now() -> void:
 	save_pressed.emit()
+
+## 메뉴 → 세이브 내보내기 (진단용, 2026-12-08): a read-only copy of the
+## committed save into Download/TWILIGHT; the save itself is never written.
+func export_save_copy() -> void:
+	var result: Dictionary = preload("res://scripts/boot/save_copy_export.gd").export_copy()
+	show_message(str(result.message))
 
 func original_world_name_font() -> FontFile:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("original_font"):
@@ -2207,7 +2214,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 const MENU_EXTRA_GROUPS: Array = [
 	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users"]],
 	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
-	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
+	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save","save_export"]],
 ]
 
 ## Category of a menu section (the pack-free filter, and the extra groups).
@@ -2346,7 +2353,7 @@ func _build_menu_page() -> void:
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
 		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
 		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
-		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],["save_export","세이브 내보내기"],
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
@@ -2387,7 +2394,7 @@ func _build_menu_page() -> void:
 			artwork.name="SourceActionIcon"
 			_set_menu_source_action_art(section_id,artwork)
 		else:
-			artwork.texture = UI.icon("character" if section_id == "growth96" else ("log" if section_id == "death523" else ("map" if section_id == "source_dungeons" else ("quest" if section_id in ["quests","monsterbook523"] else ("inventory" if section_id in ["equipment_collections","totems"] else ("shop" if section_id == "promo_code" else section_id))))))
+			artwork.texture = UI.icon("character" if section_id == "growth96" else ("log" if section_id == "death523" else ("map" if section_id == "source_dungeons" else ("quest" if section_id in ["quests","monsterbook523"] else ("inventory" if section_id in ["equipment_collections","totems"] else ("shop" if section_id == "promo_code" else ("save" if section_id == "save_export" else section_id)))))))
 		artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		artwork.position = Vector2(19,4)
