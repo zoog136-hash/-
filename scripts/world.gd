@@ -9677,6 +9677,32 @@ func _remove_tj_coupon_save_data(value: Dictionary) -> bool:
 		for key: String in KEYS: holder.erase(key)
 	return true
 
+## Attempt histories that only grew (사용자 결정 2026-12-08 "기록 다 삭제") are
+## compacted when their owners load: weapon mastery receipts other than point
+## purchases (mastery523.compact_receipts) and finished Tower of Trials runs and
+## cycles (dungeon_run_service.compact_history). Before the first compaction of
+## a save its file is copied once to <save>.pre-history-compaction-<sha>; the
+## compacted save no longer has those rows, so this backup is taken once.
+## False only when that backup cannot be made (the save is then left as is).
+func _backup_before_history_compaction(value: Dictionary) -> bool:
+	var holders: Array[Dictionary] = [value]
+	var account: Variant = value.get(CHARACTER_ACCOUNT.KEY)
+	if account is Dictionary and account.get("characters") is Array:
+		for character: Variant in account.characters:
+			if character is Dictionary and character.get("state") is Dictionary: holders.append(character.state)
+	var needed: bool = false
+	for holder: Dictionary in holders:
+		var mastery: Variant = holder.get("weapon_mastery523")
+		if mastery is Dictionary and preload("res://scripts/mastery/mastery523.gd").compact_receipts(mastery.duplicate(true)) > 0: needed = true
+		var runs: Variant = holder.get("source_dungeon523")
+		if runs is Dictionary and preload("res://scripts/dungeons/dungeon_run_service.gd").compact_history(runs.duplicate(true)) > 0: needed = true
+	if not needed: return true
+	var target: String = save_path()
+	if not FileAccess.file_exists(target): return true
+	var fingerprint: String = FileAccess.get_sha256(target)
+	var backup: String = target + ".pre-history-compaction-" + fingerprint
+	return (FileAccess.file_exists(backup) or DirAccess.copy_absolute(target, backup) == OK) and FileAccess.get_sha256(backup) == fingerprint
+
 ## The one-time pre-migration backups copy the save file on disk; until both
 ## are done a check must see the writer's finished file like a real save.
 func _validation_reads_save_file() -> bool:
@@ -10261,6 +10287,10 @@ func _load_game(quiet: bool) -> void:
 	if not _remove_tj_coupon_save_data(value):
 		source_save_blocked = true
 		hud.show_message("TJ 쿠폰 삭제 전 백업 실패 · 기존 저장 보존")
+		return
+	if not _backup_before_history_compaction(value):
+		source_save_blocked = true
+		hud.show_message("기록 정리 전 백업 실패 · 기존 저장 보존")
 		return
 	preload("res://scripts/resources/current523_definition_rows.gd").normalize_loaded_save(value)
 	# Older saves: drop acquisition history no rule reads (drop proofs, receipt
