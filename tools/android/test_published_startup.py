@@ -139,7 +139,8 @@ class PublicationGuardTests(PublishedArchiveFixture):
         self.plain = plain.metadata
         self.members = {**self.plain, ota.SEED: raw_pin, ota.PROOF: ota.encode(self.ticket["proof"])}
         self.feed_fields = {"schema": "twilight-update-feed-v1", **ota.pack_build(plain),
-                            "file": "twilight-update-1200.pck", "url": self.url + "/twilight-update-1200.pck"}
+                            "file": "twilight-update-1200.pck", "url": self.url + "/twilight-update-1200.pck",
+                            "sealed": True}
         self.update = self.root / "twilight-update.pck"
         self.feed = self.root / "update.json"
         self.ticket_path = self.root / replay.TICKET
@@ -186,6 +187,13 @@ class PublicationGuardTests(PublishedArchiveFixture):
         with self.assertRaisesRegex(ValueError, "both reviewed startup source selections"):
             self.verify_release()
 
+    def test_sealed_publication_requires_the_sealed_feed_marker(self):
+        for marker in (False, None):
+            with self.subTest(marker=marker):
+                self.write_release(self.members, sealed=marker)
+                with self.assertRaisesRegex(ValueError, "mark the reviewed OTA as sealed"):
+                    self.verify_release()
+
     def test_blocks_mismatched_feed_and_checkout(self):
         for key, value in (("sha256", "0" * 64), ("size", 1), ("commit", "0" * 40),
                            ("file", "other.pck"), ("url", "https://example.com/other.pck")):
@@ -203,6 +211,82 @@ class PublicationGuardTests(PublishedArchiveFixture):
         new_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
         with self.assertRaisesRegex(ValueError, "checkout does not match the reviewed startup handoff"):
             self.verify_release(commit=new_head)
+
+
+class UnsealedPublicationTests(PublicationGuardTests):
+    """Development builds publish the ordinary OTA when the ticket is stale."""
+
+    def setUp(self):
+        super().setUp()
+        self.ordinary = {**self.plain, ota.PIN: b"{}\n"}
+
+    def write_unsealed(self, members, **feed_changes):
+        self.write_release(members, **{"sealed": False, **feed_changes})
+
+    def verify_unsealed(self, *, commit=None, apks=()):
+        replay.verify_unsealed(self.root, self.update, self.feed, commit or self.commit, self.url, apks)
+
+    def apk(self, members, extra=None):
+        apk = self.root / "unsealed.apk"
+        apk.unlink(missing_ok=True)
+        with ZipFile(apk, "w") as zipped:
+            for name, data in members.items():
+                if name.startswith(("scripts/", "data/")) or name in (ota.BUILD_INFO, ota.SEED):
+                    zipped.writestr("assets/" + name, data)
+            for name, data in (extra or {}).items():
+                zipped.writestr("assets/" + name, data)
+        return apk
+
+    def test_ordinary_ota_of_this_commit_is_published_unsealed(self):
+        self.write_unsealed(self.ordinary)
+        self.verify_unsealed(apks=[self.apk(self.ordinary)])
+        self.assertEqual(replay.seal_state(self.root), "published")
+        (self.root / "runtime.gd").write_text("extends Node\n")
+        subprocess.run(["git", "add", "runtime.gd"], cwd=self.root, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                        "commit", "-qm", "Change runtime"], cwd=self.root, check=True)
+        self.assertTrue(replay.seal_state(self.root).startswith("unsealed: "))
+
+    def test_unsealed_publication_keeps_the_remaining_checks(self):
+        for members, reason in (
+            (self.members, "ordinary export without startup approval"),
+            ({**self.ordinary, ota.PROOF: self.members[ota.PROOF]}, "ordinary export without startup approval"),
+            ({**self.ordinary, ota.SEED: self.members[ota.SEED]}, "ordinary export without startup approval"),
+            (self.plain, "seed pin and no startup proof"),
+        ):
+            with self.subTest(reason=reason):
+                self.write_unsealed(members)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.verify_unsealed()
+        other = ReplayPublishedStartupTests().pack(1200, commit="0" * 40)
+        self.write_unsealed({**other.metadata, ota.PIN: b"{}\n"}, commit="0" * 40)
+        with self.assertRaisesRegex(ValueError, "not built from the workflow commit"):
+            self.verify_unsealed()
+        for key, value in (("sealed", True), ("sha256", "0" * 64), ("size", 1), ("commit", "0" * 40),
+                           ("file", "other.pck"), ("url", "https://example.com/other.pck")):
+            with self.subTest(key=key):
+                self.write_unsealed(self.ordinary, **{key: value})
+                with self.assertRaisesRegex(ValueError, "feed does not match the exact unsealed OTA"):
+                    self.verify_unsealed()
+        self.write_unsealed(self.ordinary)
+        with self.assertRaisesRegex(ValueError, "checkout does not match the workflow commit"):
+            self.verify_unsealed(commit="0" * 40)
+        with self.assertRaisesRegex(ValueError, "unsealed APK includes a startup approval"):
+            self.verify_unsealed(apks=[self.apk(self.ordinary, {replay.APK_PROOF: self.members[ota.PROOF]})])
+        changed = {**self.ordinary, "scripts/item.producer.gdc": b"other runtime code"}
+        with self.assertRaisesRegex(ValueError, "APK producer member differs"):
+            self.verify_unsealed(apks=[self.apk(changed)])
+
+    def test_unsealed_ota_stays_on_the_prepared_apk_line(self):
+        for code, compat, reason in ((1201, "c" * 64, "compatibility key differs"), (1199, "d" * 64, "newly stamped")):
+            with self.subTest(reason=reason):
+                pack = ReplayPublishedStartupTests().pack(code, commit=self.commit, compat=compat)
+                members = {**pack.metadata, ota.PIN: b"{}\n"}
+                self.feed_fields.update(ota.pack_build(pack), file=f"twilight-update-{code}.pck",
+                                        url=f"{self.url}/twilight-update-{code}.pck")
+                self.write_unsealed(members)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.verify_unsealed()
 
 
 class ReplayPublishedStartupTests(unittest.TestCase):
