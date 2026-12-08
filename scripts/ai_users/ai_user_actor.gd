@@ -11,6 +11,11 @@ extends TwilightMonster
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const VISUAL_SCRIPT = preload("res://scripts/ai_users/ai_user_visual.gd")
 const SOURCE_BODY = preload("res://scripts/ai_users/ai_user_source_body.gd")
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+## TWILIGHT 근사: the name card sits on top of the HP bar (Monster.setup puts
+## the bar 4 px above the head line).
+const NAME_CARD_GAP := 4.0
 const THINK_INTERVAL := 0.2
 const CORPSE_SECONDS := 2.2
 
@@ -106,6 +111,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	detach_source_body()
 	var gender: int = int(entry.get("gender", 1 + absi(hash(user_id)) % 2))
 	body_context = SOURCE_BODY.context_for(str(class_record.get("name","기사")), gender, str(class_record.get("weapon","한손검")))
+	_name_card_placed = false
 	refresh_name()
 	_prev_position = global_position
 	set_physics_process(true)
@@ -140,14 +146,31 @@ func _on_screen() -> bool:
 	var rect: Rect2 = get_viewport_rect().grow(160.0)
 	return rect.has_point(get_global_transform_with_canvas().origin)
 
+## The original overhead name card (source_name_card), styled and placed
+## once per life (Monster.setup re-places the label for every life).
+var _name_card_placed: bool = false
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
 	# Joining or leaving the player's clan changes the roster entry.
 	clan_id = str(service.state.member(user_id).get("clan", clan_id))
 	var clan: Dictionary = service.clan_display(clan_id) if service.has_method("clan_display") else STATE.clan_record(clan_id)
 	var prefix: String = "[%s] " % str(clan.get("name","")) if not str(clan.get("name","")).is_empty() else ""
-	name_label.text = "%s%s Lv.%d" % [prefix, monster_name, monster_level]
-	name_label.add_theme_color_override("font_color", STATE.name_color(service.state.name_state(user_id)))
+	var text: String = "%s%s Lv.%d" % [prefix, monster_name, monster_level]
+	var color: Color = STATE.name_color(service.state.name_state(user_id))
+	if not _name_card_placed:
+		_name_card_placed = true
+		var hud: Variant = world_controller.get("hud") if is_instance_valid(world_controller) else null
+		var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
+		NAME_CARD.style(name_label, font, color)
+		FIELD_CAMERA.keep_screen_size(name_label, NAME_CARD.place(name_label, Vector2(0.0, -visual_height - NAME_CARD_GAP)))
+	elif name_label.get_theme_color("font_color") != color: name_label.add_theme_color_override("font_color", color)
+	if name_label.text != text: name_label.text = text
+	set_name_card_shown(OPTION_PREFS.character_names())
+
+## 설정 > 출력 > 플레이어 캐릭터 이름 출력. The label's own visibility follows
+## distance (Monster._refresh_overhead_ui); the option fades it out instead.
+func set_name_card_shown(shown: bool) -> void:
+	if is_instance_valid(name_label): name_label.modulate.a = 1.0 if shown else 0.0
 
 ## Never picked by automatic hunting/targeting (원본: 자동 사냥은 유저를 공격하지 않음).
 func permits_auto_selection() -> bool:

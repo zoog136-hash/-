@@ -193,6 +193,9 @@ var skill_cards523 = SKILL_CARD523.new()
 const TITLE523 = preload("res://scripts/titles/title_runtime523.gd")
 var titles = TITLE523.new()
 var title_badge: Label
+## The player character's original overhead name card (source_name_card).
+var player_name_card: Label
+var _player_name_card_font: bool = false
 const CARD_DRAW_FUSION = preload("res://scripts/card_draw_fusion.gd")
 const OPTION_AWAKENING = preload("res://scripts/cards/option_awakening_runtime.gd")
 const PRIMARY_CARD_SCROLL = preload("res://scripts/cards/native_primary_card_scroll.gd")
@@ -817,6 +820,10 @@ func _ready() -> void:
 	title_badge.add_theme_color_override("font_outline_color",Color.BLACK)
 	title_badge.add_theme_constant_override("outline_size",5)
 	player.add_child(title_badge)
+	player_name_card = Label.new()
+	player_name_card.name = "PlayerNameCard"
+	player.add_child(player_name_card)
+	refresh_player_name_card()
 	_boot_step("world_monsterbook")
 	monsterbook523_runtime.configure(self)
 	_boot_step("world_coupons")
@@ -9174,6 +9181,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 			# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 			if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
 			title_badge.visible=not title_badge.text.is_empty()
+			refresh_player_name_card()
 			FRAME_HITCH.detail("hud.titles_badge",badge_started)
 		if protection523!=null and not protection523.get("source").is_empty():
 			var bindings_started: int=FRAME_HITCH.now()
@@ -15479,6 +15487,36 @@ func set_npc_names_visible(enabled: bool) -> void:
 		_current523_aden_play_controller.set_npc_names_visible(enabled)
 	elif field_renderer is OriginalSourceRenderer:
 		field_renderer.set_npc_names_visible(enabled)
+
+## TWILIGHT 근사: the player's name card point, above the head of the
+## original class bodies at the field camera (the title badge stays above).
+const PLAYER_NAME_CARD_ANCHOR := Vector2(0, -50)
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+
+## The player character's name over its head: "[혈맹] 이름" in the original
+## name card text, coloured by its name state (ai_user_state.name_color).
+## Only changed values are written (called on every full HUD publish and
+## once a second by the AI user service).
+func refresh_player_name_card() -> void:
+	if not is_instance_valid(player_name_card): return
+	var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
+	var color: Color = AI_USERS.STATE.name_color(ai_users.state.name_state(AI_USERS.STATE.PLAYER)) if ai_users != null and ai_users.get("state") != null else Color.WHITE
+	if not _player_name_card_font or (font != null and player_name_card.get_theme_font("font") != font):
+		_player_name_card_font = true
+		NAME_CARD.style(player_name_card, font, color)
+		FIELD_CAMERA.keep_screen_size(player_name_card, NAME_CARD.place(player_name_card, PLAYER_NAME_CARD_ANCHOR))
+	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
+	var clan_name: String = str(clan523.state.get("name", "")) if clan523 != null and clan523.has_clan() else ""
+	var text: String = ("[%s] " % clan_name if not clan_name.is_empty() else "") + character_display_name
+	if player_name_card.text != text: player_name_card.text = text
+	var shown: bool = OPTION_PREFS.character_names()
+	if player_name_card.visible != shown: player_name_card.visible = shown
+
+## 설정 > 출력 > 플레이어 캐릭터 이름 출력: the player's and AI users' name cards
+## (TWILIGHT 해석: AI users are player characters).
+func set_character_names_visible(enabled: bool) -> void:
+	if is_instance_valid(player_name_card): player_name_card.visible = enabled
+	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
 
 ## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
 func set_drop_item_names_visible(enabled: bool) -> void:
