@@ -8735,7 +8735,13 @@ func hud_potion_name() -> String:
 	# on every stats publish while no chosen/starter potion was usable. Reuse
 	# its answer while the bag, level and preference are unchanged, refreshed
 	# at most every 2s so cooldown/state-based reasons still settle.
-	var memo_key: Array = [inventory.hash(), level, chosen]
+	# The answer depends on which names are owned, not on their counts: one
+	# pickup or drink of an owned stack (every quickslot publish) no longer
+	# misses the memo and re-resolves the whole bag.
+	var owned: Array = []
+	for key: Variant in inventory:
+		if int(inventory[key]) > 0: owned.append(key)
+	var memo_key: Array = [owned.hash(), level, job_class, chosen]
 	var now_ms: int = Time.get_ticks_msec()
 	if _hud_potion_fallback_key == memo_key and now_ms < _hud_potion_fallback_until: return _hud_potion_fallback_name
 	var found: String = ""
