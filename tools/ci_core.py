@@ -329,6 +329,8 @@ CHECKS = [
     ('production_refresh_reuse_test', []),
     ('craft_substitute_autoselect_test', []),
     ('craft_awakening_substitute_pack_test', []),
+    ('craft_substitute_touch_main_test', []),
+    ('bag_skill_book_stack_main_test', []),
     ('dungeon_collection_partial_main_test', []),
     ('shop_all_items523_test', []),
     ('original_ui_craft_result_window_test', []),
@@ -487,6 +489,7 @@ CHECKS = [
     ('quickslot_all_items_audit_main_test', []),
     ('quickslot_ui_paths523_main_test', []),
     ('quickslot_engraved_box523_main_test', []),
+    ('quickslot_engraved_box_auto523_main_test', []),
     ('source523_pack_test', []),
     ('cooked_feedback_start_test', []),
     ('current523_item_use_numeric_test', []),
@@ -641,6 +644,7 @@ CHECKS = [
     ('change_detail_card_front_test', []),
     ('original_item_tooltip_test', []),
     ('original_bag_item_detail_test', []),
+    ('bag_detail_buttons_phone_test', []),
     ('source_gender_selection_test', []),
     ('current523_sp2_bounds_rule_test', []),
     ('zip_table_rows_test', []),
@@ -979,6 +983,8 @@ ISOLATED_CHECKS = frozenset({
     'symbol_guardian_ui_budget_test',
     'craft_substitute_autoselect_test',
     'craft_awakening_substitute_pack_test',
+    'craft_substitute_touch_main_test',
+    'bag_skill_book_stack_main_test',
     'dungeon_collection_partial_main_test',
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
@@ -992,6 +998,7 @@ ISOLATED_CHECKS = frozenset({
     'quickslot_all_items_audit_main_test',
     'quickslot_ui_paths523_main_test',
     'quickslot_engraved_box523_main_test',
+    'quickslot_engraved_box_auto523_main_test',
     'accessory_enchant_stats_test',
     'accessory_dedicated_scroll_source_test',
     'option_awakening_all_cards_test',
@@ -1065,6 +1072,7 @@ ISOLATED_CHECKS = frozenset({
     'stat_detail_bookmark_test',
     'source_full_menu_shell_main_test',
     'source_inventory_controls_main_test',
+    'bag_detail_buttons_phone_test',
     'quickslot_item_auto523_main_test',
     'quickslot_unowned_search_main_test',
     'source_item_action_routes_main_test',
@@ -1095,7 +1103,7 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
             return run(command, target, log, fixture, 180, marker)
     return run(command, target, log, env, 180, marker)
 
-def run_core_checks(checks, target, execute, parallel_isolated=False):
+def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lanes=1):
     stop = Event()
 
     def run_group(cases, project):
@@ -1118,22 +1126,32 @@ def run_core_checks(checks, target, execute, parallel_isolated=False):
         run_group(checks, target)
         return
 
-    # Copy the stage only after a successful import. The two groups never
-    # write to the same local project, import cache or user profile.
+    # The first shared chunk keeps the shared profile on the stage. Every other
+    # lane runs on its own stage copy, where each check gets a fresh profile.
+    lanes = max(1, min(int(shared_lanes), len(shared)))
+    size = -(-len(shared) // lanes)
+    chunks = [shared[i:i + size] for i in range(0, len(shared), size)]
+
+    # Copy the stage only after a successful import. Lanes never write to the
+    # same local project, import cache or user profile.
     with tempfile.TemporaryDirectory(prefix='twilight-core-isolated-stage-') as workspace:
-        isolated_stage = Path(workspace) / 'project'
+        groups = [(chunks[0], target)]
         try:
-            shutil.copytree(target, isolated_stage)
+            for index, cases in enumerate([isolated] + chunks[1:]):
+                stage_copy = Path(workspace) / ('project-%d' % index)
+                shutil.copytree(target, stage_copy)
+                groups.append((cases, stage_copy))
         except (OSError, shutil.Error):
             print('CORE_SERIAL_FALLBACK isolated stage copy failed', flush=True)
             run_group(checks, target)
             return
-        print('CORE_PARALLEL_ISOLATED', len(shared), len(isolated), flush=True)
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(run_group, isolated, isolated_stage)
+        print('CORE_PARALLEL_ISOLATED', len(shared), len(isolated), 'LANES', len(groups), flush=True)
+        with ThreadPoolExecutor(max_workers=len(groups) - 1) as executor:
+            futures = [executor.submit(run_group, cases, project) for cases, project in groups[1:]]
             try:
-                run_group(shared, target)
-                future.result()
+                run_group(*groups[0])
+                for future in futures:
+                    future.result()
             finally:
                 stop.set()
 
@@ -1147,6 +1165,8 @@ def main():
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--parallel-isolated', action='store_true',
                         help='Run the existing isolated-profile checks beside the serial checks')
+    parser.add_argument('--shared-lanes', type=int, default=1,
+                        help='Split the shared checks into this many ordered lanes (with --parallel-isolated)')
     args = parser.parse_args()
     root, target, logs = args.root.resolve(), args.stage.resolve(), args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=True)
@@ -1475,6 +1495,8 @@ def main():
                       'production_refresh_reuse_test':'PRODUCTION_REFRESH_REUSE_RESULT',
                       'craft_substitute_autoselect_test':'CRAFT_SUBSTITUTE_AUTOSELECT_RESULT',
                       'craft_awakening_substitute_pack_test':'CRAFT_AWAKENING_SUBSTITUTE_RESULT',
+                      'craft_substitute_touch_main_test':'CRAFT_SUBSTITUTE_TOUCH_RESULT',
+                      'bag_skill_book_stack_main_test':'BAG_SKILL_BOOK_STACK_RESULT',
                       'dungeon_collection_partial_main_test':'DUNGEON_COLLECTION_PARTIAL_RESULT',
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
@@ -1632,6 +1654,7 @@ def main():
                       'quickslot_all_items_audit_main_test':'QUICKSLOT_ALL_ITEMS_RESULT',
                       'quickslot_ui_paths523_main_test':'QUICKSLOT_UI_PATHS_RESULT',
                       'quickslot_engraved_box523_main_test':'QUICKSLOT_ENGRAVED_BOX_RESULT',
+                      'quickslot_engraved_box_auto523_main_test':'QUICKSLOT_ENGRAVED_BOX_AUTO_RESULT',
                       'source523_pack_test':'SOURCE523_PACK_RESULT',
                       'cooked_feedback_start_test':'COOKED_FEEDBACK_START_RESULT',
                       'current523_item_use_numeric_test':'CURRENT523_ITEM_USE_NUMERIC_RESULT',
@@ -1786,6 +1809,7 @@ def main():
                       'change_grade_sort_order_test':'CHANGE_GRADE_SORT_RESULT',
                       'original_item_tooltip_test':'ORIGINAL_ITEM_TOOLTIP_RESULT',
                       'original_bag_item_detail_test':'ORIGINAL_BAG_ITEM_DETAIL_RESULT',
+                      'bag_detail_buttons_phone_test':'BAG_DETAIL_BUTTONS_PHONE_RESULT',
                       'source_gender_selection_test':'SOURCE_GENDER_SELECTION_RESULT',
                       'current523_sp2_bounds_rule_test':'CURRENT523_SP2_BOUNDS_RULE_RESULT',
                       'zip_table_rows_test':'ZIP_TABLE_ROWS_RESULT',
@@ -1841,7 +1865,7 @@ def main():
                       isolate_profile=project != target)
             print('CORE_CHECK_OK', name, flush=True)
 
-        run_core_checks(CHECKS, target, execute, args.parallel_isolated)
+        run_core_checks(CHECKS, target, execute, args.parallel_isolated, args.shared_lanes)
 
 if __name__ == '__main__':
     try:

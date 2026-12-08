@@ -466,6 +466,8 @@ var _quickslot_catalog_stock: Dictionary = {}
 var _quickslot_rebind_revision: int = -1
 var _quickslot_rebind: Dictionary = {}
 var _quickslot_direct_refusals: Dictionary = {}
+## Plain-name box balances mapped to their original bag, per ownership revision.
+var _quickslot_plain_box_auto: Dictionary = {}
 var ui_preferences: Dictionary = {"quickslot_pages":{}, "edited_quickslots":{}, "item_locks":{}}
 ## Save marker of the legacy -> original 523 item migration (legacy_item_migration523.gd).
 var legacy_item_marker: Dictionary = {}
@@ -11466,6 +11468,8 @@ func _quickslot_auto_item(item: String, record: Dictionary) -> Dictionary:
 	var spec: Dictionary = _quickslot_auto_item_spec(item, record)
 	if not spec.is_empty(): return {"record":record,"spec":spec}
 	if int(inventory.get(item,0)) <= 0 or CONSUMABLE_RULES.is_removed_item(item): return {}
+	var plain_box: Dictionary = _quickslot_plain_box_auto_item(item, record)
+	if not plain_box.is_empty(): return plain_box
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var expected: int = int(record.get("source_item_class_id", PATCH523_ENHANCE.item_id(record)))
 	var resolved: Dictionary = {}
@@ -11481,6 +11485,29 @@ func _quickslot_auto_item(item: String, record: Dictionary) -> Dictionary:
 	if resolved.is_empty() or _eva_auto_potion_blocked(resolved, _eva_potion_item_id(resolved)): return {}
 	spec = _quickslot_auto_item_spec(item, resolved)
 	return {"record":resolved,"spec":spec} if not spec.is_empty() else {}
+
+## A plain name balance (old saves, catalog grants) of an original direct-use
+## box such as 각인 장비 상자 opens through the same original bag the manual
+## tap uses (CATALOG_STACK.action_record). AUTO accepts it only when that bag
+## is an unrestricted direct box. Cached per ownership revision: the 0.2s
+## AUTO poll must not repeat the catalog lookups. User 523.1290 (phone):
+## AUTO on a 각인장비상자 slot was refused (자동사용을 지원하지 않는 항목입니다)
+## and old AUTO slots of these boxes never opened.
+func _quickslot_plain_box_auto_item(item: String, record: Dictionary) -> Dictionary:
+	if record.is_empty() or record.get("source_m_native_item",false): return {}
+	var key: String = item+"\n"+str(record.get("sourceId",""))
+	var cached: Dictionary = _quickslot_plain_box_auto.get(key,{})
+	if cached.get("revision",-1) == ownership_revision: return cached.result
+	var result: Dictionary = {}
+	if CATALOG_STACK.holds_plain(self,item):
+		var mapped: Dictionary = CATALOG_STACK.action_record(self,record)
+		if not mapped.is_empty() and not _eva_auto_potion_blocked(mapped,_eva_potion_item_id(mapped)):
+			var spec: Dictionary = _quickslot_auto_item_spec(item,mapped)
+			if spec.get("kind") == "direct_box": result = {"record":mapped,"spec":spec}
+	if not _quickslot_plain_box_auto.has(key) and _quickslot_plain_box_auto.size() >= QUICK_LAYOUT.QUICK_CAPACITY:
+		_quickslot_plain_box_auto.clear()
+	_quickslot_plain_box_auto[key] = {"revision":ownership_revision,"result":result}
+	return result
 
 func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 	if record.is_empty() or record.get("source_automation_catalog_only",false) or CONSUMABLE_RULES.is_removed_item(item):

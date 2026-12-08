@@ -91,15 +91,17 @@ func run() -> void:
 		check(original.get("ok", false) and int(original.get("sprite_id")) == 11280, "installed source201 pack gives original 11280 target red")
 	check(world.player.click_path.is_empty(), "multi-target drag does not move")
 
-	# Marquee rectangle is shown while dragging on the floor.
+	# A drag that starts on the floor draws the trail (no rectangle) and
+	# selects what it crosses.
 	interaction.clear_selection()
-	touch(Vector2(400, 200), true)
-	move(Vector2(520, 380))
-	check(interaction.overlay.active and interaction.overlay.selection_rect.size.x > 100.0, "marquee rectangle active while dragging")
-	touch(Vector2(520, 380), false)
+	touch(Vector2(380, 320), true)
+	move(Vector2(440, 320))
+	move(Vector2(500, 320))
+	check(interaction.overlay.trail.size() >= 2 and not ("selection_rect" in interaction.overlay), "floor drag draws the trail, no rectangle")
+	touch(Vector2(500, 320), false)
 	await frames(3)
-	check(not interaction.overlay.active, "marquee hidden on release")
-	check(interaction.selections.size() == 1 and interaction.primary_monster() == actors[0], "marquee selected the one monster inside")
+	check(interaction.overlay.trail.is_empty(), "floor drag trail cleared on release")
+	check(interaction.selections.size() == 1 and interaction.primary_monster() == actors[0], "floor drag selected the one monster it crossed")
 
 	# Single-target drag == tap: tap selection replaces nothing else, promotes it.
 	interaction.clear_selection()

@@ -55,6 +55,22 @@ class CoreParallelTest(unittest.TestCase):
                 CORE.run_core_checks(checks, stage, lambda n, a, p: calls.append((n, a, p)), True)
         self.assertEqual(calls, [(name, args, stage) for name, args in checks])
 
+    def test_shared_lanes_keep_order_and_cover_every_check(self):
+        checks = [('s1', []), ('loading_screen_test', []), ('s2', []), ('s3', []),
+                  ('s4', []), ('obstacle_detour_test', []), ('s5', [])]
+        calls = {}
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory) / 'stage'
+            stage.mkdir()
+
+            def execute(name, args, project):
+                calls.setdefault(project, []).append(name)
+
+            CORE.run_core_checks(checks, stage, execute, parallel_isolated=True, shared_lanes=3)
+        self.assertEqual(calls[stage], ['s1', 's2'])
+        lanes = sorted(v for k, v in calls.items() if k != stage)
+        self.assertEqual(lanes, [['loading_screen_test', 'obstacle_detour_test'], ['s3', 's4'], ['s5']])
+
     def test_failed_isolated_check_fails_the_gate(self):
         checks = [('shared_first', []), ('loading_screen_test', [])]
 

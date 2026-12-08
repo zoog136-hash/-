@@ -26,6 +26,7 @@ jobs:
             /*
             !/docs/
             /docs/.gdignore
+            /docs/ci/
             !/assets/
             !/external_map_packs/
       - name: Python syntax
@@ -33,6 +34,7 @@ jobs:
           python3 -m compileall -q tools tests
           python3 -m unittest discover -s tests -p 'test_*exchange*.py' -v
           python3 tests/test_ci_core.py
+          python3 tools/ci_workflow_policy.py
           python3 -m unittest discover -s tests -p test_fullstartup_account_preservation.py -v
           python3 -m unittest discover -s tests -p test_prepare_private_startup.py -v
           python3 -m unittest discover -s tests -p test_patch523_world_links.py -v
@@ -68,7 +70,7 @@ jobs:
       - name: Actual Main startup, current map, atomic save and migration
         env:
           TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-        run: python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project" --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results --parallel-isolated
+        run: python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project" --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results --parallel-isolated --shared-lanes 2
       - name: Preserve focused diagnostics
         if: always()
         uses: actions/upload-artifact@v4
