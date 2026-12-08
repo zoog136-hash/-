@@ -1,4 +1,5 @@
 extends "res://scripts/hud_v20.gd"
+const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
 
@@ -3748,7 +3749,10 @@ func _filter_catalog_results(filter_text: String) -> void:
 	for value: Variant in catalog_data.get(catalog_category,[]):
 		if not value is Dictionary: continue
 		var record: Dictionary = value
-		if catalog_category=="아이템" and record.get("source_preserved_legacy_catalog",false): continue
+		# Original 523 items only (user rule 2026-12-08): legacy catalog rows
+		# (Inven/game_db/TWILIGHT-made items) are never listed, so they can
+		# be neither viewed nor picked; without the pack the list is empty.
+		if catalog_category=="아이템" and (record.get("source_preserved_legacy_catalog",false) or record.get("source_m_native_item")!=true): continue
 		if catalog_category=="아이템" and item_slot_filter!="all" and _item_filter_group(record)!=item_slot_filter: continue
 		if catalog_grade_filter!="전체" and str(record.get("grade",""))!=catalog_grade_filter: continue
 		if not query.is_empty():
@@ -5105,6 +5109,28 @@ func bind_original_world_map(image_adapter: RefCounted, context_provider: Callab
 	return result
 
 func _bind_selected_original_main_ui() -> void:
+	_bind_selected_original_main_ui_once()
+	_require_original_ui_or_validation()
+
+## Without a bound original UI the world is held behind one notice screen
+## (original_ui_required_gate.gd); only a repository validation run continues.
+var original_ui_required_gate: Control
+func _require_original_ui_or_validation() -> void:
+	var bound: bool=is_instance_valid(original_main_ui_controller) and original_main_ui_bind_problem.is_empty()
+	if ORIGINAL_UI_REQUIRED.play_allowed(bound, preload("res://scripts/maps/legacy_layout_policy.gd").validation_script()):return
+	var code: String=str(original_main_ui_bind_problem.get("code",original_main_ui_bind_problem.get("error","")))
+	show_original_ui_required(_original_fallback_text(code))
+
+func show_original_ui_required(reason: String) -> void:
+	print("ORIGINAL_UI_REQUIRED ",JSON.stringify({"reason":reason}))
+	if not is_instance_valid(original_ui_required_gate):
+		original_ui_required_gate=ORIGINAL_UI_REQUIRED.new(reason)
+		$Root.add_child(original_ui_required_gate)
+	$Root.move_child(original_ui_required_gate,-1)
+	var world: Node=get_parent()
+	if world!=null and world!=get_tree().root:world.process_mode=Node.PROCESS_MODE_DISABLED
+
+func _bind_selected_original_main_ui_once() -> void:
 	var selected: Dictionary=preload("res://scripts/ui/original_ui/source_main_selection.gd").selected_pack()
 	_original_main_selection_expected=selected.get("selected",false)
 	if not selected.get("selected",false):

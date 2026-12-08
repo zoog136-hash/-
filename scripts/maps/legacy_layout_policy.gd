@@ -3,7 +3,13 @@ extends RefCounted
 ## Keep existing repository test/capture commands working, but ignore legacy
 ## switches on ordinary game launches or unrelated external helper scripts.
 static func validation_script() -> bool:
-	var args: PackedStringArray=OS.get_cmdline_args()
+	return validation_script_for(OS.get_cmdline_args(), OS.has_feature("template"))
+
+## An exported build (export template: APK, update pack) is never a
+## validation run, whatever arguments it is given: res://tests/ is excluded
+## from every export preset, and this keeps the rule even if it were not.
+static func validation_script_for(args: PackedStringArray, exported: bool) -> bool:
+	if exported:return false
 	for i: int in range(args.size()-1):
 		if args[i] not in ["--script","-s"]:continue
 		var path: String=args[i+1]
@@ -13,5 +19,5 @@ static func validation_script() -> bool:
 
 static func active(flag: String) -> bool:
 	if flag not in OS.get_cmdline_user_args():return false
-	if flag=="--png-review":return true
+	# No legacy switch (--png-review included) works on an ordinary launch.
 	return validation_script()

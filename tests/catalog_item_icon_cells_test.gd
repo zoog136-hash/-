@@ -47,7 +47,18 @@ func run() -> void:
 	var results: Array = hud.get("catalog_results")
 	var views: Array = hud.get("catalog_icon_views")
 	evidence["rows"] = results.size()
+	if not native_installed:
+		# Original 523 items only: without the installed pack no legacy row is
+		# listed, so the item catalog is empty (never a substitute list).
+		check(list.item_count == 0 and results.is_empty(), "without the 523 pack the item catalog lists no legacy item")
+		world.queue_free()
+		await frames(4)
+		print("CATALOG_ITEM_ICON_CELLS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence, "scope":"523_pack_not_installed: only the empty-list rule is checked"}))
+		quit(0 if failures.is_empty() else 1)
+		return
 	check(list.item_count == results.size() and results.size() > 0, "the item catalog shows a page")
+	for index: int in range(results.size()):
+		check(results[index].get("source_m_native_item") == true, "row %d is an original 523 item" % index)
 	var icon: Vector2 = Vector2(list.fixed_icon_size)
 	check(icon.x == icon.y and icon.x <= 64.0, "item icon cells are square and small (%s)" % str(icon))
 	var kinds: Dictionary = {}
