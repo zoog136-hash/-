@@ -689,6 +689,9 @@ var _boot_world_work: Dictionary = {}
 var _boot_kinds_preadmitted: bool = false
 var _boot_preadmit_tries: int = 0
 var _boot_static_indexes_loaded: bool = false
+## Builds a prepared static index the device has no matching bake for, in
+## small slices after Loading (runtime_index_repair.gd).
+var static_index_repair: RefCounted = preload("res://scripts/boot/runtime_index_repair.gd").new()
 
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
@@ -1033,6 +1036,7 @@ func _process_frame(delta: float) -> void:
 	if not town_npc_visit.is_empty(): _tick_town_npc_visit()
 	# The full craft index is no longer needed by play (see
 	# _patch523_craft_items_for_ids): no background warm build.
+	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:

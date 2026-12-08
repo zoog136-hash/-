@@ -317,8 +317,9 @@ func load_prepared_index() -> bool:
 	_use_index(cached.cards)
 	return true
 
-## Only the private startup build calls this. The game keeps the per-card
-## lookups for entries absent from a verified prepared index.
+## The private startup build calls this, and the device itself in small
+## slices after Loading when no prepared index matches (runtime_index_repair).
+## The game keeps the per-card lookups for entries absent from the index.
 func build_index_step(budget_usec: int) -> bool:
 	if index_ready(): return true
 	if _index_key.is_empty():
