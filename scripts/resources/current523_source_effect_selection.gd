@@ -105,7 +105,20 @@ static func prewarm(context: Dictionary = {}) -> bool:
 	if path.is_empty() or not BANK.valid_sha(expected) or not FileAccess.file_exists(path): return false
 	var stamp: String = "%d:%d" % [FileAccess.get_size(path), FileAccess.get_modified_time(path)]
 	if path == _manifest_path and expected == _manifest_sha and stamp == _manifest_stamp and not _manifest.is_empty(): return true
+	# The same unchanged manifest was already read and rejected (the installed
+	# bank has no source_action_domains): _bank() answers from that record and
+	# never adopts a new copy. Re-parsing it on each map entry left the unused
+	# ~45 MB parsed copy in the loader's ready pool until it was evicted, and
+	# freeing it then stalled the main thread (PC 440-590 ms at a random later
+	# frame, e.g. the first frame after a Land arrival).
+	if known_rejected(path, expected): return false
 	return LOADER.request_json(path, expected, BANK.MAX_MANIFEST_JSON, Callable(load(SELF_PATH), "_prewarmed").bind(path, expected))
+
+## True when this exact, unchanged manifest file was already read and rejected.
+static func known_rejected(path: String, expected: String) -> bool:
+	if _rejected_key.is_empty() or not FileAccess.file_exists(path): return false
+	var stamp: String = "%d:%d" % [FileAccess.get_size(path), FileAccess.get_modified_time(path)]
+	return path + "|" + expected + "|" + stamp == _rejected_key
 
 ## Main thread, when the prewarm task finished: adopts it through _bank()
 ## (the same stamp, pin and structure checks as an effect request).
