@@ -1,5 +1,5 @@
 extends RefCounted
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")

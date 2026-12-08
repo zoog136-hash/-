@@ -6,7 +6,7 @@ const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const CATALOG_STACK=preload("res://scripts/loot/current523_catalog_stack.gd")
 const SourceItems=preload("res://scripts/loot/patch523_monster_drops.gd")
 const Identity=preload("res://scripts/ui/source523_item_identity.gd")
-const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 
 static func _fail(message: String) -> Dictionary:
 	return {"ok":false,"message":message}

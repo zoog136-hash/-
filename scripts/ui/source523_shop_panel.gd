@@ -3,7 +3,7 @@ extends VBoxContainer
 const KR_AMOUNT=preload("res://scripts/ui/korean_amount.gd")
 ## The source catalog is a separate view; legacy purchases keep their policy.
 signal back_requested
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
 const ShopCatalog = preload("res://scripts/shop/source523_shop_catalog.gd")

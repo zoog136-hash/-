@@ -1,5 +1,5 @@
 extends RefCounted
-const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 ## The original 523 던전 list window: Mission_Dungeon_All (frame, close, the
 ## ListView_Button tab column of Mission_List_Dungeon buttons) with one page
 ## of the existing dungeon screen's categories at a time:

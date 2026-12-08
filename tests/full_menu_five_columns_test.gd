@@ -11,7 +11,8 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const SCREENS: Array = [[Vector2i(2408,1080),null],[Vector2i(1280,720),null],[Vector2i(1920,1080),null],[Vector2i(2400,1080),Rect2(60,0,1160,720)],[Vector2i(1280,720),Rect2(0,40,1280,640)]]
 const TWILIGHT_ONLY: Array[String] = ["character","inventory","skills","quests","map","shop","enhance","warehouse"]
-const GONE: Array[String] = ["spell_groups","protection523","clan_emblem523","growth96","sell"]
+## totems: 토템 삭제 (user decision 2026-12-08); its original cell 23 stays an empty space.
+const GONE: Array[String] = ["spell_groups","protection523","clan_emblem523","growth96","sell","totems"]
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -118,7 +119,7 @@ func order_and_retired(hud: Node) -> void:
 		0:"crafting",1:"exchange",2:"변신",3:"마법인형",4:"성물",
 		5:"source_dungeons",8:"skill_card523",9:"equipment_collections",10:"clan523",12:"memory_places",
 		16:"refine523",18:"guardians",19:"emblems",20:"half_elixir",21:"auto",22:"weapon_mastery",
-		23:"totems",24:"domination_stone",25:"titles",28:"settings",29:"restart",
+		24:"domination_stone",25:"titles",28:"settings",29:"restart",
 	}
 	var original: bool=hud.menu_original_shell.get("ok",false)
 	var visible_cells: Array=grid.get_children().filter(func(cell: Control) -> bool:return cell.visible)

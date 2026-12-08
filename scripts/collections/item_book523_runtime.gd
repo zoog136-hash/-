@@ -28,7 +28,7 @@ extends RefCounted
 ## the legacy one does not (effect_totals().suppressed_legacy), so one
 ## collection is never applied twice. Bonus types without a TWILIGHT stat
 ## (PvP, 내성 증폭, 물약 ...) are listed as 미적용.
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
