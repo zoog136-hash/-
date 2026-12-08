@@ -9641,8 +9641,11 @@ func _perf_log(label: String, started_usec: int) -> void:
 
 ## Attempt histories that only grew (사용자 결정 2026-12-08 "기록 다 삭제") are
 ## compacted when their owners load: weapon mastery receipts other than point
-## purchases (mastery523.compact_receipts) and finished Tower of Trials runs and
-## cycles (dungeon_run_service.compact_history). Before the first compaction of
+## purchases (mastery523.compact_receipts), all Tower of Trials receipts and
+## older cycles (dungeon_run_service.compact_history), claimed shop orders and
+## purchase rows older than any limit period (source523_shop_runtime),
+## all dungeon-play receipts and older days' tries (dungeon_play_service) and death
+## records past recovery (death/runtime). Before the first compaction of
 ## a save its file is copied once to <save>.pre-history-compaction-<sha>; the
 ## compacted save no longer has those rows, so this backup is taken once.
 ## False only when that backup cannot be made (the save is then left as is).
@@ -9658,6 +9661,13 @@ func _backup_before_history_compaction(value: Dictionary) -> bool:
 		if mastery is Dictionary and preload("res://scripts/mastery/mastery523.gd").compact_receipts(mastery.duplicate(true)) > 0: needed = true
 		var runs: Variant = holder.get("source_dungeon523")
 		if runs is Dictionary and preload("res://scripts/dungeons/dungeon_run_service.gd").compact_history(runs.duplicate(true)) > 0: needed = true
+		var now_time: int = int(Time.get_unix_time_from_system())
+		var shop: Variant = holder.get("source_shop")
+		if shop is Dictionary and preload("res://scripts/shop/source523_shop_runtime.gd").compact_history(shop.duplicate(true), now_time) > 0: needed = true
+		var play: Variant = holder.get("source_dungeon_play")
+		if play is Dictionary and preload("res://scripts/dungeons/dungeon_play_service.gd").compact_history(play.duplicate(true)) > 0: needed = true
+		var death: Variant = holder.get("death_recovery523")
+		if death is Dictionary and preload("res://scripts/death/runtime.gd").compact_history(death.duplicate(true), maxi(now_time, int(death.get("last_time",0)) if (death.get("last_time") is int or death.get("last_time") is float) else now_time)) > 0: needed = true
 	if not needed: return true
 	var target: String = save_path()
 	if not FileAccess.file_exists(target): return true

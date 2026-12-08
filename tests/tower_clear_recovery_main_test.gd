@@ -105,11 +105,11 @@ func exact(archive: String) -> void:
 	ck(w.source_dungeon_action("retry").ok and w.hp==injured_hp and w.mp==injured_mp,"second retry cannot recover again")
 	var gold: int=w.gold
 	var claim: Dictionary=w.source_dungeon_action("claim")
-	ck(claim.ok and w.gold==gold+70000 and w.source_dungeon_runs.state.settled.has(run.id),"existing source reward and receipt are granted once: "+str(claim))
+	ck(claim.ok and w.gold==gold+70000 and w.source_dungeon_runs.state.active.is_empty() and w.source_dungeon_runs.state.settled.is_empty(),"existing source reward is granted once and the run closed: "+str(claim))
 	var settled: String=hash_file()
 	w._load_game(true)
 	await frames()
-	ck(not w.source_save_blocked and w.source_dungeon_runs.state.settled.has(run.id),"normal load accepts the settled receipt")
+	ck(not w.source_save_blocked and w.source_dungeon_runs.state.active.is_empty(),"normal load accepts the settled save")
 	ck(not w.source_dungeon_action("claim").ok and w.gold==gold+70000 and w.hp==injured_hp and w.mp==injured_mp and hash_file()==settled,"claim and replay cannot recover again or pay twice")
 
 func button(window: RefCounted,suffix: String) -> Control:
