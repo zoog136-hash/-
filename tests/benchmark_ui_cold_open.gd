@@ -6,7 +6,7 @@ extends SceneTree
 ## the frame hitch detail rows of that window. Test-only; the profile is
 ## written to a temporary user dir by the normal save path.
 ## Args: --bag=<distinct entries, default 300> --windows=<k1,k2,..>
-##   --only=<bag,windows,ticket>
+##   --only=<bag,windows,ticket,fusion,craft> --fusion_grade=<grade, default 영웅>
 ##   --ticket=<item class id> --box=<item class id> --repeat=<default 2>
 const QA=preload("res://tests/qa_class_selection.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -130,6 +130,34 @@ func run() -> void:
 			var stage: Variant=world.hud.card_reveal_stage
 			if is_instance_valid(stage) and stage.has_method("close_reveal"): stage.close_reveal()
 			await settle(60)
+	if "fusion" in only:
+		# Test-only playtest collection (in memory, saved only to this run's
+		# profile): enough spare cards for each measured fusion.
+		world.card_draw_fusion.grant_full_collection_for_playtest(10)
+		world._update_hud()
+		await settle(60)
+		var fusion_grade: String=arg("fusion_grade","영웅")
+		for i: int in range(repeat):
+			await measure("fusion#%d" % i,func() -> Variant: world._on_card_fusion_requested("변신",fusion_grade); return true,40)
+			controller.close_feature_windows("")
+			var guard: Variant=world.hud.card_reveal_stage
+			if is_instance_valid(guard) and guard.has_method("close_reveal"): guard.close_reveal()
+			await settle(60)
+	if "craft" in only:
+		for i: int in range(repeat):
+			await measure("craft#%d" % i,func() -> Variant: return controller.try_open_production_window(world),30)
+			if controller.has_method("close_production_window"): controller.close_production_window()
+			world.hud._close_workspace()
+			await settle(30)
+			# --craft_change=1: the bag changes while the window is closed (a
+			# material of the shown recipe gained), as after hunting.
+			if arg("craft_change","")=="1":
+				var shown: Object=controller.production_window()
+				for row: Dictionary in shown._material_rows(world,world._craft_quote(shown.selected(),1)):
+					if not str(row.get("item","")).is_empty():world.inventory[str(row.item)]=int(world.inventory.get(str(row.item),0))+1+i
+				world.mark_ownership_changed()
+				world._update_hud()
+				await settle(10)
 	print("UI_COLD_DONE ",JSON.stringify({"rows":rows.size()}))
 	world.queue_free();await process_frame
 	quit(0)

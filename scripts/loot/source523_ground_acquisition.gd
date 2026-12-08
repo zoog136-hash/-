@@ -4,7 +4,7 @@ const STAGE = preload("res://scripts/loot/patch523_stage_view.gd")
 const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Native monster floor -> exact source ownership + removed floor + receipt.
 ## Uses existing data/physical suppliers and the existing full save writer.
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const Transfer=preload("res://scripts/loot/inventory_ground_transfer.gd")
@@ -93,6 +93,10 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	state.erase(FIELD)
 	acquire_mark=FRAME_HITCH.detail_next("loot.acq_consumables",acquire_mark)
 	var wallet: String=D.wallet_name(source.item)
+	# A dropped original coin (#3252 ...) joins its wallet only (user decision
+	# 2026-12-08): no "[화폐]" key and no physical quantity entry below.
+	var coin_wallet: String="" if not wallet.is_empty() or alias else preload("res://scripts/loot/legacy_item_migration523.gd").coin_drop_wallet(source.item)
+	if not coin_wallet.is_empty():wallet=coin_wallet
 	var key: String=wallet if not wallet.is_empty() else str(delivery.name)
 	var inventory: Dictionary=world.inventory.duplicate(true)
 	var gold: int=world.gold
@@ -112,7 +116,7 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	# the ownership comparison against the live bag cheap.
 	physical.item_instances=world.item_instances.duplicate(false);physical.next_item_instance_id=world.next_item_instance_id
 	Transfer.restore_physical(physical,pending)
-	var acquired: Dictionary=Supply.prepare_pickup(pending,physical.item_instances,physical.next_item_instance_id)
+	var acquired: Dictionary={"item_instances":physical.item_instances,"next_item_instance_id":physical.next_item_instance_id} if not coin_wallet.is_empty() else Supply.prepare_pickup(pending,physical.item_instances,physical.next_item_instance_id)
 	var symbols: Dictionary=world.growth.source523.prepare_pickup(pending,acquired.item_instances,int(acquired.next_item_instance_id))
 	var instances: Dictionary=symbols.item_instances
 	var next_id: int=int(symbols.next_item_instance_id)

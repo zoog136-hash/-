@@ -3,7 +3,7 @@ const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_stock.gd")
 const EMPTY_ITEM_ROWS: Array = []
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const SOURCE_ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 
 const UI = preload("res://scripts/ui/renewal_theme.gd")

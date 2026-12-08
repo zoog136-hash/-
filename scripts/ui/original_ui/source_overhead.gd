@@ -26,6 +26,21 @@ extends RefCounted
 ## animation.
 const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
 
+## The overhead layer. In the original client the name stack (UIOverhead) is
+## UI drawn over the world, so no body, roof or effect covers a name; here it
+## was a plain child of the actor and sorted with the bodies (z 0), so a body
+## standing lower on screen covered it. TWILIGHT 해석: one absolute layer
+## above every world drawing (map objects are below 0, bodies 0-2, attack
+## and skill effects up to 20) and below the short-lived damage and status
+## numbers (30-40), which are drawn over the names as before.
+const LAYER_Z := 25
+
+## Puts an overhead element (and its children) on the overhead layer.
+static func lift(item: CanvasItem) -> void:
+	if item == null: return
+	item.z_as_relative = false
+	item.z_index = LAYER_Z
+
 const HPMP_LIFT := 4.0
 const HPMP_HEIGHT := 15.0
 const BOSS_HP_HEIGHT := 9.0

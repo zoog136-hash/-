@@ -1,6 +1,7 @@
 extends RefCounted
 ## Original lock controls only; the bag owns physical selection and lock writes.
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const Scene = preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const MEMBER = "UI/ToolTip/ToolTip_HudType_Right.csb"
 const SHA256 = "7aa63b5159335c1558e9bc83f8155979b1a9bf4ee37eaed24c7e2652c392c1ce"
@@ -251,7 +252,7 @@ func _fit_class_text(value: String) -> String:
 	var font: FontFile=_pack.font(options.fontResource)
 	if font==null:return ""
 	# Never show a truncated subset as the complete permitted-class list.
-	return value if font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,int(options.fontSize)).x<=float(options.widgetOptions.size[0]) else ""
+	return value if METRICS.width(font,value,int(options.fontSize))<=float(options.widgetOptions.size[0]) else ""
 
 func _visibility_changed() -> void:
 	var bag: Object = _bag.get_ref() if _bag != null else null

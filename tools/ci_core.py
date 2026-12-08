@@ -18,7 +18,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from threading import Event
+from threading import Event, Lock
 
 TEXT = {'.gd', '.tscn', '.tres', '.json', '.godot', '.cfg', '.gdshader'}
 REFERENCE = re.compile(r'["\']((?:res://)?(?:assets|data|scripts|scenes|tests|docs|addons|shaders)/[^"\'\n]+)["\']')
@@ -67,6 +67,7 @@ CHECKS = [
     ('current523_bake_cache_atomic_test', []),
     ('startup_bake_pack_test', []),
     ('startup_bake_carry_test', []),
+    ('startup_seed_adoption_test', []),
     ('built_in_startup_data_test', []),
     ('startup_optional_ui_test', []),
     ('definition_used_tables_test', []),
@@ -80,6 +81,10 @@ CHECKS = [
     ('hot_checks_test', []),
     ('kill_path_test', []),
     ('hud_potion_slot_auto_use_main_test', []),
+    ('delete_any_item_main_test', []),
+    ('shop_book_bag_key_main_test', []),
+    ('shop_consumable_wallet_key_main_test', []),
+    ('nemesis_general_craft_wallet_main_test', []),
     ('save_copy_export_test', []),
     ('ai_users_test', []),
     ('pvp_only_pve_damage_test', []),
@@ -108,6 +113,7 @@ CHECKS = [
     ('android_critical_effect_field_main_test', []),
     ('critical_effect_undrawn_notice_test', []),
     ('critical_effect_pixels_gl_test', []),
+    ('critical_screen_probe_gl_test', []),
     ('crash_trail_test', []),
     ('town_npc_advance_budget_test', []),
     ('town_npc_idle_due_test', []),
@@ -185,6 +191,8 @@ CHECKS = [
     ('frame_hitch_log_test', []),
     ('frame_hitch_draw_phases_test', []),
     ('performance_report_session_test', []),
+    ('capped_history_compaction_test', []),
+    ('save_backup_marker_roundtrip_test', []),
     ('spawn_setup_trace_test', []),
     ('boss_catalog_admission_test', []),
     ('original_ui_bake_key_test', []),
@@ -237,7 +245,6 @@ CHECKS = [
     ('original_ui_text_wrap_trailing_space_test', []),
     ('original_ui_checkbox_tap_test', []),
     ('original_ui_disabled_tap_notice_test', []),
-    ('original_ui_tj_retry_window_test', []),
     ('original_ui_mystery_card_window_test', []),
     ('original_ui_guardian_find_window_test', []),
     ('item_book523_test', []),
@@ -314,7 +321,6 @@ CHECKS = [
     ('original_ui_stage_scene_reads_test', []),
     ('original_ui_boss_overhead_test', []),
     ('original_ui_refine_window_test', []),
-    ('original_ui_fail_history_window_test', []),
     ('original_ui_clan_window_test', []),
     ('original_ui_storage_window_test', []),
     ('original_ui_store_window_test', []),
@@ -473,6 +479,11 @@ CHECKS = [
     ('equipment523_native_catalog_test', []),
     ('items523_equipment_status_resistance_test', []),
     ('items523_equipment_carry_invoke_test', []),
+    ('equipment_runtime_bonus523_test', []),
+    ('item_possession_carry523_test', []),
+    ('totem523_removal_test', []),
+    ('items523_removal_test', []),
+    ('defence_spell523_test', []),
     ('items523_equipment_enchant_spell_test', []),
     ('items523_grade_presentation_test', []),
     ('ground523_original_sprites_test', []),
@@ -555,6 +566,7 @@ CHECKS = [
     ('native_exact_card_choice_main_test', []),
     ('native_complex_card_boxes_main_test', []),
     ('selectable_reward_single_name_main_test', []),
+    ('box_open_name_main_test', []),
     ('native_witch_mana_potions_main_test', []),
     ('native_auto_hp_potion_main_test', []),
     ('native_antidote_owner_main_test', []),
@@ -574,7 +586,9 @@ CHECKS = [
     ('items523_equipment_buff_test', []),
     ('items523_luckybag_approx_test', []),
     ('items523_luckybag_approx2_test', []),
-    ('items523_tj_bag_coupon_test', []),
+    ('auto_hunt_return_main_test', []),
+    ('buff_forbidden_area_removed_main_test', []),
+    ('trial_tower_area_switch_main_test', []),
     ('hud_publish_domains_test', []),
     ('hud_publish_stats_cost_test', []),
     ('hud_stat_memo_equivalence_test', []),
@@ -655,6 +669,7 @@ CHECKS = [
     ('item_use523_plain_balance_owners_test', []),
     ('item_use523_hp_class_interval_test', []),
     ('source523_image_pack_bake_test', []),
+    ('skill_awakening_book_picture_main_test', []),
     ('item_identity_phone_parity_test', []),
     ('change_detail_card_front_test', []),
     ('original_item_tooltip_test', []),
@@ -1064,6 +1079,7 @@ ISOLATED_CHECKS = frozenset({
     'native_exact_card_choice_main_test',
     'native_complex_card_boxes_main_test',
     'selectable_reward_single_name_main_test',
+    'box_open_name_main_test',
     'native_exact_experience_main_test',
     'native_firework_main_test',
     'native_fusion_points_main_test',
@@ -1089,6 +1105,7 @@ ISOLATED_CHECKS = frozenset({
     'retired_menu_sections_test',
     'source523_shop_startup_scope_test',
     'source_bag_detail_entry_main_test',
+    'delete_any_item_main_test',
     'inventory_multi_dissolve_test',
     'equipment_sets_test',
     'stat_detail_bookmark_test',
@@ -1178,20 +1195,251 @@ def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lan
                 stop.set()
 
 
+# Sharded execution (separate GitHub runners). The plan is a pure function of
+# CHECKS, the parallel sets above and the committed weight file, so every job
+# at one commit computes the same plan. Shard 0 lane 0 keeps the leading shared
+# checks in their original order on the shared profile, exactly as the first
+# shared lane above. Every other check runs with a fresh profile on its own
+# stage copy, exactly as the existing isolated and non-first shared lanes.
+SHARD_WEIGHTS = Path(__file__).with_name('ci_core_weights.json')
+# Checks that assert a measured wall-clock time (absolute budget or a timing
+# ratio). Sharing a 4-vCPU runner with other Godot lanes can exceed a budget
+# that the code meets (2026-12-08: hud_publish_stats_cost_test 7.05 > 6.15 ms
+# beside two busy lanes). They run in one extra single-lane shard so no other
+# check runs beside them. Budgets and assertions are unchanged; each already
+# ran with a fresh profile, so its profile conditions are unchanged too.
+# sp2_background_load_test also times work, but it is the known race under
+# repair (#1361): it stays in the normal lanes so the race is not hidden.
+SOLO_TIMING_CHECKS = frozenset({
+    'current523_bank_object_inputs_off_main_test',
+    'dragon_valley_spawn_budget_test',
+    'frame_hitch_heartbeat_cost_test',
+    'frame_hot_paths_test',
+    'ground_drop_frame_budget_test',
+    'hud_card_state_publish_test',
+    'hud_publish_stats_cost_test',
+    'map_transition_entry_budget_test',
+    'sp2_parse_cache_test',
+    'symbol_guardian_ui_budget_test',
+    'trade_box_hitch_budget_test',
+})
+SHARD_RESULT = 'shard-result.json'
+
+
+def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
+    data = json.loads(path.read_text())['seconds']
+    return {str(name): float(seconds) for name, seconds in data.items()}
+
+
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
+    """Return shards x lanes, plus one single-lane solo shard when any solo check exists."""
+    shards, lanes = int(shards), int(lanes)
+    if shards < 1 or lanes < 1 or shards * lanes < 2:
+        raise ValueError('sharded core plan needs at least two lanes')
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+
+    def weight(check):
+        return max(0.1, float(weights.get(check[0], default)))
+
+    parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
+    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
+    indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    # Size the shared-profile prefix from every check, as before the solo
+    # shard existed, so the same leading checks keep the shared profile.
+    target = sum(weight(check) for check in checks) / (shards * lanes)
+    prefix, used = [], 0.0
+    for index, check in indexed:
+        if check[0] in parallel:
+            continue
+        if prefix and used + weight(check) > target:
+            break
+        prefix.append(index)
+        used += weight(check)
+    plan = [[{'shared_profile': False, 'checks': []} for _ in range(lanes)] for _ in range(shards)]
+    plan[0][0]['shared_profile'] = True
+    plan[0][0]['checks'] = list(prefix)
+    loads = {(s, l): 0.0 for s in range(shards) for l in range(lanes) if (s, l) != (0, 0)}
+    taken = set(prefix)
+    rest = sorted((i for i, _ in indexed if i not in taken), key=lambda i: (-weight(checks[i]), i))
+    for index in rest:
+        slot = min(loads, key=lambda key: (loads[key], key))
+        plan[slot[0]][slot[1]]['checks'].append(index)
+        loads[slot] += weight(checks[index])
+    if solo_indexes:
+        plan.append([{'shared_profile': False, 'solo': True, 'checks': solo_indexes}])
+    for shard in plan:
+        for lane in shard:
+            lane['checks'] = [[i, checks[i][0], list(checks[i][1])] for i in sorted(lane['checks'])]
+    return plan
+
+
+def plan_digest(checks, plan) -> str:
+    body = json.dumps({'checks': [[n, list(a)] for n, a in checks], 'plan': plan}, sort_keys=True)
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS) -> dict:
+    """Fail closed unless the shard union is exactly CHECKS: no loss, no duplicate."""
+    seen = []
+    shared = []
+    names = {name for name, _ in checks}
+    if not solo <= names:
+        raise ValueError(f'solo timing checks missing from CHECKS: {sorted(solo - names)}')
+    for s, shard in enumerate(plan):
+        for l, lane in enumerate(shard):
+            if lane['shared_profile']:
+                shared.append((s, l))
+            is_solo = bool(lane.get('solo'))
+            if is_solo and (len(shard) != 1 or lane['shared_profile']):
+                raise ValueError(f'solo shard {s} must be one fresh-profile lane')
+            for index, name, user_args in lane['checks']:
+                if (name in solo) != is_solo:
+                    raise ValueError(f'timing check placement wrong: {name} in shard {s} lane {l}')
+                if not 0 <= index < len(checks) or [name, list(user_args)] != [checks[index][0], list(checks[index][1])]:
+                    raise ValueError(f'core shard plan entry does not match CHECKS: {index} {name}')
+                seen.append(index)
+    missing = sorted(set(range(len(checks))) - set(seen))
+    duplicated = sorted(i for i in set(seen) if seen.count(i) > 1)
+    if missing or duplicated or len(seen) != len(checks) or shared != [(0, 0)]:
+        raise ValueError(f'core shard plan coverage: missing={missing} duplicated={duplicated} shared={shared}')
+    return {'checks': len(checks), 'planned': len(seen), 'missing': 0, 'duplicated': 0,
+            'shards': len(plan), 'lanes': len(plan[0]),
+            'solo_checks': sum(len(lane['checks']) for shard in plan for lane in shard if lane.get('solo')),
+            'digest': plan_digest(checks, plan)}
+
+
+def run_shard_lanes(lanes, target, execute):
+    """Run one shard's lanes concurrently; any failure stops the rest."""
+    stop = Event()
+
+    def run_lane(lane, project):
+        try:
+            for index, name, user_args in lane['checks']:
+                if stop.is_set():
+                    return
+                execute(index, name, user_args, project, not lane['shared_profile'])
+        except Exception:
+            stop.set()
+            raise
+
+    active = [lane for lane in lanes if lane['checks']]
+    if not active:
+        return
+    with tempfile.TemporaryDirectory(prefix='twilight-core-shard-stage-') as workspace:
+        groups = [(active[0], target)]
+        for number, lane in enumerate(active[1:]):
+            # A failed copy is a gate failure, never a silent serial fallback
+            # that would change which profile a check sees.
+            stage_copy = Path(workspace) / ('project-%d' % number)
+            shutil.copytree(target, stage_copy)
+            groups.append((lane, stage_copy))
+        print('CORE_SHARD_LANES', len(groups), [len(lane['checks']) for lane, _ in groups], flush=True)
+        with ThreadPoolExecutor(max_workers=max(1, len(groups) - 1)) as executor:
+            futures = [executor.submit(run_lane, lane, project) for lane, project in groups[1:]]
+            try:
+                run_lane(*groups[0])
+                for future in futures:
+                    future.result()
+            finally:
+                stop.set()
+
+
+def verify_shard_results(checks, plan, directory: Path) -> dict:
+    """Aggregate shard receipts. Any missing shard, failure or coverage gap fails."""
+    digest = plan_digest(checks, plan)
+    failures = []
+    receipts = {}
+    for path in sorted(directory.rglob(SHARD_RESULT)):
+        try:
+            data = json.loads(path.read_text())
+            shard = int(data['shard'])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            failures.append(f'unreadable shard receipt {path}: {error}')
+            continue
+        if shard in receipts:
+            failures.append(f'duplicate receipt for shard {shard}: {path}')
+            continue
+        receipts[shard] = data
+    if sorted(receipts) != list(range(len(plan))):
+        failures.append(f'shard receipts present {sorted(receipts)}, expected {list(range(len(plan)))}')
+    completed = []
+    for shard, data in sorted(receipts.items()):
+        if data.get('plan_digest') != digest:
+            failures.append(f'shard {shard} ran a different plan {data.get("plan_digest")} != {digest}')
+        if data.get('failures') != []:
+            failures.append(f'shard {shard} failures: {data.get("failures")}')
+        done = [list(entry[:2]) + [list(entry[2])] for entry in data.get('completed', [])]
+        expected = [list(entry[:2]) + [list(entry[2])] for lane in plan[shard] for entry in lane['checks']] if 0 <= shard < len(plan) else []
+        if sorted(done) != sorted(expected):
+            failures.append(f'shard {shard} completed {len(done)} of {len(expected)} planned checks')
+        completed += done
+    indexes = [entry[0] for entry in completed]
+    missing = sorted(set(range(len(checks))) - set(indexes))
+    duplicated = sorted(i for i in set(indexes) if indexes.count(i) > 1)
+    for index, name, user_args in completed:
+        if not 0 <= index < len(checks) or [name, user_args] != [checks[index][0], list(checks[index][1])]:
+            failures.append(f'completed entry does not match CHECKS: {index} {name}')
+    if missing:
+        failures.append(f'checks never completed: {[checks[i][0] for i in missing]}')
+    if duplicated:
+        failures.append(f'checks completed more than once: {[checks[i][0] for i in duplicated]}')
+    return {'checks': len(checks), 'completed': len(completed), 'missing': len(missing),
+            'duplicated': len(duplicated), 'shards': len(receipts), 'digest': digest, 'failures': failures}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('.'))
-    parser.add_argument('--stage', type=Path, required=True)
-    parser.add_argument('--godot', required=True)
-    parser.add_argument('--logs', type=Path, required=True)
+    parser.add_argument('--stage', type=Path)
+    parser.add_argument('--godot')
+    parser.add_argument('--logs', type=Path)
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--parallel-isolated', action='store_true',
                         help='Run the existing isolated-profile checks beside the serial checks')
     parser.add_argument('--shared-lanes', type=int, default=1,
                         help='Split the shared checks into this many ordered lanes (with --parallel-isolated)')
+    parser.add_argument('--shards', type=int, default=0,
+                        help='Total runner shards of the core gate (sharded mode)')
+    parser.add_argument('--shard-lanes', type=int, default=3,
+                        help='Concurrent lanes inside each shard (sharded mode)')
+    parser.add_argument('--shard', type=int, default=None, help='Run only this shard of the plan')
+    parser.add_argument('--plan-only', action='store_true',
+                        help='Verify the shard plan covers CHECKS exactly and print it')
+    parser.add_argument('--verify-shards', type=Path, default=None,
+                        help='Aggregate shard receipts below this directory and fail on any gap')
     args = parser.parse_args()
+    if args.shards:
+        plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
+        coverage = verify_plan(CHECKS, plan)
+        if args.plan_only:
+            weights = load_shard_weights()
+            for s, shard in enumerate(plan):
+                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, 0) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+            print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
+            if os.environ.get('GITHUB_OUTPUT'):
+                with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                    output.write('shards=%s\n' % json.dumps(list(range(len(plan)))))
+            return
+        if args.verify_shards is not None:
+            result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
+            print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
+            if result['failures']:
+                raise RuntimeError('core shards incomplete or failed: ' + '; '.join(result['failures'])[:4000])
+            return
+        if args.shard is None or not 0 <= args.shard < len(plan):
+            raise ValueError('--shard must name one shard of the plan')
+    elif args.shard is not None or args.plan_only or args.verify_shards is not None:
+        raise ValueError('--shard, --plan-only and --verify-shards need --shards')
+    if args.stage is None or args.godot is None or args.logs is None:
+        parser.error('--stage, --godot and --logs are required to run the gate')
     root, target, logs = args.root.resolve(), args.stage.resolve(), args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=True)
+    if args.shards:
+        receipt = {'shard': args.shard, 'shards': len(plan), 'plan_digest': coverage['digest'],
+                   'planned': sum(len(lane['checks']) for lane in plan[args.shard]),
+                   'completed': [], 'failures': ['not finished']}
+        (logs / SHARD_RESULT).write_text(json.dumps(receipt, indent=1))
     manifest = stage(root, target)
     (logs / 'resource-paths.json').write_text(json.dumps(manifest, indent=2))
     print('CORE_RESOURCE_PATHS', len(manifest['files']), sum(r['bytes'] for r in manifest['files']), flush=True)
@@ -1204,7 +1452,7 @@ def main():
         env.update(XDG_DATA_HOME=profile + '/data', XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
         run([args.godot, '--headless', '--path', str(target), '--editor', '--import', '--quit'], target, logs/'import.txt', env, 1800)
 
-        def execute(name, user_args, project):
+        def execute(name, user_args, project, isolate=None):
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
             if user_args:
                 command += ['--', *user_args]
@@ -1248,6 +1496,7 @@ def main():
                       'current523_bake_cache_atomic_test':'BAKE_CACHE_ATOMIC_RESULT',
                       'startup_bake_pack_test':'STARTUP_BAKE_PACK_RESULT',
                       'startup_bake_carry_test':'STARTUP_BAKE_CARRY_RESULT',
+                      'startup_seed_adoption_test':'STARTUP_SEED_ADOPTION_RESULT',
                       'built_in_startup_data_test':'BUILT_IN_STARTUP_DATA_RESULT',
                       'startup_optional_ui_test':'STARTUP_OPTIONAL_UI_RESULT',
                       'definition_used_tables_test':'DEFINITION_USED_TABLES_RESULT',
@@ -1274,6 +1523,7 @@ def main():
                       'android_critical_effect_field_main_test':'ANDROID_CRITICAL_EFFECT_FIELD_MAIN_RESULT',
                       'critical_effect_undrawn_notice_test':'CRITICAL_UNDRAWN_NOTICE_RESULT',
                       'critical_effect_pixels_gl_test':'CRITICAL_EFFECT_PIXELS_RESULT',
+                      'critical_screen_probe_gl_test':'CRITICAL_SCREEN_PROBE_RESULT',
                       'crash_trail_test':'CRASH_TRAIL_RESULT',
                       'town_npc_advance_budget_test':'TOWN_NPC_ADVANCE_RESULT',
                       'town_npc_idle_due_test':'TOWN_NPC_IDLE_DUE_RESULT',
@@ -1375,6 +1625,8 @@ def main():
                       'frame_hitch_log_test':'FRAME_HITCH_LOG_RESULT',
                       'frame_hitch_draw_phases_test':'FRAME_HITCH_DRAW_PHASES_RESULT',
                       'performance_report_session_test':'PERFORMANCE_REPORT_RESULT',
+                      'capped_history_compaction_test':'CAPPED_HISTORY_COMPACTION_RESULT',
+                      'save_backup_marker_roundtrip_test':'SAVE_BACKUP_MARKER_RESULT',
                       'frame_hot_paths_test':'FRAME_HOT_PATHS_RESULT',
                       'bounded_weak_lru_test':'BOUNDED_WEAK_LRU_RESULT',
                       'static_cache_compaction_test':'STATIC_CACHE_COMPACTION_RESULT',
@@ -1425,11 +1677,14 @@ def main():
                       'original_ui_text_wrap_trailing_space_test':'ORIGINAL_UI_TEXT_WRAP_TRAILING_SPACE_RESULT',
                       'original_ui_checkbox_tap_test':'ORIGINAL_UI_CHECKBOX_TAP_RESULT',
                       'original_ui_disabled_tap_notice_test':'ORIGINAL_UI_DISABLED_TAP_NOTICE_RESULT',
-                      'original_ui_tj_retry_window_test':'ORIGINAL_UI_TJ_RETRY_WINDOW_RESULT',
                       'original_ui_mystery_card_window_test':'ORIGINAL_UI_MYSTERY_CARD_WINDOW_RESULT',
                       'original_ui_guardian_find_window_test':'ORIGINAL_UI_GUARDIAN_FIND_WINDOW_RESULT',
                       'item_book523_test':'ITEM_BOOK523_RESULT',
                       'hud_potion_slot_auto_use_main_test':'HUD_POTION_AUTO_RESULT',
+                      'delete_any_item_main_test':'DELETE_ANY_ITEM_RESULT',
+                      'shop_book_bag_key_main_test':'SHOP_BOOK_BAG_KEY_RESULT',
+                      'shop_consumable_wallet_key_main_test':'SHOP_CONSUMABLE_WALLET_KEY_RESULT',
+                      'nemesis_general_craft_wallet_main_test':'NEMESIS_GENERAL_CRAFT_RESULT',
                       'save_copy_export_test':'SAVE_COPY_EXPORT_RESULT',
                       'collection_registrable_notice_test':'COLLECTION_REGISTRABLE_NOTICE_RESULT',
                       'collection_partial_and_owned_test':'COLLECTION_PARTIAL_OWNED_RESULT',
@@ -1502,7 +1757,6 @@ def main():
                       'original_ui_stage_scene_reads_test':'ORIGINAL_UI_STAGE_SCENE_READS_RESULT',
                       'original_ui_boss_overhead_test':'ORIGINAL_UI_BOSS_OVERHEAD_RESULT',
                       'original_ui_refine_window_test':'ORIGINAL_UI_REFINE_WINDOW_RESULT',
-                      'original_ui_fail_history_window_test':'ORIGINAL_UI_HISTORY_LOG_WINDOW_RESULT',
                       'original_ui_clan_window_test':'ORIGINAL_UI_CLAN_WINDOW_RESULT',
                       'original_ui_storage_window_test':'ORIGINAL_UI_STORAGE_WINDOW_RESULT',
                       'original_ui_store_window_test':'ORIGINAL_UI_STORE_WINDOW_RESULT',
@@ -1660,6 +1914,11 @@ def main():
                       'equipment523_native_catalog_test':'EQUIPMENT523_NATIVE_CATALOG_RESULT',
                       'items523_equipment_status_resistance_test':'ITEMS523_EQUIP_STATUS_RESULT',
                       'items523_equipment_carry_invoke_test':'ITEMS523_EQUIP_CARRY_INVOKE_RESULT',
+                      'equipment_runtime_bonus523_test':'EQUIPMENT_RUNTIME_BONUS523_RESULT',
+                      'item_possession_carry523_test':'ITEM_POSSESSION_CARRY523_RESULT',
+                      'totem523_removal_test':'TOTEM523_REMOVAL_RESULT',
+                      'items523_removal_test':'ITEMS523_REMOVAL_RESULT',
+                      'defence_spell523_test':'DEFENCE_SPELL523_RESULT',
                       'items523_equipment_enchant_spell_test':'ITEMS523_EQUIP_ENCHANT_SPELL_RESULT',
                       'items523_grade_presentation_test':'ITEMS523_GRADE_PRESENTATION_RESULT',
                       'ground523_original_sprites_test':'GROUND523_SPRITES_RESULT',
@@ -1742,6 +2001,7 @@ def main():
                       'native_exact_card_choice_main_test':'EXACT_CHOICE_RESULT',
                       'native_complex_card_boxes_main_test':'COMPLEX_CARD_BOXES_RESULT',
                       'selectable_reward_single_name_main_test':'SELECTABLE_REWARD_SINGLE_NAME_RESULT',
+                      'box_open_name_main_test':'BOX_OPEN_NAME_RESULT',
                       'native_witch_mana_potions_main_test':'WITCH_MANA_MAIN_RESULT',
                       'native_auto_hp_potion_main_test':'NATIVE_AUTO_HP_MAIN_RESULT',
                       'native_antidote_owner_main_test':'ANTIDOTE_OWNER_MAIN_RESULT',
@@ -1761,7 +2021,9 @@ def main():
                       'items523_equipment_buff_test':'EQUIPMENT_BUFF523_RESULT',
                       'items523_luckybag_approx_test':'LUCKYBAG_APPROX_RESULT',
                       'items523_luckybag_approx2_test':'LUCKYBAG_APPROX2_RESULT',
-                      'items523_tj_bag_coupon_test':'ITEMS523_TJ_BAG_COUPON_RESULT',
+                      'auto_hunt_return_main_test':'AUTO_HUNT_RETURN_RESULT',
+                      'buff_forbidden_area_removed_main_test':'BUFF_FORBIDDEN_AREA_REMOVED_RESULT',
+                      'trial_tower_area_switch_main_test':'TRIAL_TOWER_AREA_SWITCH_RESULT',
                       'hud_publish_domains_test':'HUD_PUBLISH_DOMAINS_RESULT',
                       'hud_publish_stats_cost_test':'HUD_PUBLISH_STATS_COST_RESULT',
                       'hud_stat_memo_equivalence_test':'HUD_STAT_MEMO_EQUIVALENCE_RESULT',
@@ -1841,6 +2103,7 @@ def main():
                       'item_use523_plain_balance_owners_test':'PLAIN_BALANCE_OWNERS_RESULT',
                       'item_use523_hp_class_interval_test':'ITEM_USE523_HP_CLASS_INTERVAL_RESULT',
                       'source523_image_pack_bake_test':'SOURCE523_IMAGE_PACK_BAKE_RESULT',
+                      'skill_awakening_book_picture_main_test':'SKILL_AWAKENING_BOOK_PICTURE_RESULT',
                       'item_identity_phone_parity_test':'ITEM_IDENTITY_PHONE_RESULT',
                       'change_detail_card_front_test':'CHANGE_DETAIL_CARD_FRONT_RESULT',
                       'change_grade_sort_order_test':'CHANGE_GRADE_SORT_RESULT',
@@ -1900,10 +2163,31 @@ def main():
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
             run_check(name, command, project, logs/(name+'.txt'), env, marker,
-                      isolate_profile=project != target)
+                      isolate_profile=project != target if isolate is None else isolate)
             print('CORE_CHECK_OK', name, flush=True)
 
-        run_core_checks(CHECKS, target, execute, args.parallel_isolated, args.shared_lanes)
+        if not args.shards:
+            run_core_checks(CHECKS, target, execute, args.parallel_isolated, args.shared_lanes)
+            return
+        done = []
+        done_lock = Lock()
+
+        def execute_planned(index, name, user_args, project, isolate):
+            execute(name, user_args, project, isolate)
+            with done_lock:
+                done.append([index, name, list(user_args)])
+
+        failures = []
+        try:
+            run_shard_lanes(plan[args.shard], target, execute_planned)
+        except Exception as error:
+            failures.append(str(error))
+            raise
+        finally:
+            receipt.update(completed=sorted(done), failures=failures)
+            (logs / SHARD_RESULT).write_text(json.dumps(receipt, indent=1))
+            print('CORE_SHARD_RESULT', json.dumps({'shard': args.shard, 'completed': len(done),
+                  'planned': receipt['planned'], 'failures': failures}), flush=True)
 
 if __name__ == '__main__':
     try:

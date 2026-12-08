@@ -260,13 +260,6 @@ static func _inside(world: Node, areas: Array, point: Vector2) -> bool:
 		if int(area.land)==land and (area.rect as Rect2i).has_point(cell): return true
 	return false
 
-## The original acceleration consumables share this restriction (including
-## ItemClass 335 and 887). Prepare only its two rectangles during Main loading.
-## Missing source rows still go through the ordinary, fail-closed use check.
-static func prepare_acceleration_areas() -> void:
-	if not SOURCE.verified_key().is_empty():
-		forbidden_areas({"territory_class_ids":[10301]})
-
 ## Forbidden rectangles [{land, rect}] of a teleport contract, or null when a
 ## referenced territory row is missing or is not a "cannot use" area.
 static func forbidden_areas(contract: Dictionary) -> Variant:

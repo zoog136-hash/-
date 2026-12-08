@@ -142,10 +142,6 @@ static func _save_protection(world: Node) -> Dictionary:
 		var owner: Variant = value.call(owner_name)
 		if owner is Object and is_instance_valid(owner) and _property(owner, str(_SAVE_GUARDS[owner_name])) == true:
 			blocked = true
-	var coupons: Variant = value.call("tj_coupons")
-	if coupons is Object and is_instance_valid(coupons):
-		var core: Variant = _property(coupons, "core")
-		if core is Object and is_instance_valid(core) and _property(core, "blocked") == true: blocked = true
 	if blocked:
 		var result: Dictionary = _failure("저장 보호 중 · 정상 저장 불러오기 필요", ERR_UNAVAILABLE)
 		result["reload_required"] = true

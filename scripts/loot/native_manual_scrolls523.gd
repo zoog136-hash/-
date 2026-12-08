@@ -63,7 +63,6 @@ static func profile(record:Dictionary,definition:Dictionary)->Dictionary:
 	ready["typed_effects"]=rule[6].duplicate()
 	if id==WEIGHT:ready["manual_only_auto_overlap_ms"]=5000
 	if id == COUNTER_MAGIC:
-		ready["forbidden_territory_class_ids"] = [COUNTER_MAGIC_FORBIDDEN_TERRITORY]
 		ready["can_use_when_invisible"] = true
 	# The original ItemBonus sets 960 seconds. This host expires the buff
 	# at that duration because the separate source erase flag is false.

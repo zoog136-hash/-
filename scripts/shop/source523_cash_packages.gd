@@ -14,6 +14,7 @@ const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
+const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
@@ -603,6 +604,13 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 		if not named.is_empty() and not named.get("source") in [TAG, ITEM_TAG] and not bool(named.get("source_m_native_item", false)) and not str(named.get("name", "")).contains(" · 원본#"): exact = named
 	if not exact.is_empty():
 		if RETIRED_ITEMS.record(exact): return {}
+		# A TWILIGHT owner that is exactly this 523 item (a catalog twin, the
+		# skill-book merchant's bridge book, a stand-in): the box gives the
+		# 523 item under its own key with the supplier's receipt, not a second
+		# bare key of the same item (user report 2026-12-08).
+		if allow_native and EXACT_GRANT.item_class_id(world, str(exact.name), exact, item_id) == item_id:
+			var registered: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % item_id)
+			return {"kind":"exact_native", "name":str(registered.name), "record":registered}
 		return {"kind":"item", "name":str(exact.name), "record":exact}
 	# Original item with a supported native physical stack (e.g. skill books):
 	# delivered as a receipted native instance so its existing use path works.
@@ -621,7 +629,14 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 	var name: String = _box_name(world,item_id,lookup)
 	var registered: Dictionary = _find_record(world,name,"",lookup)
 	if not registered.is_empty():
-		return {} if RETIRED_ITEMS.record(registered) else {"kind":"item", "name":name, "record":registered}
+		if RETIRED_ITEMS.record(registered): return {}
+		# A TWILIGHT cash item that is exactly this 523 item (빛나는 장비 보호
+		# 주문서 #166044, whose seal owner reads the 523 key): the box gives
+		# the 523 item with the supplier's receipt (user decision 2026-12-08).
+		if allow_native and EXACT_GRANT.item_class_id(world, name, registered, item_id) == item_id:
+			var native_item: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % item_id)
+			return {"kind":"exact_native", "name":str(native_item.name), "record":native_item}
+		return {"kind":"item", "name":name, "record":registered}
 	var usable: bool = not mastery_spec(item_id).is_empty()
 	var record: Dictionary = _register(world, {"name":name, "grade":_grade(item_id), "type":"소모품" if usable else "재료", "slot":"consumable" if usable else "material", "stackable":true,
 		"weight":_weight(item_id), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":ITEM_TAG, "source_item_class_id":item_id,
@@ -917,14 +932,14 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 					while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 					instances[uid] = {"name":ticket_name, "record":target.record.duplicate(true), "level":0, "element":"", "element_level":0, "bless_state":"normal"}
 				received.append("%s ×%d" % [ticket_name, amount])
-		elif target.kind in ["native_equipment","symbol_material","period_supply"]:
+		elif target.kind in ["native_equipment","symbol_material","period_supply","exact_native"]:
 			if target.kind == "symbol_material" and (entry.get("bless",1) != 1 or entry.get("enchant",0) != 0):
 				failure = "원본 성수의 축복·강화 상태를 확인할 수 없습니다"
 				break
 			var view := NATIVE_STACK.SupplierView.new()
 			view.host=world; view.inventory=inventory; view.item_instances=instances; view.gold=world.gold
-			var bless: Variant = entry.get("bless",1) if target.kind=="period_supply" else 1
-			var enchant: Variant = entry.get("enchant",0) if target.kind=="period_supply" else 0
+			var bless: Variant = entry.get("bless",1) if target.kind in ["period_supply","exact_native"] else 1
+			var enchant: Variant = entry.get("enchant",0) if target.kind in ["period_supply","exact_native"] else 0
 			var issued: Dictionary = ITEM_INVENTORY.stage(view, [{"item_class_id":item_id, "amount":amount, "bless_raw":bless, "enchant":enchant}], {"kind":"twilight_cash_package", "box_item_class_id":definition_id_of(world, item_name), "item_class_id":item_id}, true)
 			view.free()
 			if not issued.get("ok", false): failure = str(issued.get("error", "원본 장비 지급 실패"))

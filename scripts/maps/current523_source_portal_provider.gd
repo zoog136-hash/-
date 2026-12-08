@@ -26,12 +26,15 @@ func load_pack(directory: String, expected_sha256: String) -> bool:
 func matches_manifest(directory: String, expected_sha256: String) -> bool:
 	return loaded and directory==root and expected_sha256==MANIFEST_SHA256 and _manifest_has_pin(directory)
 
+## Checked on every definition lookup: the bytes are hashed once per process
+## and again only after the file's size or modified time changes (shared
+## verified-file memo through the owner, patch523_world_links._pinned).
 static func _manifest_has_pin(directory: String) -> bool:
-	var file:=FileAccess.open(directory.path_join("manifest.json"),FileAccess.READ)
-	if file==null or file.get_length()<2 or file.get_length()>OWNER.MAX_FILE_BYTES: return false
-	var hash:=HashingContext.new(); hash.start(HashingContext.HASH_SHA256)
-	hash.update(file.get_buffer(file.get_length()))
-	return hash.finish().hex_encode()==MANIFEST_SHA256
+	var path: String=directory.path_join("manifest.json")
+	if not FileAccess.file_exists(path): return false
+	var length: int=FileAccess.get_size(path)
+	if length<2 or length>OWNER.MAX_FILE_BYTES: return false
+	return OWNER._pinned(path,MANIFEST_SHA256)
 
 func _definition(land_id: int, exact_asset: String) -> RefCounted:
 	if not matches_manifest(root,MANIFEST_SHA256): problem="원문 정의 manifest가 변경되었거나 없습니다."; return null

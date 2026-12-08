@@ -37,6 +37,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## client) and the loading popup.
 const Market=preload("res://scripts/exchange/trade523_market.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const ClassFilter=preload("res://scripts/ui/original_ui/source_class_filter.gd")
@@ -557,7 +558,7 @@ func _fit_reclaim_label(root: Node2D, out: Dictionary) -> void:
 	if not is_instance_valid(label):return
 	# Authored button width 165, left-aligned text at x≈66, and a small
 	# right inset. The replacement caption is longer than the original.
-	var width: float=label.original_font.get_string_size(str(label.original_options.text),HORIZONTAL_ALIGNMENT_LEFT,-1,int(label.original_options.fontSize)).x
+	var width: float=METRICS.width(label.original_font,str(label.original_options.text),int(label.original_options.fontSize))
 	if width>94.0:label.scale.x=94.0/width
 
 func _fill_tree(root: Node2D, out: Dictionary) -> Dictionary:

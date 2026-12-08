@@ -81,7 +81,8 @@ const TYPED={"RangeEvasion":["er","Value"],"MeleeEvasion":["dg","Value"],
 	# status_caster_level against player combatants (AI users) only.
 	"PiercePVPDamageReduction":["source_pvp_flat_reduction_ignore","Value"],"PVPSpellByLevelAdditionLevel":["source_pvp_status_success_level","Value"]}
 static func typed_value(row: Dictionary) -> Variant:
-	var spec: Array=TYPED.get(str(row.get("bonus_type",{}).get("Name","")),[])
+	return _typed_value(row,TYPED.get(str(row.get("bonus_type",{}).get("Name","")),[]))
+static func _typed_value(row: Dictionary,spec: Array) -> Variant:
 	var bonus: Dictionary=row.get("bonus",{})
 	if spec.is_empty() or not direct(row) or str(row.get("unit",{}).get("Name",""))!=spec[1] or not integer(bonus.get("Value")) or int(bonus.Value)<=0:return null
 	if spec[1]=="Value":return int(bonus.Value)
@@ -89,6 +90,92 @@ static func typed_value(row: Dictionary) -> Variant:
 	if display.size()!=1 or not integer(display[0].get("Denominator")) or int(display[0].Denominator)<=0:return null
 	var denominator: int=int(display[0].Denominator)
 	return int(bonus.Value)/denominator if int(bonus.Value)%denominator==0 else float(bonus.Value)/float(denominator)
+
+## CON/WIS/CHA percent on equipment (로웬델의 망토 #335782/#335792: STR/CON/
+## WIS/CHA +5% each), read at runtime, not projected: the native_item_templates
+## startup model is pinned to the published archive, so these rows stay in the
+## baked record's source_unhandled_bonuses and are resolved here from the same
+## verified ItemBonus -> Bonus -> BonusType -> Unit/UIUnit rows with the same
+## rule as TYPED (direct row, positive value over the UIUnit Denominator).
+## world._effective_attribute_uncached adds the sum like STR/DEX/INT percent.
+const RUNTIME_TYPED:={"ConstitutionScale":["conPercent","Percentage"],"WisdomScale":["wisPercent","Percentage"],"CharismaScale":["chaPercent","Percentage"]}
+static var _runtime_typed_memo: Dictionary={}
+static func runtime_typed_value(record: Dictionary,field: String) -> float:
+	if record.get("source_m_native_item")!=true or not integer(record.get("source_item_class_id")):return 0.0
+	var key: String="%s|%d"%[str(SOURCE.verified_key()),int(record.source_item_class_id)]
+	if not _runtime_typed_memo.has(key):
+		if _runtime_typed_memo.size()>=256:_runtime_typed_memo.clear()
+		_runtime_typed_memo[key]=runtime_typed_fields(FIELDS.field_view(record,"source_unhandled_bonuses",[]))
+	return float(_runtime_typed_memo[key].get(field,0.0))
+## {field: value} of the RUNTIME_TYPED rows among one record's unhandled links.
+static func runtime_typed_fields(links: Variant) -> Dictionary:
+	var out: Dictionary={}
+	if not links is Array:return out
+	for link: Variant in links:
+		if not link is Dictionary:continue
+		if str(link.get("bonus_type",""))=="ElementalCriticalProbability":
+			var crit: float=_runtime_element_crit_row(link)
+			if crit>0.0:out["equipment523_element_crit_pct"]=float(out.get("equipment523_element_crit_pct",0.0))+crit
+			continue
+		var spec: Array=RUNTIME_TYPED.get(str(link.get("bonus_type","")),[])
+		if spec.is_empty():continue
+		var value: float=_runtime_typed_row(link,spec)
+		if value>0.0:out[spec[0]]=float(out.get(spec[0],0.0))+value
+	return out
+static func _runtime_typed_row(link: Dictionary,spec: Array) -> float:
+	if not integer(link.get("item_bonus_id")) or not integer(link.get("bonus_id")):return 0.0
+	var row: Dictionary=SOURCE.row("ItemBonus",int(link.item_bonus_id)).duplicate()
+	var bonus: Dictionary=SOURCE.row("Bonus",int(link.bonus_id))
+	if row.is_empty() or bonus.is_empty() or int(row.get("BonusID",-1))!=int(bonus.get("ID",-2)) or not integer(bonus.get("BonusTypeID")):return 0.0
+	var kind: Dictionary=SOURCE.row("BonusType",int(bonus.BonusTypeID))
+	if kind.is_empty() or str(kind.get("Name",""))!=str(link.get("bonus_type","")) or not integer(kind.get("UnitID")):return 0.0
+	row["bonus"]=bonus;row["bonus_type"]=kind;row["unit"]=SOURCE.row("Unit",int(kind.UnitID))
+	var value: Variant=_typed_value(row,spec)
+	return float(value) if value!=null else 0.0
+
+## ElementalCriticalProbability on equipment (수령/풍령/지령/화령의 귀걸이 2%,
+## 에바/사이하/마프르/파아그리오의 귀걸이 5%): the source targets one element
+## (ElementalResistanceType 1-4). TWILIGHT policy (user decision): the element
+## is not distinguished, the rows add to the single elemental critical chance
+## equipment523_element_crit_pct in percentage points (Value / 10000, the same
+## scale as the elemental smith's untargeted row).
+static func _runtime_element_crit_row(link: Dictionary) -> float:
+	if not integer(link.get("item_bonus_id")) or not integer(link.get("bonus_id")):return 0.0
+	var row: Dictionary=SOURCE.row("ItemBonus",int(link.item_bonus_id));var bonus: Dictionary=SOURCE.row("Bonus",int(link.bonus_id))
+	if row.get("IsPossession")!=false or int(row.get("BonusID",-1))!=int(bonus.get("ID",-2)) or not integer(bonus.get("BonusTypeID")) or not integer(bonus.get("Value")) or int(bonus.Value)<=0:return 0.0
+	var kind: Dictionary=SOURCE.row("BonusType",int(bonus.BonusTypeID))
+	if kind.get("Name")!="ElementalCriticalProbability" or not integer(kind.get("UnitID")) or SOURCE.row("Unit",int(kind.UnitID)).get("Name")!="Percentage":return 0.0
+	if SOURCE.row("BonusApplicationType",int(bonus.get("BonusApplicationTypeID",-1))).get("Name")!="ElementalResistanceType":return 0.0
+	if not ELEMENT_CHANNELS.has(str(SOURCE.row("ElementalType",int(bonus.get("BonusApplicationTargetID",-1))).get("Name",""))):return 0.0
+	return float(bonus.Value)/10000.0
+
+## TargetDamageBonus on equipment (드래곤 슬레이어 #127793 / (각인) #129653:
+## +40 against NpcGroup 11063 "드래곤"): BonusApplicationType NpcGroup, unit
+## Value, the same {NpcClassID: amount} shape (ServerLimitSetID 0 members) as
+## the card owner's source_card_npc_group_damage that world._deal_damage adds
+## per hit. Read at runtime from the record's unhandled rows like RUNTIME_TYPED.
+static var _runtime_npc_damage_memo: Dictionary={}
+static func runtime_npc_group_damage(record: Dictionary) -> Dictionary:
+	if record.get("source_m_native_item")!=true or not integer(record.get("source_item_class_id")):return {}
+	var key: String="%s|%d"%[str(SOURCE.verified_key()),int(record.source_item_class_id)]
+	if not _runtime_npc_damage_memo.has(key):
+		if _runtime_npc_damage_memo.size()>=256:_runtime_npc_damage_memo.clear()
+		_runtime_npc_damage_memo[key]=npc_group_damage_from(FIELDS.field_view(record,"source_unhandled_bonuses",[]))
+	return _runtime_npc_damage_memo[key]
+static func npc_group_damage_from(links: Variant) -> Dictionary:
+	var out: Dictionary={}
+	if not links is Array:return out
+	for link: Variant in links:
+		if not link is Dictionary or str(link.get("bonus_type",""))!="TargetDamageBonus" or not integer(link.get("item_bonus_id")) or not integer(link.get("bonus_id")):continue
+		var row: Dictionary=SOURCE.row("ItemBonus",int(link.item_bonus_id));var bonus: Dictionary=SOURCE.row("Bonus",int(link.bonus_id))
+		if row.get("IsPossession")!=false or int(row.get("BonusID",-1))!=int(bonus.get("ID",-2)) or not integer(bonus.get("BonusTypeID")) or not integer(bonus.get("Value")) or int(bonus.Value)<=0:continue
+		var kind: Dictionary=SOURCE.row("BonusType",int(bonus.BonusTypeID))
+		if kind.get("Name")!="TargetDamageBonus" or not integer(kind.get("UnitID")) or SOURCE.row("Unit",int(kind.UnitID)).get("Name")!="Value":continue
+		if SOURCE.row("BonusApplicationType",int(bonus.get("BonusApplicationTypeID",-1))).get("Name")!="NpcGroup" or not integer(bonus.get("BonusApplicationTargetID")):continue
+		for member: Dictionary in SOURCE.related("NpcClassForNpcGroup","NpcGroupID",int(bonus.BonusApplicationTargetID)):
+			var npc_id: int=int(member.get("NpcClassID",0))
+			if npc_id>0 and int(member.get("ServerLimitSetID",-1))==0:out[npc_id]=int(out.get(npc_id,0))+int(bonus.Value)
+	return out
 
 ## ElementalResistance / ElementalDamage on equipment: BonusApplicationType 3
 ## "ElementalResistanceType" with an ElementalType ID as target. Channel names
@@ -1216,12 +1303,9 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	if ignore_during:spec["ignore_use_during_buff"]=true
 	if not blocked_groups.is_empty():spec["cannot_use_buff_groups"]=blocked_groups
 	if acceleration>0:
+		# The original ConsumeTerritoryClassID bonus (사용 불가 지역) is not
+		# read: buffs have no forbidden areas (user decision 2026-12-08).
 		spec["acceleration_stage"]=acceleration
-		var territories: Array=[]
-		for row: Dictionary in rows:
-			if row.bonus_type.Name=="ConsumeTerritoryClassID" and direct(row) and integer(row.bonus.get("Value")):territories.append(int(row.bonus.Value))
-		# Checked on use against the player's source cell (ConsumeTerritoryTypeId 2 = 사용 불가 지역).
-		spec["forbidden_territory_class_ids"]=territories
 	spec["activation_status"]="unrestricted" if unique.is_empty() else "blocked";spec["blocked_reasons"]=unique
 	return spec
 
@@ -1232,7 +1316,8 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 ## projected exactly as before.
 const ACCELERATION_PERCENT_FIELDS: Dictionary={"MoveSpeedBonus":"move_speed","AttackSpeedBonus":"attack_speed","CastSpeedBonus":"cast_speed"}
 ## Item rows of the acceleration potions besides the timed-buff ones:
-## ConsumeTerritoryClassID (사용 불가 지역, checked on use) and
+## ConsumeTerritoryClassID (사용 불가 지역; admitted but not applied: buffs
+## have no forbidden areas, user decision 2026-12-08) and
 ## SpellMaterialTypeID (엘븐 와퍼 is also the ElvenWhopper spell material; it
 ## has no effect on drinking it).
 ## Item rows of any timed buff item that only decide when it may be used:

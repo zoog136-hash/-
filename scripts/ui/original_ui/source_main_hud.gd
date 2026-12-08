@@ -1384,7 +1384,6 @@ const FEATURE_WINDOW_PATHS={
 	"guardian_enchant":"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"weapon_mastery":"res://scripts/ui/original_ui/source_main_mastery_window.gd",
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
-	"tj_coupons":"res://scripts/ui/original_ui/source_main_tj_retry_window.gd",
 	"mystery_card":"res://scripts/ui/original_ui/source_main_mystery_card_window.gd",
 	"guardian_find":"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
 	"buff_info":"res://scripts/ui/original_ui/source_main_buff_info_window.gd",
@@ -1395,7 +1394,6 @@ const FEATURE_WINDOW_PATHS={
 	"card_change":"res://scripts/ui/original_ui/source_main_card_change_window.gd",
 	"fusion_result":"res://scripts/ui/original_ui/source_main_fusion_result_window.gd",
 	"forge":"res://scripts/ui/original_ui/source_main_forge_window.gd",
-	"fail_history":"res://scripts/ui/original_ui/source_main_fail_history_window.gd",
 	"reward_select":"res://scripts/ui/original_ui/source_main_reward_select_window.gd",
 	"craft_result":"res://scripts/ui/original_ui/source_main_craft_result_window.gd",
 	"quick_change":"res://scripts/ui/original_ui/source_main_quick_change_window.gd",
@@ -2540,6 +2538,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_PAUSED:
 			if _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
+			if _production_window!=null:_production_window.discard_parked()
 			var guardian: RefCounted=feature_window("guardians")
 			if guardian!=null:guardian.discard_parked_graph()
 			discard_parked_symbol()
@@ -2549,6 +2548,7 @@ func release(restore_legacy: bool=true) -> void:
 	if not restore_legacy: sync_full_menu_header(false)
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	discard_parked_symbol()
+	if _production_window!=null:_production_window.discard_parked()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)

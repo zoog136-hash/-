@@ -68,6 +68,17 @@ static func sealed_save(world: Node,payload: Dictionary) -> Error:
 	_candidate={};busy=false
 	return saved
 
+## Saves a permanent bag deletion (inventory_item_delete.gd) under its own
+## seal. The ordinary transition proof still requires the exact debit and its
+## use-ledger row for every receipted stack; the seal only lets a ranked
+## non-equipment token (TOKEN_RANK) leave by deletion.
+static func sealed_delete_save(world: Node,payload: Dictionary) -> Error:
+	if busy:return ERR_BUSY
+	busy=true;_candidate_kind="inventory_delete";_candidate=payload.duplicate(true)
+	var saved: Error=world._save_game(true,payload)
+	_candidate={};_candidate_kind="";busy=false
+	return saved
+
 static func integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and value>=0 and value<=9007199254740991.0
 ## Table and save JSON numbers are floats; `in` is type-strict, so an integral
@@ -1212,8 +1223,6 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if named_profile.get("kind")=="buff" and MANUAL_SCROLLS.RULES.has(int(named.get("source_item_class_id",0))) and plain_spec.get("activation_status")=="unrestricted":
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 		if named_profile.get("kind")=="buff" and not named_profile.get("reusable",false) and int(plain_spec.get("acceleration_stage",0))>0 and plain_spec.get("activation_status")=="unrestricted":
-			var restriction: String=_buff_territory_problem(world,plain_spec)
-			if not restriction.is_empty():return _failure(restriction)
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 	if not catalog_bag and uid.is_empty() and selected.is_empty():
 		var adopted: Dictionary=adopt_plain_balance(world,item_name,named)
@@ -1258,10 +1267,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var cooldown_key: String="m523:item:"+str(record.source_item_class_id)
 	if float(world.item_use_cooldowns.get(cooldown_key,0.0))>0:return _failure("원본 아이템 재사용 대기")
 	if effect.kind=="buff":
-		var territory_started:int=FRAME_HITCH.now()
-		var restriction: String=_buff_territory_problem(world,spec)
-		FRAME_HITCH.detail("item.buff_territory",territory_started)
-		if not restriction.is_empty():return _failure(restriction)
+		var tower: String=_trial_tower_problem(world,spec)
+		if not tower.is_empty():return _failure(tower)
 		var rule: String=buff_rule_problem(world,spec)
 		if not rule.is_empty():return _failure(rule)
 	if effect.kind=="elixir":
@@ -1490,15 +1497,16 @@ static func timed_buff_spec(world: Node, record: Dictionary, effect: Dictionary)
 		spec = NATIVE_FIELDS.full(resolved).get("source_use_spec", {})
 	return spec if spec.get("activation_status") == "unrestricted" else {}
 
-static func _buff_territory_problem(world: Node,spec: Dictionary) -> String:
-	if spec.has("source_trial_tower_territory_id"):
-		if int(spec.source_trial_tower_territory_id)!=10353 or not world._trial_tower_item_land_active():return "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
-		var allowed:Variant=EFFECTS.consume_areas([10353])
-		if not allowed is Array or allowed.size()!=100 or not EFFECTS._inside(world,allowed,world.player.global_position):return "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
-	if spec.get("forbidden_territory_class_ids",[]).is_empty():return ""
-	var areas: Variant=EFFECTS.forbidden_areas({"territory_class_ids":spec.forbidden_territory_class_ids})
-	if areas==null:return "원본 사용 불가 지역 입력 확인 실패 · 아이템 보존"
-	return "원본 조건: 이 지역에서는 사용할 수 없습니다" if EFFECTS._forbidden(world,areas,world.player.global_position) else ""
+## Buff items have no forbidden-area rule (user decision 2026-12-08: 버프
+## 사용 금지구역 제거). The original ConsumeTerritoryClass "cannot use" rows
+## stay in the pack but no buff reads them. Only the 시련의 탑 items, which
+## the original lets work nowhere else, keep their required-area rule.
+static func _trial_tower_problem(world: Node,spec: Dictionary) -> String:
+	if not spec.has("source_trial_tower_territory_id"):return ""
+	if int(spec.source_trial_tower_territory_id)!=10353 or not world._trial_tower_item_land_active():return "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
+	var allowed:Variant=EFFECTS.consume_areas([10353])
+	if not allowed is Array or allowed.size()!=100 or not EFFECTS._inside(world,allowed,world.player.global_position):return "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
+	return ""
 
 # Existing save/load owner uses these pure candidate guards. No game load or
 # validation command is executed while implementing this boundary.
@@ -1881,7 +1889,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			if before.is_empty():return "기존 원본 물리 증명 보존 필요"
 			if next==previous:continue
 			if token_owner and uid==_partition_parent:continue
-			if previous.has(TOKEN_RANK):return "강화된 비착용 토큰의 사용·이전 소유자 미연결"
+			if previous.has(TOKEN_RANK) and not (_authorized_once(auth,overrides) and _candidate_kind=="inventory_delete"):return "강화된 비착용 토큰의 사용·이전 소유자 미연결"
 			if _authorized_once(auth,overrides) and _candidate_kind in ["partition_warehouse","partition_drop"] and uid==_partition_parent:continue
 			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="warehouse_transfer" and warehouse.get("instances",{}).get(uid)==previous:continue
 			if next==null and _authorized_once(auth,overrides) and _candidate_kind=="floor_drop" and floor_physical(floor,uid)==previous:continue
@@ -2784,11 +2792,39 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	var sprite: int=int(spec.get("consume_effect_sprite_id",0))
 	if sprite>0:world.option_awakening.combat.emit_sprite(sprite,world.player)
 	var kept: bool=bool(spec.get("approx_reusable",false)) and not is_quest
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다"}
+	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":acquired_message(rewards,"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다")}
 	if spec.kind == "source_event_box":
 		result.message = "발록 이벤트 상자 보상을 지급했습니다 · TWILIGHT 추정"
 		if not spec.omitted_quest_ids.is_empty(): result.message += " · 종료된 퀘스트 이용권 제외"
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.commit_owned_rewards")
+
+## The opened box's notice names what it gave (user 523.1335 "상자 열 때 이름
+## 표기가 아예 없어짐"; it read only "상자 보상을 지급했습니다"): one original
+## acquisition line, the text a ground pickup shows (UITextData_Korean 16771
+## "%param%(을)(를) 획득하였습니다." / 16781 "%param% {0}개를 획득하였습니다.")
+## with the rewards' original names. The HUD notice (MessBoxHUDBot) draws one
+## line, so several rewards share it: "A, B 8개를 획득하였습니다." (TWILIGHT
+## 근사: one notice per box). `fallback` when no reward has a name.
+static func acquired_message(rewards: Array, fallback: String) -> String:
+	var lines: PackedStringArray=[]
+	var parts: PackedStringArray=[]
+	for value: Variant in rewards:
+		if not value is Dictionary:continue
+		var reward: Dictionary=value
+		var id: int=int(reward.item_class_id) if integer(reward.get("item_class_id")) else 0
+		var name: String=IDENTITY.original_name(id) if id>0 else ""
+		if name.is_empty():name=IDENTITY.plain_text(str(reward.get("name","")))
+		if name.is_empty():continue
+		var enchant: int=int(reward.enchant) if integer(reward.get("enchant")) else 0
+		var bless: int=int(reward.bless_raw) if integer(reward.get("bless_raw")) else 1
+		name="%s%s%s" % ["+%d " % enchant if enchant>0 else "",str(REWARD_BLESSING.get(bless,"")),name]
+		var amount: int=int(reward.amount) if integer(reward.get("amount")) and int(reward.amount)>0 else 1
+		lines.append(IDENTITY.acquire_text(name,amount))
+		parts.append("%s %d개" % [name,amount] if amount>1 else name)
+	if lines.is_empty():return fallback
+	return lines[0] if lines.size()==1 else IDENTITY.acquire_text(", ".join(parts),1)
+const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
+const REWARD_BLESSING={2:"축복받은 ",3:"저주받은 "}
 
 
 ## The one registered collection card for an original BuffCard ID, bound the
