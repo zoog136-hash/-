@@ -62,7 +62,7 @@ func _sources() -> void:
 	for method: String in ["func try_open_teleport_window","func teleport_window_is_open"," or teleport_window_is_open() or "]:
 		check(main_text.contains(method),"the original UI controller exposes "+method)
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_teleport_window.gd")
-	check(text.contains("emit_signal(\"npc_teleport_requested\"") and text.contains("POLICY.quote("),"이동하기 uses the existing quote and move")
+	check(text.contains("emit_signal(\"npc_teleport_requested\"") and text.contains("MAP_TELEPORT.quote(") and not text.contains("POLICY.quote("),"이동하기 uses the original 523 quote, never the old self-made price table")
 	check(not text.contains("Image.create") and not text.contains("draw_rect"),"no picture is drawn")
 	var scene_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/sprite_scene.gd")
 	check(scene_text.contains("button_options.text=title_binding"),"an authored button title can carry a live text")
