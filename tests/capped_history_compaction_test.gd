@@ -92,6 +92,7 @@ func _initialize() -> void:
 	var card_state: Dictionary = {"source_card_receipts":[{"origin":"quest_current523","card_id":1},{"kind":"source523_fusion_point_reward"},{"origin":"quest_current523_immediate"}]}
 	check(CARDS.dropped_receipts(card_state) == 2, "fusion-point and immediate quest card rows are dropped, the quest hold row kept")
 	var cards = CARDS.new()
+	cards.configure({})
 	cards.import_state(card_state)
 	check(CARDS.dropped_receipts(cards.export_state()) == 0 and cards.source_card_receipts.size() == 1, "a loaded save writes only the kept row, so the backup check runs once")
 	print("CAPPED_HISTORY_COMPACTION_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
