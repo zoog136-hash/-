@@ -27,6 +27,22 @@ func strike(boss: TwilightMonster) -> Node2D:
 		if is_instance_valid(node) and not known.has(node) and node._reference_overlay_parent.get("consumer") in PREVIEW.CRITICAL_CONSUMERS: return node
 	return null
 
+## A boss of a boss region when one spawns, else a monster of any field slot
+## (aden_world may have no active boss region): only its screen spot matters.
+func spawn_target() -> TwilightMonster:
+	var boss: TwilightMonster = await spawn_boss()
+	if is_instance_valid(boss): return boss
+	for slot: Dictionary in world.field_population.slots:
+		if (slot.region.get("monster_types", []) as Array).is_empty(): continue
+		for _attempt: int in 60:
+			if is_instance_valid(slot.get("monster")) and not slot.monster.dead: return slot.monster
+			slot.erase("patch523_spawn_hold")
+			slot.erase("retry_queued")
+			slot.remaining = 0.0
+			world.field_population._spawn_slot(slot)
+			await process_frame
+	return null
+
 func probe_rows(count: int) -> bool:
 	for i: int in 400:
 		if world.critical_effect_probe_rows.size() >= count and not world._critical_probe_running: return true
@@ -67,8 +83,9 @@ func _run() -> void:
 	world.player.set_auto_enabled(false)
 	world.equipped_items.weapon = {"name":"probe critical 양손검","slot":"weapon","type":"양손검","atk":30}
 	world._invalidate_equipment_static()
-	var boss: TwilightMonster = await spawn_boss()
-	if not check(is_instance_valid(boss),"a boss spawned"):
+	var boss: TwilightMonster = await spawn_target()
+	report["target"] = boss.monster_name if is_instance_valid(boss) else ""
+	if not check(is_instance_valid(boss),"a target monster spawned"):
 		finish_probe()
 		return
 	boss.max_hp = 1000000000; boss.hp = boss.max_hp
