@@ -569,6 +569,8 @@ var general_save_pending: bool = false
 const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
 const NATIVE_PROJECTION523 = preload("res://scripts/loot/current523_native_item_projection.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
+const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
 # verification cache; pause/quit and transactions still save immediately.
 const AUTOSAVE_SECONDS: float = 60.0
@@ -1107,6 +1109,7 @@ func _process_frame(delta: float) -> void:
 	option_awakening.combat.tick(delta)
 	halphas_star.combat.tick(delta)
 	if not TOTEMS_REMOVED523: totem_combat.tick(delta)
+	ENCHANT_AURA523.tick(self, delta)
 	_advance_skill_charge(delta)
 	_tick_automatic_save(delta)
 	# M81: the timer advances every frame; a fire runs the manager callback (enable gate, then
@@ -6396,7 +6399,7 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	# The local clan's level buff (ClanReward -> BuffClass) is held while the
 	# clan exists, like an always-on buff, and is not part of the timed set.
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -12334,6 +12337,7 @@ func _try_trigger_passives(trigger_name: String, target: TwilightMonster, attack
 		option_awakening.combat.on_hit(target,attack_kind,main_target,by_spell)
 		if main_target and not TOTEMS_REMOVED523: totem_combat.on_hit(target,attack_kind,by_spell)
 	if trigger_name=="on_hit" and hp>0:PATCH523_EQUIPMENT_COMBAT.on_hit(self,target,attack_kind,main_target,by_spell)
+	if trigger_name=="on_hit" and hp>0:ENCHANT_ATTACK_SPELL523.on_hit(self,target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit":skill_awakening.on_successful_hit(target)
 	if original_skills != null: original_skills.trigger(trigger_name, target, {}, original_skills.attack_context(attack_kind, by_spell, true, main_target, critical))
 	for skill: Dictionary in _non_original_skill_rows():

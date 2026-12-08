@@ -876,5 +876,36 @@ Param2 최소 피해, Param3 1(PC 공격만)은 몬스터에 발동 안 함, Par
 대상: 파푸리온 8종·린드비오르 8종·실렌 8종·포세이돈의 방패 2·할파스의 투구 2·에이르/강인한 빛의 방패·업화의 가더/파쇄의 벨트(기간제).
 테스트 `tests/defence_spell523_test.gd`.
 
-남은 것: Aura_Spell(데스 락·글루딘의 환희 등, 버프+후속 주문 묶음), Defence_DebuffTimeDecrease(피격 디버프 시간 감소, 1그룹 94행),
-Gain_Experience(룸티스의 적마 반지 1종, 드래곤 크리스탈 경험치 보너스 — 드래곤 크리스탈 체계 없음), Attack_Spell 미연결 65주문.
+## 적용됨: 강화 단계 공격 발동 — 무기 기반 추가 피해 (2026-12-08, 사용자 결정 "강화단계마법 구현")
+
+`scripts/crafting/enchant_attack_spell523.gd`(런타임, 장비 규칙 시작 모델 그대로). 14.5의 "무기 기반 피해"와 "HP 비례 피해" 묶음:
+구워 둔 실행기가 돌리지 못하는 Attack_Spell 중 주문 행이 SpellWeaponBasedDamage / SpellDamagePercentByHP 계열뿐인 28주문
+(확률 추타 12: 집행검·드래곤슬레이어·가이아의 격노·크로노스의 공포·타이탄의 분노·헬리오스의 심판·붉은그림자의 이도류·바람칼날의 단검·
+명왕의 자비·기르타스 양손검·포세이돈의 분노·카오스 크래시, 미티어 스트라이크 13: 앨리스 무기 12·사냥꾼의 휘장, 루인 크래시 2·루인 스피어 1).
+"[안씀]"·"[테스트]" 주문과 WeaponGroup 조건(단테스의 통찰)은 뺐다.
+TWILIGHT 근사(표에 없는 계산 단계):
+- 피해 = SpellDamageBase + 주사위 + (SpellWeaponBasedDamage면 무기 피해 1회 `_roll_weapon_damage`) + HP 부분,
+  대상 명중 판정(`_normal_attack_hit_chance`) 뒤 기존 대상 리덕션 단계(`target_damage`, SpellAttackType 1 근거리·2 원거리·3 마법).
+- HP 부분: 대상 현재 HP × SpellDamagePercentByHP / 1,000,000, Min/MaxByHP로 제한(Type 14 의미는 표에 없음).
+- 미티어(TargetKind 10): 대상과 대상 주변 TargetAreaRadius 칸 안의 몬스터 모두.
+- InvokeOption Param4 true = 주 대상 공격에만, Param5(빗나가도 발동)는 다른 장비 발동처럼 명중 시에만 굴림.
+  Param2/3/6이 있는 행은 뺐다.
+테스트 `tests/enchant_attack_spell523_test.gd`(실제 Main, 앨리스(양손검) +0 미티어 5%: 400회 중 14회, 옆 몬스터에도 피해).
+
+## 적용됨: 강화 단계 오라 발동 Aura_Spell (2026-12-08, 사용자 결정 "강화단계마법 구현")
+
+`scripts/crafting/enchant_aura523.gd`(런타임). 착용 중 Param1 주문을 SpellClass CastDelay마다 다시 시전:
+- 글루딘의 환희(글루딘의 신속): 30초마다 이동 속도 +50% 10초(`_active_item_buff_total("move_speed")`). 이어지는 충돌 무시 버프는 받을 곳이 없어 뺐다.
+- 기르타스 유일 무기(데스 락 → 후속 #119951): 40초마다 9칸 안 몬스터 최대 4마리에게 각 55% 확률로 4초 이동 속도 −70%
+  (`monster.apply_slow`). CannotCastSpells·CannotTeleport·CannotUseItem은 몬스터 쪽 받을 곳이 없다.
+  Param3 1(시전 가능 체크)이면 대상이 없을 때 기다리고, CannotUseSafetyZone이면 안전 지대에서 시전하지 않는다.
+테스트 `tests/enchant_aura523_test.gd`(실제 Main: 이동 속도 ×1.5 → 10초 뒤 ×1.0 → 30초 뒤 다시 ×1.5, 데스 락 40초당 1회·최대 4마리·40마리 중 22마리 감속).
+
+## 남은 강화 발동 (구현하지 않음, 사유)
+
+- Gain_Experience(룸티스의 적마 귀걸이 +6, 10%): 발동 행은 BonusType DragonCristalExperienceAdditionPercent와 표시용 주문(#117603, 주문 행 없음)만
+  가리키고 경험치 증가량 값이 표 어디에도 없다. 수치를 지어낼 수 없어 남겼다.
+- Defence_DebuffTimeDecrease(지휘관의 휘장, 94행): 줄이는 대상이 총사 PC 스킬 "데스 샷 #2타"(#44302) 같은 플레이어 디버프라
+  몬스터 사냥에서는 받을 일이 없다(PvP 전용).
+- Attack_Spell 나머지 52주문: 중첩 디버프(PvP 리덕션·스턴 내성 감소 중첩), 버프 제거(이레이즈 이뮨·이지스 브레이크),
+  후속 주문 연쇄(어비스 웨이브·청사의 맹독), 강제 변신, 침묵·바포메트 커스 등 — 14.5의 사유 그대로 몬스터 쪽 모델이 없다.
