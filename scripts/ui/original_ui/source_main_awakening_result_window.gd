@@ -153,7 +153,7 @@ func _fill_option_rows(root: Node2D, out: Dictionary) -> Dictionary:
 	var font_size: int = template.original_options.fontSize
 	var wrapped: Dictionary = Wrap.flow_lines(template.original_font, _options, font_size, template.original_size.x)
 	if not wrapped.get("ok",false): return wrapped
-	var pitch: float = maxf(template.original_size.y, template.original_font.get_height(font_size))
+	var pitch: float = maxf(template.original_size.y, template.source_line_height())
 	var offset: float = 0.0
 	for line: String in wrapped.lines:
 		var label := SourceText.new()

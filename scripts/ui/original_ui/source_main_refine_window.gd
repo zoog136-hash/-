@@ -685,10 +685,8 @@ func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int) -> 
 		effect.free()
 		return ""
 	var label: Node2D=label_node.player.source_nodes[label_node.offset].get_meta("source_text")
-	# The source auto-sized text uses a centred anchor. Preserve it when the
-	# real name is longer than the editor's placeholder.
-	var width: float=label.original_font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,int(label.original_options.fontSize)).x
-	label.position.x=(label.original_size.x-width)*float(label.original_options.widgetOptions.anchorPoint[0])
+	# The source auto-sized text keeps its centred anchor for the real name:
+	# source_text.gd adapts every isCustomSize=0 Text to its text.
 	effect.get_child(0).show()
 	last_result["outcome_item_icon"]=SourceImages.selected() and displayed_item>0 and _slot_picture(effect,names,ROULETTE_RESULT_SLOT+"Sp_IconSample",displayed_item,"")
 	# Input coverage only. Every displayed layer is from the source result.

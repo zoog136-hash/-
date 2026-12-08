@@ -358,7 +358,7 @@ func _show_details() -> Dictionary:
 	if not body.player.set_bound_text(body.offset,"\n".join(lines)).get("ok",false):return _hide_details()
 	var list: Dictionary=_list(_scene,_out,path+"/"+DETAIL_LIST)
 	if list.get("ok",false):
-		var height: float=lines.size()*text.original_font.get_height(int(text.original_options.fontSize))
+		var height: float=lines.size()*text.source_line_height()
 		_scrolls[list.key]={"content":list.content,"min":minf(0.0,list.size.y-height-20.0),"value":0.0}
 		_scroll_to(list.key,0.0)
 	_detail_open=true
