@@ -544,22 +544,11 @@ static func _collect_item_reference_evidence(value: Variant, segments: Array, mi
 	# Collect both kinds in source traversal order. Only form a path for an
 	# actual diagnostic; most visited nodes have no blockers or exclusions.
 	if value is Dictionary:
-		var path: String = ""
-		var blockers: Variant = value.get("blockers")
-		if blockers is Array:
-			for blocker: Variant in blockers:
-				if not blocker is String: continue
-				if blocker.begins_with("missing_source_reference:") or blocker.begins_with("ambiguous_source_reference:") or blocker.begins_with("invalid_source_reference:") or blocker in ["source_item_unavailable","source_bonus_unavailable","source_spell_unavailable","source_buff_unavailable","source_test_declaration_missing"]:
-					if path.is_empty(): path = _item_evidence_path(segments)
-					missing.append({"path":path,"blocker":blocker})
-		var unresolved: Variant = value.get("unresolved")
-		if unresolved is Array:
-			for entry: Variant in unresolved:
-				if entry is Dictionary and entry.get("reason") in ["source_row_missing_or_ambiguous","source_reference_is_not_an_integer"]:
-					if path.is_empty(): path = _item_evidence_path(segments)
-					missing.append({"path":path,"reference":entry})
-		if missing.is_empty() and value.get("excluded") == true:
-			exclusions.append({"path":_item_evidence_path(segments),"reason":"source_child_declared_exclusion","reference":value})
+		# A kept GachaCraft graph (~8 MB for a crafting book) replays its
+		# walked evidence instead of being walked again (_replay_graph).
+		if value.has("gacha_craft_id") and value.get("groups") is Array and (value.groups as Array).is_read_only() \
+				and _replay_graph(value, segments, missing, exclusions): return
+		_evidence_node(value, segments, missing, exclusions)
 		for key: Variant in value:
 			var child: Variant = value[key]
 			if not (child is Dictionary or child is Array): continue
@@ -573,6 +562,153 @@ static func _collect_item_reference_evidence(value: Variant, segments: Array, mi
 			segments.append(index)
 			_collect_item_reference_evidence(child,segments,missing,exclusions)
 			segments.pop_back()
+
+## Walked evidence of kept GachaCraft graphs (current523_gacha_craft_data
+## keeps them frozen per archive). The walk of a crafting book's graph took
+## PC 65-85 ms per item admission. An entry is the walk of the graph alone
+## (from empty lists, paths from the graph root): its findings in walk
+## order, and the exclusions it recorded, which the walk records only while
+## nothing was found yet. A replay appends those findings under the caller's
+## path, and those exclusions only if nothing was found before the graph:
+## the same entries, in the same order, the full walk appends.
+const GACHA_GRAPHS = preload("res://scripts/resources/current523_gacha_craft_data.gd")
+const GRAPH_EVIDENCE_LIMIT: int = 4
+## Levels walked frame by frame (top, groups, a group, its outputs); each
+## deeper subtree (one output) is one recursive walk.
+const GRAPH_WALK_FRAME_DEPTH: int = 4
+static var _graph_evidence: Array[Dictionary] = []
+static var _graph_walk: Dictionary = {}
+
+static func _graph_evidence_for(groups: Array) -> Variant:
+	for entry: Dictionary in _graph_evidence:
+		if is_same(entry.groups, groups): return entry
+	return null
+
+static func _replay_graph(value: Dictionary, segments: Array, missing: Array, exclusions: Array) -> bool:
+	var canonical: Variant = GACHA_GRAPHS.cached_graph(int(value.get("gacha_craft_id", -1)))
+	if not canonical is Dictionary or not is_same((canonical as Dictionary).get("groups"), value.groups): return false
+	# The caller's copy: the kept graph's keys first and unchanged, then only
+	# keys the caller added (the item reader's calling_item_input).
+	var keys: Array = value.keys()
+	var kept_keys: Array = (canonical as Dictionary).keys()
+	if keys.size() < kept_keys.size() or keys.slice(0, kept_keys.size()) != kept_keys: return false
+	for key: Variant in kept_keys:
+		var mine: Variant = value[key]
+		var kept: Variant = canonical[key]
+		if mine is Dictionary or mine is Array:
+			if not is_same(mine, kept): return false
+		elif typeof(mine) != typeof(kept) or mine != kept: return false
+	var entry: Variant = _graph_evidence_for(value.groups)
+	if entry == null:
+		while not graph_evidence_step(int(value.gacha_craft_id), 0x7fffffff): pass
+		entry = _graph_evidence_for(value.groups)
+		if entry == null: return false
+	var outer_clear: bool = missing.is_empty()
+	var prefix: String = _item_evidence_path(segments)
+	for found: Dictionary in entry.missing:
+		var copy: Dictionary = found.duplicate(false)
+		copy.path = prefix + str(found.path).substr(9)
+		missing.append(copy)
+	if outer_clear:
+		for excluded: Dictionary in entry.exclusions:
+			var copy: Dictionary = excluded.duplicate(false)
+			copy.path = prefix + str(excluded.path).substr(9)
+			exclusions.append(copy)
+	for key: Variant in keys.slice(kept_keys.size()):
+		var child: Variant = value[key]
+		if not (child is Dictionary or child is Array): continue
+		segments.append(str(key))
+		_collect_item_reference_evidence(child,segments,missing,exclusions)
+		segments.pop_back()
+	return true
+
+## Walks the kept graph of `gacha_craft_id` for at most about `budget_usec`
+## (resumable); true once its evidence is kept or there is nothing to walk.
+static func graph_evidence_step(gacha_craft_id: int, budget_usec: int) -> bool:
+	var canonical: Variant = GACHA_GRAPHS.cached_graph(gacha_craft_id)
+	if not canonical is Dictionary: return true
+	if _graph_evidence_for(canonical.groups) != null: return true
+	if _graph_walk.is_empty() or not is_same(_graph_walk.graph, canonical):
+		_graph_walk = {"graph":canonical,"stack":[],"segments":[],"missing":[],"exclusions":[]}
+		_evidence_node(canonical, _graph_walk.segments, _graph_walk.missing, _graph_walk.exclusions)
+		_graph_walk.stack.append([canonical, canonical.keys(), 0, false])
+	var started: int = Time.get_ticks_usec()
+	var stack: Array = _graph_walk.stack
+	var segments: Array = _graph_walk.segments
+	var missing: Array = _graph_walk.missing
+	var exclusions: Array = _graph_walk.exclusions
+	while not stack.is_empty():
+		var frame: Array = stack[-1]
+		var container: Variant = frame[0]
+		if int(frame[2]) >= container.size():
+			stack.pop_back()
+			if frame[3]: segments.pop_back()
+			continue
+		var index: int = int(frame[2])
+		frame[2] = index + 1
+		var child: Variant
+		if frame[1] != null:
+			child = container[frame[1][index]]
+			if not (child is Dictionary or child is Array): continue
+			segments.append(str(frame[1][index]))
+		else:
+			child = container[index]
+			if not (child is Dictionary or child is Array): continue
+			segments.append(index)
+		if segments.size() >= GRAPH_WALK_FRAME_DEPTH:
+			_collect_item_reference_evidence(child, segments, missing, exclusions)
+			segments.pop_back()
+			if Time.get_ticks_usec() - started >= budget_usec: return false
+			continue
+		if child is Dictionary:
+			_evidence_node(child, segments, missing, exclusions)
+			stack.append([child, child.keys(), 0, true])
+		else:
+			stack.append([child, null, 0, true])
+	while _graph_evidence.size() >= GRAPH_EVIDENCE_LIMIT: _graph_evidence.pop_front()
+	_graph_evidence.append({"groups":canonical.groups,"missing":missing,"exclusions":exclusions})
+	_graph_walk = {}
+	return true
+
+## Warms one dropped item for at most about `budget_usec`: first the
+## GachaCraft graphs its bonuses select (built, then walked, in slices),
+## then its entry (warm_item). True once the item is warmed.
+static var _warm_graph_ids: Dictionary = {}
+
+static func warm_item_step(item_id: int, budget_usec: int) -> bool:
+	if not _warm_graph_ids.has(item_id):
+		var reader: Script = load("res://scripts/resources/current523_item_data.gd") as Script
+		var ids: Array = reader.call("gacha_craft_ids", item_id) if reader != null and reader.has_method("gacha_craft_ids") else []
+		if ids.is_empty():
+			warm_item(item_id)
+			return true
+		_warm_graph_ids[item_id] = ids
+		return false
+	for gacha_id: Variant in _warm_graph_ids[item_id]:
+		if not GACHA_GRAPHS.build_step(int(gacha_id), budget_usec): return false
+		if not graph_evidence_step(int(gacha_id), budget_usec): return false
+	_warm_graph_ids.erase(item_id)
+	warm_item(item_id)
+	return true
+
+## The checks of one Dictionary node of the evidence walk.
+static func _evidence_node(value: Dictionary, segments: Array, missing: Array, exclusions: Array) -> void:
+	var path: String = ""
+	var blockers: Variant = value.get("blockers")
+	if blockers is Array:
+		for blocker: Variant in blockers:
+			if not blocker is String: continue
+			if blocker.begins_with("missing_source_reference:") or blocker.begins_with("ambiguous_source_reference:") or blocker.begins_with("invalid_source_reference:") or blocker in ["source_item_unavailable","source_bonus_unavailable","source_spell_unavailable","source_buff_unavailable","source_test_declaration_missing"]:
+				if path.is_empty(): path = _item_evidence_path(segments)
+				missing.append({"path":path,"blocker":blocker})
+	var unresolved: Variant = value.get("unresolved")
+	if unresolved is Array:
+		for entry: Variant in unresolved:
+			if entry is Dictionary and entry.get("reason") in ["source_row_missing_or_ambiguous","source_reference_is_not_an_integer"]:
+				if path.is_empty(): path = _item_evidence_path(segments)
+				missing.append({"path":path,"reference":entry})
+	if missing.is_empty() and value.get("excluded") == true:
+		exclusions.append({"path":_item_evidence_path(segments),"reason":"source_child_declared_exclusion","reference":value})
 
 static func _current_host_condition_admission(detail: Dictionary) -> Dictionary:
 	var missing: Array = []

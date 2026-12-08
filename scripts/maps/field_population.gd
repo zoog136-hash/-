@@ -435,11 +435,11 @@ func _idle_prewarm_step() -> void:
 	var units: int = 0
 	while idle_prewarm_pending() and (units == 0 or FRAME_HITCH.now() - started < IDLE_PREWARM_FRAME_USEC):
 		units += 1
-		if not _idle_drop_queue.is_empty(): _idle_drop_unit()
+		if not _idle_drop_queue.is_empty(): _idle_drop_unit(maxi(500, IDLE_PREWARM_FRAME_USEC - (FRAME_HITCH.now() - started)))
 		else: _idle_ground_unit()
 	FRAME_HITCH.detail("drop.idle_prewarm", started)
 
-func _idle_drop_unit() -> void:
+func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:
 	var entry: Dictionary = _idle_drop_queue[0]
 	var npc_id: int = int(entry.identity.source_npc_id)
 	if PATCH523_DROPS.membership_cached(npc_id):
@@ -450,7 +450,9 @@ func _idle_drop_unit() -> void:
 		return
 	var items: Array = entry.items
 	if int(entry.index) < items.size():
-		PATCH523_DROPS.warm_item(int(items[int(entry.index)]))
+		# A crafting book's GachaCraft graph (~8 MB) is built and walked over
+		# several units (warm_item_step) before its entry is read.
+		if not PATCH523_DROPS.warm_item_step(int(items[int(entry.index)]), budget_usec): return
 		entry.index = int(entry.index) + 1
 		FRAME_HITCH.count("drop.idle_items")
 		return
