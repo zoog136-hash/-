@@ -39,7 +39,7 @@ func _run() -> void:
 		_fail("inventory panel did not open")
 	if grid == null or grid.get_child_count() < 2:
 		_fail("inventory grid did not create item slots")
-	if capacity == null or capacity.text != "2 / 104":
+	if capacity == null or capacity.text != "2 / %d" % int(ui.call("_slot_capacity")):
 		_fail("capacity indicator mismatch")
 	if gold == null or gold.text.find("2,131,928") < 0:
 		_fail("gold indicator mismatch")

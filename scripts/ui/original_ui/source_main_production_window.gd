@@ -1090,6 +1090,16 @@ func _change_count(value: int) -> Dictionary:
 	return result
 
 ## 대체: the next candidate of a material slot (the existing choice store).
+## 사용자 보고 2026-12-07 (Android, 523.1290) "각성서 조각 제작도 대체 재료
+## 등록안돼": the 각성서 조각 slot has ~120 alternative skill books and the
+## button stepped to the next row of that list, almost always a book the
+## player does not hold; the tap replaced the automatically registered held
+## book with an unowned one (0/1, 제 작 disabled) and getting back took up to
+## ~120 taps. While other candidates are held in the needed amount the
+## button steps through the held candidates only (TWILIGHT 근사: the original
+## opens a substitute picker); from an unheld candidate it returns to the
+## next held one. With one held candidate shown it steps on to the next row
+## (the next tap comes back); with none held it walks the whole list.
 func _replace(slot_key: String) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
@@ -1103,11 +1113,57 @@ func _replace(slot_key: String) -> Dictionary:
 		var current: int=-1
 		for index: int in range(candidates.size()):
 			if int(candidates[index].row_id)==int(effective.get(slot_key,chosen.get(slot_key,-3))):current=index
-		chosen[slot_key]=int(candidates[(current+1)%candidates.size()].row_id)
+		var held: Array[int]=held_candidates(world,candidates,_count)
+		var next: int=(current+1)%candidates.size()
+		if not held.is_empty():
+			next=held[0]
+			for index: int in held:
+				if index>current:
+					next=index
+					break
+			# The only held candidate is shown: step on through the list (to
+			# look at the other substitutes); the next tap comes back to it.
+			if next==current:next=(current+1)%candidates.size()
+		chosen[slot_key]=int(candidates[next].row_id)
 		world.patch523_material_choices[_selected]=chosen
 		_reuse_except=[_selected]
 		return _stage()
 	return _fail("source_production_window_slot_missing")
+
+## A 교체 choice whose material the committed craft used up gives way to the
+## automatic (held-first) choice; before, the spent book stayed in the cell
+## (0/1, 제 작 disabled) while another held book was in the bag.
+func _drop_spent_choices(world: Node, recipe_id: String) -> void:
+	var store: Variant=world.get("patch523_material_choices")
+	if not store is Dictionary or not (store as Dictionary).has(recipe_id):return
+	var chosen: Dictionary=(store[recipe_id] as Dictionary).duplicate()
+	for slot: Dictionary in world.crafting.recipes.get(recipe_id,{}).get("material_slots",[]):
+		var key: String=str(int(slot.slot_index))
+		if not chosen.has(key):continue
+		var candidates: Array=slot.candidates
+		var held: Array[int]=held_candidates(world,candidates,1)
+		var still_held: bool=false
+		for index: int in held:
+			if int(candidates[index].row_id)==int(chosen[key]):still_held=true
+		if not still_held:chosen.erase(key)
+	if chosen.is_empty():(store as Dictionary).erase(recipe_id)
+	else:store[recipe_id]=chosen
+
+## Indexes of the slot candidates the bag holds in the amount `count` crafts
+## need (the bag's own count of the candidate's key: plain balance plus every
+## receipted stack and supply entity under it). The quote still decides.
+static func held_candidates(world: Object, candidates: Array, count: int) -> Array[int]:
+	var held: Array[int]=[]
+	var bag: Variant=world.get("inventory")
+	if not bag is Dictionary:return held
+	for index: int in range(candidates.size()):
+		var candidate: Dictionary=candidates[index]
+		if candidate.get("wallet",false):continue
+		var key: String=str(candidate.get("inventory_key",candidate.get("item","")))
+		if key.is_empty():key=str(candidate.get("item",""))
+		var need: int=maxi(1,int(candidate.get("quantity",1)))*maxi(1,count)
+		if int((bag as Dictionary).get(key,0))>=need or int((bag as Dictionary).get(str(candidate.get("item","")),0))>=need:held.append(index)
+	return held
 
 func _notice(text: String) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -1192,6 +1248,7 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 	hud.emit_signal("craft_requested",recipe,count)
 	var entry: Dictionary=_last_craft(world)
 	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:return
+	_drop_spent_choices(world,recipe)
 	var controller: Variant=hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("try_open_feature_window"):
 		controller.try_open_feature_window("craft_result",[craft_result(world,entry)])

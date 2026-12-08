@@ -49,6 +49,9 @@ const ROW_STEP: float=23.0
 const MAX_ROWS: int=8
 const LIST_OFFSET: int=35388
 const Z_INDEX: int=165
+## Labels of the bag's own use action (renewal_inventory.item_action_kind),
+## spaced like the authored two-letter side buttons (강 화, 용 해, 수 리).
+const USE_LABELS: Dictionary={"사용":"사 용","장착":"장 착","해제":"해 제","용해":"용 해"}
 var _pack: RefCounted
 var _tree: RefCounted
 var _scene: Node2D
@@ -233,14 +236,27 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	spec["ItemInfo/Text_1"]={"visible":false}
 	spec["ItemInfo/Text_1_0"]={"visible":false}
 	if not detail:
+		# Nd_Btn's authored stack (Registration_On +88, ItemDrop_On +44):
+		# 등록, and the bag's 퀵슬롯 shortcut on the unused 획득처 face (the
+		# common popup's acquisition is Icon_Set/Detail_On), like the bag
+		# detail's 퀵슬롯 on its unused 비 교 face.
 		var register: Callable=actions.get("registration",Callable())
-		if register.is_valid():
+		var quick_common: Callable=actions.get("quickslot",Callable())
+		if register.is_valid() or quick_common.is_valid():
 			spec["Nd_Btn"]={"visible":true}
-			for group: String in ["Registration_Off","ItemDrop_On","ItemDrop_Off"]:
+			for group: String in ["Registration_Off","ItemDrop_Off"]:
 				spec["Nd_Btn/"+group]={"exclude":true}
-			spec["Nd_Btn/Registration_On"]={"visible":true}
-			spec["Nd_Btn/Registration_On/Button"]={"activate":register,"touch_enabled":true}
-			spec["Nd_Btn/Registration_On/Label_Num"]={"visible":false}
+			if register.is_valid():
+				spec["Nd_Btn/Registration_On"]={"visible":true}
+				spec["Nd_Btn/Registration_On/Button"]={"activate":register,"touch_enabled":true}
+				spec["Nd_Btn/Registration_On/Label_Num"]={"visible":false}
+			else:spec["Nd_Btn/Registration_On"]={"exclude":true}
+			if quick_common.is_valid():
+				spec["Nd_Btn/ItemDrop_On"]={"visible":true}
+				spec["Nd_Btn/ItemDrop_On/Icon"]={"exclude":true}
+				spec["Nd_Btn/ItemDrop_On/Label"]={"role":"source_text","text":"퀵슬롯"}
+				spec["Nd_Btn/ItemDrop_On/Button"]={"activate":quick_common,"touch_enabled":true}
+			else:spec["Nd_Btn/ItemDrop_On"]={"exclude":true}
 	if detail:
 		var lock_action: Callable = actions.get("lock", Callable())
 		var locked: bool = actions.get("locked", false) == true
@@ -274,13 +290,31 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 			spec[quick_path+"/Icon"]={"exclude":true}
 			spec[quick_path+"/Label"]={"role":"source_text","text":"퀵슬롯"}
 			spec[quick_path+"/Button"]={"activate":quick}
+		# 사용 / 장착 / 해제 (user 2026-12-07 "아이템 상세 ui 누락된버튼"): the
+		# bag's own use of the item, on the unused 수 리 face (no durability
+		# in TWILIGHT), its icon left out like 제작 above.
+		var use: Callable=actions.get("use",Callable())
+		if use.is_valid():
+			var use_path: String="ToolTip_Button/Repair_On"
+			spec[use_path]={"visible":true}
+			spec[use_path+"/Icon"]={"exclude":true}
+			spec[use_path+"/Label"]={"role":"source_text","text":USE_LABELS.get(str(actions.get("use_kind","사용")),"사 용")}
+			spec[use_path+"/Button"]={"activate":use}
 		var collection: Callable=actions.get("collection",Callable())
-		if collection.is_valid():
+		# Collection_On and the 제작 face share one authored position
+		# (BasicInfo, 109.92/-131.24). With both, the registration face
+		# (등록 and 컬렉션 never both apply) shows 컬렉션 instead of covering 제작.
+		var collection_on_registration: bool=collection.is_valid() and craft.is_valid()
+		if collection.is_valid() and not collection_on_registration:
 			spec["ToolTip_Button/Collection_On"]={"visible":true}
 			spec["ToolTip_Button/Collection_On/Button"]={"activate":collection}
 		for group: Array in [["Enchant","enhance"],["Solution","dissolve"],["Registration","registration"]]:
 			var action: Callable = actions.get(group[1],Callable())
 			var path: String = "ToolTip_Button/"+group[0]+"_On"
+			if group[0]=="Registration" and collection_on_registration:
+				action=collection
+				spec[path+"/Icon"]={"exclude":true}
+				spec[path+"/Label"]={"role":"source_text","text":"컬렉션"}
 			if action.is_valid():spec[path+"/Button"]={"activate":action}
 			else:spec[path]={"exclude":true}
 		# The baked preview number is an editor sample. The native collection
