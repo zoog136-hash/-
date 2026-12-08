@@ -9653,7 +9653,11 @@ func _prepare_patch523_item_save_backup() -> Error:
 		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(target)
 		var existing: Variant = JSON.parse_string(bytes.get_string_from_utf8())
 		if not existing is Dictionary: return ERR_FILE_CORRUPT
-		var marker: Variant = existing.get("source_item_catalog",{})
+		# JSON reads every number back as a float (source_bytes 25031173.0,
+		# registered_count 18638.0), so the saved marker never == the live
+		# identity and every start copied the whole save to a new
+		# .pre-current523-original-input-<sha> backup. Compare the integer form.
+		var marker: Variant = CURRENT523_DEFINITION_ROWS.normalize_loaded_integers(existing.get("source_item_catalog",{}))
 		var actual_input: Dictionary=LOOT_DROP.PATCH523_DROPS.pack_identity()
 		if actual_input.get("schema")==4 and marker!=actual_input:
 			var fingerprint: String=preload("res://scripts/lineagem_pack_install.gd").sha(bytes)
