@@ -248,10 +248,14 @@ func _pack() -> void:
 	await frames(2)
 	if ck(remaining.size()==1,"one held book left (%s)" % str(remaining)):
 		ck(str(slot_cell(window).get("source_id",""))==remaining[0],"the remaining held book is registered")
+		# With one held book a 교체 tap keeps it registered (header above):
+		# since 2026-12-08 (510c49e, phone "기술서 (쇼크 스턴) 0/1") an
+		# unpayable manual choice yields to the held candidate, so the cell
+		# never shows an unowned 0/1 row while a held book could pay.
 		await tap_button("_replace",window)
-		ck(str(slot_cell(window).get("source_id",""))!=remaining[0],"with one held book 교체 shows another substitute")
+		ck(str(slot_cell(window).get("source_id",""))==remaining[0] and shown_button_state(window),"with one held book 교체 keeps it registered, 제 작 enabled")
 		await tap_button("_replace",window)
-		ck(str(slot_cell(window).get("source_id",""))==remaining[0] and shown_button_state(window),"the next 교체 comes back to the held book, 제 작 enabled")
+		ck(str(slot_cell(window).get("source_id",""))==remaining[0] and shown_button_state(window),"a second 교체 still shows the held book, 제 작 enabled")
 	hud._close_workspace()
 	await frames(2)
 	_rules()

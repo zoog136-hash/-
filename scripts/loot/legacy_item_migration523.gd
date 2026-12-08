@@ -37,6 +37,8 @@ const KEY: String = "legacy_item_migration523"
 ## 1: exact-name replacement (#455). 2: + smallest ID for shared names and
 ## deletion of unmatched legacy items; a schema-1 save gets one schema-2 pass.
 const SCHEMA: int = 2
+## Marker field of the one rename-only rescan of a migrated save (#1380).
+const RESCAN_KEY: String = "icon_route_rescan"
 ## This aggregate had a second, still-active shop identity. Its own
 ## reconciliation checks that binding, receipts and locks after load.
 const POWDER_SHOP_KEY: String = "상급 축복의 가루"
@@ -67,6 +69,15 @@ static func normalize(name_value: String) -> String:
 		var word: String = part.strip_edges()
 		if not word.is_empty(): words.append(word)
 	return " ".join(words)
+
+## The marker of a game that started on the current item model (no save
+## file yet): nothing it holds predates November, so later loads run only the
+## same-item pass (done() is true). Without it a new game's first save carried
+## an empty marker and its next load ran the full pre-November pass, deleting
+## TWILIGHT-only items it had just been given (coordinator 2026-12-08, #1380).
+static func fresh_marker() -> Dictionary:
+	return {"schema":SCHEMA, "rule":"new_game_current_item_model", "origin":ORIGIN.duplicate(true),
+		"migrated_count":0, "unmatched_count":0, "deleted_count":0, "migrated":[], "unmatched":[], "deleted":[], "backup":"", "new_game":true, RESCAN_KEY:true}
 
 static func done(marker: Variant) -> bool:
 	return marker is Dictionary and typeof(marker.get("schema")) in [TYPE_INT, TYPE_FLOAT] and int(marker.schema) >= SCHEMA
@@ -106,7 +117,8 @@ static func name_index(world: Node) -> Dictionary:
 	return index
 
 ## True for an owned key that is a pre-November TWILIGHT item: no 523
-## identity in its name or catalog record, and no 523 icon route.
+## identity in its name or catalog record, and no declared 523 image route
+## (a picture chosen only by name is not an identity).
 static func is_legacy(world: Node, name_value: String) -> bool:
 	if name_value.is_empty() or name_value in SYSTEM_KEYS or _id_suffix(name_value) > 0: return false
 	if name_value.contains("(기간)"):return false
@@ -124,7 +136,13 @@ static func is_legacy(world: Node, name_value: String) -> bool:
 	# and the names match) is legacy even though it has an original icon route.
 	if native_twin_id(world, name_value) > 0: return true
 	if record.get("source_m_native_item", false) or str(record.get("source_snapshot", "")) == "patch523": return false
-	if not record.is_empty() and SOURCE523_IMAGES.handles_item(record): return false
+	# Only the record's own declared original identity counts here. The bag's
+	# presentation-only icon fallbacks (2026-11-20 #726 name / inven sourceId,
+	# #736 item_icon_identity approx map) give nearly every legacy name a
+	# picture once the 523 pack is installed; through handles_item they made
+	# this migration skip every legacy item on a real phone (no rename to the
+	# 523 key, no deletion) while the pack-less CI run still passed.
+	if not record.is_empty() and SOURCE523_IMAGES.declares_item(record): return false
 	return true
 
 ## The 523 ItemClass a legacy name-catalog row is exactly, or 0: the row is a
@@ -310,7 +328,7 @@ static func _rekey(counts: Dictionary, old_key: String, extra: Dictionary) -> Di
 
 ## Migrates one owner (bag or warehouse) in place. `equipped` is the slot map
 ## for the bag owner and {} for the warehouse.
-static func _migrate_owner(world: Node, grant: Callable, index: Dictionary, counts: Dictionary, instances: Dictionary, equipped: Dictionary, where: String, enhancement_levels: Dictionary, report: Dictionary, renamed: Dictionary, deleted: Dictionary, twins_only: bool = false) -> Dictionary:
+static func _migrate_owner(world: Node, grant: Callable, index: Dictionary, counts: Dictionary, instances: Dictionary, equipped: Dictionary, where: String, enhancement_levels: Dictionary, report: Dictionary, renamed: Dictionary, deleted: Dictionary, twins_only: bool = false, rescan: bool = false) -> Dictionary:
 	var gold_gain: int = 0
 	# An equipped physical item may be worn with no bag count left.
 	var names: Array = counts.keys()
@@ -324,13 +342,14 @@ static func _migrate_owner(world: Node, grant: Callable, index: Dictionary, coun
 	for raw_name: Variant in names:
 		var old_name: String = str(raw_name)
 		if not (counts.has(old_name) or worn_only.has(old_name)) or not is_legacy(world, old_name): continue
-		if twins_only and native_twin_id(world, old_name) <= 0: continue
+		if twins_only and not rescan and native_twin_id(world, old_name) <= 0: continue
 		var amount_value: Variant = counts.get(old_name, 0)
 		if typeof(amount_value) not in [TYPE_INT, TYPE_FLOAT] or float(amount_value) != floorf(float(amount_value)) or (int(amount_value) <= 0 and not worn_only.has(old_name)): continue
 		var amount: int = maxi(0, int(amount_value))
 		var match: Dictionary = resolve(world, index, old_name)
 		if not match.has("id"):
-			if match.reason == "no_exact_523_name" and deletable(world, old_name):
+			# A migrated save is never thinned out again (the rescan renames only).
+			if not twins_only and match.reason == "no_exact_523_name" and deletable(world, old_name):
 				var removed_ids: Array[String] = _ids_named(instances, old_name)
 				var levels: Array = []
 				for uid: String in removed_ids:
@@ -461,7 +480,10 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	# A migrated save still gets the exact-twin pass on every load (it only
 	# converts bare keys that are exactly one 523 item; nothing is deleted).
 	var twins_only: bool = done(marker)
-	if twins_only and not _holds_twin(world) and not _needs_tidy(world): return {"ok":true, "skipped":"already_migrated", "marker":marker}
+	# One rename-only rescan for a save migrated while name-only bag icons
+	# hid its legacy items (#1380): same full name match, nothing deleted.
+	var rescan: bool = twins_only and not (marker as Dictionary).has(RESCAN_KEY)
+	if twins_only and not rescan and not _holds_twin(world) and not _needs_tidy(world): return {"ok":true, "skipped":"already_migrated", "marker":marker}
 	var index: Dictionary = name_index(world)
 	if index.is_empty(): return {"ok":true, "skipped":"no_523_catalog", "marker":marker if twins_only else {}}
 	var report: Dictionary = {"migrated":[], "unmatched":[], "deleted":[]}
@@ -472,10 +494,10 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	var equipped: Dictionary = world.equipped_items.duplicate(true)
 	var levels: Dictionary = world.enhancement_levels.duplicate(true)
 	var stored: Dictionary = world.warehouse.snapshot()
-	var bag: Dictionary = _migrate_owner(world, grant, index, inventory, instances, equipped, "bag", levels, report, renamed, deleted, twins_only)
+	var bag: Dictionary = _migrate_owner(world, grant, index, inventory, instances, equipped, "bag", levels, report, renamed, deleted, twins_only, rescan)
 	var stacks: Dictionary = stored.get("stacks", {})
 	var stored_instances: Dictionary = stored.get("instances", {})
-	var depot: Dictionary = _migrate_owner(world, grant, index, stacks, stored_instances, {}, "warehouse", levels, report, renamed, deleted, twins_only)
+	var depot: Dictionary = _migrate_owner(world, grant, index, stacks, stored_instances, {}, "warehouse", levels, report, renamed, deleted, twins_only, rescan)
 	var emptied: Dictionary = _tidy_keys(world, inventory, instances, renamed, report)
 	var result_marker: Dictionary
 	if twins_only:
@@ -483,9 +505,10 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 		var passes: Array = result_marker.get("source_id_twins", []) if result_marker.get("source_id_twins") is Array else []
 		if not report.migrated.is_empty() and passes.size() < LIST_LIMIT: passes.append({"migrated":report.migrated, "unmatched":report.unmatched})
 		result_marker["source_id_twins"] = passes
+		if rescan: result_marker[RESCAN_KEY] = {"migrated_count":report.migrated.size(), "unmatched_count":report.unmatched.size(), "deleted_count":0}
 	else: result_marker = {"schema":SCHEMA, "rule":"exact_523_name_whitespace_only;shared_name_smallest_id;unmatched_deleted", "origin":ORIGIN.duplicate(true),
 		"migrated_count":report.migrated.size(), "unmatched_count":report.unmatched.size(), "deleted_count":report.deleted.size(),
-		"migrated":report.migrated, "unmatched":report.unmatched, "deleted":report.deleted, "backup":""}
+		"migrated":report.migrated, "unmatched":report.unmatched, "deleted":report.deleted, "backup":"", RESCAN_KEY:true}
 	if not twins_only and marker is Dictionary and not marker.is_empty():
 		# A schema-1 save: keep its record; this pass only touches what it left.
 		result_marker["upgraded_from"] = {"schema":marker.get("schema"), "migrated_count":marker.get("migrated_count"), "unmatched_count":marker.get("unmatched_count"), "backup":marker.get("backup", ""), "migrated":marker.get("migrated", [])}
