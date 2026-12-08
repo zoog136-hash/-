@@ -27,6 +27,9 @@ var permanent_damage_bonuses: Dictionary = {
 func use_owned_native_return(item_name: String) -> Dictionary:
 	return _commit_return239(item_name)
 
+func use_owned_native_return_loading(item_name: String) -> Dictionary:
+	return await _commit_return239_impl(item_name,{},true)
+
 func use_owned_quest_return(physical_id: String) -> Dictionary:
 	var input: Dictionary=QUEST_RETURN239.prepare(world,physical_id)
 	if not input.ok:return {"ok":false,"saved":false,"handled":true,"consumed":0,"reason":str(input.reason),"source_item_id":239}

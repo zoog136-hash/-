@@ -1,4 +1,5 @@
 extends RefCounted
+const SNAPSHOT=preload("res://scripts/save/owned_snapshot.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
@@ -968,6 +969,18 @@ static func clear_proof_cache() -> void:
 	_proof_cache.clear();_proof_identity=null;_last_valid_inputs=[];_last_valid_owner=[];_revision_checks=0;_last_staged_proof=[]
 	_timed_debit_proof.clear()
 
+## Like clear_proof_cache(), but per-entry proofs of the other physical items
+## stay: each is reused only when its input still equals the cached one.
+static func forget_proofs(uids: Array) -> void:
+	var kept: Dictionary=_proof_cache
+	var identity: Variant=_proof_identity
+	# clear_proof_cache() empties the dictionary in place: detach it first.
+	_proof_cache={}
+	clear_proof_cache()
+	for uid: Variant in uids:kept.erase(uid)
+	# Same source archive: keeping its identity keeps the per-entry proofs.
+	_proof_cache=kept;_proof_identity=identity
+
 static func proof_entry(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary:return {}
 	_select_proof_archive()
@@ -982,12 +995,19 @@ static func _select_proof_archive() -> void:
 static func _proof_entry_readonly(entry: Variant,uid: String) -> Dictionary:
 	if not entry is Dictionary:return {}
 	var cached: Variant=_proof_cache.get(uid)
-	if cached is Array and _same_proof_input(cached,entry):return cached[1]
-	var result: Dictionary=_proof_entry(entry,uid)
-	if _proof_cache.size()>=PROOF_CACHE_LIMIT:_proof_cache.clear()
 	var record: Variant=entry.get("record")
 	var locked: Variant=record if record is Dictionary and (record as Dictionary).is_read_only() else null
-	_proof_cache[uid]=[(entry as Dictionary).duplicate(true),result.duplicate(true),locked]
+	if cached is Array and _same_proof_input(cached,entry):
+		# Proven before its record was locked (saves lock records after their
+		# checks): once locked, later checks compare only the entry's fields.
+		if locked!=null and cached.size()>=3 and cached[2]==null:
+			cached[2]=locked
+			(cached[0] as Dictionary)["record"]=locked
+		return cached[1]
+	var result: Dictionary=_proof_entry(entry,uid)
+	if _proof_cache.size()>=PROOF_CACHE_LIMIT:_proof_cache.clear()
+	# A locked record cannot change: keep it by reference, not as a deep copy.
+	_proof_cache[uid]=[SNAPSHOT.copy_sharing_locked(entry),result.duplicate(true),locked]
 	return result
 
 ## The cached proof input equals `entry`. A record that was already locked
@@ -1316,7 +1336,9 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# The save boundary independently proves the debit and detaches the write.
 	var scalar_use: bool = is_buff or is_blessing or recovery
 	var bag: Dictionary=world.inventory.duplicate(not scalar_use)
-	var instances: Dictionary=world.item_instances.duplicate(not scalar_use)
+	# Other uses detach every entry, sharing only locked (read-only) records,
+	# which no one can change: the save's proof then reuses its cached verdict.
+	var instances: Dictionary=world.item_instances.duplicate() if scalar_use else SNAPSHOT.copy_sharing_locked(world.item_instances)
 	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
 	if not reusable:
 		bag[item_name]=int(bag[item_name])-1
@@ -1495,12 +1517,15 @@ static func plain_owner(world: Node,item_name: String,record: Dictionary) -> boo
 ## owner runs. A locked entry or a refused save keeps everything.
 static func handoff_plain(world: Node,item_name: String) -> Dictionary:
 	if busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty():return _failure("원본 소비 저장 보호 중 · 물리 수량 보존")
-	var instances: Dictionary=world.item_instances.duplicate(true)
+	# Every entry detached; locked (read-only) records are shared, so the
+	# proof below and the save reuse each unchanged record's cached proof.
+	var instances: Dictionary=SNAPSHOT.copy_sharing_locked(world.item_instances)
 	var state: Dictionary=world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("원본 물리 사용 장부 형식 보존")
 	ledger=ledger.duplicate(true)
 	var handed: int=0
+	var handed_ids: Array=[]
 	for uid: String in world.item_instances:
 		var entry: Variant=world.item_instances[uid]
 		if not entry is Dictionary or entry.get("name")!=item_name or not entry.has(RECEIPT):continue
@@ -1508,17 +1533,17 @@ static func handoff_plain(world: Node,item_name: String) -> Dictionary:
 		var owned: Dictionary=proof(world,uid)
 		if owned.is_empty():return _failure("원본 물리 소유·최초량·잔량 증명 불일치")
 		ledger[uid]=ledger_row(owned,int(owned.used),0,int(owned.remaining),"TWILIGHT_plain_stack_handoff")
-		instances.erase(uid);handed+=1
+		instances.erase(uid);handed+=1;handed_ids.append(uid)
 	if handed==0:return {"ok":true,"handed":0}
 	state[USES]=ledger
 	var overrides: Dictionary={"inventory":world.inventory.duplicate(true),"item_instances":instances,"consumable_state":state}
-	busy=true;_candidate_kind="plain_handoff";_candidate=overrides.duplicate(true)
+	busy=true;_candidate_kind="plain_handoff";_candidate=SNAPSHOT.copy_sharing_locked(overrides)
 	var issue: String=override_error(world,overrides)
 	var saved: Error=world._save_game(true,overrides) if issue.is_empty() else ERR_INVALID_DATA
 	_candidate={};_candidate_kind="";busy=false
 	if not issue.is_empty():return _failure(issue)
 	if saved!=OK:return _failure("원본 물리 묶음 저장 실패 · 아이템 보존")
-	world.item_instances=instances;world.consumable_service.import_state(state);clear_proof_cache()
+	world.item_instances=instances;world.consumable_service.import_state(state);forget_proofs(handed_ids)
 	return {"ok":true,"handed":handed}
 
 ## 원본 버프 사용 규칙 (2026-11-21): the level its effect ends at

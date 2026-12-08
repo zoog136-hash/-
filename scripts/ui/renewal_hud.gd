@@ -1667,20 +1667,27 @@ func open_frozen_exchange() -> void:
 	workspace.mount(notice)
 
 func open_npc_shop(npc_id: String = "") -> void:
+	var phase: int = Time.get_ticks_usec()
 	_open_window("npc_shop","잡화 상인","")
-	var shop = _window_script("res://scripts/ui/renewal_shop.gd").new()
-	workspace.mount(shop)
-	shop.configure(self,true)
-	shop_view = shop
+	shop_view = null
+	phase = FRAME_HITCH.detail_next("store.open_window", phase)
 	var native: Dictionary = original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_store_window"):
 		native = original_main_ui_controller.try_open_store_window(npc_id)
+		phase = FRAME_HITCH.detail_next("store.native_window", phase)
 		original_main_ui_status["store_window"] = native
 		if native.get("handled",false):
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
 			return
+	# The TWILIGHT shop panel is built only when the original store window
+	# did not open (it was built and hidden on every original store visit).
+	var shop = _window_script("res://scripts/ui/renewal_shop.gd").new()
+	workspace.mount(shop)
+	shop.configure(self,true)
+	shop_view = shop
+	FRAME_HITCH.detail_next("store.fallback_panel", phase)
 	_hold_original_inventory_window("상점",native)
 
 func refresh_shop() -> void:
