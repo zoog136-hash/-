@@ -1714,20 +1714,20 @@ func open_warehouse() -> void:
 	show_companion_bag()
 
 func open_npc_teleport() -> void:
-	_open_window("teleport","텔레포트 안내인","기존 25개 맵으로 이동 · 기존 충돌/좌표 보존")
+	# Travel is the original 523 teleport window only (#1399: the TWILIGHT
+	# 지역 이동 window and its own prices are removed). Without it nothing opens.
+	_open_window("teleport","텔레포트 안내인","원본 523 순간이동")
+	var native: Dictionary = original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_teleport_window"):
-		var native: Dictionary = original_main_ui_controller.try_open_teleport_window(get_parent())
+		native = original_main_ui_controller.try_open_teleport_window(get_parent())
 		original_main_ui_status["teleport_window"] = native
 		if native.get("handled",false):
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
 			return
-		if _hold_original_inventory_window("지역 이동",native):return
-		_report_original_fallback("지역 이동",native)
-	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
-	workspace.mount(screen)
-	screen.configure(self)
+	_close_workspace()
+	_report_original_window_unavailable("지역 이동",native)
 
 func open_hadin_from_map() -> Dictionary:
 	if not is_instance_valid(original_main_ui_controller):return {"ok":false,"code":"source_hadin_window_unavailable"}
