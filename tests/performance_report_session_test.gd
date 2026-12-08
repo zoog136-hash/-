@@ -195,6 +195,26 @@ func _boot_summary() -> void:
 	check(cleaned.boot == {"slowest":[["world_shop", 5309, "world_ready"]], "missed":[["equipment_rules", "key_changed"]], "cache_hits":3, "cache_misses":2, "last_end_msec":98000}
 		and not JSON.stringify(cleaned).contains("secret"), "public boot summary keeps only labelled stages and numbers")
 	check(not REPORT.clean_snapshot({"session":ACTIVE}).has("boot"), "a report without a boot summary has none")
+	# Boot memory: peak VmRSS / static with the open stage, VmHWM, the lowest
+	# available memory and the VmRSS rises summed per stage, largest first.
+	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
+	BOOT_LOG._note_memory("static_kb=300000 available_kb=900000 vmrss_kb=400000 vmhwm_kb=400000 memavailable_kb=800000", "item_register")
+	BOOT_LOG._note_memory("static_kb=500000 available_kb=700000 vmrss_kb=700000 vmhwm_kb=700000 memavailable_kb=500000", "item_register")
+	BOOT_LOG._note_memory("static_kb=450000 available_kb=750000 vmrss_kb=650000 vmhwm_kb=700000", "world_shop")
+	BOOT_LOG._note_memory("static_kb=460000 available_kb=740000 vmrss_kb=750000 vmhwm_kb=760000", "world_shop")
+	BOOT_LOG._note_memory("static_kb=470000 vmrss_kb=760000 vmhwm_kb=770000", "item_register")
+	var memory_summary: Dictionary = BOOT_LOG.summary()
+	check(memory_summary.memory == {"rss_peak_kb":760000, "rss_peak_stage":"item_register", "rss_last_kb":760000, "hwm_kb":770000,
+		"static_peak_kb":500000, "static_peak_stage":"item_register", "available_kb_min":700000, "memavailable_kb_min":500000},
+		"boot memory keeps the peaks with their stage, the last VmHWM and the lowest available memory (%s)" % str(memory_summary.memory))
+	check(memory_summary.rss_growth == [["item_register", 310000], ["world_shop", 100000]], "VmRSS rises are summed per stage, largest first, falls ignored (%s)" % str(memory_summary.rss_growth))
+	var cleaned_memory: Dictionary = REPORT.clean_snapshot({"session":ACTIVE, "boot":{"memory":{"rss_peak_kb":760000, "rss_peak_stage":"item_register", "hwm_kb":770000, "token":"secret", "static_peak_stage":"/data/secret"},
+		"rss_growth":[["item_register", 310000], ["/sdcard/secret", 5], ["x", "secret"]]}})
+	check(cleaned_memory.boot.get("memory") == {"rss_peak_kb":760000, "rss_peak_stage":"item_register", "hwm_kb":770000} and cleaned_memory.boot.get("rss_growth") == [["item_register", 310000]]
+		and not JSON.stringify(cleaned_memory).contains("secret"), "public boot memory keeps only labelled stages and numbers")
+	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
+	BOOT_LOG._note_memory("static_kb=0 vmrss_kb=-1", "world_ready")
+	check(BOOT_LOG.summary().memory.is_empty() and BOOT_LOG.summary().rss_growth.is_empty(), "no sampled memory, no memory summary")
 	BOOT_LOG.reset_for_test("user://")
 
 func _run() -> void:

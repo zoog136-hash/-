@@ -117,6 +117,51 @@ static var _summary_hits: int = 0
 static var _summary_misses: int = 0
 static var _summary_missed: Array = []
 static var _summary_last_end_msec: int = 0
+## Memory over this run (phone report 523.1319: VmHWM 1.43 GB with no stage
+## to blame). From the same samples the lines carry: the highest VmRSS and
+## static memory with the innermost stage open when each was seen, the last
+## VmHWM, and the SUMMARY_GROWTH largest VmRSS rises between consecutive
+## samples, each credited to the stage open at the later sample.
+const SUMMARY_GROWTH: int = 12
+static var _summary_memory: Dictionary = {}
+static var _summary_growth: Array = []
+static var _last_rss_kb: int = -1
+
+## Caller holds _mutex. `memory` is a _memory() string, `stage` the open one.
+static func _note_memory(memory: String, stage: String) -> void:
+	var values: Dictionary = {}
+	for item: String in memory.split(" ", false):
+		var pair: PackedStringArray = item.split("=", false, 1)
+		if pair.size() == 2 and pair[0] in ["vmrss_kb", "vmhwm_kb", "static_kb", "available_kb", "memavailable_kb"] and pair[1].is_valid_int():
+			values[pair[0]] = int(pair[1])
+	var rss: int = int(values.get("vmrss_kb", -1))
+	if rss > 0:
+		if rss > int(_summary_memory.get("rss_peak_kb", 0)):
+			_summary_memory["rss_peak_kb"] = rss
+			_summary_memory["rss_peak_stage"] = stage
+		if _last_rss_kb > 0 and rss > _last_rss_kb: _note_growth(stage, rss - _last_rss_kb)
+		_last_rss_kb = rss
+		_summary_memory["rss_last_kb"] = rss
+	if int(values.get("vmhwm_kb", -1)) > 0: _summary_memory["hwm_kb"] = int(values.vmhwm_kb)
+	var static_kb: int = int(values.get("static_kb", -1))
+	if static_kb > int(_summary_memory.get("static_peak_kb", 0)):
+		_summary_memory["static_peak_kb"] = static_kb
+		_summary_memory["static_peak_stage"] = stage
+	for key: String in ["available_kb", "memavailable_kb"]:
+		var available: int = int(values.get(key, -1))
+		if available >= 0 and (not _summary_memory.has(key + "_min") or available < int(_summary_memory[key + "_min"])):
+			_summary_memory[key + "_min"] = available
+
+## Caller holds _mutex. One row per stage (summed), largest first, bounded.
+static func _note_growth(stage: String, delta_kb: int) -> void:
+	for row: Array in _summary_growth:
+		if row[0] == stage:
+			row[1] = int(row[1]) + delta_kb
+			_summary_growth.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+			return
+	_summary_growth.append([stage, delta_kb])
+	_summary_growth.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+	if _summary_growth.size() > SUMMARY_GROWTH: _summary_growth.resize(SUMMARY_GROWTH)
 
 ## Caller holds _mutex.
 static func _note_slow(stage: String, elapsed: int, parent: String) -> void:
@@ -131,7 +176,8 @@ static func _note_slow(stage: String, elapsed: int, parent: String) -> void:
 static func summary() -> Dictionary:
 	_mutex.lock()
 	var result: Dictionary = {"slowest":_summary_slowest.duplicate(true), "cache_hits":_summary_hits, "cache_misses":_summary_misses,
-		"missed":_summary_missed.duplicate(true), "last_end_msec":_summary_last_end_msec}
+		"missed":_summary_missed.duplicate(true), "last_end_msec":_summary_last_end_msec,
+		"memory":_summary_memory.duplicate(), "rss_growth":_summary_growth.duplicate(true)}
 	_mutex.unlock()
 	return result
 
@@ -255,6 +301,9 @@ static func reset_for_test(directory: String, cap: int = CAP_BYTES, echo: bool =
 	_summary_misses = 0
 	_summary_missed = []
 	_summary_last_end_msec = 0
+	_summary_memory = {}
+	_summary_growth = []
+	_last_rss_kb = -1
 	_mutex.unlock()
 
 # --- internals ---------------------------------------------------------------
@@ -268,7 +317,9 @@ static func _emit(event: String, stage: String, fields: Dictionary, memory: bool
 	for key: Variant in fields: parts.append(_clean(str(key)) + "=" + _clean(str(fields[key])))
 	parts.append("cur=" + (_stack[_stack.size() - 1] if not _stack.is_empty() else "-"))
 	var memory_fields: String = _memory() if memory else ""
-	if memory: parts.append(memory_fields)
+	if memory:
+		parts.append(memory_fields)
+		_note_memory(memory_fields, _stack[_stack.size() - 1] if not _stack.is_empty() else _clean(stage))
 	var line: String = " ".join(parts)
 	_store(line)
 	_mutex.unlock()

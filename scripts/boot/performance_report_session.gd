@@ -261,6 +261,24 @@ static func _boot(value: Variant) -> Dictionary:
 			var reason: String = _label(row[1])
 			if not name.is_empty() and not reason.is_empty(): missed.append([name, reason])
 	out["missed"] = missed
+	# Boot memory: peak VmRSS / static with the stage open when seen, last
+	# VmHWM, lowest available memory, and the largest VmRSS rises by stage.
+	var memory: Variant = value.get("memory")
+	if memory is Dictionary:
+		var clean: Dictionary = _numbers(memory, ["rss_peak_kb", "rss_last_kb", "hwm_kb", "static_peak_kb", "available_kb_min", "memavailable_kb_min"])
+		for key: String in ["rss_peak_stage", "static_peak_stage"]:
+			var stage_name: String = _label(memory.get(key))
+			if not stage_name.is_empty(): clean[key] = stage_name
+		if not clean.is_empty(): out["memory"] = clean
+	var growth: Array = []
+	rows = value.get("rss_growth")
+	if rows is Array:
+		for row: Variant in (rows as Array).slice(0, BOOT_LOG.SUMMARY_GROWTH):
+			if not row is Array or row.size() != 2: continue
+			var stage_name: String = _label(row[0])
+			if stage_name.is_empty() or not (row[1] is int or row[1] is float): continue
+			growth.append([stage_name, int(_number(row[1]))])
+	if not growth.is_empty(): out["rss_growth"] = growth
 	return out
 
 static func _clean_clock(value: Variant) -> Dictionary:
