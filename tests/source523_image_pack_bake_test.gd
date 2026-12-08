@@ -66,7 +66,21 @@ func _initialize() -> void:
 	var expected: Dictionary = _answers(plain.pack, ids)
 	var plain_metrics: Dictionary = plain.metrics
 	plain = {}
+	# 2026-12-08: a device that cannot store the bake (full storage) kept no
+	# consumer rows - they were only streamed into the failed bake - and the
+	# first 상세 능력치 / icon row lookup hit a missing "ItemClass" table.
 	PACK.bake_enabled = true
+	BAKE.fault = PACK.BAKE_NAME + "|commit"
+	var failed: Dictionary = PACK.open(root, pin)
+	BAKE.fault = ""
+	check(failed.get("ok", false) and failed.pack._records == null, "a failed bake keeps the in-memory reader")
+	if failed.get("ok", false):
+		for table: String in PACK.CONSUMER_FIELDS:
+			check((failed.pack._source_tables.get(table, []) as Array).size() > 0, "a failed bake keeps the %s rows" % table)
+		var failed_answers: Dictionary = _answers(failed.pack, ids)
+		for key: String in expected: check(failed_answers.get(key) == expected[key], "a failed bake answers the same: " + key)
+	failed = {}
+	BAKE.clear(PACK.BAKE_NAME)
 	var first: Dictionary = PACK.open(root, pin)
 	check(first.get("ok", false) and first.pack._records != null and first.pack._assets.is_empty() and first.pack._source_tables.is_empty(), "the first open bakes and drops the in-memory metadata")
 	check(first.get("metrics") == plain_metrics, "same metrics")

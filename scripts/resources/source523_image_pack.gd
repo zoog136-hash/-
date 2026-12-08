@@ -189,9 +189,13 @@ func _bake() -> void:
 			var item: Dictionary = _consumers[table][id]
 			writer.add("c:%s:%d" % [table, id], item)
 	for path: String in _members: writer.add("m:" + path, _members[path])
-	if not BAKE.finish_records(writer): return
+	if not BAKE.finish_records(writer):
+		_restore_consumer_rows()
+		return
 	var records: RefCounted = RECORDS.open(BAKE_NAME, key)
-	if records == null: return
+	if records == null:
+		_restore_consumer_rows()
+		return
 	_records = records
 	_manifest = slim
 	_members = {}; _assets = {}; _icons = {}; _consumers = {}; _source_tables = {}
@@ -213,7 +217,23 @@ func _has_member(path: String) -> bool:
 func _member(path: String) -> Dictionary:
 	return _records.read("m:" + path) if _records != null else _members[path]
 func _source_row(table: String, index: int) -> Dictionary:
-	return _records.read("r:%s:%d" % [table, index]) if _records != null else _source_tables[table][index]
+	if _records != null:
+		var stored: Variant = _records.read("r:%s:%d" % [table, index])
+		return stored if stored is Dictionary else {}
+	var rows: Variant = _source_tables.get(table)
+	return rows[index] if rows is Array and index >= 0 and index < (rows as Array).size() and rows[index] is Dictionary else {}
+
+## The consumer tables are streamed straight into the record bake (never held
+## in memory). When the device cannot store that bake, the in-memory copies
+## stay in use - but the streamed rows were only in the failed bake, so the
+## first 상세 능력치 / skill awakening / icon lookup hit a missing
+## "ItemClass" / "SpellClass" table (SCRIPT ERROR, 2026-12-08). Read them back
+## from the verified pack instead.
+func _restore_consumer_rows() -> void:
+	for table: String in CONSUMER_FIELDS:
+		if _source_tables.has(table) or not _manifest.get("source_tables", {}).has(table): continue
+		var loaded: Dictionary = _load_table(table)
+		if not loaded.ok: push_warning("Source523ImagePack: consumer rows unavailable after a failed bake: " + table)
 
 func _open_verified() -> Dictionary:
 	if not _manifest_intact(): return _failure("manifest_sha_mismatch","Manifest missing or SHA-256 differs from the explicit pin.")
@@ -486,7 +506,9 @@ func source_consumer_row(table: String, id: int) -> Dictionary:
 	if not _manifest_intact(): return _failure("manifest_sha_mismatch","Pinned manifest changed after open.")
 	if not _has_consumer(table,id): return _failure("missing_consumer_key","Exact source class ID is absent.")
 	var item: Dictionary = _consumer(table,id)
-	return {"ok":true,"row":_source_row(table,int(item.row_index_zero)).duplicate(true),
+	var row: Dictionary = _source_row(table,int(item.row_index_zero))
+	if row.is_empty(): return _failure("missing_source_row","Exact source row is not available.")
+	return {"ok":true,"row":row.duplicate(true),
 		"provenance":{"source_table":table,"source_id":id,"source_row_index_zero":item.row_index_zero,
 			"source_table_sha256":_manifest.source_tables[table].sha256,
 			"source_row_canonical_sha256":item.source_row_canonical_sha256}}
