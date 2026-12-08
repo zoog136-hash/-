@@ -68,6 +68,18 @@ const MAX_CLAIM_BLOCKS: int = 64
 ## first ready result progressing; a single driver upload is not preemptible.
 const MAX_PUBLISH_PER_FRAME: int = 2
 const PUBLISH_BUDGET_USEC: int = 2000
+## Arrival burst: while a map arrival waits for its first screen with the tree
+## paused for travel (behind the loading cover, or a frozen departure), no
+## actor, animation or input shares those frames. The cap of two uploads per
+## frame then made the arrival itself take ~80-90 frames for the ~170 atlases
+## of a village screen (오만과 신념의 탑 입구 / 기란, 2026-12-08: publication
+## 0.35-0.7 ms of the 2 ms budget, every frame capped at two). The renderer's
+## arrival barrier sets this; play keeps the normal per-frame cap.
+const ARRIVAL_PUBLISH_PER_FRAME: int = 12
+const ARRIVAL_PUBLISH_BUDGET_USEC: int = 12000
+## Worker decodes in flight during the burst (~1.2 MiB each while decoding).
+const ARRIVAL_DECODE_JOBS: int = 16
+var arrival_burst: bool = false
 var _publish_frame: int = -1
 var _published_this_frame: int = 0
 var _completed_atlases := PackedInt32Array()
@@ -296,7 +308,7 @@ func _offer_atlas(tile_id: int, owner: int, cell: Vector2i, arrival: bool = fals
 	# The block assembler can then report it and skip only the failed tiles.
 	if background_only and _prefetch_errors.has(tile_id): return true
 	if not _jobs.has(tile_id):
-		if not has_tile(tile_id) or _jobs.size() >= MAX_DECODE_JOBS: return false
+		if not has_tile(tile_id) or _jobs.size() >= (ARRIVAL_DECODE_JOBS if arrival_burst else MAX_DECODE_JOBS): return false
 		var decode: Dictionary = _new_job(tile_id)
 		# Visible ground gates an arrival. Give those decodes priority over
 		# read-ahead and scenery while keeping the same decode and upload caps.
@@ -339,7 +351,9 @@ func _begin_publication_frame() -> void:
 			if int(_priority[tile_id]) < frame - 1: _priority.erase(tile_id)
 
 func _can_publish() -> bool:
-	return _published_this_frame < MAX_PUBLISH_PER_FRAME and (_published_this_frame == 0 or _publish_usec < PUBLISH_BUDGET_USEC)
+	var limit: int = ARRIVAL_PUBLISH_PER_FRAME if arrival_burst else MAX_PUBLISH_PER_FRAME
+	var budget: int = ARRIVAL_PUBLISH_BUDGET_USEC if arrival_burst else PUBLISH_BUDGET_USEC
+	return _published_this_frame < limit and (_published_this_frame == 0 or _publish_usec < budget)
 
 ## Temporary arrival pages use the same texture size and share the normal
 ## atlas upload budget. Their source subimages have already been verified.
