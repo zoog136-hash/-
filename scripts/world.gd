@@ -7781,40 +7781,14 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 # regression compatibility. The expanded 413-recipe service is a separate instance.
 # Original NPC merchandise uses an independent audited seller/price path.
 # No UI-submitted unit price, item record or enhancement is trusted.
-func _buy_reviewed_shop_item(vendor_id: String, item_name: String, quantity: int) -> void:
-	var quote: Dictionary = SHOP_CATALOG.quote_reviewed(
-		vendor_id, item_name, quantity, catalog_db.get("아이템", []),
-		gold, _inventory_total_weight(), _carrying_capacity(),
-		maxi(0, int(item_weight_index.get(item_name, 3)))
-	)
-	if not bool(quote.get("ok", false)):
-		hud.show_message(str(quote.get("reason", "구매할 수 없습니다")))
-		return
-	var record: Dictionary = (quote["offer"] as Dictionary).get("record", {})
-	_sync_item_instances()
-	var old_ids: Dictionary = item_instances.duplicate(true)
-	var total: int = int(quote["total"])
-	gold -= total
-	mark_ownership_changed()
-	inventory[item_name] = int(inventory.get(item_name, 0)) + quantity
-	_sync_item_instances()
-	for raw_id: Variant in item_instances.keys():
-		if old_ids.has(raw_id):
-			continue
-		var physical: Dictionary = item_instances[raw_id] as Dictionary
-		if str(physical.get("name", "")) != item_name:
-			continue
-		physical["level"] = 0
-		physical["record"] = record.duplicate(true)
-		physical["sourceId"] = str(record.get("sourceId", ""))
-	hud.refresh_inventory(inventory)
-	hud.show_message("%s ×%d 구매 · %d 아데나" % [item_name, quantity, total])
-	hud.append_log("원본 NPC 상점 구매 · %s ×%d (-%d)" % [item_name, quantity, total])
-	_update_hud()
-	_request_deferred_save()
-	if hud.has_method("refresh_shop"):
-		hud.call("refresh_shop")
-
+func _buy_reviewed_shop_item(_vendor_id: String, _item_name: String, _quantity: int) -> void:
+	# Retired (user principle 2026-12-08 "원본대로, 자체 데이터 경로 없음"):
+	# the old reviewed L1J vendors sold the Inven name record "은장검" (523
+	# #6391 under a bare key) and the shop window no longer lists them
+	# (renewal_shop vendor_profiles = []). Original 523 merchants sell the 523
+	# item through source523_shop_runtime; this signal grants nothing.
+	hud.show_message("이전 L1J 상인은 사용하지 않습니다 · 원본 523 상인을 이용하세요")
+	return
 
 func _totem_action_requested(action: String, id: int, material_id: int, revision: int) -> void:
 	if TOTEMS_REMOVED523: return

@@ -73,14 +73,13 @@ func run() -> void:
    if supported: chosen_identity=candidate_identity;allowed_items=source_pool;break
   check(not chosen_identity.is_empty(),"No live verified source item membership")
   var native_rng=RandomNumberGenerator.new();native_rng.seed=1701
+  # Policy 2026-12-08 ("원본대로, 자체 데이터 경로 없음"): the base508
+  # membership roll bound original 508 rows to bare Inven name records and is
+  # removed from loot_drop.roll_detailed (no game code builds this identity).
+  # Before: this roll yielded native equipment; now it grants nothing.
   for attempt: int in range(2000):
    var entries: Array[Dictionary]=LOOT.roll_detailed([],true,actual_catalog,native_rng,"same-name legacy pools must not participate",chosen_identity)
-   var per_kill_equipment: int=0
-   for entry: Dictionary in entries:
-    check(entry.has("source_m_drop_proof") and int(entry.quantity)==1 and allowed_items.has(str(int(entry.get("source_m_item_id",-1)))),"Actual native roll escaped ID/membership/quantity policy")
-    if DROPS._equipment(entry.item_record):per_kill_equipment+=1;native_equipment+=1
-   check(per_kill_equipment<=3,"Extra native equipment rolls")
+   check(entries.is_empty(),"base508 membership roll grants nothing")
    native_rolls+=1
-  check(native_equipment>0,"Deterministic native equipment path never yielded an item")
  print("BASE508_DROP_TEST ",JSON.stringify({"errors":errors,"duplicates_checked":50,"deterministic_picks":100,"source_counts":source_counts,"native_rolls":native_rolls,"native_equipment_drops":native_equipment,"fixture_is_not_original_pixels":true}))
  host.queue_free();quit(0 if errors.is_empty() else 1)
