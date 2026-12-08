@@ -459,8 +459,14 @@ static func _inputs() -> RegisterInputs:
 ## committed file does not reopen).
 static var template_fault: String=""
 
+## Narrow producer key (current523_bake_producers.gd "native_item_templates"):
+## the verified original, the template schema and the bytes of exactly the
+## scripts/data the projection reads. An unrelated code change in an OTA keeps
+## the templates; when the inputs cannot be established it is the global key.
 static func _template_key() -> String:
-	return BAKE.key([_inputs().verified_key(),TEMPLATE_SCHEMA,BAKE.global_code_key()])
+	var original: String = _inputs().verified_key()
+	if original.is_empty(): return ""
+	return BAKE.producer_key(TEMPLATE_BAKE, TEMPLATE_BAKE, TEMPLATE_SCHEMA, original)
 
 ## Identity of the template *contents* for consumers that bake from them
 ## (equipment rules): the SHA-256 of the committed template file, recorded in

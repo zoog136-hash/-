@@ -16,6 +16,8 @@ const SAVE_KEY := "ai_users"
 const SCHEMA := 1
 const RULES_PATH := "res://data/ai_users/ai_user_rules.json"
 const PLAYER := "player"
+## Roster clan of AI users who joined the player's own clan (clan523).
+const PLAYER_CLAN := "player_clan"
 
 static var _rules: Dictionary = {}
 
@@ -41,7 +43,10 @@ func _init() -> void:
 
 func reset() -> void:
 	state = {"schema":SCHEMA,"next_id":1,"roster":{},"player":{"alignment":0,"pk":0,"pvp_kills":0,"pvp_deaths":0},
-		"grudges":{},"declared":{},"clan_grudges":{}}
+		"grudges":{},"declared":{},"clan_grudges":{},
+		# 혈맹(clan523_society.gd): pending join requests id -> unix time, rejoin
+		# blocks id -> unix time, today's joins, allied AI clans clan -> time.
+		"requests":{},"left":{},"joins":{"day":-1,"count":0},"allies":{},"next_request_at":0}
 	purple.clear()
 
 func now() -> int:
@@ -73,9 +78,18 @@ func import_state(raw: Variant) -> void:
 		for field: String in ["alignment","pk","pvp_kills","pvp_deaths"]:
 			state.player[field] = int((player_value as Dictionary).get(field, 0))
 		state.player.alignment = _clamp_alignment(int(state.player.alignment))
-	for field: String in ["grudges","declared","clan_grudges"]:
+	for field: String in ["grudges","declared","clan_grudges","requests","left","allies"]:
 		var value: Variant = data.get(field, {})
-		if value is Dictionary: state[field] = (value as Dictionary).duplicate(true)
+		if value is Dictionary:
+			for key: Variant in value:
+				# declared: true (before clan523_society) or the declaration time.
+				var item: Variant = (value as Dictionary)[key]
+				state[field][str(key)] = int(item) if typeof(item) in [TYPE_INT, TYPE_FLOAT] else (1 if item == true else 0)
+	var joins: Variant = data.get("joins", {})
+	if joins is Dictionary: state.joins = {"day":int((joins as Dictionary).get("day",-1)),"count":maxi(0,int((joins as Dictionary).get("count",0)))}
+	state.next_request_at = maxi(0, int(data.get("next_request_at", 0)))
+	for key: Variant in state.requests.keys():
+		if not state.roster.has(key): state.requests.erase(key)
 	_prune_expired()
 
 func _clean_member(raw: Dictionary) -> Dictionary:
@@ -86,11 +100,14 @@ func _clean_member(raw: Dictionary) -> Dictionary:
 		"personality":str(raw.get("personality","defender")),"gear":clampf(float(raw.get("gear",1.0)),0.5,2.0),
 		"pk":maxi(0,int(raw.get("pk",0))),"kills":maxi(0,int(raw.get("kills",0))),"deaths":maxi(0,int(raw.get("deaths",0))),
 		"potions":maxi(0,int(raw.get("potions",30)))}
+	if member.clan == PLAYER_CLAN:
+		member["rank"] = int(raw.get("rank",0))
+		member["joined_at"] = maxi(0,int(raw.get("joined_at",0)))
 	return member
 
 func _prune_expired() -> void:
 	var t: int = now()
-	for field: String in ["grudges","clan_grudges"]:
+	for field: String in ["grudges","clan_grudges","left"]:
 		var table: Dictionary = state[field]
 		for key: Variant in table.keys():
 			if int(table[key]) <= t: table.erase(key)
@@ -225,12 +242,16 @@ func at_war(a: String, b: String) -> bool:
 	if a == PLAYER or b == PLAYER:
 		var other: String = b if a == PLAYER else a
 		var clan: String = clan_of(other)
-		if clan.is_empty(): return false
-		return bool(state.declared.get(clan, false)) or int(state.clan_grudges.get(clan, 0)) > now() \
+		if clan.is_empty() or clan == PLAYER_CLAN or allied(clan): return false
+		return state.declared.has(clan) or int(state.clan_grudges.get(clan, 0)) > now() \
 			or str(clan_record(clan).get("disposition","")) == "hostile_to_player"
 	var ca: String = clan_of(a)
 	var cb: String = clan_of(b)
 	if ca.is_empty() or cb.is_empty() or ca == cb: return false
+	# The player's clan members fight the clans the player declared enemy.
+	if ca == PLAYER_CLAN or cb == PLAYER_CLAN:
+		var foreign: String = cb if ca == PLAYER_CLAN else ca
+		return state.declared.has(foreign) and not allied(foreign)
 	for pair: Variant in rules().get("clan_wars", []):
 		if pair is Array and (pair as Array).size() == 2 and ((pair[0] == ca and pair[1] == cb) or (pair[0] == cb and pair[1] == ca)): return true
 	return false
@@ -254,6 +275,11 @@ func relation(a: String, b: String, player_level: int = 1, player_clan: String =
 	var cb: String = clan_of(b, player_clan)
 	if not ca.is_empty() and ca == cb: return "friendly"
 	if at_war(a, b) or has_grudge(a, b): return "hostile"
+	# 동맹: the player (and the player's clan) and an allied clan never attack
+	# each other on sight.
+	var side_a: bool = a == PLAYER or ca == PLAYER_CLAN
+	var side_b: bool = b == PLAYER or cb == PLAYER_CLAN
+	if (side_a and allied(cb)) or (side_b and allied(ca)): return "friendly"
 	if a == PLAYER: return "neutral" # the player decides; AI relations only steer AI
 	var personality: String = str(member(a).get("personality",""))
 	if personality == "pker" and level_of(b, player_level) <= level_of(a, player_level) + 3: return "hostile"
@@ -300,14 +326,25 @@ func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
 
 func declare_war(clan: String, enabled: bool) -> bool:
 	if clan_record(clan).is_empty(): return false
-	if enabled: state.declared[clan] = true
+	if enabled: state.declared[clan] = now()
 	else:
 		state.declared.erase(clan)
 		state.clan_grudges.erase(clan)
 	return true
 
 func declared(clan: String) -> bool:
-	return bool(state.declared.get(clan, false))
+	return state.declared.has(clan)
+
+func allied(clan: String) -> bool:
+	return not clan.is_empty() and state.allies.has(clan)
+
+## Roster ids of the AI users in the player's clan.
+func clan_members() -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in state.roster:
+		if str(state.roster[id].get("clan","")) == PLAYER_CLAN: ids.append(id)
+	ids.sort()
+	return ids
 
 # ---------------------------------------------------------------- growth
 

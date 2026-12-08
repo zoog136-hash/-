@@ -4,6 +4,7 @@ extends SceneTree
 ## exports nothing, and the actual menu tile shows the result on the HUD.
 ## The Downloads publisher is replaced by a capture.
 const EXPORT = preload("res://scripts/boot/save_copy_export.gd")
+const QA = preload("res://tests/qa_class_selection.gd")
 const PATH: String = "user://save_copy_export_test.json"
 var checks: int = 0
 var failures: Array[String] = []
@@ -49,5 +50,23 @@ func _run() -> void:
 	var hud: Node = load("res://scripts/ui/renewal_hud.gd").new()
 	check(hud.has_method("export_save_copy") and "save_export" in hud.MENU_EXTRA_GROUPS[2][1], "the 세이브 내보내기 tile is wired in 상점·생활")
 	hud.free()
+	# Actual Main: the tile exports the world's own save file (save_path():
+	# profile namespace + per-character file), not a fixed path. Phone
+	# 2026-12-08: "세이브 내보내기 실패: 저장 파일을 읽을 수 없습니다".
+	var world: Node = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	check(QA.enter_game(world), "actual Main entry")
+	world.set_process(false); world.save_timer = -100000
+	check(world._save_game(true) == OK, "a committed save")
+	var actual: String = world.save_path()
+	published.clear()
+	var tile: Dictionary = world.hud.export_save_copy(_capture, true)
+	check(tile.get("ok",false) and str(tile.path) == actual, "the tile reads the world's save file %s: %s" % [actual, str(tile.get("message",""))])
+	check(published.size() == 1 and published[0][1] == FileAccess.get_file_as_string(actual), "the copy is that file's text")
+	check(str(world.hud.message_label.text).begins_with(EXPORT.DONE), "the HUD names the result: " + str(world.hud.message_label.text))
+	var missing: Dictionary = EXPORT.export_copy("user://no_such_save_for_test.json", _capture, true)
+	check(str(missing.message).contains("user://no_such_save_for_test.json"), "a failure names the path: " + str(missing.message))
+	world.queue_free()
+	await process_frame
 	print("SAVE_COPY_EXPORT_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

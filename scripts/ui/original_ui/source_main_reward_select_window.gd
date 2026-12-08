@@ -8,7 +8,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - Nd_Slot: the box's own original item picture; ListView: one Common_Slot
 ##   per reward (original picture, ×amount, Sp_Select on the chosen one),
 ##   a tap chooses it and names it (+N, 축복/저주).
-## The quantity row's title and count line name the chosen reward.
+## The quantity row's title and count line name the chosen reward: the
+## original's own orange line (Nd_Amount/Label_Num) is the only place the
+## chosen name is drawn (user 523.1316: no second copy above the slot row).
 ## Left empty (no TWILIGHT feature): the quantity buttons (+1 / +10 / Max /
 ## 직접입력 / 초기화: TWILIGHT opens one box at a time), the calculator and the
 ## LuckyBag layouts.
@@ -30,10 +32,6 @@ var _marks: Array=[]
 var _row_buttons: Array=[]
 var _labels: Array=[]
 var _group_count: int=0
-## Mounted reward slots' picture nodes (row order) and the name tag shown right above the chosen
-## one (user 523.1260: "상자 선택시 선택 아이템 바로 위에 이름").
-var _slot_scenes: Array=[]
-var _name_tag: Node2D
 var _count_label: Dictionary={}
 ## Full builds of the window (tests).
 var builds: int=0
@@ -117,8 +115,6 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_marks=[]
 	_row_buttons=[]
 	_labels=[]
-	_slot_scenes=[]
-	_name_tag=null
 	_count_label={}
 	var pictures: int=0
 	var owner: Object=dialog()
@@ -145,86 +141,11 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if located.get("ok",false) and _show_item_icon(located.player,located.offset,_item_picture(int(row.get("item_class_id",0)),str(row.get("name","")))):pictures+=1
 		var mark: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Sp_Select")
 		_marks.append([mark.player,int(mark.offset)] if mark.get("ok",false) else [])
-		# The slot's own frame (Sp_IconSample: the picture area the
-		# selection frame surrounds) places the chosen reward's name.
-		_slot_scenes.append(located.player.source_nodes.get(located.offset) if located.get("ok",false) else null)
 	for suffix: String in [P+"Nd_Amount/Label_Num",P+"Btn_OK",P+"Btn_OK/Normal",P+"Btn_OK/Disabled"]:
 		var found: Dictionary=_locate(root,out,suffix)
 		_labels.append([found.player,int(found.offset)] if found.get("ok",false) else [])
 	if _group_count>1:_count_label=_locate(root,out,P+"Bg/Label_Num")
-	_show_name_tag(root,out)
 	return {"ok":true,"rows":rows.size(),"chosen":chosen,"pictures":pictures}
-
-## The chosen reward's name, right above its slot in the list: the same
-## original font, size and colour as the window's own reward line
-## (Nd_Amount/Label_Num), centred on the slot and kept inside the list's
-## width at the row edges. The list clips its rows to its own area, so the
-## tag hangs on the window itself (above the clip) and follows the slot when
-## the list scrolls; it moves with every new choice and is hidden while its
-## slot is scrolled out of view.
-const NAME_TAG_GAP: float=1.0
-func _show_name_tag(root: Node2D=_scene, out: Dictionary=_out) -> bool:
-	if is_instance_valid(_name_tag):
-		if _name_tag.get_parent()!=null:_name_tag.get_parent().remove_child(_name_tag)
-		_name_tag.queue_free()
-	_name_tag=null
-	if chosen<0 or chosen>=_rows.size() or chosen>=_slot_scenes.size() or not is_instance_valid(root):return false
-	var bounds: Rect2=slot_rect(_slot_scenes[chosen],root)
-	var located: Dictionary=_locate(root,out,P+"ListView")
-	var area: Rect2=slot_rect(located.player.source_nodes.get(located.offset),root) if located.get("ok",false) else Rect2()
-	if bounds.size==Vector2.ZERO or area.size==Vector2.ZERO:return false
-	var source: Dictionary=_locate(root,out,P+"Nd_Amount/Label_Num")
-	var source_node: Node=source.player.source_nodes.get(source.offset) if source.get("ok",false) else null
-	var line: Variant=source_node.get_meta("source_text") if is_instance_valid(source_node) and source_node.has_meta("source_text") else null
-	if not is_instance_valid(line) or line.get("original_font")==null:return false
-	var font: FontFile=line.original_font
-	var options: Dictionary=(line.original_options as Dictionary).duplicate(true)
-	var text: String=reward_name(_rows[chosen])
-	var font_size: int=int(options.get("fontSize",16))
-	var width: float=ceilf(font.get_string_size(line.shown_text(text),HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)+4.0
-	var height: float=ceilf(font.get_height(font_size))
-	options.text=text
-	options["hAlignment"]=1
-	options["vAlignment"]=1
-	options["_cocos_wrap"]=false
-	options["isCustomSize"]=false
-	var tag: Node2D=preload("res://scripts/ui/original_ui/source_text.gd").new()
-	tag.name="ChosenRewardName"
-	if not tag.configure(font,options,Vector2(width,height)).get("ok",false):
-		tag.free()
-		return false
-	tag.modulate=line.modulate
-	var x: float=bounds.get_center().x-width*0.5
-	x=clampf(x,area.position.x,area.end.x-width) if width<=area.size.x else area.get_center().x-width*0.5
-	tag.position=Vector2(x,bounds.position.y-NAME_TAG_GAP)
-	tag.z_index=10
-	# Only while the top of the chosen slot shows in the list's area (a
-	# lower row the list cuts off still shows its name over its top edge).
-	tag.visible=bounds.position.y>=area.position.y-1.0 and bounds.position.y<area.end.y
-	root.add_child(tag)
-	_name_tag=tag
-	return true
-
-func _scrolled(_key: String) -> void:
-	if is_instance_valid(_name_tag):_show_name_tag()
-
-## The authored rectangle of a source node (its SourceContentOrigin and
-## size) in `space` (y down), through the local transforms up to `space`:
-## the window may still be staged outside the tree while it is filled.
-static func slot_rect(node: Variant, space: Node) -> Rect2:
-	if not node is Node2D or not is_instance_valid(node) or space==null:return Rect2()
-	var origin: Node2D=(node as Node2D).get_node_or_null("SourceContentOrigin")
-	var extent: Variant=(node as Node2D).get_meta("source_size",[0,0])
-	if origin==null or not extent is Array or (extent as Array).size()<2:return Rect2()
-	var to_space: Transform2D=Transform2D.IDENTITY
-	var at: Node=origin
-	while at!=space:
-		if not at is CanvasItem:return Rect2()
-		to_space=(at as CanvasItem).get_transform()*to_space
-		at=at.get_parent()
-	var a: Vector2=to_space*Vector2(0,-float(extent[1]))
-	var b: Vector2=to_space*Vector2(float(extent[0]),0)
-	return Rect2(a,Vector2.ZERO).expand(b)
 
 static func _item_picture(item_class_id: int, title: String) -> Dictionary:
 	if item_class_id<=0:return {"ok":false}
@@ -269,7 +190,6 @@ func _mark_in_place() -> bool:
 	ok=ok and _labels[1][0].set_bound_displaystate(_labels[1][1],ready).get("ok",false)
 	ok=ok and _labels[2][0].set_bound_visible(_labels[2][1],ready).get("ok",false)
 	ok=ok and _labels[3][0].set_bound_visible(_labels[3][1],not ready).get("ok",false)
-	if ok:_show_name_tag()
 	return ok
 
 ## 보상 받기: the dialog's own claim of the chosen row.

@@ -25,21 +25,21 @@ func measure(count: int,label: String) -> Dictionary:
 	entered=0
 	var times: PackedFloat64Array=[]
 	var counters: Dictionary={}
-	HITCH.take_window(12)
+	HITCH.take_window(int(arg("top","12")))
 	var windows: Array=[]
 	for frame: int in range(count):
 		var start: int=Time.get_ticks_usec()
 		await process_frame
 		times.append(float(Time.get_ticks_usec()-start)/1000.0)
 		for key: String in HITCH._counters: counters[key]=int(counters.get(key,0))+int(HITCH._counters[key])
-		if frame%120==119: windows.append(HITCH.take_window(12))
+		if frame%120==119: windows.append(HITCH.take_window(int(arg("top","12"))))
 	var sorted:=times.duplicate();sorted.sort()
 	var over16:=0
 	var total:=0.0
 	for t: float in times:
 		total+=t
 		if t>16.0: over16+=1
-	var result: Dictionary={"label":label,"frames":count,"mean_ms":snappedf(total/count,0.01),"median_ms":snappedf(sorted[count/2],0.01),"p95_ms":snappedf(sorted[int(count*.95)],0.01),"max_ms":snappedf(sorted[-1],0.01),"over16":over16,"monsters":world.monsters_root.get_child_count(),"actors_entered":entered,"counters":counters,"windows":windows}
+	var result: Dictionary={"ai_users":world.ai_users.actors.size(),"label":label,"frames":count,"mean_ms":snappedf(total/count,0.01),"median_ms":snappedf(sorted[count/2],0.01),"p95_ms":snappedf(sorted[int(count*.95)],0.01),"max_ms":snappedf(sorted[-1],0.01),"over16":over16,"monsters":world.monsters_root.get_child_count(),"actors_entered":entered,"counters":counters,"windows":windows}
 	print("CROWD_BENCH ",JSON.stringify(result))
 	return result
 
@@ -123,6 +123,9 @@ func hit_profile(count: int) -> void:
 
 func run() -> void:
 	seed(20261207)
+	# --android_loader=1: the phone's loader setting (worker role builds off,
+	# input preparation on), see sp2_background_loader.gd `enabled`.
+	if arg("android_loader","0")=="1": preload("res://scripts/resources/sp2_background_loader.gd").enabled=false
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -140,6 +143,12 @@ func run() -> void:
 		for i: int in range(120): await process_frame
 	print("CROWD_BENCH_STEP map=",world.active_map_id," play=",world.current523_aden_play_active," problem=",world.current523_aden_play_problem," source=",world.current523_aden_source_active()," pop=",world.field_population.name," monsters=",world.monsters_root.get_child_count()," summary=",JSON.stringify(world._current523_aden_play_controller.spawn_summary if world._current523_aden_play_controller!=null else {}).left(600))
 	world.hp=999999;world.max_hp=999999
+	# --ai_users=0|1 and --ai_count=N: same scene with or without AI users.
+	if arg("ai_users","")=="0": world.ai_users.set_enabled(false)
+	elif arg("ai_users","")=="1":
+		var rules: Dictionary=world.AI_USER_STATE.rules()
+		if arg("ai_count","")!="": rules.population.per_field=int(arg("ai_count","5"))
+		world.ai_users.set_enabled(true)
 	var pop: Node=world.field_population
 	var regions: Dictionary={}
 	for slot: Dictionary in pop.slots:

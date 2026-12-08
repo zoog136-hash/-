@@ -654,83 +654,10 @@ func _close_effect_detail() -> Dictionary:
 	_effect_focus=""
 	return _stage()
 
-## Indices cover one row of overscan on each side of the authored view.
-static func _list_span(count: int,scroll: float,height: float,pitch: float) -> Vector2i:
-	return Vector2i(maxi(0,floori(-scroll/pitch)-1),mini(count,ceili((-scroll+height)/pitch)+1))
-
-func _virtual_list(root: Node2D,out: Dictionary,suffix: String,rows: Array,extent: Vector2,build: Callable,columns: int=1,scroll_key: String="") -> Dictionary:
-	var list: Dictionary=_list(root,out,suffix)
-	if not list.get("ok",false):return list
-	var key: String=list.key if scroll_key.is_empty() else scroll_key
-	var size: Vector2=list.size
-	var gap: float=float(_node_options(out,suffix).get("itemMargin",0))
-	var pitch: float=extent.y+gap
-	if pitch<=0.0 or size.y<=0.0:return _fail("source_item_book_list_geometry_invalid")
-	var count: int=ceili(float(rows.size())/float(columns))
-	var view: Dictionary={"content":list.content,"value":0.0,"min":minf(0.0,size.y-count*pitch+gap),
-		"size":size,"rows":rows,"extent":extent,"pitch":pitch,"columns":columns,"count":count,
-		"build":build,"mounted":{},"span":Vector2i(-1,-1),"held_line":-1}
-	var result: Dictionary=_mount_list_rows(key,view,0.0)
-	if result.get("ok",false):_scrolls[key]=view
-	return result
-
-func _mount_list_rows(key: String,view: Dictionary,at: float) -> Dictionary:
-	var span: Vector2i=_list_span(view.count,at,view.size.y,view.pitch)
-	if span==view.span and not view.get("prune",false):return {"ok":true}
-	var entries: Array=view.rows
-	var columns: int=view.columns
-	var size: Vector2=view.size
-	var extent: Vector2=view.extent
-	var mounted: Dictionary=view.mounted
-	var ready: Dictionary={}
-	var slots: int=0
-	var pictures: int=0
-	for i: int in range(span.x*columns,mini(span.y*columns,entries.size())):
-		if mounted.has(i):continue
-		var row: Dictionary=view.build.call(entries[i],key)
-		if not row.get("ok",false):
-			for pending: Dictionary in ready.values():pending.scene.free()
-			return row
-		ready[i]=row
-		slots+=int(row.get("slots",0))
-		pictures+=int(row.get("pictures",0))
-	for i: int in mounted.keys():
-		var line: int=i/columns
-		if (line>=span.x and line<span.y) or line==view.held_line:continue
-		var previous: Node2D=mounted[i]
-		mounted.erase(i)
-		if previous.has_meta("item_book_cards_scroll"):_scrolls.erase(previous.get_meta("item_book_cards_scroll"))
-		previous.hide()
-		previous.queue_free()
-	for i: int in ready:
-		var row: Dictionary=ready[i]
-		var position: Vector2=Vector2((size.x/columns-extent.x)*0.5+float(i%columns)*size.x/columns,
-			size.y-extent.y-view.pitch*float(i/columns))
-		_place(view.content,row.scene,{"origin":row.origin},position)
-		row.scene.set_meta(ROW_LIST_META,key)
-		_forward_row_drags(row.scene,key)
-		mounted[i]=row.scene
-	view.span=span
-	view.prune=false
-	return {"ok":true,"slots":slots,"pictures":pictures,"mounted":mounted.size()}
-
-func _scroll_to(key: String,value: float) -> void:
-	var view: Dictionary=_scrolls.get(key,{})
-	if view.has("mounted") and is_instance_valid(view.content):
-		if not _mount_list_rows(key,view,clampf(value,float(view.min),0.0)).get("ok",false):return
-	super._scroll_to(key,value)
-
-func _list_input(event: InputEvent,key: String) -> void:
-	var view: Dictionary=_scrolls.get(key,{})
-	if event is InputEventScreenTouch and view.has("mounted") and is_instance_valid(view.content):
-		if event.pressed:
-			var local: Vector2=view.content.get_global_transform_with_canvas().affine_inverse()*event.position
-			view.held_line=floori((local.y+float(view.size.y))/float(view.pitch))
-		else:
-			view.held_line=-1
-			view.prune=true
-			_mount_list_rows(key,view,view.value)
-	super._list_input(event,key)
+## A collection row's own horizontal card list scrolls with it: when the row
+## leaves the view its scroll state goes too.
+func _virtual_row_freed(scene: Node2D) -> void:
+	if scene.has_meta("item_book_cards_scroll"):_scrolls.erase(scene.get_meta("item_book_cards_scroll"))
 
 func _selected_item_detail() -> Dictionary:
 	if _selected_slot.size()!=2:return {}

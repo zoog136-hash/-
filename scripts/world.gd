@@ -1196,7 +1196,9 @@ func _process_slow(delta: float) -> void:
 		_update_ain_hud()
 	_tick_catalog_recovery(delta)
 	combinations.tick(delta)
+	var ai_users_started: int = FRAME_HITCH.now()
 	ai_users.tick(delta)
+	FRAME_HITCH.detail("ai.tick", ai_users_started)
 	var hitch_9: int = FRAME_HITCH.now()
 	# A coincident expiry may change stats unrelated to the next AUTO potion.
 	if item_buff_update == ItemBuffTick.EFFECTS: stat_hud_refresh_pending = true
@@ -5238,6 +5240,19 @@ const MONSTER_HIT_MULTIPLIER: float = 3.0
 const BOSS_HIT_MULTIPLIER: float = 5.0
 const MONSTER_HIT_CHANCE_CAP: float = 0.95
 
+## 사용자 지시 2026-12-08 "몬스터들 대미지 2배로 올려": a monster's raw hit
+## (melee, ranged, its spells; normal and boss) is doubled before the player's
+## reductions, so AC/reduction/resistance still apply. AI users (PvP
+## combatants) keep their own PvP numbers.
+const MONSTER_DAMAGE_MULTIPLIER: float = 2.0
+## Fixtures that check exact reduction arithmetic on a fixed raw hit pin this
+## to 1.0; the game always uses MONSTER_DAMAGE_MULTIPLIER.
+var monster_damage_scale: float = MONSTER_DAMAGE_MULTIPLIER
+
+func monster_damage_multiplier(attacker: TwilightMonster) -> float:
+	if attacker == null or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
+	return monster_damage_scale
+
 func monster_hit_multiplier(attacker: TwilightMonster) -> float:
 	if attacker == null: return 1.0
 	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
@@ -5342,6 +5357,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
 	var guard_attack: String = guard_kind if guard_kind in ["melee","ranged","magic"] else normalized_type
 	var attacker_is_pc: bool = bool(attacker.get_meta("is_player_combatant",false))
+	if damage_value > 0: damage_value = maxi(1, int(round(float(damage_value) * monster_damage_multiplier(attacker))))
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
 	_ph = FRAME_HITCH.detail_next("pchit.acc_accuracy", _ph)
 	var hit_chance: float = _monster_hit_chance(attacker, normalized_type)
@@ -8765,7 +8781,13 @@ func hud_potion_name() -> String:
 	# on every stats publish while no chosen/starter potion was usable. Reuse
 	# its answer while the bag, level and preference are unchanged, refreshed
 	# at most every 2s so cooldown/state-based reasons still settle.
-	var memo_key: Array = [inventory.hash(), level, chosen]
+	# The answer depends on which names are owned, not on their counts: one
+	# pickup or drink of an owned stack (every quickslot publish) no longer
+	# misses the memo and re-resolves the whole bag.
+	var owned: Array = []
+	for key: Variant in inventory:
+		if int(inventory[key]) > 0: owned.append(key)
+	var memo_key: Array = [owned.hash(), level, job_class, chosen]
 	var now_ms: int = Time.get_ticks_msec()
 	if _hud_potion_fallback_key == memo_key and now_ms < _hud_potion_fallback_until: return _hud_potion_fallback_name
 	var found: String = ""
@@ -11671,7 +11693,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	var maximum_hp: int = -1
 	var maximum_mp: int = -1
 	var sources: Array = [catalog_db.get("아이템", []), item_db]
-	for value: Variant in quickslots:
+	for value: Variant in _auto_item_entries(settings):
 		if not value is Dictionary:
 			continue
 		var entry: Dictionary = value as Dictionary
@@ -11777,6 +11799,23 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if direct:
 				_remember_direct_auto_refusal(reference, outcome.get("retryable_write", false))
 	return false
+
+## The entries AUTO looks at: the quickslots, then the HUD potion slot (왼쪽 위
+## HP바 옆). User rule 2026-12-08 "물약은 그냥 등록만 되어 있으면 자동 사용이야":
+## the potion that slot holds (hud_potion_name: the chosen one, else the
+## first usable owned HP potion) is drunk below the HP auto threshold with no
+## quickslot or AUTO flag - before, only quickslots marked auto were ever
+## used (phone 523.1316: HP 891/12306 during auto-hunt, 1392 potions held).
+## The same per-item checks below (cooldown, lock, eligibility, threshold)
+## apply; it is looked up only while HP is below the threshold.
+func _auto_item_entries(settings: Dictionary) -> Array:
+	if not bool(settings.get("hp_enabled", true)) or float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0: return quickslots
+	if not CONSUMABLE_AUTO.below_threshold(hp, _effective_max_hp(), int(settings.get("hp_percent", 70))): return quickslots
+	var potion: String = hud_potion_name()
+	if potion.is_empty(): return quickslots
+	var entries: Array = quickslots.duplicate()
+	entries.append({"kind":"item", "id":potion, "auto":true})
+	return entries
 
 ## Retry only a write the use owner proved left the old save in place.
 ## Attempts are delayed while ownership is unchanged and capped at 8 seconds.

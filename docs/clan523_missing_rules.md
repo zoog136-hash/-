@@ -122,10 +122,9 @@ LimitBuffCardID 23, 기존 스킬 연결 없음 4, 스킬 실행 보류 3, 직�
 
 ## 4. 온라인 전용 (범위 밖)
 
-혈맹 가입·신청·탈퇴(JoinLevelCondition, RejoinDuration, MaxMemberCount 50 …), 혈맹원 직위·권한(ClanMemberRank*),
-적대·동맹·연합(MaxEnemyClanCount, MaxAlly*, Coalition), 혈맹 채팅·음성·푸시, 혈맹 순위·기부 순위(ClanExpLeaderBoardReward,
-RankCount), 혈맹 레이드(ClanRaidClass 9 · ClanBossRaidView 9 · ClanRaidRank* — 혈맹원 분배·순위·차원의 열쇠),
-혈맹 퀘스트(ClanQuest 5행 전부 IsTest=1), 경매·분배(Auction*, ClanItemDistribute*), 혈맹 아지트, 공성 상인(123),
+(가입·혈맹원·직위, 적대·동맹, 혈맹 레이드는 사용자 지시 2026-12-08로 AI 유저 혈맹원과 함께 연결됨 → 6장.)
+연합(Coalition), 혈맹 채팅·음성·푸시, 혈맹 순위·기부 순위(ClanExpLeaderBoardReward, RankCount),
+레이드 혈맹원 분배(MemberShareList, MemberShareTaxPercent), 혈맹 퀘스트(ClanQuest 5행 전부 IsTest=1), 경매·분배(Auction*, ClanItemDistribute*), 혈맹 아지트, 공성 상인(123),
 서버 이전, 혈맹 컬렉션(ClanCollectionMaterial 5행, 컬렉션 본체 표 없음).
 
 ## 5. 원본 UI
@@ -134,3 +133,31 @@ RankCount), 혈맹 레이드(ClanRaidClass 9 · ClanBossRaidView 9 · ClanRaidRa
 (`main_pack5`, manifest e25584b0…)에는 문장 팝업 5개(Clan_Popup_Symbol, Clan_Tab_Mark, Clan_Tab_Mark_Request,
 Clan_Mark_FlagSlot, Clan_Mark_FlagSlot_Set)만 들어 있다. 그래서 혈맹 창은 기존 일반 창(텍스트·버튼)으로 만들고, 그림은
 그리지 않았다(레벨 아이콘만 원본 AssetView로 연결). 원본 창으로 바꾸려면 추가 팩에 위 CSB와 그 텍스처를 넣어야 한다.
+
+## 6. 혈맹원 · 가입 · 직위 · 적대 · 동맹 · 혈맹 레이드 (사용자 지시 2026-12-08)
+
+"혈맹 시스템도 원본처럼 제작해" — 선택 범위: 가입·혈맹원·직위, 적대·동맹, 혈맹 레이드. 다른 혈맹원은 TWILIGHT AI 유저
+(`scripts/ai_users`)다. 전체 메뉴 → **혈맹 관리** 창(`scripts/clan523/clan523_manage_panel.gd`). 규칙 `clan523_society.gd`,
+레이드 `clan523_raid.gd`, 시험 `tests/clan523_society_test.gd`.
+
+원본 표 값 그대로:
+- ClanPolicies: JoinLevelCondition 30, MaxMemberCount 50(군주 포함), MaxEnterMemberCount 50(대기 신청), MaxTodayJoinMemberCount 50,
+  RejoinDuration 1440, MaxEnemyClanCount 120, MaxAllyClanCount 30, EnemyDiplomacyDeleteTimeLimit 86400,
+  ClanRaidRankMax 3, ClanPartyMaxSize 15.
+- 직위: ClanMemberRank 중 Priority > 0 인 군주(1명)·수호(MemberCount 5)·일반(0 = 제한 없음). 정예(Priority -1)·수련(ClanMemberRank 행 없음)은 쓰지 않는다.
+  새 혈맹원은 마지막 직위(일반).
+- 레이드: ClanRaidClass(IsEnabled, Cost × CostItemClassID 8102 차원의 열쇠, MinClanLevel) + 같은 ID의 ClanBossRaidView(TimeLimit 3600, DescId)
+  + 그 DescId를 가진 NpcClass "[혈맹레이드]BOSS_…" 행(HP·MP·AC·MR·Sprite, NpcAttack 첫 비주문 공격) + ClanRaidRankReward(Rank 1~3 → [엠블럼]).
+  ServerLimitsetID가 있는 할파스 2행은 서버 이벤트라 닫아 둔다 → 7개 레이드.
+- 차원의 열쇠 획득: 원본 ItemCraft 2362(재료 4종 + 아데나 500,000) 제작 결과 — 기존 제작 경로가 연결되어 있는 만큼만 얻을 수 있다.
+
+TWILIGHT 해석·근사:
+1. RejoinDuration·EnemyDiplomacyDeleteTimeLimit 은 단위가 없다(UnitId 0). 1440 = 하루의 분, 86400 = 하루의 초로 읽는다.
+   EnemyDiplomacyDeleteTimeLimit = 적대 선포 후 하루가 지나야 해제 가능. (혈맹이 없을 때의 AI 유저 창 적대 선포는 예전처럼 바로 해제.)
+2. AI 유저가 가입을 신청하는 때(실시간 420초마다 1명, 처음 90초)와 AI 혈맹의 동맹 수락(적대 혈맹·PK 혈맹은 거절)은 AI 행동값이다
+   (`data/ai_users/ai_user_rules.json` "clan_society").
+3. 동맹 혈맹원은 플레이어·우리 혈맹원과 서로 우호. 우리 혈맹원은 우리가 적대 선포한 혈맹원과 싸운다.
+4. 레이드 맵·포탈(PortalEarthObjectClassID)은 불러오지 않는다: 보스는 지금 있는 사냥터에서 플레이어 옆에 나타나고, 혈맹원 AI가
+   ClanPartyMaxSize-1(14)명까지 합류한다. 보스 HP는 혈맹 50명 기준이라 AI 혈맹원 1타 = 최대 HP / 900 (TWILIGHT 값).
+5. 순위는 서버의 혈맹끼리 매기는 것인데 로컬 혈맹은 하나뿐이라, 제한 시간 안에 처치하면 1위 보상을 받는다. 실패·포기 시 열쇠는 돌아오지 않는다.
+   보스는 저장하지 않는다: 지도 이동·재시작 뒤에는 남은 시간 동안 HP가 가득 찬 채 다시 나타난다.

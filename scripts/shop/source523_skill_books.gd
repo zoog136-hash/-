@@ -38,7 +38,9 @@ static func _contracts() -> Dictionary:
 	if not reviewed is Dictionary or reviewed.get("schema_version")!=1 or reviewed.get("patch")!=523 or reviewed.get("source_zip_sha256")!=SOURCE.SOURCE_SHA or not reviewed.get("skills") is Dictionary or not reviewed.get("class_ids") is Dictionary:
 		source_problem = "원본 스킬북의 공개 기존 스킬·직업 ID 계약을 읽을 수 없습니다."
 		return {}
-	var code_key: String = BAKE.global_code_key()
+	# Narrow producer code (current523_bake_producers.gd); global when unknown.
+	var code_key: String = BAKE.producer_code_key(BOOK_BAKE)
+	if code_key.is_empty(): code_key = BAKE.global_code_key()
 	var original_key: String = SOURCE.verified_key()
 	var bake_key: String = BAKE.key([BOOK_SCHEMA,original_key,binding_text.sha256_text(),code_key,JSON.stringify(Engine.get_version_info())]) if not code_key.is_empty() and not original_key.is_empty() else ""
 	var cached: Variant = BAKE.read(BOOK_BAKE,bake_key) if not bake_key.is_empty() else null

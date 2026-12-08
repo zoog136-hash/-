@@ -17,6 +17,7 @@ signal name_coverage_changed(id: String, covered: bool)
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
+const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 ## Original ListSprAction rows: 3 = idle (MotionType 4), 0 = walk (MotionType 1).
@@ -44,6 +45,9 @@ var _names_visible: bool = true
 var _idle_clock: float = 0.0
 var missing: Dictionary = {} ## npc id -> reason (no original body)
 var _deferrals: Dictionary = {}
+## Bodies whose original inputs are being read/parsed on worker threads
+## (id -> loader keys); they are not attempted again until those are ready.
+var _input_waits: Dictionary = {}
 var _queue: Array[int] = []
 var _scan_clock: float = 0.0
 var _record_positions: PackedVector2Array = []
@@ -79,6 +83,7 @@ func clear() -> void:
 	_idle_clock=0.0
 	missing.clear()
 	_deferrals.clear()
+	_input_waits.clear()
 	_queue.clear()
 	_record_positions.clear()
 	_settled_scan_position = Vector2.INF
@@ -135,6 +140,9 @@ func _process(delta: float) -> void:
 	while not _queue.is_empty() and made < LOADS_PER_FRAME and Time.get_ticks_usec() - frame_start < FRAME_BUDGET_USEC:
 		var record: Dictionary = records[_queue.pop_front()]
 		if bodies.has(str(record.id)) or missing.has(str(record.id)): continue
+		if _input_waits.has(str(record.id)):
+			if SP2_LOADER.pending(_input_waits[str(record.id)]): continue
+			_input_waits.erase(str(record.id))
 		made += 1
 		var create_started: int = Time.get_ticks_usec()
 		_create(record)
@@ -286,7 +294,14 @@ func _create(record: Dictionary) -> void:
 	for action: int in actions:
 		SP2_BANK.role_build_budget = ROLE_BUILDS_PER_LOAD
 		SP2_BANK.member_verify_budget = MEMBER_VERIFIES_PER_LOAD
+		# Original inputs (file read, SHA check, SP2 parse) are prepared on
+		# worker threads, also on Android, as for field monsters and map
+		# objects; the bank build itself stays on this thread. Phone-setting
+		# benchmark 2026-12-08: a town NPC body parsed 8-48 ms per member here.
+		SP2_BANK.background_loading = SP2_LOADER.inputs_on()
+		SP2_BANK.background_wait.clear()
 		configured = preview._configure_selected_roles(_selected(sprite_id, action, options), "idle")
+		SP2_BANK.background_loading = false
 		SP2_BANK.role_build_budget = -1
 		SP2_BANK.member_verify_budget = -1
 		problem = str(preview.reference_bank_status.get("error", ""))
@@ -296,6 +311,11 @@ func _create(record: Dictionary) -> void:
 		if problem == SP2_BANK.ROLE_DEFERRED:
 			# The bank build continues on a later frame (same as field monsters).
 			preview.free()
+			if not SP2_BANK.background_wait.is_empty():
+				# Waiting for worker inputs is progress, not a failed attempt.
+				_input_waits[id] = SP2_BANK.background_wait.duplicate()
+				SP2_BANK.background_wait.clear()
+				return
 			_deferrals[id] = int(_deferrals.get(id, 0)) + 1
 			if int(_deferrals[id]) > MAX_DEFERRALS: missing[id] = "bank_build_deferred_too_often"
 			return
