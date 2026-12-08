@@ -1279,12 +1279,30 @@ func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 const ORIGINAL_DAMAGE_MODES: Array[String] = ["attack", "status"]
 func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
 	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
-	var child: Dictionary = approx_child_spell(spell_id, 0)
-	if str(child.get("effect", "")) != "damage": return
+	var child: Dictionary = original_damage_values(spell_id)
+	if child.is_empty(): return
 	record["power"] = int(child.get("base", 0))
 	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id}
 	record.source523["combat_formula"] = "ORIGINAL_DAMAGE_BASE_DICE+EXISTING_TWILIGHT_STAGES"
 	record.source523.applied.append("damage_dice")
+
+## The spell's own level-0 SpellDamageBase / SpellDamageDice* rows (bonus
+## application 0/0), whatever else the spell carries: 룬 스턴 95102 also names a
+## NextSpellClassID follow-up, which approx_child_spell treats as blocking, so
+## its 94 + 3d10 was never read. Empty when the spell declares no damage.
+func original_damage_values(spell_id: int) -> Dictionary:
+	var values: Dictionary = {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
+		var name: String = str(entry.type.get("Name", ""))
+		if name in ["SpellDamageBase", "SpellDamageDiceNumber", "SpellDamageDiceSpotCount"] and _source_integer(entry.bonus.get("Value")):
+			values[name] = int(entry.bonus.Value)
+	if not values.has("SpellDamageBase") and not values.has("SpellDamageDiceNumber"): return {}
+	var number: int = int(values.get("SpellDamageDiceNumber", 0))
+	var sides: int = int(values.get("SpellDamageDiceSpotCount", 0))
+	if number < 0 or number > 100 or (number > 0 and sides < 1): return {}
+	return {"base":int(values.get("SpellDamageBase", 0)), "number":number, "sides":sides}
 
 ## The original base + dice roll of a skill record (power alone otherwise).
 static func roll_power(skill: Dictionary, rng: RandomNumberGenerator) -> int:
