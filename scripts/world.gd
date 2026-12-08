@@ -347,6 +347,7 @@ var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
 const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
+const MIGRATED_LEGACY=preload("res://scripts/loot/legacy_item_migration523.gd")
 var patch523_craft_catalog_status: Dictionary={}
 var patch523_craft_item_cache: Dictionary={}
 ## The craft item index built in small slices on idle frames after entering
@@ -10190,6 +10191,10 @@ func _load_game(quiet: bool) -> void:
 	if not migration_pointer_error.is_empty():
 		source_save_blocked=true;hud.show_message("이전된 저장 파일 누락·손상 · 원본 저장을 보존합니다");return
 	if not FileAccess.file_exists(save_path()):
+		# A new game: its items are already on the current model, so its
+		# first save records the migration as done (later loads run only the
+		# same-item pass, never the pre-November deletion).
+		if not MIGRATED_LEGACY.done(legacy_item_marker):legacy_item_marker=MIGRATED_LEGACY.fresh_marker()
 		if not quiet:
 			hud.show_message("저장 데이터가 없습니다")
 		return

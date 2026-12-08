@@ -68,6 +68,15 @@ static func normalize(name_value: String) -> String:
 		if not word.is_empty(): words.append(word)
 	return " ".join(words)
 
+## The marker of a game that started on the current item model (no save
+## file yet): nothing it holds predates November, so later loads run only the
+## same-item pass (done() is true). Without it a new game's first save carried
+## an empty marker and its next load ran the full pre-November pass, deleting
+## TWILIGHT-only items it had just been given (coordinator 2026-12-08, #1380).
+static func fresh_marker() -> Dictionary:
+	return {"schema":SCHEMA, "rule":"new_game_current_item_model", "origin":ORIGIN.duplicate(true),
+		"migrated_count":0, "unmatched_count":0, "deleted_count":0, "migrated":[], "unmatched":[], "deleted":[], "backup":"", "new_game":true}
+
 static func done(marker: Variant) -> bool:
 	return marker is Dictionary and typeof(marker.get("schema")) in [TYPE_INT, TYPE_FLOAT] and int(marker.schema) >= SCHEMA
 
