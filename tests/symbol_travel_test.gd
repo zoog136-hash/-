@@ -19,6 +19,21 @@ func tap(control: Control, point: Vector2=Vector2.INF) -> void:
 		var event=InputEventScreenTouch.new();event.index=84;event.pressed=down;event.position=control.get_global_transform_with_canvas()*point;root.push_input(event,true)
 	await frames()
 func screen():return world.hud.workspace.find_child("SymbolTravelView",true,false)
+## With the installed 523 UI pack the game opens its 기억 장소 choice in the
+## original 나의 기억장소 window (source_main_memory_window); without it, in
+## the TWILIGHT SymbolTravelView. Each path is required where it applies.
+func pack_memory() -> bool:
+	var ui: Variant=world.hud.original_main_ui_controller
+	return is_instance_valid(ui) and ui.feature_window_available("memory_places")
+func memory_window() -> RefCounted:
+	var ui: Variant=world.hud.original_main_ui_controller
+	return ui.feature_window("memory_places") if is_instance_valid(ui) and ui.feature_window_is_open("memory_places") else null
+func picker_open() -> bool:return memory_window()!=null if pack_memory() else screen()!=null
+func accept_confirmation() -> void:
+	var dialog: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
+	check(dialog!=null and not dialog.is_queued_for_deletion(),"HUD confirmation opened")
+	if dialog!=null:dialog._accept()
+	await frames()
 func capture(label: String) -> void:
 	if evidence.is_empty() or DisplayServer.get_name()=="headless":return
 	await frames();await RenderingServer.frame_post_draw
@@ -39,6 +54,14 @@ func run() -> void:
 	world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false);world.player.set_auto_enabled(false)
 	for mob: TwilightMonster in world.monsters_root.get_children():mob.set_physics_process(false)
 	rt=world.growth;travel=rt.travel
+	# The current 523 순간이동 주문서 (ItemClass 187978). A bare legacy
+	# "순간이동 주문서" stack is replaced by this item when a save loads
+	# (legacy_item_migration523, user decision 2026-11-13).
+	world._grant_playtest_catalog_variant("m523:item:187978",3)
+	var scroll: String=""
+	for key: Variant in world.inventory:
+		if str(key).ends_with("원본#187978"):scroll=str(key)
+	check(not scroll.is_empty() and int(world.inventory.get(scroll,0))==3,"actual 523 teleport scroll granted")
 	rt.restore(rt.empty_state());check(not travel.enabled(),"no native control without ownership")
 	travel.open();await frames();screen().label_input.text="처음 위치"
 	if DisplayServer.get_name()!="headless":await tap(screen().find_child("SymbolRemember",true,false))
@@ -46,7 +69,7 @@ func run() -> void:
 	check(screen().result.text.contains("기억했습니다"),"native registration remembers real traversable field location")
 	check(travel.marks().size()==1,"first mark committed")
 	var origin: Vector2=world.player.global_position
-	var request: Dictionary={"kind":"scroll","name":"순간이동 주문서"}
+	var request: Dictionary={"kind":"scroll","name":scroll}
 	check(not travel.quote(0,request,world.active_map_id,int(rt.state.revision)).ok,"locked symbol cannot use saved destination")
 	var fixture: Dictionary=rt.state.duplicate(true)
 	fixture.emblems["eva"]={"stage":30,"attempts":10,"spent":0,"guaranteed":false,"absolute":0,"absolute_grades":[1,2]}
@@ -58,7 +81,6 @@ func run() -> void:
 		print("SYMBOL_TRAVEL_SETUP ",rt.validate(rt.state)," ",world.source_save_blocked," ",world.player.global_position)
 		world.queue_free();await process_frame;quit(1);return
 	check(travel.enabled() and rt.bonus("potion_flat:flat")==30 and rt.bonus("potion_percent:percent")==30,"full Eva source rewards now reachable")
-	world.inventory["순간이동 주문서"]=3
 	var destination: Vector2=world.field_map.random_landing(world.rng,origin)
 	check(destination.is_finite() and world.field_map.point_clear(destination,4),"real current source-map second location")
 	world.player.global_position=destination
@@ -88,22 +110,38 @@ func run() -> void:
 	check(not travel.remember("저장 실패",revision).ok and travel.marks().size()==2,"failed bookmark write leaves list intact")
 	world.equipment_collections.test_save_writer=Callable()
 	world.active_skill_buffs["Travel retained"]={"remaining":20.0,"speed":1.1}
-	world._use_quick_item("순간이동 주문서");await frames()
-	check(screen()!=null and world.inventory["순간이동 주문서"]==3 and world.player.global_position==destination,"real quick-item opens picker before any cost or movement")
-	if DisplayServer.get_name()!="headless":
-		await tap(screen().listing,screen().listing.get_item_rect(0).get_center())
-	else:screen().select(0)
-	check(not screen().confirm.disabled,"selected valid remembered location enables confirmation")
-	await capture("symbol523-remembered-choice-1280x720")
-	if DisplayServer.get_name()!="headless":await tap(screen().confirm)
-	else:screen().commit()
-	check(world.player.global_position.is_equal_approx(origin) and world.inventory["순간이동 주문서"]==2,"native confirmation moves to exact remembered point and spends one scroll")
-	check(world.active_skill_buffs.has("Travel retained"),"travel does not clear unrelated skill buffs")
-	check(screen().result.text.contains("순간이동했습니다") and screen().confirm.disabled,"result visible and repeat click cannot spend")
+	world._use_quick_item(scroll);await frames()
+	check(picker_open() and world.inventory[scroll]==3 and world.player.global_position==destination,"real quick-item opens picker before any cost or movement")
+	if pack_memory() and memory_window()!=null:
+		var memory: RefCounted=memory_window()
+		memory._select(0)
+		check(memory.selected==0 and world.inventory[scroll]==3,"selecting a valid remembered location stages it without cost")
+		await capture("symbol523-remembered-choice-1280x720")
+		check(str(memory._select(0).get("quoted",""))=="travel" and world.inventory[scroll]==3,"tapping the selected location quotes the move before any cost")
+		var dialog: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
+		check(dialog!=null and not dialog.is_queued_for_deletion(),"HUD confirmation opened")
+		if dialog!=null:
+			dialog._accept()
+			if is_instance_valid(dialog):dialog._accept() # a repeated press in the same frame
+		await frames()
+		check(world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==2,"native confirmation moves to exact remembered point and spends one scroll")
+		check(world.active_skill_buffs.has("Travel retained"),"travel does not clear unrelated skill buffs")
+		check(memory_window()==null,"successful move closes the window and repeat confirmation cannot spend")
+	else:
+		if DisplayServer.get_name()!="headless":
+			await tap(screen().listing,screen().listing.get_item_rect(0).get_center())
+		else:screen().select(0)
+		check(not screen().confirm.disabled,"selected valid remembered location enables confirmation")
+		await capture("symbol523-remembered-choice-1280x720")
+		if DisplayServer.get_name()!="headless":await tap(screen().confirm)
+		else:screen().commit()
+		check(world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==2,"native confirmation moves to exact remembered point and spends one scroll")
+		check(world.active_skill_buffs.has("Travel retained"),"travel does not clear unrelated skill buffs")
+		check(screen().result.text.contains("순간이동했습니다") and screen().confirm.disabled,"result visible and repeat click cannot spend")
 	await capture("symbol523-remembered-result-1280x720")
 	var state: Dictionary=rt.state.duplicate(true)
 	world._load_game(true);world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
-	check(travel.marks().size()==2 and world.player.global_position.is_equal_approx(origin) and world.inventory["순간이동 주문서"]==2,"real save/reload preserves marks, destination and exact consumption")
+	check(travel.marks().size()==2 and world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==2,"real save/reload preserves marks, destination and exact consumption")
 	check(rt.state.get("teleport_bookmarks",[])==state.teleport_bookmarks,"bookmark fields survive JSON round trip")
 	var record: Dictionary=world.original_skills.catalog.record_for("텔레포트")
 	# Restore the isolated buff fixture after the normal loader prunes unknown skills.
@@ -116,7 +154,7 @@ func run() -> void:
 	world.mp=0
 	check(not travel.quote(1,spell,world.active_map_id,int(rt.state.revision)).ok,"selected spell still requires mana")
 	world.mp=mana_before
-	check(not world.original_skills.cast(record) and screen()!=null and world.mp==mana_before,"real spell opens choice without early MP or cooldown")
+	check(not world.original_skills.cast(record) and picker_open() and world.mp==mana_before,"real spell opens choice without early MP or cooldown")
 	check(world._save_game(true)==OK,"pre-spell save")
 	sha=FileAccess.get_sha256(world.save_path());before=rt.state.duplicate(true);inv=world.inventory.duplicate(true)
 	var cd: Dictionary=world.skill_cooldowns.duplicate(true)
@@ -129,7 +167,7 @@ func run() -> void:
 	check(travel.travel(1,spell,world.active_map_id,int(rt.state.revision)).ok,"actual spell travel commits")
 	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-int(resolved.get("mp",0)),"selected spell preserves existing mana cost and destination")
 	check(float(world.skill_cooldowns.get(str(resolved.name),-1))>=0,"selected spell retains cooldown consumer")
-	check(world.inventory["순간이동 주문서"]==2,"spell does not consume a scroll")
+	check(world.inventory[scroll]==2,"spell does not consume a scroll")
 	var saved_spell: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(not world.active_skill_buffs.has("Travel stealth") and not saved_spell.active_skill_buffs.has("Travel stealth") and world.active_skill_buffs.has("Travel retained"),"spell reveals stealth in live and saved state while retaining unrelated buffs")
 	check(not travel.quote(0,spell,world.active_map_id,int(rt.state.revision)).ok,"spell cooldown prevents immediate reuse")
@@ -138,14 +176,32 @@ func run() -> void:
 	invalid=rt.state.duplicate(true);invalid.teleport_bookmarks=[]
 	for i: int in range(int(travel.POLICY.bookmark_limit)+1):invalid.teleport_bookmarks.append(travel.marks()[0])
 	check(not rt.validate(invalid).is_empty(),"configured bookmark capacity enforced at load")
-	screen().refresh();screen().select(0);await frames()
-	if DisplayServer.get_name()!="headless":await tap(screen().find_child("SymbolForget",true,false))
-	else:screen().show_result(travel.forget(0,int(rt.state.revision)))
-	check(travel.marks().size()==1,"native delete commits exact selected mark · "+screen().result.text)
-	if DisplayServer.get_name()!="headless":
-		world._use_quick_item("순간이동 주문서");await frames();root.size=Vector2i(854,480);await frames()
+	if pack_memory():
+		travel.open();await frames()
+		var memory: RefCounted=memory_window()
+		check(memory!=null,"original memory window opens for deletion")
+		if memory!=null:
+			memory._select(0)
+			check(str(memory._forget().get("quoted",""))=="forget" and travel.marks().size()==2,"original delete asks before removing")
+			await accept_confirmation()
+		check(travel.marks().size()==1,"native delete commits exact selected mark")
+		if DisplayServer.get_name()!="headless":
+			world._use_quick_item(scroll);await frames();root.size=Vector2i(854,480);await frames()
+			await capture("symbol523-remembered-854x480")
+			memory=memory_window()
+			check(memory!=null,"original memory window reopens from the scroll")
+			if memory!=null:memory._close_requested()
+			await frames()
+			check(memory_window()==null and world.inventory[scroll]==2,"native cancellation spends nothing")
+	else:
+		screen().refresh();screen().select(0);await frames()
+		if DisplayServer.get_name()!="headless":await tap(screen().find_child("SymbolForget",true,false))
+		else:screen().show_result(travel.forget(0,int(rt.state.revision)))
+		check(travel.marks().size()==1,"native delete commits exact selected mark · "+screen().result.text)
+	if not pack_memory() and DisplayServer.get_name()!="headless":
+		world._use_quick_item(scroll);await frames();root.size=Vector2i(854,480);await frames()
 		await capture("symbol523-remembered-854x480")
 		await tap(screen().find_child("SymbolTravelCancel",true,false))
-		check(world.inventory["순간이동 주문서"]==2,"native cancellation spends nothing")
+		check(world.inventory[scroll]==2,"native cancellation spends nothing")
 	print("SYMBOL_TRAVEL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"display":DisplayServer.get_name()}))
 	world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)

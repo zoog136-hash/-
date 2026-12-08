@@ -24,6 +24,16 @@ func check(ok: bool,label: String) -> void:
 func frames() -> void:
 	for i: int in range(3):await process_frame
 func view():return world.hud.workspace.find_child("GrowthView",true,false)
+## With the installed 523 UI pack, 문양 opens the original 523 symbol window
+## (original_ui_symbol_window_test drives that window). After proving that
+## route, these checks run the same growth runtime through the TWILIGHT page,
+## the 문양 page without the pack UI, mounted explicitly.
+func page_after_route() -> void:
+	var ui: Variant=world.hud.original_main_ui_controller
+	if not (is_instance_valid(ui) and ui.feature_window_available("emblems")):return
+	check(ui.feature_window_is_open("emblems") and view()==null,"pack mode routes 문양 to the original 523 window")
+	ui.close_feature_windows()
+	world.hud._open_window("emblems","문양","");world.hud._mount_growth_view("emblems");await frames()
 func tap(button: Control) -> void:
 	if button==null:check(false,"missing native button");return
 	if view()!=null and view().scroll.is_ancestor_of(button):view().scroll.ensure_control_visible(button);await frames()
@@ -70,7 +80,7 @@ func run() -> void:
 	attacker.player_hit.connect(world._on_player_hit) # Same signal hookup as Main._spawn_monster.
 	# Exact source transactions through the real existing confirmation UI.
 	for id: String in ["maphr","paagrio"]:
-		own({id:0});world.inventory["축복의 열쇠"]=1000;world.hud.open_growth("emblems");await frames()
+		own({id:0});world.inventory["축복의 열쇠"]=1000;world.hud.open_growth("emblems");await frames();await page_after_route()
 		await tap(view().find_child("GrowthTab_"+id,true,false))
 		for g: int in range(1,6):
 			var offer: Dictionary=rt.quote("absolute",id,g)
@@ -137,7 +147,7 @@ func run() -> void:
 	check(not rt.quote("absolute","grankain",2).ok and rt.combat.outgoing(1000,"melee")==1000,"configured opt-out blocks new estimated acquisition and execution")
 	check(rt.validate(state).is_empty(),"opt-out never invalidates or deletes existing ownership")
 	rt.Combat.policy.estimates_enabled=true;rt._rebuild()
-	world.hud.open_growth("emblems");await frames();await tap(view().find_child("GrowthTab_grankain",true,false))
+	world.hud.open_growth("emblems");await frames();await page_after_route();await tap(view().find_child("GrowthTab_grankain",true,false))
 	await capture("symbol523-estimate-policy-1280x720")
 	print("SYMBOL_OFFLINE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"display":DisplayServer.get_name()}))
 	world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)
