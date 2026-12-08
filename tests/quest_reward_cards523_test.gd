@@ -225,12 +225,14 @@ func immediate_transformation_claims(graph: Array[Dictionary]) -> void:
 		w.equipment_collections.test_save_writer = Callable()
 		check(not w.quest_service.claimed.has(qid) and card_count(entry.card_id)==before and FileAccess.get_sha256(path)==hash_before,"failed write keeps quest and card unclaimed "+label)
 		w.quest_auto.retry_at = 0.0
+		var receipts_before: int = w.card_draw_fusion.source_card_receipts.size()
 		w._claim_quest(qid)
-		var receipts: Array = w.card_draw_fusion.source_card_receipts
 		var committed: bool = w.quest_service.claimed.get(qid,false) and card_count(entry.card_id)==before+1 and physical_of(int(reward.RewardClassID)).is_empty()
 		check(committed,"claim immediately registers exact original card without a bag item "+label+" "+str(w.quest_auto.failures.get(qid,"")))
 		if not committed:continue
-		check(receipts.back().get("input_receipt",{}).get("reward_id")==reward.ID,"card stores the exact quest reward receipt "+label)
+		# The quest claim mark is the payout guard (repeat claim below); the
+		# immediate card grant keeps no receipt row (user decision 2026-12-08).
+		check(w.card_draw_fusion.source_card_receipts.size()==receipts_before,"immediate quest card keeps no receipt row "+label)
 		w._load_game(true)
 		var written: String = FileAccess.get_sha256(path)
 		w._claim_quest(qid)
@@ -360,8 +362,7 @@ func hero_doll_box() -> void:
 		var final: Dictionary=activate(int(expected[1]))
 		var identity: String="source:m508:2:"+str(expected[2])
 		check(final.get("ok",false) and w.card_draw_fusion.total_count("마법인형",identity)==1,"exact final doll registers from the bag: "+identity+" "+JSON.stringify(final))
-		var receipts: Array=w.card_draw_fusion.source_card_receipts
-		check(receipts.any(func(row: Dictionary)->bool:return row.identity==identity and row.get("buff_card_cannot_swap",false)),"achievement card retains CannotSwap")
+		check(not w.card_draw_fusion.source_card_receipts.any(func(row: Dictionary)->bool:return row.get("identity")==identity),"achievement card keeps no receipt row; CannotSwap acts at grant (below)")
 		check(not w.card_draw_fusion.pending_acquisition_confirmation.get("마법인형",{}).has(identity),"the restricted card does not enter the reroll queue")
 
 func runtime() -> void:

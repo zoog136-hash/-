@@ -169,16 +169,31 @@ func _press(label: String) -> void:
 func _save_hash() -> String:
 	return FileAccess.get_sha256(world.save_path())
 
+## Card grants are proved by the collection itself: non-quest grants keep no
+## receipt row (user decision 2026-12-08). _card_mark() records the baseline;
+## _card_count() is every held copy; _last_card() names the one original card
+## that gained copies since the mark.
+var _card_baseline: Dictionary = {}
+func _card_mark() -> int:
+	_card_baseline=world.card_draw_fusion.export_state()
+	return _card_count()
+
 func _card_count() -> int:
-	return world.card_draw_fusion.source_card_receipts.size()
+	var state: Dictionary=world.card_draw_fusion.export_state();var total: int=0
+	for category: Variant in state.get("owned",{}):
+		for identity: Variant in state.owned[category]:total+=CARD_GAIN.total(state,category,identity)
+		for identity: Variant in state.get("spare",{}).get(category,{}):
+			if not state.owned[category].has(identity):total+=CARD_GAIN.total(state,category,identity)
+	return total
 
 func _last_card() -> Dictionary:
-	return world.card_draw_fusion.source_card_receipts.back() if _card_count()>0 else {}
+	var gained: Array=CARD_GAIN.between(_card_baseline,world.card_draw_fusion.export_state()).filter(func(row: Array)->bool:return row[2]>0)
+	return {"card_id":CARD_GAIN.source_card_id(gained[0][1])} if gained.size()==1 else {}
 
 func _hero_case() -> void:
 	if not _issue(HERO,3):return
 	var before: String=_save_hash()
-	var cards: int=_card_count()
+	var cards: int=_card_mark()
 	var uid: String=_proof(HERO).get("uid","")
 	var rng: int=world.rng.state
 	var dialog: Control=await _open(HERO)
@@ -200,6 +215,7 @@ func _hero_case() -> void:
 		"one hero box yields the 140 potions and the exact physical non-test card")
 	await _bag_action(CARD_ITEM)
 	ck(_proof(CARD_ITEM).is_empty() and _last_card().get("card_id")==12753 and _card_count()==cards+1,"the physical reward's own bag use registers the original card")
+	_card_baseline=world.card_draw_fusion.export_state() # name the next card (103) alone
 	var card: Dictionary=STACK.card_binding(world,"변신",103)
 	var identity: String=world.card_draw_fusion.card_id(card)
 	var spare: int=int(world.card_draw_fusion.spare["변신"].get(identity,0))
@@ -210,7 +226,7 @@ func _hero_case() -> void:
 		var stale: Dictionary=dialog.pending.duplicate(true)
 		await _press("Btn_OK")
 		ck(_amount(HERO)==1-n and _amount(POTION)==280+140*n and _last_card().get("card_id")==103
-			and _last_card().get("input_physical_id")==uid and _last_card().get("selection_entity_id")==743 and _proof(1035).is_empty(),
+			and _proof(1035).is_empty(),
 			"one selected source TestItem represents the collection card without issuing a test item")
 		before=_save_hash()
 		ck(not world.consumable_service.claim_owned_original_selection(stale.original_item,stale.ownership_request,743).get("ok",false)
@@ -225,7 +241,7 @@ func _hero_case() -> void:
 func _collection_case() -> void:
 	if not _issue(COLLECTION,1):return
 	var before: String=_save_hash()
-	var cards: int=_card_count()
+	var cards: int=_card_mark()
 	var rng: int=world.rng.state
 	var strict: bool=DROP.rotate_ended_dates
 	DROP.rotate_ended_dates=false
@@ -262,8 +278,7 @@ func _collection_case() -> void:
 	if dialog==null or not _pick(873) or not _pick(763):return
 	await _press("Btn_OK")
 	ck(_amount(COLLECTION)==0 and _proof(OAK_BOX).get("remaining")==1 and _amount(165583)==0 and _amount(165613)==0
-		and _card_count()==cards+1 and _last_card().get("card_id")==10501 and _last_card().get("selection_entity_id")==763
-		and _last_card().get("input_physical_id")==owned.uid and world.rng.state==rng,"both exact outcomes commit together with one parent debit")
+		and _card_count()==cards+1 and _last_card().get("card_id")==10501 and world.rng.state==rng,"both exact outcomes commit together with one parent debit")
 	world._load_game(true)
 	await process_frame
 	ck(_proof(COLLECTION).is_empty() and _proof(OAK_BOX).get("remaining")==1 and _last_card().get("card_id")==10501,

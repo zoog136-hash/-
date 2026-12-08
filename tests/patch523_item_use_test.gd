@@ -99,6 +99,7 @@ func run() -> void:
 	await fail_use(world,first_card)
 	var rng_before: int = world.card_draw_fusion.rng.state
 	var categories: Dictionary = {}
+	var no_swap_cards: int = 0
 	for value: Dictionary in card_specs:
 		var record: Dictionary = grant(world,str(value.id))
 		var spec: Dictionary = value.spec
@@ -108,17 +109,20 @@ func run() -> void:
 		check(world.card_draw_fusion.total_count(str(spec.card_kind),str(spec.host_card_identity)) == before+1,"exact fixed card actual receive "+str(value.id))
 		check(int(world.inventory.get(str(record.name),0)) == item_before-1,"fixed card exactly one debit "+str(value.id))
 		check(not world.hud.is_card_reveal_busy(),"named card goes straight into the catalog after durable grant "+str(value.id))
+		# The source no-swap flag acts at grant time: such a card never enters
+		# the reroll confirmation queue (no receipt row is kept, 2026-12-08).
+		if bool(spec.get("buff_card_cannot_swap", false)):
+			no_swap_cards += 1
+			check(not world.card_draw_fusion.pending_acquisition_confirmation.get(str(spec.card_kind),{}).has(str(spec.host_card_identity)),"source no-swap card stays out of the reroll queue "+str(value.id))
+		var opening_card: bool = categories.is_empty()
 		categories[str(spec.card_kind)] = true
-		if categories.size() == 1 and world.card_draw_fusion.source_card_receipts.size() == 1: await capture("patch523-fixed-card")
+		if opening_card: await capture("patch523-fixed-card")
 		dismiss(world)
 		await process_frame
 	check(categories.size() == 3 and world.card_draw_fusion.rng.state == rng_before,"all collectible kinds supported without random draws")
 	print("PATCH523_USE_STAGE fixed_cards_done ",card_specs.size())
-	# Source item no-swap metadata survives alongside the fixed source identity.
-	check(not world.card_draw_fusion.source_card_receipts.is_empty(),"fixed grants retain provenance ledger")
-	for receipt: Dictionary in world.card_draw_fusion.source_card_receipts:
-		var spec: Dictionary = DROPS.cached_definition(str(int(receipt.item_class_id))).native_record.source_use_spec
-		check(receipt.buff_card_cannot_swap == spec.buff_card_cannot_swap,"source no-swap flag preserved per receipt")
+	check(world.card_draw_fusion.source_card_receipts.is_empty(),"fixed item grants keep no receipt row (only quest rows are read)")
+	print("PATCH523_USE_STAGE no_swap_cards ",no_swap_cards)
 	var buffs_before: Dictionary = world.active_item_buffs.duplicate(true)
 	for id: String in ["859","2982","3022","230592","248198"]:
 		var record: Dictionary = grant(world,id,2)
