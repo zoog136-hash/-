@@ -5,6 +5,7 @@ extends SceneTree
 ## a card-bound skill book learns only with the card; card-bound approximated skills
 ## exist and are enabled only with the card.
 const RULE = preload("res://scripts/cards/card_requirement523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BOOKS = preload("res://scripts/shop/source523_skill_books.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -92,5 +93,5 @@ func runtime() -> void:
 func run() -> void:
 	if not SOURCE.not_installed(): await runtime()
 	else: check(RULE.satisfied(null, 0), "no condition holds without the original ZIP")
-	print("CARD_REQUIREMENT523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CARD_REQUIREMENT523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original card requirement runtime")))
 	quit(0 if failures.is_empty() else 1)

@@ -9,6 +9,7 @@ extends SceneTree
 ## and an expired player drop from before the fix returns to the bag on load
 ## (receipted original stacks and later drops keep the floor lifetime).
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const TRANSFER = preload("res://scripts/loot/inventory_ground_transfer.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -175,5 +176,5 @@ func run() -> void:
 	if had_save:
 		var file := FileAccess.open(save_file, FileAccess.WRITE); file.store_buffer(saved_bytes); file.close()
 	elif FileAccess.file_exists(save_file): DirAccess.remove_absolute(save_file)
-	print("INVENTORY_FLOOR_DROP_KINDS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("INVENTORY_FLOOR_DROP_KINDS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not DEF.not_installed(), "floor drops on the source field: legacy plain and original material/consumable/equipment kinds")))
 	quit(0 if failures.is_empty() else 1)

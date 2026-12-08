@@ -6,6 +6,7 @@ extends SceneTree
 ## Real input: -- --source523-pack=<installed pack with the UI add-on> [--shot=<png>].
 ## Without it: add-on selection rules only (no original files).
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const SELECTION = preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const SOURCE_PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
@@ -31,7 +32,7 @@ func arg(prefix: String) -> String:
 func _finish(extra: Dictionary = {}) -> void:
 	var result: Dictionary = {"checks":checks,"failures":failures}
 	result.merge(extra)
-	print("CURRENT523_MAIN_UI_RESULT " + JSON.stringify(result))
+	print("CURRENT523_MAIN_UI_RESULT " + JSON.stringify(PRESENCE.partial(result, bool(result.get("real_input_checked", true)), "installed pack UI add-on on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## A real touch at the centre of an original button's own touch area.

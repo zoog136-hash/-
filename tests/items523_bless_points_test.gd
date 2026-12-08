@@ -5,6 +5,7 @@ extends SceneTree
 ## (문양) blessing points. Synthetic rows always run; with the original
 ## definition ZIP the real items are granted, used, saved and reloaded in Main.
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -110,5 +111,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("ITEMS523_BLESS_POINTS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_BLESS_POINTS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original bless point items")))
 	quit(0 if failures.is_empty() else 1)

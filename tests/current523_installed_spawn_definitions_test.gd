@@ -6,6 +6,7 @@ extends SceneTree
 ## Real input: -- --source523-pack=<installed pack with the world-links add-on>.
 ## Without it: selection rules only.
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PREFERENCES = preload("res://scripts/maps/current523_source_definition_preferences.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
@@ -31,7 +32,7 @@ func arg(prefix: String) -> String:
 func _finish(extra: Dictionary = {}) -> void:
 	var result: Dictionary = {"checks":checks,"failures":failures}
 	result.merge(extra)
-	print("CURRENT523_INSTALLED_SPAWN_DEFINITIONS_RESULT " + JSON.stringify(result))
+	print("CURRENT523_INSTALLED_SPAWN_DEFINITIONS_RESULT " + JSON.stringify(PRESENCE.partial(result, not arg("--source523-pack=").is_empty(), "spawning from the installed world links on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _initialize() -> void:

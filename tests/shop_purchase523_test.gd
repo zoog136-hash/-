@@ -23,6 +23,7 @@ extends SceneTree
 ## 마법인형 뽑기) are bought and drawn from the original pools and weights; the
 ## tab bar / card list end at the shown screen, so every tab is reachable.
 const ROUTER = preload("res://scripts/ui/original_ui/source_button_router.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const BUTTON = preload("res://scripts/ui/original_ui/source_button.gd")
 const CALCULATOR = preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 const SHOP_WINDOW = preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
@@ -50,7 +51,7 @@ func run() -> void:
 	calculator_rules()
 	sources()
 	await real_main()
-	print("SHOP_PURCHASE523_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("SHOP_PURCHASE523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("real_main","")).ends_with("skipped"), "town merchant Store_All purchase with real touches on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## --- Synthetic -------------------------------------------------------------

@@ -5,6 +5,7 @@ extends SceneTree
 ## store (refused at 0 charges and at the active limit, a refused cast spends
 ## nothing), shown on the quickslot/skill window count, and saved.
 const STACK = preload("res://scripts/skills/stackable_spell523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STATE = preload("res://scripts/original_client/oc_m95_m99_spell_state.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
@@ -106,5 +107,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("STACKABLE_SPELL523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("STACKABLE_SPELL523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original stackable spell table and runtime")))
 	quit(0 if failures.is_empty() else 1)

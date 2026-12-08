@@ -8,6 +8,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/change_detail_card_front_test.gd
 ##   (with the private original UI/images selected, a real Main is opened)
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
 var checks: int = 0
@@ -30,7 +31,7 @@ func run() -> void:
 	check(code.contains("_picture(Presentation.detail(record,true,false)) if not record.is_empty()"), "the detail uses the card-front role")
 	if not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty() and not OS.get_environment("TWILIGHT_SOURCE523_IMAGES").is_empty():
 		await live()
-	print("CHANGE_DETAIL_CARD_FRONT_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("CHANGE_DETAIL_CARD_FRONT_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty() and not OS.get_environment("TWILIGHT_SOURCE523_IMAGES").is_empty(), "live original change detail card front")))
 	quit(0 if failures.is_empty() else 1)
 
 func live() -> void:

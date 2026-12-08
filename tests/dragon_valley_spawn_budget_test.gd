@@ -18,6 +18,7 @@ extends SceneTree
 ## check the arrival's measured per-spawn cost and settings reads.
 ##   godot --headless --path <repo> --script res://tests/dragon_valley_spawn_budget_test.gd [-- --source523-pack=<root>]
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const CROSSROADS := [33267, 32414]
@@ -182,5 +183,5 @@ func _run() -> void:
 	settings_scope()
 	row_index()
 	await runtime()
-	print("DRAGON_VALLEY_SPAWN_BUDGET_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("DRAGON_VALLEY_SPAWN_BUDGET_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "crossroads arrival on actual Main")))
 	quit(0 if failures.is_empty() else 1)

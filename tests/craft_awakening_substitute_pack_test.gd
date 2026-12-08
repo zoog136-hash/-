@@ -12,6 +12,7 @@ extends SceneTree
 ## The rule under test (patch523_rules.quote): any held candidate wins, base
 ## first; with none held the base material stays shown.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const ITEMS=preload("res://scripts/loot/patch523_item_inventory.gd")
 const ORIGIN={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
@@ -51,7 +52,7 @@ func _run() -> void:
 		await _pack()
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print("CRAFT_AWAKENING_SUBSTITUTE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_checked,"pack":stats}))
+	print("CRAFT_AWAKENING_SUBSTITUTE_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"pack_checked":pack_checked,"pack":stats}, not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args(), "awakening substitute crafts on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _id(material: Dictionary) -> int:

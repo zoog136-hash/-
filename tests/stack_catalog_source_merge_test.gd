@@ -7,6 +7,7 @@ extends SceneTree
 ## the installed 523 definitions: both kinds of grant fold into one slot of
 ## the real bag, and stay folded after save/reload.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const MERGE=preload("res://scripts/loot/native_stack_merge.gd")
@@ -59,7 +60,7 @@ func run() -> void:
 	var ranked: Dictionary=fresh.duplicate(true);ranked["source_native_event_enhance_rank"]=3
 	ck(MERGE.merge_identity(ranked,{"record":proven})!=MERGE.merge_identity(fresh,{"record":proven}),"entry-level state still separates")
 	if not SOURCE.not_installed(): await runtime()
-	print("STACK_CATALOG_SOURCE_MERGE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"original_checked":not SOURCE.not_installed()}))
+	print("STACK_CATALOG_SOURCE_MERGE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence,"original_checked":not SOURCE.not_installed()}, not SOURCE.not_installed(), "catalog/source stack merge on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func runtime() -> void:

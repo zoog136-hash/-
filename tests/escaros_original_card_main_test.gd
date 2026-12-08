@@ -2,6 +2,7 @@ extends SceneTree
 ## Real Main route. CI runs the no-pack safety path; an explicitly mounted
 ## pin adds the original CSB, exact PNG and the original entry requirements.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const IMG=preload("res://scripts/ui/source523_image_assets.gd")
 const COMP=preload("res://scripts/dungeons/competition_dungeon523.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -75,5 +76,5 @@ func run()->void:
 			hidden=hidden and not str(label.text).contains("현재 Land") and not str(label.text).contains("Prob")
 		ck(hidden,"outside Escaros no hidden coordinate or developer-data listing is exposed")
 	IMG.clear_selection();w.queue_free();await process_frame
-	print("ESCAROS_ORIGINAL_CARD_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ESCAROS_ORIGINAL_CARD_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not (defs.is_empty() or pack.is_empty()), "Escaros original dungeon card with pinned definitions and image", "TWILIGHT_ESCAROS_DEFINITIONS and TWILIGHT_ESCAROS_IMAGES")))
 	quit(0 if failures.is_empty() else 1)

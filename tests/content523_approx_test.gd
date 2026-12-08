@@ -8,6 +8,7 @@ extends SceneTree
 ## - 요정 숲 승리 보상: weekly, Wednesday 05:00 KST; grades still open by total wins.
 ## With the original ZIP, in actual Main. Without it: a pre-approximation save still loads.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CONTENT = preload("res://scripts/content523/content523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
@@ -87,5 +88,5 @@ func runtime() -> void:
 func run() -> void:
 	if not SOURCE.not_installed(): await runtime()
 	else: check(CONTENT.validate(old_save()).is_empty(), "a save from before the weekly fields validates")
-	print("CONTENT523_APPROX_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CONTENT523_APPROX_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "approximated weekly content runtime")))
 	quit(0 if failures.is_empty() else 1)

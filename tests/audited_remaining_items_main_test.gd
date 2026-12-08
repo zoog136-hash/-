@@ -38,7 +38,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("AUDITED_REMAINING_ITEMS_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "outcomes": outcomes}))
+	print("AUDITED_REMAINING_ITEMS_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "outcomes": outcomes}, "--runtime" in args, "books, unlock and reusable buffs on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 

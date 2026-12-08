@@ -9,6 +9,7 @@ extends SceneTree
 ## physical grant -> equip -> stat -> save -> reload -> unequip. Without the
 ## original definition ZIP only the static rules are checked.
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const F = preload("res://scripts/loot/current523_native_fields.gd")
 const LIMIT = preload("res://scripts/loot/current523_equip_group_limit.gd")
@@ -271,5 +272,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_EQUIP_TYPED_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_EQUIP_TYPED_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original typed equipment effects on actual Main")))
 	quit(0 if failures.is_empty() else 1)

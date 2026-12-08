@@ -8,6 +8,7 @@ extends SceneTree
 ## the clan state survives save -> reload. With the original ZIP installed the
 ## real tables are also compared.
 const CLAN = preload("res://scripts/clan523/clan523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EMB = preload("res://scripts/emblem523/emblem523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
@@ -256,5 +257,5 @@ func run() -> void:
 		await runtime(data)
 	if not SOURCE.not_installed(): installed()
 	CLAN.reset_cache()
-	print("CLAN523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CLAN523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original clan definition flow and runtime")))
 	quit(0 if failures.is_empty() else 1)

@@ -10,6 +10,7 @@ extends SceneTree
 ## tables the grant button and two real touches in the original bag learn it
 ## (knight #130931) or give the exact-name row's own refusal. user:// restored.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const LEGACY = preload("res://scripts/loot/legacy_skill_book523.gd")
@@ -178,5 +179,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("LEGACY_SKILL_BOOKS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("LEGACY_SKILL_BOOKS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "legacy skill books on actual Main with original rows")))
 	quit(0 if failures.is_empty() else 1)

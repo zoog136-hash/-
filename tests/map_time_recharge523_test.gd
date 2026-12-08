@@ -9,6 +9,7 @@ extends SceneTree
 ## map time in effect one unit is debited and the pool charged, a full group keeps the
 ## item; with the default always-open policy the existing dungeon window recharge is used.
 const POOL = preload("res://scripts/maps/current523_map_time_pool.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -178,5 +179,5 @@ func item_part() -> void:
 func run() -> void:
 	pool_part()
 	if not SOURCE.not_installed(): await item_part()
-	print("MAP_TIME_RECHARGE523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("MAP_TIME_RECHARGE523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original map-time recharge items")))
 	quit(0 if failures.is_empty() else 1)

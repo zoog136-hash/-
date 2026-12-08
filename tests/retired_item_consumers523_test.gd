@@ -3,6 +3,7 @@ extends SceneTree
 ## Optional --legacy-stock loads a fixture saved after earning collection 36041
 ## and partially registering 36261 through a build in which the items were active.
 const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEFINITIONS=preload("res://scripts/resources/current523_definition_rows.gd")
 const QUEST=preload("res://scripts/quests/source_quest523.gd")
 const REWARD_INFO=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
@@ -31,6 +32,7 @@ class ShopFixture extends "res://scripts/shop/source523_shop_catalog.gd":
 var checks: int=0
 var failures: Array[String]=[]
 var world: TwilightWorld
+var runtime_ran: bool = false
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -60,13 +62,14 @@ func run() -> void:
 	if "--runtime" in OS.get_cmdline_user_args():
 		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/"),"only use a disposable profile") \
 				and check(DEFINITIONS.identity().get("source_sha256")==DEFINITIONS.SOURCE_SHA,"mounted pinned original definitions"):
+			runtime_ran = true
 			await exercise_main()
 	if is_instance_valid(world):
 		world.hud._close_workspace()
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("RETIRED_ITEM_CONSUMERS_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("RETIRED_ITEM_CONSUMERS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, runtime_ran, "actual Main retired-item consumers", "-- --runtime")))
 	quit(int(not failures.is_empty()))
 
 func shop_quote_contract() -> void:

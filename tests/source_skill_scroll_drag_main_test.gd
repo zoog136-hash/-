@@ -2,6 +2,7 @@ extends SceneTree
 ## Actual Main gamescreen with its original UI44 installed, if selected.
 ## Never modifies a nonempty profile; no new images or server fixtures.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const L=preload("res://scripts/ui/reference_layout.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -80,7 +81,7 @@ func run() -> void:
 		if original:await exact()
 		else:ck(not h.original_skill_window_is_open() and is_instance_valid(h.skills_view) and h.workspace.is_visible_in_tree(),"no-pack uses the existing skill workspace")
 		w.queue_free();await frames()
-	print("SKILL_SCROLL_DRAG_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"original_checked":original}))
+	print("SKILL_SCROLL_DRAG_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_checked":original}, original, "original skill window scroll/drag touches")))
 	quit(0 if failures.is_empty() else 1)
 
 func row_points() -> Dictionary:

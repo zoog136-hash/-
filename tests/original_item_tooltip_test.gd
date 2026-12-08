@@ -9,6 +9,7 @@ extends SceneTree
 ## popup opens with the original name, grade color, icon and description.
 ##   godot --headless --path <repo> --script res://tests/original_item_tooltip_test.gd
 const TOOLTIP = preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
@@ -33,7 +34,7 @@ func _initialize() -> void:
 
 func _finish() -> void:
 	real_pack()
-	print("ORIGINAL_ITEM_TOOLTIP_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ORIGINAL_ITEM_TOOLTIP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("real") is Dictionary, "real ToolTip_CommonType popup with original data and icons")))
 	quit(0 if failures.is_empty() else 1)
 
 func sources() -> void:

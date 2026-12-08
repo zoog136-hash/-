@@ -35,7 +35,7 @@ func run() -> void:
 		if pack_mode:await _touch_route()
 		else:_contract_route()
 	print("ITEM_SELL_TOUCH_METRICS ",JSON.stringify(metrics))
-	print("ITEM_SELL_TOUCH_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ITEM_SELL_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, bool(metrics.get("pack_mode", false)), "아이템 매입 상인 / 잡화상인 touch sale route")))
 	world.queue_free()
 	await frames()
 	restore_user("user://")

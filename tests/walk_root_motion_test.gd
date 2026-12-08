@@ -17,6 +17,7 @@ extends SceneTree
 ## picture's position relative to the player node stays within a few pixels
 ## over whole walk cycles in 3 directions (it swept 22-42 px before).
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 ## One walk frame's step (48 px cell / 8 frames) plus the sampling slack.
 const FRAME_STEP_SPAN: float = 8.0
 const FRAME_STEP_JUMP: float = 6.5
@@ -145,7 +146,7 @@ func _run() -> void:
 	var base: String = _pack_root()
 	if not base.is_empty(): await real_main(base)
 	var result: Dictionary = {"checks": checks, "failures": failures, "evidence": evidence}
-	print("WALK_ROOT_MOTION_RESULT ", JSON.stringify(result))
+	print("WALK_ROOT_MOTION_RESULT ", JSON.stringify(PRESENCE.partial(result, not base.is_empty(), "elf walk cycles on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _box(node: Node) -> Rect2:

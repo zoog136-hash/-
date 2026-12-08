@@ -15,6 +15,7 @@ extends SceneTree
 ## representative reward is issued by the actual quest completion (or as an old
 ## save holds it) and used from the bag in Main, next to the test grant.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -451,5 +452,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(): await runtime()
-	print("QUEST_REWARD_CARDS523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUEST_REWARD_CARDS523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original quest reward cards on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

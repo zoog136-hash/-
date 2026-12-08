@@ -37,7 +37,7 @@ func run() -> void:
 		metrics["pack_mode"] = pack_mode
 		if pack_mode: await _pack_route()
 	print("CLAN_MERCHANT_PURCHASE_METRICS ",JSON.stringify(metrics))
-	print("CLAN_MERCHANT_PURCHASE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_mode":pack_mode}))
+	print("CLAN_MERCHANT_PURCHASE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_mode":pack_mode}, pack_mode, "혈맹 상인 Store_All purchases")))
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
