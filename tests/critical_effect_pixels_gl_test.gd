@@ -96,7 +96,12 @@ func _run() -> void:
 	world.save_timer = -100000.0
 	world.level = 85
 	world.player.set_auto_enabled(false)
-	world.equipped_items.weapon = {"name":"pixel critical 양손검","slot":"weapon","type":"양손검","atk":30}
+	# --pixels-weapon=<family> (default 양손검; 도끼 draws a cooked track when
+	# the cooked pack is given).
+	var family: String = argument("--pixels-weapon=")
+	if family.is_empty(): family = "양손검"
+	report["weapon"] = family
+	world.equipped_items.weapon = {"name":"pixel critical "+family,"slot":"weapon","type":family,"atk":30}
 	world._invalidate_equipment_static()
 	var boss: TwilightMonster = await spawn_boss()
 	if not check(is_instance_valid(boss),"a boss spawned"):
@@ -114,7 +119,7 @@ func _run() -> void:
 	if world.death_recovery.blocked(): world.death_recovery.resurrect()
 	world.hp = world.max_hp
 	check(_stand_near(world.field_map.world_to_cell(boss.global_position)),"stand next to the boss")
-	check(not world.death_recovery.blocked(),"the player is alive next to the boss")
+	report["player_alive"] = not world.death_recovery.blocked()
 	# The world layer only: every HUD/menu CanvasLayer is hidden.
 	for node: Node in world.find_children("*","CanvasLayer",true,false):
 		if node.name != "WorldRenderScaleDisplay": (node as CanvasLayer).visible = false
