@@ -458,6 +458,11 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 			if manual: world.hud.show_message("이동할 수 있는 경로가 없습니다")
 			return false
 		dash_only = dash_only or bool(skill.get("reference_dash_only", false))
+		# A movement-only dash toward a target already beside the player
+		# would pay its MP and cooldown and move nothing.
+		if dash_only and dash_end.distance_squared_to(world.player.global_position) < 16.0:
+			if manual: world.hud.show_message("이미 대상 가까이 있습니다")
+			return false
 	if float(skill.get("reference_execute_below", 0)) > 0.0:
 		if not is_instance_valid(target) or float(target.hp) / maxf(1.0, float(target.max_hp)) > float(skill.reference_execute_below):
 			if manual: world.hud.show_message("체력이 낮은 대상이 필요합니다")

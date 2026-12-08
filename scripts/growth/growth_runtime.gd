@@ -509,14 +509,6 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if world.hp>=world._effective_max_hp() and world.mp>=world._effective_max_mp():return fail("HP/MP가 가득 찼습니다")
 			costs["명예 코인"]=int(reward.spell.SpellMaterialItemAmount)
 			text="%s · 명예 코인 %d개 · HP %d / MP %d 회복" % [str(node(id).name),int(costs["명예 코인"]),int(spell.values.get("HPRestoration",0)),int(spell.values.get("MPRestoration",0))]
-		"guardian_buy_coins":
-			if world==null:return fail("월드 연결 없음")
-			var prices: Dictionary=world.original_skills.catalog.current_official.local_design.get("reagent_prices",{})
-			var price: int=int(prices.get("명예 코인",0))
-			if price<=0:return fail("현재 게임의 재료 상점 가격을 확인할 수 없습니다")
-			gold_cost=10*price
-			if world.gold<gold_cost:return fail("아데나 부족 · 필요 %d" % gold_cost)
-			text="명예 코인 10개 · %d 아데나 (재료 상점 가격)" % gold_cost
 		"guardian_debug_gems":
 			if not preload("res://scripts/boot/build_flags.gd").playtest():return fail("개발 빌드 전용 검증 재화")
 			text=("검증용 다이아 %d 추가 · 개발 편의 기능" if preload("res://scripts/boot/build_flags.gd").developer_ui() else "수호성 다이아 %d 추가") % int(guardian_local_rules.development.gem_grant)
@@ -694,8 +686,6 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 			next.guardian_cast_until[str(int(reward.spell.CastGroupID))]=Time.get_unix_time_from_system()+float(reward.spell.CastDelay)/1000
 			vital={"hp":mini(world._effective_max_hp(),world.hp+int(spell.values.get("HPRestoration",0))),"mp":mini(world._effective_max_mp(),world.mp+int(spell.values.get("MPRestoration",0)))}
 			message="%s · HP +%d / MP +%d" % [str(node(id).name),int(vital.hp)-world.hp,int(vital.mp)-world.mp]
-		"guardian_buy_coins":
-			inventory["명예 코인"]=int(inventory.get("명예 코인",0))+10
 		"guardian_debug_gems":
 			if not next.has("guardian_wallet"):next.guardian_wallet={}
 			next.guardian_wallet["4"]=int(next.guardian_wallet.get("4",0))+int(guardian_local_rules.development.gem_grant)

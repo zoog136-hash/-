@@ -24,6 +24,13 @@ const MANIFEST := "res://scripts/resources/current523_bake_producers.gd"
 const STARTUP_PACK_PIN := "res://startup_bake_pin.json"
 const STARTUP_BUILD_PIN := "res://prepared_startup/source523_seed.json"
 const STARTUP_REUSE := "res://startup_bake_reuse.json"
+## The bake store, the startup seed pack and the boot log move and record
+## values but never shape one: the stored bytes are var_to_bytes() of what
+## the producer returns, and their layout is guarded by the bake SCHEMA
+## (a changed schema reads as schema_changed). As inputs they made every
+## cache, seed-adoption or logging fix re-bake every sealed model.
+const INFRASTRUCTURE := ["res://scripts/resources/current523_bake_cache.gd",
+	"res://scripts/boot/startup_bake_pack.gd", "res://scripts/boot/boot_progress_log.gd"]
 const SCANNED_EXTENSIONS := ["gd","tscn","tres"]
 
 static var _globals: Dictionary = {}
@@ -60,6 +67,7 @@ static func globals() -> Dictionary:
 ## a user:// folder); `names` maps class/autoload words to paths.
 static func closure(roots: Array, ignore: Array = [], scheme: String = "res://", names: Variant = null) -> Dictionary:
 	var skip: Dictionary = {SELF: true, MANIFEST: true, STARTUP_PACK_PIN: true, STARTUP_BUILD_PIN: true, STARTUP_REUSE: true}
+	for path: Variant in INFRASTRUCTURE: skip[str(path)] = true
 	for path: Variant in ignore: skip[str(path)] = true
 	var literal := RegEx.new()
 	literal.compile("[\"'](" + _escape(scheme) + "[^\"'\\n]*)[\"']")
