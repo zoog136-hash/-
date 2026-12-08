@@ -349,6 +349,7 @@ CHECKS = [
     ('craft_substitute_touch_main_test', []),
     ('bag_skill_book_stack_main_test', []),
     ('dungeon_collection_partial_main_test', []),
+    ('awakening_collection523_main_test', []),
     ('shop_all_items523_test', []),
     ('original_ui_craft_result_window_test', []),
     ('original_ui_menu_tiles_test', []),
@@ -408,6 +409,7 @@ CHECKS = [
     ('save_identical_payload_test', []),
     ('deferred_save_gate_test', ['--gate-only']),
     ('legacy_item_migration523_test', []),
+    ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
     ('current523_field_monster_filter_test', []),
     ('current523_kill_experience_test', []),
@@ -990,7 +992,30 @@ def stage(root: Path, destination: Path) -> dict:
     (destination / 'core-resource-paths.json').write_text(json.dumps(result, indent=2))
     return result
 
-def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = ''):
+def skip_reason(lines: list[str], marker: str = '') -> str:
+    """Why a check ran only its pack-free part: '' when it ran in full.
+
+    A check whose meaningful part needs the original 523 pack (or a GL display)
+    prints `<MARKER> {..."skipped":true, "skip_reason":...}` or a `... SKIPPED: <why>`
+    line when that input is absent. That is not a pass of the phone scene: it is
+    counted and reported as skipped, never folded into the passes (2026-12-08,
+    legacy_item_migration523_test passed here while 27 phone checks failed)."""
+    reason = ''
+    for line in lines:
+        if marker and line.startswith(marker + ' '):
+            try:
+                data = json.loads(line[len(marker):].strip())
+            except ValueError:
+                continue
+            if isinstance(data, dict) and (data.get('skipped') is True or data.get('result') == 'SKIPPED'):
+                reason = str(data.get('skip_reason') or reason or 'skipped')
+        elif ' SKIPPED' in line and not line.startswith(('BOOT_PROGRESS', 'FRAME_HITCH')):
+            text = line.split(' SKIPPED', 1)[1].lstrip(':').strip()
+            reason = text or reason or 'skipped'
+    return reason
+
+
+def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = '') -> dict:
     with log.open('w') as stream:
         result = subprocess.run(command, cwd=path, env=env, stdout=stream,
                                 stderr=subprocess.STDOUT, timeout=timeout)
@@ -1001,6 +1026,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
         for line in (errors or lines[-12:])[:12]:
             print('::error title=Core runtime::' + line.replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
         raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
+    reason = skip_reason(lines, marker)
+    return {'status': 'skipped' if reason else 'passed', 'reason': reason}
 
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
@@ -1018,6 +1045,7 @@ ISOLATED_CHECKS = frozenset({
     'craft_substitute_touch_main_test',
     'bag_skill_book_stack_main_test',
     'dungeon_collection_partial_main_test',
+    'awakening_collection523_main_test',
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
     'selected_solvent523_main_test',
@@ -1345,6 +1373,24 @@ def run_shard_lanes(lanes, target, execute):
                 stop.set()
 
 
+def report_skipped(skipped, total) -> None:
+    """Always shows how many checks did not run their meaningful part and why
+    (log, ::warning and the job summary). Skips never fail the gate and never
+    count as passes."""
+    rows = sorted([str(name), str(reason)] for name, reason in skipped)
+    print('CORE_SKIPPED_RESULT', json.dumps({'total': total, 'skipped': len(rows), 'checks': rows}, ensure_ascii=False), flush=True)
+    if rows:
+        print(f'::warning title=Core skipped::{len(rows)} of {total} checks skipped their pack/GL part (not passes)', flush=True)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a', encoding='utf-8') as stream:
+            stream.write(f'\n### Core checks skipped: {len(rows)} of {total} (not counted as passed)\n\n')
+            if rows:
+                stream.write('| check | reason |\n|---|---|\n')
+                for name, reason in rows:
+                    stream.write('| %s | %s |\n' % (name, reason.replace('|', '\\|')[:200]))
+
+
 def verify_shard_results(checks, plan, directory: Path) -> dict:
     """Aggregate shard receipts. Any missing shard, failure or coverage gap fails."""
     digest = plan_digest(checks, plan)
@@ -1384,8 +1430,11 @@ def verify_shard_results(checks, plan, directory: Path) -> dict:
         failures.append(f'checks never completed: {[checks[i][0] for i in missing]}')
     if duplicated:
         failures.append(f'checks completed more than once: {[checks[i][0] for i in duplicated]}')
+    skipped = sorted(entry for data in receipts.values() for entry in data.get('skipped', []))
     return {'checks': len(checks), 'completed': len(completed), 'missing': len(missing),
-            'duplicated': len(duplicated), 'shards': len(receipts), 'digest': digest, 'failures': failures}
+            'duplicated': len(duplicated), 'shards': len(receipts), 'digest': digest,
+            'passed': len(completed) - len(skipped), 'skipped': len(skipped), 'skipped_checks': skipped,
+            'failures': failures}
 
 
 def main():
@@ -1424,6 +1473,7 @@ def main():
         if args.verify_shards is not None:
             result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
             print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
+            report_skipped(result['skipped_checks'], result['checks'])
             if result['failures']:
                 raise RuntimeError('core shards incomplete or failed: ' + '; '.join(result['failures'])[:4000])
             return
@@ -1451,6 +1501,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='twilight-core-') as profile:
         env.update(XDG_DATA_HOME=profile + '/data', XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
         run([args.godot, '--headless', '--path', str(target), '--editor', '--import', '--quit'], target, logs/'import.txt', env, 1800)
+
+        skipped = []
+        skipped_lock = Lock()
 
         def execute(name, user_args, project, isolate=None):
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
@@ -1785,6 +1838,7 @@ def main():
                       'craft_substitute_touch_main_test':'CRAFT_SUBSTITUTE_TOUCH_RESULT',
                       'bag_skill_book_stack_main_test':'BAG_SKILL_BOOK_STACK_RESULT',
                       'dungeon_collection_partial_main_test':'DUNGEON_COLLECTION_PARTIAL_RESULT',
+                      'awakening_collection523_main_test':'AWAKENING_COLLECTION_RESULT',
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
                       'original_ui_menu_tiles_test':'ORIGINAL_UI_MENU_TILES_RESULT',
@@ -1844,6 +1898,7 @@ def main():
                       'save_identical_payload_test':'SAVE_IDENTICAL_PAYLOAD_RESULT',
                       'deferred_save_gate_test':'DEFERRED_SAVE_GATE_RESULT',
                       'legacy_item_migration523_test':'LEGACY_ITEM_MIGRATION523_RESULT',
+                      'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
                       'current523_field_monster_filter_test':'CURRENT523_FIELD_MONSTER_FILTER_RESULT',
                       'current523_kill_experience_test':'CURRENT523_KILL_EXPERIENCE_RESULT',
@@ -2162,12 +2217,21 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
-            run_check(name, command, project, logs/(name+'.txt'), env, marker,
+            outcome = run_check(name, command, project, logs/(name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
-            print('CORE_CHECK_OK', name, flush=True)
+            if outcome.get('status') == 'skipped':
+                with skipped_lock:
+                    skipped.append([name, outcome['reason']])
+                print('CORE_CHECK_SKIPPED', name, outcome['reason'], flush=True)
+                print('::warning title=Core skipped::' + (name + ': ' + outcome['reason']).replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
+            else:
+                print('CORE_CHECK_OK', name, flush=True)
 
         if not args.shards:
-            run_core_checks(CHECKS, target, execute, args.parallel_isolated, args.shared_lanes)
+            try:
+                run_core_checks(CHECKS, target, execute, args.parallel_isolated, args.shared_lanes)
+            finally:
+                report_skipped(skipped, len(CHECKS))
             return
         done = []
         done_lock = Lock()
@@ -2184,10 +2248,11 @@ def main():
             failures.append(str(error))
             raise
         finally:
-            receipt.update(completed=sorted(done), failures=failures)
+            receipt.update(completed=sorted(done), failures=failures, skipped=sorted(skipped))
             (logs / SHARD_RESULT).write_text(json.dumps(receipt, indent=1))
             print('CORE_SHARD_RESULT', json.dumps({'shard': args.shard, 'completed': len(done),
-                  'planned': receipt['planned'], 'failures': failures}), flush=True)
+                  'planned': receipt['planned'], 'skipped': len(skipped), 'failures': failures}), flush=True)
+            report_skipped(skipped, receipt['planned'])
 
 if __name__ == '__main__':
     try:
