@@ -331,6 +331,12 @@ func _input(event: InputEvent) -> void:
 		_native_buttons.route(event,event.position,reward_buttons)
 		get_viewport().set_input_as_handled()
 		return
+	if death_popup_is_open():
+		var death_modal: Array=[]
+		_collect_native_buttons(_death_popup.scene(),death_modal)
+		_native_buttons.route(event,event.position,death_modal)
+		get_viewport().set_input_as_handled()
+		return
 	if drop_confirm_is_open():
 		var modal: Array=[]
 		_collect_native_buttons(_drop_popup.get("_scene"),modal)
@@ -1319,6 +1325,32 @@ func close_death_window() -> void:
 	if death_window_is_open():
 		_cancel_native_buttons()
 		_death_window.close()
+
+## --- Original 523 사망 패널티 popup (source_main_death_popup, scripts/death)
+const DeathPopup=preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
+var _death_popup: RefCounted
+
+func try_open_death_popup(service: Object) -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if _death_popup==null and _pack!=null and hud!=null:
+		var popup=DeathPopup.new()
+		var configured: Dictionary=popup.configure(DeathPopup.pack(),hud,_design_size)
+		_window_problems["death_popup"]=configured
+		if configured.get("ok",false):_death_popup=popup
+	if _death_popup==null or not is_instance_valid(_coordinates):return _window_problem("death_popup")
+	_cancel_native_buttons()
+	return _death_popup.open(_coordinates,service)
+
+func death_popup() -> RefCounted:
+	return _death_popup
+
+func death_popup_is_open() -> bool:
+	return _death_popup!=null and _death_popup.is_open()
+
+func close_death_popup() -> void:
+	if death_popup_is_open():
+		_cancel_native_buttons()
+		_death_popup.close()
 
 ## --- Original 523 재료 아이템 출처 popup (source_main_acquisition_popup)
 var _acquisition_popup: RefCounted

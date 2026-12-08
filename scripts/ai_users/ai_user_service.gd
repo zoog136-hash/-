@@ -461,8 +461,10 @@ func _strike_player(actor: TwilightAiUser, attack_kind: String) -> void:
 	var raw: int = _variance(float(actor.attack_power + actor.pvp_damage))
 	var before_hp: int = int(world.hp)
 	world.death_recovery.pvp_killer = actor.monster_name
+	world.death_recovery.pvp_killer_clan = state.clan_of(actor.user_id)
 	actor.player_hit.emit(actor, raw, attack_kind)
 	world.death_recovery.pvp_killer = ""
+	world.death_recovery.pvp_killer_clan = ""
 	if before_hp > 0 and int(world.hp) <= 0:
 		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level())
 		actor.refresh_name()
