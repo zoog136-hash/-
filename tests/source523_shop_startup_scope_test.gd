@@ -69,9 +69,8 @@ func actual()->void:
 	# Policy (523.1316): the model bound at boot stays loaded. Releasing it
 	# saved about 4 MB but cost ~0.9 s on the phone to read it again at the
 	# first owned-ticket use and at every shop open.
-	await process_frame
 	var bound=world.source_shop._catalog
-	ck(bound!=null and bound.available() and not world.source_shop._catalog_released and bound==Catalog.session(),"the model bound at boot stays loaded once, after the idle-model release")
+	ck(bound!=null and bound.available() and not world.source_shop._catalog_released and bound==Catalog.session(),"the model bound at boot stays loaded")
 	var at:int=Time.get_ticks_usec()
 	world.hud.open_shop();await process_frame
 	var actual_button:Button=world.hud.shop_view.find_child("Source523Shop",true,false)
@@ -81,7 +80,8 @@ func actual()->void:
 		ck(panel!=null and panel.is_visible_in_tree(),"first source panel opens")
 	print("SHOP_STARTUP_FIRST_PANEL_US ",Time.get_ticks_usec()-at)
 	world.hud._close_workspace();await process_frame
-	ck(world.source_shop._catalog==bound and Catalog.session()==bound,"opening and closing the shop reuses the same model (no second read)")
+	# By now the deferred idle-model release has run as well.
+	ck(world.source_shop._catalog==bound and Catalog.session()==bound,"opening and closing the shop, and the idle-model release, keep the same model (no second read)")
 	var c=world.source_shop.catalog
 	if ck(c!=null and c.available() and c.model_input_identity.get("kind")=="twilight.source523.original-shop-input.v1","actual pinned original market model"):
 		var identity:String=c.loaded_sha256
