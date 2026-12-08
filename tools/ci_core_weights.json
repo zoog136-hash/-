@@ -662,6 +662,7 @@
   "source_ui_owned_scope_test": 2.8,
   "source_ui_process_lifecycle_test": 1.1,
   "source_ui_timeline_selection_test": 0.9,
+  "source_death_popup_main_test": 1.5,
   "source_window_suffix_index_test": 3.0,
   "sp2_background_load_test": 14.6,
   "sp2_background_reentry_test": 0.7,

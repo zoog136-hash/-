@@ -19,6 +19,12 @@ var test_clock: Callable
 ## AI user service only while its strike resolves. A death in that window is
 ## a PvP death: experience loss only, never an equipment loss. Not saved.
 var pvp_killer: String = ""
+## The PvP killer's clan name, shown by the original death popup.
+var pvp_killer_clan: String = ""
+## Seconds before the original death popup (ConstantData
+## DeathPenaltyPopupShowDelay); tests may shorten it.
+var popup_delay_override: float = -1.0
+var _popup_serial: int = 0
 
 static func fresh() -> Dictionary:
 	return {"version":1,"revision":0,"next_id":1,"dead_id":"","last_time":0,"free_day":-1,"free_used":0,"records":[],"slot_expansions":{"exp":0,"item":0}}
@@ -229,15 +235,20 @@ func begin_death(cause: String) -> void:
 		var next: Dictionary = export_state()
 		var lost: int = 0 if p.exempt or p.no_exp else source.exp_loss(world.level,world.experience,world.exp_need)
 		var stats: Dictionary = death_stats()
+		var base_lost: int = lost
 		lost = int(floor(lost*(1.0-float(stats.exp_reduction)/100.0)))
 		var item_exempt: bool = world.level <= source.item_exemption_level() or (source.ready and int(source.row(world.level).get("DropRate",0)) <= 0)
 		var pvp: bool = not pvp_killer.is_empty()
 		var item: Dictionary = {} if p.exempt or p.no_item or item_exempt or pvp else _select_loss(float(stats.item_reduction))
 		var id: String = str(int(next.next_id))
 		var entry: Dictionary = {"id":id,"at":now(),"map":world.active_map_id,"cause":cause,"level":world.level,"exp":lost,"cost":source.cost(world.level),"exp_claimed":lost == 0,"item":item,"item_claimed":item.is_empty(),"revived":false,"full_revive":bool(p.full_revive),"source_rules":source.ready,"exempt":p.exempt}
+		# The loss before the death-stat reduction (the original popup's
+		# Text_Before); absent in older records, which show only "exp".
+		if base_lost != lost: entry["exp_base"] = base_lost
 		if pvp:
 			entry["pvp"] = true
 			entry["pvp_killer"] = pvp_killer
+			if not pvp_killer_clan.is_empty(): entry["pvp_killer_clan"] = pvp_killer_clan
 			entry["cause"] = "PvP: %s" % pvp_killer
 		entry["death_stat_policy"] = stats
 		next.last_time = int(entry.at)
@@ -456,6 +467,9 @@ func resurrect() -> Dictionary:
 	world.selected_monster = null; world.auto_target = null; world.hud.clear_target()
 	busy = false
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
+	_popup_serial += 1
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	if is_instance_valid(controller) and controller.has_method("close_death_popup"): controller.close_death_popup()
 	world._update_hud()
 	return {"ok":true,"message":"현재 지역 시작 지점에서 부활했습니다"}
 
@@ -487,6 +501,39 @@ func open_ui() -> void:
 
 func show_death() -> void:
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
+	_popup_serial += 1
+	# A saved death shows the original 사망 패널티 popup when the UI pack has
+	# it, after the original delay; an unsaved one keeps the retry overlay.
+	if pending.is_empty() and _original_popup_available():
+		var delay: float = popup_delay_override if popup_delay_override >= 0.0 else maxf(0.0,DeathPopup.show_delay())
+		var serial: int = _popup_serial
+		if delay <= 0.0: _open_original_popup(serial)
+		else: world.get_tree().create_timer(delay).timeout.connect(_open_original_popup.bind(serial))
+		return
+	_show_overlay()
+
+const DeathPopup = preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
+
+func _original_popup_available() -> bool:
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	if not is_instance_valid(controller) or not controller.has_method("try_open_death_popup") or controller.get("_pack") == null: return false
+	var pack: RefCounted = DeathPopup.pack()
+	if pack == null: return false
+	for member: String in DeathPopup.REQUIRED:
+		if not pack.manifest.get("scenes",{}).has(member): return false
+	return true
+
+## Still the same unrevived death: the original popup, else the overlay.
+func _open_original_popup(serial: int) -> void:
+	if serial != _popup_serial or str(state.dead_id).is_empty() or not pending.is_empty(): return
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	var opened: Dictionary = controller.try_open_death_popup(self) if is_instance_valid(controller) else {"ok":false,"code":"source_death_popup_controller_missing"}
+	world.hud.original_main_ui_status["death_popup"] = opened
+	if opened.get("handled",false): return
+	if world.hud.has_method("_report_original_fallback"): world.hud.call("_report_original_fallback","사망 패널티",opened)
+	_show_overlay()
+
+func _show_overlay() -> void:
 	death_overlay = preload("res://scripts/death/death_ui.gd").new()
 	world.hud.get_node("Root").add_child(death_overlay)
 	death_overlay.configure(self)
