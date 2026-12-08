@@ -15386,6 +15386,11 @@ func _watch_critical_overlay() -> void:
 
 func _critical_overlay_ended(overlay: Node2D) -> void:
 	if not is_instance_valid(overlay) or int(overlay.get("feedback_drawn_frames")) > 0: return
+	# A critical on a monster outside the camera (an AoE/proc hit far away)
+	# is not a missing effect: counted apart, no notice.
+	if int(overlay.get("feedback_offscreen_frames")) > 0:
+		critical_effect_offscreen += 1
+		return
 	critical_effect_undrawn += 1
 	_report_missing_critical_effect("효과가 화면에 그려지지 않음 (원본 %d)" % int(overlay.reference_bank_status.get("source_actor_id",-1)))
 
@@ -15428,6 +15433,8 @@ func _warm_critical_effect(weapon_type: int) -> bool:
 var _critical_effect_missing_reported: bool = false
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
+## Criticals whose effect stayed outside the camera for its whole life.
+var critical_effect_offscreen: int = 0
 var _critical_effect_report_msec: int = -1000000
 ## At most one such notice per this many milliseconds (a critical can land
 ## every attack); every missing critical still counts.

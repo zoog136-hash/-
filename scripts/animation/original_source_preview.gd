@@ -98,6 +98,9 @@ const FEEDBACK_MAX_STEP: float = 1.0 / 24.0
 var feedback_drawn_frames: int = 0
 ## Source frames this critical overlay showed (diagnostics and tests).
 var feedback_shown_frames: Dictionary = {}
+## Rendered frames on which its drawable layer lay outside the camera (a
+## critical on a monster off screen): not drawn, and not a missing effect.
+var feedback_offscreen_frames: int = 0
 var _effect_nodes: Dictionary = {}
 var _last_token: String = ""
 var _record: Dictionary = {}
@@ -1774,16 +1777,20 @@ func note_feedback_drawn() -> bool:
 		sprites.append_array(_layers)
 		sprites.append_array(_effect_nodes.values())
 		sprites.append_array(_composite_nodes.values())
+	var offscreen: bool = false
 	for value: Variant in sprites:
 		var sprite: Sprite2D = value as Sprite2D
 		if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null: continue
 		if sprite.modulate.a <= 0.0 or sprite.self_modulate.a <= 0.0: continue
 		if sprite.region_enabled and not sprite.region_rect.has_area(): continue
 		if not sprite.region_enabled and not sprite.get_rect().has_area(): continue
-		if not _on_screen(sprite): continue
+		if not _on_screen(sprite):
+			offscreen = true
+			continue
 		feedback_drawn_frames += 1
 		feedback_shown_frames[last_source_frame] = true
 		return true
+	if offscreen: feedback_offscreen_frames += 1
 	return false
 
 ## The sprite lies inside the visible part of its viewport (the Android

@@ -71,7 +71,9 @@ func _run() -> void:
 	await process_frame
 	print("CRITICAL_UNDRAWN_NOTICE case B drawn_frames=", counted, " undrawn+=", int(world.critical_effect_undrawn) - before, " msg='", world.hud.message_label.text, "'")
 	check(counted == 0, "B: an off-screen critical counts no drawn frame: %d" % counted)
-	check(int(world.critical_effect_undrawn) == before + 1, "B: off-screen critical counts as undrawn")
+	# A critical on a monster outside the camera is not a missing effect
+	# (pack field run 2026-12-08: auto-hunt hits up to ~1000 px away).
+	check(int(world.critical_effect_undrawn) == before and int(world.critical_effect_offscreen) == 1, "B: an off-camera critical is counted apart, not as a missing effect")
 	# Case C: an on-screen critical counts its rendered frames and is not
 	# reported.
 	before = int(world.critical_effect_undrawn)
