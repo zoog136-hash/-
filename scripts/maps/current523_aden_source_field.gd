@@ -452,11 +452,28 @@ func build_physics(parent: Node2D) -> StaticBody2D:
 func random_landing(random: RandomNumberGenerator, near: Vector2, min_distance: float = 160.0, max_distance: float = INF) -> Vector2:
 	if not loaded: return Vector2.INF
 	var origins: Array = _source_chunks.keys()
+	if origins.is_empty(): return Vector2.INF
+	# A near ring (AI user wander 80-460 px, spawns ~1 km) is sampled inside
+	# the ring itself. Picking any of the thousands of Aden chunks almost never
+	# landed in it, and each miss read and cached a far raw chunk: 1500 misses
+	# per call, 0.1-1.6 s each, and a full LRU flush of the chunks the actors
+	# around the player use (phone: 4-19 s physics steps, 2026-12-08).
+	var ring: bool = near.is_finite() and max_distance < maxf(bounds.size.x, bounds.size.y) * 0.5
+	var low: float = maxf(0.0, min_distance)
 	for attempt: int in range(1500):
-		var origin: Vector2i = origins[random.randi_range(0,origins.size()-1)]
-		var cell: Vector2i = origin-coordinates.origin+Vector2i(random.randi_range(0,63),random.randi_range(0,63))
+		var cell: Vector2i
+		if ring:
+			var radius: float = sqrt(random.randf_range(low * low, max_distance * max_distance))
+			cell = world_to_cell(near + Vector2.from_angle(random.randf_range(0.0, TAU)) * radius)
+			if not in_bounds(cell) or not _source_chunks.has(_source_origin(coordinates.origin + cell)): continue
+		else:
+			var origin: Vector2i = origins[random.randi_range(0,origins.size()-1)]
+			cell = origin-coordinates.origin+Vector2i(random.randi_range(0,63),random.randi_range(0,63))
 		var point: Vector2 = cell_to_world(cell)
-		if _cell_allowed(cell) and point.distance_to(near)>=min_distance and point.distance_to(near)<=max_distance: return point
+		# Distance first: it needs no raw chunk read.
+		var distance: float = point.distance_to(near)
+		if distance < min_distance or distance > max_distance: continue
+		if _cell_allowed(cell): return point
 	return Vector2.INF
 
 func overview_texture() -> ImageTexture:
