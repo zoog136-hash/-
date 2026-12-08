@@ -27,6 +27,11 @@ func run() -> void:
 	check(QA.enter_game(world),"actual Main entry")
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	# Test-only: a living player, so no death dialog covers the result window.
+	world.max_hp=999999;world.hp=999999
+	world.death_recovery.state=world.death_recovery.fresh()
+	var overlay: Variant=world.death_recovery.get("death_overlay")
+	if overlay is Node and is_instance_valid(overlay):(overlay as Node).queue_free()
 	for i: int in range(30): await process_frame
 	var record: Dictionary={}
 	for raw: Variant in world.hud.catalog_data.get("변신",[]):
@@ -56,7 +61,8 @@ func run() -> void:
 			await process_frame
 			if not NOTE.cell.is_empty(): break
 		var parts: PackedStringArray=NOTE.cell.split(":")
-		check(parts.size()==8 and parts[0].begins_with("Sp_Card_") and parts[1]=="110x134" and parts[7].begins_with("px"),"an opened cell records its frame as drawn: "+NOTE.cell)
+		if not OS.get_environment("CARD_GRADE_OUTPUT").is_empty():root.get_texture().get_image().save_png(OS.get_environment("CARD_GRADE_OUTPUT").path_join("note_cell.png"))
+		check(parts.size()==9 and parts[0].begins_with("Sp_Card_") and parts[1]=="110x134" and parts[7].begins_with("px"),"an opened cell records its frame as drawn: "+NOTE.cell)
 		check(str(PROBE.alive_fields("test").get("card_cell",""))==NOTE.cell,"the heartbeat carries the cell")
 		print("CARD_REVEAL_CELL ",NOTE.cell)
 	else:
