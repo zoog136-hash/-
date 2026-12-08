@@ -72,11 +72,24 @@ static func code_key(paths: Array) -> String:
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)
 	for path: String in paths:
-		var digest: String = FileAccess.get_sha256(path)
-		if digest.is_empty() and path.ends_with(".gd"): digest = FileAccess.get_sha256(path + "c")
+		var digest: String = _file_digest(path)
 		if digest.is_empty(): return ""
 		hash.update((path + ":" + digest + "\n").to_utf8_buffer())
 	return hash.finish().hex_encode()
+
+## SHA256 of one key input (a .gd falls back to its exported .gdc). res://
+## files cannot change while the game runs (the pack and its OTA overlay are
+## mounted at start), so each is hashed once per process and shared by every
+## producer key and the global key instead of once per producer (the same
+## 9.4 MB npc_classes.json was hashed five times in one boot). Other schemes
+## (synthetic tests' user:// folders) are hashed every time, as before.
+static var _res_digests: Dictionary = {}
+static func _file_digest(path: String) -> String:
+	if _res_digests.has(path): return _res_digests[path]
+	var digest: String = FileAccess.get_sha256(path)
+	if digest.is_empty() and path.ends_with(".gd"): digest = FileAccess.get_sha256(path + "c")
+	if path.begins_with("res://") and not digest.is_empty(): _res_digests[path] = digest
+	return digest
 
 ## SHA256 over every file under res://scripts and res://data (paths and
 ## contents). Bakes whose producer depends on many modules use this, so any
