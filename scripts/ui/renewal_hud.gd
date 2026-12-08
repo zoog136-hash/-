@@ -1487,9 +1487,14 @@ func save_now() -> void:
 
 ## 메뉴 → 세이브 내보내기 (진단용, 2026-12-08): a read-only copy of the
 ## committed save into Download/TWILIGHT; the save itself is never written.
-func export_save_copy() -> void:
-	var result: Dictionary = preload("res://scripts/boot/save_copy_export.gd").export_copy()
+func export_save_copy(publisher: Callable = Callable(), android: bool = OS.has_feature("android")) -> Dictionary:
+	var host: Node = get_parent()
+	var path: String = str(host.call("save_path")) if host != null and host.has_method("save_path") else ""
+	var exporter: Script = preload("res://scripts/boot/save_copy_export.gd")
+	if path.is_empty(): path = exporter.SAVE_PATH
+	var result: Dictionary = exporter.export_copy(path, publisher, android) if publisher.is_valid() else exporter.export_copy(path, Callable(exporter.DOWNLOADS, "publish"), android)
 	show_message(str(result.message))
+	return result
 
 func original_world_name_font() -> FontFile:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("original_font"):
