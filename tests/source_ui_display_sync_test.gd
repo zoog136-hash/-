@@ -42,7 +42,7 @@ func oracle_script() -> GDScript:
 ## Every display-relevant value of a scene, in tree order.
 func snapshot(node: Node, out: Array) -> Array:
 	var row: Array=[str(node.get_path())]
-	row.append(node.get_meta("source_display_color",null))
+	row.append(node.get_meta("source_display_color") if node.has_meta("source_display_color") else null)
 	if node is CanvasItem:row.append([(node as CanvasItem).modulate,(node as CanvasItem).self_modulate,(node as CanvasItem).visible])
 	var material: Material=(node as CanvasItem).material if node is CanvasItem else null
 	if material is ShaderMaterial:
