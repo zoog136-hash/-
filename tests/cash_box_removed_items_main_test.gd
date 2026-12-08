@@ -46,7 +46,7 @@ func finish(skipped: bool = false) -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _run() -> void:
-	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 79, "the decision lists 12 + 79 items")
+	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 77, "the decision lists 12 + 77 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	if SOURCE.not_installed():
 		print("CASH_BOX_REMOVED_ITEMS SKIPPED: run with --source523-pack=<root>")
@@ -90,9 +90,14 @@ func _run() -> void:
 		emptied_rows.append({"id":box, "name":CASH.label(box), "listed_offer":listed.has(box), "removed":emptied[box]})
 		ck(not CASH.is_package(box), "emptied box %d is no box" % box)
 	evidence["emptied_boxes"] = emptied_rows
+	# The fixed list the shop and install use equals the computed one.
+	for box: int in REMOVED.EMPTIED_BOXES: CASH.definition(box)
+	var computed: Array = CASH.emptied_boxes().keys(); computed.sort()
+	var listed_fixed: Array = REMOVED.EMPTIED_BOXES.keys(); listed_fixed.sort()
+	ck(computed == listed_fixed, "the fixed emptied-box list matches the definitions (%s vs %s)" % [str(computed), str(listed_fixed)])
 	# How an emptied box is still offered or nested (reported for a decision).
 	var sold: Array = []; var nested: Array = []
-	for box: int in emptied:
+	for box: int in REMOVED.EMPTIED_BOXES:
 		if shop._bindings.has("4:%d" % box): sold.append([box, CASH.label(box), str(CASH.resolve(w, box, false).get("kind", ""))])
 		for parent: int in seen:
 			var parent_spec: Dictionary = CASH.definition(parent)
@@ -150,6 +155,24 @@ func _run() -> void:
 		var offered: Array = CASH.options(spec, class_id).map(func(e: Dictionary) -> int: return int(e.item_class_id))
 		evidence["select"] = {"id":shrunk_select, "name":CASH.label(shrunk_select), "offered":offered.size()}
 		ck(offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the selection box offers only kept entries")
+	# 3b. The 드래곤의 다이아몬드 boxes stay and give the kept substitute
+	# (user decision 2026-12-08, USER_KEPT_SUBSTITUTES), in the rows' amounts.
+	for box: int in [265778, 245961]:
+		var spec: Dictionary = CASH.definition(box)
+		ck(CASH.is_package(box) and not emptied.has(box) and shop._bindings.has("4:%d" % box), "드래곤의 다이아몬드 box %d is kept and sold" % box)
+		var given: Dictionary = CASH.resolve(w, 113892)
+		ck(given.get("name") == "드래곤의 다이아몬드 · 원본#549" and int(given.get("substituted_from", 0)) == 113892, "the box row gives 드래곤의 다이아몬드 · 원본#549: " + str(given.get("name")))
+		var record: Dictionary = CASH.box_record(w, box)
+		if spec.get("kind") == "bag" and ck(not record.is_empty(), "box %d has its record" % box):
+			var box_name: String = str(record.name)
+			w.inventory[box_name] = int(w.inventory.get(box_name, 0)) + 1
+			var held: int = int(w.inventory.get("드래곤의 다이아몬드 · 원본#549", 0))
+			var amount: int = 0
+			for e: Dictionary in spec.entries: if bool(e.given): amount += int(e.amount)
+			CASH.try_use(w, box_name)
+			for frame: int in 3: await process_frame
+			evidence["diamond_%d" % box] = {"before":held, "after":int(w.inventory.get("드래곤의 다이아몬드 · 원본#549", 0)), "given_rows_amount":amount, "message":str(w.hud.message_label.text)}
+			ck(int(w.inventory.get("드래곤의 다이아몬드 · 원본#549", 0)) > held and not w.inventory.has("드래곤의 다이아몬드 (각인)"), "opening box %d lands the 523 diamond: %s" % [box, str(evidence["diamond_%d" % box])])
 	# 4. A held removed item: kept through a reload, deletable.
 	# 빛나는 장비 강화 주문서: only in boxes the removal emptied or shrank
 	# (e.g. the listed 카탈리스트 상자), so its record must still be registered.

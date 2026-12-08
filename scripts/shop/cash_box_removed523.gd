@@ -24,7 +24,11 @@ const INVEN_ONLY: Dictionary = {
 	289072:true, # 민첩의 카탈리스트
 	289322:true, # 지식의 카탈리스트
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (79).
+## C: no 523 owner at all, issued as "cash523:<id>" (77). 드래곤의 다이아몬드
+## (각인) #113892 and 드래곤의 고급 다이아몬드 (각인) #113902 are not here: the
+## user's 2026-12-08 decision ("다이아는 유지", #1414) keeps them through the
+## substitutes of patch523_craft_approx.USER_KEPT_SUBSTITUTES (원본#549 and
+## 원본#124342), which the boxes now give (substitute grant, user decision).
 const NO_OWNER: Dictionary = {
 	137:true, # 무기 마법 주문서
 	138:true, # 갑옷 마법 주문서
@@ -39,8 +43,6 @@ const NO_OWNER: Dictionary = {
 	111242:true, # 그랑카인의 심안
 	113872:true, # 드래곤의 루비 (각인)
 	113882:true, # 드래곤의 사파이어 (각인)
-	113892:true, # 드래곤의 다이아몬드 (각인)
-	113902:true, # 드래곤의 고급 다이아몬드 (각인)
 	126363:true, # [미스터리 변신 카드] 희귀
 	126414:true, # [미스터리 마법인형 카드] 희귀
 	134862:true, # 장인의 무기 마법 주문서
@@ -109,3 +111,31 @@ const NO_OWNER: Dictionary = {
 
 static func item(item_class_id: int) -> bool:
 	return INVEN_ONLY.has(item_class_id) or NO_OWNER.has(item_class_id)
+
+## The original boxes the removal leaves without any entry (in cascade:
+## 카탈리스트 선택 상자 held only the three 카탈리스트 상자). Fixed by the
+## pinned definitions and the lists above; cash_box_removed_items_main_test
+## recomputes it from every box definition. They are not sold or given by
+## other boxes; a box a player already holds is kept, refused on use and
+## deletable.
+const EMPTIED_BOXES: Dictionary = {
+	168703:true, # 수련의 서 선택 상자(각인)
+	175632:true, # 속성 무기 강화 주문서 선택 상자(2개입)
+	196031:true, # 국왕의 코인 상자
+	197541:true, # 수호석 상자 (특수던전)
+	198958:true, # [미스터리 변신 카드 상자] 희귀(각인)
+	198968:true, # [미스터리 마법인형 카드 상자] 희귀(각인)
+	231222:true, # 수련의 서 선택 상자 (이벤트)
+	261688:true, # 기란 성의 전리품(전투)
+	261718:true, # 아덴 성의 전리품(전투)
+	267844:true, # 상급 수련의 서 선택 상자(각인)
+	267854:true, # 최상급 수련의 서 선택 상자(각인)
+	292662:true, # 카탈리스트 선택 상자
+	292882:true, # 지식의 카탈리스트 상자
+	292892:true, # 민첩의 카탈리스트 상자
+	292902:true, # 힘의 카탈리스트 상자
+	327918:true, # 수련의 서 선택 상자 (이벤트)
+	328068:true, # 카탈리스트 선택 상자 (이벤트)
+	365071:true, # 기사단의 증표 행운 상자
+	367202:true, # 카탈리스트 선택 상자 (이벤트)
+}

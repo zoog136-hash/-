@@ -234,10 +234,6 @@ func bind_source(source, during_boot: bool = false) -> void:
 	var boxes_started: int = BOOT_LOG.begin("shop_cash_bind") if during_boot else 0
 	var boxes: Dictionary = CashPackages.install(world,catalog)
 	_bindings.merge(boxes)
-	# A box the removal emptied (user decision 2026-12-08) is not sold through
-	# any other binding of its ItemClass either (e.g. its Inven name row).
-	for emptied: int in CashPackages.emptied_boxes():
-		_bindings.erase("4:%d" % emptied)
 	if during_boot: BOOT_LOG.end("shop_cash_bind", boxes_started, {"rows":boxes.size()})
 	var tickets_started: int = BOOT_LOG.begin("shop_ticket_bind") if during_boot else 0
 	inventory_tickets.configure(self)
@@ -250,6 +246,10 @@ func bind_source(source, during_boot: bool = false) -> void:
 	npc_definitions.configure(catalog)
 	_bindings.merge(_clan_merchant_goods())
 	if during_boot: BOOT_LOG.end("shop_npc_bind", npc_started)
+	# A box the removal emptied (user decision 2026-12-08) is not sold through
+	# any other binding of its ItemClass either (e.g. its Inven name row).
+	for emptied: int in CashPackages.BOX_REMOVED.EMPTIED_BOXES:
+		_bindings.erase("4:%d" % emptied)
 	for arg: String in OS.get_cmdline_user_args():
 		if not arg.begins_with("--source523-shop-policy="): continue
 		var expected: String = ""
