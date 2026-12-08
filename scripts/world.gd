@@ -5974,6 +5974,19 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 
 ## An original 523 random-teleport scroll that is spent on use (the
 ## reusable teleport amulets keep their own random landing).
+## 에바 III 순간이동 조종: an original 523 random-teleport scroll first opens
+## the remembered-location choice, as the TWILIGHT scroll does
+## (consumable_service._use_random_teleport_impl). Nothing is spent here;
+## growth.travel spends one scroll through the scroll's own original use when
+## the chosen move is confirmed, and a cancelled choice keeps it.
+func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> bool:
+	if not growth.travel.enabled() or consumable_service.travel_destination.is_finite(): return false
+	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
+	if record.is_empty(): record = _find_catalog_item_record(item_name)
+	if not source_random_teleport_scroll(record): return false
+	growth.travel.open({"kind":"scroll","name":item_name})
+	return true
+
 func source_random_teleport_scroll(record: Dictionary) -> bool:
 	if record.is_empty(): return false
 	var contract: Dictionary = preload("res://scripts/loot/source523_item_effects.gd").teleport(record)
@@ -6078,16 +6091,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if _open_owned_native_smelt(str(selected.get("id","")),selected_source):return
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
-	# 에바 III 순간이동 조종: an original 523 random-teleport scroll first opens
-	# the remembered-location choice, as the TWILIGHT scroll does
-	# (consumable_service._use_random_teleport_impl). Nothing is spent here;
-	# growth.travel spends one scroll through this same original use when the
-	# chosen move is confirmed, and a cancelled choice keeps it.
-	if growth.travel.enabled() and not consumable_service.travel_destination.is_finite():
-		var scroll_record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else _find_catalog_item_record(item_name)
-		if source_random_teleport_scroll(scroll_record):
-			growth.travel.open({"kind":"scroll","name":item_name})
-			return
+	if _open_source_scroll_travel(item_name, selected_id): return
 	var npc_buffs_before: int = player_npc_buff_signature()
 	var growth_before: Array = player_growth_signature()
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
@@ -8855,6 +8859,7 @@ func _use_quick_item(item_name: String) -> void:
 
 func _use_quick_item_impl(item_name: String) -> void:
 	if death_recovery.blocked(): return
+	if _open_source_scroll_travel(item_name): return
 	if _item_requests_map_loading(item_name):
 		_run_teleport_preparation(_activate_travel_item.bind(item_name))
 		return
