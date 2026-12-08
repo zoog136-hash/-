@@ -64,7 +64,7 @@ static func eligible(world: Node,profile: Dictionary,target: Node,life: int,cont
  else:
   if ENHANCE.policy().get("source_equipment_spell_formula")!="existing_magic_hit_element_flat_target_reduction":return false
  if world.source_save_blocked or not world.patch523_owner_state_problem.is_empty() or world.hp<=0 or not is_instance_valid(target) or bool(target.get("dead")) or int(target.get("life_id"))!=life:return false
- if not target is TwilightMonster or (buff_values(profile).is_empty() if profile.get("mode")=="source_buff_modifiers" else values(profile).is_empty()) or context.get("source")!="patch523_equipment" or context.get("source_sha256")!=world.patch523_equipment.digest:return false
+ if target == null or not target.has_method("is_twilight_monster") or (buff_values(profile).is_empty() if profile.get("mode")=="source_buff_modifiers" else values(profile).is_empty()) or context.get("source")!="patch523_equipment" or context.get("source_sha256")!=world.patch523_equipment.digest:return false
  var physical_id: String=str(context.get("instance_id",""));var physical: Dictionary=world.item_instances.get(physical_id,{})
  if physical_id.is_empty() or not world._is_instance_equipped(physical_id) or physical.is_empty():return false
  var record: Dictionary=physical.get("record",{});var id: String=world.patch523_equipment.identity(physical)

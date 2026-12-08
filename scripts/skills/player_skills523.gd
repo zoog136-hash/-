@@ -1576,7 +1576,9 @@ func _apply_numeric_distance_input(record: Dictionary, profile: Dictionary) -> D
 		"min_cast_range_status":"raw_only_no_existing_recipient"}
 	return record
 
-static func target_allowed(skill: Dictionary, target: TwilightMonster) -> bool:
+## `target` is a monster; left untyped so the narrow bake keys that scan this
+## module (current523_bake_dependencies.gd) do not reach monster/world scripts.
+static func target_allowed(skill: Dictionary, target) -> bool:
 	if is_instance_valid(target) and target.concealed523: return false
 	if bool(skill.get("reference_approx523", false)):
 		# The public PvE profile defines which casts require a live hostile
