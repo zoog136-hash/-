@@ -345,6 +345,7 @@ var crafting_log: Array[Dictionary] = []
 var enhancement_failures: int = 0
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
+const EXACT_GRANT_KEY=preload("res://scripts/loot/exact523_grant_key.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
 const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
 var patch523_craft_catalog_status: Dictionary={}
@@ -8198,6 +8199,13 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		var joined: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").join_craft_output(self,patch523_equipment,part,context)
 		if not joined.get("ok",false):transaction=joined;break
 		transaction.item_instances=joined.item_instances
+	# A result that IS a 523 item named by its bare catalog name goes to its
+	# 523 key with the supplier's receipt (user decision 2026-12-08: no item
+	# under two keys; exact523_grant_key.craft_output).
+	if transaction.get("ok",false):
+		var craft_origin: Dictionary={"kind":"source523_compiled_craft","recipe_id":recipe_id,"rules_sha256":patch523_equipment.digest,"source_craft_receipt_id":str(transaction.get("source_craft_receipt_id",""))}
+		for output: Variant in [transaction.get("selected_output",{})]+transaction.get("bonus_outputs",[]):
+			if output is Dictionary and transaction.get("ok",false):transaction=EXACT_GRANT_KEY.craft_output(self,inventory,transaction,output,craft_origin)
 	mark=FRAME_HITCH.detail_next("craft.do_join",mark)
 	if not bool(transaction.get("ok", false)):
 		rng.state=previous_rng

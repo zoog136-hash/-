@@ -173,6 +173,8 @@ static func _same_item_id(world: Node, name_value: String, record: Dictionary) -
 	if str(record.get("slot", "")) not in ["consumable", "material"]: return 0
 	var shop_item: int = shop_consumable_id(world, name_value, record)
 	if shop_item > 0: return shop_item
+	var supply_item: int = supply_twin_id(world, name_value, record)
+	if supply_item > 0: return supply_item
 	var source: String = str(record.get("source", ""))
 	if source == "twilight-shop523-book":
 		var id: int = int(record.get("source_item_class_id", 0))
@@ -229,6 +231,57 @@ static func shop_consumable_id(world: Node, name_value: String, record: Dictiona
 	if _id_suffix(native_name) != id or normalize(native_name.substr(0, native_name.rfind(" · 원본#"))) != normalize(name_value): return 0
 	return id
 
+## Bare-name 523 rows of the awakening supplier's items (user decision
+## 2026-12-08, "안 겹쳐지는 아이템이 없게"). The general craft listed the
+## original recipe patch523:258482 with the result "[마법인형 카드] 네메시스",
+## the catalog's name row of ItemClass #370562 (source lineagem_patch523, not
+## an m523 native row). That ItemClass is owned and used only under the
+## supplier's key "[마법인형 카드] 네메시스 · 원본#370562"
+## (native_awakening_supply.record/key/stage_grant: the 네메시스 card craft,
+## the 카드권 use owner and its proof). A craft under the bare name was a
+## second key the use owner refused ("원본 소지·지급 증명이 필요합니다").
+## New craft results go to the supplier's key (exact523_grant_key.craft_output)
+## and existing bare stacks move on load (this migration, rule
+## "awakening_supply_523").
+##
+## The ItemClass of such a bare key, or 0: the catalog row of exactly that
+## ItemClass (lineagem_patch523 / patch523, sourceId m523:item:<id>, Normal,
+## non-equipment consumable/material), one of native_awakening_supply.IDS
+## with a current supplier definition whose display name is exactly this name
+## (whitespace only). Coins (#3252, a wallet) are never included.
+static func supply_twin_id(world: Node, name_value: String, record: Dictionary = {}, hint: int = 0) -> int:
+	if name_value.is_empty() or _id_suffix(name_value) > 0 or name_value.begins_with("[원본") or name_value.contains("(기간)"): return 0
+	if record.is_empty() and world != null and world.has_method("_find_catalog_item_record"): record = world._find_catalog_item_record(name_value)
+	if record.is_empty() or record.get("source_m_native_item", false) or D.equipment(record): return 0
+	if str(record.get("name", "")) != name_value or str(record.get("slot", "")) not in ["consumable", "material"]: return 0
+	if record.get("source") != "lineagem_patch523" or record.get("source_snapshot") != "patch523": return 0
+	var raw_id: Variant = record.get("source_item_class_id", 0)
+	if typeof(raw_id) not in [TYPE_INT, TYPE_FLOAT] or float(raw_id) != floorf(float(raw_id)): return 0
+	var id: int = int(raw_id)
+	if id <= 0 or (hint > 0 and id != hint) or str(record.get("sourceId", "")) != "m523:item:%d" % id: return 0
+	if not id in PATCH523_ITEMS.SUPPLY.IDS or not PATCH523_ITEMS.coin_wallet(id).is_empty(): return 0
+	if int(record.get("source_bless_raw", 1)) != 1 or str(record.get("bless_state", "")).to_lower() in ["blessed", "cursed", "축복", "저주"]: return 0
+	var supplied: Dictionary = PATCH523_ITEMS.SUPPLY.record(id)
+	var key: String = PATCH523_ITEMS.SUPPLY.key(supplied)
+	if supplied.is_empty() or _id_suffix(key) != id or key == name_value: return 0
+	if normalize(key.substr(0, key.rfind(" · 원본#"))) != normalize(name_value): return 0
+	return id
+
+## The 523 key and record a twin `id` of `name_value` moves to: the
+## supplier's typed record for an awakening-supply twin, else the registered
+## m523 row. {} when none is registered.
+static func twin_target(world: Node, name_value: String, id: int) -> Dictionary:
+	if supply_twin_id(world, name_value, {}, id) == id: return PATCH523_ITEMS.SUPPLY.record(id)
+	return world._catalog_item_from_source_id("m523:item:%d" % id)
+
+## One isolated supplier grant of an awakening-supply twin (the same typed
+## receipt the 네메시스 card craft writes): the _grant result shape.
+static func _supply_grant(id: int, amount: int) -> Dictionary:
+	var supplied: Dictionary = PATCH523_ITEMS.SUPPLY.record(id)
+	var staged: Dictionary = PATCH523_ITEMS.SUPPLY.stage_grant(supplied, amount, {}, ORIGIN)
+	if supplied.is_empty() or not staged.get("ok", false): return {"ok":false, "error":"원본 각성 공급 영수증 생성 실패"}
+	return {"ok":true, "inventory":{PATCH523_ITEMS.SUPPLY.key(supplied):amount}, "item_instances":staged.item_instances, "gold":0}
+
 ## Catalog rows -> {legacy name: 523 ItemClass} for every legacy inven row
 ## that is exactly one registered 523 item (native_twin_id's rule, on rows).
 static func twin_rows(rows: Array) -> Dictionary:
@@ -263,7 +316,9 @@ static func deletable(world: Node, name_value: String) -> bool:
 ## {"id":int, "rule":String} for an exact match, else {"reason", "candidates"}.
 static func resolve(world: Node, index: Dictionary, name_value: String) -> Dictionary:
 	var twin: int = native_twin_id(world, name_value)
-	if twin > 0: return {"id":twin, "rule":"shop_consumable_523" if shop_consumable_id(world, name_value) == twin else "exact_name_source_id"}
+	if twin > 0:
+		if supply_twin_id(world, name_value, {}, twin) == twin: return {"id":twin, "rule":"awakening_supply_523"}
+		return {"id":twin, "rule":"shop_consumable_523" if shop_consumable_id(world, name_value) == twin else "exact_name_source_id"}
 	var candidates: Array = index.get(normalize(name_value), [])
 	if candidates.size() == 1: return {"id":int(candidates[0]), "rule":"exact_name"}
 	if candidates.is_empty(): return {"reason":"no_exact_523_name", "candidates":[]}
@@ -348,8 +403,10 @@ static func _migrate_owner(world: Node, grant: Callable, index: Dictionary, coun
 			_note(report.unmatched, {"name":old_name, "amount":amount, "where":where, "reason":match.reason, "candidates":match.candidates})
 			continue
 		var id: int = int(match.id)
-		var target: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id)
-		var new_name: String = str(target.get("name", ""))
+		var supplier: bool = match.rule == "awakening_supply_523"
+		var target: Dictionary = twin_target(world, old_name, id) if supplier else world._catalog_item_from_source_id("m523:item:%d" % id)
+		var new_name: String = PATCH523_ITEMS.SUPPLY.key(target) if supplier else str(target.get("name", ""))
+		var bare_entries: int = _ids_named(instances, old_name).size()
 		if new_name.is_empty():
 			_note(report.unmatched, {"name":old_name, "amount":amount, "where":where, "reason":"523_record_not_registered", "candidates":[id]})
 			continue
@@ -381,7 +438,10 @@ static func _migrate_owner(world: Node, grant: Callable, index: Dictionary, coun
 		elif amount <= 0:
 			continue
 		else:
-			var granted: Dictionary = _do_grant(grant, world, id, amount, 1, 0)
+			# An awakening-supply twin is granted by its own supplier (the
+			# typed receipt the 네메시스 craft and the 카드권 use owner read).
+			var granted: Dictionary = _supply_grant(id, amount) if supplier else _do_grant(grant, world, id, amount, 1, 0)
+			if granted.ok and supplier and not granted.inventory.has(new_name): granted = {"ok":false, "error":"원본 각성 공급 키 불일치"}
 			if granted.ok:
 				staged_counts = granted.inventory
 				for uid: Variant in granted.item_instances:
@@ -415,6 +475,7 @@ static func _migrate_owner(world: Node, grant: Callable, index: Dictionary, coun
 		renamed[old_name] = new_name
 		var row: Dictionary = {"from":old_name, "to":new_name, "item_class_id":id, "amount":amount, "where":where, "rule":match.rule}
 		if match.has("candidates"): row["candidates"] = match.candidates
+		if supplier: row["physical_entries"] = bare_entries
 		_note(report.migrated, row)
 	return {"gold":gold_gain}
 
