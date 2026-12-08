@@ -32,8 +32,8 @@ extends RefCounted
 ## runs World.attempt_enhancement_series with auto: a failed roll (유지 /
 ## 하락) is rolled again until every picked target reaches the goal, one is
 ## destroyed or the scrolls run out; the result screen lists the totals and
-## the last rolls. 실패이력 조회 opens FailHistory_All on the saved 강화
-## 실패 이력 (일반 장비 복구).
+## the last rolls. (실패이력 조회 and the saved 강화 실패 이력 were removed with
+## the attempt histories, 사용자 결정 2026-12-08.)
 ## The 등급 row (Nd_Grade: 일반 / 고급 / 희귀 / 영웅, several at once) narrows
 ## the 장비 list; a grade no listed item has stays disabled.
 ## 은총 부여 (Nd_Enchant_Grace, opened by using a 성배 from the bag): the owned
@@ -570,8 +570,7 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Normal"]={"visible":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
 	_auto_spec(spec,has)
-	# 실패이력 조회: FailHistory_All on the saved 강화 실패 이력.
-	spec[P_ALL+"Btn_FailHistory"]={"activate":Callable(self,"_history")}
+	spec[P_ALL+"Btn_FailHistory"]={"visible":false}
 	# Enchant_Inventory: 장비 / 주문서 tabs, owned list, Adena, close.
 	spec["Enchant_Inventory_Layout/Nd_Inven/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for name: String in ["Nd_Tab/Nd_Dissolve","Nd_Tab/Nd_Delete","Nd_Number"]:spec[P_INV+name]={"exclude":true}
@@ -1255,15 +1254,6 @@ func _confirm_yes() -> Dictionary:
 	var yes: Callable=_confirm.get("yes",Callable())
 	_confirm={}
 	return yes.call() if yes.is_valid() else _restage()
-
-## 실패이력 조회: the FailHistory window on 일반 장비 복구 (강화 실패 이력).
-func _history() -> Dictionary:
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
-	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_enchant_history_unavailable")
-	var opened: Dictionary=controller.try_open_overlay_window("fail_history",["Btn_Normal_Equip_Repair"])
-	if not opened.get("ok",false):_notice("실패 이력 화면을 불러올 수 없습니다.")
-	return opened
 
 func _set_multi(value: bool) -> Dictionary:
 	if value and _scroll.is_empty():return _notice("강화 주문서를 먼저 선택하세요")

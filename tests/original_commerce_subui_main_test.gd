@@ -14,8 +14,8 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const TRADE=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const CLASS_FILTER=preload("res://scripts/ui/original_ui/source_class_filter.gd")
-const FAIL_LOG=preload("res://scripts/enhancement_fail_log523.gd")
 const ENCHANT=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
+const HUD_CONTROLLER=preload("res://scripts/ui/original_ui/source_main_hud.gd")
 const EXP=preload("res://scripts/experience_progression.gd")
 const SHOP=preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
 var checks: int=0
@@ -66,12 +66,8 @@ func _rules() -> void:
 	var seasons: Array=[{"start":202605130500,"end":202606100500},{"start":202609230500,"end":202610210500}]
 	ck(SHOP.event_notice(202612070000,seasons)=="진행 중인 상점 이벤트가 없습니다 · 누적 구매 보상 10월 21일 종료 · 데일리 상품 / 랭킹 / 판도라 빙고 미개최","the shop event notice names the last ended season")
 	ck(SHOP.event_notice(202610010000,seasons).contains("단계별 구매 기준") and SHOP.event_notice(1,[]).begins_with("진행 중인 상점 이벤트가 없습니다 · 데일리"),"a live season needs its missing step amounts")
-	var failed: Variant=FAIL_LOG.entry("destroy","장검 · 원본#1",{"grade":"영웅","source_item_class_id":77},7,0,false,100)
-	ck(failed is Dictionary and failed.name=="장검" and failed.grade==4 and FAIL_LOG.entry("success","장검",{},1,2,false,1)==null,"a failed roll is recorded, a success is not")
-	ck(FAIL_LOG.line(failed)=="+7 장검 · 소실" and FAIL_LOG.line({"result":"decrease","name":"검","from":8,"to":7})=="+8 검 · +7 하락","failure lines")
-	var log: Array=[]
-	for index: int in FAIL_LOG.LIMIT+5:log=FAIL_LOG.appended(log,{"result":"maintain","name":"검","from":index,"to":index,"time":index})
-	ck(log.size()==FAIL_LOG.LIMIT and int(log[0].from)==5 and FAIL_LOG.restore(log).size()==FAIL_LOG.LIMIT and int(FAIL_LOG.restore(log)[0].from)==5 and FAIL_LOG.restore([{"result":"x"},3]).is_empty(),"the log keeps the newest LIMIT and restores only well-formed records")
+	# The saved 강화 실패 이력 was removed with the attempt histories (2026-12-08).
+	ck(not ResourceLoader.exists("res://scripts/enhancement_fail_log523.gd") and not ENCHANT.new().has_method("_history"),"the 강화 실패 이력 log and its 실패이력 조회 action are gone")
 	var auto_lines: Array=ENCHANT.auto_rows({"steps":[{"name":"검","result":"success","from":0,"to":1},{"name":"검","result":"maintain","from":1,"to":1},{"name":"검","result":"destroy","from":1,"to":0}]})
 	ck(auto_lines.size()==4 and auto_lines[0].next=="성공 1 · 실패 2" and auto_lines[2].next=="+1 유지" and auto_lines[3].next=="소실","자동 강화 result lines")
 	var rows: Array=[{"key":"a","bundle_price":300,"unit_price":3.0},{"key":"b","bundle_price":100,"unit_price":10.0},{"key":"c","bundle_price":200,"unit_price":1.0}]
@@ -351,7 +347,7 @@ func _auto_enchant() -> void:
 	await touch(action_area(enchant._scene,"_confirm_cancel"),"취소")
 	ck(not enchant.confirming() and enchant.last_series.is_empty() and int(w.inventory.get(scroll,0))==60,"취소 rolls nothing")
 	await touch(action_area(enchant._scene,"_auto_requested"),"자동 강화 시작 again")
-	var failures_before: int=w.enhancement_fail_log.size()
+	var failures_before: int=int(w.enhancement_failures)
 	if not await touch(action_area(enchant._scene,"_confirm_yes"),"확인"):return
 	var series: Dictionary=enchant.last_series
 	auto_rolls=int(series.get("rolls",0))
@@ -362,19 +358,17 @@ func _auto_enchant() -> void:
 		ck(int(series.get("rolls",0))>=1 and steps.size()==int(series.rolls) and 60-int(w.inventory.get(scroll,0))==steps.size(),"자동 강화 rolls until a stop, one scroll per roll: "+str(series).left(300))
 		ck(str(series.get("stop","")) in ["","destroy","scroll","limit"],"a 유지 / 하락 roll does not stop it: "+str(series.get("stop")))
 		var failed: int=steps.filter(func(s: Dictionary)->bool:return str(s.result)!="success").size()
-		ck(w.enhancement_fail_log.size()-failures_before==failed,"every failed roll joins the 강화 실패 이력 (%d)" % failed)
+		ck(int(w.enhancement_failures)-failures_before==failed,"every failed roll is counted (%d)" % failed)
 	if enchant.is_presenting():enchant.end_presentation()
 	var screen: RefCounted=enchant.result_screen()
 	if screen!=null and screen.is_open():screen.close()
 	await frames()
 	if enchant.is_open():
-		if await touch(action_area(enchant._scene,"_history"),"실패이력 조회"):
-			var history: RefCounted=c.feature_window("fail_history")
-			ck(history!=null and history.is_open() and history.kind=="Btn_Normal_Equip_Repair","실패이력 조회 opens 일반 장비 복구")
-			if history!=null and history.is_open():
-				var shown: Array=history._shown({})
-				ck(shown.size()==w.enhancement_fail_log.size(),"일반 장비 복구 lists the 강화 실패 이력 (%d)" % shown.size())
-				history.close()
+		# 실패이력 조회 (일반 장비 복구) was removed: the button is hidden and no
+		# fail_history feature window is registered.
+		var history_button: Node=enchant._scene.find_child("Btn_FailHistory",true,false)
+		ck(not (history_button is CanvasItem and (history_button as CanvasItem).is_visible_in_tree()) and not is_instance_valid(action_area(enchant._scene,"_history")),"실패이력 조회 is hidden")
+		ck(not HUD_CONTROLLER.FEATURE_WINDOW_PATHS.has("fail_history") and w.get("enhancement_fail_log")==null,"no fail_history window and no saved 강화 실패 이력")
 	h._close_workspace()
 	c.close_feature_windows("")
 	await frames()

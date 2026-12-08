@@ -498,7 +498,8 @@ func runtime() -> void:
 						await frames(3)
 						check(not page.is_open() and window.is_open() and window._scene.visible and window.tab == "compose", "the full-screen touch closes the page, the compose tab shows again")
 						await capture("8_back")
-						# A failed synthesis is kept in 실패 이력 조회 (스킬 합성, HistoryType 31).
+						# A failed synthesis: 실패 이력 조회 (the TJ coupon failure records) was
+						# removed with the coupon system (2026-12-08); nothing records or shows it.
 						if cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) >= int(rule.SourceAmount) and check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Auto"), "카드 자동 등록 again"):
 							await frames(2)
 							cards.rng.seed = 7
@@ -506,18 +507,13 @@ func runtime() -> void:
 							await frames(1)
 							await accept_review()
 							await frames(3)
-							var history: Array = w.tj_coupons.core.state.get("history", []).filter(func(e: Dictionary) -> bool: return int(e.get("history_type", 0)) == 31)
-							check(not window._fusion_result.is_empty() and not window._fusion_result.success and history.size() >= 1, "a failed synthesis is recorded as 스킬 합성 (HistoryType 31)")
+							check(not window._fusion_result.is_empty() and not window._fusion_result.success and w.get("tj_coupons") == null, "a failed synthesis completes without a TJ failure record")
 							window._open_fusion_result()
 							await create_timer(2.2).timeout
 							check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Compose"), "확인 after the failed result")
 							await frames(2)
-							check(press(window, "SkillCard_Tab_Compose/Nd_Fail_History/Btn_History"), "실패 이력 조회 takes a touch")
-							await frames(3)
-							var log_window: RefCounted = hud.original_main_ui_controller.feature_window("fail_history")
-							check(log_window != null and log_window.is_open() and log_window.kind == "Btn_Skill_Mix" and int(log_window.last_result.filled.records) >= 1 and log_window._scene.z_index > window._scene.z_index, "실패 이력 조회 opens on 스킬 합성 with the failure")
-							await capture("9_fail_history")
-							if log_window != null and log_window.is_open(): log_window.close()
+							check(not press(window, "SkillCard_Tab_Compose/Nd_Fail_History/Btn_History"), "the removed 실패 이력 조회 button is not shown")
+							check(not window.has_method("_fail_history"), "the skill card window has no 실패 이력 조회 action")
 			else:
 				var result: Dictionary = window._fusion_result
 				evidence["merge"] = {"success":result.get("success"), "result":result.get("result", {}).get("name", ""), "new":result.get("result", {}).get("new", false)}

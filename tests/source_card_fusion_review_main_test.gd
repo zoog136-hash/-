@@ -193,7 +193,6 @@ func fusion_overflow(w: Node) -> bool:
 	var controller: Node=w.hud.original_main_ui_controller
 	var total: int=19
 	for count: int in [10,10,1]:
-		var prior_history: int=w.tj_coupons.core.state.history.size()
 		cards.rng.seed=failure_seed
 		await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Auto")))
 		if not check(page._registered.size()==40 and page._can_fuse(),"the original auto control registers 40 copies at %d points" % total):return false
@@ -209,8 +208,8 @@ func fusion_overflow(w: Node) -> bool:
 		print("SOURCE_FUSION_MILEAGE_CASE ",JSON.stringify({"before":total,"requested":count,"rolls":rolls,"after":cards.pity["변신"]["희귀"]}))
 		if not check(rolls==count,"the native result shows all %d rolls (got %d)" % [count,rolls]):return false
 		total+=count
-		check(cards.pity["변신"]["희귀"]==total and w.tj_coupons.core.state.history.size()==prior_history+count
-			and cards.source_card_receipts.is_empty(),"each failed roll advances points and its TJ history once, reaching %d" % total)
+		check(cards.pity["변신"]["희귀"]==total and w.get("tj_coupons")==null
+			and cards.source_card_receipts.is_empty(),"each failed roll advances points once (no TJ history), reaching %d" % total)
 		await _tap(_hit(_node(reveal,"Nd_TopMenu/Btn_Close")))
 		if not check(not reveal.is_open(),"the touch closes the native fusion result"):return false
 		_check_points(page,total)
@@ -223,7 +222,9 @@ func claim_overflow(w: Node) -> void:
 	if page==null:return
 	_check_points(page,40)
 	var controller: Node=w.hud.original_main_ui_controller
-	var history: Array=w.tj_coupons.core.state.history.duplicate(true)
+	# 실패 이력 조회 (TJ coupon failure records) was removed on 2026-12-08.
+	var fail_history: Node2D=_node(page,MIX.P+"Nd_Fail_History")
+	check((not is_instance_valid(fail_history) or not fail_history.is_visible_in_tree()) and not page.has_method("_fail_history"),"the removed 실패 이력 조회 is not shown")
 	var path: String=w.save_path()
 	var sha: String=FileAccess.get_sha256(path)
 	w.background_transactions_enabled=true
@@ -251,8 +252,8 @@ func claim_overflow(w: Node) -> void:
 	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
 	_check_points(page,0)
 	w._load_game(true)
-	check(cards.pity["변신"]["희귀"]==0 and cards.source_card_receipts.size()==2 and w.tj_coupons.core.state.history==history
-		and not w.claim_source_fusion_reward("변신","희귀").get("ok",false),"both claims survive reload, with unchanged TJ history and no third claim")
+	check(cards.pity["변신"]["희귀"]==0 and cards.source_card_receipts.size()==2 and w.get("tj_coupons")==null
+		and not w.claim_source_fusion_reward("변신","희귀").get("ok",false),"both claims survive reload, with no TJ state and no third claim")
 
 func run() -> void:
 	if OS.get_environment("TWILIGHT_FUSION_SOURCE_REVIEW")!="1": quit(2); return
