@@ -261,13 +261,18 @@ func _read_result(w: Node, success: bool) -> void:
 	check(is_instance_valid(_node(page, "Fx_"+branch)) and _node(page, "Fx_"+other_branch)==null
 		and _node(page, other_branch+"_Text")==null,
 		"only the committed outcome mounts its original effects and label")
-	var target: Sprite2D = scene.get_node_or_null("AwakeningTargetPortrait") as Sprite2D
-	var framed: Sprite2D = scene.get_node_or_null("AwakeningTargetCard") as Sprite2D
+	var target: Sprite2D = page.target_portrait()
+	var framed: Sprite2D = page.target_card()
 	if OS.get_environment("TWILIGHT_EXPECT_AWAKEN_PORTRAIT") == "1":
 		check(target!=null and target.texture!=null and target.get_meta("source_card_id","")==CARDS.card_id(page._card),"the installed portrait belongs to the exact awakening target")
 		# The authored Nd_Skill/Nd_Card/Card slot (9 px above the centre,
 		# Change_Upgrade_Skill_Awaken.csb), not a self-chosen centre/scale.
-		check(framed!=null and framed.is_visible_in_tree() and framed.position==page.card_slot_position() and page.card_slot_position().is_equal_approx(Vector2(0,-9)),"the card sits on its authored slot while waiting for the reveal touch")
+		check(framed!=null and framed.is_visible_in_tree() and _root_position(scene,framed).is_equal_approx(page.card_slot_position()) and page.card_slot_position().is_equal_approx(Vector2(0,-9)),"the card sits on its authored slot while waiting for the reveal touch")
+		# Authored order: the card replaces the Card placeholder inside Nd_Card,
+		# under Fx_Box_glow_01 and the root Fx_Glow_Square_01_2, the additive
+		# glows that cover it in the waiting loop and clear after the touch.
+		var glow: Node = _node(page, "Nd_Card/Fx_Box_glow_01")
+		check(framed!=null and target!=null and glow!=null and framed.get_parent()==target.get_parent() and framed.get_index()<target.get_index() and glow.is_greater_than(target) and framed.z_index==0 and target.z_index==0,"the card is drawn in the Card placeholder's place, under the authored waiting glows")
 	check(scene.source_member == "UI/Change/Change_Upgrade_Skill_Awaken.csb" and page.phase().waiting and not _node(page, branch+"_Text").is_visible_in_tree(), "saved result opens on the original touch prompt (no outcome yet)")
 	# One touch reveals the committed outcome (the next one closes it).
 	await _tap(scene.get_node("AwakeningResultTouch"))
@@ -282,15 +287,17 @@ func _read_result(w: Node, success: bool) -> void:
 	var label: Node2D = _node(page, branch+"_Text")
 	check(page._held and is_instance_valid(label) and label.is_visible_in_tree() and label.get_meta("source_display_color").a > 0.99, "original outcome text settles at full authored opacity")
 	if target!=null:
-		check(target.is_visible_in_tree() and target.modulate.a>0.99 and absf(target.position.x)<1.0,"the same target stays visible at the center after success or failure")
+		# Nd_Card's own timeline keeps it on the success branch and hides it
+		# from frame 546 of Fx_Fail_Active (the authored break effect).
+		check(target.is_visible_in_tree()==success and (not success or (target.modulate.a>0.99 and absf(_root_position(scene,target).x)<1.0)),"the target follows its authored Nd_Card visibility after the outcome (success: shown, failure: hidden)")
 	if OS.get_environment("TWILIGHT_EXPECT_AWAKEN_PORTRAIT") == "1":
 		var original: Texture2D = GRADE_FX.card_frame(page._card_pack,str(page._card.grade))
-		check(framed!=null and original!=null and framed.texture==original and framed.is_visible_in_tree()
-			and framed.position==page.card_slot_position() and framed.scale.is_equal_approx(Vector2.ONE) and framed.get_meta("source_card_id","")==CARDS.card_id(page._card),"the exact target's original card frame stays on its authored slot at the prefab's own size on both outcomes")
+		check(framed!=null and original!=null and framed.texture==original and framed.is_visible_in_tree()==success
+			and _root_position(scene,framed).is_equal_approx(page.card_slot_position()) and framed.scale.is_equal_approx(Vector2.ONE) and framed.get_meta("source_card_id","")==CARDS.card_id(page._card),"the exact target's original card frame is on its authored slot at the prefab's own size")
 		if framed!=null and target!=null:
-			check(target.position==framed.position and framed.z_index<target.z_index
+			check(target.position==framed.position and framed.get_index()<target.get_index()
 				and (target.texture.get_size()*target.scale).y<(framed.texture.get_size()*framed.scale).y,"the selected artwork fits above its own grade card frame")
-			if DisplayServer.get_name()!="headless":await _check_center_card_pixels(framed)
+			if DisplayServer.get_name()!="headless" and success:await _check_center_card_pixels(framed)
 	if not page._options.is_empty():
 		var template: Node = _node(page, "ListView/Label_Option").get_meta("source_text")
 		check(template.get_child_count()>0, "awarded options are drawn in the original list")
@@ -298,6 +305,10 @@ func _read_result(w: Node, success: bool) -> void:
 	var blocker: Control = scene.get_node("AwakeningResultTouch")
 	await _tap(blocker)
 	check(not page.is_open() and _ledger(w) == before and FileAccess.get_sha256(w.save_path()) == disk, "acknowledgement returns to the form without a second debit or roll")
+
+## A node's position in the scene root's space (the authored slot space).
+func _root_position(scene: Node2D, node: Node2D) -> Vector2:
+	return scene.get_global_transform().affine_inverse() * node.global_position
 
 func _check_center_card_pixels(frame: Sprite2D) -> void:
 	paused=true

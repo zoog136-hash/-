@@ -135,29 +135,38 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var slot: Dictionary = _slot_transform(root, out)
 	if not slot.get("ok", false): return slot
 	_slot_position = slot.position
-	# This card remains on its slot and opaque through the authored success
-	# and failure effects. Their animated empty skill slot has its own
-	# visibility.
+	# The card is drawn where the client puts it: in place of the Card
+	# placeholder inside Nd_Card, so the authored layers keep their order.
+	# Fx_Box_glow_01 (a later Nd_Card child) and Fx_Glow_Square_01_2 (a later
+	# root child), both additive (770/1) white squares, cover it in the
+	# waiting loop (alpha 204-255 / 127-178) and fade to 0 at frames 215/225
+	# of Fx_Touch_Active, so the card shows its own colours only after the
+	# touch (user 2026-12-08). Nd_Card's own timeline still hides it on the
+	# failure branch (VisibleForFrame 546).
+	var placeholder: Node2D = slot.node
+	var holder: Node = placeholder.get_parent()
+	var at: int = placeholder.get_index()
 	if frame != null:
 		var center_card := Sprite2D.new()
 		center_card.name = "AwakeningTargetCard"
 		center_card.texture = frame
-		center_card.position = slot.position
-		center_card.scale = slot.scale
-		center_card.z_index = 1
+		center_card.position = placeholder.position
+		center_card.scale = placeholder.scale
 		center_card.set_meta("source_card_id", SourceCard.CARDS.card_id(_card))
-		root.add_child(center_card)
+		holder.add_child(center_card)
+		at += 1
+		holder.move_child(center_card, at)
 	var portrait := Sprite2D.new()
 	portrait.name = "AwakeningTargetPortrait"
 	portrait.texture = texture
-	portrait.position = slot.position
+	portrait.position = placeholder.position
 	# CardSample shows the picture at its own size; one larger than the
 	# frame (none in the 523 pack: 108x132 in 110x134) is fitted inside it.
 	var limit: Vector2 = frame.get_size() if frame != null else Vector2(SLOT_SIZE)
-	portrait.scale = slot.scale * minf(1.0, minf(limit.x / texture.get_width(), limit.y / texture.get_height()))
-	portrait.z_index = 2 if frame!=null else 1
+	portrait.scale = placeholder.scale * minf(1.0, minf(limit.x / texture.get_width(), limit.y / texture.get_height()))
 	portrait.set_meta("source_card_id", SourceCard.CARDS.card_id(_card))
-	root.add_child(portrait)
+	holder.add_child(portrait)
+	holder.move_child(portrait, at + 1)
 	return {"ok":true, "picture":true, "card_frame":frame!=null}
 
 ## The authored card slot (Nd_Skill/Nd_Card/Card) transform in the scene
@@ -171,11 +180,18 @@ func _slot_transform(root: Node2D, out: Dictionary) -> Dictionary:
 		chain = (node as Node2D).transform * chain
 		node = node.get_parent()
 	if node != root: return _fail("source_awakening_card_slot_outside_scene")
-	return {"ok":true, "position":chain.origin, "scale":chain.get_scale()}
+	return {"ok":true, "node":located.player.source_nodes.get(located.offset), "position":chain.origin, "scale":chain.get_scale()}
 
-## Where the target card is drawn (the authored slot centre).
+## Where the target card is drawn (the authored slot centre, scene root space).
 func card_slot_position() -> Vector2:
 	return _slot_position
+
+## The target card sprites (frame, picture) as built, or null.
+func target_card() -> Sprite2D:
+	return _scene.find_child("AwakeningTargetCard", true, false) as Sprite2D if _scene != null else null
+
+func target_portrait() -> Sprite2D:
+	return _scene.find_child("AwakeningTargetPortrait", true, false) as Sprite2D if _scene != null else null
 
 ## The ListView authors a single 155×14 label to repeat for awarded option
 ## lines. Use its font and original layout for every row of the saved result.
