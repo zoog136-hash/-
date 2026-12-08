@@ -27,7 +27,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/build_auto_hunting523.py
-            /scripts/auto_hunting/
+            # source_schedule.gd preloads shared resource scripts.
+            /scripts/
             /tests/auto_hunting523_test.gd
             /tests/test_auto_hunting523.py
       - name: Rejection guards (private source tests explicitly skipped without input)

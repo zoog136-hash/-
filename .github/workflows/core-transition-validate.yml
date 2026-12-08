@@ -26,6 +26,7 @@ jobs:
             /*
             !/docs/
             /docs/.gdignore
+            /docs/ci/
             !/assets/
             !/external_map_packs/
       - name: Python syntax
