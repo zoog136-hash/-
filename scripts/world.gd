@@ -1340,9 +1340,20 @@ func _load_data() -> void:
 	mark = FRAME_HITCH.detail_next("boot.data_images", mark)
 	_build_job_classes()
 	equipment_collections.configure(self)
-	totems.configure_input()
-	totem_actions.configure(self)
-	totem_combat.configure(self)
+	# Totems are removed (TOTEMS_REMOVED523): their original input (a ~650 KB
+	# bake read or built on every start) is no longer loaded. Without it the
+	# saved totem_state is still shape-checked, kept and written back unchanged
+	# (totem_runtime.check_state). The catalog keeps exactly the material record
+	# the totem input used to register: only #301694 토템 초기화 두루마리 (the
+	# input never held #3581/#65291), with its row from the shared 523
+	# definitions, so the startup models stay byte-identical.
+	if not TOTEMS_REMOVED523:
+		totems.configure_input()
+		totem_actions.configure(self)
+	else:
+		totem_actions.host_ref = weakref(self)
+		totem_actions.add_material_aliases(func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass", id) if id == 301694 else {})
+	totem_combat.configure(self) # its small settings policy still guards the saved settings
 	mark = FRAME_HITCH.detail_next("boot.data_classes_totems", mark)
 	growth.configure(self)
 	weapon_mastery.configure(self)

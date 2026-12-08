@@ -8,12 +8,19 @@ var busy := false
 func configure(host: Node) -> void:
 	host_ref = weakref(host)
 	if not world.totems.available(): return
+	add_material_aliases(func(id: int) -> Dictionary: return world.totems.row("ItemClass",id))
+
+## The totem materials' own catalog identities, for the rows `item_row`
+## returns. With totems removed (world.TOTEMS_REMOVED523) the totem input is
+## not loaded and world passes the rows it used to hold from the shared 523
+## definitions, so the catalog and the startup models stay exactly as before.
+func add_material_aliases(item_row: Callable) -> void:
 	# Exact source IDs get their own inventory identities. Existing locally
 	# authored blessing scrolls are never renamed or silently consumed.
 	var aliases := {3581:"축복 부여 주문서 (토템 제작)",65291:"축복 부여 주문서 (각인·토템 제작)",301694:"토템 초기화 두루마리"}
 	for id: int in aliases:
 		if not world._catalog_item_from_source_id(str(id)).is_empty(): continue
-		var source: Dictionary = world.totems.row("ItemClass",id)
+		var source: Dictionary = item_row.call(id)
 		if source.is_empty(): continue
 		var record := {"name":aliases[id],"sourceId":str(id),"source":"lineagem_523_totem","type":"재료","slot":"material","grade":"일반","totem_source_item":source,"desc":"원본 토템 제작·초기화 재료 · 기존 자체 제작 주문서와 별도"}
 		world.catalog_db["아이템"].append(record)
