@@ -39,11 +39,21 @@ jobs:
             /docs/ci/
             !/assets/
             !/external_map_packs/
+      - name: Bake producer impact (report only)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Warns (never fails) when the PR changes an input of a startup model
+          # the sealed OTA is proven on (tools/bake_producer_impact.py).
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          python3 tools/bake_producer_impact.py --base "$BASE_SHA"
       - name: Python syntax
         run: |
           python3 -m compileall -q tools tests
           python3 -m unittest discover -s tests -p 'test_*exchange*.py' -v
           python3 tests/test_ci_core.py
+          python3 tests/test_bake_producer_impact.py
           python3 tools/ci_workflow_policy.py
           python3 -m unittest discover -s tests -p test_fullstartup_account_preservation.py -v
           python3 -m unittest discover -s tests -p test_prepare_private_startup.py -v
