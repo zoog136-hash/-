@@ -52,12 +52,24 @@ func _index(rows: Array) -> Dictionary:
 ## file (path, size and SHA256 are still checked on every load) and shared
 ## read-only. Readers only hand out duplicates of its rows.
 static var _shared_conditions: Dictionary = {}
+const VERIFIED = preload("res://scripts/resources/verified_file_memo.gd")
+
+## True when `path` holds bytes with SHA-256 `expected`. Hashed once per
+## process and again only when the file's size or modified time changes
+## (verified_file_memo.gd, the same rule the original UI pages use); the
+## manifest and conditions.json were re-hashed on every shared hit (152 opens
+## of manifest.json in one boot + hunt).
+static func _pinned(path: String, expected: String) -> bool:
+	if expected.is_empty() or not FileAccess.file_exists(path): return false
+	if VERIFIED.known(path, expected): return true
+	if FileAccess.get_sha256(path) != expected: return false
+	VERIFIED.remember(path, expected)
+	return true
 
 func _conditions(path: String, spec: Dictionary) -> Dictionary:
 	var key: String = path + "|" + str(spec.get("sha256", ""))
 	if _shared_conditions.has(key):
-		var file := FileAccess.open(path, FileAccess.READ)
-		if file != null and file.get_length() == int(spec.get("bytes", -1)) and FileAccess.get_sha256(path) == str(spec.get("sha256", "")): return _shared_conditions[key]
+		if FileAccess.file_exists(path) and FileAccess.get_size(path) == int(spec.get("bytes", -1)) and _pinned(path, str(spec.get("sha256", ""))): return _shared_conditions[key]
 		_shared_conditions.erase(key)
 		return {}
 	var value: Dictionary = _object(path, spec)
@@ -136,7 +148,7 @@ static func shared_land(path: String, land_id: int, asset_path: String, expected
 	var key: String = "%s|%s|%d|%s" % [path, expected_manifest_sha256, land_id, asset_path]
 	if _shared_lands.has(key):
 		var manifest_path: String = path.path_join("manifest.json")
-		if FileAccess.file_exists(manifest_path) and FileAccess.get_sha256(manifest_path) == expected_manifest_sha256:
+		if _pinned(manifest_path, expected_manifest_sha256):
 			_shared_recent.erase(key); _shared_recent.append(key)
 			return _shared_lands[key]
 		_shared_lands.erase(key); _shared_recent.erase(key)
