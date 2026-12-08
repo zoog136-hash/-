@@ -1,0 +1,97 @@
+extends SceneTree
+## A device with no matching prepared index builds it after Loading in small
+## slices (runtime_index_repair.gd) and later sessions read it from the bake:
+## - whole-market and named searches return exactly the rows the uncached
+##   path returned (same order, prices, counts), and skill card lookups
+##   (skill key, book, learning levels) are unchanged;
+## - no slice runs far past its budget; the bake is the one
+##   load_prepared_index() reads (same name, key and format).
+## Needs the original definitions (--source523-pack=<pack> or
+## TWILIGHT_PATCH523_CONTENT); without them only the driver rules run.
+const QA=preload("res://tests/qa_class_selection.gd")
+const MARKET=preload("res://scripts/exchange/trade523_market.gd")
+const REPAIR=preload("res://scripts/boot/runtime_index_repair.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+var checks: int=0
+var failures: Array[String]=[]
+var evidence: Dictionary={}
+
+func check(ok: bool, label: String) -> void:
+	checks+=1
+	if not ok: failures.append(label)
+
+func _initialize() -> void: call_deferred("run")
+
+func run() -> void:
+	var idle=REPAIR.new()
+	idle.tick(null,1.0)
+	check(not idle.done(),"no world: nothing runs and nothing is marked done")
+	if not SOURCE.not_installed(): await actual()
+	print("RUNTIME_INDEX_REPAIR_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	quit(0 if failures.is_empty() else 1)
+
+func cards_of(world: Node) -> Array:
+	var ids: Array=[]
+	for row: Dictionary in SOURCE.related("BuffCard","BuffCardDeckID",world.skill_cards523.DECK): ids.append(int(row.get("ID",0)))
+	ids.sort()
+	return ids
+
+func skill_rows(world: Node, ids: Array) -> Array:
+	var rows: Array=[]
+	for id: int in ids: rows.append([id,world.skill_cards523.skill_key(id),world.skill_cards523._book_item_for(id),world.skill_cards523.may_learn_at(id,1,90)])
+	return rows
+
+func actual() -> void:
+	var world: Node=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	check(QA.enter_game(world),"actual Main entry")
+	await QA.wait_for_aden_source(self,world)
+	world.save_timer=-100000
+	world.field_population.set_process(false)
+	world._clear_monsters()
+	# Start from the state of a device whose prepared indexes did not match.
+	world.static_index_repair=REPAIR.new()
+	MARKET._index_generation=-1
+	MARKET._index={}
+	world.skill_cards523._index_generation=-1
+	check(not MARKET.index_ready() and not world.skill_cards523.index_ready(),"both indexes start unbuilt")
+	var market=load("res://scripts/exchange/trade523_market.gd").new()
+	check(market.configure(world).get("ok",false),"the live market configures")
+	var queries: Array=[[0,""],[0,"주문서"],[0,"물약"]]
+	var before: Array=[]
+	var at: int=Time.get_ticks_usec()
+	for query: Array in queries: before.append(market.search(int(query[0]),str(query[1])))
+	evidence["uncached_search_ms"]=(Time.get_ticks_usec()-at)/1000.0
+	var ids: Array=cards_of(world)
+	var skill_before: Array=skill_rows(world,ids)
+	var frames: int=0
+	var worst: int=0
+	while not world.static_index_repair.done() and frames<20000:
+		var started: int=Time.get_ticks_usec()
+		await process_frame
+		worst=maxi(worst,Time.get_ticks_usec()-started)
+		frames+=1
+	evidence["repair"]=world.static_index_repair.stats.duplicate(true)
+	evidence["frames"]=frames
+	check(world.static_index_repair.done() and MARKET.index_ready() and world.skill_cards523.index_ready(),"the device builds both indexes after Loading: "+str(world.static_index_repair.stats))
+	for name: String in ["market","skill_cards"]:
+		var row: Dictionary=world.static_index_repair.stats.get(name,{})
+		# One entry may finish past the budget; a slice is never a long stall.
+		check(int(row.get("max_usec",0))<REPAIR.FRAME_BUDGET_USEC*20,"%s slices stay small (max %d us)" % [name,int(row.get("max_usec",0))])
+	var after: Array=[]
+	at=Time.get_ticks_usec()
+	for query: Array in queries: after.append(market.search(int(query[0]),str(query[1])))
+	evidence["indexed_search_ms"]=(Time.get_ticks_usec()-at)/1000.0
+	for index: int in queries.size():
+		check(after[index]==before[index],"indexed search %s returns exactly the uncached rows (%d)" % [str(queries[index]),before[index].size()])
+	check(skill_rows(world,ids)==skill_before,"skill card lookups are unchanged (%d cards)" % ids.size())
+	# A later session: the same bake through the ordinary reader.
+	MARKET._index_generation=-1
+	MARKET._index={}
+	world.skill_cards523._index_generation=-1
+	check(MARKET.load_prepared_index() and world.skill_cards523.load_prepared_index(),"the next session reads both bakes with load_prepared_index()")
+	var reloaded: Array=[]
+	for query: Array in queries: reloaded.append(market.search(int(query[0]),str(query[1])))
+	check(reloaded==before,"searches from the reloaded bake match")
+	world.queue_free()
+	await process_frame
