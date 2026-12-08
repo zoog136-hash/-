@@ -499,6 +499,29 @@ static func reconcile_package_stock(world: Node) -> void:
 		world.ui_preferences.quickslot_pages = LEGACY_REFS._rename_refs(world.ui_preferences.quickslot_pages,renamed)
 	world.mark_ownership_changed()
 
+## A pre-November Inven name row (source "inven") granted for original
+## ItemClass `item_id` whose name is exactly that 523 item's name (its sourceId
+## is that ID, or another ItemClass of the same name: 만능 충전석(각인) #203712
+## resolved to the Inven row of #363598):
+## the box gives the 523 item through the shared supplier under
+## "<name> · 원본#<id>" with a receipt (user principle 2026-12-08 "원본대로,
+## 자체 데이터 경로 없음"), never the bare Inven name key. Equipment is a +0
+## physical 523 instance (native_equipment), other items need a 523 stack
+## owner (native_record); without one the row keeps its earlier reading.
+## exact523_grant_key leaves equipment out, so the equipment twins (1,829
+## equipment entries of the installed boxes, e.g. 기사단의 투구 (각인) #215724)
+## were still issued under the bare Inven name.
+static func inven_twin_target(world, item_id: int, row: Dictionary) -> Dictionary:
+	if row.get("source") != "inven" or item_id == ADVANCED_POWDER_ID or item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS: return {}
+	if not ITEM_INVENTORY.coin_wallet(item_id).is_empty(): return {}
+	var equipment: Dictionary = native_equipment(world, item_id)
+	var target: Dictionary = {"kind":"native_equipment", "record":equipment} if not equipment.is_empty() else {"kind":"native", "record":native_record(world, item_id)}
+	var native_name: String = str(target.record.get("name", ""))
+	var at: int = native_name.rfind(" · 원본#")
+	if at < 0 or native_name.substr(at + 6) != str(item_id) or LEGACY_REFS.normalize(native_name.substr(0, at)) != LEGACY_REFS.normalize(str(row.get("name", ""))): return {}
+	target["name"] = native_name
+	return target
+
 ## Original native equipment (e.g. Halpas stones, slot relic_item) that the
 ## shared native supplier can issue as a physical equipment instance.
 static func native_equipment(world, item_id: int) -> Dictionary:
@@ -611,6 +634,9 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 		if allow_native and EXACT_GRANT.item_class_id(world, str(exact.name), exact, item_id) == item_id:
 			var registered: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % item_id)
 			return {"kind":"exact_native", "name":str(registered.name), "record":registered}
+		if allow_native:
+			var twin: Dictionary = inven_twin_target(world, item_id, exact)
+			if not twin.is_empty(): return twin
 		return {"kind":"item", "name":str(exact.name), "record":exact}
 	# Original item with a supported native physical stack (e.g. skill books):
 	# delivered as a receipted native instance so its existing use path works.

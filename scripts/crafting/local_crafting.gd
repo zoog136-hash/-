@@ -1,19 +1,12 @@
 extends RefCounted
-# Safe, local TWILIGHT starter recipes. These are game-authored examples,
-# not assertions of official L1J source crafting data.
+# Former local TWILIGHT starter recipes (removed 2026-12-08, see RECIPES).
 const MAX_BATCH: int = 50
-const RECIPES = {
-	"hp_mid": {
-		"title":"강력 회복 물약 조제",
-		"output":"강력 HP 물약", "output_count":1, "gold":120,
-		"materials":{"HP 물약":3}
-	},
-	"hp_blessed": {
-		"title":"축복받은 회복 물약 조제",
-		"output":"축복받은 HP 물약", "output_count":1, "gold":550,
-		"materials":{"강력 HP 물약":3}
-	}
-}
+## No TWILIGHT-own recipes (user principle 2026-12-08 "원본대로, 자체 데이터
+## 경로 없음"). The two starter recipes made "강력 HP 물약" and "축복받은 HP 물약"
+## from "HP 물약": all three are TWILIGHT-only names (no 523 ItemClass of the
+## same name), so the recipes are removed and quote() refuses every id. The
+## game never called this module (crafting is the 523 ItemCraft tables only).
+const RECIPES: Dictionary = {}
 
 static func quote(recipe_id: String, batch: int, inv: Dictionary, wallet: int, item_catalog: Dictionary, weights: Dictionary, carried_weight: int, capacity: int) -> Dictionary:
 	if not RECIPES.has(recipe_id):
@@ -57,6 +50,13 @@ static func execute(quote_result: Dictionary, inv: Dictionary, wallet: int) -> D
 	var batch: int = int(quote_result.get("batch",0))
 	if total < 0 or quantity <= 0 or batch < 1 or batch > MAX_BATCH or wallet < total:
 		return {"ok":false,"reason":"제작 거래가 유효하지 않습니다"}
+	# Only an output of a registered recipe is ever granted (none since
+	# 2026-12-08): a caller-made quote cannot issue a bare name item.
+	var registered: bool = false
+	for id: Variant in RECIPES:
+		if str(RECIPES[id].get("output", "")) == output: registered = true
+	if not registered:
+		return {"ok":false,"reason":"등록되지 않은 제작식입니다"}
 	var materials: Dictionary = quote_result.get("materials",{})
 	for raw: Variant in materials.keys():
 		var required: int = int(materials[raw]) * batch
