@@ -12,6 +12,7 @@ extends SceneTree
 ## opens with its original info list rows, buttons and close.
 ##   godot --headless --path <repo> --script res://tests/original_bag_item_detail_test.gd
 const TOOLTIP = preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 var checks: int = 0
@@ -32,7 +33,7 @@ func _initialize() -> void:
 
 func _finish() -> void:
 	real_pack()
-	print("ORIGINAL_BAG_ITEM_DETAIL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ORIGINAL_BAG_ITEM_DETAIL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("real") is Dictionary, "real original bag tooltip from the installed UI pack")))
 	quit(0 if failures.is_empty() else 1)
 
 func builder_scope() -> void:

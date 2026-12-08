@@ -2,6 +2,7 @@ extends SceneTree
 ## The exact original physical antidote must enter the existing poison-only
 ## effect owner, even after timed buff priority projection was corrected.
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -24,7 +25,7 @@ func run()->void:
 		await exact(source)
 	else:
 		ck(CURE.profile({}).is_empty(),"no exact source record is refused")
-	print("ANTIDOTE_OWNER_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ANTIDOTE_OWNER_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact antidote owner on actual Main", "TWILIGHT_ANTIDOTE_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 func exact(source:String)->void:
 	var w:Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.save_timer=-100000

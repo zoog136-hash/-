@@ -54,7 +54,7 @@ func run() -> void:
 				world.queue_free()
 				await process_frame
 	ACCOUNT.session.clear()
-	print("EVA_AUTO_POTION_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
+	print("EVA_AUTO_POTION_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty(), "EVA auto potion on actual Main with pinned original content")))
 	quit(0 if failures.is_empty() else 1)
 
 

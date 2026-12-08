@@ -2,6 +2,7 @@ extends SceneTree
 ## Synthetic relation tests run by default. The explicit owned-input opt-in
 ## also checks all actual 523 pairs; neither mode proves pixels or rendering.
 const CATALOG = preload("res://scripts/characters/lobby_source_catalog.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -180,5 +181,5 @@ func run() -> void:
 	unit()
 	var original: bool = not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty()
 	if original: owned_original()
-	print("CHARACTER_LOBBY_SOURCE_CATALOG_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"owned_original_opt_in":original,"scope":"SOURCE_RELATIONS_ONLY_NOT_PIXELS_OR_RENDERING"}))
+	print("CHARACTER_LOBBY_SOURCE_CATALOG_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"owned_original_opt_in":original,"scope":"SOURCE_RELATIONS_ONLY_NOT_PIXELS_OR_RENDERING"}, original, "lobby catalog relations over the owned original")))
 	quit(0 if failures.is_empty() else 1)

@@ -1,5 +1,6 @@
 extends SceneTree
 const Catalog=preload("res://scripts/shop/source523_shop_catalog.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
 const Books=preload("res://scripts/shop/source523_skill_books.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -25,7 +26,7 @@ func run()->void:
 		if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"separate user data"):
 			await actual()
 			check_original_row_reader()
-	print("SHOP_STARTUP_SCOPE_RESULT ",JSON.stringify({"checks":checks,"failures":fails}))
+	print("SHOP_STARTUP_SCOPE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":fails}, not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty(), "shop startup on actual Main and the original row reader")))
 	quit(0 if fails.is_empty() else 1)
 
 func check_canonical_hash_batches() -> void:

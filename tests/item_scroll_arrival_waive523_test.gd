@@ -151,5 +151,5 @@ func actual() -> void:
 func run() -> void:
 	constants()
 	if OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1": await actual()
-	print("ITEM_SCROLL_ARRIVAL_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	print("ITEM_SCROLL_ARRIVAL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures}, OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1", "scroll arrival on the original map", "TWILIGHT_ITEM_SCROLL_ARRIVAL=1")))
 	quit(0 if failures.is_empty() else 1)

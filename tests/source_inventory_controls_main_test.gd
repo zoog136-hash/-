@@ -45,11 +45,14 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func result_marker() -> String:return "SOURCE_INVENTORY_CONTROLS_RESULT"
-## Pack-presence marker hooks (tests/pack_presence.gd): this check itself
-## keeps its marker unchanged; a subclass names the part that needs the pack.
-func pack_part_ran(_source: String) -> bool: return true
-func pack_part() -> String: return ""
-func pack_part_other() -> String: return ""
+## Pack-presence marker hooks (tests/pack_presence.gd). This suite's exact()
+## part needs the private TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS archive. A
+## subclass names its own pack part by overriding these; subclasses that do
+## not override keep their marker unchanged.
+func pack_part_ran(source: String) -> bool:
+	return not source.is_empty() if result_marker() == "SOURCE_INVENTORY_CONTROLS_RESULT" else true
+func pack_part() -> String: return "original inventory controls with exact definitions on actual Main"
+func pack_part_other() -> String: return "TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS"
 
 func frames() -> void:
 	await process_frame

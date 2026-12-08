@@ -2,6 +2,7 @@ extends SceneTree
 ## Reproduces the 2048×919 source-bag view with two neighbouring held items
 ## whose icon cannot resolve. Private original UI44 is optional for Core.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SLOTS=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const FIRST="[변신 카드] 원본 이미지가 설치되지 않은 검증용 긴 이름"
 const OTHER="마법인형 제작 코인 상자 검증용 긴 이름"
@@ -20,7 +21,7 @@ func run()->void:
 	ck(SLOTS.ACTION==6500,"the original Common_Slot action label is unchanged")
 	if selected and ck(not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"installed original UI44 required for live case") and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main save"):
 		await live()
-	print("NATIVE_INVENTORY_SLOT_NAMES_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_ui":selected}))
+	print("NATIVE_INVENTORY_SLOT_NAMES_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"actual_ui":selected}, selected, "live original UI44 slot names; also needs TWILIGHT_INVENTORY_855_ACTUAL_UI")))
 	quit(0 if failures.is_empty() else 1)
 
 func tap(control:Control)->void:

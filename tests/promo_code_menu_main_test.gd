@@ -19,7 +19,7 @@ func run() -> void:
 		await _coupon_menu(world, original)
 	world.queue_free()
 	await frames()
-	print("PROMO_CODE_MENU_MAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "original": original}))
+	print("PROMO_CODE_MENU_MAIN_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "original": original}, original, "coupon entry through the original menu")))
 	quit(0 if failures.is_empty() else 1)
 
 

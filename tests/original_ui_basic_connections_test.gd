@@ -3,6 +3,7 @@ extends SceneTree
 ## checks. Add -- --complete-basic-ui when its installed complete UI scope
 ## is supplied through TWILIGHT_SOURCE523_UI_ICONS and its SHA256.
 const DETAIL=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SKILL=preload("res://scripts/ui/original_ui/source_main_skill_window.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const HUD=preload("res://scripts/ui/renewal_hud.gd")
@@ -43,7 +44,7 @@ func run() -> void:
 			await verify_original(pack,host,record)
 	host.queue_free()
 	await process_frame
-	print("ORIGINAL_UI_BASIC_CONNECTIONS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_pack":real}))
+	print("ORIGINAL_UI_BASIC_CONNECTIONS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_pack":real}, real, "original skill detail popup from the installed UI pack")))
 	quit(0 if failures.is_empty() else 1)
 
 func verify_original(pack: RefCounted,host: SkillHost,record: Dictionary) -> void:

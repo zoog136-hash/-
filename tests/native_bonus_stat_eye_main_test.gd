@@ -1,5 +1,6 @@
 extends SceneTree
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -22,7 +23,7 @@ func run()->void:
 		print("NATIVE_BONUS_EYE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}));quit(1);return
 	if selected and ck(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA,"pinned 523 archive"):
 		await exact()
-	print("NATIVE_BONUS_EYE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pinned_source":selected}))
+	print("NATIVE_BONUS_EYE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pinned_source":selected}, selected, "bonus stat eye on actual Main with pinned definitions")))
 	quit(0 if failures.is_empty() else 1)
 func exact()->void:
 	var w:Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.save_timer=-100000

@@ -12,6 +12,7 @@ extends SceneTree
 ## With TWILIGHT_PATCH523_CONTENT and --bank-manifest=/--bank-manifest-sha256=
 ## the selection is also checked against the original table.
 const SOURCE_ONLY = preload("res://scripts/animation/source_only_host_fx.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
 const ACTION_FX = preload("res://scripts/animation/player_action_fx.gd")
 const PROGRESSION = preload("res://scripts/skills/progression_runtime523.gd")
@@ -150,5 +151,5 @@ func _run() -> void:
 		check(not yuka.get("ok", false) and str(yuka.get("reason", "")) == "current523_damage_effect_not_declared", "유카 (7097): the original declares no hit effect, none is invented")
 	else:
 		evidence["original"] = "not_installed"
-	print("SOURCE_ONLY_HOST_FX_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SOURCE_ONLY_HOST_FX_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("original") is Dictionary, "original hit effects from the bank", "-- --bank-manifest=<path> --bank-manifest-sha256=<sha>")))
 	quit(0 if failures.is_empty() else 1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## The original 'AutoUseRegistrable' row no longer turns HP into an
 ## unsupported effect. Check actual bag and original-configured quickslot.
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -21,7 +22,7 @@ func run()->void:
 		await exact(source)
 	else:
 		ck(D.hp_use_metadata({}).get("ok")==false,"no input is not an HP potion")
-	print("NATIVE_AUTO_HP_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("NATIVE_AUTO_HP_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact auto HP potion on actual Main", "TWILIGHT_AUTO_HP_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 static func expected_hp(w:Node)->int:

@@ -1,5 +1,6 @@
 extends SceneTree
 const BIND=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 var checks:=0
 var failures:Array[String]=[]
@@ -40,5 +41,5 @@ func run()->void:
 			ck(w.player.auto_enabled!=previous,"launch opens same real auto-hunting toggle, not a decorative replacement")
 			w.player.set_auto_enabled(previous)
 	w.queue_free();await process_frame
-	print("AUTO_ORIGINAL_ACTION_ART_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("AUTO_ORIGINAL_ACTION_ART_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original HUD Auto artwork on the menu tile and status view")))
 	quit(0 if failures.is_empty() else 1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Real catalog -> authored option page -> reviewed transaction. Only ownership
 ## and random seeds are fixtures; the original UI, economy and save are not.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CARDS=preload("res://scripts/card_draw_fusion.gd")
 const CHANGE=preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const OPTION=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
@@ -613,5 +614,5 @@ func run() -> void:
 	check(OPTION.PAGE_SIZE==9,"three authored original rows of three cards")
 	if "--descriptor-smoke" in OS.get_cmdline_user_args():await _descriptor_smoke()
 	elif not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():await _native()
-	print("SOURCE_OPTION_AWAKENING_RESULT ",JSON.stringify({"checks":_checks,"failures":_errors,"original_ui":not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"touch_release_usec":_touch_usec,"attempt_confirm_usec":_attempt_confirm_usec}))
+	print("SOURCE_OPTION_AWAKENING_RESULT ",JSON.stringify(PRESENCE.partial({"checks":_checks,"failures":_errors,"original_ui":not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"touch_release_usec":_touch_usec,"attempt_confirm_usec":_attempt_confirm_usec}, "--descriptor-smoke" in OS.get_cmdline_user_args() or not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original option awakening windows on actual Main")))
 	quit(0 if _errors.is_empty() else 1)
