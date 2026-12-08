@@ -156,6 +156,7 @@ func _release_open_state() -> void:
 ## keeps at most this much above the size at open; the shown rows hold their
 ## own frames.
 const ICON_CACHE_SLACK_BYTES: int=8*1024*1024
+const PACK_TEXTURES=preload("res://scripts/ui/original_ui/source_pack_texture_trim.gd")
 
 ## Icon pack instance id -> texture cache bytes before this opening (null
 ## while closed). A pack selected during the opening started empty.
@@ -163,15 +164,17 @@ var _icon_cache_floors: Variant=null
 func _remember_icon_caches() -> void:
 	var floors: Dictionary={}
 	for pack: Variant in UI_ICONS.packs_by_manifest.values():
-		if pack is Object and pack.has_method("texture_cache_resident_bytes"):
-			floors[pack.get_instance_id()]=int(pack.texture_cache_resident_bytes())
+		if PACK_TEXTURES.supports(pack):
+			floors[pack.get_instance_id()]=PACK_TEXTURES.resident_bytes(pack)
 	_icon_cache_floors=floors
 
 func _trim_icon_caches(slack: int) -> void:
 	var floors: Variant=_icon_cache_floors
 	if not floors is Dictionary:return
 	for pack: Variant in UI_ICONS.packs_by_manifest.values():
-		if pack is Object and pack.has_method("trim_texture_cache"):
+		if PACK_TEXTURES.supports(pack):
+			PACK_TEXTURES.trim(pack,int(floors.get(pack.get_instance_id(),0))+slack)
+		elif pack is Object and pack.has_method("trim_texture_cache"):
 			pack.trim_texture_cache(int(floors.get(pack.get_instance_id(),0))+slack)
 
 func _stage() -> Dictionary:

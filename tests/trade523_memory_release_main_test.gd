@@ -14,6 +14,7 @@ extends SceneTree
 ## and a purchase still work; after closing, the node count is back at its
 ## level before the open, the icon cache at its size before the open, and a
 ## reopen lists the same rows.
+const PACK_TEXTURES=preload("res://scripts/ui/original_ui/source_pack_texture_trim.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const MARKET=preload("res://scripts/exchange/trade523_market.gd")
@@ -50,13 +51,13 @@ func _pack_free() -> void:
 		var texture: ImageTexture=_texture()
 		kept.append(texture)
 		pack._texture_cache.remember("t%d" % index,texture,1024)
-	check(pack.texture_cache_resident_bytes()==4096,"the pack reports its texture cache bytes")
-	pack.trim_texture_cache(2048)
-	check(pack.texture_cache_resident_bytes()==2048,"a trim keeps the newest entries up to the target")
-	check(pack._texture_cache.lookup("t0")==kept[0] and pack.texture_cache_resident_bytes()==3072,"a trimmed texture still shown elsewhere is found again (weak hit)")
-	pack.trim_texture_cache(0)
+	check(PACK_TEXTURES.resident_bytes(pack)==4096,"the pack reports its texture cache bytes")
+	PACK_TEXTURES.trim(pack,2048)
+	check(PACK_TEXTURES.resident_bytes(pack)==2048,"a trim keeps the newest entries up to the target")
+	check(pack._texture_cache.lookup("t0")==kept[0] and PACK_TEXTURES.resident_bytes(pack)==3072,"a trimmed texture still shown elsewhere is found again (weak hit)")
+	PACK_TEXTURES.trim(pack,0)
 	kept.clear()
-	pack.trim_texture_cache(0)
+	PACK_TEXTURES.trim(pack,0)
 	check(pack._texture_cache.metrics().tracked_entries==0,"a trimmed texture no one shows is forgotten")
 	var window=WINDOW.new()
 	window._trim_icon_caches(0)
@@ -71,7 +72,7 @@ static func _records_held(market: RefCounted) -> int:
 static func _icon_cache_bytes() -> int:
 	var total: int=0
 	for pack: Variant in UI_ICONS.packs_by_manifest.values():
-		if pack is Object and pack.has_method("texture_cache_resident_bytes"):total+=int(pack.texture_cache_resident_bytes())
+		if PACK_TEXTURES.supports(pack):total+=PACK_TEXTURES.resident_bytes(pack)
 	return total
 
 static func _subtree_counts(node: Node) -> Dictionary:
