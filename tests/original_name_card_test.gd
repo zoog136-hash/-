@@ -28,7 +28,8 @@ func _styled(label: Label, color: Color, what: String) -> void:
 	check(label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, what + ": centred")
 	check(label.mouse_filter == Control.MOUSE_FILTER_IGNORE, what + ": takes no touch")
 	var bottom_centre: Vector2 = label.position + Vector2(label.size.x * 0.5, label.size.y)
-	check(bottom_centre.is_equal_approx(LOOT.NAME_CARD_ANCHOR - Vector2(0, NAME_CARD.text_lift())), what + ": text bottom 8 design px above the card (%s)" % bottom_centre)
+	var anchor: Vector2 = (label.get_parent().get_parent() as TwilightGroundLoot).name_card_anchor()
+	check(bottom_centre.is_equal_approx(anchor - Vector2(0, NAME_CARD.text_lift())), what + ": text bottom 8 design px above the card (%s)" % bottom_centre)
 	check(label.pivot_offset.is_equal_approx(Vector2(label.size.x * 0.5, label.size.y + NAME_CARD.text_lift())), what + ": scales about the card point")
 
 func _run() -> void:
@@ -41,6 +42,18 @@ func _run() -> void:
 	if is_instance_valid(label):
 		check(label.text.ends_with("(3)"), "the quantity follows the name")
 		_styled(label, VISUAL.grade_color("희귀"), "fallback name")
+		check(loot.name_card_anchor() == LOOT.NAME_CARD_ANCHOR, "no picture: the fixed card anchor")
+	# With a picture the card sits just over the picture's top edge (the
+	# drop visual draws 32x32 from 28 px above the drop point).
+	var image := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	image.fill(Color.WHITE)
+	var pictured: TwilightGroundLoot = LOOT.new()
+	root.add_child(pictured)
+	pictured.configure({"id":"t3","item_name":"TWILIGHT 그림 물건","grade":"일반","quantity":1,"position":[220,100]}, ImageTexture.create_from_image(image), "")
+	var top: float = 36.0 - 28.0
+	check(pictured.body_drawn() and is_equal_approx(pictured.name_card_anchor().y, top - LOOT.NAME_PICTURE_GAP), "a drawn picture lifts the card over its top (%s)" % pictured.name_card_anchor())
+	if is_instance_valid(pictured.fallback_name_label):
+		check(not pictured.fallback_name_label.visible, "a drawn picture hides the fallback name")
 	# 설정 > 출력 > 드롭 아이템 이름 출력 (Panel_DropItem): Off hides the
 	# names of new and existing floor items; On shows them again.
 	var prefs = LOOT.OPTION_PREFS

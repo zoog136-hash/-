@@ -117,14 +117,12 @@ static func apply_catalog(existing: Dictionary) -> Dictionary:
 	# Shallow copy: only the three replaced categories get new arrays below. A
 	# deep copy duplicated the whole item catalog (~34,700 original records).
 	var result: Dictionary = existing.duplicate(false)
-	# Keep prior registries for preservation only. Missing current source input
-	# cannot make a former card pack the active numeric catalog again.
-	var preserved: Variant = existing.get("_legacy_collectibles_before_base508",{})
-	var legacy: Dictionary = preserved.duplicate(true) if preserved is Dictionary else {}
+	# Missing current source input cannot make a former card pack the active
+	# numeric catalog again. (The former deep copy of the replaced legacy rows,
+	# "_legacy_collectibles_before_base508", had no reader and is not made.)
 	for category: String in ["변신","마법인형","성물"]:
-		if not legacy.has(category): legacy[category] = existing.get(category,[]).duplicate(true)
 		result[category] = data.get("catalog",{}).get(category,[]).duplicate(true)
-	result["_legacy_collectibles_before_base508"] = legacy
+	result.erase("_legacy_collectibles_before_base508")
 	result["_current523_card_input"] = {"available":not data.is_empty(),"problem":current_card_problem,"source_definition_archive":data.get("source_definition_archive",{})}
 	return result
 static func flat_bonus(record: Dictionary, type_name: String) -> int:

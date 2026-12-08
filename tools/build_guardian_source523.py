@@ -141,6 +141,9 @@ def build(source):
     for row in rows('CurrencyUnitClass'):
         if row['CurrencyID'] in [822,21]:
             keep('CurrencyUnitClass',row);get('ItemClass',row['ClassID'])
+    # 마법 사용 제한(시련의 탑 NoSpell 금지) 미구현 결정(2026-12-08): 금지 목록 표는 싣지 않는다.
+    # 금지 목록이 가리키던 SpellClass 행은 다른 길잡이 스킬 행과 같은 표라 그대로 둔다.
+    for name in ('LandAttributeType','LandGroupAttribute','TrialTowerBanCondition','TrialTowerBanConditionType'):selected.pop(name,None)
     result={'schema':1,'source_version':523,'source_library_file_id':'libfile_f3e9e5b322cc8191ae441565bbd24c27','guardians':groups,'spells':spells,'buffs':buffs,
             'source_tables':{n:list(r.values()) for n,r in sorted(selected.items())},
             'table_provenance':{n:provenance[n] for n in sorted(selected)},

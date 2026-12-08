@@ -24,6 +24,13 @@ const SKILL_EXP="UI/Change/Change_Awaken_SkillExp.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const OptionWindow=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
+const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
+const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
+## The grade card the client puts in Nd_Skill/Nd_Card/Card (a
+## Change_Card_A_Empty "+" placeholder, Nd_Card scale 0.8): the same prefab
+## and picture slot the option awakening page mounts in its Nd_Card/Card.
+const CARD_SPEC={"Panel_Root/CB_Check":{"exclude":true},"Nd_Character/CardSample":{"role":"source_asset_slot","visible":false},
+	"Nd_Character/CardSample_A":{"exclude":true},"Panel_Root/Panel_Fx":{"exclude":true},"Panel_Root/Sp_Lock":{"exclude":true},"Panel_Root/Nd_Attribute":{"exclude":true}}
 const P="Nd_Skill/Nd_Skill/"
 var category: String="변신"
 var identity: String=""
@@ -99,6 +106,9 @@ func _spec() -> Dictionary:
 	spec[P+"Fx_Btn_Production"]={"visible":false}
 	spec[P+"Fx_Item_Active_Right"]={"visible":false}
 	spec["Btn_Back"]={"activate":Callable(self,"_back")}
+	# User 2026-12-08: the target card belongs in the "+" placeholder (it
+	# showed the empty slot). Its "+" button goes when the card is mounted.
+	if not _target_card_member(snapshot.get("target_record",snapshot.get("card",{}))).is_empty():spec[P+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
 	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"각성서 1장 소모\n재각성 시 스킬 Lv.1 · 경험치 0"}
 	return spec
 
@@ -260,7 +270,34 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var name: String=str(record.get("name",book.get("name","")))
 		var context: Dictionary={"member":SLOT,"node_offset":located.offset,"reference":name,"source_slot_contract":Scene.external_scene_slot_contract(_pack,SLOT,located.offset)}
 		picture=_show_picture(located.player,located.offset,InventoryImages.resolve_owned(owner,{"name":name,"reference":name,"record":record},context))
-	return {"ok":true,"identity":identity,"can_awaken":bool(snapshot.get("can_awaken",false)),"book":str(book.get("name","")),"book_picture":picture,"candidates":(snapshot.get("candidates",[]) as Array).size()}
+	var card: Dictionary=_mount_target_card(root,out,snapshot.get("target_record",snapshot.get("card",{})))
+	return {"ok":true,"identity":identity,"can_awaken":bool(snapshot.get("can_awaken",false)),"book":str(book.get("name","")),"book_picture":picture,"candidates":(snapshot.get("candidates",[]) as Array).size(),
+		"target_card":bool(card.get("ok",false)),"target_picture":bool(card.get("picture",false))}
+
+## The installed grade prefab for the card, or "" (the placeholder stays).
+func _target_card_member(record: Dictionary) -> String:
+	var member: String=str(Page.GRADE_MEMBERS.get(str(record.get("grade","")),""))
+	return member if not member.is_empty() and _pack!=null and _pack.manifest.get("scenes",{}).has(member) else ""
+
+## Mounts the target's Change_Card_A_<grade> card in the placeholder, as
+## the option awakening page does (source_main_option_awakening_window).
+func _mount_target_card(root: Node2D, out: Dictionary, record: Dictionary) -> Dictionary:
+	var member: String=_target_card_member(record)
+	if member.is_empty():return {"ok":false,"code":"source_skill_awakening_card_prefab_missing"}
+	var card_out: Dictionary={}
+	var art: Dictionary=_scene_of(member,CARD_SPEC.duplicate(true),card_out)
+	if not art.get("ok",false):return art
+	var home: Dictionary=_locate(root,out,P+"Nd_Card/Card")
+	if not home.get("ok",false):
+		art.scene.free()
+		return home
+	(home.player.source_nodes.get(home.offset) as Node2D).add_child(art.scene)
+	var picture: bool=false
+	var sample: Dictionary=_locate(art.scene,card_out,"Nd_Character/CardSample")
+	var shown: Dictionary=Presentation.detail(record,true,false)
+	if sample.get("ok",false) and shown.get("status","")=="original" and shown.get("texture") is Texture2D:
+		picture=_show_picture(sample.player,sample.offset,{"ok":true,"texture":shown.texture,"provenance":shown.get("provenance",{}).duplicate(true),"role":str(shown.get("role",""))})
+	return {"ok":true,"picture":picture}
 
 func _review() -> Dictionary:
 	var owner: Node=hud()
