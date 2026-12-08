@@ -14,6 +14,7 @@ extends SceneTree
 ## With --source523-pack=<root> (actual Main on the original 523 Land):
 ## joystick 8 directions, click move, auto hunting pursuit.
 const WALK = preload("res://scripts/maps/source_walk_speed.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const COORDS = preload("res://scripts/maps/source_coordinates.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
@@ -409,6 +410,6 @@ func _run() -> void:
 	Engine.max_fps = max_fps
 	evidence["synthetic_seconds"] = (Time.get_ticks_msec() - synthetic_started) / 1000.0
 	evidence["real_input_checked"] = not base.is_empty()
-	print("WALK_JITTER_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("WALK_JITTER_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not base.is_empty(), "joystick, click move and auto pursuit on the original Land in actual Main")))
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

@@ -152,8 +152,28 @@ func prepare_load(data: Dictionary, path: String) -> bool:
 		if not FileAccess.file_exists(backup) and DirAccess.copy_absolute(path,backup) != OK: return false
 	return true
 
+## Death records only matter while they can still be recovered (72 h, shown
+## and charged by the death window) and for the death in progress; claimed or
+## expired ones are never read again (사용자 결정 2026-12-08 "기록 다 삭제").
+## Records more than KEEP_SECONDS old that are not the current death are
+## dropped (an expired loss's item is gone; a recovered one's id lives in its
+## restored instance). next_id is unchanged, so ids are never reused.
+const KEEP_SECONDS: int = 7 * 86400
+
+static func compact_history(value: Dictionary, current: int) -> int:
+	var records: Variant = value.get("records")
+	if not records is Array: return 0
+	var kept: Array = []
+	for entry: Variant in records:
+		if not entry is Dictionary or str(entry.get("id","")) == str(value.get("dead_id","")) or not (entry.get("at") is int or entry.get("at") is float) or current - int(entry.at) < KEEP_SECONDS:
+			kept.append(entry)
+	var dropped: int = records.size() - kept.size()
+	if dropped > 0: value.records = kept
+	return dropped
+
 func accept_load(data: Dictionary) -> void:
 	state = data.get(KEY,fresh()).duplicate(true)
+	compact_history(state, maxi(int(Time.get_unix_time_from_system()), int(state.get("last_time",0))))
 	if not state.has("slot_expansions"): state.slot_expansions = {"exp":0,"item":0}
 	pending.clear(); save_blocked = false; clock_floor = int(state.last_time)
 	world.call_deferred("_resume_death523")

@@ -11,6 +11,7 @@ extends SceneTree
 ##   (and kinds no goal type can match): identical state to the full scan;
 ## - unconfirmed523 live events use the light event context.
 const STORE = preload("res://scripts/characters/account_store.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -236,5 +237,5 @@ func run() -> void:
 	account_rules()
 	if not SOURCE.not_installed():
 		await runtime()
-	print("SAVE_PATH_COST_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SAVE_PATH_COST_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "runtime save path costs with original definitions")))
 	quit(0 if failures.is_empty() else 1)

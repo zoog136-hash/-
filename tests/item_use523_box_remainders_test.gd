@@ -12,6 +12,7 @@ extends SceneTree
 ## Without the pinned 523 tables only the routing rules run. With them the
 ## counts are checked; with --runtime the boxes are opened in actual Main.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -176,5 +177,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		if "--runtime" in OS.get_cmdline_user_args(): await runtime()
-	print("ITEM_USE523_BOX_REMAINDERS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE523_BOX_REMAINDERS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original box remainder table and runtime", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

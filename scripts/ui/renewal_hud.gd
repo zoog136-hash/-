@@ -3380,6 +3380,14 @@ func present_card_reveal(category: String, awarded: Dictionary, is_fusion: bool)
 		source_candidate_records, get_parent().presentation_settings,pack,layers_by_grade)
 	if is_fusion and _present_original_fusion(views, category, success, effect): return
 	if not is_fusion and _present_original_gacha(views, category, str(awarded.get("title","")), effect): return
+	# While the original UI is in use the TWILIGHT CardRevealStage never stands
+	# in for the original result window (user rule 2026-12-08); the result is
+	# already recorded, only its presentation is refused with the reason.
+	if requires_original_inventory_ui():
+		_report_original_window_unavailable("카드 합성 결과" if is_fusion else "카드 뽑기 결과", {"code":CARD_REVEAL_FALLBACK.last})
+		if is_fusion: set_fusion_result_covered(false)
+		_refresh_card_controls()
+		return
 	var stage: Control = _new_card_reveal_stage()
 	stage.present(views,candidates,category,is_fusion,success,source_candidate_records.duplicate(true),pack)
 

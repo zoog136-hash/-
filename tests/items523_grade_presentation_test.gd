@@ -6,6 +6,7 @@ extends SceneTree
 ##   original SP2 action 3 instead of the procedural TWILIGHT beam.
 ## Without the original definition ZIP only the static fallbacks are checked.
 const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const THEME = preload("res://scripts/ui/renewal_theme.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -116,5 +117,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_GRADE_PRESENTATION_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_GRADE_PRESENTATION_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original grade colors and drop effects on actual Main")))
 	quit(0 if failures.is_empty() else 1)

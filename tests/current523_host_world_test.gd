@@ -6,6 +6,7 @@ extends SceneTree
 ## Real input: -- --source523-pack=<installed pack folder>. Without it, only
 ## checks that nothing changes for a game without the pack.
 const HOST = preload("res://scripts/maps/current523_host.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE_MAP84 = preload("res://scripts/maps/source_map_runtime.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
@@ -20,7 +21,7 @@ func check(ok: bool, label: String) -> void:
 func _finish(extra: Dictionary = {}) -> void:
 	var result: Dictionary = {"checks":checks,"failures":failures}
 	result.merge(extra)
-	print("CURRENT523_HOST_WORLD_RESULT " + JSON.stringify(result))
+	print("CURRENT523_HOST_WORLD_RESULT " + JSON.stringify(PRESENCE.partial(result, bool(result.get("real_input_checked", true)), "installed 523 maps hosting the world")))
 	quit(0 if failures.is_empty() else 1)
 
 func _pack_requested() -> bool:

@@ -367,40 +367,18 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 		# when no chance passes. Retain that evidence behavior in dev builds.
 		if BUILD_FLAGS.developer_ui(): return roll_patch523(provider.call(), is_boss, rng)
 		return roll_patch523_lazy(provider, is_boss, rng)
-	var earned: Array[Dictionary] = []
-	if BASE508_DROPS.native(monster_identity):
-		var source: Dictionary=BASE508_DROPS.candidates(monster_identity,catalog,quest_eligibility)
-		if is_boss:
-			for _pass: int in range(BOSS_DROP_PASSES):
-				earned.append_array(_roll_base508_once(source,true,rng))
-				if earned.size()>=MAX_BOSS_DROP_ITEMS:break
-			return earned.slice(0,MAX_BOSS_DROP_ITEMS)
-		return _roll_base508_once(source,false,rng)
-	# Pre-November drop tables are not used in the game (user decision
-	# 2026-11-10): a monster without original 523/508 drop rows drops nothing.
-	if not bool(catalog.get("legacy_drops_allowed", false)):
-		return earned
-	var potion_rate: float = BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
-	if rng.randf() < potion_rate:
-		var potion: String = _pick_potion(monster_drops, is_boss, catalog, rng, monster_name)
-		if not potion.is_empty():
-			earned.append({"item_name":potion, "quantity":1})
-	var equipment_roll_count: int = MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1
-	for _attempt: int in range(equipment_roll_count):
-		var equipment_grade: String = _roll_equipment_grade(is_boss, rng)
-		if equipment_grade.is_empty():
-			continue
-		var equipment: Dictionary = _pick_equipment_entry(equipment_grade, monster_drops, catalog, rng, monster_name, monster_identity,source_weights)
-		if not equipment.is_empty():
-			earned.append(equipment)
-	# One independent resource roll, after gear/potions; all loot remains on ground.
-	var material_name: String = _pick_material(monster_name, is_boss, catalog, rng)
-	if not material_name.is_empty():
-		earned.append({"item_name":material_name, "quantity":1})
-	# Reuse the existing material chance, with no change to old gear/potion rolls.
-	var currency_rate: float = BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE
-	earned.append_array(CURRENCY_DROPS.roll(monster_drops, monster_name, map_id, catalog, rng, currency_rate))
-	return earned
+	# No TWILIGHT-own drop path (user principle 2026-12-08 "원본대로, 자체
+	# 데이터 경로 없음"): a monster without an original 523 drop identity
+	# drops nothing. Removed here: the pre-November tables (potion roll with
+	# the "HP 물약"/"강력 HP 물약" name fallback, Inven-catalog gear,
+	# twilight_crafting_drops materials and currency_drops rows; gated off
+	# since 2026-11-10 by `legacy_drops_allowed`, which nothing sets) and the
+	# base508 membership roll (base508_monster_drops: original 508 rows bound
+	# to bare Inven name records such as "HP 물약"). No game code builds a
+	# base508 drop identity (monster.gd gives base508 and patch523 actors the
+	# patch523 identity), so both were unreachable; neither may issue a bare
+	# name key again.
+	return []
 
 static func roll_patch523(groups: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
 	return _roll_patch523(groups, Callable(), is_boss, rng)
@@ -476,20 +454,4 @@ static func roll(monster_drops: Array[String], is_boss: bool, catalog: Dictionar
 	var earned: Array[String] = []
 	for entry: Dictionary in roll_detailed(monster_drops, is_boss, catalog, rng, monster_name):
 		earned.append(str(entry["item_name"]))
-	return earned
-
-static func _roll_base508_once(source: Dictionary, is_boss: bool, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	var earned: Array[Dictionary] = []
-	var potion_rate_native: float=BOSS_POTION_RATE if is_boss else NORMAL_POTION_RATE
-	if rng.randf()<potion_rate_native:
-		var selected: Dictionary=BASE508_DROPS.pick(source,"potion","",rng)
-		if not selected.is_empty(): earned.append(selected)
-	for attempt: int in range(MAX_BOSS_EQUIPMENT_ROLLS if is_boss else 1):
-		var grade: String=_roll_equipment_grade(is_boss,rng)
-		if grade.is_empty(): continue
-		var selected: Dictionary=BASE508_DROPS.pick(source,"equipment",grade,rng)
-		if not selected.is_empty(): earned.append(selected)
-	if rng.randf()<(BOSS_MATERIAL_DROP_RATE if is_boss else MATERIAL_DROP_RATE):
-		var selected: Dictionary=BASE508_DROPS.pick(source,"material","",rng)
-		if not selected.is_empty(): earned.append(selected)
 	return earned

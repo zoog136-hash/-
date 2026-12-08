@@ -8,6 +8,7 @@ extends SceneTree
 ## mounts the tab strip, every tab's list and a 200-skill class whose last
 ## skill scrolls into view and is selectable.
 const SKILL=preload("res://scripts/ui/original_ui/source_main_skill_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -104,7 +105,7 @@ func _run() -> void:
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
-	print("ORIGINAL_UI_SKILL_WINDOW_TABS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
+	print("ORIGINAL_UI_SKILL_WINDOW_TABS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}, not pack_dir.is_empty(), "real original skill window scene input", "-- --pack=<original UI dir>")))
 	quit(0 if failures.is_empty() else 1)
 
 func _real_pack(pack_dir: String) -> void:

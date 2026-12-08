@@ -38,7 +38,7 @@ func run() -> void:
 		if pack_mode:await _touch_route()
 		else:await _fallback_route()
 	print("WAREHOUSE_ITEM_FORMS_METRICS ",JSON.stringify(metrics))
-	print("WAREHOUSE_ITEM_FORMS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_mode":pack_mode}))
+	print("WAREHOUSE_ITEM_FORMS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_mode":pack_mode}, pack_mode, "original 창고 window touch route")))
 	world.queue_free()
 	await frames()
 	restore_user("user://")

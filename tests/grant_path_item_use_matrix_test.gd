@@ -15,6 +15,7 @@ extends SceneTree
 ## for its original effect (축복 포인트, card registration, box rewards) and
 ## again after a save and reload.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LABELS = preload("res://scripts/ui/source523_item_identity.gd")
@@ -233,5 +234,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(): await runtime()
-	print("GRANT_PATH_ITEM_USE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("GRANT_PATH_ITEM_USE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "grant-path item use matrix on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

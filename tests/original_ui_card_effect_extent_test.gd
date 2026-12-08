@@ -2,6 +2,7 @@ extends SceneTree
 ## Real HUD reel callback plus original source window. Run without a pack for
 ## the authored-size and alternate-owner fixture used by CI.
 const GACHA=preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const BASE=preload("res://tests/original_ui_card_gacha_window_test.gd")
@@ -46,7 +47,7 @@ func run()->void:
 	scene.free()
 	var path:=OS.get_environment("TWILIGHT_REEL_BENCH_UI44")
 	if not path.is_empty():await _real(path)
-	print("ORIGINAL_UI_CARD_EFFECT_EXTENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
+	print("ORIGINAL_UI_CARD_EFFECT_EXTENT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, not path.is_empty(), "installed UI44 card reel and image pack", "TWILIGHT_REEL_BENCH_UI44")))
 	quit(0 if failures.is_empty() else 1)
 
 # Linux-only process-local scheduler CPU clock; no runtime instrumentation.

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const EVA = preload("res://scripts/loot/source_eva_auto_potion523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")

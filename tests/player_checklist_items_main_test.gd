@@ -116,7 +116,9 @@ func bag_notices(world: Node, old_dagger: String, refs: Dictionary) -> void:
 	world.player.auto_enabled=false
 	check(picked and int(world.inventory.get(refs[COIN],0))==before+1,"the live pickup path adds to the confirmed, already visible stack")
 	await frames()
-	await slot_notice(world,refs[COIN],true)
+	# User rule 2026-12-08: more of a stack the bag already holds is not new.
+	await slot_notice(world,refs[COIN],false)
+	check(not world.hud.lineage_inventory_ui.new_items_pending,"picking up more of an existing stack does not light the bag button")
 
 func run() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()

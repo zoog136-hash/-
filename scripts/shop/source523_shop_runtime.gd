@@ -501,7 +501,47 @@ func accept_load(data: Dictionary) -> void:
 	# links are accepted by validate() and omitted on the next regular save.
 	for order: Dictionary in state.orders.values():
 		order.erase("received_physical_ids")
+	compact_history(state, int(Time.get_unix_time_from_system()))
 	save_blocked = false
+
+## Purchase limits look back at most one calendar month (day 61, week 71 /
+## 11311, month 81) or count everything (lifetime 111).
+const PURCHASE_LOOKBACK_SECONDS: int = 40 * 86400
+
+## Drops what no rule reads any more (사용자 결정 2026-12-08 "기록 다 삭제";
+## both lists grew with every purchase): claimed orders (only pending orders
+## are listed or claimed; next_order stays above every kept id), and purchase
+## rows older than any limit period, folded per counter into one row with
+## their summed quantity at the newest of their times (a lifetime limit still
+## counts every unit; no day/week/month bucket can contain a 40-day-old time).
+## Returns the number of rows removed.
+static func compact_history(value: Dictionary, now: int) -> int:
+	var removed: int = 0
+	var orders: Variant = value.get("orders")
+	if orders is Dictionary:
+		for id: Variant in (orders as Dictionary).keys():
+			if orders[id] is Dictionary and orders[id].get("status") == "claimed":
+				orders.erase(id); removed += 1
+	var purchases: Variant = value.get("purchases")
+	if not purchases is Dictionary: return removed
+	var cutoff: int = maxi(now, int(value.get("clock_highwater", 0))) - PURCHASE_LOOKBACK_SECONDS
+	for key: Variant in purchases:
+		var rows: Variant = purchases[key]
+		if not rows is Array: continue
+		var kept: Array = []
+		var old_quantity: int = 0
+		var old_at: int = -1
+		var old_rows: int = 0
+		for row: Variant in rows:
+			if row is Dictionary and (row.get("at") is int or row.get("at") is float) and int(row.at) < cutoff and (row.get("quantity") is int or row.get("quantity") is float):
+				old_quantity += int(row.quantity); old_at = maxi(old_at, int(row.at)); old_rows += 1
+			else:
+				kept.append(row)
+		if old_rows <= 1: continue
+		kept.push_front({"at":old_at,"quantity":old_quantity})
+		purchases[key] = kept
+		removed += old_rows - 1
+	return removed
 
 func _now() -> int:
 	if _busy and _transaction_time >= 0: return _transaction_time
@@ -1353,6 +1393,18 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 ## reading it learns the same skill (patch523_skill_book).
 func _exact_native_goods(binding: Dictionary, item_class_id: int) -> Dictionary:
 	var record: Dictionary = binding.get("record", {})
+	# A pre-November Inven name row bound to this ItemClass with exactly its
+	# 523 name (source523_cash_packages.inven_twin_target), equipment included: the 523 supplier issues the 523 item
+	# (equipment as a +0 physical instance) under "<name> · 원본#<id>"
+	# (user principle 2026-12-08 "원본대로, 자체 데이터 경로 없음"). Before,
+	# NPC merchants sold e.g. 장검 (각인) #929 and 마법 방어 투구 (각인) #912
+	# under the bare Inven name, which the load migration treats as a legacy key.
+	var twin: Dictionary = CashPackages.inven_twin_target(world, item_class_id, record)
+	if not twin.is_empty():
+		var supplied: Dictionary = _native_supply_binding(item_class_id, 1)
+		if supplied.get("name") == twin.name:
+			supplied["exact_native"] = true
+			return supplied
 	if EXACT_GRANT.item_class_id(world, str(binding.get("name", "")), record, item_class_id) != item_class_id: return {}
 	var native: Dictionary = _native_supply_binding(item_class_id, 1)
 	if native.is_empty() or native.get("native_equipment", false): return {}

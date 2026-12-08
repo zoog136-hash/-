@@ -34,6 +34,7 @@ extends SceneTree
 ## approximation). After death it waits for the boss timer: no respawn before
 ## it, a respawn once it has elapsed.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
@@ -389,5 +390,5 @@ func _run() -> void:
 		await real_main(base)
 		if is_instance_valid(world): world.queue_free()
 		for i: int in 5: await process_frame
-	print("STATIONARY_BOSS_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("STATIONARY_BOSS_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not base.is_empty(), "fixed bosses on the original Aden Land in actual Main")))
 	quit(0 if failures.is_empty() else 1)

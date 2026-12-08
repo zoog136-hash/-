@@ -14,6 +14,7 @@ extends SceneTree
 ##   - every 각성서 조각 recipe and a sample of every other recipe with an
 ##     alternative slot registers a held alternative on its own.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const ACQUIRE=preload("res://scripts/loot/source523_ground_acquisition.gd")
@@ -61,7 +62,7 @@ func _run() -> void:
 		await _pack()
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print("CRAFT_SUBSTITUTE_TOUCH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":not SOURCE.not_installed(),"evidence":evidence}))
+	print("CRAFT_SUBSTITUTE_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":not SOURCE.not_installed(),"evidence":evidence}, not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args(), "substitute slot touches in the original 제작 window")))
 	quit(0 if failures.is_empty() else 1)
 
 class BagHolder extends RefCounted:

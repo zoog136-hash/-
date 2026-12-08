@@ -12,7 +12,9 @@ extends RefCounted
 ## against the caller's SHA256 before an index is built or reused.
 
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
-const CODE: Array[String] = ["res://scripts/resources/reference_sp2_manifest_index.gd","res://scripts/resources/current523_bake_cache.gd"]
+## The index script only: the bake store moves bytes and its layout is
+## guarded by the bake SCHEMA (current523_bake_dependencies.INFRASTRUCTURE).
+const CODE: Array[String] = ["res://scripts/resources/reference_sp2_manifest_index.gd"]
 const SPLIT: Array[String] = ["actors","members"]
 
 var top: Dictionary = {}

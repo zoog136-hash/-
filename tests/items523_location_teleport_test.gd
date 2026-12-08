@@ -8,6 +8,7 @@ extends SceneTree
 ## definition ZIP the real items are counted, and with an active original 523
 ## map in actual Main a real scroll is used, saved and reloaded.
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -245,5 +246,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("ITEMS523_LOCATION_TELEPORT_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_LOCATION_TELEPORT_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and not str(evidence.get("runtime","")).ends_with("skipped"), "original location teleport items and travel on actual Main")))
 	quit(0 if failures.is_empty() else 1)

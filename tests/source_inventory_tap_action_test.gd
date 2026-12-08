@@ -12,6 +12,7 @@ extends SceneTree
 ## Materials show their name and no marker; a second tap does nothing; an
 ## expired marker re-arms instead of using. user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -108,7 +109,7 @@ func finish(world: Node) -> void:
 	world.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("INVENTORY_TAP_ACTION_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("INVENTORY_TAP_ACTION_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("mode") != "no_original_pack", "original bag tap action")))
 	quit(1 if not failures.is_empty() else 0)
 
 func run() -> void:

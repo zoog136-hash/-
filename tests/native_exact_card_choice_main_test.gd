@@ -2,6 +2,7 @@ extends SceneTree
 ## Real Main, original 523 selectors and dated aliases, every exact collection outcome.
 ## Set TWILIGHT_EXACT_CHOICE_DEFINITIONS and optional UI44/images selectors.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -27,7 +28,7 @@ func run()->void:
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated profile"):
 		await live(source)
 		ck(grants==129,"all 129 original box/choice rows were consumed once")
-	print("EXACT_CHOICE_RESULT ",JSON.stringify({"checks":checks,"grants":grants,"failures":failures}))
+	print("EXACT_CHOICE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"grants":grants,"failures":failures}, not source.is_empty(), "all 129 original box/choice rows on actual Main", "TWILIGHT_EXACT_CHOICE_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func point(control:Control)->Vector2:

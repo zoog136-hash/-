@@ -12,6 +12,7 @@ extends SceneTree
 ## in the same period, accepted again after the reset, a held-reward
 ## repeatable stays one-time, and save/load keeps the ledger.
 const SERVICE = preload("res://scripts/quests/quest_service.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/quests/source_quest523.gd")
 const DOMINATION = preload("res://scripts/domination/domination_stone_runtime.gd")
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -232,5 +233,5 @@ func runtime() -> void:
 func run() -> void:
 	synthetic()
 	if not ROWS.not_installed(): await runtime()
-	print("QUEST_REPEAT_RESET523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUEST_REPEAT_RESET523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not ROWS.not_installed(), "repeat quest reset runtime with original rows")))
 	quit(0 if failures.is_empty() else 1)

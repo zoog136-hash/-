@@ -13,6 +13,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/stat_points_original_route_test.gd
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real touches
 const VIEW = preload("res://scripts/ui/original_ui/source_main_character_view.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_stat_window.gd")
 const PANEL = preload("res://scripts/ui/patch523_npc_panel.gd")
 const CONTROLLER = preload("res://scripts/ui/original_ui/source_main_hud.gd")
@@ -74,7 +75,7 @@ func _run() -> void:
 	await _held_by_hud()
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real_touches(base)
-	print("STAT_POINTS_ROUTE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("STAT_POINTS_ROUTE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "stat point touches on the original character window")))
 	quit(0 if failures.is_empty() else 1)
 
 ## The stats page is not refused while points are unspent.
@@ -294,11 +295,15 @@ func _real_touches(base: String) -> void:
 		check(side.character_panel.is_visible_in_tree() and side.stats_page.visible, "an add-on without Elixir_List_Stat keeps the TWILIGHT stats tab")
 	hud.call("_close_workspace")
 	await frames(3)
-	# Level-up with a point (the stats tab remembered) opens the original window.
+	# A level-up with a point (the stats tab remembered) opens no window by
+	# itself (user decision 2026-12-08), neither the original nor the TWILIGHT
+	# one; the points wait for the player (the menu tile above opens the
+	# original window).
+	var points_before: int = int(world.get("stat_points"))
 	world.set("experience", int(world.get("experience")) + 1000000)
 	world.call("_check_level_up")
 	await frames(10)
-	check(controller.character_is_open() and not side.character_panel.is_visible_in_tree(), "a level-up with points opens the original window")
+	check(int(world.get("stat_points")) > points_before and not controller.character_is_open() and not side.character_panel.is_visible_in_tree(), "a level-up with points grants them and opens no window by itself")
 	hud.call("_close_workspace")
 	side.call("_show_equipment_page")
 	world.free()

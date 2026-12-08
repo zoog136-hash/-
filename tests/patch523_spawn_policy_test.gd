@@ -1,5 +1,6 @@
 extends SceneTree
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const CONTEXT = preload("res://scripts/monsters/base508_monster_context.gd")
 const BINDINGS = preload("res://scripts/monsters/base508_monster_bindings.gd")
@@ -44,7 +45,7 @@ func _initialize() -> void:
 		print("VALIDATION_SCOPE current523 definitions not installed: spawn admission contract needs the owned ZIP")
 		var joined: Dictionary = CONTEXT.context(90, 762, 558)
 		check(not joined.ok and joined.reason == "npc_id_missing", "absent current523 install supplies no substitute NPC context")
-		print("PATCH523_SPAWN_POLICY_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "scope": "CURRENT523_NOT_INSTALLED"}))
+		print("PATCH523_SPAWN_POLICY_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "scope": "CURRENT523_NOT_INSTALLED"}, false, "spawn admission contract over original NPC rows")))
 		quit(0 if failures.is_empty() else 1)
 		return
 	var catalog := CatalogFixture.new()

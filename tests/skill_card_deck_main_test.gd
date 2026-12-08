@@ -14,6 +14,7 @@ extends SceneTree
 ##   차감·결과 카드가 덱에; 이미 배운 스킬의 기존 스킬서는 가방 터치로 중복 카드 1장.
 ## user:// 는 끝에 원래대로 되돌린다. 화면 저장: -- --capture-dir=<dir>
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CARDS = preload("res://scripts/cards/skill_card523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
@@ -612,5 +613,5 @@ func run() -> void:
 		restore_user("user://")
 	else:
 		evidence["mode"] = "no_original_tables"
-	print("SKILL_CARD_DECK_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("SKILL_CARD_DECK_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not SOURCE.not_installed(), "skill card deck on actual Main")))
 	quit(0 if failures.is_empty() else 1)

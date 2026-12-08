@@ -43,6 +43,7 @@ CHECKS = [
     ('auto_original_action_art_main_test', []),
     ('current523_reward_bag_retention_test', []),
     ('quest_reward_bag_stacks_test', []),
+    ('inventory_acquisition_notice_identity_test', []),
     ('current523_definition_row_lookup_test', []),
     ('current523_npc_input_projection_test', []),
     ('current523_npc_catalog_publish_test', []),
@@ -63,11 +64,15 @@ CHECKS = [
     ('optional_role_probe_memo_test', []),
     ('source_body_view_recovery_test', []),
     ('cook_npc_hit_absent_filter_test', []),
+    ('cook_town_npc_job_test', []),
+    ('bodiless_npc_spawn_test', []),
+    ('bodiless_quest_goals_complete_test', []),
     ('definition_store_format_test', []),
     ('current523_bake_cache_atomic_test', []),
     ('startup_bake_pack_test', []),
     ('startup_bake_carry_test', []),
     ('startup_seed_adoption_test', []),
+    ('startup_seed_pack_adoption_test', []),
     ('built_in_startup_data_test', []),
     ('startup_optional_ui_test', []),
     ('definition_used_tables_test', []),
@@ -86,6 +91,7 @@ CHECKS = [
     ('shop_book_bag_key_main_test', []),
     ('shop_consumable_wallet_key_main_test', []),
     ('nemesis_general_craft_wallet_main_test', []),
+    ('craft_result_523_key_main_test', []),
     ('save_copy_export_test', []),
     ('ai_users_test', []),
     ('pvp_only_pve_damage_test', []),
@@ -107,6 +113,7 @@ CHECKS = [
     ('drop_membership_prewarm_test', []),
     ('map_entry_work_test', []),
     ('map_transition_entry_budget_test', []),
+    ('field_population_scope_pin_test', []),
     ('boss_body_prewarm_test', []),
     ('boss_body_visual_test', []),
     ('stationary_boss_combat_test', []),
@@ -192,6 +199,7 @@ CHECKS = [
     ('frame_hitch_log_test', []),
     ('frame_hitch_draw_phases_test', []),
     ('performance_report_session_test', []),
+    ('performance_report_critical_exit_test', []),
     ('capped_history_compaction_test', []),
     ('save_backup_marker_roundtrip_test', []),
     ('spawn_setup_trace_test', []),
@@ -410,8 +418,10 @@ CHECKS = [
     ('save_identical_payload_test', []),
     ('deferred_save_gate_test', ['--gate-only']),
     ('legacy_item_migration523_test', []),
+    ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
+    ('dash_adjacent_refusal_main_test', []),
     ('original_ui_required_gate_test', []),
     ('current523_field_monster_filter_test', []),
     ('current523_kill_experience_test', []),
@@ -594,8 +604,10 @@ CHECKS = [
     ('items523_luckybag_approx2_test', []),
     ('auto_hunt_return_main_test', []),
     ('drop_idle_prewarm_main_test', []),
+    ('gacha_craft_graph_cache_test', []),
     ('buff_forbidden_area_removed_main_test', []),
     ('trial_tower_area_switch_main_test', []),
+    ('level_up_presentation_reuse_main_test', []),
     ('hud_publish_domains_test', []),
     ('hud_publish_stats_cost_test', []),
     ('hud_stat_memo_equivalence_test', []),
@@ -636,6 +648,7 @@ CHECKS = [
     ('source_material_display_updates_test', []),
     ('source_ui_timeline_selection_test', []),
     ('source_death_popup_main_test', []),
+    ('source_ui_display_sync_test', []),
     ('source_ui_process_lifecycle_test', []),
     ('current523_ti2_display_alpha_test', []),
     ('current523_ti2_display_diag_test', []),
@@ -1167,6 +1180,16 @@ PARALLEL_FIXTURE_CHECKS = frozenset({
 })
 
 
+# Seconds one check may take. The optional original-pack workflow raises it:
+# with --source523-pack every fresh profile pays the first-boot install/bake.
+CHECK_TIMEOUT = 180
+
+
+def unexpected_skips(skipped, allowed: dict) -> list:
+    """Skipped checks that the original-pack run does not accept."""
+    return sorted([str(name), str(reason)] for name, reason in skipped if name not in allowed)
+
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1175,8 +1198,8 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
-            return run(command, target, log, fixture, 180, marker)
-    return run(command, target, log, env, 180, marker)
+            return run(command, target, log, fixture, CHECK_TIMEOUT, marker)
+    return run(command, target, log, env, CHECK_TIMEOUT, marker)
 
 def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lanes=1):
     stop = Event()
@@ -1465,7 +1488,17 @@ def main():
                         help='Verify the shard plan covers CHECKS exactly and print it')
     parser.add_argument('--verify-shards', type=Path, default=None,
                         help='Aggregate shard receipts below this directory and fail on any gap')
+    parser.add_argument('--user-arg', action='append', default=[],
+                        help='Extra Godot user argument for every check (e.g. --source523-pack=DIR)')
+    parser.add_argument('--check-timeout', type=int, default=None,
+                        help='Seconds one check may take (default 180)')
+    parser.add_argument('--keep-going', action='store_true',
+                        help='Sharded mode: run every check of the shard and report all failures')
+    parser.add_argument('--fail-on-skip', type=Path, default=None,
+                        help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
+    if args.check_timeout is not None:
+        globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
     if args.shards:
         plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
         coverage = verify_plan(CHECKS, plan)
@@ -1482,6 +1515,12 @@ def main():
             result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
             print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
             report_skipped(result['skipped_checks'], result['checks'])
+            if args.fail_on_skip is not None:
+                allowed = json.loads(args.fail_on_skip.read_text())['allowed']
+                unexpected = unexpected_skips(result['skipped_checks'], allowed)
+                print('CORE_UNEXPECTED_SKIPS', json.dumps(unexpected, ensure_ascii=False), flush=True)
+                if unexpected:
+                    result['failures'].append(f'{len(unexpected)} checks skipped although the pack was given: {[n for n, _ in unexpected]}')
             if result['failures']:
                 raise RuntimeError('core shards incomplete or failed: ' + '; '.join(result['failures'])[:4000])
             return
@@ -1515,6 +1554,7 @@ def main():
 
         def execute(name, user_args, project, isolate=None):
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
+            user_args = [*user_args, *args.user_arg]
             if user_args:
                 command += ['--', *user_args]
             marker = {'shop_skill_book_contract_cache_test':'SHOP_BOOK_CACHE_RESULT',
@@ -1536,6 +1576,7 @@ def main():
                       'auto_original_action_art_main_test':'AUTO_ORIGINAL_ACTION_ART_RESULT',
                       'current523_reward_bag_retention_test':'CURRENT523_REWARD_BAG_RETENTION_RESULT',
                       'quest_reward_bag_stacks_test':'QUEST_REWARD_BAG_STACKS_RESULT',
+                      'inventory_acquisition_notice_identity_test':'INVENTORY_ACQUISITION_NOTICE_IDENTITY_RESULT',
                       'current523_definition_row_lookup_test':'CURRENT523_DEFINITION_ROW_LOOKUP_RESULT',
                       'current523_npc_input_projection_test':'NPC_INPUT_PROJECTION_RESULT',
                       'current523_npc_catalog_publish_test':'NPC_CATALOG_PUBLISH_RESULT',
@@ -1553,11 +1594,15 @@ def main():
                       'optional_role_probe_memo_test':'OPTIONAL_ROLE_PROBE_MEMO_RESULT',
                       'source_body_view_recovery_test':'SOURCE_BODY_VIEW_RECOVERY_RESULT',
                       'cook_npc_hit_absent_filter_test':'COOK_NPC_HIT_ABSENT_FILTER_RESULT',
+                      'cook_town_npc_job_test':'COOK_TOWN_NPC_JOB_RESULT',
+                      'bodiless_npc_spawn_test':'BODILESS_NPC_SPAWN_RESULT',
+                      'bodiless_quest_goals_complete_test':'BODILESS_QUEST_GOALS_RESULT',
                       'definition_store_format_test':'DEFINITION_STORE_FORMAT_RESULT',
                       'current523_bake_cache_atomic_test':'BAKE_CACHE_ATOMIC_RESULT',
                       'startup_bake_pack_test':'STARTUP_BAKE_PACK_RESULT',
                       'startup_bake_carry_test':'STARTUP_BAKE_CARRY_RESULT',
                       'startup_seed_adoption_test':'STARTUP_SEED_ADOPTION_RESULT',
+                      'startup_seed_pack_adoption_test':'SEED_PACK_ADOPTION_RESULT',
                       'built_in_startup_data_test':'BUILT_IN_STARTUP_DATA_RESULT',
                       'startup_optional_ui_test':'STARTUP_OPTIONAL_UI_RESULT',
                       'definition_used_tables_test':'DEFINITION_USED_TABLES_RESULT',
@@ -1577,6 +1622,7 @@ def main():
                       'preadmit_map_kinds_test':'PREADMIT_MAP_KINDS_RESULT', 'drop_membership_prewarm_test':'DROP_MEMBERSHIP_PREWARM_RESULT',
                       'map_entry_work_test':'MAP_ENTRY_WORK_RESULT',
                       'map_transition_entry_budget_test':'MAP_TRANSITION_ENTRY_BUDGET_RESULT',
+                      'field_population_scope_pin_test':'FIELD_POPULATION_SCOPE_PIN_RESULT',
                       'boss_body_prewarm_test':'BOSS_BODY_PREWARM_RESULT',
                       'boss_body_visual_test':'BOSS_BODY_VISUAL_RESULT',
                       'stationary_boss_combat_test':'STATIONARY_BOSS_RESULT',
@@ -1686,6 +1732,7 @@ def main():
                       'frame_hitch_log_test':'FRAME_HITCH_LOG_RESULT',
                       'frame_hitch_draw_phases_test':'FRAME_HITCH_DRAW_PHASES_RESULT',
                       'performance_report_session_test':'PERFORMANCE_REPORT_RESULT',
+                      'performance_report_critical_exit_test':'PERFORMANCE_REPORT_CRITICAL_EXIT_RESULT',
                       'capped_history_compaction_test':'CAPPED_HISTORY_COMPACTION_RESULT',
                       'save_backup_marker_roundtrip_test':'SAVE_BACKUP_MARKER_RESULT',
                       'frame_hot_paths_test':'FRAME_HOT_PATHS_RESULT',
@@ -1747,6 +1794,7 @@ def main():
                       'shop_book_bag_key_main_test':'SHOP_BOOK_BAG_KEY_RESULT',
                       'shop_consumable_wallet_key_main_test':'SHOP_CONSUMABLE_WALLET_KEY_RESULT',
                       'nemesis_general_craft_wallet_main_test':'NEMESIS_GENERAL_CRAFT_RESULT',
+                      'craft_result_523_key_main_test':'CRAFT_RESULT_523_KEY_RESULT',
                       'save_copy_export_test':'SAVE_COPY_EXPORT_RESULT',
                       'collection_registrable_notice_test':'COLLECTION_REGISTRABLE_NOTICE_RESULT',
                       'collection_partial_and_owned_test':'COLLECTION_PARTIAL_OWNED_RESULT',
@@ -1907,8 +1955,10 @@ def main():
                       'save_identical_payload_test':'SAVE_IDENTICAL_PAYLOAD_RESULT',
                       'deferred_save_gate_test':'DEFERRED_SAVE_GATE_RESULT',
                       'legacy_item_migration523_test':'LEGACY_ITEM_MIGRATION523_RESULT',
+                      'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
+                      'dash_adjacent_refusal_main_test':'DASH_ADJACENT_REFUSAL_RESULT',
                       'original_ui_required_gate_test':'ORIGINAL_UI_REQUIRED_GATE_RESULT',
                       'current523_field_monster_filter_test':'CURRENT523_FIELD_MONSTER_FILTER_RESULT',
                       'current523_kill_experience_test':'CURRENT523_KILL_EXPERIENCE_RESULT',
@@ -2090,8 +2140,10 @@ def main():
                       'items523_luckybag_approx2_test':'LUCKYBAG_APPROX2_RESULT',
                       'auto_hunt_return_main_test':'AUTO_HUNT_RETURN_RESULT',
                       'drop_idle_prewarm_main_test':'DROP_IDLE_PREWARM_RESULT',
+                      'gacha_craft_graph_cache_test':'GACHA_CRAFT_GRAPH_CACHE_RESULT',
                       'buff_forbidden_area_removed_main_test':'BUFF_FORBIDDEN_AREA_REMOVED_RESULT',
                       'trial_tower_area_switch_main_test':'TRIAL_TOWER_AREA_SWITCH_RESULT',
+                      'level_up_presentation_reuse_main_test':'LEVEL_UP_PRESENTATION_REUSE_RESULT',
                       'hud_publish_domains_test':'HUD_PUBLISH_DOMAINS_RESULT',
                       'hud_publish_stats_cost_test':'HUD_PUBLISH_STATS_COST_RESULT',
                       'hud_stat_memo_equivalence_test':'HUD_STAT_MEMO_EQUIVALENCE_RESULT',
@@ -2130,6 +2182,7 @@ def main():
                       'source_material_display_updates_test':'SOURCE_MATERIAL_DISPLAY_UPDATES_RESULT',
                       'source_ui_timeline_selection_test':'SOURCE_UI_TIMELINE_SELECTION_RESULT',
                       'source_death_popup_main_test':'SOURCE_DEATH_POPUP_RESULT',
+                      'source_ui_display_sync_test':'SOURCE_UI_DISPLAY_SYNC_RESULT',
                       'source_ui_process_lifecycle_test':'SOURCE_UI_PROCESS_LIFECYCLE_RESULT',
                       'current523_ti2_display_alpha_test':'CURRENT523_TI2_DISPLAY_ALPHA_RESULT',
                       'current523_ti2_display_diag_test':'CURRENT523_TI2_DISPLAY_DIAG_RESULT',
@@ -2251,16 +2304,30 @@ def main():
         done = []
         done_lock = Lock()
 
+        failures = []
+
         def execute_planned(index, name, user_args, project, isolate):
-            execute(name, user_args, project, isolate)
+            if args.keep_going:
+                # Report every failing check of the shard, not only the first.
+                try:
+                    execute(name, user_args, project, isolate)
+                except Exception as error:
+                    with done_lock:
+                        failures.append(str(error))
+                    print('CORE_CHECK_FAILED', name, flush=True)
+                    return
+            else:
+                execute(name, user_args, project, isolate)
             with done_lock:
                 done.append([index, name, list(user_args)])
 
-        failures = []
         try:
             run_shard_lanes(plan[args.shard], target, execute_planned)
+            if failures:
+                raise RuntimeError(f'{len(failures)} checks failed in shard {args.shard}')
         except Exception as error:
-            failures.append(str(error))
+            if str(error) not in failures and not str(error).endswith(f'checks failed in shard {args.shard}'):
+                failures.append(str(error))
             raise
         finally:
             receipt.update(completed=sorted(done), failures=failures, skipped=sorted(skipped))

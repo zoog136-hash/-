@@ -18,6 +18,7 @@ extends SceneTree
 ## 초록 물약 BuffClass), walk again under the -1 "강제 걷기" debuff, and one loop
 ## per cell at both speeds.
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PLAYER = preload("res://scripts/player.gd")
 const RUN_POINTS = preload("res://scripts/animation/source_run_points.gd")
 const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
@@ -126,7 +127,7 @@ func _run() -> void:
 
 	if not _pack_root().is_empty(): await _main_checks()
 	var result := {"checks": checks, "failures": failures, "evidence": evidence}
-	print("WALK_RUN_PLAYBACK_RESULT ", JSON.stringify(result))
+	print("WALK_RUN_PLAYBACK_RESULT ", JSON.stringify(PRESENCE.partial(result, not _pack_root().is_empty(), "walk/run actors on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 class FakeWorld extends RefCounted:

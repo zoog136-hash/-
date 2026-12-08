@@ -11,6 +11,7 @@ const ROWS_PATH := "res://scripts/resources/current523_definition_rows.gd"
 ## STORE_FORMAT -> SHA-256 of the format region text. Add a new entry (with a
 ## new STORE_FORMAT) when the region changes; never edit an existing hash.
 const RECORDED: Dictionary = {
+	"twilight.current523.definition-store.v7": "2680969b3391f0eb403b9a6021fff74c99f8884d923fc492d0a6dd2846b9f297",
 	"twilight.current523.definition-store.v6": "6541bbf5c36c0c0e63280ce16736eb09a84a4b292dc4b005dcc8ed5ba2989f96",
 	"twilight.current523.definition-store.v5": "29b4d0884c99f1330fb2eb23cb4dac0129ac2bd543788d61362c9e65d9ebeee6",
 	"twilight.current523.definition-store.v4": "257aa48fa0fe2d5f24d41eb9075f1aa42db9b2f489fbac7d1d4dad093ed55e8c",
@@ -39,5 +40,13 @@ func _initialize() -> void:
 	if not ROWS.verified_key().is_empty():
 		check(ROWS._bake_key("Bonus") != ROWS._bake_key("SpellClass"), "each table has its own key")
 	check(not ROWS.BAKE_CODE.has(ROWS_PATH), "the reader's whole script is not part of the stored table key")
+	# The key's code part is fixed, not the bake store's code hash: a store,
+	# seed-adoption or logging fix no longer re-converts every table, and the
+	# editor and the exported game compute the same key.
+	var source: String = FileAccess.get_file_as_string(ROWS_PATH)
+	var key_function: String = source.substr(source.find("static func _bake_key("), 400)
+	check(key_function.contains("code = STORE_CODE") and not key_function.contains("code_key("), "the stored table key does not hash the bake store's code")
+	check(ROWS.COMPATIBLE_STORE_FORMATS[0] == ROWS.COMPATIBLE_V6 and ROWS._legacy_bake_code().length() == 64, "v6 tables written under the old code part are still found")
+	check(ROWS._bake_key("Bonus", ROWS.COMPATIBLE_V6, ROWS._legacy_bake_code()) != ROWS._bake_key("Bonus") or ROWS.verified_key().is_empty(), "the legacy key differs from the current one")
 	print("DEFINITION_STORE_FORMAT_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "region_sha256":digest}))
 	quit(0 if failures.is_empty() else 1)

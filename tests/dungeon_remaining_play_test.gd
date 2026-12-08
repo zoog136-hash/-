@@ -116,11 +116,11 @@ func run() -> void:
 	world.source_save_blocked=true;var before_sha:=FileAccess.get_sha256(world.save_path())
 	check(not service.claim().ok and int(world.inventory.get(token_name,0))==before_tokens and FileAccess.get_sha256(world.save_path())==before_sha,"failed payout preserves balance and bytes")
 	world.source_save_blocked=false;view._update_play();view.play_buttons.claim.pressed.emit()
-	check(int(world.inventory.get(token_name,0))==before_tokens+350 and service.state.receipts.has(run_id),"actual UI payout uses base350 with separate lucky rows")
+	check(int(world.inventory.get(token_name,0))==before_tokens+350 and service.state.active.get("id","")!=run_id and service.state.receipts.is_empty(),"actual UI payout uses base350 with separate lucky rows")
 	check(not service.claim().ok,"claimed run cannot replay")
 	await capture("orim-claimed-own")
 	world._load_game(true)
-	check(service.state.receipts.has(run_id) and not service.claim().ok,"receipt survives actual reload")
+	check(service.state.active.is_empty() and service.state.receipts.is_empty() and not service.claim().ok,"settlement survives actual reload")
 	for i in range(3):world.field_population._drain_initial_spawns();await process_frame
 	check(service.begin("orim",2).ok,"second own normal attempt")
 	var timeout_start: int=int(service.state.active.started)
@@ -176,9 +176,10 @@ func run() -> void:
 	world._on_inventory_item_activated(holy+"@@@"+holy_id)
 	var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(not holy_id.is_empty() and not world.item_instances.has(holy_id) and int(saved.experience)==exp_before+30400000,"actual inventory activation uses source EXP with own blessing conversion atomically")
-	var holy_count: int=int(world.inventory.get(holy,0));var receipt_count: int=service.state.receipts.size()
+	var holy_count: int=int(world.inventory.get(holy,0));var ledger_next: int=int(service.state.next)
+	check(service.has_experience_award() and service.state.receipts.is_empty(),"holy use is one flag, not a receipt")
 	world._on_inventory_item_activated(holy+"@@@"+holy_id)
-	check(int(world.inventory.get(holy,0))==holy_count and service.state.receipts.size()==receipt_count,"consumed physical holy ID cannot replay or consume a different legitimate copy")
+	check(int(world.inventory.get(holy,0))==holy_count and int(service.state.next)==ledger_next,"consumed physical holy ID cannot replay or consume a different legitimate copy")
 	var accessory: Dictionary={"name":"검증용 자체 장신구","type":"장비","slot":"ring","grade":"일반","weight":0}
 	world.item_db.append(accessory);world.inventory[accessory.name]=1
 	world.item_instances["qa-accessory"]={"name":accessory.name,"level":0,"element":"","element_level":0,"record":accessory}

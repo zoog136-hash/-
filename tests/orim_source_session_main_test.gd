@@ -125,15 +125,15 @@ func exact(_archive: String) -> void:
 	w.equipment_collections.test_save_writer=func(_path: String,_data: Dictionary)->Error: return ERR_CANT_CREATE
 	var refused: Dictionary=play.claim()
 	w.equipment_collections.test_save_writer=Callable()
-	ck(not refused.get("ok",true) and play.state.receipts.is_empty() and w.inventory==inventory and hash_file()==unclaimed,"refused reward save preserves the claim and live inventory")
+	ck(not refused.get("ok",true) and play.state.active.get("status","")=="cleared" and w.inventory==inventory and hash_file()==unclaimed,"refused reward save preserves the claim and live inventory")
 	var claim: Dictionary=play.claim()
 	var receipt: int=play.state.receipts.size()
-	if not ck(claim.get("ok",false) and receipt==1 and not claim.get("granted",[]).is_empty(),"the existing main claim issues a receipt and supported rewards: "+str(claim.get("reason",""))): return
+	if not ck(claim.get("ok",false) and receipt==0 and play.state.active.is_empty() and not claim.get("granted",[]).is_empty(),"the existing main claim closes the run (no receipt) and issues supported rewards: "+str(claim.get("reason",""))): return
 	var settled: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
-	ck(int(settled.character_source_cursor.get("native_land_id",0))==4 and settled.source_dungeon_play.receipts.has(run.id),"canonical save contains the Giran cursor and one receipt")
+	ck(int(settled.character_source_cursor.get("native_land_id",0))==4 and settled.source_dungeon_play.active.is_empty() and settled.source_dungeon_play.receipts.is_empty(),"canonical save contains the Giran cursor and the closed run")
 	w._load_game(true)
 	await QA.wait_for_aden_source(self,w)
-	ck(w.orim_current_land().get("land_id")==4 and not w.source_save_blocked and play.state.receipts.has(run.id),"Main reload accepts the saved return point and receipt")
+	ck(w.orim_current_land().get("land_id")==4 and not w.source_save_blocked and play.state.active.is_empty(),"Main reload accepts the saved return point and settlement")
 	var claimed: String=hash_file()
 	ck(not play.claim().get("ok",true) and play.state.receipts.size()==receipt and w.ain_service.blessing==40 and hash_file()==claimed,"claim cannot be repeated after reload")
 	print("ORIM_BOSS_CLAIM ",JSON.stringify({"ok":claim.get("ok",false),"granted_count":claim.get("granted",[]).size(),"withheld_count":claim.get("withheld",[]).size(),"receipts":receipt}))
