@@ -3,8 +3,8 @@ extends SceneTree
 ## 해주고 지연도좀 있어".
 ## 1. An owned alternative material (대체 재료) is chosen automatically by the
 ##    existing quote (no manual 대체 tap), also while a non-material rule
-##    (level, limits, 1회씩, result owner) blocks the craft; a manual choice still
-##    wins. Synthetic source rows here; with the private 523 pack the real
+##    (level, limits, 1회씩, result owner) blocks the craft; a payable manual
+##    choice still wins, an unpayable one yields to a held row (2026-12-08). Synthetic source rows here; with the private 523 pack the real
 ##    recipes with alternatives are checked through actual Main and the
 ##    original 제작 window.
 ## 2. Lag budget: one 제작 build scans the receipted stacks once, the recipe
@@ -101,7 +101,12 @@ func _synthetic() -> void:
 	check(not blocked.get("ok",false) and not blocked.get("material_unavailable",false),"a non-material rule still blocks the craft")
 	check(blocked.get("material_choices",{})=={"1":20},"a non-material block still displays the held alternative: "+str(blocked.get("material_choices","none")))
 	var manual: Dictionary = rules.quote("patch523:18",1,inventory,100,items,held_alternative,{},3,100,{},{"1":10},auto)
-	check(not manual.get("ok",false) and manual.get("material_choices",{}).get("1")==10,"a manual 대체 choice still wins over the automatic one")
+	# 사용자 보고 2026-12-08 (phone, 각성서 조각 "기술서 (쇼크 스턴) 0/1"):
+	# an unpayable ⇄ choice (stale, or ⇄ stepped onto a row the bag cannot
+	# cover) pinned the cell at 0/1 while another accepted row was held.
+	check(manual.get("ok",false) and manual.get("material_choices",{})=={"1":20},"an unpayable manual 대체 choice yields to the held alternative: "+str(manual.get("material_choices","none"))+" "+str(manual.get("reason","")))
+	var unpaid_both: Dictionary = rules.quote("patch523:18",1,{},100,items,{},{},3,100,{},{"1":20},auto)
+	check(not unpaid_both.get("ok",false) and unpaid_both.get("material_choices",{}).get("1")==20,"with nothing held the manual choice stays displayed")
 	var manual_ok: Dictionary = rules.quote("patch523:18",1,inventory,100,items,held_alternative,{},3,100,{},{"1":20},auto)
 	check(manual_ok.get("ok",false) and manual_ok.get("material_choices",{})=={"1":20},"a manual choice of the held alternative crafts")
 	var fixed: Dictionary = rules.quote("patch523:17",1,inventory,100,{"fixture_old":old},held_primary,{},3,100,{},{},auto)
