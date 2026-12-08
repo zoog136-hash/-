@@ -138,16 +138,10 @@ func after_hit(target: Node,critical: bool,kind: String,main_target: bool=true,b
 	busy=false
 func profile(id: int) -> Dictionary:
 	return runtime.guardian_source.data.get("spells",{}).get(str(id),{})
-func spell_allowed(id: int,groups: Array=[]) -> bool:
-	if not groups.has(241):return true
-	for row: Dictionary in runtime.guardian_source.data.source_tables.get("LandGroupAttribute",[]):
-		if int(row.LandGroupID)==241 and int(row.Value)==id:return false
-	return true
-func current_groups() -> Array:
-	if world==null or world.field_map==null:return []
-	return world.field_map.data.get("source_land_group_ids",[])
 func ready(spell: Dictionary) -> bool:
-	return not spell.is_empty() and not bool(spell.source.TestSpell) and spell_allowed(int(spell.source.ID),current_groups()) and float(world.skill_cooldowns.get("guardian_spell|"+str(int(spell.source.ID)),0))<=0
+	# 마법 사용 제한(시련의 탑 NoSpell 금지 목록)은 사용자 결정(2026-12-08)으로 구현하지
+	# 않는다: 판정·데이터 경로 모두 삭제(어떤 지도도 source_land_group_ids를 주지 않아 항상 통과였음).
+	return not spell.is_empty() and not bool(spell.source.TestSpell) and float(world.skill_cooldowns.get("guardian_spell|"+str(int(spell.source.ID)),0))<=0
 func start_cooldown(spell: Dictionary) -> void:
 	world.skill_cooldowns["guardian_spell|"+str(int(spell.source.ID))]=float(spell.source.CastDelay)/1000
 func cell_distance(a: Vector2,b: Vector2) -> int:
