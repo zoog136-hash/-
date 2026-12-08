@@ -160,6 +160,10 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_kind_bound.clear()
 	_boss_prewarm_queue.clear()
 	_boss_prewarm_done.clear()
+	_idle_drop_queue.clear()
+	_idle_ground_queue.clear()
+	_idle_ground_seen.clear()
+	_idle_ground_context = {}
 	_preadmit_in_play = false
 	if not is_inside_tree() or _loading_shown(): _preadmit_active_kinds()
 	else:
@@ -253,6 +257,8 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 			if projected is Dictionary:
 				_preadmit_records[str(name_value)] = projected
 				if budget_usec < 0: drop_kinds.append({"record":projected, "region":region})
+				# Admitted in play: its drop membership follows in idle frames.
+				else: _queue_idle_drop(projected, region, catalog)
 			_preadmit_done[str(name_value)] = true
 			stats.projected += 1
 	SPAWN_POLICY.end_settings_scope()
@@ -266,7 +272,26 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	if budget_usec < 0:
 		_prewarm_boss_bodies(false)
 		_prewarm_kind_drops(drop_kinds, catalog, at)
+		_prewarm_trial_tower_areas()
 	return stats
+
+## A 시련의 탑 floor: its 100 original "use only here" rectangles
+## (ConsumeTerritoryClass 10353) are read now, under the loading screen. The
+## first 시련의 탑 coin use built them in its own frame (PC 47.7 ms); every
+## later use reads the cached rectangles (PC 7-16 us). Read only: the same
+## value the use check builds; nothing is spent, granted or drawn.
+const TRIAL_TOWER_AREAS = preload("res://scripts/loot/source523_item_effects.gd")
+var last_trial_tower_prewarm: Dictionary = {}
+
+func _prewarm_trial_tower_areas() -> void:
+	last_trial_tower_prewarm = {}
+	var definition: Variant = field.get("definition") if field != null else null
+	var land: int = int((definition as Dictionary).get("source_land_id", 0)) if definition is Dictionary else 0
+	if not TwilightWorld.trial_tower_land(land): return
+	var started: int = FRAME_HITCH.now()
+	var areas: Variant = TRIAL_TOWER_AREAS.consume_areas([10353])
+	FRAME_HITCH.detail("tower.prewarm_areas", started)
+	last_trial_tower_prewarm = {"land": land, "areas": (areas as Array).size() if areas is Array else -1}
 
 ## Drop memberships prepared at map entry under a loading screen. The first
 ## kill of a kind used to build its original drop membership in that kill's
@@ -310,8 +335,15 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 		if PATCH523_DROPS.membership_cached(npc_id):
 			summary.cached += 1
 			continue
-		if seen.size() > PATCH523_DROPS.DOCUMENT_CACHE_LIMIT or FRAME_HITCH.now() - started >= DROP_PREWARM_LOADING_USEC:
+		if seen.size() > PATCH523_DROPS.DOCUMENT_CACHE_LIMIT:
 			summary.skipped += 1
+			continue
+		# Out of loading time (the phone's 3 s ran out before every kind): the
+		# kind is warmed in idle frames instead (_idle_prewarm_step).
+		if FRAME_HITCH.now() - started >= DROP_PREWARM_LOADING_USEC:
+			summary.skipped += 1
+			summary["queued"] = int(summary.get("queued", 0)) + 1
+			_idle_drop_queue.append({"identity":identity, "items":null, "index":0})
 			continue
 		var groups: Dictionary = PATCH523_DROPS.prewarm(identity, loot_catalog)
 		if PATCH523_DROPS.membership_cached(npc_id): summary.warmed += 1
@@ -319,6 +351,13 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 			if group is Dictionary and not group.get("retired_label", false): ground_ids[int(group.get("item_class_id", -1))] = true
 	FRAME_HITCH.detail("drop.prewarm_entry", started)
 	summary["ground"] = _prewarm_ground_pictures(ground_ids.keys())
+	# Kept in the phone's frame hitch report (counters of the entry window).
+	FRAME_HITCH.count("drop.prewarm_warmed", int(summary.warmed))
+	FRAME_HITCH.count("drop.prewarm_cached", int(summary.cached))
+	FRAME_HITCH.count("drop.prewarm_skipped", int(summary.skipped))
+	FRAME_HITCH.count("drop.prewarm_queued", int(summary.get("queued", 0)))
+	FRAME_HITCH.count("ground.prewarm_selected", int(summary.ground.get("selected", 0)))
+	FRAME_HITCH.count("ground.prewarm_queued", int(summary.ground.get("queued", 0)))
 	return summary
 
 ## The first floor picture of an item (drop.view, phone ~100 ms on the first
@@ -344,14 +383,99 @@ func _prewarm_ground_pictures(item_ids: Array) -> Dictionary:
 	var tables: Array[String] = ["ItemClass"]
 	if not bank.source_tables(context, tables).get("ok", false): return summary
 	item_ids.sort()
+	var done: int = 0
 	for index: int in mini(item_ids.size(), GROUND_PREWARM_MAX):
 		if FRAME_HITCH.now() - started >= GROUND_PREWARM_LOADING_USEC: break
+		done = index + 1
+		_idle_ground_seen[int(item_ids[index])] = true
 		var row: Dictionary = bank.table_row("ItemClass", int(item_ids[index]))
 		if row.is_empty(): summary.other += 1; continue
 		if selection.select(row, context).get("ok", false): summary.selected += 1
 		else: summary.other += 1
+	# Beyond GROUND_PREWARM_MAX or the loading time: one item per idle step.
+	for index: int in range(done, item_ids.size()): _queue_idle_ground(int(item_ids[index]))
+	summary["queued"] = item_ids.size() - done
 	FRAME_HITCH.detail("drop.prewarm_ground", started)
 	return summary
+
+## Entry work the loading time did not cover, continued in play
+## (_idle_prewarm_step, IDLE_PREWARM_FRAME_USEC per frame once the entry's
+## own work is done): drop memberships of kinds out of loading time or
+## admitted in play, warmed one dropped item entry per unit and then built
+## (patch523_monster_drops.prewarm), and floor pictures of their candidate
+## items, one item per unit. Each frame takes at least one unit, then stops
+## at the budget. Read only: the same caches the first kill fills; no RNG,
+## spawn or loot change. Cleared on configure().
+const IDLE_PREWARM_FRAME_USEC: int = 2000
+var _idle_drop_queue: Array[Dictionary] = []
+var _idle_ground_queue: Array[int] = []
+var _idle_ground_seen: Dictionary = {}
+var _idle_ground_context: Dictionary = {}
+
+func _queue_idle_drop(record: Dictionary, region: Dictionary, catalog: Variant) -> void:
+	var identity: Dictionary = PATCH523_DROPS.substitute_identity(PATCH523_DROPS.identity(record, catalog), int(region.get("boss_drop_npc_id", -1)))
+	if not PATCH523_DROPS.native(identity) or identity.get("current_source_admitted") != true: return
+	var npc_id: int = int(identity.source_npc_id)
+	if PATCH523_DROPS.membership_cached(npc_id): return
+	for queued: Dictionary in _idle_drop_queue:
+		if int(queued.identity.source_npc_id) == npc_id: return
+	_idle_drop_queue.append({"identity":identity, "items":null, "index":0})
+
+func _queue_idle_ground(item_id: int) -> void:
+	if item_id < 0 or _idle_ground_seen.has(item_id): return
+	_idle_ground_seen[item_id] = true
+	_idle_ground_queue.append(item_id)
+
+## True while entry work waits for idle frames (tests and diagnostics).
+func idle_prewarm_pending() -> bool:
+	return not _idle_drop_queue.is_empty() or not _idle_ground_queue.is_empty()
+
+func _idle_prewarm_step() -> void:
+	var started: int = FRAME_HITCH.now()
+	var units: int = 0
+	while idle_prewarm_pending() and (units == 0 or FRAME_HITCH.now() - started < IDLE_PREWARM_FRAME_USEC):
+		units += 1
+		if not _idle_drop_queue.is_empty(): _idle_drop_unit()
+		else: _idle_ground_unit()
+	FRAME_HITCH.detail("drop.idle_prewarm", started)
+
+func _idle_drop_unit() -> void:
+	var entry: Dictionary = _idle_drop_queue[0]
+	var npc_id: int = int(entry.identity.source_npc_id)
+	if PATCH523_DROPS.membership_cached(npc_id):
+		_idle_drop_queue.pop_front()
+		return
+	if entry.items == null:
+		entry.items = PATCH523_DROPS.drop_item_ids(npc_id)
+		return
+	var items: Array = entry.items
+	if int(entry.index) < items.size():
+		PATCH523_DROPS.warm_item(int(items[int(entry.index)]))
+		entry.index = int(entry.index) + 1
+		FRAME_HITCH.count("drop.idle_items")
+		return
+	_idle_drop_queue.pop_front()
+	var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
+	if not loot_catalog is Dictionary: return
+	var groups: Dictionary = PATCH523_DROPS.prewarm(entry.identity, loot_catalog)
+	if PATCH523_DROPS.membership_cached(npc_id): FRAME_HITCH.count("drop.idle_warmed")
+	for group: Variant in groups.values():
+		if group is Dictionary and not group.get("retired_label", false): _queue_idle_ground(int(group.get("item_class_id", -1)))
+
+func _idle_ground_unit() -> void:
+	var item_id: int = _idle_ground_queue.pop_front()
+	var bank: GDScript = preload("res://scripts/resources/current523_source_bank.gd")
+	var selection: GDScript = preload("res://scripts/resources/current523_source_ground_selection.gd")
+	if _idle_ground_context.is_empty():
+		var player: Variant = world.get("player") if world != null else null
+		if is_instance_valid(player) and player.get("source_visual_context") is Dictionary: _idle_ground_context = player.get("source_visual_context").duplicate(true)
+		var tables: Array[String] = ["ItemClass"]
+		if not bank.source_tables(_idle_ground_context, tables).get("ok", false):
+			_idle_ground_queue.clear()
+			_idle_ground_context = {}
+			return
+	var row: Dictionary = bank.table_row("ItemClass", item_id)
+	if not row.is_empty() and selection.select(row, _idle_ground_context).get("ok", false): FRAME_HITCH.count("ground.idle_selected")
 
 ## The NPC record one monster kind spawns with, through the actor's own
 ## projection path (records -> patch523 admission -> source port ->
@@ -1023,6 +1147,7 @@ func _process(delta: float) -> void:
 func _process_step(delta: float) -> void:
 	if field==null: return
 	if _preadmit_in_play or not _boss_prewarm_queue.is_empty(): _entry_work_step()
+	elif idle_prewarm_pending(): _idle_prewarm_step()
 	boss_director.tick(delta)
 	_fill_remaining = maxf(0.0, _fill_remaining - delta)
 	_spawn_tokens = minf(STEADY_SPAWN_BURST, _spawn_tokens + delta * STEADY_SPAWNS_PER_SECOND)

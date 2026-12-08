@@ -400,9 +400,29 @@ func reset_quote(state: Dictionary, weapon: int, level_scope: Array = []) -> Dic
 		if int(row.Step) == 1 and int(row.LockSlotCount) == locks: return row.duplicate(true)
 	return {}
 
+## Receipts that a later action reads: point purchases (the per-period
+## purchase limit and purchase_count), point credits (an externally confirmed
+## credit carries the caller's receipt id and must not replay) and the
+## two-sided server transfer. The other actions (acquire, reset, lock, repair)
+## only proved a receipt id unique, which _receipt() already guarantees; their
+## rows grew without bound
+## and at 10000 blocked every mastery action (사용자 결정 2026-12-08
+## "기록 다 삭제"). They are no longer written and compact_receipts() drops them.
+const RETAINED_RECEIPTS: Array[String] = ["point_purchase","confirmed_point_credit","server_import","server_departure"]
+
+static func compact_receipts(state: Dictionary) -> int:
+	var receipts: Variant = state.get("receipts")
+	if not receipts is Dictionary: return 0
+	var dropped: int = 0
+	for id: Variant in (receipts as Dictionary).keys():
+		var row: Variant = receipts[id]
+		if row is Dictionary and str(row.get("kind","")) not in RETAINED_RECEIPTS:
+			receipts.erase(id); dropped += 1
+	return dropped
+
 func _plan(before: Dictionary, after: Dictionary, receipt: String, kind: String, charge: Dictionary = {}) -> Dictionary:
 	if receipt.is_empty() or receipt.length() > 160 or before.receipts.has(receipt): return fail("duplicate_or_missing_receipt")
-	after.receipts[receipt] = {"kind":kind}
+	if kind in RETAINED_RECEIPTS: after.receipts[receipt] = {"kind":kind}
 	var error: String = validate_state(after)
 	if not error.is_empty(): return fail(error)
 	return {"ok":true,"before":before.duplicate(true),"after":after,"charge":charge.duplicate(true),"kind":kind,"receipt_id":receipt}
@@ -592,7 +612,6 @@ func plan_partial_repair(state: Dictionary, weapon: int, receipt: String, charge
 	for repair: Dictionary in status.repairs: entry.options.append({"group_id":int(repair.group_id)})
 	after.weapons[str(weapon)] = entry
 	var plan: Dictionary = _plan(state,after,receipt,"partial_option_repair",charge)
-	if plan.ok: plan.after.receipts[receipt]["custom_repair"] = {"policy":"fixed_missing_values_only","restored":status.repairs.duplicate(true),"rerolled":false}
 	return plan
 
 func reroll_availability(state: Dictionary, weapon: int, partial_mode: String = "block_weapon") -> Dictionary:
@@ -665,5 +684,4 @@ func plan_reroll(state: Dictionary, weapon: int, rng: RandomNumberGenerator, rec
 	after.weapons[str(weapon)] = entry
 	after.rng_state = str(rng.state)
 	var plan: Dictionary = _plan(state,after,receipt,"option_field_reset",available.charge)
-	if plan.ok and not available.frozen.is_empty(): plan.after.receipts[receipt]["custom_partial_scope"] = {"rerolled_levels":available.levels.duplicate(),"preserved_levels":available.frozen.duplicate()}
 	return plan

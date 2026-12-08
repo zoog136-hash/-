@@ -1,6 +1,7 @@
 extends RefCounted
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const Markers=preload("res://scripts/ui/original_ui/source_main_inventory_markers.gd")
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 ## Only authored slot instances. Host declares exact owned references for those
 ## positions; no row repetition, pagination, sorting, asset lookup or use gesture.
 const PARENT="UI/FloatingUi/Inventory_All.csb"
@@ -157,7 +158,26 @@ func refresh_slot(slot_scene: Node2D, reference: String, current_model: Dictiona
 		if not result.get("ok",false):return result
 	result=refresh_action(slot_scene,reference)
 	if not result.get("ok",false):return result
+	apply_bless_fx(slot_scene,reference)
 	return {"ok":true,"reference":reference,"partial_source_scene":true,"game_state_written":false}
+
+## The record this slot's picture shows (the selected physical instance's
+## record, else the bag catalog row), for the blessed glint only.
+func item_record(reference: String) -> Dictionary:
+	var bag: Object=_live_bag()
+	if bag==null or reference.is_empty() or not bag.has_method("_find_item_record"):return {}
+	var record: Variant=bag.call("_find_item_record",reference)
+	if not record is Dictionary:return {}
+	if bag.has_method("_item_visual_record"):record=bag.call("_item_visual_record",reference,record)
+	return record if record is Dictionary else {}
+
+## Original Fx_Item_Bless glint on a blessed item's icon (see
+## source_item_bless_fx.gd); removed when the slot's item is not blessed.
+func apply_bless_fx(slot_scene: Node2D, reference: String) -> String:
+	if not is_instance_valid(slot_scene):return ""
+	var icon: Variant=slot_scene.get("source_nodes").get(ICON) if slot_scene.get("source_nodes") is Dictionary else null
+	if not icon is Node2D:return ""
+	return BLESS_FX.apply(icon,item_record(reference) if not reference.is_empty() else {})
 
 ## The bag owner's armed action text for this slot ("" hides Label_Center).
 func _checked(reference: String) -> bool:

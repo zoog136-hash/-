@@ -426,7 +426,24 @@ static func handles_item(record: Dictionary, ground: bool = false, fallback_name
 	# Only a name-only caller can introduce the fallback identity. An explicit
 	# record must not accidentally claim another item's IconID.
 	var item_name := fallback_name if record.is_empty() else ""
-	return recognized_item(record) or _original_reward_item(record) or _original_quest_item(record) or _original_symbol_item(record) or _original_expedition_item(record) or _original_card_skill_material(record) or _declared_current_item(record) or _shop_item_class_id(record) > 0 or _wallet_item_class_id(record, item_name) > 0 or IDENTITY.item_class_id(record, item_name) > 0 or not IDENTITY.icon_identity(record, item_name).is_empty()
+	return declares_item(record, item_name) or IDENTITY.item_class_id(record, item_name) > 0 or not IDENTITY.icon_identity(record, item_name).is_empty()
+
+## The part of handles_item that is the record's own declared original
+## identity: a supplier predicate, an original coin wallet, or an explicit
+## ItemClass field (source_item_class_id / "m523:item:N" sourceId). It leaves
+## out the presentation-only fallbacks added for empty bag slots (#726 exact
+## Korean name or inven sourceId, #736 item_icon_identity "exact"/"approx"
+## icon map): those choose a picture only and do not make a legacy record an
+## original item (legacy_item_migration523.is_legacy).
+static func declares_item(record: Dictionary, item_name: String = "") -> bool:
+	if not selected(): return false
+	if recognized_item(record) or _original_reward_item(record) or _original_quest_item(record) or _original_symbol_item(record) or _original_expedition_item(record) or _original_card_skill_material(record) or _declared_current_item(record) or _shop_item_class_id(record) > 0 or _wallet_item_class_id(record, item_name) > 0: return true
+	var value: Variant = record.get("source_item_class_id")
+	if PACK._integer(value) and int(value) > 0: return true
+	for id_value: Variant in [record.get("sourceId", ""), record.get("source_id", "")]:
+		var text: String = str(id_value)
+		if text.begins_with("m523:item:") and text.trim_prefix("m523:item:").is_valid_int() and int(text.trim_prefix("m523:item:")) > 0: return true
+	return false
 
 ## Entries no supplier above declares (legacy name-catalog rows such as
 ## "각인 장비 상자", held "[원본 보상]" keys, " · 원본#N" keys) still name one

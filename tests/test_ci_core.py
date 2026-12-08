@@ -117,6 +117,7 @@ class CoreStageTest(unittest.TestCase):
             'addons/production/plugin.gd':'extends EditorPlugin\n',
             'tests/qa_class_selection.gd':'extends RefCounted\n',
             'tests/source_ui_copy_policy_gl_test.gd':'extends SceneTree\n',
+            'tests/source_particle_vertex_color_gl_test.gd':'extends SceneTree\n',
         }
         files.update({'tests/'+name+'.gd':'extends SceneTree\n' for name,_ in CORE.CHECKS})
         for path,data in files.items():
@@ -135,6 +136,7 @@ class CoreStageTest(unittest.TestCase):
             self.assertIn('addons/production/plugin.gd',selected)
             self.assertIn('shaders/live.gdshader',selected)
             self.assertIn('tests/source_ui_copy_policy_gl_test.gd',selected)
+            self.assertIn('tests/source_particle_vertex_color_gl_test.gd',selected)
             self.assertNotIn('assets/review.png',selected)
             self.assertEqual((root/'data/pr122_transform_motion_scope.json').read_bytes(),(Path(temporary)/'stage/data/pr122_transform_motion_scope.json').read_bytes())
             self.assertEqual((root/'assets/pose.png').read_bytes(),(Path(temporary)/'stage/assets/pose.png').read_bytes())
@@ -356,6 +358,48 @@ class CoreStageTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         CORE.run([sys.executable,'-c','print('+repr(output)+')'],root,root/'log.txt',os.environ.copy(),5,'DONE')
 
+class CoreSkipAccountingTest(unittest.TestCase):
+    """A check that ran only its pack-free part is SKIPPED, never a pass."""
+    MARKER = 'X_RESULT'
+
+    def outcome(self, output):
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            return CORE.run([sys.executable, '-c', 'print(' + repr(output) + ')'],
+                            root, root / 'log.txt', os.environ.copy(), 5, self.MARKER)
+
+    def test_full_run_passes(self):
+        self.assertEqual(self.outcome(self.MARKER + ' ' + json.dumps({'checks': 3, 'failures': []})),
+                         {'status': 'passed', 'reason': ''})
+
+    def test_marker_flag_and_skip_line_are_skipped_with_reason(self):
+        flagged = self.MARKER + ' ' + json.dumps({'checks': 0, 'failures': [], 'skipped': True, 'skip_reason': 'needs --source523-pack'})
+        self.assertEqual(self.outcome(flagged), {'status': 'skipped', 'reason': 'needs --source523-pack'})
+        legacy = 'X SKIPPED: run with --source523-pack=<root>\n' + self.MARKER + ' ' + json.dumps({'checks': 0, 'failures': [], 'skipped': True})
+        self.assertEqual(self.outcome(legacy), {'status': 'skipped', 'reason': 'run with --source523-pack=<root>'})
+        result_field = self.MARKER + ' ' + json.dumps({'result': 'SKIPPED', 'failures': []})
+        self.assertEqual(self.outcome(result_field)['status'], 'skipped')
+
+    def test_failures_still_fail_before_any_skip(self):
+        for output in [self.MARKER + ' ' + json.dumps({'failures': ['x'], 'skipped': True}),
+                       'X SKIPPED: no pack\nERROR: controlled engine failure']:
+            with self.subTest(output=output), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    self.outcome(output)
+
+    def test_report_lists_every_skip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            summary = Path(temporary) / 'summary.md'
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)}), contextlib.redirect_stdout(out):
+                CORE.report_skipped([['b_test', 'needs pack'], ['a_test', 'needs GL']], 10)
+            text = out.getvalue()
+            self.assertIn('CORE_SKIPPED_RESULT', text)
+            self.assertIn('2 of 10 checks skipped', text)
+            table = summary.read_text()
+            self.assertIn('| a_test | needs GL |', table)
+            self.assertIn('| b_test | needs pack |', table)
+
 class CoreShardTest(unittest.TestCase):
     SHARDS, LANES = 5, 3
 
@@ -382,6 +426,37 @@ class CoreShardTest(unittest.TestCase):
         for l in others:
             indexes = [entry[0] for entry in l['checks']]
             self.assertEqual(indexes, sorted(indexes))
+
+    def test_timing_budget_checks_run_alone_in_one_extra_lane(self):
+        plan = self.plan()
+        self.assertEqual(len(plan), self.SHARDS + 1)
+        solo = plan[-1]
+        self.assertEqual(len(solo), 1)
+        self.assertTrue(solo[0]['solo'])
+        self.assertFalse(solo[0]['shared_profile'])
+        self.assertEqual(sorted({entry[1] for entry in solo[0]['checks']}), sorted(CORE.SOLO_TIMING_CHECKS))
+        self.assertTrue(CORE.SOLO_TIMING_CHECKS <= {name for name, _ in CORE.CHECKS})
+        # The known race under repair (#1361) is neither skipped nor moved.
+        self.assertNotIn('sp2_background_load_test', CORE.SOLO_TIMING_CHECKS)
+        self.assertNotIn('sp2_background_load_test', {e[1] for e in solo[0]['checks']})
+        for shard in plan[:-1]:
+            for lane in shard:
+                self.assertFalse({entry[1] for entry in lane['checks']} & CORE.SOLO_TIMING_CHECKS)
+
+    def test_solo_shard_keeps_the_same_shared_profile_prefix(self):
+        weights = CORE.load_shard_weights()
+        with_solo = self.plan()
+        without = CORE.plan_shards(CORE.CHECKS, self.SHARDS, self.LANES, weights, solo=frozenset())
+        self.assertEqual(with_solo[0][0]['checks'], without[0][0]['checks'])
+
+    def test_misplaced_timing_check_is_rejected(self):
+        plan = self.plan()
+        moved = plan[-1][0]['checks'].pop()
+        plan[1][1]['checks'].append(moved)
+        with self.assertRaises(ValueError):
+            CORE.verify_plan(CORE.CHECKS, plan)
+        with self.assertRaises(ValueError):
+            CORE.verify_plan(CORE.CHECKS, self.plan(), solo=frozenset({'no_such_timing_test'}))
 
     def test_tampered_plan_with_lost_or_duplicated_check_is_rejected(self):
         lost = self.plan()
@@ -414,6 +489,15 @@ class CoreShardTest(unittest.TestCase):
             result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
             self.assertEqual(result['failures'], [])
             self.assertEqual(result['completed'], len(CORE.CHECKS))
+            self.assertEqual(result['skipped'], 0)
+            self.assertEqual(result['passed'], len(CORE.CHECKS))
+        with tempfile.TemporaryDirectory() as directory:
+            self.receipts(directory, plan, lambda s, r: dict(r, skipped=[[r['completed'][0][1], 'needs pack']]) if s == 0 and r['completed'] else r)
+            result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
+            self.assertEqual(result['failures'], [])
+            self.assertEqual(result['skipped'], 1)
+            self.assertEqual(result['passed'], len(CORE.CHECKS) - 1)
+            self.assertEqual(result['skipped_checks'][0][1], 'needs pack')
         cases = {
             'missing shard': lambda s, r: None if s == 3 else r,
             'failed shard': lambda s, r: dict(r, failures=['x_test.txt: exit=1']) if s == 1 else r,

@@ -3,6 +3,8 @@ extends RefCounted
 ## through the original five-slot Layout. No page count, gesture or use policy.
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Bindings=preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
+const Images=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 const ROOT="UI/QuickSlotScene.csb"
 const ROOT_SHA="a62e6450247e2ae8e4c0e0588417d443fe08a45c54606c6050d267528b33ceff"
 const ALL="UI/Main/Hud_QuickSlot_All.csb"
@@ -61,6 +63,7 @@ func refresh() -> Dictionary:
 		if hit.is_empty():return _decline(_fail("source_quickslot_registered_slot_unavailable"))
 		var result: Dictionary=_bindings.refresh_slot(hit.native_slot_scene,row)
 		if not result.get("ok",false):return _decline(result)
+		apply_bless_fx(hit.native_slot_scene,row.entry)
 	return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}
 
 ## All entries and pages are unchanged during an authenticated count update.
@@ -73,7 +76,29 @@ func refresh_counted_slots(indices: Array[int]) -> bool:
 		var row: Dictionary = {"visible_index":visible, "absolute_index":hit.slot,
 			"page_index":hit.page_index, "entry":hit.shown_entry}
 		if not _bindings.refresh_slot(hit.native_slot_scene,row).get("ok",false): return false
+		apply_bless_fx(hit.native_slot_scene,row.entry)
 	return true
+
+## Original Fx_Item_Bless glint on a blessed item's quick slot icon, the same
+## as its bag slot (source_item_bless_fx.gd); removed for any other entry.
+## Returns the shown panel ("" for none).
+func apply_bless_fx(slot_scene: Node2D, entry: Dictionary) -> String:
+	if not is_instance_valid(slot_scene):return ""
+	var nodes: Variant=slot_scene.get("source_nodes")
+	var icon: Variant=nodes.get(ICON) if nodes is Dictionary else null
+	if not icon is Node2D:return ""
+	var record: Dictionary={}
+	if entry.get("kind")=="item" and (icon as Node2D).visible:
+		var hud: Node=_hud.get_ref() if _hud!=null else null
+		record=Images.item_record(hud,entry)
+	return BLESS_FX.apply(icon,record)
+
+func bless_fx_panel(visible_index: int) -> String:
+	var scene: Variant=_hits.get(visible_index,{}).get("native_slot_scene") if is_open() else null
+	if not is_instance_valid(scene):return ""
+	var icon: Variant=scene.get("source_nodes").get(ICON)
+	var fx: Node=(icon as Node).get_parent().get_node_or_null(BLESS_FX.NODE_NAME) if icon is Node2D else null
+	return str(fx.get_meta("panel","")) if fx!=null else ""
 
 func hit_at(viewport_point: Vector2) -> Dictionary:
 	if not is_open() or not viewport_point.is_finite():return {}
@@ -168,6 +193,7 @@ func _stage(parent: Node) -> Dictionary:
 				# this slot cannot take stays blank like an unavailable one; it
 				# never takes down both original pages with every registration.
 			if float(row.cooldown_ratio)>0.0:Bindings.update_cooldown_shade(slot.player,float(row.cooldown_ratio))
+			apply_bless_fx(slot.player,row.entry)
 			var button_node: Variant=slot.player.get("source_nodes").get(BUTTON)
 			var button: Variant=(button_node.get_meta("source_button") if button_node.has_meta("source_button") else null) if is_instance_valid(button_node) else null
 			var control: Variant=button.get("_input_area") if is_instance_valid(button) else null
