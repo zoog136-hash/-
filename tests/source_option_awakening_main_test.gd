@@ -9,7 +9,6 @@ const OPTION=preload("res://scripts/ui/original_ui/source_main_option_awakening_
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const CATALOG=preload("res://scripts/lineagem_base508.gd")
 const GRADE_FX=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
-const PRESENCE = preload("res://tests/pack_presence.gd")
 var _checks: int=0
 var _errors: Array[String]=[]
 var _touch_usec: Array[int]=[]
