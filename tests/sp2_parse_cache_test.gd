@@ -4,6 +4,9 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/sp2_parse_cache_test.gd
 const DECODER = preload("res://scripts/resources/current523_sp2_decoder.gd")
 const CACHE = preload("res://scripts/resources/sp2_parse_cache.gd")
+const COMPACT = preload("res://scripts/resources/sp2_compact_parse.gd")
+## Brotli encoding of the synthetic build(1, 4, 4, 4).
+const TINY_BROTLI := "G2cCAARabgewfftmtuRqSjrl3FPKmhd5QKlfCA4ew9ZPisP9CxpvjgrNpQhrAgJ2OCB5k2N9UzkC"
 const DIR := "user://sp2_parse_cache_test"
 ## var_to_str(parse).sha256_text() of build(4, 200, 31, 0) with the decoder
 ## before the block palette check change (Godot 4.7.2).
@@ -141,9 +144,44 @@ func _run() -> void:
 	var left: int = 0
 	for name: String in DirAccess.open(DIR).get_files(): left += int(FileAccess.get_size(DIR.path_join(name)))
 	check(removed >= 1 and left <= total - 1, "prune removes entries until under the limit")
+	_compact_round_trip()
 	_clean()
 	print("SP2_PARSE_CACHE_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "miss_us":miss_usec, "hit_us":hit_usec}))
 	quit(0 if failures.is_empty() else 1)
+
+func _compact_round_trip() -> void:
+	_clean()
+	CACHE.reset_for_test(DIR)
+	# Migration from the full decoder format, including a compressed body.
+	var raw: PackedByteArray = Marshalls.base64_to_raw(TINY_BROTLI)
+	var original: Dictionary = DECODER.parse(raw)
+	var expected: Dictionary = COMPACT.from_parse(original)
+	var identity: String = "sha256:" + _sha(raw)
+	var full_path: String = CACHE.path_for(CACHE.key_for(identity, raw.size()))
+	var packed_path: String = CACHE.path_for(CACHE.key_for(identity, raw.size(), true))
+	check(full_path != packed_path, "compact results have their own fingerprint")
+	check(var_to_bytes(CACHE.parse(raw)) == var_to_bytes(original) and FileAccess.file_exists(full_path), "a legacy full entry can be read as before")
+	var legacy_bytes: PackedByteArray = FileAccess.get_file_as_bytes(full_path)
+	var migrated: Dictionary = CACHE.parse_compact(raw, _sha(raw))
+	check(var_to_bytes(migrated) == var_to_bytes(expected) and CACHE.hits == 1 and CACHE.misses == 1, "a compact cache miss can reuse the full-format parse")
+	check(FileAccess.get_file_as_bytes(full_path) == legacy_bytes and FileAccess.file_exists(packed_path), "migration preserves the full-format entry")
+	check(not migrated.has("raw") and not migrated.has("body"), "compact payload does not retain raw or decompressed bytes")
+	var hits_before: int = CACHE.hits
+	var writes_before: int = CACHE.writes
+	DirAccess.remove_absolute(full_path)
+	check(var_to_bytes(CACHE.parse_compact(raw, _sha(raw))) == var_to_bytes(expected) and CACHE.hits == hits_before + 1 and CACHE.writes == writes_before, "packed-only cache hit equals the decoder packed in memory")
+
+	# A damaged packed entry must miss, fail the checksum and rebuild.
+	var payload: PackedByteArray = FileAccess.get_file_as_bytes(packed_path)
+	payload[payload.size() - 1] ^= 1
+	var file := FileAccess.open(packed_path, FileAccess.WRITE)
+	file.store_buffer(payload)
+	file.close()
+	check(var_to_bytes(CACHE.parse_compact(raw, _sha(raw))) == var_to_bytes(expected) and CACHE.rejects == 1 and CACHE.misses == 2, "damaged packed payload is rejected and rebuilt")
+	check(var_to_bytes(CACHE.parse(raw)) == var_to_bytes(original), "packed storage never changes the full decoder API")
+	var bad: PackedByteArray = PackedByteArray([254, 4, 0])
+	writes_before = CACHE.writes
+	check(var_to_bytes(CACHE.parse_compact(bad)) == var_to_bytes(DECODER.parse(bad)) and CACHE.writes == writes_before, "invalid data retains its decoder error and creates no packed entry")
 
 func _sha(bytes: PackedByteArray) -> String:
 	var hashing := HashingContext.new()
