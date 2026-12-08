@@ -6,7 +6,7 @@ extends SceneTree
 ## the official Godot 4.7.2 editor binary, never on the phone:
 ##   godot --headless --path <game repo> --script res://tools/cook/cook_actors.gd -- \
 ##     --pack=<dir with source523_pack.json> --out=<dir> [--shard=I --shards=N]
-##     [--limit=K] [--actors=1,2] [--lossless]
+##     [--limit=K] [--actors=1,2] [--kinds=npc,town,...] [--lossless]
 ## Writes <out>/<FORMAT_TAG>/actors/npc_<sprite>.twca and <out>/report-<I>.json.
 ##
 ## Pixels come from the existing runtime renderer (original_source_preview.gd
@@ -246,6 +246,28 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 				continue
 			var selected: Dictionary = SELECTION.cook_selection(sprite, context)
 			if selected.ok: add.call({"kind":"npc","sprite":sprite,"label":"npc:%d" % sprite,"selected":selected,"inputs":STORE.selection_inputs(selected)})
+	# Town NPC bodies (scripts/npc/source523_town_npc_bodies.gd): the
+	# EarthObjectClass sprite of every original EarthObjectSpawn row, idle only,
+	# with the first original action of TOWN_BODIES.IDLE_ACTIONS the bank holds
+	# (the runtime tries them in that order). Same consumer and bundle file as
+	# the field NPC of that sprite, so both entries share one bundle.
+	if "town" in kinds:
+		SOURCE.source_tables(context, ["EarthObjectSpawn","EarthObjectClass"])
+		var classes: Dictionary = {}
+		for row: Dictionary in SOURCE.table_rows("EarthObjectClass"): classes[int(row.get("ID", -1))] = int(row.get("SpriteID", 0))
+		var town_sprites: Dictionary = {}
+		for row: Dictionary in SOURCE.table_rows("EarthObjectSpawn"):
+			var town_sprite: int = int(classes.get(int(row.get("EarthObjectClassID", -1)), 0))
+			if town_sprite > 0: town_sprites[town_sprite] = true
+		var town_ids: Array = town_sprites.keys()
+		town_ids.sort()
+		_effect_index_stats["town_bodies_reachable"] = town_ids.size()
+		for sprite: int in town_ids:
+			var job: Dictionary = town_job(sprite, options)
+			if job.is_empty():
+				_filtered("town_idle_action_absent_in_bank")
+				continue
+			add.call(job)
 	if "class" in kinds:
 		SOURCE.source_tables(context, ["Class","Gender"])
 		for row: Dictionary in SOURCE.table_rows("Class"):
@@ -332,6 +354,18 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		_effect_reasons = effect_reasons
 	print("COOK_JOBS done %d msec=%d" % [jobs.size(), Time.get_ticks_msec()])
 	return jobs
+
+const TOWN_BODIES = preload("res://scripts/npc/source523_town_npc_bodies.gd")
+
+## The selection source523_town_npc_bodies.gd _selected() asks the preview
+## for, with the first of its IDLE_ACTIONS this bank holds, or {}.
+func town_job(sprite: int, options: Dictionary) -> Dictionary:
+	for action: int in TOWN_BODIES.IDLE_ACTIONS:
+		if not _actor_usable(sprite, [action]): continue
+		var selected: Dictionary = {"manifest_path": str(options.manifest_path), "manifest_sha256": str(options.manifest_sha256),
+			"sprite_id": sprite, "consumer": "npc", "role_actions": {"idle": action}, "loop_policy": {"idle": true}}
+		return {"kind":"town","sprite":sprite,"label":"town:%d:%d" % [sprite, action],"selected":selected,"inputs":STORE.selection_inputs(selected)}
+	return {}
 
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 

@@ -170,10 +170,17 @@ static func title(family: String) -> String:
 	var label: String = _desc(int(ui.get("TitleDescId", 0))) if not ui.is_empty() else ""
 	return label if not label.is_empty() else ("월드 던전" if id == WORLD else "마스터 던전")
 
+## User decision 2026-12-08 ("오만과 신념의 탑은 하나만 남겨"): the window lists
+## one 오만과 신념의 탑, #182 (the unrestricted entry). #393 (ServerLimitSetID
+## 274, no ServerLimit rows) leaves the list only: its row stays in the
+## projection, where its CompetitionDungeonLand link (1723) on the shared
+## village Land 46952 is still waived for the #182 entry. No other card changes.
+const UNLISTED: Array[int] = [393]
+
 static func entries(category_id: int) -> Array:
 	var out: Array = []
 	for row: Dictionary in _projection().get("rows", {}).values():
-		if row.category_id == category_id: out.append(row.duplicate(true))
+		if row.category_id == category_id and int(row.id) not in UNLISTED: out.append(row.duplicate(true))
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.original.ViewOrder != b.original.ViewOrder: return a.original.ViewOrder < b.original.ViewOrder
 		return a.id < b.id)
