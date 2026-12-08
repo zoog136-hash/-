@@ -868,20 +868,30 @@ const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 ## edit here (a new lookup helper, a log line) used to discard every stored
 ## table on the phone, which then re-converted each one from JSON during
 ## play (seconds per large table) after every update.
-const STORE_FORMAT := "twilight.current523.definition-store.v6"
+const STORE_FORMAT := "twilight.current523.definition-store.v7"
+const COMPATIBLE_V6 := "twilight.current523.definition-store.v6"
 const COMPATIBLE_V1 := "twilight.current523.definition-store.v1"
 const COMPATIBLE_V2 := "twilight.current523.definition-store.v2"
 const COMPATIBLE_V3 := "twilight.current523.definition-store.v3"
 const COMPATIBLE_V4 := "twilight.current523.definition-store.v4"
 const COMPATIBLE_V5 := "twilight.current523.definition-store.v5"
-const COMPATIBLE_STORE_FORMATS := [COMPATIBLE_V5, COMPATIBLE_V4, COMPATIBLE_V3, COMPATIBLE_V2, COMPATIBLE_V1]
+const COMPATIBLE_STORE_FORMATS := [COMPATIBLE_V6, COMPATIBLE_V5, COMPATIBLE_V4, COMPATIBLE_V3, COMPATIBLE_V2, COMPATIBLE_V1]
 const BAKE_CODE: Array[String] = ["res://scripts/resources/current523_bake_cache.gd"]
 ## BAKE.code_key(BAKE_CODE) before the storage-reader change. The format of
 ## the decoded definitions and relation rows is identical. Editor scripts
 ## and the production Godot 4.7.2 tokenized export have different keys.
 const RAW_BAKE_SCRIPT_KEY := "b21055a4cbc91eaab4e5ebb4373bb8a3e0153a57af4b6cdf560ac3ce31dc53a6"
 const RAW_BAKE_EXPORT_KEY := "4361652a6dc343c94d8903404821077117e49ac1d297ba77b1fde0e867dcf5cf"
-static var _bake_code: String = ""
+## The code part of the current key. It was BAKE.code_key(BAKE_CODE), the
+## bake store's own script, which never shapes a row: STORE_FORMAT (and the
+## bake SCHEMA) already name the stored layout, and the rows are a function
+## of the verified archive. Any store fix re-baked every definitions table on
+## the phone (523.1380: 34 tables cold), and the editor and the tokenized
+## export disagreed on it. A fixed value is the same everywhere; change it
+## (or STORE_FORMAT) only together with the stored layout.
+## v7 holds exactly the v6 rows; only the key's code part changed.
+const STORE_CODE := "twilight.current523.definition-store-code.v1"
+static var _legacy_code: String = ""
 
 ## These versions encode identical rows and columns. The same key lookup
 ## serves local generations and pinned startup seeds. Readers still verify
@@ -890,12 +900,22 @@ static func _existing_store_key(name: String, table: String, current: String) ->
 	if current.is_empty(): return ""
 	if BAKE.present(name, current): return current
 	var raw_code := _raw_bake_code()
+	var legacy_code := _legacy_bake_code()
 	for format: String in COMPATIBLE_STORE_FORMATS:
 		var key := _bake_key(table, format)
 		if BAKE.present(name, key): return key
+		var legacy_key := _bake_key(table, format, legacy_code)
+		if BAKE.present(name, legacy_key): return legacy_key
 		var raw_key := _bake_key(table, format, raw_code)
 		if BAKE.present(name, raw_key): return raw_key
 	return ""
+
+## The code part the v1-v6 keys were written with: the bake store's code hash
+## (editor or export, whichever runs). Tables a device already holds keep
+## serving until the store script itself changes.
+static func _legacy_bake_code() -> String:
+	if _legacy_code.is_empty(): _legacy_code = BAKE.code_key(BAKE_CODE)
+	return _legacy_code
 
 static func _stored_read_key(name: String, table: String, current: String) -> String:
 	var existing := _existing_store_key(name, table, current)
@@ -905,9 +925,7 @@ static func _raw_bake_code() -> String:
 	return RAW_BAKE_SCRIPT_KEY if FileAccess.file_exists(BAKE_CODE[0]) else RAW_BAKE_EXPORT_KEY
 
 static func _bake_key(table: String, format: String=STORE_FORMAT, code: String="") -> String:
-	if code.is_empty():
-		if _bake_code.is_empty(): _bake_code = BAKE.code_key(BAKE_CODE)
-		code = _bake_code
+	if code.is_empty(): code = STORE_CODE
 	return BAKE.key([verified_key(), table, format, code])
 
 static func _valid_store(value: Variant) -> bool:
@@ -1314,7 +1332,10 @@ static func _read_relation(table: String, foreign_key: String, store: Dictionary
 	var key: String = _relation_key(table, foreign_key)
 	if key.is_empty(): return {}
 	var name := _relation_name(table, foreign_key)
-	var value: Variant = BAKE.read(name, key)
+	# An index a device wrote under the v1-v6 code part keeps serving (looked
+	# up quietly first, so it is not reported as a key change).
+	var legacy: String = _relation_key(table, foreign_key, _legacy_bake_code())
+	var value: Variant = BAKE.read(name, legacy) if not BAKE.present(name, key) and BAKE.present(name, legacy) else BAKE.read(name, key)
 	if value == null: value = BAKE.read(name, _relation_key(table, foreign_key, _raw_bake_code()))
 	if not value is Dictionary: return {}
 	var keys: Variant = value.get("keys")

@@ -149,8 +149,17 @@ func _manifest_intact() -> bool:
 func _bake_key() -> String:
 	return bake_key_for(_manifest_sha)
 
+## Names the record layout _bake() writes and _open_baked() reads (keys
+## meta/a:/p:/i:/c:/r:/m: and their values). It replaced the code hash of
+## this whole script, so a change to verification, texture caching or memory
+## use no longer re-verifies the 32 MB manifest on the phone (prebake_images,
+## ~420 MB). Bump it with any change to what is stored; the sealed startup
+## model check (tools/boot/build_startup_bakes.py REQUIRED, bake_cmp) compares
+## the stored bytes on every reseal.
+const RECORD_LAYOUT := "source523_image_pack.records.v1"
+
 static func bake_key_for(manifest_sha: String) -> String:
-	return BAKE.key(["source523_image_pack.v1", manifest_sha, BAKE.code_key(["res://scripts/resources/source523_image_pack.gd"])])
+	return BAKE.key(["source523_image_pack.v1", manifest_sha, RECORD_LAYOUT])
 
 ## True when this device already holds the verified metadata for this pin.
 static func baked(manifest_sha: String) -> bool:
