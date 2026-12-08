@@ -15,14 +15,18 @@ extends SceneTree
 ##   22792 "오만의 탑 1층" (MinLevel 68).
 ## - 층 이동: 2층 이상은 원본 이동 주문서/부적(사용 지역 "오만과 신념의 탑 입구"
 ##   + 탑 내부) — the existing 오만의 탑 리스트 (UIOmanTower) keeps owning it.
-## - 귀환: HUD 귀환 (아덴).
+## - 귀환: 귀환 주문서 (원본 #239) -> 기란 마을 (the start village).
+## The original UIMapArea/UIMapShortcut lists carry no entry for Land 46952:
+## the village is reached from the 월드 던전 list, as here.
 ##
 ## Actual Main with the original 523 pack and real screen input: the 던전
-## window's 월드 던전 card -> confirmation -> the village; a tap on the 1층
-## 포털 NPC there -> walk -> 1층; the HUD return button -> Aden. Each arrival is
-## inside the original territory box, charged once, saved, and the map entry
-## latency is measured (PRIDE_FAITH_TOWER_LATENCY). Without the pack: SKIPPED
-## (not a pass) after the source-text contract checks.
+## window's 월드 던전 tab and card -> confirmation -> the village; the virtual
+## stick along the walk route, then a tap on the 1층 포털 there -> 1층; the held
+## 귀환 주문서 on a quick slot, tapped -> 기란. Each arrival is inside the
+## original territory box, charged once, saved, and each map entry is timed
+## (PRIDE_FAITH_TOWER_LATENCY). Arrival readiness needs presented frames: run
+## the pack route under a display (xvfb-run, gl_compatibility). Without the
+## pack: SKIPPED (not a pass) after the source-text contract checks.
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
@@ -128,6 +132,11 @@ func _run() -> void:
 func _contract() -> void:
 	var town: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npcs.gd")
 	check(town.contains("16052"), "the 1층 포털 sprite (16052) is a placed portal")
+	check(COMPETITION.FAMILY.get("world") == 274, "the 월드 던전 tab reads DungeonCategory 274 (오만과 신념의 탑's category)")
+	var window: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
+	check(window.contains("[\"world\",\"월드 던전\"]") and window.contains("Callable(self,\"_competition_pressed\").bind(id)"), "the 던전 window keeps the 월드 던전 tab and its card entry")
+	var inputs: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npc_inputs.gd")
+	check(inputs.contains("\"RequestTeleport\": \"teleport\""), "RequestTeleport NPCs (the 1층 포털) keep their teleport action")
 
 func _land() -> Dictionary:
 	return world.orim_current_land()
@@ -210,8 +219,11 @@ func _village() -> bool:
 	if not await _hit(_button_for(menu._scene, "_set_tab", ["world"]), "월드 던전 tab"): return false
 	await frames(6)
 	var scroller: RefCounted = menu._special
-	var index: int = scroller.items.find_custom(func(item: Node2D) -> bool: return is_instance_valid(item) and int(item.get_meta("competition523_dungeon_id", -1)) == TOWER)
-	if not check(index >= 0, "the 월드 던전 list carries the 오만과 신념의 탑 card"): return false
+	# The horizontal list builds only the cards near the view; the window's
+	# own rows give the card's place.
+	var index: int = menu.rows.find_custom(func(entry: Dictionary) -> bool: return int(entry.get("id", -1)) == TOWER)
+	evidence["world_tab"] = {"tab": menu.tab, "ids": menu.rows.map(func(entry: Dictionary) -> int: return int(entry.get("id", -1))), "built": scroller.items.filter(func(item: Variant) -> bool: return is_instance_valid(item)).size()}
+	if not check(index >= 0, "the 월드 던전 list carries the 오만과 신념의 탑 card: " + str(evidence.world_tab)): return false
 	var button: Control = null
 	var clip: Control = _list_clip(scroller.content)
 	for step: int in 12:
@@ -250,7 +262,34 @@ func _enter_first_floor() -> bool:
 	check(names.any(func(name: String) -> bool: return name.contains("텔레포터")) and names.any(func(name: String) -> bool: return name.contains("창고")), "the village keeps its original 텔레포터 and 창고지기")
 	world.player.clear_click_path()
 	await frames(10)
-	var point: Vector2 = COORD.world_to_screen(root, COORD.array_vector(portal.position) + Vector2(0, -28))
+	# The portal stands north-east of the arrival strip behind the village
+	# walls: walk there with the virtual stick (the same input the HUD
+	# joystick gives) along the walk route until the portal is on screen
+	# with room around it, as a player does.
+	var feet: Vector2 = COORD.array_vector(portal.position)
+	var visible: Rect2 = root.get_visible_rect().grow(-200)
+	var route: PackedVector2Array = world.find_world_path(world.player.global_position, feet)
+	if not check(route.size() > 0, "a walk route leads from the arrival to the 1층 포털"): return false
+	var steps: int = 0
+	var next: int = 0
+	var walk_deadline: int = Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < walk_deadline and next < route.size():
+		if visible.has_point(COORD.world_to_screen(root, feet + Vector2(0, -28))) and world.player.global_position.distance_to(feet) < 420.0: break
+		if world.player.global_position.distance_to(route[next]) < 10.0:
+			next += 1
+			continue
+		world.player.set_touch_vector(world.player.global_position.direction_to(route[next]))
+		await physics_frame
+		steps += 1
+	world.player.set_touch_vector(Vector2.ZERO)
+	evidence["walk_frames"] = steps
+	evidence["walk_end_distance"] = world.player.global_position.distance_to(feet)
+	await frames(20)
+	var bodies: Node = world.find_child("Current523TownNpcs", true, false)
+	var body: Variant = bodies.bodies.get(str(portal.id)) if bodies != null else null
+	evidence["portal_body"] = {"drawn": is_instance_valid(body) and (body as Node2D).is_visible_in_tree(), "missing": bodies.missing.get(str(portal.id), "") if bodies != null else "no_body_layer"}
+	check(evidence.portal_body.drawn, "the 1층 포털 is drawn in the village: " + str(evidence.portal_body))
+	var point: Vector2 = COORD.world_to_screen(root, feet + Vector2(0, -28))
 	evidence["portal_point"] = str(point)
 	if not check(root.get_visible_rect().grow(-20).has_point(point), "the 1층 포털 is on screen from the arrival"): return false
 	var gold: int = int(world.gold)
@@ -268,15 +307,31 @@ func _enter_first_floor() -> bool:
 	_ground_ready("오만의 탑 1층")
 	return true
 
-## 귀환: HUD 귀환 -> 아덴.
+## 귀환: the starting 귀환 주문서 on a quick slot, tapped on screen -> 아덴.
 func _return_home() -> void:
+	var scroll: String = ""
+	for name: Variant in world.inventory.keys():
+		if str(name).begins_with("귀환 주문서") and int(world.inventory[name]) > 0: scroll = str(name)
+	if not check(not scroll.is_empty(), "the character holds a 귀환 주문서: " + str(world.inventory.keys())): return
+	var slot: int = world.quickslots.find_custom(func(entry: Variant) -> bool: return entry is Dictionary and (entry as Dictionary).is_empty())
+	if not check(slot >= 0 and is_instance_valid(world.hud.original_quickslot_control(slot)), "an empty visible quick slot for the scroll: " + str(slot)): return
+	world.quickslots[slot] = {"kind": "item", "id": scroll}
+	world._refresh_regional_return_slots()
+	# The portal's arrival keeps the travel cooldown briefly, as in the client.
+	var cooldown_deadline: int = Time.get_ticks_msec() + 15000
+	while float(world.portal_cooldown) > 0.0 and Time.get_ticks_msec() < cooldown_deadline: await process_frame
+	await frames(4)
+	var control: Control = world.hud.original_quickslot_control(slot)
+	var count: int = int(world.inventory.get(scroll, 0))
 	var gold: int = int(world.gold)
 	var started: int = Time.get_ticks_msec()
-	world.hud.return_pressed.emit()
-	await frames(2)
+	if not await _hit(control, "귀환 주문서 quick slot"): return
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline and not LOADER.busy(world) and int(_land().get("land_id", -1)) == FIRST_FLOOR_LAND: await process_frame
 	latency["return_ms"] = await _finish_travel(started)
-	evidence["return"] = [_land(), str(world.hud.message_label.text)]
+	evidence["return"] = [_land(), str(world.hud.message_label.text), scroll, count, int(world.inventory.get(scroll, 0))]
 	check(int(_land().get("land_id", -1)) == ADEN_LAND, "귀환 brings the player back to Aden: " + str(evidence["return"]))
-	check(int(world.gold) == gold, "귀환 is free")
+	check(int(world.gold) == gold, "귀환 costs no adena")
+	check(int(world.inventory.get(scroll, 0)) == count - 1, "one 귀환 주문서 is used")
 	check(_saved_land() == ADEN_LAND, "the return is saved")
 	_ground_ready("아덴")
