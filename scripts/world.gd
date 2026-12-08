@@ -1528,12 +1528,31 @@ func _filter_catalog_items() -> void:
 			rows = rows.slice(0, done)
 			rows.append_array(kept)
 			catalog_db["아이템"] = rows
+		# Only new 523 rows can make a remaining legacy row a twin.
+		if tail.any(func(row: Variant) -> bool: return row is Dictionary and row.get("source_m_native_item") == true):
+			rows = _drop_legacy_twin_rows(rows)
 	else:
 		rows = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(rows))
 		catalog_db["아이템"] = rows
+		rows = _drop_legacy_twin_rows(rows)
 	_catalog_filtered_rows = rows
 	_catalog_filtered_size = rows.size()
 	_catalog_filtered_last = null if rows.is_empty() else rows.back()
+
+## Legacy name-catalog rows that are exactly one 523 item -> its ItemClass
+## (legacy_item_migration523.twin_rows). User 2026-12-08 "쌍둥이 552종은
+## 삭제해": the rows leave the catalog, so one item has one key (the 523
+## one) in the encyclopedia, the 도감 grant and every name lookup; this map
+## stays so a save that still holds a bare twin key is moved to the exact
+## 523 item on load (amount kept, byte backup, references renamed).
+var legacy_twin_ids: Dictionary = {}
+func _drop_legacy_twin_rows(rows: Array) -> Array:
+	var twins: Dictionary = preload("res://scripts/loot/legacy_item_migration523.gd").twin_rows(rows)
+	if twins.is_empty(): return rows
+	legacy_twin_ids.merge(twins, true)
+	var kept: Array = rows.filter(func(row: Variant) -> bool: return not (row is Dictionary and row.get("source") == "inven" and twins.has(str(row.get("name", "")))))
+	catalog_db["아이템"] = kept
+	return kept
 
 func _index_catalog_item_sources() -> void:
 	_filter_catalog_items()

@@ -321,7 +321,10 @@ func _window(world: Node, recipe_id: String) -> void:
 	var manual: int = int(world.patch523_material_choices.get(recipe_id,{}).get(key,-1))
 	check(manual >= 0 and manual != row,"the 대체 button still selects another candidate by hand")
 	var manual_rows: Array[Dictionary] = window._material_rows(world,world._craft_quote(recipe_id,1))
-	check(manual_rows.any(func(r: Dictionary) -> bool: return r.get("slot") == key and int(r.material.get("row_id",-1)) == manual),"the manual candidate is the one shown")
+	# 2026-12-08 (phone, 각성서 조각 0/1): a hand pick the bag cannot pay no
+	# longer pins the cell; the held alternative stays shown and craftable.
+	var manual_paid: bool = int(world._craft_quote(recipe_id,1).get("material_choices",{}).get(key,-1)) == manual
+	check(manual_rows.any(func(r: Dictionary) -> bool: return r.get("slot") == key and int(r.material.get("row_id",-1)) == (manual if manual_paid else row)),"the shown candidate is the hand pick when the bag pays it, else the held alternative")
 	window.refresh()
 	check(int(world.patch523_material_choices.get(recipe_id,{}).get(key,-1)) == manual,"a bag refresh keeps the hand-picked candidate while the detail stays shown")
 	var other: String = ""

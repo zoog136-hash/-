@@ -13,7 +13,8 @@ extends SceneTree
 ##    after the fold, the bare key and its quickslot reference renamed;
 ## 2. the card quotes and registers 5000 from it (the reported refusal);
 ## 3. the 도감 test grant now gives the 523 item itself;
-## 4. a save without the bare key is untouched by the twin pass.
+## 4. a save without the bare key is untouched by the twin pass;
+## 5. (user "쌍둥이 552종은 삭제해") the catalog keeps no legacy twin row.
 ## Without the pack: SKIPPED (not a pass for the phone scene).
 const QA=preload("res://tests/qa_class_selection.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -64,11 +65,20 @@ func _run() -> void:
 	if not ck(QA.enter_game(w),"actual Main entry"):
 		finish();return
 	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled=false
+	# A shared profile may hold a dead hunter (its pending death blocks saves).
+	if w.death_recovery.blocked(): w.death_recovery.resurrect()
 	var native: Dictionary=w._catalog_item_from_source_id("m523:item:%d" % SHARD)
 	var native_name: String=str(native.get("name",""))
 	ck(native_name=="이계의 파편 · 원본#%d" % SHARD,"the 523 item: "+native_name)
 	ck(MIG.native_twin_id(w,"이계의 파편")==SHARD,"the legacy row 이계의 파편 is exactly 523 #%d" % SHARD)
 	ck(MIG.native_twin_id(w,native_name)==0 and MIG.native_twin_id(w,"아데나")==0,"523 keys and wallets are no twins")
+	# User 2026-12-08 "쌍둥이 552종은 삭제해": the catalog holds no twin row,
+	# the bare name finds nothing, the 523 item stays.
+	ck(MIG.twin_rows(w.catalog_db["아이템"]).is_empty(),"no legacy twin row is left in the catalog")
+	ck(w.legacy_twin_ids.size()>=500,"the twin map keeps every removed row: %d" % w.legacy_twin_ids.size())
+	ck(w._find_catalog_item_record("이계의 파편").is_empty(),"the bare name has no catalog row")
+	ck(not w._catalog_item_from_source_id("m523:item:%d" % SHARD).is_empty(),"the 523 item stays")
+	evidence["twin_rows_removed"]=w.legacy_twin_ids.size()
 	# 1. The phone state: a migrated save with a 523 stack and the bare
 	# balance from the 도감 grant (+ its quickslot reference).
 	w.inventory={}; w.item_instances={}
@@ -80,12 +90,22 @@ func _run() -> void:
 	if not ck(staged.get("ok",false),"523 stack grant "+str(staged.get("error",""))):
 		finish();return
 	w.inventory=staged.overrides.inventory; w.item_instances=staged.overrides.item_instances
-	w.inventory["이계의 파편"]=4200
-	w.quickslots[0]={"kind":"item","id":"이계의 파편"}
 	w.legacy_item_marker={"schema":MIG.SCHEMA,"migrated_count":0,"unmatched_count":0,"migrated":[],"unmatched":[],"deleted":[],"backup":""}
-	ck(w._save_game(true)==OK,"phone-state save")
-	var before_quote: Dictionary=w.item_book523.quote(COLLECTION,CARD)
-	evidence["before_reload_quote"]=str(before_quote.get("message",""))
+	ck(w._save_game(true)==OK,"523-stack save")
+	# The phone's file, as an older build wrote it: the bare 도감-grant balance
+	# beside the 523 stack, a quickslot and the HUD potion choice on it. (The
+	# catalog no longer has the bare row, so the game itself cannot write it.)
+	var path: String=w.save_path()
+	var data: Variant=JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not ck(data is Dictionary and data.get("inventory") is Dictionary,"readable save "+path):
+		finish();return
+	data.inventory["이계의 파편"]=4200
+	if data.get("quickslots") is Array and not (data.quickslots as Array).is_empty():data.quickslots[0]={"kind":"item","id":"이계의 파편"}
+	if not data.get("ui_preferences") is Dictionary:data["ui_preferences"]={}
+	data.ui_preferences[w.HUD_POTION_KEY]="이계의 파편"
+	var file:=FileAccess.open(path,FileAccess.WRITE)
+	file.store_string(JSON.stringify(data))
+	file.close()
 	w.inventory={}; w.item_instances={}
 	w._load_game(true)
 	w._refresh_inventory_hud(true)
@@ -95,6 +115,7 @@ func _run() -> void:
 	ck(int(w.inventory.get(native_name,0))==5075,"the 523 key holds all 5075: "+str(held(w,"이계의 파편")))
 	ck(stacks(w,native_name)==[5075],"one receipted stack in the bag: "+str(stacks(w,native_name)))
 	ck(str((w.quickslots[0] as Dictionary).get("id",""))==native_name,"the quickslot follows the item: "+str(w.quickslots[0]))
+	ck(str(w.ui_preferences.get(w.HUD_POTION_KEY,""))==native_name,"a HUD slot choice follows the item: "+str(w.ui_preferences.get(w.HUD_POTION_KEY,"")))
 	ck(w.patch523_owner_state_problem.is_empty(),"bag ownership validates: "+str(w.patch523_owner_state_problem))
 	var twins: Variant=w.legacy_item_marker.get("source_id_twins",[])
 	ck(twins is Array and (twins as Array).size()==1,"the marker records the twin pass: "+str(twins))

@@ -132,6 +132,10 @@ static func is_legacy(world: Node, name_value: String) -> bool:
 ## stacked with the 523 copy.
 static func native_twin_id(world: Node, name_value: String) -> int:
 	if name_value.is_empty() or _id_suffix(name_value) > 0 or name_value in SYSTEM_KEYS or name_value == POWDER_SHOP_KEY: return 0
+	# The catalog drops the twin rows when it is indexed (user 2026-12-08
+	# "쌍둥이 552종은 삭제해") and keeps their name -> ItemClass map here.
+	var known: Variant = world.get("legacy_twin_ids")
+	if known is Dictionary and not (known as Dictionary).is_empty(): return int((known as Dictionary).get(name_value, 0))
 	if not world.has_method("_find_catalog_item_record") or not world.has_method("_catalog_item_from_source_id"): return 0
 	var record: Dictionary = world._find_catalog_item_record(name_value)
 	if record.get("source") != "inven" or record.get("source_m_native_item", false) or D.equipment(record): return 0
@@ -146,6 +150,30 @@ static func native_twin_id(world: Node, name_value: String) -> int:
 	if _id_suffix(native_name) != id: return 0
 	if normalize(native_name.substr(0, native_name.rfind(" · 원본#"))) != normalize(name_value): return 0
 	return id
+
+## Catalog rows -> {legacy name: 523 ItemClass} for every legacy inven row
+## that is exactly one registered 523 item (native_twin_id's rule, on rows).
+static func twin_rows(rows: Array) -> Dictionary:
+	var natives: Dictionary = {}
+	for row: Variant in rows:
+		if row is Dictionary and row.get("source_m_native_item") == true and str(row.get("sourceId", "")).begins_with("m523:item:"):
+			natives[str(row.sourceId)] = row
+	var twins: Dictionary = {}
+	if natives.is_empty(): return twins
+	for row: Variant in rows:
+		if not row is Dictionary or row.get("source") != "inven" or row.get("source_m_native_item", false) or D.equipment(row): continue
+		var name_value: String = str(row.get("name", ""))
+		var source_id: String = str(row.get("sourceId", ""))
+		if name_value.is_empty() or _id_suffix(name_value) > 0 or name_value in SYSTEM_KEYS or name_value == POWDER_SHOP_KEY: continue
+		if str(row.get("slot", "")) == "currency" or not source_id.is_valid_int() or str(int(source_id)) != source_id or int(source_id) <= 0: continue
+		var id: int = int(source_id)
+		if id in PATCH523_ITEMS.SHARED_SHOP_MATERIAL_IDS: continue
+		var native: Variant = natives.get("m523:item:%d" % id)
+		if not native is Dictionary or native.get("source_test_item", false) == true or D.equipment(native): continue
+		var native_name: String = str(native.get("name", ""))
+		if _id_suffix(native_name) != id or normalize(native_name.substr(0, native_name.rfind(" · 원본#"))) != normalize(name_value): continue
+		twins[name_value] = id
+	return twins
 
 ## A legacy key with no same-name 523 item is deleted unless it belongs to
 ## another snapshot (e.g. base508 records), which stays and is listed.
@@ -403,7 +431,7 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 			slots[slot_index] = {}
 	world.quickslots = slots
 	var preferences: Dictionary = world.ui_preferences
-	for key: String in ["item_locks", "quickslot_pages"]:
+	for key: String in ["item_locks", "quickslot_pages", "hud_potion_item"]:
 		if preferences.has(key): preferences[key] = _rename_refs(preferences[key], renamed)
 	if preferences.get("item_locks") is Dictionary:
 		for lock: Variant in preferences.item_locks.keys():
