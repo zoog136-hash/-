@@ -180,7 +180,10 @@ func run() -> void:
 	# icon map still applies and this pass runs everywhere.
 	var select_here: bool = not IMAGES.selected()
 	if select_here: IMAGES.configure("user://legacy_item_migration523_image_route", "")
-	if not IMAGES.handles_item({"name":"HP 물약", "slot":"consumable"}): failures.append("image route: HP 물약 must have a presentation icon (precondition)")
+	# User rule 2026-12-08 (#1387): the "approx" pairings no longer give a
+	# legacy name another item's original picture, so HP 물약 has none. The
+	# decisions below must not depend on whether a picture exists.
+	if IMAGES.handles_item({"name":"HP 물약", "slot":"consumable"}): failures.append("image route: approximate icon pairings give HP 물약 no picture")
 	var shown := _world()
 	if MIG.deletable(shown, "고대 반지") or MIG.deletable(shown, "수호석") or not MIG.deletable(shown, "HP 물약") or not MIG.deletable(shown, "낡은 장검"): failures.append("image route deletion guard")
 	var shown_result: Dictionary = MIG.run(shown, {}, path, bytes, _fake_grant)
