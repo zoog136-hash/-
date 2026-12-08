@@ -1,5 +1,5 @@
 extends RefCounted
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Execute verified source joins; never infer an item's use from its name.
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")

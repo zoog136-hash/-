@@ -62,6 +62,11 @@ const TOTEM_RUNTIME = preload("res://scripts/progression/totem_runtime.gd")
 var totems = TOTEM_RUNTIME.new()
 var totem_actions = preload("res://scripts/progression/totem_actions.gd").new()
 var totem_combat = preload("res://scripts/progression/totem_combat.gd").new()
+## 토템 삭제 (사용자 결정 2026-12-08, docs/TOTEM523_REMOVAL.md): every totem
+## effect, kill progress, conversion and window is disconnected here. The
+## totem modules and the baked totem input stay unchanged (startup bake key),
+## and the saved totem_state is still loaded and written back as it was.
+const TOTEMS_REMOVED523: bool = true
 
 
 const SAVE_PATH: String = "user://twilight_v20_save.json"
@@ -555,6 +560,8 @@ var general_save_pending: bool = false
 # warehouse) save after a quiet window rather than one synchronous disk write per
 # action. Transactions and the pause/quit notifications still save immediately.
 const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
+const NATIVE_PROJECTION523 = preload("res://scripts/loot/current523_native_item_projection.gd")
+const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
 # verification cache; pause/quit and transactions still save immediately.
 const AUTOSAVE_SECONDS: float = 60.0
@@ -1092,7 +1099,7 @@ func _process_frame(delta: float) -> void:
 	FRAME_HITCH.add("skills", hitch_7)
 	option_awakening.combat.tick(delta)
 	halphas_star.combat.tick(delta)
-	totem_combat.tick(delta)
+	if not TOTEMS_REMOVED523: totem_combat.tick(delta)
 	_advance_skill_charge(delta)
 	_tick_automatic_save(delta)
 	# M81: the timer advances every frame; a fire runs the manager callback (enable gate, then
@@ -1522,6 +1529,16 @@ func _equipment_inven_sum_uncached(key: String) -> float:
 		total += float(record.get(key, 0.0))
 	return total
 
+## Equipment percent fields resolved at runtime from the original rows
+## (current523_native_item_projection.RUNTIME_TYPED), not baked.
+func _equipment_runtime_typed_sum(key: String) -> float:
+	var total: float = 0.0
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var raw: Variant = equipped_items.get(slot, {})
+		if raw is Dictionary and not (raw as Dictionary).is_empty():
+			total += NATIVE_PROJECTION523.runtime_typed_value(_equipment_record_for_stats(slot, raw as Dictionary), key)
+	return total
+
 func _equipped_numeric_sum(key: String) -> float:
 	var total: float = 0.0
 	for record: Dictionary in _all_equipped_records():
@@ -1900,6 +1917,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 		for record: Dictionary in _all_equipped_records():
 			var scoped: Variant = record.get("source_card_npc_group_damage")
 			if scoped is Dictionary:adjusted_damage+=int(scoped.get(target.source_m_npc_id,0))
+			else:adjusted_damage+=int(NATIVE_PROJECTION523.runtime_npc_group_damage(record).get(target.source_m_npc_id,0))
 	if target.is_undead() and (not by_spell or settings.get("source_undead_scope","")=="all_successful_hits"):
 		var maximum: int=maxi(0,int(_equipment_inven_sum("source_undead_damage_max")))
 		if maximum>0:
@@ -1934,7 +1952,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)))
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct"))
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -2010,7 +2028,7 @@ func _catalog_stat_sum_uncached(key: String) -> int:
 		if record_value is Dictionary and not (record_value as Dictionary).is_empty():
 			var entry: Dictionary = _verified_catalog_record(category, record_value as Dictionary)
 			result += int(entry.get(key, 0))
-	return result + equipment_collections.catalog_bonus(key) + card_collections.catalog_bonus(key) + option_awakening.catalog_bonus(key) + growth.catalog_bonus(key) + halphas_star.catalog_bonus(key) + weapon_mastery.catalog_bonus(key, _mastery_actual_weapon_type()) + combinations.catalog_bonus(key) + int(half_elixir.stat_record().get(key, 0)) + (totems.bonus("PVEDamageReduction") if key == "pve_damage_reduction" else 0) + monsterbook523_runtime.catalog_bonus(key) + unconfirmed523.catalog_bonus(key) + card_deck_bonus.catalog_bonus(key)
+	return result + equipment_collections.catalog_bonus(key) + card_collections.catalog_bonus(key) + option_awakening.catalog_bonus(key) + growth.catalog_bonus(key) + halphas_star.catalog_bonus(key) + weapon_mastery.catalog_bonus(key, _mastery_actual_weapon_type()) + combinations.catalog_bonus(key) + int(half_elixir.stat_record().get(key, 0)) + (_totem_bonus("PVEDamageReduction") if key == "pve_damage_reduction" else 0) + monsterbook523_runtime.catalog_bonus(key) + unconfirmed523.catalog_bonus(key) + card_deck_bonus.catalog_bonus(key)
 
 func source_active_card_spell_bonus(spell_id: int, field: String) -> float:
 	if spell_id<=0:return 0.0
@@ -2285,8 +2303,8 @@ func _effective_attribute_uncached(stat: String) -> int:
 		_: return 0
 	var key: String = stat.to_lower() + "Flat"
 	var total: int=base + _equipment_attribute_bonus(stat) + _catalog_stat_sum(key) + _active_item_buff_total(key) + int(original_skills.stat(stat.to_lower()) if original_skills != null else 0)
-	if stat not in ["STR","DEX","INT"]:return total
-	var percent: float=maxf(0.0,_equipment_inven_sum(stat.to_lower()+"Percent"))
+	if stat not in ["STR","DEX","CON","INT","WIS","CHA"]:return total
+	var percent: float=maxf(0.0,_equipment_inven_sum(stat.to_lower()+"Percent")+(_equipment_runtime_typed_sum(stat.to_lower()+"Percent") if stat in ["CON","WIS","CHA"] else 0.0))
 	var settings: Dictionary=PATCH523_ENHANCE.policy()
 	var basis: int=base if settings.get("attribute_percent_basis","")=="base_only" else total
 	var increase: float=float(basis)*percent/100.0
@@ -4690,7 +4708,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	phase = FRAME_HITCH.detail_next("kill.rec_reward", phase)
 	_source_dungeon_kill(monster)
 	phase = FRAME_HITCH.detail_next("kill.rec_dungeon", phase)
-	var totem_changed: bool = totems.record_kill(int(monster.source_m_original.get("ID",0)))
+	var totem_changed: bool = false if TOTEMS_REMOVED523 else totems.record_kill(int(monster.source_m_original.get("ID",0)))
 	phase = FRAME_HITCH.detail_next("kill.rec_totems", phase)
 	quest_service.record_kill(monster.monster_name, monster.is_boss)
 	phase = FRAME_HITCH.detail_next("kill.rec_quests", phase)
@@ -5453,7 +5471,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	_ph = FRAME_HITCH.detail_next("pchit.r_cards", _ph)
 	reduced = half_elixir.incoming(reduced, normalized_type, attack_element != "physical")
 	_ph = FRAME_HITCH.detail_next("pchit.r_elixir", _ph)
-	var totem_reduction: int = totems.bonus({"melee":"MeleeDamageReductionPercent","ranged":"RangeDamageReductionPercent","magic":"MagicDamageReductionPercent"}.get(normalized_type,""))
+	var totem_reduction: int = 0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamageReductionPercent","ranged":"RangeDamageReductionPercent","magic":"MagicDamageReductionPercent"}.get(normalized_type,""))
 	reduced = maxi(1,int(round(float(reduced)*(1.0-clampf(float(totem_reduction)/1000000.0,0,1)))))
 	_ph = FRAME_HITCH.detail_next("pchit.r_totem", _ph)
 	reduced = monsterbook523_runtime.incoming_damage(reduced,normalized_type)
@@ -5478,7 +5496,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		player.show_miss();_refresh_combat_hud();return false
 	reduced=int(guardian_result.damage)
 	var option_result: Dictionary=option_awakening.combat.incoming(attacker,normalized_type,reduced)
-	reduced=totem_combat.incoming(attacker,normalized_type,int(option_result.damage))
+	reduced=int(option_result.damage) if TOTEMS_REMOVED523 else totem_combat.incoming(attacker,normalized_type,int(option_result.damage))
 	reduced=PATCH523_EQUIPMENT_COMBAT.incoming(self,attacker,normalized_type,reduced)
 	if reduced > 0:
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
@@ -5490,6 +5508,8 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
 	patch523_npc_spells.extensions.on_player_event("attacked")
 	if hp>0 and int(option_result.heal)+int(guardian_result.heal)>0:hp=mini(_effective_max_hp(),hp+int(option_result.heal)+int(guardian_result.heal))
+	# 강화 단계 방어 발동 (Defence_Spell: 피격 시 HP/MP 회복), defence_spell523.gd.
+	if hp>0 and reduced>0:DEFENCE_SPELL523.on_hit(self,reduced,normalized_type)
 	if reduced > 0 and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("hurt",player.global_position)
 	_ph = FRAME_HITCH.detail_next("pchit.apply", _ph)
@@ -7788,10 +7808,15 @@ func _buy_reviewed_shop_item(vendor_id: String, item_name: String, quantity: int
 
 
 func _totem_action_requested(action: String, id: int, material_id: int, revision: int) -> void:
+	if TOTEMS_REMOVED523: return
 	var result: Dictionary = totem_actions.execute(action,id,material_id,revision)
 	if not result.ok: hud.show_message(str(result.reason))
 
+func _totem_bonus(type_name: String) -> int:
+	return 0 if TOTEMS_REMOVED523 else int(totems.bonus(type_name))
+
 func totem_reduction_pierce() -> float:
+	if TOTEMS_REMOVED523: return 0.0
 	return float(totems.resonance().pierce_reduction_fraction)
 
 func totem_map_context() -> Dictionary:
@@ -7804,6 +7829,7 @@ func totem_map_context() -> Dictionary:
 	return {}
 
 func totem_map_experience() -> float:
+	if TOTEMS_REMOVED523: return 0.0
 	var context := totem_map_context()
 	return totems.map_experience_fraction(int(context.get("land_id",-1)),str(context.get("asset_path","")))
 
@@ -8407,6 +8433,7 @@ func patch523_enhancement_evidence(item_id: int, scroll_id: int, level_value: in
 	return patch523_equipment.enhancement_evidence(item_id, scroll_id, level_value, target_bless, scroll_bless)
 
 func totem_conversion_quote(recipe_id: int) -> Dictionary:
+	if TOTEMS_REMOVED523: return {"ok":false,"reason":"토템 삭제"}
 	if totems.save_blocked: return {"ok":false,"reason":"토템 저장 보호 중"}
 	for recipe: Dictionary in totems.recipes():
 		if int(recipe.view.ItemCraftID) != recipe_id: continue
@@ -12228,7 +12255,7 @@ func _break_invisibility() -> void:
 func _try_trigger_passives(trigger_name: String, target: TwilightMonster, attack_kind: String="melee", main_target: bool=true, by_spell: bool=false, critical: bool=false) -> void:
 	if trigger_name=="on_hit" and hp>0:
 		option_awakening.combat.on_hit(target,attack_kind,main_target,by_spell)
-		if main_target: totem_combat.on_hit(target,attack_kind,by_spell)
+		if main_target and not TOTEMS_REMOVED523: totem_combat.on_hit(target,attack_kind,by_spell)
 	if trigger_name=="on_hit" and hp>0:PATCH523_EQUIPMENT_COMBAT.on_hit(self,target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit":skill_awakening.on_successful_hit(target)
 	if original_skills != null: original_skills.trigger(trigger_name, target, {}, original_skills.attack_context(attack_kind, by_spell, true, main_target, critical))
@@ -13665,7 +13692,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	if not collection_record.is_empty(): records.append(collection_record)
 	var card_collection_record: Dictionary = card_collections.stat_record()
 	if not card_collection_record.is_empty(): records.append(card_collection_record)
-	var totem_record: Dictionary = totems.stat_record()
+	var totem_record: Dictionary = {} if TOTEMS_REMOVED523 else totems.stat_record()
 	if not totem_record.is_empty(): records.append(totem_record)
 	var monsterbook_record: Dictionary = monsterbook523_runtime.stat_record()
 	if not monsterbook_record.is_empty(): records.append(monsterbook_record)
@@ -14314,7 +14341,7 @@ func _catalog_damage_bonus_uncached(kind: String) -> int:
 	# Native secondary doll effects are counted once, separately from general attack.
 	var source_damage: int=monsterbook523_runtime.flat_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,"")) + option_awakening.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""))+halphas_star.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,"")) + weapon_mastery.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeDamage","ranged":"RangeDamage"}.get(kind,"")))
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
-	var total: int = totems.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,"")) + source_damage + int(half_elixir.value(half_kind + "Damage")) + (clan523.buff_value("magic_damage") if kind == "magic" else 0) + _catalog_stat_sum("damage_reduction_ignore") + _catalog_stat_sum("damageReductionIgnore") + _catalog_stat_sum(kind + "_reduction_ignore")
+	var total: int = (0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + source_damage + int(half_elixir.value(half_kind + "Damage")) + (clan523.buff_value("magic_damage") + item_possession523.buff_value("magic_damage") if kind == "magic" else 0) + _catalog_stat_sum("damage_reduction_ignore") + _catalog_stat_sum("damageReductionIgnore") + _catalog_stat_sum(kind + "_reduction_ignore")
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
 		if value is Dictionary and not (value as Dictionary).is_empty():
@@ -14342,7 +14369,7 @@ func _catalog_accuracy_bonus(kind: String) -> int:
 
 func _catalog_accuracy_bonus_uncached(kind: String) -> int:
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
-	var total: int = option_awakening.accuracy_bonus(kind) + weapon_mastery.catalog_bonus({"melee":"meleeHit","ranged":"rangedHit"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(half_elixir.value(half_kind + "Hit") + half_elixir.value("PVE" + half_kind + "Hit")) + totems.bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,"")) + monsterbook523_runtime.flat_bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))
+	var total: int = option_awakening.accuracy_bonus(kind) + weapon_mastery.catalog_bonus({"melee":"meleeHit","ranged":"rangedHit"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(half_elixir.value(half_kind + "Hit") + half_elixir.value("PVE" + half_kind + "Hit")) + _totem_bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,"")) + monsterbook523_runtime.flat_bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))
 	if kind in ["melee","ranged","magic"]:total+=_catalog_stat_sum("pve_"+kind+"_hit")
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
@@ -14463,7 +14490,7 @@ func _magic_damage_stat() -> int:
 	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage"))
 
 func _magic_accuracy_stat() -> int:
-	return totems.bonus("MagicHit") + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	return (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
 
 func _spell_power_stat() -> int:
 	var defaults: Dictionary = original_skills.runtime_defaults if original_skills != null else {}
@@ -14766,7 +14793,7 @@ func _effective_ac() -> int:
 func _effective_ac_uncached() -> int:
 	var dex_ac_bonus: int = _stat_step_bonus(_effective_attribute("DEX"), 10, 3.0)
 	var skill_ac: int = int(original_skills.stat("referenceArmor")) if original_skills != null else 0
-	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus")) + int(titles.bonus("ArmorClass")) - totems.bonus("ArmorClass")
+	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus")) + int(titles.bonus("ArmorClass")) - _totem_bonus("ArmorClass")
 
 func _record_dg(record: Dictionary) -> int:
 	if record.has("dg"):
@@ -14861,7 +14888,7 @@ func _damage_reduction_stat_uncached() -> int:
 	total += _active_item_buff_total("damage_reduction")
 	total += _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "reduction")
 	total += int(_patch523_protection_effects().get("title_flat",0))
-	return maxi(0, total + totem_combat.barrier_flat())
+	return maxi(0, total + (0 if TOTEMS_REMOVED523 else totem_combat.barrier_flat()))
 
 ## Original PvP-only numbers (user decision 2026-12-07, reverting the 2026-11-13
 ## and 2026-11-16 PvP -> PvE projection): every source keeps its PvP rows under

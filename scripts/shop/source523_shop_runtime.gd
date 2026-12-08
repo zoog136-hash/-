@@ -1,6 +1,6 @@
 extends RefCounted
 ## Durable local transactions for source offers. No UI price or grant payload is trusted.
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")

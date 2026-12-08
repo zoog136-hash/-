@@ -629,7 +629,6 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 | EnchantEquipGroupID(주문서 그룹 없음) / StorableOnEnchant / FixedDesc | 45 / 45 / 45 | 13.3 강화 규칙 미대응 45종, 창고 보관 강화 조건(온라인 창고 규칙), 설명 전용 |
 | Life | 35 | Seconds 10800·36000 등 — 시계가 획득·착용·사용 중 언제 흐르는지 표에 없음(BM 유물·배지) |
 | PierceMagicShieldPercent | 31 | 대상 마법 방패(`magic_shield_reduction_percent`)를 가진 몬스터가 없음; 반엘릭서만 같은 값을 씀 |
-| ElementalCriticalProbability | 16 | 대상이 속성별(1~4)인데 기존 속성 치명 소비자(`equipment523_element_crit_pct`)는 속성 구분 없는 합 — 네 행을 합칠지 표에 없음 |
 | Ignore*DamageReductionPercent / IgnorePVP* / PVPDamageReductionPercent / PiercePVPDamageReduction / PVPSpellByLevelAdditionLevel | 15+8+4+4+16+10+4+2 | 몬스터 쪽 % 리덕션 모델 없음, PVP 값은 강화 경로에서만 싱글 해석 정책으로 읽음(기본 행에 같은 정책을 넓히는 것은 사용자 결정 필요) |
 | ReinforceSpellHitProbabilityBaseIncludingTransformSpell / DecreaseCasterSpellProb / IgnorePercentOfMoveSpeedDecrease | 20 / 8 / 16 | 주문 성공 확률·이동 감속 공식 단계가 표에 없음 |
 | SpecialResistance (Ice·석화·Sleep·Dark) | 15 | 8절 그대로 — 해당 상태 없음 |
@@ -860,3 +859,22 @@ UsableCallClan·LandCondition)과 **CompetitionDungeonLand**는 통과시킨다.
 - 적용: 소지한 지배 부적의 대상 Land에 있을 때 순간이동 제한(NoTeleport)을 무시하고(순간이동 주문서·순간이동 스킬), 위 수치를 기존 아이템 버프 합(`_active_item_buff_total`)에 더한다.
 - 적용하지 않음: 지배석 상자 드랍 +25%(상자별 드랍 배율 소비자 없음), 지배자의 응시(오브젝트 탐지 소비자 없음).
 - 확인: `tests/items523_location_teleport_test.gd`(2층 지배 부적: 2층에서만 활성·SP +3·경험치 +20%), `tests/items523_item_life_test.gd`(지급 → 장부 기록 → 저장·불러오기 유지 → 만료 1초 전 유지 → 만료 시 소멸, 장부 없는 아이템은 현재 시각부터).
+
+## 적용됨: ElementalCriticalProbability (귀걸이 16종)
+
+속성별(ElementalResistanceType 1~4) 대상 행을 사용자 결정에 따라 속성 구분 없이
+하나의 속성 치명 확률(`equipment523_element_crit_pct`, Value/10000 퍼센트포인트)로 합산한다.
+착용 장비의 `source_unhandled_bonuses`에서 런타임으로 읽으며(시작 모델 고정), 테스트는
+`tests/equipment_runtime_bonus523_test.gd`.
+
+## 적용됨: 강화 단계 방어 발동 Defence_Spell (2026-12-08, 사용자 결정 "강화단계마법 구현")
+
+`scripts/crafting/defence_spell523.gd`(런타임, 장비 규칙 시작 모델 그대로). 피격(실제 피해 > 0) 뒤 착용 장비마다 그 강화 단계의
+ItemEnchantBonus InvokeOption type 2 행을 Bonus.Value/1,000,000 확률로 굴려 Param1 주문의 HP/MP 회복
+(`Restoration + DiceNumber d DiceSpotCount`)을 준다. 물리 행(BySpellAttack false)은 근거리·원거리 피격, 마법 행은 마법 피격.
+Param2 최소 피해, Param3 1(PC 공격만)은 몬스터에 발동 안 함, Param5는 스턴 중에만. 같은 InvokeOption은 가장 높은 확률 하나.
+대상: 파푸리온 8종·린드비오르 8종·실렌 8종·포세이돈의 방패 2·할파스의 투구 2·에이르/강인한 빛의 방패·업화의 가더/파쇄의 벨트(기간제).
+테스트 `tests/defence_spell523_test.gd`.
+
+남은 것: Aura_Spell(데스 락·글루딘의 환희 등, 버프+후속 주문 묶음), Defence_DebuffTimeDecrease(피격 디버프 시간 감소, 1그룹 94행),
+Gain_Experience(룸티스의 적마 반지 1종, 드래곤 크리스탈 경험치 보너스 — 드래곤 크리스탈 체계 없음), Attack_Spell 미연결 65주문.
