@@ -24,6 +24,10 @@ func check(ok: bool,label: String) -> void:
 func frames() -> void:
 	for i: int in range(3):await process_frame
 func view():return world.hud.workspace.find_child("GrowthView",true,false)
+## The original 523 HUD layer (OriginalMainSourceCoordinates), when installed.
+func original_layer(shown: bool) -> void:
+	var layer: Node=world.hud.find_child("OriginalMainSourceCoordinates",true,false)
+	if layer is CanvasItem:layer.visible=shown
 ## With the installed 523 UI pack, 문양 opens the original 523 symbol window
 ## (original_ui_symbol_window_test drives that window). After proving that
 ## route, these checks run the same growth runtime through the TWILIGHT page,
@@ -31,9 +35,13 @@ func view():return world.hud.workspace.find_child("GrowthView",true,false)
 func page_after_route() -> void:
 	var ui: Variant=world.hud.original_main_ui_controller
 	if not (is_instance_valid(ui) and ui.feature_window_available("emblems")):return
+	original_layer(true)
 	check(ui.feature_window_is_open("emblems") and view()==null,"pack mode routes 문양 to the original 523 window")
 	ui.close_feature_windows()
-	world.hud._open_window("emblems","문양","");world.hud._mount_growth_view("emblems");await frames()
+	world.hud._open_window("emblems","문양","");world.hud._mount_growth_view("emblems")
+	# The original 523 HUD (its quickslot bar) would sit over this page; a real
+	# pack game shows the original window here instead, so hide it meanwhile.
+	original_layer(false);await frames()
 func tap(button: Control) -> void:
 	if button==null:check(false,"missing native button");return
 	if view()!=null and view().scroll.is_ancestor_of(button):view().scroll.ensure_control_visible(button);await frames()
