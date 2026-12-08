@@ -7,7 +7,7 @@
 > `cancel-superseded-pr-ci.yml` no longer starts a runner on every PR push:
 > every PR workflow cancels its own superseded run through `concurrency`
 > (now enforced by `tools/ci_workflow_policy.py`, which the core gate runs).
-> The core gate splits its shared checks into ordered lanes
+> The core gate splits its shared checks into two ordered lanes (three lanes made a timing-sensitive UI cache test flaky on 4 vCPUs)
 > (`tools/ci_core.py --shared-lanes`); every lane after the first runs on its
 > own stage copy with a fresh profile per check. The section below is history.
 
