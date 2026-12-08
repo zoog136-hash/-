@@ -17,6 +17,10 @@ const OPTION_AWAKENING=preload("res://scripts/ui/original_ui/source_main_option_
 const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
 const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const CARDS=preload("res://scripts/card_draw_fusion.gd")
+const RESULT_PACK=preload("res://scripts/ui/original_ui/source_awakening_result_pack.gd")
+## The installed original UI selection (--source523-pack sets it). Through it
+## awakening_result legitimately admits its scene from the verified complete UI.
+const UI_SELECTION_ENV: Array[String]=["TWILIGHT_SOURCE523_UI_ICONS","TWILIGHT_SOURCE523_UI_ICONS_SHA256"]
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -82,6 +86,13 @@ func _registry() -> void:
 		"the dormant trial dungeon stays cold and unregistered")
 	check(not ResourceLoader.has_cached("res://scripts/ui/renewal_settings.gd"),
 		"loading the HUD leaves the settings panel cold")
+	_installed_awakening_result(hud)
+	# Every window fails closed when neither the given pack nor an installed
+	# original UI selection has its members: clear that selection for the loop.
+	var selection: Dictionary={}
+	for variable: String in UI_SELECTION_ENV:
+		selection[variable]=OS.get_environment(variable)
+		OS.unset_environment(variable)
 	for key: String in HUD_CONTROLLER.FEATURE_WINDOW_PATHS:
 		var script := load(HUD_CONTROLLER.FEATURE_WINDOW_PATHS[key]) as Script
 		check(script != null and script.can_instantiate(),key+" loads on request")
@@ -93,10 +104,25 @@ func _registry() -> void:
 		var result: Dictionary=window.configure(FakePack.new(),hud)
 		check(not result.get("ok",true) and result.get("code")=="source_window_member_missing" and not result.get("handled",true),key+" fails closed without its members")
 		check(not window.is_open(),key+" is closed before opening")
+	for variable: String in selection:
+		if not str(selection[variable]).is_empty():OS.set_environment(variable,selection[variable])
 	check(HUD_CONTROLLER.FEATURE_WINDOW_PATHS.keys()==["card_collection","card_fusion","option_awakening","awakening_result","card_awakening","titles","half_elixir","stat_points","monsterbook","totems","card_dispatch","doll_explore","holy_altar","item_book","emblems","guardians","guardian_enchant","weapon_mastery","schedule","mystery_card","guardian_find","buff_info","oman_tower","currency_info","skill_cards","memory_places","card_change","fusion_result","forge","reward_select","craft_result","quick_change","quick_summon","box_probability","trade","options","card_gacha_result","combat_log"],"the registered feature windows")
 	check(not HUD_CONTROLLER.FEATURE_WINDOW_PATHS.has("tj_coupons") and not HUD_CONTROLLER.FEATURE_WINDOW_PATHS.has("fail_history"),"the removed TJ coupon and fail history windows are not registered")
 	_option_awakening_admission(hud)
 	hud.free()
+
+## With an installed original UI selection (pack mode) the awakening result
+## window takes its scene from the verified installed result pack even when the
+## given main pack lacks it; nothing else is admitted that way.
+func _installed_awakening_result(hud: Node) -> void:
+	var installed: RefCounted=RESULT_PACK.resolve(null)
+	if installed==null:return
+	check(installed.manifest.get("scenes",{}).has(RESULT_PACK.MEMBER) and installed.manifest.get("files",{}).get(RESULT_PACK.MEMBER,{}).get("sha256")==RESULT_PACK.SOURCE_SHA,
+		"the installed result pack carries the exact pinned awakening scene")
+	var window: RefCounted=(load(HUD_CONTROLLER.FEATURE_WINDOW_PATHS["awakening_result"]) as Script).new()
+	var result: Dictionary=window.configure(FakePack.new(),hud)
+	check(result.get("ok",false) and result.get("configured",false) and window.get("_pack")!=null and window.get("_pack").manifest.get("scenes",{}).has(RESULT_PACK.MEMBER) and not window.is_open(),
+		"awakening_result admits its members from the verified installed UI, closed until opened")
 
 func _option_awakening_admission(hud: Node) -> void:
 	var window:=OPTION_AWAKENING.new()

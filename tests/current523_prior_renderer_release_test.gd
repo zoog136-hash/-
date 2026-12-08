@@ -4,6 +4,7 @@ extends SceneTree
 ## world only (no Main, no pack); the world.gd factory is checked by contract.
 const CONTROLLER = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
+const PROFILE = preload("res://tests/pack_profile.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -110,6 +111,9 @@ func _save(controller: RefCounted, world: FakeWorld, options: Dictionary) -> Err
 	return result
 
 func _run() -> void:
+	# With --source523-pack the pack autoload wrote its map selection here this
+	# launch: move exactly that aside, restored byte-identical at the end.
+	var aside: Dictionary = PROFILE.set_aside([OPTIONS.PATH])
 	if FileAccess.file_exists(OPTIONS.PATH):
 		push_error("Prior renderer guard requires an empty isolated user profile")
 		quit(1); return
@@ -186,6 +190,7 @@ func _run() -> void:
 	check(world.factory_calls == calls, "flag off never rebuilds")
 	world.queue_free()
 	await process_frame
+	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")
 	print("CURRENT523_PRIOR_RENDERER_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"fixture_only":true}))
 	quit(0 if failures.is_empty() else 1)
 

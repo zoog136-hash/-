@@ -2,6 +2,7 @@ extends SceneTree
 const Fixtures = preload("res://tests/mastery523_test.gd")
 const Core = preload("res://scripts/mastery/mastery523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -28,7 +29,11 @@ func run() -> void:
 			break
 	world.hud._navigate("weapon_mastery")
 	check(is_instance_valid(world.weapon_mastery.view) and world.weapon_mastery.view.visible,"HUD menu opens actual mastery screen")
-	check(not world.weapon_mastery.enabled,"default boot needs no private source pack")
+	if PRESENCE.definitions():
+		# --source523-pack: the installed original definitions enable mastery at boot.
+		check(world.weapon_mastery.enabled and world.weapon_mastery.problem.is_empty(),"installed original definitions enable mastery at boot")
+	else:
+		check(not world.weapon_mastery.enabled,"default boot needs no private source pack")
 	var runtime = world.weapon_mastery
 	var path: String = OS.get_environment("TWILIGHT_MASTERY523_PACK")
 	check(runtime.core.configure(Fixtures.fixture()) if path.is_empty() else runtime.core.load_pack(path,FileAccess.get_sha256(path)),"configure selected test source")

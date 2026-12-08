@@ -19,6 +19,8 @@ var h: Node
 var bag: Control
 var controller: Node
 var view: RefCounted
+## The installed pack's exact path ran in place of the no-pack bag (fallback()).
+var installed_exact: bool=false
 
 func _initialize() -> void:run.call_deferred()
 
@@ -41,7 +43,7 @@ func run() -> void:
 		else:await exact(source)
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print(result_marker()," ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_checked":not source.is_empty()}, pack_part_ran(source), pack_part(), pack_part_other())))
+	print(result_marker()," ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_checked":not source.is_empty() or installed_exact}, pack_part_ran(source), pack_part(), pack_part_other())))
 	quit(0 if failures.is_empty() else 1)
 
 func result_marker() -> String:return "SOURCE_INVENTORY_CONTROLS_RESULT"
@@ -80,6 +82,15 @@ func popup_button(owner: RefCounted, suffix: String) -> Control:
 	return area(exact_node.player.source_nodes.get(exact_node.offset)) if exact_node.get("ok",false) else null
 
 func fallback() -> void:
+	# With --source523-pack the original UI and the pinned original definitions
+	# are installed: the bag is the original one, so run the exact original path
+	# with the installed tables instead of the no-pack bag (subclasses keep their
+	# own fallback()).
+	var installed: String=OS.get_environment("TWILIGHT_PATCH523_CONTENT")
+	if PRESENCE.definitions() and not installed.is_empty() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():
+		installed_exact=true
+		await exact(installed)
+		return
 	var label: String="원본 삭제 조건 없는 검증 물품"
 	var other: String="검색에서 빠지는 물품"
 	for name_value: String in [label,other]:
@@ -280,7 +291,6 @@ func exact(archive: String) -> void:
 	var acquisition: Dictionary=h.original_main_ui_status.get("acquisition_popup",{})
 	ck(controller.acquisition_is_open() and acquisition.get("handled",false) and bag.last_acquisition.get("item_class_id")==366 and bag.selected_item==a and int(w.inventory[leather])==7 and hash_file()==detail_hash,"acquisition touch opens the original exact leather source list without use or save")
 	controller.close_acquisition();await frames()
-	var initial_order: Array=w.ui_preferences.inventory_order.duplicate()
 	var held: Dictionary=w.inventory.duplicate(true)
 	if not await tap(native_button(Chrome.SORT_BUTTON),"authored sort menu"):return
 	ck(view._inventory_scene.source_nodes[Chrome.SORT_OPTIONS].is_visible_in_tree(),"original sort options show only after touch")
@@ -289,10 +299,13 @@ func exact(archive: String) -> void:
 		var order: Array=w.ui_preferences.inventory_order
 		ck(order.has(a) and order.has(b) and bag.selected_item==a and w.inventory==held and bag.sorted_references.find(a)==order.find(a),"verified criterion reprojects the native owner order, keeping selection and counters")
 		if criterion=="weight":
-			ck(order.find(weapon)<order.find(a) and (order.find(a)<order.find(b))==(initial_order.find(a)<initial_order.find(b)),"heaviest first; same weight retains actual incoming UID order")
+			# Since #1209 the key is each displayed slot's weight including its
+			# amount: receipt A (4 leather) outweighs receipt B (3 leather), so
+			# the two same-name receipts are not a same-weight tie.
+			ck(order.find(weapon)<order.find(a) and order.find(a)<order.find(b),"heaviest slot first: weapon, then four leather, then three leather")
 			if not await tap(native_button(int(Chrome.SORT_KEYS["weight"])),"reverse original weight arrow"):return
 			var reversed: Array=w.ui_preferences.inventory_order
-			ck(reversed.find(weapon)>reversed.find(a) and (reversed.find(a)<reversed.find(b))==(initial_order.find(a)<initial_order.find(b)),"reversed weight still preserves same-weight ties")
+			ck(reversed.find(b)<reversed.find(a) and reversed.find(a)<reversed.find(weapon),"reversed weight puts the lightest slot first: three leather, four leather, weapon")
 		if criterion=="category":ck(order.find(weapon)<order.find(a),"exact category grouping")
 		# 523.1260: 기간 on undated items fell through to the old order and
 		# moved nothing; undated rows now follow the original category order.

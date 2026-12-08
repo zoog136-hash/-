@@ -76,6 +76,11 @@ func run() -> void:
 	write_part(BASE.path_join("in/broken.zip"), {"schema":PACK.PART_SCHEMA,"pack_id":pack_id,"part":2,"parts":2,"members":[["maps/originals/Aden/a.s32", 3]]}, broken)
 
 	var node: Node = PACK.new()
+	# With --source523-pack, _init() connected this launch's real pack to the
+	# new node too. This installer fixture manages only BASE: start it from the
+	# same unconfigured state as without the pack (no-op without it).
+	node.configured = false; node.needed = false; node.addon_needed = false; node.problem = ""
+	node._base = ""; node.startup_source_key = ""; node._configured_bank_sha = ""; node._missing.clear()
 	node.root = BASE.path_join("root")
 	node.tables_sha = sha(tables)
 	root.add_child(node)

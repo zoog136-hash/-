@@ -57,6 +57,9 @@ func run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--expedition523-pack="): expected_source = true
 		if argument.begins_with("--expedition523-capture="): capture = argument.trim_prefix("--expedition523-capture=")
+	# Without an explicit --expedition523-pack the catalog reads the installed
+	# original 523 definitions (--source523-pack): that is a present source too.
+	if awakening_definitions: expected_source = true
 	var catalog: RefCounted = world.get_expedition_catalog()
 	check(catalog.ready() == expected_source, "explicit private pack presence")
 	if expected_source:
