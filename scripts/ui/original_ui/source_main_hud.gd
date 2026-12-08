@@ -2540,6 +2540,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_PAUSED:
 			if _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 			if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
+			if _production_window!=null:_production_window.discard_parked()
 			var guardian: RefCounted=feature_window("guardians")
 			if guardian!=null:guardian.discard_parked_graph()
 			discard_parked_symbol()
@@ -2549,6 +2550,7 @@ func release(restore_legacy: bool=true) -> void:
 	if not restore_legacy: sync_full_menu_header(false)
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	discard_parked_symbol()
+	if _production_window!=null:_production_window.discard_parked()
 	set_process(false)
 	_cancel_native_buttons()
 	if is_inside_tree() and get_window().focus_exited.is_connected(_cancel_native_buttons):get_window().focus_exited.disconnect(_cancel_native_buttons)
