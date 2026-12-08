@@ -48,9 +48,12 @@ jobs:
           # the sealed OTA is proven on (tools/bake_producer_impact.py).
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           python3 tools/bake_producer_impact.py --base "$BASE_SHA"
+      - name: Duplicate top-level GDScript declarations (merge skew, <1 s)
+        run: python3 tools/gd_duplicate_declarations.py --root .
       - name: Python syntax
         run: |
           python3 -m compileall -q tools tests
+          python3 tests/test_gd_duplicate_declarations.py
           python3 -m unittest discover -s tests -p 'test_*exchange*.py' -v
           python3 tests/test_ci_core.py
           python3 tests/test_bake_producer_impact.py

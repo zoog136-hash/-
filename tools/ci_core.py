@@ -1046,6 +1046,37 @@ def skip_reason(lines: list[str], marker: str = '') -> str:
     return reason
 
 
+# --parse-only: one engine process loads every staged script (scripts/,
+# addons/, the core tests) with the imported project's class cache, so a
+# merged file that no longer parses fails within minutes of reaching main.
+PARSE_ALL_SCRIPT = 'ci_parse_all_scripts.gd'
+PARSE_ALL_SOURCE = '''extends SceneTree
+
+func _init() -> void:
+\tvar failures: Array = []
+\tvar count := 0
+\tvar stack: Array = ["res://scripts", "res://addons", "res://tests"]
+\twhile not stack.is_empty():
+\t\tvar folder: String = stack.pop_back()
+\t\tvar dir := DirAccess.open(folder)
+\t\tif dir == null:
+\t\t\tcontinue
+\t\tfor sub: String in dir.get_directories():
+\t\t\tstack.append(folder.path_join(sub))
+\t\tfor file: String in dir.get_files():
+\t\t\tif not file.ends_with(".gd"):
+\t\t\t\tcontinue
+\t\t\tvar path := folder.path_join(file)
+\t\t\tcount += 1
+\t\t\tvar script := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as Script
+\t\t\tif script == null or not script.can_instantiate():
+\t\t\t\tfailures.append(path)
+\t\t\t\tprinterr("PARSE_ALL_FAIL ", path)
+\tprint("PARSE_ALL_RESULT ", JSON.stringify({"checks": count, "failures": failures}))
+\tquit(1 if not failures.is_empty() else 0)
+'''
+
+
 def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = '') -> dict:
     with log.open('w') as stream:
         result = subprocess.run(command, cwd=path, env=env, stdout=stream,
@@ -1488,6 +1519,8 @@ def main():
     parser.add_argument('--godot')
     parser.add_argument('--logs', type=Path)
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--parse-only', action='store_true',
+                        help='Stage and import, then only load every staged script and fail on any parse error')
     parser.add_argument('--parallel-isolated', action='store_true',
                         help='Run the existing isolated-profile checks beside the serial checks')
     parser.add_argument('--shared-lanes', type=int, default=1,
@@ -1561,6 +1594,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix='twilight-core-') as profile:
         env.update(XDG_DATA_HOME=profile + '/data', XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
         run([args.godot, '--headless', '--path', str(target), '--editor', '--import', '--quit'], target, logs/'import.txt', env, 1800)
+        if args.parse_only:
+            # A disposable helper written into the disposable stage only.
+            (target / PARSE_ALL_SCRIPT).write_text(PARSE_ALL_SOURCE)
+            run([args.godot, '--headless', '--path', str(target), '--script', 'res://' + PARSE_ALL_SCRIPT],
+                target, logs/'parse-all.txt', env, 900, 'PARSE_ALL_RESULT')
+            print('CORE_PARSE_ALL_OK', flush=True)
+            return
 
         skipped = []
         skipped_lock = Lock()
