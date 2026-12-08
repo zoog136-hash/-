@@ -265,7 +265,9 @@ func _read_result(w: Node, success: bool) -> void:
 	var framed: Sprite2D = scene.get_node_or_null("AwakeningTargetCard") as Sprite2D
 	if OS.get_environment("TWILIGHT_EXPECT_AWAKEN_PORTRAIT") == "1":
 		check(target!=null and target.texture!=null and target.get_meta("source_card_id","")==CARDS.card_id(page._card),"the installed portrait belongs to the exact awakening target")
-		check(framed!=null and framed.is_visible_in_tree() and framed.position==Vector2.ZERO,"the card is centered while waiting for the reveal touch")
+		# The authored Nd_Skill/Nd_Card/Card slot (9 px above the centre,
+		# Change_Upgrade_Skill_Awaken.csb), not a self-chosen centre/scale.
+		check(framed!=null and framed.is_visible_in_tree() and framed.position==page.card_slot_position() and page.card_slot_position().is_equal_approx(Vector2(0,-9)),"the card sits on its authored slot while waiting for the reveal touch")
 	check(scene.source_member == "UI/Change/Change_Upgrade_Skill_Awaken.csb" and page.phase().waiting and not _node(page, branch+"_Text").is_visible_in_tree(), "saved result opens on the original touch prompt (no outcome yet)")
 	# One touch reveals the committed outcome (the next one closes it).
 	await _tap(scene.get_node("AwakeningResultTouch"))
@@ -284,7 +286,7 @@ func _read_result(w: Node, success: bool) -> void:
 	if OS.get_environment("TWILIGHT_EXPECT_AWAKEN_PORTRAIT") == "1":
 		var original: Texture2D = GRADE_FX.card_frame(page._card_pack,str(page._card.grade))
 		check(framed!=null and original!=null and framed.texture==original and framed.is_visible_in_tree()
-			and framed.position==Vector2.ZERO and framed.get_meta("source_card_id","")==CARDS.card_id(page._card),"the exact target's original card frame remains centered on both outcomes")
+			and framed.position==page.card_slot_position() and framed.scale.is_equal_approx(Vector2.ONE) and framed.get_meta("source_card_id","")==CARDS.card_id(page._card),"the exact target's original card frame stays on its authored slot at the prefab's own size on both outcomes")
 		if framed!=null and target!=null:
 			check(target.position==framed.position and framed.z_index<target.z_index
 				and (target.texture.get_size()*target.scale).y<(framed.texture.get_size()*framed.scale).y,"the selected artwork fits above its own grade card frame")
