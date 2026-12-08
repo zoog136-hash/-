@@ -98,7 +98,7 @@ func selected() -> String:
 func node_keys() -> Dictionary:
 	return _last_out
 
-## The existing 지역 이동 destinations (renewal_teleport's list). On an
+## The existing 지역 이동 destinations. On an
 ## original 523 Land the old map list does not apply (those maps are not the
 ## 523 world): the original UIMapArea teleport rows are listed instead.
 static func source523(world: Node) -> bool:

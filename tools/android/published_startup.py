@@ -89,8 +89,10 @@ def selection_proof(indexes, candidate):
 
 
 def verify_final(plain, final, pin, proof):
+    # The two exports may order Godot's class and UID caches differently
+    # (startup_ota.ORDER_FREE); every entry and every other byte must match.
     expected = {**plain.members, ota.SEED: (len(pin), ota.digest(pin)), ota.PROOF: (len(proof), ota.digest(proof))}
-    if final.members != expected or final.metadata.get(ota.SEED) != pin or final.metadata.get(ota.PROOF) != proof:
+    if not ota.same_except_cache_order(final, expected, plain) or final.metadata.get(ota.SEED) != pin or final.metadata.get(ota.PROOF) != proof:
         raise ValueError("final PCK differs from the tested runtime or verified startup metadata")
 
 

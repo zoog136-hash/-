@@ -38,6 +38,8 @@ class FakeWorld extends Node:
 	var skill_cooldowns: Dictionary={}
 	var inventory: Dictionary={"정령옥":7}
 	var spell_group_conversion:=FakeConversion.new()
+	func _quickslot_ammo_source(entry: Dictionary) -> Dictionary:
+		return {"ammo_count":120,"can_use_without_ammo":false} if str(entry.get("id",""))=="화살 스킬" else {}
 
 class FakeHud extends Node:
 	var character_state: Dictionary={"job_class":"요정"}
@@ -92,7 +94,11 @@ func _run() -> void:
 	window.tab="spirit"
 	check(window._skills(host.hud).map(func(r: Dictionary) -> String: return str(r.id))==["water1"],"정령 lists the elemental school skill")
 	window.tab="all"
-	check(window.uses_of(rows[0])==3 and window.uses_of({"name":"x"})==-1,"the count is how many casts the bag's materials allow")
+	# User report 2026-12-08 ("14523"): Text_Amount follows the quick slot's
+	# original count rule (ammo / stackable charges); bag materials alone
+	# show no count.
+	check(window._amount_text(rows[0])=="" and window._amount_text({"name":"x"})=="","a skill that only spends bag materials shows no count")
+	check(window._amount_text({"name":"화살 스킬"})=="120","an ammo skill shows the quick slot's original ammo count")
 	host.world.skill_cooldowns["물 정령"]=2.5
 	check(is_equal_approx(window.cooldown_of(rows[0]),2.5),"the cooldown follows world.skill_cooldowns")
 	check(window._skill_cards_requested().get("routed","")=="skill_card523" and host.hud.routed==["skill_card523"],"스킬 카드 opens the 스킬 카드 window")
