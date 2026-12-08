@@ -3,7 +3,10 @@ extends SceneTree
 ## (pre-November) items -> the 523 original item of exactly the same name.
 ## No original tables, resources or saves are used; the 523 catalog and the
 ## grant are small synthetic stand-ins with the same record/result shapes.
+## With --source523-pack the image route and 523 tables are the real ones;
+## the expected decisions are the same.
 const MIG = preload("res://scripts/loot/legacy_item_migration523.gd")
+const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 
 class FakeWarehouse extends RefCounted:
 	var stacks: Dictionary = {}
@@ -168,6 +171,22 @@ func run() -> void:
 	if upgraded.get("marker", {}).get("upgraded_from", {}).get("schema") != 1: failures.append("schema-1 record not kept")
 	if MIG.run(old, upgraded.marker, path, bytes, _fake_grant).get("skipped") != "already_migrated": failures.append("schema-2 marker must stop the upgrade")
 	old.free()
+	# A phone has the 523 image pack selected. The bag's presentation-only icon
+	# fallbacks (#726 exact name / inven sourceId, #736 committed
+	# data/ui/item_icon_identity.json "approx" map) then give HP 물약, 마나 회복
+	# 물약, 낡은 장검, 강철 면갑 and 고대의 판금 갑옷 a picture. A picture is not
+	# a 523 identity: the decisions must be exactly the ones above. Without a
+	# pack (CI) the image route is selected with no reader, so the committed
+	# icon map still applies and this pass runs everywhere.
+	var select_here: bool = not IMAGES.selected()
+	if select_here: IMAGES.configure("user://legacy_item_migration523_image_route", "")
+	if not IMAGES.handles_item({"name":"HP 물약", "slot":"consumable"}): failures.append("image route: HP 물약 must have a presentation icon (precondition)")
+	var shown := _world()
+	if MIG.deletable(shown, "고대 반지") or MIG.deletable(shown, "수호석") or not MIG.deletable(shown, "HP 물약") or not MIG.deletable(shown, "낡은 장검"): failures.append("image route deletion guard")
+	var shown_result: Dictionary = MIG.run(shown, {}, path, bytes, _fake_grant)
+	_check_migrated(shown, shown_result.get("marker", {}), shown_result, failures, "image_route")
+	shown.free()
+	if select_here: IMAGES.clear_selection()
 	# Without the installed 523 items nothing is decided and no marker is written.
 	var bare := FakeWorld.new()
 	bare.inventory = {"HP 물약":1}

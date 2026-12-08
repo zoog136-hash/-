@@ -106,7 +106,8 @@ static func name_index(world: Node) -> Dictionary:
 	return index
 
 ## True for an owned key that is a pre-November TWILIGHT item: no 523
-## identity in its name or catalog record, and no 523 icon route.
+## identity in its name or catalog record, and no declared 523 image route
+## (a picture chosen only by name is not an identity).
 static func is_legacy(world: Node, name_value: String) -> bool:
 	if name_value.is_empty() or name_value in SYSTEM_KEYS or _id_suffix(name_value) > 0: return false
 	if name_value.contains("(기간)"):return false
@@ -124,7 +125,13 @@ static func is_legacy(world: Node, name_value: String) -> bool:
 	# and the names match) is legacy even though it has an original icon route.
 	if native_twin_id(world, name_value) > 0: return true
 	if record.get("source_m_native_item", false) or str(record.get("source_snapshot", "")) == "patch523": return false
-	if not record.is_empty() and SOURCE523_IMAGES.handles_item(record): return false
+	# Only the record's own declared original identity counts here. The bag's
+	# presentation-only icon fallbacks (2026-11-20 #726 name / inven sourceId,
+	# #736 item_icon_identity approx map) give nearly every legacy name a
+	# picture once the 523 pack is installed; through handles_item they made
+	# this migration skip every legacy item on a real phone (no rename to the
+	# 523 key, no deletion) while the pack-less CI run still passed.
+	if not record.is_empty() and SOURCE523_IMAGES.declares_item(record): return false
 	return true
 
 ## The 523 ItemClass a legacy name-catalog row is exactly, or 0: the row is a
