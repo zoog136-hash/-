@@ -389,6 +389,24 @@ func main_world() -> void:
 	world.field_map = null
 	service.on_map_changed()
 	check(service.actors.is_empty(), "no AI users without a hunting field")
+	# A new game enters its field before the field can take actors and no map
+	# change follows (seen in play 2026-12-07: roster 0, actors 0 all session):
+	# the service populates once the field is ready, from its own tick.
+	world.field_map = field
+	world.player.global_position = Vector2(1600, 1600)
+	service.tick(0.1)
+	check(service.actors.size() == wanted, "a field that becomes ready later is populated by tick (got %d)" % service.actors.size())
+	# Users left far behind are brought back near the player, out of view.
+	for actor: TwilightAiUser in service.actors.values(): actor.global_position = Vector2(600, 600)
+	world.player.global_position = Vector2(3700, 3700)
+	service._name_refresh_clock = 0.0
+	service.tick(0.1)
+	var near_count: int = 0
+	for actor: TwilightAiUser in service.actors.values():
+		var d: float = actor.global_position.distance_to(world.player.global_position)
+		if d >= service.RELOCATE_MIN * 0.5 and d <= service.RELOCATE_MAX * 1.5: near_count += 1
+	check(near_count == service.actors.size(), "far AI users return near the player (%d/%d)" % [near_count, service.actors.size()])
+	world.ai_users.clear_actors()
 	world.queue_free()
 	await process_frame
 	if save_existed:

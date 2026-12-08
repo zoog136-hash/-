@@ -29,6 +29,17 @@ var pending_respawns: int = 0
 var events: Array[Dictionary] = [] # recent notable events for the panel/tests
 var _name_refresh_clock: float = 0.0
 var _populate_pending: bool = false
+## True once on_map_changed placed users on the current field. A new game
+## enters its first field before the field can take actors (no _set_map
+## follows), so tick keeps retrying until one lands (seen 2026-12-07: roster
+## 0, actors 0 for the whole session).
+var _populated: bool = false
+var _populate_retry: float = 0.0
+## Users left this far behind (the player walked or teleported on) are moved
+## back near the player, out of view, so the field keeps its users around.
+const RELOCATE_DISTANCE: float = 2400.0
+const RELOCATE_MIN: float = 760.0
+const RELOCATE_MAX: float = 1200.0
 
 func configure(host: Node) -> void:
 	world = host
@@ -103,6 +114,7 @@ func clear_actors() -> void:
 			actor.queue_free()
 	actors.clear()
 	pending_respawns = 0
+	_populated = false
 
 func on_map_changed() -> void:
 	_populate_pending = false
@@ -111,6 +123,7 @@ func on_map_changed() -> void:
 	var count: int = int(STATE.rule("population","per_field",5))
 	state.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)
 	for _i: int in range(count): spawn_one()
+	_populated = not actors.is_empty()
 
 func spawn_one() -> TwilightAiUser:
 	if world == null or not hunting_field(): return null
@@ -179,6 +192,12 @@ func tick(delta: float) -> void:
 	if _populate_pending:
 		on_map_changed()
 		return
+	if not _populated:
+		_populate_retry -= delta
+		if _populate_retry <= 0.0:
+			_populate_retry = 1.0
+			on_map_changed()
+		return
 	refresh_source_bodies()
 	var wanted: int = int(STATE.rule("population","per_field",5))
 	if actors.size() < wanted:
@@ -193,6 +212,23 @@ func tick(delta: float) -> void:
 		_name_refresh_clock = 1.0
 		for actor: Variant in actors.values():
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
+		_relocate_far_users()
+
+func _relocate_far_users() -> void:
+	if world == null or world.get("player") == null: return
+	var anchor: Vector2 = world.player.global_position
+	for actor: Variant in actors.values():
+		if not is_instance_valid(actor) or actor.dead or actor.retreating: continue
+		if actor.foe_kind == "player": continue
+		if actor.global_position.distance_to(anchor) <= RELOCATE_DISTANCE: continue
+		var point: Vector2 = field_point(anchor, RELOCATE_MIN, RELOCATE_MAX)
+		if not point.is_finite(): continue
+		actor.global_position = point
+		actor.foe = null; actor.foe_kind = ""
+		actor.wander_goal = Vector2.INF
+		actor.path = PackedVector2Array(); actor.path_index = 0
+		actor.velocity = Vector2.ZERO
+		actor._prev_position = point
 
 # ------------------------------------------------------------------ targeting
 
