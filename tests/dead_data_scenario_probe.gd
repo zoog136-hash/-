@@ -49,6 +49,13 @@ func _run() -> void:
 	if SOURCE.not_installed():
 		print("DEAD_DATA_PROBE SKIPPED: run with --source523-pack=<root>")
 		quit(2); return
+	# Phone settings: --android_loader=1 (SP2 background worker builds off, as on
+	# the phone) and --screen_copy=0 (no screen-copy compositor, as on Android).
+	if _arg("--android_loader=", "0") == "1": preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
+	if _arg("--screen_copy=", "1") == "0":
+		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
+		preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available = false
+	report["phone_flags"] = {"android_loader": _arg("--android_loader=", "0"), "screen_copy": _arg("--screen_copy=", "1"), "cooked": _arg("--twilight-cooked-actors=", "")}
 	_stage("start")
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)

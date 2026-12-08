@@ -1282,7 +1282,10 @@ func _load_data() -> void:
 		if item_value is Dictionary and CONSUMABLE_RULES.is_removed_item(str((item_value as Dictionary).get("name", ""))):
 			item_db.remove_at(item_index)
 	mark = FRAME_HITCH.detail_next("boot.data_game_db", mark)
-	legacy_skills_db = (game_db.get("스킬", []) as Array).duplicate(true)
+	# Read only by the pre-original_skill_state save migration
+	# (skill_catalog.import_state); game_db["스킬"] is never modified, so a
+	# reference is enough (no deep copy held for the whole session).
+	legacy_skills_db = game_db.get("스킬", []) as Array
 	var skills_started := BOOT_LOG.begin("world_original_skills")
 	if original_skills == null:
 		original_skills = ORIGINAL_SKILLS.new()
