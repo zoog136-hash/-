@@ -33,6 +33,7 @@ jobs:
           python3 -m compileall -q tools tests
           python3 -m unittest discover -s tests -p 'test_*exchange*.py' -v
           python3 tests/test_ci_core.py
+          python3 tools/ci_workflow_policy.py
           python3 -m unittest discover -s tests -p test_fullstartup_account_preservation.py -v
           python3 -m unittest discover -s tests -p test_prepare_private_startup.py -v
           python3 -m unittest discover -s tests -p test_patch523_world_links.py -v

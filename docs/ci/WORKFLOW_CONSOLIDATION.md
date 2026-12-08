@@ -1,5 +1,16 @@
 # TWILIGHT GitHub Actions consolidation — 2026-10-28
 
+> **2026-12-08 update (CI slimming).** The five manual-only audits
+> (`godot-validate`, `twilight-integration-validate`, `main-debug-audit`,
+> `ci-consolidated-preflight`, `godot-import-cache-contract`) had not run for a
+> month and were moved verbatim to `docs/ci/workflow-archive-20261208/`.
+> `cancel-superseded-pr-ci.yml` no longer starts a runner on every PR push:
+> every PR workflow cancels its own superseded run through `concurrency`
+> (now enforced by `tools/ci_workflow_policy.py`, which the core gate runs).
+> The core gate splits its shared checks into ordered lanes
+> (`tools/ci_core.py --shared-lanes`); every lane after the first runs on its
+> own stage copy with a fresh profile per check. The section below is history.
+
 Active workflows: **10** in `.github/workflows`. Previous complete workflow
 snapshot: `docs/ci/workflow-archive-20261028/` (**84 original YAML files**,
 unchanged Git blob identities; no gameplay assets copied).
