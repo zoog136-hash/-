@@ -77,8 +77,6 @@ const PUBLISH_BUDGET_USEC: int = 2000
 ## arrival barrier sets this; play keeps the normal per-frame cap.
 const ARRIVAL_PUBLISH_PER_FRAME: int = 12
 const ARRIVAL_PUBLISH_BUDGET_USEC: int = 12000
-## Worker decodes in flight during the burst (~1.2 MiB each while decoding).
-const ARRIVAL_DECODE_JOBS: int = 16
 var arrival_burst: bool = false
 var _publish_frame: int = -1
 var _published_this_frame: int = 0
@@ -308,7 +306,7 @@ func _offer_atlas(tile_id: int, owner: int, cell: Vector2i, arrival: bool = fals
 	# The block assembler can then report it and skip only the failed tiles.
 	if background_only and _prefetch_errors.has(tile_id): return true
 	if not _jobs.has(tile_id):
-		if not has_tile(tile_id) or _jobs.size() >= (ARRIVAL_DECODE_JOBS if arrival_burst else MAX_DECODE_JOBS): return false
+		if not has_tile(tile_id) or _jobs.size() >= MAX_DECODE_JOBS: return false
 		var decode: Dictionary = _new_job(tile_id)
 		# Visible ground gates an arrival. Give those decodes priority over
 		# read-ahead and scenery while keeping the same decode and upload caps.
