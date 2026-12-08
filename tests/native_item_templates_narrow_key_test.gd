@@ -1,5 +1,6 @@
 extends SceneTree
-## Standalone (no original): the native item templates use a narrow producer
+## Standalone (no original): the native item templates (and the player
+## profiles, skill-book contracts and monster book) use a narrow producer
 ## key (current523_bake_producers.gd "native_item_templates") instead of the
 ## global code key, so an OTA that changes only unrelated scripts keeps the
 ## phone's templates (item_register no longer rebuilds ~34,700 items). The
@@ -12,6 +13,7 @@ const PROJECTION = preload("res://scripts/loot/current523_native_item_projection
 const SPELLS = preload("res://scripts/crafting/patch523_equipment_spells.gd")
 const SKILLS = preload("res://scripts/skills/player_skills523.gd")
 const ROOT := "res://scripts/loot/current523_native_item_projection.gd"
+const OTHERS := {"player_original_profiles523": "res://scripts/skills/player_skills523.gd", "shop_skill_book_contracts523": "res://scripts/shop/source523_skill_books.gd", "monsterbook523": "res://scripts/monsterbook/monsterbook523.gd"}
 const RUNTIME_ONLY := ["res://scripts/world.gd", "res://scripts/monster.gd", "res://scripts/player.gd", "res://scripts/ui/renewal_hud.gd", "res://Main.tscn"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -31,6 +33,14 @@ func run() -> void:
 	for path: String in RUNTIME_ONLY:
 		check(not (scan.files as PackedStringArray).has(path), "the template inputs do not include " + path)
 	check(scan.files.size() < 400, "the inputs are a narrow set, not the whole game (%d)" % scan.files.size())
+	# The other producers moved off the global key with it (same rules).
+	for producer: String in OTHERS:
+		var other_entry: Dictionary = PRODUCERS.PRODUCERS.get(producer, {})
+		var other_scan: Dictionary = DEPENDENCIES.closure(other_entry.get("roots", []))
+		check(other_entry.get("roots") == [OTHERS[producer]] and PackedStringArray(other_entry.get("files", [])) == other_scan.files, "%s: declared and current (%d files)" % [producer, other_scan.files.size()])
+		for path: String in RUNTIME_ONLY:
+			check(not (other_scan.files as PackedStringArray).has(path), "%s inputs do not include %s" % [producer, path])
+		check(BAKE.producer_code_key(producer).length() == 64 and BAKE.producer_key_reasons.get(producer) == "narrow:verified", producer + " key is narrow")
 	var code: String = BAKE.producer_code_key(PROJECTION.TEMPLATE_BAKE)
 	check(code.length() == 64 and BAKE.producer_key_reasons.get(PROJECTION.TEMPLATE_BAKE) == "narrow:verified", "the producer code key is narrow (%s)" % str(BAKE.producer_key_reasons.get(PROJECTION.TEMPLATE_BAKE)))
 	check(code != BAKE.global_code_key(), "the narrow code key is not the global one")
