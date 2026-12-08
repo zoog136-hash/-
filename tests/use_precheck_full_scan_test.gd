@@ -49,7 +49,9 @@ func _initialize() -> void:
 	var stack: String = FileAccess.get_file_as_string("res://scripts/loot/current523_native_stack.gd")
 	var start: int = stack.find("static func override_error(")
 	var body: String = stack.substr(start, stack.find("\nstatic func stage_debit(", start) - start)
-	check(body.count("authorizes(overrides)") == 0 and body.count("_authorized_once(auth,overrides)") == 14, "override_error compares the candidate through the per-validation memo")
+	# 15: the bag deletion seal (inventory_delete, ranked token) is the 15th
+	# authorized candidate check; it goes through the same memo.
+	check(body.count("authorizes(overrides)") == 0 and body.count("_authorized_once(auth,overrides)") == 15, "override_error compares the candidate through the per-validation memo")
 	var world_source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
 	var potion_at: int = world_source.find("func hud_potion_name() -> String:")
 	var potion_body: String = world_source.substr(potion_at, world_source.find("\nfunc select_hud_potion(", potion_at) - potion_at)
