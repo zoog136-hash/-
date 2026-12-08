@@ -5208,6 +5208,16 @@ const MONSTER_HIT_MULTIPLIER: float = 3.0
 const BOSS_HIT_MULTIPLIER: float = 5.0
 const MONSTER_HIT_CHANCE_CAP: float = 0.95
 
+## 사용자 지시 2026-12-08 "몬스터들 대미지 2배로 올려": a monster's raw hit
+## (melee, ranged, its spells; normal and boss) is doubled before the player's
+## reductions, so AC/reduction/resistance still apply. AI users (PvP
+## combatants) keep their own PvP numbers.
+const MONSTER_DAMAGE_MULTIPLIER: float = 2.0
+
+func monster_damage_multiplier(attacker: TwilightMonster) -> float:
+	if attacker == null or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
+	return MONSTER_DAMAGE_MULTIPLIER
+
 func monster_hit_multiplier(attacker: TwilightMonster) -> float:
 	if attacker == null: return 1.0
 	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
@@ -5312,6 +5322,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
 	var guard_attack: String = guard_kind if guard_kind in ["melee","ranged","magic"] else normalized_type
 	var attacker_is_pc: bool = bool(attacker.get_meta("is_player_combatant",false))
+	if damage_value > 0: damage_value = maxi(1, int(round(float(damage_value) * monster_damage_multiplier(attacker))))
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
 	_ph = FRAME_HITCH.detail_next("pchit.acc_accuracy", _ph)
 	var hit_chance: float = _monster_hit_chance(attacker, normalized_type)
