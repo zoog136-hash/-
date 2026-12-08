@@ -3416,7 +3416,11 @@ func _clear_monsters() -> void:
 
 func _clear_drops() -> void:
 	loot_pickup.cancel()
-	ground_loot.clear_map(active_map_id)
+	# The floor owner keeps drops on the map it shows: on a 523 source field
+	# that is the Land id (m523_land_*), not active_map_id ("aden_world").
+	var shown: String = str(ground_loot.current_map)
+	if shown != "": ground_loot.clear_map(shown)
+	if shown != active_map_id: ground_loot.clear_map(active_map_id)
 
 func _magic_hit_chance(attacker_magic_accuracy: int, target_mr: int) -> float:
 	return PHYSICAL_RESOLUTION.magic_hit_chance(attacker_magic_accuracy,target_mr)
