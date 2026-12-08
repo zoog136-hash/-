@@ -650,7 +650,21 @@ func run() -> void:
 	if pack_mode: await find_sellers()
 	for job: String in world.JOB_CLASS_ORDER: await sweep(job)
 	var reported: Array = metrics.skills.filter(func(row: Dictionary) -> bool: return REPORTED.has(row.name))
-	check(reported.size() >= 6, "the six reported skills were all swept " + str(reported.size()))
+	if not service.catalog.source523.profiles.is_empty():
+		check(reported.size() >= 6, "the six reported skills were all swept " + str(reported.size()))
+	else:
+		# Without the 523 pack no original SpellClass cost is bound; the removed
+		# self-made reagent table (#1419) must leave these skills free, not
+		# asking for a material (사용자 결정 2026-12-08, 선택 B).
+		metrics["scope"] = "523 pack not installed: the reported skills' original material cost needs the pack"
+		var free: int = 0
+		for r: Dictionary in service.catalog.records:
+			if not REPORTED.has(str(r.get("name",""))): continue
+			var cost: Dictionary = cost_of(service.catalog.resolve(r))
+			var local: Array = cost.keys().filter(func(item: String) -> bool: return PROFILES.LOCAL_REAGENT_ITEMS.has(item))
+			if check(local.is_empty(), "%s asks for no removed self-made reagent %s" % [str(r.name), str(cost)]): free += 1
+		check(free >= 5, "the reported skills were checked without the pack " + str(free))
+		print("VALIDATION_SCOPE ", metrics.scope)
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
