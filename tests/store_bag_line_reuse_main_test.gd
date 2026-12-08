@@ -8,6 +8,7 @@ extends SceneTree
 ## and a closed store whose kept lines are released. Actual Main with the
 ## private UI pack (--source523-pack); test-only bag edits are never saved.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var world: Node
@@ -79,7 +80,18 @@ func compare(reopened: Array, cold: Array, label: String) -> void:
 			return
 	check(true,"%s: every line equals a cold build" % label)
 
+func finish(mounted: bool, extra: Dictionary={}) -> void:
+	var result: Dictionary={"checks":checks,"failures":failures,"mounted":mounted}
+	result.merge(extra)
+	print("STORE_LINE_REUSE_RESULT ",JSON.stringify(PRESENCE.partial(result,mounted,"original store window and its town merchant")))
+	if is_instance_valid(world):world.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)
+
 func run() -> void:
+	# Pack-free: the store reuses kept lines through the line key.
+	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
+	check(source.contains("var _line_pool") and source.contains("int(kept.key)==shows") and source.contains("func discard_lines()"),"the store window keeps built lines and reuses a line only when its key matches")
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	check(QA.enter_game(world),"actual Main entry")
@@ -91,7 +103,6 @@ func run() -> void:
 		if spawn is Dictionary and "shop" in spawn.get("source523_actions",[]):
 			merchant=str(spawn.get("id",""))
 			break
-	check(not merchant.is_empty(),"a town merchant is placed on the map")
 	var ids: Array=world.catalog_item_by_source_id.keys()
 	ids.sort()
 	var at: int=0
@@ -100,11 +111,15 @@ func run() -> void:
 		at+=11
 	world._update_hud()
 	await frames(30)
+	# Without the private UI pack no town merchant is placed and the
+	# original store window cannot open: the rest is pack-only.
+	if merchant.is_empty():
+		await finish(false)
+		return
 	await open_store()
 	var w: Object=window()
 	if w==null or not w.is_open():
-		print("STORE_LINE_REUSE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"mounted":false}))
-		quit(0 if failures.is_empty() else 1)
+		await finish(false)
 		return
 	var first: Array=grid()
 	var first_lines: int=int(w.line_stats.built)
@@ -147,6 +162,4 @@ func run() -> void:
 	w.discard_lines()
 	await frames()
 	check(w._line_pool.is_empty() and kept.all(func(scene: Variant) -> bool: return not is_instance_valid(scene)),"discarding frees every kept line")
-	print("STORE_LINE_REUSE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"mounted":true,"lines":first_lines}))
-	world.queue_free();await process_frame
-	quit(0 if failures.is_empty() else 1)
+	await finish(true,{"lines":first_lines})
