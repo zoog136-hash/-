@@ -4865,9 +4865,15 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		record=ground_loot.take(drop, player.global_position, _ground_pickup_radius())
 		if record.is_empty():return false
 		wallet_item=LOOT_DROP.PATCH523_DROPS.wallet_name(record.get("item_record",{}))
+		# A dropped original coin (마법인형 제작 코인 #3252) joins its wallet
+		# only: no second "[화폐]" key or physical quantity entry (user
+		# decision 2026-12-08, legacy_item_migration523.coin_drop_wallet).
+		var coin_wallet: String="" if not wallet_item.is_empty() or record.has("physical_item") else preload("res://scripts/loot/legacy_item_migration523.gd").coin_drop_wallet(record.get("item_record",{}))
+		if not coin_wallet.is_empty():wallet_item=coin_wallet
 		INVENTORY_GROUND_TRANSFER.restore_physical(self,record)
-		var source_pickup: Dictionary=preload("res://scripts/cards/source_awakening_items.gd").prepare_pickup(record,item_instances,next_item_instance_id)
-		item_instances=source_pickup.item_instances;next_item_instance_id=int(source_pickup.next_item_instance_id)
+		if coin_wallet.is_empty():
+			var source_pickup: Dictionary=preload("res://scripts/cards/source_awakening_items.gd").prepare_pickup(record,item_instances,next_item_instance_id)
+			item_instances=source_pickup.item_instances;next_item_instance_id=int(source_pickup.next_item_instance_id)
 		var symbol_pickup: Dictionary=growth.source523.prepare_pickup(record,item_instances,next_item_instance_id)
 		item_instances=symbol_pickup.item_instances;next_item_instance_id=int(symbol_pickup.next_item_instance_id)
 		if wallet_item=="아데나":gold+=int(record.quantity)
