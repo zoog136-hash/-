@@ -3476,9 +3476,15 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 	guard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(guard)
 	card_reveal_stage = guard
+	# The window's on_closed runs this. It captures the guard's instance id,
+	# not the node: a guard already freed (HUD/world torn down while the
+	# result window was open) made the engine report "Lambda capture at index
+	# 0 was freed" on that call, before any validity check could run.
+	var guard_id: int = guard.get_instance_id()
 	var release := func() -> void:
-		if card_reveal_stage == guard: card_reveal_stage = null
-		if is_instance_valid(guard): guard.queue_free()
+		var stage: Object = instance_from_id(guard_id)
+		if is_instance_valid(card_reveal_stage) and card_reveal_stage.get_instance_id() == guard_id: card_reveal_stage = null
+		if is_instance_valid(stage): (stage as Node).queue_free()
 		_refresh_card_controls()
 	var native: Dictionary = original_main_ui_controller.try_open_overlay_window("card_gacha_result",[views,category,title,release,effect])
 	original_main_ui_status["card_gacha_result_window"] = native
