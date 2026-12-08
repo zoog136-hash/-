@@ -5006,6 +5006,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 ## MaxStackAmount. Runs between transactions, never inside one; the result is
 ## fully validated (state_error) before it is adopted and is persisted by the
 ## next save. Returns how many bag slots were folded away.
+var _native_fold_rejected_reason: String = ""
 func _merge_native_stacks() -> int:
 	var stock: Script=preload("res://scripts/loot/current523_native_stack.gd")
 	const Pearl=preload("res://scripts/loot/dragon_pearl_stock523.gd")
@@ -5081,7 +5082,12 @@ func _merge_native_stacks() -> int:
 	FRAME_HITCH.detail("loot.fold_validate",started)
 	# A plan the full ownership check rejects is not adopted; the bag stays as
 	# it is (still valid) and nothing is saved.
-	if not issue.is_empty(): return 0
+	if not issue.is_empty():
+		# Phone 2026-12-08: a rejected fold left split stacks with no trace.
+		if issue!=_native_fold_rejected_reason:
+			_native_fold_rejected_reason=issue
+			push_warning("TWILIGHT native stack fold rejected: "+issue)
+		return 0
 	item_instances=planned.item_instances
 	if not is_same(inventory,candidate_bag):inventory=candidate_bag
 	consumable_service.import_state(planned.consumable_state)
