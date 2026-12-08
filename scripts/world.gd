@@ -5702,27 +5702,31 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	# Held skill cards whose original learning level is now reached teach their skill.
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
+	# The new stat points show on the HUD and in the level-up message; the
+	# character window is no longer opened by itself on every such level-up
+	# (user decision 2026-12-08: it cost 27-29 ms per level-up, 92 ms the
+	# first time, and interrupted hunting).
 	if gained_stat_points and not quiet:
 		if publish_hud:
 			_update_hud()
 			_level_up_hud_frame = Engine.get_process_frames()
-		call_deferred("_open_character_after_level_up")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty():
 		var window_started: int = FRAME_HITCH.now()
 		_play_original_level_up(reached)
 		var effect_started: int = FRAME_HITCH.detail_next("level.window", window_started)
 		# The original SpecialSprite LevelUpEffect on the character (follows it).
-		_play_original_combat_result("level_up", Vector2.INF)
+		var effect_shown: bool = _play_original_combat_result("level_up", Vector2.INF)
 		FRAME_HITCH.detail("level.effect", effect_started)
+		# Phone log: whether the effect was drawn, or why not.
+		if effect_shown: FRAME_HITCH.count("level.effect_shown")
+		else: FRAME_HITCH.count("level.effect_missing:" + _level_up_effect_reason())
 	FRAME_HITCH.detail("level.presentation", level_stage)
 
-## The character window a level-up with new stat points opens (deferred to
-## the end of that frame), timed for the phone log.
-func _open_character_after_level_up() -> void:
-	var started: int = FRAME_HITCH.now()
-	hud.open_character()
-	FRAME_HITCH.detail("level.open_character", started)
+func _level_up_effect_reason() -> String:
+	if not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return "no_preview"
+	var status: Variant = player.original_source_preview.get("source_effect_status")
+	return str((status as Dictionary).get("reason", (status as Dictionary).get("status", "unknown"))) if status is Dictionary else "unknown"
 
 ## Frame in which _check_level_up already rebuilt the whole HUD.
 var _level_up_hud_frame: int = -1

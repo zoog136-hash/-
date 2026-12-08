@@ -7,7 +7,9 @@ extends SceneTree
 ## Checks (actual Main): two consecutive level-ups give exactly the values
 ## the level-up rule gives (level, experience carry, next requirement, max
 ## HP/MP +45/+9 with HP/MP refilled, attack +2, defense +1, one stat point),
-## stats published to the HUD; with the original UI pack, the scene exists
+## stats published to the HUD, the level-up message shown and no character
+## window opened by itself (user decision 2026-12-08); with the original UI
+## pack, the scene exists
 ## (hidden, paused) before the first level-up, both level-ups reuse that
 ## same scene, and after the presentation it is hidden and paused again.
 ##   godot --headless --path <repo> --script res://tests/level_up_presentation_reuse_main_test.gd [-- --source523-pack=<root>]
@@ -63,7 +65,20 @@ func _run() -> void:
 	var kept: Variant = window.get("_parked") if original_ui else null
 	if original_ui:
 		check(is_instance_valid(kept) and not kept.visible and kept.process_mode == Node.PROCESS_MODE_DISABLED, "the level-up scene is built hidden and paused before the first level-up")
+	var workspace_before: bool = world.hud.workspace.visible
+	var character_view: Variant = controller.get("_character_view") if is_instance_valid(controller) else null
+	var character_before: bool = character_view != null and character_view.is_open()
+	world.hud.original_main_ui_status.erase("character_equipment")
 	_level_up(world, "first level-up")
+	check(str(world.hud.message_label.text).contains("레벨 업") and str(world.hud.message_label.text).contains("스탯 포인트"), "the level-up message names the level and the new stat point: " + str(world.hud.message_label.text))
+	await process_frame
+	await process_frame
+	# hud.open_character() opens the original CharacterInfo view (or the
+	# TWILIGHT workspace / stats page without the original UI).
+	var character_after: bool = character_view != null and character_view.is_open()
+	evidence["character_window"] = {"before": character_before, "after": character_after, "workspace": world.hud.workspace.visible}
+	check(not workspace_before and not character_before and not character_after and not world.hud.workspace.visible and not world.hud.lineage_side_ui.stats_page.visible \
+		and not world.hud.original_main_ui_status.has("character_equipment"), "no character window opens by itself on a level-up with stat points")
 	if original_ui:
 		check(window.last_result.get("reused", false) and is_same(window._scene, kept) and kept.visible, "the first level-up reuses the prepared scene")
 	await process_frame
