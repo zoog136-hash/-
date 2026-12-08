@@ -36,7 +36,9 @@ func _run() -> void:
 	check(hud_text.contains("try_open_skill_window()") and hud_text.contains("func open_skills_workspace"),"skills open the original window first and keep the existing one")
 	check(hud_text.contains("_report_original_fallback(\"가방\""),"a bag fallback is reported")
 	check(hud_text.contains("print(\"ORIGINAL_UI_FALLBACK \""),"fallbacks reach the log")
-	for window: String in ["\"지역 이동\"","\"스탯\"","\"상세 능력치\"","\"혈맹\"","\"스킬\"","title"]:
+	# 지역 이동 has no TWILIGHT window left (#1448): it is refused unconditionally.
+	check(hud_text.contains("_report_original_window_unavailable(\"지역 이동\",native)") and not hud_text.contains("renewal_teleport.gd"),"\"지역 이동\": the TWILIGHT window is gone and the original window is required")
+	for window: String in ["\"스탯\"","\"상세 능력치\"","\"혈맹\"","\"스킬\"","title"]:
 		check(hud_text.contains("if _hold_original_inventory_window(%s," % window),"%s: with the original UI in use the TWILIGHT window is refused" % window)
 	check(hud_text.contains("if requires_original_inventory_ui():\n\t\t_report_original_window_unavailable(\"카드 합성 결과\" if is_fusion else \"카드 뽑기 결과\""),"card results: with the original UI in use the TWILIGHT reveal stage is refused")
 	var slots_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
