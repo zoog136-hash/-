@@ -8,12 +8,16 @@ extends SceneTree
 ## physical grant -> equip -> effect -> save -> reload. Without the original
 ## definition ZIP only the static rules are checked.
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const I = preload("res://scripts/loot/current523_weapon_invokes.gd")
 const F = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+## The list the catalog builder skips (patch523_item_catalog.gd); the 2026-12-08
+## removals stay registered and are refused at grant/use time instead.
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const KINDS: Array[String] = ["normal_attack_additional_critical","normal_attack_weapon_scale","normal_attack_source_bleed"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -35,6 +39,7 @@ func usable(world: Node, full: Dictionary, record: Dictionary) -> bool:
 
 func scan(world: Node) -> Dictionary:
 	var carry_items: int = 0; var carry_rows: int = 0; var invokes: Dictionary = {}; var blocked: Dictionary = {}; var picks: Dictionary = {}
+	var carried_ids: Dictionary = {}
 	for record: Dictionary in world.catalog_db.get("아이템",[]):
 		if record.get("source_m_native_item")!=true or not D.equipment(record): continue
 		var full: Dictionary = F.full(record)
@@ -44,6 +49,7 @@ func scan(world: Node) -> Dictionary:
 			carry_rows += 1; carried = true
 		if carried:
 			carry_items += 1
+			carried_ids[int(record.source_item_class_id)] = true
 			if not picks.has("carry") and usable(world,full,record) and int(record.get("weightBonus",0))>0:
 				picks["carry"] = {"id":int(record.source_item_class_id),"value":int(record.weightBonus),"slot":str(record.slot),"classes":full.get("source_class_names",[])}
 		var has_invoke: bool = false
@@ -63,8 +69,43 @@ func scan(world: Node) -> Dictionary:
 	for kind: String in invokes: counts[kind] = invokes[kind].size()
 	evidence["carry_items"] = carry_items; evidence["carry_rows"] = carry_rows
 	evidence["invoke_items_by_kind"] = counts; evidence["blocked_invoke_reasons"] = blocked
-	check(carry_items==100 and carry_rows==100, "100 original equipment items project CarryPlus (%d items, %d rows)" % [carry_items,carry_rows])
-	check(int(counts.get("normal_attack_additional_critical",0))==42 and int(counts.get("normal_attack_weapon_scale",0))==80 and int(counts.get("normal_attack_source_bleed",0))==65, "claw 42 / dual blade 80 / rifle bleed 65 weapons compile (%s)" % JSON.stringify(counts))
+	# The original table's CarryPlus family (100 non-test items). Since #1139
+	# (2026-12-02) excluded items (event display names: 아레나 벨트, 여정의
+	# 반지 ...; retired_enhancement_items523) are not registered, so the catalog projects exactly the
+	# family minus those (before: all 100 were in the catalog).
+	var family: Dictionary = {}; var retired: Array = []
+	for row: Dictionary in SOURCE.rows("ItemClass"):
+		if row.get("TestItem")!=false: continue
+		for link: Dictionary in SOURCE.related("ItemBonus","ItemClassID",int(row.ID)):
+			if str(SOURCE.row("BonusType",int(SOURCE.row("Bonus",int(link.BonusID)).get("BonusTypeID",0))).get("Name",""))=="CarryPlus": family[int(row.ID)] = true
+	for id: int in family:
+		if RETIRED.item(id): retired.append(id)
+	var kept: Array = family.keys().filter(func(id: int) -> bool: return not RETIRED.item(id))
+	kept.sort(); var projected: Array = carried_ids.keys(); projected.sort()
+	evidence["carry_family"] = {"total":family.size(),"retired":retired.size()}
+	check(family.size()==100, "the original table has 100 CarryPlus equipment items (%d)" % family.size())
+	check(projected==kept and carry_rows==carry_items, "every kept CarryPlus item projects one weightBonus row, no retired one (%d items, %d rows, %d retired)" % [carry_items,carry_rows,retired.size()])
+	# The same for the compiled weapon invokes: the original family per kind
+	# (decoded from the definitions) keeps 42 / 80 / 65; the catalog compiles
+	# every kept one (catalog-excluded items are not registered since #1139).
+	var invoke_family: Dictionary = {}; var invoke_kept: Dictionary = {}; var invoke_candidates: Dictionary = {}
+	for bonus_type: Dictionary in SOURCE.rows("BonusType"):
+		if str(bonus_type.get("Name",""))!="InvokeOption": continue
+		for bonus: Dictionary in SOURCE.rows_matching("Bonus","BonusTypeID",{int(bonus_type.ID):true}):
+			for link: Dictionary in SOURCE.rows_matching("ItemBonus","BonusID",{int(bonus.ID):true}): invoke_candidates[int(link.ItemClassID)] = true
+	for id: int in invoke_candidates:
+		if SOURCE.row("ItemClass",id).get("TestItem")!=false: continue
+		var native: Dictionary = D.definition_id(str(id)).get("native_record",{})
+		if native.is_empty() or not D.equipment(native): continue
+		var kinds_seen: Dictionary = {}
+		for effect: Dictionary in D.item_definition(native).get("source_invoke_options",[]):
+			if effect.get("activation_status")=="unrestricted": kinds_seen[str(effect.get("kind",""))] = true
+		for kind: String in kinds_seen:
+			invoke_family[kind] = int(invoke_family.get(kind,0))+1
+			if not RETIRED.item(id): invoke_kept[kind] = int(invoke_kept.get(kind,0))+1
+	evidence["invoke_family_by_kind"] = invoke_family
+	check(int(invoke_family.get("normal_attack_additional_critical",0))==42 and int(invoke_family.get("normal_attack_weapon_scale",0))==80 and int(invoke_family.get("normal_attack_source_bleed",0))==65, "claw 42 / dual blade 80 / rifle bleed 65 weapons compile in the original table (%s)" % JSON.stringify(invoke_family))
+	check(counts==invoke_kept, "the catalog compiles every kept invoke weapon (%s, kept %s)" % [JSON.stringify(counts),JSON.stringify(invoke_kept)])
 	check(int(blocked.get("source_invoke_requires_weapon",0))>0 and int(blocked.get("source_invoke_effect_not_implemented",0))>0, "non-weapon / unimplemented invoke rows stay blocked")
 	return picks
 
@@ -177,5 +218,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_EQUIP_CARRY_INVOKE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_EQUIP_CARRY_INVOKE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original equipment carry invoke on actual Main")))
 	quit(0 if failures.is_empty() else 1)

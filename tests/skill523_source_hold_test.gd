@@ -4,6 +4,7 @@ extends SceneTree
 ## it, never the whole profile set. The original archive is optional (absent
 ## in CI); with it, the real Main load and a save/load round trip are checked.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ADAPTER = preload("res://scripts/skills/player_skills523.gd")
 const FLASH_ID := "lmref_f7afaf54afcbb439"
@@ -91,5 +92,5 @@ func run() -> void:
 		check(catalog.export_state() == before, "original skill state survives save/load")
 		check(adapter.profiles.size() == int(real.loaded) and adapter.material_holds.has("6"), "profiles unchanged after load")
 		real["save_bytes"] = text.length()
-	print("SKILL523_SOURCE_HOLD_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "real":real}))
+	print("SKILL523_SOURCE_HOLD_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "source holds over the installed archive on actual Main")))
 	quit(0 if failures.is_empty() else 1)

@@ -13,6 +13,7 @@ extends SceneTree
 ## opened from the bag in actual Main (all of them with --all, else up to
 ## --per of each kind; --from/--to split --all across runs).
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -178,5 +179,5 @@ func run() -> void:
 		var by_kind: Dictionary = box_ids()
 		table(by_kind)
 		if "--runtime" in OS.get_cmdline_user_args(): await runtime(by_kind)
-	print("ITEM_USE523_BOXES_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE523_BOXES_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original box tables and runtime", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

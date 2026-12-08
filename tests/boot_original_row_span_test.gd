@@ -1,5 +1,6 @@
 extends SceneTree
 const R=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SPANS=preload("res://scripts/resources/current523_boot_row_spans.gd")
 const B=preload("res://scripts/resources/current523_bake_cache.gd")
 var checks:int=0
@@ -85,5 +86,5 @@ func _initialize()->void:
 					m.sha256="0".repeat(64);f=FileAccess.open(live_path,FileAccess.WRITE);f.store_string(JSON.stringify(m));f.close()
 					ck(R.prepare_table(name) and R.row_at(name,0)==first and JSON.parse_string(FileAccess.get_file_as_string(live_path)).key==current,"invalid old digest is rejected and rebuilt v2")
 				else:ck(false,"isolated new CPU test profile required")
-	print("BOOT_ROW_SPAN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"times":sizes}))
+	print("BOOT_ROW_SPAN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"times":sizes}, not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty(), "row spans of the pinned original archive")))
 	quit(0 if failures.is_empty() else 1)

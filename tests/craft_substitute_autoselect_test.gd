@@ -18,6 +18,7 @@ extends SceneTree
 ##    제작 가능 mark changed (not the whole window), and reopening 제작 with
 ##    the same bag reuses the recipe order.
 const RULES = preload("res://scripts/crafting/patch523_rules.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QM = preload("res://scripts/crafting/quest_material_inputs.gd")
 const STOCK = preload("res://scripts/loot/current523_native_stack.gd")
 const APPELLATION = preload("res://scripts/titles/item_appellation523.gd")
@@ -410,5 +411,5 @@ func _run() -> void:
 		await _pack(world)
 		world.queue_free()
 		await _frames()
-	print("CRAFT_SUBSTITUTE_AUTOSELECT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_checked,"pack":pack_stats}))
+	print("CRAFT_SUBSTITUTE_AUTOSELECT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":pack_checked,"pack":pack_stats}, not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args(), "substitute autoselect in the original 제작 window on actual Main")))
 	quit(0 if failures.is_empty() else 1)

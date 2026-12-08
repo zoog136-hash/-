@@ -8,6 +8,7 @@ extends SceneTree
 ## leave the bag and the adena of the sale quote arrives; at a non-잡화 merchant
 ## the same tap sells nothing.
 const STORE = preload("res://scripts/ui/original_ui/source_main_store_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PURCHASE = preload("res://tests/shop_purchase523_test.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const GIRAN := Vector2i(33441, 32813)
@@ -28,7 +29,7 @@ func _initialize() -> void: call_deferred("run")
 func run() -> void:
 	synthetic()
 	await real_main()
-	print("STORE_SELL523_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("STORE_SELL523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("real_main","")).ends_with("skipped"), "잡화상인 Store_All sale with real touches on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func synthetic() -> void:

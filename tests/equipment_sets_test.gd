@@ -8,6 +8,7 @@ extends SceneTree
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real taps
 ## Writes a save: runs isolated with a private HOME.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const SETS = preload("res://scripts/loot/equipment_sets523.gd")
@@ -39,7 +40,7 @@ func _run() -> void:
 	var base: String = arg("--source523-pack=")
 	if base.is_empty(): await _offline()
 	else: await _real(base)
-	print("EQUIPMENT_SETS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("EQUIPMENT_SETS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "original equipment set window on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _model() -> void:

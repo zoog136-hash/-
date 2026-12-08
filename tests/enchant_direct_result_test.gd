@@ -19,6 +19,7 @@ extends SceneTree
 ## in the window's texts, and the result ends by a tap or by itself.
 ##   godot --headless --path <repo> --script res://tests/enchant_direct_result_test.gd [-- --source523-pack=<pack>]
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FORGE=preload("res://scripts/ui/renewal_forge.gd")
 const REVEAL=preload("res://scripts/ui/enhancement_reveal.gd")
 const RULE=preload("res://scripts/crafting/patch523_enhancement.gd")
@@ -120,7 +121,7 @@ func _run() -> void:
 		_snapshot("user://",saved)
 		await _real_main()
 		_restore("user://",saved)
-	print("ENCHANT_DIRECT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ENCHANT_DIRECT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not pack.is_empty() and not str(evidence.get("real_main","")).ends_with("skipped"), "original enchant window touches on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _window(hud: Node) -> RefCounted:

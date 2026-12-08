@@ -19,7 +19,7 @@ class Art extends RefCounted:
  func emit_sprite(_sprite: int,_target: Node) -> void:pass
  func emit_spell(_spell: Dictionary,_target: Node) -> void:pass
 class Catalog extends RefCounted:
- var current_official: Dictionary={"local_design":{"reagent_prices":{"명예 코인":100}}}
+ var current_official: Dictionary={"local_design":{}}
  func record_for(_id: String) -> Dictionary:return {"owned":false}
 class Skills extends RefCounted:
  var catalog=Catalog.new()
@@ -79,10 +79,8 @@ func run() -> void:
  expect(rt.guardian_skill_record("guardian:source523_3001").heal==6000,"same quickslot ID resolves upgraded source profile")
  expect(not rt.quote("guardian_cast","source523_3001").ok,"upgrade cannot reset shared cooldown")
  var coins: int=host.inventory["명예 코인"]
- expect(execute(rt,"guardian_buy_coins").ok and host.gold==9000 and host.inventory["명예 코인"]==coins+10,"existing reagent vendor price used atomically")
- host.save_error=ERR_CANT_CREATE;var gold: int=host.gold
- expect(not execute(rt,"guardian_buy_coins").ok and host.gold==gold,"vendor save rollback")
- host.save_error=OK
+ var gold: int=host.gold
+ expect(not rt.quote("guardian_buy_coins").ok and not execute(rt,"guardian_buy_coins").ok and host.gold==gold and host.inventory["명예 코인"]==coins,"self-made honor coin vendor removed (no original price)")
  rt.restore(Runtime.fresh());grant(rt,"source523_2022");grant(rt,"source523_2032")
  expect(execute(rt,"representative","source523_2022").ok,"representative usable")
  grant(rt,"source523_2052")

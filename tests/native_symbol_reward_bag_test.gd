@@ -2,6 +2,7 @@ extends SceneTree
 ## Exact-pack test. Two taps on the installed original slot, first on a box
 ## and then on its selected physical holy water, exercise the player's path.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const TOP = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const BOX = 135012

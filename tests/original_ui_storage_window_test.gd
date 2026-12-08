@@ -5,6 +5,7 @@ extends SceneTree
 ## builds the transfer references, asks 보관 / 찾기 through the existing screen,
 ## and the HUD opens it before the TWILIGHT warehouse list.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const POPUP=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 const VIEW=preload("res://scripts/ui/renewal_warehouse.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -98,7 +99,7 @@ func _run() -> void:
 	_batch()
 	if not SOURCE.not_installed(): _original_stack_rows()
 	_sources()
-	print("ORIGINAL_UI_STORAGE_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ORIGINAL_UI_STORAGE_WINDOW_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not SOURCE.not_installed(), "original stack rows in the storage window")))
 	quit(0 if failures.is_empty() else 1)
 
 func _quantity_keys() -> void:

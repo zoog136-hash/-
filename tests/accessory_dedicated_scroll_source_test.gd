@@ -30,7 +30,7 @@ func run() -> void:
 		await process_frame
 	ACCOUNT.session.clear()
 	print("ACCESSORY_DEDICATED_SCROLL_REPORT ", JSON.stringify(report))
-	print("ACCESSORY_DEDICATED_SCROLL_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	print("ACCESSORY_DEDICATED_SCROLL_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures}, installed, "accessory dedicated scrolls on actual Main with original definitions")))
 	quit(0 if failures.is_empty() else 1)
 
 func sheet() -> Dictionary:

@@ -3,6 +3,7 @@ extends SceneTree
 ## The optional fixture uses the distributed bank, original raw members and
 ## the exact original action universe derived by the normal cooker.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EFFECTS=preload("res://scripts/resources/current523_source_effect_selection.gd")
 const STORE=preload("res://scripts/resources/cooked_actor_store.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -21,7 +22,7 @@ func run()->void:
 	var definitions:String=OS.get_environment("TWILIGHT_HEART_SEEKER_DEFINITIONS")
 	if not fixture.is_empty() and not definitions.is_empty():
 		await exact(fixture,definitions)
-	print("HEART_SEEKER_ORIGINAL_FLIGHT_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("HEART_SEEKER_ORIGINAL_FLIGHT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not fixture.is_empty() and not definitions.is_empty(), "original Heart Seeker flight on actual Main", "TWILIGHT_HEART_SEEKER_FIXTURE and TWILIGHT_HEART_SEEKER_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(fixture:String,definitions:String)->void:

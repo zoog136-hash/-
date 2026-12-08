@@ -8,6 +8,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/character_stat_page_complete_test.gd
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real touches
 const VIEW = preload("res://scripts/ui/original_ui/source_main_character_view.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const STAT := "UI/FloatingUi/CharacterInfo_StatInfo.csb"
@@ -43,7 +44,7 @@ func _run() -> void:
 	_model()
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real_touches(base)
-	print("CHARACTER_STAT_PAGE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("CHARACTER_STAT_PAGE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "original stat page touches on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## LFE / DTH totals and the sheet lines per stat, without the pack.

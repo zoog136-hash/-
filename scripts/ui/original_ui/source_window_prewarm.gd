@@ -12,6 +12,7 @@ extends RefCounted
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const PAGE_CACHE=preload("res://scripts/ui/original_ui/source_pack_page_cache.gd")
 const PAGE_COOK=preload("res://scripts/ui/original_ui/source_page_cook.gd")
+const EXIT_TASKS=preload("res://scripts/boot/exit_task_drain.gd")
 const PIXELS=preload("res://scripts/ui/original_ui/atlas_pixels.gd")
 const MEMORY_PRESSURE=preload("res://scripts/boot/memory_pressure.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -138,9 +139,13 @@ static func _run(pack_ref: WeakRef, generation: int, members: Array[String]) -> 
 			pack=null
 			var task: int=WorkerThreadPool.add_task(_load_page.bind(work),false,"Original window page")
 			if task<0:break
+			# Awaited across frames: a quit in between leaves it to the
+			# teardown drain (exit_task_drain.gd).
+			EXIT_TASKS.track(task)
 			while not WorkerThreadPool.is_task_completed(task):
 				stats.frames+=1
 				await tree.process_frame
+			EXIT_TASKS.untrack(task)
 			WorkerThreadPool.wait_for_task_completion(task)
 			pack=_current(pack_ref,generation)
 			var image: Image=work.get("image")

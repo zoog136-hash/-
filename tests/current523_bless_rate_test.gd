@@ -8,6 +8,7 @@ extends SceneTree
 ## checked; with --runtime-weapons=<file of weapon ItemClass IDs> scrolls are
 ## granted and used on a granted weapon in actual Main.
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -127,5 +128,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		if not argument("--runtime-weapons=").is_empty(): await runtime()
-	print("CURRENT523_BLESS_RATE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_BLESS_RATE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and not argument("--runtime-weapons=").is_empty(), "original bless table and weapon runtime", "-- --runtime-weapons=<ids>")))
 	quit(0 if failures.is_empty() else 1)

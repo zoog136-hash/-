@@ -8,6 +8,7 @@ extends SceneTree
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real taps
 ## Writes a save: runs isolated with a private HOME.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const CHROME = preload("res://scripts/ui/original_ui/source_main_inventory_bindings.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
@@ -36,7 +37,7 @@ func _run() -> void:
 	_model()
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real(base)
-	print("INVENTORY_MULTI_DISSOLVE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("INVENTORY_MULTI_DISSOLVE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "multi dissolve in the original bag on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _model() -> void:

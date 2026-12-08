@@ -5,6 +5,7 @@ extends SceneTree
 ## (문양) blessing points. Synthetic rows always run; with the original
 ## definition ZIP the real items are granted, used, saved and reloaded in Main.
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -17,6 +18,15 @@ const LARGE := 117304
 ## [이벤트] 축복의 성수(대) with a DeleteTime row: the symbol owner refuses it,
 ## the physical-stack owner uses it (existing lifetime rule).
 const EVENT := 168024
+## 2026-12-08 user decision (docs/ITEMS523_REMOVAL.md, removed_items523.gd):
+## deleted event items are refused by every grant path. 91 of the 101
+## BlessPoint items were such event bottles; the 10 kept ones are all the
+## symbol owner's materials. So no item reaches the physical bless-point use
+## any more: the event bottle is checked as refused, each kept bottle as the
+## symbol owner's (the bless_points profile stays covered by rules()/table()).
+## Before that decision this runtime used #168024 three times (+1000 each).
+const KEPT: Array[int] = [117284,117294,117304,118143,163724,163734,163744,197491,197501,197511]
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -80,27 +90,10 @@ func runtime() -> void:
 	world.inventory = {}; world.item_instances = {}
 	var legacy: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % LARGE)
 	check(world.growth.source523.material({"name":legacy.get("name",""),"record":legacy}), "#117304 stays the symbol owner's material (catalog unchanged)")
-	var staged: Dictionary = INVENTORY.stage(world,[{"item_class_id":EVENT,"amount":3,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
-	if not check(staged.get("ok",false), "physical grant: %s" % str(staged.get("error",""))): world.queue_free(); await process_frame; return
-	check(world._save_game(true,staged.overrides)==OK, "grant save")
-	world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
-	var name: String = str(record(EVENT).name)
-	var before: int = int(world.growth.state.points)
-	world.item_use_cooldowns.clear()
-	var used: Dictionary = STACK.try_use(world,name)
-	evidence["use"] = {"ok":used.get("ok"),"reason":used.get("reason",used.get("message","")),"before":before,"after":int(world.growth.state.points),"count":int(world.inventory.get(name,0))}
-	check(used.get("ok",false) and int(world.growth.state.points)==before+1000 and int(world.inventory.get(name,0))==2, "one used: blessing points +1000, 3 → 2")
-	world.item_use_cooldowns.clear()
-	check(STACK.try_use(world,name).get("ok",false) and int(world.growth.state.points)==before+2000, "a second one: +2000 in all")
-	var expected: Dictionary = {"points":int(world.growth.state.points),"count":int(world.inventory.get(name,0))}
-	check(world._save_game(true)==OK, "save")
-	world.growth.state.points = 0; world.inventory.erase(name)
-	world._load_game(true)
-	var reloaded: Dictionary = {"points":int(world.growth.state.points),"count":int(world.inventory.get(name,0))}
-	evidence["reload"] = {"expected":expected,"reloaded":reloaded}
-	check(reloaded==expected and expected.count==1, "points and the last unit survive reload")
-	world.item_use_cooldowns.clear()
-	check(STACK.try_use(world,name).get("ok",false) and int(world.inventory.get(name,0))==0 and int(world.growth.state.points)==before+3000, "the reloaded last unit is usable")
+	var refused: Dictionary = INVENTORY.stage(world,[{"item_class_id":EVENT,"amount":3,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	check(not refused.get("ok",true) and str(refused.get("error",""))==RETIRED.REASON and world.inventory.is_empty(), "removed event bottle #168024 is refused: %s" % str(refused.get("error","")))
+	for kept: int in KEPT:
+		check(not RETIRED.item(kept) and world.growth.source523.material({"name":str(record(kept).get("name","")),"record":record(kept)}), "kept bottle #%d is the symbol owner's material" % kept)
 	check(world.patch523_owner_state_problem.is_empty(), "no owner problem")
 	world.queue_free()
 	await process_frame
@@ -110,5 +103,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("ITEMS523_BLESS_POINTS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_BLESS_POINTS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original bless point items")))
 	quit(0 if failures.is_empty() else 1)

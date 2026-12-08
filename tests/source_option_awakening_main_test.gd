@@ -2,12 +2,14 @@ extends SceneTree
 ## Real catalog -> authored option page -> reviewed transaction. Only ownership
 ## and random seeds are fixtures; the original UI, economy and save are not.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CARDS=preload("res://scripts/card_draw_fusion.gd")
 const CHANGE=preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const OPTION=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const CATALOG=preload("res://scripts/lineagem_base508.gd")
 const GRADE_FX=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var _checks: int=0
 var _errors: Array[String]=[]
 var _touch_usec: Array[int]=[]
@@ -277,7 +279,10 @@ func _read_result(w: Node, success: bool) -> void:
 	# One touch reveals the committed outcome (the next one closes it).
 	await _tap(scene.get_node("AwakeningResultTouch"))
 	check(page.phase().revealed and (page._steady or scene.playback_status().clip == "Fx_Touch_Active"), "the touch starts the original reveal")
-	await RenderingServer.frame_post_draw
+	# The headless dummy renderer never emits frame_post_draw (the installed
+	# result opens here with --source523-pack); wait one processed frame there.
+	if DisplayServer.get_name()=="headless":await process_frame
+	else:await RenderingServer.frame_post_draw
 	if not page._steady:
 		# A late frame can span each clip. Exercise the real player and the
 		# registered transition to the held result, with no wall-clock sleep.
@@ -412,6 +417,9 @@ func _native() -> void:
 	if not check(QA.enter_game(w),"actual Main enters gameplay"):w.queue_free();return
 	w.set_process(false);w.player.set_physics_process(false);w.field_population.set_process(false);w.save_timer=-100000
 	var archive: String=OS.get_environment("TWILIGHT_OPTION_AWAKENING_DEFINITIONS")
+	# --source523-pack: the installed tables ZIP is the runtime-pinned current
+	# definitions archive (the pack autoload verified it against TABLES_SHA).
+	if archive.is_empty() and PRESENCE.definitions():archive=OS.get_environment("TWILIGHT_PATCH523_CONTENT")
 	if not check(not archive.is_empty(),"a pinned current-definition archive is required"):w.queue_free();return
 	# Use the actual catalog producer in this focused Main test, after startup
 	# so an artificially absent full original map pack is not called ready.
@@ -596,8 +604,10 @@ func _native() -> void:
 			await _read_result(w,true)
 			var relic_effects: Dictionary=options.card_options("성물",str(relic.target))
 			check(relic_effects.awakened and not relic_effects.applied.is_empty(),"awakened relic exposes its applied options to the card encyclopedia")
-			var history: Dictionary = relic_page._history()
-			check(history.get("ok",false),"native history accepts the relic awakening tab")
+			# The attempt failure history was removed with the TJ coupons
+			# (user decision 2026-12-08, 4babc44d9): its button stays hidden.
+			var history: Node2D = _node(relic_page,"Nd_Fail_History")
+			check(not relic_page.has_method("_history") and (history==null or not history.is_visible_in_tree()),"the removed failure history is not offered on the relic awakening page")
 			var change: RefCounted=await _choose_catalog_card(w,"성물",str(relic.target))
 			if change!=null:
 				var catalog_result: Dictionary=change._show_selected()
@@ -613,5 +623,5 @@ func run() -> void:
 	check(OPTION.PAGE_SIZE==9,"three authored original rows of three cards")
 	if "--descriptor-smoke" in OS.get_cmdline_user_args():await _descriptor_smoke()
 	elif not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():await _native()
-	print("SOURCE_OPTION_AWAKENING_RESULT ",JSON.stringify({"checks":_checks,"failures":_errors,"original_ui":not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"touch_release_usec":_touch_usec,"attempt_confirm_usec":_attempt_confirm_usec}))
+	print("SOURCE_OPTION_AWAKENING_RESULT ",JSON.stringify(PRESENCE.partial({"checks":_checks,"failures":_errors,"original_ui":not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"touch_release_usec":_touch_usec,"attempt_confirm_usec":_attempt_confirm_usec}, "--descriptor-smoke" in OS.get_cmdline_user_args() or not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original option awakening windows on actual Main")))
 	quit(0 if _errors.is_empty() else 1)

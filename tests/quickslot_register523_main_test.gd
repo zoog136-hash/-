@@ -11,6 +11,7 @@ extends SceneTree
 ##    quick slot -> registered; a short tap still only selects the slot
 ## Everything this test writes under user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -294,5 +295,5 @@ func finish(world: Node) -> void:
 	await process_frame
 	await process_frame
 	restore_user("user://")
-	print("QUICKSLOT_REGISTER_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUICKSLOT_REGISTER_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("skill_window") == "original", "original bag drag and original skill window touches")))
 	quit(0 if failures.is_empty() else 1)

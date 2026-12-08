@@ -1,6 +1,7 @@
 extends SceneTree
 
 const SOURCE = preload("res://scripts/maps/source_map_runtime.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELD = preload("res://scripts/maps/source_map_runtime_field.gd")
 const RENDERER = preload("res://scripts/maps/source_map_runtime_renderer.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
@@ -97,11 +98,25 @@ func run() -> void:
 	check(legacy_names.is_empty(), "no pre-November item in a new character: " + str(legacy_names))
 	# Historical native-PNG/source84 save migration was removed with those
 	# maps (user decision 2026-11-10). The current save reloads unchanged.
+	# The live owned state right before the reload. A saved physical item
+	# carries a trimmed record: the derived original-catalog fields
+	# (current523_native_fields.gd, e.g. "deletable") are rebuilt from the
+	# installed 523 definitions on load. So the reload is compared live
+	# against live, and the saved form against a re-save of the reloaded game
+	# (with the pack, comparing the rebuilt records with the trimmed JSON
+	# failed "preserve item_instances" although nothing was lost).
+	var live_before: Dictionary = {}
+	for key: String in ["inventory","item_instances","equipped_items","equipped_catalog","enhancement_levels"]:
+		live_before[key] = normalized(world.get(key))
 	world.gold = 1
 	world._load_game(true)
 	check(not world.source_save_blocked and world.gold == 7654321, "current save reloads through actual Main")
 	for key: String in ["inventory","item_instances","equipped_items","equipped_catalog","enhancement_levels"]:
-		check(normalized(world.get(key)) == normalized(baseline[key]), "preserve " + key)
+		check(normalized(world.get(key)) == live_before[key], "preserve " + key)
+	check(world._save_game(true) == OK, "reloaded game saves")
+	var resaved: Variant = JSON.parse_string(FileAccess.get_file_as_string(original_path))
+	for key: String in ["inventory","item_instances","equipped_items","equipped_catalog","enhancement_levels"]:
+		check(resaved is Dictionary and normalized(resaved.get(key)) == normalized(baseline[key]), "saved " + key + " unchanged by reload and re-save")
 	check(normalized(world.equipment_collections.export_state()) == normalized(baseline.equipment_collections), "collection progress survives reload")
 	check(normalized(world.option_awakening.export_state()) == normalized(baseline.card_option_awakening), "option awakening state survives reload")
 	check(world._save_game(true) == OK, "reloaded save commits again")
@@ -119,7 +134,7 @@ func run() -> void:
 		check(world._save_game(true) == OK, "restored location commits")
 	else:
 		print("VALIDATION_SCOPE map entered from the 523 pack: unentered-map save check not applicable")
-	print("CORE_RUNTIME_SAVE_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_SAVE_RELOAD; MAP_FROM_523_PACK_ONLY"}))
+	print("CORE_RUNTIME_SAVE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_SAVE_RELOAD; MAP_FROM_523_PACK_ONLY"}, not DEFINITIONS.not_installed() and world.field_map != null, "installed card/skill-awakening definitions and the 523 map traversal")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

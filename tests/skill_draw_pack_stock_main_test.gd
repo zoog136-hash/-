@@ -132,5 +132,5 @@ func run() -> void:
 					await preserve_locked_stock()
 		w.queue_free()
 		await frames()
-	print("SKILL_DRAW_PACK_STOCK_RESULT ",JSON.stringify({"phase":phase,"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SKILL_DRAW_PACK_STOCK_RESULT ",JSON.stringify(PRESENCE.skipped({"phase":phase,"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "skill draw pack stock with original tables and UI")))
 	quit(0 if failures.is_empty() else 1)

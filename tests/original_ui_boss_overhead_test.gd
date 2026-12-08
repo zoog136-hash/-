@@ -8,6 +8,7 @@ extends SceneTree
 ## Without the member the mark is refused.
 ##   godot --headless --path <repo> --script res://tests/original_ui_boss_overhead_test.gd
 const OVERHEAD=preload("res://scripts/ui/original_ui/source_main_boss_overhead.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
@@ -44,7 +45,7 @@ func _run() -> void:
 	var pack_root: String=OS.get_environment("TWILIGHT_SOURCE_UI_PACK")
 	samples["real_pack"]=not pack_root.is_empty()
 	if not pack_root.is_empty():await _real(pack_root)
-	print("ORIGINAL_UI_BOSS_OVERHEAD_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
+	print("ORIGINAL_UI_BOSS_OVERHEAD_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, samples.definitions and samples.real_pack, "UIBossNpcClass rows and the real boss overhead card", "" if not samples.definitions else "TWILIGHT_SOURCE_UI_PACK")))
 	quit(0 if failures.is_empty() else 1)
 
 func _controls(node: Node) -> int:

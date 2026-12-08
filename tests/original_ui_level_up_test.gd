@@ -10,6 +10,7 @@ extends SceneTree
 ## after the last clip and the next level-up resets and reuses it.
 ##   godot --headless --path <repo> --script res://tests/original_ui_level_up_test.gd
 const LEVEL_UP=preload("res://scripts/ui/original_ui/source_main_level_up.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
@@ -40,7 +41,7 @@ func _run() -> void:
 	samples["real_pack"]=not pack_root.is_empty()
 	if not pack_root.is_empty():await _real(pack_root,host)
 	host.free()
-	print("ORIGINAL_UI_LEVEL_UP_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
+	print("ORIGINAL_UI_LEVEL_UP_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, samples.definitions and samples.real_pack, "LevelUpEffectDesc rows and the real Hud_LevelUp scene", "" if not samples.definitions else "TWILIGHT_SOURCE_UI_PACK")))
 	quit(0 if failures.is_empty() else 1)
 
 func _rows() -> void:

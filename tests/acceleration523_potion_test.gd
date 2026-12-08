@@ -9,6 +9,7 @@ extends SceneTree
 ## Without the pinned 523 tables only the projection rules run. With them the
 ## real items are checked; with --runtime they are drunk in actual Main.
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -169,5 +170,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		if "--runtime" in OS.get_cmdline_user_args(): await runtime()
-	print("ACCELERATION523_POTION_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ACCELERATION523_POTION_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original acceleration potion table and runtime", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

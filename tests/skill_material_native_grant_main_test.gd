@@ -15,6 +15,7 @@ extends SceneTree
 ##    heals with its original dice instead of damaging a monster.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const SOURCE := preload("res://scripts/skills/player_skills523.gd")
 var checks: int = 0
@@ -165,5 +166,5 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("SKILL_MATERIAL_NATIVE_GRANT_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"metrics":metrics}))
+	print("SKILL_MATERIAL_NATIVE_GRANT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"metrics":metrics}, bool(metrics.get("pack", false)), "physical original material paying a skill cost")))
 	quit(0 if failures.is_empty() else 1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercise the actual menu tile and the Change_WinTotal doll list's actual
 ## authored tab binding. Private original pack / catalogue are optional in CI.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const ChangeWindow=preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const Explore=preload("res://scripts/ui/original_ui/source_main_doll_explore_window.gd")
 var checks:=0
@@ -51,5 +52,5 @@ func run()->void:
 		var refused:Dictionary=page._explore_requested()
 		ck(not refused.get("ok",true) and h.active_section=="menu","real doll tab callback also declines missing original")
 	w.queue_free();await process_frame
-	print("DOLL_EXPLORE_ROUTES_RESULT ",JSON.stringify({"checks":checks,"failures":errors,"private_source_ui":exact}))
+	print("DOLL_EXPLORE_ROUTES_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":errors,"private_source_ui":exact}, exact, "original doll explore window and menu art")))
 	quit(0 if errors.is_empty() else 1)

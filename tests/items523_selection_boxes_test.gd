@@ -10,6 +10,7 @@ extends SceneTree
 ## real boxes are also opened in actual Main (grant -> dialog -> claim ->
 ## save -> reload).
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -22,6 +23,7 @@ const RING_BOX := 187362
 const FLAG_BOX := 193581
 const FISHING_COIN_BOX := 307781
 const BM_COIN_BOX := 307971
+const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -204,53 +206,17 @@ func growth_coin_checks(world: Node) -> void:
 func bm_coin_checks(world: Node) -> void:
 	var spec: Dictionary=FIELDS.full(record(BM_COIN_BOX)).get("source_use_spec",{})
 	check(spec.get("source_reward_timing_desc_id")==2067791 and spec.get("select_reward_id")==10671 and STACK.profile(record(BM_COIN_BOX)).get("kind")=="selection","exact timing-2 root with timing-1 children admitted from original wording")
-	var name: String=grant(world,BM_COIN_BOX,4)
-	if name.is_empty():return
-	var expected: Dictionary={51011:307931,51021:307941,51031:307951,51041:307961}
-	for entity_id: int in expected:
-		var snapshot: Dictionary=world.inventory.duplicate(true)
-		var rng: int=world.rng.state
+	# 종합 코인 선택 상자 #307971 and its four child coin boxes are deleted
+	# event items (user decision 2026-12-08, removed_items523.gd): every grant
+	# path refuses them, so the box is no longer granted and opened here
+	# (before: four exact choices, refused write, reload, child weighted bag).
+	# The decoded definition above stays checked; the grant must be refused
+	# without touching the bag or the save.
+	for id: int in [BM_COIN_BOX,307931,307941,307951,307961]:
 		var before: PackedByteArray=FileAccess.get_file_as_bytes(world.save_path())
-		var dialog: Control=open_dialog(world,name,true)
-		if not check(dialog!=null and dialog.choices.item_count==4 and world.inventory==snapshot and before==FileAccess.get_file_as_bytes(world.save_path()),"actual bag opens exact four choices without debit"):return
-		await process_frame
-		var choice: int=-1
-		for index: int in dialog.choices.item_count:
-			if int(dialog.choices.get_item_metadata(index))==entity_id:choice=index
-		if not check(choice>=0,"source entity is present: "+str(entity_id)):return
-		var result: Dictionary=record(expected[entity_id])
-		var output: String=str(result.name)
-		dialog.choices.select(choice)
-		if entity_id==51011:
-			world.equipment_collections.test_save_writer=func(_path:String,_payload:Dictionary)->Error:return ERR_CANT_CREATE
-			dialog._claim()
-			check(not dialog.last_claim.is_empty() and not dialog.last_claim.get("ok",false) and world.inventory==snapshot and world.rng.state==rng and before==FileAccess.get_file_as_bytes(world.save_path()),"refused writer leaves the box, output, RNG and file unchanged")
-			world.equipment_collections.test_save_writer=Callable()
-			world._load_game(true)
-			world.field_population.set_process(false);world.player.set_physics_process(false)
-			check(same_item_quantities(world.inventory,snapshot) and world.rng.state==rng,"reload after refusal restores every quantity and the RNG")
-			dialog=open_dialog(world,name,true)
-			if not check(dialog!=null and int(dialog.choices.get_item_metadata(choice))==entity_id,"original choice can retry after safe reload"):return
-			dialog.choices.select(choice)
-		dialog._claim()
-		check(dialog.last_claim.get("ok",false) and dialog.last_claim.get("consumed")==1 and dialog.last_claim.get("saved",false),"confirmed source choice is paid and saved once: "+str(dialog.last_claim.get("reason","")))
-		await process_frame
-		snapshot[name]=int(snapshot[name])-1
-		if int(snapshot[name])==0:snapshot.erase(name)
-		snapshot[output]=int(snapshot.get(output,0))+1
-		check(same_item_quantities(world.inventory,snapshot) and world.rng.state==rng and physical(world,output)==int(snapshot[output]),"only exact chosen child box and native physical receipt are granted without RNG")
-		world.inventory.erase(output);world._load_game(true)
-		world.field_population.set_process(false);world.player.set_physics_process(false)
-		check(int(world.inventory.get(output,0))==int(snapshot[output]) and physical(world,name)==int(snapshot.get(name,0)),"selected child and remaining input survive reload")
-	var exhausted: Dictionary=world.inventory.duplicate(true)
-	world.hud.inventory_item_activated.emit(name)
-	check(world.inventory==exhausted and not world.hud.has_meta("patch523_reward_choice"),"spent stack cannot reopen or grant another output")
-	var child_name: String=str(record(307931).name)
-	var known: int=int(world.inventory.get("명예 코인",0))
-	var exact_amounts: Array=[]
-	for row:Dictionary in STACK.profile(record(307931)).get("spec",{}).get("rewards",[]):exact_amounts.append(int(row.amount))
-	world.hud.inventory_item_activated.emit(child_name)
-	check(int(world.inventory.get("명예 코인",0))-known in exact_amounts and int(world.inventory.get(child_name,0))==0,"child opens via existing exact weighted bag, not a new guessed pool")
+		var inventory: Dictionary=world.inventory.duplicate(true)
+		var staged: Dictionary=INVENTORY.stage(world,[{"item_class_id":id,"amount":4,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+		check(not staged.get("ok",true) and str(staged.get("error",""))==RUNTIME_RETIRED.REASON and world.inventory==inventory and before==FileAccess.get_file_as_bytes(world.save_path()),"removed coin box #%d is refused with the bag and save unchanged: %s" % [id,str(staged.get("error",""))])
 
 func complex_checks(world: Node) -> void:
 	for reviewed: Array in [[164643,29,1],[165633,14,2]]:
@@ -406,5 +372,5 @@ func run() -> void:
 		if "--reward-gap-only" not in OS.get_cmdline_user_args() and "--bm-coin-only" not in OS.get_cmdline_user_args():table()
 		await runtime()
 	elif "--reward-gap-only" in OS.get_cmdline_user_args() or "--bm-coin-only" in OS.get_cmdline_user_args():check(false,"verified source ZIP required")
-	print("ITEMS523_SELECTION_BOXES_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_SELECTION_BOXES_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() or not OS.get_environment("TWILIGHT_BM_COIN_DEFINITIONS").is_empty(), "original selection boxes table and runtime")))
 	quit(0 if failures.is_empty() else 1)

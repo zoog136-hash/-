@@ -29,7 +29,7 @@ func run() -> void:
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="): shot = a.trim_prefix("--shot=")
 	if not SRC.identity().get("source_sha256") == SRC.SOURCE_SHA or not IMG.selection_status().get("ready", false):
-		print(MARKER, " ", JSON.stringify({"checks": 0, "failures": [], "skipped": "private 523 pack not configured (--source523-pack=<dir>)"}))
+		print(MARKER, " ", JSON.stringify(PRESENCE.skipped({"checks": 0, "failures": []}, false, "private 523 definitions and image pack not configured")))
 		quit(0)
 		return
 	if ck(not FileAccess.file_exists("user://twilight_v20_save.json"), "disposable Main profile"):

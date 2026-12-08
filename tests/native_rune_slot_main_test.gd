@@ -1,6 +1,7 @@
 extends SceneTree
 
 const SLOTS = preload("res://scripts/loot/source_slot_expanders523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -43,7 +44,7 @@ func run() -> void:
 				and check(not FileAccess.file_exists(ACCOUNT.DEFAULT_PATH), "isolated save required"):
 			await exercise()
 		check(reached_end, "all controlled Main steps reached")
-	print("NATIVE_RUNE_SLOT_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
+	print("NATIVE_RUNE_SLOT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty(), "rune slot unlock on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 

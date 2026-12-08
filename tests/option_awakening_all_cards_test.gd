@@ -8,6 +8,7 @@ extends SceneTree
 ##    every 변신, 마법인형 and 성물 of an awakenable grade feeds to 100% and
 ##    attempts awakening through the real Main runtime and save writer.
 const Core=preload("res://scripts/cards/option_awakening_service.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Runtime=preload("res://scripts/cards/option_awakening_runtime.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const Econ=preload("res://scripts/cards/native_option_economy.gd")
@@ -143,5 +144,5 @@ func _world() -> void:
 func run() -> void:
 	_unit()
 	await _world()
-	print("OPTION_AWAKENING_ALL_CARDS_RESULT ",JSON.stringify({"result":"PASS" if _errors.is_empty() else "FAIL","checks":_checks,"failures":_errors.slice(0,30),"summary":_summary}))
+	print("OPTION_AWAKENING_ALL_CARDS_RESULT ",JSON.stringify(PRESENCE.partial({"result":"PASS" if _errors.is_empty() else "FAIL","checks":_checks,"failures":_errors.slice(0,30),"summary":_summary}, bool(_summary.get("source_pack",false)), "every awakenable card awakened on actual Main")))
 	quit(0 if _errors.is_empty() else 1)

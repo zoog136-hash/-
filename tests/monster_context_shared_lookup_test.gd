@@ -14,9 +14,11 @@ const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const FULL = preload("res://scripts/monsters/base508_authoritative_catalog.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
+var aden_ran: bool = false
 
 func check(ok: bool, label: String) -> bool:
 	checks += 1
@@ -35,7 +37,7 @@ func _run() -> void:
 	CONTEXT._shared_rows = saved[0]
 	CONTEXT._shared_archive = saved[1]
 	await _aden_contexts()
-	print("MONSTER_CONTEXT_SHARED_LOOKUP_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("MONSTER_CONTEXT_SHARED_LOOKUP_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, aden_ran, "Aden spawn contexts cold vs warm")))
 	quit(0 if failures.is_empty() else 1)
 
 func _aden_contexts() -> void:
@@ -47,6 +49,7 @@ func _aden_contexts() -> void:
 	if SOURCE.identity().is_empty() or not world.current523_aden_source_active():
 		evidence["runtime"] = "original definitions not installed: Aden contexts skipped"
 		world.queue_free(); await process_frame; return
+	aden_ran = true
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
 	world.content523_enter_land(4, [33265, 32412, 33269, 32416], waive)
 	for frame: int in 5: await process_frame

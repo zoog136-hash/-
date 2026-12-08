@@ -1,0 +1,169 @@
+extends SceneTree
+## The original 523 NPC 상점 keeps its built 소지품 lines across opens
+## (source_main_store_window _line_pool): a reopen moves each line whose
+## slots show the same rows into the new window and builds only the others.
+## What the reopened grid shows must equal a complete cold build of the same
+## store: per line, its position and every visible node with its text and
+## picture. Cases: unchanged bag, more of a shown stack, a new item kind,
+## and a closed store whose kept lines are released. Actual Main with the
+## private UI pack (--source523-pack); test-only bag edits are never saved.
+const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
+var checks: int=0
+var failures: Array[String]=[]
+var world: Node
+var merchant: String=""
+## Engine-generated node names (@Node2D@1568) differ between builds.
+static var AUTO_NAME: RegEx=RegEx.create_from_string("@(\\w+)@\\d+")
+
+func check(ok: bool, label: String) -> void:
+	checks+=1
+	if not ok:
+		failures.append(label)
+		printerr("STORE_LINE_REUSE_FAIL: ",label)
+
+func _initialize() -> void: call_deferred("run")
+
+func frames(count: int=3) -> void:
+	for i: int in range(count):await process_frame
+
+func window() -> Object:
+	var controller: Object=world.hud.original_main_ui_controller
+	return controller.store_window() if controller!=null and controller.has_method("store_window") else null
+
+func open_store() -> void:
+	world.hud.open_npc_shop(merchant)
+	await frames()
+
+func close_store() -> void:
+	world.hud._close_workspace()
+	await frames()
+
+static func describe(node: Node, base: Node, into: Array) -> void:
+	if node is CanvasItem and not (node as CanvasItem).visible:return
+	var entry: Array=[AUTO_NAME.sub(str(base.get_path_to(node)),"@$1@",true),node.get_class()]
+	if node.has_meta("source_text"):entry.append(str(node.get_meta("source_text").original_options.text))
+	if node.has_meta("source_bitmap_text"):entry.append(str(node.get_meta("source_bitmap_text")._options.text))
+	if node is Sprite2D and (node as Sprite2D).texture!=null:
+		var texture: Texture2D=(node as Sprite2D).texture
+		entry.append([texture.resource_path,texture.get_size(),(node as Sprite2D).region_rect if (node as Sprite2D).region_enabled else null])
+	into.append(entry)
+	for child: Node in node.get_children():describe(child,base,into)
+
+## Every built bag line: [position, visible nodes].
+func grid() -> Array:
+	var w: Object=window()
+	var content: Variant=w._bag.content if w!=null else null
+	var lines: Array=[]
+	if not content is Node2D:return lines
+	for line: Node in (content as Node).get_children():
+		if not line is Node2D or line.is_queued_for_deletion():continue
+		var nodes: Array=[]
+		describe(line,line,nodes)
+		lines.append([(line as Node2D).position,nodes])
+	lines.sort_custom(func(a: Array,b: Array) -> bool: return (a[0] as Vector2).y<(b[0] as Vector2).y)
+	return lines
+
+func cold_grid() -> Array:
+	window().discard_lines()
+	await open_store()
+	var shown: Array=grid()
+	check(int(window().line_stats.reused)==0,"a discarded store builds every line cold")
+	await close_store()
+	return shown
+
+func compare(reopened: Array, cold: Array, label: String) -> void:
+	check(reopened.size()==cold.size() and not cold.is_empty(),"%s: the reopened grid has the cold grid's %d lines (reopened %d)" % [label,cold.size(),reopened.size()])
+	for i: int in range(mini(reopened.size(),cold.size())):
+		if reopened[i]!=cold[i]:
+			check(false,"%s: line %d equals a cold build (reopened %s / cold %s)" % [label,i,str(reopened[i]).left(300),str(cold[i]).left(300)])
+			return
+	check(true,"%s: every line equals a cold build" % label)
+
+func finish(mounted: bool, extra: Dictionary={}) -> void:
+	var result: Dictionary={"checks":checks,"failures":failures,"mounted":mounted}
+	result.merge(extra)
+	print("STORE_LINE_REUSE_RESULT ",JSON.stringify(PRESENCE.partial(result,mounted,"original store window and its town merchant")))
+	if is_instance_valid(world):world.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)
+
+func run() -> void:
+	# Pack-free: the store reuses kept lines through the line key.
+	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
+	check(source.contains("var _line_pool") and source.contains("int(kept.key)==shows") and source.contains("func discard_lines()"),"the store window keeps built lines and reuses a line only when its key matches")
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	check(QA.enter_game(world),"actual Main entry")
+	await QA.wait_for_aden_source(self,world)
+	world.save_timer=-100000
+	world.max_hp=999999;world.hp=999999
+	world.death_recovery.state=world.death_recovery.fresh()
+	# Quickslot AUTO potions would drink between the reopen and the cold
+	# build (an amount difference unrelated to the store grid).
+	for slot: Variant in world.quickslots:
+		if slot is Dictionary:(slot as Dictionary)["auto"]=false
+	for spawn: Variant in world.field_map.data.get("npc_spawn",[]) if world.field_map!=null else []:
+		if spawn is Dictionary and "shop" in spawn.get("source523_actions",[]):
+			merchant=str(spawn.get("id",""))
+			break
+	var ids: Array=world.catalog_item_by_source_id.keys()
+	ids.sort()
+	var at: int=0
+	while at<ids.size() and world.inventory.size()+world.item_instances.size()<60:
+		world._grant_playtest_catalog_variant(str(ids[at]),2)
+		at+=11
+	world._update_hud()
+	await frames(30)
+	# Without the private UI pack no town merchant is placed and the
+	# original store window cannot open: the rest is pack-only.
+	if merchant.is_empty():
+		await finish(false)
+		return
+	await open_store()
+	var w: Object=window()
+	if w==null or not w.is_open():
+		await finish(false)
+		return
+	var first: Array=grid()
+	var first_lines: int=int(w.line_stats.built)
+	await close_store()
+	check(not w.is_open() and not w._line_pool.is_empty(),"closing keeps the built lines out of the freed window")
+	# 1. Unchanged bag.
+	await open_store()
+	check(int(w.line_stats.reused)==first_lines and int(w.line_stats.built)==0,"an unchanged reopen reuses every line (%s)" % str(w.line_stats))
+	compare(grid(),first,"unchanged")
+	await close_store()
+	# 2. More of the first shown stack.
+	var shown_name: String=str(w.bag_rows()[0].get("name",""))
+	var grown: bool=int(world.inventory.get(shown_name,0))>0 and str(w.bag_rows()[0].get("instance_id","")).is_empty()
+	check(grown,"the first shown slot is a counted stack")
+	if grown:world.inventory[shown_name]=int(world.inventory[shown_name])+7
+	world._update_hud()
+	await frames()
+	await open_store()
+	var reopened: Array=grid()
+	var stats: Dictionary=w.line_stats.duplicate()
+	await close_store()
+	compare(reopened,await cold_grid(),"more of a shown stack")
+	check(int(stats.built)==1 and int(stats.reused)==first_lines-1,"only the changed line is rebuilt (%s)" % str(stats))
+	# 3. A new item kind.
+	while at<ids.size():
+		var before: int=world.inventory.size()+world.item_instances.size()
+		world._grant_playtest_catalog_variant(str(ids[at]),1)
+		at+=13
+		if world.inventory.size()+world.item_instances.size()>before:break
+	world._update_hud()
+	await frames()
+	await open_store()
+	reopened=grid()
+	await close_store()
+	compare(reopened,await cold_grid(),"a new item kind")
+	# 4. Released lines leave nothing behind.
+	await open_store()
+	await close_store()
+	var kept: Array=w._line_pool.values().map(func(entry: Dictionary) -> Variant: return entry.scene)
+	w.discard_lines()
+	await frames()
+	check(w._line_pool.is_empty() and kept.all(func(scene: Variant) -> bool: return not is_instance_valid(scene)),"discarding frees every kept line")
+	await finish(true,{"lines":first_lines})

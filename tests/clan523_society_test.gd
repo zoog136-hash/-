@@ -7,6 +7,7 @@ extends SceneTree
 ## ClanBossRaidView -> NpcClass.DescId -> NpcAttack, ClanRaidRankReward) and
 ## save round trip. With the original ZIP installed the real tables are read.
 const SOCIETY = preload("res://scripts/clan523/clan523_society.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const RAID = preload("res://scripts/clan523/clan523_raid.gd")
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -98,7 +99,7 @@ func run() -> void:
 	else: print("CLAN523_SOCIETY_NOTE original ZIP not installed: real-table checks skipped")
 	SOCIETY.reset_cache()
 	RAID.reset_cache()
-	print("CLAN523_SOCIETY_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
+	print("CLAN523_SOCIETY_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not SOURCE.identity().is_empty(), "original clan tables and Main world")))
 	quit(0 if failures.is_empty() else 1)
 
 func _member(ai, id: String, level: int, clan: String = "") -> void:

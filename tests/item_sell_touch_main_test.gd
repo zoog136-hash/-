@@ -35,7 +35,7 @@ func run() -> void:
 		if pack_mode:await _touch_route()
 		else:_contract_route()
 	print("ITEM_SELL_TOUCH_METRICS ",JSON.stringify(metrics))
-	print("ITEM_SELL_TOUCH_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ITEM_SELL_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, bool(metrics.get("pack_mode", false)), "아이템 매입 상인 / 잡화상인 touch sale route")))
 	world.queue_free()
 	await frames()
 	restore_user("user://")
@@ -60,6 +60,18 @@ func _grant(record: Dictionary, times: int) -> void:
 	hud.selected_catalog_record=record
 	for press: int in times:(hud.get("playtest_grant_button") as Button).pressed.emit()
 	await frames(2)
+
+## The bag key a 도감 test grant of `name` lands on. Since f17b0a483
+## (2026-12-08, "a legacy catalog row that is exactly one 523 item becomes
+## that item") a legacy name row with an exact 523 twin (고대 거인의 유물
+## (각인), 귀환 주문서 (각인), the 무기 마법 주문서 (각인) ×10 button) is
+## granted as that 523 item under its "· 원본#<id>" key, not as a bare name.
+func _bag_key(name: String) -> String:
+	var twin: int=MIGRATION.native_twin_id(world,name)
+	if twin<=0:return name
+	var native: String=str(world._catalog_item_from_source_id("m523:item:%d" % twin).get("name",""))
+	return native if not native.is_empty() else name
+const MIGRATION := preload("res://scripts/loot/legacy_item_migration523.gd")
 
 ## One catalog record per item form the phone pack hands out.
 func _forms() -> Dictionary:
@@ -211,14 +223,18 @@ func _touch_route() -> void:
 	world.gold=1000
 	var items: Array=[]
 	for label: String in forms:
-		var name: String=str(forms[label].name)
+		var plain: String=str(forms[label].name)
+		var name: String=_bag_key(plain)
+		if name!=plain:check(_count(plain)==0,label+" "+plain+" lands on its 523 key "+name+", not a bare name balance")
 		var ids: Array=_ids(name)
 		var receipt: bool=not ids.is_empty() and world.item_instances[ids[0]].has(STACK.RECEIPT)
 		var physical: bool=not ids.is_empty() and not receipt
 		items.append({"label":label,"name":name,"physical":physical,"receipt":receipt})
 		check(_count(name)>=1,label+" was handed out: "+name+" "+str(_count(name)))
 	# ItemClass 6401 무기 마법 주문서 (각인) has no BuyList row: refused as in the original.
-	items.append({"label":"각인 주문서 ×10","name":"무기 마법 주문서 (각인)","physical":false,"receipt":false,"refused":"원본 매입 대상이 아닙니다"})
+	var scroll: String=_bag_key("무기 마법 주문서 (각인)")
+	check(_count(scroll)>=10,"the 테스트 무기 마법 주문서 ×10 button hands out the engraved stack ("+scroll+")")
+	items.append({"label":"각인 주문서 ×10","name":scroll,"physical":false,"receipt":not _ids(scroll).is_empty() and world.item_instances[_ids(scroll)[0]].has(STACK.RECEIPT),"refused":"원본 매입 대상이 아닙니다"})
 	if not legacy.is_empty():items.append({"label":"옛 세이브 이름 수량","name":legacy,"physical":false,"receipt":false})
 	for npc: Dictionary in [buyer,general]:
 		if npc.is_empty():continue

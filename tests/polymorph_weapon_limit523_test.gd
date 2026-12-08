@@ -2,6 +2,7 @@ extends SceneTree
 ## PolymorphEntityWeaponLimit: equip/attack checks for the equipped original
 ## transform. Without the held original archive no restriction applies.
 const LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -76,5 +77,5 @@ func run() -> void:
 		world.equipped_catalog["변신"] = {"name":"원본 변신", "source":"lineagem_patch523", "sourceId":"m523:test", "source_card_id":1}
 		check(LIMIT.equip_reason(world, sword).is_empty(), "absent archive imposes nothing")
 		real["archive"] = "absent"
-	print("POLYMORPH_WEAPON_LIMIT523_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "real":real}))
+	print("POLYMORPH_WEAPON_LIMIT523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, real.get("archive") != "absent", "original rows from the installed archive")))
 	quit(0 if failures.is_empty() else 1)

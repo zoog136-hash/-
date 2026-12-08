@@ -4,6 +4,7 @@ extends SceneTree
 ## Optional --row-lookup-original=<verified archive> compares real ItemClass
 ## reads and full serialized output hashes; timings never determine pass/fail.
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const SEED = preload("res://scripts/boot/startup_bake_pack.gd")
 var checks: int = 0
@@ -148,7 +149,7 @@ func _run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--row-lookup-original="):
 			_real(argument.trim_prefix("--row-lookup-original="))
-	print("CURRENT523_DEFINITION_ROW_LOOKUP_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"measurements":measurements}))
+	print("CURRENT523_DEFINITION_ROW_LOOKUP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"measurements":measurements}, Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--row-lookup-original=")), "lookups over the real original ItemClass archive", "-- --row-lookup-original=<tables zip>")))
 	quit(0 if failures.is_empty() else 1)
 
 func _check_compatible_disk_keys(table: String, packed: Dictionary, rows: Array) -> void:

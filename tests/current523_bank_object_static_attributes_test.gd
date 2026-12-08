@@ -10,6 +10,7 @@ extends SceneTree
 ## Synthetic checks always run; with --source523-pack=<root> the real bank's
 ## 21370/21371 pair is laid out and must draw 21371 with the multiply material.
 const OBJ = preload("res://scripts/maps/current523_bank_objects.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const POLICY = preload("res://scripts/animation/source_playback_policy.gd")
 const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
 var checks: int = 0
@@ -115,5 +116,5 @@ func _initialize() -> void:
 		if argument.begins_with("--source523-pack="): pack = argument.trim_prefix("--source523-pack=")
 	if pack.is_empty(): pack = OS.get_environment("TWILIGHT_SOURCE523_PACK_ROOT")
 	if not pack.is_empty() and DirAccess.dir_exists_absolute(pack): _real(pack)
-	print("CURRENT523_BANK_OBJECT_STATIC_ATTRIBUTES_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "real_pack": real}))
+	print("CURRENT523_BANK_OBJECT_STATIC_ATTRIBUTES_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "real_pack": real}, not real.begins_with("skipped"), "static attributes of real bank objects")))
 	quit(0 if failures.is_empty() else 1)

@@ -4,6 +4,7 @@ extends SceneTree
 ## granted Life item is stamped, survives save/load with its time, and is
 ## removed (and saved) once acquisition + Life has passed.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -57,5 +58,5 @@ func runtime() -> void:
 func run() -> void:
 	if not SOURCE.not_installed(): await runtime()
 	else: check(preload("res://scripts/loot/item_life523.gd").SAVE_KEY=="item_life523", "save key")
-	print("ITEM_LIFE523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_LIFE523_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original item life runtime")))
 	quit(0 if failures.is_empty() else 1)

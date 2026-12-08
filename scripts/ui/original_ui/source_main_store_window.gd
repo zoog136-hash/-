@@ -69,6 +69,15 @@ var _bag: RefCounted=Storage.Scroller.new()
 ## every Inventory_Slot_Set line and icon when the store opens.
 const BAG_FIRST_LINES: int=8
 var _bag_lines_built: int=0
+## Built bag lines kept across opens and refreshes: line index ->
+## {scene, key, pictures}. 523.1380 상점 열기 store.bag_lines 2.0 s (다시
+## 열기 0.5 s): every open built each Inventory_Slot_Set line and its four
+## icons again. A line whose slots show the same rows (name, physical
+## record, amount text, record) and the same sell routing is moved into the
+## new window instead; any other line is built as before.
+var _line_pool: Dictionary={}
+## Lines reused / built by the last stage (work counters).
+var line_stats: Dictionary={"reused":0,"built":0}
 var _goods_built: int=0
 var _goods_size: Vector2=Vector2.ZERO
 var _goods_owned: Dictionary={}
@@ -88,6 +97,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_pack=pack
 	_tree=NamedTree.new(pack,MEMBER_SCOPES)
 	_hud=weakref(hud)
+	discard_lines()
 	calculator.configure(pack)
 	return {"ok":true,"configured":true}
 
@@ -117,6 +127,7 @@ func refresh() -> Dictionary:
 
 func close() -> void:
 	calculator.close()
+	_detach_lines()
 	var previous: Node2D=_scene
 	_scene=null
 	_bag.content=null
@@ -322,6 +333,7 @@ func _stage() -> Dictionary:
 	var bag_content: Variant=Storage.new()._scroll_content(next,out,P_BAG+"ScrollView") if listed.get("ok",false) else null
 	if listed.get("ok",false) and not bag_content is Node2D:listed=_fail("source_store_window_bag_rows_missing")
 	_bag_lines_built=0
+	line_stats={"reused":0,"built":0}
 	_bag_world=weakref(world)
 	var added: Dictionary=_add_bag_lines(world,bag_content,mini(BAG_FIRST_LINES,_bag_line_count())) if listed.get("ok",false) else listed
 	phase=HITCH.detail_next("store.bag_lines",phase)
@@ -330,6 +342,11 @@ func _stage() -> Dictionary:
 		last_result=added
 		return added
 	pictures=int(listed.get("pictures",0))+int(added.get("pictures",0))
+	# Lines past the new grid are no longer shown; the rest leave the old
+	# window before it is freed.
+	for line: Variant in _line_pool.keys():
+		if int(line)>=_bag_line_count():_drop_line(int(line))
+	_detach_lines(next)
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
@@ -440,6 +457,19 @@ func _add_bag_lines(world: Object, content: Node2D, lines: int) -> Dictionary:
 	var first: int=_bag_lines_built
 	_bag_lines_built=maxi(_bag_lines_built,lines)
 	for line: int in range(first,lines):
+		var records: Array=_line_records(world,line)
+		var shows: int=_line_key(line,records)
+		var kept: Dictionary=_line_pool.get(line,{})
+		if not kept.is_empty() and int(kept.key)==shows and is_instance_valid(kept.scene) and not (kept.scene as Node).is_queued_for_deletion():
+			var reused: Node2D=kept.scene
+			if reused.get_parent()!=null:reused.get_parent().remove_child(reused)
+			reused.position=BAG_ROW_POSITION+Vector2(0.0,Storage.ROW_PITCH*float(line))
+			content.add_child(reused)
+			pictures+=int(kept.pictures)
+			line_stats.reused+=1
+			continue
+		_drop_line(line)
+		var line_pictures: int=0
 		var row_out: Dictionary={}
 		var spec: Dictionary={}
 		for name: String in ["Nd_Slot/Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:spec[name]={"exclude":true}
@@ -462,8 +492,60 @@ func _add_bag_lines(world: Object, content: Node2D, lines: int) -> Dictionary:
 		content.add_child(scene)
 		for index: int in range(SET_SLOTS.size()):
 			var at: int=line*SET_SLOTS.size()+index
-			if at<_bag_rows.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",_record(world,_bag_rows[at]),str(_bag_rows[at].get("name",""))):pictures+=1
+			if at<_bag_rows.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",records[index],str(_bag_rows[at].get("name",""))):line_pictures+=1
+		pictures+=line_pictures
+		_line_pool[line]={"scene":scene,"key":shows,"pictures":line_pictures}
+		line_stats.built+=1
 	return {"ok":true,"pictures":pictures}
+
+## The record (picture source) of each slot of line `line` ({} past the end).
+func _line_records(world: Object, line: int) -> Array:
+	var records: Array=[]
+	for index: int in range(SET_SLOTS.size()):
+		var at: int=line*SET_SLOTS.size()+index
+		records.append(_record(world,_bag_rows[at]) if at<_bag_rows.size() else {})
+	return records
+
+## What line `line` shows: the sell routing and each slot's row, amount text
+## and record (its picture).
+func _line_key(line: int, records: Array) -> int:
+	var parts: Array=[sells()]
+	for index: int in range(SET_SLOTS.size()):
+		var at: int=line*SET_SLOTS.size()+index
+		if at>=_bag_rows.size():
+			parts.append(null)
+			continue
+		var row: Dictionary=_bag_rows[at]
+		parts.append([str(row.get("name","")),str(row.get("instance_id","")),Storage.amount_text(row),records[index]])
+	return hash(parts)
+
+## Takes the kept lines out of the shown window (`keep` excepted) so freeing
+## that window leaves them for the next open.
+func _detach_lines(keep: Node=null) -> void:
+	for line: Variant in _line_pool.keys():
+		var scene: Variant=_line_pool[line].scene
+		if not is_instance_valid(scene) or (scene as Node).is_queued_for_deletion():
+			_line_pool.erase(line)
+			continue
+		var parent: Node=(scene as Node).get_parent()
+		if parent!=null and (keep==null or not keep.is_ancestor_of(scene)):parent.remove_child(scene)
+
+func _drop_line(line: int) -> void:
+	var kept: Dictionary=_line_pool.get(line,{})
+	_line_pool.erase(line)
+	if kept.is_empty() or not is_instance_valid(kept.scene):return
+	var scene: Node=kept.scene
+	if scene.get_parent()==null:scene.free()
+	else:scene.queue_free()
+
+## Frees every kept line (pack reconfigured or the store released).
+func discard_lines() -> void:
+	for line: Variant in _line_pool.keys():
+		var scene: Variant=_line_pool[line].scene
+		if is_instance_valid(scene) and not (scene as Node).is_queued_for_deletion() and not (is_open() and _scene.is_ancestor_of(scene)):
+			if (scene as Node).get_parent()==null:(scene as Node).free()
+			else:(scene as Node).queue_free()
+	_line_pool.clear()
 
 func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary, title: String) -> bool:
 	if record.is_empty():return false

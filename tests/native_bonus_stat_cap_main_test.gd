@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -38,7 +39,7 @@ func run() -> void:
 				and check(not FileAccess.file_exists(ACCOUNT.DEFAULT_PATH), "fresh isolated user data only"):
 			await exercise()
 		check(completed, "all Main use/reload exercises completed")
-	print("NATIVE_BONUS_CAP_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "original_bag": original_bag}))
+	print("NATIVE_BONUS_CAP_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "original_bag": original_bag}, not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty(), "bonus stat cap use/reload on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 

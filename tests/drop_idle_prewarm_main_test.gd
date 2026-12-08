@@ -17,6 +17,7 @@ extends SceneTree
 ## - the entry summary counters reach the frame hitch report.
 ##   godot --headless --path <repo> --script res://tests/drop_idle_prewarm_main_test.gd [-- --source523-pack=<root>]
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 var checks: int = 0
@@ -119,7 +120,7 @@ func _run() -> void:
 	_finish(world)
 
 func _finish(world: Node) -> void:
-	print("DROP_IDLE_PREWARM_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("DROP_IDLE_PREWARM_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "idle drop prewarm on the Aden crossroads field")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

@@ -27,7 +27,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("COUNTER_MAGIC_SCROLL523_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "merchant_placement":placement, "observations":observations}))
+	print("COUNTER_MAGIC_SCROLL523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "merchant_placement":placement, "observations":observations}, "--runtime" in OS.get_cmdline_user_args(), "counter magic scroll on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func exercise_scroll() -> void:

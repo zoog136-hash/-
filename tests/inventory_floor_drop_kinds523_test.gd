@@ -9,6 +9,7 @@ extends SceneTree
 ## and an expired player drop from before the fix returns to the bag on load
 ## (receipted original stacks and later drops keep the floor lifetime).
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const TRANSFER = preload("res://scripts/loot/inventory_ground_transfer.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -157,10 +158,12 @@ func run() -> void:
 				await drop_kind("weapon", weapon, weapon + "@@@" + physical_id(weapon), 1)
 		# An expired player drop from before the fix (it may have been invisible)
 		# returns to the bag on load; a later one keeps the floor lifetime.
+		# "Before the fix" is the fixed cutoff (2026-11-30 15:00 UTC), not the
+		# clock: a drop stamped now-2h stopped being pre-fix after that date.
 		var now: float = Time.get_unix_time_from_system()
 		var position: Array = [world.player.global_position.x, world.player.global_position.y]
 		var old_drop: Dictionary = {"id":"a".repeat(32), "item_name":plain_name, "quantity":2, "map_id":world.ground_loot.current_map, "position":position,
-			"created_at":now - 7200.0, "expires_at":now - 3600.0, "state":"ground", "hunt_batch":"", "player_dropped":true, "item_record":plain.duplicate(true)}
+			"created_at":MANAGER.INVISIBLE_DROP_RECOVERY_BEFORE - 7200.0, "expires_at":MANAGER.INVISIBLE_DROP_RECOVERY_BEFORE - 3600.0, "state":"ground", "hunt_batch":"", "player_dropped":true, "item_record":plain.duplicate(true)}
 		var new_drop: Dictionary = old_drop.duplicate(true)
 		new_drop.id = "b".repeat(32); new_drop.created_at = MANAGER.INVISIBLE_DROP_RECOVERY_BEFORE + 10.0; new_drop.expires_at = now - 1.0
 		var monster_drop: Dictionary = old_drop.duplicate(true)
@@ -175,5 +178,5 @@ func run() -> void:
 	if had_save:
 		var file := FileAccess.open(save_file, FileAccess.WRITE); file.store_buffer(saved_bytes); file.close()
 	elif FileAccess.file_exists(save_file): DirAccess.remove_absolute(save_file)
-	print("INVENTORY_FLOOR_DROP_KINDS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("INVENTORY_FLOOR_DROP_KINDS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not DEF.not_installed(), "floor drops on the source field: legacy plain and original material/consumable/equipment kinds")))
 	quit(0 if failures.is_empty() else 1)

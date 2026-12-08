@@ -45,6 +45,7 @@ const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
+const UI_ICONS=preload("res://scripts/ui/source523_original_ui_icons.gd")
 const ROOT="UI/Trade/Trade_All.csb"
 const TOP_ROW="UI/Trade/Trade_List_Button.csb"
 const SUB_ROW="UI/Trade/Trade_List_Button_List.csb"
@@ -107,6 +108,7 @@ func _root_member() -> String:
 func open(parent: Node, first_tab: String="search", focus_item_class_id: int=0) -> Dictionary:
 	var owner: Object=world()
 	if owner==null or owner.get("source_shop")==null:return _fail("source_trade_window_runtime_unavailable")
+	if not is_open():_remember_icon_caches()
 	if market==null:
 		market=Market.new()
 		var configured: Dictionary=market.configure(owner)
@@ -132,6 +134,50 @@ func close() -> void:
 	_release_editor()
 	_close_item_details()
 	super.close()
+	_release_open_state()
+
+## What one opening built is released with its window (523.1380: the phone
+## ran out of memory in the exchange; nothing was released on close): this
+## opening's lists and the original item icon frames the browsing added to the
+## shared icon texture cache (back to its size at open; icons still shown
+## elsewhere stay valid and are re-admitted on a later lookup). The market
+## stays: it now keeps only small per-item verdicts (~2.4 MB for every
+## category), and rebuilding them took as long as the first browse.
+## Search conditions, the class filter and the sort stay as before.
+func _release_open_state() -> void:
+	_view={}
+	_craft_memo.clear()
+	_trim_icon_caches(0)
+	_icon_cache_floors=null
+
+## Browsing every category filled the shared icon texture cache to its whole
+## budget with animated icon frames (~2,000 frames, ~50 MB in Main) that
+## the rows scrolled away no longer show. While the window is open each stage
+## keeps at most this much above the size at open; the shown rows hold their
+## own frames.
+const ICON_CACHE_SLACK_BYTES: int=8*1024*1024
+
+## Icon pack instance id -> texture cache bytes before this opening (null
+## while closed). A pack selected during the opening started empty.
+var _icon_cache_floors: Variant=null
+func _remember_icon_caches() -> void:
+	var floors: Dictionary={}
+	for pack: Variant in UI_ICONS.packs_by_manifest.values():
+		if pack is Object and pack.has_method("texture_cache_resident_bytes"):
+			floors[pack.get_instance_id()]=int(pack.texture_cache_resident_bytes())
+	_icon_cache_floors=floors
+
+func _trim_icon_caches(slack: int) -> void:
+	var floors: Variant=_icon_cache_floors
+	if not floors is Dictionary:return
+	for pack: Variant in UI_ICONS.packs_by_manifest.values():
+		if pack is Object and pack.has_method("trim_texture_cache"):
+			pack.trim_texture_cache(int(floors.get(pack.get_instance_id(),0))+slack)
+
+func _stage() -> Dictionary:
+	var result: Dictionary=super._stage()
+	_trim_icon_caches(ICON_CACHE_SLACK_BYTES)
+	return result
 
 ## --- View model ----------------------------------------------------------------
 

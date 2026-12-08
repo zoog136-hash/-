@@ -3,6 +3,7 @@ extends SceneTree
 ## inputs and uses the production block viewport. Not an emulated full map.
 const BG = preload("res://scripts/maps/current523_map_background.gd")
 const RENDERER = preload("res://scripts/maps/current523_aden_play_renderer.gd")
+const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 var baked_evidence: Dictionary = {}
 var checks := 0
 var failures: Array[String] = []
@@ -27,7 +28,11 @@ func _run() -> void:
 	var runs: PackedInt64Array=RENDERER._dream_floor_runs(holes)
 	check(runs==PackedInt64Array([10,20,48,100,20,24,15,44,24,40,44,24]),"same-y overlap/touch coalesced, gaps and distinct y preserved")
 	check(BG.dream_layers(303,"303/").is_empty() and BG.dream_layers(22801,"111/").is_empty(),"strict logical Land and source folder")
-	if OS.get_environment("TWILIGHT_DREAM_VERIFY_INSTALLED")=="1":
+	# An installed image pack (--source523-pack selects one) is verified like
+	# TWILIGHT_DREAM_VERIFY_INSTALLED; its fail-closed case then runs with the
+	# selection explicitly cleared below.
+	var installed: bool = OS.get_environment("TWILIGHT_DREAM_VERIFY_INSTALLED")=="1" or IMAGES.selected()
+	if installed:
 		# The release descriptor's ordinary environment selection is the only
 		# image source here; never allow user://source523_map_bg to mask a miss.
 		var resolved: Dictionary=BG.resolve_layers(22801)
@@ -35,8 +40,8 @@ func _run() -> void:
 		if resolved.get("ok",false):
 			check(resolved.sky.id==691 and resolved.cloud.id==690 and resolved.sky.sha256==BG.DREAM_SHA["normal_cloud_sky.png"] and resolved.cloud.sha256==BG.DREAM_SHA["normal_cloud.png"],"both real AssetView IDs and selected member bytes match")
 		check(BG.dream_layers(22801,"303/","user://empty-dream-bg-fixture/").size()==2,"renderer gets both released images, no private override")
-	else:
-		check(BG.dream_layers(22801,"303/","user://empty-dream-bg-fixture/").is_empty(),"no selected image pack or override fails closed")
+		IMAGES.clear_selection()
+	check(BG.dream_layers(22801,"303/","user://empty-dream-bg-fixture/").is_empty(),"no selected image pack or override fails closed")
 	var exact_input: String = OS.get_environment("TWILIGHT_DREAM_BACKGROUND_ORIGINALS")
 	if not exact_input.is_empty():
 		var actual: Dictionary = BG.dream_layers(22801,"303/",exact_input)

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Boxes = preload("res://scripts/loot/native_event_boxes523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Source = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const Fields = preload("res://scripts/loot/current523_native_fields.gd")
@@ -33,7 +34,7 @@ func run() -> void:
 	var archive := OS.get_environment("TWILIGHT_EVENT_BOX_DEFINITIONS")
 	if not archive.is_empty() and check(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated QA profile"):
 		await exact(archive,required)
-	print("NATIVE_EVENT_BOX_RESULT ",JSON.stringify({"checks":checks,"opened":opened,"failures":failures}))
+	print("NATIVE_EVENT_BOX_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"opened":opened,"failures":failures}, not archive.is_empty(), "every reviewed event box opened on actual Main", "TWILIGHT_EVENT_BOX_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(archive: String, required: Dictionary) -> void:

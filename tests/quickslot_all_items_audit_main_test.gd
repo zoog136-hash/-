@@ -26,7 +26,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("QUICKSLOT_ALL_ITEMS_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"native":native}))
+	print("QUICKSLOT_ALL_ITEMS_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"native":native}, native, "quickslot audit over every original definition")))
 	quit(0 if failures.is_empty() else 1)
 
 func group_of(row: Dictionary) -> String:

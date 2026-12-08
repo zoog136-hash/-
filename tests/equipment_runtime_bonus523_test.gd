@@ -20,6 +20,7 @@ extends SceneTree
 ##    critical chance the flat elemental channels already roll. Without the original definition
 ## ZIP only the static rules are checked.
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -188,5 +189,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("EQUIPMENT_RUNTIME_BONUS523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("EQUIPMENT_RUNTIME_BONUS523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original equipment runtime bonus on actual Main")))
 	quit(0 if failures.is_empty() else 1)

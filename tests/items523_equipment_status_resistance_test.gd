@@ -5,10 +5,15 @@ extends SceneTree
 ## physical grant -> equip -> stat -> save -> reload. Without the original
 ## definition ZIP only the static mapping is checked.
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+## The list the catalog builder skips (patch523_item_catalog.gd); the 2026-12-08
+## removals stay registered and are refused at grant/use time instead.
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const FIELDS: Array[String] = ["stun_resistance","stun_accuracy","hold_resistance","fear_resistance","fear_accuracy","poison_resistance"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -40,8 +45,36 @@ func table(world: Node) -> Dictionary:
 				picks[applied.field] = {"id":int(record.source_item_class_id),"value":int(applied.value),"slot":str(record.slot)}
 	evidence["projected_rows_by_field"] = counts
 	evidence["items"] = items.size()
-	check(items.size()==360, "360 original equipment items project a status bonus (%d)" % items.size())
-	check(int(counts.get("stun_accuracy",0))==188 and int(counts.get("stun_resistance",0))==140 and int(counts.get("hold_resistance",0))==28 and int(counts.get("poison_resistance",0))==22 and int(counts.get("fear_resistance",0))==8 and int(counts.get("fear_accuracy",0))==8, "rows per status match the table (188/140/28/22/8/8)")
+	# The original table's status-bonus equipment family (360 items), decoded
+	# from the definitions (catalog-independent). Since #1139 (2026-12-02)
+	# excluded items (retired_enhancement_items523) are not registered, so the catalog projects
+	# exactly the family minus those (before: all 360 were in the catalog).
+	var family: Dictionary = {}; var retired: Array = []; var family_rows: Dictionary = {}; var kept_rows: Dictionary = {}
+	var candidates: Dictionary = {}
+	for name_value: String in P.STATUS_BONUS:
+		for bonus_type: Dictionary in SOURCE.rows("BonusType"):
+			if str(bonus_type.get("Name",""))!=name_value: continue
+			for bonus: Dictionary in SOURCE.rows_matching("Bonus","BonusTypeID",{int(bonus_type.ID):true}):
+				for link: Dictionary in SOURCE.rows_matching("ItemBonus","BonusID",{int(bonus.ID):true}): candidates[int(link.ItemClassID)] = true
+	for id: int in candidates:
+		if SOURCE.row("ItemClass",id).get("TestItem")!=false: continue
+		var native: Dictionary = D.definition_id(str(id)).get("native_record",{})
+		if native.is_empty() or not D.equipment(native): continue
+		for applied: Dictionary in NATIVE_FIELDS.full(native).get("source_mapped_bonuses",[]):
+			if not applied.has("source_special_resistance_type"): continue
+			family[id] = true
+			family_rows[applied.field] = int(family_rows.get(applied.field,0))+1
+			if not RETIRED.item(id): kept_rows[applied.field] = int(kept_rows.get(applied.field,0))+1
+	for id: int in family:
+		if RETIRED.item(id): retired.append(id)
+	var kept: Array = family.keys().filter(func(id: int) -> bool: return not RETIRED.item(id))
+	kept.sort(); var projected: Array = items.keys(); projected.sort()
+	evidence["family"] = {"total":family.size(),"retired":retired}
+	check(family.size()==360, "the original table has 360 status-bonus equipment items (%d)" % family.size())
+	check(projected==kept, "every kept status-bonus item projects, no retired one (%d projected, %d retired %s)" % [items.size(),retired.size(),str(retired)])
+	evidence["family_rows_by_field"] = family_rows
+	check(int(family_rows.get("stun_accuracy",0))==188 and int(family_rows.get("stun_resistance",0))==140 and int(family_rows.get("hold_resistance",0))==28 and int(family_rows.get("poison_resistance",0))==22 and int(family_rows.get("fear_resistance",0))==8 and int(family_rows.get("fear_accuracy",0))==8, "rows per status match the table (188/140/28/22/8/8): %s" % str(family_rows))
+	check(counts==kept_rows, "the catalog projects every kept row per status (%s, kept %s)" % [str(counts),str(kept_rows)])
 	return picks
 
 func stat(world: Node, field: String) -> int:
@@ -98,5 +131,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_EQUIP_STATUS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_EQUIP_STATUS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original equipment status resistance on actual Main")))
 	quit(0 if failures.is_empty() else 1)

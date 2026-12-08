@@ -20,7 +20,7 @@ func run() -> void:
 	if "--runtime" in OS.get_cmdline_user_args():
 		if ck(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and not FileAccess.file_exists("user://twilight_v20_save.json"),"disposable profile"):
 			await _actual_main()
-	print("COMPLEX_CARD_BOXES_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"paid_boxes":picked}))
+	print("COMPLEX_CARD_BOXES_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"paid_boxes":picked}, "--runtime" in OS.get_cmdline_user_args(), "paid complex card boxes in the original inventory on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func _actual_main() -> void:

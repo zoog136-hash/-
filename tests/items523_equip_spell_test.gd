@@ -5,6 +5,7 @@ extends SceneTree
 ## 패왕의 위엄 enables its skill, casting spends the original cost, and taking it off
 ## disables the skill again. Without the ZIP no record is made.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
@@ -71,5 +72,5 @@ func run() -> void:
 		check(world_free, "without the original ZIP no equipment skill record is made (nothing to check)")
 	else:
 		await runtime()
-	print("EQUIP_SPELL523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("EQUIP_SPELL523_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original equipment spell records")))
 	quit(0 if failures.is_empty() else 1)

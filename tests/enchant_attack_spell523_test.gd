@@ -8,6 +8,7 @@ extends SceneTree
 ## after unequipping. Without the original definition ZIP only the static
 ## rules are checked.
 const A = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -107,5 +108,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ENCHANT_ATTACK_SPELL523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ENCHANT_ATTACK_SPELL523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original enchant attack spell rows and runtime")))
 	quit(0 if failures.is_empty() else 1)

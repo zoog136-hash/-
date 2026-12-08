@@ -1,6 +1,7 @@
 extends SceneTree
 
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 var failures: Array[String] = []
 var checks: int = 0
@@ -56,6 +57,9 @@ func run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--expedition523-pack="): expected_source = true
 		if argument.begins_with("--expedition523-capture="): capture = argument.trim_prefix("--expedition523-capture=")
+	# Without an explicit --expedition523-pack the catalog reads the installed
+	# original 523 definitions (--source523-pack): that is a present source too.
+	if awakening_definitions: expected_source = true
 	var catalog: RefCounted = world.get_expedition_catalog()
 	check(catalog.ready() == expected_source, "explicit private pack presence")
 	if expected_source:
@@ -218,7 +222,7 @@ func run() -> void:
 		check(not world.request_expedition_start(1, [identity]).ok, "missing pack cannot depart")
 	world._load_game(true)
 	check(FileAccess.get_sha256(path) == baseline, "reload preserves saved bytes")
-	print("EXPEDITION523_MAIN_UI_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "source_installed": catalog.ready(), "capture_requested": not capture.is_empty()}))
+	print("EXPEDITION523_MAIN_UI_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "source_installed": catalog.ready(), "capture_requested": not capture.is_empty()}, awakening_definitions, "card-dependent expedition paths with a real source card")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

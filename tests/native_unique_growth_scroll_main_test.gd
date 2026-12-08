@@ -29,7 +29,7 @@ func run() -> void:
 			world.queue_free()
 			await process_frame
 	ACCOUNT.session.clear()
-	print("NATIVE_UNIQUE_GROWTH_SCROLL_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("NATIVE_UNIQUE_GROWTH_SCROLL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, "--runtime" in OS.get_cmdline_user_args(), "unique growth scroll on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func bag_use(item: String) -> bool:

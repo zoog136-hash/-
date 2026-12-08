@@ -7,15 +7,22 @@ extends SceneTree
 ## Synthetic rules always run; with the original definition ZIP the real items
 ## are granted, used, saved and reloaded in actual Main.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const VIS = preload("res://scripts/ui/item_visual_resolver.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
-## A ScrollBuffCardRetry row with no use owner yet -> storage. (The 시간 충전석 and
-## then the 스냅퍼의 반지 강화 주문서 used here before now have use owners:
-## tests/map_time_recharge523_test.gd, tests/item_use523_scrolls_test.gd.)
-const TIME_STONE := 123461
+## A consumable row with no use owner -> storage: [BM] 캐릭터 생성 횟수 차감 티켓
+## (CharacterCreateCountDecreaseTicket; no character-creation counter offline).
+## (The 시간 충전석, the 스냅퍼의 반지 강화 주문서 and then [미스터리 변신
+## 카드] 영웅 #123461 used here before now have use owners:
+## tests/map_time_recharge523_test.gd, tests/item_use523_scrolls_test.gd and,
+## since #815 (592fb0da0, 미스터리 카드), use_mystery_card draws one card and
+## spends the unit - tests/item_use523_card_scrolls_test.gd.)
+const TIME_STONE := 236958
+## [미스터리 변신 카드] 영웅: the former storage example, now a mystery card (#815).
+const FORMER_STORAGE_MYSTERY := 123461
 ## [재료] 빛나는 비늘: a StackableItem material that no ItemCraftInput row uses -> storage.
 const MATERIAL := 722
 ## [테스트] 버프 아이템 지급 (TestItem false, but a test name marker).
@@ -57,6 +64,7 @@ func table() -> void:
 		var item: Dictionary = record(id)
 		evidence["profile_%d" % id] = {"profile":STACK.profile(item).get("kind",""),"supply":STACK.supply_profile(item).get("kind","")}
 		check(STACK.profile(item).is_empty() and STACK.supply_profile(item).get("kind")=="storage", "#%d has no use owner and is a storage stack" % id)
+	check(not STACK.mystery_card_rule(record(FORMER_STORAGE_MYSTERY)).is_empty() and STACK.mystery_card_rule(record(TIME_STONE)).is_empty(), "#%d is a mystery card (its own use owner since #815), #%d is not" % [FORMER_STORAGE_MYSTERY, TIME_STONE])
 	check(STACK.supply_profile(record(TEST_MARKED)).is_empty(), "#%d (test marker) stays ungranted" % TEST_MARKED)
 	check(STACK.storage_profile(record(WALLET)).is_empty(), "#%d wallet is not turned into a storage stack" % WALLET)
 	check(STACK.supply_profile(record(UNUSED)).is_empty(), "#%d (미사용) stays ungranted" % UNUSED)
@@ -122,5 +130,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("ITEMS523_STORAGE_ITEMS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_STORAGE_ITEMS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original storage items")))
 	quit(0 if failures.is_empty() else 1)

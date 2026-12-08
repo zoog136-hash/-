@@ -6,6 +6,7 @@ extends SceneTree
 ## 신화 추가 1장, 다이아 차감, 저장 실패 복구, 합성 성공/실패, 강화 성공/실패/재시도,
 ## 단계 효과(아이스 스파이크 피해), 저장·불러오기.
 const SWAP = preload("res://scripts/cards/card_swap523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SKILL = preload("res://scripts/cards/skill_card523.gd")
 const EFFECTS = preload("res://scripts/cards/relic_spell_effects.gd")
 const RULES = preload("res://scripts/cards/relic_spell_levels.gd")
@@ -536,5 +537,5 @@ func run() -> void:
 		await runtime()
 	else:
 		evidence["runtime"] = "original 523 definitions not installed: table and Main parts skipped"
-	print("CARDS523_REROLL_SKILLCARD_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("CARDS523_REROLL_SKILLCARD_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not SOURCE.not_installed() and not SOURCE.identity().is_empty(), "original reroll/skill card tables and Main")))
 	quit(0 if failures.is_empty() else 1)

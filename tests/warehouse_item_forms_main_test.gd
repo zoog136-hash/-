@@ -38,7 +38,7 @@ func run() -> void:
 		if pack_mode:await _touch_route()
 		else:await _fallback_route()
 	print("WAREHOUSE_ITEM_FORMS_METRICS ",JSON.stringify(metrics))
-	print("WAREHOUSE_ITEM_FORMS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_mode":pack_mode}))
+	print("WAREHOUSE_ITEM_FORMS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_mode":pack_mode}, pack_mode, "original 창고 window touch route")))
 	world.queue_free()
 	await frames()
 	restore_user("user://")
@@ -177,6 +177,18 @@ func _grant(record: Dictionary, times: int) -> void:
 	for press: int in times:(hud.get("playtest_grant_button") as Button).pressed.emit()
 	await frames(2)
 
+## The bag key a 도감 test grant of `name` lands on. Since f17b0a483
+## (2026-12-08, "a legacy catalog row that is exactly one 523 item becomes
+## that item") a legacy name row with an exact 523 twin (각인 장비 상자, the
+## 무기 마법 주문서 (각인) ×10 button) is granted as that 523 item under its
+## "· 원본#<id>" key, not as a bare name balance.
+func _bag_key(name: String) -> String:
+	var twin: int=MIGRATION.native_twin_id(world,name)
+	if twin<=0:return name
+	var native: String=str(world._catalog_item_from_source_id("m523:item:%d" % twin).get("name",""))
+	return native if not native.is_empty() else name
+const MIGRATION := preload("res://scripts/loot/legacy_item_migration523.gd")
+
 ## One catalog record per item form the phone pack hands out.
 func _forms() -> Dictionary:
 	var wanted: Dictionary={"일반 (이름 수량)":"consumable_plain","이름 수량 재료":"material_plain","각인 이름 수량":"ammo_plain","장비":"equip_plain","원본 장비 (각인)":"equip_native","원본 묶음":"consumable_native","원본 성물 개체":"relic_item_native"}
@@ -184,10 +196,18 @@ func _forms() -> Dictionary:
 	for rec: Variant in world.catalog_db.get("아이템",[]):
 		if not rec is Dictionary or RETIRED.record(rec):continue
 		var kind: String=("equip" if world._enhancement_kind_for_record(rec)!="" else str(rec.get("slot","x")))+("_native" if rec.get("source_m_native_item",false) else "_plain")
+		# #1149 (dd706fdc4, 2026-12-02): an item whose original ItemClass
+		# IsStorable is false is not offered to the warehouse (original rule).
+		# The deposit forms use storable rows; one such row is kept to assert
+		# that refusal (NOT_STORABLE).
+		if world._warehouse_record_deposit_blocked(rec):
+			if kind=="relic_item_native" and not picks.has(NOT_STORABLE) and str(rec.get("name","")).length()>0:picks[NOT_STORABLE]=rec
+			continue
 		for label: String in wanted:
 			if wanted[label]==kind and not picks.has(label) and str(rec.get("name","")).length()>0:picks[label]=rec
 	return picks
 const RETIRED := preload("res://scripts/loot/retired_enhancement_items523.gd")
+const NOT_STORABLE := "원본 보관 불가 (IsStorable false)"
 
 ## --- Real 523 pack: touches on the original windows ------------------------------
 
@@ -195,20 +215,29 @@ func _touch_route() -> void:
 	var hud: Node=world.hud
 	if not check(hud.catalog_grant_tools_visible(),"the 테스트 아이템 지급 tool is available"):return
 	var forms: Dictionary=_forms()
-	check(forms.size()==7,"every item form has a catalog record "+str(forms.keys()))
+	# With the pinned 523 tables every 원본 성물 개체 catalog row is IsStorable
+	# false: that form is then the refusal case (NOT_STORABLE) instead.
+	var forms_ok: bool=forms.has(NOT_STORABLE)
+	for label: String in ["일반 (이름 수량)","이름 수량 재료","각인 이름 수량","장비","원본 장비 (각인)","원본 묶음"]:forms_ok=forms_ok and forms.has(label)
+	check(forms_ok,"every item form has a catalog record, plus one IsStorable-false original "+str(forms.keys()))
+	metrics["storable_relic_form"]=forms.has("원본 성물 개체")
 	for label: String in forms:await _grant(forms[label],3)
 	(hud.get("playtest_scroll_buttons")[0] as Button).pressed.emit()
 	await frames(2)
 	var items: Dictionary={}
 	for label: String in forms:
-		var name: String=str(forms[label].name)
+		var plain: String=str(forms[label].name)
+		var name: String=_bag_key(plain)
+		if name!=plain:check(_count("bag",plain)==0,label+" "+plain+" lands on its 523 key "+name+", not a bare name balance")
 		var ids: Array=_ids("bag",name)
 		var receipt: bool=not ids.is_empty() and world.item_instances[ids[0]].has(preload("res://scripts/loot/current523_native_stack.gd").RECEIPT)
 		var physical: bool=not ids.is_empty() and not receipt
 		items[label]={"name":name,"physical":physical,"receipt":receipt,"bag":_count("bag",name)}
 		check(_count("bag",name)>=3 or (receipt and _count("bag",name)>=1),label+" was handed out "+name+" "+str(_count("bag",name)))
-	var scroll: String="무기 마법 주문서 (각인)"
-	items["각인 주문서 ×10"]={"name":scroll,"physical":false,"receipt":false,"bag":_count("bag",scroll)}
+	var scroll: String=_bag_key("무기 마법 주문서 (각인)")
+	var scroll_ids: Array=_ids("bag",scroll)
+	var scroll_receipt: bool=not scroll_ids.is_empty() and world.item_instances[scroll_ids[0]].has(preload("res://scripts/loot/current523_native_stack.gd").RECEIPT)
+	items["각인 주문서 ×10"]={"name":scroll,"physical":false,"receipt":scroll_receipt,"bag":_count("bag",scroll)}
 	check(_count("bag",scroll)>=10,"the 테스트 무기 마법 주문서 ×10 button hands out the engraved stack")
 	if not await _open_by_npc():return
 	var storage: RefCounted=hud.original_main_ui_controller._storage_window
@@ -232,6 +261,10 @@ func _touch_route() -> void:
 			count=mini(2,int(_row(storage,"bag",name).get("count",1)))
 		var result: String=await _move("bag",name,id,count)
 		metrics.forms[label]={"name":name,"deposit":result}
+		if label==NOT_STORABLE:
+			check(before_bag>=1 and result=="no_row" and _count("bag",name)==before_bag and _count("store",name)==before_store,label+" "+name+" is not offered to the warehouse and stays in the bag: "+result+" bag %d->%d store %d->%d" % [before_bag,_count("bag",name),before_store,_count("store",name)])
+			items[label]["deposited"]=0
+			continue
 		var ok: bool=check(result.begins_with("ok") and _count("bag",name)==before_bag-count and _count("store",name)==before_store+count,label+" is deposited with a touch: "+result+" bag %d->%d store %d->%d" % [before_bag,_count("bag",name),before_store,_count("store",name)])
 		if ok and item.physical:
 			check(world.warehouse.instances.get(id,{})==record_before and not world.item_instances.has(id),label+" moves its own physical record into the warehouse")

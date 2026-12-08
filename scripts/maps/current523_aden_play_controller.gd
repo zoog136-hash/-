@@ -316,44 +316,12 @@ func _map_time_tick() -> void:
 func open(value: Dictionary) -> bool:
 	problem = ""
 	if active: problem = "아덴 실험 플레이가 이미 실행 중입니다."; return false
-	var world: Node = _world()
 	if value.get("navigation_profile") in [OPTIONS.SOURCE,OPTIONS.GENERIC]: return _open_source(value)
-	problem = OPTIONS.qualify(world)
-	if not problem.is_empty(): return false
-	if bool(world.get("current523_aden_review_active")): problem = "원문 검토를 닫은 뒤 실험 플레이를 시작해 주세요."; return false
-	var options: Dictionary = OPTIONS.validate(value)
-	if options.is_empty() or not options.enabled or options.navigation_profile != OPTIONS.LEGACY:
-		problem = "기존 TWILIGHT 통행(자체 설정)을 선택해 주세요."; return false
-	var prior: Variant = world.get("field_renderer")
-	if not is_instance_valid(prior) or not prior is FieldRenderer:
-		problem = "복귀할 기존 지도 표시가 없습니다."; return false
-	var candidate = RENDERER.new()
-	candidate.name = "Current523AdenPlayRenderer"
-	candidate.process_mode = Node.PROCESS_MODE_DISABLED
-	candidate.hide()
-	world.add_child(candidate)
-	if not candidate.try_configure(world.get("field_map"), world.get("player"), options.raw_root, options.tile_root, Vector2(options.offset_x, options.offset_y)):
-		problem = candidate.problem
-		candidate.queue_free()
-		return false
-	if OPTIONS.write(options) != OK:
-		problem = "실험 플레이 설정을 저장하지 못했습니다. 기존 지도를 유지합니다."
-		candidate.queue_free()
-		return false
-	_prior = prior
-	_prior_visible = _prior.visible
-	_prior_mode = _prior.process_mode
-	_prior.hide()
-	_prior.process_mode = Node.PROCESS_MODE_DISABLED
-	_renderer = candidate
-	world.set("field_renderer", candidate)
-	settings = options
-	active = true
-	_wire_renderer(candidate)
-	candidate.process_mode = Node.PROCESS_MODE_INHERIT
-	candidate.show()
-	_build_notice(world)
-	return true
+	# The old TWILIGHT Aden navigation (LEGACY profile over the removed
+	# source84 field) is never opened (user rule 2026-12-08: original 523
+	# maps only). A stored older preference still parses but cannot start.
+	problem = "기존 TWILIGHT 통행은 사용하지 않습니다 · 원본 523 통행을 선택해 주세요."
+	return false
 
 func close(remember_disabled: bool = true) -> bool:
 	problem=""
@@ -1594,7 +1562,17 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	return candidate
 
 ## Wait only on bounded renderer work. All fallible preparation precedes payment.
+## With the tree paused for travel nothing else plays in these frames: the
+## tile pack may upload its decoded atlases in a burst (tile_pack arrival_burst).
 func _wait_arrival(world: Node, candidate: Node) -> bool:
+	var tiles: Variant = candidate.get("_tile_pack")
+	var burst: bool = tiles is Object and "arrival_burst" in tiles and world.get_tree().paused
+	if burst: tiles.arrival_burst = true
+	var ready: bool = await _wait_arrival_frames(world, candidate)
+	if burst and is_instance_valid(tiles): tiles.arrival_burst = false
+	return ready
+
+func _wait_arrival_frames(world: Node, candidate: Node) -> bool:
 	var tree: SceneTree = world.get_tree()
 	var started: int = Time.get_ticks_msec()
 	while is_instance_valid(world) and world.is_inside_tree() and not world.is_queued_for_deletion() and is_instance_valid(candidate):

@@ -27,7 +27,7 @@ func run() -> void:
 	if pack and POWDER_RULES.installed():
 		_table_rules()
 		await _main_flow()
-	print("ENCHANT_VAPORIZE_POWDER_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "pack_checked": pack and POWDER_RULES.installed()}))
+	print("ENCHANT_VAPORIZE_POWDER_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "pack_checked": pack and POWDER_RULES.installed()}, pack and POWDER_RULES.installed(), "original powder table and EnchantScene vaporize on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _synthetic() -> void:

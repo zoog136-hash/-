@@ -6,6 +6,7 @@ extends SceneTree
 ## CastDelay/tooltip cross-check, clan-merchant acquisition, follow-up spells,
 ## opened reference skills, and an actual book learn + save/load in Main.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ADAPTER = preload("res://scripts/skills/player_skills523.gd")
 const CURRENT = preload("res://scripts/skills/current_official_skills.gd")
@@ -292,5 +293,5 @@ func run() -> void:
 		check(is_equal_approx(remaining, float(resolved_barrier.cooldown) * world._skill_cooldown_factor()) and not again, "recast refused during CastDelay cooldown")
 		check(is_equal_approx(loaded_remaining, remaining) and not after_load, "cooldown survives save/load")
 		check(third and mp2 - world.mp == int(resolved_barrier.mp), "recast succeeds after the cooldown")
-	print("SKILL523_ENGINE_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "real":real}))
+	print("SKILL523_ENGINE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "original skills on actual Main")))
 	quit(0 if failures.is_empty() else 1)

@@ -37,7 +37,7 @@ func run() -> void:
 		metrics["pack_mode"] = pack_mode
 		if pack_mode: await _pack_route()
 	print("CLAN_MERCHANT_PURCHASE_METRICS ",JSON.stringify(metrics))
-	print("CLAN_MERCHANT_PURCHASE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_mode":pack_mode}))
+	print("CLAN_MERCHANT_PURCHASE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_mode":pack_mode}, pack_mode, "혈맹 상인 Store_All purchases")))
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
@@ -95,17 +95,25 @@ func _buy_row(window: Object, index: int) -> Dictionary:
 	var tapped: bool = false
 	for scroll: int in 80:
 		await frames(1)
-		if not is_instance_valid(list.content) or index >= list.content.get_child_count(): break
-		var row: Node = list.content.get_child(index)
-		var slot: Node = _slot_root(row) if row != null else null
-		var button: Variant = routable_button(slot) if slot != null else null
-		var at: Vector2 = button_point(button) if button != null else Vector2.INF
+		if not is_instance_valid(list.content) or list.content.get_child_count() == 0: break
 		# The list's own visible band: the first row's place when the list is
 		# at its top, and the next three rows (inside the ListView clip).
 		var scale_y: float = absf((list.content as Node2D).get_global_transform_with_canvas().get_scale().y)
 		var first: Vector2 = button_point(routable_button(_slot_root(list.content.get_child(0))))
 		var top_y: float = first.y - ((list.content as Node2D).position.y - float(list.top)) * scale_y
 		var row_h: float = 82.0 * scale_y
+		# b378103d8 (2026-12-07): goods rows are built only as far as the list
+		# has been revealed, so a row below the first screen has no node until
+		# the list is dragged up to it (as a player scrolls).
+		if index >= list.content.get_child_count():
+			if not first.is_finite(): break
+			var reveal: Vector2 = Vector2(first.x, top_y + row_h * 2.0)
+			await drag(reveal, reveal + Vector2(0, -row_h * 2.5))
+			continue
+		var row: Node = list.content.get_child(index)
+		var slot: Node = _slot_root(row) if row != null else null
+		var button: Variant = routable_button(slot) if slot != null else null
+		var at: Vector2 = button_point(button) if button != null else Vector2.INF
 		if at.is_finite() and at.y >= top_y - 4.0 and at.y <= top_y + row_h * 3.0 and viewport.has_point(at):
 			for attempt: int in 2:
 				await tap(at, 3)

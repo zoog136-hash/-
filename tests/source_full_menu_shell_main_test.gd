@@ -2,6 +2,7 @@ extends SceneTree
 ## User's 2048×919 route: HUD menu tap, authored tray, tile scroll/navigation,
 ## and authored close. CI also exercises the compact pack-free fallback.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const TOP=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const COMBAT=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
 const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
@@ -233,5 +234,5 @@ func run() -> void:
 	else:
 		await fallback_route(world.hud)
 	world.queue_free();await frames()
-	print("SOURCE_FULL_MENU_SHELL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"original_checked":original}))
+	print("SOURCE_FULL_MENU_SHELL_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_checked":original}, original, "original full menu shell touches")))
 	quit(0 if failures.is_empty() else 1)

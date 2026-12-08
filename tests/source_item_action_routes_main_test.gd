@@ -9,6 +9,8 @@ const BlessID:=3581
 const EnchantID:=6411
 
 func result_marker() -> String:return "SOURCE_ITEM_ACTION_ROUTES_RESULT"
+func pack_part_ran(source: String) -> bool: return not source.is_empty()
+func pack_part() -> String: return "original item action routes with exact definitions"
 
 func fallback() -> void:
 	var calls: Array=[]

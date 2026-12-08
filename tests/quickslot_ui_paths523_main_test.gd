@@ -23,10 +23,14 @@ extends SceneTree
 ## narrow a run.
 ## Everything this test writes under user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const Dummy = preload("res://scripts/quests/source_dummy523.gd")
-const Retired = preload("res://scripts/loot/retired_enhancement_items523.gd")
+## The runtime list (retired + the 2026-12-08 removals, removed_items523.gd):
+## the game's own use and grant paths refuse exactly these, so a removed box
+## (e.g. 멸마의 방어구 선택 상자(각인) #236363) is not offered as a usable row.
+const Retired = preload("res://scripts/loot/retired_runtime_items523.gd")
 const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const BAG_IMAGES = preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
@@ -657,5 +661,5 @@ func run() -> void:
 	if is_instance_valid(w): w.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("QUICKSLOT_UI_PATHS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("QUICKSLOT_UI_PATHS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, native, "original bag/detail/picker paths over every bag row")))
 	quit(0 if failures.is_empty() else 1)

@@ -179,8 +179,8 @@ def main():
         approx[n] = {"item_class_id": chosen, "icon_file": path.rsplit("/", 1)[-1], "basis": "twilight_approx_reviewed_same_kind"}
 
     out ={"schema": "twilight-item-icon-identity-v1", "source_version": 523,
-           "note": "Original 523 icons for bag names without an original Korean item name. exact = the item's own original picture; approx = TWILIGHT 근사 (original picture of an original item of the same kind). IDs and file names only.",
-           "exact": dict(sorted(exact.items())), "approx": dict(sorted(approx.items()))}
+           "note": "Original 523 icons for bag names without an original Korean item name: exact = the item's own original picture (IDs and file names only). TWILIGHT 근사 pairings (another item's picture) were removed (user rule 2026-12-08: original or empty).",
+           "exact": dict(sorted(exact.items()))}
     text = json.dumps(out, ensure_ascii=False, indent=1, sort_keys=False) + "\n"
     target = os.path.join(repo, "data/ui/item_icon_identity.json")
     if a.check:

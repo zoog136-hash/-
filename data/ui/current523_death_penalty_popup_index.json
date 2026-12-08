@@ -1,0 +1,148 @@
+{
+ "atlases": {
+  "UI/UI_Resource/Atlas_Common.plist": [
+   190905953,
+   134645,
+   "f17d678e81093a57ceb5dd5ff1f43457e8120aed56d2decd343f51aa43683221"
+  ],
+  "UI/UI_Resource/Atlas_Common2.plist": [
+   191179802,
+   78255,
+   "b8fd5597b3eb903ba048182516532c2fc6d1f03d9d2527c8fcb18d126844bee5"
+  ],
+  "UI/UI_Resource/Atlas_Hud.plist": [
+   191084853,
+   87849,
+   "8ff5a425fd4f5beaf94b1dfdd4109333989d41eda615fffe298db1535de78e0e"
+  ],
+  "UI/UI_Resource/Atlas_Shop.plist": [
+   191270089,
+   9662,
+   "c2fafd978120a580a08bcd711f9db8dc764f4610ef70a79de20671a5ad4433d8"
+  ],
+  "UI/UI_Resource/Atlas_Texture.plist": [
+   190904504,
+   1412,
+   "1605657ed16f45ddf66f8403c1b35eadf66dfcad1223c9467106503a8b4d361c"
+  ],
+  "UI/UI_Resource/Atlas_Z_Fx_Seet_Aura_White.plist": [
+   191053295,
+   5844,
+   "1a47089b6ebec51c8896c50306e3a4c1fc8c69ef7d2002f0a6f2888e20db6551"
+  ],
+  "UI/UI_Resource/Atlas_Z_Fx_Seet_Shockwave_Symbol.plist": [
+   191303300,
+   3336,
+   "b347262233b4f4ac75d24d717425e3f2308a7ef23b0a192d612cefef07e99743"
+  ]
+ },
+ "files": {
+  "UI/CommonUi/Common_Slot.csb": {
+   "bytes": 16564,
+   "sha256": "b0153e2324de4789e3a5f1d09030f370ed109583e893247656bee5affa3520d6"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_07.png": {
+   "bytes": 10248,
+   "sha256": "e6ccb2e41db0e6fe23c96890e08964b7f9e7727002b1b9f8a8d0be7a72970e84"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_08.plist": {
+   "bytes": 3262,
+   "sha256": "8cb472c5a4473564a1fce1b7da9d7182f7e8fa2b76366c17e70383c714f1798a"
+  },
+  "UI/Effect/Common_Effect_texture/Icon_Dummy.png": {
+   "bytes": 7460,
+   "sha256": "082cd4171a505264690a8735a8d983be9664e250af9da1532cbccc524cf4cd8b"
+  },
+  "UI/Emblem/Clan_Mark_Dummy.png": {
+   "bytes": 5002,
+   "sha256": "66d0abd344bf974ebf2c623cfac5b75b6f4fc2d64448b1ef060f7f95aa9f2d3f"
+  },
+  "UI/FloatingUi/DeathPenalty_Popup_Recovery.csb": {
+   "bytes": 86992,
+   "sha256": "e03a4f975e31f2abe8ce41651aaad36460c1413834e665bbf7f7ee15144722fe"
+  },
+  "UI/FloatingUi/DeathPenalty_Slot.csb": {
+   "bytes": 2720,
+   "sha256": "51dac2ba4e06829f7f475e025d3e30428f16cc2a6ca56559afd46c2897910efa"
+  },
+  "UI/Font/font_B.ttf": {
+   "bytes": 1504328,
+   "sha256": "7b8ca4b749c69634f789a483f94eaa3bf0512b83a1f733dd17a8031a8491f08c"
+  },
+  "UI/UI_Resource/Atlas_Common.plist": {
+   "bytes": 564913,
+   "sha256": "770cc36b57e914f718f8c9fc2c350ab79cb59618117d5add99debd3122c8ca58"
+  },
+  "UI/UI_Resource/Atlas_Common.png": {
+   "bytes": 2810732,
+   "sha256": "20407cd5f3b52ab891aada0329f19afc04eb46bd0aa15537bf13572a82ea6845"
+  },
+  "UI/UI_Resource/Atlas_Common2.plist": {
+   "bytes": 325177,
+   "sha256": "51222f049c64012ddda557ae53a5bf9a0a38b46e9dbad0dad522073015eebfe9"
+  },
+  "UI/UI_Resource/Atlas_Common2.png": {
+   "bytes": 2796644,
+   "sha256": "8d612f178e0189d773cad8b812a2bdf72c806e729d7b0898acbbf44b82714b91"
+  },
+  "UI/UI_Resource/Atlas_Hud.plist": {
+   "bytes": 368120,
+   "sha256": "b3e8bafe62468a3e193c3d473c849585e5f2e933d2d92b3b4002c4ab159e124b"
+  },
+  "UI/UI_Resource/Atlas_Hud.png": {
+   "bytes": 3694235,
+   "sha256": "a9670378cb832a99dec4f984df2e32ab3f7e34d455ea9cba568bf2c2643571bb"
+  },
+  "UI/UI_Resource/Atlas_Shop.plist": {
+   "bytes": 41474,
+   "sha256": "afcde4879f65315016f115a1851e6cfcecb3efcc43936c46e7699137f374ddb7"
+  },
+  "UI/UI_Resource/Atlas_Shop.png": {
+   "bytes": 1228705,
+   "sha256": "8e53e7098e09d92033bb11f312a2a9265a764ffffe0efe6250ddfee7256ef162"
+  },
+  "UI/UI_Resource/Atlas_Texture.plist": {
+   "bytes": 5916,
+   "sha256": "a16f8e60cd35a69b7216bd800c9ac4194830395ed91a5847c17c8170945f4653"
+  },
+  "UI/UI_Resource/Atlas_Texture.png": {
+   "bytes": 1503803,
+   "sha256": "2fede92aa9c4b25913fd5b99dba8ad001485a65df9cc5465bfb0f6e7b23841fe"
+  },
+  "UI/UI_Resource/Atlas_Z_Fx_Seet_Aura_White.plist": {
+   "bytes": 23824,
+   "sha256": "8e993f2e9acf6c7c3c220fac17fa17865deb76d6e7ed7d257e7fee2ba81e0f12"
+  },
+  "UI/UI_Resource/Atlas_Z_Fx_Seet_Aura_White.png": {
+   "bytes": 432956,
+   "sha256": "f286a78bccc80e809f87c30ebc5f449b6900b394defd0f1c6f21c01a41dc821f"
+  },
+  "UI/UI_Resource/Atlas_Z_Fx_Seet_Shockwave_Symbol.plist": {
+   "bytes": 13094,
+   "sha256": "1afab263cf037d91c364e5cb016f666e68408f13c516266c07f05af6c3ce9324"
+  },
+  "UI/UI_Resource/Atlas_Z_Fx_Seet_Shockwave_Symbol.png": {
+   "bytes": 476774,
+   "sha256": "6fea751f0330b81ba9752b1ff09b6cc080b7f2675f37db0d5caea30e4bc648de"
+  }
+ },
+ "manifest_bytes": 193507654,
+ "scenes": {
+  "UI/CommonUi/Common_Slot.csb": [
+   1575409,
+   55557,
+   "b8165087204c178c4f6f6b599b445f4510b0f228a2ac3fdba8ba8151af2c7ae0"
+  ],
+  "UI/FloatingUi/DeathPenalty_Popup_Recovery.csb": [
+   90642323,
+   341824,
+   "4b888abe783e6623cc67ea24d6c6675a183cf8e0facc4347125434df24559ffd"
+  ],
+  "UI/FloatingUi/DeathPenalty_Slot.csb": [
+   90984186,
+   10779,
+   "6935abed74aad1869f8ab459957e7a325ee7650d241aa47b29076058e9a6ac9d"
+  ]
+ },
+ "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5"
+}

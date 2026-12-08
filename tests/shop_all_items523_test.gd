@@ -23,6 +23,7 @@ extends SceneTree
 ## Split for the 600 s run limit: --shop-all-part=npc:<first class>:<last class> | market
 ##   godot --headless --path <repo> --script res://tests/shop_all_items523_test.gd -- --source523-pack=<pack>
 const STORE = preload("res://scripts/ui/original_ui/source_main_store_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SHOP_WINDOW = preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
 const NPC_DEFS = preload("res://scripts/shop/source523_npc_definitions.gd")
@@ -32,6 +33,7 @@ const PACKAGES = preload("res://scripts/shop/source523_cash_packages.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const CASH = preload("res://scripts/shop/source523_cash_market.gd")
+const REMOVED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## Refusals that are the buyer's own original condition (a knight test
 ## character, no clan, no card, learned, the original daily count).
 const CONDITION_REFUSALS: Array[String] = ["직업 조건", "혈맹", "카드 보유 필요", "이미 습득함", "레벨 조건", "구매 한도", "구매 레벨이 부족합니다", "계정 구매 한도"]
@@ -51,6 +53,10 @@ const REMAINING: Dictionary = {
 }
 ## Remaining rows named by their own row (a generic reason must not hide others).
 const REMAINING_ROWS: Dictionary = {
+	# #1113 (2026-12-01, b76cbcc8b): 혈맹 상인 린's 트루타겟 석판 상자 is siege-zone
+	# content and stays unsold; clan_merchant_goods_main_test (SIEGE_BOX_ROW)
+	# asserts that refusal. Only a refusal matches here (a sale would fail).
+	"(MerchantGoods 10932)": "트루타겟 석판 상자 (혈맹상점): 공성 지역 콘텐츠, 판매하지 않음 (#1113)",
 	"(MerchantGoods 12612)": "신년 행운 상자: NPC 판매 상자는 원본 상자 규칙 연결 대상 밖",
 	"(MarketPurchase 84211)": "축복의 성수(대): 축복 포인트 충전(IntangibleItem) 사용 소유자 없음",
 	"(MarketPurchase 89634)": "축복의 성수(대): 축복 포인트 충전(IntangibleItem) 사용 소유자 없음",
@@ -79,7 +85,7 @@ func run() -> void:
 	synthetic()
 	await real_main()
 	if not stopped_at.is_empty(): evidence["stopped_at"] = stopped_at
-	print("SHOP_ALL_ITEMS523_RESULT ", JSON.stringify({"checks": checks, "failures": failures.slice(0, 40), "failure_count": failures.size(), "evidence": evidence}))
+	print("SHOP_ALL_ITEMS523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures.slice(0, 40), "failure_count": failures.size(), "evidence": evidence}, not str(evidence.get("real_main","")).ends_with("skipped"), "every merchant row and BM product bought on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## --- Synthetic ---------------------------------------------------------------
@@ -311,6 +317,26 @@ func npc_stores(world: Node, ctl: Object, base: Dictionary) -> void:
 	world.hud.call("_close_workspace")
 	for frame: int in 3: await process_frame
 
+## The first unusable (removed / retired) ItemClass an offer pays with or
+## gives (directly or through a currency), or 0.
+func offer_removed_item(runtime: Object, id: int) -> int:
+	var catalog: Object = runtime.catalog
+	var purchase: Dictionary = catalog.record("MarketPurchase_Korean", id)
+	var rows: Array = [[catalog.record("MarketPayment_Korean", int(purchase.get("MarketPaymentID", 0))), false]]
+	for table: String in ["MarketPurchaseProduct", "MarketBonusForPurchase"]:
+		for link: Dictionary in catalog._links.get(table, {}).get(str(id), []):
+			rows.append([catalog.record("MarketProduct", int(link.MarketProductID)), true])
+	for pair: Array in rows:
+		var row: Dictionary = pair[0]
+		var ids: Array = []
+		if int(row.get("UnitID", 0)) == 4: ids.append(int(row.get("ClassID", 0)))
+		elif int(row.get("UnitID", 0)) == 201:
+			for source: Dictionary in catalog.currency(int(row.get("ClassID", 0))).get("for_give" if pair[1] else "sources", []):
+				if int(source.get("UnitID", 0)) == 4: ids.append(int(source.ClassID))
+		for item_id: int in ids:
+			if REMOVED_ITEMS.item(item_id): return item_id
+	return 0
+
 func market(world: Node, ctl: Object, base: Dictionary) -> void:
 	var runtime: Object = world.source_shop
 	var hud: Node = world.hud
@@ -355,6 +381,17 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 			window.set("last_purchase", {})
 			window.set("_moved", 0.0)
 			var asked: Dictionary = window.call("_buy", id)
+			if not window.calculator.is_open() and str(asked.get("refused", "")) == REMOVED_ITEMS.REASON:
+				# 사용자 결정 2026-12-08 (docs/ITEMS523_REMOVAL.md, removed_items523):
+				# an offer holding a removed item is refused by every path. It
+				# counts only when the offer's own payment/product rows name one.
+				var removed_id: int = offer_removed_item(runtime, id)
+				print("SHOP_ALL_ROW ", JSON.stringify({"label": label, "outcome": "refused", "reason": REMOVED_ITEMS.REASON, "removed_item": removed_id}))
+				evidence.rows = int(evidence.rows) + 1
+				if check(removed_id > 0, "%s is refused only for a removed item" % label):
+					evidence.remaining[REMOVED_ITEMS.REASON] = int(evidence.remaining.get(REMOVED_ITEMS.REASON, 0)) + 1
+				else: evidence.failed.append("%s: refused %s" % [label, REMOVED_ITEMS.REASON])
+				continue
 			if not window.calculator.is_open():
 				classify(label, "refused" if asked.has("refused") else "no_keypad", str(asked.get("refused", "")))
 				continue
