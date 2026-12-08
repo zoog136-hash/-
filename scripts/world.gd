@@ -5213,10 +5213,13 @@ const MONSTER_HIT_CHANCE_CAP: float = 0.95
 ## reductions, so AC/reduction/resistance still apply. AI users (PvP
 ## combatants) keep their own PvP numbers.
 const MONSTER_DAMAGE_MULTIPLIER: float = 2.0
+## Fixtures that check exact reduction arithmetic on a fixed raw hit pin this
+## to 1.0; the game always uses MONSTER_DAMAGE_MULTIPLIER.
+var monster_damage_scale: float = MONSTER_DAMAGE_MULTIPLIER
 
 func monster_damage_multiplier(attacker: TwilightMonster) -> float:
 	if attacker == null or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
-	return MONSTER_DAMAGE_MULTIPLIER
+	return monster_damage_scale
 
 func monster_hit_multiplier(attacker: TwilightMonster) -> float:
 	if attacker == null: return 1.0
