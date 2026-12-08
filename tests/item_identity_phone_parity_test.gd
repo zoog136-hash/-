@@ -12,6 +12,7 @@ extends SceneTree
 ## original icon of a legacy name row.
 ##   godot --headless --path <repo> --script res://tests/item_identity_phone_parity_test.gd
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const ICON_STATUS = preload("res://scripts/ui/item_icon_resource_status.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -30,7 +31,7 @@ func _initialize() -> void:
 	synthetic()
 	sources()
 	installed()
-	print("ITEM_IDENTITY_PHONE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_IDENTITY_PHONE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and IMAGES.selected(), "original identities, texts and icons of legacy rows")))
 	quit(0 if failures.is_empty() else 1)
 
 func synthetic() -> void:

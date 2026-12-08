@@ -14,6 +14,7 @@ extends SceneTree
 ## acceptable, and an existing save (with deleted tutorial claims) keeps its
 ## history and continues.
 const SOURCE = preload("res://scripts/quests/source_quest523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SERVICE = preload("res://scripts/quests/quest_service.gd")
 const PROJECTION = preload("res://scripts/quests/source_quest523_projection.gd")
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -183,5 +184,5 @@ func run() -> void:
 	check(SOURCE.PAYLOAD_SHA == "2d11ecff4e695244220dc8e3a9b5707809f8bcfe34d7789a517880a6590bcb9a", "pinned projection fingerprint")
 	synthetic()
 	if not ROWS.not_installed(): await runtime()
-	print("QUEST_PAYLOAD523_PIN_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUEST_PAYLOAD523_PIN_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not ROWS.not_installed(), "quest payload runtime with original rows")))
 	quit(0 if failures.is_empty() else 1)

@@ -141,7 +141,11 @@ func run() -> void:
 	var single: Dictionary = await grant("마력의 돌", false, pack)
 	var bulk: Dictionary = await grant("마력의 돌", true, pack)
 	metrics["single"] = single; metrics["bulk"] = bulk
-	if check(single.get("found",false) and bulk.get("found",false), "the 도감 lists the original material " + str(single)):
+	if not pack:
+		# Original 523 items only (user rule 2026-12-08): without the pack the
+		# self-made "(각인)" row is not listed, so nothing can be granted from it.
+		check(not single.get("found",false) and not bulk.get("found",false), "without the 523 pack the 도감 lists no self-made material row " + str(single))
+	elif check(single.get("found",false) and bulk.get("found",false), "the 도감 lists the original material " + str(single)):
 		check(single.added == 1, "선택 아이템 1개 임시 지급 adds one " + str(single))
 		check(bulk.shown and bulk.added == 100, "선택 아이템 100개 임시 지급 adds 100 in one press " + str(bulk))
 	check(world._playtest_grant_limit({"slot":"weapon","type":"한손검"}) == 10 and world._playtest_grant_limit({"name":"마력의 돌"}) == 1000, "equipment keeps the small limit, stacks take up to 1000")

@@ -3,6 +3,7 @@ extends SceneTree
 ## OrimsTrailCharacter.SpriteID drawn over the player during an active Orim run with
 ## the Orim NPC core actions. Without the original ZIP only the refusal runs.
 const VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MODEL = preload("res://scripts/orim523/orim523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -66,5 +67,5 @@ func run() -> void:
 		check(not VIEW.hero_selection(2, 23755).get("ok", true), "without the original ZIP no hero visual")
 	else:
 		await runtime()
-	print("ORIM523_HERO_VISUAL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ORIM523_HERO_VISUAL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original Orim hero visuals")))
 	quit(0 if failures.is_empty() else 1)

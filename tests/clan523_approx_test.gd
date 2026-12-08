@@ -9,6 +9,7 @@ extends SceneTree
 ## - 아인하사드: LevelEinasadBlessRecharge once per game day, Experience.EinasadReduction
 ##   as a consumption reduction.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CLAN = preload("res://scripts/clan523/clan523.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -99,5 +100,5 @@ func run() -> void:
 	if not SOURCE.not_installed(): await runtime()
 	else: check(CLAN.FIELDS.has("RangeEvasion"), "RangeEvasion has a consumer key without the ZIP")
 	CLAN.reset_cache()
-	print("CLAN523_APPROX_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CLAN523_APPROX_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "approximated clan fields on original rows")))
 	quit(0 if failures.is_empty() else 1)

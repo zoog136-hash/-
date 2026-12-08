@@ -55,5 +55,5 @@ func interval_runtime() -> void:
 func run() -> void:
 	interval_rules()
 	if not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(): await interval_runtime()
-	print("ITEM_USE523_HP_CLASS_INTERVAL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE523_HP_CLASS_INTERVAL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original HP potion class intervals on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

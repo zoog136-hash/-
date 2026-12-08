@@ -7,6 +7,7 @@ extends SceneTree
 ## choice is kept. With it the rows are compared with the tables, then in the
 ## actual Main: the inventory 획득처 button, the emblem choice, save -> reload.
 const ACQ = preload("res://scripts/acquisition523/item_acquisition523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EMB = preload("res://scripts/emblem523/emblem523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -110,5 +111,5 @@ func run() -> void:
 	fallback()
 	if not SOURCE.not_installed(): table()
 	await runtime()
-	print("ACQEMB523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ACQEMB523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original acquisition/emblem tables and rows on Main")))
 	quit(0 if failures.is_empty() else 1)

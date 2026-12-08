@@ -11,6 +11,7 @@ extends SceneTree
 ## Actual Main gets the world owner, the menu window and the save key. With
 ## the original ZIP installed the real tables are counted too.
 const ESC = preload("res://scripts/content523/escaros523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const ELF = preload("res://scripts/content523/elfforest523.gd")
 const TQ = preload("res://scripts/content523/territory_quest523.gd")
 const CONTENT = preload("res://scripts/content523/content523.gd")
@@ -317,5 +318,5 @@ func run() -> void:
 	runtime_rules(m)
 	await actual_main()
 	if not SOURCE.not_installed(): installed()
-	print("CONTENT523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CONTENT523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original content tables")))
 	quit(0 if failures.is_empty() else 1)

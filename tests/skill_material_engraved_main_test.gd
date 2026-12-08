@@ -17,6 +17,7 @@ extends SceneTree
 ## placed in the bag. Toggle procs (사이클론 등) are quoted through the proc cost
 ## owner. Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const SOURCE := preload("res://scripts/skills/player_skills523.gd")
@@ -653,5 +654,5 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("SKILL_MATERIAL_ENGRAVED_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"metrics":metrics}))
+	print("SKILL_MATERIAL_ENGRAVED_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"metrics":metrics}, pack_mode, "material bought at the original Store_All window and skill-window purchase/learn buttons")))
 	quit(0 if failures.is_empty() else 1)

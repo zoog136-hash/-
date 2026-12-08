@@ -6,6 +6,7 @@ extends SceneTree
 ## Synthetic checks always run; with the original definition ZIP every such
 ## recipe is executed in the real rules model and one is crafted in Main.
 const CONDITIONS = preload("res://scripts/crafting/patch523_craft_conditions.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
@@ -118,5 +119,5 @@ func actual_main() -> void:
 func run() -> void:
 	synthetic()
 	if not SOURCE.not_installed(): await actual_main()
-	print("CRAFT523_SERVER_SETS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CRAFT523_SERVER_SETS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "server-set crafts on actual Main")))
 	quit(0 if failures.is_empty() else 1)

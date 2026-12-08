@@ -5,6 +5,7 @@ extends SceneTree
 ## each slot once, the drawn invokes join the worn weapon's invokes, and the draw
 ## survives save/reload (no redraw).
 const LEDGER = preload("res://scripts/loot/item_invoke_replacement523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -70,5 +71,5 @@ func runtime() -> void:
 func run() -> void:
 	unit()
 	if not SOURCE.not_installed(): await runtime()
-	print("INVOKE_REPLACE523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("INVOKE_REPLACE523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original invoke replacement runtime")))
 	quit(0 if failures.is_empty() else 1)

@@ -1,5 +1,6 @@
 extends SceneTree
 const Rules = preload("res://scripts/cards/native_halphas_star_enchant.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Cards = preload("res://scripts/card_draw_fusion.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -59,7 +60,7 @@ func run() -> void:
 		var status: Dictionary = Rules.input_status()
 		check(matches == 0 and record.is_empty(), "no card qualifies without the owned definitions")
 		check(not bool(status.available) and str(status.problem).begins_with("halphas_current523_unavailable"), "unavailable definitions are reported, not substituted")
-		print("HALPHAS_STAR_ENCHANT_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+		print("HALPHAS_STAR_ENCHANT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures}, false, "Halphas star enchant with the owned definitions on actual Main")))
 		world.queue_free()
 		await process_frame
 		quit(0 if failures.is_empty() else 1)

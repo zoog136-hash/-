@@ -14,6 +14,7 @@ extends SceneTree
 ##   - every 각성서 조각 recipe and a sample of every other recipe with an
 ##     alternative slot registers a held alternative on its own.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const ACQUIRE=preload("res://scripts/loot/source523_ground_acquisition.gd")
@@ -61,7 +62,7 @@ func _run() -> void:
 		await _pack()
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print("CRAFT_SUBSTITUTE_TOUCH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":not SOURCE.not_installed(),"evidence":evidence}))
+	print("CRAFT_SUBSTITUTE_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":not SOURCE.not_installed(),"evidence":evidence}, not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args(), "substitute slot touches in the original 제작 window")))
 	quit(0 if failures.is_empty() else 1)
 
 class BagHolder extends RefCounted:
@@ -248,10 +249,14 @@ func _pack() -> void:
 	await frames(2)
 	if ck(remaining.size()==1,"one held book left (%s)" % str(remaining)):
 		ck(str(slot_cell(window).get("source_id",""))==remaining[0],"the remaining held book is registered")
+		# With one held book a 교체 tap keeps it registered (header above):
+		# since 2026-12-08 (510c49e, phone "기술서 (쇼크 스턴) 0/1") an
+		# unpayable manual choice yields to the held candidate, so the cell
+		# never shows an unowned 0/1 row while a held book could pay.
 		await tap_button("_replace",window)
-		ck(str(slot_cell(window).get("source_id",""))!=remaining[0],"with one held book 교체 shows another substitute")
+		ck(str(slot_cell(window).get("source_id",""))==remaining[0] and shown_button_state(window),"with one held book 교체 keeps it registered, 제 작 enabled")
 		await tap_button("_replace",window)
-		ck(str(slot_cell(window).get("source_id",""))==remaining[0] and shown_button_state(window),"the next 교체 comes back to the held book, 제 작 enabled")
+		ck(str(slot_cell(window).get("source_id",""))==remaining[0] and shown_button_state(window),"a second 교체 still shows the held book, 제 작 enabled")
 	hud._close_workspace()
 	await frames(2)
 	_rules()

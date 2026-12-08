@@ -6,9 +6,11 @@ extends SceneTree
 ## their DescData_Korean texts; with a real UI pack
 ## (TWILIGHT_SOURCE_UI_PACK=<pack root holding source523_addons.json>) the
 ## top shows the level, the rows take the three bottom nodes one second
-## apart (a fourth reuses the first) and the scene frees itself.
+## apart (a fourth reuses the first), the scene is kept hidden and paused
+## after the last clip and the next level-up resets and reuses it.
 ##   godot --headless --path <repo> --script res://tests/original_ui_level_up_test.gd
 const LEVEL_UP=preload("res://scripts/ui/original_ui/source_main_level_up.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
@@ -39,7 +41,7 @@ func _run() -> void:
 	samples["real_pack"]=not pack_root.is_empty()
 	if not pack_root.is_empty():await _real(pack_root,host)
 	host.free()
-	print("ORIGINAL_UI_LEVEL_UP_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
+	print("ORIGINAL_UI_LEVEL_UP_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, samples.definitions and samples.real_pack, "LevelUpEffectDesc rows and the real Hud_LevelUp scene", "" if not samples.definitions else "TWILIGHT_SOURCE_UI_PACK")))
 	quit(0 if failures.is_empty() else 1)
 
 func _rows() -> void:
@@ -91,5 +93,29 @@ func _real(pack_root: String, host: Node) -> void:
 	samples["started"]=window.started.duplicate(true)
 	await create_timer(3.4).timeout
 	await process_frame
-	check(not window.is_open(),"the scene frees itself after the last clip")
+	# After the last clip the scene is kept hidden and paused (not freed), so
+	# the next level-up resets it instead of rebuilding Hud_LevelUp.
+	var kept: Node2D=window._parked
+	check(not window.is_open() and is_instance_valid(kept) and not kept.visible and kept.process_mode==Node.PROCESS_MODE_DISABLED \
+		and not kept.get_children().any(func(child: Node) -> bool:return child is Timer),"the scene is hidden, paused and has no pending row after the last clip")
+	var short: Array[Dictionary]=[{"title":"[다시]","text":"안내"}]
+	started_usec=Time.get_ticks_usec()
+	var again: Dictionary=window.play_level_up(parent,25,short)
+	samples["reuse_ms"]=float(Time.get_ticks_usec()-started_usec)/1000.0
+	check(again.get("ok",false) and again.get("reused",false) and is_same(window._scene,kept) and kept.visible and kept.process_mode==Node.PROCESS_MODE_INHERIT,"the next level-up reuses the kept scene")
+	# _resume sets the top label to the new level (a refused text closes and rebuilds: reused would be false).
+	check(window.level==25 and int(again.get("level",0))==25,"the reused scene presents the new level")
+	check(window.started.size()==1 and window.started[0].node=="Fx_Level_Up_Bottom_01","the reused scene starts its first row at once")
+	for node: String in ["Fx_Level_Up_Bottom_02","Fx_Level_Up_Bottom_03"]:
+		var bound: Dictionary=window._out.get("/"+node,{})
+		check(not bound.is_empty() and not (window._scene.source_nodes.get(int(bound.offset)) as Node2D).visible,"the reused scene hides %s again" % node)
+	# A presentation under another parent is built anew; the kept one goes.
+	var other:=Node2D.new()
+	root.add_child(other)
+	var moved: Dictionary=window.play_level_up(other,26,short)
+	check(moved.get("ok",false) and not moved.get("reused",true) and window._scene.get_parent()==other,"another parent builds its own scene")
+	await process_frame
+	check(not is_instance_valid(kept),"the scene under the old parent is freed")
+	window.close()
+	other.free()
 	parent.free()

@@ -7,6 +7,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/original_ui_probe_character_inventory_test.gd
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real windows
 const PROBE = preload("res://tests/original_ui_probe.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 ## "member@offset" -> reason a finding is accepted.
@@ -33,7 +34,7 @@ func _run() -> void:
 	_rules()
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _windows(base)
-	print("ORIGINAL_UI_PROBE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"report":report,"real_input_checked":not base.is_empty()}))
+	print("ORIGINAL_UI_PROBE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"report":report,"real_input_checked":not base.is_empty()}, not base.is_empty(), "original character/inventory windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _rules() -> void:

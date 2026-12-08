@@ -32,7 +32,7 @@ func run() -> void:
 		pack_mode = is_instance_valid(ctl) and ctl.get("_pack") != null and runtime != null and runtime.npc_definitions.problem.is_empty() and not runtime.npc_definitions.loaded_sha256.is_empty()
 		evidence["pack_mode"] = pack_mode
 		if pack_mode: await _goods_route()
-	print("CLAN_MERCHANT_GOODS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_mode":pack_mode,"evidence":evidence}))
+	print("CLAN_MERCHANT_GOODS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_mode":pack_mode,"evidence":evidence}, pack_mode, "혈맹 상인 goods route")))
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")

@@ -11,7 +11,7 @@ var save_blocked: bool = false
 var problem: String = ""
 
 static func empty_state() -> Dictionary:
-	return {"schema":1,"source_sha256":SOURCE_SHA,"revision":0,"next_run":1,"active":{},"clears":{},"settled":{},"cycles":{},"local_settings":{"enabled":true,"time_scale":1},"local_default_on_v2":true}
+	return {"schema":1,"source_sha256":SOURCE_SHA,"revision":0,"next_run":1,"active":{},"clears":{},"settled":{},"cycles":{},"immediate_claims":{},"experience_awarded":false,"local_settings":{"enabled":true,"time_scale":1},"local_default_on_v2":true}
 
 static func whole(value: Variant, lower: int = 0, upper: int = 1000000000) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)) and float(value) >= lower and float(value) <= upper
@@ -66,6 +66,13 @@ func validate(value: Variant) -> String:
 		var cycle: Variant = value.cycles[key]
 		if not key is String or key.length() > 256 or not cycle is Dictionary or not whole(cycle.get("tries"),0,2) or not whole(cycle.get("purchases"),0,1): return "던전 도전 횟수가 손상되었습니다."
 		if int(cycle.tries) > 1 + int(cycle.purchases): return "던전 도전 횟수가 한도를 초과했습니다."
+	var claims: Variant = value.get("immediate_claims",{})
+	if not claims is Dictionary or claims.size() > 10000: return "던전 즉시 완료 기록이 손상되었습니다."
+	for key: Variant in claims:
+		if not key is String or not key.is_valid_int() or not claims[key] is String or claims[key].length() > 300: return "던전 즉시 완료 기록이 손상되었습니다."
+	if not value.get("experience_awarded",false) is bool: return "던전 경험치 보상 기록이 손상되었습니다."
+	# Receipts of an old save only; nothing writes them now and compact_history
+	# empties them on load.
 	for key: Variant in value.settled:
 		var receipt: Variant = value.settled[key]
 		if not key is String or key.length() > 256 or not receipt is Dictionary or not whole(receipt.get("stage_id"),1) or not receipt.get("immediate") is bool or not receipt.get("reward_rows") is Array: return "던전 보상 영수증이 손상되었습니다."
@@ -87,55 +94,71 @@ func restore(value: Variant) -> bool:
 		state["local_default_on_v2"] = true
 	return true
 
-## Keeps only what a later claim can still be checked against (사용자 결정
-## 2026-12-08 "기록 다 삭제"; at 10000 settled/cycles rows every save was
-## refused): the active run's receipt, the newest cycle's instant-clear receipts
-## and try counts per mode and clock, and one receipt holding the holy
-## experience award (RewardClass 281, has_experience_award). A finished run
-## can never be settled again (only the active run can, and run ids only
-## grow), nor an older cycle (the host gives the current one). Returns the
-## number of rows dropped.
+## Dungeon records are kept to the minimum (사용자 결정 2026-12-08 "던전 기록도
+## 필요 없으면 전부 삭제해"): the one active run, the stage clears, the current
+## cycle's try counts per mode and clock, one "<clock>:<cycle>" per stage for the
+## last instant clear (immediate_claims) and one flag for the holy experience
+## award (experience_awarded). Settled receipts are no longer written: a cleared
+## run is settled in the same commit that empties `active`. This migrates an old
+## save once: the single values are derived from its receipts, then `settled` is
+## emptied and older cycles dropped. Malformed input is left to validation.
+## Returns the number of rows dropped.
 static func compact_history(value: Dictionary) -> int:
-	if not value.get("cycles") is Dictionary or not value.get("settled") is Dictionary: return 0
 	var dropped: int = 0
-	var active_id: String = str(value.active.get("id","")) if value.get("active") is Dictionary else ""
-	var newest: Dictionary = {}
-	for key: Variant in value.cycles:
-		if not key is String or str(key).get_slice_count(":") < 3: continue
-		var prefix: String = str(key).get_slice(":",0) + ":" + str(key).get_slice(":",1)
-		newest[prefix] = maxi(int(newest.get(prefix,-1)),int(str(key).get_slice(":",2)))
-	var newest_immediate: Dictionary = {}
-	for key: Variant in value.settled:
-		if key is String and str(key).begins_with("immediate:") and str(key).get_slice_count(":") >= 4:
-			var clock: String = str(key).get_slice(":",2)
-			newest_immediate[clock] = maxi(int(newest_immediate.get(clock,-1)),int(str(key).get_slice(":",3)))
-	for key: Variant in (value.cycles as Dictionary).keys():
-		if not key is String or str(key).get_slice_count(":") < 3: continue
-		var prefix: String = str(key).get_slice(":",0) + ":" + str(key).get_slice(":",1)
-		if int(str(key).get_slice(":",2)) < int(newest[prefix]):
-			value.cycles.erase(key); dropped += 1
-	var award_kept: bool = false
-	for key: Variant in (value.settled as Dictionary).keys():
-		if not key is String or not value.settled[key] is Dictionary: continue
-		if str(key) == active_id: continue
-		if str(key).begins_with("immediate:") and str(key).get_slice_count(":") >= 4 and int(str(key).get_slice(":",3)) >= int(newest_immediate.get(str(key).get_slice(":",2),-1)): continue
-		if not award_kept and _holds_experience_award(value.settled[key]):
-			award_kept = true; continue
-		value.settled.erase(key); dropped += 1
+	var settled: Variant = value.get("settled")
+	var claims: Variant = value.get("immediate_claims",{})
+	if settled is Dictionary and not (settled as Dictionary).is_empty() and claims is Dictionary:
+		var newest: Dictionary = {}
+		var awarded: bool = value.get("experience_awarded") is bool and bool(value.experience_awarded)
+		for key: Variant in settled:
+			var receipt: Variant = settled[key]
+			if receipt is Dictionary and _holds_experience_award(receipt): awarded = true
+			if not key is String or not str(key).begins_with("immediate:") or str(key).get_slice_count(":") < 4: continue
+			var rest: String = str(key).substr(str(key).find(":",10) + 1)
+			var stage: String = str(key).get_slice(":",1)
+			var cycle_text: String = rest.substr(rest.rfind(":") + 1)
+			if not stage.is_valid_int() or not cycle_text.is_valid_int(): continue
+			if not newest.has(stage) or int(cycle_text) > int(newest[stage].cycle): newest[stage] = {"cycle":int(cycle_text),"claim":rest}
+		for stage: String in newest:
+			var known: Variant = claims.get(stage)
+			var known_cycle: String = str(known).substr(str(known).rfind(":") + 1) if known is String else ""
+			if not known is String or not known_cycle.is_valid_int() or int(known_cycle) < int(newest[stage].cycle): claims[stage] = newest[stage].claim
+		if not claims.is_empty(): value["immediate_claims"] = claims
+		if awarded: value["experience_awarded"] = true
+		dropped += (settled as Dictionary).size()
+		value["settled"] = {}
+	var cycles: Variant = value.get("cycles")
+	if cycles is Dictionary:
+		var newest_cycle: Dictionary = {}
+		for key: Variant in cycles:
+			if not key is String or str(key).rfind(":") < 0 or not str(key).substr(str(key).rfind(":") + 1).is_valid_int(): continue
+			var prefix: String = str(key).substr(0,str(key).rfind(":"))
+			newest_cycle[prefix] = maxi(int(newest_cycle.get(prefix,-1)),int(str(key).substr(str(key).rfind(":") + 1)))
+		for key: Variant in (cycles as Dictionary).keys():
+			if not key is String or str(key).rfind(":") < 0 or not str(key).substr(str(key).rfind(":") + 1).is_valid_int(): continue
+			if int(str(key).substr(str(key).rfind(":") + 1)) < int(newest_cycle[str(key).substr(0,str(key).rfind(":"))]):
+				cycles.erase(key); dropped += 1
 	return dropped
 
 static func _holds_experience_award(receipt: Dictionary) -> bool:
 	var rows: Variant = receipt.get("reward_rows",[])
 	if not rows is Array: return false
 	for row: Variant in rows:
-		if row is Dictionary and int(row.get("RewardTypeID",0)) == 1 and int(row.get("RewardClassID",0)) == 281: return true
+		if row is Dictionary and _number(row.get("RewardTypeID")) == 1 and _number(row.get("RewardClassID")) == 281: return true
 	return false
 
+static func _number(value: Variant) -> int:
+	return int(value) if value is int or value is float else 0
+
+## Writes a try count and drops the older cycles of the same mode and clock.
+static func _set_cycle(cycles: Dictionary, key: String, cycle: Dictionary) -> void:
+	var prefix: String = key.substr(0,key.rfind(":") + 1)
+	for other: Variant in cycles.keys():
+		if other is String and other != key and str(other).begins_with(prefix) and str(other).substr(prefix.length()).is_valid_int(): cycles.erase(other)
+	cycles[key] = cycle
+
 func has_experience_award() -> bool:
-	for receipt: Dictionary in state.settled.values():
-		for row: Dictionary in receipt.reward_rows:
-			if int(row.RewardTypeID) == 1 and int(row.RewardClassID) == 281: return true
-	return false
+	return state.get("experience_awarded") is bool and bool(state.experience_awarded)
 
 func context(stage_id: int) -> Dictionary:
 	# The actual Main implements this through its current source field. No
@@ -170,7 +193,7 @@ func check(stage_id: int, immediate: bool = false) -> Dictionary:
 		if immediate:
 			var clear: Dictionary = state.clears.get(str(stage_id),{})
 			if clear.is_empty() or clear.clock_contract != host.clock_contract or int(clear.cycle) >= int(host.cycle): reasons.append("이전 날 클리어한 층부터 즉시 완료할 수 있습니다.")
-			if state.settled.has(_immediate_key(stage_id,host)): reasons.append("이 주기의 즉시 완료 보상을 이미 받았습니다.")
+			if state.get("immediate_claims",{}).get(str(stage_id),"") == _immediate_claim(host): reasons.append("이 주기의 즉시 완료 보상을 이미 받았습니다.")
 			if host.get("immediate_reward_ids",[]) != _reward_ids(rules.reward_preview("tower",stage_id,true)): reasons.append("즉시 완료의 지급 시점·보상 자격 판정 연결이 필요합니다.")
 	var payment: Dictionary = world.source_dungeon_payment_plan(764 if immediate else 174,int(stage.immediate.payment.Amount) if immediate else int(rules.tower_entry_cost(bool(stage.stage.IsHard)).get("BaseTryCurrencyCost",0)))
 	if not bool(payment.get("ok",false)): reasons.append(str(payment.get("reason","재화를 확인할 수 없습니다.")))
@@ -184,7 +207,7 @@ func begin(stage_id: int) -> Dictionary:
 	var cycle_key := _cycle_key(stage,checked.host)
 	var cycle: Dictionary = next.cycles.get(cycle_key,{"tries":0,"purchases":0})
 	cycle.tries = int(cycle.tries) + 1
-	next.cycles[cycle_key] = cycle
+	_set_cycle(next.cycles,cycle_key,cycle)
 	var counts: Dictionary = {}
 	for goal: Dictionary in stage.goals: counts[str(int(goal.row.ID))] = 0
 	next.active = {"id":"tower:%d:%d" % [stage_id,int(next.next_run)],"stage_id":stage_id,"hard":bool(stage.stage.IsHard),"map_id":str(checked.host.map_id),"clock_contract":str(checked.host.clock_contract),"cycle":int(checked.host.cycle),"status":"active","counts":counts,"events":{},"grantable_ids":[]}
@@ -217,7 +240,7 @@ func buy_attempt(stage_id: int) -> Dictionary:
 	if not payment.get("ok",false): return payment
 	cycle.purchases = 1
 	var next := state.duplicate(true)
-	next.cycles[key] = cycle
+	_set_cycle(next.cycles,key,cycle)
 	return _commit(next,payment)
 
 func record_event(kind: String, token: String, source_item_id: int = 0) -> Dictionary:
@@ -260,29 +283,30 @@ func fail_run() -> Dictionary:
 
 func claim() -> Dictionary:
 	if state.active.is_empty() or state.active.status != "cleared": return {"ok":false,"reason":"클리어한 도전의 보상이 없습니다."}
-	var run: Dictionary = state.active
-	if state.settled.has(run.id): return {"ok":false,"reason":"이미 지급된 보상입니다."}
-	return _settle(int(run.stage_id),str(run.id),false,{})
+	# The run is settled in the same commit that empties `active`, so it cannot
+	# be claimed twice; no receipt is kept.
+	return _settle(int(state.active.stage_id),false,{})
 
 func immediate(stage_id: int) -> Dictionary:
 	var checked := check(stage_id,true)
 	if not checked.ok: return checked
-	return _settle(stage_id,_immediate_key(stage_id,checked.host),true,checked.payment,checked.host)
+	return _settle(stage_id,true,checked.payment,checked.host)
 
-func _settle(stage_id: int, key: String, immediate_mode: bool, payment: Dictionary, host: Dictionary = {}) -> Dictionary:
-	if state.settled.has(key): return {"ok":false,"reason":"이미 지급된 보상입니다."}
+func _settle(stage_id: int, immediate_mode: bool, payment: Dictionary, host: Dictionary = {}) -> Dictionary:
+	if immediate_mode and state.get("immediate_claims",{}).get(str(stage_id),"") == _immediate_claim(host): return {"ok":false,"reason":"이미 지급된 보상입니다."}
 	var rewards: Array = rules.reward_preview("tower",stage_id,immediate_mode)
 	var prepared: Dictionary = world.source_dungeon_reward_plan(rewards,payment)
 	if not bool(prepared.get("ok",false)): return prepared
 	var next := state.duplicate(true)
-	next.settled[key] = {"stage_id":stage_id,"immediate":immediate_mode,"reward_rows":_reward_identity(rewards)}
-	if (host if immediate_mode else state.active).get("host_kind","") == "twilight_local": next.settled[key].host_kind = "twilight_local"
+	if _holds_experience_award({"reward_rows":_reward_identity(rewards)}): next.experience_awarded = true
 	if immediate_mode:
+		if not next.get("immediate_claims") is Dictionary: next.immediate_claims = {}
+		next.immediate_claims[str(stage_id)] = _immediate_claim(host)
 		var stage: Dictionary = rules.stage("tower",stage_id)
 		var cycle_key := _cycle_key(stage,host)
 		var cycle: Dictionary = next.cycles.get(cycle_key,{"tries":0,"purchases":0})
 		cycle.tries = int(cycle.tries) + 1
-		next.cycles[cycle_key] = cycle
+		_set_cycle(next.cycles,cycle_key,cycle)
 	else: next.active = {}
 	return _commit(next,prepared)
 
@@ -303,8 +327,9 @@ func _commit(next: Dictionary, changes: Dictionary) -> Dictionary:
 static func _cycle_key(stage: Dictionary, host: Dictionary) -> String:
 	return ("hard:" if bool(stage.stage.IsHard) else "normal:") + str(host.clock_contract) + ":" + str(int(host.cycle))
 
-static func _immediate_key(stage_id: int, host: Dictionary) -> String:
-	return "immediate:%d:%s:%d" % [stage_id,str(host.clock_contract),int(host.cycle)]
+## The clock and cycle of an instant clear; one per stage in immediate_claims.
+static func _immediate_claim(host: Dictionary) -> String:
+	return "%s:%d" % [str(host.clock_contract),int(host.cycle)]
 
 static func _reward_identity(rewards: Array) -> Array:
 	var result: Array = []

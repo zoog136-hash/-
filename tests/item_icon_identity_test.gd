@@ -8,6 +8,7 @@ extends SceneTree
 ## in the wallet.
 ##   godot --headless --path <repo> --script res://tests/item_icon_identity_test.gd [-- --source523-pack=<root>]
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BAG = preload("res://scripts/ui/lineage_inventory_ui.gd")
@@ -24,7 +25,7 @@ func check(value: bool, label: String) -> void:
 func _initialize() -> void:
 	synthetic()
 	installed()
-	print("ITEM_ICON_IDENTITY_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_ICON_IDENTITY_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and IMAGES.selected(), "original icons for every mapped name")))
 	quit(0 if failures.is_empty() else 1)
 
 func _map() -> Dictionary:
@@ -39,14 +40,15 @@ func synthetic() -> void:
 	evidence["map"] = {"exact":exact.size(), "approx":approx.size()}
 	for name: String in ["드래곤의 다이아몬드 상자", "고급 드래곤의 다이아몬드 상자", "영웅급 스킬 상자", "영웅급 스킬 상자(기사)", "전설급 스킬 상자(요정)", "힘의 카탈리스트", "빙령의 장갑", "조각난 힘의 룬", "기르타스의 검"]:
 		check(exact.has(name), "%s has its own original item" % name)
+	# TWILIGHT 근사 pairings were removed from the data (user rule 2026-12-08).
+	check(not map.has("approx"), "the map has no approximate group")
 	for name: String in ["철 광석", "동 광석", "가죽 조각", "약초", "천 조각", "정제된 목재", "마력 결정", "연마석", "미스릴 원석", "정령의 가루", "강철 활", "낡은 장검", "HP 물약", "용기의 수정"]:
-		check(approx.has(name), "%s has a TWILIGHT 근사 original icon" % name)
+		check(not exact.has(name) and IDENTITY.icon_identity({"name":name}).is_empty(), "%s has no borrowed original icon" % name)
 	check(int(exact.get("드래곤의 다이아몬드 상자", {}).get("ground_item_class_id", 0)) > 0, "a retired (TestItem) row names an original row with the same floor sprite")
 	var ground: String = FileAccess.get_file_as_string("res://scripts/loot/ground_loot_manager.gd")
 	check(ground.contains("IDENTITY.icon_identity(item") and ground.contains("mapped.ground_item_class_id"), "mapped names also get the original floor body")
 	check(not exact.has("각인 장비 상자") and not approx.has("공성 포인트"), "names with an original Korean name keep that identity")
-	var entry: Dictionary = IDENTITY.icon_identity({"name":"철 광석"})
-	check(entry.get("approximation") == true and int(entry.get("item_class_id", 0)) == 379, "철 광석 -> original 철 (#379), marked as an approximation")
+	check(IDENTITY.icon_identity({"name":"철 광석"}).is_empty(), "철 광석 borrows no other item's icon")
 	check(IDENTITY.icon_identity({}, "드래곤의 다이아몬드 상자 · 축복").get("approximation") == false, "bless suffix and exact entries")
 	check(IDENTITY.icon_identity({"source_item_class_id":305}, "철 광석").is_empty(), "an explicit original identity wins over the map")
 	var bag: Control = BAG.new()
@@ -81,7 +83,14 @@ func installed() -> void:
 	var map: Dictionary = _map()
 	var missing: Array = []
 	var linked: int = 0
-	for group: String in ["exact", "approx"]:
+	var approx_shown: Array = []
+	for name: String in ["철 광석", "동 광석", "가죽 조각", "약초", "천 조각", "정제된 목재", "마력 결정", "연마석", "미스릴 원석", "정령의 가루", "강철 활", "낡은 장검", "HP 물약", "마나 회복 물약", "용기의 수정"]:
+		# TWILIGHT 근사 pairings (another item's icon) are not shown (user rule
+		# 2026-12-08: original or empty).
+		var approx_info: Dictionary = IMAGES.describe_item({"name":name}, name)
+		if (approx_info.get("twilight_approximation") == true or approx_info.get("source_record_kind") == "item_icon_identity") and approx_shown.size() < 20: approx_shown.append(name)
+	check(approx_shown.is_empty(), "no approximate icon is drawn: " + str(approx_shown))
+	for group: String in ["exact"]:
 		for name: String in map.get(group, {}):
 			var info: Dictionary = IMAGES.describe_item({"name":name}, name)
 			var ok: bool = IMAGES.handles_item({"name":name}) and (info.get("status") == "original_linked" and info.get("texture") is Texture2D or info.get("reason") == "unsupported_csb")
@@ -93,6 +102,6 @@ func installed() -> void:
 	evidence["missing"] = missing
 	check(missing.is_empty(), "every mapped name draws an original icon")
 	var steel: Dictionary = IMAGES.describe_item({"name":"강철 활","grade":"고급","slot":"weapon"}, "강철 활")
-	check(steel.get("status") == "original_linked" and steel.get("source_record_kind") == "item_icon_identity", "local gear draws an original icon")
+	check(steel.get("twilight_approximation") != true and steel.get("source_record_kind") != "item_icon_identity", "local gear shows no TWILIGHT 근사 icon")
 	var girtas: Dictionary = IMAGES.describe_item({"name":"기르타스의 검"}, "기르타스의 검")
 	check(girtas.get("reason") == "unsupported_csb", "an animated original icon goes to the original icon scene")

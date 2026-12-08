@@ -7,6 +7,7 @@ extends SceneTree
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real taps
 ## Writes a save: runs isolated with a private HOME.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_stat_detail_window.gd")
 const ROOT := "UI/FloatingUi/CharacterInfo_StatInfo_Detail.csb"
@@ -37,7 +38,7 @@ func _run() -> void:
 	check(WINDOW.starred(model, []).left.is_empty() and WINDOW.starred(model, []).right.is_empty(), "nothing starred, no cards")
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real(base)
-	print("STAT_DETAIL_BOOKMARK_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("STAT_DETAIL_BOOKMARK_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "starred stat detail on the original window")))
 	quit(0 if failures.is_empty() else 1)
 
 func frames(n: int) -> void:

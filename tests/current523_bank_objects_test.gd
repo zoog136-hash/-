@@ -4,6 +4,7 @@ extends SceneTree
 ## Real input: -- --source523-pack=<installed pack folder> [--shot=<png>].
 ## Without it: no bank selection means no objects and no failure.
 const OBJECTS = preload("res://scripts/maps/current523_bank_objects.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 var checks: int = 0
@@ -22,7 +23,7 @@ func arg(prefix: String) -> String:
 func _finish(extra: Dictionary = {}) -> void:
 	var result: Dictionary = {"checks":checks,"failures":failures}
 	result.merge(extra)
-	print("CURRENT523_BANK_OBJECTS_RESULT " + JSON.stringify(result))
+	print("CURRENT523_BANK_OBJECTS_RESULT " + JSON.stringify(PRESENCE.partial(result, bool(result.get("real_input_checked", true)), "map objects from the pack bank")))
 	quit(0 if failures.is_empty() else 1)
 
 func _initialize() -> void:

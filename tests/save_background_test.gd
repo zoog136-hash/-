@@ -10,6 +10,7 @@ extends SceneTree
 ##   floor), never both and never neither;
 ## - load/quit wait for the worker.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -226,5 +227,5 @@ func runtime() -> void:
 
 func run() -> void:
 	await runtime()
-	print("SAVE_BACKGROUND_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SAVE_BACKGROUND_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "crash-safe pickup of an original drop row")))
 	quit(0 if failures.is_empty() else 1)

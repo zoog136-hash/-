@@ -61,5 +61,5 @@ func infinite_runtime() -> void:
 func run() -> void:
 	infinite_rules()
 	if not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(): await infinite_runtime()
-	print("ITEM_USE523_INFINITE_BUFFS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE523_INFINITE_BUFFS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original infinite buff items on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

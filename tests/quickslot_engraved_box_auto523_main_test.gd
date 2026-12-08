@@ -140,5 +140,5 @@ func run() -> void:
 	if is_instance_valid(w): w.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("QUICKSLOT_ENGRAVED_BOX_AUTO_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("QUICKSLOT_ENGRAVED_BOX_AUTO_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, native, "old-save and pull phases on the original quick bar")))
 	quit(0 if failures.is_empty() else 1)

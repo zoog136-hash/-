@@ -9,6 +9,7 @@ extends SceneTree
 ## reaches the defence Land, that the save carries no minigame state and that
 ## save -> reload keeps working.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const DOC := "res://docs/minigame523_missing_rules.md"
 const DEFENCE_LAND := 49788
@@ -101,5 +102,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("MINIGAME523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("MINIGAME523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original minigame table and runtime")))
 	quit(0 if failures.is_empty() else 1)

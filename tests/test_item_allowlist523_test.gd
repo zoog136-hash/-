@@ -5,6 +5,7 @@ extends SceneTree
 ## TestItem=false, the items are registered, a card item gives its original card, a box
 ## opens through its own LuckyBag rows, and the crafts that give them are admitted.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -81,5 +82,5 @@ func run() -> void:
 	actual.sort()
 	check(actual==expected,"only the 31 reviewed item IDs are on the allow list")
 	if not SOURCE.not_installed(): await runtime()
-	print("TEST_ITEM_ALLOWLIST523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("TEST_ITEM_ALLOWLIST523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "allow-listed items granted on actual Main")))
 	quit(0 if failures.is_empty() else 1)

@@ -7,6 +7,7 @@ extends SceneTree
 ## the same result as a full rebuild. Without the pack only the pack-free
 ## checks run. Run in a disposable profile.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const KIT=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
 const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
@@ -324,5 +325,5 @@ func _graph_patch(window: RefCounted, growth: RefCounted) -> void:
 	await parity(window,"guardian.slot_closed")
 
 func _finish() -> void:
-	print("SYMBOL_GUARDIAN_UI_BUDGET_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"steps":steps}))
+	print("SYMBOL_GUARDIAN_UI_BUDGET_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"steps":steps}, pack_checks, "문양 / 수호성 windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)

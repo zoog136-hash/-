@@ -7,6 +7,7 @@ extends SceneTree
 ## ScrollView and a tap there selects that item; swipe down returns to the top.
 ## Everything written under user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -97,7 +98,7 @@ func finish(world: Node) -> void:
 	world.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("INVENTORY_TOUCH_SCROLL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("INVENTORY_TOUCH_SCROLL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("mode") != "no_original_pack", "original bag touch scroll")))
 	quit(1 if not failures.is_empty() else 0)
 
 func run() -> void:

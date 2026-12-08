@@ -4,6 +4,7 @@ extends SceneTree
 ## 2026-11-17) when the 523 pack is installed. Synthetic
 ## save dictionaries only; no packs or real saves are read.
 const RELOCATION = preload("res://scripts/maps/old_map_save_relocation523.gd")
+const SOURCE_MAP84 = preload("res://scripts/maps/source_map_runtime.gd")
 var failures: Array[String] = []
 
 func check(ok: bool, label: String) -> void:
@@ -16,9 +17,17 @@ func _initialize() -> void:
 	check(RELOCATION.needed(old_save, true, false), "old map save with the 523 pack moves")
 	check(not RELOCATION.needed(old_save, false, false), "without the 523 pack the old map stays")
 	check(not RELOCATION.needed(old_save, true, true), "explicit legacy layouts keep the old map")
-	for map_id: String in ["aden_world", "l1_4", ""]:
+	for map_id: String in ["aden_world", ""]:
 		var save: Dictionary = old_save.duplicate(true); save.map_id = map_id
 		check(not RELOCATION.needed(save, true, false), "523 map %s is not moved" % map_id)
+	# L1J source-travel (l1_*) and source84 (source_*) maps are not 523 maps.
+	for map_id: String in ["l1_4", "source_70"]:
+		var save: Dictionary = old_save.duplicate(true); save.map_id = map_id
+		check(RELOCATION.needed(save, true, false), "non-523 map %s is moved" % map_id)
+	# The removed source84 pack must not refuse a source_* save before the move.
+	var source84_save: Dictionary = {"map_id":"source_70", "position":[1.0, 2.0], "source_map84_doors":{}, "source_map84_layouts":{},
+		"ground_drops":[{"map_id":"source_70", "item_name":"x"}], "monster_world":{"bosses":{}}, "original_monster_world":{"bosses":{}}}
+	check(SOURCE_MAP84.validate_save(source84_save).is_empty(), "removed source84 pack does not block an old-map save: " + SOURCE_MAP84.validate_save(source84_save))
 	var in_run: Dictionary = old_save.duplicate(true)
 	in_run["source_dungeon523"] = {"active":{"status":"active", "map_id":"faith_01"}}
 	check(not RELOCATION.needed(in_run, true, false), "an active dungeon run keeps its map")

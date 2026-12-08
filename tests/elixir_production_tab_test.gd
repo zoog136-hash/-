@@ -6,6 +6,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/elixir_production_tab_test.gd
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real taps
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const ELIXIR = preload("res://scripts/ui/original_ui/source_main_half_elixir_window.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -40,7 +41,7 @@ func _run() -> void:
 	check(text.contains("ELIXIR.elixir_recipe_ids(world())"), "the stat page shows the same 제조 tab")
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real(base)
-	print("ELIXIR_PRODUCTION_TAB_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("ELIXIR_PRODUCTION_TAB_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "original 제조 tab on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func frames(n: int) -> void:

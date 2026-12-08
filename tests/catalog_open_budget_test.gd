@@ -21,7 +21,7 @@ func run() -> void:
 	var hud: Node=world.hud
 	var rows: Array=[]
 	for index: int in range(33258):
-		rows.append({"name":"Budget Fixture %d"%index,"sourceId":str(900000+index),"grade":"희귀" if index%3==0 else "일반","type":"Fixture","desc":"original search field fixture"})
+		rows.append({"name":"Budget Fixture %d"%index,"sourceId":str(900000+index),"grade":"희귀" if index%3==0 else "일반","type":"Fixture","desc":"original search field fixture","source_m_native_item":true})
 	hud.set_catalog_data({"아이템":rows},{})
 	var fresh: Array=[]
 	var restored: Array=[]

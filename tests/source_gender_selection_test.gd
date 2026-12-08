@@ -9,6 +9,7 @@ extends SceneTree
 ## Real input: -- --source523-pack=<installed pack folder> also checks that the
 ## 523 player picture appears once the gender is known.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -138,5 +139,5 @@ func _finish() -> void:
 		if file != null: file.store_buffer(save_backup); file.close()
 	elif FileAccess.file_exists(save_file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_file))
-	print("SOURCE_GENDER_SELECTION_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not arg("--source523-pack=").is_empty(),"save_checked":save_checked}))
+	print("SOURCE_GENDER_SELECTION_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not arg("--source523-pack=").is_empty(),"save_checked":save_checked}, not arg("--source523-pack=").is_empty(), "523 player pictures for both genders")))
 	quit(0 if failures.is_empty() else 1)

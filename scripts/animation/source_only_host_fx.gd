@@ -1,24 +1,16 @@
 extends RefCounted
 ## TWILIGHT-made combat presentation (swing crescents, runtime glow halos,
 ## invented hit polygons) has no original sprite or rule behind it. The
-## 라이트 LightRadius light is an original rule and is not gated here. While the 523 original-only presentation is active
-## (the same rule skill_vfx.gd source_only_policy already applies to authored
-## skill art) it is not drawn; original effects come only from the SP2 paths.
+## 라이트 LightRadius light is an original rule and is not gated here. The
+## TWILIGHT art is never drawn for a game player (user rule 2026-12-08, as skill_vfx.gd does
+## for authored skill art); original effects come only from the SP2 paths.
 ## Damage numbers and other text are not part of this rule.
 
-static var _frame: int = -1
-static var _player_id: int = 0
-static var _value: bool = false
-
 static func active(player: Object) -> bool:
-	if not is_instance_valid(player): return false
-	var frame: int = Engine.get_process_frames()
-	if frame == _frame and player.get_instance_id() == _player_id: return _value
-	_frame = frame
-	_player_id = player.get_instance_id()
-	var preview: Variant = player.get("original_source_preview")
-	_value = preview is Object and is_instance_valid(preview) and (preview as Object).has_method("current523_source_only_presentation") and bool((preview as Object).call("current523_source_only_presentation"))
-	return _value
+	# Original 523 only (user rule 2026-12-08): for any game player the
+	# TWILIGHT-made combat art is never drawn, whatever the bank setting.
+	# Only a standalone scene with no player keeps the old drawing API.
+	return is_instance_valid(player)
 
 ## For nodes owned by the world: the world's player decides.
 static func active_for_world(world: Object) -> bool:

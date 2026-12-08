@@ -72,14 +72,12 @@ const TOTEMS_REMOVED523: bool = true
 const SAVE_PATH: String = "user://twilight_v20_save.json"
 const SAVE_TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const SAVE_SNAPSHOT = preload("res://scripts/save/owned_snapshot.gd")
-const MAPS_PATH: String = "res://data/maps_v18.json"
 const DB_PATH: String = "res://data/game_db_v17.json"
 const CATALOG_PATH: String = "res://data/catalog_v19.json"
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
 const CATALOG_IMAGE_INDEX_PATH: String = "res://data/catalog_image_index_v19.json"
 const DIRECTIONAL_PATH: String = "res://data/directional_art_v19.json"
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
-const FIELD_INDEX_PATH: String = "res://data/maps/field_index.json"
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const FIELD_SCRIPT = preload("res://scripts/maps/playable_field.gd")
 const FIELD_RENDERER = preload("res://scripts/maps/field_renderer.gd")
@@ -314,7 +312,6 @@ const SHOP_CATALOG = preload("res://scripts/shop/shop_catalog.gd")
 const SOURCE_SHOP = preload("res://scripts/shop/source523_shop_runtime.gd")
 var source_shop = SOURCE_SHOP.new()
 const LOCAL_WAREHOUSE = preload("res://scripts/warehouse/local_warehouse.gd")
-const NPC_TELEPORT_POLICY = preload("res://scripts/npc/teleport_policy.gd")
 const AUTO_HUNTING_SCHEDULE = preload("res://scripts/auto_hunting/source_schedule.gd")
 const AUTO_HUNTING_LOCAL = preload("res://scripts/auto_hunting/local_movement.gd")
 var auto_hunting_schedule: RefCounted = AUTO_HUNTING_SCHEDULE.new()
@@ -345,8 +342,10 @@ var crafting_log: Array[Dictionary] = []
 var enhancement_failures: int = 0
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
+const EXACT_GRANT_KEY=preload("res://scripts/loot/exact523_grant_key.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
 const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
+const MIGRATED_LEGACY=preload("res://scripts/loot/legacy_item_migration523.gd")
 const CRITICAL_SCREEN_PROBE=preload("res://scripts/combat/critical_screen_probe.gd")
 var patch523_craft_catalog_status: Dictionary={}
 var patch523_craft_item_cache: Dictionary={}
@@ -529,6 +528,12 @@ var class_index: int = 0
 var companion_velocity: Vector2 = Vector2.ZERO
 var active_map: Dictionary = {}
 var active_map_id: String = "aden_world"
+## Where a loaded save stands when its map could not be entered (no 523 pack,
+## or a refused old map). Saves made while no map is open write these back
+## unchanged, so the saved map and position are never replaced by the
+## default map id or a meaningless player position.
+var unentered_saved_location: Dictionary = {}
+const UNENTERED_LOCATION_KEYS: Array[String] = ["map_id","position","map_layout_revision","original_position","native_png_plan_sha256","native_png_review_sha256","oman_png_index_sha256"]
 ## Calls of _set_map; boot enters the default map only when loading did not.
 var _set_map_entries: int = 0
 var astar: AStarGrid2D = null
@@ -562,6 +567,8 @@ var general_save_pending: bool = false
 const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
 const NATIVE_PROJECTION523 = preload("res://scripts/loot/current523_native_item_projection.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
+const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
 # verification cache; pause/quit and transactions still save immediately.
 const AUTOSAVE_SECONDS: float = 60.0
@@ -765,6 +772,8 @@ func _finish_boot_loading() -> void:
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 func _ready() -> void:
+	# Engine/script errors of this run for the next performance report.
+	load("res://scripts/diag/error_logger.gd").install()
 	_boot_overlay_active = get_tree().paused and get_tree().get_first_node_in_group("twilight_loading") != null
 	if _boot_overlay_active and not await _show_boot_stage(0, "원본 아이템과 스킬을 준비하는 중…"): return
 	var boot_started: int = BOOT_LOG.begin("world_ready")
@@ -899,9 +908,9 @@ func _ready() -> void:
 		hud.connect("consumable_auto_settings_changed", set_consumable_auto_settings)
 	_setup_collision_tileset()
 	_setup_field_services()
-	# With the 523 pack, travel is the 523 world map and portals; the old
-	# picture-pack destinations are not offered beside 523 Aden.
-	hud.refresh_maps(maps.filter(func(record: Dictionary) -> bool: return str(record.get("id","")) == CURRENT523_HOST.MAP_ID) if CURRENT523_HOST.requested() else NATIVE_PNG.menu_entries(maps))
+	# Travel is the 523 world map and portals; old maps are never offered
+	# (user rule 2026-12-08), with or without the pack.
+	hud.refresh_maps(maps.filter(func(record: Dictionary) -> bool: return str(record.get("id","")) == CURRENT523_HOST.MAP_ID) if CURRENT523_HOST.requested() else [])
 	hud.set_catalog_data(catalog_db, catalog_image_index)
 	hud.set_job_data(job_classes, skills_db)
 	var requested_png_map: String = ""
@@ -983,8 +992,9 @@ func _ready() -> void:
 	_boot_step("")
 	BOOT_LOG.end("world_ready", boot_started)
 	BOOT_LOG.mark("boot_done")
-	# Copy bakes served by the startup seed into the local bake (after boot).
-	STARTUP_BAKE.start_seed_adoption()
+	# Copy the startup seed's bakes into the local bake (after boot): the ones
+	# read so far, then the rest of the installed pack (current523_seed_adoption.gd).
+	preload("res://scripts/resources/current523_seed_adoption.gd").start()
 	_finish_boot_loading.call_deferred()
 
 ## Device-bake store failures of this start (owner -> {stage, message}).
@@ -1100,6 +1110,7 @@ func _process_frame(delta: float) -> void:
 	option_awakening.combat.tick(delta)
 	halphas_star.combat.tick(delta)
 	if not TOTEMS_REMOVED523: totem_combat.tick(delta)
+	ENCHANT_AURA523.tick(self, delta)
 	_advance_skill_charge(delta)
 	_tick_automatic_save(delta)
 	# M81: the timer advances every frame; a fire runs the manager callback (enable gate, then
@@ -1241,39 +1252,12 @@ func _load_data() -> void:
 	# Sub-steps are frame hitch details ("boot.data_<step>"): the phone's
 	# first boot frame (7.5 s) had no detail at all.
 	var mark: int = FRAME_HITCH.now()
-	var maps_text: String = FileAccess.get_file_as_string(MAPS_PATH)
-	var maps_value: Variant = JSON.parse_string(maps_text)
-	if maps_value is Array:
-		maps = maps_value as Array
-	maps=maps.filter(func(record: Dictionary) -> bool:
-		return str(record.get("id","")) not in ["albino_03","albino_04"])
-	# Only lightweight metadata is resident for other regions. Load their geometry
-	# when entering; do not retain 24 full worlds or their textures in the map menu.
-	if FileAccess.file_exists(FIELD_INDEX_PATH):
-		var field_index: Variant = JSON.parse_string(FileAccess.get_file_as_string(FIELD_INDEX_PATH))
-		if field_index is Array:
-			for entry: Dictionary in field_index:
-				for index: int in range(maps.size()):
-					if str(maps[index].get("id", "")) == str(entry["map_id"]):
-						maps[index] = {"id":entry["map_id"],"name":entry["map_name"],"field_path":entry["path"],
-							"width":int(entry["bounds"][2])/32,"height":int(entry["bounds"][3])/32,"tile_size_world":32}
-	var remake_names: Dictionary = REMAKE_REGISTRY.display_names()
-	for map_value: Variant in maps:
-		if map_value is Dictionary:
-			var map_data: Dictionary = map_value as Dictionary
-			if remake_names.has(str(map_data.get("id", ""))): map_data["name"] = remake_names[str(map_data.id)]
-			maps_by_id[str(map_data.get("id", ""))] = map_data
-	for record: Dictionary in NATIVE_PNG.catalog_entries():
-		maps.append(record)
-		maps_by_id[str(record.id)] = record
-	for record: Dictionary in SOURCE_TRAVEL.catalog_entries():
-		original_maps.append(record)
-		maps_by_id[str(record.id)] = record
-	for record: Dictionary in SOURCE_MAP84.catalog_entries():
-		# Verified independent source IDs only; never alias a preserved temple.
-		if not maps_by_id.has(str(record.id)):
-			maps.append(record)
-			maps_by_id[str(record.id)] = record
+	# Original 523 only (user rule 2026-12-08): the one world map is the 523
+	# host Aden (CURRENT523_HOST, Land 4); other Lands open through 523 travel.
+	# The old map list (maps_v18), its field index, remake names, native PNG,
+	# L1J source-travel and source84 catalogs are not read.
+	maps = [{"id":CURRENT523_HOST.MAP_ID, "name":"아덴 월드", "kind":"current523_host", "source_map_id":4, "tile_size_world":32}]
+	for map_data: Dictionary in maps: maps_by_id[str(map_data.id)] = map_data
 	mark = FRAME_HITCH.detail_next("boot.data_maps", mark)
 	var db_value: Variant = BUILT_IN_DATA.read_json(DB_PATH)
 	if db_value is Dictionary:
@@ -2706,61 +2690,20 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		if SOURCE_MAP84.supports(map_id):_reject_map_pack("원본 지도 팩 누락: 현재 지역과 저장을 보존합니다")
 		return
 	if field_map!=null and not loading_source_door_state:SOURCE_MAP84.saved_doors(field_map)
-	var requested_native: PlayableField = BASE508_TEST.field_for(map_id)
-	# Pre-November maps (source84, PNG maps, remakes, the old map list) are
-	# not used (user decision 2026-11-10): the world is the installed original
-	# 523 pack's Aden; other Lands open through 523 travel.
-	if requested_native == null and (map_id != CURRENT523_HOST.MAP_ID or not CURRENT523_HOST.requested()):
+	# Original 523 only (user decisions 2026-11-10 and 2026-12-08): the world
+	# is the installed 523 pack's Aden; other Lands open through 523 travel.
+	# No old map (source84, PNG maps, remakes, L1J source travel, authored
+	# fields) and no test-mode field is ever opened; anything else is refused.
+	if map_id != CURRENT523_HOST.MAP_ID or not CURRENT523_HOST.requested():
 		_reject_map_pack("원본 523 리소스 팩의 지도만 사용합니다. 예전 지도는 열지 않습니다")
 		return
-	if requested_native == null and NATIVE_PNG.supports(map_id) and not SOURCE_MAP84.supports(map_id):
-		requested_native = NATIVE_PNG.load_field(map_id)
-		if requested_native == null:
-			_reject_map_pack("PNG 원본 팩 누락·손상: 현재 지역과 저장을 보존합니다")
-			return
-	if map_id in SOURCE_PNG_GAME.IDS and not SOURCE_MAP84.supports(map_id) and SOURCE_PNG_GAME.requested(map_id) and not REMAKE_REGISTRY.installed(map_id):
-		_reject_map_pack("오만 통행 팩 누락: 구형 배경으로 바꾸지 않고 현재 지역을 유지합니다")
-		return
-	# Validate before releasing the current playable world.
-	var requested_map: Dictionary = maps_by_id[map_id] as Dictionary
-	var requested_field: Dictionary = requested_map.get("field_definition", {})
-	if requested_map.has("field_path"):
-		var loaded_field: Variant = JSON.parse_string(FileAccess.get_file_as_string(str(requested_map["field_path"])))
-		if not (loaded_field is Dictionary) or str(loaded_field.get("map_id", "")) != map_id:
-			push_error("Invalid playable field: " + map_id)
-			return
-		requested_field = loaded_field as Dictionary
-	var requested_original: OriginalPlayableField = null
-	if requested_native == null and map_id == CURRENT523_HOST.MAP_ID and CURRENT523_HOST.requested():
-		# The installed 523 pack supplies Aden itself; the old picture pack is
-		# neither read nor required. If the 523 selection cannot open, this
-		# session uses the old pack (when present) instead of a blank world.
-		requested_original = CURRENT523_HOST.load_field(_aden_play_controller())
-		if requested_original == null:
-			CURRENT523_HOST.fail_session()
-			# No older map is substituted.
-			_reject_map_pack("523 아덴 지도를 열 수 없습니다: " + CURRENT523_HOST.problem)
-			return
-	if requested_native != null or requested_original != null:
-		pass
-	elif SOURCE_MAP84.supports(map_id):
-		requested_original = SOURCE_MAP84.load_field(map_id)
-		if requested_original == null:
-			_reject_map_pack("원본 지도 팩을 확인할 수 없어 현재 지역을 유지합니다")
-			return
-	elif REMAKE_REGISTRY.installed(map_id):
-		requested_original = REMAKE_REGISTRY.load_field(map_id)
-		if requested_original == null:
-			hud.show_message("리메이크 지도 데이터가 손상되어 현재 맵을 유지합니다")
-			return
-	elif requested_map.has("source_definition"):
-		requested_original = SOURCE_TRAVEL.load_field(requested_map)
-		if requested_original == null:
-			hud.show_message("원본 지도의 좌표·통행 데이터를 검증할 수 없습니다")
-			return
-	if requested_original is RemakePlayableField and not bool(requested_original.get_meta("source_map84",false)) and SOURCE_PNG_GAME.requested(map_id) and not SOURCE_PNG_GAME.attach(requested_original):
-		requested_original.close()
-		_reject_map_pack("오만 PNG 팩 누락·손상: 현재 지역과 저장을 유지합니다")
+	var requested_native: PlayableField = null
+	var requested_field: Dictionary = {}
+	var requested_original: OriginalPlayableField = CURRENT523_HOST.load_field(_aden_play_controller())
+	if requested_original == null:
+		CURRENT523_HOST.fail_session()
+		# No older map is substituted.
+		_reject_map_pack("523 아덴 지도를 열 수 없습니다: " + CURRENT523_HOST.problem)
 		return
 	mark = FRAME_HITCH.detail_next("map.set_load_field", mark)
 	var dungeon_run: Dictionary = source_dungeon_runs.state.active
@@ -2815,6 +2758,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	if active_map_id != map_id:
 		unconfirmed523.record_event("map_change",{"event_id":"map:%s:%s:%d"%[active_map_id,map_id,Time.get_ticks_usec()],"map_id":map_id})
 	active_map_id = map_id
+	unentered_saved_location.clear()
 	source_region_settings.clear()
 	source_optimization_signature = ""
 	active_map = maps_by_id[map_id] as Dictionary
@@ -5713,23 +5657,48 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	# Held skill cards whose original learning level is now reached teach their skill.
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
+	# The new stat points show on the HUD and in the level-up message; the
+	# character window is no longer opened by itself on every such level-up
+	# (user decision 2026-12-08: it cost 27-29 ms per level-up, 92 ms the
+	# first time, and interrupted hunting).
 	if gained_stat_points and not quiet:
 		if publish_hud:
 			_update_hud()
 			_level_up_hud_frame = Engine.get_process_frames()
-		hud.call_deferred("open_character")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty():
+		var window_started: int = FRAME_HITCH.now()
 		_play_original_level_up(reached)
+		var effect_started: int = FRAME_HITCH.detail_next("level.window", window_started)
 		# The original SpecialSprite LevelUpEffect on the character (follows it).
-		_play_original_combat_result("level_up", Vector2.INF)
+		var effect_shown: bool = _play_original_combat_result("level_up", Vector2.INF)
+		FRAME_HITCH.detail("level.effect", effect_started)
+		# Phone log: whether the effect was drawn, or why not.
+		if effect_shown: FRAME_HITCH.count("level.effect_shown")
+		else: FRAME_HITCH.count("level.effect_missing:" + _level_up_effect_reason())
 	FRAME_HITCH.detail("level.presentation", level_stage)
+
+func _level_up_effect_reason() -> String:
+	if not is_instance_valid(player) or not is_instance_valid(player.original_source_preview): return "no_preview"
+	var status: Variant = player.original_source_preview.get("source_effect_status")
+	return str((status as Dictionary).get("reason", (status as Dictionary).get("status", "unknown"))) if status is Dictionary else "unknown"
 
 ## Frame in which _check_level_up already rebuilt the whole HUD.
 var _level_up_hud_frame: int = -1
 
 ## The original Hud_LevelUp presentation with this class's LevelUpEffectDesc
 ## guidance for every level reached (presentation only).
+## The original level-up scene, built hidden under a map entry's loading
+## screen (field_population), so the first level-up only resets it.
+var last_level_up_prewarm: Dictionary = {}
+
+func prewarm_level_up_presentation() -> void:
+	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
+	if not is_instance_valid(controller) or not controller.has_method("prewarm_level_up"): return
+	var started: int = FRAME_HITCH.now()
+	last_level_up_prewarm = controller.prewarm_level_up()
+	FRAME_HITCH.detail("level.prewarm", started)
+
 func _play_original_level_up(reached: Array) -> void:
 	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
 	if not is_instance_valid(controller) or not controller.has_method("play_level_up"): return
@@ -6388,7 +6357,7 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	# The local clan's level buff (ClanReward -> BuffClass) is held while the
 	# clan exists, like an always-on buff, and is not part of the timed set.
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -8180,6 +8149,13 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		var joined: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").join_craft_output(self,patch523_equipment,part,context)
 		if not joined.get("ok",false):transaction=joined;break
 		transaction.item_instances=joined.item_instances
+	# A result that IS a 523 item named by its bare catalog name goes to its
+	# 523 key with the supplier's receipt (user decision 2026-12-08: no item
+	# under two keys; exact523_grant_key.craft_output).
+	if transaction.get("ok",false):
+		var craft_origin: Dictionary={"kind":"source523_compiled_craft","recipe_id":recipe_id,"rules_sha256":patch523_equipment.digest,"source_craft_receipt_id":str(transaction.get("source_craft_receipt_id",""))}
+		for output: Variant in [transaction.get("selected_output",{})]+transaction.get("bonus_outputs",[]):
+			if output is Dictionary and transaction.get("ok",false):transaction=EXACT_GRANT_KEY.craft_output(self,inventory,transaction,output,craft_origin)
 	mark=FRAME_HITCH.detail_next("craft.do_join",mark)
 	if not bool(transaction.get("ok", false)):
 		rng.state=previous_rng
@@ -8610,21 +8586,10 @@ func _npc_teleport_requested(map_id: String) -> void:
 	if player.is_stunned() or player.is_feared() or player.is_held():
 		hud.show_message("이동 불가 상태에서는 텔레포트할 수 없습니다")
 		return
-	var quote: Dictionary = NPC_TELEPORT_POLICY.quote(map_id,maps_by_id,active_map_id,level,gold)
-	if not bool(quote.get("ok",false)):
-		hud.show_message(str(quote.get("reason","텔레포트할 수 없습니다")))
-		return
-	# Existing map loader validates its own field and destination before
-	# changing active_map_id. Only debit after a confirmed transition.
-	var cost: int = int(quote["price"])
-	_set_map(map_id,false)
-	if active_map_id != map_id:
-		hud.show_message("목적지 맵을 불러올 수 없습니다")
-		return
-	gold -= cost
-	_update_hud()
-	_request_deferred_save()
-	hud.show_message("텔레포트 완료 · %d 아데나" % cost)
+	# Original 523 only (user rule 2026-12-08): travel goes through the 523
+	# map teleport (LandTeleport) and portals. The old TWILIGHT map list and
+	# its self-made level/price rules are gone; nothing is charged.
+	hud.show_message("원본 523 순간이동만 사용할 수 있습니다: " + map_id)
 
 
 func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
@@ -9653,8 +9618,11 @@ func _remove_tj_coupon_save_data(value: Dictionary) -> bool:
 
 ## Attempt histories that only grew (사용자 결정 2026-12-08 "기록 다 삭제") are
 ## compacted when their owners load: weapon mastery receipts other than point
-## purchases (mastery523.compact_receipts) and finished Tower of Trials runs and
-## cycles (dungeon_run_service.compact_history). Before the first compaction of
+## purchases (mastery523.compact_receipts), all Tower of Trials receipts and
+## older cycles (dungeon_run_service.compact_history), claimed shop orders and
+## purchase rows older than any limit period (source523_shop_runtime),
+## all dungeon-play receipts and older days' tries (dungeon_play_service) and death
+## records past recovery (death/runtime). Before the first compaction of
 ## a save its file is copied once to <save>.pre-history-compaction-<sha>; the
 ## compacted save no longer has those rows, so this backup is taken once.
 ## False only when that backup cannot be made (the save is then left as is).
@@ -9670,6 +9638,13 @@ func _backup_before_history_compaction(value: Dictionary) -> bool:
 		if mastery is Dictionary and preload("res://scripts/mastery/mastery523.gd").compact_receipts(mastery.duplicate(true)) > 0: needed = true
 		var runs: Variant = holder.get("source_dungeon523")
 		if runs is Dictionary and preload("res://scripts/dungeons/dungeon_run_service.gd").compact_history(runs.duplicate(true)) > 0: needed = true
+		var now_time: int = int(Time.get_unix_time_from_system())
+		var shop: Variant = holder.get("source_shop")
+		if shop is Dictionary and preload("res://scripts/shop/source523_shop_runtime.gd").compact_history(shop.duplicate(true), now_time) > 0: needed = true
+		var play: Variant = holder.get("source_dungeon_play")
+		if play is Dictionary and preload("res://scripts/dungeons/dungeon_play_service.gd").compact_history(play.duplicate(true)) > 0: needed = true
+		var death: Variant = holder.get("death_recovery523")
+		if death is Dictionary and preload("res://scripts/death/runtime.gd").compact_history(death.duplicate(true), maxi(now_time, int(death.get("last_time",0)) if (death.get("last_time") is int or death.get("last_time") is float) else now_time)) > 0: needed = true
 	if not needed: return true
 	var target: String = save_path()
 	if not FileAccess.file_exists(target): return true
@@ -10050,6 +10025,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# own copy here before the worker can use it.
 		if not staged_shop:
 			data[SOURCE_SHOP.SAVE_KEY] = SAVE_SNAPSHOT.capture(owned_save_fields,SOURCE_SHOP.SAVE_KEY,peer_input.duplicate(true))
+	if field_map == null and not unentered_saved_location.is_empty():
+		for key: String in UNENTERED_LOCATION_KEYS:
+			data.erase(key)
+		data.merge(unentered_saved_location.duplicate(true), true)
 	data["source_map84_layouts"]=SOURCE_MAP84.saved_layouts()
 	data["source_map84_doors"]=SOURCE_MAP84.saved_doors(field_map)
 	if not movement_override.is_empty(): data.merge(AUTO_HUNTING_LOCAL.save_fields(self, movement_override), true)
@@ -10204,6 +10183,10 @@ func _load_game(quiet: bool) -> void:
 	if not migration_pointer_error.is_empty():
 		source_save_blocked=true;hud.show_message("이전된 저장 파일 누락·손상 · 원본 저장을 보존합니다");return
 	if not FileAccess.file_exists(save_path()):
+		# A new game: its items are already on the current model, so its
+		# first save records the migration as done (later loads run only the
+		# same-item pass, never the pre-November deletion).
+		if not MIGRATED_LEGACY.done(legacy_item_marker):legacy_item_marker=MIGRATED_LEGACY.fresh_marker()
 		if not quiet:
 			hud.show_message("저장 데이터가 없습니다")
 		return
@@ -10574,17 +10557,12 @@ func _load_game(quiet: bool) -> void:
 			hud.show_message("523 아덴 이전 백업 실패: 기존 저장을 보존합니다")
 			return
 	elif saved_map_id.begins_with("l1_") or not data.get("original_position",{}).is_empty():
-		var saved_field: OriginalPlayableField = SOURCE_MAP84.load_field(saved_map_id) if SOURCE_MAP84.supports(saved_map_id) else (REMAKE_REGISTRY.load_field(saved_map_id) if not saved_map_id.begins_with("l1_") else SOURCE_TRAVEL.load_field(maps_by_id.get(saved_map_id,{})))
-		if saved_field is RemakePlayableField and not bool(saved_field.get_meta("source_map84",false)) and (data.has("oman_png_index_sha256") or SOURCE_PNG_GAME.requested(saved_map_id)) and not LEGACY_LAYOUT.active("--legacy-map-layouts"):
-			if not SOURCE_PNG_GAME.attach(saved_field) or (data.has("oman_png_index_sha256") and data.oman_png_index_sha256!=FileAccess.get_sha256(SOURCE_PNG_GAME.root_path()+"/index.json")):
-				saved_field.close();source_save_blocked=true
-				hud.show_message("오만 PNG 리소스를 확인할 수 없어 저장 데이터를 보존합니다")
-				return
-		if saved_field == null:
-			source_save_blocked = true
-			hud.show_message("원본 맵 팩 누락·손상: 기존 저장 보존 중")
-			return
-		saved_field.close()
+		# Only the 523 host Aden opens. An old-map save (l1_* or with an old
+		# picture-pack position) is moved by OLD_MAP_RELOCATION523 once the 523
+		# pack is installed; until then it is kept untouched.
+		source_save_blocked = true
+		hud.show_message("원본 523 리소스 팩이 필요한 저장입니다 · 기존 저장을 보존합니다")
+		return
 	if original_skills != null and not data.has("original_skill_state") and not FileAccess.file_exists(save_path() + ".pre-original-skills"):
 		var backup_error := DirAccess.copy_absolute(save_path(), save_path() + ".pre-original-skills")
 		if backup_error != OK:
@@ -10860,8 +10838,12 @@ func _load_game(quiet: bool) -> void:
 	legacy_population.import_state(data.get("monster_world",{}))
 	original_population.import_state(data.get("original_monster_world",{}))
 	loading_source_door_state=true
+	unentered_saved_location.clear()
 	_set_map(map_id, false)
 	loading_source_door_state=false
+	if field_map == null:
+		for key: String in UNENTERED_LOCATION_KEYS:
+			if data.has(key): unentered_saved_location[key] = data[key]
 	_restore_ground_drops(data.get("ground_drops", []))
 	var period_stock: int = PERIOD_STOCK.apply_loaded(self)
 	if period_stock>0:hud.append_log("유효한 기간제 보유품 %d개를 본품으로 통합했습니다." % period_stock)
@@ -12288,6 +12270,7 @@ func _try_trigger_passives(trigger_name: String, target: TwilightMonster, attack
 		option_awakening.combat.on_hit(target,attack_kind,main_target,by_spell)
 		if main_target and not TOTEMS_REMOVED523: totem_combat.on_hit(target,attack_kind,by_spell)
 	if trigger_name=="on_hit" and hp>0:PATCH523_EQUIPMENT_COMBAT.on_hit(self,target,attack_kind,main_target,by_spell)
+	if trigger_name=="on_hit" and hp>0:ENCHANT_ATTACK_SPELL523.on_hit(self,target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit":skill_awakening.on_successful_hit(target)
 	if original_skills != null: original_skills.trigger(trigger_name, target, {}, original_skills.attack_context(attack_kind, by_spell, true, main_target, critical))
 	for skill: Dictionary in _non_original_skill_rows():
@@ -15192,9 +15175,9 @@ func use_field_portal(portal_id: String) -> bool:
 		if not maintenance_result.get("ok",false):
 			hud.show_message(str(maintenance_result.get("reason","정비를 확인해 주세요")))
 			return false
-		if portal.has("target_source"):
-			if level < int(portal.get("min_level",0)) or (int(portal.get("max_level",0)) > 0 and level > int(portal.max_level)): return false
-			return SOURCE_TRAVEL.enter(self,str(portal.target_map),COORD.array_vector(portal.target_source))
+		# L1J source-travel portals (target_source) are not original 523 travel
+		# (user rule 2026-12-08); 523 Lands open through the 523 play mode.
+		if portal.has("target_source"): return false
 		var target_map: String = NATIVE_PNG.canonical(str(portal["target_map"]))
 		if not maps_by_id.has(target_map):
 			return false
@@ -15630,6 +15613,12 @@ func critical_fields() -> Dictionary:
 	if critical_effect_warmup.has(0): fields["crit_warm"] = str(critical_effect_warmup[0])
 	return fields
 
+## The screen samples themselves (verdict, pixels, draw path) for the
+## exported performance report only (performance_report_session._critical);
+## kept out of the heartbeat line, which stays one short record.
+func critical_report_rows() -> Array:
+	return critical_effect_probe_rows.slice(-4)
+
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
 ## Criticals whose effect stayed outside the camera for its whole life.
@@ -15943,7 +15932,8 @@ func return_from_original_map() -> bool:
 	if current523_aden_source_active():
 		close_current523_aden_play()
 		return true
-	return SOURCE_TRAVEL.return_home(self)
+	# The L1J source-travel return (getback rows to l1_* maps) is gone.
+	return false
 
 ## Bag item dragged onto the field: confirmation (quantity for stacks) first.
 func request_inventory_delete(reference: String) -> Dictionary:
@@ -16552,7 +16542,7 @@ func regional_return_status() -> String:
 	var land: int = _regional_return_land()
 	if not REGIONAL_RETURN.DATA.data.lands.has(str(land)): return "현재 지역: 변경 대상 아님"
 	var original_m_field: bool=field_map!=null and bool(field_map.get_meta("current523_source_field",false))
-	var suffix: String = " · TWILIGHT 대응 지도" if not original_m_field and REGIONAL_RETURN.DATA.data.host_bindings.has(active_map_id) else ""
+	var suffix: String = "" if original_m_field else " · 원본 523 지도에서만 적용"
 	var key: String = REGIONAL_RETURN.target_key(126424, inventory, _find_catalog_item_record)
 	return "잊혀진 귀환 주문서 적용 · 보유 %d개%s" % [int(inventory.get(key, 0)), suffix]
 

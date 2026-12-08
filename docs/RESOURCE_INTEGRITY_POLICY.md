@@ -1,5 +1,7 @@
 # TWILIGHT 리소스 누락 재발 방지 규칙 (2026-10-11)
 
+> 2026-12-08: 아래 `tools/check_resource_integrity.py`(`--source-dir`/`--release-dir` 포함)는 저장소에 더 이상 없습니다. 현재 필수 검사는 `python3 tools/check_no_legacy_resources.py --root .`이며, 커밋된 그림, 폐기된 `res://assets/` 이름, 게이트 없는 데이터 경로 load, approx 아이콘 짝, 같은 분류 그림 차용을 거절합니다. 원본 팩 검증은 Twm 릴리스 팩과 실제 Main 실행으로 따로 증명합니다.
+
 ## 핵심 원칙
 
 **소스 ZIP 업로드 ≠ Work 환경에 설치 ≠ Git 커밋 ≠ PR 병합 ≠ 사용자가 받을 수 있는 실행본 전달 ≠ Godot 실기동.** 자동 폴백은 화면 보호용이며 원본 아트 납품을 증명하지 않는다.

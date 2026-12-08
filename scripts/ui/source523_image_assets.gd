@@ -426,7 +426,30 @@ static func handles_item(record: Dictionary, ground: bool = false, fallback_name
 	# Only a name-only caller can introduce the fallback identity. An explicit
 	# record must not accidentally claim another item's IconID.
 	var item_name := fallback_name if record.is_empty() else ""
-	return recognized_item(record) or _original_reward_item(record) or _original_quest_item(record) or _original_symbol_item(record) or _original_expedition_item(record) or _original_card_skill_material(record) or _declared_current_item(record) or _shop_item_class_id(record) > 0 or _wallet_item_class_id(record, item_name) > 0 or IDENTITY.item_class_id(record, item_name) > 0 or not IDENTITY.icon_identity(record, item_name).is_empty()
+	return declares_item(record, item_name) or IDENTITY.item_class_id(record, item_name) > 0 or _exact_icon_identity(record, item_name)
+
+## An exact icon identity (the entry's own original item). TWILIGHT 근사
+## pairings never admit an entry.
+static func _exact_icon_identity(record: Dictionary, item_name: String) -> bool:
+	var mapped: Dictionary = IDENTITY.icon_identity(record, item_name)
+	return not mapped.is_empty() and mapped.get("approximation", false) != true
+
+## The part of handles_item that is the record's own declared original
+## identity: a supplier predicate, an original coin wallet, or an explicit
+## ItemClass field (source_item_class_id / "m523:item:N" sourceId). It leaves
+## out the presentation-only fallbacks added for empty bag slots (#726 exact
+## Korean name or inven sourceId, #736 item_icon_identity "exact"/"approx"
+## icon map): those choose a picture only and do not make a legacy record an
+## original item (legacy_item_migration523.is_legacy).
+static func declares_item(record: Dictionary, item_name: String = "") -> bool:
+	if not selected(): return false
+	if recognized_item(record) or _original_reward_item(record) or _original_quest_item(record) or _original_symbol_item(record) or _original_expedition_item(record) or _original_card_skill_material(record) or _declared_current_item(record) or _shop_item_class_id(record) > 0 or _wallet_item_class_id(record, item_name) > 0: return true
+	var value: Variant = record.get("source_item_class_id")
+	if PACK._integer(value) and int(value) > 0: return true
+	for id_value: Variant in [record.get("sourceId", ""), record.get("source_id", "")]:
+		var text: String = str(id_value)
+		if text.begins_with("m523:item:") and text.trim_prefix("m523:item:").is_valid_int() and int(text.trim_prefix("m523:item:")) > 0: return true
+	return false
 
 ## Entries no supplier above declares (legacy name-catalog rows such as
 ## "각인 장비 상자", held "[원본 보상]" keys, " · 원본#N" keys) still name one
@@ -435,7 +458,9 @@ static func _identity_fallback(record: Dictionary, fallback_name: String, info: 
 	var id: int = IDENTITY.item_class_id(record, fallback_name)
 	if id <= 0:
 		var mapped: Dictionary = IDENTITY.icon_identity(record, fallback_name)
-		if mapped.is_empty(): return info
+		# TWILIGHT 근사 pairings (another item's original icon) are not shown
+		# (user rule: original or empty).
+		if mapped.is_empty() or mapped.get("approximation", false) == true: return info
 		var mapped_image: Dictionary = describe_icon_identity(mapped, IDENTITY.display_name(record, fallback_name))
 		# An exact alias carries useful source identity even when its original
 		# member is missing. Never replace a stronger supplier or promote an

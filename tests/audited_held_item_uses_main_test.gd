@@ -38,7 +38,7 @@ func run() -> void:
 			world.queue_free()
 			await process_frame
 	ACCOUNT.session.clear()
-	print("AUDITED_HELD_USES_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "book_outcomes":book_outcomes}))
+	print("AUDITED_HELD_USES_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "book_outcomes":book_outcomes}, "--runtime" in args, "Wisdom and skill books on actual Main with original definitions and item images", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 

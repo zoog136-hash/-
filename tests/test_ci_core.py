@@ -332,6 +332,40 @@ class CoreStageTest(unittest.TestCase):
                     self.assertEqual(call.args[5], marker)
                     self.assertEqual(call.args[4], 180)
 
+    def test_pride_faith_tower_main_route_is_registered_once_with_its_marker(self):
+        # User 2026-12-08: the 오만과 신념의 탑 village -> 1층 -> 귀환 route runs
+        # on actual Main with the original pack (SKIPPED, never passed, without).
+        name, marker = 'pride_faith_tower_main_test', 'PRIDE_FAITH_TOWER_RESULT'
+        names = [check for check, _ in CORE.CHECKS]
+        self.assertEqual(names.count(name), 1)
+        self.assertEqual(dict(CORE.CHECKS)[name], [])
+        self.assertIn(name, CORE.ISOLATED_CHECKS)
+        source = (Path(__file__).parent / (name + '.gd')).read_text()
+        self.assertIn('print("' + marker + ' "', source)
+        self.assertIn('"skipped": skipped', source)
+        self.assertIn('res://tests/qa_class_selection.gd', source)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'repo'
+            root.mkdir()
+            self.fixture(root)
+            with contextlib.redirect_stdout(io.StringIO()):
+                staged = CORE.stage(root, Path(temporary) / 'stage')
+            paths = {row['path'] for row in staged['files']}
+            self.assertIn('tests/' + name + '.gd', paths)
+            self.assertIn('tests/qa_class_selection.gd', paths)
+            arguments = ['ci_core.py', '--root', str(root), '--stage', str(Path(temporary) / 'mock-stage'),
+                         '--godot', 'unused-mocked-godot', '--logs', str(Path(temporary) / 'logs')]
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run') as launch, \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': str(Path(temporary) / 'unused-pack')}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                CORE.main()
+            calls = {call.args[0][-1]: call for call in launch.call_args_list if '--script' in call.args[0]}
+            call = calls['res://tests/' + name + '.gd']
+            self.assertEqual(call.args[0][:2], ['unused-mocked-godot', '--headless'])
+            self.assertEqual(call.args[5], marker)
+
     def test_spine_mesh_completion_markers_reject_silent_or_failed_runs(self):
         for marker in ['CHARACTER_SPINE_MESH_PLAYER_RESULT', 'CHARACTER_SPINE_MESH_FACTORY_RESULT']:
             with tempfile.TemporaryDirectory() as temporary:
@@ -357,6 +391,48 @@ class CoreStageTest(unittest.TestCase):
                 with self.subTest(output=output), contextlib.redirect_stdout(io.StringIO()):
                     with self.assertRaises(RuntimeError):
                         CORE.run([sys.executable,'-c','print('+repr(output)+')'],root,root/'log.txt',os.environ.copy(),5,'DONE')
+
+class CoreSkipAccountingTest(unittest.TestCase):
+    """A check that ran only its pack-free part is SKIPPED, never a pass."""
+    MARKER = 'X_RESULT'
+
+    def outcome(self, output):
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            return CORE.run([sys.executable, '-c', 'print(' + repr(output) + ')'],
+                            root, root / 'log.txt', os.environ.copy(), 5, self.MARKER)
+
+    def test_full_run_passes(self):
+        self.assertEqual(self.outcome(self.MARKER + ' ' + json.dumps({'checks': 3, 'failures': []})),
+                         {'status': 'passed', 'reason': ''})
+
+    def test_marker_flag_and_skip_line_are_skipped_with_reason(self):
+        flagged = self.MARKER + ' ' + json.dumps({'checks': 0, 'failures': [], 'skipped': True, 'skip_reason': 'needs --source523-pack'})
+        self.assertEqual(self.outcome(flagged), {'status': 'skipped', 'reason': 'needs --source523-pack'})
+        legacy = 'X SKIPPED: run with --source523-pack=<root>\n' + self.MARKER + ' ' + json.dumps({'checks': 0, 'failures': [], 'skipped': True})
+        self.assertEqual(self.outcome(legacy), {'status': 'skipped', 'reason': 'run with --source523-pack=<root>'})
+        result_field = self.MARKER + ' ' + json.dumps({'result': 'SKIPPED', 'failures': []})
+        self.assertEqual(self.outcome(result_field)['status'], 'skipped')
+
+    def test_failures_still_fail_before_any_skip(self):
+        for output in [self.MARKER + ' ' + json.dumps({'failures': ['x'], 'skipped': True}),
+                       'X SKIPPED: no pack\nERROR: controlled engine failure']:
+            with self.subTest(output=output), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    self.outcome(output)
+
+    def test_report_lists_every_skip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            summary = Path(temporary) / 'summary.md'
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)}), contextlib.redirect_stdout(out):
+                CORE.report_skipped([['b_test', 'needs pack'], ['a_test', 'needs GL']], 10)
+            text = out.getvalue()
+            self.assertIn('CORE_SKIPPED_RESULT', text)
+            self.assertIn('2 of 10 checks skipped', text)
+            table = summary.read_text()
+            self.assertIn('| a_test | needs GL |', table)
+            self.assertIn('| b_test | needs pack |', table)
 
 class CoreShardTest(unittest.TestCase):
     SHARDS, LANES = 5, 3
@@ -447,6 +523,15 @@ class CoreShardTest(unittest.TestCase):
             result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
             self.assertEqual(result['failures'], [])
             self.assertEqual(result['completed'], len(CORE.CHECKS))
+            self.assertEqual(result['skipped'], 0)
+            self.assertEqual(result['passed'], len(CORE.CHECKS))
+        with tempfile.TemporaryDirectory() as directory:
+            self.receipts(directory, plan, lambda s, r: dict(r, skipped=[[r['completed'][0][1], 'needs pack']]) if s == 0 and r['completed'] else r)
+            result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
+            self.assertEqual(result['failures'], [])
+            self.assertEqual(result['skipped'], 1)
+            self.assertEqual(result['passed'], len(CORE.CHECKS) - 1)
+            self.assertEqual(result['skipped_checks'][0][1], 'needs pack')
         cases = {
             'missing shard': lambda s, r: None if s == 3 else r,
             'failed shard': lambda s, r: dict(r, failures=['x_test.txt: exit=1']) if s == 1 else r,
@@ -474,6 +559,70 @@ class CoreShardTest(unittest.TestCase):
                 CORE.run_shard_lanes(lanes, Path(directory), execute)
         self.assertIn(('b', True), calls)
         self.assertTrue(all(isolate == (name == 'b') for name, isolate in calls))
+
+
+class CorePackOptionsTest(unittest.TestCase):
+    def test_unexpected_skips_ignore_only_allowlisted_checks(self):
+        skipped = [['a_test', 'no pack'], ['gl_test', 'needs GL']]
+        self.assertEqual(CORE.unexpected_skips(skipped, {'gl_test': 'headless'}), [['a_test', 'no pack']])
+        self.assertEqual(CORE.unexpected_skips(skipped, {'a_test': 'x', 'gl_test': 'y'}), [])
+
+    def test_allowlist_names_are_real_checks_with_reasons(self):
+        allowed = json.loads((Path(__file__).parents[1] / 'tools/ci_source523_allowed_skips.json').read_text())['allowed']
+        names = {name for name, _ in CORE.CHECKS}
+        for name, reason in allowed.items():
+            self.assertIn(name, names)
+            self.assertTrue(reason.strip())
+
+    def test_keep_going_runs_every_check_and_reports_each_failure(self):
+        failing = {'loading_screen_test', 'obstacle_detour_test'}
+        plan = CORE.plan_shards(CORE.CHECKS, 5, 3, CORE.load_shard_weights())
+        shard = next(i for i, lanes in enumerate(plan) if any(e[1] in failing for l in lanes for e in l['checks']))
+        planned = [e[1] for l in plan[shard] for e in l['checks']]
+
+        def fake_run(command, path, log, env, timeout, marker=''):
+            name = command[-1].rsplit('/', 1)[-1][:-3] if command[-1].endswith('.gd') else ''
+            if name in failing:
+                raise RuntimeError(name + '.txt: exit=1')
+            return {'status': 'passed', 'reason': ''}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            logs = Path(temporary) / 'logs'
+            (Path(temporary) / 's').mkdir()
+            arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g', '--logs', str(logs),
+                         '--shards', '5', '--shard-lanes', '3', '--shard', str(shard), '--keep-going']
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run', side_effect=fake_run), \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': 'x'}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    CORE.main()
+            receipt = json.loads((logs / CORE.SHARD_RESULT).read_text())
+        expected_failures = [n for n in planned if n in failing]
+        self.assertEqual(len(receipt['failures']), len(expected_failures))
+        self.assertEqual(len(receipt['completed']), len(planned) - len(expected_failures))
+
+    def test_user_arg_and_timeout_reach_every_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g',
+                         '--logs', str(Path(temporary) / 'logs'), '--check-timeout', '900',
+                         '--user-arg=--source523-pack=/pack']
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run', return_value={'status': 'passed', 'reason': ''}) as launch, \
+                 mock.patch.object(CORE, 'CHECK_TIMEOUT', 180), \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': 'x'}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                CORE.main()
+                self.assertEqual(CORE.CHECK_TIMEOUT, 900)
+        scripts = [c for c in launch.call_args_list if '--script' in c.args[0]]
+        self.assertEqual(len(scripts), len(CORE.CHECKS))
+        for call in scripts:
+            self.assertEqual(call.args[0][-1], '--source523-pack=/pack')
+            self.assertEqual(call.args[4], 900)
+        cached = [c.args[0] for c in scripts if c.args[0][-2] == '--cached-frames']
+        self.assertTrue(cached)
 
 
 if __name__=='__main__':unittest.main()

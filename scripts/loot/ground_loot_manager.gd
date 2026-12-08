@@ -220,7 +220,8 @@ func _source_ground_request(item: Dictionary, ground_id: String = "") -> Diction
 			# the floor body of the mapped original item (a TestItem row uses an
 			# original row with the same floor SpriteID).
 			var mapped: Dictionary = IDENTITY.icon_identity(item,item_name)
-			if not mapped.is_empty() and not IDENTITY.SOURCE.not_installed():
+			# TWILIGHT 근사 pairings (another item's floor body) stay empty.
+			if not mapped.is_empty() and mapped.get("approximation", false) != true and not IDENTITY.SOURCE.not_installed():
 				var source_row: Dictionary = IDENTITY.SOURCE.row("ItemClass", int(mapped.ground_item_class_id))
 				if source_row.get("ID") == int(mapped.ground_item_class_id): row = source_row
 				approximation = mapped.get("approximation", false) == true

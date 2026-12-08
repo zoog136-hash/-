@@ -5,6 +5,7 @@ extends SceneTree
 ## draw rule runs; with it every LuckyBag is projected and counted, and in
 ## actual Main one dropped-test box and one renormalized box are opened.
 const USE = preload("res://scripts/loot/patch523_item_use.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -93,5 +94,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		var picks: Dictionary = table()
 		await runtime(picks)
-	print("LUCKYBAG_APPROX_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("LUCKYBAG_APPROX_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original lucky bag table and runtime")))
 	quit(0 if failures.is_empty() else 1)

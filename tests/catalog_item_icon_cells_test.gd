@@ -6,6 +6,7 @@ extends SceneTree
 ## same-size icon cell with its original picture (texture or CSB scene), and
 ## the detail panel shows the same original picture.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const RESOLVER = preload("res://scripts/ui/item_visual_resolver.gd")
@@ -47,7 +48,18 @@ func run() -> void:
 	var results: Array = hud.get("catalog_results")
 	var views: Array = hud.get("catalog_icon_views")
 	evidence["rows"] = results.size()
+	if not native_installed:
+		# Original 523 items only: without the installed pack no legacy row is
+		# listed, so the item catalog is empty (never a substitute list).
+		check(list.item_count == 0 and results.is_empty(), "without the 523 pack the item catalog lists no legacy item")
+		world.queue_free()
+		await frames(4)
+		print("CATALOG_ITEM_ICON_CELLS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence, "scope":"523_pack_not_installed: only the empty-list rule is checked"}))
+		quit(0 if failures.is_empty() else 1)
+		return
 	check(list.item_count == results.size() and results.size() > 0, "the item catalog shows a page")
+	for index: int in range(results.size()):
+		check(results[index].get("source_m_native_item") == true, "row %d is an original 523 item" % index)
 	var icon: Vector2 = Vector2(list.fixed_icon_size)
 	check(icon.x == icon.y and icon.x <= 64.0, "item icon cells are square and small (%s)" % str(icon))
 	var kinds: Dictionary = {}
@@ -97,5 +109,5 @@ func run() -> void:
 		check(total > 0 and float(linked) / float(total) >= 0.99, "at least 99%% of the item catalog has an original icon (%d/%d)" % [linked, total])
 	world.queue_free()
 	await frames(4)
-	print("CATALOG_ITEM_ICON_CELLS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("CATALOG_ITEM_ICON_CELLS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not DEF.not_installed(), "original 신화 pictures in the catalog cells")))
 	quit(0 if failures.is_empty() else 1)

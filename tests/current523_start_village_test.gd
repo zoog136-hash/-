@@ -7,6 +7,7 @@ extends SceneTree
 ## rows. The real-pack Main proof (new character in Giran, blocked/stranded
 ## spot recovery to Giran, 523 return to Giran) is current523_long_teleport_test.
 const START_VILLAGE = preload("res://scripts/maps/current523_start_village.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CONTROLLER = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const TUTORIAL = preload("res://scripts/content523/tutorial523.gd")
 const RELOCATION = preload("res://scripts/maps/old_map_save_relocation523.gd")
@@ -78,5 +79,5 @@ func run() -> void:
 	synthetic()
 	if not SOURCE.not_installed(): derived()
 	else: evidence["derived"] = "original definition ZIP not installed: table part skipped"
-	print("CURRENT523_START_VILLAGE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_START_VILLAGE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "start village derived from original tables")))
 	quit(0 if failures.is_empty() else 1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Actual Main and touch. The optional exact UI45/523 path uses a disposable
 ## save with two genuine physical leather receipts and original equipment.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Chrome=preload("res://scripts/ui/original_ui/source_main_inventory_bindings.gd")
 const Delete=preload("res://scripts/loot/inventory_item_delete.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -40,10 +41,15 @@ func run() -> void:
 		else:await exact(source)
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print(result_marker()," ",JSON.stringify({"checks":checks,"failures":failures,"original_checked":not source.is_empty()}))
+	print(result_marker()," ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_checked":not source.is_empty()}, pack_part_ran(source), pack_part(), pack_part_other())))
 	quit(0 if failures.is_empty() else 1)
 
 func result_marker() -> String:return "SOURCE_INVENTORY_CONTROLS_RESULT"
+## Pack-presence marker hooks (tests/pack_presence.gd): this check itself
+## keeps its marker unchanged; a subclass names the part that needs the pack.
+func pack_part_ran(_source: String) -> bool: return true
+func pack_part() -> String: return ""
+func pack_part_other() -> String: return ""
 
 func frames() -> void:
 	await process_frame

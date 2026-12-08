@@ -107,7 +107,11 @@ func _process(_delta: float) -> void:
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
 		var marked: String = BOOT_LOG.mark("alive", fields)
-		REPORT.sample(fields, marked)
+		var report_fields: Dictionary = fields
+		if host != null and host.has_method("critical_report_rows"):
+			report_fields = fields.duplicate()
+			report_fields["crit_rows"] = host.critical_report_rows()
+		REPORT.sample(report_fields, marked)
 		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)

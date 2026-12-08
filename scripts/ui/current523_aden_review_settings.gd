@@ -167,6 +167,9 @@ func _build_play_options() -> void:
 	play_profile.name = "AdenPlayNavigationProfile"
 	play_profile.add_item("자체 통행 설정을 선택해 주세요")
 	play_profile.add_item("기존 TWILIGHT 아덴 통행 · 자체 설정")
+	# The old TWILIGHT Aden navigation needs the removed source84 field:
+	# not selectable (user rule 2026-12-08: original 523 maps only).
+	play_profile.set_item_disabled(1, true)
 	play_profile.add_item("원문 S32 속성 기반 · 자체 통행")
 	play_profile.add_item("전체 맵 카탈로그 · 논리 Land 선택")
 	play_profile.item_selected.connect(_play_choice_changed)

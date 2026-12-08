@@ -109,8 +109,10 @@ func audit_catalog() -> void:
 	metrics["verified_source"] = verified_source
 	check(affected >= 24, "upgrades of player-only effects follow the same hold")
 	if not has_source:
-		check(classes.size() == 13 and fallbacks == 308 and bound_fallbacks == 276 and affected == 24,
-			"without the pack 308 local profiles remain, including 32 public-only approximations")
+		# User rule 2026-12-08: the 32 public-only approximations (no original
+		# 523 SpellClass binding) are blocked; only the 276 bound ones run.
+		check(classes.size() == 13 and fallbacks == 276 and bound_fallbacks == 276 and affected == 24,
+			"without the pack 276 bound local profiles remain and no public-only approximation runs")
 
 func audit_offline_admission() -> void:
 	var catalog := service.catalog

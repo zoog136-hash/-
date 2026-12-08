@@ -70,7 +70,8 @@ func configure(value: PlayableField, actor: Node2D) -> void:
 		# Reuse the exact PR108 authored atlas; no new image generation or source
 		# object classification is implied by this floor-material selection.
 		floor_material.shader = load("res://assets/maps/remake/pr108_flagstones.gdshader")
-		floor_material.set_shader_parameter("floor_atlas",load(str(render_profile.floor_atlas)))
+		var floor_atlas_path: String = str(render_profile.floor_atlas)
+		floor_material.set_shader_parameter("floor_atlas",load(floor_atlas_path) if RETIRED_ASSETS.usable(floor_atlas_path) else null)
 	ground_materials["source_floor"] = floor_material
 	refresh_visible()
 

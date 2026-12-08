@@ -156,9 +156,10 @@ static func synergy_for(model: Dictionary, gid: int) -> Dictionary:
 		if int(synergy.result)==gid: return synergy
 	return {}
 
-## Ledger key of a synergy's one-time reward (user decision 2026-11-13).
-static func synergy_receipt(synergy: Dictionary) -> String:
-	return "orim_synergy:%d" % int(synergy.id)
+## Key of a synergy's one-time reward in the dungeon-play synergy_granted
+## record (user decision 2026-11-13; the CombinationID).
+static func synergy_grant_key(synergy: Dictionary) -> String:
+	return str(int(synergy.id))
 
 static func npc_exp(model: Dictionary, npc_id: int) -> int:
 	return int(model.npc.get(npc_id,{}).get("exp",0))

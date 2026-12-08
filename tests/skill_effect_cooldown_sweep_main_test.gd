@@ -17,6 +17,7 @@ extends SceneTree
 ## when all phases of the named fixture spells should have drawable frames.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
@@ -461,7 +462,7 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("SKILL_EFFECT_COOLDOWN_SWEEP_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"pack":with_pack,"metrics":metrics,"source_phases":checked_source_phases}))
+	print("SKILL_EFFECT_COOLDOWN_SWEEP_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack":with_pack,"metrics":metrics,"source_phases":checked_source_phases}, with_pack, "original source effect phases on the 523 play map")))
 	quit(0 if failures.is_empty() else 1)
 
 func run_effect_probe(ids: PackedStringArray, require_frames: bool) -> void:

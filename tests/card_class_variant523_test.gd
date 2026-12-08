@@ -4,6 +4,7 @@ extends SceneTree
 ## the bonuses, the polymorph chain and the screen assets. Without the original
 ## definition ZIP only the row selection runs on supplied rows.
 const CATALOG = preload("res://scripts/cards/current523_card_catalog.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const BASE = preload("res://scripts/lineagem_base508.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const IDENTITIES = preload("res://scripts/cards/current523_card_identity.gd")
@@ -109,5 +110,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		source()
 		await runtime()
-	print("CARD_CLASS_VARIANT523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CARD_CLASS_VARIANT523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original class variant rows and runtime")))
 	quit(0 if failures.is_empty() else 1)

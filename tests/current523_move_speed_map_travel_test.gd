@@ -13,6 +13,7 @@ extends SceneTree
 ## LandTeleport Adena; stepping onto a Portal source cell moves to its
 ## TargetTerritory; the world map is registered and a picked point walks.
 const WALK = preload("res://scripts/maps/source_walk_speed.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
 const COORDS = preload("res://scripts/maps/source_coordinates.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
@@ -293,6 +294,6 @@ func _run() -> void:
 		for i: int in 5: await process_frame
 	synthetic()
 	evidence["real_input_checked"] = not base.is_empty()
-	print("MOVE_SPEED_MAP_TRAVEL_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("MOVE_SPEED_MAP_TRAVEL_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not base.is_empty(), "walking, teleport scroll and teleporter on the original Aden in actual Main")))
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

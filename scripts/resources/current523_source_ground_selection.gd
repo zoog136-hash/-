@@ -3,7 +3,6 @@ extends RefCounted
 ## Ground dispatch remains an explicit caller contract, separate from UI icons.
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
-const CATEGORY = preload("res://scripts/loot/current523_ground_category_sprite.gd")
 
 static func fail(reason: String, reference: Dictionary = {}) -> Dictionary:
 	return {"ok":false,"enabled":true,"status":"source_only_pending","reason":reason,
@@ -40,14 +39,10 @@ static func select(original_item: Dictionary, context: Dictionary = {}, binding:
 	if kind == "static": picture = statics.load_static(path,sha,sprite)
 	elif kind == "still": picture = statics.load_ground_still(path,sha,sprite)
 	elif kind != "action3":
-		# 원본에 없으면 근사: the same original category's floor sprite.
-		var approx: Dictionary = CATEGORY.select(native,path+"|"+sha,func(id: int) -> bool: return statics.ground_kind(path,sha,id) == "static")
-		reference["category_approximation"] = approx.duplicate(true)
-		if approx.get("ok",false):
-			selected_sprite = int(approx.sprite_id)
-			basis = str(approx.basis)
-			picture = statics.load_static(path,sha,selected_sprite)
-		else: picture = {"ok":false,"error":str(approx.get("reason","")),"own_sprite_kind":kind}
+		# No own original floor picture: the slot stays empty. Another item's
+		# sprite of the same category is never borrowed (user rule: original
+		# or empty).
+		picture = {"ok":false,"error":"current523_ground_item_has_no_own_original_picture","own_sprite_kind":kind}
 	if kind == "still": basis = "approx_static_branch_of_declared_action_body"
 	if picture.get("ok",false):
 		return {"ok":true,"enabled":true,"status":"selected_static_picture","consumer":"ground_item","source_snapshot":"patch523",

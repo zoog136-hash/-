@@ -171,6 +171,9 @@ func play_source_csb(id: String, point: Vector2, preview: bool = false) -> bool:
 	var entry: Dictionary = manifest.get(id, {})
 	if entry.is_empty() or (not preview and not bool(entry.get("production_approved", false))): return false
 	if source_csb_effects.size() >= 8: return false
+	# The external SPX/CSB scenes are retired TWILIGHT art: an older install
+	# may still carry the manifest and scenes.
+	if not preload("res://scripts/resources/retired_assets.gd").usable(str(entry.scene)): return false
 	var resource := load(str(entry.scene)) as PackedScene
 	if resource == null: return false
 	var effect := resource.instantiate() as Node2D

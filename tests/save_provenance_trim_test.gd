@@ -12,6 +12,7 @@ extends SceneTree
 ## save -> load -> save is byte-stable, and a new floor pickup stores no
 ## monster/drop rows.
 const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -156,11 +157,20 @@ func order_rules() -> void:
 	check(shop.check_load(data).is_empty(), "legacy order receipt linkage is still readable")
 	shop.accept_load(data)
 	var clean: Dictionary = shop.export_state()
-	check(not clean.orders["1"].has("received_physical_ids") and state.orders["1"].received_physical_ids == ["8"],
-		"load omits linkage for the next save without rewriting the input")
-	var expected: Dictionary = state.duplicate(true)
+	# Claimed orders are no longer kept (사용자 결정 2026-12-08 "기록 다 삭제"):
+	# only pending orders are listed or claimed, and next_order still stays
+	# above every id ever issued, so a claimed order can never be claimed again.
+	check(not clean.orders.has("1") and state.orders["1"].received_physical_ids == ["8"],
+		"load drops the claimed order for the next save without rewriting the input")
+	check(int(clean.next_order) == 2 and SHOP.validate(clean).is_empty(), "next order id is kept, so the id is never reused")
+	var pending_state: Dictionary = state.duplicate(true)
+	pending_state.orders["1"].status = "pending"; pending_state.orders["1"].claimed_at = 0
+	var pending_shop = SHOP.new()
+	pending_shop.accept_load({SHOP.SAVE_KEY:pending_state})
+	var pending_clean: Dictionary = pending_shop.export_state()
+	var expected: Dictionary = pending_state.duplicate(true)
 	expected.orders["1"].erase("received_physical_ids")
-	check(clean == expected and SHOP.validate(clean).is_empty(), "claimed state, duplicate claim gate, payment and grant identity are intact")
+	check(pending_clean == expected and SHOP.validate(pending_clean).is_empty(), "a pending order keeps its claim gate, payment and grant identity")
 
 func counts(world: Node) -> Dictionary:
 	var result: Dictionary = {}
@@ -329,5 +339,5 @@ func run() -> void:
 	order_rules()
 	if not SOURCE.not_installed():
 		await runtime()
-	print("SAVE_PROVENANCE_TRIM_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SAVE_PROVENANCE_TRIM_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "provenance trim on actual Main with original items")))
 	quit(0 if failures.is_empty() else 1)

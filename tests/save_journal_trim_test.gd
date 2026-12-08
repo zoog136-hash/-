@@ -12,6 +12,7 @@ extends SceneTree
 ## Rules always; with the original definition ZIP, actual Main kills/saves/
 ## reloads keep event counters and the bag.
 const UNCONFIRMED = preload("res://scripts/unconfirmed523/runtime.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SERVICE = preload("res://scripts/consumable_service.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -111,5 +112,5 @@ func run() -> void:
 	rules()
 	if not SOURCE.not_installed():
 		await runtime()
-	print("SAVE_JOURNAL_TRIM_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SAVE_JOURNAL_TRIM_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "journal trim on actual Main with original items")))
 	quit(0 if failures.is_empty() else 1)

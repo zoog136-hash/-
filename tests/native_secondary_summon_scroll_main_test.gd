@@ -29,7 +29,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("NATIVE_SECONDARY_SUMMON_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "exercised":exercised}))
+	print("NATIVE_SECONDARY_SUMMON_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "exercised":exercised}, "--runtime" in OS.get_cmdline_user_args() or "--old-profile" in OS.get_cmdline_user_args(), "secondary summon scroll on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 

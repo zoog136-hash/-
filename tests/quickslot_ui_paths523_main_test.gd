@@ -23,6 +23,7 @@ extends SceneTree
 ## narrow a run.
 ## Everything this test writes under user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const Dummy = preload("res://scripts/quests/source_dummy523.gd")
@@ -657,5 +658,5 @@ func run() -> void:
 	if is_instance_valid(w): w.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("QUICKSLOT_UI_PATHS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("QUICKSLOT_UI_PATHS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, native, "original bag/detail/picker paths over every bag row")))
 	quit(0 if failures.is_empty() else 1)

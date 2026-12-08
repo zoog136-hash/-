@@ -1,4 +1,5 @@
 extends "res://scripts/hud_v20.gd"
+const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
 
@@ -338,6 +339,8 @@ func _polish_hud_chrome() -> void:
 # within this HUD session even after the workspace has freed the window.
 func _window_script(path: String) -> Script:
 	if not _window_scripts.has(path):
+		# Only window scripts (res://scripts/) are loaded here, never a picture.
+		if not path.begins_with("res://scripts/"): return null
 		_window_scripts[path] = load(path) as Script
 	return _window_scripts[path]
 
@@ -1720,6 +1723,7 @@ func open_npc_teleport() -> void:
 			workspace.hide()
 			_sync_screen_focus()
 			return
+		if _hold_original_inventory_window("지역 이동",native):return
 		_report_original_fallback("지역 이동",native)
 	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
 	workspace.mount(screen)
@@ -2060,6 +2064,7 @@ func open_character() -> void:
 func open_stat_distribution() -> void:
 	_open_window("stat_points","스탯","")
 	if _open_original_feature("stat_points"):return
+	if _hold_original_inventory_window("스탯",original_main_ui_status.get("stat_points_window",{})):return
 	_report_original_fallback("스탯",original_main_ui_status.get("stat_points_window",{}))
 	lineage_side_ui._show_stats_page()
 	_mount_fallback_character()
@@ -2097,6 +2102,7 @@ func open_detailed_status() -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			if is_instance_valid(detail_window): detail_window.hide()
 			return
+		if _hold_original_inventory_window("상세 능력치",native):return
 		_report_original_fallback("상세 능력치",native)
 	if not is_instance_valid(detail_window):
 		detail_window = RenewalWindowScript.new()
@@ -2559,6 +2565,7 @@ func open_clan523() -> void:
 			workspace.hide()
 			_sync_screen_focus()
 			return
+		if _hold_original_inventory_window("혈맹",native):return
 		_report_original_fallback("혈맹",native)
 	var scroll := ScrollContainer.new()
 	scroll.name = "Clan523Scroll"
@@ -3373,6 +3380,14 @@ func present_card_reveal(category: String, awarded: Dictionary, is_fusion: bool)
 		source_candidate_records, get_parent().presentation_settings,pack,layers_by_grade)
 	if is_fusion and _present_original_fusion(views, category, success, effect): return
 	if not is_fusion and _present_original_gacha(views, category, str(awarded.get("title","")), effect): return
+	# While the original UI is in use the TWILIGHT CardRevealStage never stands
+	# in for the original result window (user rule 2026-12-08); the result is
+	# already recorded, only its presentation is refused with the reason.
+	if requires_original_inventory_ui():
+		_report_original_window_unavailable("카드 합성 결과" if is_fusion else "카드 뽑기 결과", {"code":CARD_REVEAL_FALLBACK.last})
+		if is_fusion: set_fusion_result_covered(false)
+		_refresh_card_controls()
+		return
 	var stage: Control = _new_card_reveal_stage()
 	stage.present(views,candidates,category,is_fusion,success,source_candidate_records.duplicate(true),pack)
 
@@ -3748,7 +3763,10 @@ func _filter_catalog_results(filter_text: String) -> void:
 	for value: Variant in catalog_data.get(catalog_category,[]):
 		if not value is Dictionary: continue
 		var record: Dictionary = value
-		if catalog_category=="아이템" and record.get("source_preserved_legacy_catalog",false): continue
+		# Original 523 items only (user rule 2026-12-08): legacy catalog rows
+		# (Inven/game_db/TWILIGHT-made items) are never listed, so they can
+		# be neither viewed nor picked; without the pack the list is empty.
+		if catalog_category=="아이템" and (record.get("source_preserved_legacy_catalog",false) or record.get("source_m_native_item")!=true): continue
 		if catalog_category=="아이템" and item_slot_filter!="all" and _item_filter_group(record)!=item_slot_filter: continue
 		if catalog_grade_filter!="전체" and str(record.get("grade",""))!=catalog_grade_filter: continue
 		if not query.is_empty():
@@ -4174,6 +4192,7 @@ func open_skills() -> void:
 		workspace.hide()
 		_sync_screen_focus()
 		return
+	if _hold_original_inventory_window("스킬",native):return
 	if is_instance_valid(original_main_ui_controller):_report_original_fallback("스킬",native)
 	open_skills_workspace()
 
@@ -4687,6 +4706,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			workspace.hide()
 			_sync_screen_focus()
 			return
+		if _hold_original_inventory_window(title,native):return
 		_report_original_fallback(title,native)
 	view.family.select(fallback_family)
 	view._refresh()
@@ -5105,6 +5125,28 @@ func bind_original_world_map(image_adapter: RefCounted, context_provider: Callab
 	return result
 
 func _bind_selected_original_main_ui() -> void:
+	_bind_selected_original_main_ui_once()
+	_require_original_ui_or_validation()
+
+## Without a bound original UI the world is held behind one notice screen
+## (original_ui_required_gate.gd); only a repository validation run continues.
+var original_ui_required_gate: Control
+func _require_original_ui_or_validation() -> void:
+	var bound: bool=is_instance_valid(original_main_ui_controller) and original_main_ui_bind_problem.is_empty()
+	if ORIGINAL_UI_REQUIRED.play_allowed(bound, preload("res://scripts/maps/legacy_layout_policy.gd").validation_script()):return
+	var code: String=str(original_main_ui_bind_problem.get("code",original_main_ui_bind_problem.get("error","")))
+	show_original_ui_required(_original_fallback_text(code))
+
+func show_original_ui_required(reason: String) -> void:
+	print("ORIGINAL_UI_REQUIRED ",JSON.stringify({"reason":reason}))
+	if not is_instance_valid(original_ui_required_gate):
+		original_ui_required_gate=ORIGINAL_UI_REQUIRED.new(reason)
+		$Root.add_child(original_ui_required_gate)
+	$Root.move_child(original_ui_required_gate,-1)
+	var world: Node=get_parent()
+	if world!=null and world!=get_tree().root:world.process_mode=Node.PROCESS_MODE_DISABLED
+
+func _bind_selected_original_main_ui_once() -> void:
 	var selected: Dictionary=preload("res://scripts/ui/original_ui/source_main_selection.gd").selected_pack()
 	_original_main_selection_expected=selected.get("selected",false)
 	if not selected.get("selected",false):
@@ -5130,6 +5172,9 @@ func requires_original_inventory_ui() -> bool:
 func _report_inventory_ui_unavailable(reason: Dictionary) -> void:
 	_report_original_window_unavailable("가방",reason)
 
+## While the original UI is in use, a window whose original form cannot open
+## is refused with a reason: the TWILIGHT window never stands in for it
+## (user rule 2026-12-08: original resources only, explicit failure).
 func _hold_original_inventory_window(window: String, reason: Dictionary) -> bool:
 	if not requires_original_inventory_ui():return false
 	_close_workspace()
