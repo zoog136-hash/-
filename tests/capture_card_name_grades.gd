@@ -22,6 +22,11 @@ func settle(frames: int) -> void:
 
 func run() -> void:
 	root.size=Vector2i(1280,720)
+	# CARD_GRADE_PHONE=1: the Android blend path (no screen copy), as on the phone.
+	if OS.get_environment("CARD_GRADE_PHONE")=="1":
+		preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available=false
+		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available=false
+	var settle_frames: int=int(OS.get_environment("CARD_GRADE_SETTLE")) if OS.get_environment("CARD_GRADE_SETTLE").is_valid_int() else 240
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	if not QA.enter_game(world): print("CARD_GRADE_FAIL enter");quit(1);return
@@ -29,6 +34,9 @@ func run() -> void:
 	world.max_hp=999999;world.hp=999999
 	await QA.wait_for_aden_source(self,world)
 	world.max_hp=999999;world.hp=999999
+	world.death_recovery.state=world.death_recovery.fresh()
+	var overlay: Variant=world.death_recovery.get("death_overlay")
+	if overlay is Node and is_instance_valid(overlay):(overlay as Node).queue_free()
 	world.save_timer=-100000
 	# A quiet field: nothing attacks the player while the windows are shown.
 	world.field_population.set_process(false)
@@ -52,7 +60,7 @@ func run() -> void:
 	var gacha: Object=controller.feature_window("card_gacha_result")
 	if gacha!=null and gacha.is_open():
 		gacha.open_all()
-		await settle(240)
+		await settle(settle_frames)
 		report(gacha,"gacha")
 		await shot("gacha_all_open")
 		gacha._close_requested()
@@ -66,7 +74,7 @@ func run() -> void:
 		var fusion: Object=controller.feature_window("fusion_result")
 		if fusion!=null and fusion.is_open():
 			fusion._card(0)
-			await settle(240)
+			await settle(settle_frames)
 			report(fusion,"fusion_"+str(record.grade))
 			await shot("fusion_"+str(record.grade))
 			controller.close_feature_windows("")
