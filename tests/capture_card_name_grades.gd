@@ -25,7 +25,10 @@ func run() -> void:
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	if not QA.enter_game(world): print("CARD_GRADE_FAIL enter");quit(1);return
+	# Test-only HP reserve: the windows are captured on a living player.
+	world.max_hp=999999;world.hp=999999
 	await QA.wait_for_aden_source(self,world)
+	world.max_hp=999999;world.hp=999999
 	world.save_timer=-100000
 	# A quiet field: nothing attacks the player while the windows are shown.
 	world.field_population.set_process(false)
