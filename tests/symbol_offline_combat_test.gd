@@ -86,6 +86,9 @@ func run() -> void:
 	rt=world.growth;attacker=world.MONSTER_SCENE.instantiate();world.monsters_root.add_child(attacker)
 	attacker.setup({"name":"문양 검증","hp":999999,"lv":1,"ac":0,"crit":0},world.player,world,null);attacker.set_physics_process(false);attacker.attack_element="physical"
 	attacker.player_hit.connect(world._on_player_hit) # Same signal hookup as Main._spawn_monster.
+	# Let the entered HUD (and its original 523 windows) settle, as a player's
+	# first menu touch would (symbol_source523_main_ui_test waits the same).
+	for i: int in range(5):await process_frame
 	# Exact source transactions through the real existing confirmation UI.
 	for id: String in ["maphr","paagrio"]:
 		own({id:0});world.inventory["축복의 열쇠"]=1000;world.hud.open_growth("emblems");await frames();await page_after_route()

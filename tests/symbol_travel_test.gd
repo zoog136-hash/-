@@ -54,14 +54,16 @@ func run() -> void:
 	world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false);world.player.set_auto_enabled(false)
 	for mob: TwilightMonster in world.monsters_root.get_children():mob.set_physics_process(false)
 	rt=world.growth;travel=rt.travel
-	# The current 523 순간이동 주문서 (ItemClass 187978). A bare legacy
-	# "순간이동 주문서" stack is replaced by this item when a save loads
-	# (legacy_item_migration523, user decision 2026-11-13).
-	world._grant_playtest_catalog_variant("m523:item:187978",3)
+	# The ordinary current 523 순간이동 주문서 (각인) (ItemClass 313, the
+	# starter kit's random-teleport scroll). A bare legacy "순간이동 주문서"
+	# stack is replaced on load (legacy_item_migration523, 2026-11-13).
+	world._grant_playtest_catalog_variant("m523:item:313",3)
 	var scroll: String=""
 	for key: Variant in world.inventory:
-		if str(key).ends_with("원본#187978"):scroll=str(key)
-	check(not scroll.is_empty() and int(world.inventory.get(scroll,0))==3,"actual 523 teleport scroll granted")
+		if str(key).ends_with("원본#313"):scroll=str(key)
+	# The starter kit may already hold this stack; counts below are relative.
+	var base: int=int(world.inventory.get(scroll,0))
+	check(not scroll.is_empty() and base>=3,"actual 523 teleport scroll granted")
 	rt.restore(rt.empty_state());check(not travel.enabled(),"no native control without ownership")
 	travel.open();await frames();screen().label_input.text="처음 위치"
 	if DisplayServer.get_name()!="headless":await tap(screen().find_child("SymbolRemember",true,false))
@@ -111,20 +113,20 @@ func run() -> void:
 	world.equipment_collections.test_save_writer=Callable()
 	world.active_skill_buffs["Travel retained"]={"remaining":20.0,"speed":1.1}
 	world._use_quick_item(scroll);await frames()
-	check(picker_open() and world.inventory[scroll]==3 and world.player.global_position==destination,"real quick-item opens picker before any cost or movement")
+	check(picker_open() and world.inventory[scroll]==base and world.player.global_position==destination,"real quick-item opens picker before any cost or movement")
 	if pack_memory() and memory_window()!=null:
 		var memory: RefCounted=memory_window()
 		memory._select(0)
-		check(memory.selected==0 and world.inventory[scroll]==3,"selecting a valid remembered location stages it without cost")
+		check(memory.selected==0 and world.inventory[scroll]==base,"selecting a valid remembered location stages it without cost")
 		await capture("symbol523-remembered-choice-1280x720")
-		check(str(memory._select(0).get("quoted",""))=="travel" and world.inventory[scroll]==3,"tapping the selected location quotes the move before any cost")
+		check(str(memory._select(0).get("quoted",""))=="travel" and world.inventory[scroll]==base,"tapping the selected location quotes the move before any cost")
 		var dialog: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
 		check(dialog!=null and not dialog.is_queued_for_deletion(),"HUD confirmation opened")
 		if dialog!=null:
 			dialog._accept()
 			if is_instance_valid(dialog):dialog._accept() # a repeated press in the same frame
 		await frames()
-		check(world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==2,"native confirmation moves to exact remembered point and spends one scroll")
+		check(world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==base-1,"native confirmation moves to exact remembered point and spends one scroll")
 		check(world.active_skill_buffs.has("Travel retained"),"travel does not clear unrelated skill buffs")
 		check(memory_window()==null,"successful move closes the window and repeat confirmation cannot spend")
 	else:
@@ -135,13 +137,13 @@ func run() -> void:
 		await capture("symbol523-remembered-choice-1280x720")
 		if DisplayServer.get_name()!="headless":await tap(screen().confirm)
 		else:screen().commit()
-		check(world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==2,"native confirmation moves to exact remembered point and spends one scroll")
+		check(world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==base-1,"native confirmation moves to exact remembered point and spends one scroll")
 		check(world.active_skill_buffs.has("Travel retained"),"travel does not clear unrelated skill buffs")
 		check(screen().result.text.contains("순간이동했습니다") and screen().confirm.disabled,"result visible and repeat click cannot spend")
 	await capture("symbol523-remembered-result-1280x720")
 	var state: Dictionary=rt.state.duplicate(true)
 	world._load_game(true);world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
-	check(travel.marks().size()==2 and world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==2,"real save/reload preserves marks, destination and exact consumption")
+	check(travel.marks().size()==2 and world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==base-1,"real save/reload preserves marks, destination and exact consumption")
 	check(rt.state.get("teleport_bookmarks",[])==state.teleport_bookmarks,"bookmark fields survive JSON round trip")
 	var record: Dictionary=world.original_skills.catalog.record_for("텔레포트")
 	# Restore the isolated buff fixture after the normal loader prunes unknown skills.
@@ -167,7 +169,7 @@ func run() -> void:
 	check(travel.travel(1,spell,world.active_map_id,int(rt.state.revision)).ok,"actual spell travel commits")
 	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-int(resolved.get("mp",0)),"selected spell preserves existing mana cost and destination")
 	check(float(world.skill_cooldowns.get(str(resolved.name),-1))>=0,"selected spell retains cooldown consumer")
-	check(world.inventory[scroll]==2,"spell does not consume a scroll")
+	check(world.inventory[scroll]==base-1,"spell does not consume a scroll")
 	var saved_spell: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(not world.active_skill_buffs.has("Travel stealth") and not saved_spell.active_skill_buffs.has("Travel stealth") and world.active_skill_buffs.has("Travel retained"),"spell reveals stealth in live and saved state while retaining unrelated buffs")
 	check(not travel.quote(0,spell,world.active_map_id,int(rt.state.revision)).ok,"spell cooldown prevents immediate reuse")
@@ -192,7 +194,7 @@ func run() -> void:
 			check(memory!=null,"original memory window reopens from the scroll")
 			if memory!=null:memory._close_requested()
 			await frames()
-			check(memory_window()==null and world.inventory[scroll]==2,"native cancellation spends nothing")
+			check(memory_window()==null and world.inventory[scroll]==base-1,"native cancellation spends nothing")
 	else:
 		screen().refresh();screen().select(0);await frames()
 		if DisplayServer.get_name()!="headless":await tap(screen().find_child("SymbolForget",true,false))
@@ -202,6 +204,6 @@ func run() -> void:
 		world._use_quick_item(scroll);await frames();root.size=Vector2i(854,480);await frames()
 		await capture("symbol523-remembered-854x480")
 		await tap(screen().find_child("SymbolTravelCancel",true,false))
-		check(world.inventory[scroll]==2,"native cancellation spends nothing")
+		check(world.inventory[scroll]==base-1,"native cancellation spends nothing")
 	print("SYMBOL_TRAVEL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"display":DisplayServer.get_name()}))
 	world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)
