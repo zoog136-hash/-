@@ -337,6 +337,9 @@ static func _clean(value: String) -> String:
 static func _start() -> void:
 	if _started: return
 	_started = true
+	# Errors of this run for the next performance report (error_log.gd),
+	# installed with the first record of the process.
+	load("res://scripts/boot/error_log.gd").install()
 	_run = "%d-%d" % [int(Time.get_unix_time_from_system()), OS.get_process_id()]
 	var current: String = _dir.path_join(FILE_NAME)
 	if FileAccess.file_exists(current):

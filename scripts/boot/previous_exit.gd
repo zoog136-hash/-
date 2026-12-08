@@ -11,6 +11,8 @@ extends RefCounted
 ## - Every platform: the tail of the previous run's own boot/heartbeat record
 ##   (boot_progress.prev.log: last stages, alive heartbeats with memory and the
 ##   critical-effect counters, touches), ASCII only.
+## - Every platform: the last ERROR_LINES engine/script errors the previous run
+##   kept (error_log.gd, capped and rotated), ASCII only.
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const REASONS: Dictionary = {0:"unknown", 1:"exit_self", 2:"signaled", 3:"low_memory", 4:"crash", 5:"crash_native",
 	6:"anr", 7:"initialization_failure", 8:"permission_change", 9:"excessive_resource_usage", 10:"user_requested",
@@ -20,6 +22,8 @@ const IMPORTANCE: Dictionary = {100:"foreground", 125:"foreground_service", 200:
 const MAX_REASONS: int = 3
 const TAIL_LINES: int = 12
 const LINE_CHARS: int = 220
+const ERROR_LINES: int = 20
+const ERROR_CHARS: int = 300
 
 ## The last MAX_REASONS process exits the system recorded for this app, newest
 ## first ([] off Android, below API 30, or when the bridge refuses).
@@ -64,7 +68,15 @@ static func previous_log_tail(path: String = "", lines: int = TAIL_LINES) -> Arr
 ## Everything the report needs about the previous run, gathered once.
 static func collect() -> Dictionary:
 	return {"android_exits":android_exit_reasons(), "previous_log_tail":previous_log_tail(),
-		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48)}
+		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48), "errors":previous_errors()}
+
+## The last ERROR_LINES errors/warnings the previous run kept (error_log.gd):
+## engine and script error text with its first script frame, ASCII only.
+static func previous_errors(directory: String = "") -> Array:
+	var out: Array = []
+	for line: Variant in load("res://scripts/boot/error_log.gd").previous_lines(ERROR_LINES, directory):
+		out.append(ascii(line, ERROR_CHARS))
+	return out
 
 ## Printable ASCII only (other characters become '?'), at most `limit` long.
 static func ascii(value: Variant, limit: int) -> String:

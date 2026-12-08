@@ -12,6 +12,8 @@ extends SceneTree
 ## 4. the critical rows stay out of the heartbeat line (world.critical_fields).
 const REPORT = preload("res://scripts/boot/performance_report_session.gd")
 const EXIT = preload("res://scripts/boot/previous_exit.gd")
+const ERRORS = preload("res://scripts/boot/error_log.gd")
+const BOOT = preload("res://scripts/boot/boot_progress_log.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -22,6 +24,7 @@ func ck(ok: bool, label: String) -> void:
 		printerr("PERFORMANCE_REPORT_CRITICAL_EXIT_FAIL ", label)
 
 func _initialize() -> void:
+	BOOT.mark("performance_report_critical_exit_test")
 	REPORT.force = true
 	var row: Dictionary = {"sprite":13410, "consumer":"weapon_critical", "cooked":false, "verdict":"blank", "changed":12,
 		"control_changed":0, "area":7176, "first_drawn_frame":1, "render_scale":true, "renderer":"opengl3",
@@ -59,7 +62,34 @@ func _initialize() -> void:
 	ck(str(tail[0]).contains("seq=9 "), "tail keeps the newest lines: " + str(tail[0]))
 	# 3. Off Android: no system list, no error.
 	ck(EXIT.android_exit_reasons() == [], "no Android exit list off Android")
-	# 4. The report stays under its size cap with everything filled.
+	# 4. Error text of the previous run (error_log.gd): engine/script errors
+	# with their first script frame, capped, rotated at the next start.
+	ck(ERRORS.installed(), "the error log is installed with the first boot record")
+	var dir: String = "user://performance_report_error_log_test"
+	DirAccess.make_dir_recursive_absolute(dir)
+	for name: String in [ERRORS.FILE_NAME, ERRORS.PREV_NAME]:
+		if FileAccess.file_exists(dir.path_join(name)): DirAccess.remove_absolute(dir.path_join(name))
+	var saved_dir: String = ERRORS._dir
+	ERRORS._dir = dir
+	var logger: Logger = ERRORS.new()
+	OS.add_logger(logger)
+	push_warning("probe warning for the error log")
+	var empty: Array[ScriptBacktrace] = []
+	for i: int in 25:
+		logger._log_error("_run", "core/x.cpp", 10, "", "Invalid access to property 'ItemClass' %d" % i, false, 2, empty)
+	OS.remove_logger(logger)
+	var current: String = FileAccess.get_file_as_string(dir.path_join(ERRORS.FILE_NAME))
+	ck(current.contains("WARNING: probe warning for the error log") and current.contains("SCRIPT ERROR: Invalid access to property 'ItemClass' 24 @ core/x.cpp:10 _run"), "errors and warnings are kept with type and place: " + current.left(200))
+	DirAccess.rename_absolute(dir.path_join(ERRORS.FILE_NAME), dir.path_join(ERRORS.PREV_NAME))
+	var last: Array = EXIT.previous_errors(dir)
+	ck(last.size() == EXIT.ERROR_LINES and str(last[-1]).contains("'ItemClass' 24") and str(last[0]).contains("'ItemClass' 5"), "the next report carries the last %d error lines: %s" % [EXIT.ERROR_LINES, str(last.slice(0, 1))])
+	var with_errors: Dictionary = REPORT.clean_snapshot({"session":"s", "previous_exit":{"errors":last}})
+	ck((with_errors.get("previous_exit", {}).get("errors", []) as Array).size() == EXIT.ERROR_LINES, "the report keeps them")
+	ck(ERRORS.MAX_BYTES == 2 * 1024 * 1024, "the error file is capped at 2 MB")
+	for name: String in [ERRORS.FILE_NAME, ERRORS.PREV_NAME]: DirAccess.remove_absolute(dir.path_join(name))
+	ERRORS._dir = saved_dir
+	# 5. The report stays under its size cap with everything filled.
+	clean["previous_exit"]["errors"] = last
 	ck(JSON.stringify(clean).to_utf8_buffer().size() < REPORT.MAX_REPORT_BYTES, "report under its size cap")
 	DirAccess.remove_absolute(tail_path)
 	REPORT.force = false

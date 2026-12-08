@@ -428,6 +428,11 @@ static func _previous(value: Variant) -> Dictionary:
 		for line: Variant in (value.previous_log_tail as Array).slice(-PREVIOUS_EXIT.TAIL_LINES):
 			tail.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.LINE_CHARS))
 	out["previous_log_tail"] = tail
+	var errors: Array = []
+	if value.get("errors") is Array:
+		for line: Variant in (value.errors as Array).slice(-PREVIOUS_EXIT.ERROR_LINES):
+			errors.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.ERROR_CHARS))
+	out["errors"] = errors
 	out["previous_unfinished"] = _label(value.get("previous_unfinished"))
 	return out
 
