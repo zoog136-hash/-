@@ -66,6 +66,43 @@ func run() -> void:
 		gacha._close_requested()
 	await settle(60)
 	if is_instance_valid(world.hud.card_reveal_stage): print("CARD_GRADE_NOTE reveal still busy")
+	# 1a. The TWILIGHT CardRevealStage fallback with the same eleven cards
+	# (what present_card_reveal shows when the original window cannot open).
+	if OS.get_environment("CARD_GRADE_OLD")=="1":
+		var views: Array[Dictionary]=[]
+		var by_id: Dictionary={}
+		for record: Variant in world.hud.catalog_data.get(category,[]):
+			if record is Dictionary:by_id[RULES.card_id(record)]=record
+		for index: int in range(11):
+			var record: Dictionary=picked[index%picked.size()]
+			views.append((by_id.get(RULES.card_id(record),{}) as Dictionary).merged({"id":RULES.card_id(record),"name":record.name,"grade":record.grade},true))
+		var stage: Control=world.hud._new_card_reveal_stage()
+		var none: Array[Texture2D]=[]
+		stage.present(views,none,category,false,false,[],world.hud.original_main_ui_controller.get("_pack"))
+		await settle(settle_frames)
+		await shot("old_stage")
+		stage.close_reveal()
+		await settle(60)
+	# 1b. A ten-card pack with its bonus card (Nd_CardSet + Card_10), as the
+	# phone report: shown sealed, then every card opened.
+	if OS.get_environment("CARD_GRADE_TEN")=="1":
+		var ten: Array=[]
+		for index: int in range(11):
+			var record: Dictionary=picked[index%picked.size()]
+			var row: Dictionary={"id":RULES.card_id(record),"name":record.name,"grade":record.grade}
+			if index==10:row["bonus"]=true
+			ten.append(row)
+		world.hud.present_card_reveal(category,{"ok":true,"results":ten,"title":"10+1"},false)
+		await settle(90)
+		await shot("ten_sealed")
+		var pack_window: Object=controller.feature_window("card_gacha_result")
+		if pack_window!=null and pack_window.is_open():
+			pack_window.open_all()
+			await settle(settle_frames)
+			layer_report(pack_window,"ten")
+			await shot("ten_open")
+			pack_window._close_requested()
+		await settle(60)
 	# 2. 합성 결과, one card per grade.
 	for record: Dictionary in picked:
 		var awarded: Dictionary={"ok":true,"success":true,"result":{"id":RULES.card_id(record),"name":record.name,"grade":record.grade}}
@@ -108,3 +145,18 @@ func report(window: Object, label: String) -> void:
 	for node: Node in (scene as Node).find_children("Text_Card_Name","",true,false):
 		if node.is_visible_in_tree(): rows.append(node.get_meta("source_rgba",[]))
 	print("CARD_GRADE_NAMES ",label," ",JSON.stringify(rows))
+
+## Per opened cell: the grade face scene and whether its Sp_Card frame and
+## Img_Bg have a texture and are visible in the tree.
+func layer_report(window: Object, label: String) -> void:
+	var scene: Variant=window.get("_scene")
+	if not scene is Node: return
+	var rows: Array=[]
+	for face: Node in (scene as Node).find_children("SourceAwardFace","",true,false):
+		var row: Dictionary={"face_visible":face.is_visible_in_tree(),"member":str(face.get("source_member"))}
+		for node: Node in face.find_children("Sp_Card_*","",true,false):
+			var sprite: Variant=node.get_meta("source_sprite") if node.has_meta("source_sprite") else null
+			row["frame"]=[node.name,node.is_visible_in_tree(),sprite is Node and (sprite as Node).get("texture")!=null]
+		for node: Node in face.find_children("Img_Bg","",true,false):row["bg_visible"]=node.is_visible_in_tree()
+		rows.append(row)
+	print("CARD_GRADE_LAYERS ",label," ",JSON.stringify(rows))
