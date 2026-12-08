@@ -1381,6 +1381,12 @@ func _tick_slow(delta: float) -> void:
 		slow_multiplier = 1.0
 	move_speed = base_move_speed * slow_multiplier
 
+## Marker for runtime "is this a monster" checks in modules that the narrow
+## bake keys scan (current523_bake_dependencies.gd): naming the class there
+## would pull this script, and through it the world, into their inputs.
+func is_twilight_monster() -> bool:
+	return true
+
 func is_undead() -> bool:
 	return undead or monster_type == "언데드"
 
