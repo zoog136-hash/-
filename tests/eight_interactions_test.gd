@@ -273,7 +273,7 @@ func run() -> void:
 		world.field_map.data.npc_spawn.append(npc)
 		interaction.clear_selection()
 		await drag(Vector2(750,260),Vector2(860,370))
-		check(interaction.selections.size() == 1 and interaction.primary_is_npc(),"blank-floor marquee can select NPC without opening service")
+		check(interaction.selections.size() == 1 and interaction.primary_is_npc(),"blank-floor drag trail can select NPC without opening service")
 		check(not hud.workspace.visible,"NPC drag selection does not open dialogue")
 		world.player.set_auto_enabled(true)
 		world._run_auto_hunt()
