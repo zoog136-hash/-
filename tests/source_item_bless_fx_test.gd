@@ -23,6 +23,9 @@ func _initialize() -> void:_run.call_deferred()
 
 func _run() -> void:
 	check(FX.blessed({"source_bless_raw":2}) and not FX.blessed({"source_bless_raw":1}) and not FX.blessed({"source_bless_raw":3}),"ItemBlessCode 2 is the blessed state")
+	check(FX.cursed({"source_bless_raw":3}) and not FX.cursed({"source_bless_raw":2}) and FX.cursed({"bless_state":"저주"}) and not FX.cursed({}),"ItemBlessCode 3 is the cursed state")
+	check(FX.wanted({"source_grade_id":4,"source_bless_raw":3})==FX.CURSE and FX.wanted({"source_grade_id":52,"source_bless_raw":3})==FX.CURSE,"every cursed item shows the curse smoke, whatever its grade")
+	check(FX.wanted({"source_grade_id":4,"source_bless_raw":1})=="","an ordinary item shows neither")
 	check(FX.blessed({"bless_state":"blessed"}) and FX.blessed({"bless_state":"축복"}) and not FX.blessed({"bless_state":"cursed"}) and not FX.blessed({}),"legacy bless labels")
 	samples["grades"]=GRADE.grade_id({"source_grade_id":4})==4
 	if samples.grades:
@@ -56,6 +59,15 @@ func _run() -> void:
 				if node.has_meta("source_particle"):emitters+=1
 			check(emitters==2,"%s runs only its two original emitters (%d)" % [panel,emitters])
 			scene.queue_free()
+		var curse: Dictionary=FX.build(FX.CURSE)
+		if check(curse.get("ok",false),"the curse smoke builds (%s)" % str(curse.get("code",""))):
+			var smoke: Node2D=curse.scene
+			root.add_child(smoke)
+			check(str(smoke.playback_status()).contains(FX.CURSE_CLIP),"the curse smoke plays %s (%s)" % [FX.CURSE_CLIP,str(smoke.playback_status())])
+			samples["curse_member"]=str(smoke.get("source_member"))
+			check(str(smoke.get("source_member"))==FX.CURSE_MEMBER,"the curse smoke is the original Fx_Item_Curse scene")
+			for i: int in range(5):await process_frame
+			smoke.queue_free()
 		var holder:=Node2D.new()
 		var icon:=Node2D.new()
 		icon.position=Vector2(10,20)
@@ -69,6 +81,9 @@ func _run() -> void:
 		FX.apply(icon,{"source_grade_id":32,"source_bless_raw":2})
 		var swapped: Node=holder.get_node_or_null(FX.NODE_NAME)
 		check(swapped!=null and swapped!=first and str(swapped.get_meta("panel"))=="Panel_Fx_Myth","a grade change swaps the panel")
+		FX.apply(icon,{"source_grade_id":32,"source_bless_raw":3})
+		var cursed_node: Node=holder.get_node_or_null(FX.NODE_NAME)
+		check(cursed_node!=null and cursed_node!=swapped and str(cursed_node.get_meta("panel"))==FX.CURSE and (cursed_node as Node2D).position==Vector2(10,20),"a cursed item swaps to the curse smoke on the icon")
 		FX.apply(icon,{"source_grade_id":32,"source_bless_raw":1})
 		check(holder.get_node_or_null(FX.NODE_NAME)==null,"an unblessed item loses the glint")
 		holder.queue_free()
