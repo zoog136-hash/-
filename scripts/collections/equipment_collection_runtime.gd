@@ -256,6 +256,11 @@ var _disk_stamp: Array = []
 func _current_disk_hash(path: String) -> String:
 	return DISK_STAMP.current_hash(path, _disk_stamp if path == _disk_path else [], _disk_hash if path == _disk_path else "")
 
+## _current_disk_hash() for other owners that compare the save file before
+## and after a transaction (quest_item_provider238.try_use).
+func current_disk_hash(path: String) -> String:
+	return _current_disk_hash(path)
+
 ## Background save (world._save_game background): the same disk-identity
 ## checks as write_save, on the main thread before the worker writes.
 func precheck_write(path: String) -> Error:

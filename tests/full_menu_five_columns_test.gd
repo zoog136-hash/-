@@ -238,6 +238,8 @@ func every_tile_opens(hud: Node) -> void:
 			if is_instance_valid(controller) and controller.feature_window_available("memory_places"):
 				ok=ok and controller.feature_window_is_open("memory_places")
 		if id == "weapon_mastery" and not ok: ok = mastery[0] > 0
+		# 세이브 내보내기 is an action: it stays on the menu and names its result.
+		if id == "save_export": ok = section == "menu" and str(hud.message_label.text).begins_with("세이브 내보내기")
 		if id == "map" and not ok: ok = is_instance_valid(hud.original_main_ui_controller) and hud.original_main_ui_controller.world_map_is_open()
 		if id == "restart":
 			var dialog: Control = hud.get_node_or_null("Root/TwilightConfirmation")

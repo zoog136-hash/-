@@ -9,6 +9,7 @@ const MAX_METADATA_BYTES = 64 * 1024 * 1024
 const MAX_TILES = 20000
 const TI2_DECODER = preload("res://scripts/maps/current523_ti2_decoder.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const VERIFIED = preload("res://scripts/io/verified_source_bytes.gd")
 ## Atlases are swapped to GPU block compression off the main thread.
 const TILE_GPU = preload("res://scripts/maps/current523_tile_gpu.gd")
 var gpu := TILE_GPU.new()
@@ -226,8 +227,10 @@ func verified_identity() -> Dictionary:
 func matches_manifest(directory: String, expected_sha256: String) -> bool:
 	if not loaded or directory!=_root or expected_sha256!=_manifest_sha256: return false
 	var file:=FileAccess.open(directory.path_join(MANIFEST_NAME),FileAccess.READ)
-	if file==null or file.get_length()<2 or file.get_length()>MAX_METADATA_BYTES: return false
-	return _hash(file.get_buffer(file.get_length()))==expected_sha256
+	if file == null: return false
+	var length: int = file.get_length()
+	if length < 2 or length > MAX_METADATA_BYTES: return false
+	return VERIFIED.matches_sha256(file, length, expected_sha256)
 
 func has_tile(tile_id: int) -> bool:
 	return loaded and _blocks.has(tile_id)

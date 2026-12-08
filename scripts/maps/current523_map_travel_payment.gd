@@ -81,7 +81,12 @@ static func commit(world: Node, changes: Dictionary) -> Dictionary:
 	var before: Dictionary = _fingerprint(path)
 	if not before.ok:
 		return _failure("기존 저장 파일 확인 실패 · 이동 저장 중지", ERR_FILE_CANT_READ)
-	var prepared: Dictionary = changes.duplicate(true)
+	# Detached from the caller like a deep copy, except physical records that
+	# are already locked (read-only): those cannot change, and sharing them
+	# lets the save's ownership proof recognise each unchanged record instead
+	# of deep-comparing every record of the bag (return scroll on a 400-entry
+	# bag: save.own_proofs ~190 ms on a desktop).
+	var prepared: Dictionary = preload("res://scripts/save/owned_snapshot.gd").copy_sharing_locked(changes)
 	# No direct writer, host spatial override, journal or live debit is added.
 	var save_result: Variant = world.call("_save_game", true, prepared)
 	var save_error: int = ERR_BUG

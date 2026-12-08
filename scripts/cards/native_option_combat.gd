@@ -387,7 +387,9 @@ func _play_committed_item_sprite(sprite: int, target_ref: WeakRef, current_item:
 	var owner: RefCounted = runtime
 	if owner == null or not is_instance_valid(owner.world) or generation != int(owner.world.combat_generation): return
 	var target: Node2D = target_ref.get_ref()
+	var started: int = preload("res://scripts/boot/frame_hitch_log.gd").now()
 	if is_instance_valid(target): emit_sprite(sprite,target,current_item)
+	preload("res://scripts/boot/frame_hitch_log.gd").detail("item.effect_sprite",started)
 
 func emit_sprite(sprite: int,target: Node2D,current_item: Dictionary={}) -> void:
 	# Existing private source compositor only. Missing bindings remain absent.

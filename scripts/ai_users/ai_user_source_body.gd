@@ -16,7 +16,10 @@ const INSTALL = preload("res://scripts/lineagem_pack_install.gd")
 const FRAME_PLANS: int = 16
 
 const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
+const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 var preview: Node2D = null
+## Loader keys the last deferred configure waits for (worker inputs).
+var input_wait: Array = []
 var problem: String = ""
 var context: Dictionary = {}
 var fps: float = 12.0
@@ -50,7 +53,12 @@ func configure(body_context: Dictionary, frames_per_second: float) -> bool:
 	preview.frame_plan_max = FRAME_PLANS
 	preview.cancel_walk_root_motion = true
 	add_child(preview)
-	if not preview.configure("class:current523", manifest, context) or not preview.installed():
+	# Built on the main thread as before 523 worker inputs: each attempt is a
+	# fresh preview, so a worker-deferred build never kept its progress and
+	# the body never attached (a ~16 ms deferral about every second instead).
+	var configured: bool = preview.configure("class:current523", manifest, context)
+	input_wait = []
+	if not configured or not preview.installed():
 		problem = str(preview.source_selection_status.get("reason", preview.reference_bank_status.get("error", "current523_class_unavailable")))
 		release()
 		return false

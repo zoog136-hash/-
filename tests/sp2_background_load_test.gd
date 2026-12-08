@@ -311,11 +311,93 @@ func run() -> void:
 	while LOADER.busy() and frames < 600:
 		frames += 1
 		await process_frame
+	# 6a-1. Phone setting (LOADER.enabled off, inputs on): the population still
+	# prepares a cold kind's inputs on workers and waits instead of parsing on
+	# the main thread; no worker role build starts.
+	_reset()
+	LOADER.enabled = false
+	population.data = fixture(scratch.path_join("android_cold"))
+	population.spawned = false
+	population.result = {}
+	population._spawn_tokens = 5.0
+	population._build_tokens = 1.0
+	population._build_clock_usec = -1
+	HITCH._counters.clear()
+	for queued: Dictionary in population._retry: queued.erase("retry_queued")
+	population._retry.clear()
+	var phone_slot: Dictionary = {"region": {"monster_types": [key]}, "slot_id": 2, "monster": null, "remaining": 0.0}
+	await process_frame
+	population._spawn_slot(phone_slot)
+	check(not population.spawned and phone_slot.get("background_wait", []).size() >= 1, "phone setting: a cold kind waits for worker inputs")
+	var phone_setups_pending: int = 0
+	frames = 0
+	while not population.spawned and frames < 600:
+		frames += 1
+		var phone_pending: bool = phone_slot.has("background_wait") and LOADER.pending(phone_slot.background_wait)
+		var phone_attempts: int = population.attempts
+		population._drain_retry()
+		if phone_pending and population.attempts > phone_attempts: phone_setups_pending += 1
+		# Without worker role builds each remaining role is built here, one per
+		# attempt under the build-token pace; the slot timer (not driven by
+		# this harness) and the steady spawn pace bring it back: stand in for them.
+		if not population.spawned:
+			population._build_tokens = 1.0
+			population._spawn_tokens = maxf(population._spawn_tokens, 1.0)
+			population._queue_retry(phone_slot)
+		await process_frame
+	check(population.spawned and population.result.get("ok", false), "phone setting: the slot spawns once its inputs are ready (%d frames)" % frames)
+	check(phone_setups_pending == 0, "phone setting: no setup ran while its inputs were pending")
+	check(int(HITCH._counters.get("sp2.bg_role_dispatched", 0)) == 0, "phone setting: no worker role build")
+	check(not BANK.background_loading, "phone setting: the bank's default is restored")
+	LOADER.enabled = true
 	population.field = null
 	population._retry.clear()
 	population.free()
 	world.monsters_root.free()
 	world.free()
+
+	# 6a. Android (worker role builds off, input tasks on): the population still
+	# defers a cold spawn until its inputs are prepared on workers, then builds
+	# the role on the main thread from them, equal to the synchronous build.
+	_reset()
+	LOADER.enabled = false
+	LOADER.inputs_enabled = true
+	HITCH._counters.clear()
+	var android := FakePopulation.new()
+	var android_world := FakeWorld.new()
+	android.world = android_world
+	android.data = fixture(scratch.path_join("android_inputs"))
+	android.owners = owners
+	android._fill_remaining = POPULATION.FILL_SECONDS
+	android._spawn_tokens = POPULATION.STEADY_SPAWN_BURST
+	android.records[key] = {"source_m_current523_final": true}
+	android.field = PlayableField.new()
+	var android_slot: Dictionary = {"region": {"monster_types": [key]}, "slot_id": 2, "monster": null, "remaining": 0.0}
+	await process_frame
+	android._spawn_slot(android_slot)
+	check(android.attempts == 1 and not android.spawned and android_slot.get("background_wait", []).size() >= 1, "Android: the first cold attempt defers to input tasks")
+	check(LOADER.requested >= 1, "Android: input tasks were started (%d)" % LOADER.requested)
+	frames = 0
+	while not android.spawned and frames < 600:
+		frames += 1
+		android._drain_retry()
+		await process_frame
+	check(android.spawned and android.result.get("ok", false), "Android: the slot spawns once its inputs are ready (%d frames, %d attempts)" % [frames, android.attempts])
+	check(int(HITCH._counters.get("sp2.bg_used", 0)) >= 1, "Android: the bank used the prepared inputs (%d)" % int(HITCH._counters.get("sp2.bg_used", 0)))
+	check(int(HITCH._counters.get("sp2.bg_role_used", 0)) == 0, "Android: no worker role build ran")
+	LOADER.enabled = false
+	var android_sync_bank: RefCounted = BANK.new()
+	owners.append(android_sync_bank)
+	_reset()
+	var android_sync: Dictionary = android_sync_bank.load_shared_bank(android.data.path, android.data.sha, 9001, {"idle": 0, "attack": 3}, {"idle": true, "attack": false}, "npc")
+	check(bytes_equal(android.result, android_sync), "Android: the spawned bank equals the synchronous build")
+	check(not BANK.background_loading, "Android: population restores the bank's defaults")
+	LOADER.enabled = true
+	android.field = null
+	android._retry.clear()
+	android.free()
+	android_world.monsters_root.free()
+	android_world.free()
 
 	# 6b. Budgeted map objects: a cold sprite waits (not cached as a result)
 	# and then equals the synchronous load.

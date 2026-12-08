@@ -362,6 +362,7 @@ var field_map: PlayableField = null
 var field_camera_base_zoom: float = 1.0
 var field_camera_original_art: bool = false
 var field_renderer: FieldRenderer = null
+var npc_names_visible: bool = true
 var field_physics: StaticBody2D = null
 var field_population: FieldPopulation = null
 var field_minimap: FieldMinimap = null
@@ -757,18 +758,19 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	_boot_step("world_npc_spells")
-	if patch523_npc_spells.configure(self):
-		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
-		source_panel.service = patch523_npc_spells
-		add_child(source_panel)
-	# Apply after resource import. A project-level custom_font is loaded before
-	# first import on clean checkouts and would report a missing font loader.
+	# Set the Korean font before mounting the NPC inspector. Building it with
+	# the engine default font triggers system glyph lookup for its Korean labels.
+	# Keep this after resource import for clean checkouts.
 	var korean_font := FontVariation.new()
 	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
 	korean_font.variation_opentype = {"wght":500.0}
 	ThemeDB.get_default_theme().default_font = korean_font
 	ThemeDB.fallback_font = korean_font
+	_boot_step("world_npc_spells")
+	if patch523_npc_spells.configure(self):
+		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
+		source_panel.service = patch523_npc_spells
+		add_child(source_panel)
 	_boot_step("world_aden_review_check")
 	if _boot_current523_aden_review():
 		_boot_step("")
@@ -1194,7 +1196,9 @@ func _process_slow(delta: float) -> void:
 		_update_ain_hud()
 	_tick_catalog_recovery(delta)
 	combinations.tick(delta)
+	var ai_users_started: int = FRAME_HITCH.now()
 	ai_users.tick(delta)
+	FRAME_HITCH.detail("ai.tick", ai_users_started)
 	var hitch_9: int = FRAME_HITCH.now()
 	# A coincident expiry may change stats unrelated to the next AUTO potion.
 	if item_buff_update == ItemBuffTick.EFFECTS: stat_hud_refresh_pending = true
@@ -2547,6 +2551,7 @@ func _connect_signals() -> void:
 	add_child(combat_flights)
 	var saved_presentation := ConfigFile.new()
 	if saved_presentation.load("user://twilight_ui_settings.cfg") == OK:
+		npc_names_visible = bool(saved_presentation.get_value("interface","npc_names",true))
 		for key: String in presentation_global_settings:
 			presentation_global_settings[key] = saved_presentation.get_value("visual", key, presentation_global_settings[key])
 		if saved_presentation.has_section("visual_regions"):
@@ -2912,6 +2917,7 @@ func _mount_field_renderer(renderer: FieldRenderer, field: PlayableField) -> voi
 	if not renderer.is_inside_tree():
 		renderer.name = "FieldRenderer"
 		add_child(renderer)
+	if renderer is OriginalSourceRenderer: renderer.set_npc_names_visible(npc_names_visible)
 	renderer.configure(field, player)
 
 func _reject_map_pack(message: String) -> void:
@@ -5235,6 +5241,19 @@ const MONSTER_HIT_MULTIPLIER: float = 3.0
 const BOSS_HIT_MULTIPLIER: float = 5.0
 const MONSTER_HIT_CHANCE_CAP: float = 0.95
 
+## 사용자 지시 2026-12-08 "몬스터들 대미지 2배로 올려": a monster's raw hit
+## (melee, ranged, its spells; normal and boss) is doubled before the player's
+## reductions, so AC/reduction/resistance still apply. AI users (PvP
+## combatants) keep their own PvP numbers.
+const MONSTER_DAMAGE_MULTIPLIER: float = 2.0
+## Fixtures that check exact reduction arithmetic on a fixed raw hit pin this
+## to 1.0; the game always uses MONSTER_DAMAGE_MULTIPLIER.
+var monster_damage_scale: float = MONSTER_DAMAGE_MULTIPLIER
+
+func monster_damage_multiplier(attacker: TwilightMonster) -> float:
+	if attacker == null or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
+	return monster_damage_scale
+
 func monster_hit_multiplier(attacker: TwilightMonster) -> float:
 	if attacker == null: return 1.0
 	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
@@ -5339,6 +5358,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
 	var guard_attack: String = guard_kind if guard_kind in ["melee","ranged","magic"] else normalized_type
 	var attacker_is_pc: bool = bool(attacker.get_meta("is_player_combatant",false))
+	if damage_value > 0: damage_value = maxi(1, int(round(float(damage_value) * monster_damage_multiplier(attacker))))
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
 	_ph = FRAME_HITCH.detail_next("pchit.acc_accuracy", _ph)
 	var hit_chance: float = _monster_hit_chance(attacker, normalized_type)
@@ -6058,7 +6078,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				else: publish.call()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
 		return
-	if quest_item_provider.try_use_inventory(self,item_name): return
+	if loading:
+		if await quest_item_provider.try_use_inventory_loading(self,item_name): return
+	elif quest_item_provider.try_use_inventory(self,item_name): return
 	if _find_catalog_item_record(item_name).get("source_automation_catalog_only",false):
 		hud.show_message("원본 사용 효과 미연결 · 보관/판매 가능 · 아이템 보존")
 		return
@@ -8764,7 +8786,13 @@ func hud_potion_name() -> String:
 	# on every stats publish while no chosen/starter potion was usable. Reuse
 	# its answer while the bag, level and preference are unchanged, refreshed
 	# at most every 2s so cooldown/state-based reasons still settle.
-	var memo_key: Array = [inventory.hash(), level, chosen]
+	# The answer depends on which names are owned, not on their counts: one
+	# pickup or drink of an owned stack (every quickslot publish) no longer
+	# misses the memo and re-resolves the whole bag.
+	var owned: Array = []
+	for key: Variant in inventory:
+		if int(inventory[key]) > 0: owned.append(key)
+	var memo_key: Array = [owned.hash(), level, job_class, chosen]
 	var now_ms: int = Time.get_ticks_msec()
 	if _hud_potion_fallback_key == memo_key and now_ms < _hud_potion_fallback_until: return _hud_potion_fallback_name
 	var found: String = ""
@@ -11670,7 +11698,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	var maximum_hp: int = -1
 	var maximum_mp: int = -1
 	var sources: Array = [catalog_db.get("아이템", []), item_db]
-	for value: Variant in quickslots:
+	for value: Variant in _auto_item_entries(settings):
 		if not value is Dictionary:
 			continue
 		var entry: Dictionary = value as Dictionary
@@ -11776,6 +11804,23 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if direct:
 				_remember_direct_auto_refusal(reference, outcome.get("retryable_write", false))
 	return false
+
+## The entries AUTO looks at: the quickslots, then the HUD potion slot (왼쪽 위
+## HP바 옆). User rule 2026-12-08 "물약은 그냥 등록만 되어 있으면 자동 사용이야":
+## the potion that slot holds (hud_potion_name: the chosen one, else the
+## first usable owned HP potion) is drunk below the HP auto threshold with no
+## quickslot or AUTO flag - before, only quickslots marked auto were ever
+## used (phone 523.1316: HP 891/12306 during auto-hunt, 1392 potions held).
+## The same per-item checks below (cooldown, lock, eligibility, threshold)
+## apply; it is looked up only while HP is below the threshold.
+func _auto_item_entries(settings: Dictionary) -> Array:
+	if not bool(settings.get("hp_enabled", true)) or float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0: return quickslots
+	if not CONSUMABLE_AUTO.below_threshold(hp, _effective_max_hp(), int(settings.get("hp_percent", 70))): return quickslots
+	var potion: String = hud_potion_name()
+	if potion.is_empty(): return quickslots
+	var entries: Array = quickslots.duplicate()
+	entries.append({"kind":"item", "id":potion, "auto":true})
+	return entries
 
 ## Retry only a write the use owner proved left the old save in place.
 ## Attempts are delayed while ownership is unchanged and capped at 8 seconds.
@@ -15479,6 +15524,14 @@ func _report_missing_critical_effect(detail: String = "") -> void:
 	if now - _critical_effect_report_msec < CRITICAL_REPORT_INTERVAL_MS: return
 	_critical_effect_report_msec = now
 	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + detail)
+
+func set_npc_names_visible(enabled: bool) -> void:
+	if npc_names_visible == enabled: return
+	npc_names_visible = enabled
+	if current523_aden_play_active and _current523_aden_play_controller != null:
+		_current523_aden_play_controller.set_npc_names_visible(enabled)
+	elif field_renderer is OriginalSourceRenderer:
+		field_renderer.set_npc_names_visible(enabled)
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
