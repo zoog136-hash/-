@@ -180,7 +180,8 @@ func open_window(name: String) -> bool:
 		"buff": hud.open_buff_info()
 		"titles": hud.open_titles523()
 		"mastery": hud.open_weapon_mastery()
-		"growth": hud.open_growth()
+		"growth": hud.open_growth("emblems")
+		"guardians": hud.open_growth("guardians")
 		_: return false
 	return true
 
@@ -201,7 +202,35 @@ func run() -> void:
 		w.level = 85
 		await frames(10)
 		var controller: Variant = hud.get("original_main_ui_controller")
-		if is_instance_valid(controller):
+		if is_instance_valid(controller) and name == "hudperf":
+			# The HUD sets its texts every frame; an unchanged value must take
+			# source_text's same-text path (no relayout, no redraw).
+			skipped = false
+			w.field_population.set_process(true); w.player.set_physics_process(true)
+			var found: Array = []
+			labels(root, found)
+			var draws := {"n": 0}
+			var snapshots := {}
+			for l: Node2D in found:
+				l.draw.connect(func() -> void: draws.n += 1)
+				snapshots[l.get_instance_id()] = l.original_options
+			var frames_run: int = int(arg("frames", "600"))
+			var started: int = Time.get_ticks_usec()
+			var relayouts: int = 0
+			for i: int in frames_run:
+				if i == frames_run / 2: w.hp = maxi(1, int(w.hp) - 50)
+				await process_frame
+				for l: Node2D in found:
+					if not is_instance_valid(l): continue
+					# configure() commits a new options snapshot; the same-text
+					# path keeps the committed one.
+					if not is_same(snapshots[l.get_instance_id()], l.original_options):
+						relayouts += 1
+						snapshots[l.get_instance_id()] = l.original_options
+			var rows := {"visible_hud_texts": found.size(), "relayouts": relayouts, "redraws": draws.n,
+				"relayouts_per_frame": snappedf(float(relayouts) / frames_run, 0.001), "redraws_per_frame": snappedf(float(draws.n) / frames_run, 0.001)}
+			result = {"window": name, "frames": frames_run, "wall_ms": (Time.get_ticks_usec() - started) / 1000, "text": rows}
+		elif is_instance_valid(controller):
 			skipped = false
 			if open_window(name):
 				await frames(20)
@@ -223,5 +252,5 @@ func run() -> void:
 	if not out.is_empty():
 		var file := FileAccess.open(out, FileAccess.WRITE)
 		if file != null: file.store_string(JSON.stringify(result, " ")); file.close()
-	print("TEXT_ALIGNMENT_AUDIT_RESULT ", JSON.stringify({"window": name, "stats": result.get("stats", {}), "error": result.get("error", "")}))
+	print("TEXT_ALIGNMENT_AUDIT_RESULT ", JSON.stringify({"window": name, "stats": result.get("stats", {}), "text": result.get("text", {}), "error": result.get("error", "")}))
 	quit(0)
