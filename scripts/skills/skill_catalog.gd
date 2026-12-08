@@ -261,6 +261,23 @@ func original_spell_bound(record: Dictionary) -> bool:
 		_original_bindings = parsed.get("skills", {}) if parsed is Dictionary and parsed.get("skills") is Dictionary else {}
 	return _original_bindings.has(str(record.get("id", "")))
 
+## The row and every prerequisite or upgrade base it needs are original 523
+## rows. A bound row whose base is a self-made skill can never be learned and
+## is not shown either.
+func original_chain_bound(record: Dictionary, seen: Dictionary = {}) -> bool:
+	var id: String = str(record.get("id", ""))
+	if seen.has(id): return true
+	seen[id] = true
+	if not original_spell_bound(record): return false
+	var relation: Dictionary = relations.get(id, {})
+	var needed: Array = []
+	if not str(relation.get("upgrades_from", "")).is_empty(): needed.append(str(relation.upgrades_from))
+	for raw: Variant in relation.get("requires_skill", []): needed.append(str(raw))
+	for base_id: String in needed:
+		var base: Dictionary = record_for(base_id)
+		if not base.is_empty() and not original_chain_bound(base, seen): return false
+	return true
+
 func seed_starters() -> void:
 	for record: Dictionary in records:
 		if str(record.get("class")) == "공용" and int(record.get("stage", 1)) == 1:

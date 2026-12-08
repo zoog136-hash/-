@@ -271,6 +271,8 @@ func refresh() -> void:
 	for value: Variant in records:
 		if not value is Dictionary: continue
 		var record: Dictionary=value
+		# A skill with no original 523 spell is not shown (user rule 2026-12-08).
+		if not hud.get_parent().original_skills.catalog.original_chain_bound(record): continue
 		var source_status: Dictionary=hud.get_parent().original_skills.catalog.source_learning_status(record)
 		var source_for_job: bool=not source_status.is_empty() and int(source_status.learned_class_id)==hud.get_parent().BASE508.source_class_id(job)
 		if type_filter.selected != 3:
