@@ -11792,7 +11792,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if spec.get("kind") == "native_buff":
 			var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 			if is_player_concealed() and not spec.native_spec.get("can_use_when_invisible", false): continue
-			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._buff_territory_problem(self, spec.native_spec).is_empty():
+			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._trial_tower_problem(self, spec.native_spec).is_empty():
 				continue
 		var reference: String = _native_auto_use_reference(item,source_id) if str(selected.id).is_empty() and source_id > 0 and not entry.has("catalog_source") else selected_reference
 		if reference.is_empty(): continue

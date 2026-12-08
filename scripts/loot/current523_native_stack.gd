@@ -1212,8 +1212,6 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		if named_profile.get("kind")=="buff" and MANUAL_SCROLLS.RULES.has(int(named.get("source_item_class_id",0))) and plain_spec.get("activation_status")=="unrestricted":
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 		if named_profile.get("kind")=="buff" and not named_profile.get("reusable",false) and int(plain_spec.get("acceleration_stage",0))>0 and plain_spec.get("activation_status")=="unrestricted":
-			var restriction: String=_buff_territory_problem(world,plain_spec)
-			if not restriction.is_empty():return _failure(restriction)
 			if preload("res://scripts/loot/patch523_item_use.gd").try_use(world,named):return {"handled":true,"silent":true}
 	if not catalog_bag and uid.is_empty() and selected.is_empty():
 		var adopted: Dictionary=adopt_plain_balance(world,item_name,named)
@@ -1258,10 +1256,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var cooldown_key: String="m523:item:"+str(record.source_item_class_id)
 	if float(world.item_use_cooldowns.get(cooldown_key,0.0))>0:return _failure("원본 아이템 재사용 대기")
 	if effect.kind=="buff":
-		var territory_started:int=FRAME_HITCH.now()
-		var restriction: String=_buff_territory_problem(world,spec)
-		FRAME_HITCH.detail("item.buff_territory",territory_started)
-		if not restriction.is_empty():return _failure(restriction)
+		var tower: String=_trial_tower_problem(world,spec)
+		if not tower.is_empty():return _failure(tower)
 		var rule: String=buff_rule_problem(world,spec)
 		if not rule.is_empty():return _failure(rule)
 	if effect.kind=="elixir":
@@ -1490,15 +1486,16 @@ static func timed_buff_spec(world: Node, record: Dictionary, effect: Dictionary)
 		spec = NATIVE_FIELDS.full(resolved).get("source_use_spec", {})
 	return spec if spec.get("activation_status") == "unrestricted" else {}
 
-static func _buff_territory_problem(world: Node,spec: Dictionary) -> String:
-	if spec.has("source_trial_tower_territory_id"):
-		if int(spec.source_trial_tower_territory_id)!=10353 or not world._trial_tower_item_land_active():return "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
-		var allowed:Variant=EFFECTS.consume_areas([10353])
-		if not allowed is Array or allowed.size()!=100 or not EFFECTS._inside(world,allowed,world.player.global_position):return "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
-	if spec.get("forbidden_territory_class_ids",[]).is_empty():return ""
-	var areas: Variant=EFFECTS.forbidden_areas({"territory_class_ids":spec.forbidden_territory_class_ids})
-	if areas==null:return "원본 사용 불가 지역 입력 확인 실패 · 아이템 보존"
-	return "원본 조건: 이 지역에서는 사용할 수 없습니다" if EFFECTS._forbidden(world,areas,world.player.global_position) else ""
+## Buff items have no forbidden-area rule (user decision 2026-12-08: 버프
+## 사용 금지구역 제거). The original ConsumeTerritoryClass "cannot use" rows
+## stay in the pack but no buff reads them. Only the 시련의 탑 items, which
+## the original lets work nowhere else, keep their required-area rule.
+static func _trial_tower_problem(world: Node,spec: Dictionary) -> String:
+	if not spec.has("source_trial_tower_territory_id"):return ""
+	if int(spec.source_trial_tower_territory_id)!=10353 or not world._trial_tower_item_land_active():return "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
+	var allowed:Variant=EFFECTS.consume_areas([10353])
+	if not allowed is Array or allowed.size()!=100 or not EFFECTS._inside(world,allowed,world.player.global_position):return "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
+	return ""
 
 # Existing save/load owner uses these pure candidate guards. No game load or
 # validation command is executed while implementing this boundary.
