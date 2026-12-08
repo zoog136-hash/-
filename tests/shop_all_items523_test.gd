@@ -36,7 +36,11 @@ const CASH = preload("res://scripts/shop/source523_cash_market.gd")
 const REMOVED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## Refusals that are the buyer's own original condition (a knight test
 ## character, no clan, no card, learned, the original daily count).
-const CONDITION_REFUSALS: Array[String] = ["직업 조건", "혈맹", "카드 보유 필요", "이미 습득함", "레벨 조건", "구매 한도", "구매 레벨이 부족합니다", "계정 구매 한도"]
+## "선행 스킬 필요": the original SpellBonus row RequiredSpellClassID (e.g.
+## [기사] 쇼크 스턴(베테랑) #55334 -> 82 [기사] 쇼크 스턴) makes the prerequisite
+## a buyer condition of the test knight, like "이미 습득함" (coordinator
+## decision 2026-12-08: follow the original).
+const CONDITION_REFUSALS: Array[String] = ["직업 조건", "혈맹", "카드 보유 필요", "이미 습득함", "선행 스킬 필요", "레벨 조건", "구매 한도", "구매 레벨이 부족합니다", "계정 구매 한도"]
 ## Recorded remaining items: reason fragment -> why it is not sold here.
 const REMAINING: Dictionary = {
 	"미해석 구매 제한 · 유형 12": "서버 이전·숙련도 교체·클래스 변경 같은 계정/서버 부가 서비스(Unit 281 AdditionalServiceID)",
