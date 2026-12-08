@@ -3399,7 +3399,10 @@ func present_card_reveal(category: String, awarded: Dictionary, is_fusion: bool)
 ## hidden guard holds card_reveal_stage while it is open, so the busy rule is
 ## the stage's own; false keeps the existing CardRevealStage.
 func _present_original_fusion(views: Array[Dictionary], category: String, success: bool, effect: Callable) -> bool:
-	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_overlay_window"): return false
+	var refused: Dictionary = _original_card_window_refusal("fusion_result")
+	if not refused.is_empty():
+		_note_card_reveal_fallback("fusion", refused)
+		return false
 	var guard := Control.new()
 	guard.name = "OriginalFusionRevealGuard"
 	guard.visible = false
@@ -3415,7 +3418,10 @@ func _present_original_fusion(views: Array[Dictionary], category: String, succes
 	original_main_ui_status["fusion_result_window"] = native
 	if native.get("handled",false):
 		set_fusion_result_covered(true)
+		CARD_REVEAL_FALLBACK.last = ""
+		_probe_card_cells("fusion_result")
 		return true
+	_note_card_reveal_fallback("fusion", native)
 	card_reveal_stage = null
 	guard.queue_free()
 	return false
@@ -3428,9 +3434,40 @@ func set_fusion_result_covered(covered: bool) -> void:
 ## 카드 뽑기 결과 in the original 523 BM_Gacha window (UI pack only), with
 ## the same hidden busy guard as the fusion result; false keeps the existing
 ## CardRevealStage.
+const CARD_REVEAL_FALLBACK = preload("res://scripts/ui/card_reveal_fallback_note.gd")
+
+func _note_card_reveal_fallback(window: String, reason: Dictionary) -> void:
+	var parts: PackedStringArray = [window, str(reason.get("code", reason.get("error", "unknown")))]
+	var member: String = str(reason.get("member", ""))
+	if not member.is_empty(): parts.append(member.get_file())
+	var details: Variant = reason.get("details", reason.get("offset", null))
+	if details is Array and not (details as Array).is_empty(): parts.append(str((details as Array)[0]))
+	elif details != null: parts.append(str(details))
+	CARD_REVEAL_FALLBACK.last = ":".join(parts).replace(" ", "_").left(160)
+	FRAME_HITCH.count("ui.card_reveal_fallback")
+	print("ORIGINAL_UI_FALLBACK ", JSON.stringify({"window":window, "reason":reason.duplicate(true), "ui_addon_sha256":OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")}).left(2000))
+
+## Once per run: the first opened result cell's grade frame as drawn
+## (card_reveal_fallback_note.cell, heartbeat "card_cell").
+func _probe_card_cells(key: String) -> void:
+	if not CARD_REVEAL_FALLBACK.cell.is_empty() or not original_main_ui_controller.has_method("feature_window"): return
+	var window: Variant = original_main_ui_controller.feature_window(key)
+	var scene: Variant = window.get("_scene") if window is Object else null
+	if scene is Node: CARD_REVEAL_FALLBACK.probe(scene)
+
+func _original_card_window_refusal(key: String) -> Dictionary:
+	if not is_instance_valid(original_main_ui_controller): return {"code":"source_ui_not_bound_yet"}
+	if not original_main_ui_controller.has_method("try_open_overlay_window"): return {"code":"source_overlay_window_unsupported"}
+	if original_main_ui_controller.has_method("_configure_feature_window"):
+		var configured: Dictionary = original_main_ui_controller.call("_configure_feature_window", key)
+		if not configured.get("ok", false): return configured
+	return {}
+
 func _present_original_gacha(views: Array[Dictionary], category: String, title: String, effect: Callable) -> bool:
-	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_overlay_window"): return false
-	if not original_main_ui_controller.has_method("feature_window_available") or not original_main_ui_controller.feature_window_available("card_gacha_result"): return false
+	var refused: Dictionary = _original_card_window_refusal("card_gacha_result")
+	if not refused.is_empty():
+		_note_card_reveal_fallback("gacha", refused)
+		return false
 	# As the client: the draw screen replaces the bag (and its item popup)
 	# it was used from, and the toast of the grant is cleared.
 	if original_inventory_is_open():original_main_ui_controller.close_inventory()
@@ -3449,7 +3486,11 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 		_refresh_card_controls()
 	var native: Dictionary = original_main_ui_controller.try_open_overlay_window("card_gacha_result",[views,category,title,release,effect])
 	original_main_ui_status["card_gacha_result_window"] = native
-	if native.get("handled",false): return true
+	if native.get("handled",false):
+		CARD_REVEAL_FALLBACK.last = ""
+		_probe_card_cells("card_gacha_result")
+		return true
+	_note_card_reveal_fallback("gacha", native)
 	card_reveal_stage = null
 	guard.queue_free()
 	return false
