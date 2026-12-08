@@ -11,12 +11,20 @@ concurrency:
   group: core-transition-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Every check of tools/ci_core.py CHECKS runs in exactly one shard. The plan
+  # is deterministic (CHECKS order + committed tools/ci_core_weights.json) and
+  # is verified for zero missing/duplicated checks before and after the shards.
+  CORE_SHARDS: '5'
+  CORE_SHARD_LANES: '3'
+
 jobs:
-  core:
-    name: Core runtime, save preservation and resource paths
+  plan:
+    name: Core plan and Python syntax
     runs-on: ubuntu-24.04
-    # Keep the full Main and save suite when the original UI fixtures run slowly.
-    timeout-minutes: 100
+    timeout-minutes: 15
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +60,31 @@ jobs:
           python3 -m unittest discover -s tests -p test_source_missing_layer_occurrences.py -v
           python3 -m unittest discover -s tests -p test_connect_received_native_selector.py -v
           python3 -m unittest discover -s tools/lineagem_original -p test_client523_bank_metadata.py -v
+      - name: Plan shards (union must equal the full check list)
+        id: plan
+        run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --plan-only
+
+  shard:
+    name: Core shard ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
+            /docs/.gdignore
+            /docs/ci/
+            !/assets/
+            !/external_map_packs/
       - name: Install pinned Godot
         shell: bash
         run: |
@@ -61,7 +94,16 @@ jobs:
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
       - name: Prepare exact current map inputs
         run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
-      - uses: actions/cache@v4
+      # One shard saves the import cache; the others only restore it.
+      - if: matrix.shard == 0
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/core-project/.godot
+          key: core-import-4.7.2-linux-v2-${{ hashFiles('project.godot', 'tools/ci_core.py', 'scripts/**/*.gd', 'addons/**', 'data/**/*.json', 'scenes/**/*.tscn', 'tests/core_runtime_save_test.gd') }}
+          restore-keys: core-import-4.7.2-linux-v2-
+      - if: matrix.shard != 0
+        uses: actions/cache/restore@v4
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/core-project/.godot
@@ -70,12 +112,41 @@ jobs:
       - name: Actual Main startup, current map, atomic save and migration
         env:
           TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-        run: python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project" --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results --parallel-isolated --shared-lanes 2
-      - name: Preserve focused diagnostics
+        run: python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project" --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --shard ${{ matrix.shard }}
+      - name: Preserve focused diagnostics and shard receipt
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: core-transition-${{ github.sha }}
+          name: core-transition-${{ github.sha }}-shard-${{ matrix.shard }}
           path: core-results
           if-no-files-found: warn
           retention-days: 7
+
+  core:
+    # Required check name used by branch protection and merge scripts.
+    name: Core runtime, save preservation and resource paths
+    needs: [plan, shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require the plan and every shard to succeed
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARD_RESULT: ${{ needs.shard.result }}
+        run: |
+          echo "plan=$PLAN_RESULT shards=$SHARD_RESULT"
+          test "$PLAN_RESULT" = success
+          test "$SHARD_RESULT" = success
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-transition-${{ github.sha }}-shard-*
+          path: core-shard-results
+      - name: Every check completed exactly once with "failures": []
+        run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --verify-shards core-shard-results
