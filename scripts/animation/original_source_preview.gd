@@ -98,6 +98,9 @@ const FEEDBACK_MAX_STEP: float = 1.0 / 24.0
 var feedback_drawn_frames: int = 0
 ## Source frames this critical overlay showed (diagnostics and tests).
 var feedback_shown_frames: Dictionary = {}
+## Rendered frames on which its drawable layer lay outside the camera (a
+## critical on a monster off screen): not drawn, and not a missing effect.
+var feedback_offscreen_frames: int = 0
 var _effect_nodes: Dictionary = {}
 var _last_token: String = ""
 var _record: Dictionary = {}
@@ -1774,16 +1777,29 @@ func note_feedback_drawn() -> bool:
 		sprites.append_array(_layers)
 		sprites.append_array(_effect_nodes.values())
 		sprites.append_array(_composite_nodes.values())
+	var offscreen: bool = false
 	for value: Variant in sprites:
 		var sprite: Sprite2D = value as Sprite2D
 		if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null: continue
 		if sprite.modulate.a <= 0.0 or sprite.self_modulate.a <= 0.0: continue
 		if sprite.region_enabled and not sprite.region_rect.has_area(): continue
 		if not sprite.region_enabled and not sprite.get_rect().has_area(): continue
+		if not _on_screen(sprite):
+			offscreen = true
+			continue
 		feedback_drawn_frames += 1
 		feedback_shown_frames[last_source_frame] = true
 		return true
+	if offscreen: feedback_offscreen_frames += 1
 	return false
+
+## The sprite lies inside the visible part of its viewport (the Android
+## render-scale SubViewport shares this canvas and follows its transform).
+static func _on_screen(sprite: Sprite2D) -> bool:
+	var viewport: Viewport = sprite.get_viewport()
+	if viewport == null: return false
+	var bounds: Rect2 = sprite.get_global_transform_with_canvas() * sprite.get_rect()
+	return bounds.has_area() and bounds.intersects(viewport.get_visible_rect())
 
 static func sprite_world_bounds(sprite: Sprite2D) -> Rect2:
 	if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null or sprite.modulate.a <= 0.0:
@@ -2299,8 +2315,11 @@ func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2,
 		overlay._align_combat_caption()
 	if overlay._reference_overlay_parent.get("consumer") in CRITICAL_CONSUMERS:
 		overlay.z_index = CRITICAL_Z
-		# The frame it was spawned in draws its first source frame.
-		overlay.note_feedback_drawn()
+		# Not counted here: the spawn frame has not been rendered yet, and
+		# counting it made every spawned critical "drawn", so the HUD notice
+		# for a critical that never reached the screen could not fire (phone
+		# 2026-12-08, sixth report). The overlay's next _process counts the
+		# frame that was rendered, and only when it lay on screen.
 	_prune_source_overlays()
 	_overlay_nodes.append(overlay)
 	source_effect_status["status"] = "configured_existing_source_effect"

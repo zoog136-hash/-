@@ -45,6 +45,19 @@ func run() -> void:
 	ck(MERGE.stack_identity(left)==MERGE.stack_identity(right),"catalog description is not stack identity")
 	right.record["source_bless_raw"]=2
 	ck(MERGE.stack_identity(left)!=MERGE.stack_identity(right),"other record state still separates stacks")
+	# Phone 2026-12-08 (875 + 71, 3 + 3 in separate slots after #1311): the
+	# planner keys a stack by the record the proof rebuilt from the current
+	# definition, not by the stored copy, so stale/stamped stored fields
+	# (shop stamp, image status, reward id) no longer split one ItemClass.
+	var proven: Dictionary={"name":"x","source_item_class_id":1,"source_bless_raw":1}
+	var stale: Dictionary={"name":"x","level":0,"record":{"name":"x","source_item_class_id":1,"source_bless_raw":1,"source523_shop_item_id":1,"source523_shop_use_origin":"shop","source_image_status":"old","source_reward_id":7}}
+	var fresh: Dictionary={"name":"x","level":0,"record":proven.duplicate()}
+	ck(MERGE.stack_identity(stale)!=MERGE.stack_identity(fresh),"fixture: the stored copies differ (the pre-fix split)")
+	ck(MERGE.merge_identity(stale,{"record":proven})==MERGE.merge_identity(fresh,{"record":proven}),"stale stored record fields do not split one proven item")
+	var other_bless: Dictionary=proven.duplicate();other_bless["source_bless_raw"]=2
+	ck(MERGE.merge_identity(stale,{"record":proven})!=MERGE.merge_identity(fresh,{"record":other_bless}),"a different proven bless still separates")
+	var ranked: Dictionary=fresh.duplicate(true);ranked["source_native_event_enhance_rank"]=3
+	ck(MERGE.merge_identity(ranked,{"record":proven})!=MERGE.merge_identity(fresh,{"record":proven}),"entry-level state still separates")
 	if not SOURCE.not_installed(): await runtime()
 	print("STACK_CATALOG_SOURCE_MERGE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"original_checked":not SOURCE.not_installed()}))
 	quit(0 if failures.is_empty() else 1)
@@ -80,8 +93,22 @@ func runtime() -> void:
 		var adopted: Dictionary=STACK.adopt_plain_balance(w,name_value,catalog)
 		ck(adopted.get("ok",false),"plain balance adopted #%d" % id)
 		w._refresh_inventory_hud(true)
+		# 4. An older stack whose stored record carries fields today's grants
+		# do not (shop stamp, image status): the phone's 875 + 71 split.
+		var stamped: Dictionary=w.item_instances.duplicate(true)
+		var stamped_staged: Dictionary=INVENTORY.stage(w,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+		if ck(stamped_staged.get("ok",false),"stale-record grant #%d" % id):
+			stamped=stamped_staged.overrides.item_instances.duplicate(true)
+			for uid: String in stamped:
+				if stamped[uid] is Dictionary and stamped[uid].get("name")==name_value and not w.item_instances.has(uid):
+					var stale_record: Dictionary=(stamped[uid].record as Dictionary).duplicate(true)
+					stale_record["source523_shop_item_id"]=id;stale_record["source523_shop_use_origin"]="stale fixture";stale_record["source_image_status"]="stale fixture"
+					stamped[uid]["record"]=stale_record
+			ck(w._save_game(true,{"inventory":stamped_staged.overrides.inventory,"item_instances":stamped})==OK,"stale-record save #%d" % id)
+			w.inventory=stamped_staged.overrides.inventory; w.item_instances=stamped
+			w._refresh_inventory_hud(true)
 		evidence[str(id)]=slots(w,name_value)
-		ck(slots(w,name_value)==[9],"#%d: drop/box, craft and adopted stacks share one slot %s" % [id,str(slots(w,name_value))])
+		ck(slots(w,name_value)==[10],"#%d: drop/box, craft, adopted and stale-record stacks share one slot %s" % [id,str(slots(w,name_value))])
 		ck(bag_rows(w,name_value)==1,"#%d: the actual bag shows one row (%d)" % [id,bag_rows(w,name_value)])
 	ck(w.patch523_owner_state_problem.is_empty(),"bag ownership still validates")
 	ck(w._save_game(true)==OK,"merged bag save")
@@ -89,6 +116,6 @@ func runtime() -> void:
 	w._load_game(true)
 	for id: int in ITEMS:
 		var name_value: String=str(D.variant_item(D.definition_id(str(id)).get("native_record",{}),1).get("name",""))
-		ck(slots(w,name_value)==[9],"#%d stays one slot after reload %s" % [id,str(slots(w,name_value))])
+		ck(slots(w,name_value)==[10],"#%d stays one slot after reload %s" % [id,str(slots(w,name_value))])
 	w.queue_free()
 	await process_frame

@@ -1540,12 +1540,31 @@ func _filter_catalog_items() -> void:
 			rows = rows.slice(0, done)
 			rows.append_array(kept)
 			catalog_db["아이템"] = rows
+		# Only new 523 rows can make a remaining legacy row a twin.
+		if tail.any(func(row: Variant) -> bool: return row is Dictionary and row.get("source_m_native_item") == true):
+			rows = _drop_legacy_twin_rows(rows)
 	else:
 		rows = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(rows))
 		catalog_db["아이템"] = rows
+		rows = _drop_legacy_twin_rows(rows)
 	_catalog_filtered_rows = rows
 	_catalog_filtered_size = rows.size()
 	_catalog_filtered_last = null if rows.is_empty() else rows.back()
+
+## Legacy name-catalog rows that are exactly one 523 item -> its ItemClass
+## (legacy_item_migration523.twin_rows). User 2026-12-08 "쌍둥이 552종은
+## 삭제해": the rows leave the catalog, so one item has one key (the 523
+## one) in the encyclopedia, the 도감 grant and every name lookup; this map
+## stays so a save that still holds a bare twin key is moved to the exact
+## 523 item on load (amount kept, byte backup, references renamed).
+var legacy_twin_ids: Dictionary = {}
+func _drop_legacy_twin_rows(rows: Array) -> Array:
+	var twins: Dictionary = preload("res://scripts/loot/legacy_item_migration523.gd").twin_rows(rows)
+	if twins.is_empty(): return rows
+	legacy_twin_ids.merge(twins, true)
+	var kept: Array = rows.filter(func(row: Variant) -> bool: return not (row is Dictionary and row.get("source") == "inven" and twins.has(str(row.get("name", "")))))
+	catalog_db["아이템"] = kept
+	return kept
 
 func _index_catalog_item_sources() -> void:
 	_filter_catalog_items()
@@ -5000,6 +5019,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 ## MaxStackAmount. Runs between transactions, never inside one; the result is
 ## fully validated (state_error) before it is adopted and is persisted by the
 ## next save. Returns how many bag slots were folded away.
+var _native_fold_rejected_reason: String = ""
 func _merge_native_stacks() -> int:
 	var stock: Script=preload("res://scripts/loot/current523_native_stack.gd")
 	const Pearl=preload("res://scripts/loot/dragon_pearl_stock523.gd")
@@ -5075,7 +5095,12 @@ func _merge_native_stacks() -> int:
 	FRAME_HITCH.detail("loot.fold_validate",started)
 	# A plan the full ownership check rejects is not adopted; the bag stays as
 	# it is (still valid) and nothing is saved.
-	if not issue.is_empty(): return 0
+	if not issue.is_empty():
+		# Phone 2026-12-08: a rejected fold left split stacks with no trace.
+		if issue!=_native_fold_rejected_reason:
+			_native_fold_rejected_reason=issue
+			push_warning("TWILIGHT native stack fold rejected: "+issue)
+		return 0
 	item_instances=planned.item_instances
 	if not is_same(inventory,candidate_bag):inventory=candidate_bag
 	consumable_service.import_state(planned.consumable_state)
@@ -5724,6 +5749,10 @@ func _playtest_grant_limit(record: Dictionary) -> int:
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
+	# A legacy catalog row that is exactly one 523 item is granted as that
+	# item (before: a bare name balance collections/crafting did not count).
+	var twin_id: int = preload("res://scripts/loot/legacy_item_migration523.gd").native_twin_id(self, item_name)
+	if twin_id > 0: source_record = _catalog_item_from_source_id("m523:item:%d" % twin_id)
 	if RETIRED_ITEMS.record(source_record):hud.show_message(RETIRED_ITEMS.REASON);return
 	# The same receipted supply a box or drop uses, so the granted item is used
 	# like a real one. Without the full drop catalog (the installed phone pack)
@@ -15410,6 +15439,11 @@ func _watch_critical_overlay() -> void:
 
 func _critical_overlay_ended(overlay: Node2D) -> void:
 	if not is_instance_valid(overlay) or int(overlay.get("feedback_drawn_frames")) > 0: return
+	# A critical on a monster outside the camera (an AoE/proc hit far away)
+	# is not a missing effect: counted apart, no notice.
+	if int(overlay.get("feedback_offscreen_frames")) > 0:
+		critical_effect_offscreen += 1
+		return
 	critical_effect_undrawn += 1
 	_report_missing_critical_effect("효과가 화면에 그려지지 않음 (원본 %d)" % int(overlay.reference_bank_status.get("source_actor_id",-1)))
 
@@ -15452,6 +15486,8 @@ func _warm_critical_effect(weapon_type: int) -> bool:
 var _critical_effect_missing_reported: bool = false
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
+## Criticals whose effect stayed outside the camera for its whole life.
+var critical_effect_offscreen: int = 0
 var _critical_effect_report_msec: int = -1000000
 ## At most one such notice per this many milliseconds (a critical can land
 ## every attack); every missing critical still counts.
