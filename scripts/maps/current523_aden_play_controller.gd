@@ -1562,7 +1562,17 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	return candidate
 
 ## Wait only on bounded renderer work. All fallible preparation precedes payment.
+## With the tree paused for travel nothing else plays in these frames: the
+## tile pack may upload its decoded atlases in a burst (tile_pack arrival_burst).
 func _wait_arrival(world: Node, candidate: Node) -> bool:
+	var tiles: Variant = candidate.get("_tile_pack")
+	var burst: bool = tiles is Object and "arrival_burst" in tiles and world.get_tree().paused
+	if burst: tiles.arrival_burst = true
+	var ready: bool = await _wait_arrival_frames(world, candidate)
+	if burst and is_instance_valid(tiles): tiles.arrival_burst = false
+	return ready
+
+func _wait_arrival_frames(world: Node, candidate: Node) -> bool:
 	var tree: SceneTree = world.get_tree()
 	var started: int = Time.get_ticks_msec()
 	while is_instance_valid(world) and world.is_inside_tree() and not world.is_queued_for_deletion() and is_instance_valid(candidate):
