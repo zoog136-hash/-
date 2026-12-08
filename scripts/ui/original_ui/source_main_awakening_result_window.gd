@@ -17,7 +17,9 @@ const SourceCard = preload("res://scripts/ui/source_card_presentation.gd")
 const GradeFx = preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SourceText = preload("res://scripts/ui/original_ui/source_text.gd")
 const Wrap = preload("res://scripts/ui/original_ui/source_text_wrap.gd")
-const CARD_SCALE: float = 1.25
+## Change_Card_A_Empty Panel_Root (the authored card slot's size).
+const SLOT_SIZE := Vector2i(124, 142)
+const SLOT_PATH = "Nd_Skill/Nd_Card/Card"
 const WAIT_INTRO = "Start"
 const WAIT_LOOP = "Fx_Loop"
 const TOUCH_CLIP = "Fx_Touch_Active"
@@ -40,6 +42,8 @@ var _drag_distance: float
 var _option_list: String
 var _tree_ref: WeakRef
 var _card_pack: RefCounted
+## The authored card slot's centre in the scene root (set by _fill).
+var _slot_position: Vector2 = Vector2.ZERO
 
 func _root_member() -> String:
 	return ResultPack.MEMBER
@@ -121,26 +125,73 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if texture == null: return {"ok":true, "picture":false}
 	var grade: String = str(_card.get("grade", ""))
 	var frame: Texture2D = GradeFx.card_frame(_card_pack,grade)
-	var picture_area := Vector2(170,198)
-	# This card remains centered and opaque through the authored success and
-	# failure effects. Their animated empty skill slot has its own visibility.
+	# The authored card slot is Nd_Skill/Nd_Card/Card (a Change_Card_A_Empty
+	# placeholder, Panel_Root 124x142, anchor 0.5) at Nd_Skill (0,-21) +
+	# Nd_Card (0,30): 9 px above the screen centre, scale 1. The client's
+	# grade card (Change_Card_A_<grade>) draws Sp_Card_<grade> 110x134 and the
+	# CardSample picture at their own size (scale 1) on that slot's centre.
+	# User 2026-12-08: the card drawn at 1.25x (137.5x167.5) spilled out of
+	# that square; it is now the prefab's own size at the slot.
+	var slot: Dictionary = _slot_transform(root, out)
+	if not slot.get("ok", false): return slot
+	_slot_position = slot.position
+	# The card is drawn where the client puts it: in place of the Card
+	# placeholder inside Nd_Card, so the authored layers keep their order.
+	# Fx_Box_glow_01 (a later Nd_Card child) and Fx_Glow_Square_01_2 (a later
+	# root child), both additive (770/1) white squares, cover it in the
+	# waiting loop (alpha 204-255 / 127-178) and fade to 0 at frames 215/225
+	# of Fx_Touch_Active, so the card shows its own colours only after the
+	# touch (user 2026-12-08). Nd_Card's own timeline still hides it on the
+	# failure branch (VisibleForFrame 546).
+	var placeholder: Node2D = slot.node
+	var holder: Node = placeholder.get_parent()
+	var at: int = placeholder.get_index()
 	if frame != null:
 		var center_card := Sprite2D.new()
 		center_card.name = "AwakeningTargetCard"
 		center_card.texture = frame
-		center_card.scale = Vector2.ONE * CARD_SCALE
-		center_card.z_index = 1
+		center_card.position = placeholder.position
+		center_card.scale = placeholder.scale
 		center_card.set_meta("source_card_id", SourceCard.CARDS.card_id(_card))
-		root.add_child(center_card)
-		picture_area = frame.get_size() * CARD_SCALE * Vector2(0.84,0.82)
+		holder.add_child(center_card)
+		at += 1
+		holder.move_child(center_card, at)
 	var portrait := Sprite2D.new()
 	portrait.name = "AwakeningTargetPortrait"
 	portrait.texture = texture
-	portrait.scale = Vector2.ONE * minf(picture_area.x / texture.get_width(), picture_area.y / texture.get_height())
-	portrait.z_index = 2 if frame!=null else 1
+	portrait.position = placeholder.position
+	# CardSample shows the picture at its own size; one larger than the
+	# frame (none in the 523 pack: 108x132 in 110x134) is fitted inside it.
+	var limit: Vector2 = frame.get_size() if frame != null else Vector2(SLOT_SIZE)
+	portrait.scale = placeholder.scale * minf(1.0, minf(limit.x / texture.get_width(), limit.y / texture.get_height()))
 	portrait.set_meta("source_card_id", SourceCard.CARDS.card_id(_card))
-	root.add_child(portrait)
+	holder.add_child(portrait)
+	holder.move_child(portrait, at + 1)
 	return {"ok":true, "picture":true, "card_frame":frame!=null}
+
+## The authored card slot (Nd_Skill/Nd_Card/Card) transform in the scene
+## root: its built node chain's own positions and scales.
+func _slot_transform(root: Node2D, out: Dictionary) -> Dictionary:
+	var located: Dictionary = _locate(root, out, SLOT_PATH)
+	if not located.get("ok", false): return _fail("source_awakening_card_slot_missing")
+	var node: Node = located.player.source_nodes.get(located.offset)
+	var chain := Transform2D()
+	while node is Node2D and node != root:
+		chain = (node as Node2D).transform * chain
+		node = node.get_parent()
+	if node != root: return _fail("source_awakening_card_slot_outside_scene")
+	return {"ok":true, "node":located.player.source_nodes.get(located.offset), "position":chain.origin, "scale":chain.get_scale()}
+
+## Where the target card is drawn (the authored slot centre, scene root space).
+func card_slot_position() -> Vector2:
+	return _slot_position
+
+## The target card sprites (frame, picture) as built, or null.
+func target_card() -> Sprite2D:
+	return _scene.find_child("AwakeningTargetCard", true, false) as Sprite2D if _scene != null else null
+
+func target_portrait() -> Sprite2D:
+	return _scene.find_child("AwakeningTargetPortrait", true, false) as Sprite2D if _scene != null else null
 
 ## The ListView authors a single 155×14 label to repeat for awarded option
 ## lines. Use its font and original layout for every row of the saved result.
