@@ -11,6 +11,7 @@ extends SceneTree
 ## Measures the whole ItemClass catalog and drops samples of each kind on the
 ## actual Main. Without the original tables only the name-kind rule is checked.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const CATEGORY = preload("res://scripts/loot/current523_ground_category_sprite.gd")
@@ -113,5 +114,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not DEF.not_installed(): await runtime()
-	print("GROUND523_SPRITES_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("GROUND523_SPRITES_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not DEF.not_installed(), "original ground sprites on actual Main")))
 	quit(0 if failures.is_empty() else 1)

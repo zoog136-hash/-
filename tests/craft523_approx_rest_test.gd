@@ -7,6 +7,7 @@ extends SceneTree
 ## kind is quoted and crafted twice through Main's own craft path, saved and
 ## reloaded, and the reason counts are recorded.
 const APPROX = preload("res://scripts/crafting/patch523_craft_approx.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CONDITIONS = preload("res://scripts/crafting/patch523_craft_conditions.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -195,5 +196,5 @@ func actual_main() -> void:
 func run() -> void:
 	synthetic()
 	if not SOURCE.not_installed(): await actual_main()
-	print("CRAFT523_APPROX_REST_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CRAFT523_APPROX_REST_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "approximated crafts through actual Main")))
 	quit(0 if failures.is_empty() and checks >= 10 else 1)

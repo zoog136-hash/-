@@ -7,6 +7,7 @@ extends SceneTree
 ## equipped and the stats are compared with and without the deck bonus, an
 ## awakening level is set, and the save is reloaded.
 const CATALOG = preload("res://scripts/cards/current523_card_catalog.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DECK = preload("res://scripts/cards/card_deck_bonus523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const Cards = preload("res://scripts/card_draw_fusion.gd")
@@ -485,5 +486,5 @@ func run() -> void:
 		companion_options()
 		full_deck_options()
 		await runtime()
-	print("CARD_DECK_BONUS523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CARD_DECK_BONUS523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original deck bonus table, options and runtime")))
 	quit(0 if failures.is_empty() else 1)

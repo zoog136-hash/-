@@ -1,6 +1,7 @@
 extends SceneTree
 
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 var failures: Array[String] = []
 var checks: int = 0
@@ -218,7 +219,7 @@ func run() -> void:
 		check(not world.request_expedition_start(1, [identity]).ok, "missing pack cannot depart")
 	world._load_game(true)
 	check(FileAccess.get_sha256(path) == baseline, "reload preserves saved bytes")
-	print("EXPEDITION523_MAIN_UI_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "source_installed": catalog.ready(), "capture_requested": not capture.is_empty()}))
+	print("EXPEDITION523_MAIN_UI_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "source_installed": catalog.ready(), "capture_requested": not capture.is_empty()}, awakening_definitions, "card-dependent expedition paths with a real source card")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

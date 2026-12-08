@@ -1,5 +1,6 @@
 extends SceneTree
 const Runtime = preload("res://scripts/cards/halphas_star_enchant_runtime.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Cards = preload("res://scripts/card_draw_fusion.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const Positions=preload("res://tests/active_source_test_positions.gd")
@@ -179,7 +180,7 @@ func run() -> void:
 		var rng_before: int=runtime.rng.state
 		check(not runtime.attempt(ID,{ID:1},0,"absent").ok and FileAccess.get_sha256(path)==before and runtime.rng.state==rng_before and runtime.progress.level==0 and world.gold==100000000,"absent definitions refuse even with isolated activation and preserve save, RNG, level and Adena")
 		runtime.settings.offline_enable_despite_native_flag=false;runtime.settings.offline_server_override=false
-		print("HALPHAS_STAR_TRANSACTION_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"CURRENT523_NOT_INSTALLED"}))
+		print("HALPHAS_STAR_TRANSACTION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"scope":"CURRENT523_NOT_INSTALLED"}, false, "Halphas transactions with the owned definitions")))
 		world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)
 		return
 	# Explicit isolated fixture: production JSON and native flags remain untouched.

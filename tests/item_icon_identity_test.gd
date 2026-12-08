@@ -8,6 +8,7 @@ extends SceneTree
 ## in the wallet.
 ##   godot --headless --path <repo> --script res://tests/item_icon_identity_test.gd [-- --source523-pack=<root>]
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BAG = preload("res://scripts/ui/lineage_inventory_ui.gd")
@@ -24,7 +25,7 @@ func check(value: bool, label: String) -> void:
 func _initialize() -> void:
 	synthetic()
 	installed()
-	print("ITEM_ICON_IDENTITY_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_ICON_IDENTITY_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and IMAGES.selected(), "original icons for every mapped name")))
 	quit(0 if failures.is_empty() else 1)
 
 func _map() -> Dictionary:

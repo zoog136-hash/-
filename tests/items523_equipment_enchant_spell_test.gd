@@ -8,6 +8,7 @@ extends SceneTree
 ## -> proc -> save -> reload. Without the original definition ZIP only the
 ## static rules are checked.
 const PROFILES = preload("res://scripts/crafting/current523_equipment_spell_profiles.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PROJECTION = preload("res://scripts/crafting/patch523_enchantment_projection.gd")
 const SPELLS = preload("res://scripts/crafting/patch523_equipment_spells.gd")
 const COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
@@ -174,5 +175,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_EQUIP_ENCHANT_SPELL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_EQUIP_ENCHANT_SPELL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original enchant-spell equipment on actual Main")))
 	quit(0 if failures.is_empty() else 1)

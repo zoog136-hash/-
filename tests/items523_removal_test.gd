@@ -7,6 +7,7 @@ extends SceneTree
 ## awakening ticket category stay. The retired lists read by the baked
 ## projections are unchanged.
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const RUNTIME = preload("res://scripts/loot/retired_runtime_items523.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -65,5 +66,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_REMOVAL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_REMOVAL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "removed original items on actual Main")))
 	quit(0 if failures.is_empty() else 1)

@@ -8,6 +8,7 @@ extends SceneTree
 ## group-12 charge bonus at 85, the group-2 level range, a full blessing and a
 ## level-up reached by the item EXP.
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -145,5 +146,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("ITEMS523_EINASAD_EXP_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_EINASAD_EXP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original Einhasad experience items")))
 	quit(0 if failures.is_empty() else 1)

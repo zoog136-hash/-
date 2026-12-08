@@ -7,6 +7,7 @@ extends SceneTree
 ## (rewards, NPC goods, item book) keep excluding TestItem rows.
 ##   godot --headless --path <repo> --script res://tests/held_item_own_icon_test.gd [-- --source523-pack=<root>]
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const LOCAL: Array[String] = ["화살", "총알", "귀환 주문서", "마나 회복 물약", "MP 회복 물약", "힘센 한우 스테이크",
@@ -30,7 +31,7 @@ func check(value: bool, label: String) -> bool:
 func _initialize() -> void:
 	static_part()
 	installed()
-	print("HELD_ITEM_OWN_ICON_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("HELD_ITEM_OWN_ICON_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and IMAGES.selected(), "held items drawing their own original IconID")))
 	quit(0 if failures.is_empty() else 1)
 
 func static_part() -> void:

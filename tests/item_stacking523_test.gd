@@ -9,6 +9,7 @@ extends SceneTree
 ## ends in one slot (2026-11-19 regression: 공성 포인트 2·1·8·2, 가죽 4·2); a floor
 ## drop/re-pickup (partition) and a later use still save and reload.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MERGE = preload("res://scripts/loot/native_stack_merge.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -770,5 +771,5 @@ func run() -> void:
 	if OS.get_environment("TWILIGHT_BENCH_LEDGER_COMPARE")=="1": _ledger_compare_benchmark()
 	if not SOURCE.not_installed():
 		await runtime()
-	print("ITEM_STACKING523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_STACKING523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original stacks on actual Main")))
 	quit(0 if failures.is_empty() else 1)

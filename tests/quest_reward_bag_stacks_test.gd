@@ -5,6 +5,7 @@ const GROUPS = preload("res://scripts/ui/quest_reward_bag_stacks.gd")
 const OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QUEST_SOURCE = preload("res://scripts/quests/source_quest523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 
 class QuestService extends RefCounted:
 	var source = QUEST_SOURCE.new()
@@ -128,5 +129,5 @@ func run() -> void:
 	rules()
 	var original: bool=not SOURCE.not_installed()
 	if original: original_rewards()
-	print("QUEST_REWARD_BAG_STACKS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"original_definitions":original}))
+	print("QUEST_REWARD_BAG_STACKS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_definitions":original}, original, "original ItemClass #335 quest rewards through the production planner and bag")))
 	quit(0 if failures.is_empty() else 1)

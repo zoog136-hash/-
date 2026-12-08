@@ -7,6 +7,7 @@ extends SceneTree
 ## reference count before/after, original skill-book owners, and actual Main
 ## learn -> stat / prerequisite / weapon / invoke / save-load checks.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ADAPTER = preload("res://scripts/skills/player_skills523.gd")
 const SERVICE = preload("res://scripts/skills/skill_service.gd")
@@ -322,5 +323,5 @@ func run() -> void:
 		world._load_game(true)
 		real["after_load"] = {"veteran_learned":int(catalog.learned.get(str(veteran.id),0)),"pve":world.original_skills.stat("pveDamageReduction"),"pve_before":before}
 		check(int(catalog.learned.get(str(veteran.id),0)) == 1, "learned approximated passive survives save/load")
-	print("SKILL523_APPROX_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "real":real}))
+	print("SKILL523_APPROX_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "approximated skills on actual Main with original rows")))
 	quit(0 if failures.is_empty() else 1)

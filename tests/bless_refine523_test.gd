@@ -6,6 +6,7 @@ extends SceneTree
 ## is dissolved and refined (forced success and failure rolls), then the save
 ## is reloaded.
 const RULES = preload("res://scripts/refine523/bless_refine523_rules.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SERVICE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -307,5 +308,5 @@ func run() -> void:
 	elif not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("BLESS_REFINE523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("BLESS_REFINE523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not scoped.is_empty() or not SOURCE.not_installed(), "original dissolve/refine table and runtime")))
 	quit(0 if failures.is_empty() else 1)

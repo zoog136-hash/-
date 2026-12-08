@@ -8,6 +8,7 @@ extends SceneTree
 ## EinasadSavingPercent, item charge (드래곤의 다이아몬드 #549, 드래곤의 비약
 ## #344191) below/at level 85, the HUD state and save -> reload.
 const RULES = preload("res://scripts/einasad/einasad523_rules.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const Cards = preload("res://scripts/card_draw_fusion.gd")
@@ -204,5 +205,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("EINASAD523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("EINASAD523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original Einhasad table and runtime")))
 	quit(0 if failures.is_empty() else 1)

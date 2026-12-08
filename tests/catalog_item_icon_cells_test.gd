@@ -6,6 +6,7 @@ extends SceneTree
 ## same-size icon cell with its original picture (texture or CSB scene), and
 ## the detail panel shows the same original picture.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const RESOLVER = preload("res://scripts/ui/item_visual_resolver.gd")
@@ -97,5 +98,5 @@ func run() -> void:
 		check(total > 0 and float(linked) / float(total) >= 0.99, "at least 99%% of the item catalog has an original icon (%d/%d)" % [linked, total])
 	world.queue_free()
 	await frames(4)
-	print("CATALOG_ITEM_ICON_CELLS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("CATALOG_ITEM_ICON_CELLS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not DEF.not_installed(), "original 신화 pictures in the catalog cells")))
 	quit(0 if failures.is_empty() else 1)

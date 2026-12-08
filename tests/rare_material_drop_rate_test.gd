@@ -21,6 +21,7 @@ extends SceneTree
 ## world kill path's call): no 희귀+ group may sit in the material roll and
 ## the per-kill 희귀+ rate stays within the gear rarity intervals.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
@@ -219,5 +220,5 @@ func _run() -> void:
 	var base: String = _pack_root()
 	report["installed_skipped"] = base.is_empty()
 	if not base.is_empty(): await installed(base)
-	print("RARE_MATERIAL_DROP_RATE_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "report":report}))
+	print("RARE_MATERIAL_DROP_RATE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "report":report}, not base.is_empty(), "admitted field monsters' real candidate groups")))
 	quit(0 if failures.is_empty() else 1)

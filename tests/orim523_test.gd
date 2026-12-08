@@ -9,6 +9,7 @@ extends SceneTree
 ## in-field Orim panel. With the original ZIP installed the real tables are
 ## counted too.
 const MODEL = preload("res://scripts/orim523/orim523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const RUN = preload("res://scripts/orim523/orim523_run.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -206,5 +207,5 @@ func run() -> void:
 	if data.get("ok",false): flow(data)
 	await runtime()
 	if not SOURCE.not_installed(): installed()
-	print("ORIM523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ORIM523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original Orim tables")))
 	quit(0 if failures.is_empty() else 1)

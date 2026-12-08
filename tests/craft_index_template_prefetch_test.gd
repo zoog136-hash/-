@@ -7,6 +7,7 @@ extends SceneTree
 ## always runs; with the original definition ZIP the real index is compared
 ## in actual Main.
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -107,5 +108,5 @@ func actual_main() -> void:
 func run() -> void:
 	synthetic()
 	if not SOURCE.not_installed(): await actual_main()
-	print("CRAFT_INDEX_PREFETCH_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CRAFT_INDEX_PREFETCH_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "craft index template prefetch on actual Main")))
 	quit(0 if failures.is_empty() else 1)

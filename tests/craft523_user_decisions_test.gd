@@ -12,6 +12,7 @@ extends SceneTree
 ## quoted and crafted twice through Main's own craft path, saved and reloaded,
 ## and no other-server craft is in the book.
 const CONDITIONS = preload("res://scripts/crafting/patch523_craft_conditions.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PROJECTION = preload("res://scripts/crafting/patch523_rules_projection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
@@ -211,5 +212,5 @@ func actual_main() -> void:
 func run() -> void:
 	synthetic()
 	if not SOURCE.not_installed(): await actual_main()
-	print("CRAFT523_USER_DECISIONS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CRAFT523_USER_DECISIONS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "decided crafts per class on actual Main")))
 	quit(0 if failures.is_empty() else 1)

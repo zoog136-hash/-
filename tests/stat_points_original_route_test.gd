@@ -13,6 +13,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/stat_points_original_route_test.gd
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real touches
 const VIEW = preload("res://scripts/ui/original_ui/source_main_character_view.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_stat_window.gd")
 const PANEL = preload("res://scripts/ui/patch523_npc_panel.gd")
 const CONTROLLER = preload("res://scripts/ui/original_ui/source_main_hud.gd")
@@ -74,7 +75,7 @@ func _run() -> void:
 	await _held_by_hud()
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real_touches(base)
-	print("STAT_POINTS_ROUTE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}))
+	print("STAT_POINTS_ROUTE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "stat point touches on the original character window")))
 	quit(0 if failures.is_empty() else 1)
 
 ## The stats page is not refused while points are unspent.

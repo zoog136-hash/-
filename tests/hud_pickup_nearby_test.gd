@@ -7,6 +7,7 @@ extends SceneTree
 ## first. Without the pack the same controller entry is exercised directly.
 ## Everything written under user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const COMBAT = preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -87,7 +88,7 @@ func finish(world: Node) -> void:
 	world.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("HUD_PICKUP_NEARBY_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("HUD_PICKUP_NEARBY_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not evidence.has("floor"), "nearby drops collected with the pickup button on the source field")))
 	quit(1 if not failures.is_empty() else 0)
 
 func pickup_refusal(world: TwilightWorld) -> void:

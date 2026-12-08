@@ -10,6 +10,7 @@ extends SceneTree
 ## offers, and touches on a row and Btn_Yes buy one blessed scroll; the
 ## purchase, its diamond charge and the daily stock survive a disk reload.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MARKET=preload("res://scripts/exchange/trade523_market.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -32,7 +33,7 @@ func _run() -> void:
 	else:
 		await _main()
 	for failure: String in failures:printerr("TRADE523_BLESSED_SCROLLS_FAIL ",failure)
-	print("TRADE523_BLESSED_SCROLLS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"main_checked":skipped.is_empty(),"skipped":skipped}))
+	print("TRADE523_BLESSED_SCROLLS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"main_checked":skipped.is_empty(),"skipped":skipped}, skipped.is_empty(), "Trade_All blessed scroll purchase on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _rules() -> void:

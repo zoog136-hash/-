@@ -11,6 +11,7 @@ extends SceneTree
 ##   퀵슬롯 터치 시전, 스킬 카드 창 합성(재료 = 가방 터치로 등록한 중복 카드).
 ## user:// 는 끝에 원래대로 되돌린다.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EXTRA = preload("res://scripts/cards/skill_card_extra523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
@@ -736,5 +737,5 @@ func run() -> void:
 		w.queue_free()
 		await frames(4)
 		restore_user("user://")
-	print("SKILL_CARD_EXTRA_POOLS_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("SKILL_CARD_EXTRA_POOLS_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not SOURCE.not_installed(), "extra skill card pools on actual Main")))
 	quit(0 if failures.is_empty() else 1)

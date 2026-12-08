@@ -14,6 +14,7 @@ extends SceneTree
 ##    copies are held, and nothing is offered once the bag is empty.
 ## Without the pack: a synthetic check of the plain-count key parser only.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -85,7 +86,7 @@ func _run() -> void:
 		await _pack()
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print("DUNGEON_COLLECTION_PARTIAL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_checked,"pack":stats}))
+	print("DUNGEON_COLLECTION_PARTIAL_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":pack_checked,"pack":stats}, not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args(), "partial dungeon collections on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _grant(id: int, amount: int) -> bool:

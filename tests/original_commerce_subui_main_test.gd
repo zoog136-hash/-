@@ -12,6 +12,7 @@ extends SceneTree
 ##   price sort headers and 컬렉션 이동.
 ## Without the pack (CI) the window's pure rules are checked.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const TRADE=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const CLASS_FILTER=preload("res://scripts/ui/original_ui/source_class_filter.gd")
 const ENCHANT=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
@@ -58,7 +59,7 @@ func run() -> void:
 			await _shop()
 		w.queue_free()
 		await frames()
-	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":pack_mode,"auto_rolls":auto_rolls}))
+	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":pack_mode,"auto_rolls":auto_rolls}, pack_mode, "trade/production/enchant/grace/shop original sub-UIs")))
 	quit(0 if failures.is_empty() else 1)
 
 ## Pure rules (no original files).
