@@ -273,6 +273,8 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 		_prewarm_boss_bodies(false)
 		_prewarm_kind_drops(drop_kinds, catalog, at)
 		_prewarm_trial_tower_areas()
+		# The original level-up scene, so the first level-up only resets it.
+		if world.has_method("prewarm_level_up_presentation"): world.prewarm_level_up_presentation()
 	return stats
 
 ## A 시련의 탑 floor: its 100 original "use only here" rectangles
