@@ -1269,6 +1269,31 @@ func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 			changed = true
 	return {"delay_ms":delay,"group":group,"class_change":changed}
 
+## Original 523 damage (user decision 2026-12-08: "원본 Bonus가 있는 피해행은 원본
+## 값으로"): an attack/status skill whose bound SpellClass carries
+## SpellDamageBase / SpellDamageDice* (spell level 0, the same reading as the
+## active child spells) deals that base + dice instead of the TWILIGHT power.
+## The damage stages after it (bonuses, critical, resistance) stay the
+## existing deal_damage pipeline (no original formula exists for them).
+## Turn undead keeps its own kill rule (its original row is 9999 + 1000d1000).
+const ORIGINAL_DAMAGE_MODES: Array[String] = ["attack", "status"]
+func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
+	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
+	var child: Dictionary = approx_child_spell(spell_id, 0)
+	if str(child.get("effect", "")) != "damage": return
+	record["power"] = int(child.get("base", 0))
+	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id}
+	record.source523["combat_formula"] = "ORIGINAL_DAMAGE_BASE_DICE+EXISTING_TWILIGHT_STAGES"
+	record.source523.applied.append("damage_dice")
+
+## The original base + dice roll of a skill record (power alone otherwise).
+static func roll_power(skill: Dictionary, rng: RandomNumberGenerator) -> int:
+	var amount: int = int(skill.get("power", 20))
+	var dice: Variant = skill.get("source_damage_dice")
+	if dice is Dictionary:
+		for _die: int in clampi(int(dice.get("number", 0)), 0, 100): amount += rng.randi_range(1, maxi(1, int(dice.get("sides", 1))))
+	return amount
+
 func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	var id := str(record.get("id", ""))
 	if not profiles.has(id): return record
@@ -1443,6 +1468,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			return record
 		record["mana"] = int(mana[0])
 		record.source523.applied.append("mana")
+	_apply_original_damage_dice(record, mode, int(row.ID))
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
 			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:
