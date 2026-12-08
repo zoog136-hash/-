@@ -1303,12 +1303,9 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	if ignore_during:spec["ignore_use_during_buff"]=true
 	if not blocked_groups.is_empty():spec["cannot_use_buff_groups"]=blocked_groups
 	if acceleration>0:
+		# The original ConsumeTerritoryClassID bonus (사용 불가 지역) is not
+		# read: buffs have no forbidden areas (user decision 2026-12-08).
 		spec["acceleration_stage"]=acceleration
-		var territories: Array=[]
-		for row: Dictionary in rows:
-			if row.bonus_type.Name=="ConsumeTerritoryClassID" and direct(row) and integer(row.bonus.get("Value")):territories.append(int(row.bonus.Value))
-		# Checked on use against the player's source cell (ConsumeTerritoryTypeId 2 = 사용 불가 지역).
-		spec["forbidden_territory_class_ids"]=territories
 	spec["activation_status"]="unrestricted" if unique.is_empty() else "blocked";spec["blocked_reasons"]=unique
 	return spec
 
@@ -1319,7 +1316,8 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 ## projected exactly as before.
 const ACCELERATION_PERCENT_FIELDS: Dictionary={"MoveSpeedBonus":"move_speed","AttackSpeedBonus":"attack_speed","CastSpeedBonus":"cast_speed"}
 ## Item rows of the acceleration potions besides the timed-buff ones:
-## ConsumeTerritoryClassID (사용 불가 지역, checked on use) and
+## ConsumeTerritoryClassID (사용 불가 지역; admitted but not applied: buffs
+## have no forbidden areas, user decision 2026-12-08) and
 ## SpellMaterialTypeID (엘븐 와퍼 is also the ElvenWhopper spell material; it
 ## has no effect on drinking it).
 ## Item rows of any timed buff item that only decide when it may be used:

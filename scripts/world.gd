@@ -6342,7 +6342,10 @@ func _is_timed_buff_item(record: Dictionary) -> bool:
 # local challenge on Aden, a hard-mode alias or a fake current map as one.
 func _trial_tower_item_land_active() -> bool:
 	if not current523_aden_source_active() or not field_map is OriginalPlayableField:return false
-	var land:int=int(field_map.definition.get("source_land_id",0))
+	return trial_tower_land(int(field_map.definition.get("source_land_id",0)))
+
+## A 시련의 탑 floor Land (45374, 45384 ... 46364).
+static func trial_tower_land(land: int) -> bool:
 	return land>=45374 and land<=46364 and (land-45374)%10==0
 
 func _item_buff_weapon_matches(allowed: Variant) -> bool:
@@ -11833,7 +11836,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if spec.get("kind") == "native_buff":
 			var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 			if is_player_concealed() and not spec.native_spec.get("can_use_when_invisible", false): continue
-			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._buff_territory_problem(self, spec.native_spec).is_empty():
+			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._trial_tower_problem(self, spec.native_spec).is_empty():
 				continue
 		var reference: String = _native_auto_use_reference(item,source_id) if str(selected.id).is_empty() and source_id > 0 and not entry.has("catalog_source") else selected_reference
 		if reference.is_empty(): continue

@@ -63,16 +63,12 @@ func check_source_territories(path: String) -> void:
 	check(restored == first, "fresh source session reads the same derived rows")
 	if not restored.is_empty(): restored[0]["StartX"] = -999
 	check(QUERIES.territories(ids) == first, "caller cannot mutate the cache")
-	var acceleration: Dictionary = {"territory_class_ids":[10301]}
-	var ordinary: Variant = EFFECTS.forbidden_areas(acceleration)
+	# Buffs have no forbidden areas (user decision 2026-12-08): Main loading
+	# no longer prepares the acceleration "cannot use" rectangles.
 	EFFECTS._areas.clear()
 	LOADING._prepare_main_consumables()
-	var key_for_use: String = SOURCE.verified_key()+":"+JSON.stringify(acceleration.territory_class_ids)
-	var prepared: Variant = EFFECTS._areas.get(key_for_use)
-	check(prepared is Array and prepared.size()==2 and prepared==ordinary,
-		"the Main loading route prepares the same two original acceleration restrictions")
-	check(is_same(EFFECTS.forbidden_areas(acceleration),prepared), "first use reuses the prepared restriction")
-	check(EFFECTS.forbidden_areas({"territory_class_ids":[-1]})==null, "a missing restriction does not admit use")
+	check(EFFECTS._areas.is_empty(), "the Main loading route prepares no buff use-area restriction")
+	check(EFFECTS.forbidden_areas({"territory_class_ids":[-1]})==null, "a missing teleport restriction does not admit use")
 
 func _initialize() -> void:
 	for record: Dictionary in RULES.records():
