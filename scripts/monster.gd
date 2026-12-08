@@ -1615,6 +1615,8 @@ func apply_original_name_font() -> void:
 	# The original overhead name text (source_name_card). Text_NameCard's own
 	# colour is white; a caller (AI users) may colour it afterwards.
 	NAME_CARD.style(name_label, original, Color.WHITE)
+	OVERHEAD.lift(name_label)
+	OVERHEAD.lift(hp_bar)
 	place_overhead(overhead_head)
 
 ## --- Overhead stack (source_overhead: UIOverhead slot 4 from the head up:

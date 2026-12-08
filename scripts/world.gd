@@ -15612,10 +15612,13 @@ func refresh_player_name_card() -> void:
 		_player_name_card_font = true
 		NAME_CARD.style(player_name_card, font, color)
 		NAME_CARD.style(player_clan_card, font, Color.WHITE)
+		OVERHEAD.lift(player_name_card)
+		OVERHEAD.lift(player_clan_card)
 		if is_instance_valid(title_badge):
 			# UI/Overhead/NameCard_NickName_Rank.csb Text_NickName_Rank:
 			# fontSize 16, outline 1 #1A1A1A (its colour stays the title's).
 			NAME_CARD.style(title_badge, font, title_badge.get_theme_color("font_color"))
+			OVERHEAD.lift(title_badge)
 			title_badge.add_theme_font_size_override("font_size", roundi(16 * NAME_CARD.design_scale()))
 		_player_overhead_key = ""
 	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
