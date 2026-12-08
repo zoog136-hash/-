@@ -594,7 +594,11 @@ static func _collect_subtree(node: Dictionary, result: Array[int]) -> void:
 func _scroll_to(key: String, value: float) -> void:
 	var state: Dictionary=_scrolls.get(key,{})
 	if state.is_empty() or not is_instance_valid(state.content):return
-	if state.has("mounted") and not _mount_list_rows(key,state,clampf(value,float(state.min),0.0)).get("ok",false):return
+	# Only this kit's virtual lists (_virtual_list: "build") remount here; a
+	# window's own row list (e.g. the trade market's "market_rows") mounts its
+	# rows in its override first. Reading that state as a virtual list failed
+	# with "Invalid access to key 'count'" on every market scroll.
+	if state.has("mounted") and state.has("build") and not _mount_list_rows(key,state,clampf(value,float(state.min),0.0)).get("ok",false):return
 	state.value=clampf(value,float(state.min),0.0)
 	if state.get("axis","y")=="x":(state.content as Node2D).position.x=float(state.value)
 	else:(state.content as Node2D).position.y=float(state.value)
@@ -649,8 +653,9 @@ func _dragged() -> bool:
 
 func _list_input(event: InputEvent, key: String) -> void:
 	var view: Dictionary=_scrolls.get(key,{})
-	if event is InputEventScreenTouch and view.has("mounted") and is_instance_valid(view.content):
-		# A virtual list keeps the touched row mounted until the finger lifts.
+	if event is InputEventScreenTouch and view.has("mounted") and view.has("build") and is_instance_valid(view.content):
+		# A virtual list (_virtual_list) keeps the touched row mounted until
+		# the finger lifts; a window's own row list (trade market) is not one.
 		if event.pressed:
 			var local: Vector2=view.content.get_global_transform_with_canvas().affine_inverse()*event.position
 			view.held_line=floori((local.y+float(view.size.y))/float(view.pitch))
