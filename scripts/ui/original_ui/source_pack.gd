@@ -2,6 +2,7 @@ extends RefCounted
 ## Explicit private source pack. Failed replacement preserves the prior pack.
 const PMA_PIXELS=preload("res://scripts/ui/original_ui/cocos_premultiply_pixels.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const EXIT_TASKS=preload("res://scripts/boot/exit_task_drain.gd")
 const PIXELS=preload("res://scripts/ui/original_ui/atlas_pixels.gd")
 const SETTINGS_FRAMES = preload("res://scripts/ui/original_ui/source_settings_frames.gd")
 # A cold PNG normally needs three opens (SHA, decoder, Cocos metadata).
@@ -134,12 +135,17 @@ static func _warm_menu_pages(pack_ref: WeakRef, generation: int, plans: Array[Di
 		while next<plans.size() and jobs.size()<MENU_WARM_PARALLEL_PAGES:
 			var work: Dictionary = plans[next].duplicate()
 			var task: int = WorkerThreadPool.add_task(_decode_menu_page.bind(work),false,"Original menu PNG")
-			if task>=0: jobs.append({"id":task,"work":work})
+			# Collected on later frames: a quit in between leaves it to the
+			# teardown drain (exit_task_drain.gd).
+			if task>=0:
+				EXIT_TASKS.track(task)
+				jobs.append({"id":task,"work":work})
 			next += 1
 		for index: int in range(jobs.size()-1,-1,-1):
 			if not collect: break
 			var job: Dictionary = jobs[index]
 			if not WorkerThreadPool.is_task_completed(job.id): continue
+			EXIT_TASKS.untrack(int(job.id))
 			WorkerThreadPool.wait_for_task_completion(job.id)
 			jobs.remove_at(index)
 			var work: Dictionary = job.work

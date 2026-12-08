@@ -29,8 +29,19 @@ func _watch(loader: Control) -> void:
 			if target == null or not target.has_method("loading_readiness") or not target.call("loading_readiness").get("ready", false): premature_complete = true)
 	loader.finished.connect(func(ok: bool) -> void: outcomes.append(ok))
 
+## Bounded wait: at least 180 frames and up to 60 s of wall time. Headless
+## frames are not capped, and with the original pack (--source523-pack) the
+## loader really prepares the map and tile lists, which spans more than 180
+## uncapped frames (the result was then never reached and the test ran into
+## the 900 s CI timeout).
+const WAIT_MIN_FRAMES: int = 180
+const WAIT_MAX_MSEC: int = 60000
+
 func _wait_outcome(loader: Control, expected: int) -> void:
-	for index: int in 180:
+	var started: int = Time.get_ticks_msec()
+	var index: int = 0
+	while index < WAIT_MIN_FRAMES or Time.get_ticks_msec() - started < WAIT_MAX_MSEC:
+		index += 1
 		if outcomes.size() >= expected: return
 		if is_instance_valid(loader):
 			var target: Node = current_scene
@@ -91,7 +102,9 @@ func _run() -> void:
 	loader.call("_boot")
 	await _wait_outcome(loader, 2)
 	check(outcomes == [false, true], "retry uses the real controller and succeeds")
-	check(not premature_complete and current_scene.call("loading_readiness").ready, "100 and successful finish require explicit destination readiness")
+	# A wrong scene is a reported failure, never a script error that leaves the
+	# test without its result (and the CI run waiting for its timeout).
+	check(not premature_complete and current_scene != null and current_scene.has_method("loading_readiness") and current_scene.call("loading_readiness").ready, "100 and successful finish require explicit destination readiness")
 	check(observed_overlay, "root overlay survives scene replacement")
 	check(stable_waits >= 3, "delayed fixture exercises multiple frames with the same measured percent")
 	check(loader.snapshot().percent == 100 and loader.snapshot().completed == loader.snapshot().total, "only the finished target completes the plan")

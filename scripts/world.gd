@@ -16987,6 +16987,12 @@ func _current523_source_restore_requested() -> bool:
 	return bool(options.enabled) and options.navigation_profile in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC]
 
 func _exit_tree() -> void:
+	# A background save still being written is waited for here (as every
+	# save-path reader does) instead of being left to the engine's worker
+	# pool shutdown (exit_task_drain.gd); the commit stays as before.
+	if _background_save_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_background_save_task)
+		_background_save_task = -1
 	if _current523_aden_play_controller != null:
 		current523_prior_rebuild_suppressed = true
 		_current523_aden_play_controller.call("close", false)
