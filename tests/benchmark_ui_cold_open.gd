@@ -6,7 +6,7 @@ extends SceneTree
 ## the frame hitch detail rows of that window. Test-only; the profile is
 ## written to a temporary user dir by the normal save path.
 ## Args: --bag=<distinct entries, default 300> --windows=<k1,k2,..>
-##   --only=<bag,windows,ticket,fusion,craft> --bag_change=<kinds picked up between opens> --fusion_grade=<grade, default 영웅> --fusion_count=<batch, default 1> --tj_history=<n>
+##   --only=<bag,windows,ticket,fusion,craft,store> --bag_change=<kinds picked up between opens> --fusion_grade=<grade, default 영웅> --fusion_count=<batch, default 1> --tj_history=<n>
 ##   --ticket=<item class id> --box=<item class id> --repeat=<default 2>
 const QA=preload("res://tests/qa_class_selection.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -191,6 +191,20 @@ func run() -> void:
 				world.mark_ownership_changed()
 				world._update_hud()
 				await settle(10)
+	if "store" in only:
+		# The first town merchant placed on the current map (the 잡화상인 a
+		# player talks to); its original store window with the full bag grid.
+		var merchant: String=""
+		var spawns: Variant=world.field_map.data.get("npc_spawn",[]) if world.field_map!=null else []
+		for spawn: Variant in spawns:
+			if spawn is Dictionary and "shop" in spawn.get("source523_actions",[]):
+				merchant=str(spawn.get("id",""))
+				break
+		print("UI_COLD_STORE ",JSON.stringify({"merchant":merchant}))
+		for i: int in range(repeat if not merchant.is_empty() else 0):
+			await measure("store#%d" % i,func() -> Variant: world.hud.open_npc_shop(merchant); return world.hud.original_main_ui_status.get("store_window",{}),40)
+			world.hud._close_workspace()
+			await settle(30)
 	print("UI_COLD_DONE ",JSON.stringify({"rows":rows.size()}))
 	world.queue_free();await process_frame
 	quit(0)

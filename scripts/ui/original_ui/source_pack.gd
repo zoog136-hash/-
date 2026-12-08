@@ -74,6 +74,16 @@ func _notification(what: int) -> void:
 		PAGE_CACHE.release(_lease_owner,_page_leases.values())
 		_page_leases.clear()
 
+## The texture cache's resident decoded-payload estimate, and a trim of its
+## strong references (oldest first) down to `target_bytes`. Textures still
+## shown elsewhere stay valid and a later lookup re-admits them (weak hit).
+func texture_cache_resident_bytes() -> int:
+	return int(_texture_cache.metrics().resident_decoded_bytes_estimate)
+
+func trim_texture_cache(target_bytes: int) -> void:
+	_texture_cache.trim_to(target_bytes)
+	_texture_cache.prune()
+
 ## Screen/owner close: returns this instance's page leases so the pages become
 ## idle (evictable) unless another open screen still leases them. Textures
 ## already handed out stay valid; pages are re-acquired on the next decode.

@@ -27,7 +27,10 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const Dummy = preload("res://scripts/quests/source_dummy523.gd")
-const Retired = preload("res://scripts/loot/retired_enhancement_items523.gd")
+## The runtime list (retired + the 2026-12-08 removals, removed_items523.gd):
+## the game's own use and grant paths refuse exactly these, so a removed box
+## (e.g. 멸마의 방어구 선택 상자(각인) #236363) is not offered as a usable row.
+const Retired = preload("res://scripts/loot/retired_runtime_items523.gd")
 const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const BAG_IMAGES = preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")

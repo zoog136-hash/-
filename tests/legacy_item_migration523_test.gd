@@ -211,6 +211,18 @@ func run() -> void:
 	var phone_snapshot: String = JSON.stringify([phone.inventory, phone.item_instances, phone.warehouse.snapshot(), phone.quickslots, phone.equipped_items])
 	var phone_again: Dictionary = MIG.run(phone, rescan_marker, path, bytes, _fake_grant)
 	if phone_again.get("changed", false) or JSON.stringify([phone.inventory, phone.item_instances, phone.warehouse.snapshot(), phone.quickslots, phone.equipped_items]) != phone_snapshot: failures.append("rescan repeated: %s" % str(phone_again.keys()))
+	# A later load of a migrated save whose only change is a bag key left at 0
+	# (the same-item key tidy, 5d42002fb) and whose marker has no twins pass
+	# yet: before, `source_id_twins[-1]` on the empty list was a script error
+	# after the byte backup and the load stayed half-applied (skill523_engine
+	# with the 523 pack). Now the tidy commits and its pass records the backup.
+	var tidy_marker: Dictionary = rescan_marker.duplicate(true)
+	tidy_marker.erase("source_id_twins")
+	phone.inventory["다 쓴 물약"] = 0
+	var tidied: Dictionary = MIG.run(phone, tidy_marker, path, bytes, _fake_grant)
+	var tidy_passes: Variant = tidied.get("marker", {}).get("source_id_twins")
+	if not tidied.get("ok", false) or not tidied.get("changed", false) or phone.inventory.has("다 쓴 물약"): failures.append("zero key tidy on a migrated save: %s" % str(tidied))
+	if not tidy_passes is Array or (tidy_passes as Array).size() != 1 or str(tidy_passes[0].get("backup", "")).is_empty() or not tidied.marker.get(MIG.RESCAN_KEY) is Dictionary: failures.append("zero key tidy marker %s" % str(tidy_passes))
 	if not MIG.fresh_marker().get(MIG.RESCAN_KEY, false): failures.append("a new game needs no rescan")
 	phone.free()
 	if select_here: IMAGES.clear_selection()

@@ -223,6 +223,22 @@ static func _typed_invoke_target(detail: Dictionary, blockers: Array[String]) ->
 			"target":leaf,"spell":leaf.row,"excluded":leaf.excluded,"reference_only":true,"can_activate":false,"can_execute":false,"ownership_authorized":false})
 	return reference
 
+## The GachaCraft IDs an item's own ItemBonus rows select: the typed
+## references describe() builds a gacha_craft graph for (same type, unit and
+## value checks). Read only; lets a caller build those graphs ahead.
+static func gacha_craft_ids(item_id: int) -> Array[int]:
+	var ids: Array[int] = []
+	if item_id <= 0 or SOURCE.identity().is_empty(): return ids
+	var ignored: Array[String] = []
+	for detail: Dictionary in _effects("ItemBonus","ItemClassID",item_id,ignored):
+		var value: Variant = detail.get("bonus",{}).get("Value")
+		var unit: String = str(detail.get("unit",{}).get("Name",""))
+		var type: String = str(detail.get("type",{}).get("Name",""))
+		if type in ["InvokeOption","MarketPurchaseID"] or unit != "GachaCraftID": continue
+		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)) or float(value)!=floorf(float(value)) or value<=0 or value>9007199254740991.0: continue
+		ids.append(int(value))
+	return ids
+
 static func _typed_reference(detail: Dictionary, blockers: Array[String], include_market: bool = true, market_warmup: Callable = Callable()) -> Dictionary:
 	var value: Variant = detail.get("bonus",{}).get("Value")
 	var unit: String = str(detail.get("unit",{}).get("Name",""))

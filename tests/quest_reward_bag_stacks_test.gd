@@ -101,9 +101,24 @@ func original_rewards() -> void:
 	bag._update_item_notices()
 	var rows: Array[Dictionary]=bag._inventory_entries()
 	check(rows.size()==1 and rows[0].amount==10 and rows[0].reference==name_value+"@@@11", "two original quest grants display as one x10 slot")
-	check(bag.is_bag_item_new(name_value+"@@@11"),"the displayed stack reports acquisition of its newly added receipt")
-	bag._acknowledge_item_notice(name_value+"@@@11")
-	check(not bag.is_bag_item_new(name_value+"@@@11") and not bag.is_bag_item_new(name_value+"@@@12"),"acknowledging the visible stack also acknowledges its added receipt")
+	# User rule 2026-12-08: only a stack the bag did not hold is new. The
+	# second receipt joins the x5 slot already shown, so neither the slot nor
+	# the bag button is marked.
+	check(not bag.is_bag_item_new(name_value+"@@@11") and not bag.is_bag_item_new(name_value+"@@@12") and not bag.new_items_pending,"a receipt added to an already shown stack is not a new item")
+	var fresh_bag = BAG.new()
+	fresh_bag.inventory={}
+	fresh_bag.character_state={"item_instances":{}}
+	fresh_bag._queue_item_notice_update()
+	fresh_bag._update_item_notices()
+	fresh_bag.inventory=world.inventory
+	fresh_bag.character_state={"item_instances":world.item_instances}
+	fresh_bag._queue_item_notice_update()
+	fresh_bag._update_item_notices()
+	fresh_bag._inventory_entries()
+	check(fresh_bag.is_bag_item_new(name_value+"@@@11") and fresh_bag.new_items_pending,"both receipts arriving as a stack the bag did not hold mark the shown slot new")
+	fresh_bag._acknowledge_item_notice(name_value+"@@@11")
+	check(not fresh_bag.is_bag_item_new(name_value+"@@@11") and not fresh_bag.is_bag_item_new(name_value+"@@@12"),"acknowledging the visible stack also acknowledges its added receipt")
+	fresh_bag.free()
 	check(world.item_instances==before and OWN.proof(world,"11").get("ok",false) and OWN.proof(world,"12").get("ok",false), "both exact quest receipts remain valid")
 	var staged: Dictionary=OWN.prepare_debit(world,"11",1)
 	check(staged.get("ok",false) and staged.get("override",{}).get("item_instances",{}).get("12")==before["12"], "the existing owner debits only the representative's receipt")

@@ -1393,6 +1393,18 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 ## reading it learns the same skill (patch523_skill_book).
 func _exact_native_goods(binding: Dictionary, item_class_id: int) -> Dictionary:
 	var record: Dictionary = binding.get("record", {})
+	# A pre-November Inven name row bound to this ItemClass with exactly its
+	# 523 name (source523_cash_packages.inven_twin_target), equipment included: the 523 supplier issues the 523 item
+	# (equipment as a +0 physical instance) under "<name> · 원본#<id>"
+	# (user principle 2026-12-08 "원본대로, 자체 데이터 경로 없음"). Before,
+	# NPC merchants sold e.g. 장검 (각인) #929 and 마법 방어 투구 (각인) #912
+	# under the bare Inven name, which the load migration treats as a legacy key.
+	var twin: Dictionary = CashPackages.inven_twin_target(world, item_class_id, record)
+	if not twin.is_empty():
+		var supplied: Dictionary = _native_supply_binding(item_class_id, 1)
+		if supplied.get("name") == twin.name:
+			supplied["exact_native"] = true
+			return supplied
 	if EXACT_GRANT.item_class_id(world, str(binding.get("name", "")), record, item_class_id) != item_class_id: return {}
 	var native: Dictionary = _native_supply_binding(item_class_id, 1)
 	if native.is_empty() or native.get("native_equipment", false): return {}

@@ -9,7 +9,7 @@ extends SceneTree
 ## line, original slot, count and icon. Needs the private UI pack
 ## (--source523-pack); test-only bag edits are never saved.
 const QA=preload("res://tests/qa_class_selection.gd")
-const PRESENCE = preload("res://tests/pack_presence.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var world: Node
@@ -69,6 +69,10 @@ func run() -> void:
 	world.save_timer=-100000
 	world.max_hp=999999;world.hp=999999
 	world.death_recovery.state=world.death_recovery.fresh()
+	# Quickslot AUTO potions would drink between the reopen and the cold
+	# snapshot (a count difference unrelated to the bag view).
+	for slot: Variant in world.quickslots:
+		if slot is Dictionary:(slot as Dictionary)["auto"]=false
 	var ids: Array=world.catalog_item_by_source_id.keys()
 	ids.sort()
 	var at: int=0
@@ -81,7 +85,7 @@ func run() -> void:
 	view=controller.get("_inventory_view") if controller!=null else null
 	await toggle()
 	if view==null or not view.is_open():
-		print("INVENTORY_RELAYOUT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":false}, false, "mounted original inventory reopen relayout")))
+		print("INVENTORY_RELAYOUT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":false},false,"original bag window")))
 		quit(0 if failures.is_empty() else 1)
 		return
 	await toggle()

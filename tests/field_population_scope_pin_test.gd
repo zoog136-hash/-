@@ -1,0 +1,89 @@
+extends SceneTree
+## The start field's (Land 4, 아덴) roster records stay kept while other Lands
+## use the three-scope limit (phone 523.1380: after three other Lands the
+## return to 아덴 rebuilt 1,355 records, pop.roster 0.89 s of a 2.0 s entry).
+## Synthetic (always): the kept list with Land 4 first and five later Lands.
+## With --source523-pack=<root>, actual Main travels 아덴 -> five other Lands
+## -> 아덴 (five other Lands) and the return builds no roster record (pop.roster calls 0).
+const POP = preload("res://scripts/maps/field_population.gd")
+const QA = preload("res://tests/qa_class_selection.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+## Known landings: the village (입장 텔레포트), 오만의 탑 1층 (1층 포털 도착 좌표),
+## 2층 (the 2층 scroll's Locations cell), 기란 감옥 and 수련 던전 (지역 이동 853, 873).
+const ROUTE := [[46952, [32758, 32700, 32796, 32712]], [22792, [32726, 32795, 32731, 32804]], [22802, [32728, 32801, 32732, 32805]], ["m523area:853", []], ["m523area:873", []]]
+const TRAVEL = preload("res://scripts/maps/current523_map_teleport.gd")
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("FIELD_POPULATION_SCOPE_PIN_FAIL: ", label)
+	return ok
+
+func _initialize() -> void: _run.call_deferred()
+
+func scope(land: int) -> Dictionary:
+	return {"map_id": "m523_land_%d" % land, "land_id": land, "definitions": {"source_sha256": "fixture"}, "generation": 1, "links": "l", "terrain": "t"}
+
+func synthetic() -> void:
+	var population: Node = POP.new()
+	population._keep_source_records(scope(4), {"aden": true})
+	for land: int in [101, 102, 103, 104, 105]: population._keep_source_records(scope(land), {"land": land})
+	var lands: Array = population._source_records_by_scope.map(func(entry: Array) -> int: return int(entry[0].land_id))
+	evidence["kept_lands"] = lands
+	check(lands.has(4), "아덴 (Land 4) stays kept after five other Lands: " + str(lands))
+	check(lands.filter(func(land: int) -> bool: return land != 4) == [103, 104, 105], "other Lands keep the newest three: " + str(lands))
+	check(population._take_source_records(scope(4)) == {"aden": true}, "the kept 아덴 records come back for its scope")
+	check(population._take_source_records(scope(101)).is_empty(), "an evicted Land has no kept records")
+	var other_generation: Dictionary = scope(4)
+	other_generation.generation = 2
+	population._keep_source_records(scope(4), {"aden": true})
+	check(population._take_source_records(other_generation).is_empty(), "a new definition generation never reuses the kept 아덴 records")
+	population.free()
+
+func _run() -> void:
+	synthetic()
+	var skipped: bool = SOURCE.not_installed()
+	if not skipped: await with_pack()
+	else: print("FIELD_POPULATION_SCOPE_PIN pack route SKIPPED: run with --source523-pack=<root>")
+	print("FIELD_POPULATION_SCOPE_PIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence, "pack_route_skipped": skipped}))
+	quit(0 if failures.is_empty() else 1)
+
+func with_pack() -> void:
+	root.size = Vector2i(1280, 720)
+	var world: Node = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.save_timer = -100000
+	if not check(QA.enter_game(world), "actual Main entry"): world.queue_free(); return
+	await QA.wait_for_aden_source(self, world)
+	if not check(world.current523_aden_source_active() and int(world.orim_current_land().get("land_id", -1)) == 4, "starts on the original 아덴 field"):
+		world.queue_free(); return
+	var aden: Dictionary = world.orim_current_land()
+	world.level = 90
+	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["LandCondition", "CompetitionDungeonLand"]
+	for stop: Array in ROUTE:
+		var land: int = -1
+		var box: Array = stop[1]
+		if stop[0] is String:
+			var area: Dictionary = TRAVEL.destination(str(stop[0]))
+			land = int(area.get("land_id", -1))
+			box = area.get("bounds", [])
+		else: land = int(stop[0])
+		var moved: Dictionary = world.content523_enter_land(land, box, waive)
+		check(moved.get("ok", false) and int(world.orim_current_land().get("land_id", -1)) == land, "travels to Land %d: %s" % [land, str(moved.get("reason", ""))])
+		for frame: int in 10: await process_frame
+	evidence["kept_after_route"] = world.field_population._source_records_by_scope.map(func(entry: Array) -> int: return int(entry[0].get("land_id", -1)))
+	HITCH.take_window(1)
+	var cell: Array = aden.get("cell", [33441, 32813])
+	var back: Dictionary = world.content523_enter_land(4, [int(cell[0]) - 2, int(cell[1]) - 2, int(cell[0]) + 2, int(cell[1]) + 2], waive)
+	await process_frame
+	var roster: Variant = HITCH._window_details.get("pop.roster", [0, 0])
+	evidence["return_roster"] = roster
+	check(back.get("ok", false) and int(world.orim_current_land().get("land_id", -1)) == 4, "returns to 아덴: " + str(back.get("reason", "")))
+	check(int(roster[1]) == 0, "the return to 아덴 after five other Lands builds no roster record: " + str(roster))
+	world.queue_free()
+	await process_frame

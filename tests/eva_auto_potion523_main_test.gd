@@ -10,6 +10,13 @@ const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CATALOG = preload("res://scripts/characters/class_catalog.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const EVENT_POTIONS: Array[int] = [150973, 154183]
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
+## The owners' internal reasons (current523_native_stack.gd); the screen shows
+## their original 523 sentence.
+const DUPLICATE_REASON := "이 회복제는 이미 자동 사용 등록이 가능합니다 · 아이템 보존"
+const UNPROVED_GROWTH_REASON := "성장 보상 수령 이력·수량 확인 필요 · 아이템 보존"
 
 var world: Node
 var hud: Node
@@ -173,8 +180,15 @@ func exercise() -> void:
 	world.equipped_items = world._empty_equipment_slots()
 	world.quickslots = []
 	world._normalize_quickslots()
+	# The two event potions (강력 체력 회복제 (이벤트) #150973/#154183) are
+	# excluded items since 2026-12-02 (item_label_exclusions523.gd): the
+	# supplier refuses them, so they can never hold an auto permission. Before
+	# that this fixture granted them as event variants.
+	for event_id: int in EVENT_POTIONS:
+		var refused: Dictionary = INV.stage(world, [{"item_class_id":event_id,"amount":1,"bless_raw":1,"enchant":0}], {"kind":"qa_eva_immutable_supplier"})
+		check(not refused.get("ok", true) and str(refused.get("error", "")) == RETIRED.REASON, "excluded event potion is refused by the supplier: " + str(event_id))
 	var grants: Array = []
-	for id: int in [EVA.WHISPER, EVA.VOW, EVA.ADVANCED_POTION, EVA.GREATER_POTION, 233, 4241, 150973, 154183]:
+	for id: int in [EVA.WHISPER, EVA.VOW, EVA.ADVANCED_POTION, EVA.GREATER_POTION, 233, 4241]:
 		grants.append({"item_class_id":id,"amount":2 if EVA.ITEMS.has(id) else 10,"bless_raw":1,"enchant":0})
 	var blessed_variant: Dictionary = DROPS.variant_item(world.source_item_definition(EVA.ADVANCED_POTION).get("native_record", {}), 2)
 	if not blessed_variant.is_empty():
@@ -214,10 +228,26 @@ func exercise() -> void:
 	world.quickslots[greater_slot].auto = true
 	world.item_use_cooldowns.clear()
 	world.hp = 1
+	var regular_before: int = quantity(regular)
 	poll()
-	check(quantity(advanced) == 9 and quantity(greater) == 10 and world.hp == 1, "stale AUTO flags cannot bypass the live restriction")
+	# User rule 2026-12-08 "물약은 그냥 등록만 되어 있으면 자동 사용이야": below
+	# the HP threshold the HUD potion slot (here the plain 체력 회복제 #233,
+	# the first usable starter potion) is drunk with no AUTO flag. Before that
+	# rule nothing healed here. The locked Eva potions must still stay unused.
+	check(quantity(advanced) == 9 and quantity(greater) == 10 and (world.hp == 1 or quantity(regular) == regular_before - 1), "stale AUTO flags cannot bypass the live restriction")
 	world.quickslots[advanced_slot].auto = false
 	world.quickslots[greater_slot].auto = false
+	# Settle that HUD potion use on disk and return to 1 HP, so the refusals
+	# below are compared against a save holding no pending change. The first
+	# bag opening also stores the bag order (ui_preferences.inventory_order),
+	# a write of its own and not part of any item use: open it before the
+	# baseline as well.
+	world.hp = 1
+	world.item_use_cooldowns.clear()
+	if not hud.original_inventory_is_open():
+		hud.toggle_inventory()
+	for frame: int in range(3): await process_frame
+	check(world._save_game(true) == OK, "state after the HUD potion poll and bag opening saves")
 	var previous_hash: String = FileAccess.get_sha256(world.save_path())
 	await bag_use(whisper)
 	check(hud.message_label.text.contains("레벨 조건") and quantity(whisper) == 2 and not disk().has(EVA.SAVE_KEY) \
@@ -238,14 +268,17 @@ func exercise() -> void:
 	check(int(world.consumable_service.export_state().get(STACK.USES, {}).get(uid, {}).get("used_quantity", -1)) == 1, "native debit is journaled")
 	previous_hash = FileAccess.get_sha256(world.save_path())
 	await bag_use(whisper)
-	check(hud.message_label.text.contains("이미") and quantity(whisper) == 1 \
+	# Since #1103 (2026-11-30) the screen shows the original 523 sentence for
+	# the owner's internal reason (use_refusal_text.gd); before, the internal
+	# "이미 ... · 아이템 보존" line itself was shown.
+	check(hud.message_label.text == REFUSAL.item(DUPLICATE_REASON) and quantity(whisper) == 1 \
 		and FileAccess.get_sha256(world.save_path()) == previous_hash, "duplicate supplies no effect and retains stock")
 	hud.toggle_inventory()
 	await process_frame
 	check(not world.quickslots[advanced_slot].auto, "unlock does not pick or enable a slot")
 	await pull_down(5)
 	check(world.quickslots[advanced_slot].auto and not world._quickslot_auto_allowed(world.quickslots[greater_slot]), "Whisper permits only the advanced potion")
-	check(variant_permissions() == variants_before, "event/clan and alternate blessing state do not inherit permission")
+	check(variant_permissions() == variants_before, "clan variant and alternate blessing state do not inherit permission")
 	verify_existing_hp_rule(advanced)
 
 	world.level = 90
@@ -285,7 +318,7 @@ func exercise() -> void:
 
 func variant_permissions() -> Dictionary:
 	var result: Dictionary = {}
-	for id: int in [4241, 150973, 154183]:
+	for id: int in [4241]:
 		var ref := ref_for(id)
 		check(not ref.is_empty(), "distinct original variant is physically present: " + str(id))
 		result[id] = world._quickslot_auto_allowed({"kind":"item","id":ref.get_slice("@@@", 0),"instance_id":ref.get_slice("@@@", 1)})
@@ -374,7 +407,7 @@ func exercise_roster() -> void:
 	world.level = 91
 	hud.refresh_inventory(world.inventory)
 	await bag_use(vow_key)
-	check(hud.message_label.text.contains("수령 이력") and quantity(vow_key) == 1 and world.eva_auto_potion_unlocks == 0, "unproved growth balance cannot unlock or be charged: " + hud.message_label.text)
+	check(hud.message_label.text == REFUSAL.item(UNPROVED_GROWTH_REASON) and quantity(vow_key) == 1 and world.eva_auto_potion_unlocks == 0, "unproved growth balance cannot unlock or be charged: " + hud.message_label.text)
 	world.inventory.erase(vow_key)
 	await bag_use(whisper_key)
 	check(quantity(whisper_key) == 0 and growth.state.claims.has("97772") \

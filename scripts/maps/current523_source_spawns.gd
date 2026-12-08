@@ -11,6 +11,7 @@ extends RefCounted
 ## gate and visual owner still decide whether an actor can be created.
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
+const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const PLACEMENT_POLICY: String = "TWILIGHT_CURRENT523_TERRITORY_DENSITY_V1"
 ## One actor per this many source cells of a territory, per spawn relation.
 const CELLS_PER_ACTOR: int = 800
@@ -149,13 +150,17 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 				box = box.intersection(bounds)
 				if not box.has_area(): reason = "outside_field"
 		var views: Array = []
+		var bodiless: int = 0
 		if reason.is_empty():
 			for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
 				if LINKS.definition_state(view) != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": continue
 				if not LINKS._integer(view.get("ServerLimitSetID")) or int(view.ServerLimitSetID) != 0: continue
 				if not _enemy(categories, catalog.npcs.get(int(view.NpcClassID), {})): continue
+				if SELECTION.bodiless_spawn_held(int(catalog.npcs.get(int(view.NpcClassID), {}).get("Sprite", -1))):
+					bodiless += 1
+					continue
 				views.append(view)
-			if views.is_empty(): reason = "no_enemy_view"
+			if views.is_empty(): reason = "original_body_absent_in_bank" if bodiless > 0 else "no_enemy_view"
 		if not reason.is_empty():
 			skipped[reason] = int(skipped.get(reason, 0)) + 1
 			continue

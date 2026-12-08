@@ -7,6 +7,7 @@ extends SceneTree
 ## row, and the held possession title (ItemPossessionAppellationID).
 ## With the original ZIP every LuckyBag is counted by its actual bag-use
 ## profile, and in actual Main the new paths run and the save reloads.
+const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -138,6 +139,10 @@ func runtime() -> void:
 		if str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID",0))).get("Name",""))!="ItemPossessionAppellationID": continue
 		var item: Dictionary = SOURCE.row("ItemClass", int(row.ItemClassID))
 		if item.get("TestItem")!=false: continue
+		# Excluded/removed items (e.g. 메티스의 훈장(이벤트) #217263, an event
+		# display-name exclusion since 2026-12-02) cannot be granted: take the
+		# first grantable emblem.
+		if RUNTIME_RETIRED.item(int(row.ItemClassID)): continue
 		var title: Dictionary = world.item_appellation523.title(int(bonus.Value))
 		if not title.is_empty() and int(title.values.get("xp",0)) > 0: emblem = int(row.ItemClassID); break
 	if check(emblem > 0, "an item with a possession title giving 경험치"):

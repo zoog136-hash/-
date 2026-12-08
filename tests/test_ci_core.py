@@ -561,4 +561,68 @@ class CoreShardTest(unittest.TestCase):
         self.assertTrue(all(isolate == (name == 'b') for name, isolate in calls))
 
 
+class CorePackOptionsTest(unittest.TestCase):
+    def test_unexpected_skips_ignore_only_allowlisted_checks(self):
+        skipped = [['a_test', 'no pack'], ['gl_test', 'needs GL']]
+        self.assertEqual(CORE.unexpected_skips(skipped, {'gl_test': 'headless'}), [['a_test', 'no pack']])
+        self.assertEqual(CORE.unexpected_skips(skipped, {'a_test': 'x', 'gl_test': 'y'}), [])
+
+    def test_allowlist_names_are_real_checks_with_reasons(self):
+        allowed = json.loads((Path(__file__).parents[1] / 'tools/ci_source523_allowed_skips.json').read_text())['allowed']
+        names = {name for name, _ in CORE.CHECKS}
+        for name, reason in allowed.items():
+            self.assertIn(name, names)
+            self.assertTrue(reason.strip())
+
+    def test_keep_going_runs_every_check_and_reports_each_failure(self):
+        failing = {'loading_screen_test', 'obstacle_detour_test'}
+        plan = CORE.plan_shards(CORE.CHECKS, 5, 3, CORE.load_shard_weights())
+        shard = next(i for i, lanes in enumerate(plan) if any(e[1] in failing for l in lanes for e in l['checks']))
+        planned = [e[1] for l in plan[shard] for e in l['checks']]
+
+        def fake_run(command, path, log, env, timeout, marker=''):
+            name = command[-1].rsplit('/', 1)[-1][:-3] if command[-1].endswith('.gd') else ''
+            if name in failing:
+                raise RuntimeError(name + '.txt: exit=1')
+            return {'status': 'passed', 'reason': ''}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            logs = Path(temporary) / 'logs'
+            (Path(temporary) / 's').mkdir()
+            arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g', '--logs', str(logs),
+                         '--shards', '5', '--shard-lanes', '3', '--shard', str(shard), '--keep-going']
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run', side_effect=fake_run), \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': 'x'}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    CORE.main()
+            receipt = json.loads((logs / CORE.SHARD_RESULT).read_text())
+        expected_failures = [n for n in planned if n in failing]
+        self.assertEqual(len(receipt['failures']), len(expected_failures))
+        self.assertEqual(len(receipt['completed']), len(planned) - len(expected_failures))
+
+    def test_user_arg_and_timeout_reach_every_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g',
+                         '--logs', str(Path(temporary) / 'logs'), '--check-timeout', '900',
+                         '--user-arg=--source523-pack=/pack']
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run', return_value={'status': 'passed', 'reason': ''}) as launch, \
+                 mock.patch.object(CORE, 'CHECK_TIMEOUT', 180), \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': 'x'}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                CORE.main()
+                self.assertEqual(CORE.CHECK_TIMEOUT, 900)
+        scripts = [c for c in launch.call_args_list if '--script' in c.args[0]]
+        self.assertEqual(len(scripts), len(CORE.CHECKS))
+        for call in scripts:
+            self.assertEqual(call.args[0][-1], '--source523-pack=/pack')
+            self.assertEqual(call.args[4], 900)
+        cached = [c.args[0] for c in scripts if c.args[0][-2] == '--cached-frames']
+        self.assertTrue(cached)
+
+
 if __name__=='__main__':unittest.main()

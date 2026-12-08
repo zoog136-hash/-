@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Unpack the published original 523 pack for the optional CI run, never commit it.
+
+Input: the release ZIPs of one pack (twilight523-resources-<n>of<N>.zip) and
+its add-on ZIPs (twilight523-addon-*.zip). Output: the extracted pack directory
+that `--source523-pack=<dir>` expects (source523_pack.json at its root), with
+the add-on sections merged into source523_addons.json as the phone installer
+does (Source523Pack.record_addon_sections).
+
+Fail-closed checks before anything is used:
+* every ZIP passes its CRC check; every member stays inside the output folder;
+* all parts carry one pack ID and parts 1..N are present exactly once;
+* each member listed by a part index is extracted with the listed size, and
+  the listing of all parts reproduces the descriptor's member count, byte
+  total and member_listing_sha256 (no missing, extra or truncated member);
+* add-ons are checked the same way against their own descriptor.
+The game's readers then verify their own SHA-256 pins (tables, manifests).
+
+Only counts, sizes, pack/add-on IDs and manifest pins are printed. Pack bytes
+and member names never go to the log or to an artifact.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import zipfile
+
+PREFIX = 'source523/'
+PART_INDEX = 'source523_part.json'
+DESCRIPTOR = 'source523_pack.json'
+ADDON_DESCRIPTOR = 'source523_addon.json'
+ADDONS = 'source523_addons.json'
+PACK_SCHEMA = 'twilight-client523-resource-pack-v1'
+PART_SCHEMA = 'twilight-client523-resource-pack-part-v1'
+ADDON_SCHEMA = 'twilight-client523-resource-addon-v1'
+PART_NAME = re.compile(r'^twilight523-resources-(\d+)of(\d+)\.zip$')
+ADDON_NAME = re.compile(r'^twilight523-addon-[a-z0-9-]+\.zip$')
+
+
+class PackError(ValueError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise PackError(message)
+
+
+def safe_member(name: str) -> str:
+    require(name.startswith(PREFIX), 'member outside the pack prefix')
+    relative = name[len(PREFIX):]
+    path = PurePosixPath(relative)
+    require(relative and not path.is_absolute() and '..' not in path.parts and '\\' not in relative,
+            'unsafe member path')
+    return relative
+
+
+def listing_sha(members) -> str:
+    digest = hashlib.sha256()
+    for name, size in members:
+        digest.update(f'{name}\0{size}\n'.encode())
+    return digest.hexdigest()
+
+
+def extract(archive: zipfile.ZipFile, output: Path, members, skip=()) -> int:
+    """Extract listed members (index order); returns bytes written."""
+    written = 0
+    infos = {info.filename: info for info in archive.infolist()}
+    for name, size in members:
+        info = infos.get(PREFIX + name)
+        require(info is not None and not info.is_dir(), 'listed member missing from its part')
+        safe_member(PREFIX + name)
+        require(info.file_size == size, 'member size differs from its part index')
+        target = output / name
+        require(not target.exists(), 'member listed twice')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with archive.open(info) as source, target.open('wb') as sink:
+            shutil.copyfileobj(source, sink, 1 << 20)
+        require(target.stat().st_size == size, 'extracted size differs')
+        written += size
+    extra = sorted(set(infos) - {PREFIX + n for n, _ in members} - {PREFIX + s for s in skip}
+                   - {n for n, i in infos.items() if i.is_dir()})
+    require(not extra, f'{len(extra)} unlisted members in a part')
+    return written
+
+
+def open_checked(path: Path) -> zipfile.ZipFile:
+    archive = zipfile.ZipFile(path)
+    for info in archive.infolist():
+        safe_member(info.filename) if info.filename != PREFIX else None
+    bad = archive.testzip()
+    require(bad is None, f'{path.name}: ZIP CRC check failed')
+    return archive
+
+
+def prepare(zips: Path, output: Path) -> dict:
+    require(not output.exists() or not any(output.iterdir()), 'output must be new or empty')
+    output.mkdir(parents=True, exist_ok=True)
+    parts = {}
+    addons = []
+    for path in sorted(zips.iterdir()):
+        match = PART_NAME.match(path.name)
+        if match:
+            parts[int(match.group(1))] = (int(match.group(2)), path)
+        elif ADDON_NAME.match(path.name):
+            addons.append(path)
+        else:
+            raise PackError(f'unexpected release file {path.name}')
+    require(parts, 'no resource parts')
+    counts = {total for total, _ in parts.values()}
+    require(len(counts) == 1 and sorted(parts) == list(range(1, counts.pop() + 1)), 'resource parts incomplete')
+    pack_id = None
+    descriptor = None
+    listed = []
+    written = 0
+    for number in sorted(parts):
+        total, path = parts[number]
+        with open_checked(path) as archive:
+            index = json.loads(archive.read(PREFIX + PART_INDEX))
+            require(index.get('schema') == PART_SCHEMA and index.get('part') == number and index.get('parts') == total,
+                    f'part {number}: index does not match its file name')
+            require(pack_id in (None, index.get('pack_id')), 'parts belong to different packs')
+            pack_id = index.get('pack_id')
+            members = [(str(name), int(size)) for name, size in index['members']]
+            skip = [PART_INDEX]
+            if number == 1:
+                descriptor_bytes = archive.read(PREFIX + DESCRIPTOR)
+                descriptor = json.loads(descriptor_bytes)
+                (output / DESCRIPTOR).write_bytes(descriptor_bytes)
+                skip.append(DESCRIPTOR)
+            written += extract(archive, output, members, skip)
+            listed += members
+        path.unlink()  # free runner disk as soon as a part is extracted
+    require(descriptor is not None, 'part 1 carries no descriptor')
+    require(descriptor.get('schema') == PACK_SCHEMA and descriptor.get('cumulative_version') == 523, 'descriptor schema')
+    require(descriptor.get('pack_id') == pack_id, 'descriptor pack ID differs from the parts')
+    basis = {k: v for k, v in descriptor.items() if k != 'pack_id'}
+    require(hashlib.sha256(json.dumps(basis, sort_keys=True, separators=(',', ':')).encode()).hexdigest() == pack_id,
+            'descriptor content does not reproduce its pack ID')
+    require(descriptor.get('parts') == len(parts) and descriptor.get('members') == len(listed)
+            and descriptor.get('bytes') == written and descriptor.get('member_listing_sha256') == listing_sha(listed),
+            'parts do not reproduce the descriptor member listing')
+    merged = {}
+    addon_ids = []
+    for path in addons:
+        with open_checked(path) as archive:
+            index = json.loads(archive.read(PREFIX + PART_INDEX))
+            addon = json.loads(archive.read(PREFIX + ADDON_DESCRIPTOR))
+            require(addon.get('schema') == ADDON_SCHEMA and addon.get('cumulative_version') == 523, f'{path.name}: add-on schema')
+            require(index.get('addon') is True and index.get('pack_id') == addon.get('addon_id'), f'{path.name}: add-on index')
+            members = [(str(name), int(size)) for name, size in index['members']]
+            require(addon.get('members') == len(members) and addon.get('member_listing_sha256') == listing_sha(members),
+                    f'{path.name}: add-on member listing')
+            basis = {k: v for k, v in addon.items() if k != 'addon_id'}
+            require(hashlib.sha256(json.dumps(basis, sort_keys=True, separators=(',', ':')).encode()).hexdigest() == addon['addon_id'],
+                    f'{path.name}: add-on ID')
+            require(not any((output / name).exists() for name, _ in members), f'{path.name}: overlaps installed files')
+            written += extract(archive, output, members, [PART_INDEX, ADDON_DESCRIPTOR])
+            merged.update(addon['sections'])
+            addon_ids.append(addon['addon_id'])
+        path.unlink()
+    if merged:
+        (output / ADDONS).write_text(json.dumps(merged, indent='\t', sort_keys=True))
+    sections = {k: v.get('manifest_sha256') for k, v in descriptor.items() if isinstance(v, dict) and 'manifest_sha256' in v}
+    return {'pack_id': pack_id, 'parts': len(parts), 'members': len(listed), 'bytes': written,
+            'tables_sha256': descriptor.get('tables', {}).get('sha256'), 'sections': sections,
+            'addons': addon_ids, 'addon_sections': {k: v.get('manifest_sha256') for k, v in merged.items()}}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--zips', type=Path, required=True, help='folder holding only the release ZIPs')
+    parser.add_argument('--output', type=Path, required=True, help='new folder for the extracted pack')
+    args = parser.parse_args()
+    report = prepare(args.zips.resolve(), args.output.resolve())
+    print('SOURCE523_PACK_READY', json.dumps(report, sort_keys=True), flush=True)
+
+
+if __name__ == '__main__':
+    main()

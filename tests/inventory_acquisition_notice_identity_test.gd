@@ -21,6 +21,51 @@ func publish(bag: Control, count: int, instances: Dictionary) -> void:
 	bag._item_notice_pending_update=true
 	bag._update_item_notices()
 
+func stack_row(class_id: int, quantity: int) -> Dictionary:
+	return {"name":ITEM,"source_native_stack_quantity":quantity,"record":{"source_item_class_id":class_id,"name":ITEM}}
+
+func counted(bag: Control, name: String, count: int) -> void:
+	bag.character_state={"item_instances":{}}
+	var value: Dictionary={name:count} if count>0 else {}
+	bag.inventory=value
+	bag.set_inventory(value.duplicate())
+	bag._item_notice_pending_update=true
+	bag._update_item_notices()
+
+## User rule 2026-12-08: only a stack the bag did not hold is new; more of a
+## held stack (pickup, purchase, craft, reward) marks neither the slot nor
+## the bag button. A stack used up and acquired again is new again.
+func new_stacks_only() -> void:
+	const COUNTED="세는 아이템"
+	var bag: Control=BAG.new()
+	counted(bag,COUNTED,0)
+	counted(bag,COUNTED,2)
+	check(bag.new_items_pending and bag.is_bag_item_new(COUNTED),"a counted stack the bag did not hold is new")
+	bag.acknowledge_new_items()
+	bag._acknowledge_item_notice(COUNTED)
+	counted(bag,COUNTED,5)
+	check(not bag.new_items_pending and not bag.is_bag_item_new(COUNTED),"more of a held counted stack is not new")
+	counted(bag,COUNTED,0)
+	counted(bag,COUNTED,1)
+	check(bag.new_items_pending and bag.is_bag_item_new(COUNTED),"a counted stack used up and acquired again is new")
+	bag.free()
+	bag=BAG.new()
+	publish(bag,2,{"stack":stack_row(700,2)})
+	bag.note_bag_acquisition(ITEM,700)
+	publish(bag,5,{"stack":stack_row(700,5)})
+	check(not bag.new_items_pending and not bag.is_bag_item_new(ITEM+"@@@stack"),"more on a held physical stack is not new, even for an exact acquisition")
+	bag.note_bag_acquisition(ITEM,700)
+	publish(bag,6,{"stack":stack_row(700,5),"second":row(700)})
+	check(bag.new_items_pending and bag.is_bag_item_new(ITEM+"@@@second") and not bag.is_bag_item_new(ITEM+"@@@stack"),"a new physical record shown as its own slot is a new stack")
+	bag.acknowledge_new_items()
+	publish(bag,1,{"second":row(700)})
+	publish(bag,0,{})
+	bag.note_bag_acquisition(ITEM,700)
+	publish(bag,3,{"stack":stack_row(700,3)})
+	check(bag.new_items_pending and bag.is_bag_item_new(ITEM+"@@@stack"),"a physical stack used up and acquired again is new")
+	await process_frame
+	bag.free()
+
 func run() -> void:
 	var bag: Control=BAG.new()
 	publish(bag,1,{"old":row(123)})
@@ -64,5 +109,6 @@ func run() -> void:
 		"the deferred publish marks only the exact granted row")
 	await process_frame
 	bag.free()
+	await new_stacks_only()
 	print("INVENTORY_ACQUISITION_NOTICE_IDENTITY_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

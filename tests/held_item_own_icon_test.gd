@@ -39,8 +39,8 @@ func static_part() -> void:
 	var approx: Dictionary = parsed.get("approx", {}) if parsed is Dictionary else {}
 	for name: String in LOCAL:
 		var entry: Variant = approx.get(name)
-		check(entry is Dictionary and int(entry.get("item_class_id", 0)) > 0 and entry.get("basis") == "twilight_approx_reviewed_same_kind", "%s has a reviewed TWILIGHT 근사 icon" % name)
-		check(IDENTITY.icon_identity({"name":name}).get("approximation") == true, "%s resolves as an approximation, not an original identity" % name)
+		check(entry == null, "%s has no TWILIGHT 근사 icon entry" % name)
+		check(IDENTITY.icon_identity({"name":name}).is_empty(), "%s resolves to no borrowed icon" % name)
 	var source: String = FileAccess.get_file_as_string("res://scripts/ui/source523_image_assets.gd")
 	check(source.contains("static func describe_item(record") and source.contains("source_test_item_own_icon") and source.contains("_describe_owned_item("), "held records read their own IconID after the TestItem exclusion")
 

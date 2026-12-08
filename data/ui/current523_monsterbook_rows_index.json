@@ -1,0 +1,58 @@
+{
+ "atlases": {
+  "UI/UI_Resource/Atlas_Common.plist": [
+   190905953,
+   134645,
+   "f17d678e81093a57ceb5dd5ff1f43457e8120aed56d2decd343f51aa43683221"
+  ],
+  "UI/UI_Resource/Atlas_Hud.plist": [
+   191084853,
+   87849,
+   "8ff5a425fd4f5beaf94b1dfdd4109333989d41eda615fffe298db1535de78e0e"
+  ]
+ },
+ "files": {
+  "UI/Font/font_B.ttf": {
+   "bytes": 1504328,
+   "sha256": "7b8ca4b749c69634f789a483f94eaa3bf0512b83a1f733dd17a8031a8491f08c"
+  },
+  "UI/MonsterBook/MonsterBook_Class.csb": {
+   "bytes": 12960,
+   "sha256": "80031346754ea8a710bb8eaf064b780b6c7b72d0ee7d77177aa4b0caea083609"
+  },
+  "UI/MonsterBook/MonsterBook_MonsterList.csb": {
+   "bytes": 2180,
+   "sha256": "a9f10b3dfbe66acaa9c8e037b55c28a74b186dd4f2c2b78056c43457dddd6124"
+  },
+  "UI/UI_Resource/Atlas_Common.plist": {
+   "bytes": 564913,
+   "sha256": "770cc36b57e914f718f8c9fc2c350ab79cb59618117d5add99debd3122c8ca58"
+  },
+  "UI/UI_Resource/Atlas_Common.png": {
+   "bytes": 2810732,
+   "sha256": "20407cd5f3b52ab891aada0329f19afc04eb46bd0aa15537bf13572a82ea6845"
+  },
+  "UI/UI_Resource/Atlas_Hud.plist": {
+   "bytes": 368120,
+   "sha256": "b3e8bafe62468a3e193c3d473c849585e5f2e933d2d92b3b4002c4ab159e124b"
+  },
+  "UI/UI_Resource/Atlas_Hud.png": {
+   "bytes": 3694235,
+   "sha256": "a9670378cb832a99dec4f984df2e32ab3f7e34d455ea9cba568bf2c2643571bb"
+  }
+ },
+ "manifest_bytes": 193507654,
+ "scenes": {
+  "UI/MonsterBook/MonsterBook_Class.csb": [
+   136118684,
+   51580,
+   "80f8e4143b546dbcb3ea396c5ea42f572bbe100dad3ab8b5dc87455c278be526"
+  ],
+  "UI/MonsterBook/MonsterBook_MonsterList.csb": [
+   136228943,
+   7007,
+   "ec57a11129c63bc9fd9772762df9f8c5651a88b33c725b29cfc4a82b4b12185b"
+  ]
+ },
+ "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5"
+}

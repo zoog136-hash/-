@@ -629,6 +629,8 @@ func _build(source: Dictionary) -> Node2D:
 		if not configured.ok:
 			_build_error=str(configured.error);emitter.free();node.free();return null
 		origin.add_child(emitter)
+		# Its quads take colour from the particle state, never the display.
+		emitter.set_meta("source_display_leaf",true)
 		node.set_meta("source_particle",emitter)
 	if source.classname=="LoadingBar":
 		var bar=preload("res://scripts/ui/original_ui/source_loading_bar.gd").new()
@@ -965,6 +967,9 @@ static func _texture_key_at(frames: Array, frame_number: float) -> int:
 func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	_frame=frame_number
 	var color_changed: bool=false
+	# Nodes whose own colour or opacity this frame changed: only their
+	# subtrees can display differently, unless a full sync is due.
+	var display_changed: Array[Node2D]=[]
 	var action: Dictionary=source_tree.get("action",{}) if source_tree.get("action") is Dictionary else {}
 	var use_index: bool=not _indexed_keyframes.is_empty() and not is_nan(frame_number)
 	var track_index: int=0
@@ -1041,6 +1046,7 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 			if rgba[0]!=red or rgba[1]!=green or rgba[2]!=blue:
 				target.set_meta("source_rgba",[red,green,blue,rgba[3]])
 				color_changed=true
+				display_changed.append(target)
 		elif timeline.property=="BlendFunc":
 			if target.has_meta("source_sprite"):
 				var sprite: Sprite2D=target.get_meta("source_sprite")
@@ -1066,6 +1072,7 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 				rgba[3]=alpha
 				target.set_meta("source_rgba",rgba)
 				color_changed=true
+				display_changed.append(target)
 		elif timeline.property in ["Scale","RotationSkew"]:
 			var a: Array=selected.scale
 			var b: Array=following.scale
@@ -1100,9 +1107,25 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 			origin.position=Vector2(-float(anchor[0])*texture.get_width(),float(anchor[1])*texture.get_height())
 
 	var parent_display: Color=_source_parent_display()
-	if _nested_build_depth==0 and (force_display or color_changed or _last_parent_display!=parent_display):
+	if _nested_build_depth==0 and (force_display or _last_parent_display!=parent_display):
 		_sync_source_display(self,parent_display,force_display)
 		_last_parent_display=parent_display
+	elif _nested_build_depth==0 and color_changed:
+		# The same writes as an unforced sync of the whole scene: a node
+		# outside every changed subtree keeps its inherited and own colour,
+		# so its display is unchanged and that sync would write nothing.
+		for target: Node2D in display_changed:
+			if is_instance_valid(target):_sync_source_display(target,_display_above(target,parent_display),false)
+
+## The display a node inherits: its nearest source ancestor's synced display
+## colour within this scene, else the colour this scene inherits.
+func _display_above(node: Node,parent_display: Color) -> Color:
+	var ancestor: Node=node.get_parent()
+	while ancestor!=null:
+		if ancestor.has_meta("source_display_color"):return ancestor.get_meta("source_display_color")
+		if ancestor==self:break
+		ancestor=ancestor.get_parent()
+	return parent_display
 
 ## A looping clip that is not visible (a closed window kept alive, a hidden
 ## card, a nested scene hidden by its own frame) keeps its authored clock but
@@ -1269,6 +1292,7 @@ func _sync_source_display(node: Node, inherited: Color, force: bool=true) -> voi
 			if node.has_meta("source_bitmap_text"):node.get_meta("source_bitmap_text").set_source_display(display)
 			if node.has_meta("source_checkbox"):node.get_meta("source_checkbox").set_source_display(display)
 			if node.has_meta("source_button"):node.get_meta("source_button").set_source_display(display)
+	if node.has_meta("source_display_leaf"):return
 	for child: Node in node.get_children():_sync_source_display(child,display,force)
 
 

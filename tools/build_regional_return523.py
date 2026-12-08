@@ -43,9 +43,7 @@ def build(content, archive):
             projected[str(item)] = {"name": descriptions[items[item]["DescID"]], "grade": grades[items[item]["GradeID"]], "aliases": ["귀환 주문서"] if item == 239 else [], "infinite": infinite}
     return {"schema": 1, "format": "compiled-selection-policy.v1", "source_snapshot": "patch523", "source_archive_sha256": SOURCE_SHA,
             "source_item_ids": sorted(source_ids), "target_item_id": 126424, "items": projected,
-            "lands": {str(land): True for land in sorted(land_ids)},
-            "host_bindings": {"source_70": {"land_id": 44544, "return_map": "source_70", "return_mode": "spawn", "estimated": True,
-                              "basis": "TWILIGHT existing Forgotten Island; separate PC layout, no M coordinate equivalence"}}}
+            "lands": {str(land): True for land in sorted(land_ids)}}
 
 
 def main():

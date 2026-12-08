@@ -576,7 +576,14 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	if renamed.is_empty() and deleted.is_empty() and emptied.is_empty(): return {"ok":true, "changed":false, "marker":result_marker}
 	var saved: Dictionary = backup(loaded_path, loaded_bytes)
 	if not saved.ok: return {"ok":false, "error":saved.error, "marker":marker if twins_only else {}}
-	if twins_only: result_marker["source_id_twins"][-1]["backup"] = str(saved.path).get_file()
+	if twins_only:
+		# A twins-only pass can change keys without migrating any name
+		# (an icon-route rename or an emptied key only): the pass list then
+		# has no entry yet, and indexing [-1] was a script error that left
+		# the load half-applied (skill523_engine & co. with the 523 pack).
+		var twin_passes: Array = result_marker["source_id_twins"]
+		if twin_passes.is_empty(): twin_passes.append({"migrated":report.migrated, "unmatched":report.unmatched})
+		twin_passes[-1]["backup"] = str(saved.path).get_file()
 	else: result_marker["backup"] = str(saved.path).get_file()
 	world.inventory = inventory
 	world.item_instances = instances
