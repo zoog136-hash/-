@@ -43,7 +43,8 @@ func run() -> void:
  check(DROPS.resolve_candidates(document,wrong_identity,catalog).is_empty(),"Foreign NPC sprite accepted")
  var potion_names: Array[String]=[str(potion.name)]
  check(LOOT._pick_potion(potion_names,false,catalog,rng)==potion.name,"Unique potion still hard-blocked")
- check(LOOT.NORMAL_EQUIPMENT_RATES=={"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.00015},"Normal grade weights changed")
+ # 사용자 지시 2026-12-07 ("희귀~전설까지 1/10으로"): 영웅 0.05%, 전설 0.02%, 신화·유일 = 보스.
+ check(LOOT.NORMAL_EQUIPMENT_RATES=={"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.0005,"전설":0.0002,"신화":LOOT.BOSS_EQUIPMENT_RATES["신화"],"유일":LOOT.BOSS_EQUIPMENT_RATES["유일"]},"Normal grade weights changed")
  check(LOOT.BOSS_EQUIPMENT_RATES=={"일반":0.001,"고급":0.001,"희귀":0.001,"영웅":0.01,"전설":0.002,"신화":0.00025,"유일":0.00001},"Boss grade weights changed")
  var metadata: Dictionary=DROPS.ground_metadata(picked,true)
  var ground: Dictionary=metadata.duplicate(true);ground.item_name=picked.item_name;ground.quantity=1
