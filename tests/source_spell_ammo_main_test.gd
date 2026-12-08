@@ -29,7 +29,7 @@ func run() -> void:
 	_unit_checks()
 	if "--actual-source" in OS.get_cmdline_user_args():
 		await _original_cast()
-	print("SOURCE_SPELL_AMMO_MAIN_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SOURCE_SPELL_AMMO_MAIN_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, "--actual-source" in OS.get_cmdline_user_args(), "original spell ammo cast on actual Main", "-- --actual-source")))
 	quit(0 if failures.is_empty() else 1)
 
 func _original_cast() -> void:

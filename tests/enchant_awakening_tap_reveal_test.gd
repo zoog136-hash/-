@@ -16,6 +16,7 @@ extends SceneTree
 ## (single and 다중) and the actual awakening result scene, by real touches.
 ##   godot --headless --path <repo> --script res://tests/enchant_awakening_tap_reveal_test.gd
 const ENCHANT_WINDOW=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const RESULT_SCREEN=preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd")
 const AWAKEN=preload("res://scripts/ui/original_ui/source_main_awakening_result_window.gd")
 const KIT=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
@@ -115,7 +116,7 @@ func _run() -> void:
 		_restore("user://",saved)
 	else:
 		evidence["actual"]="no original UI pack given: actual Main part skipped"
-	print("ENCHANT_AWAKENING_TAP_REVEAL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ENCHANT_AWAKENING_TAP_REVEAL_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not ui.is_empty(), "original enchant/awakening result screens on actual Main", "TWILIGHT_TAP_REVEAL_UI")))
 	quit(0 if failures.is_empty() else 1)
 
 ## --- Always ----------------------------------------------------------------

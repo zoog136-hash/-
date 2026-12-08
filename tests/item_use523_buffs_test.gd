@@ -16,6 +16,7 @@ extends SceneTree
 ## consumable timed buff is projected; with --runtime each newly usable one is
 ## drunk from the bag in actual Main (--per limits each rule, default all).
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -176,5 +177,5 @@ func run() -> void:
 			var spec: Dictionary = FIELDS.full(D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1)).get("source_use_spec", {})
 			evidence["spec_" + str(id)] = {"status":spec.get("activation_status"),"reasons":spec.get("blocked_reasons"),"typed":spec.get("typed_effects")}
 		if "--runtime" in OS.get_cmdline_user_args(): await runtime(found.new)
-	print("ITEM_USE523_BUFFS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE523_BUFFS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "original timed buff items and runtime", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

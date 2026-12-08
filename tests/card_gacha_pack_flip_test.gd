@@ -18,6 +18,7 @@ extends SceneTree
 ## toast hold on the actual Main HUD. user:// is put back at the end.
 ## Captures with -- --capture-dir=<dir> (rendering run).
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
 const GRADE_FX = preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
@@ -170,7 +171,7 @@ func finish(world: Node) -> void:
 	if is_instance_valid(world): world.queue_free()
 	await frames(4)
 	restore_user("user://")
-	print("CARD_GACHA_FLIP_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CARD_GACHA_FLIP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("mode") != "no_original_pack", "original card_gacha_result window flips")))
 	quit(1 if not failures.is_empty() else 0)
 
 func run() -> void:
