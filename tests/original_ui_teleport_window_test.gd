@@ -43,8 +43,11 @@ func _run() -> void:
 	host.free()
 	var world:=FakeWorld.new()
 	var rows: Array[Dictionary]=WINDOW.destinations(world)
-	check(rows.size()==2 and rows[0].id=="aden_world" and rows[1].id=="oman_3","the destinations are the existing loaded maps")
-	check(rows[1].min_level==35 and rows[1].price==2500,"level and price come from the existing teleport policy")
+	# Original 523 only (user rule 2026-12-08): outside the 523 Aden play mode
+	# no old map is offered and no self-made level/price rule applies.
+	check(rows.is_empty(),"without 523 play the window offers no old map destination")
+	var refused: Dictionary=WINDOW.new()._quote(world,"oman_3")
+	check(not refused.get("ok",true) and str(refused.get("reason","")).contains("원본 523"),"an old map id is refused, never priced")
 	world.free()
 	check(WINDOW._number(1500)=="1,500","the fee is grouped like the client's amount text")
 	_sources()
