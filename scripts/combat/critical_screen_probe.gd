@@ -32,8 +32,11 @@ const FRAMES_APART: int = 3
 ## A pixel counts as changed when any channel moved by more than this.
 const DELTA: float = 0.08
 ## Changed pixels above the control (and this share of the box) = on screen.
-const MIN_CHANGED: int = 40
-const MIN_SHARE: float = 0.01
+## The box is the effect sprites' own bounds: a drawn effect changed ~40% of
+## it (desktop GL, 2996/7176); one frame of other motion inside it (damage
+## number, hit reaction) changed ~3% (203/7176) with the effect culled.
+const MIN_CHANGED: int = 60
+const MIN_SHARE: float = 0.08
 ## Test hook: probe on every platform (default: Android only).
 static var force: bool = false
 
