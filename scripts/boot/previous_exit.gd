@@ -70,11 +70,11 @@ static func collect() -> Dictionary:
 	return {"android_exits":android_exit_reasons(), "previous_log_tail":previous_log_tail(),
 		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48), "errors":previous_errors()}
 
-## The last ERROR_LINES errors/warnings the previous run kept (error_log.gd):
+## The last ERROR_LINES errors/warnings the previous run kept (error_logger.gd):
 ## engine and script error text with its first script frame, ASCII only.
 static func previous_errors(directory: String = "") -> Array:
 	var out: Array = []
-	for line: Variant in load("res://scripts/boot/error_log.gd").previous_lines(ERROR_LINES, directory):
+	for line: Variant in load("res://scripts/diag/error_logger.gd").previous_lines(ERROR_LINES, directory):
 		out.append(ascii(line, ERROR_CHARS))
 	return out
 

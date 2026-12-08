@@ -772,6 +772,8 @@ func _finish_boot_loading() -> void:
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 func _ready() -> void:
+	# Engine/script errors of this run for the next performance report.
+	load("res://scripts/diag/error_logger.gd").install()
 	_boot_overlay_active = get_tree().paused and get_tree().get_first_node_in_group("twilight_loading") != null
 	if _boot_overlay_active and not await _show_boot_stage(0, "원본 아이템과 스킬을 준비하는 중…"): return
 	var boot_started: int = BOOT_LOG.begin("world_ready")

@@ -6,7 +6,10 @@ extends Logger
 ## warnings are kept here: one line each with the first script frame,
 ## user://error_log.txt for this run (at most MAX_BYTES, later errors are
 ## only counted), moved to error_log.prev.txt when the next run starts.
-## Installed once per process from boot_progress_log (the first autoload).
+## Installed once per process when the game scene enters the tree
+## (world.gd). Kept out of the startup-model producers' input closure
+## (tools/bake_producer_impact.py): a producer input change can re-bake on the
+## phone even when the bytes are equal.
 ## Logger callbacks can come from any thread: one mutex, no printing.
 const FILE_NAME := "error_log.txt"
 const PREV_NAME := "error_log.prev.txt"
@@ -32,7 +35,7 @@ static func install(directory: String = "user://") -> void:
 	if FileAccess.file_exists(current):
 		if FileAccess.file_exists(previous): DirAccess.remove_absolute(previous)
 		DirAccess.rename_absolute(current, previous)
-	var logger: Logger = load("res://scripts/boot/error_log.gd").new()
+	var logger: Logger = load("res://scripts/diag/error_logger.gd").new()
 	_installed = logger
 	OS.add_logger(logger)
 

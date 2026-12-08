@@ -12,8 +12,7 @@ extends SceneTree
 ## 4. the critical rows stay out of the heartbeat line (world.critical_fields).
 const REPORT = preload("res://scripts/boot/performance_report_session.gd")
 const EXIT = preload("res://scripts/boot/previous_exit.gd")
-const ERRORS = preload("res://scripts/boot/error_log.gd")
-const BOOT = preload("res://scripts/boot/boot_progress_log.gd")
+const ERRORS = preload("res://scripts/diag/error_logger.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -24,7 +23,6 @@ func ck(ok: bool, label: String) -> void:
 		printerr("PERFORMANCE_REPORT_CRITICAL_EXIT_FAIL ", label)
 
 func _initialize() -> void:
-	BOOT.mark("performance_report_critical_exit_test")
 	REPORT.force = true
 	var row: Dictionary = {"sprite":13410, "consumer":"weapon_critical", "cooked":false, "verdict":"blank", "changed":12,
 		"control_changed":0, "area":7176, "first_drawn_frame":1, "render_scale":true, "renderer":"opengl3",
@@ -62,9 +60,12 @@ func _initialize() -> void:
 	ck(str(tail[0]).contains("seq=9 "), "tail keeps the newest lines: " + str(tail[0]))
 	# 3. Off Android: no system list, no error.
 	ck(EXIT.android_exit_reasons() == [], "no Android exit list off Android")
-	# 4. Error text of the previous run (error_log.gd): engine/script errors
+	# 4. Error text of the previous run (error_logger.gd): engine/script errors
 	# with their first script frame, capped, rotated at the next start.
-	ck(ERRORS.installed(), "the error log is installed with the first boot record")
+	ERRORS.install("user://")
+	ck(ERRORS.installed(), "the error log installs (world.gd calls this when the game scene starts)")
+	ck(FileAccess.get_file_as_string("res://scripts/world.gd").contains('load("res://scripts/diag/error_logger.gd").install()'), "the game scene installs it")
+	ck(not FileAccess.get_file_as_string("res://scripts/boot/boot_progress_log.gd").contains("error_logger"), "not from a startup-model producer")
 	var dir: String = "user://performance_report_error_log_test"
 	DirAccess.make_dir_recursive_absolute(dir)
 	for name: String in [ERRORS.FILE_NAME, ERRORS.PREV_NAME]:
