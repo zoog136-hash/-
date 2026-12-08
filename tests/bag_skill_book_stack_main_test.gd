@@ -15,6 +15,7 @@ extends SceneTree
 ##   - the slot readout is no longer over a made-up 104 (original
 ##     MaxExtendableInventorySlotCount).
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const ACQUIRE=preload("res://scripts/loot/source523_ground_acquisition.gd")
@@ -55,7 +56,7 @@ func _run() -> void:
 		await _pack()
 		if is_instance_valid(w):w.queue_free()
 		await frames()
-	print("BAG_SKILL_BOOK_STACK_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"pack_checked":not SOURCE.not_installed(),"evidence":evidence}))
+	print("BAG_SKILL_BOOK_STACK_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"pack_checked":not SOURCE.not_installed(),"evidence":evidence}, not SOURCE.not_installed() and "--no-main" not in OS.get_cmdline_user_args(), "skill book stacks in the bag on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func record(id: int) -> Dictionary:

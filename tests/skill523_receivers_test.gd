@@ -5,6 +5,7 @@ extends SceneTree
 ## MeleeDamageReductionPercent or a target AttackedMeleeDamageScale had no receiver now
 ## open, each with the new receiver among its rows; the total held count goes down.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -71,5 +72,5 @@ func run() -> void:
 	else:
 		var policy: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/source_approx523.json"))
 		check(policy.receivers.has("PierceMeleeEvasion") and policy.receivers.has("MeleeDamageReductionPercent") and policy.receivers.has("MagicCritical") and policy.receivers.has("FixedMoveSpeedBonus"), "receivers declared")
-	print("SKILL523_RECEIVERS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SKILL523_RECEIVERS_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "approximated receivers on original rows")))
 	quit(0 if failures.is_empty() else 1)

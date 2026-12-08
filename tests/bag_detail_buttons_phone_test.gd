@@ -28,7 +28,7 @@ func run() -> void:
 	var archive: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
 	if archive.is_empty() or OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():
 		# Without the private pack there is no original bag to touch.
-		print(result_marker(), " ", JSON.stringify({"checks": 0, "failures": [], "skipped": "private 523 pack not configured"}))
+		print(result_marker(), " ", JSON.stringify(PRESENCE.skipped({"checks": 0, "failures": []}, false, "original bag detail buttons on actual Main")))
 		quit(0)
 		return
 	root.size = size_arg
