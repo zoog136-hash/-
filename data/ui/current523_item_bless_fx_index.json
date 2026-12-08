@@ -1,0 +1,129 @@
+{
+ "atlases": {
+  "UI/UI_Resource/Atlas_Common.plist": [
+   190905953,
+   134645,
+   "f17d678e81093a57ceb5dd5ff1f43457e8120aed56d2decd343f51aa43683221"
+  ]
+ },
+ "files": {
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05.plist": {
+   "bytes": 2746,
+   "sha256": "1acf9c71bbc4cd67964d21328c65ca200842ff873baf67def50b56a84b918f9b"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05.png": {
+   "bytes": 9009,
+   "sha256": "60c9c06aecf7ff39dad396f0a3a35ab3ca082d70a177890a35ba06dd4459e91a"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05_Blue.plist": {
+   "bytes": 2746,
+   "sha256": "66ee0cda6303d103b49a3253c93e123d83b97138a0e0d2f72d5c8a3661088c39"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05_Gold.plist": {
+   "bytes": 2746,
+   "sha256": "653b5201a7927664c33b6e2364330f66dcbf19fbebc1532a63808d7f11529d13"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05_Green.plist": {
+   "bytes": 2744,
+   "sha256": "444ada153802ed60bb74d63d442b0f2d6fad2111e1e4f94e3b82665255e7e464"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05_Purple.plist": {
+   "bytes": 2748,
+   "sha256": "585ed232b3cf157fc262c1f89a6dc4a5fee665fb17a0f76b41d5681f32ac99b3"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_05_Red.plist": {
+   "bytes": 2744,
+   "sha256": "f939a406c412b34711954539cbcf5ce7243fb1ec2330ee9bb75974bda0dbe463"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_07.png": {
+   "bytes": 10248,
+   "sha256": "e6ccb2e41db0e6fe23c96890e08964b7f9e7727002b1b9f8a8d0be7a72970e84"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_09.plist": {
+   "bytes": 3177,
+   "sha256": "bf1eeba571dd5684452692b73e66cbe87b30a2a4f23023f9e899b9b1e997fc09"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_09_Blue.plist": {
+   "bytes": 3173,
+   "sha256": "cf4585ca4a7246be91efaa00cde8d7bb2b0aad22e76ea5b3779f2aff9c934e20"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_09_Gold.plist": {
+   "bytes": 3173,
+   "sha256": "ffbf668fe6e8034d6cd6f4b29ab49d94042a349e78c35e263dd3f912e897814c"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_09_Green.plist": {
+   "bytes": 3173,
+   "sha256": "3942a07b2b49d21b7a4f3434191178d44da1bdfa7665e145bb79a06e5dacc794"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_09_Purple.plist": {
+   "bytes": 3175,
+   "sha256": "ebbbd26076c24ba98576fac252db14fefc6b7b2994a26df74113b2ac3de10042"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Glow_Loop_09_Red.plist": {
+   "bytes": 3169,
+   "sha256": "422128681bda452617372a89de5fc95b486c2aafdd8e165d103528da27d6cf04"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Seet_Glow_00.png": {
+   "bytes": 3778,
+   "sha256": "eb8771447b9bdc003fc4650df2af63cda0a206b34d7d85b313d7201297e51d7b"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Seet_Glow_01.png": {
+   "bytes": 3134,
+   "sha256": "930e447c6f7c33408cab40f58803042d003c146577816f6e940d7b9b3ad32284"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Seet_Glow_02.png": {
+   "bytes": 3210,
+   "sha256": "28fc4b68ca0c64e2274a4c874fe856ce31182707f6adecc44a7da6d8ec70c17f"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Seet_Glow_03.png": {
+   "bytes": 3419,
+   "sha256": "d8ff9dc0fb57ad599d04d7b79629e013d9503ab69155d18b49d86a168da32123"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Seet_Glow_04.png": {
+   "bytes": 3331,
+   "sha256": "c69a0b6e7e95ab0ae1d5718c68b38b61af665c601c0f0eb0fc53643cead845b1"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Slot_Effect_Line.png": {
+   "bytes": 2944,
+   "sha256": "1d3ceb8cde30505f54e6b935518f4bbee9a8df73f7013c7baca4899c3028d353"
+  },
+  "UI/Effect/Common_Effect_texture/Fx_Slot_Effect_glow.png": {
+   "bytes": 3871,
+   "sha256": "5415b878ed9214259c5c84544277a55acec292fe75be5cf3840f0b193c3536f0"
+  },
+  "UI/Effect/Common_Effect_texture/smoke_01.png": {
+   "bytes": 10038,
+   "sha256": "11bd1b173113709d58a0f320b2e96d6ec4e56fe9c31dd640d382e02ff4f7c5df"
+  },
+  "UI/Effect/Effect_Source/Fx_Item_Bless.csb": {
+   "bytes": 22836,
+   "sha256": "3ed2e61c233c64b4d49d389a94f6b2b5c51c1339c2c8de4b3879f9dbd43389fd"
+  },
+  "UI/Effect/Effect_Source/Fx_Item_Curse.csb": {
+   "bytes": 8332,
+   "sha256": "571a2a9b0d0425ed4a3cd6c08739fd3efd7d81c39b3914e1e1062357e267f8cf"
+  },
+  "UI/UI_Resource/Atlas_Common.plist": {
+   "bytes": 564913,
+   "sha256": "770cc36b57e914f718f8c9fc2c350ab79cb59618117d5add99debd3122c8ca58"
+  },
+  "UI/UI_Resource/Atlas_Common.png": {
+   "bytes": 2810732,
+   "sha256": "20407cd5f3b52ab891aada0329f19afc04eb46bd0aa15537bf13572a82ea6845"
+  }
+ },
+ "manifest_bytes": 193507654,
+ "scenes": {
+  "UI/Effect/Effect_Source/Fx_Item_Bless.csb": [
+   2708128,
+   101339,
+   "ed7c6793640fcda5ccbd28a279059f401ba5b3d68406907b341c1beaf1090534"
+  ],
+  "UI/Effect/Effect_Source/Fx_Item_Curse.csb": [
+   2809512,
+   45942,
+   "9c424d4b196966063475e9973ccee83264042342c3ae69abff1c2f08c988dbea"
+  ]
+ },
+ "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5"
+}

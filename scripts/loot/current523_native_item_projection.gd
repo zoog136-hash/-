@@ -439,7 +439,7 @@ static func record(definition: Dictionary) -> Dictionary:
 		spec["activation_status"]="unrestricted" if spec.blocked_reasons.is_empty() else "blocked";out["source_use_spec"]=spec
 		if spec.blocked_reasons.is_empty():
 			for index: int in range(rows.size()):handled[index]=true
-	var timed: Dictionary=timed_buff(definition) if has_buff else {}
+	var timed: Dictionary=timed_buff(definition, true) if has_buff else {}
 	if not timed.is_empty():
 		out["source_use_spec"]=timed
 		if timed.get("activation_status")=="unrestricted":
@@ -1111,9 +1111,16 @@ static func enchant_stats(item: Dictionary,level: int,bless: int) -> Dictionary:
 const TRIAL_COIN_IDS=[137513,137523,137533,141664,141674,141684,154793,154803,154813,165143,165153,165163,180904,180914,180924,194274,194284,194294,200018,200028,200038]
 const TRIAL_COIN_TERRITORY:int=10353
 
+## The original ConsumeTerritoryClassID ids (사용 불가 지역) under this key are
+## still written into the baked item templates (`template`), only so those
+## stay byte-identical to the published startup archive the sealed OTA is
+## proven against. Nothing reads them: buffs have no forbidden areas (user
+## decision 2026-12-08) and current523_native_stack.profile() drops the key.
+const LEGACY_TERRITORY_KEY := "forbidden_territory_class_ids"
+
 # Port of the already-public _timed_buff_spec. The original read graph is
 # supplied by ItemData -> current523_buff_data; no duplicate table loader.
-static func timed_buff(definition: Dictionary) -> Dictionary:
+static func timed_buff(definition: Dictionary, template: bool = false) -> Dictionary:
 	var rows: Array=definition.get("item_bonus",[]);var references: Array=[]
 	for row: Dictionary in rows:
 		if row.get("bonus_type",{}).get("Name")=="BuffClassID":references.append(row)
@@ -1303,12 +1310,15 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 	if ignore_during:spec["ignore_use_during_buff"]=true
 	if not blocked_groups.is_empty():spec["cannot_use_buff_groups"]=blocked_groups
 	if acceleration>0:
+		# The original ConsumeTerritoryClassID bonus (사용 불가 지역) is not
+		# used: buffs have no forbidden areas (user decision 2026-12-08). The
+		# template keeps the ids for bake identity only (LEGACY_TERRITORY_KEY).
 		spec["acceleration_stage"]=acceleration
-		var territories: Array=[]
-		for row: Dictionary in rows:
-			if row.bonus_type.Name=="ConsumeTerritoryClassID" and direct(row) and integer(row.bonus.get("Value")):territories.append(int(row.bonus.Value))
-		# Checked on use against the player's source cell (ConsumeTerritoryTypeId 2 = 사용 불가 지역).
-		spec["forbidden_territory_class_ids"]=territories
+		if template:
+			var territories: Array=[]
+			for row: Dictionary in rows:
+				if row.bonus_type.Name=="ConsumeTerritoryClassID" and direct(row) and integer(row.bonus.get("Value")):territories.append(int(row.bonus.Value))
+			spec[LEGACY_TERRITORY_KEY]=territories
 	spec["activation_status"]="unrestricted" if unique.is_empty() else "blocked";spec["blocked_reasons"]=unique
 	return spec
 
@@ -1319,7 +1329,8 @@ static func timed_buff(definition: Dictionary) -> Dictionary:
 ## projected exactly as before.
 const ACCELERATION_PERCENT_FIELDS: Dictionary={"MoveSpeedBonus":"move_speed","AttackSpeedBonus":"attack_speed","CastSpeedBonus":"cast_speed"}
 ## Item rows of the acceleration potions besides the timed-buff ones:
-## ConsumeTerritoryClassID (사용 불가 지역, checked on use) and
+## ConsumeTerritoryClassID (사용 불가 지역; admitted but not applied: buffs
+## have no forbidden areas, user decision 2026-12-08) and
 ## SpellMaterialTypeID (엘븐 와퍼 is also the ElvenWhopper spell material; it
 ## has no effect on drinking it).
 ## Item rows of any timed buff item that only decide when it may be used:

@@ -122,8 +122,6 @@ func _run() -> void:
 	var at: Vector2 = world.player.global_position
 	world.player.set_physics_process(false)
 	for start: int in range(0, keys.size(), BATCH):
-		# The ground owner's map id (a 523 land id) is not active_map_id.
-		world.ground_loot.clear_map(world.ground_loot.current_map)
 		world._clear_drops()
 		var views: Array = []
 		for i: int in range(start, mini(start + BATCH, keys.size())):

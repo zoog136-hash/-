@@ -347,6 +347,8 @@ var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
 const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
+const MIGRATED_LEGACY=preload("res://scripts/loot/legacy_item_migration523.gd")
+const CRITICAL_SCREEN_PROBE=preload("res://scripts/combat/critical_screen_probe.gd")
 var patch523_craft_catalog_status: Dictionary={}
 var patch523_craft_item_cache: Dictionary={}
 ## The craft item index built in small slices on idle frames after entering
@@ -528,6 +530,12 @@ var class_index: int = 0
 var companion_velocity: Vector2 = Vector2.ZERO
 var active_map: Dictionary = {}
 var active_map_id: String = "aden_world"
+## Where a loaded save stands when its map could not be entered (no 523 pack,
+## or a refused old map). Saves made while no map is open write these back
+## unchanged, so the saved map and position are never replaced by the
+## default map id or a meaningless player position.
+var unentered_saved_location: Dictionary = {}
+const UNENTERED_LOCATION_KEYS: Array[String] = ["map_id","position","map_layout_revision","original_position","native_png_plan_sha256","native_png_review_sha256","oman_png_index_sha256"]
 ## Calls of _set_map; boot enters the default map only when loading did not.
 var _set_map_entries: int = 0
 var astar: AStarGrid2D = null
@@ -2814,6 +2822,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	if active_map_id != map_id:
 		unconfirmed523.record_event("map_change",{"event_id":"map:%s:%s:%d"%[active_map_id,map_id,Time.get_ticks_usec()],"map_id":map_id})
 	active_map_id = map_id
+	unentered_saved_location.clear()
 	source_region_settings.clear()
 	source_optimization_signature = ""
 	active_map = maps_by_id[map_id] as Dictionary
@@ -3415,7 +3424,11 @@ func _clear_monsters() -> void:
 
 func _clear_drops() -> void:
 	loot_pickup.cancel()
-	ground_loot.clear_map(active_map_id)
+	# The floor owner keeps drops on the map it shows: on a 523 source field
+	# that is the Land id (m523_land_*), not active_map_id ("aden_world").
+	var shown: String = str(ground_loot.current_map)
+	if shown != "": ground_loot.clear_map(shown)
+	if shown != active_map_id: ground_loot.clear_map(active_map_id)
 
 func _magic_hit_chance(attacker_magic_accuracy: int, target_mr: int) -> float:
 	return PHYSICAL_RESOLUTION.magic_hit_chance(attacker_magic_accuracy,target_mr)
@@ -4885,9 +4898,15 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		record=ground_loot.take(drop, player.global_position, _ground_pickup_radius())
 		if record.is_empty():return false
 		wallet_item=LOOT_DROP.PATCH523_DROPS.wallet_name(record.get("item_record",{}))
+		# A dropped original coin (마법인형 제작 코인 #3252) joins its wallet
+		# only: no second "[화폐]" key or physical quantity entry (user
+		# decision 2026-12-08, legacy_item_migration523.coin_drop_wallet).
+		var coin_wallet: String="" if not wallet_item.is_empty() or record.has("physical_item") else preload("res://scripts/loot/legacy_item_migration523.gd").coin_drop_wallet(record.get("item_record",{}))
+		if not coin_wallet.is_empty():wallet_item=coin_wallet
 		INVENTORY_GROUND_TRANSFER.restore_physical(self,record)
-		var source_pickup: Dictionary=preload("res://scripts/cards/source_awakening_items.gd").prepare_pickup(record,item_instances,next_item_instance_id)
-		item_instances=source_pickup.item_instances;next_item_instance_id=int(source_pickup.next_item_instance_id)
+		if coin_wallet.is_empty():
+			var source_pickup: Dictionary=preload("res://scripts/cards/source_awakening_items.gd").prepare_pickup(record,item_instances,next_item_instance_id)
+			item_instances=source_pickup.item_instances;next_item_instance_id=int(source_pickup.next_item_instance_id)
 		var symbol_pickup: Dictionary=growth.source523.prepare_pickup(record,item_instances,next_item_instance_id)
 		item_instances=symbol_pickup.item_instances;next_item_instance_id=int(symbol_pickup.next_item_instance_id)
 		if wallet_item=="아데나":gold+=int(record.quantity)
@@ -6366,7 +6385,10 @@ func _is_timed_buff_item(record: Dictionary) -> bool:
 # local challenge on Aden, a hard-mode alias or a fake current map as one.
 func _trial_tower_item_land_active() -> bool:
 	if not current523_aden_source_active() or not field_map is OriginalPlayableField:return false
-	var land:int=int(field_map.definition.get("source_land_id",0))
+	return trial_tower_land(int(field_map.definition.get("source_land_id",0)))
+
+## A 시련의 탑 floor Land (45374, 45384 ... 46364).
+static func trial_tower_land(land: int) -> bool:
 	return land>=45374 and land<=46364 and (land-45374)%10==0
 
 func _item_buff_weapon_matches(allowed: Variant) -> bool:
@@ -9688,6 +9710,32 @@ func _remove_tj_coupon_save_data(value: Dictionary) -> bool:
 		for key: String in KEYS: holder.erase(key)
 	return true
 
+## Attempt histories that only grew (사용자 결정 2026-12-08 "기록 다 삭제") are
+## compacted when their owners load: weapon mastery receipts other than point
+## purchases (mastery523.compact_receipts) and finished Tower of Trials runs and
+## cycles (dungeon_run_service.compact_history). Before the first compaction of
+## a save its file is copied once to <save>.pre-history-compaction-<sha>; the
+## compacted save no longer has those rows, so this backup is taken once.
+## False only when that backup cannot be made (the save is then left as is).
+func _backup_before_history_compaction(value: Dictionary) -> bool:
+	var holders: Array[Dictionary] = [value]
+	var account: Variant = value.get(CHARACTER_ACCOUNT.KEY)
+	if account is Dictionary and account.get("characters") is Array:
+		for character: Variant in account.characters:
+			if character is Dictionary and character.get("state") is Dictionary: holders.append(character.state)
+	var needed: bool = false
+	for holder: Dictionary in holders:
+		var mastery: Variant = holder.get("weapon_mastery523")
+		if mastery is Dictionary and preload("res://scripts/mastery/mastery523.gd").compact_receipts(mastery.duplicate(true)) > 0: needed = true
+		var runs: Variant = holder.get("source_dungeon523")
+		if runs is Dictionary and preload("res://scripts/dungeons/dungeon_run_service.gd").compact_history(runs.duplicate(true)) > 0: needed = true
+	if not needed: return true
+	var target: String = save_path()
+	if not FileAccess.file_exists(target): return true
+	var fingerprint: String = FileAccess.get_sha256(target)
+	var backup: String = target + ".pre-history-compaction-" + fingerprint
+	return (FileAccess.file_exists(backup) or DirAccess.copy_absolute(target, backup) == OK) and FileAccess.get_sha256(backup) == fingerprint
+
 ## The one-time pre-migration backups copy the save file on disk; until both
 ## are done a check must see the writer's finished file like a real save.
 func _validation_reads_save_file() -> bool:
@@ -10061,6 +10109,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# own copy here before the worker can use it.
 		if not staged_shop:
 			data[SOURCE_SHOP.SAVE_KEY] = SAVE_SNAPSHOT.capture(owned_save_fields,SOURCE_SHOP.SAVE_KEY,peer_input.duplicate(true))
+	if field_map == null and not unentered_saved_location.is_empty():
+		for key: String in UNENTERED_LOCATION_KEYS:
+			data.erase(key)
+		data.merge(unentered_saved_location.duplicate(true), true)
 	data["source_map84_layouts"]=SOURCE_MAP84.saved_layouts()
 	data["source_map84_doors"]=SOURCE_MAP84.saved_doors(field_map)
 	if not movement_override.is_empty(): data.merge(AUTO_HUNTING_LOCAL.save_fields(self, movement_override), true)
@@ -10215,6 +10267,10 @@ func _load_game(quiet: bool) -> void:
 	if not migration_pointer_error.is_empty():
 		source_save_blocked=true;hud.show_message("이전된 저장 파일 누락·손상 · 원본 저장을 보존합니다");return
 	if not FileAccess.file_exists(save_path()):
+		# A new game: its items are already on the current model, so its
+		# first save records the migration as done (later loads run only the
+		# same-item pass, never the pre-November deletion).
+		if not MIGRATED_LEGACY.done(legacy_item_marker):legacy_item_marker=MIGRATED_LEGACY.fresh_marker()
 		if not quiet:
 			hud.show_message("저장 데이터가 없습니다")
 		return
@@ -10272,6 +10328,10 @@ func _load_game(quiet: bool) -> void:
 	if not _remove_tj_coupon_save_data(value):
 		source_save_blocked = true
 		hud.show_message("TJ 쿠폰 삭제 전 백업 실패 · 기존 저장 보존")
+		return
+	if not _backup_before_history_compaction(value):
+		source_save_blocked = true
+		hud.show_message("기록 정리 전 백업 실패 · 기존 저장 보존")
 		return
 	preload("res://scripts/resources/current523_definition_rows.gd").normalize_loaded_save(value)
 	# Older saves: drop acquisition history no rule reads (drop proofs, receipt
@@ -10867,8 +10927,12 @@ func _load_game(quiet: bool) -> void:
 	legacy_population.import_state(data.get("monster_world",{}))
 	original_population.import_state(data.get("original_monster_world",{}))
 	loading_source_door_state=true
+	unentered_saved_location.clear()
 	_set_map(map_id, false)
 	loading_source_door_state=false
+	if field_map == null:
+		for key: String in UNENTERED_LOCATION_KEYS:
+			if data.has(key): unentered_saved_location[key] = data[key]
 	_restore_ground_drops(data.get("ground_drops", []))
 	var period_stock: int = PERIOD_STOCK.apply_loaded(self)
 	if period_stock>0:hud.append_log("유효한 기간제 보유품 %d개를 본품으로 통합했습니다." % period_stock)
@@ -11857,7 +11921,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		if spec.get("kind") == "native_buff":
 			var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 			if is_player_concealed() and not spec.native_spec.get("can_use_when_invisible", false): continue
-			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._buff_territory_problem(self, spec.native_spec).is_empty():
+			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._trial_tower_problem(self, spec.native_spec).is_empty():
 				continue
 		var reference: String = _native_auto_use_reference(item,source_id) if str(selected.id).is_empty() and source_id > 0 and not entry.has("catalog_source") else selected_reference
 		if reference.is_empty(): continue
@@ -15542,6 +15606,8 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		# prepare it now (one-time cost) rather than draw nothing.
 		if not played and not CRITICAL_EFFECT_SELECTION.raw_effects_in_play and not critical_effect_warmup.has(0) and _warm_critical_effect(0):
 			played = _play_original_combat_result("critical",target.combat_hit_position())
+	critical_effect_count += 1
+	if played: critical_effect_played += 1
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
 	if played: _watch_critical_overlay()
@@ -15562,6 +15628,7 @@ func _watch_critical_overlay() -> void:
 	last_monster_hit_feedback.critical_sprite = int(overlay.reference_bank_status.get("source_actor_id",-1))
 	if not overlay.tree_exiting.is_connected(_critical_overlay_ended.bind(overlay)):
 		overlay.tree_exiting.connect(_critical_overlay_ended.bind(overlay))
+	CRITICAL_SCREEN_PROBE.watch(self, overlay)
 
 func _critical_overlay_ended(overlay: Node2D) -> void:
 	if not is_instance_valid(overlay) or int(overlay.get("feedback_drawn_frames")) > 0: return
@@ -15610,6 +15677,30 @@ func _warm_critical_effect(weapon_type: int) -> bool:
 	return result in CRITICAL_WARMUP_DRAWABLE
 
 var _critical_effect_missing_reported: bool = false
+## Criticals struck / with an original effect spawned this run (heartbeat).
+var critical_effect_count: int = 0
+var critical_effect_played: int = 0
+## On-device screen readbacks of the first critical effects
+## (critical_screen_probe): rows, samples started, samples with no pixels.
+var critical_effect_probe_rows: Array = []
+var critical_effect_probe_started: int = 0
+var critical_effect_probe_attempts: int = 0
+var critical_effect_gpu_blank: int = 0
+var _critical_probe_running: bool = false
+
+## Critical effect counters for the performance heartbeat: struck, spawned,
+## spawned but never drawn (node state), off camera, screen samples blank /
+## taken, and the last sample's verdict and draw path.
+func critical_fields() -> Dictionary:
+	var fields: Dictionary = {"crit_n": critical_effect_count, "crit_fx": critical_effect_played,
+		"crit_undrawn": critical_effect_undrawn, "crit_off": critical_effect_offscreen,
+		"crit_blank": critical_effect_gpu_blank, "crit_probe": critical_effect_probe_rows.size()}
+	if not critical_effect_probe_rows.is_empty():
+		var last: Dictionary = critical_effect_probe_rows.back()
+		fields["crit_probe_last"] = "%s %d/%d %s" % [str(last.get("verdict","")), int(last.get("changed",-1)), int(last.get("area",-1)), str(last.get("draw",""))]
+	if critical_effect_warmup.has(0): fields["crit_warm"] = str(critical_effect_warmup[0])
+	return fields
+
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
 ## Criticals whose effect stayed outside the camera for its whole life.
@@ -15674,10 +15765,13 @@ func refresh_player_name_card() -> void:
 		_player_name_card_font = true
 		NAME_CARD.style(player_name_card, font, color)
 		NAME_CARD.style(player_clan_card, font, Color.WHITE)
+		OVERHEAD.lift(player_name_card)
+		OVERHEAD.lift(player_clan_card)
 		if is_instance_valid(title_badge):
 			# UI/Overhead/NameCard_NickName_Rank.csb Text_NickName_Rank:
 			# fontSize 16, outline 1 #1A1A1A (its colour stays the title's).
 			NAME_CARD.style(title_badge, font, title_badge.get_theme_color("font_color"))
+			OVERHEAD.lift(title_badge)
 			title_badge.add_theme_font_size_override("font_size", roundi(16 * NAME_CARD.design_scale()))
 		_player_overhead_key = ""
 	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)

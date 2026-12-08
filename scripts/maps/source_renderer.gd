@@ -166,6 +166,7 @@ func _refresh_markers() -> void:
 			label.name="NpcName"
 			label.text=str(shown.name)
 			NAME_CARD.style(label,font,TOWN_BODIES.NPC_NAME_COLOR)
+			OVERHEAD.lift(label)
 			label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			var head: float=TOWN_BODIES.FALLBACK_HEAD if not bool(entry[1]) else PORTAL_NAME_HEAD
 			var job: Label=null
