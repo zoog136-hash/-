@@ -10,8 +10,10 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - ListView_Item: one Production_Result_List row (the item's original
 ##   picture, name ×quantity), none for 지급 없음;
 ## - 확 인 closes it.
-## The saved outcome selects the authored success/failure clip. The result
-## and close button are usable without the optional effect scene.
+## The saved outcome selects the authored success/failure clip, played where
+## the client places it: each Production_Result_List row holds the
+## Fx_Production_Result stamp at its Fx_Point (row (418, 36), ProjectNode_1,
+## authored hidden). The result and close button are usable without it.
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const ROOT="UI/ProductionResultScene.csb"
 const RESULT="UI/Production/Production_Result.csb"
@@ -54,7 +56,10 @@ func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec[P+"Nd_BG/Img_BG"]={"role":"consume"}
 	spec[P+"Nd_BG/Fx_Particle"]={"exclude":true}
-	spec[P+"Fx_Active"]={"exclude":true}
+	# Fx_Active (the opening flash: Fx_White_16x16 over the window, the title
+	# lens flare and glow) is animated by the layout's own Fx_Fade_Active
+	# clip (_play_opening); only its particle emitter stays out.
+	spec[P+"Fx_Active/Fx_Particle"]={"exclude":true}
 	spec[P+"Btn_Skip"]={"exclude":true}
 	spec[P+"Btn_Ok"]={"activate":Callable(self,"_close_requested")}
 	spec[P+"Nd_Floating_Result/Img_Touchable"]={"role":"consume"}
@@ -67,7 +72,10 @@ func _spec() -> Dictionary:
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
 	if int(result.get("quantity",0))>0:
-		var spec: Dictionary={"Panel_Result_List/Label_Item":{"role":"source_text","text":"%s ×%s" % [str(result.get("name","")),_number(int(result.quantity))]},"Fx_Point":{"exclude":true}}
+		var spec: Dictionary={"Panel_Result_List/Label_Item":{"role":"source_text","text":"%s ×%s" % [str(result.get("name","")),_number(int(result.quantity))]}}
+		# The row's own result stamp (shown and played by _play_outcome); its
+		# particle emitter stays out as it did on the separate copy.
+		spec[STAMP+"/Fx_Production_Result/Fx_Production_Hit/Fx_Particle"]={"exclude":true}
 		spec["Production_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		for name: String in SLOT_EXCLUDED:spec["Production_Slot/"+name]={"exclude":true}
 		spec["Production_Slot/Btn"]={"activate":_open_item_info.bind(int(result.get("item_class_id",0))),"displaystate":int(result.get("item_class_id",0))>0}
@@ -84,23 +92,67 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if icon.get("ok",false) and id>0:
 			var info: Dictionary=SourceImages.describe_item_class(id,str(result.get("name","")))
 			if _show_item_icon(icon.player, icon.offset, info):pictures+=1
-	return {"ok":true,"rows":rows.size(),"counts":counts(result),"pictures":pictures,"effect_clip":_play_outcome(root)}
+	stamp_node=null
+	stamp_row=null
+	opening_clip=_play_opening(root,out)
+	var stamp: Dictionary=_play_outcome(root,placed.scenes[0] if not rows.is_empty() else null,placed.outs[0] if not rows.is_empty() else {})
+	effect_host=str(stamp.get("host",""))
+	return {"ok":true,"rows":rows.size(),"counts":counts(result),"pictures":pictures,"effect_clip":str(stamp.get("clip","")),"effect_host":effect_host}
 
-func _play_outcome(root: Node2D) -> String:
+## The layout clip that opened the window ("" when Fx_Active is hidden).
+var opening_clip: String=""
+
+## Production_Result's own opening clip: Fx_Fade_Active fades Fx_Active's
+## flash out over the window. Without the clip the flash is hidden (its
+## first keyframe would cover the window).
+func _play_opening(root: Node2D, out: Dictionary) -> String:
+	var located: Dictionary=_locate(root,out,P+"Fx_Active")
+	if not located.get("ok",false):return ""
+	var flash: Variant=located.player.source_nodes.get(located.offset)
+	var owner: Object=world()
+	var reduced: bool=owner!=null and owner.get("presentation_settings") is Dictionary and owner.get("presentation_settings").get("reduced_motion",false)
+	if not reduced and located.player.play("Fx_Fade_Active",false).get("ok",false):return "Fx_Fade_Active"
+	if flash is Node2D:(flash as Node2D).hide()
+	return ""
+
+## Where the last outcome stamp played: "row" (the result row's Fx_Point) or
+## "window" (no result row: a craft that produced nothing).
+var effect_host: String=""
+## The node the last stamp plays on (the row's ProjectNode_1, or the window
+## copy) and its result row (null for the window copy).
+var stamp_node: Node2D
+var stamp_row: Node2D
+const STAMP="Fx_Point/ProjectNode_1"
+
+func _play_outcome(root: Node2D, row: Node2D, row_out: Dictionary) -> Dictionary:
 	var owner: Object = world()
 	if owner != null and owner.get("presentation_settings") is Dictionary and owner.get("presentation_settings").get("reduced_motion",false):
-		return ""
-	if not _pack.manifest.get("scenes",{}).has(EFFECT): return ""
-	var built: Dictionary = _scene_of(EFFECT,{"Fx_Particle":{"exclude":true}}, {})
-	if not built.get("ok",false): return ""
-	var effect: Node2D = built.scene
+		return {}
+	if not _pack.manifest.get("scenes",{}).has(EFFECT): return {}
 	var clip: String = "Fx_Active_Success" if int(result.get("quantity",0)) > 0 else "Fx_Active_Fail"
-	if not effect.play(clip,false).get("ok",false):
-		effect.free()
-		return ""
-	effect.position = Vector2(600.0,-337.5)
-	root.add_child(effect)
-	return clip
+	if row != null:
+		var slot: Dictionary = _locate(row,row_out,STAMP)
+		var effect: Dictionary = _locate(row,row_out,STAMP+"/Fx_Production_Result")
+		if not slot.get("ok",false) or not effect.get("ok",false): return {}
+		var holder: Variant = slot.player.source_nodes.get(slot.offset)
+		if not holder is Node2D or not effect.player.play(clip,false).get("ok",false): return {}
+		(holder as Node2D).show()
+		stamp_node=holder
+		stamp_row=row
+		return {"clip":clip,"host":"row"}
+	# A craft that produced nothing has no result row (no Fx_Point); the
+	# stamp keeps its previous place on the window.
+	var built: Dictionary = _scene_of(EFFECT,{"Fx_Particle":{"exclude":true}}, {})
+	if not built.get("ok",false): return {}
+	var effect_scene: Node2D = built.scene
+	if not effect_scene.play(clip,false).get("ok",false):
+		effect_scene.free()
+		return {}
+	effect_scene.position = Vector2(600.0,-337.5)
+	root.add_child(effect_scene)
+	stamp_node=effect_scene
+	stamp_row=null
+	return {"clip":clip,"host":"window"}
 
 ## 확 인: only this window closes (the 제작 window stays).
 func _close_requested() -> Dictionary:
