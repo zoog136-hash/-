@@ -871,6 +871,9 @@ func _update_item_notices() -> void:
 	var physical_names: Dictionary = {}
 	var changed: bool = false
 	var exact_gain: bool = false
+	# Only a stack the bag did not hold before is new (user rule 2026-12-08):
+	# more of an existing stack (pickup, purchase, craft, reward) is not.
+	var candidates: Array[String] = []
 	for id: String in instances:
 		var physical: Dictionary = instances[id]
 		var name: String = str(physical.get("name",""))
@@ -879,19 +882,29 @@ func _update_item_notices() -> void:
 		var amount: int = _owned_slot_amount(physical)
 		physical_amounts[reference] = amount
 		physical_names[name] = true
-		var delta: int = amount - int(_observed_physical_amounts.get(reference,0)) - _bag_return_ids.get(id,0)
-		if delta <= 0: continue
+		var before: int = int(_observed_physical_amounts.get(reference,0))
+		var delta: int = amount - before - _bag_return_ids.get(id,0)
+		if delta <= 0 or before > 0: continue
 		var acquired: bool = gains.has(name)
 		if _bag_acquired_classes.has(name):
 			var source_class: int = int(physical.get("record",{}).get("source_item_class_id",0))
 			acquired = _bag_acquired_classes[name].has(source_class)
-			exact_gain = exact_gain or acquired
-		if acquired and not _unread_items.has(reference):
-			_unread_items[reference] = true
-			changed = true
+		if acquired: candidates.append(reference)
+	if not candidates.is_empty():
+		# A new receipt shown inside a row the bag already held (a grouped
+		# reward stack, or a book stack shown by name) is more of that row.
+		_inventory_entries()
+		for reference: String in candidates:
+			var row: String = str(_grouped_bag_references.get(reference,reference))
+			if row != reference and (int(_observed_physical_amounts.get(row,0)) > 0 or int(_observed_inventory.get(row,0)) > 0): continue
+			exact_gain = true
+			if not _unread_items.has(reference):
+				_unread_items[reference] = true
+				changed = true
 	for name: String in gains:
-		if not (_bag_acquired_classes.has(name) and physical_names.has(name)): exact_gain = true
-		if not physical_names.has(name) and not _unread_items.has(name):
+		if physical_names.has(name) or int(_observed_inventory.get(name,0)) > 0: continue
+		exact_gain = true
+		if not _unread_items.has(name):
 			_unread_items[name] = true
 			changed = true
 	for reference: String in _unread_items.keys():

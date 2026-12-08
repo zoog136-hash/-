@@ -71,12 +71,18 @@ func _exercise_powder(world: Node) -> void:
 	check(not bag.new_items_pending,"a refused award cannot light the bag notice")
 	forge=await open_armor_scroll(world,SCROLL)
 	if forge==null:return
+	# The player has seen the powder slot (marked by the setup grant).
+	for uid: Variant in world.item_instances:
+		if str(world.item_instances[uid].get("name",""))==powder_key:bag._acknowledge_item_notice(powder_key+"@@@"+str(uid))
+	bag._acknowledge_item_notice(powder_key)
 	var retried: Dictionary=await _touch_at_seed(world,forge,candidate.target_id,destroy_seed)
 	check(not refused.is_empty() and retried.get("entry") == refused.entry and retried.get("exit") != refused.entry,
 		"retry uses the same owner RNG entry and consumes the successful transaction roll")
 	if not check(not world.item_instances.has(candidate.instance_id) and int(world.inventory[powder_key])==baseline+5
 		and int(STACK.proof(world,scroll_uid).remaining)==old_scroll-1,"a successful retry removes one cloak and scroll and grants five ordinary powder once"):return
-	check(bag.new_items_pending,"the committed powder award lights the bag notice")
+	# User rule 2026-12-08: the award joins the powder stack the bag already
+	# holds (baseline 2), so it is not a new item.
+	check(not bag.new_items_pending and bag._unread_items.keys().all(func(r: Variant)->bool:return not str(r).begins_with(powder_key)),"the committed powder award on an existing stack does not light the bag notice")
 	world.hud._close_workspace()
 	world._load_game(true)
 	await frames()
