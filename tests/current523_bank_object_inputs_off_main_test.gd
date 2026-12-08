@@ -32,6 +32,10 @@ class Mapping extends RefCounted:
 ## member not yet parsed the parse + pack that follows it).
 class CountingBank extends "res://scripts/resources/reference_sp2_bank.gd":
 	var reads: int = 0
+	var loads: int = 0
+	func load_bank(manifest_path: String, expected_sha: String, source_actor_id: int, bindings: Dictionary, loop_policy: Dictionary, consumer_scope: String = "", role_actor_ids: Dictionary = {}) -> Dictionary:
+		loads += 1
+		return super.load_bank(manifest_path, expected_sha, source_actor_id, bindings, loop_policy, consumer_scope, role_actor_ids)
 	func _read_verified(file_path: String, spec: Dictionary, supplied_sha: bool, received: bool, member: String) -> PackedByteArray:
 		reads += 1
 		return super._read_verified(file_path, spec, supplied_sha, received, member)
@@ -182,6 +186,14 @@ func run() -> void:
 	BANK._background_since[deadline_key] = Time.get_ticks_msec() - BANK.BACKGROUND_WAIT_MAX_MSEC - 1
 	full.refresh(_rows())
 	check(int(full._bank.reads) == 0 and full._nodes.is_empty() and full._pending_refresh, "past the deadline with a full loader the object still waits off the main thread")
+	# Other callers' results keep arriving (serial changes) while every slot
+	# stays taken: an attempt could only defer again, so the bank is not
+	# re-validated for each of them (phone boss run: 3,053 such attempts).
+	var loads_waiting: int = int(full._bank.loads)
+	for tick: int in range(60):
+		LOADER.serial += 1
+		full._process_step(0.016)
+	check(int(full._bank.loads) == loads_waiting and full._pending_refresh and full._nodes.is_empty(), "with no free loader slot, unrelated results start no new load attempt (%d -> %d)" % [loads_waiting, int(full._bank.loads)])
 	for job: Held in held: job.release = true
 	frames = 0
 	while full._pending_refresh and frames < 1200:
@@ -189,6 +201,8 @@ func run() -> void:
 		await process_frame
 		full._process_step(0.016)
 	check(full._nodes.size() == 3 and int(full._bank.reads) == 0 and bytes_equal(full._sprites.get(ACTOR, {}), oracle), "it then appears from prepared inputs, equal to the synchronous load")
+	check(int(full._bank.loads) - loads_waiting <= 4, "once slots free, it loads in a few attempts (%d)" % (int(full._bank.loads) - loads_waiting))
+	check(full._sprite_waits.is_empty(), "a loaded sprite keeps no input wait")
 	full.free()
 
 	_reset()
