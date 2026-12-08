@@ -1404,7 +1404,11 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 		return {"ok":false,"saved":false,"reason":"현재 원문 맵의 귀환 소비자가 없습니다."}
 	var permitted: Dictionary=TRAVEL_PAYMENT.quote(world,0)
 	if not permitted.get("ok",false):return permitted
-	if int(world.hp)<=0 or world.player.movement_locked or world.player.auto_enabled or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0:
+	# Auto hunting does not block a return (user request 2026-12-08 "자동 사냥
+	# 중에도 귀환 가능"): the return button and every return scroll work while
+	# it runs, and it is turned off on arrival in the village, like the 523 map
+	# teleport (current523_map_teleport turns auto hunting off on arrival).
+	if int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0:
 		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다."}
 	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
@@ -1450,7 +1454,10 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 		elif await prepare_same_land(landing.position): completed=_return_within_aden(world,save_changes)
 	else: completed=_return_within_aden(world,save_changes)
 	_source_travel_busy=false
+	var auto_off: bool = completed and world.player.auto_enabled
+	if auto_off: world.player.set_auto_enabled(false)
 	var result: Dictionary=_last_source_transition.duplicate(true)
+	result["auto_turned_off"]=auto_off
 	result.merge({"ok":completed,"handled":true,"policy":destination.policy,
 		"source_location":destination.location.duplicate(true),"native_return_relation_verified":false,
 		"reason":"%s로 귀환했습니다." % str(destination.name) if completed else problem},true)
