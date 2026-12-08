@@ -9,6 +9,7 @@ extends RefCounted
 ## Applied while the player stands in a Land one of the carried 지배 부적 names:
 ##  - teleport (순간이동) is allowed there despite NoTeleport;
 ##  - the listed numbers go through the existing item-buff sums (_active_item_buff_total).
+## Other carried items' plain numeric rows: carried_totals() below.
 ## Not applied: the 지배석 상자 drop rate (no per-box drop multiplier consumer) and
 ## the 지배자의 응시 object finder (no finder consumer).
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -85,5 +86,102 @@ func ignores_no_teleport() -> bool:
 	return active()
 
 func buff_value(key: String) -> int:
-	if not BONUS.has(key) or not active(): return 0
-	return int(BONUS[key])
+	var carried: int = int(carried_totals().get(key, 0))
+	if not BONUS.has(key) or not active(): return carried
+	return int(BONUS[key]) + carried
+
+## 소지 효과 (ItemBonus.IsPossession, TWILIGHT 근사, 2026-12-08): the original
+## rows of carried items whose effect is a plain number the game already reads
+## through _active_item_buff_total (or _pvp_stat for PvP rows, AI users only):
+## 서클릿 6종, 발록의 가호, 사전예약 마도구 (PVE 대미지 리덕션), 현충일 훈장,
+## 이벨빈의 모루, 혈맹 기부 성배 3종, 정상/불멸/파멸의 가호 (PvP).
+## [field, unit]; Percentage is divided by its UIUnit Denominator (10000) and a
+## fraction of a point is not applied. SpecialResistance only for its Stun target.
+## Rules not in the tables (approximations): an item counts while it is in the
+## bag (not the warehouse), once per ItemClass however many copies are carried
+## (CanOverlapPossession is recorded, not applied), and different items add up.
+## Not applied: IgnoreNoTeleport (above), PossessionBuffCardID, Alignment*,
+## ActivateNagvasArtifact, RepeatedGiveReward.
+const CARRY := {"PVEDamageReduction":["pve_damage_reduction","Value"],"DamageReduction":["damage_reduction","Value"],
+	"HPPlus":["hp_flat","Value"],"MeleeDamage":["melee_damage","Value"],"RangeDamage":["ranged_damage","Value"],
+	"MagicDamage":["magic_damage","Value"],"SpellPower":["sp","Value"],"MeleeHit":["melee_accuracy","Value"],
+	"RangeHit":["ranged_accuracy","Value"],"MagicHit":["magic_accuracy","Value"],
+	"ExperienceAdditionPercent":["xp","Percentage"],"SpecialResistance":["stun_resistance","Percentage"],
+	"PVPDamageReduction":["pvp_damage_reduction","Value"],"PVPDamageReductionPercent":["pvp_damage_reduction_pct","Percentage"]}
+## ItemClass ID -> {field: value} of its carry rows ({} for most items).
+var _carry_class: Dictionary = {}
+var _carry_class_generation: int = -1
+var _carry_totals: Dictionary = {}
+var _carry_ms: int = -100000
+## ItemClass IDs whose carry rows are counted now (diagnostics/tests).
+var carried_classes: Array = []
+
+## {field: total} of the carried items' rows (refreshed at most once a second).
+func carried_totals() -> Dictionary:
+	var now: int = Time.get_ticks_msec()
+	if now - _carry_ms < 1000: return _carry_totals
+	_carry_ms = now
+	refresh_carried()
+	return _carry_totals
+
+func refresh_carried() -> void:
+	_carry_totals = {}
+	carried_classes = []
+	if not ENABLED or world == null or ROWS.not_installed(): return
+	var generation: int = ROWS.cache_generation()
+	if generation != _carry_class_generation:
+		_carry_class.clear()
+		_carry_class_generation = generation
+	var ids: Dictionary = {}
+	for value: Variant in world.item_instances.values():
+		if not value is Dictionary or not (value as Dictionary).get("record") is Dictionary: continue
+		var record: Dictionary = value.record
+		if record.get("source_m_native_item") == true and int(record.get("source_item_class_id", 0)) > 0: ids[int(record.source_item_class_id)] = true
+	for key: Variant in world.inventory:
+		var amount: Variant = world.inventory[key]
+		if not (amount is int or amount is float) or int(amount) < 1: continue
+		var id: int = plain_key_id(str(key))
+		if id > 0: ids[id] = true
+	var sorted: Array = ids.keys()
+	sorted.sort()
+	for id: int in sorted:
+		var effects: Dictionary = class_carry(id)
+		if effects.is_empty(): continue
+		carried_classes.append(id)
+		for field: String in effects: _carry_totals[field] = int(_carry_totals.get(field, 0)) + int(effects[field])
+
+## The ItemClass ID of an original stack's plain bag key ("이름 · 원본#ID"), else 0.
+static func plain_key_id(key: String) -> int:
+	const MARK: String = " · 원본#"
+	var at: int = key.rfind(MARK)
+	if at < 0: return 0
+	var digits: String = key.substr(at + MARK.length())
+	return int(digits) if digits.is_valid_int() and not digits.begins_with("-") and not digits.begins_with("+") else 0
+
+func class_carry(id: int) -> Dictionary:
+	if not _carry_class.has(id): _carry_class[id] = carry_rows(id)
+	return _carry_class[id]
+
+## {field: value} from one ItemClass's verified IsPossession rows.
+static func carry_rows(id: int) -> Dictionary:
+	var out: Dictionary = {}
+	for row: Dictionary in ROWS.related("ItemBonus", "ItemClassID", id):
+		if row.get("IsPossession") != true or not ROWS.declared_exclusion("ItemBonus", row).is_empty(): continue
+		var bonus: Dictionary = ROWS.row("Bonus", int(row.get("BonusID", -1)))
+		if bonus.is_empty() or not ROWS.declared_exclusion("Bonus", bonus).is_empty() or not (bonus.get("Value") is int or bonus.get("Value") is float) or int(bonus.Value) <= 0: continue
+		var kind: Dictionary = ROWS.row("BonusType", int(bonus.get("BonusTypeID", -1)))
+		var spec: Array = CARRY.get(str(kind.get("Name", "")), [])
+		if spec.is_empty(): continue
+		var unit: Dictionary = ROWS.row("Unit", int(kind.get("UnitID", -1)))
+		if str(unit.get("Name", "")) != spec[1]: continue
+		var application: int = int(bonus.get("BonusApplicationTypeID", -1)); var target: int = int(bonus.get("BonusApplicationTargetID", -1))
+		if kind.Name == "SpecialResistance":
+			if str(ROWS.row("BonusApplicationType", application).get("Name", "")) != "SpecialResistanceType" or str(ROWS.row("SpecialResistanceType", target).get("Name", "")) != "Stun": continue
+		elif application != 0 or target != 0: continue
+		var value: int = int(bonus.Value)
+		if spec[1] == "Percentage":
+			var display: Array[Dictionary] = ROWS.related("UIUnit", "UnitID", int(unit.get("ID", -1)))
+			if display.size() != 1 or int(display[0].get("Denominator", 0)) <= 0 or value % int(display[0].Denominator) != 0: continue
+			value /= int(display[0].Denominator)
+		out[spec[0]] = int(out.get(spec[0], 0)) + value
+	return out

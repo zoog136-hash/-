@@ -16,7 +16,7 @@ extends RefCounted
 ## Left out (no rule here): 자동 주문 (target amount slider, 1/2/3 SET), the
 ## cart, the 판매 / 자동 판매 mode scenes (not in the UI pack), the batch count
 ## buttons, 혈맹 코인, tax, help, tooltips and every effect layer.
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")

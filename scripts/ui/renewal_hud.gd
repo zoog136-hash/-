@@ -2202,7 +2202,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 	"source_dungeons","","","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
 	"","refine523","","guardians","emblems",
-	"half_elixir","auto","weapon_mastery","totems","domination_stone",
+	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
 ]
@@ -2348,7 +2348,7 @@ func _build_menu_page() -> void:
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
 		["source_dungeons","던전"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
-		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],["totems","토템"],
+		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
 		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
 		["아이템","아이템 도감"],["enhance","장비 강화"],["forge523","대장간"],["warehouse","창고"],["shop","잡화 상점"],
@@ -4755,15 +4755,10 @@ func open_personal_title523() -> void:
 	screen.personal_open=true
 	workspace.mount(screen)
 	screen.configure(self)
-## original=false (the original window's totem tap) opens the TWILIGHT
-## totem view for 성장/제작/설정 on `totem_id`.
-func open_totems(original: bool = true, totem_id: int = 0) -> void:
-	_open_window("totems","토템","활성화 진행도 · 성장 정보 · 공명")
-	if original and _open_original_feature("totems"):return
-	totem_view = preload("res://scripts/progression/totem_view.gd").new()
-	if totem_id > 0: totem_view.selected_id = totem_id
-	workspace.mount(totem_view)
-	totem_view.configure(self)
+## 토템 삭제 (사용자 결정 2026-12-08, docs/TOTEM523_REMOVAL.md): neither the
+## original totem window nor the TWILIGHT totem view opens any more.
+func open_totems(_original: bool = true, _totem_id: int = 0) -> void:
+	pass
 
 func refresh_totems() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_feature_window"):original_main_ui_controller.refresh_feature_window("totems")
