@@ -6,7 +6,7 @@ extends SceneTree
 ## the frame hitch detail rows of that window. Test-only; the profile is
 ## written to a temporary user dir by the normal save path.
 ## Args: --bag=<distinct entries, default 300> --windows=<k1,k2,..>
-##   --only=<bag,windows,ticket,fusion> --fusion_grade=<grade, default 영웅>
+##   --only=<bag,windows,ticket,fusion,craft> --fusion_grade=<grade, default 영웅>
 ##   --ticket=<item class id> --box=<item class id> --repeat=<default 2>
 const QA=preload("res://tests/qa_class_selection.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -143,6 +143,12 @@ func run() -> void:
 			var guard: Variant=world.hud.card_reveal_stage
 			if is_instance_valid(guard) and guard.has_method("close_reveal"): guard.close_reveal()
 			await settle(60)
+	if "craft" in only:
+		for i: int in range(repeat):
+			await measure("craft#%d" % i,func() -> Variant: return controller.try_open_production_window(world),30)
+			if controller.has_method("close_production_window"): controller.close_production_window()
+			world.hud._close_workspace()
+			await settle(30)
 	print("UI_COLD_DONE ",JSON.stringify({"rows":rows.size()}))
 	world.queue_free();await process_frame
 	quit(0)
