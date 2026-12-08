@@ -1,7 +1,6 @@
 extends "res://scripts/hud_v20.gd"
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
-const MENU_MEMORY_TRACE = preload("res://scripts/boot/menu_memory_trace.gd")
 
 signal equipment523_open_requested
 signal equipment523_preview_requested(action: Dictionary)
@@ -1595,7 +1594,6 @@ func open_quests() -> void:
 	if active_section=="quests" and is_instance_valid(quest_view) and not quest_view.is_queued_for_deletion() and workspace.visible:
 		quest_view.refresh()
 		return
-	var trace_token: int=MENU_MEMORY_TRACE.begin("quests")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_quest_window"):
 		_open_window("quests", "퀘스트", "목록 · 수락 · 완료")
 		quest_view = null
@@ -1605,14 +1603,12 @@ func open_quests() -> void:
 			if pointer_transfer!=null:pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
-			MENU_MEMORY_TRACE.end(trace_token)
 			return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_quest_window"):
 		original_main_ui_controller.close_quest_window()
 	_open_window("quests", "퀘스트", "목록 · 수락 · 완료")
 	quest_view = null
 	_open_quest_browser()
-	MENU_MEMORY_TRACE.end(trace_token)
 
 func _open_quest_browser() -> void:
 	var view = _window_script("res://scripts/ui/renewal_quests.gd").new()

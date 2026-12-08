@@ -2,6 +2,12 @@ extends "res://scripts/maps/field_renderer.gd"
 class_name OriginalSourceRenderer
 const CHUNK=preload("res://scripts/maps/source_chunk.gd")
 const TOWN_NPCS=preload("res://scripts/npc/source523_town_npcs.gd")
+const TOWN_BODIES=preload("res://scripts/npc/source523_town_npc_bodies.gd")
+const NAME_CARD=preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OVERHEAD=preload("res://scripts/ui/original_ui/source_overhead.gd")
+const FIELD_CAMERA=preload("res://scripts/maps/field_camera_scale.gd")
+## Portal records have no body: the old label sat 28 px over the spot.
+const PORTAL_NAME_HEAD: float=-28.0
 var source: OriginalPlayableField
 var terrain_table: Dictionary={}
 var terrain_packs: Dictionary={}
@@ -122,6 +128,10 @@ func set_npc_names_visible(enabled: bool) -> void:
 		if is_instance_valid(marker) and marker.get_meta("toggle_npc_name",true):
 			marker.visible = enabled and not _town_name_coverage.has(key.trim_prefix("npc_spawn:"))
 
+func _marker_font() -> FontFile:
+	var hud: Variant=get_parent().get("hud") if get_parent()!=null else null
+	return hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
+
 func _refresh_markers() -> void:
 	var needed: Dictionary={}
 	for entry: Array in [["npc_spawn",false],["portal",true]]:
@@ -147,13 +157,30 @@ func _refresh_markers() -> void:
 				npc.scale=Vector2.ONE*.55
 				npc.offset=Vector2(0,-52)
 				node.add_child(npc)
+			# Same name card as a drawn town body (source523_town_npc_bodies):
+			# NpcName color, the title one card under the name, at the body's
+			# fallback head; a portal's name stays just above its floor spot.
+			var shown: Dictionary=TOWN_BODIES.split_title(str(record.name))
+			var font: FontFile=_marker_font()
 			var label:=Label.new()
-			label.text=str(record.name)
-			label.position=Vector2(-80,-78 if not bool(entry[1]) else -28)
-			label.size=Vector2(160,22)
-			label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			label.add_theme_font_size_override("font_size",12)
+			label.name="NpcName"
+			label.text=str(shown.name)
+			NAME_CARD.style(label,font,TOWN_BODIES.NPC_NAME_COLOR)
 			label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			var head: float=TOWN_BODIES.FALLBACK_HEAD if not bool(entry[1]) else PORTAL_NAME_HEAD
+			var job: Label=null
+			if not str(shown.title).is_empty():
+				job=Label.new()
+				job.name="NpcJobName"
+				job.text=str(shown.title)
+				NAME_CARD.style(job,font,TOWN_BODIES.NPC_NAME_COLOR)
+				job.mouse_filter=Control.MOUSE_FILTER_IGNORE
+				label.add_child(job)
+			OVERHEAD.place_name(label,head-(OVERHEAD.name_step() if job!=null else 0.0),head)
+			FIELD_CAMERA.keep_screen_size(label,label.pivot_offset)
+			if job!=null:
+				job.size=label.size
+				job.position=Vector2(0.0,OVERHEAD.name_step())
 			node.add_child(label)
 			source_markers[key]=node
 	for key: String in source_markers.keys():

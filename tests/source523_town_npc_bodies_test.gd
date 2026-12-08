@@ -8,6 +8,7 @@ const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const RENDERER = preload("res://scripts/maps/source_renderer.gd")
 const ORIGINAL_FIELD = preload("res://scripts/maps/source_field.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -80,6 +81,18 @@ func _run() -> void:
 	renderer._refresh_markers()
 	var marker: Node2D = renderer.source_markers["npc_spawn:m523npc:2"]
 	check(marker.is_visible_in_tree(), "an unavailable body leaves the original name visible")
+	# Name stack (UIOverhead slot 4: JobName 7 under Name 8; TWILIGHT 해석).
+	var split: Dictionary = BODIES.split_title("[무기 방어구 상인] 이름")
+	check(split.title == "[무기 방어구 상인]" and split.name == "이름" and BODIES.split_title("이름").title == "", "\"[title] name\" splits into the job card and the name card")
+	var marker_name: Label = marker.get_node_or_null("NpcName") as Label
+	check(marker_name != null and marker_name.get_theme_color("font_color") == BODIES.NPC_NAME_COLOR, "the map name uses the NpcName card colour")
+	if marker_name != null:
+		var job: Label = marker_name.get_node_or_null("NpcJobName") as Label
+		var bottom: float = marker_name.position.y + marker_name.size.y
+		var head_gap: float = BODIES.FALLBACK_HEAD - bottom
+		check(head_gap > 0.0, "the name card sits over the fallback head (%s)" % bottom)
+		if job != null:
+			check(is_equal_approx(job.position.y, OVERHEAD.name_step()) and job.text.begins_with("["), "the job title is one card under the name")
 	var holder := Node2D.new()
 	var body_name := Label.new()
 	body_name.name = "NpcName"

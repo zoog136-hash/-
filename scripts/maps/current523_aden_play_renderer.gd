@@ -416,6 +416,8 @@ func set_visual_delta(value: Vector2) -> bool:
 	return _configured
 
 
+## The static SPR layer's metrics are read only here, fresh: they are not
+## copied into _metrics on every object refresh (that copy was never read).
 func frame_metrics() -> Dictionary:
 	var result: Dictionary=_metrics.duplicate(true)
 	if is_instance_valid(_static_spr): result["static_spr"]=_static_spr.metrics()
@@ -457,7 +459,6 @@ func commit_static_spr_options(prepared: Dictionary) -> void:
 		add_child(_static_spr)
 		_static_spr.position=_visual_delta
 		_static_spr.show();_static_spr.queue_redraw()
-		_metrics["static_spr"]=_static_spr.metrics()
 
 
 func _visible_static_records() -> Dictionary:
@@ -1907,7 +1908,6 @@ func _refresh_static_objects() -> void:
 			_objects_built_for = built_for
 		else:
 			FRAME_HITCH.count("map.object_refresh_skipped")
-		_metrics["static_spr"] = _static_spr.metrics()
 	_force_objects_refresh = false
 
 

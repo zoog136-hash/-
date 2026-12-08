@@ -13,7 +13,12 @@ const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
 ## tables. The card node sits where the floor name has been since 2026-11
 ## (36 px above the floor point, centred), the original text 8 design px
 ## above it.
+## Fallback card anchor when no item picture is drawn yet: 26px above the
+## drop point (visual at (28,36)), the old fixed anchor.
 const NAME_CARD_ANCHOR := Vector2(28, 10)
+## Gap between the picture's top edge and the card bottom, in design px
+## (NameCardLayout Text_NameCard y 8 minus the text lift; TWILIGHT 해석).
+const NAME_PICTURE_GAP := 2.0
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 ## Holds the name labels; hidden by 설정 > 출력 > 드롭 아이템 이름 출력.
 var name_card: Node2D
@@ -135,8 +140,8 @@ func _configure_source_presentation(request: Dictionary) -> void:
 		_name_card().add_child(source_name_label)
 	source_name_label.text = title if int(get_meta("quantity",1)) <= 1 else "%s (%d)" % [title,int(get_meta("quantity",1))]
 	NAME_CARD.style(source_name_label, _name_font, color.color)
-	FIELD_CAMERA.keep_screen_size(source_name_label, NAME_CARD.place(source_name_label, NAME_CARD_ANCHOR))
 	source_name_label.show()
+	_place_item_names()
 
 func _on_source_ground_status(status: Dictionary) -> void:
 	source_ground_status = status.duplicate(true)
@@ -185,8 +190,8 @@ func _refresh_fallback() -> void:
 		fallback_name_label.text = title if quantity <= 1 else "%s (%d)" % [title,quantity]
 		NAME_CARD.style(fallback_name_label, _name_font, VISUAL.grade_color(str(get_meta("grade","일반"))))
 		_name_card().add_child(fallback_name_label)
-		FIELD_CAMERA.keep_screen_size(fallback_name_label, NAME_CARD.place(fallback_name_label, NAME_CARD_ANCHOR))
 	if is_instance_valid(fallback_name_label): fallback_name_label.visible = not drawn and not named
+	_place_item_names()
 
 func _mount_fallback_icon_scene(info: Dictionary) -> void:
 	var icon := TextureRect.new()
@@ -199,6 +204,46 @@ func _mount_fallback_icon_scene(info: Dictionary) -> void:
 	var mounted: Dictionary = SOURCE_IMAGES.attach_original_icon(icon,info,{}, {"usage":"ground","trigger":"ground_inventory_icon_fallback"})
 	if mounted.get("ok",false): fallback_icon_scene = icon
 	else: icon.queue_free()
+
+## Card anchor over the item picture that is shown now (original floor body,
+## body action or inventory icon fallback): centred on the drop point, just
+## above the picture's top edge. Pictures smaller than the old fixed anchor
+## keep it, so short items do not pull the name into the drop effect.
+func name_card_anchor() -> Vector2:
+	var top: float = _picture_top()
+	if is_nan(top): return NAME_CARD_ANCHOR
+	return Vector2(NAME_CARD_ANCHOR.x, minf(NAME_CARD_ANCHOR.y, top - NAME_PICTURE_GAP))
+
+func _picture_top() -> float:
+	if not is_instance_valid(visual): return NAN
+	var rects: Array[Rect2] = []
+	if body_drawn():
+		if is_instance_valid(source_ground_view):
+			for child: Node in source_ground_view.get_children():
+				if child is Sprite2D and String(child.name) == "StaticBody" and child.texture != null:
+					rects.append(child.get_global_transform() * child.get_rect())
+		for child: Node in visual.get_children():
+			if child is DROP_EFFECT and child != source_drop_effect and is_instance_valid(child.visual) and child.visual.has_method("displayed_body_bounds"):
+				var bounds: Rect2 = child.visual.displayed_body_bounds()
+				if bounds.has_area(): rects.append(bounds)
+		if not visual.source_missing and visual.texture != null:
+			rects.append(visual.get_global_transform() * Rect2(-16, -28, 32, 32)) # drop_visual._draw
+	else:
+		if is_instance_valid(fallback_sprite) and fallback_sprite.texture != null:
+			rects.append(fallback_sprite.get_global_transform() * fallback_sprite.get_rect())
+		if is_instance_valid(fallback_icon_scene):
+			rects.append(fallback_icon_scene.get_global_rect())
+	if rects.is_empty(): return NAN
+	var top: float = INF
+	var inverse: Transform2D = get_global_transform().affine_inverse()
+	for rect: Rect2 in rects:
+		top = minf(top, (inverse * rect).position.y)
+	return top
+
+func _place_item_names() -> void:
+	var anchor: Vector2 = name_card_anchor()
+	for label: Label in [source_name_label, fallback_name_label]:
+		if is_instance_valid(label): FIELD_CAMERA.keep_screen_size(label, NAME_CARD.place(label, anchor))
 
 func _name_card() -> Node2D:
 	if not is_instance_valid(name_card):

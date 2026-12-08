@@ -1230,10 +1230,9 @@ static func candidates(value: Dictionary, catalog: Dictionary, defer_variant_rec
 	var groups: Dictionary = resolve(document,value,catalog,defer_variant_records)
 	FRAME_HITCH.detail("drop.resolve", started)
 	diagnostics["input_kind"] = document.input_kind
-	diagnostics["source_input_identity"] = document.source_input_identity.duplicate(true)
-	diagnostics["binding_provenance"] = document.binding_provenance.duplicate(true)
-	diagnostics["unresolved_item_ids"] = document.unresolved_item_ids.duplicate(true)
-	diagnostics["host_binding_problems"] = document.host_binding_problems.duplicate(true)
+	# source_input_identity / binding_provenance / unresolved_item_ids /
+	# host_binding_problems are no longer deep-copied here per binding pass:
+	# no game, UI or save path read them (the document keeps them).
 	# Same values as deep copies; the read-only original references and
 	# evidence rows are shared with data() rather than copied per death.
 	diagnostics["source_condition_evidence"] = document.source_condition_evidence.duplicate(false)

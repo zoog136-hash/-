@@ -46834,135 +46834,6 @@
         "LinkSeasonShopType": 0
       }
     ],
-    "LandAttributeType": [
-      {
-        "ID": 164,
-        "Name": "NoSpell",
-        "UnitID": 12
-      }
-    ],
-    "LandGroupAttribute": [
-      {
-        "ID": 331,
-        "LandGroupID": 241,
-        "Value": 52772,
-        "DescID": 1696541,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 993,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 993,
-        "LandGroupID": 241,
-        "Value": 79143,
-        "DescID": 1696951,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 1003,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 1003,
-        "LandGroupID": 241,
-        "Value": 79153,
-        "DescID": 1696961,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 1013,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 1013,
-        "LandGroupID": 241,
-        "Value": 79163,
-        "DescID": 1696971,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 0,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 321,
-        "LandGroupID": 241,
-        "Value": 52762,
-        "DescID": 1696531,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 0,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 311,
-        "LandGroupID": 241,
-        "Value": 52752,
-        "DescID": 1696521,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 0,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 391,
-        "LandGroupID": 241,
-        "Value": 57601,
-        "DescID": 1696601,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 0,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 401,
-        "LandGroupID": 241,
-        "Value": 57611,
-        "DescID": 1696611,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 0,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 411,
-        "LandGroupID": 241,
-        "Value": 57621,
-        "DescID": 1696621,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 983,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 983,
-        "LandGroupID": 241,
-        "Value": 79203,
-        "DescID": 1696941,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 973,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 973,
-        "LandGroupID": 241,
-        "Value": 79213,
-        "DescID": 1696931,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 963,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      },
-      {
-        "ID": 963,
-        "LandGroupID": 241,
-        "Value": 79223,
-        "DescID": 1696921,
-        "ForUI": false,
-        "LinkLandGroupAttrID": 0,
-        "HideViewControl": false,
-        "LandAttributeType": 164
-      }
-    ],
     "ServerLimit": [
       {
         "ID": 250914,
@@ -61263,51 +61134,6 @@
         "DescID": 1154
       }
     ],
-    "TrialTowerBanCondition": [
-      {
-        "ID": 241,
-        "LandGroupAttributeID": 331,
-        "Value": 2852,
-        "TrialTowerBanConditionType": 31
-      },
-      {
-        "ID": 251,
-        "LandGroupAttributeID": 321,
-        "Value": 2822,
-        "TrialTowerBanConditionType": 31
-      },
-      {
-        "ID": 261,
-        "LandGroupAttributeID": 311,
-        "Value": 2792,
-        "TrialTowerBanConditionType": 31
-      },
-      {
-        "ID": 271,
-        "LandGroupAttributeID": 391,
-        "Value": 2931,
-        "TrialTowerBanConditionType": 31
-      },
-      {
-        "ID": 281,
-        "LandGroupAttributeID": 401,
-        "Value": 2961,
-        "TrialTowerBanConditionType": 31
-      },
-      {
-        "ID": 291,
-        "LandGroupAttributeID": 411,
-        "Value": 3001,
-        "TrialTowerBanConditionType": 31
-      }
-    ],
-    "TrialTowerBanConditionType": [
-      {
-        "ID": 31,
-        "Name": "SkillTreeSlot",
-        "UnitID": 11491
-      }
-    ],
     "UIStaticTextData_Korean": [
       {
         "TextDesc": "SKILLTREE_TOOLTIP\\PANEL_1\\LABEL_2",
@@ -61559,14 +61385,6 @@
       "sha256": "adaf246e6a70c2e24f144a5147bebaff27e9168bc5a74da8bcf871ca1287a165",
       "bytes": 44095017
     },
-    "LandAttributeType": {
-      "sha256": "c92dd875ac92a6dcca718fa8a8bd93990ef9c04e91553570ce55d488d868ff18",
-      "bytes": 9103
-    },
-    "LandGroupAttribute": {
-      "sha256": "0bd6f606b311e6cb6acea3f18fbfa4a5784f43880cae225337e05f2be2234b03",
-      "bytes": 24653
-    },
     "ServerLimit": {
       "sha256": "b2611a95203a121a8311a7ea712478e9e68e3caab5bd422ea03c84428bb4fc73",
       "bytes": 654291
@@ -61622,14 +61440,6 @@
     "TargettingType": {
       "sha256": "df46d8f1e07888460bc3fdb8f20d63d5814416597aee83d6a49f372130bf6d8d",
       "bytes": 1699
-    },
-    "TrialTowerBanCondition": {
-      "sha256": "d14e98d7c149afc4b7c1ebb14bed83f51f65404099229147dec5bbb14fce94ae",
-      "bytes": 6318
-    },
-    "TrialTowerBanConditionType": {
-      "sha256": "429a0bf60489be04fba708131009d3f7672abc78114178b92905a49b8d01bb9c",
-      "bytes": 263
     },
     "UIStaticTextData_Korean": {
       "sha256": "d2c1a27a0d6c85fbc0ad393ac337478bcb2d081ee27a4031fbb2bcf439f61644",
@@ -71094,18 +70904,6 @@
         "row_1based": 4136
       }
     ],
-    "TrialTowerBanConditionType": [
-      {
-        "id": 31,
-        "row_1based": 3
-      }
-    ],
-    "LandAttributeType": [
-      {
-        "id": 164,
-        "row_1based": 22
-      }
-    ],
     "BonusApplicationType": [
       {
         "id": 10,
@@ -71126,82 +70924,6 @@
       {
         "id": 221,
         "row_1based": 40
-      }
-    ],
-    "TrialTowerBanCondition": [
-      {
-        "id": 241,
-        "row_1based": 24
-      },
-      {
-        "id": 251,
-        "row_1based": 25
-      },
-      {
-        "id": 261,
-        "row_1based": 26
-      },
-      {
-        "id": 271,
-        "row_1based": 27
-      },
-      {
-        "id": 281,
-        "row_1based": 28
-      },
-      {
-        "id": 291,
-        "row_1based": 29
-      }
-    ],
-    "LandGroupAttribute": [
-      {
-        "id": 331,
-        "row_1based": 28
-      },
-      {
-        "id": 993,
-        "row_1based": 75
-      },
-      {
-        "id": 1003,
-        "row_1based": 76
-      },
-      {
-        "id": 1013,
-        "row_1based": 77
-      },
-      {
-        "id": 321,
-        "row_1based": 27
-      },
-      {
-        "id": 311,
-        "row_1based": 26
-      },
-      {
-        "id": 391,
-        "row_1based": 33
-      },
-      {
-        "id": 401,
-        "row_1based": 34
-      },
-      {
-        "id": 411,
-        "row_1based": 35
-      },
-      {
-        "id": 983,
-        "row_1based": 74
-      },
-      {
-        "id": 973,
-        "row_1based": 73
-      },
-      {
-        "id": 963,
-        "row_1based": 72
       }
     ],
     "ItemClass": [
