@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tempfile
 from threading import Event, Lock
+import time
 
 TEXT = {'.gd', '.tscn', '.tres', '.json', '.godot', '.cfg', '.gdshader'}
 REFERENCE = re.compile(r'["\']((?:res://)?(?:assets|data|scripts|scenes|tests|docs|addons|shaders)/[^"\'\n]+)["\']')
@@ -1042,10 +1043,51 @@ def skip_reason(lines: list[str], marker: str = '') -> str:
     return reason
 
 
-def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = '') -> dict:
+# Optional original-pack run only (0 = off, the required gate's behaviour):
+# a check whose log shows a SCRIPT ERROR and then stays silent this many
+# seconds is stopped and failed at once instead of waiting for its timeout.
+STALL_AFTER_ERROR = 0
+
+
+def run_watched(command, path, log, env, timeout, stall):
+    """subprocess.run with a stall watch: fail fast when a SCRIPT ERROR is
+    followed by `stall` seconds without output; TimeoutExpired as before."""
+    started = time.monotonic()
     with log.open('w') as stream:
-        result = subprocess.run(command, cwd=path, env=env, stdout=stream,
-                                stderr=subprocess.STDOUT, timeout=timeout)
+        process = subprocess.Popen(command, cwd=path, env=env, stdout=stream, stderr=subprocess.STDOUT)
+        size, grown, errored = 0, started, False
+        while True:
+            try:
+                code = process.wait(timeout=1)
+                return subprocess.CompletedProcess(command, code)
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            current = log.stat().st_size
+            if current != size:
+                if not errored:
+                    with log.open('rb') as reader:
+                        reader.seek(max(0, size - 16))
+                        errored = b'SCRIPT ERROR' in reader.read(current - max(0, size - 16))
+                size, grown = current, now
+            if now - started > timeout:
+                process.kill()
+                process.wait()
+                raise subprocess.TimeoutExpired(command, timeout)
+            if errored and now - grown > stall:
+                process.kill()
+                process.wait()
+                print(f'::error title=Core runtime::{log.name}: no output for {stall}s after SCRIPT ERROR', flush=True)
+                raise RuntimeError(f'{log.name}: stalled {stall}s after SCRIPT ERROR')
+
+
+def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = '') -> dict:
+    if STALL_AFTER_ERROR > 0:
+        result = run_watched(command, path, log, env, timeout, STALL_AFTER_ERROR)
+    else:
+        with log.open('w') as stream:
+            result = subprocess.run(command, cwd=path, env=env, stdout=stream,
+                                    stderr=subprocess.STDOUT, timeout=timeout)
     lines = log.read_text(errors='replace').splitlines()
     errors = [x for x in lines if 'SCRIPT ERROR:' in x or 'ERROR:' in x or '_FAIL' in x]
     marker_ok = not marker or any(line.startswith(marker+' ') and json.loads(line[len(marker):].strip()).get('failures') == [] for line in lines)
@@ -1191,6 +1233,25 @@ PARALLEL_FIXTURE_CHECKS = frozenset({
 # Seconds one check may take. The optional original-pack workflow raises it:
 # with --source523-pack every fresh profile pays the first-boot install/bake.
 CHECK_TIMEOUT = 180
+# Per-check overrides, set only from --pack-check-config (optional pack run).
+CHECK_TIMEOUTS: dict = {}
+CHECK_EXTRA_ARGS: dict = {}
+
+
+def load_pack_check_config(path: Path) -> tuple[dict, dict]:
+    """Pack-run-only per-check time limits and extra user args; every name
+    must be a real check and every entry must give a reason."""
+    data = json.loads(path.read_text())
+    names = {name for name, _ in CHECKS}
+    timeouts, extra = {}, {}
+    for name, entry in data.get('checks', {}).items():
+        if name not in names or not str(entry.get('reason', '')).strip():
+            raise ValueError(f'pack check config: unknown check or missing reason: {name}')
+        if 'timeout' in entry:
+            timeouts[name] = max(1, int(entry['timeout']))
+        if 'args' in entry:
+            extra[name] = [str(a) for a in entry['args']]
+    return timeouts, extra
 
 
 def unexpected_skips(skipped, allowed: dict) -> list:
@@ -1206,8 +1267,8 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
-            return run(command, target, log, fixture, CHECK_TIMEOUT, marker)
-    return run(command, target, log, env, CHECK_TIMEOUT, marker)
+            return run(command, target, log, fixture, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
+    return run(command, target, log, env, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
 
 def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lanes=1):
     stop = Event()
@@ -1502,11 +1563,21 @@ def main():
                         help='Seconds one check may take (default 180)')
     parser.add_argument('--keep-going', action='store_true',
                         help='Sharded mode: run every check of the shard and report all failures')
+    parser.add_argument('--stall-after-error', type=int, default=0,
+                        help='Optional pack run: fail a check silent this many seconds after a SCRIPT ERROR')
+    parser.add_argument('--pack-check-config', type=Path, default=None,
+                        help='Optional pack run: JSON of per-check time limits and extra user args')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
     if args.check_timeout is not None:
         globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
+    if args.stall_after_error:
+        globals()['STALL_AFTER_ERROR'] = max(1, int(args.stall_after_error))
+    if args.pack_check_config is not None:
+        timeouts, extra = load_pack_check_config(args.pack_check_config)
+        CHECK_TIMEOUTS.update(timeouts)
+        CHECK_EXTRA_ARGS.update(extra)
     if args.shards:
         plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
         coverage = verify_plan(CHECKS, plan)
@@ -1562,7 +1633,7 @@ def main():
 
         def execute(name, user_args, project, isolate=None):
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
-            user_args = [*user_args, *args.user_arg]
+            user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
                 command += ['--', *user_args]
             marker = {'shop_skill_book_contract_cache_test':'SHOP_BOOK_CACHE_RESULT',

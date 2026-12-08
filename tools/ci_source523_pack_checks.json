@@ -1,0 +1,9 @@
+{
+ "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
+ "checks": {
+  "quickslot_ui_paths523_main_test": {
+   "timeout": 2700,
+   "reason": "With --source523-pack the test audits every original bag row (no-pack CI audits an even spread of 10); the 2026-12-08 run was still auditing with 75k log lines when stopped at 900 s."
+  }
+ }
+}
