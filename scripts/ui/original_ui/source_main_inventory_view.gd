@@ -96,7 +96,7 @@ var _layout: int=0
 var _marker_key: int=0
 ## Work counters: full stages, row scenes built, rows-only refreshes and
 ## slots patched by them.
-var stats: Dictionary={"stages":0,"line_builds":0,"lines_freed":0,"rows_only":0,"slot_patches":0,"reopens":0}
+var stats: Dictionary={"stages":0,"line_builds":0,"lines_freed":0,"rows_only":0,"slot_patches":0,"reopens":0,"relayouts":0}
 
 func configure(pack: RefCounted, hud: Node, image_owner_provider: Callable=Callable()) -> Dictionary:
 	if not is_instance_valid(hud):return _unsupported("source_inventory_view_hud_unavailable")
@@ -183,6 +183,7 @@ func invalidate_cache() -> void:
 	_bound_inputs.clear()
 	_bound_asset_key.clear()
 	_authored_assignments.clear()
+	_layout_rows={}
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -201,6 +202,56 @@ func _owner_inputs() -> Array:
 	var search: Variant=bag.get("search_line")
 	return [revision,bag.get("category_filter"),search.text if search is LineEdit else "",bag.get("selected_item"),_marker_inputs(),bag.get("native_quantity_revision")]
 
+## Per-reference slot keys of the shown layout ({global, rows}).
+var _layout_rows: Dictionary={}
+## Reopens that rebuilt only the lines whose items changed.
+## 523.1335 가방 열기 2.8 s while hunting: a new item kind picked up while the
+## bag was closed changed the layout key and rebuilt the whole window. New
+## kinds join the end of the acquisition order, so the authored first line
+## is usually unchanged: keep it and every unchanged line, free the changed
+## lines (rebuilt by _sync_lines as they come into view).
+func _relayout_lines(model: Dictionary, keys: Dictionary) -> bool:
+	if not is_instance_valid(_scroll_content) or not is_instance_valid(_inventory_scene):return false
+	if int(model.native_capacity)!=_native_capacity or str(model.authored_variant)!=_line_variant or int(model.slot_project_offset)!=_line_slot_set:return false
+	if keys.global!=_layout_rows.get("global"):return false
+	var columns: int=_line_offsets.size()
+	var assignments: Dictionary={}
+	var extra_rows: Array[Dictionary]=[]
+	for index: int in range(model.current_display_rows.size()):
+		var reference: Variant=model.current_display_rows[index].get("reference")
+		if not reference is String or reference.is_empty():return false
+		var line: int=index/columns
+		if line==0:assignments[_line_offsets[index]]=reference
+		else:
+			while extra_rows.size()<line:extra_rows.append({})
+			extra_rows[line-1][_line_offsets[index%columns]]=reference
+	var old_rows: Dictionary=_layout_rows.get("rows",{})
+	if assignments!=_authored_assignments or not _same_slots(assignments,old_rows,keys.rows):return false
+	# Free the built lines whose slots changed (or that no longer exist).
+	for line: Variant in _line_scenes.keys():
+		var index: int=int(line)-1
+		if index<extra_rows.size() and extra_rows[index]==_lines[index] and _same_slots(extra_rows[index],old_rows,keys.rows):continue
+		var old: Variant=_line_scenes[line]
+		_line_scenes.erase(line)
+		_row_scenes.erase(old)
+		for reference: Variant in (_lines[index] as Dictionary).values():_hits.erase(reference)
+		if is_instance_valid(old):
+			old.hide()
+			old.queue_free()
+	_lines=extra_rows
+	_layout=int(keys.layout)
+	_layout_rows=keys
+	_scroll_content.position.y=_scroll_top
+	_bind_scroll(_inventory_scene,_line_slot_set,extra_rows.size())
+	stats.relayouts+=1
+	return true
+
+## True when every reference of `slots` has the same slot key in both maps.
+static func _same_slots(slots: Dictionary, before: Dictionary, after: Dictionary) -> bool:
+	for reference: Variant in slots.values():
+		if not before.has(reference) or before[reference]!=after.get(reference):return false
+	return true
+
 func _try_reopen(parent: Node) -> Dictionary:
 	expire_cache()
 	if _parked_until==0 or not is_instance_valid(_scene) or _scene.is_queued_for_deletion() or _scene.get_parent()!=parent:return {}
@@ -213,7 +264,9 @@ func _try_reopen(parent: Node) -> Dictionary:
 	var model: Dictionary={}
 	if inputs.is_empty() or inputs!=_bound_inputs:
 		model=_eligible_model()
-		if not model.get("ok",false) or _layout_key(model)!=_layout:return {}
+		if not model.get("ok",false):return {}
+		var keys: Dictionary=_row_keys(model)
+		if int(keys.layout)!=_layout and not _relayout_lines(model,keys):return {}
 	if not _scene.play("Inventory_All_On",false).get("ok",false):return {}
 	_inventory_scene.seek_frame(70.0 if _native_capacity==8 else 86.0)
 	if not _chrome.refresh_existing(_inventory_scene).get("ok",false):return {}
@@ -635,7 +688,8 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	_line_slot_set=slot_set
 	_line_offsets=slot_offsets
 	_line_variant=str(model.authored_variant)
-	_layout=_layout_key(model)
+	_layout_rows=_row_keys(model)
+	_layout=int(_layout_rows.layout)
 	_marker_key=_marker_inputs()
 	_bound_inputs=_owner_inputs()
 	_bound_asset_key=_source_asset_key()
@@ -1010,22 +1064,43 @@ static func _show_missing_icon_tooltip(control: Control, title: String) -> void:
 ## (without its amount) and the physical item record behind it (without
 ## its stack quantity), and enhancement levels.
 func _layout_key(model: Dictionary) -> int:
+	return int(_row_keys(model).layout)
+
+func _character_state() -> Variant:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
-	var state: Variant=bag.get("character_state") if bag!=null else null
+	return bag.get("character_state") if bag!=null else null
+
+## What every slot depends on (_layout_key's head).
+static func _layout_global(model: Dictionary, state: Variant) -> Array:
+	return [model.get("expanded"),model.get("native_capacity"),state.get("enhancement_levels") if state is Dictionary else null]
+
+## One slot's identity besides its count (_layout_key's per-row part).
+static func _row_part(row: Dictionary, instances: Variant) -> Array:
+	var shown: Dictionary=row.duplicate()
+	shown.erase("amount")
+	var reference: String=str(row.get("reference",""))
+	var physical: Variant=null
+	if "@@@" in reference and instances is Dictionary:
+		physical=(instances as Dictionary).get(reference.get_slice("@@@",1))
+		if physical is Dictionary:
+			physical=(physical as Dictionary).duplicate()
+			for quantity: String in QUANTITY_FIELDS:(physical as Dictionary).erase(quantity)
+	return [shown,physical]
+
+## {layout, global, rows: {reference: hash}} of `model`: `layout` is the
+## whole key (global part plus every slot in display order); the per-reference
+## hashes let a reopen tell which lines changed. Computed once per stage.
+func _row_keys(model: Dictionary) -> Dictionary:
+	var state: Variant=_character_state()
 	var instances: Variant=state.get("item_instances",{}) if state is Dictionary else {}
-	var parts: Array=[model.get("expanded"),model.get("native_capacity"),state.get("enhancement_levels") if state is Dictionary else null]
+	var rows: Dictionary={}
+	var ordered: Array=[]
 	for row: Dictionary in model.get("current_display_rows",[]):
-		var shown: Dictionary=row.duplicate()
-		shown.erase("amount")
-		var reference: String=str(row.get("reference",""))
-		var physical: Variant=null
-		if "@@@" in reference and instances is Dictionary:
-			physical=(instances as Dictionary).get(reference.get_slice("@@@",1))
-			if physical is Dictionary:
-				physical=(physical as Dictionary).duplicate()
-				for quantity: String in QUANTITY_FIELDS:(physical as Dictionary).erase(quantity)
-		parts.append([shown,physical])
-	return hash(parts)
+		var part: int=hash(_row_part(row,instances))
+		rows[str(row.get("reference",""))]=part
+		ordered.append(part)
+	var global: int=hash(_layout_global(model,state))
+	return {"layout":hash([global,ordered]),"global":global,"rows":rows}
 
 ## A native use advances the receipt's used count along with the visible
 ## remaining count. Neither changes slot identity, order or authored art.
