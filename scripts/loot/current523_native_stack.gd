@@ -86,7 +86,20 @@ static func integer(value: Variant) -> bool:
 static func whole(value: Variant) -> Variant:
 	return int(value) if typeof(value)==TYPE_FLOAT and is_finite(value) and value==floorf(value) and absf(value)<=9007199254740991.0 else value
 
+## Use profile of a native consumable. The baked template's legacy area ids
+## (current523_native_item_projection.LEGACY_TERRITORY_KEY, kept only for bake
+## identity) are dropped: buffs have no forbidden areas (2026-12-08).
 static func profile(record: Dictionary) -> Dictionary:
+	var result: Dictionary = _profile(record)
+	var spec: Variant = result.get("spec")
+	var legacy: String = preload("res://scripts/loot/current523_native_item_projection.gd").LEGACY_TERRITORY_KEY
+	if spec is Dictionary and (spec as Dictionary).has(legacy):
+		var kept: Dictionary = (spec as Dictionary).duplicate()
+		kept.erase(legacy)
+		result["spec"] = kept
+	return result
+
+static func _profile(record: Dictionary) -> Dictionary:
 	if record.get("source_m_native_item")!=true or record.get("source_projection")!="current523_original_typed_game_dto_v1" or record.get("source_definition_archive")!=SOURCE.identity():return {}
 	var definition: Dictionary=D.item_definition(record)
 	if definition.is_empty() or definition.get("original_item",{}).get("TestItem")!=false or not NATIVE_FIELDS.field(record,"source_condition_pending",[]).is_empty() or record.get("source_delete_time_unresolved",false):return {}
