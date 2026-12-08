@@ -119,7 +119,6 @@ static func prepared_main() -> PackedScene:
 
 static func _prepare_main_consumables() -> void:
 	CONSUMABLE_QUERIES.prepare()
-	(load("res://scripts/loot/source523_item_effects.gd") as Script).prepare_acceleration_areas()
 
 func _ready() -> void:
 	add_to_group("twilight_loading")

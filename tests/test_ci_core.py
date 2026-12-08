@@ -117,6 +117,7 @@ class CoreStageTest(unittest.TestCase):
             'addons/production/plugin.gd':'extends EditorPlugin\n',
             'tests/qa_class_selection.gd':'extends RefCounted\n',
             'tests/source_ui_copy_policy_gl_test.gd':'extends SceneTree\n',
+            'tests/source_particle_vertex_color_gl_test.gd':'extends SceneTree\n',
         }
         files.update({'tests/'+name+'.gd':'extends SceneTree\n' for name,_ in CORE.CHECKS})
         for path,data in files.items():
@@ -135,6 +136,7 @@ class CoreStageTest(unittest.TestCase):
             self.assertIn('addons/production/plugin.gd',selected)
             self.assertIn('shaders/live.gdshader',selected)
             self.assertIn('tests/source_ui_copy_policy_gl_test.gd',selected)
+            self.assertIn('tests/source_particle_vertex_color_gl_test.gd',selected)
             self.assertNotIn('assets/review.png',selected)
             self.assertEqual((root/'data/pr122_transform_motion_scope.json').read_bytes(),(Path(temporary)/'stage/data/pr122_transform_motion_scope.json').read_bytes())
             self.assertEqual((root/'assets/pose.png').read_bytes(),(Path(temporary)/'stage/assets/pose.png').read_bytes())
@@ -382,6 +384,37 @@ class CoreShardTest(unittest.TestCase):
         for l in others:
             indexes = [entry[0] for entry in l['checks']]
             self.assertEqual(indexes, sorted(indexes))
+
+    def test_timing_budget_checks_run_alone_in_one_extra_lane(self):
+        plan = self.plan()
+        self.assertEqual(len(plan), self.SHARDS + 1)
+        solo = plan[-1]
+        self.assertEqual(len(solo), 1)
+        self.assertTrue(solo[0]['solo'])
+        self.assertFalse(solo[0]['shared_profile'])
+        self.assertEqual(sorted({entry[1] for entry in solo[0]['checks']}), sorted(CORE.SOLO_TIMING_CHECKS))
+        self.assertTrue(CORE.SOLO_TIMING_CHECKS <= {name for name, _ in CORE.CHECKS})
+        # The known race under repair (#1361) is neither skipped nor moved.
+        self.assertNotIn('sp2_background_load_test', CORE.SOLO_TIMING_CHECKS)
+        self.assertNotIn('sp2_background_load_test', {e[1] for e in solo[0]['checks']})
+        for shard in plan[:-1]:
+            for lane in shard:
+                self.assertFalse({entry[1] for entry in lane['checks']} & CORE.SOLO_TIMING_CHECKS)
+
+    def test_solo_shard_keeps_the_same_shared_profile_prefix(self):
+        weights = CORE.load_shard_weights()
+        with_solo = self.plan()
+        without = CORE.plan_shards(CORE.CHECKS, self.SHARDS, self.LANES, weights, solo=frozenset())
+        self.assertEqual(with_solo[0][0]['checks'], without[0][0]['checks'])
+
+    def test_misplaced_timing_check_is_rejected(self):
+        plan = self.plan()
+        moved = plan[-1][0]['checks'].pop()
+        plan[1][1]['checks'].append(moved)
+        with self.assertRaises(ValueError):
+            CORE.verify_plan(CORE.CHECKS, plan)
+        with self.assertRaises(ValueError):
+            CORE.verify_plan(CORE.CHECKS, self.plan(), solo=frozenset({'no_such_timing_test'}))
 
     def test_tampered_plan_with_lost_or_duplicated_check_is_rejected(self):
         lost = self.plan()

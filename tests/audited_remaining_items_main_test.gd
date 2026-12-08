@@ -190,8 +190,8 @@ func _exercise_reusable_buff(id: int) -> void:
 	var effect: Dictionary = STACK.profile(owned.record)
 	check(effect.get("kind") == "buff" and effect.get("reusable", false), "sole infinite amount rule is admitted #%d" % id)
 	if choice.stage > 0:
-		var areas: Variant = TRAVEL.forbidden_areas({"territory_class_ids":[10301]})
-		check(effect.get("spec", {}).get("forbidden_territory_class_ids") == [10301] and areas is Array and not areas.is_empty(), "original acceleration use restriction is preserved #%d" % id)
+		# Buffs have no forbidden areas (user decision 2026-12-08).
+		check(not effect.get("spec", {}).has("forbidden_territory_class_ids") and int(effect.get("spec", {}).get("acceleration_stage", 0)) == choice.stage, "acceleration stage kept without a use-area restriction #%d" % id)
 	world.active_item_buffs = {}
 	world.item_use_cooldowns = {}
 	world.quickslots = []

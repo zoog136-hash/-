@@ -85,6 +85,7 @@ func check_load(data: Dictionary) -> String:
 
 func accept_load(data: Dictionary) -> void:
 	state = data.get(Core.SAVE_KEY,Core.fresh()).duplicate(true) if data.get(Core.SAVE_KEY,Core.fresh()) is Dictionary else Core.fresh()
+	Core.compact_receipts(state)
 	if enabled and state.has("rng_state"): reset_rng.state = int(state.rng_state)
 	if enabled and not balance_error.is_empty(): problem = balance_error
 	# Anchor old first-period receipts at migration, including a used-up quota.
@@ -242,8 +243,10 @@ func execute(action: String, weapon: int, target: int, prefix: int, expected: Di
 	if action == "reset": plan.charge = quoted.charge.duplicate(true)
 	var wallet: Dictionary = _wallet(plan.charge)
 	if not wallet.ok: return wallet
-	plan.after.receipts[receipt]["charge"] = plan.charge.duplicate(true)
-	if wallet.has("consumed_ids"): plan.after.receipts[receipt]["consumed_ticket_ids"] = wallet.consumed_ids.duplicate()
+	# Only retained receipts (point purchases) keep their payment.
+	if plan.after.receipts.has(receipt):
+		plan.after.receipts[receipt]["charge"] = plan.charge.duplicate(true)
+		if wallet.has("consumed_ids"): plan.after.receipts[receipt]["consumed_ticket_ids"] = wallet.consumed_ids.duplicate()
 	var resources: Dictionary = {"inventory":wallet.inventory,"gold":wallet.gold}
 	if wallet.has("item_instances"): resources["item_instances"] = wallet.item_instances
 	return _commit(plan,resources)

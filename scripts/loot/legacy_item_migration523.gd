@@ -189,6 +189,8 @@ static func native_twin_id(world: Node, name_value: String) -> int:
 static func _same_item_id(world: Node, name_value: String, record: Dictionary) -> int:
 	if record.is_empty() or record.get("source_m_native_item", false) or D.equipment(record): return 0
 	if str(record.get("slot", "")) not in ["consumable", "material"]: return 0
+	var shop_item: int = shop_consumable_id(world, name_value, record)
+	if shop_item > 0: return shop_item
 	var source: String = str(record.get("source", ""))
 	if source == "twilight-shop523-book":
 		var id: int = int(record.get("source_item_class_id", 0))
@@ -201,6 +203,49 @@ static func _same_item_id(world: Node, name_value: String, record: Dictionary) -
 		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % int(candidate))
 		if not D.equipment(native) and native.get("source_test_item", false) != true: return int(candidate)
 	return 0
+
+## Shop consumables with a TWILIGHT name record (user decision 2026-12-08,
+## "안 겹쳐지는 아이템이 없게": no item under two keys). These were sold,
+## boxed or ticketed under a bare name beside the 523 item of the same
+## ItemClass: the 회복제 (233/236/237), the NPC consumables (귀환/순간이동/
+## 잊혀진 귀환 주문서, 마나 회복 물약, the three foods), the cash-package
+## 빛나는 장비 보호 주문서 and the owned draw tickets. Every one of them has a
+## working use owner on its 523 key (native HP/teleport/buff/draw-ticket use,
+## the regional return owner for 239/126424, the seal owner for 166044), so
+## both new grants (exact523_grant_key) and existing stacks (this migration)
+## go to "<name> · 원본#<id>".
+const SHOP_CONSUMABLE_IDS: Array[int] = [233, 236, 237, 239, 313, 385, 855, 856, 857, 126424, 166044,
+	166744, 254088, 342064, 342074, 352054, 352064]
+const SHOP_OWNER_SOURCES: Array[String] = ["twilight-shop523-restoration", "twilight-shop523-consumable", "twilight-shop523-ticket", "twilight-cash-package-item"]
+
+## The ItemClass of a bare shop-consumable key (SHOP_CONSUMABLE_IDS), or 0.
+## The TWILIGHT record must declare exactly that ItemClass (its shop owner's
+## source523_shop_item_id / source_item_class_id, or the regional return
+## row's sourceId), in the Normal state, and the registered 523 record of
+## that ItemClass must carry exactly the same display name.
+static func shop_consumable_id(world: Node, name_value: String, record: Dictionary = {}) -> int:
+	if name_value.is_empty() or _id_suffix(name_value) > 0 or name_value.begins_with("[원본") or name_value.contains("(기간)"): return 0
+	if not world.has_method("_catalog_item_from_source_id"): return 0
+	if record.is_empty() and world.has_method("_find_catalog_item_record"): record = world._find_catalog_item_record(name_value)
+	if record.is_empty() or record.get("source_m_native_item", false) or D.equipment(record): return 0
+	if str(record.get("name", "")) != name_value or str(record.get("slot", "")) not in ["consumable", "material"]: return 0
+	var source: String = str(record.get("source", ""))
+	var id: int = 0
+	if source in SHOP_OWNER_SOURCES:
+		id = int(record.get("source_item_class_id", record.get("source523_shop_item_id", 0)))
+		if record.has("source523_shop_item_id") and int(record.source523_shop_item_id) != id: return 0
+	elif source.is_empty() and str(record.get("source_snapshot", "")).is_empty():
+		var declared: String = str(record.get("sourceId", ""))
+		if not declared.is_valid_int() or str(int(declared)) != declared: return 0
+		id = int(declared)
+		if record.has("source523_shop_item_id") and int(record.source523_shop_item_id) != id: return 0
+	if id <= 0 or not id in SHOP_CONSUMABLE_IDS: return 0
+	if int(record.get("source_bless_raw", 1)) != 1 or str(record.get("bless_state", "")).to_lower() in ["blessed", "cursed", "축복", "저주"]: return 0
+	var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id)
+	if native.get("source_m_native_item") != true or native.get("source_test_item", false) == true or D.equipment(native): return 0
+	var native_name: String = str(native.get("name", ""))
+	if _id_suffix(native_name) != id or normalize(native_name.substr(0, native_name.rfind(" · 원본#"))) != normalize(name_value): return 0
+	return id
 
 ## Catalog rows -> {legacy name: 523 ItemClass} for every legacy inven row
 ## that is exactly one registered 523 item (native_twin_id's rule, on rows).
@@ -236,7 +281,7 @@ static func deletable(world: Node, name_value: String) -> bool:
 ## {"id":int, "rule":String} for an exact match, else {"reason", "candidates"}.
 static func resolve(world: Node, index: Dictionary, name_value: String) -> Dictionary:
 	var twin: int = native_twin_id(world, name_value)
-	if twin > 0: return {"id":twin, "rule":"exact_name_source_id"}
+	if twin > 0: return {"id":twin, "rule":"shop_consumable_523" if shop_consumable_id(world, name_value) == twin else "exact_name_source_id"}
 	var candidates: Array = index.get(normalize(name_value), [])
 	if candidates.size() == 1: return {"id":int(candidates[0]), "rule":"exact_name"}
 	if candidates.is_empty(): return {"reason":"no_exact_523_name", "candidates":[]}
@@ -515,19 +560,39 @@ static func _tidy_keys(world: Node, counts: Dictionary, instances: Dictionary, r
 		if entry is Dictionary: named[str(entry.get("name", ""))] = true
 	for raw: Variant in counts.keys():
 		var key: String = str(raw)
-		if named.has(key): continue
 		var amount: Variant = counts[raw]
 		if typeof(amount) not in [TYPE_INT, TYPE_FLOAT]: continue
 		var wallet: String = _coin_wallet(world, key)
+		# A floor pickup of the coin (before 2026-12-08) also kept one
+		# physical quantity entry per pickup under the "[화폐]" key
+		# (native_card_acquisition.prepare_coin_pickup). Those join the
+		# wallet with their quantity; the coin is then owned only there.
+		var coin_entries: Array = _coin_physicals(world, key, instances, int(amount)) if not wallet.is_empty() and named.has(key) else []
+		if named.has(key) and coin_entries.is_empty(): continue
 		if not wallet.is_empty() and int(amount) > 0:
+			for uid: Variant in coin_entries: instances.erase(uid)
 			counts[wallet] = int(counts.get(wallet, 0)) + int(amount)
 			counts.erase(raw)
 			renamed[key] = wallet
-			_note(report.migrated, {"from":key, "to":wallet, "amount":int(amount), "where":"bag", "rule":"coin_wallet"})
+			_note(report.migrated, {"from":key, "to":wallet, "amount":int(amount), "where":"bag", "rule":"coin_wallet", "physical_entries":coin_entries.size()})
 		elif int(amount) <= 0 and key not in SYSTEM_KEYS:
 			counts.erase(raw)
 			emptied[key] = true
 	return emptied
+
+## The wallet a floor drop of an original 523 coin row goes to (마법인형 제작
+## 코인 #3252 -> "마법인형 제작 코인"), or "". The drop must carry its
+## Normal, quest-free drop proof of that exact ItemClass. Before 2026-12-08
+## the pickup kept such a coin under a second key "[화폐] <coin>" with one
+## physical entry per pickup; the coin is owned only in its wallet.
+static func coin_drop_wallet(item: Variant) -> String:
+	if not item is Dictionary: return ""
+	var id: int = int(item.get("source_item_class_id", 0))
+	var wallet: String = PATCH523_ITEMS.coin_wallet(id) if id > 0 else ""
+	if wallet.is_empty() or item.get("source") != "lineagem_patch523" or str(item.get("sourceId", "")) != "m523:item:%d" % id or int(item.get("source_bless_raw", 1)) != 1: return ""
+	var proof: Variant = item.get("source_m_drop_proof", {})
+	if not proof is Dictionary or int(proof.get("source_item_class_id", -2)) != id or int(proof.get("bless_raw", 0)) != 1 or int(proof.get("required_quest_id", -1)) != 0: return ""
+	return wallet
 
 static func _coin_wallet(world: Node, key: String) -> String:
 	if not key.begins_with(COIN_PREFIX) or not world.has_method("_find_catalog_item_record"): return ""
@@ -536,6 +601,25 @@ static func _coin_wallet(world: Node, key: String) -> String:
 	var wallet: String = str(PATCH523_ITEMS.COIN_WALLETS.get(id, ""))
 	return wallet if record.get("source") == "lineagem_patch523" and str(record.get("slot", "")) == "currency" and wallet == key.trim_prefix(COIN_PREFIX) else ""
 
+const COIN_QUANTITY: String = "source_card_currency_quantity"
+## The physical coin entries under a "[화폐] <coin>" bag key, or [] when any
+## entry under that key is not exactly a quantity entry of that coin's
+## ItemClass or their quantities exceed the key's count (then the key stays).
+static func _coin_physicals(world: Node, key: String, instances: Dictionary, amount: int) -> Array:
+	var id: int = int(world._find_catalog_item_record(key).get("source_item_class_id", 0))
+	var ids: Array = []
+	var total: int = 0
+	for uid: Variant in instances:
+		var entry: Variant = instances[uid]
+		if not entry is Dictionary or str(entry.get("name", "")) != key: continue
+		var record: Variant = entry.get("record")
+		var quantity: Variant = entry.get(COIN_QUANTITY)
+		if not record is Dictionary or int(record.get("source_item_class_id", 0)) != id or str(record.get("sourceId", "")) != "m523:item:%d" % id: return []
+		if typeof(quantity) not in [TYPE_INT, TYPE_FLOAT] or float(quantity) != floorf(float(quantity)) or int(quantity) < 1: return []
+		total += int(quantity)
+		ids.append(uid)
+	return ids if not ids.is_empty() and total <= amount else []
+
 static func _needs_tidy(world: Node) -> bool:
 	var named: Dictionary = {}
 	for uid: Variant in world.item_instances:
@@ -543,9 +627,11 @@ static func _needs_tidy(world: Node) -> bool:
 		if entry is Dictionary: named[str(entry.get("name", ""))] = true
 	for raw: Variant in world.inventory:
 		var key: String = str(raw)
-		if named.has(key): continue
 		var amount: Variant = world.inventory[raw]
 		if typeof(amount) not in [TYPE_INT, TYPE_FLOAT]: continue
+		if named.has(key):
+			if int(amount) > 0 and not _coin_wallet(world, key).is_empty() and not _coin_physicals(world, key, world.item_instances, int(amount)).is_empty(): return true
+			continue
 		if (int(amount) <= 0 and key not in SYSTEM_KEYS) or (int(amount) > 0 and not _coin_wallet(world, key).is_empty()): return true
 	return false
 

@@ -351,7 +351,7 @@ func _create(record: Dictionary) -> void:
 	label.name="NpcName"
 	label.text = str(shown.name)
 	NAME_CARD.style(label, font, NPC_NAME_COLOR)
-	label.z_index = 15
+	OVERHEAD.lift(label)
 	holder.add_child(label)
 	if not str(shown.title).is_empty():
 		var job := Label.new()

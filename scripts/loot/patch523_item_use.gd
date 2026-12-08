@@ -184,8 +184,8 @@ static func _flat_buff(world: Node, record: Dictionary, spec: Dictionary) -> voi
 	var source: Dictionary = spec.get("source_buff_class", {})
 	var group: Dictionary = spec.get("source_buff_group", {})
 	if duration <= 0.0 or source.is_empty() or group.is_empty() or spec.get("typed_effects", {}).is_empty(): return
-	if spec.has("source_trial_tower_territory_id") or not spec.get("forbidden_territory_class_ids", []).is_empty():
-		var issue:String=load("res://scripts/loot/current523_native_stack.gd").call("_buff_territory_problem",world,spec)
+	if spec.has("source_trial_tower_territory_id"):
+		var issue:String=load("res://scripts/loot/current523_native_stack.gd").call("_trial_tower_problem",world,spec)
 		if not issue.is_empty():world.hud.show_message(issue);return
 	if spec.has("source_buff_weapon_types"):
 		var issue: String = load("res://scripts/loot/current523_native_stack.gd").call("buff_rule_problem", world, spec)

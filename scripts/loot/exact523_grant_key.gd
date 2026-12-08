@@ -17,11 +17,14 @@ extends RefCounted
 ## exact ItemClass (`hint`) is that ItemClass when its 523 name is the same.
 ## The registered 523 record must be a non-test, non-equipment native item of
 ## exactly that name with a physical stack owner (supply_profile).
+## Shop consumables, 회복제, owned draw tickets and the cash-package
+## 빛나는 장비 보호 주문서 are redirected too (user decision 2026-12-08:
+## no item under two keys; legacy_item_migration523.shop_consumable_id): each
+## is used through its 523 key's own owner.
 ## Never redirected: equipment (physical instance rules), wallets/coins and
-## system keys, period items, cash package boxes and their TWILIGHT-only
-## items, shop consumables/restoration/tickets with their own TWILIGHT use
-## owner, held quest rewards ("[원본 보상] …") and the items that already have
-## a dedicated shared-stack route (상급 축복의 가루, shop materials).
+## system keys, period items, cash package boxes and other TWILIGHT-only
+## cash items, held quest rewards ("[원본 보상] …") and the items that already
+## have a dedicated shared-stack route (상급 축복의 가루, shop materials).
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")

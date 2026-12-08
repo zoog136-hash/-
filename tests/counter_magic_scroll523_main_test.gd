@@ -50,6 +50,17 @@ func exercise_scroll() -> void:
 	if not check(quantity(reference) == 3 and ref_for(SCROLL).is_empty(), "pre-fix plain shop stock restores at the exact name and ID"): return
 	var before: String = FileAccess.get_sha256(world.save_path())
 	var initial_rng: int = world.rng.state
+	staged_write.clear()
+	world.equipment_collections.test_save_writer = reject_write
+	var tapped: bool = await bag_use(reference)
+	world.equipment_collections.test_save_writer = Callable()
+	if not tapped: return
+	check(staged_write.get("active_item_buffs", {}).has(BUFF_KEY) and hud.message_label.text.contains("저장 실패") \
+			and quantity(reference) == 3 and ward().is_empty() and world.rng.state == initial_rng \
+			and FileAccess.get_sha256(world.save_path()) == before, "failed use keeps inventory, ward, cooldown, RNG and save")
+	# Buffs have no forbidden areas (user decision 2026-12-08): the original
+	# ConsumeTerritoryClass 10301 "cannot use" event cell (Land 45221) that
+	# refused this scroll now accepts it like any other cell.
 	var original_position: Vector2 = world.player.global_position
 	var base_map: PlayableField = world.field_map
 	var event_field := OriginalPlayableField.new()
@@ -58,22 +69,12 @@ func exercise_scroll() -> void:
 	event_field.coordinates.configure([33472, 32704], [128, 128])
 	world.field_map = event_field
 	world.player.global_position = event_field.coordinates.to_world(Vector2(33476, 32708))
-	var tapped: bool = await bag_use(reference)
+	tapped = await bag_use(reference)
 	world.field_map = base_map
 	world.player.global_position = original_position
 	if not tapped: return
-	check(hud.message_label.text.contains("이 지역에서는") and quantity(reference) == 3 and ward().is_empty() \
-			and FileAccess.get_sha256(world.save_path()) == before, "a source event cell refuses use without taking the scroll")
-
-	staged_write.clear()
-	world.equipment_collections.test_save_writer = reject_write
-	tapped = await bag_use(reference)
-	world.equipment_collections.test_save_writer = Callable()
-	if not tapped: return
-	check(staged_write.get("active_item_buffs", {}).has(BUFF_KEY) and hud.message_label.text.contains("저장 실패") \
-			and quantity(reference) == 3 and ward().is_empty() and world.rng.state == initial_rng \
-			and FileAccess.get_sha256(world.save_path()) == before, "failed use keeps inventory, ward, cooldown, RNG and save")
-	if not await bag_use(reference): return
+	check(not hud.message_label.text.contains("이 지역에서는") and quantity(reference) == 2 and ward().get("remaining") == 16,
+		"the former forbidden event cell (ConsumeTerritoryClass 10301) uses the scroll normally")
 	var icon_ok: bool = _icon(reference, SCROLL)
 	check(icon_ok, "Inventory_All displays the verified IconID 3122 and original texture bytes")
 	observations["bag_use"] = {"count": quantity(reference), "duration": ward().get("remaining"), "icon_verified": icon_ok}

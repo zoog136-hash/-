@@ -266,7 +266,26 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	if budget_usec < 0:
 		_prewarm_boss_bodies(false)
 		_prewarm_kind_drops(drop_kinds, catalog, at)
+		_prewarm_trial_tower_areas()
 	return stats
+
+## A 시련의 탑 floor: its 100 original "use only here" rectangles
+## (ConsumeTerritoryClass 10353) are read now, under the loading screen. The
+## first 시련의 탑 coin use built them in its own frame (PC 47.7 ms); every
+## later use reads the cached rectangles (PC 7-16 us). Read only: the same
+## value the use check builds; nothing is spent, granted or drawn.
+const TRIAL_TOWER_AREAS = preload("res://scripts/loot/source523_item_effects.gd")
+var last_trial_tower_prewarm: Dictionary = {}
+
+func _prewarm_trial_tower_areas() -> void:
+	last_trial_tower_prewarm = {}
+	var definition: Variant = field.get("definition") if field != null else null
+	var land: int = int((definition as Dictionary).get("source_land_id", 0)) if definition is Dictionary else 0
+	if not TwilightWorld.trial_tower_land(land): return
+	var started: int = FRAME_HITCH.now()
+	var areas: Variant = TRIAL_TOWER_AREAS.consume_areas([10353])
+	FRAME_HITCH.detail("tower.prewarm_areas", started)
+	last_trial_tower_prewarm = {"land": land, "areas": (areas as Array).size() if areas is Array else -1}
 
 ## Drop memberships prepared at map entry under a loading screen. The first
 ## kill of a kind used to build its original drop membership in that kill's

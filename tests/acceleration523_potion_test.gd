@@ -47,7 +47,9 @@ func rules() -> void:
 	var territory: Array = [["ConsumeTerritoryClassID","ConsumeTerritoryClassID",10301.0],["SpellMaterialTypeID","SpellMaterialTypeID",21.0]]
 	var haste: Dictionary = PROJECTION.timed_buff(definition(speeds + [effect("RunSpritePoint","Value",1.0,"RunSpriteLevel",2.0)], 2.0, territory))
 	var reasons: Array = haste.get("blocked_reasons", [])
-	check(haste.get("acceleration_stage") == 2 and haste.get("forbidden_territory_class_ids") == [10301], "an acceleration buff keeps its stage and its 사용 불가 지역")
+	# Buffs have no forbidden areas (user decision 2026-12-08): the original
+	# ConsumeTerritoryClassID row is not read into the use spec.
+	check(haste.get("acceleration_stage") == 2 and not haste.has("forbidden_territory_class_ids"), "an acceleration buff keeps its stage and has no 사용 불가 지역")
 	for blocked: String in ["conditional_buff_effect:RunSpritePoint","unsupported_item_bonus:ConsumeTerritoryClassID","unsupported_item_bonus:SpellMaterialTypeID","unsupported_buff_priority_or_spell_level_rule","unsupported_buff_effect:CastSpeedBonus"]:
 		check(not reasons.has(blocked) or (SOURCE.not_installed() and blocked == "unsupported_buff_effect:CastSpeedBonus"), "acceleration buff no longer blocked by " + blocked)
 	if SOURCE.not_installed():

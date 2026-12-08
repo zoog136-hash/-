@@ -51,10 +51,17 @@ func run() -> void:
 	if not check(not S.record(3252).is_empty(),"actual full source item provider loaded"):finish();return
 	world.inventory["마법인형 제작 코인"]=77
 	if not check(G.commit(world,[{"item_class_id":3252,"amount":3000000,"bless_raw":1,"enchant":0}],{"kind":"focused_source_supplier","source_id":3252}),"real supplier commits exact source currency"):finish();return
-	check(S.available(world,3252)==3000000 and world.option_awakening.nemesis_craft_view().available_coins==3000000,"real craft quote recognizes source3252 while generic77 is excluded")
-	var native_coin_id: String=physical(3252)
+	# User/coordinator decision 2026-12-08 ("안 겹쳐지는 아이템이 없게"): the
+	# original #3252 coin is owned only in the 마법인형 제작 코인 wallet (the
+	# supplier pays coin rows into it, patch523_item_inventory.coin_wallet),
+	# and the 네메시스 craft counts and pays from that wallet. This replaces
+	# the earlier reading that kept a typed physical coin stack apart from a
+	# "generic" wallet balance of 77.
+	check(world.inventory["마법인형 제작 코인"]==3000077 and physical(3252).is_empty() and world.option_awakening.nemesis_craft_view().available_coins==3000077,"real craft quote counts the whole 3252 wallet (3,000,000 supplied + 77 held) with no second coin key")
 	world.ui_preferences.item_locks["마법인형 제작 코인"]=true
-	check(S.available(world,3252)==0 and not world._drop_inventory_reference("마법인형 제작 코인@@@"+native_coin_id,world.player.global_position),"existing global wallet-name lock also blocks newly supplied physical coin drop")
+	var locked_before: int=fingerprint()
+	var locked: Dictionary=world.option_awakening.stage_native_nemesis_craft()
+	check(world.option_awakening.nemesis_craft_view().available_coins==0 and not locked.ok and locked.code=="source_currency" and fingerprint()==locked_before and not world._drop_inventory_reference("마법인형 제작 코인",world.player.global_position),"existing global wallet-name lock blocks the craft debit and the wallet drop")
 	world.ui_preferences.item_locks.erase("마법인형 제작 코인")
 	var before: int=fingerprint();var disk: String=FileAccess.get_sha256(world.save_path())
 	world.source_save_blocked=true
@@ -62,7 +69,7 @@ func run() -> void:
 	check(not denied.ok and denied.code=="save_failed" and fingerprint()==before and FileAccess.get_sha256(world.save_path())==disk,"failed craft preserves actual save, currency, items and both RNGs")
 	var crafted: Dictionary=world.option_awakening.craft_nemesis()
 	if not check(crafted.ok,"native source recipe258482 commits through actual writer"):print(crafted);finish();return
-	check(world.inventory["마법인형 제작 코인"]==77 and S.available(world,3252)==0 and not physical(370562).is_empty(),"real craft consumes exactly3m typed coins and produces one typed ticket")
+	check(world.inventory["마법인형 제작 코인"]==77 and S.available(world,3252)==0 and not physical(370562).is_empty(),"real craft consumes exactly 3m coins from the wallet and produces one typed ticket")
 	var ticket_id: String=physical(370562)
 	world.patch523_npc_spells.player_buffs["awakening_test_block"]={"values":{"CannotUseItem":1},"remaining":10}
 	before=fingerprint();disk=FileAccess.get_sha256(world.save_path())
