@@ -36,6 +36,10 @@ var _dummy_source: Dictionary = {}
 ## is checked before it is used and every image file is still hash-checked.
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const BAKE_NAME := "source523_image_pack"
+## Bytes of a consumer table parsed at a time on first verification. Each
+## window briefly exists as UTF-8, as a String (4 bytes a character), as the
+## bracketed copy and as parsed rows, so 1 MiB keeps that under ~30 MB.
+const STREAM_WINDOW := 1024 * 1024
 var _records: RefCounted
 ## Open while the first verification runs: the big consumer tables are read
 ## one at a time and their rows go straight to storage instead of staying in
@@ -145,8 +149,17 @@ func _manifest_intact() -> bool:
 func _bake_key() -> String:
 	return bake_key_for(_manifest_sha)
 
+## Names the record layout _bake() writes and _open_baked() reads (keys
+## meta/a:/p:/i:/c:/r:/m: and their values). It replaced the code hash of
+## this whole script, so a change to verification, texture caching or memory
+## use no longer re-verifies the 32 MB manifest on the phone (prebake_images,
+## ~420 MB). Bump it with any change to what is stored; the sealed startup
+## model check (tools/boot/build_startup_bakes.py REQUIRED, bake_cmp) compares
+## the stored bytes on every reseal.
+const RECORD_LAYOUT := "source523_image_pack.records.v1"
+
 static func bake_key_for(manifest_sha: String) -> String:
-	return BAKE.key(["source523_image_pack.v1", manifest_sha, BAKE.code_key(["res://scripts/resources/source523_image_pack.gd"])])
+	return BAKE.key(["source523_image_pack.v1", manifest_sha, RECORD_LAYOUT])
 
 ## True when this device already holds the verified metadata for this pin.
 static func baked(manifest_sha: String) -> bool:
@@ -268,12 +281,25 @@ func _open_verified() -> Dictionary:
 	if not catalog.ok: return catalog
 	if not decoder_summary.value is Dictionary or decoder_summary.value.get("strict_failure_count") != 0 or decoder_summary.value.get("catalog_sha256") != _manifest.decoder_catalog.sha256 or decoder_summary.value.get("catalog_bytes") != _manifest.decoder_catalog.bytes:
 		return _failure("decoder_contract","Decoder summary/catalog identity differs.")
+	# path -> the member's catalog line. Each line is parsed again only when
+	# its member is compared below, so the ~17k parsed catalog records never
+	# sit in memory next to the parsed manifest (about 190 MB on first start).
 	var catalog_members: Dictionary = {}
 	var catalog_bytes: PackedByteArray = catalog.bytes
-	for line: String in catalog_bytes.get_string_from_utf8().split("\n",false):
-		var record: Variant = JSON.parse_string(line)
-		if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or catalog_members.has(record.path): return _failure("decoder_contract","Invalid/duplicate verified decoder member.")
-		catalog_members[record.path] = record
+	catalog = {}
+	# Line by line from the bytes: the whole file is never one (4 bytes per
+	# character) String, and each kept line stays as its UTF-8 bytes.
+	var line_start: int = 0
+	while line_start < catalog_bytes.size():
+		var line_end: int = catalog_bytes.find(10, line_start)
+		if line_end < 0: line_end = catalog_bytes.size()
+		if line_end > line_start:
+			var line: PackedByteArray = catalog_bytes.slice(line_start, line_end)
+			var record: Variant = JSON.parse_string(line.get_string_from_utf8())
+			if not record is Dictionary or not _safe_relative(str(record.get("path",""))) or catalog_members.has(record.path): return _failure("decoder_contract","Invalid/duplicate verified decoder member.")
+			catalog_members[record.path] = line
+		line_start = line_end + 1
+	catalog_bytes = PackedByteArray()
 	if catalog_members.size() != int(decoder_summary.value.get("verified_original_members",-1)) or _manifest.metrics.get("actual_game_consumption_observed") != 0:
 		return _failure("decoder_contract","Catalog count or load/use accounting differs.")
 	var complete: bool = decoder_summary.value.get("source_current_catalog_complete",false) == true
@@ -293,7 +319,7 @@ func _open_verified() -> Dictionary:
 		if _members.has(path) or folded.has(path.to_lower()): return _failure("duplicate_member_path","Ambiguous original member path.")
 		folded[path.to_lower()] = true
 		if not catalog_members.has(path): return _failure("member_catalog_mismatch","Original member absent from pinned decoder catalog.")
-		var raw: Dictionary = catalog_members[path]
+		var raw: Dictionary = JSON.parse_string((catalog_members[path] as PackedByteArray).get_string_from_utf8())
 		if record.size() != raw.size() or record.file != "originals/" + path: return _failure("member_catalog_mismatch","Original member identity fields are incomplete.")
 		for field: String in raw:
 			if field != "relative_output_path" and (not record.has(field) or record[field] != raw[field]): return _failure("member_catalog_mismatch","Original member field differs from decoder catalog.")
@@ -378,9 +404,9 @@ func _stream_consumer_table(table: String, records: Array) -> Dictionary:
 	var index: int = 0
 	var first: bool = true
 	while position < bytes.size():
-		var last: bool = position + 4 * 1024 * 1024 >= bytes.size()
+		var last: bool = position + STREAM_WINDOW >= bytes.size()
 		# End the window on a line break so no UTF-8 character is split.
-		var window_end: int = bytes.size() if last else bytes.rfind(10, position + 4 * 1024 * 1024) + 1
+		var window_end: int = bytes.size() if last else bytes.rfind(10, position + STREAM_WINDOW) + 1
 		if window_end <= position: return _failure("source_table_contract","Invalid source rows: " + table)
 		var text: String = bytes.slice(position, window_end).get_string_from_utf8()
 		var cut: int = text.rfind(nl + "  ]") if last else text.rfind(row_end)

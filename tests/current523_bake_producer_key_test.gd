@@ -12,6 +12,13 @@ const DEPENDENCIES = preload("res://scripts/resources/current523_bake_dependenci
 const PRODUCERS = preload("res://scripts/resources/current523_bake_producers.gd")
 const STARTUP_BUILD_PIN = preload("res://scripts/boot/startup_bake_pack.gd").BUILD_PIN_PATH
 const DIR := "user://bake_producer_key_test/"
+## bake SCHEMA -> SHA-256 of the code that lays out stored bytes (write/read
+## and the record file). The store is infrastructure, not a producer input;
+## this pins its layout instead: when the text changes, give the store a new
+## SCHEMA (every bake then reads as schema_changed) and record it here.
+const STORE_LAYOUT: Dictionary = {
+	"twilight.current523.bake.v1": "d479f316262f1ac8b6a8dac890fea855d87ee9ef36a00bbe3c9a8ea6edb90f4d",
+}
 const NAMES := {"SyntheticBakeKlass": DIR + "klass.gd"}
 var failures: Array[String] = []
 var checks: int = 0
@@ -111,6 +118,17 @@ func synthetic() -> void:
 	check(BAKE.producer_code({}, DIR, NAMES).reason == "global:unknown_producer", "unknown producer -> global key")
 	clean()
 
+## The store's layout code: write()/read() and the record file.
+func store_layout() -> String:
+	var text: String = FileAccess.get_file_as_string("res://scripts/resources/current523_bake_cache.gd")
+	var parts: PackedStringArray = []
+	for span: Array in [["static func read(name: String", "\n## "], ["static func write(name: String", "\n## "], ["class RecordFile extends RefCounted:", "static func clear("]]:
+		var begin: int = text.find(span[0])
+		var end: int = text.find(span[1], begin + 1)
+		if begin < 0 or end < 0: return ""
+		parts.append(text.substr(begin, end - begin))
+	return "\n".join(parts).sha256_text()
+
 func mount_build_pin_fixture() -> bool:
 	if FileAccess.file_exists(STARTUP_BUILD_PIN): return true
 	DirAccess.make_dir_recursive_absolute(DIR)
@@ -124,7 +142,7 @@ func shipped() -> void:
 	check(not PRODUCERS.PRODUCERS.is_empty(), "manifest declares producers")
 	check(mount_build_pin_fixture(), "prepared output pin exists in the running project")
 	var selected_bake_inputs: PackedStringArray = DEPENDENCIES.closure(["res://scripts/boot/startup_bake_pack.gd"]).files
-	check("res://scripts/boot/startup_bake_pack.gd" in selected_bake_inputs, "the startup bake reader itself is still a producer dependency")
+	check(not "res://scripts/boot/startup_bake_pack.gd" in selected_bake_inputs, "the startup bake reader is infrastructure, not a producer dependency")
 	check(not "res://startup_bake_pin.json" in selected_bake_inputs, "an output archive's own pin cannot be a producer dependency")
 	check(not STARTUP_BUILD_PIN in selected_bake_inputs, "adding the prepared release pin does not invalidate its producers")
 	for producer: String in PRODUCERS.PRODUCERS:
@@ -136,12 +154,15 @@ func shipped() -> void:
 		if producer == "source523_shop_input":
 			check(not PackedStringArray(value.files).has("res://scripts/shop/source523_shop_catalog.gd") and not PackedStringArray(value.files).has("res://scripts/maps/field_minimap.gd"), "commerce UI and minimap changes keep verified shop input")
 		check(not PackedStringArray(value.files).has(DEPENDENCIES.MANIFEST) and not PackedStringArray(value.files).has(DEPENDENCIES.SELF), producer + ": key machinery is not an input")
-		check(PackedStringArray(value.files).has("res://scripts/resources/current523_bake_cache.gd"), producer + ": bake format code is an input")
+		for infrastructure: String in DEPENDENCIES.INFRASTRUCTURE:
+			check(not PackedStringArray(value.files).has(infrastructure), producer + ": " + infrastructure.get_file() + " is not an input")
 		var hashed: String = BAKE.producer_code_key(producer)
 		check(hashed.length() == 64 and BAKE.producer_key_reasons.get(producer) == "narrow:verified", producer + ": narrow key " + str(BAKE.producer_key_reasons.get(producer)))
 		check(BAKE.producer_key("probe", producer, "s", "original:1") == BAKE.producer_key_from("probe", producer, "s", "original:1", hashed), producer + ": producer_key uses the narrow code")
 	check(BAKE.producer_key("probe", "no_such_producer", "s", "original:1") == BAKE.projection_key("probe", "original:1"), "undeclared producer keeps the global key")
 	check(BAKE.global_code_key().length() == 64, "global key still hashes every script/data file")
+	var layout: String = store_layout()
+	check(STORE_LAYOUT.get(BAKE.SCHEMA, "") == layout, "stored byte layout changed (sha %s): give the bake store a new SCHEMA and record it" % layout)
 
 func _initialize() -> void:
 	synthetic()
