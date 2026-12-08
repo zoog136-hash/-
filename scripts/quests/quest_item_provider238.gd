@@ -175,7 +175,14 @@ func _startup_reward_key(world: Node, source: RefCounted) -> String:
 		ORIGINAL.approximate_test_items,
 	]))
 	return BAKE.key([REWARD_BAKE, ORIGINAL.verified_key(), QUEST_SOURCE.PAYLOAD_SHA,
-		template, inputs.finish().hex_encode(), BAKE.global_code_key(), BAKE.engine_key()])
+		template, inputs.finish().hex_encode(), _reward_code_key(), BAKE.engine_key()])
+
+## Bytes of the scripts/data this result is computed from (narrow producer
+## key, current523_bake_producers.gd); the whole-tree key only when those
+## inputs cannot be established.
+static func _reward_code_key() -> String:
+	var code: String = BAKE.producer_code_key(REWARD_BAKE)
+	return code if not code.is_empty() else BAKE.global_code_key()
 
 ## Check the complete candidate before publishing any catalog definition.
 ## Ownership, grant/debit checks and actual item effect checks stay live.

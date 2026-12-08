@@ -182,7 +182,6 @@ const ITEM_LIFE523 = preload("res://scripts/loot/item_life523.gd")
 var item_life523 = ITEM_LIFE523.new()
 ## Original 523 아이템 컬렉션 (ItemBook tables, source_main_item_book_window).
 const ITEM_BOOK523 = preload("res://scripts/collections/item_book523_runtime.gd")
-const ENHANCE_FAIL_LOG = preload("res://scripts/enhancement_fail_log523.gd")
 var item_book523 = ITEM_BOOK523.new()
 ## TWILIGHT 근사: 신화 무기 발동 교체 (ItemInvokeReplacementID) 한 번 추첨 장부.
 const ITEM_INVOKE523 = preload("res://scripts/loot/item_invoke_replacement523.gd")
@@ -230,8 +229,6 @@ const CURRENCY_DROP = preload("res://scripts/loot/currency_drops.gd")
 const PROMO_CODES = preload("res://scripts/promo/promo_codes.gd")
 const QUEST_SERVICE = preload("res://scripts/quests/quest_service.gd")
 var quest_service = QUEST_SERVICE.new()
-const TJ_RUNTIME = preload("res://scripts/tj/runtime.gd")
-var tj_coupons = TJ_RUNTIME.new()
 var quest_auto = preload("res://scripts/quests/quest_auto_runner.gd").new()
 var quest_item_provider = preload("res://scripts/quests/quest_item_provider238.gd").new()
 const GROUND_LOOT_MANAGER = preload("res://scripts/loot/ground_loot_manager.gd")
@@ -342,8 +339,10 @@ const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_in
 var patch523_owned_material_choices: Dictionary={}
 const LOCAL_BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var crafting_log: Array[Dictionary] = []
-## Failed equipment enchant rolls (enhancement_fail_log523.gd), newest last.
-var enhancement_fail_log: Array = []
+## Failed equipment enchant rolls this session (the saved 강화 실패 이력 was
+## removed with the attempt histories, 사용자 결정 2026-12-08). Only a count:
+## a failed roll changes the item, so a series still saves at its end.
+var enhancement_failures: int = 0
 var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
@@ -837,8 +836,6 @@ func _ready() -> void:
 	refresh_player_name_card()
 	_boot_step("world_monsterbook")
 	monsterbook523_runtime.configure(self)
-	_boot_step("world_coupons")
-	tj_coupons.configure(self)
 	_boot_step("world_protection")
 	protection523.setup(self)
 	_boot_step("world_shop")
@@ -985,6 +982,8 @@ func _ready() -> void:
 	_boot_step("")
 	BOOT_LOG.end("world_ready", boot_started)
 	BOOT_LOG.mark("boot_done")
+	# Copy bakes served by the startup seed into the local bake (after boot).
+	STARTUP_BAKE.start_seed_adoption()
 	_finish_boot_loading.call_deferred()
 
 ## Device-bake store failures of this start (owner -> {stage, message}).
@@ -5998,11 +5997,11 @@ func _activate_travel_item(reference: String) -> Dictionary:
 func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
-## Original items whose bag owner needs one physical stack (TJ 쿠폰, 비법서,
+## Original items whose bag owner needs one physical stack (비법서,
 ## 인장·속성·세공·제련 주문서).
 func _plain_balance_needs_physical(record: Dictionary) -> bool:
 	if record.get("source_m_native_item")!=true:return false
-	if tj_coupons.owns_physical_coupon_definition(record) or NATIVE_FIELDS.field(record,"source_category_name")=="ScrollGachaCraft":return true
+	if NATIVE_FIELDS.field(record,"source_category_name")=="ScrollGachaCraft":return true
 	if not _seal_scroll_id(record).is_empty() or not ELEMENT_MANAGEMENT.kind(record).is_empty():return true
 	return not EQUIPMENT523_SERVICE.NATIVE_SMITH.input(record).is_empty() or not EQUIPMENT523_SERVICE.NATIVE_SMELT.kind(record).is_empty()
 
@@ -6043,8 +6042,6 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 			# The owners compare the stack's own proven record.
 			selected_source=native_owner.proof(self,str(adopted.id)).get("record",selected_source)
 	route_started = FRAME_HITCH.detail_next("item.route_plain", route_started)
-	if tj_coupons.try_open_owned_coupon(item_name,str(selected.get("id","")),selected_source):return
-	route_started = FRAME_HITCH.detail_next("item.route_coupon", route_started)
 	if selected_source.get("source_m_native_item") == true and NATIVE_FIELDS.field(selected_source,"source_category_name") == "ScrollGachaCraft":
 		var book_id := int(selected_source.get("source_item_class_id",0))
 		var book_uid := str(selected.get("id",""))
@@ -7474,11 +7471,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
-## A failed roll joins the saved 강화 실패 이력 (a series saves once at its end).
-func _note_enhancement_failure(result: String, name: String, record: Dictionary, from_level: int, to_level: int, elemental: bool) -> void:
-	var item: Variant=ENHANCE_FAIL_LOG.entry(result,name,record,from_level,to_level,elemental,int(Time.get_unix_time_from_system()))
-	if not item is Dictionary:return
-	enhancement_fail_log=ENHANCE_FAIL_LOG.appended(enhancement_fail_log,item)
+## A failed roll is saved at once (a series saves once at its end).
+func _note_enhancement_failure(_result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
+	enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
 ## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
@@ -7488,7 +7483,7 @@ const AUTO_ROLL_LIMIT: int=500
 func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
 	var steps: Array=[]
-	var failures_before: int=enhancement_fail_log.size()
+	var failures_before: int=enhancement_failures
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
 	var rolls: int=0
@@ -7531,7 +7526,7 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, 
 			if not stop.is_empty():stop_name=name
 		if not stop.is_empty():break
 	enhancement_series_quiet=false
-	if enhancement_fail_log.size()!=failures_before or enhancement_fail_log.size()==ENHANCE_FAIL_LOG.LIMIT:_request_general_save()
+	if enhancement_failures!=failures_before:_request_general_save()
 	var texts: Dictionary={"":"자동 강화 완료" if auto else "다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다","limit":"자동 강화 %d회에 도달해 멈췄습니다" % AUTO_ROLL_LIMIT}
 	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
@@ -9639,6 +9634,35 @@ func _perf_log(label: String, started_usec: int) -> void:
 	if elapsed_usec >= PERF_LOG_THRESHOLD_USEC:
 		print("[성능] %s %d ms" % [label, int(elapsed_usec / 1000.0)])
 
+## TJ 쿠폰 삭제 (사용자 결정 2026-12-08 "쿠폰 자체를 삭제해", "메뉴와 관련 코드들도
+## 전부"): the coupon system and its save key are gone. An older save still
+## carrying "tj_coupons523" or the removed 강화 실패 이력 "enhancement_fail_log523"
+## (flat, account-shared or any character's state) is copied once to
+## <save>.pre-tj-coupon-removal-<sha> and the keys dropped in
+## memory; the next save no longer writes it, so this runs once per save.
+## False only when that backup cannot be made (the save is then left as is).
+func _remove_tj_coupon_save_data(value: Dictionary) -> bool:
+	const KEYS: Array[String] = ["tj_coupons523", "enhancement_fail_log523"]
+	var holders: Array[Dictionary] = [value]
+	var account: Variant = value.get(CHARACTER_ACCOUNT.KEY)
+	if account is Dictionary:
+		if account.get("shared") is Dictionary: holders.append(account.shared)
+		if account.get("characters") is Array:
+			for character: Variant in account.characters:
+				if character is Dictionary and character.get("state") is Dictionary: holders.append(character.state)
+	var found: bool = false
+	for holder: Dictionary in holders:
+		for key: String in KEYS: found = found or holder.has(key)
+	if not found: return true
+	var target: String = save_path()
+	if FileAccess.file_exists(target):
+		var fingerprint: String = FileAccess.get_sha256(target)
+		var backup: String = target + ".pre-tj-coupon-removal-" + fingerprint
+		if (not FileAccess.file_exists(backup) and DirAccess.copy_absolute(target, backup) != OK) or FileAccess.get_sha256(backup) != fingerprint: return false
+	for holder: Dictionary in holders:
+		for key: String in KEYS: holder.erase(key)
+	return true
+
 ## Attempt histories that only grew (사용자 결정 2026-12-08 "기록 다 삭제") are
 ## compacted when their owners load: weapon mastery receipts other than point
 ## purchases (mastery523.compact_receipts) and finished Tower of Trials runs and
@@ -9794,13 +9818,6 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_totems", save_stage_usec)
 	if monsterbook523_runtime.save_blocked: return ERR_FILE_CORRUPT
 	if collection_override.has("monsterbook523") and not monsterbook523.valid_state(collection_override.monsterbook523): return ERR_INVALID_DATA
-	# Validation is read-only. Detach coupon history when taking the save snapshot.
-	if tj_coupons.core.blocked:return ERR_FILE_CORRUPT
-	var coupon_check_started: int = FRAME_HITCH.now()
-	var coupon_error: String = tj_coupons.core.validate_for_save()
-	FRAME_HITCH.detail("save.check_tj_coupons", coupon_check_started)
-	if not coupon_error.is_empty():return ERR_FILE_CORRUPT
-	if collection_override.has("tj_coupons523") and not tj_coupons.core.validate(collection_override.tj_coupons523).is_empty():return ERR_INVALID_DATA
 	if protection523.save_blocked:
 		if not quiet: hud.show_message("가호 저장 보호 중 · 정상 저장을 다시 불러오세요")
 		return ERR_UNAVAILABLE
@@ -9890,7 +9907,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			if not (alchemy_held_items.authorizes(collection_override) or quest_item_provider.authorizes_held_save(collection_override) or preload("res://scripts/loot/current523_native_stack.gd").authorizes(collection_override)) or not owner_boundary.rng_error(collection_override[key]).is_empty():return ERR_INVALID_PARAMETER
 			continue
 		if key in [SLOT_EXPANDERS.RUNE_KEY, EVA_AUTO_POTION.SAVE_KEY]: continue # Validated by the exact native owner above.
-		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","tj_coupons523","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
+		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
 		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=source_gender_id or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
@@ -9953,7 +9970,6 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		SOURCE_SHOP.SAVE_KEY: {} if peer_shop != null else SAVE_SNAPSHOT.capture(owned_save_fields, SOURCE_SHOP.SAVE_KEY, source_shop.export_state()),
 		"quest_state": SAVE_SNAPSHOT.capture(owned_save_fields,"quest_state",quest_service.export_state()),
 		"monsterbook523": SAVE_SNAPSHOT.capture(owned_save_fields,"monsterbook523",monsterbook523.export_state()),
-		"tj_coupons523": {} if collection_override.has("tj_coupons523") else SAVE_SNAPSHOT.capture(owned_save_fields,"tj_coupons523",tj_coupons.core.export_state()),
 		"protection523": {} if staged_protection else SAVE_SNAPSHOT.capture(owned_save_fields,"protection523",protection_snapshot),
 		"equipment_collections": SAVE_SNAPSHOT.capture(owned_save_fields,"equipment_collections",equipment_collections.export_state()),
 		"totem_state": {} if collection_override.has("totem_state") else SAVE_SNAPSHOT.capture(owned_save_fields,"totem_state",totem_snapshot),
@@ -9976,7 +9992,6 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
 		"inventory_automation": inventory_automation.state.duplicate(true),
 		"crafting_log": crafting_log,
-		ENHANCE_FAIL_LOG.SAVE_KEY: enhancement_fail_log.duplicate(true),
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": original_population.export_state(),
@@ -10255,6 +10270,10 @@ func _load_game(quiet: bool) -> void:
 		if CHARACTER_ACCOUNT.session.is_empty(): CHARACTER_ACCOUNT.session={"path":save_path(),"id":selected.id,"initialized":selected.initialized}
 		if CHARACTER_ACCOUNT.session.get("path")!=save_path() or CHARACTER_ACCOUNT.session.get("id")!=selected.id:
 			source_save_blocked=true; hud.show_message("선택 캐릭터가 변경되었습니다. 로비에서 다시 접속하세요."); return
+	if not _remove_tj_coupon_save_data(value):
+		source_save_blocked = true
+		hud.show_message("TJ 쿠폰 삭제 전 백업 실패 · 기존 저장 보존")
+		return
 	if not _backup_before_history_compaction(value):
 		source_save_blocked = true
 		hud.show_message("기록 정리 전 백업 실패 · 기존 저장 보존")
@@ -10422,12 +10441,6 @@ func _load_game(quiet: bool) -> void:
 	if not map84_error.is_empty():
 		source_save_blocked=true
 		hud.show_message(map84_error)
-		return
-	var tj_error: String = tj_coupons.core.validate(data.get("tj_coupons523",tj_coupons.core.empty_state()))
-	if not tj_error.is_empty():
-		tj_coupons.core.blocked=true
-		tj_coupons.core.problem=tj_error
-		hud.show_message(tj_error)
 		return
 	var growth_error: String = growth.validate(data.get("growth",growth.empty_state()))
 	var halphas_error: String = halphas_star.check_load(data)
@@ -10641,8 +10654,6 @@ func _load_game(quiet: bool) -> void:
 	half_elixir.accept(data.get("half_elixir523", HALF_ELIXIR.fresh()))
 	titles.restore(data)
 	quest_service.import_state(data.get("quest_state", {}))
-	tj_coupons.core.import_state(data.get("tj_coupons523",tj_coupons.core.empty_state()))
-	tj_coupons.restore_context()
 	if protection523!=null and protection523.has_method("load_state") and not protection523.call("load_state",data):
 		patch523_owner_state_problem="가호 소유자 저장 복원 실패 · 기존 상태 보존"
 		migrated_save_path=prior_save_path
@@ -10658,7 +10669,6 @@ func _load_game(quiet: bool) -> void:
 	warehouse.restore(data.get("warehouse", {}))
 	inventory_automation.restore(data.get("inventory_automation", {}))
 	crafting_log.clear()
-	enhancement_fail_log=ENHANCE_FAIL_LOG.restore(data.get(ENHANCE_FAIL_LOG.SAVE_KEY,[]))
 	patch523_crafting_usage=patch523_equipment.CONDITIONS.restore(data.get("patch523_crafting_usage",{}))
 	var old_log: Variant = data.get("crafting_log", [])
 	if old_log is Array:
@@ -11458,7 +11468,6 @@ func _quickslot_item_supported(reference: String) -> bool:
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	if not stack.profile(record).is_empty() or not stack.draw_ticket_profile(record).is_empty() or not stack.mystery_card_rule(record).is_empty():return true
 	if source_shop.inventory_tickets.supports_bag_record(item_name,record,uid):return true
-	if tj_coupons.owns_physical_coupon_definition(record):return not uid.is_empty()
 	if record.get("source_m_native_item",false) and NATIVE_FIELDS.field(record,"source_category_name")=="ScrollGachaCraft":
 		return not uid.is_empty() and not preload("res://scripts/crafting/patch523_gacha_craft.gd").spec(int(record.get("source_item_class_id",0))).is_empty()
 	if record.get("type")=="문양 재료":
@@ -13033,7 +13042,6 @@ func _on_card_fusion_requested(category: String, grade: String, count: int = 1, 
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")):
 		return
 	var phase: int = FRAME_HITCH.now()
-	var tj_before: Dictionary = tj_coupons.core.export_state()
 	var cards_before: Dictionary = card_draw_fusion.export_state()
 	var roll_before: int = card_draw_fusion.rng.state
 	var batch: bool = count > 1
@@ -13066,13 +13074,11 @@ func _on_card_fusion_requested(category: String, grade: String, count: int = 1, 
 	var attempts: int = int(result.get("attempts",0)) if batch else 1
 	if source_deck > 0 and attempts > 0:
 		unconfirmed523.record_event("card_compose",{"source_id":source_deck,"amount":attempts,"event_id":"compose:%d:%d"%[source_deck,Time.get_ticks_usec()]})
-	tj_coupons.capture_fusion(result)
 	phase = FRAME_HITCH.detail_next("fusion.prepare",phase)
 	var saved: Error = _save_game(true)
 	phase = FRAME_HITCH.detail_next("fusion.save",phase)
 	if saved != OK:
 		unconfirmed523.state = before_content
-		tj_coupons.core.state=tj_before.duplicate(true)
 		card_draw_fusion.import_state(cards_before)
 		card_draw_fusion.rng.state = roll_before
 		_invalidate_equipment_static()
@@ -16540,10 +16546,6 @@ func monsterbook_action_status(action: String, book_id: int, level_id: int) -> S
 
 func request_monsterbook_action(action: String, book_id: int, level_id: int) -> Dictionary:
 	return monsterbook523_runtime.request_action(action, book_id, level_id)
-func _tj_capture_awakening(category: String, identity: String, result: Dictionary) -> Dictionary:
-	var before: Dictionary=tj_coupons.core.export_state()
-	tj_coupons.capture_awakening(category,identity,result)
-	return before
 ## Register exact current523 M originals separately from the live map field.
 ## Rendering and walking need independently validated M spatial semantics.
 var _current523_aden_sources: RefCounted = null

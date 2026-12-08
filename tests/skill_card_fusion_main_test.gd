@@ -1,7 +1,50 @@
-extends "res://tests/native_skill_coupon_main_test.gd"
+extends SceneTree
 ## Actual Main, original compose/confirm/result controls, and the real save.
+## (It used to extend native_skill_coupon_main_test.gd; that TJ coupon test was
+## removed with the coupon system on 2026-12-08, so its shared helpers live here.)
+const RAW = preload("res://scripts/resources/current523_definition_rows.gd")
+const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const QA = preload("res://tests/qa_class_selection.gd")
 const SKILL_WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const ICE_SPIKE_CARD := 14991
+var w: Node
+var checks := 0
+var failures: Array[String] = []
+var rejected := {}
+
+func ck(ok: bool, msg: String) -> bool:
+	checks+=1
+	if not ok:
+		failures.append(msg)
+		printerr("SKILL_CARD_FUSION_MAIN_FAIL ",msg)
+	return ok
+
+func refuse(_path: String, payload: Dictionary) -> Error:
+	rejected=payload
+	return ERR_CANT_CREATE
+
+func _initialize() -> void: run.call_deferred()
+
+func seed_for(success: bool, probability: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	for value: int in range(1,100000):
+		rng.seed=value
+		var before := rng.state
+		if (rng.randi_range(0,999999)<probability)==success: return before
+	return 0
+
+func uid_of(id: int) -> String:
+	for uid: String in w.item_instances:
+		if int(STACK.proof(w,uid).get("receipt",{}).get("item_class_id",0))==id: return uid
+	return ""
+
+## A control the window no longer shows: absent, or not visible in the tree.
+func hidden(window: RefCounted, suffix: String) -> bool:
+	var located: Dictionary=window._locate(window._scene,window._out,suffix)
+	if not located.get("ok",false):return true
+	var node: Variant=located.player.source_nodes.get(located.offset)
+	return not (is_instance_valid(node) and node is CanvasItem and (node as CanvasItem).is_visible_in_tree())
 
 func run() -> void:
 	var archive: String=OS.get_environment("TWILIGHT_SKILL_COUPON_DEFINITIONS")
@@ -101,7 +144,8 @@ func reveal_success(overlay: RefCounted) -> Dictionary:
 	return overlay.results[0]
 
 func fusion() -> void:
-	if not ck(RAW.identity().get("source_sha256")==RAW.SOURCE_SHA and w.tj_coupons.load_default_source(),"verified fusion and TJ definitions"):return
+	if not ck(RAW.identity().get("source_sha256")==RAW.SOURCE_SHA,"verified fusion definitions"):return
+	ck(w.get("tj_coupons")==null,"the TJ coupon runtime is removed")
 	var books: Dictionary=w.skill_cards523._book_items()
 	if not ck(books.has(ICE_SPIKE_CARD),"original ice spike book"):return
 	var input: int=books[ICE_SPIKE_CARD]
@@ -122,6 +166,10 @@ func fusion() -> void:
 	var window: Variant=hud.original_main_ui_controller._feature_windows.get("skill_cards")
 	if not ck(window!=null and window.is_open(),"real HUD opens the authored skill card window"):return
 	if not press(window,"Nd_SkillCard_Tab/Btn_Compose_Off"):return
+	await process_frame
+	ck(hidden(window,"SkillCard_Tab_Compose/Nd_Fail_History") and hidden(window,SKILL_WINDOW.COMPOSE_INFO+"Nd_Reward")
+		and not window.has_method("_fail_history") and not window.has_method("reward_progress"),
+		"the removed 실패 이력 조회 and TJ 실패 횟수 / 보상 받기 are not shown")
 	var name: String=str(w.item_instances[book_uid].name)
 	w.ui_preferences.item_locks[name+"@@@"+book_uid]=true
 	var locked: Dictionary=window._slot_tap(0,{"physical_id":book_uid})
@@ -155,7 +203,7 @@ func fusion() -> void:
 	var failure: Dictionary=window.last_result.get("filled",{}).get("fusion_result",{})
 	ck(failure.get("member")==SKILL_WINDOW.FUSION_CARD and failure.get("success",true)==false and failure.get("caption")=="재료 8장 소멸","committed failure displays the authored result panel")
 	ck(await opaque_caption(window,"재료 8장 소멸"),"actual failure label remains visible and opaque")
-	ck(w.skill_cards523.spare(ICE_SPIKE_CARD)==16 and w.tj_coupons.core.state.history.size()==1,"failure spends eight and records one TJ history")
+	ck(w.skill_cards523.spare(ICE_SPIKE_CARD)==16 and not rejected.has("tj_coupons523"),"failure spends eight and records no TJ history")
 	if not press(window,compose_button):return
 	ck(window._fusion_result.is_empty() and w.skill_cards523.spare(ICE_SPIKE_CARD)==16,"result confirmation returns to compose without another attempt")
 
@@ -174,5 +222,5 @@ func fusion() -> void:
 		"closing the result makes the existing synthesis window interactive again")
 	w._load_game(true)
 	ck(w.skill_cards523.spare(ICE_SPIKE_CARD)==8 and w.skill_cards523.copies(int(card.card_id))==1
-		and STACK.proof(w,book_uid).get("remaining")==1 and w.tj_coupons.core.state.history.size()==1,
-		"restart preserves the card, spare quantities, unaffected spellbook and failure ledger")
+		and STACK.proof(w,book_uid).get("remaining")==1 and w.get("tj_coupons")==null,
+		"restart preserves the card, spare quantities and unaffected spellbook")

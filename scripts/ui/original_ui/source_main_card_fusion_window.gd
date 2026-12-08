@@ -129,9 +129,9 @@ func _spec() -> Dictionary:
 	var target: String=str(Cards.FUSION_NEXT.get(grade,""))
 	var pity: Dictionary=hud().get("card_collection_state").get("pity",{}).get(category,{})
 	spec[P+"Nd_SelectEffect"]={"exclude":true}
-	# 실패 이력 조회: the original FailHistory_All over the TJ failure records.
-	spec[P+"Nd_Fail_History"]={"visible":true}
-	spec[P+"Nd_Fail_History/Btn_History"]={"activate":Callable(self,"_fail_history")}
+	# 실패 이력 조회 showed the TJ coupon failure records; removed with the
+	# coupon system (2026-12-08), so the history button is not shown.
+	spec[P+"Nd_Fail_History"]={"visible":false}
 	# The third original lane has 20 points as well. The unsupported fourth
 	# gauge stays absent; the source-less game keeps its existing two gauges.
 	var mileage: String=P+"Nd_Mileage/"
@@ -286,15 +286,6 @@ func _merge() -> Dictionary:
 func _probability() -> Dictionary:
 	_message("현재 게임 합성 성공률 %.2f%% · 처음 획득한 카드 1장은 영구 보관되며 중복만 소비됩니다" % (float(Cards.FUSION_WEIGHTS.get(grade,0))/100.0))
 	return {"ok":true}
-
-## 실패 이력 조회: FailHistory_All over this window (this category's 합성).
-func _fail_history() -> Dictionary:
-	var owner: Object=hud()
-	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
-	if not is_instance_valid(controller):return _fail("source_fail_history_controller_unavailable")
-	var start: String={"변신":"Btn_Change_Mix","마법인형":"Btn_Magic_Mix","성물":"Btn_HolyRelics_Mix"}.get(category,"Btn_Change_Mix")
-	if controller.has_method("try_open_overlay_window"):return controller.try_open_overlay_window("fail_history",[start])
-	return controller.try_open_feature_window("fail_history",[start])
 
 func _claim_reward() -> Dictionary:
 	var owner:Object=hud()
