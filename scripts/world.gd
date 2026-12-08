@@ -362,6 +362,7 @@ var field_map: PlayableField = null
 var field_camera_base_zoom: float = 1.0
 var field_camera_original_art: bool = false
 var field_renderer: FieldRenderer = null
+var npc_names_visible: bool = true
 var field_physics: StaticBody2D = null
 var field_population: FieldPopulation = null
 var field_minimap: FieldMinimap = null
@@ -757,18 +758,19 @@ func _ready() -> void:
 	add_child(preload("res://scripts/boot/frame_hitch_probe.gd").new())
 	# Android: world canvas at 90% resolution, CanvasLayer UI stays native.
 	add_child(preload("res://scripts/boot/world_render_scale.gd").new())
-	_boot_step("world_npc_spells")
-	if patch523_npc_spells.configure(self):
-		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
-		source_panel.service = patch523_npc_spells
-		add_child(source_panel)
-	# Apply after resource import. A project-level custom_font is loaded before
-	# first import on clean checkouts and would report a missing font loader.
+	# Set the Korean font before mounting the NPC inspector. Building it with
+	# the engine default font triggers system glyph lookup for its Korean labels.
+	# Keep this after resource import for clean checkouts.
 	var korean_font := FontVariation.new()
 	korean_font.base_font = load("res://assets/fonts/NotoSansKR.ttf") as Font
 	korean_font.variation_opentype = {"wght":500.0}
 	ThemeDB.get_default_theme().default_font = korean_font
 	ThemeDB.fallback_font = korean_font
+	_boot_step("world_npc_spells")
+	if patch523_npc_spells.configure(self):
+		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
+		source_panel.service = patch523_npc_spells
+		add_child(source_panel)
 	_boot_step("world_aden_review_check")
 	if _boot_current523_aden_review():
 		_boot_step("")
@@ -2528,6 +2530,7 @@ func _connect_signals() -> void:
 	add_child(combat_flights)
 	var saved_presentation := ConfigFile.new()
 	if saved_presentation.load("user://twilight_ui_settings.cfg") == OK:
+		npc_names_visible = bool(saved_presentation.get_value("interface","npc_names",true))
 		for key: String in presentation_global_settings:
 			presentation_global_settings[key] = saved_presentation.get_value("visual", key, presentation_global_settings[key])
 		if saved_presentation.has_section("visual_regions"):
@@ -2893,6 +2896,7 @@ func _mount_field_renderer(renderer: FieldRenderer, field: PlayableField) -> voi
 	if not renderer.is_inside_tree():
 		renderer.name = "FieldRenderer"
 		add_child(renderer)
+	if renderer is OriginalSourceRenderer: renderer.set_npc_names_visible(npc_names_visible)
 	renderer.configure(field, player)
 
 func _reject_map_pack(message: String) -> void:
@@ -6029,7 +6033,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				else: publish.call()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
 		return
-	if quest_item_provider.try_use_inventory(self,item_name): return
+	if loading:
+		if await quest_item_provider.try_use_inventory_loading(self,item_name): return
+	elif quest_item_provider.try_use_inventory(self,item_name): return
 	if _find_catalog_item_record(item_name).get("source_automation_catalog_only",false):
 		hud.show_message("원본 사용 효과 미연결 · 보관/판매 가능 · 아이템 보존")
 		return
@@ -15449,6 +15455,14 @@ func _report_missing_critical_effect(detail: String = "") -> void:
 	if now - _critical_effect_report_msec < CRITICAL_REPORT_INTERVAL_MS: return
 	_critical_effect_report_msec = now
 	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + detail)
+
+func set_npc_names_visible(enabled: bool) -> void:
+	if npc_names_visible == enabled: return
+	npc_names_visible = enabled
+	if current523_aden_play_active and _current523_aden_play_controller != null:
+		_current523_aden_play_controller.set_npc_names_visible(enabled)
+	elif field_renderer is OriginalSourceRenderer:
+		field_renderer.set_npc_names_visible(enabled)
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)

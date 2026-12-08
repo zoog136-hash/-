@@ -3,8 +3,28 @@ extends SceneTree
 ## is configured (loading), so the first actor of a kind no longer pays the
 ## original NPC closure in a gameplay frame. Only admission happens there: the
 ## step follows the actor's own projection path and creates nothing.
+const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 var checks: int = 0
 var failures: Array[String] = []
+
+class CatalogStub extends RefCounted:
+	func project_actor_record(record: Dictionary) -> Dictionary: return record
+
+class SpellServiceStub extends RefCounted:
+	var catalog := CatalogStub.new()
+
+class WorldStub extends Node:
+	var field_map: PlayableField
+	var active_map_id: String = "scope_fixture"
+	var patch523_npc_spells := SpellServiceStub.new()
+
+class CountingPopulation extends FieldPopulation:
+	var attempts: Array[String] = []
+
+	func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
+		attempts.append(record.name)
+		for _check: int in 3: POLICY.settings()
+		return {"ok": false}
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -37,5 +57,31 @@ func _initialize() -> void:
 	var map_point_at: int = world.find("func prepare_map_point(destination: Vector2) -> bool:")
 	var map_point: String = world.substr(map_point_at, world.find("\nfunc ", map_point_at + 10) - map_point_at)
 	check(map_point.contains("_preadmit_active_kinds\", destination)"), "a prepared jump admits the destination's kinds under its loading")
+	_check_settings_scope()
 	print("PREADMIT_MAP_KINDS_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+func _check_settings_scope() -> void:
+	var world := WorldStub.new()
+	world.field_map = PlayableField.new()
+	world.field_map.data = {"map_id":world.active_map_id,"monster_spawn":[
+		{"monster_types":["first","second"]},{"monster_types":["first","third"]},
+	]}
+	var population := CountingPopulation.new()
+	population.world = world
+	population.field = world.field_map
+	for name: String in ["first","second","third"]: population.records[name] = {"name":name}
+	var before: int = POLICY.settings_reads
+	var stats: Dictionary = population._preadmit_active_kinds()
+	check(population.attempts == ["first","second","third"] and stats.kinds == 3
+		and stats.refused == 3 and population.slots.is_empty(),
+		"pre-admission retains the kind order and respects every refusal")
+	check(POLICY.settings_reads - before == 1, "one settings verification for an entire pre-admission")
+	POLICY.settings()
+	check(POLICY.settings_reads - before == 2, "after pre-admission outside callers verify settings again")
+	before = POLICY.settings_reads
+	population._preadmit_active_kinds()
+	check(POLICY.settings_reads - before == 1 and POLICY._settings_scope == 0,
+		"the next pre-admission verifies a fresh selection and closes the scope")
+	population.free()
+	world.free()
