@@ -42,7 +42,7 @@ static func defaults() -> Dictionary:
 	return {"enabled":true,"entry_currency":174,"entry_cost":10,"attempts":1,"duration":420,"live_limit":16,"group_size":1,"care":"timeout","replacement":true,"preserve_items":true,"carry_bonus":true,"zero_cap":86400,"ungrouped_time":3600,"speed_percent":25,"pearl_percent":10,"token_chance":10,"reroll_currency":4,"reroll_percent":10,"specific_daily":true,"holy_ain":900,"heal_percent":20,"boss_hp_multiplier":1,"hard_multiplier":1,"group_time_scale":1,"recharger_price":100000}
 
 static func empty_state() -> Dictionary:
-	return {"schema":1,"revision":0,"settings":defaults(),"next":1,"day":0,"active":{},"pools":{},"attempts":{},"receipts":{},"default_on_v2":true,"special_travel_v1":true}
+	return {"schema":1,"revision":0,"settings":defaults(),"next":1,"day":0,"active":{},"pools":{},"attempts":{},"receipts":{},"holy_awarded":false,"synergy_granted":{},"default_on_v2":true,"special_travel_v1":true}
 
 func configure(owner: Node, source: RefCounted) -> void:
 	world=owner;rules=source
@@ -77,6 +77,11 @@ func valid(value: Variant) -> String:
 		if not key is String or not receipt is Dictionary or not receipt.get("rows") is Array or receipt.rows.size()>100:return "던전 보상 영수증 오류"
 		for r: Variant in receipt.rows:
 			if not r is Dictionary or not world.DUNGEON_RUNS.whole(r.get("ID"),1) or not world.DUNGEON_RUNS.whole(r.get("Amount"),1):return "던전 보상 행 오류"
+	if not value.get("holy_awarded",false) is bool:return "성수 사용 기록 오류"
+	var granted: Variant=value.get("synergy_granted",{})
+	if not granted is Dictionary or granted.size()>10000:return "오림 시너지 보상 기록 오류"
+	for key: Variant in granted:
+		if not key is String or not key.is_valid_int() or not granted[key] is bool or granted[key]!=true:return "오림 시너지 보상 기록 오류"
 	var run: Dictionary=value.active
 	if not run.is_empty():
 		if run.get("kind") not in ["orim","special"] or not run.get("id") is String or not run.get("map_id") is String or run.get("status") not in ["active","cleared","failed"]:return "던전 실행 상태 오류"
@@ -123,6 +128,7 @@ func restore(value: Dictionary) -> bool:
 	problem=valid(value);save_blocked=not problem.is_empty()
 	if save_blocked:return false
 	cleanup();state=value.duplicate(true);pending.clear()
+	compact_history(state)
 	# Dungeons are on by default now; saves from before that are switched on once.
 	if not state.get("default_on_v2",false):state.settings.enabled=true;state["default_on_v2"]=true
 	migrate_special_sessions(int(Time.get_unix_time_from_system()))
@@ -276,7 +282,10 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 			if not placement_point().is_finite():return {"ok":false,"reason":"현재 지역의 검증된 배치 공간이 필요합니다. 입장 비용을 보존했습니다."}
 		var budget: String=("hard:" if bool(entry.stage.IsHard) else "normal:")+str(day(now))
 		if int(next.attempts.get(budget,0))>=int(state.settings.attempts):return {"ok":false,"reason":"오늘 이 모드 도전 횟수 소진"}
-		cost=payment(int(state.settings.entry_currency),int(state.settings.entry_cost));next.attempts[budget]=int(next.attempts.get(budget,0))+1
+		cost=payment(int(state.settings.entry_currency),int(state.settings.entry_cost))
+		var used: int=int(next.attempts.get(budget,0))+1
+		# Only today's count per mode is read; older days are dropped.
+		_drop_other_days(next.attempts,budget);next.attempts[budget]=used
 	else:
 		# Every refusal comes before anything is charged (user report
 		# 2026-11-22 "던전 입장 안 됨, 시간만 지나감").
@@ -683,7 +692,7 @@ func account_special(now: int, stop: bool = false) -> Dictionary:
 	var active: Dictionary=state.active
 	if active.is_empty() or active.kind!="special":return {"ok":false,"reason":"시간 세션 없음"}
 	var elapsed:=maxi(0,now-int(active.last)-special_skip)
-	# Do not clone the entire ledger (including unrelated rewards and receipts)
+	# Do not clone the entire ledger (including unrelated rewards)
 	# on each half-second poll. An already-empty pool still commits immediately.
 	var exhausted:=false
 	for id: int in active.groups:
@@ -932,14 +941,13 @@ func _return_finished_orim(run_id: String) -> void:
 func claim() -> Dictionary:
 	if state.active.is_empty() or state.active.status!="cleared":return {"ok":false,"reason":"수령할 보상 없음"}
 	var next:=state.duplicate(true);var run: Dictionary=next.active
-	if next.receipts.has(run.id):return {"ok":false,"reason":"이미 지급된 보상"}
 	var changes:=reward_plan_original(run.rewards) if run.has("orim") else reward_plan(run.rewards)
 	if not changes.get("ok",false):return changes
-	changes.erase("ok");var rows: Array=[]
+	changes.erase("ok")
 	var granted: Array=changes.get("granted",[]);var withheld: Array=changes.get("withheld",[])
 	changes.erase("granted");changes.erase("withheld")
-	for r: Dictionary in run.rewards:rows.append(r.row.duplicate(true))
-	next.receipts[run.id]={"rows":rows,"mode":"orim523_original" if run.has("orim") else "twilight_orim"};next.active={}
+	# Settled in the same commit that empties `active`; no receipt is kept.
+	next.active={}
 	_orim_return()
 	var result:=commit(next,changes)
 	if result.get("ok",false) and run.has("orim"):
@@ -1098,7 +1106,8 @@ func buy_recharger(item_id: int) -> Dictionary:
 	inventory[name]=int(inventory.get(name,0))+1
 	instances["dungeon:"+Crypto.new().generate_random_bytes(16).hex_encode()]={"name":name,"level":0,"element":"","element_level":0,"record":local_item(name,item_id,1)}
 	if world._find_catalog_item_record(name).is_empty():world.item_db.append(local_item(name,item_id,1))
-	var next:=state.duplicate(true);next.receipts["own_charger:"+str(int(next.next))]={"rows":[],"kind":"own_recharger_purchase"};next.next=int(next.next)+1
+	# No receipt: nothing reads one (사용자 결정 2026-12-08 "기록 다 삭제").
+	var next:=state.duplicate(true);next.next=int(next.next)+1
 	return commit(next,{"inventory":inventory,"item_instances":instances,"gold":world.gold-amount})
 
 func consume_own_recharger(item_id: int) -> Dictionary:
@@ -1130,7 +1139,7 @@ func try_use_item(name: String, requested_id: String = "") -> bool:
 	var ain: Dictionary=world.ain_service.export_state().duplicate(true)
 	# Own conversion for the source's fixed-point blessing field, clearly exposed.
 	ain.blessing=mini(world.ain_service.MAX_BLESSING,int(ain.blessing)+int(state.settings.holy_ain))
-	var next:=state.duplicate(true);next.receipts["holy:"+str(int(next.next))]={"rows":[],"kind":"holy"};next.next=int(next.next)+1
+	var next:=state.duplicate(true);next.holy_awarded=true;next.next=int(next.next)+1
 	var experience_gain:=0
 	for effect: Dictionary in rules.orim_item_effects.get(231162,[]):
 		if effect.type=="Experience":experience_gain=int(effect.row.Value)
@@ -1140,10 +1149,55 @@ func try_use_item(name: String, requested_id: String = "") -> bool:
 	else:world._check_level_up();world._request_deferred_save()
 	world.hud.show_message("TWILIGHT 성수 사용 · EXP %d · 자체 환산 아인 %d" % [experience_gain,int(state.settings.holy_ain)] if result.get("ok",false) else str(result.reason));return true
 
+## Dungeon-play records are kept to the minimum (사용자 결정 2026-12-08 "던전
+## 기록도 필요 없으면 전부 삭제해"): the one active run, today's tries per mode,
+## one flag for the holy water award (holy_awarded) and each Orim synergy's
+## once-per-save grant (synergy_granted). Receipts are no longer written. This
+## migrates an old save once: the flags are derived from its receipts, then
+## `receipts` is emptied and older days' tries dropped. Malformed input is left
+## to validation. Returns the number of rows dropped.
+static func compact_history(value: Dictionary) -> int:
+	var dropped: int = 0
+	var receipts: Variant = value.get("receipts")
+	var granted: Variant = value.get("synergy_granted",{})
+	if receipts is Dictionary and not (receipts as Dictionary).is_empty() and granted is Dictionary:
+		var holy: bool = value.get("holy_awarded") is bool and bool(value.holy_awarded)
+		for key: Variant in receipts:
+			var receipt: Variant = receipts[key]
+			var kind: String = str(receipt.get("kind","")) if receipt is Dictionary else ""
+			if kind == "holy": holy = true
+			if kind != "orim_synergy": continue
+			var id: Variant = receipt.get("combination_id")
+			var text: String = str(int(id)) if (id is int or id is float) and is_finite(float(id)) else (str(key).trim_prefix("orim_synergy:") if key is String else "")
+			if text.is_valid_int(): granted[str(int(text))] = true
+		if holy: value["holy_awarded"] = true
+		if not granted.is_empty(): value["synergy_granted"] = granted
+		dropped += (receipts as Dictionary).size()
+		value["receipts"] = {}
+	var attempts: Variant = value.get("attempts")
+	if attempts is Dictionary:
+		var newest: Dictionary = {}
+		for key: Variant in attempts:
+			if not _day_key(key): continue
+			var mode: String = str(key).substr(0,str(key).rfind(":"))
+			newest[mode] = maxi(int(newest.get(mode,-1)),int(str(key).substr(str(key).rfind(":") + 1)))
+		for key: Variant in (attempts as Dictionary).keys():
+			if not _day_key(key): continue
+			if int(str(key).substr(str(key).rfind(":") + 1)) < int(newest[str(key).substr(0,str(key).rfind(":"))]):
+				attempts.erase(key); dropped += 1
+	return dropped
+
+static func _day_key(key: Variant) -> bool:
+	return key is String and str(key).rfind(":") > 0 and str(key).substr(str(key).rfind(":") + 1).is_valid_int()
+
+## Drops the other days' tries of the mode of `budget` ("<mode>:<day>").
+static func _drop_other_days(attempts: Dictionary, budget: String) -> void:
+	var prefix: String = budget.substr(0,budget.rfind(":") + 1)
+	for key: Variant in attempts.keys():
+		if key is String and key != budget and str(key).begins_with(prefix) and str(key).substr(prefix.length()).is_valid_int(): attempts.erase(key)
+
 func has_experience_award() -> bool:
-	for receipt: Dictionary in state.receipts.values():
-		if receipt.get("kind","")=="holy":return true
-	return false
+	return state.get("holy_awarded") is bool and bool(state.holy_awarded)
 
 func try_enhancement(scroll_name: String, target_reference: String) -> bool:
 	var scroll_id:=own_physical(scroll_name,232352)
@@ -1172,7 +1226,8 @@ func try_enhancement(scroll_name: String, target_reference: String) -> bool:
 	if roll<float(chance.success):after=mini(21,level+world._roll_enhancement_gain(mode,level));outcome="success"
 	elif roll>=float(chance.success)+float(chance.no_change):after=maxi(0,level-1);outcome="decrease"
 	instances[id].level=after
-	var next:=state.duplicate(true);next.receipts["enchant:"+str(int(next.next))]={"rows":[],"kind":"own_orim_scroll","target":id,"before":level,"after":after};next.next=int(next.next)+1
+	# No receipt: nothing reads one (사용자 결정 2026-12-08 "기록 다 삭제").
+	var next:=state.duplicate(true);next.next=int(next.next)+1
 	var changes: Dictionary={"inventory":inventory,"item_instances":instances}
 	var result:=commit(next,changes)
 	if not result.get("ok",false):defer_candidate(next,changes);world.hud.show_message(str(result.reason))
@@ -1375,11 +1430,11 @@ func orim_status() -> Dictionary:
 
 ## User decision 2026-11-13: a synergy's OrimsTrailSynergySpellCombinationReward
 ## rows are granted the first time that synergy skill is learned, once per
-## save (receipt "orim_synergy:<CombinationID>"); never again on a later run.
+## save (synergy_granted[<CombinationID>]); never again on a later run.
 ## The box is the original Reward row's item through the 523 item supplier.
 func _grant_synergy(synergy: Dictionary) -> Dictionary:
-	var key: String=ORIM_RUN.synergy_receipt(synergy)
-	if state.receipts.has(key):
+	var key: String=ORIM_RUN.synergy_grant_key(synergy)
+	if state.get("synergy_granted",{}).has(key):
 		var kept:=_orim_flush();kept["reward"]={"granted":[],"already":true};return kept
 	var overrides: Dictionary={"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true),"gold":int(world.gold)}
 	var granted: Array=[];var withheld: Array=[];var rows: Array=[]
@@ -1393,7 +1448,8 @@ func _grant_synergy(synergy: Dictionary) -> Dictionary:
 		# Nothing could be issued: no receipt, so a later supplier can still grant it.
 		var flushed:=_orim_flush();flushed["reward"]={"granted":[],"withheld":withheld};return flushed
 	var next:=state.duplicate(true)
-	next.receipts[key]={"rows":rows,"kind":"orim_synergy","combination_id":int(synergy.id),"run":str(state.active.get("id",""))}
+	if not next.get("synergy_granted") is Dictionary:next.synergy_granted={}
+	next.synergy_granted[key]=true
 	orim_last_save_ms=Time.get_ticks_msec()
 	var result:=commit(next,{"inventory":overrides.inventory,"item_instances":overrides.item_instances,"gold":overrides.gold})
 	if result.get("ok",false):

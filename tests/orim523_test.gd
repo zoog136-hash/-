@@ -118,7 +118,7 @@ func rules() -> Dictionary:
 	check(RUN.selectable(data).size()==3,"hidden hero selectable from the start (user decision 2026-11-13)")
 	var synergy: Dictionary = RUN.synergy_for(data,511)
 	check(int(synergy.get("id",0))==1 and synergy.reward_rows.size()==1 and int(synergy.reward_rows[0].row.RewardClassID)==299361 and int(synergy.reward_rows[0].row.Amount)==1 and str(synergy.reward_rows[0].name).contains("시너지 스킬 보상 상자"),"synergy reward row -> original box item 299361 x1")
-	check(RUN.synergy_receipt(synergy)=="orim_synergy:1" and RUN.synergy_for(data,2).is_empty(),"one ledger key per combination; ordinary skills have none")
+	check(RUN.synergy_grant_key(synergy)=="1" and RUN.synergy_for(data,2).is_empty(),"one ledger key per combination; ordinary skills have none")
 	check(data.curves.normal==[0,100,300] and data.curves.hard==[0,50],"curves sorted by Level, normal/hard apart")
 	check(MODEL.level_for(data.curves.normal,99)==1 and MODEL.level_for(data.curves.normal,100)==2 and MODEL.level_for(data.curves.normal,5000)==3,"cumulative level reading")
 	check(data.max_count=={"Attack":2,"Utility":2,"Synergy":1},"OrimsTrailSpellMaxCount by type")

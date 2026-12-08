@@ -83,7 +83,7 @@ func run() -> void:
 	check(not runs.record_event("kill","after-clear").ok,"post-clear event cannot add rewards")
 	host.deny_save = true
 	var hash_before := FileAccess.get_sha256("user://dungeon-execution-contract.json")
-	check(not runs.claim().ok and host.gold == 1000 and runs.state.settled.is_empty(),"failed settlement is all-or-nothing")
+	check(not runs.claim().ok and host.gold == 1000 and runs.state.active.get("status","") == "cleared" and runs.state.settled.is_empty(),"failed settlement is all-or-nothing")
 	check(FileAccess.get_sha256("user://dungeon-execution-contract.json") == hash_before,"failed settlement preserves durable bytes")
 	host.deny_save = false
 	check(runs.claim().ok and host.gold == 71000,"exact normal Adena reward")
@@ -91,7 +91,7 @@ func run() -> void:
 	check(not runs.claim().ok and host.gold == 71000,"claim replay cannot duplicate reward")
 	var loaded: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://dungeon-execution-contract.json"))
 	var restored = RUNS.new(); restored.configure(host,rules)
-	check(restored.restore(loaded.source_dungeon523) and not restored.claim().ok,"restart retains settlement receipt")
+	check(restored.restore(loaded.source_dungeon523) and restored.state.active.is_empty() and restored.state.settled.is_empty() and not restored.claim().ok,"restart retains the settlement (run closed, no receipt kept)")
 	check(not runs.immediate(4).ok,"same-day immediate completion denied")
 	host.cycle += 1
 	check(not runs.immediate(4).ok,"name-only diamonds cannot pay Currency764")
@@ -101,7 +101,8 @@ func run() -> void:
 	check(runs.immediate(4).ok,"next-cycle exact-ID payment and settlement")
 	check(host.item_instances.size() == 21 and host.item_instances.has("wrong") and host.inventory["드래곤의 다이아몬드"] == 30,"only ten Item549 physicals consumed")
 	check(host.gold == 161055 and host.experience == 12052320 and host.inventory["시련의 증표"] == 2,"immediate amounts and EXP are separate from normal")
-	check(not runs.immediate(4).ok and host.item_instances.size() == 21,"immediate receipt and cycle budget prevent repeat")
+	check(runs.state.immediate_claims.get("4","") == "TEST_FIXTURE_ONLY:%d" % host.cycle and runs.state.settled.is_empty(),"instant clear records only this stage's clock and cycle")
+	check(not runs.immediate(4).ok and host.item_instances.size() == 21,"immediate claim and cycle budget prevent repeat")
 	check(runs.buy_attempt(4).ok and host.inventory["다이아"] == 50,"one extra attempt costs Gem4x50")
 	check(not runs.buy_attempt(4).ok and host.inventory["다이아"] == 50,"extra purchase is once per mode-cycle")
 	check(runs.begin(4).ok and host.ain_service.blessing == 180,"extra normal attempt uses one Ain10 payment")
@@ -119,6 +120,7 @@ func run() -> void:
 	var hard_id := int(rules.entries("tower",true)[0].stage.ID)
 	check(runs.begin(hard_id).ok and runs.state.active.hard,"hard mode has an independent cycle budget")
 	check(int(runs.state.cycles["normal:TEST_FIXTURE_ONLY:102"].tries) == 1,"hard attempt does not alter normal attempts")
+	check(runs.state.cycles.keys().filter(func(key: String) -> bool: return key.begins_with("normal:")) == ["normal:TEST_FIXTURE_ONLY:102"],"only the current normal cycle's tries are kept")
 	var broken: Dictionary = runs.state.duplicate(true); broken.schema = {}
 	check(not runs.restore(broken) and runs.save_blocked,"malformed ledger fails safely")
 	print("DUNGEON_EXECUTION_CONTRACT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"REAL_SOURCE_TABLES; TEST_HOST_AND_CLOCK; NOT_ORIGINAL_DUNGEON_RENDER_OR_COMBAT_PROOF"}))
