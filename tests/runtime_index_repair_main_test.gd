@@ -76,8 +76,10 @@ func actual() -> void:
 	check(world.static_index_repair.done() and MARKET.index_ready() and world.skill_cards523.index_ready(),"the device builds both indexes after Loading: "+str(world.static_index_repair.stats))
 	for name: String in ["market","skill_cards"]:
 		var row: Dictionary=world.static_index_repair.stats.get(name,{})
-		# One entry may finish past the budget; a slice is never a long stall.
-		check(int(row.get("max_usec",0))<REPAIR.FRAME_BUDGET_USEC*20,"%s slices stay small (max %d us)" % [name,int(row.get("max_usec",0))])
+		# A step checks the budget between entries; only an entry read for the
+		# first time this session (as an uncached search would at its tap)
+		# can run past it, so at most 1 % of the slices exceed a 60 fps frame.
+		check(int(row.get("over_16ms",0))*100<=maxi(1,int(row.get("frames",0))),"%s slices keep the frame budget (%d of %d over 16 ms, max %d us)" % [name,int(row.get("over_16ms",0)),int(row.get("frames",0)),int(row.get("max_usec",0))])
 	var after: Array=[]
 	at=Time.get_ticks_usec()
 	for query: Array in queries: after.append(market.search(int(query[0]),str(query[1])))

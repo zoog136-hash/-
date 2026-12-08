@@ -44,7 +44,7 @@ func tick(world: Object, delta: float) -> void:
 func _step(name: String, step: Callable, ready: Callable) -> bool:
 	var row: Dictionary=stats.get(name,{})
 	if row.is_empty():
-		row={"ready_before":bool(ready.call()),"frames":0,"usec":0,"max_usec":0}
+		row={"ready_before":bool(ready.call()),"frames":0,"usec":0,"max_usec":0,"over_16ms":0}
 		stats[name]=row
 	if bool(row.ready_before) or row.get("finished",false):return true
 	var started: int=Time.get_ticks_usec()
@@ -53,6 +53,10 @@ func _step(name: String, step: Callable, ready: Callable) -> bool:
 	row.frames=int(row.frames)+1
 	row.usec=int(row.usec)+spent
 	row.max_usec=maxi(int(row.max_usec),spent)
+	# A step checks the budget between entries: an entry whose definitions are
+	# read for the first time this session (the same cost an uncached search
+	# pays at its tap) can run past it once.
+	if spent>16000:row.over_16ms=int(row.over_16ms)+1
 	if finished:
 		row["finished"]=true
 		row["ready_after"]=bool(ready.call())
