@@ -35,5 +35,49 @@ class BakeProducerImpactTest(unittest.TestCase):
         self.assertEqual(missing, [])
 
 
+class CodeKeyImpactTest(unittest.TestCase):
+    def scan(self, sources, producers=""):
+        return impact.code_key_inputs(sorted(sources), sources.get, producers)
+
+    def test_literal_const_alias_and_multiline_arguments(self):
+        sources = {
+            "scripts/a.gd": 'const BAKE_CODE: Array[String] = ["res://scripts/a.gd",\n\t"res://scripts/x.gd"]\n'
+                            'const P := "res://scripts/p.gd"\n'
+                            'const INDEX = preload("res://scripts/b.gd")\n'
+                            'func k():\n\tBAKE.code_key(BAKE_CODE)\n\tBAKE.code_key([P])\n\tBAKE.code_key(INDEX.CODE)\n'
+                            '\tBAKE.code_key(["res://scripts/l.gd",\n\t\t"res://scripts/m.gd"])\n',
+            "scripts/b.gd": 'const CODE: Array[String] = ["res://scripts/b.gd"]\n',
+        }
+        keys, unresolved = self.scan(sources)
+        self.assertEqual(unresolved, [])
+        self.assertEqual(keys["scripts/x.gd"], ["scripts/a.gd:6"])
+        self.assertEqual(keys["scripts/p.gd"], ["scripts/a.gd:7"])
+        self.assertEqual(keys["scripts/b.gd"], ["scripts/a.gd:8"])
+        self.assertEqual(keys["scripts/m.gd"], ["scripts/a.gd:9"])
+
+    def test_unresolvable_argument_is_reported_not_guessed(self):
+        keys, unresolved = self.scan({"scripts/a.gd": 'func k():\n\tBAKE.code_key(MISSING)\n'})
+        self.assertEqual((keys, unresolved), ({}, ["scripts/a.gd:2"]))
+
+    def test_global_key_and_comments_are_skipped(self):
+        keys, unresolved = self.scan({"scripts/a.gd": '## BAKE.code_key(BAKE_CODE) was used\nfunc g():\n\tcode_key(Array(files))\n'})
+        self.assertEqual((keys, unresolved), ({}, []))
+
+    def test_producer_files_are_key_inputs(self):
+        producers = '"demo": {"files": ["res://scripts/demo.gd"], "x": 1}'
+        keys, _ = self.scan({}, producers)
+        self.assertEqual(keys["scripts/demo.gd"], ["producer demo"])
+
+    def test_repository_scan_resolves_every_call_and_flags_the_ui_loading_key(self):
+        import subprocess
+        files = [f for f in subprocess.check_output(["git", "-C", ROOT, "ls-files", "scripts"], text=True).split() if f.endswith(".gd")]
+        read = lambda p: impact._read(os.path.join(ROOT, p))
+        keys, unresolved = impact.code_key_inputs(files, read, read(impact.PRODUCERS))
+        self.assertEqual(unresolved, [])
+        self.assertTrue(any(w.startswith("scripts/ui/original_ui/source_pack.gd:") for w in keys["scripts/ui/original_ui/source_pack.gd"]))
+        missing = [p for p in keys if not os.path.exists(os.path.join(ROOT, p))]
+        self.assertEqual(missing, [])
+
+
 if __name__ == "__main__":
     unittest.main()
