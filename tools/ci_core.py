@@ -1173,6 +1173,16 @@ PARALLEL_FIXTURE_CHECKS = frozenset({
 })
 
 
+# Seconds one check may take. The optional original-pack workflow raises it:
+# with --source523-pack every fresh profile pays the first-boot install/bake.
+CHECK_TIMEOUT = 180
+
+
+def unexpected_skips(skipped, allowed: dict) -> list:
+    """Skipped checks that the original-pack run does not accept."""
+    return sorted([str(name), str(reason)] for name, reason in skipped if name not in allowed)
+
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1181,8 +1191,8 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
-            return run(command, target, log, fixture, 180, marker)
-    return run(command, target, log, env, 180, marker)
+            return run(command, target, log, fixture, CHECK_TIMEOUT, marker)
+    return run(command, target, log, env, CHECK_TIMEOUT, marker)
 
 def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lanes=1):
     stop = Event()
@@ -1471,7 +1481,17 @@ def main():
                         help='Verify the shard plan covers CHECKS exactly and print it')
     parser.add_argument('--verify-shards', type=Path, default=None,
                         help='Aggregate shard receipts below this directory and fail on any gap')
+    parser.add_argument('--user-arg', action='append', default=[],
+                        help='Extra Godot user argument for every check (e.g. --source523-pack=DIR)')
+    parser.add_argument('--check-timeout', type=int, default=None,
+                        help='Seconds one check may take (default 180)')
+    parser.add_argument('--keep-going', action='store_true',
+                        help='Sharded mode: run every check of the shard and report all failures')
+    parser.add_argument('--fail-on-skip', type=Path, default=None,
+                        help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
+    if args.check_timeout is not None:
+        globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
     if args.shards:
         plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
         coverage = verify_plan(CHECKS, plan)
@@ -1488,6 +1508,12 @@ def main():
             result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
             print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
             report_skipped(result['skipped_checks'], result['checks'])
+            if args.fail_on_skip is not None:
+                allowed = json.loads(args.fail_on_skip.read_text())['allowed']
+                unexpected = unexpected_skips(result['skipped_checks'], allowed)
+                print('CORE_UNEXPECTED_SKIPS', json.dumps(unexpected, ensure_ascii=False), flush=True)
+                if unexpected:
+                    result['failures'].append(f'{len(unexpected)} checks skipped although the pack was given: {[n for n, _ in unexpected]}')
             if result['failures']:
                 raise RuntimeError('core shards incomplete or failed: ' + '; '.join(result['failures'])[:4000])
             return
@@ -1521,6 +1547,7 @@ def main():
 
         def execute(name, user_args, project, isolate=None):
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
+            user_args = [*user_args, *args.user_arg]
             if user_args:
                 command += ['--', *user_args]
             marker = {'shop_skill_book_contract_cache_test':'SHOP_BOOK_CACHE_RESULT',
@@ -2263,16 +2290,30 @@ def main():
         done = []
         done_lock = Lock()
 
+        failures = []
+
         def execute_planned(index, name, user_args, project, isolate):
-            execute(name, user_args, project, isolate)
+            if args.keep_going:
+                # Report every failing check of the shard, not only the first.
+                try:
+                    execute(name, user_args, project, isolate)
+                except Exception as error:
+                    with done_lock:
+                        failures.append(str(error))
+                    print('CORE_CHECK_FAILED', name, flush=True)
+                    return
+            else:
+                execute(name, user_args, project, isolate)
             with done_lock:
                 done.append([index, name, list(user_args)])
 
-        failures = []
         try:
             run_shard_lanes(plan[args.shard], target, execute_planned)
+            if failures:
+                raise RuntimeError(f'{len(failures)} checks failed in shard {args.shard}')
         except Exception as error:
-            failures.append(str(error))
+            if str(error) not in failures and not str(error).endswith(f'checks failed in shard {args.shard}'):
+                failures.append(str(error))
             raise
         finally:
             receipt.update(completed=sorted(done), failures=failures, skipped=sorted(skipped))
