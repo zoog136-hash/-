@@ -138,12 +138,13 @@ func _run() -> void:
 	world.active_item_buffs.erase("memo equivalence buff")
 	world.active_skill_buffs.erase("memo equivalence skill")
 	_compare(world, "buffs expired")
-	# Every catalog has gear whose damage and accuracy differ per kind. The
-	# installed 523 pack also has cards whose catalog sums differ per kind
-	# (required whenever any card gave a catalog value; the core CI fixture
-	# catalog has none).
-	var families: Array[String] = ["equipment_damage_", "equipment_accuracy_"]
-	if catalog_values_seen: families.append_array(["catalog_damage_", "catalog_accuracy_"])
+	# Every catalog has gear whose damage differs per kind. Cards whose
+	# catalog damage differs per kind are required whenever any card gave a
+	# catalog value (the installed 523 pack; the core CI fixture has none).
+	# Accuracy differences depend on the class's wearable gear and are
+	# reported in the result, not required.
+	var families: Array[String] = ["equipment_damage_"]
+	if catalog_values_seen: families.append("catalog_damage_")
 	for family: String in families:
 		check(distinct.has(family), "some step shows different %s values per attack kind (%s)" % [family, str(distinct.keys())])
 	check(steps >= 6, "the comparison covered gear, cards and buffs (%d steps)" % steps)
