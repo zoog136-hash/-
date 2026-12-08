@@ -347,6 +347,7 @@ var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
 const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
+const MIGRATED_LEGACY=preload("res://scripts/loot/legacy_item_migration523.gd")
 const CRITICAL_SCREEN_PROBE=preload("res://scripts/combat/critical_screen_probe.gd")
 var patch523_craft_catalog_status: Dictionary={}
 var patch523_craft_item_cache: Dictionary={}
@@ -529,6 +530,12 @@ var class_index: int = 0
 var companion_velocity: Vector2 = Vector2.ZERO
 var active_map: Dictionary = {}
 var active_map_id: String = "aden_world"
+## Where a loaded save stands when its map could not be entered (no 523 pack,
+## or a refused old map). Saves made while no map is open write these back
+## unchanged, so the saved map and position are never replaced by the
+## default map id or a meaningless player position.
+var unentered_saved_location: Dictionary = {}
+const UNENTERED_LOCATION_KEYS: Array[String] = ["map_id","position","map_layout_revision","original_position","native_png_plan_sha256","native_png_review_sha256","oman_png_index_sha256"]
 ## Calls of _set_map; boot enters the default map only when loading did not.
 var _set_map_entries: int = 0
 var astar: AStarGrid2D = null
@@ -2815,6 +2822,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	if active_map_id != map_id:
 		unconfirmed523.record_event("map_change",{"event_id":"map:%s:%s:%d"%[active_map_id,map_id,Time.get_ticks_usec()],"map_id":map_id})
 	active_map_id = map_id
+	unentered_saved_location.clear()
 	source_region_settings.clear()
 	source_optimization_signature = ""
 	active_map = maps_by_id[map_id] as Dictionary
@@ -10076,6 +10084,10 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# own copy here before the worker can use it.
 		if not staged_shop:
 			data[SOURCE_SHOP.SAVE_KEY] = SAVE_SNAPSHOT.capture(owned_save_fields,SOURCE_SHOP.SAVE_KEY,peer_input.duplicate(true))
+	if field_map == null and not unentered_saved_location.is_empty():
+		for key: String in UNENTERED_LOCATION_KEYS:
+			data.erase(key)
+		data.merge(unentered_saved_location.duplicate(true), true)
 	data["source_map84_layouts"]=SOURCE_MAP84.saved_layouts()
 	data["source_map84_doors"]=SOURCE_MAP84.saved_doors(field_map)
 	if not movement_override.is_empty(): data.merge(AUTO_HUNTING_LOCAL.save_fields(self, movement_override), true)
@@ -10230,6 +10242,10 @@ func _load_game(quiet: bool) -> void:
 	if not migration_pointer_error.is_empty():
 		source_save_blocked=true;hud.show_message("이전된 저장 파일 누락·손상 · 원본 저장을 보존합니다");return
 	if not FileAccess.file_exists(save_path()):
+		# A new game: its items are already on the current model, so its
+		# first save records the migration as done (later loads run only the
+		# same-item pass, never the pre-November deletion).
+		if not MIGRATED_LEGACY.done(legacy_item_marker):legacy_item_marker=MIGRATED_LEGACY.fresh_marker()
 		if not quiet:
 			hud.show_message("저장 데이터가 없습니다")
 		return
@@ -10886,8 +10902,12 @@ func _load_game(quiet: bool) -> void:
 	legacy_population.import_state(data.get("monster_world",{}))
 	original_population.import_state(data.get("original_monster_world",{}))
 	loading_source_door_state=true
+	unentered_saved_location.clear()
 	_set_map(map_id, false)
 	loading_source_door_state=false
+	if field_map == null:
+		for key: String in UNENTERED_LOCATION_KEYS:
+			if data.has(key): unentered_saved_location[key] = data[key]
 	_restore_ground_drops(data.get("ground_drops", []))
 	var period_stock: int = PERIOD_STOCK.apply_loaded(self)
 	if period_stock>0:hud.append_log("유효한 기간제 보유품 %d개를 본품으로 통합했습니다." % period_stock)

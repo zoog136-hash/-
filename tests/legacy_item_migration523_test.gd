@@ -3,7 +3,10 @@ extends SceneTree
 ## (pre-November) items -> the 523 original item of exactly the same name.
 ## No original tables, resources or saves are used; the 523 catalog and the
 ## grant are small synthetic stand-ins with the same record/result shapes.
+## With --source523-pack the image route and 523 tables are the real ones;
+## the expected decisions are the same.
 const MIG = preload("res://scripts/loot/legacy_item_migration523.gd")
+const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 
 class FakeWarehouse extends RefCounted:
 	var stacks: Dictionary = {}
@@ -168,6 +171,46 @@ func run() -> void:
 	if upgraded.get("marker", {}).get("upgraded_from", {}).get("schema") != 1: failures.append("schema-1 record not kept")
 	if MIG.run(old, upgraded.marker, path, bytes, _fake_grant).get("skipped") != "already_migrated": failures.append("schema-2 marker must stop the upgrade")
 	old.free()
+	# A phone has the 523 image pack selected. The bag's presentation-only icon
+	# fallbacks (#726 exact name / inven sourceId, #736 committed
+	# data/ui/item_icon_identity.json "approx" map) then give HP 물약, 마나 회복
+	# 물약, 낡은 장검, 강철 면갑 and 고대의 판금 갑옷 a picture. A picture is not
+	# a 523 identity: the decisions must be exactly the ones above. Without a
+	# pack (CI) the image route is selected with no reader, so the committed
+	# icon map still applies and this pass runs everywhere.
+	var select_here: bool = not IMAGES.selected()
+	if select_here: IMAGES.configure("user://legacy_item_migration523_image_route", "")
+	if not IMAGES.handles_item({"name":"HP 물약", "slot":"consumable"}): failures.append("image route: HP 물약 must have a presentation icon (precondition)")
+	var shown := _world()
+	if MIG.deletable(shown, "고대 반지") or MIG.deletable(shown, "수호석") or not MIG.deletable(shown, "HP 물약") or not MIG.deletable(shown, "낡은 장검"): failures.append("image route deletion guard")
+	var shown_result: Dictionary = MIG.run(shown, {}, path, bytes, _fake_grant)
+	_check_migrated(shown, shown_result.get("marker", {}), shown_result, failures, "image_route")
+	shown.free()
+	# The user's real save (2026-12-08): a schema-2 marker written while the
+	# icon fallbacks hid every legacy item (migrated/deleted/unmatched 0).
+	# One rename-only rescan moves what has an exact 523 name, deletes
+	# nothing, is recorded, and does not repeat.
+	var phone := _world()
+	var phone_marker: Dictionary = {"schema":2.0, "rule":"exact_523_name_whitespace_only;shared_name_smallest_id;unmatched_deleted", "migrated_count":0, "unmatched_count":0, "deleted_count":0, "migrated":[], "unmatched":[], "deleted":[], "backup":""}
+	var rescanned: Dictionary = MIG.run(phone, phone_marker, path, bytes, _fake_grant)
+	var rescan_marker: Dictionary = rescanned.get("marker", {})
+	if not rescanned.get("ok", false) or not rescanned.get("changed", false): failures.append("rescan run %s" % str(rescanned.keys()))
+	for key: String in ["강철 면갑 · 원본#551", "드래곤의 다이아몬드 · 원본#549", "고대의 판금 갑옷 · 원본#127534", "무기 마법 주문서 (각인) · 원본#6401"]:
+		if not phone.inventory.has(key): failures.append("rescan renames to %s: %s" % [key, str(phone.inventory.keys())])
+	if int(phone.inventory.get("축복 부여 주문서 (각인) · 원본#65291", 0)) != 8: failures.append("rescan merged stack amount")
+	for kept: String in ["HP 물약", "마나 회복 물약", "테스트 반지", "낡은 장검"]:
+		if not phone.inventory.has(kept): failures.append("rescan must not delete %s" % kept)
+	if int(phone.inventory.get("HP 물약", 0)) != 100: failures.append("rescan kept amount")
+	if phone.item_instances.get("11", {}).get("name") != "강철 면갑 · 원본#551" or int(phone.item_instances.get("11", {}).get("level", -1)) != 3: failures.append("rescan equipment instance in place %s" % str(phone.item_instances.get("11")))
+	if phone.equipped_items.helmet.get("name") != "강철 면갑 · 원본#551" or phone.equipped_items.weapon.get("instance_id") != "14" or not phone.item_instances.has("14"): failures.append("rescan equipped %s" % str(phone.equipped_items))
+	if phone.warehouse.stacks.get("강철 면갑 (각인) · 원본#4901", 0) != 1: failures.append("rescan warehouse %s" % str(phone.warehouse.stacks))
+	if int(rescan_marker.get("schema", 0)) != 2 or not rescan_marker.get(MIG.RESCAN_KEY) is Dictionary or int(rescan_marker[MIG.RESCAN_KEY].get("deleted_count", -1)) != 0 or int(rescan_marker[MIG.RESCAN_KEY].get("migrated_count", 0)) < 6 or not (rescan_marker.get("deleted", []) as Array).is_empty(): failures.append("rescan marker %s" % str(rescan_marker.get(MIG.RESCAN_KEY)))
+	var phone_snapshot: String = JSON.stringify([phone.inventory, phone.item_instances, phone.warehouse.snapshot(), phone.quickslots, phone.equipped_items])
+	var phone_again: Dictionary = MIG.run(phone, rescan_marker, path, bytes, _fake_grant)
+	if phone_again.get("changed", false) or JSON.stringify([phone.inventory, phone.item_instances, phone.warehouse.snapshot(), phone.quickslots, phone.equipped_items]) != phone_snapshot: failures.append("rescan repeated: %s" % str(phone_again.keys()))
+	if not MIG.fresh_marker().get(MIG.RESCAN_KEY, false): failures.append("a new game needs no rescan")
+	phone.free()
+	if select_here: IMAGES.clear_selection()
 	# Without the installed 523 items nothing is decided and no marker is written.
 	var bare := FakeWorld.new()
 	bare.inventory = {"HP 물약":1}
