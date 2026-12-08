@@ -37,6 +37,8 @@ var visual: Node2D = null
 ## Original 523 class body (budgeted by the service; null = procedural figure).
 var source_body: Node2D = null
 var body_context: Dictionary = {}
+## Worker inputs a deferred original body waits for (no retry until ready).
+var source_body_wait: Array = []
 var _strike_kind: String = "melee"
 var _prev_position: Vector2 = Vector2.ZERO
 
@@ -98,7 +100,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 		add_child(visual)
 	visual.dead = false; visual.death_time = 0.0
 	visual.body_color = Color(str(class_record.get("color","8a9bb8")))
-	var clan: Dictionary = STATE.clan_record(clan_id)
+	var clan: Dictionary = service.clan_display(clan_id) if service != null and service.has_method("clan_display") else STATE.clan_record(clan_id)
 	visual.cape_color = Color(str(clan.get("color","000000"))) if not clan.is_empty() else Color(0,0,0,0)
 	visual.weapon = {"ranged":"bow","magic":"staff"}.get(attack_type, "dagger" if str(class_record.get("id","")) == "darkelf" else "sword")
 	detach_source_body()
@@ -118,6 +120,7 @@ func attach_source_body(frames_per_second: float) -> bool:
 	add_child(body)
 	if not body.configure(body_context, frames_per_second):
 		source_body_problem = "deferred" if body.deferred() else body.problem
+		source_body_wait = body.input_wait.duplicate()
 		remove_child(body); body.queue_free()
 		return false
 	source_body_problem = ""
@@ -139,8 +142,10 @@ func _on_screen() -> bool:
 
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
-	var clan: Dictionary = STATE.clan_record(clan_id)
-	var prefix: String = "[%s] " % str(clan.get("name","")) if not clan.is_empty() else ""
+	# Joining or leaving the player's clan changes the roster entry.
+	clan_id = str(service.state.member(user_id).get("clan", clan_id))
+	var clan: Dictionary = service.clan_display(clan_id) if service.has_method("clan_display") else STATE.clan_record(clan_id)
+	var prefix: String = "[%s] " % str(clan.get("name","")) if not str(clan.get("name","")).is_empty() else ""
 	name_label.text = "%s%s Lv.%d" % [prefix, monster_name, monster_level]
 	name_label.add_theme_color_override("font_color", STATE.name_color(service.state.name_state(user_id)))
 
@@ -238,13 +243,20 @@ func _physics_process(delta: float) -> void:
 	think_clock -= delta
 	if think_clock <= 0.0:
 		think_clock = THINK_INTERVAL + float(get_instance_id() % 5) * 0.01
+		var think_started: int = FRAME_HITCH.now()
 		_think()
+		FRAME_HITCH.detail("ai.think", think_started)
+	var act_started: int = FRAME_HITCH.now()
 	if not retreating: _act(delta)
+	act_started = FRAME_HITCH.detail_next("ai.act", act_started)
 	var moved: Vector2 = (global_position - _prev_position) / maxf(delta, 0.001)
 	_prev_position = global_position
 	motion.advance(delta, moved)
 	if is_instance_valid(visual): visual.advance(delta, motion, moved)
-	if source_body != null: source_body.advance(delta, motion, _on_screen())
+	act_started = FRAME_HITCH.detail_next("ai.visual", act_started)
+	if source_body != null:
+		source_body.advance(delta, motion, _on_screen())
+		FRAME_HITCH.detail("ai.body", act_started)
 
 func _think() -> void:
 	if retreating: return

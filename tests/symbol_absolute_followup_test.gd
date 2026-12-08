@@ -43,6 +43,9 @@ func damage(hp_before: int, critical: bool=false, stunned: bool=false) -> int:
 func run() -> void:
 	world=load("res://Main.tscn").instantiate();world.set_script(QA);root.add_child(world)
 	world.set_process(false);world.player.set_physics_process(false);world.field_population.set_process(false)
+	# Exact symbol reduction arithmetic on a fixed raw hit: the monster damage
+	# multiplier (x2, ai_users_test) is not part of what this test checks.
+	world.monster_damage_scale=1.0
 	world.hud.complete_class_selection();world.quickslots=[];world.max_hp=20000
 	rt=world.growth
 	attacker=world.MONSTER_SCENE.instantiate();world.monsters_root.add_child(attacker)

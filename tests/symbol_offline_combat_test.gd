@@ -61,6 +61,9 @@ func run() -> void:
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate();world.set_script(QA);root.add_child(world)
 	world.hud.complete_class_selection();world.set_process(false);world.player.set_physics_process(false);world.field_population.set_process(false);world.quickslots=[];world.max_hp=20000
+	# Exact symbol reduction arithmetic on a fixed raw hit: the monster damage
+	# multiplier (x2, ai_users_test) is not part of what this test checks.
+	world.monster_damage_scale=1.0
 	for mob: TwilightMonster in world.monsters_root.get_children():mob.set_physics_process(false)
 	rt=world.growth;attacker=world.MONSTER_SCENE.instantiate();world.monsters_root.add_child(attacker)
 	attacker.setup({"name":"문양 검증","hp":999999,"lv":1,"ac":0,"crit":0},world.player,world,null);attacker.set_physics_process(false);attacker.attack_element="physical"

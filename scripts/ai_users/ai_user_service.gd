@@ -14,8 +14,12 @@ const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
 const AI_SCENE = preload("res://scenes/AiUser.tscn")
+const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const SOCIETY = preload("res://scripts/clan523/clan523_society.gd")
+const RAID = preload("res://scripts/clan523/clan523_raid.gd")
 const PLAYER := "player"
-const PLAYER_CLAN := "player_clan"
+const PLAYER_CLAN := STATE.PLAYER_CLAN
 const SETTING_ENABLED := "ai_users_enabled"
 ## Settings toggle (user request 2026-12-07 "지연이 너무 생길시 끄고 킬수 있게"):
 ## false draws every AI user with the light procedural figure.
@@ -91,10 +95,111 @@ func player_level() -> int:
 	return int(world.level) if world != null else 1
 
 func player_clan() -> String:
-	return PLAYER_CLAN if world != null and world.clan523 != null and world.clan523.has_clan() else ""
+	var own_clan: Variant = world.get("clan523") if world != null else null
+	return PLAYER_CLAN if own_clan != null and own_clan.has_clan() else ""
 
 func relation(a: String, b: String) -> String:
 	return state.relation(a, b, player_level(), player_clan())
+
+## Name/colour shown for a roster clan id; the player's own clan uses the
+## clan523 name.
+func clan_display(clan_id: String) -> Dictionary:
+	if clan_id == PLAYER_CLAN:
+		var own_clan: Variant = world.get("clan523") if world != null else null
+		var own: String = str(own_clan.state.get("name","")) if own_clan != null else ""
+		return {"id":PLAYER_CLAN,"name":own,"color":"e0c060"}
+	return STATE.clan_record(clan_id)
+
+# ------------------------------------------------------------------ clan (혈맹원 · 외교)
+
+func society() -> RefCounted:
+	return SOCIETY.new(world.get("clan523") if world != null else null, state)
+
+var _society_clock: float = 0.0
+var raid: RefCounted = RAID.new(self)
+
+## Brings up to `count` of the clan's AI members next to `near` for a clan
+## raid (those already on the field included). Returns how many fight.
+func call_raid_helpers(count: int, near: Vector2) -> int:
+	if world == null or not enabled() or not hunting_field(): return 0
+	var joined: int = 0
+	for id: String in state.clan_members():
+		if joined >= count: break
+		var actor: Variant = actors.get(id)
+		if not is_instance_valid(actor) or actor.dead:
+			actor = spawn_member(id, near)
+			if actor == null: continue
+		elif actor.global_position.distance_to(near) > 900.0:
+			var point: Vector2 = field_point(near, 120.0, 360.0)
+			if point.is_finite():
+				actor.global_position = point
+				actor._prev_position = point
+				actor.path = PackedVector2Array(); actor.path_index = 0
+		actor.foe = null; actor.foe_kind = ""
+		joined += 1
+	return joined
+
+## Places one roster member near `near` (raid helpers).
+func spawn_member(id: String, near: Vector2) -> Variant:
+	if state.member(id).is_empty(): return null
+	var position: Vector2 = field_point(near, 120.0, 360.0)
+	if not position.is_finite(): return null
+	var actor: TwilightAiUser = AI_SCENE.instantiate()
+	actor.position = world.monsters_root.to_local(position)
+	world.monsters_root.add_child(actor)
+	actor.configure(self, world, state.member(id), stats_for(state.member(id)))
+	actor.selected.connect(world._select_monster)
+	actor.player_hit.connect(world._on_player_hit)
+	actors[id] = actor
+	return actor
+
+## Wall-clock join requests from AI users (TWILIGHT AI behaviour; the limits
+## are the original ClanPolicies inside clan523_society).
+func _society_tick(delta: float) -> void:
+	_society_clock -= delta
+	if _society_clock > 0.0 or world == null or world.get("clan523") == null: return
+	_society_clock = 1.0
+	var s: RefCounted = society()
+	s.reconcile()
+	if not s.has_clan() or not SOCIETY.rules().get("ok", false): return
+	var now: int = state.now()
+	var next: int = int(state.state.get("next_request_at", 0))
+	if next <= 0:
+		state.state.next_request_at = now + int(SOCIETY.society_rule("first_request_seconds", 90))
+		return
+	if now < next: return
+	state.state.next_request_at = now + int(SOCIETY.society_rule("request_interval_seconds", 420))
+	var id: String = s.generate_applicant(player_level(), world.rng)
+	if id.is_empty(): return
+	var entry: Dictionary = state.member(id)
+	_note("clan", "Lv.%d %s 님이 혈맹 가입을 신청했습니다" % [int(entry.get("level",1)), str(entry.get("name",""))])
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
+
+## Panel actions: accept / reject / expel / rank / enemy / withdraw / ally /
+## break. Returns {"ok","reason"}.
+func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
+	var s: RefCounted = society()
+	var result: Dictionary
+	match kind:
+		"accept": result = s.accept(id)
+		"reject": result = s.reject(id)
+		"expel": result = s.expel(id)
+		"rank": result = s.set_rank(id, value)
+		"enemy": result = s.declare_enemy(id)
+		"withdraw": result = s.withdraw_enemy(id)
+		"ally": result = s.propose_ally(id)
+		"break": result = s.break_ally(id)
+		_: result = {"ok":false,"reason":"알 수 없는 혈맹 명령"}
+	if result.get("ok", false):
+		_note("clan", str(result.reason))
+		for actor: Variant in actors.values():
+			if is_instance_valid(actor):
+				actor.refresh_name()
+				if kind in ["accept","expel","enemy","withdraw","ally","break"]: actor.foe = null; actor.foe_kind = ""
+		if world.has_method("_request_deferred_save"): world._request_deferred_save()
+	else:
+		_message(str(result.get("reason","")))
+	return result
 
 # ------------------------------------------------------------------ population
 
@@ -189,6 +294,8 @@ func stats_for(entry: Dictionary) -> Dictionary:
 func tick(delta: float) -> void:
 	if world == null: return
 	state.tick(delta)
+	_society_tick(delta)
+	raid.tick(delta)
 	for id: String in actors.keys():
 		if not is_instance_valid(actors[id]) or actors[id].get_parent() != world.monsters_root: actors.erase(id)
 	if not enabled() or not hunting_field(): return
@@ -201,7 +308,9 @@ func tick(delta: float) -> void:
 			_populate_retry = 1.0
 			on_map_changed()
 		return
+	var bodies_started: int = FRAME_HITCH.now()
 	refresh_source_bodies()
+	FRAME_HITCH.detail("ai.bodies", bodies_started)
 	var wanted: int = int(STATE.rule("population","per_field",5))
 	if actors.size() < wanted:
 		respawn_clock += delta
@@ -213,9 +322,11 @@ func tick(delta: float) -> void:
 	_name_refresh_clock -= delta
 	if _name_refresh_clock <= 0.0:
 		_name_refresh_clock = 1.0
+		var names_started: int = FRAME_HITCH.now()
 		for actor: Variant in actors.values():
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		_relocate_far_users()
+		FRAME_HITCH.detail("ai.names", names_started)
 
 func _relocate_far_users() -> void:
 	if world == null or world.get("player") == null: return
@@ -275,6 +386,10 @@ func choose_foe(actor: TwilightAiUser) -> Dictionary:
 			best_distance = distance
 			best_ai = other
 	if best_ai != null: return {"node":best_ai,"kind":"ai"}
+	# 혈맹 레이드: the player's clan members fight the raid boss.
+	var raid_boss: TwilightMonster = raid.target()
+	if raid_boss != null and str(state.member(actor.user_id).get("clan","")) == PLAYER_CLAN and foe_valid(actor, raid_boss, "monster"):
+		return {"node":raid_boss,"kind":"monster"}
 	if actor.foe_kind == "monster" and foe_valid(actor, actor.foe, "monster"): return {"node":actor.foe,"kind":"monster"}
 	var best_monster: TwilightMonster = null
 	best_distance = sight
@@ -320,6 +435,9 @@ func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
 		monster.show_miss()
 		return
 	var hits: float = float(STATE.rule("combat","monster_hits_to_kill_base",6.0)) * clampf(1.0 + float(monster.monster_level - actor.monster_level) * 0.08, 0.5, 3.0)
+	if monster.has_meta("clan523_raid"):
+		# A raid boss's HP is sized for a whole clan (clan523_raid.gd).
+		hits = float(SOCIETY.society_rule("raid_member_hits_to_kill", 900.0))
 	hits /= maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
 	var critical: bool = world.rng.randf() < 0.1
 	var damage: int = _variance(float(monster.max_hp) / maxf(1.0, hits) * (1.5 if critical else 1.0))
@@ -420,6 +538,7 @@ func refresh_source_bodies() -> void:
 		if actor.source_body != null or loads <= 0: continue
 		var key: String = JSON.stringify(actor.body_context)
 		if _body_unavailable.has(key): continue
+		if not actor.source_body_wait.is_empty() and SP2_LOADER.pending(actor.source_body_wait): continue
 		loads -= 1
 		if not actor.attach_source_body(fps) and actor.source_body_problem != "deferred": _body_unavailable[key] = actor.source_body_problem
 
@@ -487,7 +606,7 @@ func excluded_from_nearest(actor: TwilightMonster) -> bool:
 
 func describe(id: String) -> Dictionary:
 	var entry: Dictionary = state.member(id)
-	var clan: Dictionary = STATE.clan_record(str(entry.get("clan","")))
+	var clan: Dictionary = clan_display(str(entry.get("clan","")))
 	var mine: String = relation(PLAYER, id)
 	var theirs: String = relation(id, PLAYER)
 	return {"id":id,"name":str(entry.get("name","")),"level":int(entry.get("level",1)),
@@ -510,7 +629,10 @@ func clan_rows() -> Array[Dictionary]:
 	return rows
 
 func declare_war(clan_id: String, enabled_value: bool) -> bool:
-	var ok: bool = state.declare_war(clan_id, enabled_value)
+	# 원본 적대 한도·해제 대기(clan523_society) 안에서만 바뀝니다.
+	var checked: Dictionary = society().declare_enemy(clan_id) if enabled_value else society().withdraw_enemy(clan_id)
+	var ok: bool = checked.get("ok", false)
+	if not ok: _message(str(checked.get("reason","")))
 	if ok:
 		var clan: Dictionary = STATE.clan_record(clan_id)
 		_note("war", "%s 혈맹에 적대 %s" % [str(clan.get("name",clan_id)), "선포" if enabled_value else "해제"])
