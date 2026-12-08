@@ -1439,6 +1439,7 @@ func _navigate(section: String) -> void:
 		"status_board": open_status_board()
 		"clan_emblem523": open_clan_emblem523()
 		"clan523": open_clan523()
+		"clan_manage523": open_clan_manage523()
 		"content523": open_escaros523()
 		"field_activities523": open_content523()
 		"titles": open_titles523()
@@ -2198,7 +2199,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 ## shops, storage and system. Each group starts on its own row under its
 ## name; the group is also the tile's category filter in the pack-free menu.
 const MENU_EXTRA_GROUPS: Array = [
-	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users"]],
+	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users","clan_manage523"]],
 	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
 	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
 ]
@@ -2339,7 +2340,7 @@ func _build_menu_page() -> void:
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
 		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
 		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
-		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["clan_manage523","혈맹 관리"],["save","저장"],
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
@@ -2536,6 +2537,19 @@ func open_ai_users() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/ai_users/ai_user_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
+## 혈맹원 · 가입 신청 · 직위 · 적대 · 동맹 · 혈맹 레이드 (clan523_society /
+## clan523_raid). The original Clan_Tab_Join_Member/Request/Rank CSBs are not
+## connected, so this window uses plain controls like the AI user window.
+func open_clan_manage523() -> void:
+	_open_window("clan_manage523","혈맹 관리","혈맹원 · 가입 신청 · 외교 · 혈맹 레이드")
+	var scroll := ScrollContainer.new()
+	scroll.name = "ClanManageScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/clan523/clan523_manage_panel.gd").new()
 	scroll.add_child(view)
 	view.configure(self, scroll)
 

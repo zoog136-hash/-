@@ -18,9 +18,10 @@ extends RefCounted
 ##    "[혈맹] 버프 N단계" -> BuffBonus -> Bonus; applied for the current level
 ##    with the same BonusType -> buff key mapping as the timed item buffs.
 ##  - level benefits text: UIClanBenefit (ContentsDescID, BuffIconAssetID).
-## Everything else (members, joining, wars, alliances, raids, ranking, clan
-## quests, hunting clan experience) is online-only or has no table rule and is
-## listed in docs/clan523_missing_rules.md.
+## Members (TWILIGHT AI users), joining, ranks, enemies, alliances and clan
+## raids: clan523_society.gd / clan523_raid.gd (user request 2026-12-08).
+## The rest (ranking, clan quests, chat ...) is online-only or has no table
+## rule and is listed in docs/clan523_missing_rules.md.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SAVE_KEY := "clan523"
 const SCHEMA := 1

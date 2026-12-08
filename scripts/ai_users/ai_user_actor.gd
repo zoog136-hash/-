@@ -100,7 +100,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 		add_child(visual)
 	visual.dead = false; visual.death_time = 0.0
 	visual.body_color = Color(str(class_record.get("color","8a9bb8")))
-	var clan: Dictionary = STATE.clan_record(clan_id)
+	var clan: Dictionary = service.clan_display(clan_id) if service != null and service.has_method("clan_display") else STATE.clan_record(clan_id)
 	visual.cape_color = Color(str(clan.get("color","000000"))) if not clan.is_empty() else Color(0,0,0,0)
 	visual.weapon = {"ranged":"bow","magic":"staff"}.get(attack_type, "dagger" if str(class_record.get("id","")) == "darkelf" else "sword")
 	detach_source_body()
@@ -142,8 +142,10 @@ func _on_screen() -> bool:
 
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
-	var clan: Dictionary = STATE.clan_record(clan_id)
-	var prefix: String = "[%s] " % str(clan.get("name","")) if not clan.is_empty() else ""
+	# Joining or leaving the player's clan changes the roster entry.
+	clan_id = str(service.state.member(user_id).get("clan", clan_id))
+	var clan: Dictionary = service.clan_display(clan_id) if service.has_method("clan_display") else STATE.clan_record(clan_id)
+	var prefix: String = "[%s] " % str(clan.get("name","")) if not str(clan.get("name","")).is_empty() else ""
 	name_label.text = "%s%s Lv.%d" % [prefix, monster_name, monster_level]
 	name_label.add_theme_color_override("font_color", STATE.name_color(service.state.name_state(user_id)))
 

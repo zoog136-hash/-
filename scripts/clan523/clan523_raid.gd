@@ -1,0 +1,342 @@
+extends RefCounted
+## 혈맹 레이드 (user request 2026-12-08, scope "혈맹 레이드").
+## Original 523 rows:
+##  - ClanRaidClass: Name, Cost × CostItemClassID (차원의 열쇠 8102), MinClanLevel,
+##    IsEnabled; rows with a ServerLimitsetID (할파스 legacy/reboot) are server
+##    events and stay closed.
+##  - ClanBossRaidView (same ID): TimeLimit (3600 s), DescId = the boss's
+##    NpcClass.DescId ("[혈맹레이드]BOSS_…" row): HP, MP, AC, MR, Sprite and
+##    its NpcAttack dice.
+##  - ClanRaidRankReward (ClanRaidClassID, Rank ≤ ClanPolicies ClanRaidRankMax 3)
+##    -> Reward -> [엠블럼] item; ClanPolicies ClanPartyMaxSize (15) members join.
+## TWILIGHT approximations (docs/clan523_missing_rules.md 6장):
+##  - No raid map/portal is loaded: the boss appears next to the player on the
+##    current hunting field and the clan's AI members (up to ClanPartyMaxSize)
+##    come to fight it.
+##  - The ranking is between the server's clans; the local clan is the only
+##    one, so a clear inside TimeLimit earns the Rank 1 reward.
+##  - The original HP is sized for a 50-member clan: AI members hit it for
+##    max HP / clan_society.raid_member_hits_to_kill each.
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const Clan = preload("res://scripts/clan523/clan523.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
+const RETRY_MSEC := 30000
+static var _definition: Dictionary = {}
+static var _attempted_at: int = -RETRY_MSEC
+
+static func reset_cache() -> void:
+	_definition = {}; _attempted_at = -RETRY_MSEC
+
+static func use_definition(value: Dictionary) -> void:
+	_definition = value.duplicate(true); _attempted_at = Time.get_ticks_msec()
+
+static func definition() -> Dictionary:
+	if _definition.get("ok", false): return _definition
+	var now_msec: int = Time.get_ticks_msec()
+	if not _definition.is_empty() and now_msec - _attempted_at < RETRY_MSEC: return _definition
+	_attempted_at = now_msec
+	_definition = {"ok":false,"problem":"원본523 정의 ZIP 미설치: " + SOURCE.problem()} if SOURCE.identity().is_empty() else build(SOURCE)
+	return _definition
+
+static func _policy(src: Variant, name: String) -> int:
+	for row: Dictionary in src.rows("ClanPolicies"):
+		if str(row.get("Name","")) == name and Clan._integer(row.get("Value")): return int(row.Value)
+	return -1
+
+static func build(src: Variant) -> Dictionary:
+	var rank_max: int = _policy(src, "ClanRaidRankMax")
+	var party: int = _policy(src, "ClanPartyMaxSize")
+	if rank_max < 1 or party < 1: return {"ok":false,"problem":"ClanPolicies ClanRaidRankMax·ClanPartyMaxSize 없음"}
+	var raids: Array = []
+	for row: Dictionary in src.rows("ClanRaidClass"):
+		if row.get("IsEnabled") != true or not Clan._integer(row.get("ID")): continue
+		var id: int = int(row.ID)
+		var entry: Dictionary = {"id":id,"name":str(row.get("Name","")),"grade":str(row.get("GradeDesc","")),"cost":int(row.get("Cost",0)),
+			"cost_item":int(row.get("CostItemClassID",0)),"min_level":int(row.get("MinClanLevel",0)),"order":int(row.get("ViewOrder",0)),
+			"held":"","rewards":[]}
+		entry.cost_name = Clan._text(src, int(Clan._one(src,"ItemClass",int(entry.cost_item)).get("DescID",0)))
+		if int(row.get("ServerLimitsetID",0)) != 0: entry.held = "서버 이벤트 레이드 (ServerLimitset %d)" % int(row.ServerLimitsetID)
+		var view: Dictionary = Clan._one(src, "ClanBossRaidView", id)
+		entry.time_limit = int(view.get("TimeLimit",0))
+		var desc: int = int(view.get("DescId",0))
+		var boss: Dictionary = {}
+		for npc: Dictionary in src.related("NpcClass","DescId",desc):
+			var npc_name: String = str(npc.get("Name",""))
+			if npc_name.contains("BOSS") and npc_name.contains("레이드") and npc.get("TestNPC") == false: boss = npc
+		if entry.held.is_empty() and (boss.is_empty() or entry.time_limit <= 0): entry.held = "보스 NpcClass·제한 시간 확인 실패"
+		if not boss.is_empty():
+			var display: String = Clan._text(src, desc)
+			entry.boss = {"npc_id":int(boss.ID),"name":display if not display.is_empty() else str(entry.name),"hp":maxi(1,int(boss.get("HP",1))),
+				"mp":maxi(0,int(boss.get("MP",0))),"ac":int(boss.get("AC",0)),"mr":int(boss.get("MR",0)),"exp":maxi(0,int(boss.get("Exp",0))),"attack":{}}
+			for attack: Dictionary in src.related("NpcAttack","NpcClassID",int(boss.ID)):
+				if attack.get("IsSpell") != true and entry.boss.attack.is_empty(): entry.boss.attack = attack.duplicate(true)
+			var level: int = 0
+			for spawn: Dictionary in src.related("NpcSpawnPackNpcClassView","NpcClassID",int(boss.ID)): level = maxi(level, int(spawn.get("NpcLevel",0)))
+			entry.boss.level = level if level > 0 else 70
+		for reward_row: Dictionary in src.related("ClanRaidRankReward","ClanRaidClassID",id):
+			if int(reward_row.get("Rank",0)) < 1 or int(reward_row.Rank) > rank_max: continue
+			var reward: Dictionary = Clan._one(src, "Reward", int(reward_row.get("RewardID",0)))
+			var kind: String = str(Clan._one(src,"RewardType",int(reward.get("RewardTypeID",0))).get("Name",""))
+			entry.rewards.append({"rank":int(reward_row.Rank),"reward_id":int(reward_row.RewardID),"kind":kind,"class_id":int(reward.get("RewardClassID",0)),
+				"amount":int(reward.get("Amount",0)),"bless":int(reward.get("ItemBlessCodeID",1)),
+				"name":Clan._text(src,int(Clan._one(src,"ItemClass",int(reward.get("RewardClassID",0))).get("DescID",0))) if kind == "Item" else ""})
+		entry.rewards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.rank) < int(b.rank))
+		raids.append(entry)
+	if raids.is_empty(): return {"ok":false,"problem":"ClanRaidClass 행 없음"}
+	raids.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.order) < int(b.order) or (int(a.order) == int(b.order) and int(a.id) < int(b.id)))
+	return {"ok":true,"raids":raids,"rank_max":rank_max,"party":party}
+
+static func raid_row(raid_id: int) -> Dictionary:
+	for raid: Dictionary in definition().get("raids", []):
+		if int(raid.id) == raid_id: return raid
+	return {}
+
+# ------------------------------------------------------------------ runtime
+
+var service: Object # ai_user_service
+var boss: TwilightMonster = null
+var _clock: float = 0.0
+
+func _init(owner_service: Object = null) -> void:
+	service = owner_service
+
+func world() -> Node:
+	return service.world if service != null else null
+
+func clan() -> Object:
+	var w: Node = world()
+	return w.get("clan523") if w != null else null
+
+func now() -> int:
+	return service.state.now()
+
+func record() -> Dictionary:
+	var c: Object = clan()
+	if c == null or not c.has_clan(): return {}
+	var value: Variant = c.state.get("raid", {})
+	return value if value is Dictionary else {}
+
+func active() -> Dictionary:
+	var value: Variant = record().get("active", {})
+	return value if value is Dictionary else {}
+
+func boss_alive() -> bool:
+	return is_instance_valid(boss) and not boss.dead and boss.get_parent() != null
+
+## Raid boss the clan's AI members should fight (null when none).
+func target() -> TwilightMonster:
+	return boss if boss_alive() else null
+
+## Physical original stacks of one ItemClass in the bag (unlocked, normal bless).
+static func key_stacks(w: Node, item_class_id: int) -> Array:
+	var found: Array = []
+	if w == null: return found
+	var ids: Array = w.item_instances.keys()
+	ids.sort()
+	for uid: Variant in ids:
+		var entry: Variant = w.item_instances.get(uid)
+		if not entry is Dictionary or not entry.has(STACK.RECEIPT): continue
+		var owned: Dictionary = STACK.proof(w, str(uid))
+		if owned.is_empty() or STACK.whole(owned.record.get("source_item_class_id")) != item_class_id or int(owned.record.get("source_bless_raw",1)) != 1: continue
+		if w._item_locked(str(entry.get("name","")), str(uid)) or w._item_locked(str(entry.get("name",""))): continue
+		found.append({"uid":str(uid),"owned":owned})
+	return found
+
+static func key_count(w: Node, item_class_id: int) -> int:
+	var total: int = 0
+	for stack: Dictionary in key_stacks(w, item_class_id): total += int(stack.owned.remaining)
+	return total
+
+func quote(raid_id: int) -> Dictionary:
+	var data: Dictionary = definition()
+	if not data.get("ok", false): return {"ok":false,"reason":str(data.get("problem",""))}
+	var c: Object = clan()
+	if c == null or not c.has_clan(): return {"ok":false,"reason":"혈맹이 없습니다"}
+	var raid: Dictionary = raid_row(raid_id)
+	if raid.is_empty(): return {"ok":false,"reason":"레이드 없음"}
+	if not str(raid.held).is_empty(): return {"ok":false,"reason":str(raid.held)}
+	if not active().is_empty(): return {"ok":false,"reason":"이미 혈맹 레이드가 진행 중입니다"}
+	if int(c.level()) < int(raid.min_level): return {"ok":false,"reason":"혈맹 레벨 %d 필요 · 현재 %d" % [int(raid.min_level), int(c.level())]}
+	var w: Node = world()
+	if w == null or not service.hunting_field(): return {"ok":false,"reason":"사냥터에서만 시작할 수 있습니다"}
+	if w.field_map.is_safe(w.player.global_position): return {"ok":false,"reason":"마을(안전 지역)에서는 시작할 수 없습니다"}
+	var have: int = key_count(w, int(raid.cost_item))
+	if have < int(raid.cost): return {"ok":false,"reason":"%s %d개 필요 · 보유 %d" % [str(raid.cost_name), int(raid.cost), have]}
+	return {"ok":true,"raid":raid,"have":have}
+
+## Pays the keys, saves the active raid and summons the boss.
+func start(raid_id: int) -> Dictionary:
+	var checked: Dictionary = quote(raid_id)
+	if not checked.ok: return checked
+	var raid: Dictionary = checked.raid
+	var w: Node = world()
+	if STACK.busy: return {"ok":false,"reason":"원본 아이템 저장 처리 중"}
+	var requests: Array = []
+	var need: int = int(raid.cost)
+	for stack: Dictionary in key_stacks(w, int(raid.cost_item)):
+		if need <= 0: break
+		var owned: Dictionary = stack.owned
+		var take: int = mini(need, int(owned.remaining))
+		requests.append({"physical_id":str(stack.uid),"quantity":take,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining) - take,"source_native_stack_receipt":owned.receipt.duplicate(true)})
+		need -= take
+	if need > 0: return {"ok":false,"reason":"%s 부족" % str(raid.cost_name)}
+	var debit: Dictionary = STACK.stage_debit(w, requests)
+	if not debit.get("ok", false): return {"ok":false,"reason":str(debit.get("reason","열쇠 차감 확인 실패"))}
+	var c: Object = clan()
+	var previous: Dictionary = c.state.duplicate(true)
+	var next_record: Dictionary = record().duplicate(true)
+	next_record.active = {"id":raid_id,"started":now(),"deadline":now() + int(raid.time_limit)}
+	c.state["raid"] = next_record
+	if w._save_game(true, debit.overrides) != OK:
+		c.state = previous
+		return {"ok":false,"reason":"저장 실패 · 열쇠 보존"}
+	w.inventory = debit.overrides.inventory
+	w.item_instances = debit.overrides.item_instances
+	if debit.overrides.has("consumable_state"): w.consumable_service.import_state(debit.overrides.consumable_state)
+	if w.hud != null and w.hud.has_method("refresh_inventory"): w.hud.refresh_inventory(w.inventory)
+	if not spawn_boss(): return {"ok":true,"reason":"혈맹 레이드 시작 · 보스 소환 위치를 찾는 중"}
+	var helpers: int = service.call_raid_helpers(int(definition().party) - 1, boss.global_position)
+	return {"ok":true,"reason":"혈맹 레이드 '%s' 시작 · 제한 %d분 · 혈맹원 %d명 합류" % [str(raid.name), int(raid.time_limit) / 60, helpers]}
+
+func spawn_boss() -> bool:
+	var run: Dictionary = active()
+	var raid: Dictionary = raid_row(int(run.get("id",0)))
+	var w: Node = world()
+	if raid.is_empty() or not raid.has("boss") or w == null or not service.hunting_field(): return false
+	var point: Vector2 = service.field_point(w.player.global_position, 140.0, 320.0)
+	if not point.is_finite(): return false
+	var spec: Dictionary = raid.boss
+	var monster: TwilightMonster = w.MONSTER_SCENE.instantiate()
+	monster.position = w.monsters_root.to_local(point)
+	w.monsters_root.add_child(monster)
+	var view: Node = ORIM_VIEW.new()
+	if not view.configure_orim(int(spec.npc_id)):
+		view.free(); view = null
+	var data: Dictionary = {"name":str(spec.name),"source":"clan523_raid","lv":int(spec.level),"hp":int(spec.hp),"atk":8,"def":0,"ac":int(spec.ac),"mr":int(spec.mr),
+		"drop":[],"exp":0,"gold":0,"attack_type":"melee","visual_height":96}
+	data["ai"] = {"aggressive":true}
+	monster.setup(data, w.player, w, null if view != null else w._monster_texture(data))
+	monster.set_meta("summoned", true)
+	monster.set_meta("clan523_raid", int(raid.id))
+	monster.set_meta("declared_npc", int(spec.npc_id))
+	if view != null:
+		monster.source_m_view = view; monster.add_child(view); monster.sprite.hide()
+		monster.motion.profile.death_duration = maxf(monster.motion.profile.death_duration, view.duration("death"))
+		if monster.has_node("GroundShadow"): monster.get_node("GroundShadow").hide()
+	monster.max_hp = int(spec.hp); monster.hp = monster.max_hp
+	monster.max_mp = int(spec.mp); monster.mp = monster.max_mp
+	monster.armor_class = int(spec.ac); monster.magic_resistance = int(spec.mr)
+	var attack: Dictionary = spec.get("attack", {})
+	if not attack.is_empty():
+		monster.attack_power = maxi(1, int(round(float(attack.get("DiceCount",0)) * (float(attack.get("DiceSpots",0)) + 1.0) / 2.0 + float(attack.get("DiceBonus",0)))))
+	monster.hp_bar.max_value = monster.max_hp; monster.hp_bar.value = monster.hp
+	monster.is_boss = true
+	preload("res://scripts/maps/source_body_profile.gd").apply(monster, w.field_map is RemakePlayableField or w.field_map is NativePngField)
+	monster.name_label.text = "[혈맹 레이드] " + str(spec.name)
+	monster._attach_boss_overhead(int(spec.npc_id))
+	monster.died.connect(w._on_monster_died)
+	monster.died.connect(_boss_died)
+	monster.player_hit.connect(w._on_player_hit)
+	monster.selected.connect(w._select_monster)
+	boss = monster
+	return true
+
+func _boss_died(monster: TwilightMonster) -> void:
+	if monster != boss: return
+	var run: Dictionary = active()
+	boss = null
+	if run.is_empty(): return
+	if now() > int(run.deadline): _finish(false, "제한 시간 초과"); return
+	_finish(true, "")
+
+func _finish(cleared: bool, why: String) -> Dictionary:
+	var run: Dictionary = active()
+	var raid: Dictionary = raid_row(int(run.get("id",0)))
+	var c: Object = clan()
+	var w: Node = world()
+	if c == null or w == null or run.is_empty(): return {"ok":false}
+	var next_record: Dictionary = record().duplicate(true)
+	next_record.erase("active")
+	var message: String
+	var overrides: Dictionary = {}
+	if cleared:
+		var seconds: int = maxi(0, now() - int(run.started))
+		var clears: Dictionary = next_record.get("clears", {})
+		clears[str(int(raid.id))] = int(clears.get(str(int(raid.id)), 0)) + 1
+		next_record.clears = clears
+		var best: Dictionary = next_record.get("best", {})
+		if not best.has(str(int(raid.id))) or seconds < int(best[str(int(raid.id))]): best[str(int(raid.id))] = seconds
+		next_record.best = best
+		message = "혈맹 레이드 '%s' 성공 · %s" % [str(raid.get("name","")), _clock_text(seconds)]
+		var top: Dictionary = raid.get("rewards", [{}])[0] if not raid.get("rewards", []).is_empty() else {}
+		if str(top.get("kind","")) == "Item":
+			var base: Dictionary = {"gold":int(w.gold),"inventory":w.inventory.duplicate(true),"item_instances":w.item_instances.duplicate(true)}
+			var staged: Dictionary = Clan._stage_item(w, base, int(top.class_id), int(top.amount), int(top.bless), {"kind":"clan523_raid","raid_id":int(raid.id),"reward_id":int(top.reward_id)})
+			if staged.get("ok", false):
+				overrides = staged.overrides
+				message += " · 1위 보상 %s %d" % [str(top.name), int(top.amount)]
+			else: message += " · 보상 %s 지급 불가 (%s)" % [str(top.name), str(staged.get("error",""))]
+	else:
+		message = "혈맹 레이드 '%s' 실패 · %s" % [str(raid.get("name","")), why]
+	var previous: Dictionary = c.state.duplicate(true)
+	c.state["raid"] = next_record
+	if w._save_game(true, overrides) != OK:
+		c.state = previous
+		if w.hud != null: w.hud.show_message("혈맹 레이드 결과 저장 실패 · 다시 시도합니다")
+		return {"ok":false}
+	if overrides.has("inventory"): w.inventory = overrides.inventory
+	if overrides.has("item_instances"): w.item_instances = overrides.item_instances
+	if overrides.has("inventory") and w.hud != null and w.hud.has_method("refresh_inventory"): w.hud.refresh_inventory(w.inventory)
+	service._note("clan", message)
+	service._message(message)
+	return {"ok":true,"reason":message}
+
+static func _clock_text(seconds: int) -> String:
+	return "%d분 %02d초" % [seconds / 60, seconds % 60]
+
+## Gives up the running raid (keys are not returned, as in the original).
+func abandon() -> Dictionary:
+	if active().is_empty(): return {"ok":false,"reason":"진행 중인 레이드가 없습니다"}
+	_remove_boss()
+	return _finish(false, "포기")
+
+func _remove_boss() -> void:
+	if is_instance_valid(boss):
+		boss.queue_free()
+	boss = null
+
+func tick(delta: float) -> void:
+	_clock -= delta
+	if _clock > 0.0: return
+	_clock = 1.0
+	var run: Dictionary = active()
+	if run.is_empty():
+		if is_instance_valid(boss) and not boss.dead: _remove_boss()
+		return
+	if now() > int(run.deadline):
+		_remove_boss()
+		_finish(false, "제한 시간 초과")
+		return
+	# The boss is not saved: after a map change or a restart it returns at
+	# full HP while the raid time lasts.
+	if not boss_alive() and (boss == null or not is_instance_valid(boss)) and service.hunting_field():
+		var w: Node = world()
+		if w != null and not w.field_map.is_safe(w.player.global_position) and spawn_boss():
+			service.call_raid_helpers(int(definition().party) - 1, boss.global_position)
+
+func snapshot() -> Dictionary:
+	var data: Dictionary = definition()
+	var rows: Array = []
+	var w: Node = world()
+	var c: Object = clan()
+	for raid: Dictionary in data.get("raids", []):
+		var q: Dictionary = quote(int(raid.id)) if c != null and c.has_clan() else {"ok":false,"reason":"혈맹이 없습니다"}
+		rows.append({"id":int(raid.id),"name":str(raid.name),"grade":str(raid.grade),"min_level":int(raid.min_level),"cost":int(raid.cost),
+			"cost_name":str(raid.cost_name),"have":key_count(w, int(raid.cost_item)) if w != null else 0,"time_limit":int(raid.get("time_limit",0)),
+			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
+			"clears":int(record().get("clears",{}).get(str(int(raid.id)),0)),"best":int(record().get("best",{}).get(str(int(raid.id)),-1))})
+	var run: Dictionary = active()
+	return {"ok":data.get("ok",false),"problem":str(data.get("problem","")),"raids":rows,"active":run,
+		"remaining":maxi(0, int(run.get("deadline",0)) - now()) if not run.is_empty() else 0,
+		"boss_hp":boss.hp if boss_alive() else 0,"boss_max":boss.max_hp if boss_alive() else 0}
