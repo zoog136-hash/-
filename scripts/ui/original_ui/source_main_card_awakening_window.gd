@@ -248,9 +248,18 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var located: Dictionary=_locate(root,out,"Nd_Item/Inventory_Slot/Sp_IconSample")
 	var owner: Object=hud()
 	if located.get("ok",false) and not book.is_empty() and owner!=null:
-		var name: String=str(book.get("name",""))
+		# The awakening book definition carries no item identity of its own
+		# (the slot showed nothing: source523_item_identity_required); its
+		# exact ItemClass row names the 523 item whose original icon it is.
+		var record: Dictionary=book
+		var item_id: int=int(book.get("item_row",{}).get("ID",0)) if book.get("item_row") is Dictionary else 0
+		var host: Object=world()
+		if item_id>0 and host!=null and host.has_method("_catalog_item_from_source_id"):
+			var native: Dictionary=host._catalog_item_from_source_id("m523:item:%d" % item_id)
+			if native.get("source")=="lineagem_patch523" and int(native.get("source_item_class_id",0))==item_id:record=native
+		var name: String=str(record.get("name",book.get("name","")))
 		var context: Dictionary={"member":SLOT,"node_offset":located.offset,"reference":name,"source_slot_contract":Scene.external_scene_slot_contract(_pack,SLOT,located.offset)}
-		picture=_show_picture(located.player,located.offset,InventoryImages.resolve_owned(owner,{"name":name,"reference":name,"record":book},context))
+		picture=_show_picture(located.player,located.offset,InventoryImages.resolve_owned(owner,{"name":name,"reference":name,"record":record},context))
 	return {"ok":true,"identity":identity,"can_awaken":bool(snapshot.get("can_awaken",false)),"book":str(book.get("name","")),"book_picture":picture,"candidates":(snapshot.get("candidates",[]) as Array).size()}
 
 func _review() -> Dictionary:
