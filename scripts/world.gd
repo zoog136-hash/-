@@ -769,6 +769,7 @@ func _boot_step_close() -> void:
 
 func _finish_boot_loading() -> void:
 	_boot_loading_finished = true
+	_delete_held_tj_coupons()
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 func _ready() -> void:
@@ -996,6 +997,12 @@ func _ready() -> void:
 	# read so far, then the rest of the installed pack (current523_seed_adoption.gd).
 	preload("res://scripts/resources/current523_seed_adoption.gd").start()
 	_finish_boot_loading.call_deferred()
+
+## TJ coupons held from before their removal leave the bag once (tj_coupon_items523.gd).
+func _delete_held_tj_coupons() -> void:
+	var outcome: Dictionary = preload("res://scripts/loot/tj_coupon_items523.gd").run(self)
+	if int(outcome.deleted) > 0: hud.append_log("삭제된 TJ 쿠폰 %d개를 가방에서 정리했습니다." % int(outcome.deleted))
+	if not outcome.kept.is_empty(): BOOT_LOG.mark("tj_coupon_items_kept", {"count": outcome.kept.size()})
 
 ## Device-bake store failures of this start (owner -> {stage, message}).
 ## A failed owner keeps its previous state and is not activated from a
@@ -10886,6 +10893,8 @@ func _load_game(quiet: bool) -> void:
 		rng.state=int(data.patch523_transaction_rng.state)
 	if not quiet:
 		hud.show_message("불러오기 완료")
+	# A reload after boot (불러오기, character switch) checks the loaded bag too.
+	if _boot_loading_finished: _delete_held_tj_coupons()
 
 
 func _build_job_classes() -> void:

@@ -3,9 +3,11 @@ extends SceneTree
 ## routine ItemPay mission items (3198/3248) and option-awakening confirm
 ## tickets are removed at runtime: no new grant (drops, shops, rewards,
 ## crafting all stage through the same grant), no use, the missions are not
-## offered. ScrollQuest items were already retired. TJ coupons that share the
-## awakening ticket category stay. The retired lists read by the baked
-## projections are unchanged.
+## offered. ScrollQuest items were already retired. TJ coupons (every
+## PlayerValueReturn item and the coupon viewer, docs/TJ_COUPON_REMOVAL.md) are
+## removed the same way; held ones are deleted once on load
+## (tj_coupon_items523.gd). The retired lists read by the baked projections are
+## unchanged.
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const RUNTIME = preload("res://scripts/loot/retired_runtime_items523.gd")
@@ -34,11 +36,11 @@ func check(condition: bool, label: String) -> bool:
 func _initialize() -> void: call_deferred("run")
 
 func rules() -> void:
-	check(REMOVED.GROUP_COUNTS=={"deleted_event":7502,"mission":2,"scroll_quest":0,"awaken_confirm":12} and REMOVED.UNION_COUNT==7510, "group counts (%s, %d)" % [str(REMOVED.GROUP_COUNTS),REMOVED.UNION_COUNT])
-	for id: int in MISSION_ITEMS + AWAKEN_TICKETS + DELETED:
+	check(REMOVED.GROUP_COUNTS=={"deleted_event":7502,"mission":2,"scroll_quest":0,"awaken_confirm":12,"tj_coupon":197} and REMOVED.UNION_COUNT==7703, "group counts (%s, %d)" % [str(REMOVED.GROUP_COUNTS),REMOVED.UNION_COUNT])
+	for id: int in MISSION_ITEMS + AWAKEN_TICKETS + DELETED + TJ_COUPONS:
 		check(REMOVED.item(id) and RUNTIME.item(id) and RUNTIME.record({"source_item_class_id":id}) and RUNTIME.retired_reference("x · 원본#%d" % id), "#%d is removed at runtime" % id)
 		check(not RETIRED.item(id), "#%d is not in the baked retired lists (bake outputs unchanged)" % id)
-	for id: int in TJ_COUPONS + KEPT:
+	for id: int in KEPT:
 		check(not REMOVED.item(id) and not RUNTIME.item(id), "#%d stays" % id)
 	check(RUNTIME.item(772) and RUNTIME.REASON==RETIRED.REASON, "the earlier retired items stay retired with the same reason")
 	check(RUNTIME.catalog([{"source_item_class_id":34032},{"source_item_class_id":196231}]).size()==1, "catalog filtering drops a removed record")
@@ -53,7 +55,7 @@ func runtime() -> void:
 	check(QA.enter_game(world), "actual Main map entry")
 	world.field_population.set_process(false); world.player.set_physics_process(false)
 	var origin := {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
-	for id: int in [118702,321078,34032]:
+	for id: int in [118702,321078,34032,246113]:
 		var staged: Dictionary = INVENTORY.stage(world,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}],origin)
 		check(not staged.get("ok",true) and str(staged.get("error",""))==RUNTIME.REASON, "#%d: a new grant is refused (%s)" % [id,str(staged.get("error",""))])
 		check(USE.eligibility(world,{"source_item_class_id":id,"source_m_native_item":true,"name":"x"})==RUNTIME.REASON, "#%d: use is refused" % id)
