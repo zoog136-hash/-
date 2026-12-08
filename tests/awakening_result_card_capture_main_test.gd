@@ -98,6 +98,7 @@ func run() -> void:
 			await frames(30); await shot("skill_awakening_window")
 			var sp2: RefCounted = hud.original_main_ui_controller.feature_window("card_awakening")
 			info["skill_open"] = sp2 != null and sp2.is_open()
+			if sp2 != null: info["skill_fill"] = str(sp2.get("last_result"))
 			w.queue_free(); await frames(4); restore_user("user://")
 			print("AWAKEN_CAPTURE ", JSON.stringify(info)); quit(0); return
 		if arg("mode") == "option":
