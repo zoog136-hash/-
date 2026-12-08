@@ -13,6 +13,10 @@ static func data() -> Dictionary:
 		if value is Dictionary: _data = value
 	return _data
 static func pack_manifest() -> String:
+	# Original 523 only (user rule 2026-12-08): an installed pre-523 (base508)
+	# monster pack never replaces field monsters in ordinary play. Only a
+	# repository validation run (never an exported build) may still select one.
+	if not preload("res://scripts/maps/legacy_layout_policy.gd").validation_script(): return ""
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--lineagem-monster-pack="): return argument.trim_prefix("--lineagem-monster-pack=")
 	var install = preload("res://scripts/lineagem_pack_install.gd")
