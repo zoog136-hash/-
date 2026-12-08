@@ -4,7 +4,7 @@ const STAGE = preload("res://scripts/loot/patch523_stage_view.gd")
 const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Native monster floor -> exact source ownership + removed floor + receipt.
 ## Uses existing data/physical suppliers and the existing full save writer.
-const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const Transfer=preload("res://scripts/loot/inventory_ground_transfer.gd")

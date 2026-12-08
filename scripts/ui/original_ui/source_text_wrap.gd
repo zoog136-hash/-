@@ -15,6 +15,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 extends RefCounted
+const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 ## Cocos3.6 space/CJK word boundaries, measured by the same original FontFile
 ## used by this renderer. No substitute font, ellipsis, text or pagination.
 static func lines(font: FontFile, value: String, font_size: int, width: float) -> Dictionary:
@@ -40,7 +41,7 @@ static func lines(font: FontFile, value: String, font_size: int, width: float) -
 			pending=character
 			continue
 		var candidate: String=committed+pending+character
-		if font.get_string_size(candidate,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x<=width:
+		if METRICS.width(font,candidate,font_size)<=width:
 			pending+=character
 		elif cjk:
 			var previous: String=_trim_tail(committed+pending)
@@ -60,7 +61,7 @@ static func lines(font: FontFile, value: String, font_size: int, width: float) -
 	# 시련 던전 "...사용하여 \n").
 	_flush(output,committed,pending,font,font_size,width)
 	for line: String in output:
-		if font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x>width:return {"ok":false,"error":"original_unbreakable_word_exceeds_source_width"}
+		if METRICS.width(font,line,font_size)>width:return {"ok":false,"error":"original_unbreakable_word_exceeds_source_width"}
 	return {"ok":true,"lines":output}
 
 ## The last word of a line (before a newline or the end) had no width check
@@ -69,7 +70,7 @@ static func lines(font: FontFile, value: String, font_size: int, width: float) -
 ## line, as the non-CJK overflow branch does mid-text (시련 던전 "...등장합니다.").
 static func _flush(output: PackedStringArray, committed: String, pending: String, font: FontFile, font_size: int, width: float) -> void:
 	var whole: String=_trim_tail(committed+pending)
-	if font.get_string_size(whole,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x<=width or _trim_tail(committed).is_empty() or pending.is_empty():
+	if METRICS.width(font,whole,font_size)<=width or _trim_tail(committed).is_empty() or pending.is_empty():
 		output.append(whole)
 		return
 	output.append(_trim_tail(committed))

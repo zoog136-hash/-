@@ -18,15 +18,18 @@ func instrument(previous: bool) -> GDScript:
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_text.gd")
 	if previous:
 		source=source.replace("original_options.duplicate()","original_options.duplicate(true)")
-		var begin: int=source.find("\t\tvar x: float=0.0\n")
-		var end: int=source.find("\t\tvar pos:=Vector2(x,y)",begin)
+		# Prior routing: every line's width is measured, whatever its alignment
+		# (the same placement otherwise, so the pixels must stay identical).
+		var begin: int=source.find("\t\tvar x: float=block.position.x+outline\n")
+		var end: int=source.find("\t\tplacements.append(",begin)
 		check(begin>=0 and end>begin,"prior draw block located")
-		source=source.left(begin)+"\t\tvar width: float=original_font.get_string_size(text_value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x\n\t\tvar x: float=0.0\n\t\tif int(original_options.hAlignment)==1:x=(original_size.x-width)/2.0\n\t\telif int(original_options.hAlignment)==2:x=original_size.x-width\n"+source.substr(end)
+		source=source.left(begin)+"\t\tvar width: float=METRICS.width(original_font,text_value,font_size)\n\t\tvar x: float=block.position.x+outline\n\t\tif alignment==1:x+=(block.size.x-width-2.0*outline)/2.0\n\t\telif alignment==2:x+=block.size.x-width-2.0*outline\n"+source.substr(end)
 	source=source.replace("original_options.duplicate(true)","_test_copy(original_options,true)")
 	source=source.replace("options.duplicate(true)","_test_copy(options,true)")
 	source=source.replace("original_options.duplicate()","_test_copy(original_options,false)")
-	source=source.replace("original_font.get_string_size(text_value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size)","_test_width(text_value,font_size)")
-	source+="\nvar deep_copies: int=0\nvar width_calls: int=0\nfunc _test_copy(value: Dictionary,deep: bool) -> Dictionary:\n\tif deep:deep_copies+=1\n\treturn value.duplicate(deep)\nfunc _test_width(value: String,font_size: int) -> Vector2:\n\twidth_calls+=1\n\treturn original_font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size)\n"
+	# Draw-time line width (Cocos whole-pixel advances, source_font_metrics.gd).
+	source=source.replace("METRICS.width(original_font,text_value,font_size)","_test_width(text_value,font_size)")
+	source+="\nvar deep_copies: int=0\nvar width_calls: int=0\nfunc _test_copy(value: Dictionary,deep: bool) -> Dictionary:\n\tif deep:deep_copies+=1\n\treturn value.duplicate(deep)\nfunc _test_width(value: String,font_size: int) -> float:\n\twidth_calls+=1\n\treturn METRICS.width(original_font,value,font_size)\n"
 	var script:=GDScript.new();script.source_code=source
 	check(script.reload()==OK,"instrumented renderer compiles")
 	return script

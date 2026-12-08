@@ -356,4 +356,91 @@ class CoreStageTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         CORE.run([sys.executable,'-c','print('+repr(output)+')'],root,root/'log.txt',os.environ.copy(),5,'DONE')
 
+class CoreShardTest(unittest.TestCase):
+    SHARDS, LANES = 5, 3
+
+    def plan(self):
+        return CORE.plan_shards(CORE.CHECKS, self.SHARDS, self.LANES, CORE.load_shard_weights())
+
+    def test_real_plan_covers_every_check_exactly_once_and_is_deterministic(self):
+        plan = self.plan()
+        coverage = CORE.verify_plan(CORE.CHECKS, plan)
+        self.assertEqual((coverage['planned'], coverage['missing'], coverage['duplicated']),
+                         (len(CORE.CHECKS), 0, 0))
+        self.assertEqual(plan, self.plan())
+        self.assertEqual(coverage['digest'], CORE.plan_digest(CORE.CHECKS, self.plan()))
+
+    def test_shared_profile_lane_keeps_the_leading_shared_order(self):
+        plan = self.plan()
+        parallel = CORE.ISOLATED_CHECKS | CORE.PARALLEL_FIXTURE_CHECKS
+        shared = [i for i, (name, _) in enumerate(CORE.CHECKS) if name not in parallel]
+        lane = [entry[0] for entry in plan[0][0]['checks']]
+        self.assertTrue(plan[0][0]['shared_profile'])
+        self.assertEqual(lane, shared[:len(lane)])
+        others = [l for s in plan for l in s if l is not plan[0][0]]
+        self.assertFalse(any(l['shared_profile'] for l in others))
+        for l in others:
+            indexes = [entry[0] for entry in l['checks']]
+            self.assertEqual(indexes, sorted(indexes))
+
+    def test_tampered_plan_with_lost_or_duplicated_check_is_rejected(self):
+        lost = self.plan()
+        lost[1][1]['checks'].pop()
+        doubled = self.plan()
+        doubled[2][0]['checks'].append(list(doubled[3][0]['checks'][0]))
+        renamed = self.plan()
+        renamed[4][2]['checks'][0][1] = 'not_a_real_check'
+        for plan in (lost, doubled, renamed):
+            with self.assertRaises(ValueError):
+                CORE.verify_plan(CORE.CHECKS, plan)
+
+    def receipts(self, directory, plan, mutate=None):
+        digest = CORE.plan_digest(CORE.CHECKS, plan)
+        for shard, lanes in enumerate(plan):
+            receipt = {'shard': shard, 'shards': len(plan), 'plan_digest': digest, 'failures': [],
+                       'completed': sorted(entry for lane in lanes for entry in lane['checks'])}
+            if mutate:
+                receipt = mutate(shard, receipt)
+            if receipt is None:
+                continue
+            path = Path(directory) / ('core-transition-x-shard-%d' % shard)
+            path.mkdir()
+            (path / CORE.SHARD_RESULT).write_text(json.dumps(receipt))
+
+    def test_aggregate_accepts_only_complete_successful_shards(self):
+        plan = self.plan()
+        with tempfile.TemporaryDirectory() as directory:
+            self.receipts(directory, plan)
+            result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
+            self.assertEqual(result['failures'], [])
+            self.assertEqual(result['completed'], len(CORE.CHECKS))
+        cases = {
+            'missing shard': lambda s, r: None if s == 3 else r,
+            'failed shard': lambda s, r: dict(r, failures=['x_test.txt: exit=1']) if s == 1 else r,
+            'dropped check': lambda s, r: dict(r, completed=r['completed'][1:]) if s == 2 else r,
+            'other plan': lambda s, r: dict(r, plan_digest='0' * 64) if s == 0 else r,
+            'duplicated check': lambda s, r: dict(r, completed=r['completed'] + r['completed'][:1]) if s == 4 else r,
+        }
+        for label, mutate in cases.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                self.receipts(directory, plan, mutate)
+                self.assertNotEqual(CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))['failures'], [])
+
+    def test_shard_lane_failure_stops_and_raises(self):
+        lanes = [{'shared_profile': True, 'checks': [[0, 'a', []], [2, 'c', []]]},
+                 {'shared_profile': False, 'checks': [[1, 'b', []]]}]
+        calls = []
+
+        def execute(index, name, args, project, isolate):
+            calls.append((name, isolate))
+            if name == 'b':
+                raise RuntimeError('controlled lane failure')
+
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                CORE.run_shard_lanes(lanes, Path(directory), execute)
+        self.assertIn(('b', True), calls)
+        self.assertTrue(all(isolate == (name == 'b') for name, isolate in calls))
+
+
 if __name__=='__main__':unittest.main()

@@ -130,6 +130,17 @@ static func alive_fields(map_id: String) -> Dictionary:
 	var inventory: Dictionary = load("res://scripts/ui/original_ui/source_main_inventory_view.gd").memory_probe
 	for key: String in ["builds", "tex_kb", "tex_kb_max", "nodes", "nodes_max", "uipage_kb", "uipage_kb_max"]:
 		fields["inv_" + key] = int(inventory.get(key, -1))
+	# Why the last card result fell back to the TWILIGHT stage ("-" when not).
+	var fallback: String = str(load("res://scripts/ui/card_reveal_fallback_note.gd").last)
+	fields["card_fallback"] = fallback if not fallback.is_empty() else "-"
+	var cell: String = str(load("res://scripts/ui/card_reveal_fallback_note.gd").cell)
+	fields["card_cell"] = cell if not cell.is_empty() else "-"
+	# Which original-UI sprite blend path draws this run (BLEND pairs such as the
+	# card frames Sp_Card_<grade> and grade lights): "copy" (destination copy)
+	# or "fixed" (Android fixed-function), and whether the per-sprite
+	# BackBufferCopy rect is the verified engine's.
+	fields["ui_blend"] = "copy" if bool(load("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available) else "fixed"
+	fields["ui_bb_rect"] = 1 if load("res://scripts/ui/original_ui/source_sprite_back_buffer.gd").supports_runtime(Engine.get_version_info(), RenderingServer.get_current_rendering_method()) else 0
 	return fields
 
 ## 523 field/renderer/actor sizes from the world, for the same heartbeat.

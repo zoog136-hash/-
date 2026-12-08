@@ -159,7 +159,9 @@ func _choose(index: int) -> Dictionary:
 	chosen=index
 	var owner: Object=dialog()
 	if _group_count>1 and owner!=null:owner.pick_grouped_entity(int(_rows[index].entity_id))
-	_message(reward_name(_rows[index]))
+	# No system message here: the window's own Nd_Amount/Label_Num names the
+	# choice. The HUD notice (MessBoxHUDBot) lay over 취소/보상 받기 (user
+	# 523.1335); the original has no notice for a row tap.
 	if _mark_in_place():return {"ok":true,"handled":true,"in_place":true,"chosen":chosen}
 	return _stage()
 

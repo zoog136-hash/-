@@ -26,7 +26,7 @@ func _fail(message: String) -> bool:
 func _object(path: String, spec: Dictionary) -> Dictionary:
 	return _checked_object(path, spec).value
 
-func _checked_object(path: String, spec: Dictionary, require_size: bool = true) -> Dictionary:
+static func _checked_object(path: String, spec: Dictionary, require_size: bool = true) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > MAX_FILE_BYTES or (require_size and file.get_length() != int(spec.get("bytes", -1))): return {"verified":false,"value":{}}
 	var input: Dictionary = CHECKED_BYTES.read_json(file, file.get_length(), str(spec.get("sha256", "")))
@@ -52,12 +52,24 @@ func _index(rows: Array) -> Dictionary:
 ## file (path, size and SHA256 are still checked on every load) and shared
 ## read-only. Readers only hand out duplicates of its rows.
 static var _shared_conditions: Dictionary = {}
+const VERIFIED = preload("res://scripts/resources/verified_file_memo.gd")
+
+## True when `path` holds bytes with SHA-256 `expected`. Hashed once per
+## process and again only when the file's size or modified time changes
+## (verified_file_memo.gd, the same rule the original UI pages use); the
+## manifest and conditions.json were re-hashed on every shared hit (152 opens
+## of manifest.json in one boot + hunt).
+static func _pinned(path: String, expected: String) -> bool:
+	if expected.is_empty() or not FileAccess.file_exists(path): return false
+	if VERIFIED.known(path, expected): return true
+	if FileAccess.get_sha256(path) != expected: return false
+	VERIFIED.remember(path, expected)
+	return true
 
 func _conditions(path: String, spec: Dictionary) -> Dictionary:
 	var key: String = path + "|" + str(spec.get("sha256", ""))
 	if _shared_conditions.has(key):
-		var file := FileAccess.open(path, FileAccess.READ)
-		if file != null and file.get_length() == int(spec.get("bytes", -1)) and FileAccess.get_sha256(path) == str(spec.get("sha256", "")): return _shared_conditions[key]
+		if FileAccess.file_exists(path) and FileAccess.get_size(path) == int(spec.get("bytes", -1)) and _pinned(path, str(spec.get("sha256", ""))): return _shared_conditions[key]
 		_shared_conditions.erase(key)
 		return {}
 	var value: Dictionary = _object(path, spec)
@@ -136,7 +148,7 @@ static func shared_land(path: String, land_id: int, asset_path: String, expected
 	var key: String = "%s|%s|%d|%s" % [path, expected_manifest_sha256, land_id, asset_path]
 	if _shared_lands.has(key):
 		var manifest_path: String = path.path_join("manifest.json")
-		if FileAccess.file_exists(manifest_path) and FileAccess.get_sha256(manifest_path) == expected_manifest_sha256:
+		if _pinned(manifest_path, expected_manifest_sha256):
 			_shared_recent.erase(key); _shared_recent.append(key)
 			return _shared_lands[key]
 		_shared_lands.erase(key); _shared_recent.erase(key)
@@ -148,9 +160,28 @@ static func shared_land(path: String, land_id: int, asset_path: String, expected
 	while _shared_recent.size() > SHARED_LANDS: _shared_lands.erase(_shared_recent.pop_front())
 	return candidate
 
+## The pinned manifest parsed once per process and shared read-only by every
+## load_land() (each Land load re-read and re-parsed the same 220 KB file:
+## ~170 times in one boot + hunt). Reused only while the file still matches
+## its pin at the same size and modified time; otherwise read and verified
+## from the bytes again exactly as before.
+static var _manifest_cache: Dictionary = {}
+static func _shared_manifest(path: String, expected_sha256: String) -> Dictionary:
+	var key: String = path + "|" + expected_sha256
+	if _manifest_cache.has(key) and VERIFIED.known(path, expected_sha256): return {"verified":true,"value":_manifest_cache[key]}
+	_manifest_cache.erase(key)
+	var checked: Dictionary = _checked_object(path, {"sha256":expected_sha256}, false)
+	if checked.verified:
+		var value: Dictionary = checked.value
+		value.make_read_only()
+		_manifest_cache.clear()
+		_manifest_cache[key] = value
+		VERIFIED.remember(path, expected_sha256)
+	return checked
+
 ## Forget shared data (tests that rewrite fixture files in place).
 static func reset_shared() -> void:
-	_shared_conditions.clear(); _shared_lands.clear(); _shared_recent.clear()
+	_shared_conditions.clear(); _shared_lands.clear(); _shared_recent.clear(); _manifest_cache.clear()
 
 static func _integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value))
@@ -163,7 +194,7 @@ func load_land(path: String, land_id: int, asset_path: String, expected_manifest
 	_spawn_holds.clear()
 	root = path
 	var manifest_path: String = root.path_join("manifest.json")
-	var checked: Dictionary = _checked_object(manifest_path, {"sha256":expected_manifest_sha256}, false)
+	var checked: Dictionary = _shared_manifest(manifest_path, expected_manifest_sha256)
 	if not checked.verified: return _fail("Cumulative523 manifest is missing or SHA256 differs")
 	manifest = checked.value
 	if manifest.get("schema") != 1 or manifest.get("source_snapshot") != "patch523" or manifest.get("source_zip_sha256") != SOURCE_SHA256:

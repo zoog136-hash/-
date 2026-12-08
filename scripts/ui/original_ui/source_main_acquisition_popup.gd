@@ -17,7 +17,7 @@ extends RefCounted
 ## docs/acquisition_emblem523_missing_rules.md).
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
-const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")

@@ -45,6 +45,8 @@ func synthetic() -> void:
 	check(IDENTITY.screen_text("망토 장착: 마법 망토 (각인)", false) == "망토 장착: 마법 망토 (각인)", "ordinary messages are unchanged")
 	check(IDENTITY.particles("%s(을)(를) 획득" % "물약", "물약") == "물약을 획득", "batchim takes 을")
 	check(IDENTITY.particles("%s(을)(를) 획득" % "상자", "상자") == "상자를 획득", "no batchim takes 를")
+	check(IDENTITY.particles("%s(을)(를) 획득" % "뽑기팩(기간)", "뽑기팩(기간)") == "뽑기팩(기간)을 획득", "a trailing (note) takes the particle of the word before it")
+	check(IDENTITY.particles("%s(을)(를) 획득" % "마법 망토 (각인)", "마법 망토 (각인)") == "마법 망토 (각인)를 획득", "a spaced (각인) note too")
 	check(IDENTITY.item_class_id({"source_item_class_id":305}) == 305, "explicit ItemClass ID")
 	check(IDENTITY.item_class_id({"sourceId":"m523:item:6161"}) == 6161, "m523 source id")
 	check(IDENTITY.item_class_id({}, "공성 포인트 · 원본#195371@@@ab") == 195371, "the key suffix names the ItemClass")
