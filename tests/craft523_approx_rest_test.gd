@@ -26,7 +26,9 @@ func synthetic() -> void:
 	var main: Dictionary = {"ID":1,"ItemCraftOutputTypeID":1,"ItemClassID":10,"Amount":1,"Enchant":0,"ItemBlessCodeID":1,"Probability":1000000,"ClanItemClassID":0,"ClanAmount":0}
 	var payback: Dictionary = {"ID":2,"ItemCraftOutputTypeID":12,"ItemClassID":20,"Amount":45,"Enchant":0,"ItemBlessCodeID":1,"Probability":0,"ClanItemClassID":0,"ClanAmount":0}
 	var split: Dictionary = APPROX.payback_split([main,payback])
-	check(split.core == [main] and split.payback == [payback], "type 12 Probability 0 row is the success payback")
+	# Blocked (user rule 2026-12-08: weak basis): the payback row is not split
+	# off, so the craft stays a non-single result and is refused.
+	check(APPROX.BLOCKED_WEAK_BASIS and split.core == [main, payback] and split.payback.is_empty(), "the 성공 페이백 approximation is blocked")
 	var failure_payback: Dictionary = payback.duplicate(); failure_payback.ItemCraftOutputTypeID = 22
 	check(APPROX.payback_split([main,failure_payback]).payback.is_empty(), "other payback types are not opened")
 	var random: Dictionary = main.duplicate(); random.Probability = 500000
@@ -55,16 +57,18 @@ func synthetic() -> void:
 			if int(row.Enchant) != 0: return {"reason":"stack_state_cannot_be_represented","item_id":8}
 		return {}
 	var fixed: Dictionary = APPROX.fix_rows([],ins,outs,reasons,row_of)
-	check(fixed.ins.size() == 1 and int(fixed.ins[0].ItemClassID) == 8 and int(fixed.ins[0].Enchant) == 0 and int(fixed.ins[0].ItemBlessCodeID) == 1, "test input dropped, honing + stack state normalized "+str(fixed))
-	check(APPROX.apply_overrides([],ins,outs,fixed.overrides,row_of).ins == fixed.ins, "runtime re-applies the recorded overrides identically")
+	# Blocked (user rule 2026-12-08: weak basis): no row is dropped or
+	# normalized, so the item check keeps refusing the craft.
+	check(fixed.overrides.is_empty() and fixed.ins == ins and fixed.kinds.is_empty(), "row fixes (test input drop, honing, stack state) are blocked "+str(fixed))
+	check(APPROX.apply_overrides([],ins,outs,{},row_of).ins == ins, "no recorded override changes the rows")
 	check(APPROX.apply_overrides([],ins,outs,{"in:12":{"drop":true}},row_of).is_empty(), "a non-test input can never be dropped")
 	check(APPROX.apply_overrides([],ins,outs,{"in:12":{"Enchant":5}},row_of).is_empty(), "overrides only normalize")
 	var only_test: Dictionary = APPROX.fix_rows([],[ins[0]],outs,reasons,row_of)
 	check(only_test.overrides.is_empty(), "a craft whose only input is a test item stays out")
 	# TestItem 대체
 	var subst: Dictionary = APPROX.substitutes_for([{"ItemClassID":113892}],func(id: int) -> Dictionary: return {113892:{"TestItem":true,"CategoryID":79},549:{"TestItem":false,"CategoryID":79}}.get(id,{}))
-	check(subst == {113892:549}, "TestItem substitute table")
-	check(APPROX.substitute_rows([{"ItemClassID":113892.0}],subst)[0].ItemClassID == 549.0, "substituted row keeps the number type")
+	check(subst.is_empty(), "TestItem same-name substitutes are blocked")
+	check(APPROX.substitute_rows([{"ItemClassID":113892.0}],{}) == [{"ItemClassID":113892.0}], "rows stay unchanged without a substitute")
 
 func kinds(book: Object, id: String) -> PackedStringArray:
 	var recipe: Dictionary = book.recipes[id]
@@ -115,9 +119,11 @@ func actual_main() -> void:
 		approximated.append(id)
 		for kind: String in found: by_kind[kind] = int(by_kind.get(kind,0))+1
 	evidence["recipes"] = book.recipes.size(); evidence["approximated"] = approximated.size(); evidence["by_kind"] = by_kind; evidence["rejected"] = rejected
-	check(book.recipes.size() >= 1450, "1,328 + approximations admitted (%d)" % book.recipes.size())
-	for kind: String in ["server_set_without_rows","test_item_substitute","test_input_dropped","stack_state_normal","payback","clan","owner_wallet","owner_supply"]:
+	check(book.recipes.size() >= 1328, "the 1,328 original crafts stay admitted (%d)" % book.recipes.size())
+	for kind: String in ["server_set_without_rows","clan","owner_wallet","owner_supply"]:
 		check(by_kind.has(kind), "approximation kind admitted: "+kind)
+	for kind: String in ["test_item_substitute","test_input_dropped","stack_state_normal","payback"]:
+		check(not by_kind.has(kind), "blocked weak-basis approximation is not admitted: "+kind)
 	check(int(rejected.get("other_server_only_set",0)) >= 131, "other-server-only crafts stay deleted")
 	# Every approximated craft executes twice in the real rules model (KR 1).
 	var home: Dictionary = {"ServiceRegionCode":"KR","WorldNo":1}
