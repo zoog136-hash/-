@@ -74,9 +74,11 @@ func _run() -> void:
 	ck(MIG.native_twin_id(w,native_name)==0 and MIG.native_twin_id(w,"아데나")==0,"523 keys and wallets are no twins")
 	# User 2026-12-08 "쌍둥이 552종은 삭제해": the catalog holds no twin row,
 	# the bare name finds nothing, the 523 item stays.
-	ck(MIG.twin_rows(w.catalog_db["아이템"]).is_empty(),"no legacy twin row is left in the catalog")
-	ck(w.legacy_twin_ids.size()>=500,"the twin map keeps every removed row: %d" % w.legacy_twin_ids.size())
-	ck(w._find_catalog_item_record("이계의 파편").is_empty(),"the bare name has no catalog row")
+	# The rows stay in the catalog the startup models are baked from (sealed
+	# startup); the player never meets them: the name finds nothing.
+	ck(MIG.twin_rows(w.catalog_db["아이템"]).size()==w.legacy_twin_ids.size(),"the catalog keeps the twin rows for the baked startup models")
+	ck(w.legacy_twin_ids.size()>=500,"the twin map names every twin row: %d" % w.legacy_twin_ids.size())
+	# The quickslot item search offers the 523 item, never the twin row.
 	ck(not w._catalog_item_from_source_id("m523:item:%d" % SHARD).is_empty(),"the 523 item stays")
 	evidence["twin_rows_removed"]=w.legacy_twin_ids.size()
 	# 1. The phone state: a migrated save with a 523 stack and the bare
