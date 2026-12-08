@@ -991,7 +991,9 @@ func _load_source_profiles() -> void:
 		source_fallback_status = {"state":"deferred","reason":"unsupported_public_bindings"}
 		return
 	var original := SOURCE_ROWS.verified_key()
-	var code := BAKE.global_code_key()
+	# Narrow producer code (current523_bake_producers.gd); global when unknown.
+	var code := BAKE.producer_code_key(PROFILE_BAKE)
+	if code.is_empty(): code = BAKE.global_code_key()
 	var key := BAKE.key([PROFILE_BAKE, original, code, BAKE.engine_key(), str(SOURCE_ROWS.approximate_test_items)]) if not (original.is_empty() or code.is_empty()) else ""
 	var stored: Variant = BAKE.read(PROFILE_BAKE, key) if not key.is_empty() else null
 	if stored is Dictionary and stored.get("identity") == identity and stored.get("profiles") is Dictionary and not stored.profiles.is_empty() and stored.get("metadata") is Dictionary and stored.get("status") is Dictionary and stored.status.get("state") == "loaded" and stored.status.get("applied") == stored.profiles.keys() and stored.status.get("material_holds") is Dictionary:
