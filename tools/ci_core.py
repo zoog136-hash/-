@@ -869,6 +869,7 @@ def stage(root: Path, destination: Path) -> dict:
     selected.update('tests/' + name + '.gd' for name, _ in CHECKS)
     selected.add('tests/qa_class_selection.gd')
     selected.add('tests/source_ui_copy_policy_gl_test.gd')
+    selected.add('tests/source_particle_vertex_color_gl_test.gd')
     # The cook tool runs from this same staged project (Twm cook-actors); its
     # NPC filter is checked against the runtime selection rule.
     if exists('tools/cook/cook_actors.gd'):

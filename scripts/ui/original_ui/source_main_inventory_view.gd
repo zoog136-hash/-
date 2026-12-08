@@ -587,6 +587,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	for reference: String in hits:
 		var hit_control: Variant=hits[reference].get("control")
 		if hit_control is Control and not hit_control.gui_input.is_connected(_forward_scroll_input):hit_control.gui_input.connect(_forward_scroll_input)
+		_slots.apply_bless_fx(hits[reference].native_slot_scene,reference)
 	var bounds: Control=_source_consume_control(inventory_scene,int(chrome.background_offset))
 	if bounds==null:return _reject_staged(next,{"ok":false,"code":"source_inventory_view_original_gesture_bounds_missing"})
 	var previous: Node2D=_scene
@@ -996,6 +997,7 @@ func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 			if reused.get("reused",false):hits[reference]["native_icon_scene"]=reused.player
 		var control: Control=hits[reference].control
 		if not control.gui_input.is_connected(_forward_scroll_input):control.gui_input.connect(_forward_scroll_input)
+		_slots.apply_bless_fx(hits[reference].native_slot_scene,reference)
 		_hits[reference]=hits[reference]
 	_line_scenes[line]=row_scene
 	_row_scenes.append(row_scene)

@@ -3,6 +3,7 @@ extends RefCounted
 ## Original parents, their opening clip and input nodes supply all geometry.
 ## source_main_hud.SLOT_ROUTED_META: a Common_Slot the router may press.
 const SLOT_ROUTED_META="source_slot_routed"
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Stats=preload("res://scripts/ui/original_ui/source_main_character_stats_bindings.gd")
 const PARENT="UI/FloatingUiScene.csb"
@@ -198,6 +199,11 @@ func open_equipment(parent: Node) -> Dictionary:
 			# A picture that cannot be shown leaves only that slot empty.
 			if not uploaded.get("ok",false):continue
 			slot.player.set_bound_visible(Equipment.ICON,true)
+			for row: Dictionary in contract.rows:
+				if int(row.source_project_offset)!=int(offset):continue
+				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
+				# Original Fx_Item_Bless glint on a blessed equipped item.
+				if icon is Node2D:BLESS_FX.apply(icon,row.record)
 	_page_index=clampi(_page_index,0,contracts.size()-1)
 	pages.set_page_index(_page_index)
 	var all: Dictionary=next.project_player([PROJECT])
