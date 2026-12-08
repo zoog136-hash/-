@@ -53,8 +53,11 @@ func _run() -> void:
 	window._dialog=weakref(host.dialog)
 	window._rows=rows
 	check(not window._confirm().get("ok",true) and host.dialog.claims.is_empty(),"보상 받기 needs a chosen row")
+	var notices: int=host.hud.messages.size()
 	window._choose(1)
-	check(window.chosen==1 and host.hud.messages[-1]=="+7 나 ×3","a tap chooses and names the reward")
+	# The window's own Nd_Amount/Label_Num names the choice; no HUD notice
+	# (it lay over 취소/보상 받기, user 523.1335).
+	check(window.chosen==1 and host.hud.messages.size()==notices and window._spec()[WINDOW.P+"Nd_Amount/Label_Num"].text=="+7 나 ×3","a tap chooses the reward and names it on Label_Num, without a HUD notice")
 	check(not window._confirm().get("ok",true) and host.dialog.claims==[12],"a refused claim keeps the box and the window")
 	host.dialog.accept=true
 	check(window._confirm().get("claimed",false) and host.dialog.claims==[12,12],"보상 받기 claims through the dialog")

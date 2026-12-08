@@ -2784,11 +2784,39 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	var sprite: int=int(spec.get("consume_effect_sprite_id",0))
 	if sprite>0:world.option_awakening.combat.emit_sprite(sprite,world.player)
 	var kept: bool=bool(spec.get("approx_reusable",false)) and not is_quest
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다"}
+	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":acquired_message(rewards,"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다")}
 	if spec.kind == "source_event_box":
 		result.message = "발록 이벤트 상자 보상을 지급했습니다 · TWILIGHT 추정"
 		if not spec.omitted_quest_ids.is_empty(): result.message += " · 종료된 퀘스트 이용권 제외"
 	return committed_use_context(result,record,sprite,sprite>0,"current523_native_stack.commit_owned_rewards")
+
+## The opened box's notice names what it gave (user 523.1335 "상자 열 때 이름
+## 표기가 아예 없어짐"; it read only "상자 보상을 지급했습니다"): one original
+## acquisition line, the text a ground pickup shows (UITextData_Korean 16771
+## "%param%(을)(를) 획득하였습니다." / 16781 "%param% {0}개를 획득하였습니다.")
+## with the rewards' original names. The HUD notice (MessBoxHUDBot) draws one
+## line, so several rewards share it: "A, B 8개를 획득하였습니다." (TWILIGHT
+## 근사: one notice per box). `fallback` when no reward has a name.
+static func acquired_message(rewards: Array, fallback: String) -> String:
+	var lines: PackedStringArray=[]
+	var parts: PackedStringArray=[]
+	for value: Variant in rewards:
+		if not value is Dictionary:continue
+		var reward: Dictionary=value
+		var id: int=int(reward.item_class_id) if integer(reward.get("item_class_id")) else 0
+		var name: String=IDENTITY.original_name(id) if id>0 else ""
+		if name.is_empty():name=IDENTITY.plain_text(str(reward.get("name","")))
+		if name.is_empty():continue
+		var enchant: int=int(reward.enchant) if integer(reward.get("enchant")) else 0
+		var bless: int=int(reward.bless_raw) if integer(reward.get("bless_raw")) else 1
+		name="%s%s%s" % ["+%d " % enchant if enchant>0 else "",str(REWARD_BLESSING.get(bless,"")),name]
+		var amount: int=int(reward.amount) if integer(reward.get("amount")) and int(reward.amount)>0 else 1
+		lines.append(IDENTITY.acquire_text(name,amount))
+		parts.append("%s %d개" % [name,amount] if amount>1 else name)
+	if lines.is_empty():return fallback
+	return lines[0] if lines.size()==1 else IDENTITY.acquire_text(", ".join(parts),1)
+const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
+const REWARD_BLESSING={2:"축복받은 ",3:"저주받은 "}
 
 
 ## The one registered collection card for an original BuffCard ID, bound the
