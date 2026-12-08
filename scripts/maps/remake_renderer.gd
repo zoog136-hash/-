@@ -5,7 +5,6 @@ class_name RemakeSourceRenderer
 const CHUNK_SIZE: int = 32
 const MAX_CHUNKS: int = 49
 const PNG_CHUNK = preload("res://scripts/maps/aden_png_chunk.gd")
-const RETIRED_ASSETS = preload("res://scripts/resources/retired_assets.gd")
 const PNG_REVIEW_PACK = preload("res://scripts/maps/source_png_review_pack.gd")
 var png_pack: RefCounted
 var png_textures: Dictionary = {}
