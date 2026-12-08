@@ -16,6 +16,7 @@ const Restoration = preload("res://scripts/shop/source523_restoration.gd")
 const SHARED_RESTORATION := [236,237]
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 const SkillBooks = preload("res://scripts/shop/source523_skill_books.gd")
+const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
 const TownNpcInputs = preload("res://scripts/npc/source523_town_npc_inputs.gd")
 const GENERAL_STORE_TITLE: String = "잡화상인"
 const ITEM_CLASS_MISMATCH: String = "원본 아이템 직업 조건 불일치"
@@ -614,6 +615,14 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int)
 		# A 혈맹 상인 coin row only pays into the wallet; paying with the coin
 		# keeps its earlier reading.
 		if not giving and binding.has(CLAN_GOODS_COIN): binding = {}
+		# A bound TWILIGHT name record that is exactly the sold 523 item (the
+		# skill-book merchant's bridge book, a catalog twin, a stand-in) is
+		# issued as that 523 item: one bag key "<name> · 원본#<id>" with the
+		# supplier's receipt, never a second bare key (user report 2026-12-08).
+		# Paying with it keeps its earlier reading.
+		if giving and int(token.unit_id) == 4 and not binding.is_empty() and not binding.get("gold",false):
+			var exact: Dictionary = _exact_native_goods(binding, int(token.class_id))
+			if not exact.is_empty(): return {"ok":true,"binding":exact}
 		if not binding.is_empty() and not binding.get("gold",false):
 			var name: String=str(binding.get("name",""))
 			var physical_output: bool=giving and not world._enhancement_kind_for_record(binding.get("record",{})).is_empty()
@@ -1134,10 +1143,10 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if not old_restoration_name.is_empty() and (row.get("ItemBlessCodeID") != 1 or row.get("Enchant") != 0):
 		return fail("NPC 회복제의 축복·강화 상태 확인 필요")
 	var target: Dictionary=_resolve(token,true,world.inventory,int(world.gold))
-	if not target.ok or (int(row.ItemClassID) == 117544 and target.binding.get("native_supply",false)):
+	if not target.ok or (int(row.ItemClassID) == 117544 and target.binding.get("native_supply",false)) or target.binding.get("exact_native",false):
 		# An original 523 item the game owns as a physical stack (e.g. the
-		# native skill books of 기란 혈맹 상인) is issued by the shared 523
-		# supplier at claim time, with its receipt.
+		# native skill books of 기란 혈맹 상인 and of the skill-book merchant)
+		# is issued by the shared 523 supplier at claim time, with its receipt.
 		var native: Dictionary=_native_supply_binding(int(row.ItemClassID),int(row.get("ItemBlessCodeID",1)))
 		if native.is_empty():return target if not target.ok else fail("원본 상품 축복 상태 확인 필요")
 		token["native_supply"]=true;token["bless_raw"]=int(row.get("ItemBlessCodeID",1))
@@ -1336,6 +1345,21 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 	if preload("res://scripts/loot/current523_native_stack.gd").supply_profile(record).is_empty():return {}
 	return {"name":str(record.name),"record":record,"native_supply":true}
 
+## The 523 supplier binding of a bound bare-name record that is exactly the
+## ItemClass `item_class_id` (exact523_grant_key), or {}. A skill-book
+## merchant book must be the native skill book of the same BuffCard, so
+## reading it learns the same skill (patch523_skill_book).
+func _exact_native_goods(binding: Dictionary, item_class_id: int) -> Dictionary:
+	var record: Dictionary = binding.get("record", {})
+	if EXACT_GRANT.item_class_id(world, str(binding.get("name", "")), record, item_class_id) != item_class_id: return {}
+	var native: Dictionary = _native_supply_binding(item_class_id, 1)
+	if native.is_empty() or native.get("native_equipment", false): return {}
+	if record.get("source") == "twilight-shop523-book":
+		var profile: Dictionary = preload("res://scripts/loot/current523_native_stack.gd").profile(native.get("record", {}))
+		if profile.get("kind") != "skill_book" or int(profile.get("spec", {}).get("card_id", -1)) != int(SkillBooks.contract(item_class_id).get("card_id", -2)): return {}
+	native["exact_native"] = true
+	return native
+
 ## Stages paying `amount` of the receipted original stacks named `name`
 ## (oldest physical IDs first; locked stacks are not used): the shared
 ## current523_native_stack debit with its use ledger, or the refusal.
@@ -1381,7 +1405,10 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 			and binding.get("record",{}).get("source") == CashPackages.TAG \
 			and token.get("bless_raw",1) == 1 and token.get("enchant",0) == 0 \
 			and not CashPackages.shared_inventory_package(world,received_id).is_empty()
-		if token.get("native_supply",false) or old_material_order or period_order or shared_box:
+		# An older order (no native_supply mark) whose bound item now resolves
+		# to that 523 item is issued the same way, never as a bare name balance.
+		var exact_order: bool = binding.get("exact_native",false) and int(token.unit_id) == 4 and received_id == int(token.class_id)
+		if token.get("native_supply",false) or old_material_order or period_order or shared_box or exact_order:
 			var item_id: int = received_id if old_material_order or (period_order and int(token.unit_id)!=4) else int(token.class_id)
 			if legacy_restoration_keys.has(item_id):
 				if token.get("bless_raw",1) != 1 or token.get("enchant",0) != 0: return fail("회복제 주문의 축복·강화 상태 확인 필요 · 보관함 주문 유지")
