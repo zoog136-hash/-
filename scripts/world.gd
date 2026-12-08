@@ -15357,7 +15357,29 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 			played = _play_original_combat_result("critical",target.combat_hit_position())
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
-	if not played and not owns_title: _report_missing_critical_effect()
+	if played: _watch_critical_overlay()
+	elif not owns_title: _report_missing_critical_effect()
+
+## A spawned critical effect counts as shown only once it was on screen: the
+## game used to stop at "spawned" (2026-12-07, fifth report: criticals logged,
+## no effect and no notice on the phone). The overlay records every rendered
+## frame it drew a visible layer on (note_feedback_drawn); when it leaves the
+## tree without one, the player is told, like a critical that drew nothing.
+func _watch_critical_overlay() -> void:
+	var preview: Node = player.original_source_preview
+	var nodes: Array = preview.get("_overlay_nodes")
+	if nodes.is_empty(): return
+	var overlay: Node2D = nodes.back() as Node2D
+	if not is_instance_valid(overlay) or overlay._reference_overlay_parent.get("consumer") not in ["weapon_critical","combat_result"]: return
+	last_monster_hit_feedback.critical_overlay = weakref(overlay)
+	last_monster_hit_feedback.critical_sprite = int(overlay.reference_bank_status.get("source_actor_id",-1))
+	if not overlay.tree_exiting.is_connected(_critical_overlay_ended.bind(overlay)):
+		overlay.tree_exiting.connect(_critical_overlay_ended.bind(overlay))
+
+func _critical_overlay_ended(overlay: Node2D) -> void:
+	if not is_instance_valid(overlay) or int(overlay.get("feedback_drawn_frames")) > 0: return
+	critical_effect_undrawn += 1
+	_report_missing_critical_effect("효과가 화면에 그려지지 않음 (원본 %d)" % int(overlay.reference_bank_status.get("source_actor_id",-1)))
 
 ## Android: the critical effects prepared from the installed original bank
 ## this run, weapon type (0 = the shared Critical) -> warm result ("cooked",
@@ -15396,22 +15418,32 @@ func _warm_critical_effect(weapon_type: int) -> bool:
 	return result in CRITICAL_WARMUP_DRAWABLE
 
 var _critical_effect_missing_reported: bool = false
-## On the phone the critical effects (every weapon but Axe, DoubleSword and
-## Claw, and the shared Critical) exist only in the r6 combat feedback
-## sidecar. When it is not installed a critical drew nothing without a word
-## (2026-12-07, third report). Once per run, when neither the cooked pack nor
-## the installed original bank could draw it, name the reason and try the
-## sidecar download again if this run still has attempts left.
-func _report_missing_critical_effect() -> void:
-	if _critical_effect_missing_reported or not is_instance_valid(hud) or CRITICAL_EFFECT_SELECTION.raw_effects_in_play: return
-	# The first second of play, before the shared Critical was prepared.
-	if not critical_effect_warmup.has(0) and int(_critical_warmup_attempts.get(0,0)) < CRITICAL_WARMUP_ATTEMPTS: return
-	_critical_effect_missing_reported = true
-	var detail: String = "원본 준비 실패 (%s)" % str(critical_effect_warmup.get(0,"-"))
-	var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
-	if pack != null and pack.has_method("cooked_feedback_eligible_host") and pack.cooked_feedback_eligible_host() and bool(pack.get("configured")):
-		detail += " · " + pack.cooked_feedback_status_line(str(pack.get("cooked_feedback_result")))
-		pack._start_cooked_feedback()
+## Criticals whose effect was spawned but never drawn (tests, diagnostics).
+var critical_effect_undrawn: int = 0
+var _critical_effect_report_msec: int = -1000000
+## At most one such notice per this many milliseconds (a critical can land
+## every attack); every missing critical still counts.
+const CRITICAL_REPORT_INTERVAL_MS: int = 5000
+## A critical whose original effect could not be shown names why on the HUD:
+## `detail` empty means neither the cooked pack nor the installed original
+## bank could draw it (Android: also retry the sidecar download once per run);
+## otherwise the effect was spawned but never drawn on screen.
+func _report_missing_critical_effect(detail: String = "") -> void:
+	if not is_instance_valid(hud): return
+	if detail.is_empty():
+		# Desktop decodes every original in play: nothing to report there.
+		if CRITICAL_EFFECT_SELECTION.raw_effects_in_play: return
+		# The first second of play, before the shared Critical was prepared.
+		if not critical_effect_warmup.has(0) and int(_critical_warmup_attempts.get(0,0)) < CRITICAL_WARMUP_ATTEMPTS: return
+		detail = "원본 준비 실패 (%s)" % str(critical_effect_warmup.get(0,"-"))
+		var pack: Node = get_tree().root.get_node_or_null("Source523Pack")
+		if not _critical_effect_missing_reported and pack != null and pack.has_method("cooked_feedback_eligible_host") and pack.cooked_feedback_eligible_host() and bool(pack.get("configured")):
+			_critical_effect_missing_reported = true
+			detail += " · " + pack.cooked_feedback_status_line(str(pack.get("cooked_feedback_result")))
+			pack._start_cooked_feedback()
+	var now: int = Time.get_ticks_msec()
+	if now - _critical_effect_report_msec < CRITICAL_REPORT_INTERVAL_MS: return
+	_critical_effect_report_msec = now
 	hud.show_message("크리티컬 효과를 표시하지 못했습니다 · " + detail)
 
 func apply_presentation_settings(settings: Dictionary) -> void:

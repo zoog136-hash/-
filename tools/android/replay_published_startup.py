@@ -285,10 +285,13 @@ def apk_startup_inputs(root, update, status):
 
 
 def verify_apk_startup(apk, pack, pin, proof):
-    """Read back the actual APK inputs used by the game and its producer keys."""
+    """Read back the actual APK inputs used by the game and its producer keys.
+
+    proof None: an unsealed development APK, which must carry no approval."""
     expected = {name: row for name, row in pack.members.items() if name.startswith(("scripts/", "data/"))}
-    expected.update({ota.BUILD_INFO: pack.members[ota.BUILD_INFO], ota.SEED: (len(pin), ota.digest(pin)),
-                     APK_PROOF: (len(proof), ota.digest(proof))})
+    expected.update({ota.BUILD_INFO: pack.members[ota.BUILD_INFO], ota.SEED: (len(pin), ota.digest(pin))})
+    if proof is not None:
+        expected[APK_PROOF] = (len(proof), ota.digest(proof))
     seen = set()
     with ZipFile(apk) as archive:
         for member in archive.infolist():
@@ -297,6 +300,8 @@ def verify_apk_startup(apk, pack, pin, proof):
             name = member.filename.removeprefix("assets/")
             if name == ota.PROOF:
                 raise ValueError("APK includes OTA-only startup approval")
+            if name == APK_PROOF and proof is None:
+                raise ValueError("unsealed APK includes a startup approval")
             if name not in expected and not name.startswith(("scripts/", "data/")):
                 continue
             if name in seen or name not in expected or member.file_size != expected[name][0]:
@@ -327,9 +332,56 @@ def verify_publication(root, update, feed_path, commit, base_url, apks):
             or type(feed.get("size")) is not int or feed["size"] != update.stat().st_size
             or feed.get("sha256") != ota.sha256(update)):
         raise ValueError("publication feed does not match the exact reviewed OTA")
+    if feed.get("sealed") is not True:
+        raise ValueError("publication feed must mark the reviewed OTA as sealed")
     for apk in apks:
         verify_apk_startup(apk, pack, pin, proof)
     print(f"Verified public startup approval for {filename}: {feed['sha256']}")
+
+
+def verify_unsealed(root, update, feed_path, commit, base_url, apks):
+    """Development publication without the reviewed startup approval.
+
+    The OTA is the ordinary export of this commit (no startup receipt or proof);
+    phones rebuild startup data whose producer changed and keep the rest. Every
+    check of the sealed path that does not need the private originals stays:
+    commit, compatibility line, version order, feed size/SHA and APK inputs."""
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    if head != commit:
+        raise ValueError("publication checkout does not match the workflow commit")
+    ticket = ticket_from(root)
+    pack = ota.read_pack(update, capture=capture)
+    if ota.PROOF in pack.members or APK_PROOF in pack.members or not ota.is_plain_seed(pack):
+        raise ValueError("an unsealed OTA must be the ordinary export without startup approval")
+    ota.runtime_identity(pack)
+    build = ota.pack_build(pack)
+    reference = ticket["reference"]
+    if build["compat_key"] != reference["compat_key"]:
+        raise ValueError("OTA compatibility key differs from the prepared APK line; a new prepared APK and seal are needed")
+    if build["version_code"] < reference["version_code"] or build["version_name"] != f"523.{build['version_code']}":
+        raise ValueError("expected a compatible, newly stamped OTA")
+    if build["commit"] != commit:
+        raise ValueError("OTA was not built from the workflow commit")
+    feed = json.loads(feed_path.read_bytes())
+    filename = f"twilight-update-{build['version_code']}.pck"
+    if (not isinstance(feed, dict) or feed.get("schema") != "twilight-update-feed-v1"
+            or ota.build_fields(feed) != build or feed.get("file") != filename
+            or feed.get("url") != f"{base_url.rstrip('/')}/{filename}"
+            or type(feed.get("size")) is not int or feed["size"] != update.stat().st_size
+            or feed.get("sha256") != ota.sha256(update) or feed.get("sealed") is not False):
+        raise ValueError("publication feed does not match the exact unsealed OTA")
+    for apk in apks:
+        verify_apk_startup(apk, pack, pack.metadata[ota.SEED], None)
+    print(f"Verified unsealed development OTA {filename}: {feed['sha256']}")
+
+
+def seal_state(root):
+    """published: this checkout has a reviewed handoff; otherwise the reason it does not."""
+    ticket = ticket_from(root)
+    if source_tree(root) == ticket["source_tree_sha256"]:
+        return "published"
+    return (f"unsealed: tools/android/published_startup_ticket.json was sealed for {ticket['reference']['commit']} "
+            f"(523.{ticket['reference']['version_code']}, {ticket['pin']['release_tag']}), not this tree")
 
 
 def main():
@@ -359,6 +411,13 @@ def main():
     publication.add_argument("--commit", required=True)
     publication.add_argument("--base-url", required=True)
     publication.add_argument("--apk", type=Path, action="append", default=[])
+    unsealed = sub.add_parser("verify-unsealed")
+    unsealed.add_argument("--update", type=Path, required=True)
+    unsealed.add_argument("--feed", type=Path, required=True)
+    unsealed.add_argument("--commit", required=True)
+    unsealed.add_argument("--base-url", required=True)
+    unsealed.add_argument("--apk", type=Path, action="append", default=[])
+    sub.add_parser("seal-state")
     args = parser.parse_args()
     if args.command == "export" and args.output.resolve() == args.status.resolve():
         parser.error("use distinct PCK and status paths")
@@ -383,6 +442,10 @@ def main():
                 print(f"Verified built-in startup approval in {name.name}")
         elif args.command == "verify-publication":
             verify_publication(root, args.update, args.feed, args.commit, args.base_url, args.apk)
+        elif args.command == "verify-unsealed":
+            verify_unsealed(root, args.update, args.feed, args.commit, args.base_url, args.apk)
+        elif args.command == "seal-state":
+            print(seal_state(root))
         else:
             status = export(root, args.godot, args.output.resolve(), ticket_from(root))
             args.status.write_bytes(ota.encode(status) + b"\n")
