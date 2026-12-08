@@ -19,8 +19,9 @@ static func needed(data: Dictionary, host_requested: bool, legacy_layouts: bool)
 	if not host_requested or legacy_layouts: return false
 	if data.has(KEY): return false
 	var map_id: String = str(data.get("map_id", ""))
-	# 523 Aden itself and original source-travel maps (l1_*) are 523 maps.
-	if map_id.is_empty() or map_id == TARGET_MAP or map_id.begins_with("l1_"): return false
+	# Only 523 Aden itself is a 523 map. The L1J source-travel maps (l1_*)
+	# are not part of the 523 pack and are moved like every other old map.
+	if map_id.is_empty() or map_id == TARGET_MAP: return false
 	# A dungeon run in progress keeps its own map and rules.
 	var runs: Variant = data.get("source_dungeon523", {})
 	if runs is Dictionary:
