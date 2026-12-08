@@ -125,10 +125,6 @@ func configure(controller: Node, value: PlayableField) -> void:
 		elif preload("res://scripts/monsters/monster_catalog.gd").reviewed_record_allowed(record):reviewed[str(record.get("sourceId",""))]=record
 	mark = FRAME_HITCH.detail_next("pop.records", mark)
 	# Catalog-only identities opt in through an exact verified source region.
-	# Many regions of one field name the same key: for_spawn builds the same
-	# record from (key, host map, contextual) each time (phone 523.1380:
-	# pop.roster 1355 calls, 0.89 s in one map entry), so build it once here.
-	var roster_memo: Dictionary = {}
 	for region: Dictionary in field.data["monster_spawn"]:
 		if region.has("source_m_key"):
 			var source_key: String = str(region.source_m_key)
@@ -136,15 +132,9 @@ func configure(controller: Node, value: PlayableField) -> void:
 			var native_record: Dictionary = previous_records.get(source_key, {})
 			if native_record.get("source_m_current523_final") != true or native_record.get("source_m_catalog_key") != source_key \
 				or native_record.get("source_m_runtime_host_map") != next_map or native_record.get("source_m_allow_contextual") != allow_contextual:
-				var memo_key: String = source_key + ("|c" if allow_contextual else "|")
-				if roster_memo.has(memo_key):
-					native_record = roster_memo[memo_key]
-					FRAME_HITCH.count("pop.roster_reused")
-				else:
-					var roster_started: int = FRAME_HITCH.now()
-					native_record = SOURCE_M_ROSTER.for_spawn(source_key, next_map, "", allow_contextual)
-					FRAME_HITCH.detail("pop.roster", roster_started)
-					roster_memo[memo_key] = native_record
+				var roster_started: int = FRAME_HITCH.now()
+				native_record = SOURCE_M_ROSTER.for_spawn(source_key, next_map, "", allow_contextual)
+				FRAME_HITCH.detail("pop.roster", roster_started)
 			if native_record.is_empty() or region.monster_types != [source_key]: continue
 			records[source_key] = native_record
 		if region.has("source_game_id"):
