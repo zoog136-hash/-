@@ -42,7 +42,7 @@ func run() -> void:
 	var gate: Control = hud.original_ui_required_gate
 	check(is_instance_valid(gate) and gate.get_parent() == hud.get_node("Root") and gate.get_index() == hud.get_node("Root").get_child_count() - 1, "the notice covers the whole HUD")
 	check(is_instance_valid(gate) and gate.mouse_filter == Control.MOUSE_FILTER_STOP and gate.process_mode == Node.PROCESS_MODE_ALWAYS, "the notice takes every touch and stays responsive")
-	check(is_instance_valid(gate) and gate.get_node("Title").text == GATE.TITLE and gate.retry_button.text == GATE.RETRY, "원본 UI 팩이 필요합니다 — 다시 받기")
+	check(is_instance_valid(gate) and gate.find_child("Title", true, false) is Label and (gate.find_child("Title", true, false) as Label).text == GATE.TITLE and gate.retry_button.text == GATE.RETRY, "원본 UI 팩이 필요합니다 — 다시 받기")
 	check(world.process_mode == Node.PROCESS_MODE_DISABLED, "the world is held: no play behind the notice")
 	world.process_mode = Node.PROCESS_MODE_INHERIT
 	world.queue_free()
