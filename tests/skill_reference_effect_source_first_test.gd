@@ -62,10 +62,11 @@ func run() -> void:
 	check(not record.is_empty(), "a skill with a TWILIGHT reference effect")
 	var saved: Dictionary = catalog.source523.profiles.duplicate()
 	var point: Vector2 = world.player.global_position
-	# No original row: the TWILIGHT effect is shown.
+	# No original row: nothing is drawn (user rule 2026-12-08: original
+	# effects only; the TWILIGHT reference shapes never stand in).
 	var before: int = live_reference(service)
 	service._emit_verified_source_effect(record, "cast", point)
-	check(live_reference(service) == before + 1, "no original row: TWILIGHT effect shown")
+	check(live_reference(service) == before, "no original row: no TWILIGHT effect")
 	# An original row without any effect sprite: still the TWILIGHT effect.
 	var row: Dictionary = {"ID":91001,"CasterEffectSpriteID":0,"EffectSpriteID":0,"EffectExplosionSpriteID":0,"SuccessEffectSpriteID":0,"FailEffectSpriteID":0,"CriticalEffectSpriteID":0}
 	check(not service._row_has_original_effect(row), "a row without sprites selects nothing")
@@ -89,7 +90,7 @@ func run() -> void:
 	service._rows_with_original_effect.erase(91002)
 	before = live_reference(service)
 	service._emit_verified_source_effect(record, "cast", point + Vector2(0, 90))
-	check(live_reference(service) == before + 1, "row removed: TWILIGHT effect again")
+	check(live_reference(service) == before, "row removed: still no TWILIGHT effect")
 	world.queue_free()
 	for i: int in 2: await process_frame
 	restore_user("user://")

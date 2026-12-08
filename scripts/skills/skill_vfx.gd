@@ -196,8 +196,12 @@ func _clip_duration(frames: SpriteFrames, phase: String) -> float:
 		seconds += frames.get_frame_duration(phase, frame) / frames.get_animation_speed(phase)
 	return seconds
 
+## Original 523 effects only (user rule 2026-12-08): the self-drawn reference
+## shapes, authored/similar/SPX substitutes and generated lightning never
+## show, whether or not a verified effect pack is selected. A skill without
+## an original effect shows no effect.
 func _source_only() -> bool:
-	return source_only_policy.is_valid() and bool(source_only_policy.call())
+	return true
 
 func emit_reference_effect(id: String, style: Dictionary, stage: String, point: Vector2) -> void:
 	if _source_only(): return
