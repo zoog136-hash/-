@@ -22,6 +22,8 @@ var _link_ids: Dictionary = {}
 ## row on demand (Lineage M style); fixture/explicit packs keep them resident.
 const STORED_TABLES := ["Reward", "ItemClass", "BuffCard", "GotChaEntityView", "ItemBonus", "DescData_Korean", "MonsterBookLevelReward", "MonsterBookLevelBonus", "MarketPurchase_Korean", "MarketPurchaseProduct", "MarketProduct", "MarketProductAdditional", "MarketBonusForPurchase", "SelectReward", "SelectRewardEntity", "IntangibleItemClass", "ItemCategory", "Grade"]
 const ROWS_BAKE_NAME := "monsterbook523_stored_rows"
+## Narrow producer of both bakes (current523_bake_producers.gd).
+const PRODUCER := "monsterbook523"
 var _stored: Dictionary = {}
 var _stored_rows: RefCounted = null
 var _state: Dictionary = {"schema": 1, "books": {}}
@@ -338,7 +340,7 @@ func load_original() -> bool:
 		return _fail("original_source_unavailable:"+Definitions.problem())
 	# The projection is a pure function of the verified original and this code:
 	# a later start loads the same payload bytes from this device's bake.
-	var bake_key: String = BAKE.projection_key(BAKE_NAME, Definitions.verified_key())
+	var bake_key: String = BAKE.producer_key(BAKE_NAME, PRODUCER, "payload.v1", Definitions.verified_key())
 	var baked: Dictionary = BAKE.read_payload(BAKE_NAME, bake_key)
 	if not baked.is_empty() and baked.identity.get("archive") == identity:
 		if not _load_payload(baked.bytes, baked.sha256, baked.identity): return false
@@ -369,7 +371,7 @@ func load_original() -> bool:
 func _store_cold_tables() -> void:
 	var source_key: String = Definitions.verified_key()
 	if source_key.is_empty() or pack_sha.is_empty(): return
-	var key: String = BAKE.projection_key(ROWS_BAKE_NAME, source_key + ":" + pack_sha)
+	var key: String = BAKE.producer_key(ROWS_BAKE_NAME, PRODUCER, "rows.v1", source_key + ":" + pack_sha)
 	if key.is_empty(): return
 	var tables: Array[String] = []
 	for table: String in STORED_TABLES:

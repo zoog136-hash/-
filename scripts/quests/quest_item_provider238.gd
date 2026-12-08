@@ -1,4 +1,5 @@
 extends RefCounted
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Reuses exact PR238 modules; quest eligibility and receipts remain quest-owned.
@@ -361,7 +362,16 @@ func retains_issued_reference(world: Node, item_key: String) -> bool:
 	return false
 
 func try_use_inventory(world: Node, item_key: String) -> bool:
-	if try_use(world,world._find_catalog_item_record(item_key)):return true
+	return call("_try_use_inventory_impl",world,item_key,false)
+
+## try_use_inventory() under the map loading screen: a 귀환 주문서 (239) then
+## prepares its arrival like every other travel item, instead of configuring
+## the arrival map on the frame of the tap.
+func try_use_inventory_loading(world: Node, item_key: String) -> bool:
+	return await _try_use_inventory_impl(world,item_key,true)
+
+func _try_use_inventory_impl(world: Node, item_key: String, loading: bool) -> bool:
+	if await _try_use_impl(world,world._find_catalog_item_record(item_key),loading):return true
 	for rows: Array in world.quest_service.item_grants.values():
 		for receipt: Dictionary in rows:
 			if not receipt.has("origin") and receipt.inventory_key==item_key and REVIEWED_IDS.has(int(receipt.item_class_id)):
@@ -370,6 +380,9 @@ func try_use_inventory(world: Node, item_key: String) -> bool:
 	return false
 
 func try_use(world: Node, record: Dictionary) -> bool:
+	return call("_try_use_impl",world,record,false)
+
+func _try_use_impl(world: Node, record: Dictionary, loading: bool) -> bool:
 	if not handles(record): return false
 	if world.quest_service.save_blocked:
 		world.hud.show_message("저장 보호 중 · 정상 저장 불러오기 필요");return true
@@ -377,10 +390,18 @@ func try_use(world: Node, record: Dictionary) -> bool:
 	if world._item_locked(str(record.name),""):
 		world.hud.show_message("잠긴 원본 아이템은 소비하지 않습니다")
 		return true
-	var before: String=FileAccess.get_sha256(world.save_path())
+	var check_started: int=FRAME_HITCH.now()
+	var before: String=_save_hash(world)
+	FRAME_HITCH.detail("item.quest_save_hash",check_started)
 	var handled: bool=true
+	# The 귀환 move transaction (current523_map_travel_payment) verifies its own
+	# checkpoint write and reports a write whose result is unknown as uncertain.
+	var verified_write: bool=false
 	if int(record.get("source_item_class_id",0))==239:
-		var result: Dictionary=world.consumable_service.use_owned_native_return(str(record.name))
+		var result: Dictionary
+		if loading: result=await world.consumable_service.use_owned_native_return_loading(str(record.name))
+		else: result=world.consumable_service.use_owned_native_return(str(record.name))
+		verified_write=result.get("ok",false)==true and result.get("saved",false)==true and result.get("uncertain",true)==false and int(result.get("save_error",FAILED))==OK
 		world.hud.show_message(str(result.get("message",result.get("reason","귀환 결과 확인 필요"))))
 	elif int(record.get("source_item_class_id",0))==310:CURE.perform(world,record)
 	elif int(record.get("source_item_class_id",0)) in REUSABLE.IDS:REUSABLE.perform(world,record)
@@ -389,7 +410,13 @@ func try_use(world: Node, record: Dictionary) -> bool:
 	elif int(record.get("source_item_class_id",0))==369002:handled=CHOICE.open(world,record)
 	elif int(record.get("source_item_class_id",0))==233:handled=HP233.use(world,record)
 	else:handled=USE.try_use(world,record)
-	if FileAccess.get_sha256(world.save_path())!=before:
+	check_started=FRAME_HITCH.now()
+	# A move that committed its verified write needs no re-read of the whole
+	# file (~140 ms per 귀환 on PC); every other outcome is compared as before.
+	var changed: bool=not verified_write and _save_hash(world)!=before
+	FRAME_HITCH.detail("item.quest_save_hash",check_started)
+	if changed:
+		check_started=FRAME_HITCH.now()
 		var durable: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 		var aligned: bool=durable is Dictionary
 		if aligned:
@@ -399,6 +426,7 @@ func try_use(world: Node, record: Dictionary) -> bool:
 			var written: Dictionary=preload("res://scripts/loot/save_provenance_trim.gd").durable(live)
 			for key: String in live:
 				if durable.get(key)!=written.get(key):aligned=false;break
+		FRAME_HITCH.detail("item.quest_save_compare",check_started)
 		if not aligned:
 			# The unchanged shared consumer may report an error after the atomic
 			# writer has committed. Preserve that save and require reload before
@@ -406,6 +434,17 @@ func try_use(world: Node, record: Dictionary) -> bool:
 			world.quest_service.save_blocked=true
 			world.hud.show_message("아이템 사용 저장 결과 확인 필요 · 다시 불러오기 전까지 저장 보호")
 	return handled
+
+## The save file's SHA-256: the hash this process recorded with its last write
+## while the file still has that write's stamp (disk_stamp.gd), otherwise the
+## file is hashed. Hashing the whole save twice per use was ~120 ms on PC.
+static func _save_hash(world: Node) -> String:
+	# A background write still in flight is waited for and published first
+	# (the use's own save waits for it anyway): its stamp then proves the file.
+	if world.has_method("_finish_background_save") and world.has_method("background_save_pending") and world.background_save_pending():world._finish_background_save(true)
+	var collections: Variant=world.get("equipment_collections")
+	if collections is Object and (collections as Object).has_method("current_disk_hash"):return str(collections.current_disk_hash(world.save_path()))
+	return FileAccess.get_sha256(world.save_path())
 
 func held_binding(world: Node, id: String) -> Dictionary:
 	if not ready: return {}

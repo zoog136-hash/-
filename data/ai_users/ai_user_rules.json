@@ -61,6 +61,14 @@
     {"id":"wind","name":"바람길","disposition":"peaceful","color":"7fc8a9"}
   ],
   "clan_wars": [["crimson","silver"],["shadow","wind"]],
+  "clan_society": {
+    "basis": "TWILIGHT AI 행동 (사용자 지시 2026-12-08 혈맹 시스템): 원본 표에는 다른 플레이어가 언제 가입을 신청하는지, AI 혈맹이 동맹을 받아들이는지가 없다. 한도·직위는 원본 ClanPolicies·ClanMemberRank (scripts/clan523/clan523_society.gd).",
+    "request_interval_seconds": 420,
+    "first_request_seconds": 90,
+    "ally_refusing_dispositions": ["hostile_to_player","pker"],
+    "raid_member_hits_to_kill": 900.0,
+    "raid_helpers_max": 15
+  },
   "personalities": ["peaceful","peaceful","defender","defender","justice","pker"],
   "name_syllables": ["아","린","카","엘","로","미","하","준","세","레","온","드","나","베","탄","루","시","가","휘","무","진","율","라","크"]
 }

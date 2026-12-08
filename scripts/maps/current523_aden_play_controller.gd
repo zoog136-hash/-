@@ -767,6 +767,7 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	mark = FRAME_HITCH.detail_next("land.source_spawns", mark)
 	# Original 523 town NPCs of this Land (talk: original NpcDialogue_All).
 	spawn_summary["town_npcs"] = TOWN_NPCS.apply(field)
+	set_npc_names_visible(world.get("npc_names_visible") != false)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,field)
 	mark = FRAME_HITCH.detail_next("land.town_npcs", mark)
 	_source_population.configure(world,field)
@@ -776,6 +777,10 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	world.ground_loot.activate(str(field.data.map_id))
 	world.loot_pickup.map_changed()
 	FRAME_HITCH.detail("land.ground_loot", mark)
+
+func set_npc_names_visible(enabled: bool) -> void:
+	if is_instance_valid(_renderer): _renderer.set_npc_names_visible(enabled)
+	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.set_npc_names_visible(enabled)
 
 func _set_town_name_coverage(id: String, covered: bool) -> void:
 	if is_instance_valid(_renderer): _renderer.set_town_name_coverage(id,covered)
@@ -1531,12 +1536,14 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 	var tree: SceneTree = world.get_tree()
 	if tree.paused and is_instance_valid(_renderer) and _renderer is RENDERER:
 		_renderer.trim_departure_cache()
-		# Let queued buffers go before starting the destination uploads. The
-		# source's visible blocks and its gameplay state still belong to it.
-		await tree.process_frame
-		if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
-			problem = "도착 화면 준비가 취소되었습니다."
-			return null
+	# Let queued buffers go before starting the destination uploads. The
+	# source's visible blocks and its gameplay state still belong to it. The
+	# field check and this configure also land in separate loading frames
+	# (phone 523.1290: 1.1-1.6 s + 0.9-1.4 s in one frame).
+	await tree.process_frame
+	if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
+		problem = "도착 화면 준비가 취소되었습니다."
+		return null
 	var player: Node2D = world.player
 	var position: Vector2 = player.global_position
 	var camera: Camera2D = player.camera

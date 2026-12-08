@@ -1439,6 +1439,7 @@ func _navigate(section: String) -> void:
 		"status_board": open_status_board()
 		"clan_emblem523": open_clan_emblem523()
 		"clan523": open_clan523()
+		"clan_manage523": open_clan_manage523()
 		"content523": open_escaros523()
 		"field_activities523": open_content523()
 		"titles": open_titles523()
@@ -1466,6 +1467,7 @@ func _navigate(section: String) -> void:
 		"settings": open_settings_info()
 		"restart": _request_character_restart()
 		"save": save_now()
+		"save_export": export_save_copy()
 		"auto": open_schedule()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
@@ -1483,6 +1485,17 @@ func _navigate(section: String) -> void:
 ## same save_pressed as 설정 > 세부 설정 "지금 저장"); the menu stays open.
 func save_now() -> void:
 	save_pressed.emit()
+
+## 메뉴 → 세이브 내보내기 (진단용, 2026-12-08): a read-only copy of the
+## committed save into Download/TWILIGHT; the save itself is never written.
+func export_save_copy(publisher: Callable = Callable(), android: bool = OS.has_feature("android")) -> Dictionary:
+	var host: Node = get_parent()
+	var path: String = str(host.call("save_path")) if host != null and host.has_method("save_path") else ""
+	var exporter: Script = preload("res://scripts/boot/save_copy_export.gd")
+	if path.is_empty(): path = exporter.SAVE_PATH
+	var result: Dictionary = exporter.export_copy(path, publisher, android) if publisher.is_valid() else exporter.export_copy(path, Callable(exporter.DOWNLOADS, "publish"), android)
+	show_message(str(result.message))
+	return result
 
 func original_world_name_font() -> FontFile:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("original_font"):
@@ -1667,20 +1680,27 @@ func open_frozen_exchange() -> void:
 	workspace.mount(notice)
 
 func open_npc_shop(npc_id: String = "") -> void:
+	var phase: int = Time.get_ticks_usec()
 	_open_window("npc_shop","잡화 상인","")
-	var shop = _window_script("res://scripts/ui/renewal_shop.gd").new()
-	workspace.mount(shop)
-	shop.configure(self,true)
-	shop_view = shop
+	shop_view = null
+	phase = FRAME_HITCH.detail_next("store.open_window", phase)
 	var native: Dictionary = original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_store_window"):
 		native = original_main_ui_controller.try_open_store_window(npc_id)
+		phase = FRAME_HITCH.detail_next("store.native_window", phase)
 		original_main_ui_status["store_window"] = native
 		if native.get("handled",false):
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
 			return
+	# The TWILIGHT shop panel is built only when the original store window
+	# did not open (it was built and hidden on every original store visit).
+	var shop = _window_script("res://scripts/ui/renewal_shop.gd").new()
+	workspace.mount(shop)
+	shop.configure(self,true)
+	shop_view = shop
+	FRAME_HITCH.detail_next("store.fallback_panel", phase)
 	_hold_original_inventory_window("상점",native)
 
 func refresh_shop() -> void:
@@ -2198,9 +2218,9 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 ## shops, storage and system. Each group starts on its own row under its
 ## name; the group is also the tile's category filter in the pack-free menu.
 const MENU_EXTRA_GROUPS: Array = [
-	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users"]],
+	["사냥·모험",["map","quests","status_board","content523","field_activities523","expedition","log","아이템","ai_users","clan_manage523"]],
 	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
-	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save"]],
+	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save","save_export"]],
 ]
 
 ## Category of a menu section (the pack-free filter, and the extra groups).
@@ -2339,7 +2359,7 @@ func _build_menu_page() -> void:
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
 		["status_board","현황판"],["combinations","조합"],["bless_refine523","용해·질서의 연금"],
 		["content523","에스카로스"],["field_activities523","요정 숲·영지 활동"],["death523","사망 복구"],["log","전투 기록"],
-		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["save","저장"],
+		["promo_code","쿠폰 코드"],["class_select","클래스 선택"],["ai_users","AI 유저"],["clan_manage523","혈맹 관리"],["save","저장"],["save_export","세이브 내보내기"],
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
@@ -2380,7 +2400,7 @@ func _build_menu_page() -> void:
 			artwork.name="SourceActionIcon"
 			_set_menu_source_action_art(section_id,artwork)
 		else:
-			artwork.texture = UI.icon("character" if section_id == "growth96" else ("log" if section_id == "death523" else ("map" if section_id == "source_dungeons" else ("quest" if section_id in ["quests","monsterbook523"] else ("inventory" if section_id in ["equipment_collections","totems"] else ("shop" if section_id == "promo_code" else section_id))))))
+			artwork.texture = UI.icon("character" if section_id == "growth96" else ("log" if section_id == "death523" else ("map" if section_id == "source_dungeons" else ("quest" if section_id in ["quests","monsterbook523"] else ("inventory" if section_id in ["equipment_collections","totems"] else ("shop" if section_id == "promo_code" else ("save" if section_id == "save_export" else section_id)))))))
 		artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		artwork.position = Vector2(19,4)
@@ -2536,6 +2556,19 @@ func open_ai_users() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/ai_users/ai_user_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
+## 혈맹원 · 가입 신청 · 직위 · 적대 · 동맹 · 혈맹 레이드 (clan523_society /
+## clan523_raid). The original Clan_Tab_Join_Member/Request/Rank CSBs are not
+## connected, so this window uses plain controls like the AI user window.
+func open_clan_manage523() -> void:
+	_open_window("clan_manage523","혈맹 관리","혈맹원 · 가입 신청 · 외교 · 혈맹 레이드")
+	var scroll := ScrollContainer.new()
+	scroll.name = "ClanManageScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/clan523/clan523_manage_panel.gd").new()
 	scroll.add_child(view)
 	view.configure(self, scroll)
 

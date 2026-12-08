@@ -89,12 +89,10 @@ func _real_pack(pack_dir: String) -> void:
 	var chosen: Dictionary=window._choose(0)
 	check(chosen.get("handled",false) and int(chosen.chosen)==0 and chosen.get("in_place",false) and window.builds==1,"a tap marks the reward in place (no rebuild): "+str(chosen).left(200))
 	check(window._marks[0][0].source_nodes.get(window._marks[0][1]).visible and not window._marks[1][0].source_nodes.get(window._marks[1][1]).visible,"only the chosen row carries Sp_Select")
-	_check_name_tag(window,0,"축복받은 가 ×1")
+	_check_single_name(window,parent,"축복받은 가 ×1")
 	window._choose(1)
 	check(window.chosen==1 and window.builds==1 and window._marks[1][0].source_nodes.get(window._marks[1][1]).visible and not window._marks[0][0].source_nodes.get(window._marks[0][1]).visible,"another tap moves the mark")
-	_check_name_tag(window,1,"+7 나 ×3")
-	await process_frame
-	check(parent.find_children("ChosenRewardName","",true,false).size()==1,"one name tag at a time")
+	_check_single_name(window,parent,"+7 나 ×3")
 	host.dialog.accept=true
 	check(window._confirm().get("claimed",false) and host.dialog.claims==[12],"보상 받기 claims the marked row")
 	host.dialog.queue_free()
@@ -103,23 +101,10 @@ func _real_pack(pack_dir: String) -> void:
 	parent.queue_free()
 	host.world.queue_free()
 
-## 523.1260: the chosen reward's name sits right above its own slot, in the
-## window's own original reward-line font/colour, within the list width.
-func _check_name_tag(window: Object, index: int, text: String) -> void:
-	var tag: Node2D=window._name_tag
-	if not is_instance_valid(tag):
-		check(false,"chosen reward name tag shown (%d)" % index)
-		return
-	var slot: Rect2=window.slot_rect(window._slot_scenes[index],window._scene)
-	var list: Dictionary=window._locate(window._scene,window._out,window.P+"ListView")
-	var area: Rect2=window.slot_rect(list.player.source_nodes.get(list.offset),window._scene)
-	var width: float=tag.original_size.x
+## 523.1316: the chosen reward's name is drawn once, on the original
+## Nd_Amount/Label_Num line; nothing TWILIGHT adds repeats it above the slots.
+func _check_single_name(window: Object, parent: Node, text: String) -> void:
 	var label: Node=window._labels[0][0].source_nodes.get(window._labels[0][1])
-	var line: Node2D=label.get_meta("source_text")
-	check(slot.size.x>0.0 and area.size.x>0.0,"slot and list areas resolve")
-	# The list clips its rows; the tag hangs on the window above that clip.
-	check(tag.get_parent()==window._scene and tag.original_options.text==text and tag.visible,"name tag names the chosen reward: "+str(tag.original_options.get("text")))
-	check(tag.position.y<=slot.position.y and tag.position.y>=slot.position.y-4.0,"name tag sits right above the chosen slot")
-	check(absf(tag.position.x+width*0.5-slot.get_center().x)<=1.0 or is_equal_approx(tag.position.x,area.position.x) or is_equal_approx(tag.position.x,area.end.x-width),"name tag centred on the slot unless clamped at a row edge")
-	check(tag.position.x>=area.position.x-0.5 and tag.position.x+width<=area.end.x+0.5,"name tag stays inside the list width")
-	check(tag.original_font==line.original_font and int(tag.original_options.fontSize)==int(line.original_options.fontSize) and tag.modulate==line.modulate,"name tag uses the original reward-line font, size and colour")
+	var line: Node2D=label.get_meta("source_text") if is_instance_valid(label) and label.has_meta("source_text") else null
+	check(is_instance_valid(line) and line.original_options.text==text,"Nd_Amount/Label_Num names the chosen reward: "+(str(line.original_options.get("text")) if is_instance_valid(line) else "missing"))
+	check(parent.find_children("ChosenRewardName","",true,false).is_empty(),"no second name tag above the slot row")

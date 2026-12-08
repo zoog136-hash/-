@@ -18,7 +18,7 @@ extends RefCounted
 ## top level keeps palette/mask/counts, so selection code reads them as before.
 ## Pixels come from current523_sp2_frame_renderer.render(), which renders this
 ## form byte-for-byte like the decoder (tests/current523_sp2_frame_renderer_test).
-## The decoder and its device parse cache are unchanged (same parse key).
+## The full decoder remains available to callers that need its raw/body data.
 const DECODER = preload("res://scripts/resources/current523_sp2_decoder.gd")
 const SCHEMA := "sp2_compact_parse_v1"
 const REF_STRIDE: int = 5
