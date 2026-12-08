@@ -6,6 +6,7 @@ extends SceneTree
 ## the frame hitch detail rows of that window. Test-only; the profile is
 ## written to a temporary user dir by the normal save path.
 ## Args: --bag=<distinct entries, default 300> --windows=<k1,k2,..>
+##   --only=<bag,windows,ticket>
 ##   --ticket=<item class id> --box=<item class id> --repeat=<default 2>
 const QA=preload("res://tests/qa_class_selection.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -82,22 +83,52 @@ func run() -> void:
 		ticket_name=str(world.source_item_record(ticket_id).name)
 	world._update_hud()
 	await settle(120)
+	var prewarm: String=arg("prewarm","")
+	if not prewarm.is_empty():
+		var members: Array[String]=[]
+		members.assign(prewarm.split(",",false))
+		var pack: RefCounted=world.hud.original_main_ui_controller.get("_pack")
+		var t0: int=Time.get_ticks_msec()
+		var started: bool=preload("res://scripts/ui/original_ui/source_window_prewarm.gd").warm(pack,members)
+		var frames: int=0
+		while preload("res://scripts/ui/original_ui/source_window_prewarm.gd").running() and frames<3000:
+			await process_frame
+			frames+=1
+		print("UI_COLD_PREWARM ",JSON.stringify({"started":started,"frames":frames,"ms":Time.get_ticks_msec()-t0,"stats":preload("res://scripts/ui/original_ui/source_window_prewarm.gd").last_run}))
+		await settle(60)
 	print("UI_COLD_SETUP ",JSON.stringify({"bag":world.inventory.size(),"instances":world.item_instances.size(),"ticket":ticket_name}))
 	var repeat: int=int(arg("repeat","2"))
-	for i: int in range(repeat):
+	var only: String=arg("only","bag,windows,ticket")
+	for i: int in range(repeat if "bag" in only else 0):
 		await measure("bag_open#%d" % i,bag_toggle,30)
 		await measure("bag_close#%d" % i,bag_toggle,10)
 		await settle(30)
 	var controller: Object=world.hud.original_main_ui_controller
-	for key: String in arg("windows","card_collection,item_book,options").split(",",false):
+	for i: int in range(repeat if "bag" in only else 0):
+		# A full stage with warm caches: the parked view is dropped first.
+		var view: Variant=controller.get("_inventory_view")
+		if view!=null: view.invalidate_parked_cache()
+		await measure("bag_rebuild#%d" % i,bag_toggle,30)
+		await measure("bag_close_r#%d" % i,bag_toggle,10)
+		await settle(30)
+	for key: String in (arg("windows","item_book,options,weapon_mastery") if "windows" in only else "").split(",",false):
 		for i: int in range(repeat):
 			await measure("window:%s#%d" % [key,i],func() -> Variant: return controller.try_open_feature_window(key),30)
+			if key=="schedule" and arg("select","")=="1":
+				var window: Object=controller.feature_window("schedule")
+				for entry: Dictionary in window._entries():
+					if int(entry.category.ID)!=window.category:continue
+					await measure("schedule_select#%d" % i,func() -> Variant: return window._select(int(entry.schedule.ID)),20)
+					break
+				await measure("schedule_category#%d" % i,func() -> Variant: return window._category(1 if window.category!=1 else 11),20)
 			controller.close_feature_windows("")
 			await settle(30)
-	if not ticket_name.is_empty():
+	if not ticket_name.is_empty() and "ticket" in only:
 		for i: int in range(repeat):
 			await measure("ticket#%d" % i,func() -> Variant: return world.source_shop.use_inventory_ticket(ticket_name),40)
-			if is_instance_valid(world.hud.card_reveal_stage): world.hud.card_reveal_stage.close_reveal()
+			controller.close_feature_windows("")
+			var stage: Variant=world.hud.card_reveal_stage
+			if is_instance_valid(stage) and stage.has_method("close_reveal"): stage.close_reveal()
 			await settle(60)
 	print("UI_COLD_DONE ",JSON.stringify({"rows":rows.size()}))
 	world.queue_free();await process_frame
