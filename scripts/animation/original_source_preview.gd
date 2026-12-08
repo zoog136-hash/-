@@ -78,6 +78,26 @@ const COMBAT_FEEDBACK_CONSUMERS: Array = ["damage_effect","weapon_critical","com
 var _is_overlay: bool = false
 var _overlay_facing: int = 0
 var _caption_anchor: Vector2 = Vector2.INF
+## Critical effects (weapon critical and the shared Critical). They draw above
+## monster bodies, skill and spell effects (reference_vfx523 4, SkillVFX 12 is
+## the HUD-like number layer above them: CombatVFX numbers stay on top at 12).
+## At z 2 a boss body or a boss/skill effect drawn at the same spot covered
+## the 0.3-0.6 s critical on the phone while the game counted it as shown.
+const CRITICAL_CONSUMERS: Array = ["weapon_critical","combat_result"]
+const CRITICAL_Z: int = 11
+## One rendered frame of a combat feedback one-shot advances its clock by at
+## most this much (one 24 fps source tick). The phone's frames during combat
+## often take 100-300 ms (hit resolution, HUD publish): a 0.33 s critical
+## advanced by the real delta skipped most of its four authored frames and
+## ended after one or two rendered frames, so it looked absent. Clamped, every
+## authored frame is on screen for at least one rendered frame; on a 60 fps
+## frame nothing changes.
+const FEEDBACK_MAX_STEP: float = 1.0 / 24.0
+## Rendered frames on which this critical overlay had a visible drawable
+## layer (read by the world's critical check when the overlay ends).
+var feedback_drawn_frames: int = 0
+## Source frames this critical overlay showed (diagnostics and tests).
+var feedback_shown_frames: Dictionary = {}
 var _effect_nodes: Dictionary = {}
 var _last_token: String = ""
 var _record: Dictionary = {}
@@ -1736,9 +1756,34 @@ func _init() -> void:
 
 func _process(delta: float) -> void:
 	if _is_overlay:
+		var feedback: bool = _reference_overlay_parent.get("consumer") in COMBAT_FEEDBACK_CONSUMERS
+		if feedback: delta = minf(delta, FEEDBACK_MAX_STEP)
 		if _reference_bank != null: advance_reference_source(delta,"idle",_overlay_facing)
 		else: advance_source(delta, "idle", _overlay_facing, 0, false)
 		if _caption_anchor.is_finite(): _align_combat_caption()
+		if feedback and _reference_overlay_parent.get("consumer") in CRITICAL_CONSUMERS: note_feedback_drawn()
+
+## Counts this rendered frame when the critical overlay has a visible layer
+## with pixels (no texture readback: textured, non-empty region, not fully
+## transparent, visible in the tree).
+func note_feedback_drawn() -> bool:
+	if is_queued_for_deletion() or not is_visible_in_tree() or modulate.a <= 0.0: return false
+	var sprites: Array = []
+	if _cooked != null: sprites.append_array(_cooked_sprites)
+	else:
+		sprites.append_array(_layers)
+		sprites.append_array(_effect_nodes.values())
+		sprites.append_array(_composite_nodes.values())
+	for value: Variant in sprites:
+		var sprite: Sprite2D = value as Sprite2D
+		if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null: continue
+		if sprite.modulate.a <= 0.0 or sprite.self_modulate.a <= 0.0: continue
+		if sprite.region_enabled and not sprite.region_rect.has_area(): continue
+		if not sprite.region_enabled and not sprite.get_rect().has_area(): continue
+		feedback_drawn_frames += 1
+		feedback_shown_frames[last_source_frame] = true
+		return true
+	return false
 
 static func sprite_world_bounds(sprite: Sprite2D) -> Rect2:
 	if not is_instance_valid(sprite) or not sprite.is_visible_in_tree() or sprite.texture == null or sprite.modulate.a <= 0.0:
@@ -2252,6 +2297,10 @@ func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2,
 	if align_above:
 		overlay._caption_anchor = world_point
 		overlay._align_combat_caption()
+	if overlay._reference_overlay_parent.get("consumer") in CRITICAL_CONSUMERS:
+		overlay.z_index = CRITICAL_Z
+		# The frame it was spawned in draws its first source frame.
+		overlay.note_feedback_drawn()
 	_prune_source_overlays()
 	_overlay_nodes.append(overlay)
 	source_effect_status["status"] = "configured_existing_source_effect"
