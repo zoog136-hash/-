@@ -15,7 +15,9 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const EXP_RULES = preload("res://scripts/experience_progression.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
-const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+## The catalog builder's exclusion list (#1139): such an item has no native
+## definition here, so no contract can be read for it.
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## 드래곤의 성수 without a delete time, 떡국 ("2026를 충전"), a 15,200,000 one.
 const HOLY := 150784
 var checks: int = 0
@@ -56,12 +58,11 @@ func table() -> void:
 			var bonus: Dictionary = SOURCE.row("Bonus",int(link.BonusID))
 			if str(SOURCE.row("BonusType",int(bonus.get("BonusTypeID",0))).get("Name",""))=="Experience": has_experience = true
 		if not has_experience: continue
-		# Excluded/retired items (event display names, #1139 on 2026-12-02;
-		# removals 2026-12-08) are not registered and not issued: counted
-		# apart, never as claimed.
-		if RETIRED.item(int(row.ID)): retired.append(int(row.ID)); continue
 		var contract: Dictionary = EFFECTS.ain(record(int(row.ID)))
 		if not contract.is_empty() and int(contract.get("experience",0))>0: claimed += 1
+		# A catalog-excluded item (event display names, #1139 on 2026-12-02)
+		# has no definition to read: counted apart, never as claimed.
+		elif RETIRED.item(int(row.ID)): retired.append(int(row.ID))
 		else: held.append(int(row.ID))
 	evidence["family"] = {"claimed":claimed,"held":held,"retired":retired}
 	# The original table still has 184; before #1139 all 184 were claimed.
