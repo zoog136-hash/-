@@ -234,7 +234,9 @@ static func validate_save(data: Dictionary, current_field:PlayableField=null) ->
 	var required: Dictionary={}
 	if not data.get("source_map84_doors",{}) is Dictionary:return "문 상태 저장 형식이 손상되었습니다"
 	var mid: String=str(data.get("map_id",""))
-	if mid.begins_with("source_") and not supports(mid):return "저장된 원본 지도가 현재 검증 범위에 없어 기존 저장을 보존합니다"
+	# The source84 pack is removed: a save on one of its maps is an old-map
+	# save that OLD_MAP_RELOCATION523 moves to 523 Aden after this check.
+	if not REMOVED and mid.begins_with("source_") and not supports(mid):return "저장된 원본 지도가 현재 검증 범위에 없어 기존 저장을 보존합니다"
 	if supports(mid):required[mid]=true
 	var drops: Variant=data.get("ground_drops",[])
 	if not drops is Array:
@@ -242,7 +244,7 @@ static func validate_save(data: Dictionary, current_field:PlayableField=null) ->
 	for raw: Variant in drops:
 		if not raw is Dictionary:continue
 		var row: Dictionary=raw
-		if str(row.get("map_id","")).begins_with("source_") and not supports(str(row.map_id)):return "바닥 아이템의 원본 지도가 현재 검증 범위에 없어 기존 저장을 보존합니다"
+		if not REMOVED and str(row.get("map_id","")).begins_with("source_") and not supports(str(row.map_id)):return "바닥 아이템의 원본 지도가 현재 검증 범위에 없어 기존 저장을 보존합니다"
 		if supports(str(row.get("map_id",""))):required[str(row.map_id)]=true
 	for container: String in ["monster_world","original_monster_world"]:
 		var holder: Variant=data.get(container,{})
