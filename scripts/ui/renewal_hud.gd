@@ -3419,6 +3419,7 @@ func _present_original_fusion(views: Array[Dictionary], category: String, succes
 	if native.get("handled",false):
 		set_fusion_result_covered(true)
 		CARD_REVEAL_FALLBACK.last = ""
+		_probe_card_cells("fusion_result")
 		return true
 	_note_card_reveal_fallback("fusion", native)
 	card_reveal_stage = null
@@ -3445,6 +3446,14 @@ func _note_card_reveal_fallback(window: String, reason: Dictionary) -> void:
 	CARD_REVEAL_FALLBACK.last = ":".join(parts).replace(" ", "_").left(160)
 	FRAME_HITCH.count("ui.card_reveal_fallback")
 	print("ORIGINAL_UI_FALLBACK ", JSON.stringify({"window":window, "reason":reason.duplicate(true), "ui_addon_sha256":OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")}).left(2000))
+
+## Once per run: the first opened result cell's grade frame as drawn
+## (card_reveal_fallback_note.cell, heartbeat "card_cell").
+func _probe_card_cells(key: String) -> void:
+	if not CARD_REVEAL_FALLBACK.cell.is_empty() or not original_main_ui_controller.has_method("feature_window"): return
+	var window: Variant = original_main_ui_controller.feature_window(key)
+	var scene: Variant = window.get("_scene") if window is Object else null
+	if scene is Node: CARD_REVEAL_FALLBACK.probe(scene)
 
 func _original_card_window_refusal(key: String) -> Dictionary:
 	if not is_instance_valid(original_main_ui_controller): return {"code":"source_ui_not_bound_yet"}
@@ -3479,6 +3488,7 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 	original_main_ui_status["card_gacha_result_window"] = native
 	if native.get("handled",false):
 		CARD_REVEAL_FALLBACK.last = ""
+		_probe_card_cells("card_gacha_result")
 		return true
 	_note_card_reveal_fallback("gacha", native)
 	card_reveal_stage = null

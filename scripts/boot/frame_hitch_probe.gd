@@ -133,6 +133,8 @@ static func alive_fields(map_id: String) -> Dictionary:
 	# Why the last card result fell back to the TWILIGHT stage ("-" when not).
 	var fallback: String = str(load("res://scripts/ui/card_reveal_fallback_note.gd").last)
 	fields["card_fallback"] = fallback if not fallback.is_empty() else "-"
+	var cell: String = str(load("res://scripts/ui/card_reveal_fallback_note.gd").cell)
+	fields["card_cell"] = cell if not cell.is_empty() else "-"
 	# Which original-UI sprite blend path draws this run (BLEND pairs such as the
 	# card frames Sp_Card_<grade> and grade lights): "copy" (destination copy)
 	# or "fixed" (Android fixed-function), and whether the per-sprite

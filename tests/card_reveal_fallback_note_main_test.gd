@@ -19,6 +19,9 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void: call_deferred("run")
 
 func run() -> void:
+	# CARD_GRADE_PHONE=1: the Android original-UI blend path (no screen copy).
+	if OS.get_environment("CARD_GRADE_PHONE")=="1":
+		preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available=false
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	check(QA.enter_game(world),"actual Main entry")
@@ -41,6 +44,21 @@ func run() -> void:
 	var field: String=str(PROBE.alive_fields("test").get("card_fallback",""))
 	if original:
 		check(NOTE.last.is_empty() and field=="-","an opened original window clears the note: "+NOTE.last)
+		var window: Object=controller.feature_window("card_gacha_result")
+		check(NOTE.cell.is_empty(),"no cell is recorded before a card is opened")
+		if DisplayServer.get_name()=="headless":
+			print("CARD_REVEAL_FALLBACK_NOTE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"original_window":original,"note":NOTE.last,"cell":"headless"}))
+			world.queue_free();await process_frame
+			quit(0 if failures.is_empty() else 1)
+			return
+		window.open_all()
+		for i: int in range(240):
+			await process_frame
+			if not NOTE.cell.is_empty(): break
+		var parts: PackedStringArray=NOTE.cell.split(":")
+		check(parts.size()==8 and parts[0].begins_with("Sp_Card_") and parts[1]=="110x134" and parts[7].begins_with("px"),"an opened cell records its frame as drawn: "+NOTE.cell)
+		check(str(PROBE.alive_fields("test").get("card_cell",""))==NOTE.cell,"the heartbeat carries the cell")
+		print("CARD_REVEAL_CELL ",NOTE.cell)
 	else:
 		check(NOTE.last.begins_with("gacha:") and NOTE.last.split(":").size()>=2,"a fallback records its window and reason: "+NOTE.last)
 		check(field==NOTE.last and not " " in field,"the heartbeat carries the reason as one token: "+field)
