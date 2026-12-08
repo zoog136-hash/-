@@ -994,8 +994,9 @@ func _ready() -> void:
 	_boot_step("")
 	BOOT_LOG.end("world_ready", boot_started)
 	BOOT_LOG.mark("boot_done")
-	# Copy bakes served by the startup seed into the local bake (after boot).
-	STARTUP_BAKE.start_seed_adoption()
+	# Copy the startup seed's bakes into the local bake (after boot): the ones
+	# read so far, then the rest of the installed pack (current523_seed_adoption.gd).
+	preload("res://scripts/resources/current523_seed_adoption.gd").start()
 	_finish_boot_loading.call_deferred()
 
 ## Device-bake store failures of this start (owner -> {stage, message}).
