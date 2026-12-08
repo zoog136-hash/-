@@ -1033,7 +1033,7 @@ func prepare_source_inventory_model(native_view: bool = false) -> Variant:
 	_prepared_inventory_category = category_filter
 	_prepared_inventory_catalog = catalog_data.get("아이템", EMPTY_ITEM_ROWS)
 	_prepared_inventory_catalog_size = _prepared_inventory_catalog.size()
-	capacity_label.text = "%d / %d" % [entries.size(),max_slots]
+	capacity_label.text = "%d / %d" % [entries.size(),_slot_capacity()]
 	return entries
 
 func _new_reusable_slot() -> Button:
