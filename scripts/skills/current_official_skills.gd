@@ -57,6 +57,9 @@ static func value_text(value: Variant, suffix: String = "") -> String:
 	return "미확인" if value == null else str(value) + suffix
 
 static func blocked_reason(row: Dictionary) -> String:
+	# A row blocked because no original 523 spell exists (skill_catalog
+	# original_spell_bound) names that reason first.
+	if row.has("blocked_reason"): return "실행 보류: " + str(row.blocked_reason)
 	if row.has("reference_offline_hold523"):
 		return "오프라인 실행 보류 · " + str(row.reference_offline_hold523)
 	var missing := PackedStringArray(["습득 스킬북·입수/가격"])
@@ -86,6 +89,10 @@ static func blocked_reason(row: Dictionary) -> String:
 	return "실행 보류: " + " / ".join(missing)
 
 static func detail_text(row: Dictionary) -> String:
+	if not row.get("official") is Dictionary:
+		# A TWILIGHT master row with no original 523 spell has no reference
+		# page; only the block reason is shown.
+		return "%s\n\n%s" % [str(row.get("name", "")), blocked_reason(row)]
 	var spec: Dictionary = row.official
 	var class_facts: String = ""
 	for fact: Dictionary in row.get("class_observations",[]):
