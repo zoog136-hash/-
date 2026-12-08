@@ -81,6 +81,10 @@ func run() -> void:
 		await settle(60)
 	# 3. The card list (변신 카드 목록, Change_Card_A cells) and 카드 교체.
 	if OS.get_environment("CARD_GRADE_LISTS")=="1":
+		# Test-only, in memory (no save): own the picked cards so the list shows them.
+		for record: Dictionary in picked:
+			world.card_draw_fusion.owned[category][RULES.card_id(record)]=true
+		world._publish_card_collection_state()
 		var listed: Dictionary=controller.try_open_change_window(category)
 		print("CARD_GRADE_LIST change ",str(listed).left(200))
 		await settle(settle_frames)
