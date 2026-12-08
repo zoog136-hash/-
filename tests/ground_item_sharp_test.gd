@@ -23,6 +23,6 @@ func _initialize() -> void:
 	var preview: String = FileAccess.get_file_as_string("res://scripts/animation/original_source_preview.gd")
 	check(preview.count("TEXTURE_FILTER_NEAREST") >= 2, "SP2 body actions and drop effects stay nearest")
 	var loot: String = FileAccess.get_file_as_string("res://scripts/loot/ground_loot.gd")
-	check(loot.contains("FIELD_CAMERA.keep_screen_size(source_name_label"), "the name label keeps its screen size (unchanged)")
+	check(loot.contains("for label: Label in [source_name_label, fallback_name_label]") and loot.contains("FIELD_CAMERA.keep_screen_size(label, NAME_CARD.place(label, anchor))"), "the name labels keep their screen size (unchanged)")
 	print("GROUND_ITEM_SHARP_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
