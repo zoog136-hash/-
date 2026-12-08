@@ -7,6 +7,7 @@ extends SceneTree
 ## Without the original 523 map only the rules run; with it the actual Main
 ## Giran NPCs are tapped through the world tap path.
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const GIRAN := Vector2i(33441, 32813)
@@ -110,5 +111,5 @@ func main_part() -> void:
 func run() -> void:
 	rules()
 	if "--main" in OS.get_cmdline_user_args(): await main_part()
-	print("NPC_DIRECT_OPEN_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("NPC_DIRECT_OPEN_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, "--main" in OS.get_cmdline_user_args() and not str(evidence.get("main","")).ends_with("skipped"), "direct NPC open on the original map in actual Main", "-- --main")))
 	quit(0 if failures.is_empty() else 1)

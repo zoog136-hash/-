@@ -3,6 +3,7 @@ extends SceneTree
 ## share source #117544. In a private original fixture check real Main load,
 ## inventory touch, durable receipt conservation and title debit/rollback.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -148,5 +149,5 @@ func run() -> void:
 	ck(ITEM==REFINE.RULES.ADVANCED_BLESS_POWDER_ITEM,"refine and title fixtures refer to the same source class")
 	var archive: String=OS.get_environment("TWILIGHT_ADVANCED_POWDER_DEFINITIONS")
 	if not archive.is_empty():await actual(archive)
-	print("NATIVE_ADVANCED_POWDER_STOCK_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"exact_pack":not archive.is_empty()}))
+	print("NATIVE_ADVANCED_POWDER_STOCK_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"exact_pack":not archive.is_empty()}, not archive.is_empty(), "advanced powder stock with the pinned original table on actual Main", "TWILIGHT_ADVANCED_POWDER_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)

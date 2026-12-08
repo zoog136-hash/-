@@ -4,6 +4,7 @@ extends SceneTree
 ## The conversion part runs only with the 523 definition archive installed
 ## ("original":"not_installed" otherwise; that is not counted as a pass).
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -47,5 +48,5 @@ func _initialize() -> void:
 		file = FileAccess.open(ROWS.USED_LIST, FileAccess.WRITE)
 		file.store_string(saved_list)
 		file.close()
-	print("DEFINITION_USED_TABLES_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("DEFINITION_USED_TABLES_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, evidence.original == "installed", "used tables stored for the installed original")))
 	quit(0 if failures.is_empty() else 1)

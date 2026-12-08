@@ -14,6 +14,7 @@ extends SceneTree
 ## same scene, and after the presentation it is hidden and paused again.
 ##   godot --headless --path <repo> --script res://tests/level_up_presentation_reuse_main_test.gd [-- --source523-pack=<root>]
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EXP = preload("res://scripts/experience_progression.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -88,7 +89,7 @@ func _run() -> void:
 		await create_timer(5.0).timeout
 		await process_frame
 		check(not window.is_open() and is_same(window._parked, kept) and not kept.visible and kept.process_mode == Node.PROCESS_MODE_DISABLED, "after the presentation the scene is hidden and paused again")
-	print("LEVEL_UP_PRESENTATION_REUSE_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("LEVEL_UP_PRESENTATION_REUSE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, bool(evidence.get("original_ui", false)), "kept original level-up scene reuse")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

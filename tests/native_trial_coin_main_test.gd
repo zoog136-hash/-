@@ -3,6 +3,7 @@ extends SceneTree
 ## controlled source-field coordinates for positive and boundary checks.
 ## This test does not certify that the device has the tower S32 map installed.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
 const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const E=preload("res://scripts/loot/source523_item_effects.gd")
@@ -35,7 +36,7 @@ func run()->void:
 		await exact(source)
 	else:
 		ck(DTO.TRIAL_COIN_IDS.size()==21 and not DTO.TRIAL_COIN_IDS.has(208612),"active source identities only")
-	print("TRIAL_COIN_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"basis":"actual_main_bag_source_coordinate_fixture; live_Map_pack_entry_not_tested"}))
+	print("TRIAL_COIN_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"basis":"actual_main_bag_source_coordinate_fixture; live_Map_pack_entry_not_tested"}, not source.is_empty(), "exact trial coins on actual Main; also needs TWILIGHT_TRIAL_COIN_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 static func record(id:int)->Dictionary:
 	return D.variant_item(D.definition_id(str(id)).get("native_record",{}),1)

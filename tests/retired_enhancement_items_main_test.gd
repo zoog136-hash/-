@@ -1,5 +1,6 @@
 extends SceneTree
 const R=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const S=preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -74,5 +75,5 @@ func run()->void:
 	w.item_instances={};w.inventory={};w._load_game(true)
 	var loaded: Dictionary=w.item_instances.get(uid,{})
 	ck(w.inventory.get(old.name)==1 and loaded.get("level")==3 and loaded.get("record",{}).get("source_item_class_id")==133134 and loaded.get("source_m_reward_proof",{}).get("supplier",{}).get("kind")=="prior","actual save reload keeps holding, rank, identity and historical proof")
-	print("RETIRED_ITEMS_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"original_pack":not src.is_empty()}))
+	print("RETIRED_ITEMS_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_pack":not src.is_empty()}, not src.is_empty(), "retired items with the real definitions installed on actual Main", "TW_TEST_RETIRED_SOURCE")))
 	w.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)

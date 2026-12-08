@@ -2,6 +2,7 @@ extends SceneTree
 ## Actual Main dual-variant potion: one physical debit, fixed 1,000 MP and
 ## the original independent 30-minute reuse, in the same persisted candidate.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -24,7 +25,7 @@ func run()->void:
 	var source:String=OS.get_environment("TWILIGHT_WITCH_MANA_DEFINITIONS")
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
 		await exact(source)
-	print("WITCH_MANA_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("WITCH_MANA_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact witch mana potions on actual Main", "TWILIGHT_WITCH_MANA_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(source:String)->void:

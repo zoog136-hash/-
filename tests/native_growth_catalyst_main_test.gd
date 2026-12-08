@@ -1,5 +1,6 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const C=preload("res://scripts/loot/native_growth_catalyst523.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -23,7 +24,7 @@ func run()->void:
 	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_CATALYST_DEFINITIONS")
 	if not definitions.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main profile"):
 		await exact(definitions)
-	print("NATIVE_GROWTH_CATALYST_MAIN_RESULT ",JSON.stringify({"checks":checked,"failures":failures}))
+	print("NATIVE_GROWTH_CATALYST_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checked,"failures":failures}, not definitions.is_empty(), "exact growth catalyst on actual Main", "TWILIGHT_NATIVE_CATALYST_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 func exact(definitions:String)->void:
 	var w:Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.save_timer=-100000

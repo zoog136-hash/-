@@ -2,6 +2,7 @@ extends SceneTree
 ## Only true standalone abilities in material slots arm direct use. The
 ## native/Common_Slot and fallback bag share the real ItemClass action owner.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -23,7 +24,7 @@ func run()->void:
 	if not source.is_empty():await main(source)
 	else:
 		ck(not BAG.material_direct_use({"slot":"material","source_category_name":"TeleportAmulet"}),"category text alone cannot prove a direct-use action")
-	print("ITEM_VISIBLE_ACTION_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ITEM_VISIBLE_ACTION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "visible item actions on actual Main with exact definitions", "TWILIGHT_VISIBLE_ACTION_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func main(source:String)->void:

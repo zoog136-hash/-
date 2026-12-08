@@ -1,6 +1,7 @@
 extends SceneTree
 
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -56,7 +57,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("ITEM_PERIOD_CONSOLIDATION_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ITEM_PERIOD_CONSOLIDATION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, "--runtime" in OS.get_cmdline_user_args(), "period consolidation on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func actual_main() -> void:
