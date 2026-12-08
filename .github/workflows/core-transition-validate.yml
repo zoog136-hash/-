@@ -15,6 +15,8 @@ env:
   # Every check of tools/ci_core.py CHECKS runs in exactly one shard. The plan
   # is deterministic (CHECKS order + committed tools/ci_core_weights.json) and
   # is verified for zero missing/duplicated checks before and after the shards.
+  # The plan adds one single-lane shard for checks that assert wall-clock
+  # budgets (SOLO_TIMING_CHECKS), so the matrix has CORE_SHARDS + 1 entries.
   CORE_SHARDS: '5'
   CORE_SHARD_LANES: '3'
 
