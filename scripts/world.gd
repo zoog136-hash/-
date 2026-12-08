@@ -5944,6 +5944,9 @@ func _item_requests_map_loading(reference: String) -> bool:
 		var original: Dictionary = CATALOG_STACK.action_record(self,record)
 		if not original.is_empty(): record = original
 	var effects: Script = preload("res://scripts/loot/source523_item_effects.gd")
+	# 에바 III 순간이동 조종 opens the remembered-location choice; only the
+	# confirmed move loads its point (symbol_travel.travel_loading).
+	if source_random_teleport_scroll(record) and growth.travel.enabled(): return false
 	if not effects.travel_kind(record).is_empty(): return true
 	var kind: String = str(CONSUMABLE_RULES.definition(item_name).get("kind",""))
 	return kind == "return" or (kind == "teleport" and not growth.travel.enabled()) or REGIONAL_RETURN.claims_identity(item_name,record)
@@ -5968,6 +5971,13 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 			_delay_automatic_charge()
 	_end_use_refusal(scope)
 
+
+## An original 523 random-teleport scroll that is spent on use (the
+## reusable teleport amulets keep their own random landing).
+func source_random_teleport_scroll(record: Dictionary) -> bool:
+	if record.is_empty(): return false
+	var contract: Dictionary = preload("res://scripts/loot/source523_item_effects.gd").teleport(record)
+	return not contract.is_empty() and not bool(contract.get("reusable",false))
 
 func _activate_travel_item(reference: String) -> Dictionary:
 	await _activate_inventory_impl(reference,true)
@@ -6068,6 +6078,16 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if _open_owned_native_smelt(str(selected.get("id","")),selected_source):return
 	var stack_owner: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var selected_id: String = str(selected.get("id",""))
+	# 에바 III 순간이동 조종: an original 523 random-teleport scroll first opens
+	# the remembered-location choice, as the TWILIGHT scroll does
+	# (consumable_service._use_random_teleport_impl). Nothing is spent here;
+	# growth.travel spends one scroll through this same original use when the
+	# chosen move is confirmed, and a cancelled choice keeps it.
+	if growth.travel.enabled() and not consumable_service.travel_destination.is_finite():
+		var scroll_record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else _find_catalog_item_record(item_name)
+		if source_random_teleport_scroll(scroll_record):
+			growth.travel.open({"kind":"scroll","name":item_name})
+			return
 	var npc_buffs_before: int = player_npc_buff_signature()
 	var growth_before: Array = player_growth_signature()
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
