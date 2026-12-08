@@ -23,6 +23,9 @@ const DAMAGE_KEY="output/ListView_2/Panel_Damage"
 const MISS_KEY="output/ListView_2/Panel_Miss"
 const EXP_FX_KEY="output/ListView_2/Panel_Exp"
 const ADENA_FX_KEY="output/ListView_2/Panel_Adena"
+## 출력 > 드롭 아이템 이름 출력 / 플레이어 캐릭터 이름 출력 (Option_Tab_Etc).
+const DROP_NAMES_KEY="output/ListView_1/Panel_DropItem"
+const CHARACTER_NAMES_KEY="output/ListView_1/Panel_CharacterName"
 const WARN_POTION_KEY="notice/Nd_Potion"
 const WARN_HP_KEY="notice/Nd_Hp"
 const WARN_WEIGHT_KEY="notice/Nd_Weight"
@@ -124,6 +127,12 @@ static func damage_numbers() -> bool:
 
 static func miss_numbers() -> bool:
 	return enabled(MISS_KEY,true)
+
+static func drop_item_names() -> bool:
+	return enabled(DROP_NAMES_KEY,true)
+
+static func character_names() -> bool:
+	return enabled(CHARACTER_NAMES_KEY,true)
 
 static func virtual_pad() -> bool:
 	return enabled(PAD_KEY,true)

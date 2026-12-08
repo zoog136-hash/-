@@ -15478,6 +15478,11 @@ func set_npc_names_visible(enabled: bool) -> void:
 	elif field_renderer is OriginalSourceRenderer:
 		field_renderer.set_npc_names_visible(enabled)
 
+## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
+func set_drop_item_names_visible(enabled: bool) -> void:
+	for view: Variant in ground_loot.views.values():
+		if is_instance_valid(view) and view.has_method("set_name_shown"): view.set_name_shown(enabled)
+
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)
 	_refresh_presentation_settings()

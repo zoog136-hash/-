@@ -8,6 +8,15 @@ const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const FIELD_CAMERA = preload("res://scripts/maps/field_camera_scale.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+## TWILIGHT 근사: where the client puts an item's name card is not in the
+## tables. The card node sits where the floor name has been since 2026-11
+## (36 px above the floor point, centred), the original text 8 design px
+## above it.
+const NAME_CARD_ANCHOR := Vector2(28, 10)
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+## Holds the name labels; hidden by 설정 > 출력 > 드롭 아이템 이름 출력.
+var name_card: Node2D
 var source_drop_effect: Node2D
 var source_name_label: Label
 var loot_id: String = ""
@@ -123,18 +132,10 @@ func _configure_source_presentation(request: Dictionary) -> void:
 	if not is_instance_valid(source_name_label):
 		source_name_label = Label.new()
 		source_name_label.name = "SourceItemName"
-		source_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		source_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if _name_font != null: source_name_label.add_theme_font_override("font",_name_font)
-		source_name_label.add_theme_font_size_override("font_size",11)
-		source_name_label.add_theme_constant_override("outline_size",3)
-		source_name_label.add_theme_color_override("font_outline_color",Color(0,0,0,0.9))
-		add_child(source_name_label)
+		_name_card().add_child(source_name_label)
 	source_name_label.text = title if int(get_meta("quantity",1)) <= 1 else "%s (%d)" % [title,int(get_meta("quantity",1))]
-	source_name_label.add_theme_color_override("font_color",color.color)
-	source_name_label.size = Vector2(160,16)
-	source_name_label.position = Vector2(28-80,-14)
-	FIELD_CAMERA.keep_screen_size(source_name_label, Vector2(80,8))
+	NAME_CARD.style(source_name_label, _name_font, color.color)
+	FIELD_CAMERA.keep_screen_size(source_name_label, NAME_CARD.place(source_name_label, NAME_CARD_ANCHOR))
 	source_name_label.show()
 
 func _on_source_ground_status(status: Dictionary) -> void:
@@ -178,21 +179,13 @@ func _refresh_fallback() -> void:
 	if not drawn and not named and not is_instance_valid(fallback_name_label):
 		fallback_name_label = Label.new()
 		fallback_name_label.name = "FloorItemName"
-		fallback_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fallback_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if _name_font != null: fallback_name_label.add_theme_font_override("font",_name_font)
-		fallback_name_label.add_theme_font_size_override("font_size",11)
-		fallback_name_label.add_theme_constant_override("outline_size",3)
-		fallback_name_label.add_theme_color_override("font_outline_color",Color(0,0,0,0.9))
 		var title: String = str(get_meta("source_display_name",""))
 		if title.is_empty(): title = preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(get_meta("item_name","")))
 		var quantity: int = int(get_meta("quantity",1))
 		fallback_name_label.text = title if quantity <= 1 else "%s (%d)" % [title,quantity]
-		fallback_name_label.add_theme_color_override("font_color",VISUAL.grade_color(str(get_meta("grade","일반"))))
-		fallback_name_label.size = Vector2(160,16)
-		fallback_name_label.position = Vector2(28-80,-14)
-		add_child(fallback_name_label)
-		FIELD_CAMERA.keep_screen_size(fallback_name_label, Vector2(80,8))
+		NAME_CARD.style(fallback_name_label, _name_font, VISUAL.grade_color(str(get_meta("grade","일반"))))
+		_name_card().add_child(fallback_name_label)
+		FIELD_CAMERA.keep_screen_size(fallback_name_label, NAME_CARD.place(fallback_name_label, NAME_CARD_ANCHOR))
 	if is_instance_valid(fallback_name_label): fallback_name_label.visible = not drawn and not named
 
 func _mount_fallback_icon_scene(info: Dictionary) -> void:
@@ -206,6 +199,18 @@ func _mount_fallback_icon_scene(info: Dictionary) -> void:
 	var mounted: Dictionary = SOURCE_IMAGES.attach_original_icon(icon,info,{}, {"usage":"ground","trigger":"ground_inventory_icon_fallback"})
 	if mounted.get("ok",false): fallback_icon_scene = icon
 	else: icon.queue_free()
+
+func _name_card() -> Node2D:
+	if not is_instance_valid(name_card):
+		name_card = Node2D.new()
+		name_card.name = "NameCard"
+		name_card.visible = OPTION_PREFS.drop_item_names()
+		add_child(name_card)
+	return name_card
+
+## 설정 > 출력 > 드롭 아이템 이름 출력 (Option_Tab_Etc Panel_DropItem).
+func set_name_shown(shown: bool) -> void:
+	if is_instance_valid(name_card): name_card.visible = shown
 
 func set_selected(value: bool) -> void:
 	visual.selected = value
