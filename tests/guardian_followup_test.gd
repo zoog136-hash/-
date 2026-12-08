@@ -124,7 +124,8 @@ func run() -> void:
  expect(rt.guardian_combat.npc_max_hp_delta(target)==-10 and rt.guardian_combat.npc_mr_delta(target)==-2,"existing local CON WIS derivation responds")
  target.life_id+=1
  expect(rt.guardian_combat.attribute(target,"str").after==20,"pooled new life does not inherit debuff")
- expect(not rt.guardian_combat.spell_allowed(57601,[241]) and rt.guardian_combat.spell_allowed(57601,[]),"source region ban only applies in matching group")
+ # 마법 사용 제한은 구현하지 않기로 결정(2026-12-08): 지역 금지 판정과 그 원본 표가 없어야 한다.
+ expect(not rt.guardian_combat.has_method("spell_allowed") and not rt.guardian_source.data.source_tables.has("LandGroupAttribute") and not rt.guardian_source.data.source_tables.has("TrialTowerBanCondition"),"no magic-use region ban path or data")
  expect(not rt.guardian_combat.roll(0) and rt.guardian_combat.roll(100),"zero and certain chance boundaries")
  # Force only test-owned original chance fields; production JSON remains untouched.
  rt.restore(Runtime.fresh());grant(rt,"source523_2022");rt.state.guardian_representatives={"222":"source523_2022"}
