@@ -121,11 +121,27 @@ static var _summary_last_end_msec: int = 0
 ## to blame). From the same samples the lines carry: the highest VmRSS and
 ## static memory with the innermost stage open when each was seen, the last
 ## VmHWM, and the SUMMARY_GROWTH largest VmRSS rises between consecutive
-## samples, each credited to the stage open at the later sample.
+## samples, each credited to the stage open at the later sample, or with no
+## stage open to the gap between the two samples (_growth_label).
 const SUMMARY_GROWTH: int = 12
 static var _summary_memory: Dictionary = {}
 static var _summary_growth: Array = []
 static var _last_rss_kb: int = -1
+## Name of the previous memory sample's own event (for gap labels).
+static var _last_sample_name: String = "-"
+
+## Caller holds _mutex. Who a VmRSS rise up to this sample is credited to:
+## the innermost open stage; with no stage open, the stretch between the two
+## samples ("gap-<previous event>--<this event>") rather than this event alone
+## (phone report 523.1335 blamed 156-183 MB on definition tables of a few KB
+## that were merely the next event after Land entry). A sample taken on a
+## worker thread is marked "worker-" since the open stage is the main thread's.
+static func _growth_label(event_name: String) -> String:
+	var label: String = _stack[_stack.size() - 1] if not _stack.is_empty() else "gap-" + _last_sample_name.left(19) + "--" + event_name.left(19)
+	_last_sample_name = event_name
+	if OS.get_thread_caller_id() != OS.get_main_thread_id(): label = "worker-" + label
+	# The performance report keeps labels of [A-Za-z0-9_.-], at most 48 chars.
+	return label.left(48)
 
 ## Caller holds _mutex. `memory` is a _memory() string, `stage` the open one.
 static func _note_memory(memory: String, stage: String) -> void:
@@ -304,6 +320,7 @@ static func reset_for_test(directory: String, cap: int = CAP_BYTES, echo: bool =
 	_summary_memory = {}
 	_summary_growth = []
 	_last_rss_kb = -1
+	_last_sample_name = "-"
 	_mutex.unlock()
 
 # --- internals ---------------------------------------------------------------
@@ -319,7 +336,7 @@ static func _emit(event: String, stage: String, fields: Dictionary, memory: bool
 	var memory_fields: String = _memory() if memory else ""
 	if memory:
 		parts.append(memory_fields)
-		_note_memory(memory_fields, _stack[_stack.size() - 1] if not _stack.is_empty() else _clean(stage))
+		_note_memory(memory_fields, _growth_label(_clean(stage)))
 	var line: String = " ".join(parts)
 	_store(line)
 	_mutex.unlock()
