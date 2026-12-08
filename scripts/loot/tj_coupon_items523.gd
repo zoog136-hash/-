@@ -15,13 +15,19 @@ extends RefCounted
 ## is held this only reads the bag's item names.
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
 const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const BACKUP_SUFFIX := ".pre-tj-coupon-items-"
 
-## Bag names whose catalog record is a TJ coupon.
+## Bag names that are TJ coupons: by their catalog record, or, once the
+## removed items have no catalog record, by the original ID the held name
+## carries (" · 원본#<id>" / " · 상점#<id>").
 static func held_names(world: Node) -> Array[String]:
 	var names: Array[String] = []
 	for name: Variant in world.inventory:
-		if name is String and REMOVED.tj_coupon(class_id(world.call("_find_catalog_item_record", name))): names.append(name)
+		if not name is String: continue
+		var id: int = class_id(world.call("_find_catalog_item_record", name))
+		if id == 0: id = RETIRED._reference_item_id(name.trim_suffix(" · 축복").trim_suffix(" · 저주"))
+		if REMOVED.tj_coupon(id): names.append(name)
 	names.sort()
 	return names
 
@@ -59,7 +65,8 @@ static func run(world: Node) -> Dictionary:
 			if not quote.get("ok", false):
 				if reference == name: result.kept.append([reference, str(quote.get("message", ""))])
 				continue
-			if not REMOVED.tj_coupon(int(quote.item_class_id)): continue
+			# The quote's own ID (0 when the record is gone) must not contradict the name.
+			if int(quote.item_class_id) != 0 and not REMOVED.tj_coupon(int(quote.item_class_id)): continue
 			var done: Dictionary = DELETE.commit(world, quote, int(quote.maximum))
 			if done.get("ok", false): result.deleted += int(quote.maximum)
 			else: result.kept.append([reference, str(done.get("message", ""))])

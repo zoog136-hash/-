@@ -55,6 +55,13 @@ func runtime() -> void:
 		var name: String = name_of(world, id)
 		if not name.is_empty(): others.append(name)
 	check(others.size() >= 2 and not name_of(world, ORDINARY).is_empty(), "a non-coupon removed item and an ordinary item have bag records (%d)" % others.size())
+	# A coupon whose catalog record is gone is still found by the ID its held
+	# name carries (the removed items lose their records with the seed rebuild).
+	var bare_id: int = 0
+	for id: Variant in REMOVED.TJ_COUPON_IDS:
+		if name_of(world, int(id)).is_empty(): bare_id = int(id); break
+	var unrecorded: String = "옛 TJ 쿠폰 · 원본#%d" % bare_id
+	if check(bare_id > 0 and world._find_catalog_item_record(unrecorded).is_empty(), "a TJ coupon ID without a catalog record exists (#%d)" % bare_id): coupons.append(unrecorded)
 	# The old save form: plain name balances, one coupon locked and on a quick slot.
 	for name: String in coupons + others: world.inventory[name] = 3
 	world._sync_item_instances()
