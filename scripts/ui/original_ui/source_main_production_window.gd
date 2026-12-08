@@ -209,6 +209,10 @@ func discard_parked() -> void:
 ## when the recipe list and selected recipe still show the same state.
 func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
+	# The window shows the craft in progress; it refreshes once when done.
+	if not _progress.is_empty():
+		_progress["deferred"]=true
+		return {"ok":true,"handled":true,"deferred":true}
 	_refresh_keeps_order=true
 	var result: Dictionary=_stage(true)
 	_refresh_keeps_order=false
@@ -263,6 +267,8 @@ func _cached_order(world: Node) -> Array[String]:
 	return ids
 
 func close(keep_warm: bool=true) -> void:
+	# Closing while the bar runs shows the (already saved) result at once.
+	if not _progress.is_empty():_end_progress()
 	close_search()
 	if is_instance_valid(_query_editor): _query_editor.queue_free()
 	_query_editor=null
@@ -445,6 +451,9 @@ var _preview_quote: Callable
 var _building: bool = false
 
 func _stage(quantity_only: bool=false) -> Dictionary:
+	# Another action (tab, recipe, count) during 제작 중 ends it first: the
+	# result is already saved and the rebuild would drop the playing bar.
+	if progress_active():_end_progress()
 	var started: int=FRAME_HITCH.now()
 	var nested: int=FRAME_HITCH.nested()
 	var world: Node=_world.get_ref() if _world!=null else null
@@ -677,7 +686,10 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 		spec[P_LIST+"Nd_Production"]={"exclude":true}
 		return spec
 	spec[P_LIST+"Nd_Production"]={"visible":true}
-	for name: String in ["Panel_Limited","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_DetailInfo","Btn_Production_Cancel","ProgressBar/ProgressBar","ProgressBar/Label_Loading"]:spec[P_PROD+name]={"exclude":true}
+	for name: String in ["Panel_Limited","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_DetailInfo"]:spec[P_PROD+name]={"exclude":true}
+	# The client's 제작 중 presentation, built hidden; _start_progress shows
+	# and plays it after a committed craft.
+	for name: String in PROGRESS_NODES:spec[P_PROD+name]={"visible":false}
 	# 컬렉션 이동: the product's original collections (item_book523), their count.
 	var collections: int=_collection_count(world,recipe)
 	spec[P_PROD+"Btn_Collection"]={"visible":true,"activate":Callable(self,"_collection_pressed"),"displaystate":collections>0}
@@ -1309,10 +1321,95 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or not is_open():return
 	var before: Dictionary=_last_craft(world)
+	# The craft commits (pays, grants, saves) right here; the refresh it asks
+	# for waits for the presentation.
+	_progress={"pending":true}
 	hud.emit_signal("craft_requested",recipe,count)
 	var entry: Dictionary=_last_craft(world)
-	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:return
+	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:
+		var waited: bool=bool(_progress.get("deferred",false))
+		_progress={}
+		if waited:refresh()
+		return
 	_drop_spent_choices(world,recipe)
+	_progress={"entry":entry,"deferred":true}
+	if not _start_progress():_end_progress()
+
+## --- 제작 중 (the client's own presentation) -------------------------------
+## Nd_Production/ProgressBar/ProgressBar (Production_ProgressBar.csb at
+## (316, 93), scale (1, 0.6)) plays Gauge_Active [5..190] under
+## Label_Loading "제작 중...", the product slot's Slot_Gauge shows
+## FX_Back_OutGlow with Fx_Idle, and Btn_Production_Cancel "취 소" takes
+## Btn_Production's place. The craft is already committed and saved, so the
+## presentation only shows it: the cancel button stays disabled (nothing is
+## left to cancel), there is no tap skip (the client has no skip node here),
+## and a batch shows the bar once. The result window opens when it ends.
+const PROGRESS_NODES: Array[String]=["ProgressBar/ProgressBar","ProgressBar/Label_Loading","Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow","Btn_Production_Cancel"]
+const GAUGE_CLIP="Gauge_Active"
+## {entry, deferred, shown: [[node, visible before]], gauge} while it runs.
+var _progress: Dictionary={}
+## Presentations started / ended (tests read them).
+var progress_runs: int=0
+
+func progress_active() -> bool:
+	return _progress.has("gauge")
+
+func _progress_node(suffix: String) -> Dictionary:
+	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_PROD+suffix)
+	if not located.get("ok",false):return {}
+	var node: Variant=located.player.source_nodes.get(located.offset)
+	return {"node":node,"player":located.player} if node is Node2D else {}
+
+func _start_progress() -> bool:
+	var world: Node=_world.get_ref() if _world!=null else null
+	if not is_open() or world==null:return false
+	if world.get("presentation_settings") is Dictionary and world.get("presentation_settings").get("reduced_motion",false):return false
+	var bar: Dictionary=_progress_node("ProgressBar/ProgressBar")
+	var gauge: Dictionary=_progress_node("ProgressBar/ProgressBar/Sp_Bar_BG")
+	var label: Dictionary=_progress_node("ProgressBar/Label_Loading")
+	var glow: Dictionary=_progress_node("Fx_Slot_Gauge/Slot_Gauge/Slot_Gauge/FX_Back_OutGlow")
+	var cancel: Dictionary=_progress_node("Btn_Production_Cancel")
+	var craft: Dictionary=_progress_node("Btn_Production")
+	if bar.is_empty() or gauge.is_empty() or label.is_empty() or cancel.is_empty() or craft.is_empty():return false
+	var player: Node2D=gauge.player
+	if not player.play(GAUGE_CLIP,false).get("ok",false):return false
+	var shown: Array=[]
+	for pair: Array in [[bar,true],[label,true],[cancel,true],[craft,false]]+([[glow,true]] if not glow.is_empty() else []):
+		var node: Node2D=(pair[0] as Dictionary).node
+		shown.append([node,node.visible])
+		node.visible=pair[1]
+	var cancel_disabled: Dictionary=_progress_node("Btn_Production_Cancel/Disabled")
+	var cancel_normal: Dictionary=_progress_node("Btn_Production_Cancel/Normal")
+	for pair: Array in [[cancel_normal,false],[cancel_disabled,true]]:
+		if (pair[0] as Dictionary).is_empty():continue
+		var node: Node2D=(pair[0] as Dictionary).node
+		shown.append([node,node.visible])
+		node.visible=pair[1]
+	if not glow.is_empty():glow.player.play("Fx_Idle",true)
+	player.clip_finished.connect(_progress_clip_finished,CONNECT_ONE_SHOT)
+	_progress["gauge"]=player
+	_progress["shown"]=shown
+	progress_runs+=1
+	return true
+
+func _progress_clip_finished(_clip: String) -> void:
+	_end_progress()
+
+## Ends the presentation: restores the window, applies the refresh the
+## craft asked for, then shows the result.
+func _end_progress() -> void:
+	if _progress.is_empty():return
+	var ended: Dictionary=_progress
+	_progress={}
+	var player: Variant=ended.get("gauge")
+	if is_instance_valid(player) and (player as Object).is_connected("clip_finished",_progress_clip_finished):(player as Object).disconnect("clip_finished",_progress_clip_finished)
+	for pair: Array in ended.get("shown",[]):
+		if is_instance_valid(pair[0]):(pair[0] as Node2D).visible=bool(pair[1])
+	if bool(ended.get("deferred",false)) and is_open():refresh()
+	var entry: Dictionary=ended.get("entry",{})
+	var world: Node=_world.get_ref() if _world!=null else null
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if entry.is_empty() or world==null or hud==null:return
 	var controller: Variant=hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("try_open_feature_window"):
 		controller.try_open_feature_window("craft_result",[craft_result(world,entry)])
