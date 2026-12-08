@@ -79,6 +79,19 @@ func run() -> void:
 			await shot("fusion_"+str(record.grade))
 			controller.close_feature_windows("")
 		await settle(60)
+	# 3. The card list (변신 카드 목록, Change_Card_A cells) and 카드 교체.
+	if OS.get_environment("CARD_GRADE_LISTS")=="1":
+		var listed: Dictionary=controller.try_open_change_window(category)
+		print("CARD_GRADE_LIST change ",str(listed).left(200))
+		await settle(settle_frames)
+		await shot("change_window")
+		controller.close_change_window()
+		await settle(30)
+		var swap: Dictionary=controller.try_open_feature_window("card_change")
+		print("CARD_GRADE_LIST card_change ",str(swap).left(200))
+		await settle(settle_frames)
+		await shot("card_change")
+		controller.close_feature_windows("")
 	print("CARD_GRADE_DONE")
 	world.queue_free();await process_frame
 	quit(0)
