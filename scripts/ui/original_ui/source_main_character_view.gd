@@ -132,7 +132,8 @@ func configure(pack: RefCounted, hud: Node, image_provider: Callable=Callable())
 ## The original equipment tab: CharacterInfo_All with its EquipInfo page and
 ## the two original slot pages (EquipSlotSet_A/B) in the EquipInfo PageView.
 ## Each slot shows the TWILIGHT item equipped in its physical slot; tapping
-## one runs the existing equipment button (unequip/detail as before).
+## one runs the existing equipment button, which opens the bag's original
+## item detail for that physical item (its 해 제 unequips).
 func open_equipment(parent: Node) -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(parent):return _fail("source_character_original_mount_unavailable")
@@ -180,12 +181,16 @@ func open_equipment(parent: Node) -> Dictionary:
 		if not result.get("ok",false):page.free();next.free();return result
 		result=pages.register_original_page(page,int(contract.panel_offset),index)
 		if not result.get("ok",false):page.free();next.free();return result
-		# An empty slot has no item for PointerTransfer: its own button goes
-		# to the original button router (empty_slot: open the bag / notice).
+		# No character slot is a PointerTransfer item (it owns bag, quick and
+		# skill slots only), so every slot's own button goes to the original
+		# button router. An empty slot runs empty_slot (open the bag / notice);
+		# an equipped one runs activate -> the existing equipment button ->
+		# the bag's item detail for that physical item (user 2026-12-08,
+		# OTA 523.1316: a touch on an equipped item showed nothing, because
+		# the router skips Common_Slot subtrees that are not marked routed).
 		for row: Dictionary in contract.rows:
-			if not (row.record as Dictionary).is_empty():continue
-			var empty: Dictionary=page.project_player([int(row.source_project_offset)])
-			if empty.get("ok",false):_route_slot(empty.player)
+			var slot_player: Dictionary=page.project_player([int(row.source_project_offset)])
+			if slot_player.get("ok",false):_route_slot(slot_player.player)
 		for offset: Variant in contract.owner_results:
 			var slot: Dictionary=page.project_player([int(offset)])
 			if not slot.get("ok",false):next.free();return slot

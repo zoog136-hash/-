@@ -1889,10 +1889,25 @@ func try_open_item_tooltip(reference: String, title: String, item_class_id: int,
 
 ## The open original bag's selected entry: its information is the original
 ## bag tooltip (ToolTipScene Inventory_ToolTip_Layout), not the common popup.
+## A touch on an equipped slot of the original CharacterInfo_All (the
+## original client's ToolTipScene CharacterInfo_ToolTip_Layout) shows the
+## same full bag detail for that worn physical item. The pack holds no
+## ToolTip_HudType_Left (that layout's member), so the bag's own
+## ToolTip_HudType_Right stands in at its authored place.
 func _is_bag_selection(reference: String) -> bool:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
+	if character_is_open() and not inventory_is_open() and bag is Object and is_instance_valid(bag) and not reference.is_empty() and str(bag.get("selected_item"))==reference and _is_equipped_reference(hud,reference):return true
 	return inventory_is_open() and bag is Object and is_instance_valid(bag) and not reference.is_empty() and str(bag.get("selected_item"))==reference
+
+static func _is_equipped_reference(hud: Object, reference: String) -> bool:
+	var id: String=reference.get_slice("@@@",1) if reference.contains("@@@") else ""
+	var state: Variant=hud.get("character_state") if hud!=null else null
+	var worn: Variant=state.get("equipped_items") if state is Dictionary else null
+	if id.is_empty() or not worn is Dictionary:return false
+	for record: Variant in worn.values():
+		if record is Dictionary and str(record.get("instance_id",""))==id and str(record.get("name",""))==reference.get_slice("@@@",0):return true
+	return false
 
 func item_tooltip_is_open() -> bool:
 	return _item_tooltip!=null and _item_tooltip.is_open()
