@@ -5706,19 +5706,40 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		if publish_hud:
 			_update_hud()
 			_level_up_hud_frame = Engine.get_process_frames()
-		hud.call_deferred("open_character")
+		call_deferred("_open_character_after_level_up")
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty():
+		var window_started: int = FRAME_HITCH.now()
 		_play_original_level_up(reached)
+		var effect_started: int = FRAME_HITCH.detail_next("level.window", window_started)
 		# The original SpecialSprite LevelUpEffect on the character (follows it).
 		_play_original_combat_result("level_up", Vector2.INF)
+		FRAME_HITCH.detail("level.effect", effect_started)
 	FRAME_HITCH.detail("level.presentation", level_stage)
+
+## The character window a level-up with new stat points opens (deferred to
+## the end of that frame), timed for the phone log.
+func _open_character_after_level_up() -> void:
+	var started: int = FRAME_HITCH.now()
+	hud.open_character()
+	FRAME_HITCH.detail("level.open_character", started)
 
 ## Frame in which _check_level_up already rebuilt the whole HUD.
 var _level_up_hud_frame: int = -1
 
 ## The original Hud_LevelUp presentation with this class's LevelUpEffectDesc
 ## guidance for every level reached (presentation only).
+## The original level-up scene, built hidden under a map entry's loading
+## screen (field_population), so the first level-up only resets it.
+var last_level_up_prewarm: Dictionary = {}
+
+func prewarm_level_up_presentation() -> void:
+	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
+	if not is_instance_valid(controller) or not controller.has_method("prewarm_level_up"): return
+	var started: int = FRAME_HITCH.now()
+	last_level_up_prewarm = controller.prewarm_level_up()
+	FRAME_HITCH.detail("level.prewarm", started)
+
 func _play_original_level_up(reached: Array) -> void:
 	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
 	if not is_instance_valid(controller) or not controller.has_method("play_level_up"): return
