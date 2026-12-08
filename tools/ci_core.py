@@ -1190,6 +1190,27 @@ def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lan
 # shared lane above. Every other check runs with a fresh profile on its own
 # stage copy, exactly as the existing isolated and non-first shared lanes.
 SHARD_WEIGHTS = Path(__file__).with_name('ci_core_weights.json')
+# Checks that assert a measured wall-clock time (absolute budget or a timing
+# ratio). Sharing a 4-vCPU runner with other Godot lanes can exceed a budget
+# that the code meets (2026-12-08: hud_publish_stats_cost_test 7.05 > 6.15 ms
+# beside two busy lanes). They run in one extra single-lane shard so no other
+# check runs beside them. Budgets and assertions are unchanged; each already
+# ran with a fresh profile, so its profile conditions are unchanged too.
+# sp2_background_load_test also times work, but it is the known race under
+# repair (#1361): it stays in the normal lanes so the race is not hidden.
+SOLO_TIMING_CHECKS = frozenset({
+    'current523_bank_object_inputs_off_main_test',
+    'dragon_valley_spawn_budget_test',
+    'frame_hitch_heartbeat_cost_test',
+    'frame_hot_paths_test',
+    'ground_drop_frame_budget_test',
+    'hud_card_state_publish_test',
+    'hud_publish_stats_cost_test',
+    'map_transition_entry_budget_test',
+    'sp2_parse_cache_test',
+    'symbol_guardian_ui_budget_test',
+    'trade_box_hitch_budget_test',
+})
 SHARD_RESULT = 'shard-result.json'
 
 
@@ -1198,7 +1219,8 @@ def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
     return {str(name): float(seconds) for name, seconds in data.items()}
 
 
-def plan_shards(checks, shards: int, lanes: int, weights: dict) -> list:
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
+    """Return shards x lanes, plus one single-lane solo shard when any solo check exists."""
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
@@ -1209,8 +1231,11 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict) -> list:
         return max(0.1, float(weights.get(check[0], default)))
 
     parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
-    indexed = list(enumerate(checks))
-    target = sum(weight(check) for _, check in indexed) / (shards * lanes)
+    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
+    indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    # Size the shared-profile prefix from every check, as before the solo
+    # shard existed, so the same leading checks keep the shared profile.
+    target = sum(weight(check) for check in checks) / (shards * lanes)
     prefix, used = [], 0.0
     for index, check in indexed:
         if check[0] in parallel:
@@ -1229,6 +1254,8 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict) -> list:
         slot = min(loads, key=lambda key: (loads[key], key))
         plan[slot[0]][slot[1]]['checks'].append(index)
         loads[slot] += weight(checks[index])
+    if solo_indexes:
+        plan.append([{'shared_profile': False, 'solo': True, 'checks': solo_indexes}])
     for shard in plan:
         for lane in shard:
             lane['checks'] = [[i, checks[i][0], list(checks[i][1])] for i in sorted(lane['checks'])]
@@ -1240,15 +1267,23 @@ def plan_digest(checks, plan) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-def verify_plan(checks, plan) -> dict:
+def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS) -> dict:
     """Fail closed unless the shard union is exactly CHECKS: no loss, no duplicate."""
     seen = []
     shared = []
+    names = {name for name, _ in checks}
+    if not solo <= names:
+        raise ValueError(f'solo timing checks missing from CHECKS: {sorted(solo - names)}')
     for s, shard in enumerate(plan):
         for l, lane in enumerate(shard):
             if lane['shared_profile']:
                 shared.append((s, l))
+            is_solo = bool(lane.get('solo'))
+            if is_solo and (len(shard) != 1 or lane['shared_profile']):
+                raise ValueError(f'solo shard {s} must be one fresh-profile lane')
             for index, name, user_args in lane['checks']:
+                if (name in solo) != is_solo:
+                    raise ValueError(f'timing check placement wrong: {name} in shard {s} lane {l}')
                 if not 0 <= index < len(checks) or [name, list(user_args)] != [checks[index][0], list(checks[index][1])]:
                     raise ValueError(f'core shard plan entry does not match CHECKS: {index} {name}')
                 seen.append(index)
@@ -1257,7 +1292,9 @@ def verify_plan(checks, plan) -> dict:
     if missing or duplicated or len(seen) != len(checks) or shared != [(0, 0)]:
         raise ValueError(f'core shard plan coverage: missing={missing} duplicated={duplicated} shared={shared}')
     return {'checks': len(checks), 'planned': len(seen), 'missing': 0, 'duplicated': 0,
-            'shards': len(plan), 'lanes': len(plan[0]), 'digest': plan_digest(checks, plan)}
+            'shards': len(plan), 'lanes': len(plan[0]),
+            'solo_checks': sum(len(lane['checks']) for shard in plan for lane in shard if lane.get('solo')),
+            'digest': plan_digest(checks, plan)}
 
 
 def run_shard_lanes(lanes, target, execute):

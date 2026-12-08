@@ -383,6 +383,37 @@ class CoreShardTest(unittest.TestCase):
             indexes = [entry[0] for entry in l['checks']]
             self.assertEqual(indexes, sorted(indexes))
 
+    def test_timing_budget_checks_run_alone_in_one_extra_lane(self):
+        plan = self.plan()
+        self.assertEqual(len(plan), self.SHARDS + 1)
+        solo = plan[-1]
+        self.assertEqual(len(solo), 1)
+        self.assertTrue(solo[0]['solo'])
+        self.assertFalse(solo[0]['shared_profile'])
+        self.assertEqual(sorted({entry[1] for entry in solo[0]['checks']}), sorted(CORE.SOLO_TIMING_CHECKS))
+        self.assertTrue(CORE.SOLO_TIMING_CHECKS <= {name for name, _ in CORE.CHECKS})
+        # The known race under repair (#1361) is neither skipped nor moved.
+        self.assertNotIn('sp2_background_load_test', CORE.SOLO_TIMING_CHECKS)
+        self.assertNotIn('sp2_background_load_test', {e[1] for e in solo[0]['checks']})
+        for shard in plan[:-1]:
+            for lane in shard:
+                self.assertFalse({entry[1] for entry in lane['checks']} & CORE.SOLO_TIMING_CHECKS)
+
+    def test_solo_shard_keeps_the_same_shared_profile_prefix(self):
+        weights = CORE.load_shard_weights()
+        with_solo = self.plan()
+        without = CORE.plan_shards(CORE.CHECKS, self.SHARDS, self.LANES, weights, solo=frozenset())
+        self.assertEqual(with_solo[0][0]['checks'], without[0][0]['checks'])
+
+    def test_misplaced_timing_check_is_rejected(self):
+        plan = self.plan()
+        moved = plan[-1][0]['checks'].pop()
+        plan[1][1]['checks'].append(moved)
+        with self.assertRaises(ValueError):
+            CORE.verify_plan(CORE.CHECKS, plan)
+        with self.assertRaises(ValueError):
+            CORE.verify_plan(CORE.CHECKS, self.plan(), solo=frozenset({'no_such_timing_test'}))
+
     def test_tampered_plan_with_lost_or_duplicated_check_is_rejected(self):
         lost = self.plan()
         lost[1][1]['checks'].pop()
