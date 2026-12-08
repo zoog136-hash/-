@@ -15,6 +15,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const EXP_RULES = preload("res://scripts/experience_progression.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## 드래곤의 성수 without a delete time, 떡국 ("2026를 충전"), a 15,200,000 one.
 const HOLY := 150784
 var checks: int = 0
@@ -44,7 +45,7 @@ func table() -> void:
 	check(EFFECTS.source_experience(holy,45)==31920000 and EFFECTS.source_experience(holy,99)==31920000, "45 and 99: 31,920,000 (description)")
 	check(EFFECTS.source_experience(holy,100)==-1 and EFFECTS.source_experience(holy,0)==-1, "outside the group rows (1..99) the EXP is not decided")
 	# Every non-test original item of this family is claimed, or explained.
-	var claimed: int = 0; var held: Array = []
+	var claimed: int = 0; var held: Array = []; var retired: Array = []
 	var categories: Dictionary = {}
 	for category: Dictionary in SOURCE.rows("ItemCategory"):
 		if str(category.get("Name",""))=="EinasadRecharager": categories[int(category.ID)] = true
@@ -55,11 +56,16 @@ func table() -> void:
 			var bonus: Dictionary = SOURCE.row("Bonus",int(link.BonusID))
 			if str(SOURCE.row("BonusType",int(bonus.get("BonusTypeID",0))).get("Name",""))=="Experience": has_experience = true
 		if not has_experience: continue
+		# Excluded/retired items (event display names, #1139 on 2026-12-02;
+		# removals 2026-12-08) are not registered and not issued: counted
+		# apart, never as claimed.
+		if RETIRED.item(int(row.ID)): retired.append(int(row.ID)); continue
 		var contract: Dictionary = EFFECTS.ain(record(int(row.ID)))
 		if not contract.is_empty() and int(contract.get("experience",0))>0: claimed += 1
 		else: held.append(int(row.ID))
-	evidence["family"] = {"claimed":claimed,"held":held}
-	check(claimed==184 and held.is_empty(), "184 non-test Einasad+EXP items are claimed (%d, held %s)" % [claimed,str(held)])
+	evidence["family"] = {"claimed":claimed,"held":held,"retired":retired}
+	# The original table still has 184; before #1139 all 184 were claimed.
+	check(claimed+retired.size()==184 and held.is_empty(), "184 non-test Einasad+EXP items: every kept one is claimed (%d claimed, %d retired %s, held %s)" % [claimed,retired.size(),str(retired),str(held)])
 
 func grant(world: Node, id: int, amount: int) -> String:
 	var staged: Dictionary = INVENTORY.stage(world,[{"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
