@@ -110,6 +110,13 @@ static func _warm_menu_pages(pack_ref: WeakRef, generation: int, plans: Array[Di
 	var tree: SceneTree = Engine.get_main_loop()
 	var next: int = 0
 	var jobs: Array[Dictionary] = []
+	# A menu hint returns before any decode is published: results are only
+	# collected from the next frame on. Checking completion in the call's own
+	# pass published a page synchronously whenever a worker finished before
+	# the main thread got there (a busy CI runner: "a menu hint returns before
+	# decode and publication", and a pack switched right after the hint could
+	# still receive the retired pack's page).
+	var collect: bool = false
 	while next<plans.size() or not jobs.is_empty():
 		var pack: RefCounted = pack_ref.get_ref()
 		var current: bool = pack!=null and pack._menu_warm_generation==generation and PAGE_CACHE.enabled
@@ -120,6 +127,7 @@ static func _warm_menu_pages(pack_ref: WeakRef, generation: int, plans: Array[Di
 			if task>=0: jobs.append({"id":task,"work":work})
 			next += 1
 		for index: int in range(jobs.size()-1,-1,-1):
+			if not collect: break
 			var job: Dictionary = jobs[index]
 			if not WorkerThreadPool.is_task_completed(job.id): continue
 			WorkerThreadPool.wait_for_task_completion(job.id)
@@ -132,6 +140,7 @@ static func _warm_menu_pages(pack_ref: WeakRef, generation: int, plans: Array[Di
 			PAGE_CACHE.store_page(work.key,pack._lease_owner,image)
 			PAGE_CACHE.release(pack._lease_owner,[work.key])
 		pack = null
+		collect = true
 		if not jobs.is_empty() or next<plans.size(): await tree.process_frame
 	_warming_menu_pages = false
 

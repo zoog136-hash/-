@@ -295,7 +295,10 @@ func _check_menu_warmup(root1: String, sha1: String, root2: String, sha2: String
 	pack.warm_menu_pages(["UI/a.png"])
 	check(pack._page("UI/a.png")!=null,"an immediate open can still read the same verified page")
 	await _menu_warm_done()
-	check(CACHE.stats().page_stores==1 and CACHE.page_leases(key_a1)==1,"the worker never replaces an already-used page")
+	# A replacement would be a second store. The open's own lease may already
+	# be gone: the pack releases decoded-page leases in 0.75 s batches, and a
+	# loaded runner can take that long to finish the workers.
+	check(CACHE.stats().page_stores==1 and CACHE.page_leases(key_a1) in [0,1],"the worker never replaces an already-used page (stores %d, lease %d)" % [CACHE.stats().page_stores,CACHE.page_leases(key_a1)])
 	pack.release_cache_leases()
 	CACHE.reset()
 	pack.cancel_menu_warmup()
