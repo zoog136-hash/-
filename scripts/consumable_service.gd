@@ -514,36 +514,11 @@ func _use_return_impl(item_name: String, loading: bool) -> void:
 		if loading: await _use_source_aden_return_impl(item_name,true)
 		else: _use_source_aden_return(item_name)
 		return
-	# A current source field cannot inherit a PC destination from its host ID.
-	var current_field: Variant = world.get("field_map")
-	if current_field is OriginalPlayableField and bool(current_field.get_meta("source_map84",false)):
-		_message("현재 원본 지도의 검증된 귀환 목적지가 연결되지 않았습니다 · 주문서 보존")
-		return
-	if int(world.regional_return_stack(item_name).get("item_class_id", 0)) == 126424:
-		_use_regional_return(item_name)
-		return
-	if _player_busy_for_travel():
-		_message("현재 상태에서는 귀환할 수 없습니다")
-		return
-	if world.get("field_map") is OriginalPlayableField and world.field_map.uses_original_gameplay_rules():
-		if world.call("return_from_original_map"): _consume(item_name)
-		return
-	if not (world.get("maps_by_id") as Dictionary).has("aden_world"):
-		_message("귀환 가능한 마을을 찾을 수 없습니다")
-		return
-	if str(world.get("active_map_id")) != "aden_world":
-		world.call("_set_map", "aden_world", false)
-		# A missing/corrupt native PNG pack deliberately leaves the old field
-		# active. Do not spend the scroll or move within that dungeon on failure.
-		if str(world.get("active_map_id")) != "aden_world":
-			return
-	var place: Vector2 = _safe_region_position()
-	if place != Vector2.INF:
-		_teleport_player(place)
-	else:
-		_teleport_player(world.call("_spawn_position"))
-	_consume(item_name)
-	_message("아덴 마을로 귀환했습니다" + (" · TWILIGHT 귀환 효과" if world.regional_return_stack(item_name).get("origin") == "patch523_native_normal" else ""))
+	# Original 523 only (user rule 2026-12-08): a return scroll goes to a 523
+	# village through the 523 Aden play mode above. There is no old-map
+	# fallback (old aden_world village, region safe spots, spawn point or the
+	# estimated host-map regional binding); the scroll is kept.
+	_message("원본 523 지도에서만 귀환할 수 있습니다 · 주문서 보존")
 
 func _use_source_aden_return(item_name: String) -> void:
 	call("_use_source_aden_return_impl",item_name,false)
@@ -1120,39 +1095,6 @@ func apply_element_scroll(scroll_name: String, weapon_reference: String, element
 		"성공" if success else "실패/무기 유지",
 		previous_level + (1 if success else 0), chance
 	])
-
-func _use_regional_return(item_name: String) -> void:
-	if _player_busy_for_travel():
-		_message("현재 상태에서는 귀환할 수 없습니다")
-		return
-	var land: int = world._regional_return_land()
-	var field: Variant = world.field_map
-	var binding: Dictionary = REGIONAL_RETURN.DATA.data.host_bindings.get(world.active_map_id, {})
-	if field == null or binding.is_empty() or int(binding.get("land_id", 0)) != land or str(binding.get("return_mode", "")) != "spawn" or str(binding.get("return_map", "")) != str(world.active_map_id):
-		_message("이 지역의 귀환 목적지가 아직 연결되지 않았습니다 · 주문서 보존")
-		return
-	var destination: Vector2 = world._spawn_position()
-	if not field.walkable(destination) or not field.point_clear(destination):
-		_message("안전한 귀환 위치를 확인할 수 없습니다 · 주문서 보존")
-		return
-	var old_position: Vector2 = world.player.global_position
-	var old_count: int = int(world.inventory.get(item_name, 0))
-	_teleport_player(destination)
-	preload("res://scripts/loot/ownership_mark.gd").touch(world)
-	world.inventory[item_name] = old_count - 1
-	preload("res://scripts/loot/ownership_mark.gd").touch(world)
-	if old_count == 1: world.inventory.erase(item_name)
-	var save_error: Error = world._save_game(true)
-	if save_error != OK:
-		preload("res://scripts/loot/ownership_mark.gd").touch(world)
-		world.inventory[item_name] = old_count
-		_teleport_player(old_position)
-		world._update_hud()
-		_message("귀환 저장 실패 · 위치와 주문서를 보존했습니다")
-		return
-	world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
-	_message("잊혀진 섬 시작 지점으로 귀환 · TWILIGHT 대응 지도")
 
 func try_use_regional_return(item_name: String) -> bool:
 	return call("_try_use_regional_return_impl",item_name,false)

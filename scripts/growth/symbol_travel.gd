@@ -4,7 +4,6 @@ static var POLICY: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
 const View = preload("res://scripts/growth/symbol_travel_view.gd")
 const Maps = preload("res://scripts/maps/source_map_runtime.gd")
 const Migration = preload("res://scripts/maps/source_map_save_migration.gd")
-const Transit = preload("res://scripts/npc/teleport_policy.gd")
 var _runtime: WeakRef
 var runtime:
 	get: return _runtime.get_ref()
@@ -41,17 +40,10 @@ func destination(mark: Dictionary) -> Dictionary:
 		if mark.layout_key!=layout_key():return runtime.fail("지도가 변경되었습니다 · 장소를 다시 기억하세요")
 		if not world.field_map.point_clear(point,4) or not world._is_walkable_world(point):return runtime.fail("기억한 위치로 이동할 수 없습니다")
 		return {"ok":true,"destination":point,"gold":0,"cross":false}
-	if not Maps.supports(str(mark.map_id)) or world.player.is_held() or not world.pending_map_save_record.is_empty():return runtime.fail("이 지역의 기억 장소 이동을 지금 사용할 수 없습니다")
-	var entry: Dictionary=Transit.quote(str(mark.map_id),world.maps_by_id,world.active_map_id,world.level,world.gold)
-	if not entry.ok:return runtime.fail(str(entry.reason))
-	var field=Maps.load_field(str(mark.map_id))
-	if field==null:return runtime.fail("목적지 원본 맵 팩을 검증할 수 없습니다")
-	var valid: bool=mark.layout_key==layout_key(field) and field.point_clear(point,4) and field.walkable(point)
-	var original: Dictionary={"source_map_id":int(field.definition.source_map_id),"grid_sha256":str(field.definition.source_sha256),"source":field.coordinates.source_components(point)}
-	var revision: int=int(field.data.layout_revision)
-	field.close()
-	if not valid:return runtime.fail("목적지 지형·착지점이 변경되었습니다 · 장소를 다시 기억하세요")
-	return {"ok":true,"destination":point,"gold":int(entry.price),"cross":true,"map_id":str(mark.map_id),"map_layout_revision":revision,"original_position":original}
+	# A remembered place on another map was an old TWILIGHT map with
+	# self-made travel prices; only the current 523 field is reachable
+	# (user rule 2026-12-08).
+	return runtime.fail("다른 지역의 기억 장소는 원본 523 순간이동으로 이동하세요")
 
 func allowed() -> bool:
 	if world.field_map==null or world.source_save_blocked or world.hp<=0 or world.player.motion.dead: return false
