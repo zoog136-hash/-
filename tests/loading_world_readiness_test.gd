@@ -5,6 +5,7 @@ extends SceneTree
 ## integration or Android rendering evidence. Run with isolated user data.
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const FIELD = preload("res://scripts/maps/playable_field.gd")
+const PROFILE = preload("res://tests/pack_profile.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -16,6 +17,9 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	# With --source523-pack the pack autoload wrote its map selection here this
+	# launch: move exactly that aside, restored byte-identical at the end.
+	var aside: Dictionary = PROFILE.set_aside([OPTIONS.PATH])
 	if FileAccess.file_exists(OPTIONS.PATH):
 		printerr("LOADING_WORLD_TEST_REQUIRES_ISOLATED_USER_DATA")
 		quit(1)
@@ -44,6 +48,7 @@ func _run() -> void:
 	selected.merge({"enabled":true, "navigation_profile":OPTIONS.SOURCE, "raw_root":"user://absent_synthetic_source", "tile_root":"user://absent_synthetic_tiles"}, true)
 	if OPTIONS.write(selected) != OK:
 		world.free()
+		PROFILE.restore(aside)
 		printerr("LOADING_WORLD_TEST_OPTIONS_WRITE_FAILED")
 		quit(1)
 		return
@@ -57,5 +62,6 @@ func _run() -> void:
 	DirAccess.remove_absolute(OPTIONS.PATH)
 	world.field_map = null
 	world.free()
+	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")
 	print("LOADING_WORLD_READINESS_RESULT " + JSON.stringify({"checks":checks, "failures":failures, "fixture":"production_Main_readiness_states_only"}))
 	quit(0 if failures.is_empty() else 1)

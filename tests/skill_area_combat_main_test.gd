@@ -2,6 +2,8 @@ extends SceneTree
 
 const QA := preload("res://tests/qa_class_selection.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
+const OPTIONS := preload("res://scripts/maps/current523_aden_play_options.gd")
+const PROFILE := preload("res://tests/pack_profile.gd")
 
 class QuoteProbe extends TwilightOriginalSkillService:
 	var quotes := 0
@@ -21,6 +23,7 @@ class CombatWorld extends "res://scripts/potion_feedback_world.gd":
 var checks: int = 0
 var failures: Array[String] = []
 var marker_effects: Array[Vector2] = []
+var aside: Dictionary = {}
 
 func _initialize() -> void: run.call_deferred()
 
@@ -50,6 +53,10 @@ func marker(world: TwilightWorld) -> void:
 	world._release_player_attack(id) # A repeated marker cannot apply a second hit.
 
 func run() -> void:
+	# The fixture needs no installed map. With --source523-pack the autoload
+	# selected the pack's map this launch: Main boots with exactly that
+	# selection moved aside (restored byte-identical); the rest of the pack stays.
+	aside = PROFILE.set_aside([OPTIONS.PATH])
 	var node: Node = load("res://Main.tscn").instantiate()
 	node.set_script(CombatWorld)
 	var world := node as CombatWorld
@@ -277,5 +284,6 @@ func check_material_hud(world: TwilightWorld) -> void:
 	check(not world._try_publish_skill_material_hud(), "an inventory-dependent combination keeps its full evaluation")
 
 func finish(proof: Dictionary) -> void:
+	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")
 	print("SKILL_AREA_COMBAT_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"fixture":proof}))
 	quit(0 if failures.is_empty() else 1)

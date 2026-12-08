@@ -25,9 +25,12 @@ func _initialize() -> void:
 	var sha: String = "ab".repeat(32)
 	OS.set_environment("TWILIGHT_SOURCE523_IMAGES", "user://absent_images")
 	OS.set_environment("TWILIGHT_SOURCE523_IMAGES_SHA256", sha)
+	# With --source523-pack the installed actor bank, maps and tiles may also be
+	# pending (the bank step comes first); this check is about the images step.
 	var steps: Array[Dictionary] = PREBAKE.pending()
-	check(steps.size() >= 1 and steps[0].id == "images" and steps[0].sha == sha, "an unbaked selected pack is pending")
-	check(not PREBAKE.run(steps[0]), "a pack that cannot be verified fails without throwing")
+	var images: Array = steps.filter(func(step: Dictionary) -> bool: return step.id == "images")
+	check(images.size() == 1 and images[0].sha == sha and images[0].root == "user://absent_images", "an unbaked selected pack is pending")
+	check(not images.is_empty() and not PREBAKE.run(images[0]), "a pack that cannot be verified fails without throwing")
 	check(not IMAGE_PACK.baked(sha) and not UI_PACK.baked(sha) and not SOURCE_PACK.baked(sha) and not TILE_PACK.baked(sha), "nothing is baked for an unknown pin")
 	# present(): exact key, schema and size.
 	var name: String = "prebake_test_fixture"
