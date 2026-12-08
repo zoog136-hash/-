@@ -72,5 +72,17 @@ func _run() -> void:
 	check(window.contains("Prefs.DROP_NAMES_KEY") and window.contains("set_drop_item_names_visible"), "the option row is applied to the world's floor items")
 	var source: String = FileAccess.get_file_as_string("res://scripts/loot/ground_loot.gd")
 	check(source.count("NAME_CARD.style(") == 2 and not source.contains("\"outline_size\",3"), "both floor names use the card style")
+	# Overhead layer: names are drawn over bodies, effects and roofs (the
+	# original UIOverhead is UI over the world), under damage/status numbers.
+	var OVERHEAD = load("res://scripts/ui/original_ui/source_overhead.gd")
+	var lifted := Label.new()
+	var job := Label.new()
+	lifted.add_child(job)
+	OVERHEAD.lift(lifted)
+	check(not lifted.z_as_relative and lifted.z_index == OVERHEAD.LAYER_Z and job.z_as_relative and job.z_index == 0, "lift puts the card and its child cards on the overhead layer")
+	check(OVERHEAD.LAYER_Z > 20 and OVERHEAD.LAYER_Z < 30, "the layer is over attack effects (<= 20) and under damage numbers (30)")
+	for path: String in ["res://scripts/monster.gd", "res://scripts/world.gd", "res://scripts/npc/source523_town_npc_bodies.gd", "res://scripts/maps/source_renderer.gd"]:
+		check(FileAccess.get_file_as_string(path).contains("OVERHEAD.lift("), "%s lifts its name cards" % path.get_file())
+	lifted.free()
 	print("ORIGINAL_NAME_CARD_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
