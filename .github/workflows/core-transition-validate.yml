@@ -148,5 +148,5 @@ jobs:
         with:
           pattern: core-transition-${{ github.sha }}-shard-*
           path: core-shard-results
-      - name: Every check completed exactly once with "failures": []
+      - name: 'Every check completed exactly once with "failures": []'
         run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --verify-shards core-shard-results
