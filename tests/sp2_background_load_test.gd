@@ -311,7 +311,7 @@ func run() -> void:
 	while LOADER.busy() and frames < 600:
 		frames += 1
 		await process_frame
-	# 6a. Phone setting (LOADER.enabled off, inputs on): the population still
+	# 6a-1. Phone setting (LOADER.enabled off, inputs on): the population still
 	# prepares a cold kind's inputs on workers and waits instead of parsing on
 	# the main thread; no worker role build starts.
 	_reset()
@@ -325,28 +325,28 @@ func run() -> void:
 	HITCH._counters.clear()
 	for queued: Dictionary in population._retry: queued.erase("retry_queued")
 	population._retry.clear()
-	var android_slot: Dictionary = {"region": {"monster_types": [key]}, "slot_id": 2, "monster": null, "remaining": 0.0}
+	var phone_slot: Dictionary = {"region": {"monster_types": [key]}, "slot_id": 2, "monster": null, "remaining": 0.0}
 	await process_frame
-	population._spawn_slot(android_slot)
-	check(not population.spawned and android_slot.get("background_wait", []).size() >= 1, "phone setting: a cold kind waits for worker inputs")
-	var android_setups_pending: int = 0
+	population._spawn_slot(phone_slot)
+	check(not population.spawned and phone_slot.get("background_wait", []).size() >= 1, "phone setting: a cold kind waits for worker inputs")
+	var phone_setups_pending: int = 0
 	frames = 0
 	while not population.spawned and frames < 600:
 		frames += 1
-		var android_pending: bool = android_slot.has("background_wait") and LOADER.pending(android_slot.background_wait)
-		var android_attempts: int = population.attempts
+		var phone_pending: bool = phone_slot.has("background_wait") and LOADER.pending(phone_slot.background_wait)
+		var phone_attempts: int = population.attempts
 		population._drain_retry()
-		if android_pending and population.attempts > android_attempts: android_setups_pending += 1
+		if phone_pending and population.attempts > phone_attempts: phone_setups_pending += 1
 		# Without worker role builds each remaining role is built here, one per
 		# attempt under the build-token pace; the slot timer (not driven by
 		# this harness) and the steady spawn pace bring it back: stand in for them.
 		if not population.spawned:
 			population._build_tokens = 1.0
 			population._spawn_tokens = maxf(population._spawn_tokens, 1.0)
-			population._queue_retry(android_slot)
+			population._queue_retry(phone_slot)
 		await process_frame
 	check(population.spawned and population.result.get("ok", false), "phone setting: the slot spawns once its inputs are ready (%d frames)" % frames)
-	check(android_setups_pending == 0, "phone setting: no setup ran while its inputs were pending")
+	check(phone_setups_pending == 0, "phone setting: no setup ran while its inputs were pending")
 	check(int(HITCH._counters.get("sp2.bg_role_dispatched", 0)) == 0, "phone setting: no worker role build")
 	check(not BANK.background_loading, "phone setting: the bank's default is restored")
 	LOADER.enabled = true
