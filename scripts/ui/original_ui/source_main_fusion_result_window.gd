@@ -145,7 +145,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			if not opened:spec[outline]["defer_until_shown"]=true
 		var label: String=str(card.get("name",""))
 		if card.get("pity_reward",false):label="보상 · "+label
-		spec[cell+"/Text_Card_Name"]={"role":"source_text","text":label,"visible":opened}
+		spec[cell+"/Text_Card_Name"]=GradeFx.name_spec(card,label,opened)
 		spec[cell+"/Btn_Card"]={"activate":Callable(self,"_card").bind(start+index)}
 	var set_out: Dictionary={}
 	var built: Dictionary=_scene_of(SKILL_CARD_SET if skill else CARD_SET,spec,set_out)
@@ -229,7 +229,7 @@ func _skill_cell_spec(spec: Dictionary, key: String, card: Dictionary, opened: b
 		spec[key+child]={"exclude":true}
 	if opened:spec[key+SkillCard.REEL_HOST]={"exclude":true}
 	else:SkillCard.reel_spec(spec,key,int(card.get("grade_id",1)))
-	spec[key+"Text_Card_Name"]={"role":"source_text","text":str(card.get("name","")),"visible":opened}
+	spec[key+"Text_Card_Name"]=GradeFx.name_spec(card,str(card.get("name","")),opened)
 
 ## The face (SkillCard_Slot_A) at the card's place, the name and, when
 ## `animate`, the original skill grade light: true when the icon shows.

@@ -199,7 +199,7 @@ func _spec() -> Dictionary:
 			if category!=SKILL_CATEGORY and not opened_card:
 				# Fx_Glow holds Card_Back; the outline lights only once open.
 				spec.erase(key+"Fx_Glow")
-			spec[key+"Text_Card_Name"]={"role":"source_text","text":str(card.get("name","")),"visible":opened_card}
+			spec[key+"Text_Card_Name"]=GradeFx.name_spec(card,str(card.get("name","")),opened_card)
 			spec[key+"Btn_Card"]={"activate":Callable(self,"open_card").bind(result_index)}
 	return spec
 
