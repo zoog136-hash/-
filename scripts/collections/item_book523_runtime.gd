@@ -401,6 +401,9 @@ func _index_bag() -> void:
 		if state_name in ["blessed","축복"]: bless = 2
 		elif state_name in ["cursed","저주"]: bless = 3
 		var amount: int = int(entry.get(STACK.QUANTITY, 0)) if stack and _int(entry.get(STACK.QUANTITY, 0)) else 1
+		# Registration (REFINE.stacks_of, _plain_stock) never takes a locked
+		# item; the red dot and the rows now agree with it.
+		if stack and world.has_method("_item_locked") and (world._item_locked(key, str(uid)) or world._item_locked(key)): continue
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":str(uid),"stack":stack,"enchant":int(entry.get("level", 0)) if _int(entry.get("level", 0)) else -1,"bless":bless,"amount":amount,"equipped":equipped.has(str(uid))})
 	# 이름만 있는 수량 (old saves, grants without a drop proof): an original
@@ -412,7 +415,7 @@ func _index_bag() -> void:
 		var amount: Variant = world.inventory[key]
 		if not _int(amount): continue
 		var plain: int = int(amount) - int(receipted.get(str(key), 0))
-		if plain < 1: continue
+		if plain < 1 or (world.has_method("_item_locked") and world._item_locked(str(key))): continue
 		if not _bag.has(id): _bag[id] = []
 		_bag[id].append({"uid":"","stack":true,"enchant":0,"bless":1,"amount":plain,"equipped":false,"plain":true})
 
@@ -497,8 +500,54 @@ func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 				return {"ok":true,"kind":"stack","requests":REFINE._debit_requests(stacks, receipted),"option":option,
 					"plain":{"name":str(plain.name),"amount":need-receipted}}
 		if total > 0: reasons.append("수량 부족 %d/%d" % [total, need])
+		if reasons.is_empty() and expected_uid.is_empty(): reasons.append_array(_unusable_reasons(option))
 		return {"ok":false,"reasons":reasons,"available":maxi(total, equipment.size())}
+	if reasons.is_empty() and expected_uid.is_empty(): reasons.append_array(_unusable_reasons(option))
 	return {"ok":false,"reasons":reasons,"available":equipment.size()}
+
+## Why bag items that look like the wanted one (same visible name) do not
+## count. Phone 2026-12-08: "등록할 아이템이 없습니다: 이계의 파편 x5000"
+## with the item in the bag and no reason at all; every silent skip (lock,
+## another ItemClass of the same name, bless, an unproven/legacy record, a
+## plain count the stack owner cannot adopt) now names itself.
+func _unusable_reasons(option: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	if world == null: return out
+	var id: int = int(option.item_class_id)
+	var wanted: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id) if world.has_method("_catalog_item_from_source_id") else {}
+	var base: String = _visible_name(str(wanted.get("name", "")))
+	if base.is_empty(): return out
+	for uid: Variant in world.item_instances:
+		var entry: Variant = world.item_instances[uid]
+		if not entry is Dictionary or _visible_name(str(entry.get("name", ""))) != base: continue
+		var record: Variant = entry.get("record")
+		var held_id: int = int(record.get("source_item_class_id", 0)) if record is Dictionary and _int(record.get("source_item_class_id", 0)) else 0
+		if not record is Dictionary or record.get("source_m_native_item") != true:
+			_add_reason(out, "원본 아이템으로 확인되지 않은 옛 아이템입니다 (%s)" % str(entry.get("name", "")))
+		elif held_id != id:
+			_add_reason(out, "같은 이름의 다른 아이템입니다 (원본#%d, 필요 원본#%d)" % [held_id, id])
+		elif world.has_method("_item_locked") and (world._item_locked(str(entry.name), str(uid)) or world._item_locked(str(entry.name))):
+			_add_reason(out, "잠긴 아이템입니다")
+		elif int(record.get("source_bless_raw", 1)) != int(option.bless):
+			_add_reason(out, "축복 상태가 다릅니다")
+		elif entry.has(STACK.RECEIPT) and STACK.proof(world, str(uid)).is_empty():
+			_add_reason(out, "원본 묶음 확인 실패 (%s)" % str(uid))
+	for key: Variant in world.inventory:
+		if _visible_name(str(key)) != base or not _int(world.inventory[key]) or int(world.inventory[key]) < 1: continue
+		var key_id: int = plain_key_id(str(key))
+		if key_id > 0 and key_id != id: _add_reason(out, "같은 이름의 다른 아이템입니다 (원본#%d, 필요 원본#%d)" % [key_id, id])
+		elif world.has_method("_item_locked") and world._item_locked(str(key)): _add_reason(out, "잠긴 아이템입니다")
+	if out.is_empty() and STACK.plain_balance_remaining(world, str(wanted.get("name", ""))) > 0 and _plain_stock(id).is_empty():
+		_add_reason(out, "이름만 있는 가방 수량을 원본 묶음으로 확인하지 못했습니다")
+	return out
+
+static func _add_reason(out: Array[String], text: String) -> void:
+	if not out.has(text): out.append(text)
+
+## The name the bag shows: without the " · 원본#N" key mark, the held quest
+## reward prefix or the bless variant suffix.
+static func _visible_name(value: String) -> String:
+	return value.get_slice(" · 원본#", 0).trim_prefix("[원본 보상] ").trim_suffix(" · 축복").trim_suffix(" · 저주").strip_edges()
 
 ## The proven bag entries for up to `remaining` copies of one alternative (at
 ## least one): all of them when the bag holds enough, else what it holds (일부
@@ -562,7 +611,7 @@ func quote(cid: String, card_id: String, focus: Dictionary = {}) -> Dictionary:
 		if (focused_id==0 or int(option.item_class_id)==focused_id) and (focused_option==0 or int(option.get("book_item_id",0))==focused_option):
 			wanted.append(source.option_label(option))
 	var detail: String = " · ".join(wanted)
-	if not reasons.is_empty(): detail += "\n(" + reasons[0] + ")"
+	if not reasons.is_empty(): detail += "\n(" + " · ".join(reasons.slice(0, 2)) + ")"
 	return _fail("등록할 아이템이 없습니다: " + detail, "missing")
 
 func execute(cid: String, card_id: String, expected_revision: int, focus: Dictionary = {}) -> Dictionary:
