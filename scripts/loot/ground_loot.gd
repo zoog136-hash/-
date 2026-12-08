@@ -14,6 +14,9 @@ const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
 ## (36 px above the floor point, centred), the original text 8 design px
 ## above it.
 const NAME_CARD_ANCHOR := Vector2(28, 10)
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+## Holds the name labels; hidden by 설정 > 출력 > 드롭 아이템 이름 출력.
+var name_card: Node2D
 var source_drop_effect: Node2D
 var source_name_label: Label
 var loot_id: String = ""
@@ -129,7 +132,7 @@ func _configure_source_presentation(request: Dictionary) -> void:
 	if not is_instance_valid(source_name_label):
 		source_name_label = Label.new()
 		source_name_label.name = "SourceItemName"
-		add_child(source_name_label)
+		_name_card().add_child(source_name_label)
 	source_name_label.text = title if int(get_meta("quantity",1)) <= 1 else "%s (%d)" % [title,int(get_meta("quantity",1))]
 	NAME_CARD.style(source_name_label, _name_font, color.color)
 	FIELD_CAMERA.keep_screen_size(source_name_label, NAME_CARD.place(source_name_label, NAME_CARD_ANCHOR))
@@ -181,7 +184,7 @@ func _refresh_fallback() -> void:
 		var quantity: int = int(get_meta("quantity",1))
 		fallback_name_label.text = title if quantity <= 1 else "%s (%d)" % [title,quantity]
 		NAME_CARD.style(fallback_name_label, _name_font, VISUAL.grade_color(str(get_meta("grade","일반"))))
-		add_child(fallback_name_label)
+		_name_card().add_child(fallback_name_label)
 		FIELD_CAMERA.keep_screen_size(fallback_name_label, NAME_CARD.place(fallback_name_label, NAME_CARD_ANCHOR))
 	if is_instance_valid(fallback_name_label): fallback_name_label.visible = not drawn and not named
 
@@ -196,6 +199,18 @@ func _mount_fallback_icon_scene(info: Dictionary) -> void:
 	var mounted: Dictionary = SOURCE_IMAGES.attach_original_icon(icon,info,{}, {"usage":"ground","trigger":"ground_inventory_icon_fallback"})
 	if mounted.get("ok",false): fallback_icon_scene = icon
 	else: icon.queue_free()
+
+func _name_card() -> Node2D:
+	if not is_instance_valid(name_card):
+		name_card = Node2D.new()
+		name_card.name = "NameCard"
+		name_card.visible = OPTION_PREFS.drop_item_names()
+		add_child(name_card)
+	return name_card
+
+## 설정 > 출력 > 드롭 아이템 이름 출력 (Option_Tab_Etc Panel_DropItem).
+func set_name_shown(shown: bool) -> void:
+	if is_instance_valid(name_card): name_card.visible = shown
 
 func set_selected(value: bool) -> void:
 	visual.selected = value

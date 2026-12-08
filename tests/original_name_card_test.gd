@@ -41,6 +41,22 @@ func _run() -> void:
 	if is_instance_valid(label):
 		check(label.text.ends_with("(3)"), "the quantity follows the name")
 		_styled(label, VISUAL.grade_color("희귀"), "fallback name")
+	# 설정 > 출력 > 드롭 아이템 이름 출력 (Panel_DropItem): Off hides the
+	# names of new and existing floor items; On shows them again.
+	var prefs = LOOT.OPTION_PREFS
+	prefs._load()
+	var saved: Variant = prefs._cache.get(prefs.DROP_NAMES_KEY)
+	prefs._cache[prefs.DROP_NAMES_KEY] = "off"
+	var hidden: TwilightGroundLoot = LOOT.new()
+	root.add_child(hidden)
+	hidden.configure({"id":"t2","item_name":"TWILIGHT 시험 물건","grade":"일반","quantity":1,"position":[160,100]}, null, "")
+	check(is_instance_valid(hidden.name_card) and not hidden.name_card.visible and hidden.fallback_name_label.get_parent() == hidden.name_card, "Off: a new floor item's name is hidden")
+	hidden.set_name_shown(true)
+	check(hidden.name_card.visible and hidden.fallback_name_label.is_visible_in_tree(), "On again: the name shows")
+	if saved == null: prefs._cache.erase(prefs.DROP_NAMES_KEY)
+	else: prefs._cache[prefs.DROP_NAMES_KEY] = saved
+	var window: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_option_window.gd")
+	check(window.contains("Prefs.DROP_NAMES_KEY") and window.contains("set_drop_item_names_visible"), "the option row is applied to the world's floor items")
 	var source: String = FileAccess.get_file_as_string("res://scripts/loot/ground_loot.gd")
 	check(source.count("NAME_CARD.style(") == 2 and not source.contains("\"outline_size\",3"), "both floor names use the card style")
 	print("ORIGINAL_NAME_CARD_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
