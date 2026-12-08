@@ -487,6 +487,77 @@ func _fill_list(root: Node2D, out: Dictionary, suffix: String, rows: Array, gap:
 		_scrolls[key]={"content":list.content,"min":size.x-(x-gap),"value":0.0,"axis":"x"}
 	return {"ok":true,"rows":rows.size(),"scenes":scenes,"outs":outs}
 
+## --- Virtual lists -------------------------------------------------------------
+## A long ListView mounts only the rows in and next to its authored view;
+## scrolling mounts the rows it reaches and frees those it leaves. The rows,
+## their order, geometry and bindings are the ones _fill_list would build.
+
+## Indices cover one row of overscan on each side of the authored view.
+static func _list_span(count: int,scroll: float,height: float,pitch: float) -> Vector2i:
+	return Vector2i(maxi(0,floori(-scroll/pitch)-1),mini(count,ceili((-scroll+height)/pitch)+1))
+
+## `build.call(row, list_key)` returns {ok, scene, origin[, slots, pictures]}
+## for one row of `rows`, each `extent` in size.
+func _virtual_list(root: Node2D,out: Dictionary,suffix: String,rows: Array,extent: Vector2,build: Callable,columns: int=1,scroll_key: String="") -> Dictionary:
+	var list: Dictionary=_list(root,out,suffix)
+	if not list.get("ok",false):return list
+	var key: String=list.key if scroll_key.is_empty() else scroll_key
+	var size: Vector2=list.size
+	var gap: float=float(_node_options(out,suffix).get("itemMargin",0))
+	var pitch: float=extent.y+gap
+	if pitch<=0.0 or size.y<=0.0:return _fail("source_window_list_geometry_invalid")
+	var count: int=ceili(float(rows.size())/float(columns))
+	var view: Dictionary={"content":list.content,"value":0.0,"min":minf(0.0,size.y-count*pitch+gap),
+		"size":size,"rows":rows,"extent":extent,"pitch":pitch,"columns":columns,"count":count,
+		"build":build,"mounted":{},"span":Vector2i(-1,-1),"held_line":-1}
+	var result: Dictionary=_mount_list_rows(key,view,0.0)
+	if result.get("ok",false):_scrolls[key]=view
+	return result
+
+func _mount_list_rows(key: String,view: Dictionary,at: float) -> Dictionary:
+	var span: Vector2i=_list_span(view.count,at,view.size.y,view.pitch)
+	if span==view.span and not view.get("prune",false):return {"ok":true}
+	var entries: Array=view.rows
+	var columns: int=view.columns
+	var size: Vector2=view.size
+	var extent: Vector2=view.extent
+	var mounted: Dictionary=view.mounted
+	var ready: Dictionary={}
+	var slots: int=0
+	var pictures: int=0
+	for i: int in range(span.x*columns,mini(span.y*columns,entries.size())):
+		if mounted.has(i):continue
+		var row: Dictionary=view.build.call(entries[i],key)
+		if not row.get("ok",false):
+			for pending: Dictionary in ready.values():pending.scene.free()
+			return row
+		ready[i]=row
+		slots+=int(row.get("slots",0))
+		pictures+=int(row.get("pictures",0))
+	for i: int in mounted.keys():
+		var line: int=i/columns
+		if (line>=span.x and line<span.y) or line==view.held_line:continue
+		var previous: Node2D=mounted[i]
+		mounted.erase(i)
+		_virtual_row_freed(previous)
+		previous.hide()
+		previous.queue_free()
+	for i: int in ready:
+		var row: Dictionary=ready[i]
+		var position: Vector2=Vector2((size.x/columns-extent.x)*0.5+float(i%columns)*size.x/columns,
+			size.y-extent.y-view.pitch*float(i/columns))
+		_place(view.content,row.scene,{"origin":row.origin},position)
+		row.scene.set_meta(ROW_LIST_META,key)
+		_forward_row_drags(row.scene,key)
+		mounted[i]=row.scene
+	view.span=span
+	view.prune=false
+	return {"ok":true,"slots":slots,"pictures":pictures,"mounted":mounted.size()}
+
+## Called for a virtual row scene that scrolled out of its list's view.
+func _virtual_row_freed(_scene: Node2D) -> void:
+	pass
+
 ## Repeats an authored ListView row (a template with no row member of its
 ## own, e.g. "ListView_Effect/Panel_set") once per spec: each copy is the
 ## template's own subtree (with its ancestors) of `member`, shifted down by
@@ -523,6 +594,7 @@ static func _collect_subtree(node: Dictionary, result: Array[int]) -> void:
 func _scroll_to(key: String, value: float) -> void:
 	var state: Dictionary=_scrolls.get(key,{})
 	if state.is_empty() or not is_instance_valid(state.content):return
+	if state.has("mounted") and not _mount_list_rows(key,state,clampf(value,float(state.min),0.0)).get("ok",false):return
 	state.value=clampf(value,float(state.min),0.0)
 	if state.get("axis","y")=="x":(state.content as Node2D).position.x=float(state.value)
 	else:(state.content as Node2D).position.y=float(state.value)
@@ -576,6 +648,16 @@ func _dragged() -> bool:
 	return absf(_moved)>12.0
 
 func _list_input(event: InputEvent, key: String) -> void:
+	var view: Dictionary=_scrolls.get(key,{})
+	if event is InputEventScreenTouch and view.has("mounted") and is_instance_valid(view.content):
+		# A virtual list keeps the touched row mounted until the finger lifts.
+		if event.pressed:
+			var local: Vector2=view.content.get_global_transform_with_canvas().affine_inverse()*event.position
+			view.held_line=floori((local.y+float(view.size.y))/float(view.pitch))
+		else:
+			view.held_line=-1
+			view.prune=true
+			_mount_list_rows(key,view,view.value)
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
 		if event.pressed:
 			_dragging=key

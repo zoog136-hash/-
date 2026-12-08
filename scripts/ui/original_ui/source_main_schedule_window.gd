@@ -93,9 +93,18 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			"Panel_Normal/Nd_Title/ListView_Title/Label_Title":{"role":"source_text","text":name},"Panel_Normal/Nd_Title/ListView_Title/Panel_Badge":{"visible":false},
 			"Panel_Normal/Label_NoConnection":{"visible":false},
 			"Panel/Label_Pay":{"role":"source_text","text":_number(int(entry.teleport.get("TeleportCost",0)))},"Panel/Sp_Icn_Pay":{"visible":adena}}})
-	var listed: Dictionary=_fill_list(root,out,"Nd_Hunt/ListView_Hunt",rows)
+	# 아덴 필드 lists about 50 grounds and every tap restages the window:
+	# only the rows in and next to the view are built (523.1316: 1.28 s per
+	# open on the phone with every row built), the rest as the list scrolls.
+	var listed: Dictionary=_virtual_list(root,out,"Nd_Hunt/ListView_Hunt",rows,_row_geometry(ROWS[category]).size if ROWS.has(category) else Vector2.ZERO,_build_row) if not rows.is_empty() else {"ok":true,"mounted":0}
 	if not listed.get("ok",false):return listed
-	return {"ok":true,"category":category,"grounds":rows.size(),"selected":selected}
+	return {"ok":true,"category":category,"grounds":rows.size(),"mounted":int(listed.get("mounted",0)),"selected":selected}
+
+func _build_row(row: Dictionary, key: String) -> Dictionary:
+	var member: String=str(row.member)
+	var built: Dictionary=_scene_of(member,row.spec,{},key)
+	if built.get("ok",false):built["origin"]=_row_geometry(member).origin
+	return built
 
 ## --- Actions ------------------------------------------------------------------
 
