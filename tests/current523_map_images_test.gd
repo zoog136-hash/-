@@ -84,8 +84,47 @@ func _run() -> void:
 			"whole-map caller still gets its bounded preview with the same world registration")
 		check(native != null and IMAGES.minimap_image(field, extent).get("native_image") == native and native.get_size() == Vector2i(3200, 1974),
 			"building a whole-map preview does not shrink or evict the HUD's native pixels")
+	_check_picture_cache()
+	if OS.get_environment("TWILIGHT_TEST_MINIMAP_ORIGINAL_IMAGE") == "1":
+		# Returning to Aden from another Land reuses the decoded W_aden pixels.
+		var extent := Vector2(2040, 1360)
+		var aden: Image = IMAGES.minimap_image(field, extent).get("native_image")
+		var other := FakeField.new()
+		other.set_meta("current523_source_field", true)
+		other.data = {"source_land_id": 22802}
+		var visited: Dictionary = IMAGES.minimap_image(other, extent)
+		check(visited.get("ok", false) and visited.get("path") != "Image/Map/W_aden.png", "another Land has its own original picture: " + str(visited.get("reason", "")))
+		check(aden != null and IMAGES.minimap_image(field, extent).get("native_image") == aden, "returning to Aden reuses the decoded picture (no second decode)")
 	print("CURRENT523_MAP_IMAGES_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "original": evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+## Recently used pictures stay within MINIMAP_CACHE_BYTES (least recently
+## used dropped first, the picture in use always kept, other packs dropped).
+func _check_picture_cache() -> void:
+	var saved: Dictionary = IMAGES._cache.duplicate()
+	IMAGES._cache.clear()
+	var pack := RefCounted.new()
+	var budget: int = IMAGES.MINIMAP_CACHE_BYTES
+	var big_side: int = int(sqrt(float(budget) * 0.75 / 4.0))
+	var small_side: int = int(sqrt(float(budget) * 0.1 / 4.0))
+	IMAGES._cache["old_pack"] = {"pack": RefCounted.new(), "native_image": Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)}
+	IMAGES._cache["aden"] = {"pack": pack, "native_image": Image.create_empty(big_side, big_side, false, Image.FORMAT_RGBA8)}
+	IMAGES._cache["small_a"] = {"pack": pack, "native_image": Image.create_empty(small_side, small_side, false, Image.FORMAT_RGBA8)}
+	IMAGES._trim_cache("small_a", pack)
+	check(not IMAGES._cache.has("old_pack"), "another pack's picture is dropped")
+	check(IMAGES._cache.has("aden") and IMAGES._cache.has("small_a"), "pictures within the budget are kept (round trip Aden -> other Land -> Aden)")
+	IMAGES._cache["small_b"] = {"pack": pack, "native_image": Image.create_empty(small_side, small_side, false, Image.FORMAT_RGBA8)}
+	IMAGES._cache["small_c"] = {"pack": pack, "native_image": Image.create_empty(small_side, small_side, false, Image.FORMAT_RGBA8)}
+	IMAGES._trim_cache("small_c", pack)
+	var total: int = 0
+	for key: String in IMAGES._cache: total += IMAGES._picture_bytes(IMAGES._cache[key])
+	check(total <= budget, "kept pictures fit the budget (%d <= %d)" % [total, budget])
+	check(not IMAGES._cache.has("aden") and IMAGES._cache.has("small_c"), "the least recently used picture goes first, the one in use stays")
+	IMAGES._cache.clear()
+	IMAGES._cache["huge"] = {"pack": pack, "native_image": Image.create_empty(big_side * 2, big_side * 2, false, Image.FORMAT_RGBA8)}
+	IMAGES._trim_cache("huge", pack)
+	check(IMAGES._cache.has("huge"), "the picture in use stays even above the budget")
+	IMAGES._cache = saved
 
 func _check_native_crop() -> void:
 	var map := MINIMAP.new()

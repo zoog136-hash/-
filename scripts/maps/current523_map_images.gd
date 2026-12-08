@@ -17,7 +17,13 @@ const MINIMAP_MAX_EDGE: int = 1024
 const MINIMAP_NATIVE_VIEW_EDGE: float = 512.0
 const MINIMAP_NATIVE_MAX_PIXELS: int = 8 * 1024 * 1024
 const EXCLUDED_NAME_TAGS: Array[String] = ["[테스트]"]
+## Decoded pictures by key, least recently used first. A single entry made
+## every return to Aden decode W_aden.png (3200x1974, 25 MB) again after any
+## other Land (PC 155 ms per arrival; phone 523.1316 land.minimap 282 ms).
+## Recently used pictures are kept up to MINIMAP_CACHE_BYTES; the picture in
+## use is always kept, whatever its size.
 static var _cache: Dictionary = {}
+const MINIMAP_CACHE_BYTES: int = 32 * 1024 * 1024
 
 static func _integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value))
@@ -89,13 +95,16 @@ static func minimap_image(field: Object, local_world_size: Vector2 = Vector2.ZER
 	var picture: Dictionary = _cache.get(key, {})
 	if picture.get("pack") != pack:
 		picture = {}
+	elif _cache.has(key):
+		# Most recently used last.
+		_cache.erase(key)
+		_cache[key] = picture
 	var source_size: Vector2i = picture.get("source_size", Vector2i.ZERO)
 	var bounded_local_view: bool = local_world_size.x > 0 and local_world_size.y > 0 \
 		and maxf(local_world_size.x, local_world_size.y) / float(info.Ratio) <= MINIMAP_NATIVE_VIEW_EDGE
 	var use_native: bool = bounded_local_view and (source_size == Vector2i.ZERO or _can_keep_native_minimap(source_size))
 	var wanted: String = "native_image" if use_native else "texture"
 	if not is_instance_valid(picture.get(wanted)):
-		if picture.is_empty(): _cache.clear()
 		var image: Image = picture.get("native_image")
 		if image == null:
 			var decoded: Dictionary = _decode_original(int(info.ImageID), int(asset.AssetTypeId), path)
@@ -115,13 +124,36 @@ static func minimap_image(field: Object, local_world_size: Vector2 = Vector2.ZER
 			picture.texture = ImageTexture.create_from_image(image)
 		picture.source_size = source_size
 		picture.pack = pack
+		_cache.erase(key)
 		_cache[key] = picture
+		_trim_cache(key, pack)
 	var rect: Rect2 = world_rect(field.get("coordinates"), info, Vector2(source_size))
 	if not rect.has_area(): return {"ok": false, "reason": "original_map_registration_invalid"}
 	return {"ok": true, "texture": null if use_native else picture.texture,
 		"native_image": picture.native_image if use_native else null, "world_rect": rect, "world_id": int(world.ID),
 		"image_info_id": int(info.ID), "path": path, "source_size": Vector2(source_size), "coordinate_policy": POLICY,
 		"native_image_info_formula_confirmed": false}
+
+static func _picture_bytes(picture: Dictionary) -> int:
+	var total: int = 0
+	var image: Variant = picture.get("native_image")
+	if image is Image: total += (image as Image).get_data_size()
+	var texture: Variant = picture.get("texture")
+	if texture is Texture2D: total += (texture as Texture2D).get_width() * (texture as Texture2D).get_height() * 4
+	return total
+
+## Drops other packs' pictures, then the least recently used ones until the
+## kept pictures fit MINIMAP_CACHE_BYTES (`keep` itself always stays).
+static func _trim_cache(keep: String, pack: Variant) -> void:
+	var total: int = 0
+	for key: String in _cache.keys():
+		if _cache[key].get("pack") != pack: _cache.erase(key)
+		else: total += _picture_bytes(_cache[key])
+	for key: String in _cache.keys():
+		if total <= MINIMAP_CACHE_BYTES: break
+		if key == keep: continue
+		total -= _picture_bytes(_cache[key])
+		_cache.erase(key)
 
 static func _can_keep_native_minimap(size: Vector2i) -> bool:
 	return maxi(size.x, size.y) > MINIMAP_MAX_EDGE and size.x * size.y <= MINIMAP_NATIVE_MAX_PIXELS
