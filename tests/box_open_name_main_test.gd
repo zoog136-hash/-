@@ -90,8 +90,8 @@ func _text_rect(node: Node2D) -> Rect2:
 func _control_rect(control: Control) -> Rect2:
 	return control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
 
-func _label_num(model: RefCounted) -> Node2D:
-	var found: Dictionary = model._locate(model.input_scene(), model._out, model.P + "Nd_Amount/Label_Num")
+func _label_num(model: RefCounted, member: String = "Nd_Amount/Label_Num") -> Node2D:
+	var found: Dictionary = model._locate(model.input_scene(), model._out, model.P + member)
 	var base: Node = found.player.source_nodes.get(found.offset) if found.get("ok", false) else null
 	if not is_instance_valid(base): return null
 	var texts: Array = []
@@ -126,6 +126,12 @@ func _selection_case() -> void:
 	var label: Node2D = _label_num(model)
 	ck(is_instance_valid(label) and label.is_visible_in_tree() and str(label.original_options.get("text", "")) == name,
 		"the original Nd_Amount/Label_Num shows the chosen %s" % name)
+	# The original window's own title (Bg/Label_Title) names the opened box.
+	var title: Node2D = _label_num(model, "Bg/Label_Title")
+	var title_text: String = str(title.original_options.get("text", "")) if is_instance_valid(title) else ""
+	evidence["title"] = title_text
+	ck(is_instance_valid(title) and title.is_visible_in_tree() and title_text.contains(SELECT_NAME),
+		"the original Bg/Label_Title names the opened box: %s" % title_text)
 	var notice: Dictionary = _notice()
 	var overlaps: Array = []
 	for button: String in ["Btn_Cancel", "Btn_OK"]:
