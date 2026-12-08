@@ -83,12 +83,22 @@ static func code_key(paths: Array) -> String:
 ## producer key and the global key instead of once per producer (the same
 ## 9.4 MB npc_classes.json was hashed five times in one boot). Other schemes
 ## (synthetic tests' user:// folders) are hashed every time, as before.
+## Keys may be built on a worker thread (prebake), so the memo is locked.
 static var _res_digests: Dictionary = {}
+static var _res_digests_mutex := Mutex.new()
 static func _file_digest(path: String) -> String:
-	if _res_digests.has(path): return _res_digests[path]
+	var memo: bool = path.begins_with("res://")
+	if memo:
+		_res_digests_mutex.lock()
+		var known: String = _res_digests.get(path, "")
+		_res_digests_mutex.unlock()
+		if not known.is_empty(): return known
 	var digest: String = FileAccess.get_sha256(path)
 	if digest.is_empty() and path.ends_with(".gd"): digest = FileAccess.get_sha256(path + "c")
-	if path.begins_with("res://") and not digest.is_empty(): _res_digests[path] = digest
+	if memo and not digest.is_empty():
+		_res_digests_mutex.lock()
+		_res_digests[path] = digest
+		_res_digests_mutex.unlock()
 	return digest
 
 ## SHA256 over every file under res://scripts and res://data (paths and

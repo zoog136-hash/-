@@ -214,7 +214,7 @@ func _boot_summary() -> void:
 	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
 	BOOT_LOG._growth_label("original_ui_pack_d8a5d843528c16ff")
 	var gap_label: String = BOOT_LOG._growth_label("definitions_CompetitionDungeonAsset")
-	check(gap_label == "gap-original_ui_pack_d8a--definitions_Competi", "an unstaged rise is credited to the gap between samples (%s)" % gap_label)
+	check(gap_label == "gap-original_ui_pack_d8--definitions_Competi", "an unstaged rise is credited to the gap between samples (%s)" % gap_label)
 	var staged: int = BOOT_LOG.begin("world_load_game")
 	check(BOOT_LOG._growth_label("definitions_Experience") == "world_load_game", "a rise inside an open stage stays with that stage")
 	BOOT_LOG.end("world_load_game", staged)
