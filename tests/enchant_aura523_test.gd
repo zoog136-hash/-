@@ -6,6 +6,7 @@ extends SceneTree
 ## monster is near. Without the original definition ZIP only the static
 ## rules are checked.
 const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -99,5 +100,5 @@ func runtime() -> void:
 func run() -> void:
 	check(AURA.TYPE_ID == 38, "Aura_Spell InvokeOption type")
 	if not SOURCE.not_installed(): await runtime()
-	print("ENCHANT_AURA523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ENCHANT_AURA523_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original Aura_Spell runtime")))
 	quit(0 if failures.is_empty() else 1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## SpellMove executor: synthetic rows (always) and the held original archive
 ## (only when installed; CI has none and checks the absent-archive path).
 const MOVE = preload("res://scripts/skills/spell_move523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -134,5 +135,5 @@ func run() -> void:
 	else:
 		check(MOVE.plan(69381).is_empty(), "absent archive yields no plan")
 		real["archive"] = "absent"
-	print("SPELL_MOVE523_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "real":real}))
+	print("SPELL_MOVE523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, real.get("archive") != "absent", "original rows from the installed archive")))
 	quit(0 if failures.is_empty() else 1)

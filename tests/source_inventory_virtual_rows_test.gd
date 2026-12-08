@@ -9,6 +9,7 @@ extends SceneTree
 ## source523_addons.json> the real original CSB rows are staged and counted.
 ##   godot --headless --path <repo> --script res://tests/source_inventory_virtual_rows_test.gd
 const VIEW=preload("res://scripts/ui/original_ui/source_main_inventory_view.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SLOTS=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const CHROME=preload("res://scripts/ui/original_ui/source_main_inventory_bindings.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
@@ -75,7 +76,7 @@ func _run() -> void:
 	var root_path: String=OS.get_environment("TWILIGHT_SOURCE_UI_PACK")
 	samples["real_pack"]=not root_path.is_empty()
 	if not root_path.is_empty():await _real(root_path)
-	print("SOURCE_INVENTORY_VIRTUAL_ROWS_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
+	print("SOURCE_INVENTORY_VIRTUAL_ROWS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, not root_path.is_empty(), "real original inventory rows", "TWILIGHT_SOURCE_UI_PACK")))
 	quit(0 if failures.is_empty() else 1)
 
 func _geometry() -> void:

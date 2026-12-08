@@ -1,5 +1,6 @@
 extends SceneTree
 const RULE=preload("res://scripts/cards/source_fusion_points523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const CARDS=preload("res://scripts/card_draw_fusion.gd")
 const CARD_SOURCE=preload("res://scripts/cards/current523_card_catalog.gd")
@@ -40,7 +41,7 @@ func run()->void:
 	if not path.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		await main(path)
 		ck(completed,"Main finished the entire controlled test")
-	print("NATIVE_FUSION_POINTS_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("NATIVE_FUSION_POINTS_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not path.is_empty(), "fusion points on actual Main with exact definitions", "TWILIGHT_NATIVE_FUSION_POINT_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func normal_fusion()->void:

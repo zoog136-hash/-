@@ -301,7 +301,30 @@ func _local_record(id: int) -> Dictionary:
 	return world._catalog_item_from_source_id(_source_key(id)) if world!=null and world.has_method("_catalog_item_from_source_id") else {}
 
 ## Never advertise a source-table-only item the live supply owner cannot grant.
+## The full original definition (record) is read on demand from the
+## definitions' own bounded LRU (D.definition_id); the market keeps only the
+## verdict and what a row needs (_item_summary).
 func item(item_class_id: int) -> Dictionary:
+	var summary: Dictionary=_item_summary(item_class_id)
+	if summary.is_empty():return {}
+	var record: Dictionary=_item_record(item_class_id)
+	if record.is_empty():return {}
+	return {"item_class_id":item_class_id,"name":str(summary.name),"record":record,"grade":int(summary.grade),"max_stack":int(summary.max_stack)}
+
+## The checked original definition of a grantable item, {} when the live
+## catalog entry no longer matches it (the same identity check item() made).
+func _item_record(item_class_id: int) -> Dictionary:
+	var catalog: Dictionary=_local_record(item_class_id)
+	if catalog.is_empty():return {}
+	var record: Dictionary=D.definition_id(str(item_class_id)).get("native_record",{})
+	return record if D.matches(catalog,record) else {}
+
+## {item_class_id, name, grade, max_stack, deadline} of a grantable item, {}
+## otherwise; one verdict per item and live catalog entry. `deadline` is
+## has_deadline(record): without it D.deadline_problem never depends on the
+## clock, so a search needs no definition for that item. Browsing every
+## category kept 1,442 whole definitions here (+37 MB, 523.1380).
+func _item_summary(item_class_id: int) -> Dictionary:
 	if not _mapping.has(item_class_id) or RETIRED_ITEMS.item(item_class_id):return {}
 	var catalog: Dictionary=_local_record(item_class_id)
 	if catalog.is_empty():return {}
@@ -313,7 +336,7 @@ func item(item_class_id: int) -> Dictionary:
 		var record: Dictionary=D.definition_id(str(item_class_id)).get("native_record",{})
 		if D.matches(catalog,record) and _ordinary(record) and INV.coin_wallet(item_class_id).is_empty() and D.currency_identity_name(record).is_empty():
 			if D.equipment(record) or not STACK.supply_profile(record).is_empty():
-				found={"item_class_id":item_class_id,"name":_item_name(item_class_id),"record":record,"grade":int(original.GradeID),"max_stack":1 if D.equipment(record) else maxi(1,int(original.MaxStackAmount))}
+				found={"item_class_id":item_class_id,"name":_item_name(item_class_id),"grade":int(original.GradeID),"max_stack":1 if D.equipment(record) else maxi(1,int(original.MaxStackAmount)),"deadline":has_deadline(record)}
 	_item_cache[item_class_id]={"catalog":catalog,"item":found}
 	return found
 
@@ -372,6 +395,24 @@ func _live_item(item_class_id: int) -> Dictionary:
 	var info: Dictionary=item(item_class_id)
 	if info.is_empty() or not D.deadline_problem(info.record,_source_clock_offset()).is_empty():return {}
 	return info
+
+## search()'s live item: its cached verdict for this catalog entry when there
+## is one (_live_summary: no definition read unless a clock-dependent field
+## needs the deadline check), else the full item() check as before.
+func _live_search_item(item_class_id: int) -> Dictionary:
+	var cached: Variant=_item_cache.get(item_class_id)
+	if cached is Dictionary and is_same(cached.catalog,_local_record(item_class_id)):return _live_summary(item_class_id)
+	return _live_item(item_class_id)
+
+## _live_item() without the definition when the row fields suffice: an item
+## with no clock-dependent field needs no deadline check (has_deadline()).
+func _live_summary(item_class_id: int) -> Dictionary:
+	var summary: Dictionary=_item_summary(item_class_id)
+	if summary.is_empty():return {}
+	if not bool(summary.deadline):return summary
+	var record: Dictionary=_item_record(item_class_id)
+	if record.is_empty() or not D.deadline_problem(record,_source_clock_offset()).is_empty():return {}
+	return summary
 
 func _price_listing(item_class_id: int, key: String, info: Dictionary, ref: Dictionary, single: bool) -> Dictionary:
 	var lot: Dictionary=local_lot(1 if single else int(info.max_stack),float(ref.unit))
@@ -480,7 +521,6 @@ func search(category: int, query: String="") -> Array:
 			break
 	var needle: String=query.strip_edges().replace(" ","")
 	var started: int=FRAME_HITCH.now()
-	var source_clock_offset: int=_source_clock_offset()
 	var found: Array=[]
 	var indexed: bool=index_ready()
 	var desc_ids: Variant=SOURCE.column("ItemClass","DescID") if not indexed and not needle.is_empty() else []
@@ -502,14 +542,14 @@ func search(category: int, query: String="") -> Array:
 			name=str(entry[0])
 			if not needle.is_empty() and not name.replace(" ","").contains(needle):continue
 			if bool(entry[3]):
-				info=item(id)
-				if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
+				info=_live_search_item(id)
+				if info.is_empty():continue
 			else:info={"name":name,"grade":int(entry[1]),"max_stack":int(entry[2])}
 		else:
 			name=_search_item_name(id,desc_ids) if not desc_ids.is_empty() else _item_name(id)
 			if name.is_empty() or (not needle.is_empty() and not name.replace(" ","").contains(needle)):continue
-			info=item(id)
-			if info.is_empty() or not D.deadline_problem(info.record,source_clock_offset).is_empty():continue
+			info=_live_search_item(id)
+			if info.is_empty():continue
 		var reference: Dictionary=_price_reference(id,int(info.grade))
 		var key: String=_listing_key(id)
 		var count: int=0
@@ -543,7 +583,7 @@ func listings(item_class_id: int) -> Array:
 	var base: String=_listing_key(item_class_id)
 	# An already purchased pre-update lot used up this item's daily stock.
 	if not used is Dictionary or used.has(base):return []
-	var info: Dictionary=_live_item(item_class_id)
+	var info: Dictionary=_live_summary(item_class_id)
 	if info.is_empty():return []
 	var ref: Dictionary=price_reference(item_class_id)
 	if ref.is_empty():return []
@@ -566,7 +606,7 @@ func listing(key: String) -> Dictionary:
 	if not used is Dictionary or used.has(_listing_key(id)) or used.has(key):return {}
 	var single: bool=_single_card_offers(id)
 	if single!=(parts.size()==2):return {}
-	var info: Dictionary=_live_item(id)
+	var info: Dictionary=_live_summary(id)
 	if info.is_empty() or (single and parts[1]>_daily_units(info)):return {}
 	var ref: Dictionary=price_reference(id)
 	return {} if ref.is_empty() else _price_listing(id,key,info,ref,single)

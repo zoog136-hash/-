@@ -15,6 +15,7 @@ const SCROLL: int = 137
 const DAGGER: int = 326
 
 var world: Node
+var ran: bool=true
 var badge: Node2D
 
 func give(id: int, amount: int=1) -> bool:
@@ -102,6 +103,11 @@ func run() -> void:
 	badge=menu.source_nodes.get(TOP.INVENTORY_NOTICE) if is_instance_valid(menu) else null
 	mounted=is_instance_valid(badge)
 	check(not button_lit(),"the bag button red dot starts hidden")
+	# Granting the original items needs the installed 523 definitions.
+	if not PRESENCE.definitions():
+		ran=false
+		await finish()
+		return
 	# 1. A new stack lights the button and its slot.
 	if not check(await give(SCROLL) and await give(COIN),"original scroll and coin are acquired"):
 		await finish()
@@ -161,5 +167,5 @@ func run() -> void:
 func finish() -> void:
 	if is_instance_valid(world):world.queue_free()
 	await frames()
-	print("BAG_NEW_MARK_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"mounted":mounted}))
+	print("BAG_NEW_MARK_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"mounted":mounted},ran,"original 523 item definitions and UI pack")))
 	quit(0 if failures.is_empty() else 1)

@@ -18,10 +18,19 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## its 스토리 page (Nd_Story: MonsterBook.StoryTitleDescID /
 ## StoryContentDescID, locked by Nd_Lock until a stage of StoryOpenLevel is
 ## claimed; TWILIGHT 근사(근거 약함): the original's opening control is not
-## in the data, docs/original_ui523_approx.md). Not connected: the grade
-## sidebar (ListView_Grade has no row prefab in the pack and MonsterBook
-## GradeID has no names) and the representative-monster list (no level /
-## spawn-area data for the NPC groups).
+## in the data, docs/original_ui523_approx.md). 등급 (Nd_Grade/ListView_Grade):
+## one MonsterBook_Class row per grade (전체 + Grade.ID 32/5/4/3/2/1, named
+## by Grade.DescID 신화/전설/영웅/희귀/고급/일반 as the prefab's Node_* texts)
+## filters the book list by MonsterBook.GradeID. The story page's 도감 달성
+## 가능 대표 몬스터 (Nd_Story/Nd_MonsterList) lists MonsterBook_MonsterList
+## rows: MonsterBook.NpcGroupID -> NpcClassForNpcGroup ->
+## NpcRepresentativeSpawnView (NpcLevel, NpcSpawnPackID) ->
+## NpcSpawnPackTerritory -> Territories, named by NpcClass.DescId and
+## Territories.DescID. Both row members exist only in the complete original
+## pack (current523_monsterbook_rows_index.json); without it both stay hidden.
+## TWILIGHT 해석: the grade row order (전체, then highest grade first), rows
+## with the same name/level/place shown once, the first named territory of a
+## spawn pack, and the list shown while the story itself is locked.
 ## Btn_Sort cycles 모두 보기 / 진행 중 / 완료 (TWILIGHT 근사(근거 약함): the
 ## original names only its first option; docs/original_ui523_approx.md).
 const ROOT="UI/MonsterBook/MonsterBook_All.csb"
@@ -33,6 +42,21 @@ const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Sm
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const ITEM_REWARD: int=2
 const EFFECT_STEP: float=20.0
+const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const ROWS_INDEX="res://data/ui/current523_monsterbook_rows_index.json"
+const GRADE_ROW="UI/MonsterBook/MonsterBook_Class.csb"
+const MONSTER_ROW="UI/MonsterBook/MonsterBook_MonsterList.csb"
+## Grade.ID -> MonsterBook_Class label node (Grade.DescID 3922 일반, 3921
+## 고급, 3920 희귀, 3919 영웅, 3918 전설, 108052 신화; 0 = 전체).
+const GRADE_NODES={0:"Node_All",32:"Node_Myth",5:"Node_Epic",4:"Node_Legend",3:"Node_Unique",2:"Node_Rare",1:"Node_Common"}
+const GRADE_ORDER: Array[int]=[0,32,5,4,3,2,1]
+const GRADE_EXTRA: Array[String]=["Node_Change","Icon_New"]
+## 0 = 전체, else the Grade.ID shown.
+var grade: int=0
+var _rows_pack: RefCounted
+var _rows_pack_read: bool=false
+var _monsters: Dictionary={}
 var selected: int=0
 var showing_effects: bool=false
 var story_open: bool=false
@@ -49,6 +73,96 @@ func required_members() -> Array[String]:
 
 func _root_member() -> String:
 	return ROOT
+
+## The grade and representative-monster rows: from the window's own pack
+## when it carries them, else from the scoped complete original pack.
+func _pack_for(member: String) -> RefCounted:
+	if member!=GRADE_ROW and member!=MONSTER_ROW:return _pack
+	if _pack.manifest.get("scenes",{}).has(member):return _pack
+	return _row_pack() if _row_pack()!=null else _pack
+
+func _row_pack() -> RefCounted:
+	if not _rows_pack_read:
+		_rows_pack_read=true
+		var pack: RefCounted=COMPLETE.open_selected(ROWS_INDEX)
+		if pack!=null and pack.manifest.get("scenes",{}).has(GRADE_ROW) and pack.manifest.get("scenes",{}).has(MONSTER_ROW):_rows_pack=pack
+	return _rows_pack
+
+## The grade and monster row members can be read.
+func rows_available() -> bool:
+	var scenes: Dictionary=_pack.manifest.get("scenes",{}) if _pack!=null else {}
+	return (scenes.has(GRADE_ROW) and scenes.has(MONSTER_ROW)) or _row_pack()!=null
+
+## The books of one grade (0: every grade).
+static func grade_books(books: Array, grade_id: int) -> Array:
+	if grade_id==0:return books
+	return books.filter(func(book: Dictionary) -> bool:return int(book.get("GradeID",0))==grade_id)
+
+## A grade checkbox (its toggled state is not the filter: the tapped grade
+## is, as a radio group).
+func _grade_pressed(_checked: bool, grade_id: int) -> Dictionary:
+	return _select_grade(grade_id)
+
+func _select_grade(grade_id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if grade_id==grade:return {"ok":true,"same_grade":true}
+	grade=grade_id
+	selected=0
+	showing_effects=false
+	story_open=false
+	return _stage()
+
+func _build_grade(grade_id: int, key: String) -> Dictionary:
+	var on: bool=grade_id==grade
+	var spec: Dictionary={"CB_Class_All":{"role":"checkbox","selected":on,"activate":Callable(self,"_grade_pressed").bind(grade_id)}}
+	for id: int in GRADE_NODES:
+		var node: String=str(GRADE_NODES[id])
+		spec["CB_Class_All/"+node]={"visible":id==grade_id and not on}
+		spec["CB_Class_All/"+node+"_On"]={"visible":id==grade_id and on}
+	for name: String in GRADE_EXTRA:spec[name]={"exclude":true}
+	return {"member":GRADE_ROW,"spec":spec}
+
+## 도감 달성 가능 대표 몬스터 of one book: [{name, level, place}] in table
+## order (see the header for the chain), read once per book.
+func representative_monsters(book_id: int) -> Array:
+	if _monsters.has(book_id):return _monsters[book_id]
+	var rows: Array=[]
+	var group: int=int(_service().row("MonsterBook",book_id).get("NpcGroupID",0))
+	if group>0 and not SOURCE.identity().is_empty():
+		var seen: Dictionary={}
+		for member: Dictionary in SOURCE.related("NpcClassForNpcGroup","NpcGroupID",group):
+			var class_id: int=int(member.get("NpcClassID",0))
+			for spawn: Dictionary in SOURCE.related("NpcRepresentativeSpawnView","NpcClassID",class_id):
+				var name: String=_source_text(int(_source_row("NpcClass",class_id).get("DescId",0)))
+				if name.is_empty():continue
+				var place: String=""
+				for link: Dictionary in SOURCE.related("NpcSpawnPackTerritory","NpcSpawnPackID",int(spawn.get("NpcSpawnPackID",0))):
+					place=_source_text(int(_source_row("Territories",int(link.get("TerritoriesID",0))).get("DescID",0)))
+					if not place.is_empty():break
+				var level: int=int(spawn.get("NpcLevel",0))
+				var key: String="%s|%d|%s" % [name,level,place]
+				if seen.has(key):continue
+				seen[key]=true
+				rows.append({"name":name,"level":level,"place":place})
+	_monsters[book_id]=rows
+	return rows
+
+static func _source_row(table: String, id: int) -> Dictionary:
+	if id<=0:return {}
+	var matches: Array[Dictionary]=SOURCE.related(table,"ID",id)
+	return matches[0] if matches.size()==1 else {}
+
+static func _source_text(desc_id: int) -> String:
+	return str(_source_row("DescData_Korean",desc_id).get("Description",""))
+
+func _build_monster(row: Dictionary, key: String) -> Dictionary:
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(MONSTER_ROW,{"Panel/Label_Name":{"role":"source_text","text":str(row.name)},
+		"Panel/Label_Lv":{"role":"source_text","text":"Lv.%d" % int(row.level)},
+		"Panel/Label_Place":{"role":"source_text","text":str(row.place)}},out,key)
+	if not built.get("ok",false):return built
+	built["origin"]=_row_geometry(MONSTER_ROW).origin
+	return built
 
 func _service() -> Object:
 	var owner: Object=world()
@@ -101,7 +215,9 @@ static func _date(value: Dictionary) -> String:
 
 func _spec() -> Dictionary:
 	var service: Object=_service()
-	_books=filtered(tab_books(service.books(true),page),Callable(self,"_done"),state)
+	var rows: bool=rows_available()
+	if not rows:grade=0
+	_books=filtered(grade_books(tab_books(service.books(true),page),grade),Callable(self,"_done"),state)
 	var known: bool=false
 	for book: Dictionary in _books:
 		if int(book.ID)==selected:known=true
@@ -117,8 +233,8 @@ func _spec() -> Dictionary:
 	spec["Label_Event"]={"visible":false}
 	spec[P+"Text_Notice"]={"visible":false}
 	spec[P+"Nd_Story"]={"visible":false}
-	spec[P+"Nd_Grade"]={"visible":false}
 	var collection: bool=page=="collection"
+	spec[P+"Nd_Grade"]={"visible":rows and not collection}
 	spec[P+"Nd_Effect"]={"visible":collection}
 	spec[P+"Nd_Effect/Nd_Info_Effect/ListView_Effect/Panel_set"]={"visible":false}
 	spec[P+"Nd_Monster_List"]={"visible":not collection}
@@ -184,7 +300,7 @@ func _story_spec(spec: Dictionary, book: Dictionary) -> void:
 	spec[s+"Nd_Lock/Text_Lock"]={"role":"source_text","text":"도감 %d단계 달성 시 스토리가 개방됩니다." % int(book.get("StoryOpenLevel",0))}
 	spec[s+"ListView_Story"]={"visible":open}
 	spec[s+"ListView_Story/Text_Dsc"]={"role":"source_text","text":_desc(int(book.get("StoryContentDescID",0)),"")}
-	spec[s+"Nd_MonsterList"]={"visible":false}
+	spec[s+"Nd_MonsterList"]={"visible":rows_available() and not representative_monsters(selected).is_empty()}
 
 func _desc(desc_id: int, fallback: String) -> String:
 	var desc: Dictionary=_service().row("DescData_Korean",desc_id)
@@ -306,6 +422,20 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			"Panel/Label_Day":{"visible":false},"Panel/Label_Time":{"visible":false},"Panel/Icn_Join":{"visible":false}}})
 	var listed: Dictionary=_fill_list(root,out,P+"Nd_Monster_List/ListView_Folders",rows)
 	if not listed.get("ok",false):return listed
+	var grades: int=0
+	if rows_available():
+		var grade_rows: Array=[]
+		for id: int in GRADE_ORDER:grade_rows.append(_build_grade(id,""))
+		var placed: Dictionary=_fill_list(root,out,P+"Nd_Grade/ListView_Grade",grade_rows)
+		if not placed.get("ok",false):return placed
+		grades=int(placed.rows)
+	var monsters: int=0
+	if story_open and selected!=0 and rows_available():
+		var entries: Array=representative_monsters(selected)
+		if not entries.is_empty():
+			var shown: Dictionary=_virtual_list(root,out,P+"Nd_Story/Nd_MonsterList/ListView_MonsterList",entries,_row_geometry(MONSTER_ROW).size,_build_monster)
+			if not shown.get("ok",false):return shown
+			monsters=entries.size()
 	var rewards: int=0
 	if selected!=0 and not showing_effects and not story_open:
 		var filled: Dictionary=_fill_rewards(root,out)
@@ -325,7 +455,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var repeated: Dictionary=_repeat_template(located.player,PAGE,"Nd_Effect_Info/Nd_Info_Effect/ListView_Effect/Panel_set",specs,EFFECT_STEP,Vector2.ZERO,18)
 		if not repeated.get("ok",false):return repeated
 		effects=int(repeated.rows)
-	return {"ok":true,"page":page,"books":_books.size(),"selected":selected,"effects":effects,"rewards":rewards,"story_open":story_open,"showing_effects":showing_effects}
+	return {"ok":true,"page":page,"books":_books.size(),"selected":selected,"effects":effects,"rewards":rewards,"story_open":story_open,"showing_effects":showing_effects,"grade":grade,"grades":grades,"monsters":monsters}
 
 func _select(id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}

@@ -1,5 +1,6 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const MANUAL=preload("res://scripts/loot/native_manual_scrolls523.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -32,7 +33,7 @@ func run()->void:
 	if not definitions.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		await exact(definitions)
 		ck(exercised_main,"Main reached full save and lifecycle verification")
-	print("NATIVE_MANUAL_SCROLLS_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("NATIVE_MANUAL_SCROLLS_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty(), "exact manual scrolls on actual Main", "TWILIGHT_NATIVE_MANUAL_SCROLL_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func tap_use(h:Node,ref:String)->void:

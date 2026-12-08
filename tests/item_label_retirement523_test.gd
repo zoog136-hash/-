@@ -1,6 +1,7 @@
 extends SceneTree
 
 const RET = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const S = preload("res://scripts/resources/current523_definition_rows.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
@@ -50,7 +51,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("ITEM_LABEL_RETIREMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("ITEM_LABEL_RETIREMENT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, "--runtime" in OS.get_cmdline_user_args(), "retired item labels on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func drop_rolls() -> void:

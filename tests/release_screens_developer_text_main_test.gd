@@ -11,6 +11,7 @@ extends SceneTree
 ## Debug builds (CI, editor, twilight_dev_ui) keep the full verification text.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FLAGS := preload("res://scripts/boot/build_flags.gd")
 const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@"]
 var checks: int = 0
@@ -330,5 +331,5 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("RELEASE_SCREENS_DEV_TEXT_RESULT ", JSON.stringify({"checks":checks,"failures":failures.map(func(f: String) -> String: return f.left(400)),"pack_mode":pack_mode,"leaks":leaks,"screens":screens.size(),"kinds":kinds()}))
+	print("RELEASE_SCREENS_DEV_TEXT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures.map(func(f: String) -> String: return f.left(400)),"pack_mode":pack_mode,"leaks":leaks,"screens":screens.size(),"kinds":kinds()}, pack_mode, "release screens over the original 523 map, NPCs and windows")))
 	quit(0 if failures.is_empty() else 1)

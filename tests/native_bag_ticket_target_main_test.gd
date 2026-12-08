@@ -2,6 +2,7 @@ extends SceneTree
 ## Real Main bag activation keeps the selected receipt, even when another
 ## exact original stack has the identical catalog name. Source ZIP optional.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -30,7 +31,7 @@ func run()->void:
 		await exact(source)
 	else:
 		ck(MAIN_ID!=CROSS_ID,"two distinct exact source identities in the optional test")
-	print("BAG_TICKET_TARGET_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"consumed":consumed,"mixed_consumed":mixed_consumed}))
+	print("BAG_TICKET_TARGET_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"consumed":consumed,"mixed_consumed":mixed_consumed}, not source.is_empty(), "exact bag ticket targets on actual Main; also needs TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 static func freeze(w:Node)->void:

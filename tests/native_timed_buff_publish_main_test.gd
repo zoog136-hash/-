@@ -2,6 +2,7 @@ extends SceneTree
 ## Exact original timed buff uses from the original Main controls, from
 ## live feedback through the play-save window. Requires the private archive.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -25,7 +26,7 @@ func run()->void:
 	if not archive.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated real save"):
 		await live(archive)
 		ck(trips==6,"three original physical buffs through both real touch entry points")
-	print("NATIVE_TIMED_BUFF_PUBLISH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"trips":trips}))
+	print("NATIVE_TIMED_BUFF_PUBLISH_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"trips":trips}, not archive.is_empty(), "three original timed buffs through real touches; also needs TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func tap(control:Control)->void:

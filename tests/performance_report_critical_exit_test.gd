@@ -58,8 +58,18 @@ func _initialize() -> void:
 	var tail: Array = exit_part.get("previous_log_tail", [])
 	ck(tail.size() == EXIT.TAIL_LINES and str(tail[-1]).contains("ev=touch at=??") and str(tail[-1]).length() == EXIT.LINE_CHARS, "previous log tail: last %d lines, ASCII, cut" % EXIT.TAIL_LINES)
 	ck(str(tail[0]).contains("seq=9 "), "tail keeps the newest lines: " + str(tail[0]))
-	# 3. Off Android: no system list, no error.
-	ck(EXIT.android_exit_reasons() == [], "no Android exit list off Android")
+	# A phone heartbeat line (523.1433): the process memory is written last,
+	# after ~20 engine counters, and the 220-character cut dropped it.
+	var phone: String = "BOOT_PROGRESS run=1796770386-12735 seq=6 t=2649 ev=cache stage=original_ui_loading_d8a5d843528c16ff result=miss reason=key_changed cur=- static_kb=69284 static_max_kb=101946 physical_kb=-1 free_kb=-1 available_kb=-1 stack_kb=8192 objects=1767 tex_kb=7203 buf_kb=6260 vid_kb=13463 vmhwm_kb=262144 vmrss_kb=250112 rssanon_kb=198000 memavailable_kb=1048576"
+	var kept: String = EXIT.ascii(EXIT.key_fields_first(phone), EXIT.LINE_CHARS)
+	ck(kept.begins_with("seq=6 t=2649 ev=cache stage=original_ui_loading_d8a5d843528c16ff cur=- vmhwm_kb=262144 vmrss_kb=250112 rssanon_kb=198000 memavailable_kb=1048576 "), "key fields and process memory come first: " + kept.left(160))
+	ck(not kept.contains("_kb=-1") and not kept.contains("BOOT_PROGRESS") and not kept.contains("run="), "-1 engine fields and the run prefix are left out")
+	ck(kept.contains("reason=key_changed") and kept.contains("objects=1767"), "the other fields follow as written")
+	# 3. Off Android: no system list, no error, and the report says why.
+	ck(EXIT.android_exit_reasons() == [] and EXIT.last_android_status == "not_android", "no Android exit list off Android, status not_android")
+	ck(EXIT.collect().get("android_exits_status") == "not_android", "collect() carries the exit list status")
+	var status_kept: Dictionary = REPORT.clean_snapshot({"session":"s", "previous_exit":{"android_exits":[], "android_exits_status":"sdk_29"}})
+	ck(status_kept.get("previous_exit", {}).get("android_exits_status") == "sdk_29", "the report keeps the exit list status: " + str(status_kept.get("previous_exit")))
 	# 4. Error text of the previous run (error_logger.gd): engine/script errors
 	# with their first script frame, capped, rotated at the next start.
 	ERRORS.install("user://")

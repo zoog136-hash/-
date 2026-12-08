@@ -13073,7 +13073,26 @@ func _option_awakening_busy() -> bool:
 func _on_option_awakening_open_requested(category: String, target_id: String) -> void:
 	if _option_awakening_busy(): return
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")): return
-	hud.call("set_option_awakening_view", option_awakening.view(category, target_id))
+	var view: Dictionary = option_awakening.view(category, target_id)
+	# User 2026-12-08 "희귀 각성은 옵션 각성이 없으니 각성 버튼 자체가 막혀
+	# 있어": the 각 성 entry only asked for option awakening, so a card without
+	# it (523: no BuffCardOptionAwakenGroup below 영웅) stopped at "지원하지
+	# 않습니다" although its skill awakening exists (BuffCardSkillAwakenValue /
+	# SkillInvokeProb rows from 희귀). The original Change_Awaken_All authors a
+	# second tab bar for exactly that card, Nd_Awaken_Tab_2 (스킬 각성 ·
+	# 스킬 각성 경험치, no 옵션 각성 tab), which the skill awakening page shows.
+	if not bool(view.get("ok", false)) and str(view.get("code", "")) == "unavailable" and _skill_awakening_entry(category, target_id):
+		hud.call("open_card_skill_awakening", category, target_id)
+		return
+	hud.call("set_option_awakening_view", view)
+
+## True when the card's own skill awakening is defined (a source book for its
+## deck and grade) and the skill awakening page can show it.
+func _skill_awakening_entry(category: String, target_id: String) -> bool:
+	# open_card_skill_awakening itself reports a missing original page.
+	if category not in ["변신", "마법인형"] or not hud.has_method("open_card_skill_awakening"): return false
+	var skill: Dictionary = skill_awakening.view(target_id)
+	return bool(skill.get("ok", false)) and str(skill.card.get("category", "")) == category and not (skill.get("book_requirement", {}) as Dictionary).is_empty()
 
 func _on_option_awakening_feed_requested(category: String, target_id: String, materials: Dictionary) -> void:
 	if _option_awakening_busy(): return
@@ -16987,6 +17006,12 @@ func _current523_source_restore_requested() -> bool:
 	return bool(options.enabled) and options.navigation_profile in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC]
 
 func _exit_tree() -> void:
+	# A background save still being written is waited for here (as every
+	# save-path reader does) instead of being left to the engine's worker
+	# pool shutdown (exit_task_drain.gd); the commit stays as before.
+	if _background_save_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_background_save_task)
+		_background_save_task = -1
 	if _current523_aden_play_controller != null:
 		current523_prior_rebuild_suppressed = true
 		_current523_aden_play_controller.call("close", false)

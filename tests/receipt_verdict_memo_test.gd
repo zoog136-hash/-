@@ -4,6 +4,7 @@ extends SceneTree
 ## original is open; nested (parent) proofs are never served from the memo.
 ## The ownership check records its stages for the phone performance log.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 var checks: int = 0
@@ -18,6 +19,7 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	var receipt: Dictionary = {"schema": 1, "issued_physical_id": "u1", "item_class_id": 233, "granted_quantity": 5, "bless_raw": 1, "origin": {"kind": "test"}}
 	var first: bool = STACK.receipt_valid(receipt, "u1")
+	var memo_ran: bool = not SOURCE.identity().is_empty()
 	if SOURCE.identity().is_empty():
 		check(STACK._receipt_memo.is_empty(), "no verdict is kept while the pinned original is closed")
 	else:
@@ -35,7 +37,7 @@ func _initialize() -> void:
 	check(source.contains("if hit is Array and hit[0] == receipt:"), "reuse requires an exactly equal receipt")
 	for marker: String in ["save.own_inputs", "save.own_proofs", "save.own_ledger", "save.own_merges", "save.own_partitions"]:
 		check(source.contains("\"" + marker + "\""), "stage " + marker + " recorded")
-	print("RECEIPT_VERDICT_MEMO_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	print("RECEIPT_VERDICT_MEMO_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, memo_ran, "receipt verdict reuse under the pinned original definitions")))
 	quit(0 if failures.is_empty() else 1)
 
 func _completed_use() -> void:

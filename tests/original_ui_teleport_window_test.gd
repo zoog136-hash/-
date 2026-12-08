@@ -56,7 +56,8 @@ func _run() -> void:
 
 func _sources() -> void:
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
-	check(hud_text.contains("try_open_teleport_window(get_parent())") and hud_text.contains("_report_original_fallback(\"지역 이동\",native)"),"지역 이동 opens the original tab first and reports a fallback")
+	check(hud_text.contains("try_open_teleport_window(get_parent())") and hud_text.contains("_report_original_window_unavailable(\"지역 이동\",native)"),"지역 이동 opens the original tab first and reports when it is unavailable")
+	check(not hud_text.contains("renewal_teleport.gd") and not FileAccess.file_exists("res://scripts/ui/renewal_teleport.gd") and not hud_text.contains("_report_original_fallback(\"지역 이동\""),"no TWILIGHT 지역 이동 window remains to fall back to (#1399)")
 	check(hud_text.contains("close_teleport_window()"),"closing the workspace closes the window")
 	var main_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")
 	for method: String in ["func try_open_teleport_window","func teleport_window_is_open"," or teleport_window_is_open() or "]:

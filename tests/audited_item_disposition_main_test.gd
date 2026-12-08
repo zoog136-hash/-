@@ -3,6 +3,7 @@ extends SceneTree
 ## inputs required for policy/real Main grant and save checks; raw-source
 ## recharge is added only with the explicitly supplied original definition.
 const R=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const T=preload("res://scripts/content523/tutorial523.gd")
 const S=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -35,7 +36,7 @@ func run()->void:
 	ck(T.restored_grants({"removed_items":{"139581":"3"}}).is_empty() and T.restored_grants({"removed_items":{"139581":3.5}}).is_empty(),"malformed migration count cannot issue items")
 	if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated fixture"):
 		await main(ids)
-	print("AUDITED_ITEM_DISPOSITION_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("AUDITED_ITEM_DISPOSITION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not OS.get_environment("TWILIGHT_AUDIT_DIAMOND_DEFINITIONS").is_empty(), "Dragon Diamond with verified original definitions on actual Main", "TWILIGHT_AUDIT_DIAMOND_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func main(ids:Dictionary)->void:

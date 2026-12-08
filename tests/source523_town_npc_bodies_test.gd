@@ -9,6 +9,8 @@ const RENDERER = preload("res://scripts/maps/source_renderer.gd")
 const ORIGINAL_FIELD = preload("res://scripts/maps/source_field.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
+const BANK = preload("res://scripts/resources/current523_source_bank.gd")
+const PROFILE = preload("res://tests/pack_profile.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -27,6 +29,11 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	# The no-bank part below needs no installed bank selection. With
+	# --source523-pack the autoload wrote one this launch: move exactly that
+	# aside (restored byte-identical) and check the installed bank at the end.
+	var aside: Dictionary = PROFILE.set_aside([BANK.SETTINGS])
+	check(aside.ok and not BANK.options().get("ok", false), "the no-bank part runs without an installed bank selection")
 	check(TOWN.is_placed_portal({"source523_sprite_id":16046,"source523_actions":["teleport"]}),"the fire dungeon portal has its own action")
 	check(TOWN.is_placed_portal({"source523_sprite_id":16052,"source523_actions":["teleport"]}),"the tower portal has its own action")
 	check(not TOWN.is_placed_portal({"source523_sprite_id":8168,"source523_actions":["teleport"]}),"the original character teleporter retains its menu")
@@ -140,7 +147,28 @@ func _run() -> void:
 	check(source.contains("\"twilight_approximation\": approximations") and BODIES.IDLE_ACTIONS[0] == 3 and BODIES.IDLE_ACTIONS.size() > 2, "approximations are recorded; idle falls back to other original actions")
 	if DEF.row_count("ServerLimit") > 0:
 		check(TOWN.local_server_set(762) and not TOWN.local_server_set(782) and not TOWN.local_server_set(274), "KR world 1 server sets only")
+	if PROFILE.moved(aside):
+		check(PROFILE.restore(aside), "pack-written bank selection restored byte-identical")
+		await _installed_bank_body(world)
 	world.queue_free()
 	var result: Dictionary = {"checks": checks, "failures": failures}
 	print("SOURCE523_TOWN_NPC_BODIES_RESULT " + JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
+
+## Pack mode only: with the installed original bank the same near NPC record
+## (sprite 13374) gets its original body instead of a recorded miss.
+func _installed_bank_body(world: FakeWorld) -> void:
+	var field := FakeField.new()
+	field.data.npc_spawn = [{"id": "m523npc:2", "name": "[창고지기] 원", "position": [160.0, 100.0], "source523_sprite_id": 13374, "source523_direction_id": 4}]
+	var bodies: Node2D = BODIES.new()
+	world.add_child(bodies)
+	world.player.global_position = Vector2(110, 100)
+	bodies.configure(world, field)
+	check(BANK.options().get("ok", false), "installed bank selection is in use")
+	for frame: int in 1200:
+		if bodies.bodies.has("m523npc:2") or bodies.missing.has("m523npc:2"): break
+		await process_frame
+	check(bodies.bodies.has("m523npc:2") and not bodies.missing.has("m523npc:2"), "installed bank -> original body: " + str(bodies.missing.get("m523npc:2", "pending")))
+	check(world.monsters_root.get_child_count() == 0, "an installed body never joins monsters_root")
+	bodies.configure(world, null)
+	bodies.queue_free()

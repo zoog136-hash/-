@@ -8,6 +8,7 @@ extends SceneTree
 ## With --notice-pack=<dir> the original MainMenu_Collection tile's authored
 ## Panel/Sp_New is switched as well.
 const IB = preload("res://tests/item_book523_test.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_item_book_window.gd")
 const HUD = preload("res://scripts/ui/renewal_hud.gd")
 const MENU_TILES = preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd")
@@ -38,7 +39,7 @@ func _run() -> void:
 	_wiring()
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--notice-pack="): _pack_tile(arg.trim_prefix("--notice-pack="))
-	print("COLLECTION_REGISTRABLE_NOTICE_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
+	print("COLLECTION_REGISTRABLE_NOTICE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--notice-pack=")), "original menu tile notice art", "-- --notice-pack=<UI dir>")))
 	quit(1 if not failures.is_empty() else 0)
 
 static func _ids(rows: Array) -> Array:

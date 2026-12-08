@@ -1,6 +1,7 @@
 extends SceneTree
 const CONTROLLER = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
+const PROFILE = preload("res://tests/pack_profile.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -27,6 +28,9 @@ func check(value: bool, label: String) -> void:
 	if not value: failures.append(label)
 
 func _initialize() -> void:
+	# With --source523-pack the pack autoload wrote its map selection here this
+	# launch: move exactly that aside, restored byte-identical at the end.
+	var aside: Dictionary = PROFILE.set_aside([OPTIONS.PATH])
 	if FileAccess.file_exists(OPTIONS.PATH):
 		push_error("Controller guard requires an empty isolated user profile")
 		quit(1)
@@ -87,5 +91,6 @@ func _initialize() -> void:
 	generic.active=false
 	check(generic.bind_source_portal_provider(null,"") and generic.portal_evidence().is_empty(),"provider can detach without changing source field")
 	source.close()
+	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")
 	print("CURRENT523_ADEN_PLAY_CONTROLLER_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"fixture_only":true}))
 	quit(0 if failures.is_empty() else 1)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Actual Main: original Life-listed selectors require the same physical
 ## lifetime at opening and at claim. Keep failures out of source payout.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -20,7 +21,7 @@ func run()->void:
 	var source:String=OS.get_environment("TWILIGHT_TIMED_SELECTION_DEFINITIONS")
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated file"):
 		await exact(source)
-	print("TIMED_SELECTION_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("TIMED_SELECTION_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact timed selection boxes on actual Main", "TWILIGHT_TIMED_SELECTION_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 static func record(id:int)->Dictionary:

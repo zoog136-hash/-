@@ -83,6 +83,48 @@ class PublishedStartupTests(PublishedArchiveFixture):
             published.verify_final(build, final, pin, proof)
 
 
+    def test_final_overlay_ignores_only_the_order_of_godot_caches(self):
+        # 523 reseal 2026-12-08: staging the proof reordered these two caches.
+        classes = [b'"class": &"A",\n"path": "res://a.gd"', b'"class": &"B",\n"path": "res://b.gd"',
+                   b'"class": &"C",\n"path": "res://c.gd"']
+        uids = [(11, b"res://a.gd"), (-7, b"res://b.tscn"), (5, b"res://c.png")]
+
+        def class_cache(rows):
+            return b"list=[{\n" + b"\n}, {\n".join(rows) + b"\n}]\n"
+
+        def uid_cache(rows):
+            return struct.pack("<I", len(rows)) + b"".join(struct.pack("<qi", uid, len(path)) + path for uid, path in rows)
+
+        def pack(cls, uid, extra=None):
+            members = {"scripts/runtime.gdc": b"runtime", ota.ORDER_FREE[0]: cls, ota.ORDER_FREE[1]: uid, **(extra or {})}
+            return ota.Pack({name: (len(data), ota.digest(data)) for name, data in members.items()}, dict(members))
+
+        pin, proof = b"released archives", b"independent proof"
+        plain = pack(class_cache(classes), uid_cache(uids))
+        seeded = {ota.SEED: pin, ota.PROOF: proof}
+        reordered = pack(class_cache(classes[::-1]), uid_cache(uids[1:] + uids[:1]), seeded)
+        self.assertNotEqual(reordered.members[ota.ORDER_FREE[0]], plain.members[ota.ORDER_FREE[0]])
+        self.assertNotEqual(reordered.members[ota.ORDER_FREE[1]], plain.members[ota.ORDER_FREE[1]])
+        published.verify_final(plain, reordered, pin, proof)
+        ota.verify_included(plain, pack(class_cache(classes[::-1]), uid_cache(uids[::-1]), {ota.PROOF: proof}), proof)
+        changed_class = classes[:2] + [b'"class": &"C",\n"path": "res://other.gd"']
+        for label, final in (
+                ("class entry", pack(class_cache(changed_class[::-1]), uid_cache(uids), seeded)),
+                ("missing class", pack(class_cache(classes[:2]), uid_cache(uids), seeded)),
+                ("duplicate class", pack(class_cache(classes + classes[:1]), uid_cache(uids), seeded)),
+                ("uid value", pack(class_cache(classes), uid_cache([(12, b"res://a.gd")] + uids[1:]), seeded)),
+                ("uid path", pack(class_cache(classes), uid_cache(uids[:2] + [(5, b"res://d.png")]), seeded)),
+                ("other member", pack(class_cache(classes), uid_cache(uids), {**seeded, "scripts/runtime.gdc": b"changed"})),
+                ("truncated uid", pack(class_cache(classes), uid_cache(uids)[:-1], seeded)),
+        ):
+            with self.subTest(label), self.assertRaises(ValueError):
+                published.verify_final(plain, final, pin, proof)
+        with self.assertRaisesRegex(ValueError, "exactly the verified proof"):
+            ota.verify_included(plain, pack(class_cache(changed_class), uid_cache(uids), {ota.PROOF: proof}), proof)
+        unread = ota.Pack(dict(reordered.members), {name: data for name, data in reordered.metadata.items() if name not in ota.ORDER_FREE})
+        with self.assertRaisesRegex(ValueError, "was not read"):
+            published.verify_final(plain, unread, pin, proof)
+
     def test_built_in_approval_preserves_exact_producers(self):
         producers = {ota.BUILD_INFO: b"build stamp", "scripts/item.gdc": b"original", "data/table.bin": b"table"}
         pin, proof = self.raw, b"approved proof"

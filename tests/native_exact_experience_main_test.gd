@@ -1,5 +1,6 @@
 extends SceneTree
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const EFFECTS=preload("res://scripts/loot/source523_item_effects.gd")
@@ -23,7 +24,7 @@ func run()->void:
 	if not late_fixture.is_empty() or not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty():
 		if ck(not FileAccess.file_exists("user://twilight_v20_save.json") and (not late_fixture.is_empty() or SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA),"isolated profile and pinned definitions requested"):
 			await exact(late_fixture)
-	print("NATIVE_EXACT_EXPERIENCE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("NATIVE_EXACT_EXPERIENCE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not late_fixture.is_empty() or not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty(), "exact EXP rewards on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 func exact(late_fixture:String)->void:
 	var w:Node=load("res://Main.tscn").instantiate();root.add_child(w)

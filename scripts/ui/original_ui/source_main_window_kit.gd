@@ -37,6 +37,11 @@ func required_members() -> Array[String]:
 func _root_member() -> String:
 	return ""
 
+## The pack that serves `member`: the window's own pack unless a window
+## reads a row member the main UI pack does not carry from a scoped pack.
+func _pack_for(_member: String) -> RefCounted:
+	return _pack
+
 ## Design-space position of the mounted root (Cocos y up, flipped).
 func _root_position() -> Vector2:
 	return Vector2(600.0,-337.5)
@@ -143,7 +148,7 @@ func _window_trees() -> Dictionary:
 	return _open_trees
 
 func _read_stage_tree(member: String) -> Dictionary:
-	return StageReads.node_tree(_pack,member,_stage_trees if _stage_trees!=null else {})
+	return StageReads.node_tree(_pack_for(member),member,_stage_trees if _stage_trees!=null else {})
 
 ## {scope, bindings} for `member` mounted under `key`. `out` maps each node
 ## key to {chain, offset, kind, member}. `list_key` makes touch panels of a
@@ -164,7 +169,7 @@ func _bind_indexed(member: String, key: String, chain: Array, rules: Dictionary,
 	var tree: Dictionary=_read_stage_tree(member)
 	var scope: Array[int]=[]
 	var bindings: Dictionary={}
-	var external: Array=_pack.manifest.get("externally_bound_texture_nodes",{}).get(member,[])
+	var external: Array=_pack_for(member).manifest.get("externally_bound_texture_nodes",{}).get(member,[])
 	for node: Dictionary in tree.get("children",[]):_walk(node,member,key,chain,rules,scope,bindings,external,out,list_key)
 	return {"scope":scope,"bindings":bindings}
 
@@ -262,9 +267,10 @@ func _lazy_project(node: Dictionary, member: String, key: String, candidates: Va
 ## Action tags with a timeline in `member` (one read per pack and member).
 var _timeline_tag_cache: Dictionary={}
 func _timeline_tags(member: String) -> Dictionary:
-	var cache_key: String=str(_pack.get_instance_id())+"|"+member
+	var pack: RefCounted=_pack_for(member)
+	var cache_key: String=str(pack.get_instance_id())+"|"+member
 	if _timeline_tag_cache.has(cache_key):return _timeline_tag_cache[cache_key]
-	var source: Dictionary=_pack.scope_input(member).tree if _pack.has_method("scope_input") else _pack.scene(member)
+	var source: Dictionary=pack.scope_input(member).tree if pack.has_method("scope_input") else pack.scene(member)
 	var tags: Dictionary={}
 	var action: Variant=source.get("action")
 	if action is Dictionary:
@@ -383,7 +389,7 @@ func _scene_with_clip(member: String, spec: Dictionary, out: Dictionary, list_ke
 	var bound: Dictionary=_bind(member,"",[],spec,out,list_key)
 	phase=FRAME_HITCH_LOG.detail_next("ui.window_bind",phase)
 	var scene:=Scene.new()
-	var result: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,clip)
+	var result: Dictionary=scene.configure_nodes(_pack_for(member),member,bound.scope,bound.bindings,clip)
 	FRAME_HITCH_LOG.detail("ui.window_configure",phase)
 	if not result.get("ok",false):
 		scene.free()
@@ -576,7 +582,7 @@ func _repeat_template(host: Node2D, member: String, template_suffix: String, spe
 	for index: int in range(mini(specs.size(),limit)):
 		var bound: Dictionary=_bind(member,"",[],specs[index],{})
 		var scene:=Scene.new()
-		var result: Dictionary=scene.configure_nodes(_pack,member,scope,bound.bindings)
+		var result: Dictionary=scene.configure_nodes(_pack_for(member),member,scope,bound.bindings)
 		if not result.get("ok",false):
 			scene.free()
 			return result

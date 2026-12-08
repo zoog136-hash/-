@@ -13,6 +13,7 @@ extends SceneTree
 ## -- --targeted-economy exercises the same Main transactions on packs without
 ##    the opt-in Alice animated icon scenes. --targeted also requires the icons.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MARKET=preload("res://scripts/exchange/trade523_market.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -123,7 +124,7 @@ func _run() -> void:
 	if main or targeted or economy or skill_rows:
 		for pack: RefCounted in ICON_REGISTRY.packs_by_manifest.values():pack.release_cache_leases()
 	for failure: String in failures:printerr("ORIGINAL_UI_TRADE_WINDOW_FAIL ",failure)
-	print("ORIGINAL_UI_TRADE_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty() or skill_rows,"main_checked":main or targeted or economy or skill_rows,"animated_icons_checked":targeted}))
+	print("ORIGINAL_UI_TRADE_WINDOW_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty() or skill_rows,"main_checked":main or targeted or economy or skill_rows,"animated_icons_checked":targeted}, not pack_dir.is_empty() and main, "real trade window scene and actual Main market", "-- --pack=<UI dir> --main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _rules() -> void:

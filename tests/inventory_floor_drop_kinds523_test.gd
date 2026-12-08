@@ -158,10 +158,12 @@ func run() -> void:
 				await drop_kind("weapon", weapon, weapon + "@@@" + physical_id(weapon), 1)
 		# An expired player drop from before the fix (it may have been invisible)
 		# returns to the bag on load; a later one keeps the floor lifetime.
+		# "Before the fix" is the fixed cutoff (2026-11-30 15:00 UTC), not the
+		# clock: a drop stamped now-2h stopped being pre-fix after that date.
 		var now: float = Time.get_unix_time_from_system()
 		var position: Array = [world.player.global_position.x, world.player.global_position.y]
 		var old_drop: Dictionary = {"id":"a".repeat(32), "item_name":plain_name, "quantity":2, "map_id":world.ground_loot.current_map, "position":position,
-			"created_at":now - 7200.0, "expires_at":now - 3600.0, "state":"ground", "hunt_batch":"", "player_dropped":true, "item_record":plain.duplicate(true)}
+			"created_at":MANAGER.INVISIBLE_DROP_RECOVERY_BEFORE - 7200.0, "expires_at":MANAGER.INVISIBLE_DROP_RECOVERY_BEFORE - 3600.0, "state":"ground", "hunt_batch":"", "player_dropped":true, "item_record":plain.duplicate(true)}
 		var new_drop: Dictionary = old_drop.duplicate(true)
 		new_drop.id = "b".repeat(32); new_drop.created_at = MANAGER.INVISIBLE_DROP_RECOVERY_BEFORE + 10.0; new_drop.expires_at = now - 1.0
 		var monster_drop: Dictionary = old_drop.duplicate(true)

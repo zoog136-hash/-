@@ -1,5 +1,6 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const SMELT=preload("res://scripts/equipment523/native_smelt_input.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -50,7 +51,7 @@ func run()->void:
 	if not definitions.is_empty() and (not rules.is_empty() or not addon.is_empty()) and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		if not addon.is_empty():prepare_addon(addon)
 		await exact(definitions,rules)
-	print("NATIVE_SMELT_INVENTORY_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("NATIVE_SMELT_INVENTORY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty() and (not rules.is_empty() or not addon.is_empty()), "exact smelt inventory on actual Main", "TWILIGHT_NATIVE_SMELT_DEFINITIONS and TWILIGHT_NATIVE_SMELT_RULES or _ADDON")))
 	quit(0 if failures.is_empty() else 1)
 
 func prepare_addon(addon:String)->void:

@@ -101,6 +101,23 @@ func run() -> void:
 	check(local_key("pack_bad") == "e".repeat(64) and BAKE.read("pack_bad", "e".repeat(64)) == {"older": true}, "a damaged seed is not adopted, the older local bake is kept")
 	check(int(counts.get("verify_fail", 0)) == 1, "the failure is counted by reason (%s)" % JSON.stringify(counts))
 	check(not FileAccess.file_exists(BAKE._data("pack_bad") + ".adopt.part"), "a failed copy leaves no part file")
+	# 4b. An entry carried from an earlier build's installation (unsealed OTA)
+	# is never copied over the bake this build rebuilt under its own key.
+	var older := var_to_bytes({"carried": "c".repeat(4096)})
+	var current := "f".repeat(64)
+	BAKE.clear("pack_carried")
+	check(install(base, "pack_carried", {"key": KEY, "sha256": SEED._hash(older), "bytes": older.size()}, older), "carried seed installed")
+	# As startup_bake_carry.gd offers it: the earlier installation's row.
+	var carried_entry: Dictionary = SEED.entry("pack_carried", KEY)
+	check(not carried_entry.is_empty(), "carried seed readable")
+	SEED._prepared_files["pack_carried"] = {"meta": carried_entry.get("meta", {}), "path": str(carried_entry.get("path", "")), "carried": true}
+	check(BAKE.write("pack_carried", current, {"rebuilt": true}), "this build's local generation present")
+	check(ADOPTION.candidates().filter(func(row: Dictionary) -> bool: return row.name == "pack_carried").is_empty(), "a carried entry is not a candidate")
+	await adopt()
+	check(local_key("pack_carried") == current and BAKE.read("pack_carried", current) == {"rebuilt": true}, "the rebuilt local bake keeps this build's key")
+	check(not ADOPTION.summary().has("ok"), "nothing is copied (%s)" % JSON.stringify(ADOPTION.summary()))
+	SEED._prepared_files.erase("pack_carried")
+	SEED.select("", "")
 	# 5. Turned off with the cache's adoption.
 	OS.set_environment(BAKE.ADOPT_ENV, "0")
 	var off := var_to_bytes({"off": 1})
@@ -116,6 +133,6 @@ func run() -> void:
 	# 7. Not a bake key input: changing this pass never re-bakes a sealed model.
 	for producer: String in PRODUCERS.PRODUCERS:
 		check(not (PRODUCERS.PRODUCERS[producer].files as Array).has(ADOPTION.SELF), producer + " does not depend on the pack adoption")
-	for name: String in ["pack_unread", "pack_read", "pack_bad", "pack_off"]: BAKE.clear(name)
+	for name: String in ["pack_unread", "pack_read", "pack_bad", "pack_carried", "pack_off"]: BAKE.clear(name)
 	print("SEED_PACK_ADOPTION_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

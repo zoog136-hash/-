@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercise the four unchanged original buff graphs and two current exact
 ## inventory receipts through Main. Expired event items keep their deadlines.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -27,7 +28,7 @@ func run()->void:
 		await exact(source)
 	else:
 		ck(SOURCE_IDS.size()==24 and not SOURCE_IDS.has(193431),"separate exploration-loot probability contract is excluded")
-	print("GROWTH_ADENA_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("GROWTH_ADENA_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact growth adena potions on actual Main", "TWILIGHT_GROWTH_ADENA_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 static func item(id:int)->Dictionary:

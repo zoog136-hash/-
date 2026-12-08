@@ -2,6 +2,7 @@ extends SceneTree
 ## Actual Main: transform weapon limit at equip/attack and the original
 ## SpellMove cast path. The original archive is optional (absent in CI).
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const FLASH_ID := "lmref_f7afaf54afcbb439"
 var checks: int = 0
@@ -123,5 +124,5 @@ func run() -> void:
 			real["dash_reasons"] = {"cost":skills.cost_reason(resolved), "material":str(skills.material_plan(resolved).get("reason","")), "items":resolved.get("items",{}), "mp":resolved.get("mp")}
 			real["flash_dash"] = {"before":str(before), "target":str(target.global_position), "after":str(after), "moved_cells":before.distance_to(after) / cell,
 				"mp_before":mp_before, "mp_after":int(world.mp), "state":str(skills.spell_move.last_event.get("state", ""))}
-	print("SPELL_MOVE_POLYMORPH523_MAIN_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "real":real}))
+	print("SPELL_MOVE_POLYMORPH523_MAIN_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "original Orc Archer transform and spell move on actual Main")))
 	quit(0 if failures.is_empty() else 1)

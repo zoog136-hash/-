@@ -1,5 +1,6 @@
 extends SceneTree
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
+const PROFILE = preload("res://tests/pack_profile.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -8,6 +9,9 @@ func check(value: bool, label: String) -> void:
 	if not value: failures.append(label)
 
 func _initialize() -> void:
+	# With --source523-pack the pack autoload wrote its map selection here this
+	# launch: move exactly that aside, restored byte-identical at the end.
+	var aside: Dictionary = PROFILE.set_aside([OPTIONS.PATH])
 	if FileAccess.file_exists(OPTIONS.PATH):
 		push_error("Use an isolated empty profile for play options tests")
 		quit(1)
@@ -92,5 +96,6 @@ func _initialize() -> void:
 	# Core checks share an isolated profile; remove only this guard's own fixture.
 	DirAccess.remove_absolute(OPTIONS.PATH)
 	DirAccess.remove_absolute("user://play-options-save-sentinel.bin")
+	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")
 	print("CURRENT523_ADEN_PLAY_OPTIONS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"fixture_only":true,"M_collision_verified":false}))
 	quit(0 if failures.is_empty() else 1)

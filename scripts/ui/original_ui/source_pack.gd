@@ -74,6 +74,16 @@ func _notification(what: int) -> void:
 		PAGE_CACHE.release(_lease_owner,_page_leases.values())
 		_page_leases.clear()
 
+## The texture cache's resident decoded-payload estimate, and a trim of its
+## strong references (oldest first) down to `target_bytes`. Textures still
+## shown elsewhere stay valid and a later lookup re-admits them (weak hit).
+func texture_cache_resident_bytes() -> int:
+	return int(_texture_cache.metrics().resident_decoded_bytes_estimate)
+
+func trim_texture_cache(target_bytes: int) -> void:
+	_texture_cache.trim_to(target_bytes)
+	_texture_cache.prune()
+
 ## Screen/owner close: returns this instance's page leases so the pages become
 ## idle (evictable) unless another open screen still leases them. Textures
 ## already handed out stay valid; pages are re-acquired on the next decode.
@@ -276,6 +286,24 @@ func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
 	var scope_key := BAKE.key([bake_key, BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"])
 	var records := BAKE.open_records(scope_name, scope_key) if not scope_key.is_empty() else null
 	var scope: Dictionary = _loading_scope(pack_root, records) if records != null else {}
+	# Phone 523.1433 (2026-12-08): after a change of this file the key above
+	# misses and the rebuild below opened and verified the full 108 MB HUD
+	# bake at the loading screen; the phone died there on every start. The
+	# scope stored by an earlier build is opened under its own key instead:
+	# _loading_scope re-verifies its schema, every source file SHA-256 and
+	# the scene source SHA, so only a scope that still matches this pack is
+	# used, and it is re-stored under the current key (no full bake read).
+	if not scope.get("complete", false) and not scope_key.is_empty():
+		# (current523_bake_cache.gd is a sealed startup-model input: read its
+		# stored metadata from here rather than changing it.)
+		var stored_meta: Variant = BAKE._meta_value(scope_name)
+		var stored_key: String = str(stored_meta.get("key", "")) if stored_meta is Dictionary and stored_meta.get("schema") == BAKE.SCHEMA else ""
+		if not stored_key.is_empty() and stored_key != scope_key:
+			var stored := BAKE.open_records(scope_name, stored_key)
+			var reused: Dictionary = _loading_scope(pack_root, stored) if stored != null else {}
+			if reused.get("complete", false):
+				scope = reused
+				_store_loading_scope(scope_name, scope_key, scope)
 	if not scope.get("complete", false):
 		records = BAKE.open_records(bake_name_for(expected_sha256), bake_key)
 		if records == null: return _fail("original_ui_pack_not_baked")
@@ -283,18 +311,20 @@ func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
 		if scope.has("error"): return _fail(scope.error)
 		# Do not cache an incomplete optional scope. A repaired installation
 		# must be able to expose its world loading layout at the next open.
-		if scope.complete and not scope_key.is_empty():
-			var ids := PackedStringArray(["meta"])
-			var values: Array = [{"schema":scope.schema, "files":scope.files, "atlases":scope.atlases}]
-			for member: String in scope.scenes:
-				ids.append("s:" + member)
-				values.append(scope.scenes[member])
-			BAKE.write_records(scope_name, scope_key, ids, values)
+		if scope.complete and not scope_key.is_empty(): _store_loading_scope(scope_name, scope_key, scope)
 	scope.erase("complete")
 	_adopt(scope, pack_root, expected_sha256)
 	_records = null
 	_scoped_loading_fx = true
 	return {"ok": true, "scene_count": scope.scenes.size(), "rendered": false}
+
+static func _store_loading_scope(scope_name: String, scope_key: String, scope: Dictionary) -> void:
+	var ids := PackedStringArray(["meta"])
+	var values: Array = [{"schema":scope.schema, "files":scope.files, "atlases":scope.atlases}]
+	for member: String in scope.scenes:
+		ids.append("s:" + member)
+		values.append(scope.scenes[member])
+	BAKE.write_records(scope_name, scope_key, ids, values)
 
 static func _loading_scope(pack_root: String, baked: BAKE.RecordFile) -> Dictionary:
 	var meta: Variant = baked.read("meta")
