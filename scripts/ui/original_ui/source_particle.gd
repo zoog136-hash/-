@@ -2,7 +2,6 @@ extends Node2D
 ## Original ParticleReader GROUPED particles; source plist and PNG only.
 const STATE=preload("res://scripts/ui/original_ui/source_particle_state.gd")
 const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
-const MATERIAL=preload("res://scripts/ui/original_ui/source_material.gd")
 const DESTINATION_COPY=preload("res://scripts/ui/original_ui/source_destination_copy.gd")
 var state=STATE.new()
 var original_texture: Texture2D
@@ -32,6 +31,11 @@ func configure(pack: RefCounted, options: Dictionary, source_random: Callable=Ca
 	return {"ok":true,"member":original_member,"texture_member":texture_member}
 
 func _process(delta: float) -> void:
+	# A hidden endless emitter (a closed window kept alive, a hidden slot)
+	# draws nothing and has no clock to keep: skip its simulation, as
+	# sprite_scene does for hidden looping clips. One-shot emitters keep
+	# stepping so their duration still runs out on time.
+	if not is_visible_in_tree() and state.number("duration")==-1.0:return
 	advance(delta)
 
 func _enter_tree() -> void:
@@ -74,7 +78,11 @@ func _sync_quads() -> void:
 		var color: Color=particle.color
 		var rgb_alpha: float=color.a if opacity_modify_rgb else 1.0
 		var vertex:=Color(float(int(color.r*rgb_alpha*255.0))/255.0,float(int(color.g*rgb_alpha*255.0))/255.0,float(int(color.b*rgb_alpha*255.0))/255.0,float(int(color.a*255.0))/255.0)
-		MATERIAL.bind_display(quad,vertex)
+		# The particle shader multiplies vertex COLOR, which already carries
+		# self_modulate: the same pixels as a per-colour material variant
+		# (checked under the exact and Android blends), without duplicating a
+		# ShaderMaterial for every particle on every frame.
+		if quad.self_modulate!=vertex:quad.self_modulate=vertex
 
 func set_source_blend(pair: String) -> bool:
 	if pair not in BLEND.PAIRS or original_texture==null:return false
