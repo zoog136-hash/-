@@ -1,0 +1,47 @@
+extends SceneTree
+## Floor item names use the original 523 overhead name text
+## (UI/Overhead/NameCardLayout.csb Text_NameCard: font_B 18, outline 1
+## ARGB(255,26,26,26), no shadow, bottom-centre anchor 8 design px above the
+## card) scaled from OverheadScene's 675-high design to the 720-high
+## viewport, in the item's grade colour.
+##   godot --headless --path <repo> --script res://tests/original_name_card_test.gd
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const LOOT = preload("res://scripts/loot/ground_loot.gd")
+const VISUAL = preload("res://scripts/loot/drop_visual.gd")
+var checks: int = 0
+var failures: Array[String] = []
+
+func check(value: bool, label: String) -> void:
+	checks += 1
+	if not value:
+		failures.append(label)
+		printerr("ORIGINAL_NAME_CARD_FAIL: " + label)
+
+func _initialize() -> void: _run.call_deferred()
+
+func _styled(label: Label, color: Color, what: String) -> void:
+	check(label.get_theme_font_size("font_size") == 19, what + ": 18 design px -> 19 px (%d)" % label.get_theme_font_size("font_size"))
+	check(label.get_theme_constant("outline_size") == 4, what + ": outline 1 px each side (Godot 4)")
+	check(label.get_theme_color("font_outline_color") == Color8(26, 26, 26, 255), what + ": outline #1A1A1A opaque")
+	check(label.get_theme_color("font_shadow_color").a == 0.0, what + ": no shadow")
+	check(label.get_theme_color("font_color") == color, what + ": caller's colour")
+	check(label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, what + ": centred")
+	check(label.mouse_filter == Control.MOUSE_FILTER_IGNORE, what + ": takes no touch")
+	var bottom_centre: Vector2 = label.position + Vector2(label.size.x * 0.5, label.size.y)
+	check(bottom_centre.is_equal_approx(LOOT.NAME_CARD_ANCHOR - Vector2(0, NAME_CARD.text_lift())), what + ": text bottom 8 design px above the card (%s)" % bottom_centre)
+	check(label.pivot_offset.is_equal_approx(Vector2(label.size.x * 0.5, label.size.y + NAME_CARD.text_lift())), what + ": scales about the card point")
+
+func _run() -> void:
+	check(NAME_CARD.MEMBER == "UI/Overhead/NameCardLayout.csb" and NAME_CARD.FONT_PATH == "Font/font_B.ttf", "the original member and font")
+	var loot: TwilightGroundLoot = LOOT.new()
+	root.add_child(loot)
+	loot.configure({"id":"t1","item_name":"TWILIGHT 시험 물건","grade":"희귀","quantity":3,"position":[100,100]}, null, "")
+	var label: Label = loot.fallback_name_label
+	check(is_instance_valid(label) and label.visible, "an item without a floor body shows its name")
+	if is_instance_valid(label):
+		check(label.text.ends_with("(3)"), "the quantity follows the name")
+		_styled(label, VISUAL.grade_color("희귀"), "fallback name")
+	var source: String = FileAccess.get_file_as_string("res://scripts/loot/ground_loot.gd")
+	check(source.count("NAME_CARD.style(") == 2 and not source.contains("\"outline_size\",3"), "both floor names use the card style")
+	print("ORIGINAL_NAME_CARD_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
+	quit(0 if failures.is_empty() else 1)
