@@ -1451,7 +1451,6 @@ func _navigate(section: String) -> void:
 			_open_window("spell_groups","스킬 계열 전환", "")
 			var view=load("res://scripts/ui/spell_group_conversion_view.gd").new()
 			view.configure(get_parent());workspace.mount(view)
-		"tj_coupons": open_tj_coupons()
 		"promo_code": open_promo_code()
 		"quests": open_quests()
 		"shop": open_shop()
@@ -1545,10 +1544,6 @@ func confirm_action(title: String, body: String, action: String, callback: Calla
 	return dialog
 
 func _on_lineage_side_action(action_id: String) -> void:
-	if action_id == "tj_coupons":
-		if is_instance_valid(lineage_side_ui):lineage_side_ui.hide_all()
-		open_tj_coupons()
-		return
 	if action_id == "promo_code":
 		if is_instance_valid(lineage_side_ui):lineage_side_ui.hide_all()
 		open_promo_code()
@@ -1560,20 +1555,6 @@ func _on_lineage_side_action(action_id: String) -> void:
 		return
 	super._on_lineage_side_action(action_id)
 
-
-## The original 523 TJ의 쿠폰 retry window (source_main_tj_retry_window)
-## first; the TWILIGHT TJ page (source install, server context) otherwise.
-func open_tj_coupons() -> void:
-	_open_window("tj_coupons", "TJ 쿠폰", "소유 쿠폰 · 실제 실패 기록 · 확인 · 저장")
-	if _open_original_feature("tj_coupons"):return
-	open_tj_coupons_native()
-
-func open_tj_coupons_native(focused_item: String = "", physical_id: String = "") -> void:
-	_open_window("tj_coupons", "TJ 쿠폰", "소유 쿠폰 · 실제 실패 기록 · 확인 · 저장")
-	if not physical_id.is_empty() and _open_original_feature("tj_coupons",["","",focused_item,physical_id]):return
-	var view = preload("res://scripts/tj/view.gd").new()
-	workspace.mount(view)
-	view.configure(get_parent(),focused_item,physical_id)
 
 func open_promo_code() -> void:
 	_open_window("promo_code", "쿠폰 코드", "코드 입력 · 보상 지급")

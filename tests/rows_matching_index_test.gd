@@ -36,7 +36,6 @@ func _initialize() -> void:
 	D._relations.erase("ZzI:H"); D._relations.erase("ZzI:G")
 	var source: String = FileAccess.get_file_as_string("res://scripts/resources/current523_definition_rows.gd")
 	check(source.contains("var indices: Variant = _indexed_positions(table, field, ids)"), "rows_matching uses the relation index")
-	var tj: String = FileAccess.get_file_as_string("res://scripts/tj/source523.gd")
-	check(tj.contains("DEFINITIONS.approximate_test_items = false") and tj.contains("if held and table in LARGE_TABLES"), "TJ reads its large tables through the held definitions with raw rows")
+	check(not FileAccess.file_exists("res://scripts/tj/source523.gd"), "the removed TJ coupon source reader is gone")
 	print("ROWS_MATCHING_INDEX_RESULT " + JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

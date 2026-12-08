@@ -26,11 +26,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   orders the cards 전체 / 수량순 / 이름순 (TWILIGHT 근사(근거 약함)).
 ## - The deck (skill_card523): skill cards held as cards (draws, synthesis) and
 ##   cards registered by a skill book; the 스킬 tab shows a card's held copies.
-## 실패 이력 조회 opens the original FailHistory_All on 스킬 합성.
 ## 확정 합성 (Nd_TabMenu Btn_Fixed_*, Nd_Fixed): skill_card523.fixed_merge_rule.
-## 실패 횟수 / 보상 받기 (Nd_Reward): deck 41 has RewardFailPoint 0, so the
-## gauge counts the grade's recorded merge failures still open for a TJ의
-## 쿠폰 retry and 보상 받기 opens that retry (see _reward_spec).
+## 실패 이력 조회 and 실패 횟수 / 보상 받기 (Nd_Reward) belonged to the removed TJ
+## coupon system (2026-12-08) and are not shown.
 ## Left empty (no TWILIGHT feature or data): the four-lane
 ## 합성 시도 보상 gauges (deck 41 has no point lane), the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
@@ -224,10 +222,9 @@ func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
 func _compose_spec(spec: Dictionary) -> void:
 	var p: String="SkillCard_Tab_Compose/"
 	spec[p+"Nd_SelectEffect"]={"exclude":true}
-	# 실패 이력 조회: the original FailHistory_All on 스킬 합성 (the TJ failure
-	# records of the deck-41 synthesis, HistoryType 31), as 변신 합성.
-	spec[p+"Nd_Fail_History"]={"visible":true}
-	spec[p+"Nd_Fail_History/Btn_History"]={"activate":Callable(self,"_fail_history")}
+	# 실패 이력 조회 showed the TJ coupon failure records; removed with the
+	# coupon system (2026-12-08), so the history button is not shown.
+	spec[p+"Nd_Fail_History"]={"visible":false}
 	spec[p+"Nd_SkillList/Label_Notice"]={"visible":materials(compose_grade).is_empty()}
 	var c: String=COMPOSE_INFO
 	var target: int=int(MERGE_TARGET.get(compose_grade,0))
@@ -1298,68 +1295,11 @@ func _present_result_page(done: Dictionary, candidates: Array) -> bool:
 	return true
 
 ## --- 실패 횟수 / 보상 받기 (Nd_Reward) -------------------------------------------
-## Deck 41 has no failure points (RewardFailPoint 0), so its failure reward
-## is the TJ의 쿠폰 retry: the gauge counts the recorded deck-41 merge
-## failures of the compose grade (TJ history type 31) not yet retried
-## against all of them, and 보상 받기 opens the original 합성 재도전 for 스킬
-## when an owned coupon can retry one (else says what it needs).
-
-## {failures, open, usable} of the compose grade.
-func reward_progress() -> Dictionary:
-	var owner: Object=world()
-	var tj: Variant=owner.get("tj_coupons") if owner!=null else null
-	var core: Variant=tj.get("core") if tj is Object else null
-	var state: Variant=core.get("state") if core is Object else null
-	var failures: int=0
-	var open: int=0
-	if state is Dictionary:
-		var used: Dictionary=state.get("used",{}) if state.get("used") is Dictionary else {}
-		for event: Variant in state.get("history",[]):
-			if not event is Dictionary or int(event.get("history_type",-1))!=31 or int(event.get("grade",0))!=compose_grade:continue
-			failures+=1
-			if not used.has(str(event.get("id",""))):open+=1
-	return {"failures":failures,"open":open,"usable":open>0 and _skill_retry_usable()}
-
-func _skill_retry_usable() -> bool:
-	var retry=load("res://scripts/ui/original_ui/source_main_tj_retry_window.gd").new()
-	retry._hud=_hud
-	for row: Dictionary in retry.usable_records():
-		if str(row.kind)=="skill_fusion" and int(row.grade)==compose_grade:return true
-	return false
-
+## Deck 41 has no failure points (RewardFailPoint 0); its only failure reward
+## was the TJ의 쿠폰 retry, removed with the coupon system (사용자 결정
+## 2026-12-08 "쿠폰 자체를 삭제해"), so the gauge and its button are not shown.
 func _reward_spec(spec: Dictionary, c: String) -> void:
-	var shown: bool=not fixed_mode and MERGE_TARGET.has(compose_grade)
-	spec[c+"Nd_Reward"]={"visible":shown}
-	spec[c+"Nd_Reward/Fx_Gauge"]={"exclude":true}
-	if not shown:return
-	var progress: Dictionary=reward_progress()
-	var usable: bool=bool(progress.usable)
-	spec[c+"Nd_Reward/Label_Title"]={"role":"source_text","text":"실패 횟수"}
-	spec[c+"Nd_Reward/Gauge_Bar"]={"role":"source_percent","percent":100.0*float(progress.open)/float(maxi(1,int(progress.failures)))}
-	spec[c+"Nd_Reward/Label_Num"]={"role":"source_text","text":"%02d" % int(progress.open)}
-	spec[c+"Nd_Reward/Label_Num_1"]={"role":"source_text","text":"%02d" % int(progress.failures)}
-	spec[c+"Nd_Reward/Btn_Reward"]={"activate":Callable(self,"_claim_reward"),"displaystate":usable}
-	spec[c+"Nd_Reward/Btn_Reward/Normal"]={"visible":usable}
-	spec[c+"Nd_Reward/Btn_Reward/Disabled"]={"visible":not usable}
-
-func _claim_reward() -> Dictionary:
-	var progress: Dictionary=reward_progress()
-	if not bool(progress.usable):
-		if int(progress.open)==0:_message("보상 받기: 재도전할 %s 스킬 합성 실패 기록이 없습니다" % str(GRADES.get(compose_grade,"")))
-		else:_message("보상 받기: 스킬 합성 재도전용 TJ의 쿠폰이 있어야 실패한 합성을 다시 시도할 수 있습니다")
-		return {"ok":false,"code":"skill_card_reward_unavailable","progress":progress}
-	var owner: Object=hud()
-	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
-	if not is_instance_valid(controller):return _fail("source_tj_controller_unavailable")
-	var opened: Dictionary=controller.try_open_feature_window("tj_coupons",["skill_fusion","스킬"])
-	if not opened.get("handled",false):_message("TJ의 쿠폰 재도전 창을 열 수 없습니다")
-	return opened
-
-func _fail_history() -> Dictionary:
-	var owner: Object=hud()
-	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
-	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_fail_history_controller_unavailable")
-	return controller.try_open_overlay_window("fail_history",["Btn_Skill_Mix"])
+	spec[c+"Nd_Reward"]={"visible":false}
 
 func _dismiss_fusion() -> Dictionary:
 	if not _fusion_opened:return {"ok":false}
