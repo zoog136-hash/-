@@ -347,6 +347,7 @@ var patch523_crafting_usage: Dictionary = {}
 const PATCH523_CRAFT_CATALOG=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 ## Boot progress record (user://boot_progress.log); one line per startup step.
 const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
+const CRITICAL_SCREEN_PROBE=preload("res://scripts/combat/critical_screen_probe.gd")
 var patch523_craft_catalog_status: Dictionary={}
 var patch523_craft_item_cache: Dictionary={}
 ## The craft item index built in small slices on idle frames after entering
@@ -15517,6 +15518,8 @@ func monster_combat_feedback(target: TwilightMonster, critical: bool, damage_kin
 		# prepare it now (one-time cost) rather than draw nothing.
 		if not played and not CRITICAL_EFFECT_SELECTION.raw_effects_in_play and not critical_effect_warmup.has(0) and _warm_critical_effect(0):
 			played = _play_original_combat_result("critical",target.combat_hit_position())
+	critical_effect_count += 1
+	if played: critical_effect_played += 1
 	last_monster_hit_feedback.critical_original = played
 	last_monster_hit_feedback.critical_weapon_type = weapon_type
 	if played: _watch_critical_overlay()
@@ -15537,6 +15540,7 @@ func _watch_critical_overlay() -> void:
 	last_monster_hit_feedback.critical_sprite = int(overlay.reference_bank_status.get("source_actor_id",-1))
 	if not overlay.tree_exiting.is_connected(_critical_overlay_ended.bind(overlay)):
 		overlay.tree_exiting.connect(_critical_overlay_ended.bind(overlay))
+	CRITICAL_SCREEN_PROBE.watch(self, overlay)
 
 func _critical_overlay_ended(overlay: Node2D) -> void:
 	if not is_instance_valid(overlay) or int(overlay.get("feedback_drawn_frames")) > 0: return
@@ -15585,6 +15589,30 @@ func _warm_critical_effect(weapon_type: int) -> bool:
 	return result in CRITICAL_WARMUP_DRAWABLE
 
 var _critical_effect_missing_reported: bool = false
+## Criticals struck / with an original effect spawned this run (heartbeat).
+var critical_effect_count: int = 0
+var critical_effect_played: int = 0
+## On-device screen readbacks of the first critical effects
+## (critical_screen_probe): rows, samples started, samples with no pixels.
+var critical_effect_probe_rows: Array = []
+var critical_effect_probe_started: int = 0
+var critical_effect_probe_attempts: int = 0
+var critical_effect_gpu_blank: int = 0
+var _critical_probe_running: bool = false
+
+## Critical effect counters for the performance heartbeat: struck, spawned,
+## spawned but never drawn (node state), off camera, screen samples blank /
+## taken, and the last sample's verdict and draw path.
+func critical_fields() -> Dictionary:
+	var fields: Dictionary = {"crit_n": critical_effect_count, "crit_fx": critical_effect_played,
+		"crit_undrawn": critical_effect_undrawn, "crit_off": critical_effect_offscreen,
+		"crit_blank": critical_effect_gpu_blank, "crit_probe": critical_effect_probe_rows.size()}
+	if not critical_effect_probe_rows.is_empty():
+		var last: Dictionary = critical_effect_probe_rows.back()
+		fields["crit_probe_last"] = "%s %d/%d %s" % [str(last.get("verdict","")), int(last.get("changed",-1)), int(last.get("area",-1)), str(last.get("draw",""))]
+	if critical_effect_warmup.has(0): fields["crit_warm"] = str(critical_effect_warmup[0])
+	return fields
+
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
 ## Criticals whose effect stayed outside the camera for its whole life.

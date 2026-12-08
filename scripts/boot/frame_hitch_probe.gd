@@ -158,6 +158,8 @@ static func world_fields(world: Node) -> Dictionary:
 	if field is Object and is_instance_valid(field):
 		var chunks: Variant = (field as Object).get("chunk_table")
 		if chunks is Dictionary: fields["field_chunks"] = (chunks as Dictionary).size()
+	# Critical effects: struck / spawned / undrawn / screen samples (phone report).
+	if world.has_method("critical_fields"): fields.merge(world.critical_fields(), true)
 	return fields
 
 ## Frame cap while nobody touches the screen and auto hunting is off: the
