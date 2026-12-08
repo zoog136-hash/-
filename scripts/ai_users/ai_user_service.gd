@@ -91,6 +91,11 @@ func _note(kind: String, text: String) -> void:
 func _message(text: String) -> void:
 	if world != null and world.get("hud") != null: world.hud.show_message(text)
 
+## 설정 > 출력 > 플레이어 캐릭터 이름 출력 for every AI user's name card.
+func set_name_cards_shown(shown: bool) -> void:
+	for actor: Variant in actors.values():
+		if is_instance_valid(actor): actor.set_name_card_shown(shown)
+
 func player_level() -> int:
 	return int(world.level) if world != null else 1
 
@@ -325,6 +330,8 @@ func tick(delta: float) -> void:
 		var names_started: int = FRAME_HITCH.now()
 		for actor: Variant in actors.values():
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
+		# The player's own name card follows its name state too.
+		if world != null and world.has_method("refresh_player_name_card"): world.refresh_player_name_card()
 		_relocate_far_users()
 		FRAME_HITCH.detail("ai.names", names_started)
 

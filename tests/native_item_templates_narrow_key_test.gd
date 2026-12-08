@@ -1,6 +1,6 @@
 extends SceneTree
 ## Standalone (no original): the native item templates (and the player
-## profiles, skill-book contracts and monster book) use a narrow producer
+## profiles, skill-book contracts, monster book and startup weight index) use a narrow producer
 ## key (current523_bake_producers.gd "native_item_templates") instead of the
 ## global code key, so an OTA that changes only unrelated scripts keeps the
 ## phone's templates (item_register no longer rebuilds ~34,700 items). The
@@ -13,7 +13,7 @@ const PROJECTION = preload("res://scripts/loot/current523_native_item_projection
 const SPELLS = preload("res://scripts/crafting/patch523_equipment_spells.gd")
 const SKILLS = preload("res://scripts/skills/player_skills523.gd")
 const ROOT := "res://scripts/loot/current523_native_item_projection.gd"
-const OTHERS := {"player_original_profiles523": "res://scripts/skills/player_skills523.gd", "shop_skill_book_contracts523": "res://scripts/shop/source523_skill_books.gd", "monsterbook523": "res://scripts/monsterbook/monsterbook523.gd"}
+const OTHERS := {"player_original_profiles523": "res://scripts/skills/player_skills523.gd", "shop_skill_book_contracts523": "res://scripts/shop/source523_skill_books.gd", "monsterbook523": "res://scripts/monsterbook/monsterbook523.gd", "world_initial_item_weights": "res://scripts/loot/item_weight_index523.gd"}
 const RUNTIME_ONLY := ["res://scripts/world.gd", "res://scripts/monster.gd", "res://scripts/player.gd", "res://scripts/ui/renewal_hud.gd", "res://Main.tscn"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -55,5 +55,13 @@ func run() -> void:
 	check(not other.has_method("is_twilight_monster"), "other nodes do not")
 	check(not SKILLS.target_allowed({"source523": {"target_kind": "Enemy"}}, null), "target_allowed still refuses a missing target")
 	other.free()
+	# The weight index rule moved out of world.gd unchanged in behaviour.
+	var weights := preload("res://scripts/loot/item_weight_index523.gd")
+	var rules := {"type_defaults": {"무기": 7}, "overrides": {"고정": 0}, "source_weight_policy": {}, "original_weight_names": {}}
+	var index := {}
+	for record: Dictionary in [{"name": "칼", "type": "무기"}, {"name": "고정", "type": "무기"}, {"name": "", "type": "무기"}, {"name": "골드", "slot": "currency", "weight": 0}]:
+		check(weights.index_entry(record, rules, index), "weight entry accepted: " + str(record.get("name")))
+	check(index.get("고정") == 7 and not index.has("") and index.get("골드") == 0 and index.get("칼") == 7, "weights follow the type default / override / currency rules (%s)" % str(index))
+	check(FileAccess.get_file_as_string("res://scripts/world.gd").contains("_weight_code_key()])"), "the world weight bake key uses the narrow producer code")
 	print("NATIVE_TEMPLATES_NARROW_KEY_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "files": scan.files.size()}))
 	quit(0 if failures.is_empty() else 1)

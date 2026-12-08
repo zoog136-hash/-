@@ -212,6 +212,10 @@ static func busy() -> bool:
 static func idle() -> bool:
 	return _inflight.is_empty() and _ready.is_empty()
 
+## No slot for another task: a request now is refused (sp2.bg_queue_full).
+static func full() -> bool:
+	return _inflight.size() >= MAX_INFLIGHT
+
 static func in_flight(key: String) -> bool:
 	return _inflight.has(key)
 

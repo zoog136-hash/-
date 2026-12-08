@@ -126,6 +126,9 @@ func run() -> void:
 	# --android_loader=1: the phone's loader setting (worker role builds off,
 	# input preparation on), see sp2_background_loader.gd `enabled`.
 	if arg("android_loader","0")=="1": preload("res://scripts/resources/sp2_background_loader.gd").enabled=false
+	# --screen_copy=0: the phone's compositor (no screen copy on Android, the
+	# setting the cooked actor pack was made with), see source_sp2_compositor.gd.
+	if arg("screen_copy","")=="0": preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available=false
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)

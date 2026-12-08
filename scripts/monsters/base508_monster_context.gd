@@ -40,6 +40,15 @@ static func shared_copy(key: String, value: Variant) -> Variant:
 		_shared_rows[key] = copy
 	return _shared_rows[key]
 
+## The frozen shared row already made for `key` under the current archive, or
+## null. Callers check it first so a cached row is not looked up and copied
+## again only to be discarded (1,355 Aden spawn contexts name 224 NPCs:
+## each context re-ran the attack/attribute/schedule scans and row copies).
+static func shared_cached(key: String) -> Variant:
+	var archive: String = str(SOURCE.identity().get("source_sha256", ""))
+	if archive.is_empty() or archive != _shared_archive: return null
+	return _shared_rows.get(key)
+
 static func _freeze(value: Variant) -> void:
 	if value is Dictionary:
 		for item: Variant in (value as Dictionary).values(): _freeze(item)
@@ -81,13 +90,27 @@ static func context(npc_id: int, spawn_view_id: int, territory_link_id: int, all
 	if territory.is_empty(): return _failure("territory_id_missing")
 	var land: Dictionary = _row("Land", int(territory.LandID))
 	if land.is_empty(): return _failure("land_id_missing")
+	# Same shared rows as shared_copy(key, <lookup>); the lookup runs only when
+	# the row is not shared yet.
+	var category_key: String = "NpcCategory:%d" % int(npc.Category)
+	var category: Variant = shared_cached(category_key)
+	if category == null: category = shared_copy(category_key, _row("NpcCategory", int(npc.Category)))
+	var attacks_key: String = "NpcAttack:%d" % npc_id
+	var attacks: Variant = shared_cached(attacks_key)
+	if attacks == null: attacks = shared_copy(attacks_key, SOURCE.related("NpcAttack","NpcClassID",npc_id))
+	var attributes_key: String = "NpcAttribute:%d" % npc_id
+	var attributes: Variant = shared_cached(attributes_key)
+	if attributes == null: attributes = shared_copy(attributes_key, SOURCE.related("NpcAttribute","NpcClassID",npc_id))
+	var schedules_key: String = "NpcSpawnPackSchedulePeriod:%d" % int(spawn.NpcSpawnPackID)
+	var schedules: Variant = shared_cached(schedules_key)
+	if schedules == null: schedules = shared_copy(schedules_key, SOURCE.related("NpcSpawnPackSchedulePeriod","NpcSpawnPackID",int(spawn.NpcSpawnPackID)))
 	return {"ok": true, "npc": shared_copy("npc:%d" % npc_id, npc), "spawn_view": spawn.duplicate(true),
 		"territory_link": link.duplicate(true), "territory": shared_copy("Territories:%d" % int(link.TerritoriesID), territory), "land": shared_copy("Land:%d" % int(territory.LandID), land),
 		"sprite": _data.get("sprites", {}).get(str(int(npc.Sprite)), {}).duplicate(true),
-		"category": shared_copy("NpcCategory:%d" % int(npc.Category), _row("NpcCategory", int(npc.Category))),
-		"native_attacks": shared_copy("NpcAttack:%d" % npc_id, SOURCE.related("NpcAttack","NpcClassID",npc_id)),
-		"native_attributes": shared_copy("NpcAttribute:%d" % npc_id, SOURCE.related("NpcAttribute","NpcClassID",npc_id)),
-		"native_schedules": shared_copy("NpcSpawnPackSchedulePeriod:%d" % int(spawn.NpcSpawnPackID), SOURCE.related("NpcSpawnPackSchedulePeriod","NpcSpawnPackID",int(spawn.NpcSpawnPackID))),
+		"category": category,
+		"native_attacks": attacks,
+		"native_attributes": attributes,
+		"native_schedules": schedules,
 		"world_activation": "not_authorized_by_join; schedule/limit/coordinate and pixel readiness still required"}
 
 static func record(npc_id: int, spawn_view_id: int, territory_link_id: int, compatibility: Dictionary = {}, allowed_limit_sets: Array = [0]) -> Dictionary:

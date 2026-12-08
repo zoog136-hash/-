@@ -181,6 +181,29 @@ func source_bodies(world: Node, service) -> void:
 	service.refresh_source_bodies()
 	check(far.source_body == null and not far.visual.figure_hidden, "a far AI user releases its original body")
 
+## 플레이어 캐릭터 이름 출력: the player's and AI users' names use the original
+## overhead name card text (source_name_card) in the ColorTable name colours,
+## and the option row hides and shows them all.
+func name_cards(world: TwilightWorld, actors: Array) -> void:
+	const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+	check(STATE.name_color("chaotic") == Color("ff0000") and STATE.name_color("lawful") == Color("078bff") and STATE.name_color("purple") == Color("e263ef"), "name colours are the original ColorTable alignment rows")
+	var card: Label = world.player_name_card
+	check(is_instance_valid(card) and card.get_parent() == world.player and card.visible, "the player has an overhead name card")
+	if not is_instance_valid(card): return
+	check(card.text.ends_with(world.character_display_name) and not world.character_display_name.is_empty(), "the card shows the character name: " + card.text)
+	check(card.get_theme_font_size("font_size") == NAME_CARD.font_size() and card.get_theme_constant("outline_size") == NAME_CARD.outline_size() and card.get_theme_color("font_outline_color") == NAME_CARD.OUTLINE_COLOR, "the player's card uses the name card text")
+	var font: FontFile = world.hud.original_world_name_font()
+	check(font == null or card.get_theme_font("font") == font, "the player's card uses the original world name font")
+	var ai: Label = (actors[0] as TwilightAiUser).name_label
+	check(ai.get_theme_font_size("font_size") == NAME_CARD.font_size() and ai.get_theme_constant("outline_size") == NAME_CARD.outline_size(), "an AI user's name uses the same card text")
+	check(ai.text.contains("Lv."), "an AI user's card keeps its level")
+	world.set_character_names_visible(false)
+	check(not card.visible and actors.all(func(a: TwilightAiUser) -> bool: return a.name_label.modulate.a == 0.0), "Off hides the player's and AI users' names")
+	world.set_character_names_visible(true)
+	check(card.visible and actors.all(func(a: TwilightAiUser) -> bool: return a.name_label.modulate.a == 1.0), "On shows them again")
+	var window: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_option_window.gd")
+	check(window.contains("Prefs.CHARACTER_NAMES_KEY") and window.contains("set_character_names_visible"), "the option row is applied to the world")
+
 func main_world() -> void:
 	var world: TwilightWorld = (load("res://Main.tscn") as PackedScene).instantiate() as TwilightWorld
 	root.add_child(world)
@@ -211,6 +234,7 @@ func main_world() -> void:
 		check(bool(actor.get_meta("is_player_combatant",false)), "an AI user is a PvP combatant")
 	await process_frame
 	await physics_frame
+	name_cards(world, actors)
 	# Settle relations deterministically: one neutral stranger, one enemy.
 	var neutral: TwilightAiUser = actors[0]
 	var enemy: TwilightAiUser = actors[1]
@@ -262,6 +286,8 @@ func main_world() -> void:
 	check(neutral.hp < hp_before, "the player's normal hit damages an AI user")
 	check(hp_before - neutral.hp <= 200 * 4, "damage stays in a sane range: %d" % (hp_before - neutral.hp))
 	check(service.state.is_purple(STATE.PLAYER), "hitting an innocent AI user turns the player purple")
+	world.refresh_player_name_card()
+	check(world.player_name_card.get_theme_color("font_color") == Color("e263ef"), "the player's name card turns purple (ColorTable AlignmentPurple)")
 	check(neutral.foe == world.player and neutral.foe_kind == "player", "the AI user fights back")
 	# Safe zone: no PvP.
 	var safe_hp: int = neutral.hp

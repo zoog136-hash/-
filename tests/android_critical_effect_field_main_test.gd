@@ -79,12 +79,13 @@ func adopt_new() -> void:
 		if not is_instance_valid(node) or node._reference_overlay_parent.get("consumer") not in PREVIEW.CRITICAL_CONSUMERS: continue
 		if seen.has(node.get_instance_id()): continue
 		var row: Dictionary = {"label":"","sprite":int(node.reference_bank_status.get("source_actor_id",-1)),"z":node.z_index,
-			"authored":(node._playback_tracks.idle.directions[node._overlay_facing] as Array).size(),"drawn":0,"shown":0,"ended":false,"expect_drawn":world.player.is_visible_in_tree()}
+			"authored":(node._playback_tracks.idle.directions[node._overlay_facing] as Array).size(),"drawn":0,"offscreen":0,"shown":0,"ended":false,"expect_drawn":world.player.is_visible_in_tree()}
 		seen[node.get_instance_id()] = row
 		tracked.append(row)
 		node.tree_exiting.connect(func() -> void:
 			row.ended = true
 			row.drawn = int(node.feedback_drawn_frames)
+			row.offscreen = int(node.feedback_offscreen_frames)
 			row.shown = node.feedback_shown_frames.size())
 
 func crits_in(seconds: float, label: String, target_of: Callable = Callable()) -> Dictionary:
@@ -234,15 +235,25 @@ func _run() -> void:
 	# 4. Every critical effect: above bodies/skill effects, drawn, every
 	# authored frame on screen despite the slow frames.
 	var summary: Array = []
+	var on_camera: int = 0
+	var off_camera: int = 0
 	for row: Dictionary in tracked:
 		var label: String = "%s sprite %d" % [row.label,row.sprite]
 		check(int(row.z) >= PREVIEW.CRITICAL_Z,label + " draws above monster bodies and skill effects (z %d)" % int(row.z))
 		check(bool(row.ended),label + " ended")
+		# 2026-12-08: "drawn" now means inside the camera. A critical on a
+		# monster outside it (auto-hunt hits up to ~1000 px away) is counted
+		# off screen instead; it is neither drawn nor a missing effect.
+		summary.append("%s:%d/%d:%d:off%d" % [label,int(row.shown),int(row.authored),int(row.drawn),int(row.offscreen)])
+		if int(row.drawn) == 0 and int(row.offscreen) > 0:
+			off_camera += 1
+			continue
+		on_camera += 1
 		check(int(row.drawn) > 0,label + " was drawn on screen")
 		check(int(row.shown) >= int(row.authored) - 1,label + " showed its authored frames on slow frames: %d of %d" % [int(row.shown),int(row.authored)])
-		summary.append("%s:%d/%d:%d" % [label,int(row.shown),int(row.authored),int(row.drawn)])
 	print("ANDROID_CRITICAL_EFFECT_FIELD_MAIN_TRACE ", JSON.stringify(summary))
 	check(tracked.size() >= 4,"critical effects observed: %d" % tracked.size())
+	check(on_camera >= 4,"critical effects inside the camera checked frame by frame: %d (off camera %d)" % [on_camera,off_camera])
 	check(int(world.critical_effect_undrawn) == 0,"no critical effect went undrawn: %d" % int(world.critical_effect_undrawn))
 	# 5. A critical that cannot be seen is named on the HUD.
 	var target: TwilightMonster = boss if is_instance_valid(boss) else null

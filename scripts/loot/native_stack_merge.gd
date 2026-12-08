@@ -110,6 +110,24 @@ static func stack_identity(entry: Dictionary) -> Dictionary:
 		result["record"]=record
 	return _canonical(result)
 
+## The planner's identity: the stored entry fields with the record the proof
+## rebuilt from the current original definition (`owned.record`, the same
+## record every bag, use and craft path reads) instead of the stored copy.
+## A saved record keeps fields the projection has since changed or never
+## sets on another grant kind (type label, image status, shop stamps
+## source523_shop_item_id/use_origin, source_reward_id ...); with the stored
+## copy in the key an old stack never joined a new pickup of the same
+## ItemClass/bless (phone 2026-12-08: 875 + 71 and 3 + 3 in separate slots
+## after #1311). The proof already pins ItemClass, bless, enchant 0 and
+## per-entry state (token rank, quantities) and the group key holds name,
+## ItemClass, bless and lock; equipment never reaches here.
+static func merge_identity(entry: Dictionary, owned: Dictionary) -> Dictionary:
+	var proven: Variant=owned.get("record")
+	if not proven is Dictionary or (proven as Dictionary).is_empty():return stack_identity(entry)
+	var shell: Dictionary=entry.duplicate(false)
+	shell["record"]=proven
+	return stack_identity(shell)
+
 ## A stack restored from the save holds JSON numbers (1.0) where a fresh grant
 ## holds integers (1); Dictionary equality is type-strict, so a loaded stack
 ## and a new pickup of one item never matched until the next reload.
@@ -184,7 +202,7 @@ static func plan(instances: Dictionary,state: Dictionary,locks: Dictionary,reser
 		if members.size()<2:continue
 		var kinds: Array=[]
 		for member: Dictionary in members:
-			member["other"] = stack_identity(member.entry)
+			member["other"] = merge_identity(member.entry,member.owned)
 			var placed: bool=false
 			for kind: Array in kinds:
 				if kind[0].other==member.other:kind.append(member);placed=true;break

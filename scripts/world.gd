@@ -131,6 +131,7 @@ const ORIGINAL_SKILLS = preload("res://scripts/skills/skill_service.gd")
 var original_skills: TwilightOriginalSkillService = null
 var legacy_skills_db: Array = []
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
+const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
 const INVEN_OPTIONS = preload("res://scripts/inven_option_adapter.gd")
@@ -193,6 +194,9 @@ var skill_cards523 = SKILL_CARD523.new()
 const TITLE523 = preload("res://scripts/titles/title_runtime523.gd")
 var titles = TITLE523.new()
 var title_badge: Label
+## The player character's original overhead name card (source_name_card).
+var player_name_card: Label
+var _player_name_card_font: bool = false
 const CARD_DRAW_FUSION = preload("res://scripts/card_draw_fusion.gd")
 const OPTION_AWAKENING = preload("res://scripts/cards/option_awakening_runtime.gd")
 const PRIMARY_CARD_SCROLL = preload("res://scripts/cards/native_primary_card_scroll.gd")
@@ -817,6 +821,10 @@ func _ready() -> void:
 	title_badge.add_theme_color_override("font_outline_color",Color.BLACK)
 	title_badge.add_theme_constant_override("outline_size",5)
 	player.add_child(title_badge)
+	player_name_card = Label.new()
+	player_name_card.name = "PlayerNameCard"
+	player.add_child(player_name_card)
+	refresh_player_name_card()
 	_boot_step("world_monsterbook")
 	monsterbook523_runtime.configure(self)
 	_boot_step("world_coupons")
@@ -1532,12 +1540,31 @@ func _filter_catalog_items() -> void:
 			rows = rows.slice(0, done)
 			rows.append_array(kept)
 			catalog_db["아이템"] = rows
+		# Only new 523 rows can make a remaining legacy row a twin.
+		if tail.any(func(row: Variant) -> bool: return row is Dictionary and row.get("source_m_native_item") == true):
+			rows = _drop_legacy_twin_rows(rows)
 	else:
 		rows = PERIOD_ITEMS.catalog(RETIRED_ITEMS.catalog(rows))
 		catalog_db["아이템"] = rows
+		rows = _drop_legacy_twin_rows(rows)
 	_catalog_filtered_rows = rows
 	_catalog_filtered_size = rows.size()
 	_catalog_filtered_last = null if rows.is_empty() else rows.back()
+
+## Legacy name-catalog rows that are exactly one 523 item -> its ItemClass
+## (legacy_item_migration523.twin_rows). User 2026-12-08 "쌍둥이 552종은
+## 삭제해": the rows leave the catalog, so one item has one key (the 523
+## one) in the encyclopedia, the 도감 grant and every name lookup; this map
+## stays so a save that still holds a bare twin key is moved to the exact
+## 523 item on load (amount kept, byte backup, references renamed).
+var legacy_twin_ids: Dictionary = {}
+func _drop_legacy_twin_rows(rows: Array) -> Array:
+	var twins: Dictionary = preload("res://scripts/loot/legacy_item_migration523.gd").twin_rows(rows)
+	if twins.is_empty(): return rows
+	legacy_twin_ids.merge(twins, true)
+	var kept: Array = rows.filter(func(row: Variant) -> bool: return not (row is Dictionary and row.get("source") == "inven" and twins.has(str(row.get("name", "")))))
+	catalog_db["아이템"] = kept
+	return kept
 
 func _index_catalog_item_sources() -> void:
 	_filter_catalog_items()
@@ -2089,7 +2116,15 @@ func _startup_weight_key(inputs: Array, rules: Dictionary) -> String:
 		hash.update(var_to_bytes(source.size()))
 		for entry: Variant in source: hash.update(var_to_bytes(entry))
 	return STARTUP_BAKE.key(["world_initial_item_weights.v1", archive, templates,
-		hash.finish().hex_encode(), STARTUP_BAKE.global_code_key()])
+		hash.finish().hex_encode(), _weight_code_key()])
+
+## Every input record and the rules are hashed above, so only the code that
+## turns them into weights (item_weight_index523.gd and what it reads) keys
+## the bake; an OTA that changes unrelated scripts keeps the phone's index.
+## Falls back to the global key when the producer list cannot be verified.
+func _weight_code_key() -> String:
+	var code: String = STARTUP_BAKE.producer_code_key(WEIGHT_BAKE)
+	return code if not code.is_empty() else STARTUP_BAKE.global_code_key()
 
 ## The weight rules file (res://, read-only at run time): parsed once.
 var _item_weight_rules_cache: Dictionary = {}
@@ -2111,39 +2146,11 @@ func _item_weight_rules() -> Dictionary:
 	return rules
 
 ## One catalog entry's weight into `index`; false when an original weight
-## input is unresolved (the caller keeps the existing index).
+## input is unresolved (the caller keeps the existing index). The rule lives
+## in item_weight_index523.gd so the startup weight bake can key on that
+## script's own inputs instead of the whole game's code.
 func _weight_index_entry(entry: Variant, rules: Dictionary, index: Dictionary) -> bool:
-	if not (entry is Dictionary):
-		return true
-	var record: Dictionary = entry as Dictionary
-	var name_value: String = str(record.get("name", ""))
-	if name_value.is_empty():
-		return true
-	var type_defaults: Dictionary = rules.type_defaults
-	var overrides: Dictionary = rules.overrides
-	var source_weight: Dictionary = ITEM_OPTIONS._bulk_source_weight_input(record,rules.source_weight_policy)
-	if source_weight.get("applicable",false):
-		if not source_weight.get("ok",false):
-			push_warning("원문 무게 입력 보류 · 기존 인덱스 보존: "+str(source_weight.get("problem","입력 미확정")))
-			return false
-		# Exact source zero remains zero; host positive-default bounds below
-		# still belong only to the pre-existing legacy input path.
-		index[name_value] = int(source_weight.weight)
-		return true
-	var raw_weight: int = int(overrides.get(name_value, ITEM_OPTIONS.item_weight(record, type_defaults)))
-	if rules.original_weight_names.has(name_value) and overrides.has(name_value):
-		index[name_value] = maxi(0, int(overrides[name_value]))
-		return true
-	if record.get("source_weight_origin") == "current523_original_estimate":
-		index[name_value] = maxi(0, int(record.get("weight", 0)))
-		return true
-	if record.has("growth96_item_id"):
-		index[name_value] = maxi(0,int(record.weight))
-		return true
-	if raw_weight <= 0 and str(record.get("slot", "")) != "currency" and str(record.get("type", "")) != "화폐" and not record.get("monsterbook_source_item",false):
-		raw_weight = maxi(1, int(type_defaults.get(str(record.get("type", "")), 3)))
-	index[name_value] = maxi(0, raw_weight)
-	return true
+	return ITEM_WEIGHT_INDEX.index_entry(entry, rules, index)
 
 ## Records appended to catalog_db["아이템"] / item_db after the sizes given
 ## (e.g. a box's first-seen reward): their weights only, as the full pass
@@ -5036,6 +5043,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 ## MaxStackAmount. Runs between transactions, never inside one; the result is
 ## fully validated (state_error) before it is adopted and is persisted by the
 ## next save. Returns how many bag slots were folded away.
+var _native_fold_rejected_reason: String = ""
 func _merge_native_stacks() -> int:
 	var stock: Script=preload("res://scripts/loot/current523_native_stack.gd")
 	const Pearl=preload("res://scripts/loot/dragon_pearl_stock523.gd")
@@ -5111,7 +5119,12 @@ func _merge_native_stacks() -> int:
 	FRAME_HITCH.detail("loot.fold_validate",started)
 	# A plan the full ownership check rejects is not adopted; the bag stays as
 	# it is (still valid) and nothing is saved.
-	if not issue.is_empty(): return 0
+	if not issue.is_empty():
+		# Phone 2026-12-08: a rejected fold left split stacks with no trace.
+		if issue!=_native_fold_rejected_reason:
+			_native_fold_rejected_reason=issue
+			push_warning("TWILIGHT native stack fold rejected: "+issue)
+		return 0
 	item_instances=planned.item_instances
 	if not is_same(inventory,candidate_bag):inventory=candidate_bag
 	consumable_service.import_state(planned.consumable_state)
@@ -5760,6 +5773,10 @@ func _playtest_grant_limit(record: Dictionary) -> int:
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
+	# A legacy catalog row that is exactly one 523 item is granted as that
+	# item (before: a bare name balance collections/crafting did not count).
+	var twin_id: int = preload("res://scripts/loot/legacy_item_migration523.gd").native_twin_id(self, item_name)
+	if twin_id > 0: source_record = _catalog_item_from_source_id("m523:item:%d" % twin_id)
 	if RETIRED_ITEMS.record(source_record):hud.show_message(RETIRED_ITEMS.REASON);return
 	# The same receipted supply a box or drop uses, so the granted item is used
 	# like a real one. Without the full drop catalog (the installed phone pack)
@@ -9198,6 +9215,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 			# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 			if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
 			title_badge.visible=not title_badge.text.is_empty()
+			refresh_player_name_card()
 			FRAME_HITCH.detail("hud.titles_badge",badge_started)
 		if protection523!=null and not protection523.get("source").is_empty():
 			var bindings_started: int=FRAME_HITCH.now()
@@ -15475,6 +15493,11 @@ func _watch_critical_overlay() -> void:
 
 func _critical_overlay_ended(overlay: Node2D) -> void:
 	if not is_instance_valid(overlay) or int(overlay.get("feedback_drawn_frames")) > 0: return
+	# A critical on a monster outside the camera (an AoE/proc hit far away)
+	# is not a missing effect: counted apart, no notice.
+	if int(overlay.get("feedback_offscreen_frames")) > 0:
+		critical_effect_offscreen += 1
+		return
 	critical_effect_undrawn += 1
 	_report_missing_critical_effect("효과가 화면에 그려지지 않음 (원본 %d)" % int(overlay.reference_bank_status.get("source_actor_id",-1)))
 
@@ -15517,6 +15540,8 @@ func _warm_critical_effect(weapon_type: int) -> bool:
 var _critical_effect_missing_reported: bool = false
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
+## Criticals whose effect stayed outside the camera for its whole life.
+var critical_effect_offscreen: int = 0
 var _critical_effect_report_msec: int = -1000000
 ## At most one such notice per this many milliseconds (a critical can land
 ## every attack); every missing critical still counts.
@@ -15550,6 +15575,41 @@ func set_npc_names_visible(enabled: bool) -> void:
 		_current523_aden_play_controller.set_npc_names_visible(enabled)
 	elif field_renderer is OriginalSourceRenderer:
 		field_renderer.set_npc_names_visible(enabled)
+
+## TWILIGHT 근사: the player's name card point, above the head of the
+## original class bodies at the field camera (the title badge stays above).
+const PLAYER_NAME_CARD_ANCHOR := Vector2(0, -50)
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+
+## The player character's name over its head: "[혈맹] 이름" in the original
+## name card text, coloured by its name state (ai_user_state.name_color).
+## Only changed values are written (called on every full HUD publish and
+## once a second by the AI user service).
+func refresh_player_name_card() -> void:
+	if not is_instance_valid(player_name_card): return
+	var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
+	var color: Color = AI_USERS.STATE.name_color(ai_users.state.name_state(AI_USERS.STATE.PLAYER)) if ai_users != null and ai_users.get("state") != null else Color.WHITE
+	if not _player_name_card_font or (font != null and player_name_card.get_theme_font("font") != font):
+		_player_name_card_font = true
+		NAME_CARD.style(player_name_card, font, color)
+		FIELD_CAMERA.keep_screen_size(player_name_card, NAME_CARD.place(player_name_card, PLAYER_NAME_CARD_ANCHOR))
+	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
+	var clan_name: String = str(clan523.state.get("name", "")) if clan523 != null and clan523.has_clan() else ""
+	var text: String = ("[%s] " % clan_name if not clan_name.is_empty() else "") + character_display_name
+	if player_name_card.text != text: player_name_card.text = text
+	var shown: bool = OPTION_PREFS.character_names()
+	if player_name_card.visible != shown: player_name_card.visible = shown
+
+## 설정 > 출력 > 플레이어 캐릭터 이름 출력: the player's and AI users' name cards
+## (TWILIGHT 해석: AI users are player characters).
+func set_character_names_visible(enabled: bool) -> void:
+	if is_instance_valid(player_name_card): player_name_card.visible = enabled
+	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
+
+## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
+func set_drop_item_names_visible(enabled: bool) -> void:
+	for view: Variant in ground_loot.views.values():
+		if is_instance_valid(view) and view.has_method("set_name_shown"): view.set_name_shown(enabled)
 
 func apply_presentation_settings(settings: Dictionary) -> void:
 	presentation_global_settings = PRESENTATION.normalized(settings, presentation_global_settings)

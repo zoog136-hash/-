@@ -1522,11 +1522,15 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 		var candidates: Array = slot.candidates
 		for material: Dictionary in candidates:
 			var row_id: int = int(material.row_id)
-			if manual.has(key) and row_id!=int(manual[key]):continue
 			var backed: int = QUEST_MATERIALS.automatic_units(material,stock,preferred)
 			var available: int = available_material(material,inventory,items,physical,equipped,locks,allow_smelt_loss,gold,context)
 			if int(material.quantity) * count > available+backed: continue
 			eligible.append(row_id)
+		# A payable ⇄ choice stays. An unpayable one (stale, or ⇄ stepped
+		# onto a row the bag cannot cover) no longer pins the cell at 0/N
+		# while another accepted substitute is held (phone report 2026-12-08:
+		# 각성서 조각 "기술서 (쇼크 스턴) 0/1" with an owned substitute).
+		if manual.has(key) and eligible.has(int(manual[key])):eligible=[int(manual[key])]
 		if eligible.is_empty():
 			can_supply_all=false
 			continue
