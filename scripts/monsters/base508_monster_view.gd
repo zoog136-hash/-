@@ -18,6 +18,10 @@ var _root: String = ""
 var _role: String = "idle"
 var _clock: float = 0.0
 var _sequence: int = -1
+
+## The action the body shows now (idle, walk, run, attack, hit, death).
+func pose_role() -> String:
+	return _role
 var _source_attack: bool = false
 var last_source_frame: int = -1
 var timing_status: Dictionary = {}
