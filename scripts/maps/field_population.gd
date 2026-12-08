@@ -25,6 +25,11 @@ var _previous_source_record_scope: Dictionary = {}
 ## desktop and ~1.6 s on the phone per arrival). Each kept record is still
 ## checked against its region before reuse, as the previous scope's were.
 const SOURCE_RECORD_SCOPES := 3
+## The start field (Land 4, 아덴) is kept outside that limit: after three
+## other Lands the phone rebuilt its 1,355 records on return (523.1380:
+## pop.roster 1355 calls, 0.89 s of a 2.0 s entry). Measured resident cost of
+## the kept set: ~11-13.5 MB (2026-12-08, coordinator's limit 20 MB).
+const PINNED_SOURCE_LAND := 4
 var _source_records_by_scope: Array = []
 var boss_director: TwilightBossDirector = DIRECTOR.new()
 var wake_clock: float = 0.0
@@ -178,7 +183,17 @@ func configure(controller: Node, value: PlayableField) -> void:
 func _keep_source_records(scope: Dictionary, kept: Dictionary) -> void:
 	_take_source_records(scope)
 	_source_records_by_scope.append([scope,kept])
-	while _source_records_by_scope.size() > SOURCE_RECORD_SCOPES: _source_records_by_scope.pop_front()
+	var unpinned: int = _source_records_by_scope.filter(func(entry: Array) -> bool: return not _pinned_scope(entry[0])).size()
+	var index: int = 0
+	while unpinned > SOURCE_RECORD_SCOPES and index < _source_records_by_scope.size():
+		if _pinned_scope(_source_records_by_scope[index][0]):
+			index += 1
+			continue
+		_source_records_by_scope.remove_at(index)
+		unpinned -= 1
+
+static func _pinned_scope(scope: Dictionary) -> bool:
+	return int(scope.get("land_id", -1)) == PINNED_SOURCE_LAND
 
 ## The kept records of `scope` ({} when none), removed from the kept list.
 func _take_source_records(scope: Dictionary) -> Dictionary:
@@ -197,7 +212,7 @@ func _source_record_scope_for(value: PlayableField) -> Dictionary:
 	if not spawns.get("ok", false) or link_pin.is_empty() or terrain_pin.is_empty(): return {}
 	var definitions: Dictionary = SOURCE_DEFINITIONS.identity()
 	if definitions.is_empty(): return {}
-	return {"map_id": str(value.data.map_id), "definitions": definitions, "generation": SOURCE_DEFINITIONS.cache_generation(), "links": link_pin, "terrain": terrain_pin}
+	return {"map_id": str(value.data.map_id), "land_id": int(value.data.get("source_land_id", -1)), "definitions": definitions, "generation": SOURCE_DEFINITIONS.cache_generation(), "links": link_pin, "terrain": terrain_pin}
 
 ## The first actor of a monster kind admits that kind's original NPC closure
 ## (patch523_npc_catalog.project_actor_record, ~0.25 s on the phone), which

@@ -65,6 +65,29 @@ func wait_decoded(pack: RefCounted) -> void:
 		await create_timer(0.001).timeout
 	check(false, "test workers complete")
 
+## A map arrival waiting with the tree paused (tile_pack arrival_burst):
+## more uploads per frame, still bounded; off again, the normal cap returns.
+func arrival_burst_frames() -> void:
+	var pack := PACK.new()
+	pack.loaded = true
+	pack.background_only = true
+	pack.hold_published = true
+	pack.compress_for_gpu = false
+	for id: int in 30: queue_decoded(pack, 100 + id)
+	await wait_decoded(pack)
+	await next_frame()
+	pack.arrival_burst = true
+	var before: int = pack.atlas_loads
+	for _call: int in 20: pack.pump_jobs()
+	var burst: int = pack.atlas_loads - before
+	evidence["arrival_burst_first_frame"] = burst
+	check(burst > PACK.MAX_PUBLISH_PER_FRAME and burst <= PACK.ARRIVAL_PUBLISH_PER_FRAME, "an arrival burst publishes more than the play cap and at most its own cap in one frame: %d" % burst)
+	pack.arrival_burst = false
+	await next_frame()
+	before = pack.atlas_loads
+	for _call: int in 20: pack.pump_jobs()
+	check(pack.atlas_loads - before > 0 and pack.atlas_loads - before <= PACK.MAX_PUBLISH_PER_FRAME, "after the arrival the play cap applies again")
+
 func publish_frames() -> void:
 	var pack := PACK.new()
 	pack.loaded = true
@@ -285,6 +308,7 @@ func shared_page_budget() -> void:
 
 func _run() -> void:
 	await publish_frames()
+	await arrival_burst_frames()
 	await fairness_and_time()
 	await swaps()
 	await compact_arrival()
