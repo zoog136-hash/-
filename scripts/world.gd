@@ -11669,7 +11669,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	var maximum_hp: int = -1
 	var maximum_mp: int = -1
 	var sources: Array = [catalog_db.get("아이템", []), item_db]
-	for value: Variant in quickslots:
+	for value: Variant in _auto_item_entries(settings):
 		if not value is Dictionary:
 			continue
 		var entry: Dictionary = value as Dictionary
@@ -11775,6 +11775,23 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if direct:
 				_remember_direct_auto_refusal(reference, outcome.get("retryable_write", false))
 	return false
+
+## The entries AUTO looks at: the quickslots, then the HUD potion slot (왼쪽 위
+## HP바 옆). User rule 2026-12-08 "물약은 그냥 등록만 되어 있으면 자동 사용이야":
+## the potion that slot holds (hud_potion_name: the chosen one, else the
+## first usable owned HP potion) is drunk below the HP auto threshold with no
+## quickslot or AUTO flag - before, only quickslots marked auto were ever
+## used (phone 523.1316: HP 891/12306 during auto-hunt, 1392 potions held).
+## The same per-item checks below (cooldown, lock, eligibility, threshold)
+## apply; it is looked up only while HP is below the threshold.
+func _auto_item_entries(settings: Dictionary) -> Array:
+	if not bool(settings.get("hp_enabled", true)) or float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0: return quickslots
+	if not CONSUMABLE_AUTO.below_threshold(hp, _effective_max_hp(), int(settings.get("hp_percent", 70))): return quickslots
+	var potion: String = hud_potion_name()
+	if potion.is_empty(): return quickslots
+	var entries: Array = quickslots.duplicate()
+	entries.append({"kind":"item", "id":potion, "auto":true})
+	return entries
 
 ## Retry only a write the use owner proved left the old save in place.
 ## Attempts are delayed while ownership is unchanged and capped at 8 seconds.
