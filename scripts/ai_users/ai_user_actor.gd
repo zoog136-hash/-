@@ -243,13 +243,20 @@ func _physics_process(delta: float) -> void:
 	think_clock -= delta
 	if think_clock <= 0.0:
 		think_clock = THINK_INTERVAL + float(get_instance_id() % 5) * 0.01
+		var think_started: int = FRAME_HITCH.now()
 		_think()
+		FRAME_HITCH.detail("ai.think", think_started)
+	var act_started: int = FRAME_HITCH.now()
 	if not retreating: _act(delta)
+	act_started = FRAME_HITCH.detail_next("ai.act", act_started)
 	var moved: Vector2 = (global_position - _prev_position) / maxf(delta, 0.001)
 	_prev_position = global_position
 	motion.advance(delta, moved)
 	if is_instance_valid(visual): visual.advance(delta, motion, moved)
-	if source_body != null: source_body.advance(delta, motion, _on_screen())
+	act_started = FRAME_HITCH.detail_next("ai.visual", act_started)
+	if source_body != null:
+		source_body.advance(delta, motion, _on_screen())
+		FRAME_HITCH.detail("ai.body", act_started)
 
 func _think() -> void:
 	if retreating: return

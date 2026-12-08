@@ -15,6 +15,7 @@ const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
 const AI_SCENE = preload("res://scenes/AiUser.tscn")
 const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SOCIETY = preload("res://scripts/clan523/clan523_society.gd")
 const RAID = preload("res://scripts/clan523/clan523_raid.gd")
 const PLAYER := "player"
@@ -304,7 +305,9 @@ func tick(delta: float) -> void:
 			_populate_retry = 1.0
 			on_map_changed()
 		return
+	var bodies_started: int = FRAME_HITCH.now()
 	refresh_source_bodies()
+	FRAME_HITCH.detail("ai.bodies", bodies_started)
 	var wanted: int = int(STATE.rule("population","per_field",5))
 	if actors.size() < wanted:
 		respawn_clock += delta
@@ -316,9 +319,11 @@ func tick(delta: float) -> void:
 	_name_refresh_clock -= delta
 	if _name_refresh_clock <= 0.0:
 		_name_refresh_clock = 1.0
+		var names_started: int = FRAME_HITCH.now()
 		for actor: Variant in actors.values():
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		_relocate_far_users()
+		FRAME_HITCH.detail("ai.names", names_started)
 
 func _relocate_far_users() -> void:
 	if world == null or world.get("player") == null: return

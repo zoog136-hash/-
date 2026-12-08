@@ -1194,7 +1194,9 @@ func _process_slow(delta: float) -> void:
 		_update_ain_hud()
 	_tick_catalog_recovery(delta)
 	combinations.tick(delta)
+	var ai_users_started: int = FRAME_HITCH.now()
 	ai_users.tick(delta)
+	FRAME_HITCH.detail("ai.tick", ai_users_started)
 	var hitch_9: int = FRAME_HITCH.now()
 	# A coincident expiry may change stats unrelated to the next AUTO potion.
 	if item_buff_update == ItemBuffTick.EFFECTS: stat_hud_refresh_pending = true
