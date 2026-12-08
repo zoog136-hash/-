@@ -58,3 +58,57 @@ static func item_class_id(world: Node, name_value: String, record: Dictionary = 
 	if LEGACY.normalize(native_name.substr(0, at)) != LEGACY.normalize(name_value): return 0
 	if STACK.supply_profile(native).is_empty(): return 0
 	return id
+
+## General craft results (제작 window, world._patch523_craft_requested; user
+## decision 2026-12-08 "안 겹치는 아이템이 없게"). A recipe whose result row
+## names a 523 ItemClass by its bare catalog name (patch523:258482 ->
+## "[마법인형 카드] 네메시스", #370562) used to add the result under that bare
+## key. The result goes to the item's 523 key instead, with the supplier's
+## receipt: the awakening supplier's typed key and receipt for its items
+## (legacy_item_migration523.supply_twin_id), the registered m523 stack for
+## any other bare 523 item (item_class_id). Equipment (physical instances),
+## wallets/coins, symbol materials kept by their own owner under the bare key,
+## period items and outputs that already name a 523 key are unchanged.
+##
+## `before` is the live bag before the craft, `transaction` the staged craft
+## (patch523_rules.execute after the native-stack join), `output` the
+## selected output or one bonus output. Returns the transaction (moved) or
+## {"ok":false, "reason"}; "craft_523_key" records each move.
+static func craft_output(world: Node, before: Dictionary, transaction: Dictionary, output: Dictionary, origin: Dictionary) -> Dictionary:
+	if not transaction.get("ok", false) or output.is_empty() or output.get("physical", false) or output.get("wallet_currency", false) or output.get("empty_result", false): return transaction
+	if output.has("inventory_key") or int(output.get("bless_code", 1)) != 1 or int(output.get("level", 0)) != 0: return transaction
+	var bare: String = str(output.get("item", ""))
+	var source_id: String = str(output.get("source_id", ""))
+	if bare.is_empty() or bare.contains(SUFFIX) or not source_id.is_valid_int() or int(source_id) <= 0: return transaction
+	var hint: int = int(source_id)
+	var record: Dictionary = world._find_catalog_item_record(bare)
+	var target: Dictionary = {}
+	var supplier: bool = LEGACY.supply_twin_id(world, bare, record, hint) == hint
+	if supplier: target = INVENTORY.SUPPLY.record(hint)
+	elif item_class_id(world, bare, record, hint) == hint: target = world._catalog_item_from_source_id("m523:item:%d" % hint)
+	if target.is_empty(): return transaction
+	var key: String = INVENTORY.SUPPLY.key(target) if supplier else str(target.get("name", ""))
+	if key.is_empty() or key == bare: return transaction
+	# Only the units this craft added under the bare key move; a stack the bag
+	# already held there is the load migration's (legacy_item_migration523).
+	var staged: Dictionary = transaction.inventory
+	var added: int = int(staged.get(bare, 0)) - int(before.get(bare, 0))
+	if added <= 0: return transaction
+	for uid: Variant in transaction.item_instances:
+		var entry: Variant = transaction.item_instances[uid]
+		if entry is Dictionary and str(entry.get("name", "")) == bare and not world.item_instances.has(uid):
+			return {"ok":false, "reason":"제작 결과의 원본 키 이동 전 새 개체 확인 필요 · 재료 보존"}
+	var granted: Dictionary = INVENTORY.SUPPLY.stage_grant(target, added, transaction.item_instances, origin, true) if supplier else STACK.stage_grant(target, added, transaction.item_instances, origin, true)
+	if not granted.get("ok", false): return {"ok":false, "reason":"제작 결과의 원본 키 지급 영수증 생성 실패 · 재료 보존"}
+	var previous: Variant = staged.get(key, 0)
+	if typeof(previous) not in [TYPE_INT, TYPE_FLOAT] or int(previous) < 0 or int(previous) > 9007199254740991 - added: return {"ok":false, "reason":"제작 결과의 원본 키 수량 범위 초과 · 재료 보존"}
+	if int(staged.get(bare, 0)) == added: staged.erase(bare)
+	else: staged[bare] = int(staged[bare]) - added
+	staged[key] = int(previous) + added
+	transaction.item_instances = granted.item_instances
+	var receipt_id: String = str(transaction.get("source_craft_receipt_id", ""))
+	if not receipt_id.is_empty() and transaction.get("consumable_state", {}).get("source_quest_craft_receipts", {}).has(receipt_id): transaction.consumable_state.source_quest_craft_receipts[receipt_id].output_physical_ids.append(str(granted.id))
+	var moves: Array = transaction.get("craft_523_key", [])
+	moves.append({"from":bare, "to":key, "item_class_id":hint, "quantity":added, "owner":"awakening_supply" if supplier else "native_stack", "physical_id":str(granted.get("id", ""))})
+	transaction["craft_523_key"] = moves
+	return transaction

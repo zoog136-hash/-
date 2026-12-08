@@ -82,7 +82,14 @@ func installed() -> void:
 	var map: Dictionary = _map()
 	var missing: Array = []
 	var linked: int = 0
-	for group: String in ["exact", "approx"]:
+	var approx_shown: Array = []
+	for name: String in map.get("approx", {}):
+		# TWILIGHT 근사 pairings (another item's icon) are not shown (user rule
+		# 2026-12-08: original or empty).
+		var approx_info: Dictionary = IMAGES.describe_item({"name":name}, name)
+		if (approx_info.get("twilight_approximation") == true or approx_info.get("source_record_kind") == "item_icon_identity") and approx_shown.size() < 20: approx_shown.append(name)
+	check(approx_shown.is_empty(), "no approximate icon is drawn: " + str(approx_shown))
+	for group: String in ["exact"]:
 		for name: String in map.get(group, {}):
 			var info: Dictionary = IMAGES.describe_item({"name":name}, name)
 			var ok: bool = IMAGES.handles_item({"name":name}) and (info.get("status") == "original_linked" and info.get("texture") is Texture2D or info.get("reason") == "unsupported_csb")
@@ -94,6 +101,6 @@ func installed() -> void:
 	evidence["missing"] = missing
 	check(missing.is_empty(), "every mapped name draws an original icon")
 	var steel: Dictionary = IMAGES.describe_item({"name":"강철 활","grade":"고급","slot":"weapon"}, "강철 활")
-	check(steel.get("status") == "original_linked" and steel.get("source_record_kind") == "item_icon_identity", "local gear draws an original icon")
+	check(steel.get("twilight_approximation") != true and steel.get("source_record_kind") != "item_icon_identity", "local gear shows no TWILIGHT 근사 icon")
 	var girtas: Dictionary = IMAGES.describe_item({"name":"기르타스의 검"}, "기르타스의 검")
 	check(girtas.get("reason") == "unsupported_csb", "an animated original icon goes to the original icon scene")

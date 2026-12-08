@@ -2,6 +2,7 @@ extends Node2D
 class_name FieldRenderer
 
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
+const RETIRED_ASSETS = preload("res://scripts/resources/retired_assets.gd")
 const GROUND_SHADER = preload("res://assets/maps/aden/ground.gdshader")
 const WATER_SHADER = preload("res://assets/maps/aden/water.gdshader")
 const LANDMARK = preload("res://scripts/maps/field_landmark.gd")
@@ -58,8 +59,12 @@ func configure(value: PlayableField, actor: Node2D) -> void:
 	field = value
 	player = actor
 	y_sort_enabled = true
-	atlas = load(str(field.data["foreground"]["prop_atlas"])) as Texture2D
-	terrain = load(str(field.data["background"]["material_atlas"])) as Texture2D
+	# Retired TWILIGHT map pictures are never read (an older install may still
+	# carry the files).
+	var prop_path: String = str(field.data["foreground"]["prop_atlas"])
+	var terrain_path: String = str(field.data["background"]["material_atlas"])
+	atlas = load(prop_path) as Texture2D if RETIRED_ASSETS.usable(prop_path) else null
+	terrain = load(terrain_path) as Texture2D if RETIRED_ASSETS.usable(terrain_path) else null
 	reference_profile = REFERENCE_VISUALS.profile(str(field.data.map_id))
 	# The reference expansion sheets are retired TWILIGHT art: never read them,
 	# even from an older install that still carries the files.

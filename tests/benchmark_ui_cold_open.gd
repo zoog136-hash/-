@@ -6,7 +6,7 @@ extends SceneTree
 ## the frame hitch detail rows of that window. Test-only; the profile is
 ## written to a temporary user dir by the normal save path.
 ## Args: --bag=<distinct entries, default 300> --windows=<k1,k2,..>
-##   --only=<bag,windows,ticket,fusion,craft> --fusion_grade=<grade, default 영웅>
+##   --only=<bag,windows,ticket,fusion,craft> --bag_change=<kinds picked up between opens> --fusion_grade=<grade, default 영웅> --fusion_count=<batch, default 1> --tj_history=<n>
 ##   --ticket=<item class id> --box=<item class id> --repeat=<default 2>
 const QA=preload("res://tests/qa_class_selection.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -103,6 +103,16 @@ func run() -> void:
 		await measure("bag_open#%d" % i,bag_toggle,30)
 		await measure("bag_close#%d" % i,bag_toggle,10)
 		await settle(30)
+		# --bag_change=<n>: n item kinds picked up while the bag is closed (new
+		# catalog entries, as from hunting), then the next open is measured.
+		var picked: int=int(arg("bag_change","0"))
+		for k: int in range(picked):
+			if at<ids.size():
+				world._grant_playtest_catalog_variant(str(ids[at]),1)
+				at+=step
+		if picked>0:
+			world._update_hud()
+			await settle(10)
 	var controller: Object=world.hud.original_main_ui_controller
 	for i: int in range(repeat if "bag" in only else 0):
 		# A full stage with warm caches: the parked view is dropped first.
@@ -137,8 +147,31 @@ func run() -> void:
 		world._update_hud()
 		await settle(60)
 		var fusion_grade: String=arg("fusion_grade","영웅")
+		# --tj_history=<n>: a long-played TJ coupon failure history (the user's
+		# save: 620 entries, 817 KB), grown from a real failure event of this
+		# run. Ignored where the TJ coupon service does not exist.
+		var tj_target: int=int(arg("tj_history","0"))
+		var tj: Variant=world.get("tj_coupons")
+		if tj_target>0 and tj is Object:
+			var history: Array=tj.core.state.get("history",[])
+			for attempt: int in range(20):
+				if not history.is_empty():break
+				world._on_card_fusion_requested("변신",fusion_grade,10)
+				controller.close_feature_windows("")
+				var waiting: Variant=world.hud.card_reveal_stage
+				if is_instance_valid(waiting) and waiting.has_method("close_reveal"): waiting.close_reveal()
+				await settle(30)
+				history=tj.core.state.get("history",[])
+			if not history.is_empty():
+				var sample: Dictionary=history[0]
+				while history.size()<tj_target:
+					var copy: Dictionary=sample.duplicate(true)
+					copy["id"]="failure-bench-%d" % history.size()
+					history.append(copy)
+				tj.core.state.revision=int(tj.core.state.get("revision",0))+history.size()
+			print("UI_COLD_TJ ",JSON.stringify({"history":history.size(),"bytes":JSON.stringify(tj.core.state).length()}))
 		for i: int in range(repeat):
-			await measure("fusion#%d" % i,func() -> Variant: world._on_card_fusion_requested("변신",fusion_grade); return true,40)
+			await measure("fusion#%d" % i,func() -> Variant: world._on_card_fusion_requested("변신",fusion_grade,int(arg("fusion_count","1"))); return true,40)
 			controller.close_feature_windows("")
 			var guard: Variant=world.hud.card_reveal_stage
 			if is_instance_valid(guard) and guard.has_method("close_reveal"): guard.close_reveal()

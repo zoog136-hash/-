@@ -55,7 +55,7 @@ var _class_records_key: Array = []
 
 func configure(owner: Node) -> void:
 	world = owner
-	records.clear();by_id.clear();by_name.clear()
+	records.clear();by_id.clear();by_name.clear();source_built_ids.clear()
 	resolved_cache.clear();resolved_signature="";stat_signature=""
 	revision += 1
 	relations = read_json("relations.json")
@@ -105,6 +105,7 @@ func configure(owner: Node) -> void:
 	var gravity: Dictionary = source523.elven_gravity_record()
 	if not gravity.is_empty():
 		records.append(gravity)
+		source_built_ids[str(gravity.id)] = true
 		by_id[gravity.id] = gravity
 		by_name[gravity.name] = gravity.id
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
@@ -117,6 +118,11 @@ func configure(owner: Node) -> void:
 			if not relations.has(str(record.id)):relations[str(record.id)]={}
 			relations[str(record.id)]["requires_skill"]=required.duplicate()
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
+		# Original 523 only (user rule 2026-12-08): a skill row bound to no
+		# original SpellClass row never runs, whatever profile unblocked it.
+		if not original_spell_bound(record):
+			record["runtime_blocked"] = true
+			record["blocked_reason"] = "원본 523 스킬이 없는 자체 스킬"
 		# Reviewed archived exact rows (총사 마법탄·브레이크, 힐): original CastDelay.
 		preload("res://scripts/skills/archived_rows523.gd").apply(record)
 		# An official reference row the native 523 route admitted keeps the
@@ -240,6 +246,37 @@ static func effect_for(record: Dictionary) -> String:
 		"stealth": return "invisibility"
 		"taunt", "toggle_proc", "summon": return "utility"
 	return "passive"
+
+## True when the row is bound to an original 523 SpellClass row
+## (data/skills/player_skills523_bindings.json, identity by stable row id).
+## Rows built from the original tables themselves (equipment spells, elven
+## gravity) carry their source spell and are not catalog rows.
+static var _original_bindings: Dictionary = {}
+## Rows this catalog built directly from original 523 table rows.
+var source_built_ids: Dictionary = {}
+func original_spell_bound(record: Dictionary) -> bool:
+	if source_built_ids.has(str(record.get("id", ""))) or record.has("equipment_spell523"): return true
+	if _original_bindings.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/player_skills523_bindings.json"))
+		_original_bindings = parsed.get("skills", {}) if parsed is Dictionary and parsed.get("skills") is Dictionary else {}
+	return _original_bindings.has(str(record.get("id", "")))
+
+## The row and every prerequisite or upgrade base it needs are original 523
+## rows. A bound row whose base is a self-made skill can never be learned and
+## is not shown either.
+func original_chain_bound(record: Dictionary, seen: Dictionary = {}) -> bool:
+	var id: String = str(record.get("id", ""))
+	if seen.has(id): return true
+	seen[id] = true
+	if not original_spell_bound(record): return false
+	var relation: Dictionary = relations.get(id, {})
+	var needed: Array = []
+	if not str(relation.get("upgrades_from", "")).is_empty(): needed.append(str(relation.upgrades_from))
+	for raw: Variant in relation.get("requires_skill", []): needed.append(str(raw))
+	for base_id: String in needed:
+		var base: Dictionary = record_for(base_id)
+		if not base.is_empty() and not original_chain_bound(base, seen): return false
+	return true
 
 func seed_starters() -> void:
 	for record: Dictionary in records:
@@ -552,19 +589,9 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.get("reference_flexible_weapon", false) and world._current_weapon_type() == "활":
 		result["attack_type"] = "ranged"
 		result["range"] = maxf(314, float(result.get("range", 0)))
-	var name: String = str(record.get("name", ""))
-	for support: Dictionary in candidates:
-		var names: Array = support.get("reference_boost_skills", [])
-		var fairy: bool = support.get("reference_fairy_master", false) and name in ["블러드 투 소울","엘리멘탈 큐어"]
-		if not (names.has(name) or fairy) or not enabled(support): continue
-		result["reference_upgrade523"] = true
-		if fairy:
-			result["heal"] = int(result.get("heal", 0)) + 25
-			result["mana"] = int(result.get("mana", 0)) + 12
-		else:
-			if result.has("range"): result["range"] = float(result.range) + 14.0
-			if result.has("status_chance"): result["status_chance"] = minf(.95, float(result.status_chance) + .06)
-			if result.has("power"): result["power"] = int(result.power) + 12
+	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
+	# heal / +12 MP) have no original basis and are not applied (user rule
+	# 2026-12-08).
 	return result
 
 static func _can_add_static_stats(fields: Dictionary) -> bool:

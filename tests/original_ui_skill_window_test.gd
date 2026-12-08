@@ -36,6 +36,8 @@ func _run() -> void:
 	check(hud_text.contains("try_open_skill_window()") and hud_text.contains("func open_skills_workspace"),"skills open the original window first and keep the existing one")
 	check(hud_text.contains("_report_original_fallback(\"가방\""),"a bag fallback is reported")
 	check(hud_text.contains("print(\"ORIGINAL_UI_FALLBACK \""),"fallbacks reach the log")
+	for window: String in ["\"지역 이동\"","\"스탯\"","\"상세 능력치\"","\"혈맹\"","\"스킬\"","title"]:
+		check(hud_text.contains("if _hold_original_inventory_window(%s," % window),"%s: with the original UI in use the TWILIGHT window is refused" % window)
 	var slots_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 	check(slots_text.contains("owned_original_icon_unavailable") and not slots_text.contains("\"code\":\"source_inventory_slots_owned_icon_unavailable\""),"an item without an original picture keeps an empty original slot")
 	var main_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")

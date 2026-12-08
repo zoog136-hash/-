@@ -79,7 +79,7 @@ func run() -> void:
 	view._select(0)
 	check(not view.execution_buttons.claim.disabled,"real combat enables claim UI")
 	view.execution_buttons.claim.pressed.emit()
-	check(world.gold==gold+70000 and world.source_dungeon_runs.state.settled.has(run_id),"actual local battle payout and receipt")
+	check(world.gold==gold+70000 and world.source_dungeon_runs.state.active.get("id","")!=run_id and world.source_dungeon_runs.state.settled.is_empty(),"actual local battle payout closes the run; no receipt kept")
 	await capture("local-claimed")
 	world._load_game(true)
 	check(not world.source_dungeon_action("claim").ok and world.gold==gold+70000,"real battle settlement replay blocked after reload")

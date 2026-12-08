@@ -60,7 +60,7 @@ func installed() -> void:
 	var local_linked: int = 0
 	for name: String in LOCAL:
 		var info: Dictionary = IMAGES.describe_item({"name":name}, name)
-		var ok: bool = info.get("status") == "original_linked" and info.get("texture") is Texture2D and info.get("twilight_approximation") == true
-		check(ok, "%s draws its TWILIGHT 근사 original icon" % name)
+		var ok: bool = info.get("twilight_approximation") != true and info.get("source_record_kind") != "item_icon_identity"
+		check(ok, "%s shows no TWILIGHT 근사 icon" % name)
 		if ok: local_linked += 1
 	evidence["installed"] = {"held_test":shown, "local":local_linked}

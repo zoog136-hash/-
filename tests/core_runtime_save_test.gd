@@ -106,6 +106,20 @@ func run() -> void:
 	check(normalized(world.equipment_collections.export_state()) == normalized(baseline.equipment_collections), "collection progress survives reload")
 	check(normalized(world.option_awakening.export_state()) == normalized(baseline.card_option_awakening), "option awakening state survives reload")
 	check(world._save_game(true) == OK, "reloaded save commits again")
+	if world.field_map == null:
+		# No map could be entered: saving must write the loaded save's own map
+		# and position back unchanged, never the default map id with a
+		# meaningless player position (an old-map save would lose its place).
+		check(str(world.unentered_saved_location.get("map_id", "")) == str(baseline.get("map_id", "")), "unentered saved map remembered on load")
+		var kept_location: Dictionary = world.unentered_saved_location.duplicate(true)
+		world.unentered_saved_location = {"map_id":"oman_03", "position":[123.0, 456.0], "map_layout_revision":7}
+		check(world._save_game(true) == OK, "save with no entered map commits")
+		var unentered_save: Variant = JSON.parse_string(FileAccess.get_file_as_string(original_path))
+		check(unentered_save is Dictionary and str(unentered_save.get("map_id", "")) == "oman_03" and normalized(unentered_save.get("position")) == normalized([123.0, 456.0]) and int(unentered_save.get("map_layout_revision", 0)) == 7, "unentered saved map and position written back unchanged")
+		world.unentered_saved_location = kept_location
+		check(world._save_game(true) == OK, "restored location commits")
+	else:
+		print("VALIDATION_SCOPE map entered from the 523 pack: unentered-map save check not applicable")
 	print("CORE_RUNTIME_SAVE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_SAVE_RELOAD; MAP_FROM_523_PACK_ONLY"}, not DEFINITIONS.not_installed() and world.field_map != null, "installed card/skill-awakening definitions and the 523 map traversal")))
 	world.queue_free()
 	await process_frame

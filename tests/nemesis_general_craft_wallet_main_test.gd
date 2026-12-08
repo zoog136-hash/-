@@ -5,8 +5,9 @@ extends SceneTree
 ## 변신/마법인형/성물 카드 > 마법인형 카드, 3252 ×3,000,000 -> [마법인형 카드]
 ## 네메시스 ×1, AlwaysSuccess). If that craft counted only bag stacks, the
 ## always-shown original craft would be blocked. Original 523 pack, actual Main:
-## 3,000,000 coins in the wallet -> quote ok -> craft -> one 네메시스, wallet 0;
-## one coin short is refused and changes nothing. The two other recipes whose
+## 3,000,000 coins in the wallet -> quote ok -> craft -> one 네메시스 under its
+## 523 key "[마법인형 카드] 네메시스 · 원본#370562" (user decision 2026-12-08,
+## no item under two keys: exact523_grant_key.craft_output), wallet 0; one coin short is refused and changes nothing. The two other recipes whose
 ## result is 네메시스 (201762, 201982) are quoted and reported.
 ## Without the pack: SKIPPED (not a pass for the phone scene).
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -37,9 +38,11 @@ func nemesis_count(w: Node) -> int:
 	var total: int=0
 	for key: Variant in w.inventory:
 		if str(key).begins_with("[마법인형 카드] 네메시스"):total+=int(w.inventory[key])
+	# A receipted stack's physical entry is the receipt of that bag count, not
+	# another card: physical entries count only where no bag key holds them.
 	for uid: Variant in w.item_instances:
 		var entry: Variant=w.item_instances[uid]
-		if entry is Dictionary and str(entry.get("name","")).begins_with("[마법인형 카드] 네메시스"):total+=1
+		if entry is Dictionary and str(entry.get("name","")).begins_with("[마법인형 카드] 네메시스") and not w.inventory.has(str(entry.get("name",""))):total+=1
 	return total
 
 func _run() -> void:
@@ -88,6 +91,11 @@ func _run() -> void:
 	for i: int in 3: await process_frame
 	evidence["after"]={"wallet":int(w.inventory.get(wallet,0)),"nemesis":nemesis_count(w),"keys":w.inventory.keys()}
 	ck(nemesis_count(w)==1,"the craft made one 네메시스: "+str(evidence.after))
+	# User decision 2026-12-08 (no item under two keys): the result is the 523
+	# item #370562 under its supplier key, never the bare catalog name.
+	var ticket: String=str(preload("res://scripts/cards/native_awakening_supply.gd").record(RESULT_ID).get("name",""))
+	evidence["ticket_key"]=ticket
+	ck(ticket=="[마법인형 카드] 네메시스 · 원본#%d" % RESULT_ID and int(w.inventory.get(ticket,0))==1 and not w.inventory.has("[마법인형 카드] 네메시스"),"the 네메시스 lands on its 523 key %s: %s" % [ticket,str(evidence.after)])
 	ck(int(w.inventory.get(wallet,0))==0,"the craft took the coins from the wallet: "+str(evidence.after))
 	ck(w.patch523_owner_state_problem.is_empty(),"bag ownership validates: "+str(w.patch523_owner_state_problem))
 	w.queue_free()

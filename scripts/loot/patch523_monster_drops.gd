@@ -1321,6 +1321,34 @@ static func prewarm(value: Dictionary, catalog: Dictionary) -> Dictionary:
 	diagnostics = saved
 	return groups
 
+## The original ItemClass IDs one NPC drops (its NpcItemDropView rows, in
+## row order, each once; excluded rows left out), for warming their item
+## entries one at a time before prewarm() builds the membership. Read only.
+static func drop_item_ids(npc_id: int) -> Array[int]:
+	var ids: Array[int] = []
+	var seen: Dictionary = {}
+	if CURRENT_SOURCE.identity().is_empty(): return ids
+	for raw: Dictionary in CURRENT_SOURCE.related("NpcItemDropView","NpcClassID",npc_id):
+		if not _source_integer(raw.get("ItemClassID")) or int(raw.ItemClassID) < 0: continue
+		if not CURRENT_SOURCE.declared_exclusion("NpcItemDropView",raw).is_empty(): continue
+		var item_id: int = int(raw.ItemClassID)
+		if seen.has(item_id): continue
+		seen[item_id] = true
+		ids.append(item_id)
+	return ids
+
+## Reads one dropped item's original entry (ItemData description and raw
+## definition) into the bounded entry cache, as the membership build does
+## for each of its items (_current_item_entry). Read only; no RNG.
+static func warm_item(item_id: int) -> void:
+	if data().is_empty(): return
+	var entry: Array = _current_item_entry(item_id)
+	# The entry's condition memo is the object a membership document shares
+	# (document._static_item_conditions[id]); _document_item_condition fills
+	# it with the same admission on the item's first host binding.
+	if entry.size() == 3 and entry[2] is Dictionary and not (entry[2] as Dictionary).has("admission") and not (entry[0] as Dictionary).is_empty():
+		entry[2]["admission"] = _current_host_condition_admission(entry[0])
+
 ## True while the NPC's membership document is in the bounded cache.
 static func membership_cached(npc_id: int) -> bool:
 	return _current_documents.has(str(npc_id))

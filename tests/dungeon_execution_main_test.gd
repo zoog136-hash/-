@@ -64,7 +64,7 @@ func run() -> void:
 	view.execution_buttons.claim.pressed.emit()
 	check(view.notice.text.contains("저장했습니다"),"claim UI reports actual commit")
 	check(world.gold == gold + 70000 and world.inventory.get("명예 코인",0) == coin + 250 and world.inventory.get("시련의 증표",0) == tokens + 1,"real Main credits exact source amounts")
-	check(world.source_dungeon_runs.state.settled.size() == 1 and world.source_dungeon_runs.state.active.is_empty(),"receipt and clear-state committed together")
+	check(world.source_dungeon_runs.state.settled.is_empty() and world.source_dungeon_runs.state.active.is_empty(),"payout and run closure committed together; no receipt kept")
 	await capture("fixture-claim-committed")
 	var path: String = world.save_path()
 	var sha := FileAccess.get_sha256(path)

@@ -5,16 +5,15 @@ extends SceneTree
 ## - declared action 3 of the own sprite, played (original, unchanged);
 ## - own sprite with actions only: the client static-branch picture (direction 0
 ##   picture 0) of that action's body file, held still (approximation);
-## - no own sprite (0 / absent / source dummy): the most used original floor
-##   sprite of the same original category + "[분류-세부]" kind (approximation);
-## - otherwise nothing is drawn.
+## - no own sprite (0 / absent / source dummy): nothing is drawn. Another
+##   item's sprite of the same category is never borrowed (user rule
+##   2026-12-08: original or empty).
 ## Measures the whole ItemClass catalog and drops samples of each kind on the
 ## actual Main. Without the original tables only the name-kind rule is checked.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
-const CATEGORY = preload("res://scripts/loot/current523_ground_category_sprite.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -28,15 +27,14 @@ func check(condition: bool, label: String) -> bool:
 func _initialize() -> void: call_deferred("run")
 
 func rules() -> void:
-	check(CATEGORY.name_kind("[BM][악세-귀걸이] 룸티스의 붉은빛 귀걸이")=="악세-귀걸이", "name kind skips plain tags")
-	check(CATEGORY.name_kind("[이벤트][2022 국왕의 수렵 사냥터] 상자")=="", "tags without a kind give no kind")
-	check(CATEGORY.name_kind("일반 이름")=="", "untagged name has no kind")
+	var source: String = FileAccess.get_file_as_string("res://scripts/resources/current523_source_ground_selection.gd")
+	check(not source.contains("approx_same_category") and not FileAccess.file_exists("res://scripts/loot/current523_ground_category_sprite.gd"), "no same-category floor sprite borrowing")
 
 func coverage(bank: RefCounted, path: String, sha: String) -> Dictionary:
 	var ids: Variant = DEF.column("ItemClass","ID")
 	var sprites: Variant = DEF.column("ItemClass","SpriteID")
 	var tests: Variant = DEF.column("ItemClass","TestItem")
-	var counts: Dictionary = {"items":0,"static":0,"action3":0,"still":0,"category":0,"empty":0}
+	var counts: Dictionary = {"items":0,"static":0,"action3":0,"still":0,"empty":0}
 	var memo: Dictionary = {}
 	for index: int in ids.size():
 		if tests[index] != false: continue
@@ -45,11 +43,9 @@ func coverage(bank: RefCounted, path: String, sha: String) -> Dictionary:
 		if not memo.has(sprite): memo[sprite] = bank.ground_kind(path,sha,sprite)
 		var kind: String = memo[sprite]
 		if kind in ["static","action3","still"]: counts[kind] += 1
-		else:
-			var picked: Dictionary = CATEGORY.select(DEF.row("ItemClass",int(ids[index])),path+"|"+sha,func(id: int) -> bool: return bank.ground_kind(path,sha,id) == "static")
-			counts["category" if picked.get("ok",false) else "empty"] += 1
+		else: counts.empty += 1
 	counts["before_original"] = counts.static + counts.action3
-	counts["after_shown"] = counts.static + counts.action3 + counts.still + counts.category
+	counts["after_shown"] = counts.static + counts.action3 + counts.still
 	return counts
 
 func sample(world: Node, item_class_id: int) -> Dictionary:
@@ -83,12 +79,19 @@ func runtime() -> void:
 	var counts: Dictionary = coverage(bank,path,sha)
 	counts["measure_ms"] = Time.get_ticks_msec()-started
 	evidence["coverage"] = counts
-	check(counts.items > 30000 and counts.after_shown > counts.before_original and counts.empty < counts.items/50, "whole-catalog coverage grows and leaves under 2%% empty (%s)" % JSON.stringify(counts))
+	check(counts.items > 30000 and counts.after_shown > counts.before_original, "whole-catalog coverage from own original sprites (%s)" % JSON.stringify(counts))
 	var cases: Array = [
 		["static", sample(world,137), "ItemClass.SpriteID"],
 		["still", find_native(world,bank,path,sha,"still"), "approx_static_branch_of_declared_action_body"],
-		["category", sample(world,621) if not sample(world,621).is_empty() else find_native(world,bank,path,sha,"category"), "approx_same_category"],
 	]
+	# An item without an own floor sprite stays empty (no borrowed sprite).
+	var bare: Dictionary = sample(world,621) if not sample(world,621).is_empty() else find_native(world,bank,path,sha,"category")
+	if check(not bare.is_empty(), "category: a native catalog item without an own floor sprite"):
+		var bare_view: Button = world.ground_loot.spawn(str(bare.name),world.player.global_position,1,"",{"item_record":bare})
+		await process_frame
+		var bare_status: Dictionary = bare_view.source_ground_status if is_instance_valid(bare_view) else {}
+		check(bare_status.get("status") != "selected_static_picture" and not str(bare_status.get("basis","")).begins_with("approx_same_category"), "category: no borrowed floor sprite (%s)" % JSON.stringify(bare_status).left(300))
+		world._clear_drops()
 	var shown: Dictionary = {}
 	for entry: Array in cases:
 		var record: Dictionary = entry[1]

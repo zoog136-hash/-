@@ -1,5 +1,4 @@
 extends VBoxContainer
-const POLICY = preload("res://scripts/npc/teleport_policy.gd")
 var hud: Node
 var world: Node
 var listing: ItemList
@@ -34,25 +33,13 @@ func configure(controller: Node) -> void:
 	_refresh()
 
 func _refresh() -> void:
+	# Old TWILIGHT maps are never listed (user rule 2026-12-08): travel is the
+	# original 523 teleport window. This window only says so.
 	listing.clear()
 	destinations.clear()
 	selected_index = -1
-	var source: Array = world.get("maps")
-	for raw: Variant in source:
-		if not (raw is Dictionary):
-			continue
-		var row: Dictionary = raw as Dictionary
-		var map_id: String = str(row.get("id", ""))
-		if not (world.get("maps_by_id") as Dictionary).has(map_id):
-			continue
-		destinations.append({"id":map_id,"name":str(row.get("name",map_id))})
-		var rule: Dictionary = POLICY._rule(map_id)
-		listing.add_item("%s · %d레벨 / %d 아데나" % [
-			str(row.get("name",map_id)), int(rule["min_level"]), int(rule["price"])
-		])
-	if not destinations.is_empty():
-		listing.select(0)
-		_select(0)
+	detail.text = "원본 523 순간이동 창에서만 이동할 수 있습니다"
+	travel.disabled = true
 
 func _select(index: int) -> void:
 	if index < 0 or index >= destinations.size():

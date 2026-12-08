@@ -332,6 +332,40 @@ class CoreStageTest(unittest.TestCase):
                     self.assertEqual(call.args[5], marker)
                     self.assertEqual(call.args[4], 180)
 
+    def test_pride_faith_tower_main_route_is_registered_once_with_its_marker(self):
+        # User 2026-12-08: the 오만과 신념의 탑 village -> 1층 -> 귀환 route runs
+        # on actual Main with the original pack (SKIPPED, never passed, without).
+        name, marker = 'pride_faith_tower_main_test', 'PRIDE_FAITH_TOWER_RESULT'
+        names = [check for check, _ in CORE.CHECKS]
+        self.assertEqual(names.count(name), 1)
+        self.assertEqual(dict(CORE.CHECKS)[name], [])
+        self.assertIn(name, CORE.ISOLATED_CHECKS)
+        source = (Path(__file__).parent / (name + '.gd')).read_text()
+        self.assertIn('print("' + marker + ' "', source)
+        self.assertIn('"skipped": skipped', source)
+        self.assertIn('res://tests/qa_class_selection.gd', source)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'repo'
+            root.mkdir()
+            self.fixture(root)
+            with contextlib.redirect_stdout(io.StringIO()):
+                staged = CORE.stage(root, Path(temporary) / 'stage')
+            paths = {row['path'] for row in staged['files']}
+            self.assertIn('tests/' + name + '.gd', paths)
+            self.assertIn('tests/qa_class_selection.gd', paths)
+            arguments = ['ci_core.py', '--root', str(root), '--stage', str(Path(temporary) / 'mock-stage'),
+                         '--godot', 'unused-mocked-godot', '--logs', str(Path(temporary) / 'logs')]
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run') as launch, \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': str(Path(temporary) / 'unused-pack')}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                CORE.main()
+            calls = {call.args[0][-1]: call for call in launch.call_args_list if '--script' in call.args[0]}
+            call = calls['res://tests/' + name + '.gd']
+            self.assertEqual(call.args[0][:2], ['unused-mocked-godot', '--headless'])
+            self.assertEqual(call.args[5], marker)
+
     def test_spine_mesh_completion_markers_reject_silent_or_failed_runs(self):
         for marker in ['CHARACTER_SPINE_MESH_PLAYER_RESULT', 'CHARACTER_SPINE_MESH_FACTORY_RESULT']:
             with tempfile.TemporaryDirectory() as temporary:

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Exact reviewed identities only. Existing records, stats and save IDs stay intact.
 const PATH="res://data/monsters/reviewed_existing_visuals.json"
+const RETIRED=preload("res://scripts/resources/retired_assets.gd")
 static var bindings:Dictionary={}
 static func binding(record:Dictionary) -> Dictionary:
  if bool(record.get("catalog_only",false)):return {}
@@ -28,6 +29,7 @@ static func apply_anchor(profile:Resource,record:Dictionary) -> void:
 static func portrait(record:Dictionary) -> Texture2D:
  var entry:Dictionary=binding(record)
  if entry.is_empty():return null
+ if not RETIRED.usable(str(entry.frames_path)):return null
  var frames:SpriteFrames=load(str(entry.frames_path))
  if frames==null or not frames.has_animation("idle_2"):return null
  return frames.get_frame_texture("idle_2",0)
