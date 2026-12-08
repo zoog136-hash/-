@@ -481,9 +481,10 @@ func _attach_original_loading_fx() -> void:
 	# original indicator this time; the HUD writes the scope in the world
 	# (SOURCE_LOADING_SCOPE.rebuild_from), so the next boot shows it again.
 	var reusable: bool = _incoming_loading_fx != null and _incoming_loading_fx.can_reuse_loading_fx(root, sha)
-	if not reusable and not SOURCE_LOADING_SCOPE.present(sha):
+	var usable: Dictionary = {"ok": true, "via": "incoming"} if reusable else SOURCE_LOADING_SCOPE.usable(sha, root)
+	if not usable.get("ok", false):
 		_incoming_loading_fx = null
-		fx_loading_status = {"ok": false, "reason": "original_ui_loading_scope_missing", "deferred_to_world": true}
+		fx_loading_status = {"ok": false, "reason": "original_ui_loading_scope_missing", "scope": str(usable.get("reason", "")), "deferred_to_world": true}
 		BOOT_LOG.mark("original_fx_loading", fx_loading_status)
 		return
 	var selected := UI_SELECTION.selected_pack(true, _incoming_loading_fx)

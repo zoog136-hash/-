@@ -6,8 +6,9 @@ extends RefCounted
 ## (about 108 MB: whole-file SHA256, then a zstd seed open) when this scope is
 ## missing or its key changed. 523.1433 phones closed about 2.6 s into boot
 ## on that fallback (original_ui_loading_* miss key_changed, no error line).
-## The loading screen now asks present() first and, on a miss, draws no
-## original indicator for that boot instead of opening the full bake. The
+## The loading screen now asks usable() first and, when neither the current
+## nor an earlier stored scope verifies, draws no original indicator for that
+## boot instead of opening the full bake. The
 ## scope is written later in the world from the full bake the HUD already
 ## opened and verified (rebuild_from), so the next boot hits.
 ##
@@ -33,6 +34,26 @@ static func key_for(manifest_sha: String) -> String:
 static func present(manifest_sha: String) -> bool:
 	var key: String = key_for(manifest_sha)
 	return not key.is_empty() and BAKE.present(name_for(manifest_sha), key)
+
+## Whether open_loading_fx() can show the indicator without the full bake:
+## the scope under the current key is on the device, or (source_pack #1456)
+## a scope stored under an earlier key still verifies against this pack
+## (the same _loading_scope check open_loading_fx() repeats before re-storing
+## it). Anything else would make open_loading_fx() read the full bake.
+static func usable(manifest_sha: String, pack_root: String) -> Dictionary:
+	if present(manifest_sha): return {"ok": true, "via": "current_key"}
+	var key: String = key_for(manifest_sha)
+	if key.is_empty(): return {"ok": false, "reason": "no_key"}
+	var name: String = name_for(manifest_sha)
+	var meta: Variant = BAKE._meta_value(name)
+	var stored_key: String = str(meta.get("key", "")) if meta is Dictionary and meta.get("schema") == BAKE.SCHEMA else ""
+	if stored_key.is_empty(): return {"ok": false, "reason": "missing"}
+	if stored_key == key: return {"ok": false, "reason": "current_key_unreadable"}
+	var stored: Variant = BAKE.open_records(name, stored_key)
+	if stored == null: return {"ok": false, "reason": "stored_unreadable"}
+	var scope: Dictionary = PACK._loading_scope(pack_root, stored)
+	if not scope.get("complete", false): return {"ok": false, "reason": "stored_mismatch:" + str(scope.get("error", "incomplete"))}
+	return {"ok": true, "via": "stored_key"}
 
 ## Writes the scope from an opened, verified full-bake pack (the HUD's own
 ## source_pack instance after open()). Same ids and values as

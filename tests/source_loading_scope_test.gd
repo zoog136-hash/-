@@ -33,7 +33,7 @@ func run() -> void:
 	check(SCOPE.rebuild_from(null).get("reason") == "not_a_source_pack", "rebuild refuses a missing pack")
 	check(SCOPE.rebuild_from(PACK.new()).get("reason") == "pack_not_open", "rebuild refuses an unopened pack")
 	var loading: String = FileAccess.get_file_as_string("res://scripts/boot/loading_screen.gd")
-	var guard: int = loading.find("SOURCE_LOADING_SCOPE.present(sha)")
+	var guard: int = loading.find("SOURCE_LOADING_SCOPE.usable(sha, root)")
 	check(guard > 0 and guard < loading.find("UI_SELECTION.selected_pack(true"), "loading screen checks the scope before any original UI open")
 	var main_checked: bool = await _main_rebuild()
 	print("SOURCE_LOADING_SCOPE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, main_checked, "loading scope rebuild on actual Main with the original UI pack")))
@@ -68,5 +68,15 @@ func _main_rebuild() -> bool:
 	var opened: Dictionary = fresh.open_loading_fx(str(pack.root), sha)
 	check(bool(opened.get("ok", false)) and int(opened.get("scene_count", 0)) >= 1, "next scoped open succeeds from the rebuilt scope")
 	check(SCOPE.rebuild_from(pack).get("reason") == "present", "an existing scope is not rewritten")
+	check(SCOPE.usable(sha, str(pack.root)).get("via") == "current_key", "current scope is usable without the full bake")
+	# A scope stored by an earlier build (another key) is still usable when it
+	# verifies; the next scoped open re-stores it under the current key.
+	var stale_scope: Dictionary = PACK._loading_scope(str(pack.root), pack.get("_records"))
+	BAKE.clear(SCOPE.name_for(sha))
+	check(SCOPE.usable(sha, str(pack.root)).get("reason") == "missing", "no stored scope: the loading screen skips the original indicator")
+	PACK._store_loading_scope(SCOPE.name_for(sha), BAKE.key(["earlier-build-scope-key"]), stale_scope)
+	check(not SCOPE.present(sha) and SCOPE.usable(sha, str(pack.root)).get("via") == "stored_key", "an earlier build's verified scope stays usable")
+	var reused: Dictionary = PACK.new().open_loading_fx(str(pack.root), sha)
+	check(bool(reused.get("ok", false)) and SCOPE.present(sha), "the scoped open re-stores it under the current key")
 	world.queue_free(); await process_frame
 	return true
