@@ -1468,6 +1468,8 @@ def main():
                         help='Extra Godot user argument for every check (e.g. --source523-pack=DIR)')
     parser.add_argument('--check-timeout', type=int, default=None,
                         help='Seconds one check may take (default 180)')
+    parser.add_argument('--keep-going', action='store_true',
+                        help='Sharded mode: run every check of the shard and report all failures')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
@@ -2256,16 +2258,30 @@ def main():
         done = []
         done_lock = Lock()
 
+        failures = []
+
         def execute_planned(index, name, user_args, project, isolate):
-            execute(name, user_args, project, isolate)
+            if args.keep_going:
+                # Report every failing check of the shard, not only the first.
+                try:
+                    execute(name, user_args, project, isolate)
+                except Exception as error:
+                    with done_lock:
+                        failures.append(str(error))
+                    print('CORE_CHECK_FAILED', name, flush=True)
+                    return
+            else:
+                execute(name, user_args, project, isolate)
             with done_lock:
                 done.append([index, name, list(user_args)])
 
-        failures = []
         try:
             run_shard_lanes(plan[args.shard], target, execute_planned)
+            if failures:
+                raise RuntimeError(f'{len(failures)} checks failed in shard {args.shard}')
         except Exception as error:
-            failures.append(str(error))
+            if str(error) not in failures and not str(error).endswith(f'checks failed in shard {args.shard}'):
+                failures.append(str(error))
             raise
         finally:
             receipt.update(completed=sorted(done), failures=failures, skipped=sorted(skipped))

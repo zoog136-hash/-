@@ -540,6 +540,35 @@ class CorePackOptionsTest(unittest.TestCase):
             self.assertIn(name, names)
             self.assertTrue(reason.strip())
 
+    def test_keep_going_runs_every_check_and_reports_each_failure(self):
+        failing = {'loading_screen_test', 'obstacle_detour_test'}
+        plan = CORE.plan_shards(CORE.CHECKS, 5, 3, CORE.load_shard_weights())
+        shard = next(i for i, lanes in enumerate(plan) if any(e[1] in failing for l in lanes for e in l['checks']))
+        planned = [e[1] for l in plan[shard] for e in l['checks']]
+
+        def fake_run(command, path, log, env, timeout, marker=''):
+            name = command[-1].rsplit('/', 1)[-1][:-3] if command[-1].endswith('.gd') else ''
+            if name in failing:
+                raise RuntimeError(name + '.txt: exit=1')
+            return {'status': 'passed', 'reason': ''}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            logs = Path(temporary) / 'logs'
+            (Path(temporary) / 's').mkdir()
+            arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g', '--logs', str(logs),
+                         '--shards', '5', '--shard-lanes', '3', '--shard', str(shard), '--keep-going']
+            with mock.patch.object(sys, 'argv', arguments), \
+                 mock.patch.object(CORE, 'stage', return_value={'files': []}), \
+                 mock.patch.object(CORE, 'run', side_effect=fake_run), \
+                 mock.patch.dict(os.environ, {'TWILIGHT_SOURCE_MAP_PACK': 'x'}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    CORE.main()
+            receipt = json.loads((logs / CORE.SHARD_RESULT).read_text())
+        expected_failures = [n for n in planned if n in failing]
+        self.assertEqual(len(receipt['failures']), len(expected_failures))
+        self.assertEqual(len(receipt['completed']), len(planned) - len(expected_failures))
+
     def test_user_arg_and_timeout_reach_every_check(self):
         with tempfile.TemporaryDirectory() as temporary:
             arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g',

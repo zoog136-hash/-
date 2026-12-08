@@ -3,8 +3,8 @@ name: Core with original 523 pack (optional)
 # Optional, never a required merge gate. Runs every core check with the
 # published original 523 pack (Twm release) given as --source523-pack, so the
 # checks that skip their meaningful part without the pack really run here.
-# Pack bytes stay on the runner and in this repository's Actions cache only:
-# they are never committed, uploaded as an artifact or printed to the log.
+# Pack bytes stay on the runner only: they are never committed, cached,
+# uploaded as an artifact or printed to the log.
 'on':
   workflow_dispatch:
     inputs:
@@ -74,19 +74,9 @@ jobs:
             /docs/ci/
             !/assets/
             !/external_map_packs/
-      - name: Free runner disk for the pack
-        run: |
-          df -h / | tail -1
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h / | tail -1
-      - name: Restore the extracted pack
-        id: pack-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/source523
-          key: source523-${{ env.PACK_RELEASE }}-${{ hashFiles('tools/ci_source523_pack.py') }}
-      - name: Download and verify the pack (cache miss)
-        if: steps.pack-cache.outputs.cache-hit != 'true'
+      # The extracted pack is ~15 GB, above the 10 GB Actions cache limit of the
+      # repository, so every shard downloads (~45 s) and verifies it itself.
+      - name: Download and verify the pack
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -106,13 +96,6 @@ jobs:
           python3 tools/ci_source523_pack.py --zips "$zips" --output "$RUNNER_TEMP/source523"
           du -sh "$RUNNER_TEMP/source523"
           df -h / | tail -1
-      - name: Keep the extracted pack in this repository's Actions cache
-        if: steps.pack-cache.outputs.cache-hit != 'true' && matrix.shard == 0
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/source523
-          key: source523-${{ env.PACK_RELEASE }}-${{ hashFiles('tools/ci_source523_pack.py') }}
       - name: Install pinned Godot
         shell: bash
         run: |
@@ -135,7 +118,7 @@ jobs:
           python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project"
           --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results
           --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --shard ${{ matrix.shard }}
-          --check-timeout 900 --user-arg="--source523-pack=$RUNNER_TEMP/source523"
+          --check-timeout 900 --keep-going --user-arg="--source523-pack=$RUNNER_TEMP/source523"
       - name: Preserve check logs and shard receipt (no pack bytes)
         if: always()
         uses: actions/upload-artifact@v4
