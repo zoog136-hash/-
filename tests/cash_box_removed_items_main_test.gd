@@ -5,7 +5,9 @@ extends SceneTree
 ## the 8 system wallets / existing owners stay. Original 523 pack, actual Main:
 ## 1. every box entry reachable from the installed offers: no removed item is
 ##    left in a box, and the kept wallets still are;
-## 2. a box whose every entry was removed is no box (is_package false), and
+## 2. a box whose every entry was removed is no box (is_package false), is
+##    not sold, and is removed from the boxes containing it (cascade); a held
+##    emptied box is kept, refused with the original sentence and deletable;
 ##    the list is reported;
 ## 3. a bag box that lost entries rolls only kept entries (seeded rolls) and
 ##    an actual bag opening lands no removed item; a selection box offers only
@@ -19,6 +21,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
+const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 ## System wallets and existing owners that stay in the boxes.
 const KEPT_WALLETS: Array[int] = [26, 3242, 3631, 246058, 3252, 7641, 7651, 754]
 var checks: int = 0
@@ -96,6 +99,23 @@ func _run() -> void:
 			if parent_spec.get("kind") in ["bag", "select"] and parent_spec.entries.any(func(e: Dictionary) -> bool: return int(e.item_class_id) == box): nested.append([parent, CASH.label(parent), box])
 	evidence["emptied_sold"] = sold
 	evidence["emptied_nested"] = nested
+	ck(sold.is_empty(), "no emptied box is sold: %s" % str(sold))
+	ck(nested.is_empty(), "no emptied box is left inside another box (cascade): %s" % str(nested))
+	# A held emptied box: kept, refused with the original sentence, deletable.
+	var held_box: int = 197541 # 수호석 상자 (특수던전): only 수호석 (removed)
+	if ck(emptied.has(held_box), "수호석 상자 (특수던전) is emptied"):
+		var box_record: Dictionary = {}
+		for record: Variant in w.catalog_db.get("아이템", []):
+			if record is Dictionary and int(record.get("source_item_class_id", 0)) == held_box and str(record.get("source", "")) == CASH.TAG: box_record = record; break
+		if ck(not box_record.is_empty(), "the emptied box keeps its catalog record (held boxes load)"):
+			var box_name: String = str(box_record.name)
+			w.inventory[box_name] = 2
+			var bag_before: Dictionary = w.inventory.duplicate(true)
+			ck(CASH.try_use(w, box_name), "using the held emptied box is handled")
+			evidence["held_box_use"] = {"box":box_name, "message":str(w.hud.message_label.text)}
+			ck(w.inventory == bag_before and str(w.hud.message_label.text) == RETIRED.REASON, "the held emptied box is kept and refused with the original sentence: %s" % str(evidence.held_box_use))
+			ck(DELETE.quote(w, box_name).get("ok", false), "the held emptied box is deletable")
+			w.inventory.erase(box_name)
 	# 3. Openings.
 	var class_id: int = CASH.current_class(w)
 	if ck(shrunk_bag > 0, "a bag box lost removed entries"):
