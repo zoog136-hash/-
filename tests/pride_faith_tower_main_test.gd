@@ -135,6 +135,8 @@ func _contract() -> void:
 	check(COMPETITION.FAMILY.get("world") == 274, "the 월드 던전 tab reads DungeonCategory 274 (오만과 신념의 탑's category)")
 	var window: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
 	check(window.contains("[\"world\",\"월드 던전\"]") and window.contains("Callable(self,\"_competition_pressed\").bind(id)"), "the 던전 window keeps the 월드 던전 tab and its card entry")
+	var competition: String = FileAccess.get_file_as_string("res://scripts/dungeons/competition_dungeon523.gd")
+	check(competition.contains("const UNLISTED: Array[int] = [393]"), "#393 오만과 신념의 탑 is left out of the list (user decision)")
 	var inputs: String = FileAccess.get_file_as_string("res://scripts/npc/source523_town_npc_inputs.gd")
 	check(inputs.contains("\"RequestTeleport\": \"teleport\""), "RequestTeleport NPCs (the 1층 포털) keep their teleport action")
 
@@ -207,6 +209,7 @@ func _ground_ready(label: String) -> void:
 ## 마을 이동: 던전 -> 월드 던전 -> 오만과 신념의 탑 -> 확인.
 func _village() -> bool:
 	var row: Dictionary = COMPETITION.entry(TOWER)
+	check(not COMPETITION.entries(COMPETITION.WORLD).any(func(entry: Dictionary) -> bool: return int(entry.id) == 393), "#393 오만과 신념의 탑 (server set 274) is not listed")
 	evidence["tower_row"] = {"name": row.get("name"), "block": row.get("local_block"), "levels": row.get("levels"), "arrival": row.get("arrival")}
 	if not check(not row.is_empty() and str(row.name) == TOWER_NAME, "original CompetitionDungeon 182 is named 오만과 신념의 탑: " + str(evidence.tower_row)): return false
 	check(str(row.local_block).is_empty(), "오만과 신념의 탑 is not blocked locally: " + str(row.local_block))
@@ -224,6 +227,12 @@ func _village() -> bool:
 	var index: int = menu.rows.find_custom(func(entry: Dictionary) -> bool: return int(entry.get("id", -1)) == TOWER)
 	evidence["world_tab"] = {"tab": menu.tab, "ids": menu.rows.map(func(entry: Dictionary) -> int: return int(entry.get("id", -1))), "built": scroller.items.filter(func(item: Variant) -> bool: return is_instance_valid(item)).size()}
 	if not check(index >= 0, "the 월드 던전 list carries the 오만과 신념의 탑 card: " + str(evidence.world_tab)): return false
+	# User decision 2026-12-08 "오만과 신념의 탑은 하나만 남겨": #393 (server set
+	# 274, no ServerLimit rows) is hidden; the other server-limited cards stay.
+	var named: Array = menu.rows.filter(func(entry: Dictionary) -> bool: return str(entry.get("name", "")) == TOWER_NAME)
+	check(named.size() == 1 and int(named[0].id) == TOWER, "exactly one 오만과 신념의 탑 card (#182) is listed: " + str(named.map(func(entry: Dictionary) -> int: return int(entry.id))))
+	for kept: int in [144, 284, 408, 423, 442, 541]:
+		check(evidence.world_tab.ids.has(kept), "the other server-limited 월드 던전 card #%d stays listed" % kept)
 	var button: Control = null
 	var clip: Control = _list_clip(scroller.content)
 	for step: int in 12:
