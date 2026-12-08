@@ -14,6 +14,15 @@ unconnected slot stays empty.
    file, and never calls ResourceLoader.exists() directly: an OTA update pack
    cannot delete files an older APK still carries, so an exists() check would
    bring the removed art back. Code asks scripts/resources/retired_assets.gd.
+3. Bypass rules (user decision 2026-12-08 "우회 경로도 막아"):
+   - A load() of a path held in a variable or data field (for example a
+     res://assets/ path read from data/*.json) asks the retirement gate
+     (usable()/retired()) earlier in the same function. Loads of
+     UPPER_CASE constants and res://scripts/ paths are code, not pictures.
+   - Code that asks item_icon_identity for an icon also checks its
+     "approximation" mark: a TWILIGHT 근사 pairing (another item's original
+     icon) is never shown.
+   - No same-category picture borrowing ("approx_same_category").
 """
 import re
 import subprocess
@@ -28,6 +37,12 @@ CODE_SUFFIXES = (".gd", ".tscn", ".tres")
 GATE = "scripts/resources/retired_assets.gd"
 ASSET_FILE = re.compile(r'res://(assets/[^"\'\s%]+\.[A-Za-z0-9]+)["\']')
 EXISTS = re.compile(r"ResourceLoader\.exists\(")
+VARIABLE_LOAD = re.compile(r"(?<![\w.])(?:ResourceLoader\.)?load\(\s*([^)\"\s][^)]*)")
+CONSTANT_ARG = re.compile(r"^(?:str\()?(?:[A-Z][A-Z0-9_]*\.)?[A-Z][A-Z0-9_]*(?:\[|\)|$)")
+FUNCTION_START = re.compile(r"^\s*(?:static\s+)?func\s")
+GATE_CALL = re.compile(r"\b(?:usable|retired)\(")
+ICON_IDENTITY_CALL = re.compile(r"\.icon_identity\(")
+ICON_IDENTITY_OWNER = "scripts/ui/source523_item_identity.gd"
 
 
 def tracked(root, *paths):
@@ -63,6 +78,42 @@ def code_violations(name, text):
                 bad.append("%s:%d retired file %s" % (name, number, match.group(1)))
         if EXISTS.search(line):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
+    return bad + bypass_violations(name, text)
+
+
+def _script_path(argument, window):
+    """The loaded variable is a script path: checked with
+    begins_with("res://scripts/") or assigned from a res://scripts/ literal."""
+    if not re.match(r"^[A-Za-z_]\w*$", argument):
+        return False
+    name = re.escape(argument)
+    return bool(re.search(name + r'\.begins_with\("res://scripts/"\)', window)
+                or re.search(r"\b" + name + r'\b[^=\n]*=\s*"res://scripts/', window))
+
+
+def bypass_violations(name, text):
+    if name == GATE or not name.endswith(".gd"):
+        return []
+    bad = []
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip().startswith("#"):
+            continue
+        for match in VARIABLE_LOAD.finditer(line):
+            argument = match.group(1).strip()
+            if CONSTANT_ARG.match(argument):
+                continue
+            start = index
+            while start > 0 and not FUNCTION_START.match(lines[start]):
+                start -= 1
+            window = "\n".join(lines[start:index + 1])
+            if GATE_CALL.search(window) or _script_path(argument, window):
+                continue
+            bad.append("%s:%d load(%s) of a data path without the retirement gate" % (name, index + 1, argument[:40]))
+        if "approx_same_category" in line:
+            bad.append("%s:%d same-category picture borrowing" % (name, index + 1))
+    if name != ICON_IDENTITY_OWNER and ICON_IDENTITY_CALL.search(text) and '"approximation"' not in text:
+        bad.append("%s icon_identity() used without refusing TWILIGHT 근사 (\"approximation\") pairings" % name)
     return bad
 
 

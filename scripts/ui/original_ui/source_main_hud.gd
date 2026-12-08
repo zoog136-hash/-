@@ -778,6 +778,8 @@ func _configure_workspace_window(path: String) -> RefCounted:
 		return null
 	var hud: Node = _hud.get_ref() if _hud != null else null
 	if not is_instance_valid(hud): return null
+	# Only window scripts (res://scripts/) are loaded here, never a picture.
+	if not path.begins_with("res://scripts/"): return null
 	var script := load(path) as Script
 	if script != null:
 		var window: RefCounted = script.new()

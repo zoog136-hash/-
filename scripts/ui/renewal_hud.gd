@@ -338,6 +338,8 @@ func _polish_hud_chrome() -> void:
 # within this HUD session even after the workspace has freed the window.
 func _window_script(path: String) -> Script:
 	if not _window_scripts.has(path):
+		# Only window scripts (res://scripts/) are loaded here, never a picture.
+		if not path.begins_with("res://scripts/"): return null
 		_window_scripts[path] = load(path) as Script
 	return _window_scripts[path]
 
