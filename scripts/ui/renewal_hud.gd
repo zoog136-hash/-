@@ -1720,6 +1720,7 @@ func open_npc_teleport() -> void:
 			workspace.hide()
 			_sync_screen_focus()
 			return
+		if _hold_original_inventory_window("지역 이동",native):return
 		_report_original_fallback("지역 이동",native)
 	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
 	workspace.mount(screen)
@@ -2060,6 +2061,7 @@ func open_character() -> void:
 func open_stat_distribution() -> void:
 	_open_window("stat_points","스탯","")
 	if _open_original_feature("stat_points"):return
+	if _hold_original_inventory_window("스탯",original_main_ui_status.get("stat_points_window",{})):return
 	_report_original_fallback("스탯",original_main_ui_status.get("stat_points_window",{}))
 	lineage_side_ui._show_stats_page()
 	_mount_fallback_character()
@@ -2097,6 +2099,7 @@ func open_detailed_status() -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			if is_instance_valid(detail_window): detail_window.hide()
 			return
+		if _hold_original_inventory_window("상세 능력치",native):return
 		_report_original_fallback("상세 능력치",native)
 	if not is_instance_valid(detail_window):
 		detail_window = RenewalWindowScript.new()
@@ -2559,6 +2562,7 @@ func open_clan523() -> void:
 			workspace.hide()
 			_sync_screen_focus()
 			return
+		if _hold_original_inventory_window("혈맹",native):return
 		_report_original_fallback("혈맹",native)
 	var scroll := ScrollContainer.new()
 	scroll.name = "Clan523Scroll"
@@ -4174,6 +4178,7 @@ func open_skills() -> void:
 		workspace.hide()
 		_sync_screen_focus()
 		return
+	if _hold_original_inventory_window("스킬",native):return
 	if is_instance_valid(original_main_ui_controller):_report_original_fallback("스킬",native)
 	open_skills_workspace()
 
@@ -4687,6 +4692,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			workspace.hide()
 			_sync_screen_focus()
 			return
+		if _hold_original_inventory_window(title,native):return
 		_report_original_fallback(title,native)
 	view.family.select(fallback_family)
 	view._refresh()
@@ -5130,6 +5136,9 @@ func requires_original_inventory_ui() -> bool:
 func _report_inventory_ui_unavailable(reason: Dictionary) -> void:
 	_report_original_window_unavailable("가방",reason)
 
+## While the original UI is in use, a window whose original form cannot open
+## is refused with a reason: the TWILIGHT window never stands in for it
+## (user rule 2026-12-08: original resources only, explicit failure).
 func _hold_original_inventory_window(window: String, reason: Dictionary) -> bool:
 	if not requires_original_inventory_ui():return false
 	_close_workspace()
