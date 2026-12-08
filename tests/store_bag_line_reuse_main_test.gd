@@ -99,6 +99,10 @@ func run() -> void:
 	world.save_timer=-100000
 	world.max_hp=999999;world.hp=999999
 	world.death_recovery.state=world.death_recovery.fresh()
+	# Quickslot AUTO potions would drink between the reopen and the cold
+	# build (an amount difference unrelated to the store grid).
+	for slot: Variant in world.quickslots:
+		if slot is Dictionary:(slot as Dictionary)["auto"]=false
 	for spawn: Variant in world.field_map.data.get("npc_spawn",[]) if world.field_map!=null else []:
 		if spawn is Dictionary and "shop" in spawn.get("source523_actions",[]):
 			merchant=str(spawn.get("id",""))
