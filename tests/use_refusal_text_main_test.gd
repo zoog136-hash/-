@@ -234,7 +234,18 @@ func material_press(job: String) -> void:
 		for m: Node in world.monsters_root.get_children(): m.free()
 		world.selected_monster = null
 		pressed += 1
-	check(pressed > 0, job + ": a material skill was pressed")
+	if not c.source523.profiles.is_empty():
+		check(pressed > 0, job + ": a material skill was pressed")
+	else:
+		# User decision 2026-12-08 (B): without the original rows no skill pays a
+		# self-made reagent, so no material skill exists to press. Prove that no
+		# record still carries a removed reagent cost instead.
+		var reagent_costs: Array = []
+		for r: Dictionary in c.records:
+			var cost: Dictionary = c.resolve(r).get("items", {}) if bool(r.get("reference_approx523", false)) else {}
+			for item: Variant in cost:
+				if preload("res://scripts/skills/reference_profiles523.gd").LOCAL_REAGENT_ITEMS.has(str(item)): reagent_costs.append("%s:%s" % [str(r.name), str(item)])
+		check(pressed > 0 or reagent_costs.is_empty(), job + ": a material skill was pressed, or no approximation still pays a removed reagent: " + str(reagent_costs.slice(0, 8)))
 
 func item_uses() -> void:
 	# A held original reward the bag cannot use yet: its owner reason.
