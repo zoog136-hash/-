@@ -426,7 +426,13 @@ static func handles_item(record: Dictionary, ground: bool = false, fallback_name
 	# Only a name-only caller can introduce the fallback identity. An explicit
 	# record must not accidentally claim another item's IconID.
 	var item_name := fallback_name if record.is_empty() else ""
-	return declares_item(record, item_name) or IDENTITY.item_class_id(record, item_name) > 0 or not IDENTITY.icon_identity(record, item_name).is_empty()
+	return declares_item(record, item_name) or IDENTITY.item_class_id(record, item_name) > 0 or _exact_icon_identity(record, item_name)
+
+## An exact icon identity (the entry's own original item). TWILIGHT 근사
+## pairings never admit an entry.
+static func _exact_icon_identity(record: Dictionary, item_name: String) -> bool:
+	var mapped: Dictionary = IDENTITY.icon_identity(record, item_name)
+	return not mapped.is_empty() and mapped.get("approximation", false) != true
 
 ## The part of handles_item that is the record's own declared original
 ## identity: a supplier predicate, an original coin wallet, or an explicit
@@ -452,7 +458,9 @@ static func _identity_fallback(record: Dictionary, fallback_name: String, info: 
 	var id: int = IDENTITY.item_class_id(record, fallback_name)
 	if id <= 0:
 		var mapped: Dictionary = IDENTITY.icon_identity(record, fallback_name)
-		if mapped.is_empty(): return info
+		# TWILIGHT 근사 pairings (another item's original icon) are not shown
+		# (user rule: original or empty).
+		if mapped.is_empty() or mapped.get("approximation", false) == true: return info
 		var mapped_image: Dictionary = describe_icon_identity(mapped, IDENTITY.display_name(record, fallback_name))
 		# An exact alias carries useful source identity even when its original
 		# member is missing. Never replace a stronger supplier or promote an

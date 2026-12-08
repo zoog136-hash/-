@@ -13,7 +13,7 @@
 배포 산출물(실제 다운로드 가능한 파일) 또는 미전달 사유:
 마지막 정상 저장 SHA 및 재개 지점:
 
-**`python3 tools/check_resource_integrity.py --root .` 통과 여부:** 
+**`python3 tools/check_no_legacy_resources.py --root .` 통과 여부:** 
 **원본 ZIP 사용 시 `--source-dir` 검증 여부:**
 **별도 원본 배포 시 `--release-dir` 실파일 검증 여부:**
 

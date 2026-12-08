@@ -1,58 +1,35 @@
 extends RefCounted
 class_name TwilightMonsterArt
 
-## Original family silhouettes, cached cropped atlas views, and species-specific
-## proportions/gear. This is procedural directional art, not eight authored views.
+## Monster picture lookup for the older presentation path. The self-made
+## family silhouette atlases (data/monsters/art_atlases.json) were removed;
+## only gated, non-retired pictures can be returned.
 const SHADER = preload("res://scripts/monsters/monster_body.gdshader")
 const LRU = preload("res://scripts/resources/bounded_weak_lru.gd")
 ## Strong reserve of atlas plates (a 1254x1254 RGBA plate is ~6 MB). Plates a
 ## live monster still shows stay reachable through the weak side, so the same
 ## instance is returned; only this cache's own references are dropped.
 const PLATE_RESERVE: int = 2
-static var atlases: Array = []
+const RETIRED = preload("res://scripts/resources/retired_assets.gd")
 ## Cropped AtlasTexture views: weak only (cheap to rebuild, and a strong view
 ## would pin its whole plate). A rebuilt view has the same atlas and region.
 static var textures: RefCounted = LRU.new(0)
 static var plates: RefCounted = LRU.new(PLATE_RESERVE)
 
 static func texture_for(record: Dictionary) -> Texture2D:
-	# Explicit reviewed source portrait; animation setup replaces it with the
-	# matching frame resource. No family/template/name heuristic is involved.
+	# Only original 523 monster bodies are drawn (installed pack, separate
+	# renderer). The repository's own pictures (reviewed portraits, family
+	# silhouette atlases) are retired: every path goes through the retirement
+	# gate so an older install that still carries those files shows nothing.
 	var portrait: String = str(record.get("source_portrait", ""))
-	var source_id: String = str(record.get("sourceId", ""))
-	if not source_id.is_empty() and portrait == "res://assets/monsters/reviewed_source/" + source_id + "/portrait.png":
-		return load(portrait) as Texture2D
+	if RETIRED.usable(portrait): return load(portrait) as Texture2D
 	var reviewed: Texture2D = preload("res://scripts/monsters/reviewed_existing_visuals.gd").portrait(record)
 	if reviewed != null: return reviewed
 	var family: Texture2D = preload("res://scripts/animation/visual_manifest.gd").monster_texture(record)
 	if family != null: return family
 	var external: Texture2D = preload("res://addons/twilight_l1j/twilight_runtime_assets.gd").monster_texture(record)
 	if external != null: return external
-	var from_a2: Texture2D = preload("res://addons/twilight_l1j/twilight_external_a2_bridge.gd").monster_texture(record)
-	if from_a2 != null: return from_a2
-	if not record.has("visual"): return null
-	if atlases.is_empty():
-		atlases = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters/art_atlases.json")) as Array
-	var visual: Dictionary = record.visual
-	var atlas: int = int(visual.atlas)
-	var cell: int = int(visual.cell)
-	var key: String = "%d:%d" % [atlas,cell]
-	var known: Texture2D = textures.lookup(key) as Texture2D
-	if known != null: return known
-	if atlas < 0 or atlas >= atlases.size() or cell < 0 or cell >= 16: return null
-	var plate: Dictionary = atlases[atlas]
-	var pixels: Texture2D = plates.lookup(atlas) as Texture2D
-	if pixels == null:
-		# load() also returns Godot's cached instance while any owner holds it.
-		pixels = load(str(plate.path)) as Texture2D
-		if pixels != null: plates.store(atlas, pixels, pixels.get_width() * pixels.get_height() * 4)
-	var result := AtlasTexture.new()
-	result.atlas = pixels
-	var a: Array = plate.rects[cell]
-	result.region = Rect2(float(a[0]),float(a[1]),float(a[2]),float(a[3]))
-	result.filter_clip = true
-	textures.store(key, result)
-	return result
+	return preload("res://addons/twilight_l1j/twilight_external_a2_bridge.gd").monster_texture(record)
 
 ## Map change: drop this cache's strong plate reserve. Plates still shown by a
 ## live or pooled monster stay alive through their owners and are reused.

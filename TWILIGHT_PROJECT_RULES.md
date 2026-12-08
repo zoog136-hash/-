@@ -46,7 +46,7 @@
 이 조항은 기존 규칙에 추가되는 영구 규칙입니다. `docs/RESOURCE_INTEGRITY_POLICY.md`와 `data/resource_delivery_ledger.json`이 단일 상태 장부입니다.
 
 - 세션에 업로드된 원본 ZIP, 로컬에서 변환된 파일, Git에 추적된 파일, 다운로드가 가능한 배포 패키지, Godot에서 실제 렌더되는 리소스를 **서로 다른 완료 단계로 기록**합니다.
-- 코드 수정 및 PR 전 `python3 tools/check_resource_integrity.py --root .`을 실행합니다. 변환된 바이너리가 Git에 없거나 SHA-256이 다르면 완료 보고 금지.
+- 코드 수정 및 PR 전 `python3 tools/check_no_legacy_resources.py --root .`을 실행합니다(필수 검사. 옛 `check_resource_integrity.py`는 없어졌습니다). 변환된 바이너리가 Git에 없거나 SHA-256이 다르면 완료 보고 금지.
 - 외부 원본을 사용해야 한다면 해당 Work 환경에서 `--source-dir <ZIP 경로>`로 원본 무결성과 접근을 증명합니다. 임시 경로만으로 새 Work/메인 저장소가 갖고 있다고 주장 금지.
 - 저작권 검토 없이 공개 저장소에 외부 원본을 올리지 않습니다. 적법하게 제공 가능한 별도 팩을 내보낼 때는 `--release-dir` 검증과 실제 다운로드 가능한 전달을 요구합니다.
 - GitHub 자동 검사에서 723개 WebP 시트/매핑/SHA가 통과해도 원본 아이템·몬스터·맵 전체가 포함되었다는 의미가 아닙니다. `original_*: not_delivered`를 임의로 완료로 바꾸지 않습니다.

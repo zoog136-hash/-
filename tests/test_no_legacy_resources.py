@@ -31,7 +31,10 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/skills/x.gd", 'const S = "res://assets/skills/styled_icons/a.svg"')), 1)
 
     def test_code_exists_check_fails(self):
-        self.assertEqual(len(CHECK.code_violations("scripts/ui/x.gd", "if ResourceLoader.exists(path): load(path)")), 1)
+        # Both the exists() check and the ungated variable load are reported.
+        bad = CHECK.code_violations("scripts/ui/x.gd", "if ResourceLoader.exists(path): load(path)")
+        self.assertEqual(len(bad), 2)
+        self.assertTrue(any("ResourceLoader.exists()" in line for line in bad))
         self.assertEqual(CHECK.code_violations(CHECK.GATE, "return ResourceLoader.exists(path, type_hint)"), [])
 
     def test_code_kept_files_and_prefixes_pass(self):
@@ -39,6 +42,41 @@ class NoLegacyResources(unittest.TestCase):
                 'shader = load("res://assets/maps/aden/ground.gdshader")\n'
                 'if path.begins_with("res://assets/l1j/verified/"): return null\n')
         self.assertEqual(CHECK.code_violations("scripts/ui/x.gd", text), [])
+
+    def test_variable_load_without_gate_fails(self):
+        # monster_art.gd before 2026-12-08: a data-file atlas path loaded ungated.
+        text = 'static func t(plate):\n\tvar pixels = load(str(plate.path)) as Texture2D\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/monsters/monster_art.gd", text)), 1)
+        text = 'func c(field):\n\tatlas = load(str(field.data["foreground"]["prop_atlas"]))\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/maps/field_renderer.gd", text)), 1)
+
+    def test_variable_load_with_gate_passes(self):
+        text = ('func t(path):\n\tif not RETIRED.usable(path): return null\n\t# comment\n'
+                '\tvar frames = load(path)\n')
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", text), [])
+        text = 'func c(p):\n\tatlas = load(p) as Texture2D if RETIRED_ASSETS.usable(p) else null\n'
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", text), [])
+
+    def test_gate_in_another_function_does_not_count(self):
+        text = ('func a(path):\n\treturn RETIRED.usable(path)\n'
+                'func b(path):\n\treturn load(path)\n')
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", text)), 1)
+
+    def test_constant_and_script_loads_pass(self):
+        text = ('func a():\n\tload(STYLE_PATH)\n\tload(str(FEATURE_WINDOW_PATHS[key]))\n'
+                '\tload(BASE508_TEST.RENDERER_PATH)\n'
+                'func b(key):\n\tvar path: String = "res://scripts/unconfirmed523/%s.gd" % key\n\tload(path).new()\n'
+                'func c(path):\n\tif not path.begins_with("res://scripts/"): return null\n\treturn load(path)\n')
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", text), [])
+
+    def test_same_category_borrowing_fails(self):
+        text = 'func s():\n\treturn {"basis":"approx_same_category"}\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/loot/x.gd", text)), 1)
+
+    def test_icon_identity_without_approximation_refusal_fails(self):
+        self.assertEqual(len(CHECK.code_violations("scripts/ui/x.gd", "func f(r):\n\tvar m = IDENTITY.icon_identity(r)\n")), 1)
+        ok = 'func f(r):\n\tvar m = IDENTITY.icon_identity(r)\n\tif m.get("approximation", false) == true: return {}\n'
+        self.assertEqual(CHECK.code_violations("scripts/ui/x.gd", ok), [])
 
 
 if __name__ == "__main__":
