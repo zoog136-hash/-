@@ -94,7 +94,9 @@ func run() -> void:
 	var repaired: Dictionary = core.record(repair.after,1)
 	check(repaired.options.size() == 3 and repaired.options[0] == before.weapons["1"].options[0] and repaired.options[1] == before.weapons["1"].options[1],"known values and their opaque metadata remain exact")
 	check(repaired.colors == before.weapons["1"].colors and repaired.locks == before.weapons["1"].locks and repaired.points == before.weapons["1"].points and repaired.user_note == "preserve" and repair.after.rng_state == before.rng_state,"repair preserves colors locks points metadata and RNG without a draw")
-	check(repair.after.receipts.repair.custom_repair.rerolled == false and state == before,"repair records custom provenance without mutating input")
+	# Attempt receipts are not kept (사용자 결정 2026-12-08 "기록 다 삭제"); the
+	# repair result itself is checked above.
+	check(not repair.after.receipts.has("repair") and state == before,"repair keeps no attempt receipt and does not mutate input")
 	check(not core.plan_partial_repair(repair.after,1,"repeat",{"CurrencyID":1,"Cost":0}).ok,"unresolved variable missing value is not drawn or granted on repeat")
 	state = repair.after
 	for slot: int in [1,2]: state.weapons["1"].options.append({"group_id":group_for(core,1,3,slot)})
@@ -108,7 +110,7 @@ func run() -> void:
 	var old_index: int = int(core._owned_slots(unknown_before,1,2)[1])
 	var new_index: int = int(core._owned_slots(unknown_after,1,2)[1])
 	check(roll.ok and unknown_after.options[new_index] == unknown_before.options[old_index] and unknown_after.colors["2"] == unknown_before.colors["2"] and unknown_after.locks["2"] == unknown_before.locks["2"],"complete-level reroll leaves all partial-level known data untouched")
-	check(roll.after.receipts["scoped-reset"].custom_partial_scope.preserved_levels == [2],"scoped reroll records preserved partial levels")
+	check(not roll.after.receipts.has("scoped-reset") and unknown_after.colors["2"] == unknown_before.colors["2"],"scoped reroll keeps no attempt receipt; the preserved partial level stays as it was")
 	var corrupt: Dictionary = state.duplicate(true)
 	corrupt.weapons["1"].colors["2"].pop_back()
 	check(not core.validate_state(corrupt).is_empty() and not core.plan_partial_repair(corrupt,1,"invalid-repair",{}).ok,"invalid save is rejected, never silently repaired")

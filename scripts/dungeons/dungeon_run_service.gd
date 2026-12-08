@@ -79,12 +79,57 @@ func restore(value: Variant) -> bool:
 	save_blocked = not problem.is_empty()
 	if save_blocked: return false
 	state = value.duplicate(true)
+	compact_history(state)
 	# The local Tower of Trials host is on by default; older saves are switched on once.
 	if not state.get("local_default_on_v2", false):
 		var local: Dictionary = state.get("local_settings", {"enabled":true,"time_scale":1})
 		state["local_settings"] = {"enabled":true,"time_scale":int(local.get("time_scale",1))}
 		state["local_default_on_v2"] = true
 	return true
+
+## Keeps only what a later claim can still be checked against (사용자 결정
+## 2026-12-08 "기록 다 삭제"; at 10000 settled/cycles rows every save was
+## refused): the active run's receipt, the newest cycle's instant-clear receipts
+## and try counts per mode and clock, and one receipt holding the holy
+## experience award (RewardClass 281, has_experience_award). A finished run
+## can never be settled again (only the active run can, and run ids only
+## grow), nor an older cycle (the host gives the current one). Returns the
+## number of rows dropped.
+static func compact_history(value: Dictionary) -> int:
+	if not value.get("cycles") is Dictionary or not value.get("settled") is Dictionary: return 0
+	var dropped: int = 0
+	var active_id: String = str(value.active.get("id","")) if value.get("active") is Dictionary else ""
+	var newest: Dictionary = {}
+	for key: Variant in value.cycles:
+		if not key is String or str(key).get_slice_count(":") < 3: continue
+		var prefix: String = str(key).get_slice(":",0) + ":" + str(key).get_slice(":",1)
+		newest[prefix] = maxi(int(newest.get(prefix,-1)),int(str(key).get_slice(":",2)))
+	var newest_immediate: Dictionary = {}
+	for key: Variant in value.settled:
+		if key is String and str(key).begins_with("immediate:") and str(key).get_slice_count(":") >= 4:
+			var clock: String = str(key).get_slice(":",2)
+			newest_immediate[clock] = maxi(int(newest_immediate.get(clock,-1)),int(str(key).get_slice(":",3)))
+	for key: Variant in (value.cycles as Dictionary).keys():
+		if not key is String or str(key).get_slice_count(":") < 3: continue
+		var prefix: String = str(key).get_slice(":",0) + ":" + str(key).get_slice(":",1)
+		if int(str(key).get_slice(":",2)) < int(newest[prefix]):
+			value.cycles.erase(key); dropped += 1
+	var award_kept: bool = false
+	for key: Variant in (value.settled as Dictionary).keys():
+		if not key is String or not value.settled[key] is Dictionary: continue
+		if str(key) == active_id: continue
+		if str(key).begins_with("immediate:") and str(key).get_slice_count(":") >= 4 and int(str(key).get_slice(":",3)) >= int(newest_immediate.get(str(key).get_slice(":",2),-1)): continue
+		if not award_kept and _holds_experience_award(value.settled[key]):
+			award_kept = true; continue
+		value.settled.erase(key); dropped += 1
+	return dropped
+
+static func _holds_experience_award(receipt: Dictionary) -> bool:
+	var rows: Variant = receipt.get("reward_rows",[])
+	if not rows is Array: return false
+	for row: Variant in rows:
+		if row is Dictionary and int(row.get("RewardTypeID",0)) == 1 and int(row.get("RewardClassID",0)) == 281: return true
+	return false
 
 func has_experience_award() -> bool:
 	for receipt: Dictionary in state.settled.values():
