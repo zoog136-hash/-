@@ -6,6 +6,7 @@ extends SceneTree
 ## items are refused; the floor record is picked up again and survives
 ## save/restore; the popup keeps touches from the field below.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const TRANSFER = preload("res://scripts/loot/inventory_ground_transfer.gd")
 const F = preload("res://scripts/loot/current523_native_fields.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -233,5 +234,5 @@ func run() -> void:
 func finish(world: Node) -> void:
 	world.queue_free()
 	await process_frame
-	print("INVENTORY_DRAG_DROP_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("INVENTORY_DRAG_DROP_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not DEF.not_installed(), "physical original stack, original ground sprite and refused original kinds")))
 	quit(0 if failures.is_empty() else 1)

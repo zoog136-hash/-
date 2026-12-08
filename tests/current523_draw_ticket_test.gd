@@ -6,6 +6,7 @@ extends SceneTree
 ## the whole model is built and each listed ticket is granted, drawn and saved
 ## in actual Main (--runtime-sample=<n> limits how many).
 const TICKETS = preload("res://scripts/shop/source523_inventory_tickets.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -86,5 +87,5 @@ func run() -> void:
 	if per_list > 0:
 		check(not SOURCE.not_installed(), "pinned 523 tables installed for the runtime sample")
 		if not SOURCE.not_installed(): await runtime(per_list)
-	print("CURRENT523_DRAW_TICKET_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_DRAW_TICKET_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, per_list > 0 and not SOURCE.not_installed(), "sampled original draw tickets on actual Main", "-- --runtime-sample=N")))
 	quit(0 if failures.is_empty() else 1)

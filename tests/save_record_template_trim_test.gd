@@ -8,6 +8,7 @@ extends SceneTree
 ## Main saves smaller records and reloads the identical full records, bag and
 ## ownership; save -> load -> save keeps the bag.
 const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -161,5 +162,5 @@ func run() -> void:
 	rules()
 	if not SOURCE.not_installed():
 		await runtime()
-	print("SAVE_RECORD_TEMPLATE_TRIM_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("SAVE_RECORD_TEMPLATE_TRIM_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "record template trim on actual Main with original items")))
 	quit(0 if failures.is_empty() else 1)

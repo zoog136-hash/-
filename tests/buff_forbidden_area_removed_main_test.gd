@@ -15,6 +15,7 @@ extends SceneTree
 ## buff and spends one potion.
 ##   godot --headless --path <repo> --script res://tests/buff_forbidden_area_removed_main_test.gd [-- --source523-pack=<root>]
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const COURAGE := 19423
@@ -109,7 +110,7 @@ func _grant(world: Node, source_id: String, amount: int) -> String:
 	return ""
 
 func _finish(world: Node) -> void:
-	print("BUFF_FORBIDDEN_AREA_REMOVED_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("BUFF_FORBIDDEN_AREA_REMOVED_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "buff use on the original map")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

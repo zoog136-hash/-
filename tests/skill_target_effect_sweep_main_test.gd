@@ -17,6 +17,7 @@ extends SceneTree
 ## `--android-effect-renderer` uses Android's cooked-only effect settings.
 ## `--jobs=기사,요정` limits the classes. Everything under user:// is put back.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
@@ -358,7 +359,7 @@ func run() -> void:
 		if v.begins_with("--jobs="): jobs_arg = v.trim_prefix("--jobs=")
 		if v.begins_with("--only="): only = v.trim_prefix("--only=").split(",",false)
 	if base.is_empty():
-		print("SKILL_TARGET_EFFECT_SWEEP_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"pack":false,"evidence":"no private pack given: static rules only"}))
+		print("SKILL_TARGET_EFFECT_SWEEP_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack":false,"evidence":"no private pack given: static rules only"}, false, "target effect sweep on actual Main")))
 		quit(0 if failures.is_empty() else 1)
 		return
 	snapshot_user("user://")

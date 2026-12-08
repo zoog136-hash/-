@@ -7,6 +7,7 @@ extends SceneTree
 ## - the cash-shop owner lookup equals the former whole-catalog scan.
 ## Real input (optional): -- --source523-pack=<installed pack folder>.
 const LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
@@ -113,5 +114,5 @@ func _run() -> void:
 	check(world.get("item_weight_index") == appended, "appended weights equal a full build")
 	weight_items.resize(before_catalog); (world.get("item_db") as Array).resize(before_db)
 	world.call("_index_item_weights")
-	print("BOOT_INDEX_ONCE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty(),"weights":started.size(),"catalog":items.size(),"owners_compared":compared}))
+	print("BOOT_INDEX_ONCE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty(),"weights":started.size(),"catalog":items.size(),"owners_compared":compared}, not base.is_empty(), "boot indexes over the installed pack catalog")))
 	quit(0 if failures.is_empty() else 1)

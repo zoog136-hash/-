@@ -41,7 +41,7 @@ func run() -> void:
 				world.queue_free()
 				await process_frame
 	ACCOUNT.session.clear()
-	print("NATIVE_PRIMARY_CARD_SCROLL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"outcomes":outcomes}))
+	print("NATIVE_PRIMARY_CARD_SCROLL_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"outcomes":outcomes}, "--runtime" in args and "--owned-conditions" in args, "primary card scroll owned conditions and runtime on actual Main", "-- --owned-conditions --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func _owned_conditions() -> void:

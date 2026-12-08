@@ -7,6 +7,7 @@ extends SceneTree
 ## (rewards, NPC goods, item book) keep excluding TestItem rows.
 ##   godot --headless --path <repo> --script res://tests/held_item_own_icon_test.gd [-- --source523-pack=<root>]
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const LOCAL: Array[String] = ["화살", "총알", "귀환 주문서", "마나 회복 물약", "MP 회복 물약", "힘센 한우 스테이크",
@@ -30,7 +31,7 @@ func check(value: bool, label: String) -> bool:
 func _initialize() -> void:
 	static_part()
 	installed()
-	print("HELD_ITEM_OWN_ICON_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("HELD_ITEM_OWN_ICON_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and IMAGES.selected(), "held items drawing their own original IconID")))
 	quit(0 if failures.is_empty() else 1)
 
 func static_part() -> void:
@@ -38,8 +39,8 @@ func static_part() -> void:
 	var approx: Dictionary = parsed.get("approx", {}) if parsed is Dictionary else {}
 	for name: String in LOCAL:
 		var entry: Variant = approx.get(name)
-		check(entry is Dictionary and int(entry.get("item_class_id", 0)) > 0 and entry.get("basis") == "twilight_approx_reviewed_same_kind", "%s has a reviewed TWILIGHT 근사 icon" % name)
-		check(IDENTITY.icon_identity({"name":name}).get("approximation") == true, "%s resolves as an approximation, not an original identity" % name)
+		check(entry == null, "%s has no TWILIGHT 근사 icon entry" % name)
+		check(IDENTITY.icon_identity({"name":name}).is_empty(), "%s resolves to no borrowed icon" % name)
 	var source: String = FileAccess.get_file_as_string("res://scripts/ui/source523_image_assets.gd")
 	check(source.contains("static func describe_item(record") and source.contains("source_test_item_own_icon") and source.contains("_describe_owned_item("), "held records read their own IconID after the TestItem exclusion")
 

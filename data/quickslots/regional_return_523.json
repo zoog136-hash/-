@@ -41,14 +41,5 @@
     "44544": true,
     "44614": true,
     "47722": true
-  },
-  "host_bindings": {
-    "source_70": {
-      "land_id": 44544,
-      "return_map": "source_70",
-      "return_mode": "spawn",
-      "estimated": true,
-      "basis": "TWILIGHT existing Forgotten Island; separate PC layout, no M coordinate equivalence"
-    }
   }
 }

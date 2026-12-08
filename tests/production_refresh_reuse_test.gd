@@ -7,6 +7,7 @@ extends SceneTree
 ## checked; with the pack environment the real Main window is refreshed and
 ## must show the same state as a fresh build.
 const WORLD = preload("res://scripts/world.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PRODUCTION = preload("res://scripts/ui/original_ui/source_main_production_window.gd")
 const NAMED = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const ROUTER = preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -230,7 +231,7 @@ func _run() -> void:
 		check(window.is_open() and window.selected()==selected and not hud.workspace.visible,"the menu reopens the original crafting window after its old rows are freed")
 		if not preload("res://scripts/resources/current523_definition_rows.gd").not_installed():await _check_awakening_substitute(world,window)
 		hud._close_workspace()
-	print("PRODUCTION_REFRESH_REUSE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"mounted":mounted}))
+	print("PRODUCTION_REFRESH_REUSE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":mounted}, mounted, "mounted original 제작 window refresh")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

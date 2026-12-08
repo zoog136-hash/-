@@ -23,6 +23,7 @@ const WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBu
 const TOWNS := {"aden":[33051,32758],"gludio":[32612,32789],"giran":[33430,32807],"giran_north":[33465,32658]}
 const ORDER := ["aden","gludio","giran","giran_north","gludio","aden","giran"]
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -312,5 +313,5 @@ func run() -> void:
 	for value: String in OS.get_cmdline_user_args(): has_pack = has_pack or value.begins_with("--source523-pack=")
 	if has_pack: await runtime()
 	else: evidence["runtime"] = "no --source523-pack: teleport part skipped"
-	print("CURRENT523_LONG_TELEPORT_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_LONG_TELEPORT_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, has_pack and not str(evidence.get("runtime","")).ends_with("skipped"), "repeated real teleports on actual Main")))
 	quit(0 if failures.is_empty() else 1)

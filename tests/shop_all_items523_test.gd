@@ -23,6 +23,7 @@ extends SceneTree
 ## Split for the 600 s run limit: --shop-all-part=npc:<first class>:<last class> | market
 ##   godot --headless --path <repo> --script res://tests/shop_all_items523_test.gd -- --source523-pack=<pack>
 const STORE = preload("res://scripts/ui/original_ui/source_main_store_window.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SHOP_WINDOW = preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
 const NPC_DEFS = preload("res://scripts/shop/source523_npc_definitions.gd")
@@ -79,7 +80,7 @@ func run() -> void:
 	synthetic()
 	await real_main()
 	if not stopped_at.is_empty(): evidence["stopped_at"] = stopped_at
-	print("SHOP_ALL_ITEMS523_RESULT ", JSON.stringify({"checks": checks, "failures": failures.slice(0, 40), "failure_count": failures.size(), "evidence": evidence}))
+	print("SHOP_ALL_ITEMS523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures.slice(0, 40), "failure_count": failures.size(), "evidence": evidence}, not str(evidence.get("real_main","")).ends_with("skipped"), "every merchant row and BM product bought on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## --- Synthetic ---------------------------------------------------------------

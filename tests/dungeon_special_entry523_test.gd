@@ -11,6 +11,7 @@ extends SceneTree
 ##    dungeon is entered; with the 523 map pack each one moves into its Land and
 ##    returns, without it each one is refused with nothing charged.
 const PLAY = preload("res://scripts/dungeons/dungeon_play_service.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -297,5 +298,5 @@ func run() -> void:
 	await fixture()
 	landing_alternatives()
 	if not SOURCE.not_installed(): await actual()
-	print("DUNGEON_SPECIAL_ENTRY523_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("DUNGEON_SPECIAL_ENTRY523_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not SOURCE.not_installed(), "every special dungeon entered on actual Main")))
 	quit(0 if failures.is_empty() else 1)

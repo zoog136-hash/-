@@ -5,6 +5,7 @@ extends SceneTree
 ## answer melee hits, BySpellAttack rows answer magic hits. Without the
 ## original definition ZIP only the static rules are checked.
 const D = preload("res://scripts/crafting/defence_spell523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -87,5 +88,5 @@ func runtime() -> void:
 func run() -> void:
 	check(D.TYPE_ID == 2, "Defence_Spell InvokeOption type")
 	if not SOURCE.not_installed(): await runtime()
-	print("DEFENCE_SPELL523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("DEFENCE_SPELL523_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "Defence_Spell invoke rows on actual Main")))
 	quit(0 if failures.is_empty() else 1)

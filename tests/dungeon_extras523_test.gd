@@ -4,6 +4,7 @@ extends SceneTree
 ## the speed mode, the local clear ranking, the shop route, Orim achievements and chapter story,
 ## and save/reload of the new key. Without the ZIP: the API answers empty.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
@@ -79,5 +80,5 @@ func run() -> void:
 	else:
 		var extras = preload("res://scripts/dungeons/dungeon_extras523.gd").new()
 		check(extras.tower_buff_offers(1).is_empty() and extras.orim_chapter_story(1).is_empty(), "without the original ZIP the API answers empty")
-	print("DUNGEON_EXTRAS523_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("DUNGEON_EXTRAS523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original dungeon extras runtime")))
 	quit(0 if failures.is_empty() else 1)

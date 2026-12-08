@@ -38,6 +38,7 @@ func _run() -> void:
 	check(hud_text.contains("print(\"ORIGINAL_UI_FALLBACK \""),"fallbacks reach the log")
 	for window: String in ["\"지역 이동\"","\"스탯\"","\"상세 능력치\"","\"혈맹\"","\"스킬\"","title"]:
 		check(hud_text.contains("if _hold_original_inventory_window(%s," % window),"%s: with the original UI in use the TWILIGHT window is refused" % window)
+	check(hud_text.contains("if requires_original_inventory_ui():\n\t\t_report_original_window_unavailable(\"카드 합성 결과\" if is_fusion else \"카드 뽑기 결과\""),"card results: with the original UI in use the TWILIGHT reveal stage is refused")
 	var slots_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 	check(slots_text.contains("owned_original_icon_unavailable") and not slots_text.contains("\"code\":\"source_inventory_slots_owned_icon_unavailable\""),"an item without an original picture keeps an empty original slot")
 	var main_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")

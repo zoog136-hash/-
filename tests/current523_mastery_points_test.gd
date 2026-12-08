@@ -7,6 +7,7 @@ extends SceneTree
 ## --mastery-ids=<file> every listed item is checked; with --runtime two are
 ## used in actual Main.
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -90,5 +91,5 @@ func run() -> void:
 	if not SOURCE.not_installed() and not argument("--mastery-ids=").is_empty():
 		table()
 		if "--runtime" in OS.get_cmdline_user_args(): await runtime()
-	print("CURRENT523_MASTERY_POINTS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_MASTERY_POINTS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and not argument("--mastery-ids=").is_empty() and "--runtime" in OS.get_cmdline_user_args(), "original mastery point table and runtime", "-- --mastery-ids=<ids> --runtime")))
 	quit(0 if failures.is_empty() else 1)

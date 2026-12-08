@@ -4,6 +4,8 @@ extends "res://tests/source_inventory_controls_main_test.gd"
 const RING := 286632
 
 func result_marker() -> String: return "EQUIPMENT_BUFF523_RESULT"
+func pack_part_ran(_source: String) -> bool: return not SOURCE.identity().is_empty()
+func pack_part() -> String: return "original growth-pass ring equipped buff on actual Main"
 
 func fallback() -> void:
 	if SOURCE.identity().is_empty():

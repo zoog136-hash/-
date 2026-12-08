@@ -12,6 +12,7 @@ extends SceneTree
 ## hunting is off afterwards. A stunned player is still refused.
 ##   godot --headless --path <repo> --script res://tests/auto_hunt_return_main_test.gd [-- --source523-pack=<root>]
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const DESTINATION = preload("res://scripts/maps/current523_return_destination.gd")
 const CROSSROADS := [33267, 32414]
 var checks: int = 0
@@ -113,7 +114,7 @@ func _grant_return_scroll(world: Node) -> String:
 	return ""
 
 func _finish(world: Node) -> void:
-	print("AUTO_HUNT_RETURN_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("AUTO_HUNT_RETURN_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "returns to Aden while auto hunting on the original map")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

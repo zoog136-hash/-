@@ -7,6 +7,9 @@ const WEAPON:int=248
 const SCROLL:int=6401
 
 func result_marker() -> String:return "SOURCE_BAG_DETAIL_ENTRY_RESULT"
+func pack_part_ran(source: String) -> bool: return not source.is_empty()
+func pack_part() -> String: return "original bag detail entry with definitions and UI"
+func pack_part_other() -> String: return "TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS"
 
 func fallback() -> void:
 	h.toggle_inventory()

@@ -39,7 +39,7 @@ func run() -> void:
 			else: await _source()
 		world.queue_free()
 		await frames()
-	print("QUICKSLOT_ITEM_AUTO523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUICKSLOT_ITEM_AUTO523_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original UI49 quickslot item AUTO with verified definitions")))
 	quit(0 if failures.is_empty() else 1)
 
 func _fallback() -> void:

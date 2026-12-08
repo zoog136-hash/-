@@ -17,6 +17,7 @@ extends SceneTree
 ## The 왼쪽/오른쪽 buttons of the window stay (skill_usage_sweep_main_test).
 ## Everything this test writes under user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
 const SAFE = preload("res://scripts/ui/safe_area.gd")
 const SCREENS: Array = [
@@ -366,5 +367,5 @@ func finish() -> void:
 	await process_frame
 	await process_frame
 	restore_user("user://")
-	print("QUICKSLOT_PICKER_REACH_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUICKSLOT_PICKER_REACH_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("skill_window") == "original", "original Skill_All slot touch route to the picker")))
 	quit(0 if failures.is_empty() else 1)

@@ -7,6 +7,7 @@ extends SceneTree
 ## Synthetic rules always run; with the original definition ZIP the real items
 ## are granted, used, saved and reloaded in actual Main.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -122,5 +123,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		table()
 		await runtime()
-	print("ITEMS523_STORAGE_ITEMS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_STORAGE_ITEMS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original storage items")))
 	quit(0 if failures.is_empty() else 1)

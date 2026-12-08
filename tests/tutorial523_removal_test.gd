@@ -8,6 +8,7 @@ extends SceneTree
 ## 사용자 결정 2026-11-17) with tutorial items
 ## removed (amounts recorded), and the class skill book grant happens once.
 const TUTORIAL = preload("res://scripts/content523/tutorial523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const DUMMY = preload("res://scripts/quests/source_dummy523.gd")
 const QUESTS = preload("res://scripts/quests/source_quest523.gd")
@@ -168,5 +169,5 @@ func run() -> void:
 	if not SOURCE.not_installed():
 		derived()
 		await actual_main()
-	print("TUTORIAL523_REMOVAL_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("TUTORIAL523_REMOVAL_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "derived tutorial rows and actual Main")))
 	quit(0 if failures.is_empty() else 1)
