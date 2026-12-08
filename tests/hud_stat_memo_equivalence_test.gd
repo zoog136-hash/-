@@ -121,6 +121,12 @@ func _run() -> void:
 		if chosen == null: chosen = fallback
 		if chosen != null: world.equipped_catalog[category] = chosen
 		_compare(world, "card %s" % category)
+	# A card whose melee/ranged/magic catalog values all differ, present in
+	# every catalog (the core CI fixture has no such original card): a memo
+	# entry shared between attack kinds shows here.
+	world.equipped_catalog["마법인형"] = {"name": "메모 동등성 시험 인형",
+		"desc": "근거리 대미지 +3 · 원거리 대미지 +5 · 마법 대미지 +7 · 근거리 명중 +2 · 원거리 명중 +4 · 마법 명중 +6 · 근거리 치명타 +1 · 원거리 치명타 +2 · 마법 치명타 +3"}
+	_compare(world, "card with per-kind catalog values")
 	# Timed item buffs and skill buffs feed the damage, accuracy and speeds.
 	world.active_item_buffs["memo equivalence buff"] = {"remaining": 600.0, "duration": 600.0, "melee_damage": 3, "ranged_damage": 2, "sp": 1,
 		"melee_accuracy": 4, "magic_accuracy": 2, "def": 2, "hp_flat": 50, "move_speed": 12.5, "attack_speed": 10}
@@ -138,13 +144,10 @@ func _run() -> void:
 	world.active_item_buffs.erase("memo equivalence buff")
 	world.active_skill_buffs.erase("memo equivalence skill")
 	_compare(world, "buffs expired")
-	# Every catalog has gear whose damage differs per kind. Cards whose
-	# catalog damage differs per kind are required whenever any card gave a
-	# catalog value (the installed 523 pack; the core CI fixture has none).
-	# Accuracy differences depend on the class's wearable gear and are
-	# reported in the result, not required.
-	var families: Array[String] = ["equipment_damage_"]
-	if catalog_values_seen: families.append("catalog_damage_")
+	# Gear damage differs per kind in every catalog and the test card above
+	# differs in every catalog family. Equipment accuracy depends on the
+	# class's wearable gear and is reported, not required.
+	var families: Array[String] = ["equipment_damage_", "catalog_damage_", "catalog_accuracy_", "catalog_critical_"]
 	for family: String in families:
 		check(distinct.has(family), "some step shows different %s values per attack kind (%s)" % [family, str(distinct.keys())])
 	check(steps >= 6, "the comparison covered gear, cards and buffs (%d steps)" % steps)
