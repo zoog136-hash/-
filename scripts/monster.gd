@@ -11,6 +11,8 @@ var collection_combat_context: Dictionary={}
 var source_m_npc_id: int = -1
 const SOURCE_M_VIEW = preload("res://scripts/monsters/base508_monster_view.gd")
 const CURRENT523_SOURCE_M_VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
 const ORIGINAL_PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const SOURCE_M_BINDINGS = preload("res://scripts/monsters/base508_monster_bindings.gd")
 var source_m_view: SOURCE_M_VIEW = null
@@ -1012,6 +1014,7 @@ func _refresh_overhead_ui(distance: float = -1.0) -> void:
 			var caption: String = world_controller.equipment523_target_name(self)
 			if name_label.text.begins_with("Lv."): caption = "Lv.%d %s" % [monster_level,caption]
 			if name_label.text != caption: name_label.text = caption
+	if near and not overhead_head_measured: _measure_overhead_head()
 	if name_label.visible != near: name_label.visible = near
 	if hp_bar.visible != near: hp_bar.visible = near
 
@@ -1571,12 +1574,10 @@ func _setup_animation(record: Dictionary) -> void:
 	shape.radius = maxf(1.0,float(record.get("collision_radius",19.)))
 	$CollisionShape2D.shape = shape
 	$CollisionShape2D.position = motion.profile.collision_offset
-	name_label.position.y = -visual_height - 20.0
-	hp_bar.position.y = -visual_height - 4.0
-	# Name and HP bar keep their screen size under the field camera zoom,
-	# scaled around the head point so their layout above it is unchanged.
-	FIELD_CAMERA.keep_screen_size(name_label, Vector2(0.0, -visual_height) - name_label.position)
-	FIELD_CAMERA.keep_screen_size(hp_bar, Vector2(0.0, -visual_height) - hp_bar.position)
+	# The overhead stack starts at -visual_height until the drawn body's
+	# head is known (_refresh_overhead_ui measures it once per life).
+	overhead_head_measured = false
+	place_overhead(-visual_height)
 	if not motion_connected:
 		motion.strike.connect(_release_attack)
 		motion.cancelled.connect(_cancel_attack)
@@ -1611,6 +1612,47 @@ func apply_original_name_font() -> void:
 		name_label.add_theme_font_override("font",original)
 	else:
 		name_label.remove_theme_font_override("font")
+	# The original overhead name text (source_name_card). Text_NameCard's own
+	# colour is white; a caller (AI users) may colour it afterwards.
+	NAME_CARD.style(name_label, original, Color.WHITE)
+	place_overhead(overhead_head)
+
+## --- Overhead stack (source_overhead: UIOverhead slot 4 from the head up:
+## HP bar, then the name card; the boss mark sits on top of the name).
+var overhead_head: float = -72.0
+var overhead_head_measured: bool = false
+
+## The body the overhead stack follows (an AI user's own original body
+## overrides this).
+func overhead_body() -> Object:
+	return source_m_view if source_m_view is CURRENT523_SOURCE_M_VIEW else null
+
+## Lays out the HP bar and name above `head` (local y of the body's top).
+func place_overhead(head: float) -> void:
+	overhead_head = head
+	if not is_instance_valid(name_label) or not is_instance_valid(hp_bar): return
+	var bar_bottom: float = head - OVERHEAD.px(OVERHEAD.HPMP_LIFT)
+	hp_bar.position = Vector2(-hp_bar.size.x * 0.5, bar_bottom - hp_bar.size.y)
+	FIELD_CAMERA.keep_screen_size(hp_bar, Vector2(hp_bar.size.x * 0.5, head - hp_bar.position.y))
+	OVERHEAD.place_name(name_label, head - OVERHEAD.hp_step(is_boss), head)
+	FIELD_CAMERA.keep_screen_size(name_label, name_label.pivot_offset)
+	var mark: Node2D = name_label.get_node_or_null("SourceBossOverhead") as Node2D
+	if mark != null: mark.position = Vector2(name_label.size.x * 0.5, 0.0)
+
+## Once per life, when the body is first drawn: the stack follows its head.
+func _measure_overhead_head() -> void:
+	if overhead_head_measured: return
+	var body: Object = overhead_body()
+	# Only a standing or moving pose: an attack, hit or death frame (a drake
+	# rearing up, a corpse) would leave the names far above or inside the body.
+	if body != null and body.has_method("pose_role") and not str(body.pose_role()) in ["idle", "walk", "run"]: return
+	var head: float = OVERHEAD.head_y(self, body) if body != null else NAN
+	if is_nan(head) and body == null and _source_only_native_visuals == false and is_instance_valid(sprite) and sprite.texture != null:
+		var bounds: Rect2 = ORIGINAL_PREVIEW.sprite_world_bounds(sprite)
+		if bounds.has_area(): head = to_local(Vector2(bounds.get_center().x, bounds.position.y)).y
+	if is_nan(head): return
+	overhead_head_measured = true
+	if not is_equal_approx(head, overhead_head): place_overhead(head)
 
 func _cancel_attack(id: int) -> void:
 	var source523 = _patch523_service()

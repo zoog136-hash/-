@@ -1043,6 +1043,9 @@ func _process_frame(delta: float) -> void:
 		_slow_tick_clock = SLOW_TICK_SECONDS
 		var slow_delta: float = _slow_tick_delta
 		_slow_tick_delta = 0.0
+		# The player's name stack follows the drawn body's head (a transform or
+		# class change swaps the body), read in a standing or moving pose.
+		if is_instance_valid(player) and player.motion.state in ["idle", "walk", "run"]: _layout_player_overhead()
 		_process_slow(slow_delta)
 	_hud_refresh_clock -= delta
 	if stat_hud_refresh_pending and _hud_refresh_clock <= 0.0:
@@ -15526,34 +15529,78 @@ func set_npc_names_visible(enabled: bool) -> void:
 	elif field_renderer is OriginalSourceRenderer:
 		field_renderer.set_npc_names_visible(enabled)
 
-## TWILIGHT 근사: the player's name card point, above the head of the
-## original class bodies at the field camera (the title badge stays above).
+## TWILIGHT 근사: the head point used until the player's original body is
+## drawn (source_overhead.head_y then follows the drawn body's top).
 const PLAYER_NAME_CARD_ANCHOR := Vector2(0, -50)
 const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
+## The clan name above the player's name (UIOverhead ClanName, Order 11).
+var player_clan_card: Label
+var _player_overhead_key: String = ""
 
-## The player character's name over its head: "[혈맹] 이름" in the original
-## name card text, coloured by its name state (ai_user_state.name_color).
-## Only changed values are written (called on every full HUD publish and
-## once a second by the AI user service).
+## The player character's overhead stack (source_overhead, UIOverhead slot 4
+## from the head up): Name 8, NickName 10 (the held title, title_badge),
+## ClanName 11. The name is coloured by its name state
+## (ai_user_state.name_color). Only changed values are written (called on
+## every full HUD publish and once a second by the AI user service).
 func refresh_player_name_card() -> void:
 	if not is_instance_valid(player_name_card): return
 	var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
 	var color: Color = AI_USERS.STATE.name_color(ai_users.state.name_state(AI_USERS.STATE.PLAYER)) if ai_users != null and ai_users.get("state") != null else Color.WHITE
+	if not is_instance_valid(player_clan_card):
+		player_clan_card = Label.new()
+		player_clan_card.name = "PlayerClanCard"
+		player.add_child(player_clan_card)
 	if not _player_name_card_font or (font != null and player_name_card.get_theme_font("font") != font):
 		_player_name_card_font = true
 		NAME_CARD.style(player_name_card, font, color)
-		FIELD_CAMERA.keep_screen_size(player_name_card, NAME_CARD.place(player_name_card, PLAYER_NAME_CARD_ANCHOR))
+		NAME_CARD.style(player_clan_card, font, Color.WHITE)
+		if is_instance_valid(title_badge):
+			# UI/Overhead/NameCard_NickName_Rank.csb Text_NickName_Rank:
+			# fontSize 16, outline 1 #1A1A1A (its colour stays the title's).
+			NAME_CARD.style(title_badge, font, title_badge.get_theme_color("font_color"))
+			title_badge.add_theme_font_size_override("font_size", roundi(16 * NAME_CARD.design_scale()))
+		_player_overhead_key = ""
 	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
 	var clan_name: String = str(clan523.state.get("name", "")) if clan523 != null and clan523.has_clan() else ""
-	var text: String = ("[%s] " % clan_name if not clan_name.is_empty() else "") + character_display_name
-	if player_name_card.text != text: player_name_card.text = text
+	if player_name_card.text != character_display_name: player_name_card.text = character_display_name
+	if player_clan_card.text != clan_name: player_clan_card.text = clan_name
 	var shown: bool = OPTION_PREFS.character_names()
 	if player_name_card.visible != shown: player_name_card.visible = shown
+	var clan_shown: bool = shown and not clan_name.is_empty()
+	if player_clan_card.visible != clan_shown: player_clan_card.visible = clan_shown
+	_layout_player_overhead()
+
+## Re-lays the stack when the head moved (a new body, transform or mount)
+## or an element appeared or went away. Small per-frame motion of the drawn
+## top (walking) is ignored so the names do not bounce.
+func _layout_player_overhead() -> void:
+	if not is_instance_valid(player_name_card) or not is_instance_valid(player_clan_card): return
+	var head: float = OVERHEAD.head_y(player, player.get("original_source_preview"))
+	if is_nan(head): head = PLAYER_NAME_CARD_ANCHOR.y
+	var titled: bool = is_instance_valid(title_badge) and title_badge.visible
+	var previous: PackedStringArray = _player_overhead_key.split("|")
+	if previous.size() == 3 and absf(float(previous[0]) - head) < OVERHEAD.px(6.0) and previous[1] == str(titled) and previous[2] == str(player_clan_card.visible):
+		return
+	_player_overhead_key = "%f|%s|%s" % [head, str(titled), str(player_clan_card.visible)]
+	OVERHEAD.place_name(player_name_card, head, head)
+	FIELD_CAMERA.keep_screen_size(player_name_card, player_name_card.pivot_offset)
+	var card: float = head - OVERHEAD.name_step()
+	if titled:
+		var height: float = ceilf(float(title_badge.get_theme_font_size("font_size")) * 1.5)
+		title_badge.size = Vector2(NAME_CARD.WIDTH, height)
+		title_badge.position = Vector2(-NAME_CARD.WIDTH * 0.5, card - height)
+		title_badge.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		FIELD_CAMERA.keep_screen_size(title_badge, Vector2(0.0, head) - title_badge.position)
+		card -= OVERHEAD.px(OVERHEAD.NICKNAME_HEIGHT)
+	OVERHEAD.place_name(player_clan_card, card, head)
+	FIELD_CAMERA.keep_screen_size(player_clan_card, player_clan_card.pivot_offset)
 
 ## 설정 > 출력 > 플레이어 캐릭터 이름 출력: the player's and AI users' name cards
 ## (TWILIGHT 해석: AI users are player characters).
 func set_character_names_visible(enabled: bool) -> void:
 	if is_instance_valid(player_name_card): player_name_card.visible = enabled
+	if is_instance_valid(player_clan_card): player_clan_card.visible = enabled and not player_clan_card.text.is_empty()
 	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
 
 ## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
