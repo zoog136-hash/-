@@ -5722,6 +5722,10 @@ func _playtest_grant_limit(record: Dictionary) -> int:
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
+	# A legacy catalog row that is exactly one 523 item is granted as that
+	# item (before: a bare name balance collections/crafting did not count).
+	var twin_id: int = preload("res://scripts/loot/legacy_item_migration523.gd").native_twin_id(self, item_name)
+	if twin_id > 0: source_record = _catalog_item_from_source_id("m523:item:%d" % twin_id)
 	if RETIRED_ITEMS.record(source_record):hud.show_message(RETIRED_ITEMS.REASON);return
 	# The same receipted supply a box or drop uses, so the granted item is used
 	# like a real one. Without the full drop catalog (the installed phone pack)
