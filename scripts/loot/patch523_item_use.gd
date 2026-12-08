@@ -391,10 +391,9 @@ static func _open_selection(world: Node, record: Dictionary) -> void:
 	if is_instance_valid(existing):
 		world.hud.show_message("열려 있는 원본 선택 보상을 먼저 확인하세요")
 		return
-	var dialog: Control = preload("res://scripts/ui/patch523_reward_choice.gd").new()
-	dialog.configure(world, record)
-	world.hud.set_meta("patch523_reward_choice", dialog)
-	world.hud.add_child(dialog)
+	# The HUD builds the window: item use stays free of UI code (it is an
+	# input of the narrow bake producer keys, current523_bake_producers.gd).
+	world.hud.open_patch523_reward_choice(world, record)
 
 static func claim_selection(world: Node, saved: Dictionary, entity_id: int, ownership: Dictionary={}) -> bool:
 	var current: Dictionary=canonical(saved)

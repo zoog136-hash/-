@@ -4,7 +4,6 @@ const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const HELD=preload("res://scripts/quests/quest_held_use238.gd")
-const CHOICE_UI=preload("res://scripts/ui/patch523_reward_choice.gd")
 static func class_matches(values: Array,id: int)->bool:return USE.class_matches(values,id)
 static func open(world: Node, record: Dictionary, physical_id: String="")->bool:
 	if int(record.get("source_item_class_id",0))!=369002:return false
@@ -19,11 +18,7 @@ static func open(world: Node, record: Dictionary, physical_id: String="")->bool:
 		canonical["quest_selected_physical_id"]=physical_id
 	elif int(world.inventory.get(str(canonical.name),0))<1 or world._item_locked(str(canonical.name),""):
 		world.hud.show_message("선택 상자 소지량·잠금 확인 필요");return true
-	var dialog:=CHOICE_UI.new()
-	dialog.configure(world,canonical)
-	dialog.use_service=load("res://scripts/quests/quest_choice523.gd")
-	world.hud.set_meta("patch523_reward_choice",dialog)
-	world.hud.add_child(dialog)
+	world.hud.open_patch523_reward_choice(world,canonical,load("res://scripts/quests/quest_choice523.gd"))
 	return true
 static func claim_selection(world: Node, saved: Dictionary, entity_id: int)->bool:
 	if world.quest_service.save_blocked or not world._patch523_item_allowed():return false

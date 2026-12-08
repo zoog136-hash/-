@@ -428,6 +428,16 @@ func begin_use_refusal(kind: String) -> String:
 func end_use_refusal(previous: String) -> void:
 	use_refusal_scope = previous
 
+## The original selection-box window (patch523_item_use._open_selection,
+## quest_choice523.open with its own `use_service`). Built here so the item
+## and quest services stay free of UI code (bake producer inputs).
+func open_patch523_reward_choice(world: Node, record: Dictionary, use_service: Variant = null) -> void:
+	var dialog: Control = preload("res://scripts/ui/patch523_reward_choice.gd").new()
+	dialog.configure(world, record)
+	if use_service != null: dialog.use_service = use_service
+	set_meta("patch523_reward_choice", dialog)
+	add_child(dialog)
+
 func show_message(text: String) -> void:
 	if not use_refusal_scope.is_empty(): text = preload("res://scripts/ui/use_refusal_text.gd").scoped(text, use_refusal_scope)
 	# Internal item keys (" · 원본#N", "[원본 보상] ") never reach the screen.
