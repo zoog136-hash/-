@@ -134,6 +134,7 @@ class ListScroll extends RefCounted:
 func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_production_window_member_missing","member":member}
+	discard_parked()
 	_pack=pack
 	_search_supported=pack.manifest.get("scenes",{}).has(SEARCH_KEYPAD)
 	_tree=NamedTree.new(pack,MEMBER_SCOPES)
@@ -144,6 +145,18 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
+## A closed window is kept, hidden and not processed, for REOPEN_WINDOW_MS:
+## reopening 제작 shows it again through the same in-place refresh a craft
+## uses (refresh()), so only what changed since (materials, 제작 가능 marks,
+## the order, the selected recipe) is rebuilt; anything that cannot be
+## updated in place takes the normal full build. 523.1335: 제작 창 1.76 s on
+## the phone, most of it rebuilding unchanged lists (window_lists 556 ms).
+const REOPEN_WINDOW_MS: int=60000
+var _parked: Node2D
+var _parked_until: int=0
+## Reopens served from the kept window (the in-place refresh or its fallback).
+var reopens: int=0
+
 func open(parent: Node, world: Node) -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_production_window_host_unavailable")
 	_parent=weakref(parent)
@@ -152,9 +165,45 @@ func open(parent: Node, world: Node) -> Dictionary:
 	_detail_choices_for=""
 	_fresh_detail_choices(world,_selected)
 	if SOURCE_TABS.has(_tab):_source_ids=source_tab_ids(world,_tab)
-	for scroll: ListScroll in _scrolls.values():scroll.y=0.0
+	var kept: bool=_take_parked(parent)
+	for scroll: ListScroll in _scrolls.values():
+		scroll.y=0.0
+		if kept and is_instance_valid(scroll.content):scroll.content.position.y=0.0
 	(_scrolls.items as ListScroll).on_move=Callable(self,"_sync_item_rows")
-	return _stage()
+	if not kept:return _stage()
+	reopens+=1
+	# The kept rows were mounted for the scroll at close; mount the top ones.
+	var synced: Dictionary=_sync_item_rows()
+	if not synced.get("ok",false):
+		discard_parked()
+		close(false)
+		return _stage()
+	# A fresh order (as an ordinary open), then the craft refresh path.
+	return _stage(true)
+
+## Shows the kept window again when it belongs to `parent` and has not expired.
+func _take_parked(parent: Node) -> bool:
+	if not is_instance_valid(_parked) or _parked.is_queued_for_deletion():
+		_parked=null
+		return false
+	if Time.get_ticks_msec()>=_parked_until or _parked.get_parent()!=parent:
+		discard_parked()
+		return false
+	_scene=_parked
+	_parked=null
+	_scene.process_mode=Node.PROCESS_MODE_INHERIT
+	_scene.show()
+	return true
+
+## Frees a kept window (expired, pack change, app paused or released).
+func discard_parked() -> void:
+	var kept: Node2D=_parked
+	_parked=null
+	if not is_instance_valid(kept) or kept.is_queued_for_deletion():return
+	# The row bookkeeping is the kept window's unless another one is open.
+	if not is_open():_clear_rows()
+	kept.hide()
+	kept.queue_free()
 
 ## A fresh quote drives the post-craft refresh. Retain the original scene
 ## when the recipe list and selected recipe still show the same state.
@@ -213,15 +262,33 @@ func _cached_order(world: Node) -> Array[String]:
 	if _ready_first:_order_ids.assign(ids)
 	return ids
 
-func close() -> void:
+func close(keep_warm: bool=true) -> void:
 	close_search()
 	if is_instance_valid(_query_editor): _query_editor.queue_free()
 	_query_editor=null
 	_search_picker=false
 	var previous: Node2D=_scene
 	_scene=null
-	# Row reuse applies while its tree is live. Reopening needs fresh rows
-	# after the previous scene has been freed.
+	if keep_warm and is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.is_inside_tree():
+		discard_parked()
+		_parked=previous
+		_parked_until=Time.get_ticks_msec()+REOPEN_WINDOW_MS
+		previous.hide()
+		previous.process_mode=Node.PROCESS_MODE_DISABLED
+		for scroll: ListScroll in _scrolls.values():
+			scroll.drag=false
+			scroll.moved=0.0
+			scroll.on_move=Callable()
+		return
+	discard_parked()
+	_clear_rows()
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
+		previous.hide()
+		previous.queue_free()
+
+## Row reuse applies while its tree is live. Reopening needs fresh rows
+## after the previous scene has been freed.
+func _clear_rows() -> void:
 	_fill_rows.clear()
 	_item_rows.clear()
 	_reusable.clear()
@@ -234,9 +301,6 @@ func close() -> void:
 		scroll.drag=false
 		scroll.moved=0.0
 		scroll.on_move=Callable()
-	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
-		previous.hide()
-		previous.queue_free()
 
 func selected() -> String:
 	return _selected

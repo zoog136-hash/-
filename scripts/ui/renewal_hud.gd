@@ -2202,7 +2202,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 	"source_dungeons","","","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
 	"","refine523","","guardians","emblems",
-	"half_elixir","auto","weapon_mastery","totems","domination_stone",
+	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
 ]
@@ -2348,7 +2348,7 @@ func _build_menu_page() -> void:
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
 		["source_dungeons","던전"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
-		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],["totems","토템"],
+		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
 		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
 		["아이템","아이템 도감"],["enhance","장비 강화"],["forge523","대장간"],["warehouse","창고"],["shop","잡화 상점"],
@@ -3399,7 +3399,10 @@ func present_card_reveal(category: String, awarded: Dictionary, is_fusion: bool)
 ## hidden guard holds card_reveal_stage while it is open, so the busy rule is
 ## the stage's own; false keeps the existing CardRevealStage.
 func _present_original_fusion(views: Array[Dictionary], category: String, success: bool, effect: Callable) -> bool:
-	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_overlay_window"): return false
+	var refused: Dictionary = _original_card_window_refusal("fusion_result")
+	if not refused.is_empty():
+		_note_card_reveal_fallback("fusion", refused)
+		return false
 	var guard := Control.new()
 	guard.name = "OriginalFusionRevealGuard"
 	guard.visible = false
@@ -3415,7 +3418,10 @@ func _present_original_fusion(views: Array[Dictionary], category: String, succes
 	original_main_ui_status["fusion_result_window"] = native
 	if native.get("handled",false):
 		set_fusion_result_covered(true)
+		CARD_REVEAL_FALLBACK.last = ""
+		_probe_card_cells("fusion_result")
 		return true
+	_note_card_reveal_fallback("fusion", native)
 	card_reveal_stage = null
 	guard.queue_free()
 	return false
@@ -3428,9 +3434,40 @@ func set_fusion_result_covered(covered: bool) -> void:
 ## 카드 뽑기 결과 in the original 523 BM_Gacha window (UI pack only), with
 ## the same hidden busy guard as the fusion result; false keeps the existing
 ## CardRevealStage.
+const CARD_REVEAL_FALLBACK = preload("res://scripts/ui/card_reveal_fallback_note.gd")
+
+func _note_card_reveal_fallback(window: String, reason: Dictionary) -> void:
+	var parts: PackedStringArray = [window, str(reason.get("code", reason.get("error", "unknown")))]
+	var member: String = str(reason.get("member", ""))
+	if not member.is_empty(): parts.append(member.get_file())
+	var details: Variant = reason.get("details", reason.get("offset", null))
+	if details is Array and not (details as Array).is_empty(): parts.append(str((details as Array)[0]))
+	elif details != null: parts.append(str(details))
+	CARD_REVEAL_FALLBACK.last = ":".join(parts).replace(" ", "_").left(160)
+	FRAME_HITCH.count("ui.card_reveal_fallback")
+	print("ORIGINAL_UI_FALLBACK ", JSON.stringify({"window":window, "reason":reason.duplicate(true), "ui_addon_sha256":OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")}).left(2000))
+
+## Once per run: the first opened result cell's grade frame as drawn
+## (card_reveal_fallback_note.cell, heartbeat "card_cell").
+func _probe_card_cells(key: String) -> void:
+	if not CARD_REVEAL_FALLBACK.cell.is_empty() or not original_main_ui_controller.has_method("feature_window"): return
+	var window: Variant = original_main_ui_controller.feature_window(key)
+	var scene: Variant = window.get("_scene") if window is Object else null
+	if scene is Node: CARD_REVEAL_FALLBACK.probe(scene)
+
+func _original_card_window_refusal(key: String) -> Dictionary:
+	if not is_instance_valid(original_main_ui_controller): return {"code":"source_ui_not_bound_yet"}
+	if not original_main_ui_controller.has_method("try_open_overlay_window"): return {"code":"source_overlay_window_unsupported"}
+	if original_main_ui_controller.has_method("_configure_feature_window"):
+		var configured: Dictionary = original_main_ui_controller.call("_configure_feature_window", key)
+		if not configured.get("ok", false): return configured
+	return {}
+
 func _present_original_gacha(views: Array[Dictionary], category: String, title: String, effect: Callable) -> bool:
-	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_overlay_window"): return false
-	if not original_main_ui_controller.has_method("feature_window_available") or not original_main_ui_controller.feature_window_available("card_gacha_result"): return false
+	var refused: Dictionary = _original_card_window_refusal("card_gacha_result")
+	if not refused.is_empty():
+		_note_card_reveal_fallback("gacha", refused)
+		return false
 	# As the client: the draw screen replaces the bag (and its item popup)
 	# it was used from, and the toast of the grant is cleared.
 	if original_inventory_is_open():original_main_ui_controller.close_inventory()
@@ -3449,7 +3486,11 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 		_refresh_card_controls()
 	var native: Dictionary = original_main_ui_controller.try_open_overlay_window("card_gacha_result",[views,category,title,release,effect])
 	original_main_ui_status["card_gacha_result_window"] = native
-	if native.get("handled",false): return true
+	if native.get("handled",false):
+		CARD_REVEAL_FALLBACK.last = ""
+		_probe_card_cells("card_gacha_result")
+		return true
+	_note_card_reveal_fallback("gacha", native)
 	card_reveal_stage = null
 	guard.queue_free()
 	return false
@@ -4755,15 +4796,10 @@ func open_personal_title523() -> void:
 	screen.personal_open=true
 	workspace.mount(screen)
 	screen.configure(self)
-## original=false (the original window's totem tap) opens the TWILIGHT
-## totem view for 성장/제작/설정 on `totem_id`.
-func open_totems(original: bool = true, totem_id: int = 0) -> void:
-	_open_window("totems","토템","활성화 진행도 · 성장 정보 · 공명")
-	if original and _open_original_feature("totems"):return
-	totem_view = preload("res://scripts/progression/totem_view.gd").new()
-	if totem_id > 0: totem_view.selected_id = totem_id
-	workspace.mount(totem_view)
-	totem_view.configure(self)
+## 토템 삭제 (사용자 결정 2026-12-08, docs/TOTEM523_REMOVAL.md): neither the
+## original totem window nor the TWILIGHT totem view opens any more.
+func open_totems(_original: bool = true, _totem_id: int = 0) -> void:
+	pass
 
 func refresh_totems() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_feature_window"):original_main_ui_controller.refresh_feature_window("totems")

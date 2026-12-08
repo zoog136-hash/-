@@ -217,7 +217,14 @@ func _run() -> void:
 		var selected: String=window.selected()
 		hud._close_workspace()
 		await process_frame
-		check(not is_instance_id_valid(before_reopen) and window._fill_rows.is_empty(),"closing releases the previous source scene and row references")
+		# Closing keeps the window hidden for a reopen (source_main_production_window
+		# _parked, 523.1335): it is no longer open, and its rows stay those of the
+		# kept tree. Releasing the kept window frees the tree and every row
+		# reference, so no row of a freed tree can be reused.
+		check(is_instance_id_valid(before_reopen) and not window.is_open() and window._parked!=null and window._parked.get_instance_id()==before_reopen and not window._parked.visible,"closing keeps the previous source scene hidden, not open")
+		window.discard_parked()
+		await process_frame
+		check(not is_instance_id_valid(before_reopen) and window._fill_rows.is_empty() and window._item_rows.is_empty(),"releasing the kept window frees the previous source scene and row references")
 		hud._navigate("crafting")
 		await process_frame
 		check(window.is_open() and window.selected()==selected and not hud.workspace.visible,"the menu reopens the original crafting window after its old rows are freed")

@@ -52,6 +52,10 @@ const UNSUPPORTED_GOALS: Dictionary = {
 	"PartyDungeonComplete":"파티 던전(온라인 파티 콘텐츠)이 로컬 게임에 없어 집계하지 않습니다",
 	"ItemPay":"아이템 제출(지불) 시점·차감 규칙이 표에 없어 집계하지 않습니다",
 }
+## 사용자 결정 2026-12-08 "미션아이템 삭제" (docs/ITEMS523_REMOVAL.md): the
+## two ItemPay missions (3198 다크엘프 장군의 배지 ×100, 3248 약탈한 은화 ×30)
+## are not offered; their items are removed (removed_items523.gd).
+const REMOVED_MISSIONS: Dictionary = {3198:true,3248:true}
 const TODO_TABLES: Array[String] = ["ToDoList","ToDoListType","ToDoListUICategory","ToDoListUISubCategory","ToDoListResetType","TodoListRecommend"]
 const ROUTINE_TABLES: Array[String] = ["RoutineType","RoutineView","RoutineReward"]
 const OFFLINE_WORLD_NO: int = 1
@@ -205,6 +209,7 @@ static func build(tables: Dictionary) -> Dictionary:
 	var refused: Array = []
 	for row: Dictionary in views:
 		var id: int = int(row.ID)
+		if REMOVED_MISSIONS.has(id): continue
 		var type_id: int = int(row.Type)
 		var mission: Dictionary = {"id":id,"type":type_id,"type_name":types[type_id],"title":_desc(desc,row.get("TitleDescID")),"scenario":_desc(desc,row.get("ScenarioDescID")),"symbol":int(row.get("RoutineSymbolID",0)),"lucky":bool(row.get("IsLucky",false)),"reasons":[],"rewards":[]}
 		var goal: Dictionary = goals.get(id + GOAL_ID_OFFSET,{})

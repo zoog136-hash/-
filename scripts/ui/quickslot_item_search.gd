@@ -79,6 +79,9 @@ func _run_search(value: String) -> void:
 			if not raw is Dictionary:
 				continue
 			var record: Dictionary = raw
+			# A legacy twin row is not offered: its 523 item is.
+			var twins: Variant = _world.get("legacy_twin_ids")
+			if twins is Dictionary and record.get("source") == "inven" and (twins as Dictionary).has(str(record.get("name", ""))): continue
 			var label: String = str(record.get("source_display_name", record.get("name", ""))).strip_edges()
 			if label.is_empty():
 				label = str(record.get("name", ""))

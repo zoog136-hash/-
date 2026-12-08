@@ -280,15 +280,14 @@ func run() -> void:
 	check(population.attempts == 1 and not population.spawned, "the first attempt defers")
 	check(slot.get("background_wait", []).size() >= 1 and slot.get("retry_queued") == true and slot.has("budget_deferred") and not slot.has("patch523_spawn_hold"), "the deferred slot waits for its tasks, queued, without a hold")
 	check(int(slot.get("spawn_failures", 0)) == 0, "a background deferral is not a spawn failure")
-	var setups_while_pending: int = 0
+	var setups_before: int = population.setups_while_pending
 	frames = 0
 	while not population.spawned and frames < 600:
 		frames += 1
-		var pending_before: bool = slot.has("background_wait") and LOADER.pending(slot.background_wait)
-		var attempts_before: int = population.attempts
+		population.watch_keys = slot.get("background_wait", []).duplicate()
 		population._drain_retry()
-		if pending_before and population.attempts > attempts_before: setups_while_pending += 1
 		await process_frame
+	var setups_while_pending: int = population.setups_while_pending - setups_before
 	check(population.spawned and population.result.get("ok", false), "the slot spawns once its inputs are ready (%d frames, %d attempts)" % [frames, population.attempts])
 	check(setups_while_pending == 0, "no setup ran while its inputs were pending")
 	check(var_to_bytes(population.result) == var_to_bytes(whole), "the spawned bank equals the synchronous build")
@@ -329,14 +328,12 @@ func run() -> void:
 	await process_frame
 	population._spawn_slot(phone_slot)
 	check(not population.spawned and phone_slot.get("background_wait", []).size() >= 1, "phone setting: a cold kind waits for worker inputs")
-	var phone_setups_pending: int = 0
+	var phone_setups_before: int = population.setups_while_pending
 	frames = 0
 	while not population.spawned and frames < 600:
 		frames += 1
-		var phone_pending: bool = phone_slot.has("background_wait") and LOADER.pending(phone_slot.background_wait)
-		var phone_attempts: int = population.attempts
+		population.watch_keys = phone_slot.get("background_wait", []).duplicate()
 		population._drain_retry()
-		if phone_pending and population.attempts > phone_attempts: phone_setups_pending += 1
 		# Without worker role builds each remaining role is built here, one per
 		# attempt under the build-token pace; the slot timer (not driven by
 		# this harness) and the steady spawn pace bring it back: stand in for them.
@@ -346,6 +343,7 @@ func run() -> void:
 			population._queue_retry(phone_slot)
 		await process_frame
 	check(population.spawned and population.result.get("ok", false), "phone setting: the slot spawns once its inputs are ready (%d frames)" % frames)
+	var phone_setups_pending: int = population.setups_while_pending - phone_setups_before
 	check(phone_setups_pending == 0, "phone setting: no setup ran while its inputs were pending")
 	check(int(HITCH._counters.get("sp2.bg_role_dispatched", 0)) == 0, "phone setting: no worker role build")
 	check(not BANK.background_loading, "phone setting: the bank's default is restored")
@@ -542,9 +540,20 @@ class FakePopulation extends "res://scripts/maps/current523_source_population.gd
 	var attempts: int = 0
 	var spawned: bool = false
 	var result: Dictionary = {}
+	## Setups that started while one of the slot's input tasks was still in
+	## flight. Asked at the setup itself, for the keys the harness saw before
+	## _drain_retry (the drain erases them): _drain_retry polls, then skips a
+	## slot whose inputs are pending(), and nothing re-adds a collected key, so
+	## pending() here means the game built on unfinished inputs. The earlier
+	## harness check before the drain raced the worker (CI on #1354: a 1.6 s
+	## main-thread stall let the task finish between that check and the
+	## drain's poll; the legitimate setup on finished inputs counted).
+	var setups_while_pending: int = 0
+	var watch_keys: Array = []
 	func _zone_active(_region: Dictionary) -> bool: return true
 	func _spawn_slot_measured(slot: Dictionary) -> void:
 		attempts += 1
+		if preload("res://scripts/resources/sp2_background_loader.gd").pending(watch_keys): setups_while_pending += 1
 		var bank: RefCounted = load("res://scripts/resources/reference_sp2_bank.gd").new()
 		owners.append(bank)
 		result = bank.load_shared_bank(data.path, data.sha, 9001, {"idle": 0, "attack": 3}, {"idle": true, "attack": false}, "npc")

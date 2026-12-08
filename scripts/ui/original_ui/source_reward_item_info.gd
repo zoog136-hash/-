@@ -4,7 +4,7 @@ extends RefCounted
 ## item information popup (source_main_item_tooltip, ToolTip_CommonType) of
 ## that reward, as a bag item does. A second tap on the same reward closes it.
 ## Information only: nothing here changes an item or a reward.
-const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 

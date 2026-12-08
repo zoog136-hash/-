@@ -201,6 +201,14 @@ static func acquire_text(name: String, quantity: int) -> String:
 ## Resolves "(을)(를)", "(이)(가)", "(은)(는)", "(과)(와)" after `word`.
 static func particles(text: String, word: String) -> String:
 	var batchim: bool = false
+	# A trailing note in brackets is not read aloud: "최상급 변신 뽑기팩(기간)"
+	# takes the particle of 뽑기팩 (을), not of ")".
+	var stripped: String = word.strip_edges()
+	while stripped.length() > 1 and stripped[stripped.length() - 1] in [")", "]"]:
+		var open: int = stripped.rfind("(" if stripped.ends_with(")") else "[")
+		if open <= 0: break
+		stripped = stripped.substr(0, open).strip_edges()
+	word = stripped
 	if not word.is_empty():
 		var code: int = word.unicode_at(word.length() - 1)
 		if code >= 0xAC00 and code <= 0xD7A3: batchim = (code - 0xAC00) % 28 != 0

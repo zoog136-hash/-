@@ -40,7 +40,7 @@ func configure(pack: RefCounted, design: Vector2, title: String, body: String, a
 	var font: FontFile = _body_label.original_font
 	var font_size: int = _body_label.original_options.fontSize
 	var wrapped: Dictionary = Wrap.flow_lines(font, body, font_size, _body_label.original_size.x)
-	var per_page: int = floori(_body_label.original_size.y / font.get_height(font_size))
+	var per_page: int = floori(_body_label.original_size.y / _body_label.source_line_height())
 	if not wrapped.get("ok",false) or per_page <= 0: return false
 	var lines: PackedStringArray = wrapped.lines
 	for first: int in range(0,lines.size(),per_page):
