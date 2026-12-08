@@ -40,14 +40,15 @@ func synthetic() -> void:
 	evidence["map"] = {"exact":exact.size(), "approx":approx.size()}
 	for name: String in ["드래곤의 다이아몬드 상자", "고급 드래곤의 다이아몬드 상자", "영웅급 스킬 상자", "영웅급 스킬 상자(기사)", "전설급 스킬 상자(요정)", "힘의 카탈리스트", "빙령의 장갑", "조각난 힘의 룬", "기르타스의 검"]:
 		check(exact.has(name), "%s has its own original item" % name)
+	# TWILIGHT 근사 pairings were removed from the data (user rule 2026-12-08).
+	check(not map.has("approx"), "the map has no approximate group")
 	for name: String in ["철 광석", "동 광석", "가죽 조각", "약초", "천 조각", "정제된 목재", "마력 결정", "연마석", "미스릴 원석", "정령의 가루", "강철 활", "낡은 장검", "HP 물약", "용기의 수정"]:
-		check(approx.has(name), "%s has a TWILIGHT 근사 original icon" % name)
+		check(not exact.has(name) and IDENTITY.icon_identity({"name":name}).is_empty(), "%s has no borrowed original icon" % name)
 	check(int(exact.get("드래곤의 다이아몬드 상자", {}).get("ground_item_class_id", 0)) > 0, "a retired (TestItem) row names an original row with the same floor sprite")
 	var ground: String = FileAccess.get_file_as_string("res://scripts/loot/ground_loot_manager.gd")
 	check(ground.contains("IDENTITY.icon_identity(item") and ground.contains("mapped.ground_item_class_id"), "mapped names also get the original floor body")
 	check(not exact.has("각인 장비 상자") and not approx.has("공성 포인트"), "names with an original Korean name keep that identity")
-	var entry: Dictionary = IDENTITY.icon_identity({"name":"철 광석"})
-	check(entry.get("approximation") == true and int(entry.get("item_class_id", 0)) == 379, "철 광석 -> original 철 (#379), marked as an approximation")
+	check(IDENTITY.icon_identity({"name":"철 광석"}).is_empty(), "철 광석 borrows no other item's icon")
 	check(IDENTITY.icon_identity({}, "드래곤의 다이아몬드 상자 · 축복").get("approximation") == false, "bless suffix and exact entries")
 	check(IDENTITY.icon_identity({"source_item_class_id":305}, "철 광석").is_empty(), "an explicit original identity wins over the map")
 	var bag: Control = BAG.new()
@@ -83,7 +84,7 @@ func installed() -> void:
 	var missing: Array = []
 	var linked: int = 0
 	var approx_shown: Array = []
-	for name: String in map.get("approx", {}):
+	for name: String in ["철 광석", "동 광석", "가죽 조각", "약초", "천 조각", "정제된 목재", "마력 결정", "연마석", "미스릴 원석", "정령의 가루", "강철 활", "낡은 장검", "HP 물약", "마나 회복 물약", "용기의 수정"]:
 		# TWILIGHT 근사 pairings (another item's icon) are not shown (user rule
 		# 2026-12-08: original or empty).
 		var approx_info: Dictionary = IMAGES.describe_item({"name":name}, name)
