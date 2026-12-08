@@ -6,6 +6,7 @@ const PACK = preload("res://scripts/maps/current523_source_pack.gd")
 const FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
 const FIELD = preload("res://scripts/maps/current523_source_field.gd")
 const LANDING = preload("res://scripts/maps/current523_landing_availability.gd")
+const VERIFIED = preload("res://scripts/io/verified_source_bytes.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var actual_evidence: Dictionary = {}
@@ -54,9 +55,10 @@ class FixturePack extends PACK:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(directory.path_join(relative)))
 		loaded = true
 
-func check(condition: bool, message: String) -> void:
+func check(condition: bool, message: String) -> bool:
 	checks += 1
 	if not condition: failures.append(message)
+	return condition
 
 func argument(prefix: String) -> String:
 	for value: String in OS.get_cmdline_user_args():
@@ -80,6 +82,8 @@ func fixture_field(pack: FixturePack, member: String) -> OriginalPlayableField:
 	return field
 
 func _initialize() -> void:
+	_verify_selection()
+	_verify_streamed_manifest()
 	var empty = PACK.new()
 	check(not empty.load_catalog("/missing/source-pack",""),"catalog requires caller manifest SHA")
 	check(not empty.load_catalog("/missing/source-pack","0".repeat(64)),"missing source manifest denies")
@@ -175,6 +179,90 @@ func _initialize() -> void:
 	print("CURRENT523_SOURCE_PACK_RESULT "+JSON.stringify({"checks":checks,"failures":failures,
 		"fixture_only":root.is_empty(),"actual_source_evidence":actual_evidence,"native_m_rules_verified":false}))
 	quit(0 if failures.is_empty() else 1)
+
+func _verify_selection() -> void:
+	var path: String = "user://generic_fixture_selection"
+	var asset: String = "selection/"
+	var first: String = "Map/selection/80008000.s32"
+	var second: String = "Map/selection/80018000.s32"
+	var seed := FixturePack.new()
+	seed.prepare_fixture(path, asset, first)
+	seed.prepare_fixture(path, asset, second, true)
+	var pin: String = "1".repeat(64)
+	# Give the authored fixture one catalog selection. Production still needs
+	# the original pinned manifest and all of its declarations.
+	var catalog := PACK.new()
+	catalog.catalog_loaded = true
+	catalog._root = path
+	catalog._manifest_sha256 = pin
+	catalog._lands[1] = {"declaration":{"ID":1,"Name":"Fixture","AssetPath":asset},
+		"policy_status":"classified","excluded_content":[]}
+	catalog._assets[asset] = {"land_ids":[1],"source_inventory_sha256":pin}
+	catalog._catalog_members = seed._members.duplicate()
+	var field := FIELD.new()
+	check(field.configure_verified_catalog(catalog, pin, 1), "one field selects raw and gzip from the same directory")
+	var reader: RefCounted = field.selected_source_reader(path, pin)
+	check(reader != null and reader.supported_s32_members() == [first, second], "renderer receives the exact admitted member set")
+	check(field.selected_source_reader("user://other", pin) == null and field.selected_source_reader(path, "2".repeat(64)) == null,
+		"renderer cannot borrow a reader under another root or digest")
+	field.close()
+	check(field.selected_source_reader(path, pin) == null and reader != null and not reader.read_member_job(first).has("_problem"),
+		"retiring a field leaves previously submitted renderer jobs able to finish")
+	var first_path: String = ProjectSettings.globalize_path(path.path_join(seed.source_metadata(first).path))
+	var second_path: String = ProjectSettings.globalize_path(path.path_join(seed.source_metadata(second).path))
+	var original := FileAccess.get_file_as_bytes(first_path)
+	var file := FileAccess.open(first_path, FileAccess.WRITE)
+	file.store_8(0)
+	file.close()
+	var next: RefCounted = catalog.fork_catalog()
+	check(next.select_asset(asset) and next.supported_s32_members() == [second]
+		and next.source_metadata(first).runtime_status == "missing_or_wrong_size", "fresh selection refuses a damaged leaf and accepts its sibling")
+	check(reader.read_member_job(first).has("_problem"), "worker rechecks the file after the selection")
+	if OS.get_name() in ["Linux", "macOS"]:
+		var directory := DirAccess.open(first_path.get_base_dir())
+		var sibling_path: String = first_path + ".original"
+		file = FileAccess.open(sibling_path, FileAccess.WRITE)
+		file.store_buffer(original)
+		file.close()
+		DirAccess.remove_absolute(first_path)
+		if check(directory != null and directory.create_link(sibling_path, first_path) == OK, "create same-size symlink fixture"):
+			check(next.select_asset(asset) and next.supported_s32_members() == [second]
+				and next.source_metadata(first).runtime_status == "symlink_rejected",
+				"per-leaf selection rejects a same-size symlink")
+			check(reader.read_member_job(first).has("_problem"), "worker rejects a link introduced after selection")
+			DirAccess.remove_absolute(first_path)
+		DirAccess.remove_absolute(sibling_path)
+		var parent: String = second_path.get_base_dir()
+		var held: String = parent + "_held"
+		var base := DirAccess.open(parent.get_base_dir())
+		if check(DirAccess.rename_absolute(parent, held) == OK, "move selection directory for ancestor-link fixture"):
+			if check(base != null and base.create_link(held, parent) == OK, "create ancestor symlink fixture"):
+				check(not next.select_asset(asset), "a linked asset directory cannot publish supported members")
+				DirAccess.remove_absolute(parent)
+			check(DirAccess.rename_absolute(held, parent) == OK, "restore fixture directory")
+	file = FileAccess.open(first_path, FileAccess.WRITE)
+	file.store_buffer(original)
+	file.close()
+	check(next.select_asset(asset) and next.supported_s32_members() == [first, second]
+		and not next.source_metadata(first).has("runtime_status"), "fresh selection recovers without changing the parent catalog")
+
+func _verify_streamed_manifest() -> void:
+	var path: String = "user://source_manifest_digest_fixture"
+	var data := PackedByteArray()
+	data.resize(2 * 256 * 1024 + 37)
+	var digest: String = VERIFIED.sha256(data)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(data)
+	file.close()
+	check(VERIFIED.matches_sha256(FileAccess.open(path, FileAccess.READ), data.size(), digest), "bounded digest covers multiple buffers and the tail")
+	check(not VERIFIED.matches_sha256(FileAccess.open(path, FileAccess.READ), data.size()-1, VERIFIED.sha256(data.slice(0,-1))),
+		"digest rejects a matching prefix with trailing bytes")
+	data[data.size()-1] = 1
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(data)
+	file.close()
+	check(not VERIFIED.matches_sha256(FileAccess.open(path, FileAccess.READ), data.size(), digest), "same-size tail mutation still rejects")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func _actual_sources(root: String, pin: String, asset: String) -> void:
 	var pack = PACK.new()
