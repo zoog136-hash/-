@@ -4,7 +4,6 @@ extends Node
 ## supplied MainScene, not from renewal_theme/reference_layout coordinates.
 const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
-const MENU_TRACE = preload("res://scripts/boot/menu_memory_trace.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Vitals=preload("res://scripts/ui/original_ui/source_main_vitals_bindings.gd")
 const Combat=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
@@ -683,10 +682,8 @@ func _equipment_original_image(record: Dictionary, native_context: Dictionary) -
 
 func try_open_character_equipment() -> Dictionary:
 	if _character_view==null or not is_instance_valid(_coordinates):return _fail("source_character_original_view_not_available")
-	var trace: int=MENU_TRACE.begin("character")
 	_cancel_native_buttons()
 	_character_result=_character_view.open_equipment(_coordinates)
-	MENU_TRACE.end(trace,_character_result.get("ok",false))
 	return _character_result.duplicate(true)
 
 func _quickslot_original_image(row: Dictionary, native_context: Dictionary) -> Dictionary:
@@ -704,10 +701,8 @@ func refresh_source_icons() -> Dictionary:
 
 func try_open_character_stats() -> Dictionary:
 	if _character_view==null or not is_instance_valid(_coordinates):return _fail("source_character_original_view_not_available")
-	var trace: int=MENU_TRACE.begin("character")
 	_cancel_native_buttons()
 	_character_result=_character_view.open_stats(_coordinates)
-	MENU_TRACE.end(trace,_character_result.get("ok",false))
 	return _character_result.duplicate(true)
 
 func character_is_open() -> bool:
@@ -808,10 +803,8 @@ func can_open_shop_window() -> bool:
 
 func try_open_shop_window(panel: Control) -> Dictionary:
 	if not can_open_shop_window():return _fail("source_shop_window_pack_scope_unavailable")
-	var trace: int=MENU_TRACE.begin("shop")
 	_cancel_native_buttons()
 	var result: Dictionary=_shop_window.open(_coordinates,panel)
-	MENU_TRACE.end(trace,result.get("ok",false))
 	return result
 
 func shop_window_is_open() -> bool:
@@ -825,10 +818,8 @@ func close_shop_window() -> void:
 func try_open_change_window(category: String, apply_scroll: Callable = Callable()) -> Dictionary:
 	if _change_window==null:_change_window=_configure_workspace_window(CHANGE_WINDOW_SCRIPT)
 	if _change_window==null or not is_instance_valid(_coordinates):return _fail("source_change_window_pack_scope_unavailable")
-	var trace: int=MENU_TRACE.begin("change")
 	_cancel_native_buttons()
 	var result: Dictionary=_change_window.open(_coordinates,category,apply_scroll)
-	MENU_TRACE.end(trace,result.get("ok",false))
 	return result
 
 func change_window_is_open() -> bool:
@@ -1053,7 +1044,6 @@ func try_open_inventory() -> Dictionary:
 		problem.merge({"ok":false,"handled":false},true)
 		return problem
 	if not is_instance_valid(_coordinates):return {"ok":false,"handled":false,"code":"source_main_not_configured"}
-	var trace: int=MENU_TRACE.begin("inventory")
 	_inventory_result=_inventory_view.open(_coordinates)
 	if _inventory_result.get("handled",false):
 		var presented: Dictionary=_inventory_view.presentation()
@@ -1062,7 +1052,6 @@ func try_open_inventory() -> Dictionary:
 		_inventory_signature=_inventory_model_signature()
 		_inventory_structure_signature=_inventory_model_signature(false)
 		_inventory_rows_signature=_inventory_model_signature(true,false)
-	MENU_TRACE.end(trace,_inventory_result.get("ok",false))
 	return _inventory_result.duplicate(true)
 
 func inventory_is_open() -> bool:
@@ -1441,9 +1430,7 @@ func try_open_feature_window(key: String, args: Array=[]) -> Dictionary:
 	if not configured.get("ok",false):return configured
 	close_feature_windows(key)
 	_cancel_native_buttons()
-	var trace: int=MENU_TRACE.begin(key)
 	var result: Dictionary=_feature_windows[key].callv("open",[_coordinates]+args)
-	MENU_TRACE.end(trace,result.get("ok",false))
 	return result
 
 ## --- Original 523 boss overhead mark (source_main_boss_overhead)
@@ -2556,11 +2543,6 @@ func _notification(what: int) -> void:
 			var guardian: RefCounted=feature_window("guardians")
 			if guardian!=null:guardian.discard_parked_graph()
 			discard_parked_symbol()
-			MENU_TRACE.lifecycle("paused")
-		NOTIFICATION_APPLICATION_RESUMED:MENU_TRACE.lifecycle("resumed")
-		NOTIFICATION_APPLICATION_FOCUS_IN:MENU_TRACE.lifecycle("focus_in")
-		NOTIFICATION_APPLICATION_FOCUS_OUT:MENU_TRACE.lifecycle("focus_out")
-		NOTIFICATION_WM_CLOSE_REQUEST:MENU_TRACE.lifecycle("close_request")
 
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
