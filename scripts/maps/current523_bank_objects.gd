@@ -33,6 +33,15 @@ var sprite_load_budget_usec: int = -1
 ## refresh repeats only once a worker result arrived.
 const LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 var _waiting_serial: int = -1
+## Input keys each deferred sprite waits for (reference_sp2_bank.background_wait).
+## While one of them is still being prepared, or the loader has no free slot
+## for the ones not started yet, another load_bank attempt can only defer
+## again: the bank keeps scenery waiting while the loader is busy. Such an
+## attempt re-validated the whole bank (~0.1-0.4 ms) on every worker result of
+## any caller; the phone-setting boss run made 3,053 of them (355 ms, 29177 x399,
+## 29179 x376), 97% with all slots taken by monster, NPC and AI user inputs.
+var _sprite_waits: Dictionary = {}
+var _deferred_ids: Dictionary = {}
 var _malformed: int = 0
 ## Static picture IDs whose own attributes were found (see _resolve_static_attributes).
 var _static_checked: Dictionary = {}
@@ -123,6 +132,7 @@ func refresh(records: Array[Dictionary], malformed: int = 0) -> void:
 	var trimmed: int = 0
 	var drawn: int = 0
 	var unresolved: Dictionary = {}
+	_deferred_ids.clear()
 	# Existing holders by record key; duplicates keep their occurrence order.
 	var by_key: Dictionary = {}
 	for node: Node2D in _nodes:
@@ -134,14 +144,21 @@ func refresh(records: Array[Dictionary], malformed: int = 0) -> void:
 	for row: Dictionary in records:
 		if entries.size() >= MAX_DRAWN: break
 		if sprite_load_budget_usec >= 0 and not _sprites.has(int(row.sprite_id)):
+			if _inputs_waiting(int(row.sprite_id)):
+				deferred += 1
+				_deferred_ids[int(row.sprite_id)] = true
+				FRAME_HITCH.count("map.object_sprite_wait_skipped")
+				continue
 			if load_spent >= sprite_load_budget_usec:
 				deferred += 1
+				_deferred_ids[int(row.sprite_id)] = true
 				continue
 			var load_started: int = Time.get_ticks_usec()
 			var loading: Dictionary = _sprite(int(row.sprite_id))
 			load_spent += Time.get_ticks_usec() - load_started
 			if loading.get("background_pending", false):
 				deferred += 1
+				_deferred_ids[int(row.sprite_id)] = true
 				continue
 		var sprite: Dictionary = _sprite(int(row.sprite_id))
 		if not sprite.ok:
@@ -305,10 +322,21 @@ func _sprite(id: int) -> Dictionary:
 	if result.get("background_pending", false):
 		# Not a result: asked again after its worker tasks finished.
 		FRAME_HITCH.count("map.object_sprite_background_wait")
+		_sprite_waits[id] = BANK.background_wait.duplicate()
 		return result
+	_sprite_waits.erase(id)
 	FRAME_HITCH.count("map.object_sprite_loads")
 	_sprites[id] = result
 	return result
+
+## True while a deferred sprite's next load_bank attempt is sure to defer again:
+## one of its inputs is still being prepared, or no loader slot is free to
+## start the rest.
+func _inputs_waiting(id: int) -> bool:
+	var waits: Variant = _sprite_waits.get(id)
+	if not waits is Array or not LOADER.inputs_on(): return false
+	if (waits as Array).is_empty(): return false
+	return LOADER.full() or LOADER.pending(waits)
 
 func _load_sprite(id: int) -> Dictionary:
 	var actions: Array = ACTION_PREFERENCE.duplicate()
@@ -484,7 +512,7 @@ func _advanced_nodes() -> Array[Node2D]:
 func _process_step(delta: float) -> void:
 	_clock += maxf(delta, 0.0)
 	# A refresh waiting only for worker results repeats once one arrived.
-	if _pending_refresh and (_waiting_serial < 0 or LOADER.serial != _waiting_serial or not LOADER.busy()): refresh(_records, _malformed)
+	if _pending_refresh and (_waiting_serial < 0 or LOADER.serial != _waiting_serial or not LOADER.busy()) and _retry_ready(): refresh(_records, _malformed)
 	# Check the live cached record per visible source ID, including static IDs:
 	# a replacement or static/animated transition must take effect this tick.
 	var frames: Dictionary = {}
@@ -510,3 +538,12 @@ func _process_step(delta: float) -> void:
 	FRAME_HITCH.count("map.object_placements_visited", advanced.size())
 	FRAME_HITCH.count("map.object_placements_culled", _animated_nodes.size() - advanced.size())
 	FRAME_HITCH.count("map.object_sprite_states_checked", _placement_sprite_ids.size())
+
+## A waiting refresh repeats once one of its deferred sprites can progress
+## (a budget-deferred one always can).
+func _retry_ready() -> bool:
+	if _deferred_ids.is_empty(): return true
+	for id: int in _deferred_ids:
+		if not _inputs_waiting(id): return true
+	FRAME_HITCH.count("map.object_refresh_wait_skipped")
+	return false
