@@ -27,6 +27,9 @@ func run() -> void:
 	if not QA.enter_game(world): print("CARD_GRADE_FAIL enter");quit(1);return
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	# A quiet field: nothing attacks the player while the windows are shown.
+	world.field_population.set_process(false)
+	world._clear_monsters();world._clear_drops()
 	await settle(200)
 	var category: String="변신"
 	var by_grade: Dictionary={}
@@ -59,7 +62,7 @@ func run() -> void:
 		await settle(30)
 		var fusion: Object=controller.feature_window("fusion_result")
 		if fusion!=null and fusion.is_open():
-			if fusion.has_method("open_all"): fusion.open_all()
+			fusion._card(0)
 			await settle(240)
 			report(fusion,"fusion_"+str(record.grade))
 			await shot("fusion_"+str(record.grade))
