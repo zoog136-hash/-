@@ -63,7 +63,8 @@ func run() -> void:
 				continue
 			var dice: Dictionary = resolved.get("source_damage_dice", {})
 			check(int(resolved.get("power", -1)) == int(row.base) and int(dice.get("number", -1)) == int(row.number) and int(dice.get("sides", -1)) == int(row.sides),
-				"%s resolves to the original %d+%dd%d (got power %s, dice %s)" % [str(row.name), int(row.base), int(row.number), int(row.sides), str(resolved.get("power")), str(dice)])
+				"%s resolves to the original %d+%dd%d (got power %s, dice %s, job %s, block %s, relic %s, approx_child %s, source523 %s)" % [str(row.name), int(row.base), int(row.number), int(row.sides), str(resolved.get("power")), str(dice),
+				job, str(resolved.get("source523_block_reason", "")), str(resolved.get("relic_resolved_id", "")), str(resolved.has("approx_child")), JSON.stringify(resolved.get("source523", {}))])
 	else:
 		evidence["scope"] = "523 pack not installed: fixture, bindings and roll checked; per-skill original values need the pack"
 		print("VALIDATION_SCOPE ", evidence.scope)
