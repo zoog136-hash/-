@@ -94,12 +94,17 @@ static func raid_row(raid_id: int) -> Dictionary:
 
 # ------------------------------------------------------------------ runtime
 
-var service: Object # ai_user_service
+## The owning ai_user_service, held weakly: the service owns this raid, and
+## a strong reference back would be a RefCounted cycle that never frees
+## (engine "resources still in use at exit").
+var _owner: WeakRef = null
+var service: Object:
+	get: return _owner.get_ref() if _owner != null else null
 var boss: TwilightMonster = null
 var _clock: float = 0.0
 
 func _init(owner_service: Object = null) -> void:
-	service = owner_service
+	_owner = weakref(owner_service) if owner_service != null else null
 
 func world() -> Node:
 	return service.world if service != null else null
