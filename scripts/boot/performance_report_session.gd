@@ -3,6 +3,7 @@ extends Node
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
+const PREVIOUS_EXIT = preload("res://scripts/boot/previous_exit.gd")
 const NODE_NAME := "TwilightPerformanceReport"
 const DIRECTORY := "user://performance_reports"
 const PREFIX := "TWILIGHT-performance-"
@@ -15,7 +16,18 @@ const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "node
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
 	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max"]
 
+## Critical-effect counters of the world heartbeat (world.critical_fields):
+## the export kept only METRICS, so 523.1380's report carried none of them
+## although the build measured them (phone report 2026-12-08).
+const CRITICAL := ["crit_n", "crit_fx", "crit_undrawn", "crit_off", "crit_blank", "crit_probe"]
+const CRITICAL_ROWS: int = 4
+const CRITICAL_SPRITES: int = 4
 static var _latest_metrics: Dictionary = {}
+static var _latest_critical: Dictionary = {}
+## Why the previous run ended (previous_exit.gd), gathered once per process.
+static var _previous_exit: Dictionary = {}
+## Test hook: sample on every platform.
+static var force: bool = false
 var _directory: String = DIRECTORY
 var _session: String
 var _started_unix: int
@@ -35,7 +47,14 @@ static func _attach(root: Window) -> void:
 	root.add_child(session)
 
 static func sample(fields: Dictionary, memory: String) -> void:
-	if not OS.has_feature("android"): return
+	if not OS.has_feature("android") and not force: return
+	var critical: Dictionary = {}
+	for key: String in CRITICAL:
+		var number: Variant = fields.get(key)
+		if number is int or number is float: critical[key] = number
+	if fields.get("crit_warm") is String: critical["crit_warm"] = fields.crit_warm
+	if fields.get("crit_rows") is Array: critical["rows"] = (fields.crit_rows as Array).slice(0, CRITICAL_ROWS)
+	_latest_critical = critical
 	var result: Dictionary = {"at_usec":HITCH.now()}
 	for key: String in METRICS:
 		var value: Variant = fields.get(key)
@@ -55,6 +74,7 @@ func _ready() -> void:
 	# Loading can begin before the first world probe. Start also restores the
 	# legacy previous hitch record exactly once per process.
 	HITCH.start()
+	_previous_exit = PREVIOUS_EXIT.collect()
 	get_tree().root.close_requested.connect(_on_close_request)
 	get_tree().root.go_back_requested.connect(_on_back_request)
 	_checkpoint(true)
@@ -86,7 +106,8 @@ func _snapshot(state: String) -> Dictionary:
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
 		"clock_sync":{"start":_start_clock,"capture":captured},
-		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":BOOT_LOG.summary()}
+		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":BOOT_LOG.summary(),
+		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true)}
 
 ## Bracket a system realtime read in the same monotonic clock as frame
 ## boundaries. Called only at report capture, not once per frame. Width is
@@ -209,6 +230,10 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 			result["clock_sync"] = {"start":first,"capture":last}
 	var boot: Dictionary = _boot(snapshot.get("boot"))
 	if not boot.is_empty(): result["boot"] = boot
+	var critical: Dictionary = _critical(snapshot.get("critical"))
+	if not critical.is_empty(): result["critical"] = critical
+	var previous: Dictionary = _previous(snapshot.get("previous_exit"))
+	if not previous.is_empty(): result["previous_exit"] = previous
 	if raw_sample is Dictionary:
 		for key: String in METRICS + MEMORY + ["at_usec"]:
 			if raw_sample.has(key): result.last_sample[key] = _number(raw_sample[key])
@@ -354,6 +379,62 @@ static func _rows(value: Variant, limit: int, width: int) -> Array:
 static func _build(value: Variant) -> Dictionary:
 	if not value is Dictionary: return {}
 	return {"version_name":_label(value.get("version_name")), "commit":_label(value.get("commit"))}
+
+## Critical-effect counters and the screen samples (critical_screen_probe):
+## verdict, changed/area pixels and each sprite's draw path, numbers and
+## ASCII labels only.
+static func _critical(value: Variant) -> Dictionary:
+	if not value is Dictionary: return {}
+	var out: Dictionary = _numbers(value, CRITICAL)
+	if value.has("crit_warm"): out["crit_warm"] = _label(value.crit_warm)
+	var rows: Array = []
+	if value.get("rows") is Array:
+		for row: Variant in (value.rows as Array).slice(0, CRITICAL_ROWS):
+			if not row is Dictionary: continue
+			var clean: Dictionary = _numbers(row, ["sprite", "changed", "control_changed", "area", "first_drawn_frame"])
+			for key: String in ["verdict", "consumer", "renderer"]: clean[key] = _label(row.get(key))
+			clean["adapter"] = PREVIOUS_EXIT.ascii(row.get("adapter"), 80)
+			for key: String in ["cooked", "render_scale"]: clean[key] = 1 if row.get(key) == true else 0
+			var sprites: Array = []
+			if row.get("sprites") is Array:
+				for sprite: Variant in (row.sprites as Array).slice(0, CRITICAL_SPRITES):
+					if not sprite is Dictionary: continue
+					var one: Dictionary = _numbers(sprite, ["z", "layer", "vis", "light_mask", "clip"])
+					for key: String in ["material", "texture"]: one[key] = _label(sprite.get(key))
+					for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]: one[key] = 1 if sprite.get(key) == true else 0
+					one["a"] = _number(sprite.get("a"))
+					sprites.append(one)
+			clean["sprites"] = sprites
+			rows.append(clean)
+	if not rows.is_empty(): out["rows"] = rows
+	return out
+
+## The previous run's end (previous_exit.gd): Android exit reasons and the
+## tail of its own boot/heartbeat record, numbers and ASCII only.
+static func _previous(value: Variant) -> Dictionary:
+	if not value is Dictionary: return {}
+	var out: Dictionary = {}
+	var exits: Array = []
+	if value.get("android_exits") is Array:
+		for row: Variant in (value.android_exits as Array).slice(0, PREVIOUS_EXIT.MAX_REASONS):
+			if not row is Dictionary: continue
+			var clean: Dictionary = _numbers(row, ["reason", "timestamp_ms", "pss_kb", "rss_kb", "importance", "status"])
+			for key: String in ["reason_name", "importance_name"]: clean[key] = _label(row.get(key))
+			clean["description"] = PREVIOUS_EXIT.ascii(row.get("description"), 160)
+			exits.append(clean)
+	out["android_exits"] = exits
+	var tail: Array = []
+	if value.get("previous_log_tail") is Array:
+		for line: Variant in (value.previous_log_tail as Array).slice(-PREVIOUS_EXIT.TAIL_LINES):
+			tail.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.LINE_CHARS))
+	out["previous_log_tail"] = tail
+	var errors: Array = []
+	if value.get("errors") is Array:
+		for line: Variant in (value.errors as Array).slice(-PREVIOUS_EXIT.ERROR_LINES):
+			errors.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.ERROR_CHARS))
+	out["errors"] = errors
+	out["previous_unfinished"] = _label(value.get("previous_unfinished"))
+	return out
 
 static func _label(value: Variant) -> String:
 	if not value is String or value.length() > 48: return ""

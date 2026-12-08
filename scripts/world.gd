@@ -774,6 +774,8 @@ func _finish_boot_loading() -> void:
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 func _ready() -> void:
+	# Engine/script errors of this run for the next performance report.
+	load("res://scripts/diag/error_logger.gd").install()
 	_boot_overlay_active = get_tree().paused and get_tree().get_first_node_in_group("twilight_loading") != null
 	if _boot_overlay_active and not await _show_boot_stage(0, "원본 아이템과 스킬을 준비하는 중…"): return
 	var boot_started: int = BOOT_LOG.begin("world_ready")
@@ -15710,6 +15712,12 @@ func critical_fields() -> Dictionary:
 		fields["crit_probe_last"] = "%s %d/%d %s" % [str(last.get("verdict","")), int(last.get("changed",-1)), int(last.get("area",-1)), str(last.get("draw",""))]
 	if critical_effect_warmup.has(0): fields["crit_warm"] = str(critical_effect_warmup[0])
 	return fields
+
+## The screen samples themselves (verdict, pixels, draw path) for the
+## exported performance report only (performance_report_session._critical);
+## kept out of the heartbeat line, which stays one short record.
+func critical_report_rows() -> Array:
+	return critical_effect_probe_rows.slice(-4)
 
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
