@@ -182,6 +182,8 @@ func open_window(name: String) -> bool:
 		"mastery": hud.open_weapon_mastery()
 		"growth": hud.open_growth("emblems")
 		"guardians": hud.open_growth("guardians")
+		"dungeon": hud.open_source_dungeons()
+		"map": hud.toggle_map()
 		_: return false
 	return true
 
