@@ -55,7 +55,7 @@ var _class_records_key: Array = []
 
 func configure(owner: Node) -> void:
 	world = owner
-	records.clear();by_id.clear();by_name.clear()
+	records.clear();by_id.clear();by_name.clear();source_built_ids.clear()
 	resolved_cache.clear();resolved_signature="";stat_signature=""
 	revision += 1
 	relations = read_json("relations.json")
@@ -105,6 +105,7 @@ func configure(owner: Node) -> void:
 	var gravity: Dictionary = source523.elven_gravity_record()
 	if not gravity.is_empty():
 		records.append(gravity)
+		source_built_ids[str(gravity.id)] = true
 		by_id[gravity.id] = gravity
 		by_name[gravity.name] = gravity.id
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
@@ -251,7 +252,10 @@ static func effect_for(record: Dictionary) -> String:
 ## Rows built from the original tables themselves (equipment spells, elven
 ## gravity) carry their source spell and are not catalog rows.
 static var _original_bindings: Dictionary = {}
+## Rows this catalog built directly from original 523 table rows.
+var source_built_ids: Dictionary = {}
 func original_spell_bound(record: Dictionary) -> bool:
+	if source_built_ids.has(str(record.get("id", ""))) or record.has("equipment_spell523"): return true
 	if _original_bindings.is_empty():
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/player_skills523_bindings.json"))
 		_original_bindings = parsed.get("skills", {}) if parsed is Dictionary and parsed.get("skills") is Dictionary else {}

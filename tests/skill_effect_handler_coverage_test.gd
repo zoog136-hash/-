@@ -63,8 +63,32 @@ func listed(job: String) -> Array[Dictionary]:
 		var allowed: Array = r.get("classes",[r.get("class","공용")])
 		if not (allowed.has(job) or str(r.get("class","")) == "공용"): continue
 		if r.has("equipment_spell523"): continue
+		# User rule 2026-12-08: a row with no original 523 spell (or one that
+		# needs such a row first) is blocked, never listed as playable.
+		if not original_chain(r):
+			check(bool(r.get("runtime_blocked", false)) or original_bound(r), "unbound skill is blocked " + str(r.name))
+			continue
 		out.append(r)
 	return out
+
+func original_bound(r: Dictionary) -> bool:
+	return service.catalog.original_spell_bound(r)
+
+## The row and every prerequisite/upgrade base it needs are original rows.
+func original_chain(r: Dictionary, seen: Dictionary = {}) -> bool:
+	var id: String = str(r.get("id",""))
+	if seen.has(id): return true
+	seen[id] = true
+	if not service.catalog.original_spell_bound(r) and service.catalog.by_id.has(id) and not r.has("equipment_spell523"):
+		if bool(r.get("runtime_blocked", false)): return false
+	var relation: Dictionary = service.catalog.relations.get(id, {})
+	var needed: Array = []
+	if not str(relation.get("upgrades_from","")).is_empty(): needed.append(str(relation.upgrades_from))
+	for raw: Variant in relation.get("requires_skill", []): needed.append(str(raw))
+	for base_id: String in needed:
+		var base: Dictionary = service.catalog.record_for(base_id)
+		if not base.is_empty() and not original_chain(base, seen): return false
+	return true
 
 ## A passive that changes something: stat rows, invoke/transform rows or a combat owner.
 func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
