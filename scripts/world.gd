@@ -15676,6 +15676,12 @@ func critical_fields() -> Dictionary:
 	if critical_effect_warmup.has(0): fields["crit_warm"] = str(critical_effect_warmup[0])
 	return fields
 
+## The screen samples themselves (verdict, pixels, draw path) for the
+## exported performance report only (performance_report_session._critical);
+## kept out of the heartbeat line, which stays one short record.
+func critical_report_rows() -> Array:
+	return critical_effect_probe_rows.slice(-4)
+
 ## Criticals whose effect was spawned but never drawn (tests, diagnostics).
 var critical_effect_undrawn: int = 0
 ## Criticals whose effect stayed outside the camera for its whole life.
