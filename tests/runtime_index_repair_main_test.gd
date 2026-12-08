@@ -47,6 +47,11 @@ func actual() -> void:
 	check(QA.enter_game(world),"actual Main entry")
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	# Test-only: a living player, so the world keeps ticking.
+	world.max_hp=999999;world.hp=999999
+	world.death_recovery.state=world.death_recovery.fresh()
+	var overlay: Variant=world.death_recovery.get("death_overlay")
+	if overlay is Node and is_instance_valid(overlay):(overlay as Node).queue_free()
 	world.field_population.set_process(false)
 	world._clear_monsters()
 	# Start from the state of a device whose prepared indexes did not match.
@@ -67,6 +72,9 @@ func actual() -> void:
 	var frames: int=0
 	var worst: int=0
 	while not world.static_index_repair.done() and frames<20000:
+		# Test-only: nothing on the field ends the run (a death stops the world tick).
+		world.hp=maxi(int(world.hp),999999)
+		if world.death_recovery.blocked():world.death_recovery.state=world.death_recovery.fresh()
 		var started: int=Time.get_ticks_usec()
 		await process_frame
 		worst=maxi(worst,Time.get_ticks_usec()-started)
