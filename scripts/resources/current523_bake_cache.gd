@@ -228,6 +228,7 @@ static func _checked_entry(name: String, expected_key: String, report: bool = tr
 	var seed := STARTUP_BAKES.entry(name, expected_key)
 	if not seed.is_empty():
 		seed["seed"] = true
+		_queue_adoption(name, expected_key, seed)
 		return seed
 	if report: LOG.cache(name, reason)
 	return {}
@@ -283,14 +284,16 @@ static func commit_file(name: String, value_key: String, part: String) -> bool:
 ## files. A kept older cache stays under its own key, so a reader asking for a
 ## different key still misses: it is never used as the current data. Only
 ## after the swap are the superseded generation and stale leftovers removed.
-static func _publish(name: String, value_key: String, part: String, op: String, size: int, digest: String) -> bool:
+## `hashed`: the caller has just hashed the part itself while writing it (seed
+## adoption, off the main thread); the moved file is then checked by size only.
+static func _publish(name: String, value_key: String, part: String, op: String, size: int, digest: String, hashed: bool = false) -> bool:
 	var file_name: String = _generation_name(name)
 	var target: String = ROOT + "/" + file_name
 	if DirAccess.rename_absolute(part, target) != OK:
 		DirAccess.remove_absolute(part)
 		_failed(name, op, "rename_fail", {"bytes": size})
 		return false
-	if _fault(name, "verify") or _size(target) != size or FileAccess.get_sha256(target) != digest:
+	if _fault(name, "verify") or _size(target) != size or (not hashed and FileAccess.get_sha256(target) != digest):
 		DirAccess.remove_absolute(target)
 		_failed(name, op, "verify_fail", {"bytes": size})
 		return false
@@ -509,3 +512,115 @@ static func _sha(bytes: PackedByteArray) -> String:
 
 static func _meta(name: String) -> String: return ROOT + "/" + name + ".json"
 static func _data(name: String) -> String: return ROOT + "/" + name + ".bin"
+
+## Seed adoption (write-through). A bake served from the installed startup
+## seed is readable only while the running build carries the release proof
+## that maps the seed's keys to its own (a sealed OTA). The next ordinary OTA
+## has no proof, and with nothing local under the same key every seeded bake
+## was compiled again on the device. So a seed hit is also copied into the
+## local bake directory under the reader's current key: after boot, on a
+## worker thread, decompressed and SHA256-checked against the seed's own
+## metadata in 1 MiB chunks, then published on the main thread through the
+## same atomic generation swap as every writer. A failure leaves the local
+## state as it was (the seed still serves this run). TWILIGHT_SEED_ADOPT=0
+## turns it off.
+const ADOPT_ENV := "TWILIGHT_SEED_ADOPT"
+const ADOPT_CHUNK := 1024 * 1024
+## Free space kept after a copy (the seed archive stays installed).
+const ADOPT_MARGIN := 256 * 1024 * 1024
+const SELF := "res://scripts/resources/current523_bake_cache.gd"
+static var _adopt_mutex: Mutex = Mutex.new()
+static var _adopt_queue: Dictionary = {}
+static var _adopt_done: Dictionary = {}
+static var _adopt_started: bool = false
+static var _adopt_running: bool = false
+static var _adopt_task: int = -1
+
+static func _queue_adoption(name: String, value_key: String, entry: Dictionary) -> void:
+	if OS.get_environment(ADOPT_ENV) == "0": return
+	var meta: Dictionary = entry.meta
+	var job := {"key": value_key, "path": str(entry.path), "sha256": str(meta.get("sha256", "")),
+		"bytes": int(meta.get("bytes", -1)), "compact": _compact(entry)}
+	_adopt_mutex.lock()
+	var tag: String = name + "|" + value_key
+	if not _adopt_done.has(tag) and not _adopt_queue.has(name):
+		_adopt_queue[name] = job
+	var start: bool = _adopt_started and not _adopt_running and not _adopt_queue.is_empty()
+	if start: _adopt_running = true
+	_adopt_mutex.unlock()
+	if start: _start_adoption_task()
+
+## Called once the world is ready: copies run after boot, never during it.
+static func start_seed_adoption() -> void:
+	_adopt_mutex.lock()
+	_adopt_started = true
+	var start: bool = not _adopt_running and not _adopt_queue.is_empty()
+	if start: _adopt_running = true
+	_adopt_mutex.unlock()
+	if start: _start_adoption_task()
+
+static func _start_adoption_task() -> void:
+	_adopt_task = WorkerThreadPool.add_task(Callable(load(SELF), "_adopt_worker"), false, "seed adoption")
+
+## Tests and shutdown: blocks until the queued copies are written (the main
+## thread publishes them on the following idle frames).
+static func wait_seed_adoption() -> void:
+	if _adopt_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_adopt_task)
+		_adopt_task = -1
+
+static func _adopt_worker() -> void:
+	while true:
+		_adopt_mutex.lock()
+		if _adopt_queue.is_empty():
+			_adopt_running = false
+			_adopt_mutex.unlock()
+			return
+		var name: String = _adopt_queue.keys()[0]
+		var job: Dictionary = _adopt_queue[name]
+		_adopt_queue.erase(name)
+		_adopt_done[name + "|" + str(job.key)] = true
+		_adopt_mutex.unlock()
+		var result := _adopt_copy(name, job)
+		Callable(load(SELF), "_adopt_publish").call_deferred(name, job, result)
+
+## Worker thread: file I/O only (no logging, no shared state).
+static func _adopt_copy(name: String, job: Dictionary) -> Dictionary:
+	var size: int = int(job.bytes)
+	if size <= 0 or str(job.sha256).length() != 64: return {"reason": "seed_meta"}
+	DirAccess.make_dir_recursive_absolute(ROOT)
+	var dir := DirAccess.open(ROOT)
+	if dir == null: return {"reason": "open_fail"}
+	if dir.get_space_left() < size + ADOPT_MARGIN: return {"reason": "no_space"}
+	var source: FileAccess = FileAccess.open_compressed(job.path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD) if job.compact else FileAccess.open(job.path, FileAccess.READ)
+	if source == null or source.get_length() != size: return {"reason": "seed_open_fail"}
+	var part: String = _data(name) + ".adopt.part"
+	var out := FileAccess.open(part, FileAccess.WRITE)
+	if out == null: return {"reason": "open_fail"}
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	var left: int = size
+	while left > 0:
+		var chunk: PackedByteArray = source.get_buffer(mini(left, ADOPT_CHUNK))
+		if chunk.is_empty() or not out.store_buffer(chunk): break
+		hash.update(chunk)
+		left -= chunk.size()
+	var written: bool = left == 0 and out.get_error() == OK
+	out.close()
+	if not written or hash.finish().hex_encode() != job.sha256:
+		DirAccess.remove_absolute(part)
+		return {"reason": "copy_fail" if not written else "verify_fail"}
+	return {"part": part}
+
+## Main thread: publish unless a writer already stored this key meanwhile.
+static func _adopt_publish(name: String, job: Dictionary, result: Dictionary) -> void:
+	if not result.has("part"):
+		LOG.io(name, "adopt", str(result.get("reason", "fail")), {"bytes": int(job.bytes)})
+		return
+	var meta: Variant = _meta_value(name)
+	if meta is Dictionary and meta.get("schema") == SCHEMA and meta.get("key") == job.key and not _data_for(name, meta).is_empty():
+		DirAccess.remove_absolute(result.part)
+		LOG.io(name, "adopt", "present")
+		return
+	_publish(name, job.key, result.part, "adopt", int(job.bytes), str(job.sha256), true)
+

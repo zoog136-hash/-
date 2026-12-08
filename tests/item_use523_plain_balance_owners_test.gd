@@ -4,7 +4,6 @@ extends SceneTree
 ## that could not issue a receipt, keeps an original item as a plain name
 ## balance. The receipted grant of the same item opened its owner, but the
 ## plain balance was refused by:
-##  - TJ 쿠폰 (ScrollBuffCardRetry/AwakenRetry): "실제 원본 TJ 쿠폰 개체 …"
 ##  - 속성 변환·제거 주문서: "가방에서 잠기지 않은 원본 속성 주문서를 선택하세요"
 ##  - 속성 세공 주문서: "가방에서 원본 속성 세공 주문서를 선택하세요"
 ##  - 비법서 (ScrollGachaCraft): "사용할 수 있는 가방의 비법서를 선택하세요"
@@ -12,13 +11,16 @@ extends SceneTree
 ## and the owner answers as for the receipted grant. With the pinned 523
 ## tables a plain balance of each is touched twice in the original bag of
 ## actual Main. user:// is restored.
+## TJ 쿠폰 (ScrollBuffCardRetry/AwakenRetry) were physical owners here until the
+## coupon system was removed (사용자 결정 2026-12-08): a TJ coupon in the bag now
+## takes the ordinary "cannot use" path, is kept, and opens no TJ screen.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 ## [id, kind, refusal of the old plain form]
+## Former TJ coupon items (ScrollBuffCardRetry / AwakenRetry), now unusable.
+const REMOVED_TJ_COUPONS = [244582, 365384]
 const CASES = [
-	[244582, "tj_coupon", "실제 원본 TJ 쿠폰 개체와 사용 가능 상태를 확인하세요 · 아이템 보존"],
-	[365384, "tj_awaken_coupon", "실제 원본 TJ 쿠폰 개체와 사용 가능 상태를 확인하세요 · 아이템 보존"],
 	[126472, "element_convert", "가방에서 잠기지 않은 원본 속성 주문서를 선택하세요"],
 	[198031, "element_remove", "가방에서 잠기지 않은 원본 속성 주문서를 선택하세요"],
 	[223782, "elemental_smith", "가방에서 원본 속성 세공 주문서를 선택하세요"],
@@ -47,7 +49,8 @@ func rules() -> void:
 	var world: String = FileAccess.get_file_as_string("res://scripts/world.gd")
 	check(world.contains("func _plain_balance_needs_physical(record: Dictionary) -> bool:"), "physical-stack owners are named")
 	check(world.contains("var adopted: Dictionary=native_owner.adopt_plain_balance(self,item_name,selected_source)"), "the bag touch adopts a plain balance for them")
-	check(world.find("_plain_balance_needs_physical(selected_source)") < world.find("if tj_coupons.try_open_owned_coupon(item_name"), "adoption runs before the first physical owner")
+	check(world.find("_plain_balance_needs_physical(selected_source)") < world.find('if selected_source.get("source_m_native_item") == true and NATIVE_FIELDS.field(selected_source,"source_category_name") == "ScrollGachaCraft":'), "adoption runs before the first physical owner")
+	check(not world.contains("tj_coupons.") and not world.contains("try_open_owned_coupon") and not world.contains("owns_physical_coupon_definition"), "the removed TJ coupon owner is no longer routed")
 	var stack: String = FileAccess.get_file_as_string("res://scripts/loot/current523_native_stack.gd")
 	check(stack.contains("var rest: int=plain_balance_remaining(world,item_name)")
 			and stack.contains("if not entry.has(RECEIPT):return 0 # Another owner's physical form."), "another owner's physical entry is never adopted")
@@ -154,6 +157,24 @@ func runtime() -> void:
 		check(physical == 1 and int(w.inventory.get(name, 0)) == 2, "#%d %s: it became one physical stack, nothing spent before confirming" % [case[0], case[1]])
 		table[str(case[0])] = {"message":message.left(60),"section":str(hud.active_section) if str(hud.active_section) != section else ""}
 	evidence["cases"] = table
+	var removed: Dictionary = {}
+	for id: int in REMOVED_TJ_COUPONS:
+		reset()
+		var record: Dictionary = w._catalog_item_from_source_id("m523:item:" + str(id))
+		var name: String = str(record.get("name", ""))
+		if not check(not name.is_empty(), "#%d has a catalog record" % id): continue
+		w.inventory[name] = 2; w._sync_item_instances(); w._save_game(true)
+		if not check(await open_bag(), "#%d the original bag opens" % id): continue
+		hud.refresh_inventory(w.inventory); await frames(2)
+		var at: Vector2 = await slot_point(name)
+		if not check(at.is_finite(), "#%d has an original bag slot" % id): continue
+		await tap(at)
+		await tap(at)
+		await frames(4)
+		check(int(w.inventory.get(name, 0)) == 2, "#%d removed TJ coupon: the item is kept, not consumed" % id)
+		check(str(hud.active_section) != "tj_coupons", "#%d removed TJ coupon: no TJ coupon screen opens" % id)
+		removed[str(id)] = {"message":str(hud.message_label.text).left(60),"section":str(hud.active_section)}
+	evidence["removed_tj_coupons"] = removed
 	reset()
 	w.queue_free()
 	await frames(4)
