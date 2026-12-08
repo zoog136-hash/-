@@ -6,8 +6,7 @@ const RAW_TABLES = ["SkillTreeCategory","SkillTreeSlot","SkillTreeSlotReward","S
 	"SkillTreeSlotEnchant","Bonus","BonusType","Unit","UIUnit","SpecialResistanceType","SpellTag",
 	"InvokeOption","InvokeOptionType","SpellClass","SpellMaterialType","TargettingType","TargetKind",
 	"BuffClass","SpellBonus","BuffBonus","SkillTreeConstant","Currency","IntangibleItemClass",
-	"CurrencyUnitClass","UIStaticTextData_Korean","ServerLimit","TrialTowerBanConditionType",
-	"LandAttributeType","TrialTowerBanCondition","LandGroupAttribute","ItemClass","DescData_Korean"]
+	"CurrencyUnitClass","UIStaticTextData_Korean","ServerLimit","ItemClass","DescData_Korean"]
 const REWARD_RAW_FIELDS = {"row":"SkillTreeSlotReward","bonus":"Bonus","bonus_type":"BonusType",
 	"unit":"Unit","invoke":"InvokeOption","invoke_type":"InvokeOptionType","spell":"SpellClass",
 	"description_spell_candidate":"SpellClass"}

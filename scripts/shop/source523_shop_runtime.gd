@@ -28,9 +28,11 @@ const LIMIT: int = 9007199254740991
 const ITEM_BINDINGS: Dictionary = {3631:"명예 코인",549:"드래곤의 다이아몬드",859:"전투 강화의 주문서 (각인)",2501:"마녀의 마력 회복제",6411:"갑옷 마법 주문서 (각인)",65291:"축복 부여 주문서 (각인)",3581:"축복 부여 주문서"}
 const INTANGIBLE_BINDINGS: Dictionary = {2:"다이아",1:"마일리지"}
 var world
-## The original shop model is needed to install bindings at boot and while
-## the shop is used; between uses it is released (Lineage M style) and any
-## access to `catalog` reads it again.
+## The original shop model (about 4 MB) stays loaded after boot binds it:
+## reloading it after a release cost ~200 ms on desktop and ~0.9 s on the
+## phone on the first owned-ticket use or shop open (523.1316
+## card.ticket_preflight 937 ms). release_catalog() still drops it; any access
+## to `catalog` then reads it again.
 var _catalog = null
 var _catalog_released: bool = false
 var catalog:
@@ -179,9 +181,9 @@ func configure(host: Node) -> void:
 	BOOT_LOG.end("shop_model", source_start, {"available":configured_source.available()})
 	if configured_source.available():
 		bind_source(configured_source, true)
-		release_catalog()
 
-## Releases the original shop model until the shop is used again.
+## Releases the original shop model until it is used again (no caller keeps
+## it released by default; see `catalog`).
 func release_catalog() -> void:
 	if _busy or _catalog == null: return
 	_catalog = null

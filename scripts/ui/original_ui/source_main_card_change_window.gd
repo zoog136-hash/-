@@ -469,7 +469,7 @@ func _reveal_popup(root: Node2D) -> Dictionary:
 	# The flip shows the light of the clip itself; the grade light is the
 	# confirmed card's.
 	GradeFx.cell_spec(self,spec,CELL+"/",grade if not gacha else "")
-	spec[CELL+"/Text_Card_Name"]={"role":"source_text","text":str(after.get("name",""))}
+	spec[CELL+"/Text_Card_Name"]=GradeFx.name_spec(after,str(after.get("name","")))
 	spec[CELL+"/Btn_Card"]={"activate":Callable(self,"_close_popup")}
 	var popup_out: Dictionary={}
 	var built: Dictionary=_scene_of(GACHA if gacha else RESULT,spec,popup_out)

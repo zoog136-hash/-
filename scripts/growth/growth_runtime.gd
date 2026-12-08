@@ -504,7 +504,6 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if world==null or world.hp<=0:return fail("살아 있을 때 사용할 수 있습니다")
 			var reward: Dictionary=guardian_rewards(id)[0]
 			var spell: Dictionary=guardian_combat.profile(int(reward.spell.ID))
-			if not guardian_combat.spell_allowed(int(reward.spell.ID),guardian_combat.current_groups()):return fail("현재 지역에서 사용할 수 없는 스킬")
 			var remaining: float=float(state.get("guardian_cast_until",{}).get(str(int(reward.spell.CastGroupID)),0))-Time.get_unix_time_from_system()
 			if remaining>0:return fail("재사용까지 %d초" % ceili(remaining))
 			if world.hp>=world._effective_max_hp() and world.mp>=world._effective_max_mp():return fail("HP/MP가 가득 찼습니다")

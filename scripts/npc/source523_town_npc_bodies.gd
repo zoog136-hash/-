@@ -34,7 +34,13 @@ const MAX_DEFERRALS: int = 40
 const ROLE_BUILDS_PER_LOAD: int = 1
 const MEMBER_VERIFIES_PER_LOAD: int = 2
 ## Labels use the original DescData name already on the npc_spawn record.
-const NAME_OFFSET := Vector2(-90, -118)
+## TWILIGHT 근사: the head until the body is drawn (the old fixed name
+## offset's text bottom).
+const FALLBACK_HEAD := -94.0
+const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
+## ColorTable 53 NpcName.
+const NPC_NAME_COLOR := Color("96dbff")
 const FIELD_CAMERA = preload("res://scripts/maps/field_camera_scale.gd")
 
 var world: Node = null
@@ -335,26 +341,54 @@ func _create(record: Dictionary) -> void:
 	holder.set_meta("direction", direction if direction >= 0 and direction <= 7 else 4)
 	holder.set_meta("preview", preview)
 	holder.add_child(preview)
+	# The original overhead name text (source_name_card) in ColorTable NpcName;
+	# "[title] name" is the job title (UIOverhead JobName, Order 7) under the
+	# name (Name, Order 8), each its own card (source_overhead).
+	var shown: Dictionary = split_title(str(record.get("name", "")))
+	var hud: Variant = world.get("hud") if is_instance_valid(world) else null
+	var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
 	var label := Label.new()
 	label.name="NpcName"
-	label.text = str(record.get("name", ""))
-	label.position = NAME_OFFSET
-	label.size = Vector2(180, 24)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_color_override("font_color", Color("dfc58a"))
-	label.add_theme_color_override("font_outline_color", Color("1b241c"))
-	label.add_theme_constant_override("outline_size", 4)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.text = str(shown.name)
+	NAME_CARD.style(label, font, NPC_NAME_COLOR)
 	label.z_index = 15
 	holder.add_child(label)
-	# Same screen size under the field camera zoom, around the head point.
-	FIELD_CAMERA.keep_screen_size(label, Vector2(0.0, NAME_OFFSET.y + label.size.y) - NAME_OFFSET)
+	if not str(shown.title).is_empty():
+		var job := Label.new()
+		job.name = "NpcJobName"
+		job.text = str(shown.title)
+		NAME_CARD.style(job, font, NPC_NAME_COLOR)
+		label.add_child(job)
 	add_child(holder)
-	var font: Font=label.get_theme_font("font")
-	var width: float=minf(label.size.x,font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x+8.0)
-	label.set_meta("touch_bounds",Rect2((label.size.x-width)*0.5,0.0,width,label.size.y))
+	place_name(holder, NAN)
 	_finish_first_frame(id,holder,preview)
+
+## "[title] name" (source523_town_npc_inputs.display_name) -> {title, name}.
+static func split_title(display: String) -> Dictionary:
+	if display.begins_with("[") and display.contains("] "):
+		var close: int = display.find("] ")
+		return {"title": display.substr(0, close + 1), "name": display.substr(close + 2)}
+	return {"title": "", "name": display}
+
+## Lays the name stack above `head` (local y of the drawn body's top; NAN =
+## the fallback head until the body is drawn): job title, then the name.
+func place_name(holder: Node2D, head: float) -> void:
+	var label := holder.get_node_or_null("NpcName") as Label
+	if label == null: return
+	if is_nan(head): head = FALLBACK_HEAD
+	var job := label.get_node_or_null("NpcJobName") as Label
+	OVERHEAD.place_name(label, head - (OVERHEAD.name_step() if job != null else 0.0), head)
+	FIELD_CAMERA.keep_screen_size(label, label.pivot_offset)
+	if job != null:
+		job.size = label.size
+		job.position = Vector2(0.0, OVERHEAD.name_step())
+	# Name taps hit the shown text (and the title under it).
+	var font: Font = label.get_theme_font("font")
+	var size: int = label.get_theme_font_size("font_size")
+	var width: float = font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if job != null: width = maxf(width, font.get_string_size(job.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+	width = minf(label.size.x, width + 8.0)
+	label.set_meta("touch_bounds", Rect2((label.size.x - width) * 0.5, 0.0, width, label.size.y + (OVERHEAD.name_step() if job != null else 0.0)))
 
 func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
 	if not preview.advance_reference_source(0.0,"idle",int(holder.get_meta("direction"))):
@@ -365,6 +399,8 @@ func _finish_first_frame(id: String, holder: Node2D, preview: Node) -> void:
 		missing[id]="original_first_frame_unavailable"
 		return
 	holder.set_meta("idle_due", until_frame_change(preview,"idle",int(holder.get_meta("direction"))))
+	# The first drawn pose gives the head the names stand on.
+	place_name(holder, OVERHEAD.head_y(holder, preview))
 	_register_body(id,holder)
 
 ## Name taps use the same camera and zoom as the visible label.

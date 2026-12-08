@@ -426,8 +426,9 @@ static func load_prepared_index() -> bool:
 	_index_generation=SOURCE.cache_generation()
 	return true
 
-## Only the private startup build calls this. The game reads a prepared index
-## or evaluates the requested search against its live catalog.
+## The private startup build calls this, and the device itself in small
+## slices after Loading when no prepared index matches (runtime_index_repair).
+## Until then the game evaluates the requested search against its live catalog.
 static func build_index_step(host: Object, budget_usec: int) -> bool:
 	if index_ready():return true
 	if _index_key.is_empty():

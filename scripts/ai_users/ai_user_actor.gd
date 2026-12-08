@@ -11,11 +11,7 @@ extends TwilightMonster
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const VISUAL_SCRIPT = preload("res://scripts/ai_users/ai_user_visual.gd")
 const SOURCE_BODY = preload("res://scripts/ai_users/ai_user_source_body.gd")
-const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
-## TWILIGHT 근사: the name card sits on top of the HP bar (Monster.setup puts
-## the bar 4 px above the head line).
-const NAME_CARD_GAP := 4.0
 const THINK_INTERVAL := 0.2
 const CORPSE_SECONDS := 2.2
 
@@ -111,8 +107,11 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	detach_source_body()
 	var gender: int = int(entry.get("gender", 1 + absi(hash(user_id)) % 2))
 	body_context = SOURCE_BODY.context_for(str(class_record.get("name","기사")), gender, str(class_record.get("weapon","한손검")))
-	_name_card_placed = false
-	refresh_name()
+	# AI users skip Monster.setup: style the name card and lay the stack out
+	# from the figure's head until the original body is drawn.
+	overhead_head_measured = false
+	overhead_head = -visual_height
+	apply_original_name_font()
 	_prev_position = global_position
 	set_physics_process(true)
 
@@ -132,6 +131,8 @@ func attach_source_body(frames_per_second: float) -> bool:
 	source_body_problem = ""
 	source_body = body
 	if is_instance_valid(visual): visual.figure_hidden = true; visual.queue_redraw()
+	# The name stack moves to this body's head once it is drawn.
+	overhead_head_measured = false
 	return true
 
 func detach_source_body() -> void:
@@ -141,31 +142,65 @@ func detach_source_body() -> void:
 		source_body.queue_free()
 	source_body = null
 	if is_instance_valid(visual): visual.figure_hidden = false; visual.queue_redraw()
+	if overhead_head_measured:
+		overhead_head_measured = false
+		place_overhead(-visual_height)
 
 func _on_screen() -> bool:
 	var rect: Rect2 = get_viewport_rect().grow(160.0)
 	return rect.has_point(get_global_transform_with_canvas().origin)
 
-## The original overhead name card (source_name_card), styled and placed
-## once per life (Monster.setup re-places the label for every life).
-var _name_card_placed: bool = false
+## The name uses the monster's original overhead name card (Monster
+## apply_original_name_font / place_overhead); the clan name is its own card
+## above it (UIOverhead ClanName, Order 11, above Name 8). Only changed text
+## and the name state's colour are written here.
+var clan_card: Label = null
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
 	# Joining or leaving the player's clan changes the roster entry.
 	clan_id = str(service.state.member(user_id).get("clan", clan_id))
 	var clan: Dictionary = service.clan_display(clan_id) if service.has_method("clan_display") else STATE.clan_record(clan_id)
-	var prefix: String = "[%s] " % str(clan.get("name","")) if not str(clan.get("name","")).is_empty() else ""
-	var text: String = "%s%s Lv.%d" % [prefix, monster_name, monster_level]
+	var clan_name: String = str(clan.get("name",""))
+	var text: String = "%s Lv.%d" % [monster_name, monster_level]
 	var color: Color = STATE.name_color(service.state.name_state(user_id))
-	if not _name_card_placed:
-		_name_card_placed = true
-		var hud: Variant = world_controller.get("hud") if is_instance_valid(world_controller) else null
-		var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
-		NAME_CARD.style(name_label, font, color)
-		FIELD_CAMERA.keep_screen_size(name_label, NAME_CARD.place(name_label, Vector2(0.0, -visual_height - NAME_CARD_GAP)))
-	elif name_label.get_theme_color("font_color") != color: name_label.add_theme_color_override("font_color", color)
+	if name_label.get_theme_color("font_color") != color: name_label.add_theme_color_override("font_color", color)
 	if name_label.text != text: name_label.text = text
+	if not clan_name.is_empty() and not is_instance_valid(clan_card):
+		clan_card = Label.new()
+		clan_card.name = "ClanCard"
+		name_label.add_child(clan_card)
+		var hud: Variant = world_controller.get("hud") if is_instance_valid(world_controller) else null
+		NAME_CARD.style(clan_card, hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null, Color.WHITE)
+		_place_clan_card()
+	if is_instance_valid(clan_card):
+		if clan_card.text != clan_name: clan_card.text = clan_name
+		if clan_card.visible == clan_name.is_empty(): clan_card.visible = not clan_name.is_empty()
 	set_name_card_shown(OPTION_PREFS.character_names())
+
+## Monster styles the card white (Text_NameCard); an AI user's name keeps
+## its ColorTable name-state colour, and the clan card follows the font.
+func apply_original_name_font() -> void:
+	super.apply_original_name_font()
+	if is_instance_valid(clan_card):
+		var font: Font = name_label.get_theme_font("font") if name_label.has_theme_font_override("font") else null
+		NAME_CARD.style(clan_card, font as FontFile, Color.WHITE)
+		_place_clan_card()
+	refresh_name()
+
+## The clan card is a child of the name card, one name element higher, so
+## it follows the name's placement, zoom scale and visibility.
+func _place_clan_card() -> void:
+	if not is_instance_valid(clan_card): return
+	clan_card.size = name_label.size
+	clan_card.position = Vector2(0.0, -OVERHEAD.name_step())
+
+func place_overhead(head: float) -> void:
+	super.place_overhead(head)
+	_place_clan_card()
+
+## The overhead stack follows the user's own original class body.
+func overhead_body() -> Object:
+	return source_body.preview if is_instance_valid(source_body) and source_body.ready_to_draw() else null
 
 ## 설정 > 출력 > 플레이어 캐릭터 이름 출력. The label's own visibility follows
 ## distance (Monster._refresh_overhead_ui); the option fades it out instead.
@@ -268,6 +303,10 @@ func _physics_process(delta: float) -> void:
 		think_clock = THINK_INTERVAL + float(get_instance_id() % 5) * 0.01
 		var think_started: int = FRAME_HITCH.now()
 		_think()
+		# AI users skip Monster._refresh_overhead_ui: the name stack measures
+		# the drawn body's head here, once per body, in a standing or moving
+		# pose (an attack swing would lift it).
+		if not overhead_head_measured and source_body != null and motion.state in ["idle", "walk", "run"]: _measure_overhead_head()
 		FRAME_HITCH.detail("ai.think", think_started)
 	var act_started: int = FRAME_HITCH.now()
 	if not retreating: _act(delta)

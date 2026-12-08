@@ -13,24 +13,54 @@ var entries: Dictionary = {}
 var clock: int = 0
 var denied: int = 0
 
-func _init() -> void:
+## authored_vfx.json, local_design_missing12.json and official_roster.json are
+## read-only inputs: parsed once per process and shared by every library
+## (the world's skill VFX, the skill window preview, the lab) instead of each
+## instance parsing ~1.8 MB again. Each instance still gets its own dictionaries.
+static var _shared: Dictionary = {}
+
+static func _shared_inputs() -> Dictionary:
+	if not _shared.is_empty(): return _shared
+	var profiles_value: Dictionary = {}
+	var previews: Dictionary = {}
+	var inherits: Dictionary = {}
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	if parsed is Dictionary:
-		profiles = parsed.get("profiles", {})
-		preview_profiles = parsed.get("preview_profiles", {})
+		profiles_value = parsed.get("profiles", {})
+		previews = parsed.get("preview_profiles", {})
 	var local_path := "res://data/skills/local_design_missing12.json"
 	if FileAccess.file_exists(local_path):
 		var local_data: Variant = JSON.parse_string(FileAccess.get_file_as_string(local_path))
 		if local_data is Dictionary:
 			for id: String in local_data.get("records",{}):
-				visual_inherits[id] = str(local_data.records[id].comparison.id)
+				inherits[id] = str(local_data.records[id].comparison.id)
+	for reference: Array in roster_visual_references():
+		inherits[reference[0]] = reference[1]
+	_shared = {"profiles":profiles_value, "preview_profiles":previews, "visual_inherits":inherits}
+	return _shared
 
-	var roster: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/official_roster.json"))
+## [lmref id, visual_reference_id, matching basis] of every official roster
+## reference with a visual source; official_roster.json parsed once per process
+## (also used by skill_similar_bridge.gd).
+static var _roster_references: Array = []
+static var _roster_read: bool = false
+static func roster_visual_references() -> Array:
+	if _roster_read: return _roster_references
+	_roster_read = true
+	var roster: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/official_roster.json"))
+	if not roster is Dictionary: return _roster_references
 	for row: Dictionary in roster.get("references",[]):
 		var source: String = str(row.get("visual_reference_id",""))
 		if source.is_empty(): continue
 		var id: String = "lmref_" + (str(row["class"])+":"+str(row.name)).sha256_text().substr(0,16)
-		visual_inherits[id] = source
+		_roster_references.append([id, source, str(row.get("visual_matching_basis","Base-skill preview only; enhancement animation and behavior remain unverified."))])
+	return _roster_references
+
+func _init() -> void:
+	var shared: Dictionary = _shared_inputs()
+	profiles = shared.profiles.duplicate(false)
+	preview_profiles = shared.preview_profiles.duplicate(false)
+	visual_inherits = shared.visual_inherits.duplicate(false)
 
 func profile_for(id: String) -> Dictionary:
 	var visited: Dictionary = {}

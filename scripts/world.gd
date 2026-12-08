@@ -689,6 +689,9 @@ var _boot_world_work: Dictionary = {}
 var _boot_kinds_preadmitted: bool = false
 var _boot_preadmit_tries: int = 0
 var _boot_static_indexes_loaded: bool = false
+## Builds a prepared static index the device has no matching bake for, in
+## small slices after Loading (runtime_index_repair.gd).
+var static_index_repair: RefCounted = preload("res://scripts/boot/runtime_index_repair.gd").new()
 
 func loading_readiness() -> Dictionary:
 	var reason: String = ""
@@ -1033,12 +1036,16 @@ func _process_frame(delta: float) -> void:
 	if not town_npc_visit.is_empty(): _tick_town_npc_visit()
 	# The full craft index is no longer needed by play (see
 	# _patch523_craft_items_for_ids): no background warm build.
+	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:
 		_slow_tick_clock = SLOW_TICK_SECONDS
 		var slow_delta: float = _slow_tick_delta
 		_slow_tick_delta = 0.0
+		# The player's name stack follows the drawn body's head (a transform or
+		# class change swaps the body), read in a standing or moving pose.
+		if is_instance_valid(player) and player.motion.state in ["idle", "walk", "run"]: _layout_player_overhead()
 		_process_slow(slow_delta)
 	_hud_refresh_clock -= delta
 	if stat_hud_refresh_pending and _hud_refresh_clock <= 0.0:
@@ -1705,7 +1712,19 @@ func _apply_pvp_only_catalog() -> void:
 	_pvp_only_catalog_index = {}
 	_invalidate_equipment_static()
 
+## Stat reads resolve the same worn 변신/인형/성물 record several times per
+## publish (catalog damage, accuracy, critical and the record list). Within one
+## stat-read scope the worn entry is the same object; reuse its resolution.
 func _verified_catalog_record(category: String, source_record: Dictionary) -> Dictionary:
+	if _stat_memo_depth == 0: return _verified_catalog_record_uncached(category, source_record)
+	var memo_key: String = "verified_catalog:" + category
+	var cached: Variant = _stat_memo.get(memo_key)
+	if cached is Array and is_same(cached[0], source_record): return cached[1]
+	var resolved: Dictionary = _verified_catalog_record_uncached(category, source_record)
+	_stat_memo[memo_key] = [source_record, resolved]
+	return resolved
+
+func _verified_catalog_record_uncached(category: String, source_record: Dictionary) -> Dictionary:
 	if category in ["변신","마법인형","성물"] and BASE508.native(source_record):
 		var canonical: Dictionary=BASE508.canonical(source_record)
 		if canonical.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,canonical):return {}
@@ -2271,6 +2290,12 @@ func _effective_attribute_uncached(stat: String) -> int:
 	return total+(int(round(increase)) if settings.get("attribute_percent_rounding","")=="nearest" else int(floor(increase)))
 
 func _equipment_accuracy_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _equipment_accuracy_bonus_uncached(kind)
+	var memo_key: String = "equip_accuracy:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_accuracy_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _equipment_accuracy_bonus_uncached(kind: String) -> int:
 	var result: int = (_equipped_bless_bonus("accuracy") if kind in ["melee", "ranged"] else 0) + _source_enchantment_extra(ACCESSORY_EQUIPMENT_SLOTS,kind+"_accuracy") + (_source_enchantment_extra(["weapon"],"accuracy") if kind in ["melee","ranged"] else 0)
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var entry: Variant = equipped_items.get(slot, {})
@@ -2294,6 +2319,12 @@ func _equipment_potion_heal_stat(label: String) -> int:
 	return sum
 
 func _equipment_additional_damage(kind: String) -> int:
+	if _stat_memo_depth == 0: return _equipment_additional_damage_uncached(kind)
+	var memo_key: String = "equip_additional_damage:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_additional_damage_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _equipment_additional_damage_uncached(kind: String) -> int:
 	var projected: int=0
 	if PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer")=="existing_typed_flat_damage_projection":projected=PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self,kind)
 	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
@@ -11867,6 +11898,12 @@ func _non_original_skill_rows() -> Array[Dictionary]:
 	return non_original_skill_rows
 
 func _passive_skill_total(key: String) -> int:
+	if _stat_memo_depth == 0: return _passive_skill_total_uncached(key)
+	var memo_key: String = "passive_total:"+key
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _passive_skill_total_uncached(key)
+	return _stat_memo[memo_key]
+
+func _passive_skill_total_uncached(key: String) -> int:
 	var total: int = int(original_skills.stat(key)) if original_skills != null else 0
 	for skill: Dictionary in _non_original_skill_rows():
 		# A row without this key adds 0 whatever its state; the pure ownership
@@ -13881,6 +13918,12 @@ func _enhancement_stat_for_slots(slots: Array[String], stat: String) -> int:
 	return int(_enhancement_float_for_slots(slots,stat))
 
 func _enhancement_float_for_slots(slots: Array[String], stat: String) -> float:
+	if _stat_memo_depth == 0: return _enhancement_float_for_slots_uncached(slots, stat)
+	var memo_key: String = "enhance_slots:%s:%s" % [stat, ",".join(slots)]
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _enhancement_float_for_slots_uncached(slots, stat)
+	return _stat_memo[memo_key]
+
+func _enhancement_float_for_slots_uncached(slots: Array[String], stat: String) -> float:
 	var result: float = 0.0
 	for slot: String in slots:
 		var record_value: Variant = equipped_items.get(slot, {})
@@ -14259,6 +14302,12 @@ func _normal_attack_hit_chance(target: TwilightMonster, attack_kind: String) -> 
 	return PHYSICAL_RESOLUTION.physical_hit_chance(accuracy,target.hit_armor_class(),0)*halphas_star.combat.hit_factor(player)
 
 func _catalog_damage_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _catalog_damage_bonus_uncached(kind)
+	var memo_key: String = "catalog_damage:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _catalog_damage_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _catalog_damage_bonus_uncached(kind: String) -> int:
 	# Native secondary doll effects are counted once, separately from general attack.
 	var source_damage: int=monsterbook523_runtime.flat_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,"")) + option_awakening.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""))+halphas_star.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,"")) + weapon_mastery.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeDamage","ranged":"RangeDamage"}.get(kind,"")))
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
@@ -14283,6 +14332,12 @@ func _catalog_damage_adjustment(kind: String) -> int:
 	return _catalog_damage_bonus(kind) - original_bonus
 
 func _catalog_accuracy_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _catalog_accuracy_bonus_uncached(kind)
+	var memo_key: String = "catalog_accuracy:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _catalog_accuracy_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _catalog_accuracy_bonus_uncached(kind: String) -> int:
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
 	var total: int = option_awakening.accuracy_bonus(kind) + weapon_mastery.catalog_bonus({"melee":"meleeHit","ranged":"rangedHit"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(half_elixir.value(half_kind + "Hit") + half_elixir.value("PVE" + half_kind + "Hit")) + totems.bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,"")) + monsterbook523_runtime.flat_bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))
 	if kind in ["melee","ranged","magic"]:total+=_catalog_stat_sum("pve_"+kind+"_hit")
@@ -14293,6 +14348,12 @@ func _catalog_accuracy_bonus(kind: String) -> int:
 	return total
 
 func _catalog_critical_bonus(kind: String) -> int:
+	if _stat_memo_depth == 0: return _catalog_critical_bonus_uncached(kind)
+	var memo_key: String = "catalog_critical:"+kind
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _catalog_critical_bonus_uncached(kind)
+	return _stat_memo[memo_key]
+
+func _catalog_critical_bonus_uncached(kind: String) -> int:
 	var total: int = weapon_mastery.catalog_bonus({"melee":"meleeCritical","ranged":"rangedCritical","magic":"magicCritical"}.get(kind,""), _mastery_actual_weapon_type())
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
@@ -15522,34 +15583,78 @@ func set_npc_names_visible(enabled: bool) -> void:
 	elif field_renderer is OriginalSourceRenderer:
 		field_renderer.set_npc_names_visible(enabled)
 
-## TWILIGHT 근사: the player's name card point, above the head of the
-## original class bodies at the field camera (the title badge stays above).
+## TWILIGHT 근사: the head point used until the player's original body is
+## drawn (source_overhead.head_y then follows the drawn body's top).
 const PLAYER_NAME_CARD_ANCHOR := Vector2(0, -50)
 const NAME_CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
+## The clan name above the player's name (UIOverhead ClanName, Order 11).
+var player_clan_card: Label
+var _player_overhead_key: String = ""
 
-## The player character's name over its head: "[혈맹] 이름" in the original
-## name card text, coloured by its name state (ai_user_state.name_color).
-## Only changed values are written (called on every full HUD publish and
-## once a second by the AI user service).
+## The player character's overhead stack (source_overhead, UIOverhead slot 4
+## from the head up): Name 8, NickName 10 (the held title, title_badge),
+## ClanName 11. The name is coloured by its name state
+## (ai_user_state.name_color). Only changed values are written (called on
+## every full HUD publish and once a second by the AI user service).
 func refresh_player_name_card() -> void:
 	if not is_instance_valid(player_name_card): return
 	var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
 	var color: Color = AI_USERS.STATE.name_color(ai_users.state.name_state(AI_USERS.STATE.PLAYER)) if ai_users != null and ai_users.get("state") != null else Color.WHITE
+	if not is_instance_valid(player_clan_card):
+		player_clan_card = Label.new()
+		player_clan_card.name = "PlayerClanCard"
+		player.add_child(player_clan_card)
 	if not _player_name_card_font or (font != null and player_name_card.get_theme_font("font") != font):
 		_player_name_card_font = true
 		NAME_CARD.style(player_name_card, font, color)
-		FIELD_CAMERA.keep_screen_size(player_name_card, NAME_CARD.place(player_name_card, PLAYER_NAME_CARD_ANCHOR))
+		NAME_CARD.style(player_clan_card, font, Color.WHITE)
+		if is_instance_valid(title_badge):
+			# UI/Overhead/NameCard_NickName_Rank.csb Text_NickName_Rank:
+			# fontSize 16, outline 1 #1A1A1A (its colour stays the title's).
+			NAME_CARD.style(title_badge, font, title_badge.get_theme_color("font_color"))
+			title_badge.add_theme_font_size_override("font_size", roundi(16 * NAME_CARD.design_scale()))
+		_player_overhead_key = ""
 	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
 	var clan_name: String = str(clan523.state.get("name", "")) if clan523 != null and clan523.has_clan() else ""
-	var text: String = ("[%s] " % clan_name if not clan_name.is_empty() else "") + character_display_name
-	if player_name_card.text != text: player_name_card.text = text
+	if player_name_card.text != character_display_name: player_name_card.text = character_display_name
+	if player_clan_card.text != clan_name: player_clan_card.text = clan_name
 	var shown: bool = OPTION_PREFS.character_names()
 	if player_name_card.visible != shown: player_name_card.visible = shown
+	var clan_shown: bool = shown and not clan_name.is_empty()
+	if player_clan_card.visible != clan_shown: player_clan_card.visible = clan_shown
+	_layout_player_overhead()
+
+## Re-lays the stack when the head moved (a new body, transform or mount)
+## or an element appeared or went away. Small per-frame motion of the drawn
+## top (walking) is ignored so the names do not bounce.
+func _layout_player_overhead() -> void:
+	if not is_instance_valid(player_name_card) or not is_instance_valid(player_clan_card): return
+	var head: float = OVERHEAD.head_y(player, player.get("original_source_preview"))
+	if is_nan(head): head = PLAYER_NAME_CARD_ANCHOR.y
+	var titled: bool = is_instance_valid(title_badge) and title_badge.visible
+	var previous: PackedStringArray = _player_overhead_key.split("|")
+	if previous.size() == 3 and absf(float(previous[0]) - head) < OVERHEAD.px(6.0) and previous[1] == str(titled) and previous[2] == str(player_clan_card.visible):
+		return
+	_player_overhead_key = "%f|%s|%s" % [head, str(titled), str(player_clan_card.visible)]
+	OVERHEAD.place_name(player_name_card, head, head)
+	FIELD_CAMERA.keep_screen_size(player_name_card, player_name_card.pivot_offset)
+	var card: float = head - OVERHEAD.name_step()
+	if titled:
+		var height: float = ceilf(float(title_badge.get_theme_font_size("font_size")) * 1.5)
+		title_badge.size = Vector2(NAME_CARD.WIDTH, height)
+		title_badge.position = Vector2(-NAME_CARD.WIDTH * 0.5, card - height)
+		title_badge.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		FIELD_CAMERA.keep_screen_size(title_badge, Vector2(0.0, head) - title_badge.position)
+		card -= OVERHEAD.px(OVERHEAD.NICKNAME_HEIGHT)
+	OVERHEAD.place_name(player_clan_card, card, head)
+	FIELD_CAMERA.keep_screen_size(player_clan_card, player_clan_card.pivot_offset)
 
 ## 설정 > 출력 > 플레이어 캐릭터 이름 출력: the player's and AI users' name cards
 ## (TWILIGHT 해석: AI users are player characters).
 func set_character_names_visible(enabled: bool) -> void:
 	if is_instance_valid(player_name_card): player_name_card.visible = enabled
+	if is_instance_valid(player_clan_card): player_clan_card.visible = enabled and not player_clan_card.text.is_empty()
 	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
 
 ## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
@@ -15917,7 +16022,9 @@ func _release_idle_original_models() -> void:
 	# Original definition reader caches kept from start-up (rows stay on
 	# storage; a later query reads them again with the same values).
 	BOOT_LOG.mark("definition_caches_released", preload("res://scripts/resources/current523_definition_rows.gd").release_caches())
-	source_shop.release_catalog()
+	# The shop model stays loaded (source523_shop_runtime `catalog`): about
+	# 4 MB, against ~0.9 s on the phone to read it again at each first use.
+	# The dungeon model is 64 MB and reloads in ~0.1 s on desktop: released.
 	_release_idle_dungeon_model()
 
 func _release_idle_dungeon_model() -> void:

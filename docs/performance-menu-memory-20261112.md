@@ -70,3 +70,11 @@ SourcePack 코드가 바뀌므로 기존 정책대로 **UI metadata bake key가 
 `user://menu_memory_trace.json`과 다음 실행의 `menu_memory_trace.prev.json`은 최근 24이벤트/최대 32KiB만 보존한다. Quest 전체 handler, 원본 가방/변신/상점/캐릭터 handler의 begin/end와 OS pause/focus/close 알림 때 메모리를 기록한다. per-frame 디스크 쓰기는 없다. 지원하지 않는 값은 -1이며 static/RSS/render payload를 구분한다. 저장 실패는 메뉴 진행을 막지 않고 더 쓰지 않는다. 이 이벤트 기록에도 소량의 동기 IO 비용은 있다.
 
 logcat의 `MENU_MEMORY`, Godot 오류, Android `ActivityManager`/`lmkd`/native tombstone/ANR 시각을 함께 비교해야 한다. 미완료 `menu_begin`은 마지막 저장 이벤트일 뿐 크래시·OOM 확정이 아니다. 진단에는 퀘스트 ID·인벤토리·세이브·텍스처 내용을 넣지 않는다. 렌더 API elapsed는 GPU 완료 fence가 아니며 trace의 handler elapsed는 자체 begin/end 기록 IO를 제외한다.
+
+## 2026-12-08 제거
+
+`scripts/boot/menu_memory_trace.gd`(창을 열 때마다 `user://menu_memory_trace.json`을 동기 기록)는
+게임·UI·세이브·성능 보고서(`TWILIGHT-performance-*.json`) 어디에서도 읽히지 않아 사용자 지시
+("안 쓰는 데이터를 읽거나 쓰는 경로 다 차단, 우회로도 없애")에 따라 호출 지점과 함께 삭제했다.
+디버그 토글로 다시 켜는 경로도 남기지 않았다. 기존 기기에 남은 파일은 게임이 읽지 않는다.
+위 기록은 당시 증거로만 보존한다.

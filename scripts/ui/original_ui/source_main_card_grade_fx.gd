@@ -3,6 +3,7 @@ const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
 const Blend=preload("res://scripts/ui/original_ui/source_blend.gd")
+const GRADE=preload("res://scripts/loot/current523_item_grade.gd")
 ## The original 523 grade light of a revealed card, for the windows that show
 ## a card result in the client cell Change_Fusion_Card (BM_Gacha 카드 뽑기,
 ## CardChange_Result 다시 뽑기 확정, Change_Fusion_All 합성 결과).
@@ -43,6 +44,28 @@ const CELL_EMPTY: Array[String]=["Fx_Glow/Fx_Greade","Fx_Result_Start"]
 ## Other nodes in those scenes draw the grade glow and card outline.
 const LIGHTNING_SPRITES={"영웅":872,"전설":2740,"신화":2752,"유일":2756}
 const FACE_NAME="SourceAwardFace"
+
+## The Text_Card_Name binding of a result cell: the card's name in its
+## original grade colour. Change_Fusion_Card authors the name grey
+## ([127,127,127], an editor placeholder: its clips only fade it), and the
+## client colours it at run time. The colour is the card's own
+## BuffCard.GradeID -> Grade.ColorID -> ColorTable value, the rule item names
+## already use (current523_item_grade); a card with no resolvable grade row
+## keeps the authored colour. Which node the client tints is TWILIGHT 근사.
+static func name_spec(card: Dictionary, text: String, visible: Variant=null) -> Dictionary:
+	var spec: Dictionary={"role":"source_text","text":text}
+	if visible!=null:spec["visible"]=bool(visible)
+	var rgb: Array=name_rgb(card)
+	if not rgb.is_empty():spec["color"]=rgb
+	return spec
+
+## [r, g, b] 0-255 of the card's original grade name colour, [] without one.
+static func name_rgb(card: Dictionary) -> Array:
+	var grade_id: Variant=card.get("source_grade_id",card.get("grade_id"))
+	var info: Dictionary=GRADE.color_info({"source_grade_id":grade_id,"grade":str(card.get("grade",""))})
+	if not info.get("ok",false):return []
+	var tint: Color=info.color
+	return [int(round(tint.r*255.0)),int(round(tint.g*255.0)),int(round(tint.b*255.0))]
 
 static func lit(grade: String) -> bool:
 	return grade in LIGHT_GRADES
