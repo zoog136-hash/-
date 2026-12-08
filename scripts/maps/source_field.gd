@@ -234,7 +234,11 @@ func random_landing(random: RandomNumberGenerator, near: Vector2, min_distance: 
 		var row: Array=chunk_table[key]
 		var c: Vector2i=key*64+Vector2i(random.randi_range(0,int(row[2])-1),random.randi_range(0,int(row[3])-1))
 		var p: Vector2=cell_to_world(c)
-		if value_at(c,true)!=0 and p.distance_to(near)>=min_distance and p.distance_to(near)<=max_distance: return p
+		# Distance first: value_at() reads and inflates the cell's chunk from
+		# disk, and a short window rejects almost every map-wide sample (an AI
+		# user's wander pick stalled the phone for seconds). Same draws, same result.
+		var distance: float=p.distance_to(near)
+		if distance>=min_distance and distance<=max_distance and value_at(c,true)!=0: return p
 	return Vector2.INF
 
 class OriginalChunkNavigation extends TwilightL1JSourceNavigation:

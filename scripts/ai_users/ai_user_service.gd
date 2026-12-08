@@ -150,19 +150,22 @@ func wander_point(actor: TwilightAiUser) -> Vector2:
 	return field_point(actor.global_position, 80.0, 460.0)
 
 ## A walkable, non-safe point of the current field between min and max
-## distance of `near`: the world's own landing picker first, then a bounded
-## sample of the field itself.
+## distance of `near`: a bounded local sample first (cells near an AI user are
+## already loaded), then the world's own landing picker. Source fields
+## (OriginalPlayableField) only have a map-wide picker that almost never lands
+## in a short window, so they never fall back to it (phone stalls 2026-12-08).
 func field_point(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
 	var field: Object = world.field_map
 	if field == null: return Vector2.INF
+	for _attempt: int in range(40):
+		var point: Vector2 = near + Vector2.from_angle(world.rng.randf_range(0.0, TAU)) * world.rng.randf_range(min_distance, max_distance)
+		if field.walkable(point) and field.point_clear(point) and not field.is_safe(point): return point
+	if field is OriginalPlayableField: return Vector2.INF
 	for _attempt: int in range(4):
 		var point: Vector2 = world._random_walkable_position(near, min_distance, max_distance)
 		var distance: float = point.distance_to(near) if point.is_finite() else -1.0
 		if point.is_finite() and field.walkable(point) and not field.is_safe(point) and distance >= min_distance * 0.5 and distance <= max_distance * 1.5:
 			return point
-	for _attempt: int in range(40):
-		var point: Vector2 = near + Vector2.from_angle(world.rng.randf_range(0.0, TAU)) * world.rng.randf_range(min_distance, max_distance)
-		if field.walkable(point) and field.point_clear(point) and not field.is_safe(point): return point
 	return Vector2.INF
 
 ## Combat numbers follow the player's own power so fights stay meaningful at
