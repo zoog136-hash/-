@@ -3,8 +3,10 @@
 
     update_pack.py build-info --version-code N --version-name NAME --commit SHA --godot-version V
         writes res://build_info.json (shipped in the APK and in the update pack)
-    update_pack.py feed --pack build/x.pck --base-url URL [--apk-url URL] --output build/update.json
-        writes the feed record for scripts/boot/updater.gd and renames nothing
+    update_pack.py feed --pack build/x.pck --base-url URL [--apk-url URL] [--unsealed] --output build/update.json
+        writes the feed record for scripts/boot/updater.gd and renames nothing.
+        "sealed" records whether the pack carries the reviewed startup approval
+        (tools/android/replay_published_startup.py); the game ignores it.
 
 A pack applies only to an APK with the same compat key: the engine version,
 the project settings (without the version line), the global script class
@@ -75,6 +77,7 @@ def feed(args: argparse.Namespace) -> dict:
         "size": pack.stat().st_size,
         "sha256": sha256(pack),
         "url": args.base_url.rstrip("/") + "/" + file,
+        "sealed": not args.unsealed,
     }
     if args.apk_url:
         record["apk_url"] = args.apk_url
@@ -95,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
     two.add_argument("--pack", required=True)
     two.add_argument("--base-url", required=True)
     two.add_argument("--apk-url", default="")
+    two.add_argument("--unsealed", action="store_true",
+                     help="development OTA published without the reviewed startup approval")
     two.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     result = build_info(args) if args.command == "build-info" else feed(args)

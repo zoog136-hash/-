@@ -66,6 +66,7 @@ const COOKED_FEEDBACK = preload("res://scripts/boot/cooked_feedback_supplement.g
 const COOKED_FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const COOKED_STATE := "cooked_actors.json"
 const STARTUP_BAKES := preload("res://scripts/boot/startup_bake_pack.gd")
+const STARTUP_CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
 const HASH_CHUNK: int = 8 * 1024 * 1024
 
 ## Install target; tests use a scratch directory instead of ROOT.
@@ -330,6 +331,10 @@ func _ready() -> void:
 		var mounted: Variant = updater.get("active") if updater != null else null
 		var builtin_apk: bool = mounted is Dictionary and mounted.is_empty()
 		STARTUP_BAKES.select(_base, str(STARTUP_BAKES.pin().get("index_sha256", "")), startup_source_key, builtin_apk)
+		# An unsealed development OTA has no startup receipt: keep the
+		# installed startup data whose producer key is unchanged.
+		var carried: int = STARTUP_CARRY.carry(_base)
+		if carried > 0: BOOT_LOG.mark("startup_carry", {"entries": carried})
 	if needed or addon_needed: _show_installer.call_deferred()
 	elif _failed_on_device(): _show_failure.call_deferred()
 	elif configured and OS.has_feature("android") and _requested_root().is_empty():
