@@ -23,6 +23,9 @@ extends RefCounted
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SAMPLES: int = 2
+## Effects looked at per run at most (an effect off camera or never drawn
+## gives no verdict and does not use up a sample).
+const ATTEMPTS: int = 6
 ## Shown/hidden readback pairs per sample, FRAMES_APART frames apart.
 const PAIRS: int = 2
 const FRAMES_APART: int = 3
@@ -41,6 +44,8 @@ static func wanted() -> bool:
 static func watch(world: Node, overlay: Node2D) -> void:
 	if not wanted() or world == null or not is_instance_valid(overlay): return
 	if bool(world.get("_critical_probe_running")) or int(world.get("critical_effect_probe_started")) >= SAMPLES: return
+	if int(world.get("critical_effect_probe_attempts")) >= ATTEMPTS: return
+	world.set("critical_effect_probe_attempts", int(world.get("critical_effect_probe_attempts")) + 1)
 	if DisplayServer.get_name() == "headless": return
 	world.set("_critical_probe_running", true)
 	world.set("critical_effect_probe_started", int(world.get("critical_effect_probe_started")) + 1)
@@ -118,6 +123,8 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 static func _finish(world: Node, row: Dictionary) -> void:
 	if not is_instance_valid(world): return
 	world.set("_critical_probe_running", false)
+	if row.verdict in ["no_drawn_frame", "off_screen"]:
+		world.set("critical_effect_probe_started", int(world.get("critical_effect_probe_started")) - 1)
 	var rows: Array = world.get("critical_effect_probe_rows")
 	rows.append(row)
 	BOOT_LOG.mark("crit_probe", row)

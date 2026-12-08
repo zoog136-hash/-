@@ -15495,6 +15495,7 @@ var critical_effect_played: int = 0
 ## (critical_screen_probe): rows, samples started, samples with no pixels.
 var critical_effect_probe_rows: Array = []
 var critical_effect_probe_started: int = 0
+var critical_effect_probe_attempts: int = 0
 var critical_effect_gpu_blank: int = 0
 var _critical_probe_running: bool = false
 

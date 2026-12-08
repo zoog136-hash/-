@@ -18,14 +18,41 @@ func finish_probe(skipped: bool = false) -> void:
 	print("CRITICAL_SCREEN_PROBE_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"skipped":skipped,"report":report}))
 	quit(0 if failures.is_empty() else 1)
 
-func strike(boss: TwilightMonster) -> Node2D:
+## Every critical effect one hit spawned (a two-handed hit can land two).
+func strike(boss: TwilightMonster) -> Array:
 	var preview: Node = world.player.original_source_preview
 	var known: Dictionary = {}
 	for node: Variant in preview._overlay_nodes: known[node] = true
 	world._deal_successful_player_hit(boss,20,true,"melee",true,false,{},false)
+	var spawned: Array = []
 	for node: Variant in preview._overlay_nodes:
-		if is_instance_valid(node) and not known.has(node) and node._reference_overlay_parent.get("consumer") in PREVIEW.CRITICAL_CONSUMERS: return node
-	return null
+		if is_instance_valid(node) and not known.has(node) and node._reference_overlay_parent.get("consumer") in PREVIEW.CRITICAL_CONSUMERS: spawned.append(node)
+	return spawned
+
+## The first probe row with a verdict (on_screen / blank) after `from`;
+## strikes again (up to 4 hits) while an effect gives none (off camera).
+## `cull` hides every new effect sprite from the renderer first.
+func sampled(boss: TwilightMonster, from: int, cull: bool) -> Dictionary:
+	for attempt: int in 4:
+		for i: int in 400:
+			if not world._critical_probe_running: break
+			await process_frame
+		var overlays: Array = strike(boss)
+		if overlays.is_empty(): continue
+		if cull:
+			# The effect sprites are top-level: the overlay's own layer does
+			# not reach them. Outside every viewport's canvas_cull_mask.
+			for overlay: Node2D in overlays:
+				for sprite: Sprite2D in SCREEN_PROBE._sprites(overlay): sprite.visibility_layer = 0
+		await process_frame
+		for i: int in 400:
+			if not world._critical_probe_running: break
+			await process_frame
+		var rows: Array = world.critical_effect_probe_rows
+		for index: int in range(from, rows.size()):
+			if rows[index].get("verdict") in ["on_screen", "blank"]: return rows[index]
+		for i: int in 30: await process_frame
+	return {}
 
 ## A boss of a boss region when one spawns; else (aden_world may have no
 ## active boss region) the nearest field monster after walking into the
@@ -53,12 +80,6 @@ func spawn_target() -> TwilightMonster:
 		if best != null and best.global_position.distance_to(world.player.global_position) < 600.0: return best
 		await process_frame
 	return null
-
-func probe_rows(count: int) -> bool:
-	for i: int in 400:
-		if world.critical_effect_probe_rows.size() >= count and not world._critical_probe_running: return true
-		await process_frame
-	return false
 
 func _run() -> void:
 	Engine.max_fps = 60
@@ -114,19 +135,15 @@ func _run() -> void:
 	world.player.set_physics_process(false)
 	for i: int in 10: await process_frame
 	# 1. A drawn critical.
-	var overlay: Node2D = strike(boss)
-	if not check(overlay != null,"a critical effect was spawned: "+str(world.last_monster_hit_feedback)):
-		finish_probe()
-		return
-	check(await probe_rows(1),"the screen probe finished its first sample")
-	var first: Dictionary = world.critical_effect_probe_rows[0] if not world.critical_effect_probe_rows.is_empty() else {}
+	var first: Dictionary = await sampled(boss, 0, false)
 	report["drawn"] = first
+	report["rows_1"] = world.critical_effect_probe_rows.size()
 	check(first.get("verdict") == "on_screen","a drawn critical is on screen: %s %s/%s" % [str(first.get("verdict")),str(first.get("changed")),str(first.get("area"))])
 	check(first.get("render_scale") == true and str(first.get("draw","")).contains("SubViewport"),"the sample names the render-scale path: "+str(first.get("draw","")))
 	check(first.get("sprites") is Array and not (first.sprites as Array).is_empty() and (first.sprites[0] as Dictionary).has("material"),"the sample records each sprite's material")
 	var fields: Dictionary = world.critical_fields()
 	report["fields_1"] = fields
-	check(int(fields.crit_n) >= 1 and int(fields.crit_fx) >= 1 and int(fields.crit_blank) == 0 and int(fields.crit_probe) == 1,"heartbeat counters: "+str(fields))
+	check(int(fields.crit_n) >= 1 and int(fields.crit_fx) >= 1 and int(fields.crit_blank) == 0 and int(world.critical_effect_probe_started) == 1,"heartbeat counters, one sample used: "+str(fields))
 	check(str(fields.get("crit_probe_last","")).begins_with("on_screen"),"heartbeat names the last sample")
 	var heartbeat: Dictionary = load("res://scripts/boot/frame_hitch_probe.gd").world_fields(world)
 	check(heartbeat.has("crit_n") and heartbeat.has("crit_blank"),"the performance heartbeat carries the critical counters")
@@ -134,25 +151,18 @@ func _run() -> void:
 	# 2. Node state drawn, renderer culls every sprite.
 	world.hud.message_label.text = ""
 	world._critical_effect_report_msec = -1000000
-	overlay = strike(boss)
-	if not check(overlay != null,"a second critical effect was spawned"):
-		finish_probe()
-		return
-	# Every effect sprite (they are top-level: the overlay's own layer does
-	# not reach them) is outside every viewport's canvas_cull_mask.
-	for sprite: Sprite2D in SCREEN_PROBE._sprites(overlay): sprite.visibility_layer = 0
-	check(await probe_rows(2),"the screen probe finished its second sample")
-	var second: Dictionary = world.critical_effect_probe_rows[1] if world.critical_effect_probe_rows.size() > 1 else {}
+	var second: Dictionary = await sampled(boss, world.critical_effect_probe_rows.size(), true)
 	report["culled"] = second
 	check(second.get("verdict") == "blank","a culled critical is blank on screen: %s %s/%s" % [str(second.get("verdict")),str(second.get("changed")),str(second.get("area"))])
 	check(second.get("sprites") is Array and not (second.sprites as Array).is_empty() and not bool((second.sprites[0] as Dictionary).get("scaled_draws",true)),"the sample shows the sprite is outside the SubViewport mask")
 	check(int(world.critical_effect_gpu_blank) == 1,"crit_blank counts it")
 	check(str(world.hud.message_label.text).contains("화면에 픽셀이 나오지 않음"),"the HUD names it: "+str(world.hud.message_label.text))
-	# 3. Only SAMPLES per run.
+	# 3. Only SAMPLES verdicts per run.
+	var rows_before: int = world.critical_effect_probe_rows.size()
 	for i: int in 30: await process_frame
 	strike(boss)
 	for i: int in 120: await process_frame
-	check(world.critical_effect_probe_rows.size() == SCREEN_PROBE.SAMPLES,"no further samples after %d" % SCREEN_PROBE.SAMPLES)
+	check(int(world.critical_effect_probe_started) == SCREEN_PROBE.SAMPLES and world.critical_effect_probe_rows.size() == rows_before,"no further samples after %d verdicts" % SCREEN_PROBE.SAMPLES)
 	world.queue_free()
 	await process_frame
 	finish_probe()
