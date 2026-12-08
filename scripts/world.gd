@@ -131,6 +131,7 @@ const ORIGINAL_SKILLS = preload("res://scripts/skills/skill_service.gd")
 var original_skills: TwilightOriginalSkillService = null
 var legacy_skills_db: Array = []
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
+const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
 const INVEN_OPTIONS = preload("res://scripts/inven_option_adapter.gd")
@@ -2077,7 +2078,15 @@ func _startup_weight_key(inputs: Array, rules: Dictionary) -> String:
 		hash.update(var_to_bytes(source.size()))
 		for entry: Variant in source: hash.update(var_to_bytes(entry))
 	return STARTUP_BAKE.key(["world_initial_item_weights.v1", archive, templates,
-		hash.finish().hex_encode(), STARTUP_BAKE.global_code_key()])
+		hash.finish().hex_encode(), _weight_code_key()])
+
+## Every input record and the rules are hashed above, so only the code that
+## turns them into weights (item_weight_index523.gd and what it reads) keys
+## the bake; an OTA that changes unrelated scripts keeps the phone's index.
+## Falls back to the global key when the producer list cannot be verified.
+func _weight_code_key() -> String:
+	var code: String = STARTUP_BAKE.producer_code_key(WEIGHT_BAKE)
+	return code if not code.is_empty() else STARTUP_BAKE.global_code_key()
 
 ## The weight rules file (res://, read-only at run time): parsed once.
 var _item_weight_rules_cache: Dictionary = {}
@@ -2099,39 +2108,11 @@ func _item_weight_rules() -> Dictionary:
 	return rules
 
 ## One catalog entry's weight into `index`; false when an original weight
-## input is unresolved (the caller keeps the existing index).
+## input is unresolved (the caller keeps the existing index). The rule lives
+## in item_weight_index523.gd so the startup weight bake can key on that
+## script's own inputs instead of the whole game's code.
 func _weight_index_entry(entry: Variant, rules: Dictionary, index: Dictionary) -> bool:
-	if not (entry is Dictionary):
-		return true
-	var record: Dictionary = entry as Dictionary
-	var name_value: String = str(record.get("name", ""))
-	if name_value.is_empty():
-		return true
-	var type_defaults: Dictionary = rules.type_defaults
-	var overrides: Dictionary = rules.overrides
-	var source_weight: Dictionary = ITEM_OPTIONS._bulk_source_weight_input(record,rules.source_weight_policy)
-	if source_weight.get("applicable",false):
-		if not source_weight.get("ok",false):
-			push_warning("원문 무게 입력 보류 · 기존 인덱스 보존: "+str(source_weight.get("problem","입력 미확정")))
-			return false
-		# Exact source zero remains zero; host positive-default bounds below
-		# still belong only to the pre-existing legacy input path.
-		index[name_value] = int(source_weight.weight)
-		return true
-	var raw_weight: int = int(overrides.get(name_value, ITEM_OPTIONS.item_weight(record, type_defaults)))
-	if rules.original_weight_names.has(name_value) and overrides.has(name_value):
-		index[name_value] = maxi(0, int(overrides[name_value]))
-		return true
-	if record.get("source_weight_origin") == "current523_original_estimate":
-		index[name_value] = maxi(0, int(record.get("weight", 0)))
-		return true
-	if record.has("growth96_item_id"):
-		index[name_value] = maxi(0,int(record.weight))
-		return true
-	if raw_weight <= 0 and str(record.get("slot", "")) != "currency" and str(record.get("type", "")) != "화폐" and not record.get("monsterbook_source_item",false):
-		raw_weight = maxi(1, int(type_defaults.get(str(record.get("type", "")), 3)))
-	index[name_value] = maxi(0, raw_weight)
-	return true
+	return ITEM_WEIGHT_INDEX.index_entry(entry, rules, index)
 
 ## Records appended to catalog_db["아이템"] / item_db after the sizes given
 ## (e.g. a box's first-seen reward): their weights only, as the full pass
