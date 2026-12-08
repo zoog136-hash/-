@@ -198,6 +198,9 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	var base508: Script = preload("res://scripts/lineagem_base508.gd")
 	var seen: Dictionary = {}
 	var drop_kinds: Array[Dictionary] = []
+	# Each projection below validates its own encounter against the same
+	# verified definition selection. The batch cannot yield or install a pack.
+	SPAWN_POLICY.begin_settings_scope()
 	for region: Dictionary in field.data["monster_spawn"]:
 		if stats.more: break
 		if not _preadmit_region(region, at): continue
@@ -223,6 +226,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 				if budget_usec < 0: drop_kinds.append({"record":projected, "region":region})
 			_preadmit_done[str(name_value)] = true
 			stats.projected += 1
+	SPAWN_POLICY.end_settings_scope()
 	FRAME_HITCH.detail("spawn.preadmit_kinds", started)
 	admitted = catalog.get("admitted_source_identities")
 	stats["admitted_after"] = (admitted as Dictionary).size() if admitted is Dictionary else -1
@@ -795,10 +799,12 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		monster.decision_elapsed=float(int(slot.slot_id)%2)*.016
 
 func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
-	var policy = preload("res://scripts/monsters/patch523_spawn_policy.gd")
-	var incoming: Dictionary = policy.admit(record, str(field.data.map_id))
-	if not incoming.ok or not policy.settings().enabled: return incoming
-	return policy.admit(SOURCE_M_PORT.BINDINGS.apply(record, str(field.data.map_id)), str(field.data.map_id))
+	var map_id: String = str(field.data.map_id)
+	var incoming: Dictionary = SPAWN_POLICY.admit(record, map_id)
+	if not incoming.ok or not SPAWN_POLICY.settings().enabled: return incoming
+	var bound: Dictionary = SOURCE_M_PORT.BINDINGS.apply(record, map_id)
+	if is_same(bound, record): return incoming
+	return SPAWN_POLICY.admit(bound, map_id)
 
 func _patch523_boss_hold(region: Dictionary) -> String:
 	# A wholly held encounter must not initialize/migrate its boss clock, even
