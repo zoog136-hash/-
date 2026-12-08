@@ -3748,7 +3748,10 @@ func _filter_catalog_results(filter_text: String) -> void:
 	for value: Variant in catalog_data.get(catalog_category,[]):
 		if not value is Dictionary: continue
 		var record: Dictionary = value
-		if catalog_category=="아이템" and record.get("source_preserved_legacy_catalog",false): continue
+		# Original 523 items only (user rule 2026-12-08): legacy catalog rows
+		# (Inven/game_db/TWILIGHT-made items) are never listed, so they can
+		# be neither viewed nor picked; without the pack the list is empty.
+		if catalog_category=="아이템" and (record.get("source_preserved_legacy_catalog",false) or record.get("source_m_native_item")!=true): continue
 		if catalog_category=="아이템" and item_slot_filter!="all" and _item_filter_group(record)!=item_slot_filter: continue
 		if catalog_grade_filter!="전체" and str(record.get("grade",""))!=catalog_grade_filter: continue
 		if not query.is_empty():
