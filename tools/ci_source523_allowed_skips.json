@@ -1,0 +1,7 @@
+{
+ "_comment": "Checks that may still report SKIPPED in the optional original-pack run (core-source523-pack.yml), each with the reason. Any other skip with the pack given fails that run. Shrink this list; never add a check only to make the run green.",
+ "allowed": {
+  "critical_effect_pixels_gl_test": "needs an OpenGL display; the core runner is headless (--headless forces the dummy renderer)",
+  "critical_screen_probe_gl_test": "needs an OpenGL display; the core runner is headless (--headless forces the dummy renderer)"
+ }
+}
