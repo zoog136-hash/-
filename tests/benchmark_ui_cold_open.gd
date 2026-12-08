@@ -149,6 +149,15 @@ func run() -> void:
 			if controller.has_method("close_production_window"): controller.close_production_window()
 			world.hud._close_workspace()
 			await settle(30)
+			# --craft_change=1: the bag changes while the window is closed (a
+			# material of the shown recipe gained), as after hunting.
+			if arg("craft_change","")=="1":
+				var shown: Object=controller.production_window()
+				for row: Dictionary in shown._material_rows(world,world._craft_quote(shown.selected(),1)):
+					if not str(row.get("item","")).is_empty():world.inventory[str(row.item)]=int(world.inventory.get(str(row.item),0))+1+i
+				world.mark_ownership_changed()
+				world._update_hud()
+				await settle(10)
 	print("UI_COLD_DONE ",JSON.stringify({"rows":rows.size()}))
 	world.queue_free();await process_frame
 	quit(0)
