@@ -47,7 +47,8 @@ static func drain() -> Dictionary:
 	var owners: Array[String] = []
 	for owner: Array in OWNERS:
 		var path: String = str(owner[0])
-		if not ResourceLoader.has_cached(path): continue
+		# Owners are scripts only (never a data or picture path).
+		if not path.begins_with("res://scripts/") or not ResourceLoader.has_cached(path): continue
 		var script: Script = load(path) as Script
 		if script == null or not script.has_method(str(owner[1])): continue
 		script.call(str(owner[1]))
