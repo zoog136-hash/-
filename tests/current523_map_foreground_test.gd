@@ -97,7 +97,7 @@ func block_arrivals() -> void:
 	renderer._chunk_rects["a"] = Rect2(-32,-32,600,100)
 	check(renderer._ready_block_commands(cell, true, true).is_empty() and renderer.sync_calls == 0, "an expired foreground deadline still dispatches the worker")
 	for _step: int in 100:
-		if WorkerThreadPool.is_task_completed(int(renderer._block_jobs[cell].task)): break
+		if WorkerThreadPool.is_task_completed(int(renderer._block_tasks[cell])): break
 		await create_timer(0.002).timeout
 	check(renderer._ready_block_commands(cell, true, true).is_empty() and renderer._block_jobs.has(cell), "completed commands remain queued while an atlas is pending")
 	check(renderer._ready_block_commands(cell, true, true).is_empty() and renderer.sync_calls == 0, "repeated acquisition does not join again or re-enter the synchronous assembler")

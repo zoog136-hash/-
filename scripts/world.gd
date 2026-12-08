@@ -466,6 +466,8 @@ var _quickslot_catalog_stock: Dictionary = {}
 var _quickslot_rebind_revision: int = -1
 var _quickslot_rebind: Dictionary = {}
 var _quickslot_direct_refusals: Dictionary = {}
+## Plain-name box balances mapped to their original bag, per ownership revision.
+var _quickslot_plain_box_auto: Dictionary = {}
 var ui_preferences: Dictionary = {"quickslot_pages":{}, "edited_quickslots":{}, "item_locks":{}}
 ## Save marker of the legacy -> original 523 item migration (legacy_item_migration523.gd).
 var legacy_item_marker: Dictionary = {}
@@ -5164,6 +5166,12 @@ func _physical_hit_chance(attacker_accuracy: int, target_ac: int, avoidance: int
 	return PHYSICAL_RESOLUTION.physical_hit_chance(attacker_accuracy,target_ac,avoidance)
 
 func _avoidance_for_attack_type(attack_type: String) -> int:
+	if _stat_memo_depth == 0: return _avoidance_for_attack_type_uncached(attack_type)
+	var memo_key: String = "avoidance:"+attack_type
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _avoidance_for_attack_type_uncached(attack_type)
+	return _stat_memo[memo_key]
+
+func _avoidance_for_attack_type_uncached(attack_type: String) -> int:
 	return _effective_er() if attack_type == "ranged" else _effective_dg()
 
 func _monster_accuracy_for_attack_type(attacker: TwilightMonster, attack_type: String) -> int:
@@ -5271,10 +5279,31 @@ func _on_player_bleed_tick(damage_value: int) -> void:
 
 func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: String, by_spell: bool = false, guard_kind: String = "", original_spell: Dictionary = {}) -> void:
 	if _source_combat_targets_hidden(): return
+	# The hit reads the same derived stats (equipment, catalog and collection
+	# sums) many times and changes none of them: one stat memo scope computes
+	# each once (crowd benchmark 2026-12-07: ~3.5 ms of CPU per monster hit on
+	# a PC, about ten times that on a phone). Death/respawn runs after it.
+	# Steps are frame hitch details ("pchit.<step>").
+	_stat_memo_begin()
+	var resolved: bool = _resolve_player_hit(attacker, damage_value, attack_type, by_spell, guard_kind, original_spell)
+	_stat_memo_end()
+	if not resolved: return
+	var _ph: int = FRAME_HITCH.now()
+	if hp <= 0:
+		_respawn_player("사망 후 부활했습니다")
+		_update_hud()
+	else:
+		_refresh_combat_hud()
+	FRAME_HITCH.detail("pchit.hud", _ph)
+
+## The monster hit up to the new hp; false when it ended early (miss, guard,
+## block, evade). Runs inside _on_player_hit's stat memo scope.
+func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: String, by_spell: bool = false, guard_kind: String = "", original_spell: Dictionary = {}) -> bool:
+	var _ph: int = FRAME_HITCH.now()
 	if attacker == null or not is_instance_valid(attacker) or attacker.dead or hp <= 0:
-		return
+		return false
 	if field_map != null and field_map.is_safe(player.global_position):
-		return
+		return false
 	damage_value = patch523_npc_spells.extensions.outgoing(attacker,damage_value,attack_type)
 	var normalized_type: String = attack_type
 	if normalized_type != "ranged" and normalized_type != "magic":
@@ -5286,7 +5315,9 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	var guard_attack: String = guard_kind if guard_kind in ["melee","ranged","magic"] else normalized_type
 	var attacker_is_pc: bool = bool(attacker.get_meta("is_player_combatant",false))
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
+	_ph = FRAME_HITCH.detail_next("pchit.acc_accuracy", _ph)
 	var hit_chance: float = _monster_hit_chance(attacker, normalized_type)
+	_ph = FRAME_HITCH.detail_next("pchit.acc_hit_chance", _ph)
 	if not _roll_monster_hit(attacker, normalized_type):
 		# A source defense option may observe a failed attack (Param4). The
 		# service owns that trigger; this remains a MISS with no guard hit spent.
@@ -5310,22 +5341,24 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 				avoidance,
 				hit_chance * 100.0
 			])
-		return
+		return false
+	_ph = FRAME_HITCH.detail_next("pchit.roll", _ph)
 	if equipment523.incoming(self,guard_attack,source_spell,attacker_is_pc):
 		player.show_status_text("GUARD")
 		_refresh_combat_hud()
-		return
+		return false
 	if active_item_buffs.has(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY) and damage_value > 0 and guard_attack == "magic" and not attacker_is_pc \
 			and _try_counter_magic523(original_spell, attacker.symbol_hit_context.get("ordinary_magic_damage") == true):
-		return
+		return false
 	if card_collections.blocks_weapon_hit(normalized_type,rng):
 		damage_value=maxi(0,int(round(damage_value*(1.0-float(card_collections.policy_values.weapon_block_reduction)/100.0))))
 		hud.append_log("무기 막기 · "+attacker.monster_name)
-		if damage_value<=0:player.show_miss();return
+		if damage_value<=0:player.show_miss();return false
 	var collection_context: Dictionary=card_collections.incoming_context(attacker,normalized_type)
 	var final: Dictionary=card_collections.incoming_final_blow(damage_value,normalized_type,collection_context,rng)
 	damage_value=int(final.damage)
 	if final.triggered:hud.append_log("몬스터 결정타 · "+attacker.monster_name)
+	_ph = FRAME_HITCH.detail_next("pchit.cards", _ph)
 	var attack_element: String = ELEMENT_RULES.channel(attacker.attack_element)
 	collection_context.physical_magic=normalized_type=="magic" and attack_element=="physical"
 	var attacker_critical_rate: int = attacker.critical_rate_for_type(normalized_type)
@@ -5336,18 +5369,28 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	var contextual_damage: int=maxi(1,damage_value+int(original_skills.status.modifier(attacker,"source_"+normalized_type+"_damage") if original_skills!=null else 0)+growth.guardian_combat.npc_damage_delta(attacker,normalized_type))
 	var incoming_damage: int = _critical_damage(contextual_damage) if critical else contextual_damage
 	if titles.bonus("WeaponBlock")>0: incoming_damage=titles.incoming(incoming_damage,normalized_type,rng.randf())
-	var reduced: int = maxi(1, incoming_damage - int(protection523.effects().title_flat)) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
+	_ph = FRAME_HITCH.detail_next("pchit.critical", _ph)
+	var reduced: int = maxi(1, incoming_damage - int(_patch523_protection_effects().get("title_flat",0))) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
+	_ph = FRAME_HITCH.detail_next("pchit.r_base", _ph)
 	reduced = quest_item_provider.equipment_owner.reduce_hit(self,reduced,normalized_type)
+	_ph = FRAME_HITCH.detail_next("pchit.r_quest", _ph)
 	if attack_element != "physical":
 		reduced = ELEMENT_RULES.damage_after_resistance(reduced, _player_element_resistance(attack_element))
+	_ph = FRAME_HITCH.detail_next("pchit.r_element", _ph)
 	var ignore_percent: float=card_collections.incoming_ignore(collection_context)
 	collection_context.ignore_remaining=maxf(0.0,ignore_percent-_pve_reduction_percent(normalized_type,attacker_is_pc))
+	_ph = FRAME_HITCH.detail_next("pchit.r_ignore", _ph)
 	reduced = _pve_damage_after_item_buffs(reduced,ignore_percent,normalized_type,attacker_is_pc)
+	_ph = FRAME_HITCH.detail_next("pchit.r_item_buffs", _ph)
 	reduced = card_collections.incoming_damage(reduced,normalized_type,critical,collection_context)
+	_ph = FRAME_HITCH.detail_next("pchit.r_cards", _ph)
 	reduced = half_elixir.incoming(reduced, normalized_type, attack_element != "physical")
+	_ph = FRAME_HITCH.detail_next("pchit.r_elixir", _ph)
 	var totem_reduction: int = totems.bonus({"melee":"MeleeDamageReductionPercent","ranged":"RangeDamageReductionPercent","magic":"MagicDamageReductionPercent"}.get(normalized_type,""))
 	reduced = maxi(1,int(round(float(reduced)*(1.0-clampf(float(totem_reduction)/1000000.0,0,1)))))
+	_ph = FRAME_HITCH.detail_next("pchit.r_totem", _ph)
 	reduced = monsterbook523_runtime.incoming_damage(reduced,normalized_type)
+	_ph = FRAME_HITCH.detail_next("pchit.r_monsterbook", _ph)
 	var growth_max_hp: int = _effective_max_hp() if growth.bonus("low_hp_reduction:percent")>0 else 0
 	var symbol_context: Dictionary=attacker.symbol_hit_context.duplicate(true)
 	symbol_context["channel"]="dark" if attacker.attack_element=="dark" else normalized_type
@@ -5359,12 +5402,13 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 			PATCH523_EQUIPMENT_COMBAT.fixed_counter(self,attacker,normalized_type,0,true)
 			player.show_miss()
 			_refresh_combat_hud()
-			return
+			return false
+	_ph = FRAME_HITCH.detail_next("pchit.growth", _ph)
 	var guardian_context: Dictionary={"pvp":bool(attacker.get_meta("is_player_combatant",false)),"spell_tags":attacker.get_meta("source_spell_tags",[])}
 	reduced=unconfirmed523.incoming_damage(reduced,normalized_type,guardian_context)
 	var guardian_result: Dictionary=growth.guardian_combat.incoming(attacker,normalized_type,reduced,critical,guardian_context)
 	if guardian_result.blocked:
-		player.show_miss();_refresh_combat_hud();return
+		player.show_miss();_refresh_combat_hud();return false
 	reduced=int(guardian_result.damage)
 	var option_result: Dictionary=option_awakening.combat.incoming(attacker,normalized_type,reduced)
 	reduced=totem_combat.incoming(attacker,normalized_type,int(option_result.damage))
@@ -5372,6 +5416,7 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	if reduced > 0:
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
+	_ph = FRAME_HITCH.detail_next("pchit.guardian_equip", _ph)
 	hp = maxi(0, hp - reduced)
 	if original_skills != null and hp > 0 and reduced > 0 and job_class in ["신성검사", "광전사"]:
 		var recovery: int = int(float(reduced) * original_skills.stat("referenceDamageRecovery"))
@@ -5380,14 +5425,16 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	if hp>0 and int(option_result.heal)+int(guardian_result.heal)>0:hp=mini(_effective_max_hp(),hp+int(option_result.heal)+int(guardian_result.heal))
 	if reduced > 0 and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("hurt",player.global_position)
+	_ph = FRAME_HITCH.detail_next("pchit.apply", _ph)
 	if hp > 0:
 		_try_active_counterattack(attacker, normalized_type, reduced)
 	if attacker.dead:
 		player.show_received_damage(reduced, critical, normalized_type, attacker.combat_hit_position())
 		_refresh_combat_hud()
-		return
+		return false
 	if hp > 0:
 		_try_trigger_passives("on_damaged", attacker)
+	_ph = FRAME_HITCH.detail_next("pchit.counter_passives", _ph)
 	player.show_received_damage(reduced, critical, normalized_type, attacker.combat_hit_position())
 	if normalized_type == "magic":
 		hud.append_log("%s에게 %d 마법 피해%s · 피격률 %.1f%% · 치명타 %.1f%% · MR %d" % [
@@ -5404,6 +5451,7 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 			critical_chance * 100.0,
 			_damage_reduction_stat()
 		])
+	_ph = FRAME_HITCH.detail_next("pchit.show_log", _ph)
 	if hp>0:halphas_star.combat.incoming(attacker)
 	if hp > 0 and attacker.stun_duration > 0.0 and attacker.stun_accuracy > 0:
 		var stun_chance: float = _status_effect_chance(
@@ -5509,11 +5557,8 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 			hud.append_log("%s 출혈 저항 성공 · 내성 %d · %.1f%%" % [
 				attacker.monster_name, _bleed_resistance_stat(), bleed_chance * 100.0
 			])
-	if hp <= 0:
-		_respawn_player("사망 후 부활했습니다")
-		_update_hud()
-	else:
-		_refresh_combat_hud()
+	_ph = FRAME_HITCH.detail_next("pchit.status", _ph)
+	return true
 
 func _stat_points_for_level_up(new_level: int) -> int:
 	# Every level-up grants one allocatable point so the stat-growth screen is
@@ -11409,6 +11454,8 @@ func _quickslot_auto_item(item: String, record: Dictionary) -> Dictionary:
 	var spec: Dictionary = _quickslot_auto_item_spec(item, record)
 	if not spec.is_empty(): return {"record":record,"spec":spec}
 	if int(inventory.get(item,0)) <= 0 or CONSUMABLE_RULES.is_removed_item(item): return {}
+	var plain_box: Dictionary = _quickslot_plain_box_auto_item(item, record)
+	if not plain_box.is_empty(): return plain_box
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	var expected: int = int(record.get("source_item_class_id", PATCH523_ENHANCE.item_id(record)))
 	var resolved: Dictionary = {}
@@ -11424,6 +11471,29 @@ func _quickslot_auto_item(item: String, record: Dictionary) -> Dictionary:
 	if resolved.is_empty() or _eva_auto_potion_blocked(resolved, _eva_potion_item_id(resolved)): return {}
 	spec = _quickslot_auto_item_spec(item, resolved)
 	return {"record":resolved,"spec":spec} if not spec.is_empty() else {}
+
+## A plain name balance (old saves, catalog grants) of an original direct-use
+## box such as 각인 장비 상자 opens through the same original bag the manual
+## tap uses (CATALOG_STACK.action_record). AUTO accepts it only when that bag
+## is an unrestricted direct box. Cached per ownership revision: the 0.2s
+## AUTO poll must not repeat the catalog lookups. User 523.1290 (phone):
+## AUTO on a 각인장비상자 slot was refused (자동사용을 지원하지 않는 항목입니다)
+## and old AUTO slots of these boxes never opened.
+func _quickslot_plain_box_auto_item(item: String, record: Dictionary) -> Dictionary:
+	if record.is_empty() or record.get("source_m_native_item",false): return {}
+	var key: String = item+"\n"+str(record.get("sourceId",""))
+	var cached: Dictionary = _quickslot_plain_box_auto.get(key,{})
+	if cached.get("revision",-1) == ownership_revision: return cached.result
+	var result: Dictionary = {}
+	if CATALOG_STACK.holds_plain(self,item):
+		var mapped: Dictionary = CATALOG_STACK.action_record(self,record)
+		if not mapped.is_empty() and not _eva_auto_potion_blocked(mapped,_eva_potion_item_id(mapped)):
+			var spec: Dictionary = _quickslot_auto_item_spec(item,mapped)
+			if spec.get("kind") == "direct_box": result = {"record":mapped,"spec":spec}
+	if not _quickslot_plain_box_auto.has(key) and _quickslot_plain_box_auto.size() >= QUICK_LAYOUT.QUICK_CAPACITY:
+		_quickslot_plain_box_auto.clear()
+	_quickslot_plain_box_auto[key] = {"revision":ownership_revision,"result":result}
+	return result
 
 func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 	if record.is_empty() or record.get("source_automation_catalog_only",false) or CONSUMABLE_RULES.is_removed_item(item):
@@ -14561,6 +14631,12 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
+	if _stat_memo_depth == 0: return _effective_ac_uncached()
+	var memo_key: String = "effective_ac"
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_ac_uncached()
+	return _stat_memo[memo_key]
+
+func _effective_ac_uncached() -> int:
 	var dex_ac_bonus: int = _stat_step_bonus(_effective_attribute("DEX"), 10, 3.0)
 	var skill_ac: int = int(original_skills.stat("referenceArmor")) if original_skills != null else 0
 	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus")) + int(titles.bonus("ArmorClass")) - totems.bonus("ArmorClass")
@@ -14606,6 +14682,12 @@ func _record_mr(record: Dictionary) -> int:
 	return maxi(0, int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력(MR)")) + int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력")) )
 
 func _effective_mr() -> int:
+	if _stat_memo_depth == 0: return _effective_mr_uncached()
+	var memo_key: String = "effective_mr"
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_mr_uncached()
+	return _stat_memo[memo_key]
+
+func _effective_mr_uncached() -> int:
 	var total: int = 10 + level + _effective_attribute("WIS") * 2 + weapon_mastery.catalog_bonus("mr", _mastery_actual_weapon_type())
 	for record: Dictionary in _all_equipped_records():
 		total += _record_mr(record)
@@ -14630,10 +14712,21 @@ func _record_damage_reduction(record: Dictionary) -> int:
 
 func _patch523_protection_effects() -> Dictionary:
 	if protection523==null or not protection523.has_method("effects"):return {}
+	# effects() walks the inventory (~270 us on PC) and one player hit read it
+	# four times; inside a stat memo scope the first answer is reused.
+	if _stat_memo_depth > 0 and _stat_memo.has("protection523_effects"): return _stat_memo["protection523_effects"]
 	var value: Variant=protection523.call("effects")
-	return value if value is Dictionary else {}
+	var result: Dictionary = value if value is Dictionary else {}
+	if _stat_memo_depth > 0: _stat_memo["protection523_effects"] = result
+	return result
 
 func _damage_reduction_stat() -> int:
+	if _stat_memo_depth == 0: return _damage_reduction_stat_uncached()
+	var memo_key: String = "damage_reduction_stat"
+	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _damage_reduction_stat_uncached()
+	return _stat_memo[memo_key]
+
+func _damage_reduction_stat_uncached() -> int:
 	var total: int = 0
 	for record: Dictionary in _all_equipped_records():
 		total += _record_damage_reduction(record)

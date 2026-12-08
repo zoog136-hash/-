@@ -314,7 +314,7 @@ func run() -> void:
 	renderer.block_jobs_enabled = true
 	check(renderer._build_frame() and not renderer._blocks.has(near_cell) and renderer._block_jobs.has(near_cell) and renderer.problem.is_empty(), "a block's draw list starts on a worker without failing the map")
 	# Poll (waiting here would consume the task id the renderer checks).
-	var job_task: int = int((renderer._block_jobs[near_cell] as Dictionary).task)
+	var job_task: int = int(renderer._block_tasks[near_cell])
 	var job_polls: int = 0
 	while not WorkerThreadPool.is_task_completed(job_task) and job_polls < 5000:
 		OS.delay_msec(1); job_polls += 1

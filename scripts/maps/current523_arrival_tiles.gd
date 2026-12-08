@@ -70,7 +70,9 @@ func begin(pack: RefCounted, blocks: Dictionary) -> bool:
 		if batch.is_empty(): continue
 		var inputs: Array = []
 		for entry: Array in batch: inputs.append([pack._new_job(entry[0]), entry[1]])
-		var job: Dictionary = {"inputs":inputs}
+		# Every key exists before the worker starts: the worker and the main
+		# thread only overwrite values, never resize the shared dictionary.
+		var job: Dictionary = {"inputs":inputs, "task":-1, "result":null}
 		job.task = WorkerThreadPool.add_task(_assemble.bind(job), true, "Current523 arrival tile pages")
 		_workers.append(job)
 	return true
@@ -105,7 +107,7 @@ func pump(pack: RefCounted) -> bool:
 		if not WorkerThreadPool.is_task_completed(int(job.task)): continue
 		WorkerThreadPool.wait_for_task_completion(int(job.task))
 		_workers.remove_at(i)
-		if not job.has("result"):
+		if not (job.result is Dictionary):
 			failed = true
 			return false
 		var offset: int = _images.size()

@@ -53,7 +53,7 @@ func _run() -> void:
 	check(old._start_block_job(Vector2i.ZERO, true) and old._block_jobs.has(Vector2i.ZERO), "real draw-list task scheduled")
 	var chunk: Dictionary = old._chunk_jobs["slow"]
 	var block: Dictionary = old._block_jobs[Vector2i.ZERO]
-	check(not WorkerThreadPool.is_task_completed(chunk.task) and not WorkerThreadPool.is_task_completed(block.task), "both tasks held before teardown")
+	check(not WorkerThreadPool.is_task_completed(int(old._chunk_tasks["slow"])) and not WorkerThreadPool.is_task_completed(int(old._block_tasks[Vector2i.ZERO])), "both tasks held before teardown")
 	var release := Thread.new()
 	var start: int = Time.get_ticks_usec()
 	check(release.start(delayed_release.bind(gate)) == OK, "timeout-safe release thread runs")
