@@ -169,7 +169,11 @@ func source_bodies(world: Node, service) -> void:
 	if not any_available:
 		check(service.source_body_count() == 0, "without the 523 bank no original body is claimed")
 		for actor: TwilightAiUser in service.actors.values():
-			check(not actor.visual.figure_hidden, "the procedural figure stays visible without the bank")
+			check(not actor.visual.figure_hidden, "without the bank no original body owns the slot")
+	# Original 523 only (user rule 2026-12-08): no procedural figure is drawn.
+	var visual_source: String = FileAccess.get_file_as_string("res://scripts/ai_users/ai_user_visual.gd")
+	var draw_body: String = visual_source.substr(visual_source.find("func _draw() -> void:"))
+	check(not draw_body.contains("draw_rect") and not draw_body.contains("draw_circle") and not draw_body.contains("draw_line"), "the AI user draws no procedural figure or shadow")
 	else:
 		check(service.source_body_count() == mini(limit, service.actors.size()), "the nearest AI users get original bodies: %d %s" % [service.source_body_count(), str(service._body_unavailable)])
 		for actor: TwilightAiUser in service.actors.values():

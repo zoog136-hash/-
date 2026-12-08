@@ -66,8 +66,10 @@ func _run() -> void:
 		world.player = player
 		root.add_child(world)
 		await process_frame
-		check(SOURCE_ONLY.active(player) == source_only, "%s: policy follows the player's original-only presentation" % label)
-		check(SOURCE_ONLY.active_for_world(world) == source_only, "%s: world policy uses its player" % label)
+		# User rule 2026-12-08: suppressed for every game player, whatever the
+		# bank's original-only setting (both passes expect suppression).
+		check(SOURCE_ONLY.active(player), "%s: TWILIGHT combat art is suppressed for every player" % label)
+		check(SOURCE_ONLY.active_for_world(world), "%s: world policy uses its player" % label)
 		check(not SOURCE_ONLY.active(null), "%s: no player, no suppression" % label)
 		# CombatVFX: impacts and rings are TWILIGHT art; numbers are text.
 		var vfx = COMBAT_VFX.new()
@@ -78,16 +80,16 @@ func _run() -> void:
 		var kinds: Array = vfx.active.map(func(entry: Dictionary) -> String: return str(entry.kind))
 		evidence[label + "_combat_vfx"] = kinds
 		check(kinds.has("number"), "%s: damage numbers are kept" % label)
-		check(kinds.has("impact") != source_only and kinds.has("ring") != source_only, "%s: impact halos/crescents and rings %s" % [label, "are not recorded" if source_only else "remain for the host presentation"])
+		check(not kinds.has("impact") and not kinds.has("ring"), "%s: impact halos/crescents and rings are not recorded" % label)
 		var number: Dictionary = vfx.active.filter(func(entry: Dictionary) -> bool: return str(entry.kind) == "number")[0]
-		check(bool(number.get("host_art_suppressed", false)) == source_only, "%s: the critical heading glow follows the rule" % label)
+		check(bool(number.get("host_art_suppressed", false)), "%s: the critical heading glow is suppressed" % label)
 		# PlayerActionFX: swing crescents, glints and movement dust.
 		var fx = ACTION_FX.new()
 		fx.actor = player
 		world.add_child(fx)
 		player.motion.active = true
 		fx._process(1.0 / 60.0)
-		check(fx.visible != source_only, "%s: player swing crescent %s" % [label, "is hidden" if source_only else "stays for the host presentation"])
+		check(not fx.visible, "%s: player swing crescent is hidden" % label)
 		player.motion.active = false
 		# Source523PassiveLight is the TWILIGHT approximation of an original
 		# light (라이트 LightRadius, BonusType 56 "시야거리"; the original
