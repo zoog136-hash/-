@@ -3,7 +3,7 @@ extends RefCounted
 ## existing 지역 이동 window: destination rows (Map_List_Button: name,
 ## Lv.N ~, lock under the level), the selected destination's title, the
 ## 텔레포트 비용 and 이동하기. Destinations, levels, prices, the refusal reason
-## and the move stay with the existing owners (world.maps, npc/teleport_policy,
+## and the move stay with the existing owners (world.maps, current523_map_teleport,
 ## hud.npc_teleport_requested → world._npc_teleport_requested).
 ## The 던전 tab is the 오만의 탑 button (TWILIGHT 근사): it opens the original
 ## 오만의 탑 리스트 (source_main_oman_tower_window) over this window.
@@ -11,7 +11,6 @@ extends RefCounted
 ## preview picture, 전체 / 즐겨찾기 목록 and bookmarks, 세율, every effect.
 ## The authored Hadin portrait, name and line stay as the tab authors them.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
-const POLICY=preload("res://scripts/npc/teleport_policy.gd")
 ## On an original 523 Land: the original UIMapArea / LandTeleport destinations.
 const MAP_TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const OmanTower=preload("res://scripts/ui/original_ui/source_main_oman_tower_window.gd")
@@ -111,17 +110,13 @@ static func destinations(world: Node) -> Array[Dictionary]:
 		for row: Dictionary in MAP_TELEPORT.destinations():
 			rows.append({"id":str(row.id),"name":str(row.name),"min_level":int(row.min_level),"price":int(row.price),"type_id":int(row.type_id),"currency_id":int(row.get("currency_id",MAP_TELEPORT.ADENA))})
 		return rows
-	for raw: Variant in world.get("maps"):
-		if not raw is Dictionary:continue
-		var map_id: String=str(raw.get("id",""))
-		if not (world.get("maps_by_id") as Dictionary).has(map_id):continue
-		var rule: Dictionary=POLICY._rule(map_id)
-		rows.append({"id":map_id,"name":str(raw.get("name",map_id)),"min_level":int(rule.min_level),"price":int(rule.price)})
+	# Without the 523 Aden play mode no destination is offered (old maps are
+	# never listed: user rule 2026-12-08).
 	return rows
 
 func _quote(world: Node, map_id: String) -> Dictionary:
 	if MAP_TELEPORT.is_destination_id(map_id):return MAP_TELEPORT.quote(world,map_id)
-	return POLICY.quote(map_id,world.get("maps_by_id"),str(world.get("active_map_id")),int(world.get("level")),int(world.get("gold")))
+	return {"ok":false,"reason":"원본 523 순간이동 목적지가 아닙니다"}
 
 ## --- Stage ------------------------------------------------------------------
 

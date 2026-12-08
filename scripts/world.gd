@@ -314,7 +314,6 @@ const SHOP_CATALOG = preload("res://scripts/shop/shop_catalog.gd")
 const SOURCE_SHOP = preload("res://scripts/shop/source523_shop_runtime.gd")
 var source_shop = SOURCE_SHOP.new()
 const LOCAL_WAREHOUSE = preload("res://scripts/warehouse/local_warehouse.gd")
-const NPC_TELEPORT_POLICY = preload("res://scripts/npc/teleport_policy.gd")
 const AUTO_HUNTING_SCHEDULE = preload("res://scripts/auto_hunting/source_schedule.gd")
 const AUTO_HUNTING_LOCAL = preload("res://scripts/auto_hunting/local_movement.gd")
 var auto_hunting_schedule: RefCounted = AUTO_HUNTING_SCHEDULE.new()
@@ -906,9 +905,9 @@ func _ready() -> void:
 		hud.connect("consumable_auto_settings_changed", set_consumable_auto_settings)
 	_setup_collision_tileset()
 	_setup_field_services()
-	# With the 523 pack, travel is the 523 world map and portals; the old
-	# picture-pack destinations are not offered beside 523 Aden.
-	hud.refresh_maps(maps.filter(func(record: Dictionary) -> bool: return str(record.get("id","")) == CURRENT523_HOST.MAP_ID) if CURRENT523_HOST.requested() else NATIVE_PNG.menu_entries(maps))
+	# Travel is the 523 world map and portals; old maps are never offered
+	# (user rule 2026-12-08), with or without the pack.
+	hud.refresh_maps(maps.filter(func(record: Dictionary) -> bool: return str(record.get("id","")) == CURRENT523_HOST.MAP_ID) if CURRENT523_HOST.requested() else [])
 	hud.set_catalog_data(catalog_db, catalog_image_index)
 	hud.set_job_data(job_classes, skills_db)
 	var requested_png_map: String = ""
@@ -8644,21 +8643,10 @@ func _npc_teleport_requested(map_id: String) -> void:
 	if player.is_stunned() or player.is_feared() or player.is_held():
 		hud.show_message("이동 불가 상태에서는 텔레포트할 수 없습니다")
 		return
-	var quote: Dictionary = NPC_TELEPORT_POLICY.quote(map_id,maps_by_id,active_map_id,level,gold)
-	if not bool(quote.get("ok",false)):
-		hud.show_message(str(quote.get("reason","텔레포트할 수 없습니다")))
-		return
-	# Existing map loader validates its own field and destination before
-	# changing active_map_id. Only debit after a confirmed transition.
-	var cost: int = int(quote["price"])
-	_set_map(map_id,false)
-	if active_map_id != map_id:
-		hud.show_message("목적지 맵을 불러올 수 없습니다")
-		return
-	gold -= cost
-	_update_hud()
-	_request_deferred_save()
-	hud.show_message("텔레포트 완료 · %d 아데나" % cost)
+	# Original 523 only (user rule 2026-12-08): travel goes through the 523
+	# map teleport (LandTeleport) and portals. The old TWILIGHT map list and
+	# its self-made level/price rules are gone; nothing is charged.
+	hud.show_message("원본 523 순간이동만 사용할 수 있습니다: " + map_id)
 
 
 func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
@@ -16598,7 +16586,7 @@ func regional_return_status() -> String:
 	var land: int = _regional_return_land()
 	if not REGIONAL_RETURN.DATA.data.lands.has(str(land)): return "현재 지역: 변경 대상 아님"
 	var original_m_field: bool=field_map!=null and bool(field_map.get_meta("current523_source_field",false))
-	var suffix: String = " · TWILIGHT 대응 지도" if not original_m_field and REGIONAL_RETURN.DATA.data.host_bindings.has(active_map_id) else ""
+	var suffix: String = "" if original_m_field else " · 원본 523 지도에서만 적용"
 	var key: String = REGIONAL_RETURN.target_key(126424, inventory, _find_catalog_item_record)
 	return "잊혀진 귀환 주문서 적용 · 보유 %d개%s" % [int(inventory.get(key, 0)), suffix]
 
