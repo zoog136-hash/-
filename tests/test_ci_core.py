@@ -358,6 +358,48 @@ class CoreStageTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         CORE.run([sys.executable,'-c','print('+repr(output)+')'],root,root/'log.txt',os.environ.copy(),5,'DONE')
 
+class CoreSkipAccountingTest(unittest.TestCase):
+    """A check that ran only its pack-free part is SKIPPED, never a pass."""
+    MARKER = 'X_RESULT'
+
+    def outcome(self, output):
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            return CORE.run([sys.executable, '-c', 'print(' + repr(output) + ')'],
+                            root, root / 'log.txt', os.environ.copy(), 5, self.MARKER)
+
+    def test_full_run_passes(self):
+        self.assertEqual(self.outcome(self.MARKER + ' ' + json.dumps({'checks': 3, 'failures': []})),
+                         {'status': 'passed', 'reason': ''})
+
+    def test_marker_flag_and_skip_line_are_skipped_with_reason(self):
+        flagged = self.MARKER + ' ' + json.dumps({'checks': 0, 'failures': [], 'skipped': True, 'skip_reason': 'needs --source523-pack'})
+        self.assertEqual(self.outcome(flagged), {'status': 'skipped', 'reason': 'needs --source523-pack'})
+        legacy = 'X SKIPPED: run with --source523-pack=<root>\n' + self.MARKER + ' ' + json.dumps({'checks': 0, 'failures': [], 'skipped': True})
+        self.assertEqual(self.outcome(legacy), {'status': 'skipped', 'reason': 'run with --source523-pack=<root>'})
+        result_field = self.MARKER + ' ' + json.dumps({'result': 'SKIPPED', 'failures': []})
+        self.assertEqual(self.outcome(result_field)['status'], 'skipped')
+
+    def test_failures_still_fail_before_any_skip(self):
+        for output in [self.MARKER + ' ' + json.dumps({'failures': ['x'], 'skipped': True}),
+                       'X SKIPPED: no pack\nERROR: controlled engine failure']:
+            with self.subTest(output=output), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    self.outcome(output)
+
+    def test_report_lists_every_skip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            summary = Path(temporary) / 'summary.md'
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(summary)}), contextlib.redirect_stdout(out):
+                CORE.report_skipped([['b_test', 'needs pack'], ['a_test', 'needs GL']], 10)
+            text = out.getvalue()
+            self.assertIn('CORE_SKIPPED_RESULT', text)
+            self.assertIn('2 of 10 checks skipped', text)
+            table = summary.read_text()
+            self.assertIn('| a_test | needs GL |', table)
+            self.assertIn('| b_test | needs pack |', table)
+
 class CoreShardTest(unittest.TestCase):
     SHARDS, LANES = 5, 3
 
@@ -447,6 +489,15 @@ class CoreShardTest(unittest.TestCase):
             result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
             self.assertEqual(result['failures'], [])
             self.assertEqual(result['completed'], len(CORE.CHECKS))
+            self.assertEqual(result['skipped'], 0)
+            self.assertEqual(result['passed'], len(CORE.CHECKS))
+        with tempfile.TemporaryDirectory() as directory:
+            self.receipts(directory, plan, lambda s, r: dict(r, skipped=[[r['completed'][0][1], 'needs pack']]) if s == 0 and r['completed'] else r)
+            result = CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))
+            self.assertEqual(result['failures'], [])
+            self.assertEqual(result['skipped'], 1)
+            self.assertEqual(result['passed'], len(CORE.CHECKS) - 1)
+            self.assertEqual(result['skipped_checks'][0][1], 'needs pack')
         cases = {
             'missing shard': lambda s, r: None if s == 3 else r,
             'failed shard': lambda s, r: dict(r, failures=['x_test.txt: exit=1']) if s == 1 else r,
