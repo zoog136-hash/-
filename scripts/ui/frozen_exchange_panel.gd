@@ -73,8 +73,6 @@ func configure(controller: Node, path: String = Catalog.PATH) -> void:
 	confirm = Button.new(); confirm.name = "ExchangeConfirm"; confirm.text = "다이아 차감 후 구매"; confirm.visible = false; confirm.pressed.connect(_buy); actions.add_child(confirm)
 	cancel = Button.new(); cancel.name = "ExchangeCancel"; cancel.text = "취소"; cancel.visible = false; cancel.pressed.connect(func() -> void: _clear_review(); _refresh()); actions.add_child(cancel)
 	result = Label.new(); result.name = "ExchangeResult"; result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; add_child(result)
-	tree_exiting.connect(func() -> void:
-		if runtime.shop != null: runtime.shop.release_catalog())
 	_filter()
 
 func _clear_review() -> void:
