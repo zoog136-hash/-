@@ -81,6 +81,8 @@
   "content523_test": 11.6,
   "cook_npc_hit_absent_filter_test": 1.1,
   "cook_town_npc_job_test": 0.6,
+  "bodiless_npc_spawn_test": 0.8,
+  "bodiless_quest_goals_complete_test": 0.5,
   "cooked_actor_pack_test": 2.2,
   "cooked_effect_index_test": 0.8,
   "cooked_feedback_start_test": 1.5,

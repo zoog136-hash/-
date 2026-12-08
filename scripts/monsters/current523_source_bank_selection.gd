@@ -144,11 +144,40 @@ static func _weapon_family_roles(declared: Dictionary) -> Array:
 ## 18 and 30 token for token, so the boss is drawn with that original body
 ## instead of none. Used only while the bank lacks the original sprite and
 ## declares the alternate; nothing else (identity, stats, spawn) changes.
-const BODY_ALTERNATES = {19339: 20936}
+## 17561 ([잊혀진 섬][잊섬최종보스] fg fake ancient guardian, 53571): the bank
+## build left its own body layer out ("decoded SP2 exceeds 32MiB",
+## Sprite134.dat 17561-0.sp2 46 MB) while 13424 (the real 에이션트 가디언,
+## 53064 / 96094) declares the same fifteen actions 1 3 5 6 8 12 18 19 25 41
+## 47 74 95 148 150 over the same shared layers 13425 / 13612 / 13613; the
+## guardian is drawn with that original body (2026-12-08 user decision "없는
+## 보스 3종은 원본 리소스를 찾아봐": same creature, original pixels).
+const BODY_ALTERNATES = {19339: 20936, 17561: 13424}
 static func body_sprite(sprite_id: int, manifest_path: String, manifest_sha: String) -> int:
 	if not BODY_ALTERNATES.has(sprite_id) or _declared_actions(sprite_id, manifest_path, manifest_sha) != null: return sprite_id
 	var alternate: int = int(BODY_ALTERNATES[sprite_id])
 	return alternate if _declared_actions(alternate, manifest_path, manifest_sha) != null else sprite_id
+
+## True only when the installed original bank is known and declares no actor
+## for this NpcClass sprite (nor its reviewed BODY_ALTERNATES body): such an
+## NPC has no original body to draw, so it is not spawned (coordinator
+## 2026-12-08: "보이지 않는 적이 배치되는 건 버그"). False when the bank is not
+## installed or its manifest cannot be opened: the bank still decides then.
+## The quests that name such an NPC as their goal (208 for 286, 400 for
+## 44921, 28731 for 73084) are unaffected: quests complete on acquisition
+## (사용자 결정 2026-12-08: "퀘스트는 얻자마자 완료 조건이야, 이건 건드리지 마";
+## bodiless_quest_goals_complete_test).
+static func bodiless_spawn_held(sprite_id: int, context: Dictionary = {}) -> bool:
+	return body_absent_in_bank(sprite_id, context)
+
+static func body_absent_in_bank(sprite_id: int, context: Dictionary = {}) -> bool:
+	var supplied: Dictionary = SOURCE.options(context)
+	if not supplied.get("ok", false): return false
+	var path: String = str(supplied.options.get("manifest_path", ""))
+	var sha: String = str(supplied.options.get("manifest_sha256", ""))
+	if not BANK.valid_sha(sha): return false
+	var opened: Dictionary = BANK.BANK_INDEX.open(path, sha, BANK.MAX_MANIFEST_JSON, true)
+	if not opened.ok: return false
+	return _declared_actions(body_sprite(sprite_id, path, sha), path, sha) == null
 
 ## The sprite's declared bank actions (one manifest index lookup, the same
 ## one BANK.declared_action reads), or null when the manifest or sprite is
