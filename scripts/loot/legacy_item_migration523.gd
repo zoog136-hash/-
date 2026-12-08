@@ -79,10 +79,14 @@ static func _id_suffix(name_value: String) -> int:
 
 ## Exact-name index of the 523 items the game has registered:
 ## normalized display name -> Array of ItemClass IDs (ascending).
+static var _index_memo: Array = []
 static func name_index(world: Node) -> Dictionary:
 	var index: Dictionary = {}
 	var by_id: Variant = world.get("catalog_item_by_source_id")
 	if not by_id is Dictionary: return index
+	# One build per catalog state (the same-item check asks per bag key).
+	var memo_key: Array = [(by_id as Dictionary).size()]
+	if _index_memo.size() == 3 and is_same(_index_memo[0], by_id) and _index_memo[1] == memo_key: return _index_memo[2]
 	for raw_key: Variant in by_id:
 		var key: String = str(raw_key)
 		if not key.begins_with("m523:item:"): continue
@@ -98,6 +102,7 @@ static func name_index(world: Node) -> Dictionary:
 		if not index.has(display): index[display] = []
 		index[display].append(id)
 	for display: Variant in index: index[display].sort()
+	_index_memo = [by_id, memo_key, index]
 	return index
 
 ## True for an owned key that is a pre-November TWILIGHT item: no 523
@@ -135,9 +140,12 @@ static func native_twin_id(world: Node, name_value: String) -> int:
 	# The catalog drops the twin rows when it is indexed (user 2026-12-08
 	# "쌍둥이 552종은 삭제해") and keeps their name -> ItemClass map here.
 	var known: Variant = world.get("legacy_twin_ids")
-	if known is Dictionary and not (known as Dictionary).is_empty(): return int((known as Dictionary).get(name_value, 0))
+	if known is Dictionary and (known as Dictionary).has(name_value): return int((known as Dictionary)[name_value])
 	if not world.has_method("_find_catalog_item_record") or not world.has_method("_catalog_item_from_source_id"): return 0
 	var record: Dictionary = world._find_catalog_item_record(name_value)
+	var same_item: int = _same_item_id(world, name_value, record)
+	if same_item > 0: return same_item
+	if known is Dictionary and not (known as Dictionary).is_empty(): return 0
 	if record.get("source") != "inven" or record.get("source_m_native_item", false) or D.equipment(record): return 0
 	if str(record.get("slot", "")) == "currency": return 0
 	var source_id: String = str(record.get("sourceId", ""))
@@ -150,6 +158,31 @@ static func native_twin_id(world: Node, name_value: String) -> int:
 	if _id_suffix(native_name) != id: return 0
 	if normalize(native_name.substr(0, native_name.rfind(" · 원본#"))) != normalize(name_value): return 0
 	return id
+
+## The user's real save (523.1319, 2026-12-08) held more bare keys of 523
+## items than the catalog twins: shop grants that name their exact
+## ItemClass (twilight-shop523-book: 마법서 (라이트)(각인) carries
+## source_item_class_id 177192) and older TWILIGHT stand-ins that share a 523
+## item's name (드래곤의 다이아몬드 858 beside 원본#549 71, 갑옷/무기 마법
+## 주문서 (각인)). Each is that 523 item: an exact declared ItemClass whose
+## 523 name matches, else (stand-ins without a source) the smallest ItemClass
+## of the exact name (user decision 2026-11-13). Equipment, wallets, cash
+## package items, held quest rewards and other snapshots are not included.
+static func _same_item_id(world: Node, name_value: String, record: Dictionary) -> int:
+	if record.is_empty() or record.get("source_m_native_item", false) or D.equipment(record): return 0
+	if str(record.get("slot", "")) not in ["consumable", "material"]: return 0
+	var source: String = str(record.get("source", ""))
+	if source == "twilight-shop523-book":
+		var id: int = int(record.get("source_item_class_id", 0))
+		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id) if id > 0 else {}
+		if native.get("source_m_native_item") == true and _id_suffix(str(native.get("name", ""))) == id and normalize(str(native.name).substr(0, str(native.name).rfind(" · 원본#"))) == normalize(name_value): return id
+		return 0
+	if not source.is_empty() or str(record.get("source_snapshot", "")) != "" or not str(record.get("sourceId", "")).is_empty(): return 0
+	var candidates: Array = name_index(world).get(normalize(name_value), [])
+	for candidate: Variant in candidates:
+		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % int(candidate))
+		if not D.equipment(native) and native.get("source_test_item", false) != true: return int(candidate)
+	return 0
 
 ## Catalog rows -> {legacy name: 523 ItemClass} for every legacy inven row
 ## that is exactly one registered 523 item (native_twin_id's rule, on rows).
@@ -383,7 +416,7 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	# A migrated save still gets the exact-twin pass on every load (it only
 	# converts bare keys that are exactly one 523 item; nothing is deleted).
 	var twins_only: bool = done(marker)
-	if twins_only and not _holds_twin(world): return {"ok":true, "skipped":"already_migrated", "marker":marker}
+	if twins_only and not _holds_twin(world) and not _needs_tidy(world): return {"ok":true, "skipped":"already_migrated", "marker":marker}
 	var index: Dictionary = name_index(world)
 	if index.is_empty(): return {"ok":true, "skipped":"no_523_catalog", "marker":marker if twins_only else {}}
 	var report: Dictionary = {"migrated":[], "unmatched":[], "deleted":[]}
@@ -398,6 +431,7 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	var stacks: Dictionary = stored.get("stacks", {})
 	var stored_instances: Dictionary = stored.get("instances", {})
 	var depot: Dictionary = _migrate_owner(world, grant, index, stacks, stored_instances, {}, "warehouse", levels, report, renamed, deleted, twins_only)
+	var emptied: Dictionary = _tidy_keys(world, inventory, instances, renamed, report)
 	var result_marker: Dictionary
 	if twins_only:
 		result_marker = (marker as Dictionary).duplicate(true)
@@ -410,7 +444,7 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	if not twins_only and marker is Dictionary and not marker.is_empty():
 		# A schema-1 save: keep its record; this pass only touches what it left.
 		result_marker["upgraded_from"] = {"schema":marker.get("schema"), "migrated_count":marker.get("migrated_count"), "unmatched_count":marker.get("unmatched_count"), "backup":marker.get("backup", ""), "migrated":marker.get("migrated", [])}
-	if renamed.is_empty() and deleted.is_empty(): return {"ok":true, "changed":false, "marker":result_marker}
+	if renamed.is_empty() and deleted.is_empty() and emptied.is_empty(): return {"ok":true, "changed":false, "marker":result_marker}
 	var saved: Dictionary = backup(loaded_path, loaded_bytes)
 	if not saved.ok: return {"ok":false, "error":saved.error, "marker":marker if twins_only else {}}
 	if twins_only: result_marker["source_id_twins"][-1]["backup"] = str(saved.path).get_file()
@@ -443,6 +477,54 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 		world.inventory_automation.state = _rename_refs(world.inventory_automation.state, renamed)
 		world.inventory_automation.state = _drop_refs(world.inventory_automation.state, deleted)
 	return {"ok":true, "changed":true, "marker":result_marker, "renamed":renamed, "deleted":deleted}
+
+const COIN_PREFIX: String = "[화폐] "
+## The bag keys the load tidies (user save 523.1319): a "[화폐] <coin>" key of
+## a 523 coin row whose wallet is the coin's plain key (마법인형 제작 코인
+## #3252: 150 beside the wallet's 1000) is added to the wallet; a plain key
+## left at 0 with no physical entry behind it (마력의 돌 (각인) 0, 수호석 0, ...)
+## is dropped. Returns the dropped keys; coin moves are added to `renamed`.
+static func _tidy_keys(world: Node, counts: Dictionary, instances: Dictionary, renamed: Dictionary, report: Dictionary) -> Dictionary:
+	var emptied: Dictionary = {}
+	var named: Dictionary = {}
+	for uid: Variant in instances:
+		var entry: Variant = instances[uid]
+		if entry is Dictionary: named[str(entry.get("name", ""))] = true
+	for raw: Variant in counts.keys():
+		var key: String = str(raw)
+		if named.has(key): continue
+		var amount: Variant = counts[raw]
+		if typeof(amount) not in [TYPE_INT, TYPE_FLOAT]: continue
+		var wallet: String = _coin_wallet(world, key)
+		if not wallet.is_empty() and int(amount) > 0:
+			counts[wallet] = int(counts.get(wallet, 0)) + int(amount)
+			counts.erase(raw)
+			renamed[key] = wallet
+			_note(report.migrated, {"from":key, "to":wallet, "amount":int(amount), "where":"bag", "rule":"coin_wallet"})
+		elif int(amount) <= 0 and key not in SYSTEM_KEYS:
+			counts.erase(raw)
+			emptied[key] = true
+	return emptied
+
+static func _coin_wallet(world: Node, key: String) -> String:
+	if not key.begins_with(COIN_PREFIX) or not world.has_method("_find_catalog_item_record"): return ""
+	var record: Dictionary = world._find_catalog_item_record(key)
+	var id: int = int(record.get("source_item_class_id", 0))
+	var wallet: String = str(PATCH523_ITEMS.COIN_WALLETS.get(id, ""))
+	return wallet if record.get("source") == "lineagem_patch523" and str(record.get("slot", "")) == "currency" and wallet == key.trim_prefix(COIN_PREFIX) else ""
+
+static func _needs_tidy(world: Node) -> bool:
+	var named: Dictionary = {}
+	for uid: Variant in world.item_instances:
+		var entry: Variant = world.item_instances[uid]
+		if entry is Dictionary: named[str(entry.get("name", ""))] = true
+	for raw: Variant in world.inventory:
+		var key: String = str(raw)
+		if named.has(key): continue
+		var amount: Variant = world.inventory[raw]
+		if typeof(amount) not in [TYPE_INT, TYPE_FLOAT]: continue
+		if (int(amount) <= 0 and key not in SYSTEM_KEYS) or (int(amount) > 0 and not _coin_wallet(world, key).is_empty()): return true
+	return false
 
 ## Whether the bag or warehouse holds a bare key that is exactly one 523 item.
 static func _holds_twin(world: Node) -> bool:
