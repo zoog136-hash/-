@@ -84,7 +84,15 @@ func fallback() -> void:
 	var entire: Dictionary=w.inventory.duplicate()
 	var saved: String=hash_file()
 	await tap(bag.find_child("InventoryDelete",true,false),"fallback delete button")
-	ck(w.inventory==entire and saved==hash_file() and h.get_node("Root").get_node_or_null("TwilightConfirmation")==null,"unverified source row is kept without opening a misleading confirmation")
+	# User 2026-12-08: every bag item can be deleted, also one without an
+	# original ItemClass row. Delete still only opens the confirmation; its
+	# cancel keeps the item and the save untouched.
+	var confirmation: Node=h.get_node("Root").get_node_or_null("TwilightConfirmation")
+	ck(w.inventory==entire and saved==hash_file() and confirmation!=null,"a non-original row opens the delete confirmation without deleting yet")
+	if confirmation!=null:
+		await tap(confirmation.find_child("CancelTransaction",true,false),"fallback delete cancel")
+		await frames()
+	ck(w.inventory==entire and saved==hash_file() and h.get_node("Root").get_node_or_null("TwilightConfirmation")==null,"cancelling the delete confirmation keeps the item and the save")
 	if not await tap(bag.find_child("InventorySearch",true,false),"fallback search") or not await type_query(bag.search_line,label):return
 	ck(bag.sorted_references.has(label) and not bag.sorted_references.has(other),"fallback bag filters using the owner editor")
 	await tap(bag.find_child("InventoryClearSearch",true,false),"fallback clear search")
@@ -207,7 +215,9 @@ func exact(archive: String) -> void:
 	w.deferred_save.cancel()
 	ck(w._save_game(true)==OK,"fixture locks and initial items are durable")
 	ck(not Delete.quote(w,leather).get("ok",false),"ambiguous display name never substitutes for a physical item")
-	ck(not Delete.quote(w,b).get("ok",false) and not Delete.quote(w,prohibited).get("ok",false),"locked and IsDeletable=false records stay protected")
+	# Locked stays protected (original UIText #31582); IsDeletable=false no
+	# longer refuses (user 2026-12-08: every bag item can be deleted).
+	ck(not Delete.quote(w,b).get("ok",false) and Delete.quote(w,prohibited).get("ok",false),"locked record stays protected, IsDeletable=false record is deletable")
 	w.equipped_items["weapon"]={"instance_id":weapon_uid}
 	ck(not Delete.quote(w,weapon).get("ok",false),"matching equipped physical weapon is protected even with true ItemClass flag")
 	w.equipped_items.erase("weapon")
