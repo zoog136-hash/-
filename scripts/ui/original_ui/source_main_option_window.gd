@@ -22,7 +22,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   (World quickslot edits, a second tap confirms).
 ## - 출력: 오브젝트 간소화 (이펙트 간소화 + 동시 이펙트 수 줄이기), 렌더링 품질
 ##   낮음 (이펙트 간소화), 이펙트 프레임 드랍 최적화 (동시 이펙트 수 줄이기),
-##   섬광 이펙트 감소 (움직임 줄이기), 대미지 / 회피 이펙트 출력 (combat numbers).
+##   섬광 이펙트 감소 (움직임 줄이기), 대미지 / 회피 이펙트 출력 (combat numbers),
+##   NPC 이름 출력 (the town NPC and map marker names: World set_npc_names_visible).
 ## - 알림: 체력 / 무게 / 피격 알림 (their slider thresholds, 진동, 알림음) warn
 ##   on the HUD (source_option_warnings).
 ## - 정보: 캐릭터 이름, 버전, 쿠폰, 캐릭터 선택 / 로그아웃 (lobby), 계정 탈퇴's
@@ -79,6 +80,7 @@ const HELP_BUTTONS: Dictionary={
 const MASTER_VOLUME_KEY="sound/Content_0/BackgroundSound"
 const POTION_KEY="control/ListView_AutoControl/Panel_1"
 const SIMPLE_KEY="output/ListView_1/Panel_SimpleNPC"
+const NPC_NAMES_KEY="output/ListView_1/Panel_Npc"
 const QUALITY_KEY="output/ListView_2/Panel_Quality"
 const FRAME_SKIP_KEY="output/ListView_2/Panel_FrameSkip"
 const FLASH_KEY="output/ListView_2/Panel_Flash"
@@ -266,6 +268,7 @@ func row_value(key: String, fallback: Variant="") -> String:
 	match canonical:
 		POTION_KEY:return "on" if bool(potion_settings().hp_enabled) else "off"
 		SIMPLE_KEY:return "on" if simple_objects() else "off"
+		NPC_NAMES_KEY:return "on" if npc_names() else "off"
 		QUALITY_KEY:
 			if _visual("effect_detail","full")=="low":return "Low"
 			var stored: String=str(Prefs.value(canonical,"High"))
@@ -616,6 +619,7 @@ func choose(key: String, value: String) -> Dictionary:
 	match canonical:
 		POTION_KEY:return _store_potion({"hp_enabled":value=="on"})
 		SIMPLE_KEY:return _simple_objects_pressed(value=="on")
+		NPC_NAMES_KEY:return _npc_names_pressed(value=="on")
 		QUALITY_KEY:
 			_store_visual({"effect_detail":"low" if value=="Low" else "full"})
 			Prefs.store(canonical,value)
@@ -872,6 +876,26 @@ func _simple_objects_pressed(enabled: bool) -> Dictionary:
 	if not _store_visual({"effect_detail":"low" if enabled else "full","limit_effect_count":enabled}):return {"ok":false,"handled":true}
 	var staged: Dictionary=_stage() if is_open() else {"ok":true,"handled":true}
 	staged["simple_objects"]=enabled
+	return staged
+
+## 출력 · NPC 이름 출력: the existing town NPC / map marker names (saved under
+## interface/npc_names and applied by World.set_npc_names_visible).
+static func npc_names() -> bool:
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS_PATH)
+	return bool(saved.get_value("interface","npc_names",true))
+
+func _npc_names_pressed(enabled: bool) -> Dictionary:
+	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
+	var owner: Object=world()
+	if owner==null or not owner.has_method("set_npc_names_visible"):return _say("NPC 이름 표시를 바꿀 수 없습니다")
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS_PATH)
+	saved.set_value("interface","npc_names",enabled)
+	if saved.save(SETTINGS_PATH)!=OK:return _say("설정을 저장하지 못했습니다")
+	owner.call("set_npc_names_visible",enabled)
+	var staged: Dictionary=_stage() if is_open() else {"ok":true,"handled":true}
+	staged["npc_names"]=enabled
 	return staged
 
 func _coupon_requested() -> Dictionary:

@@ -76,6 +76,20 @@ static func _sprite(options: Dictionary, sprite_id: int, stage: String, facing: 
 	view.z_index = 2
 	return view
 
+## Source NPC ammunition is selected by its original WeaponType owner.
+## The existing flight remains responsible for obstruction, arrival and hit.
+static func npc_arrow_options(flights: Node2D, origin: Vector2, aim: Vector2, sprite_id: int, bank: Dictionary) -> Dictionary:
+	if not is_instance_valid(flights) or bank.is_empty(): return {}
+	var node: Node2D = _sprite(bank,sprite_id,"flight",_facing(aim-origin),{},true)
+	if node==null: return {}
+	node.set_as_top_level(true)
+	node.global_position=origin
+	node.hide()
+	flights.add_child(node)
+	TwilightWorldRenderScale.follow_world(node)
+	var token: Dictionary = {"node":node}
+	return {"visual_step":_step.bind(token),"visual_end":_remove_flight_visual.bind(token)}
+
 ## Flight options for TwilightCombatFlights.launch ({} for a non-native weapon).
 ## The original explosion, when present, can play independently of the flight sprite.
 static func options(world: Node, origin: Vector2, target: Node2D) -> Dictionary:

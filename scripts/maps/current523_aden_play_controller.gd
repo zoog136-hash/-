@@ -767,6 +767,7 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	mark = FRAME_HITCH.detail_next("land.source_spawns", mark)
 	# Original 523 town NPCs of this Land (talk: original NpcDialogue_All).
 	spawn_summary["town_npcs"] = TOWN_NPCS.apply(field)
+	set_npc_names_visible(world.get("npc_names_visible") != false)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,field)
 	mark = FRAME_HITCH.detail_next("land.town_npcs", mark)
 	_source_population.configure(world,field)
@@ -776,6 +777,10 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	world.ground_loot.activate(str(field.data.map_id))
 	world.loot_pickup.map_changed()
 	FRAME_HITCH.detail("land.ground_loot", mark)
+
+func set_npc_names_visible(enabled: bool) -> void:
+	if is_instance_valid(_renderer): _renderer.set_npc_names_visible(enabled)
+	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.set_npc_names_visible(enabled)
 
 func _set_town_name_coverage(id: String, covered: bool) -> void:
 	if is_instance_valid(_renderer): _renderer.set_town_name_coverage(id,covered)
