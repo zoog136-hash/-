@@ -40,6 +40,11 @@ static func settings() -> Dictionary:
 	if _settings_scope > 0: _settings_memo = result.duplicate()
 	return result
 
+## The installed world-link manifest is checked against its pin once per
+## process and again only when its size or modified time changes
+## (patch523_world_links._pinned); this ran for every spawn decision outside a
+## settings scope and re-hashed the 220 KB file each time (~35 MB read per
+## boot + 30 s hunt).
 static func _settings_uncached() -> Dictionary:
 	settings_reads += 1
 	var result: Dictionary = {"enabled": false, "root": "", "sha": ""}
@@ -55,11 +60,11 @@ static func _settings_uncached() -> Dictionary:
 	var selected: Dictionary = DEFINITION_PREFERENCES.read()
 	if selected.get("ok", false) and selected.get("configured", false):
 		var selected_manifest: String = str(selected.directory).path_join("manifest.json")
-		if FileAccess.file_exists(selected_manifest) and FileAccess.get_sha256(selected_manifest) == PINNED_PACK_SHA256:
+		if LINKS._pinned(selected_manifest, PINNED_PACK_SHA256):
 			return {"enabled": true, "root": str(selected.directory), "sha": PINNED_PACK_SHA256, "installed": true}
 	for candidate: String in INSTALLED_ROOTS:
 		var manifest: String = candidate.path_join("manifest.json")
-		if FileAccess.file_exists(manifest) and FileAccess.get_sha256(manifest) == PINNED_PACK_SHA256:
+		if LINKS._pinned(manifest, PINNED_PACK_SHA256):
 			return {"enabled": true, "root": candidate, "sha": PINNED_PACK_SHA256, "installed": true}
 	return result
 
