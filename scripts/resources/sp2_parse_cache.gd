@@ -15,6 +15,8 @@ extends RefCounted
 ## back to a fresh DECODER.parse(). Nothing here changes what the parse is.
 const DECODER_PATH := "res://scripts/resources/current523_sp2_decoder.gd"
 const DECODER = preload(DECODER_PATH)
+const COMPACT_PATH := "res://scripts/resources/sp2_compact_parse.gd"
+const COMPACT = preload(COMPACT_PATH)
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const FORMAT := "twilight.sp2-parse.v1"
@@ -30,6 +32,7 @@ static var misses: int = 0
 static var writes: int = 0
 static var rejects: int = 0
 static var _code: String = ""
+static var _compact_code: String = ""
 static var _writes_since_prune: int = 0
 ## Engine.print_error_messages is process global. The decoder and _body_of()
 ## turn it off around a Brotli decompress and restore it; a worker doing the
@@ -43,10 +46,14 @@ static func _code_key() -> String:
 	return _code
 
 ## The cache key for a verified original, or "" when no stable key exists.
-static func key_for(identity: String, size: int) -> String:
+static func key_for(identity: String, size: int, compact: bool = false) -> String:
 	if identity.is_empty() or size <= 0: return ""
 	var code: String = _code_key()
 	if code.is_empty(): return ""
+	if compact:
+		if _compact_code.is_empty(): _compact_code = BAKE.code_key([COMPACT_PATH])
+		if _compact_code.is_empty(): return ""
+		code += "|" + COMPACT.SCHEMA + "|" + _compact_code
 	return ("|".join(PackedStringArray([FORMAT, identity, str(size), code, BAKE.engine_key()]))).sha256_text()
 
 static func path_for(key: String) -> String:
@@ -58,6 +65,17 @@ static func parse(raw: PackedByteArray, raw_sha256: String = "") -> Dictionary:
 	var started: int = FRAME_HITCH.now()
 	_quiet.lock()
 	var result: Dictionary = _parse(raw, raw_sha256)
+	_quiet.unlock()
+	FRAME_HITCH.detail("sp2.parse", started)
+	return result
+
+## The reference bank only keeps the packed payload. Persist that exact
+## representation so a disk hit never rebuilds the decoder's dictionaries
+## or decompresses the raw body again. Full decoder consumers retain v1.
+static func parse_compact(raw: PackedByteArray, raw_sha256: String = "") -> Dictionary:
+	var started: int = FRAME_HITCH.now()
+	_quiet.lock()
+	var result: Dictionary = _parse(raw, raw_sha256, null, null, true)
 	_quiet.unlock()
 	FRAME_HITCH.detail("sp2.parse", started)
 	return result
@@ -140,24 +158,44 @@ static func _count(stats: Variant, name: String, hitch: String) -> void:
 		"rejects": rejects += 1
 	FRAME_HITCH.count(hitch)
 
-static func _parse(raw: PackedByteArray, raw_sha256: String, stats: Variant = null, body: Variant = null) -> Dictionary:
-	if not enabled or raw.is_empty() or raw.size() > DECODER.MAX_INPUT_BYTES: return DECODER.parse(raw) if body == null else _decode_body(raw, body)
+static func _parse(raw: PackedByteArray, raw_sha256: String, stats: Variant = null, body: Variant = null, compact: bool = false) -> Dictionary:
+	if not enabled or raw.is_empty() or raw.size() > DECODER.MAX_INPUT_BYTES: return _decode(raw, body, compact)
 	var digest: String = raw_sha256
 	if digest.length() != 64:
 		var hashing := HashingContext.new()
 		hashing.start(HashingContext.HASH_SHA256)
 		hashing.update(raw)
 		digest = hashing.finish().hex_encode()
-	var key: String = key_for("sha256:" + digest, raw.size())
-	if key.is_empty(): return DECODER.parse(raw) if body == null else _decode_body(raw, body)
-	var cached: Dictionary = _read(key, raw, stats, body)
+	var identity: String = "sha256:" + digest
+	var key: String = key_for(identity, raw.size(), compact)
+	if key.is_empty(): return _decode(raw, body, compact)
+	var cached: Dictionary = _read(key, raw, stats, body, compact)
 	if not cached.is_empty():
 		_count(stats, "hits", "sp2.disk_hit")
 		return cached
+	if compact:
+		# An existing installation can reuse a verified full-format entry.
+		# Keep that entry for clients of parse() until ordinary cache pruning.
+		cached = _read(key_for(identity, raw.size()), raw, stats, body)
+		if not cached.is_empty():
+			_count(stats, "hits", "sp2.disk_hit")
+			cached = _compact(cached)
+			_write(key, cached, stats)
+			return cached
 	_count(stats, "misses", "sp2.disk_miss")
-	var fresh: Dictionary = DECODER.parse(raw) if body == null else _decode_body(raw, body)
+	var fresh: Dictionary = _decode(raw, body, compact)
 	if fresh.get("ok", false): _write(key, fresh, stats)
 	return fresh
+
+static func _decode(raw: PackedByteArray, body: Variant, compact: bool) -> Dictionary:
+	var parsed: Dictionary = DECODER.parse(raw) if body == null else _decode_body(raw, body)
+	return _compact(parsed) if compact and parsed.get("ok", false) else parsed
+
+static func _compact(parsed: Dictionary) -> Dictionary:
+	var started: int = FRAME_HITCH.now()
+	var packed: Dictionary = COMPACT.from_parse(parsed)
+	FRAME_HITCH.detail("sp2.compact", started)
+	return packed
 
 static func _body_of(raw: PackedByteArray) -> PackedByteArray:
 	if raw.is_empty() or raw[0] == 254: return raw
@@ -167,7 +205,7 @@ static func _body_of(raw: PackedByteArray) -> PackedByteArray:
 	Engine.print_error_messages = previous_errors
 	return body
 
-static func _read(key: String, raw: PackedByteArray, stats: Variant = null, known_body: Variant = null) -> Dictionary:
+static func _read(key: String, raw: PackedByteArray, stats: Variant = null, known_body: Variant = null, compact: bool = false) -> Dictionary:
 	var path: String = path_for(key)
 	if not FileAccess.file_exists(path): return {}
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -193,6 +231,13 @@ static func _read(key: String, raw: PackedByteArray, stats: Variant = null, know
 	if not value is Dictionary or not (value as Dictionary).get("ok", false):
 		_reject(path, stats)
 		return {}
+	if compact:
+		# The key includes both compiler scripts and the raw input SHA-256.
+		# The compact payload omits raw/body entirely and has its own schema.
+		if body_size != 0 or not COMPACT.is_compact(value) or not value.get("groups") is Array or not value.get("palette") is PackedInt32Array:
+			_reject(path, stats)
+			return {}
+		return value
 	var body: PackedByteArray = _body_of(raw) if known_body == null else known_body
 	if body.size() != body_size:
 		_reject(path, stats)

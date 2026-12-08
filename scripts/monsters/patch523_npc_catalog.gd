@@ -274,6 +274,21 @@ static func common_physical_dice(attacks: Array) -> Dictionary:
 		common=dice
 	return common
 
+## The naturally admitted Aden orc bow's ordinary action is explicitly
+## typed Bow. The alternate close strike has a different motion ID. The host
+## currently presents only the ordinary action; keep its existing reach.
+func ordinary_bow_ammo_sprite(npc_id: int) -> int:
+	if npc_id!=258 or not source_available: return 0
+	var admitted: Dictionary = admitted_source_identities.get(str(npc_id),{})
+	if admitted.get("source_archive_sha256")!=SOURCE_SHA: return 0
+	var attack_row: Dictionary = row("NpcAttack",67213)
+	if attack_row.get("NpcClassID")!=npc_id or attack_row.get("IsSpell")!=false or attack_row.get("IsAbsoluteAtk")!=false \
+			or attack_row.get("MotionType")!=2 or attack_row.get("WeaponType")!=3 or attack_row.get("NextAttack")!=0:
+		return 0
+	var weapon: Dictionary = DEFINITIONS.row("WeaponType",3)
+	if weapon.get("Name")!="Bow" or weapon.get("DefaultAmmoEffectSpriteID")!=66: return 0
+	return 66
+
 static func roll_damage(dice: Dictionary, rng: RandomNumberGenerator) -> int:
 	var raw: int=int(dice.base)
 	for i: int in int(dice.count):raw+=rng.randi_range(1,int(dice.spots))
