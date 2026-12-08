@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const BOX_REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Boxes bought from converted cash-store offers. Their contents are read from
 ## the installed original 523 definitions (LuckyBagClass / SelectReward), never
@@ -35,12 +36,14 @@ static var _skill_book_generation: int = -1
 static var _skill_bonus_ids: Dictionary = {}
 const LIMIT: int = 9007199254740991
 static var _definitions: Dictionary = {}
+static var _emptied: Dictionary = {}
 static var _names: Dictionary = {}
 static var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 static var busy: bool = false
 
 static func reset() -> void:
 	_definitions.clear()
+	_emptied.clear()
 	_names.clear()
 	_skill_books.clear()
 
@@ -82,8 +85,36 @@ static func definition(item_id: int) -> Dictionary:
 			result = _select(item_id, int(selects[0]))
 		elif bags.is_empty() and selects.is_empty() and values.get("MarketPurchaseID", []).size() == 1 and integer(values.MarketPurchaseID[0]):
 			result = _gotcha(item_id, int(values.MarketPurchaseID[0]))
+	result = _without_removed(result)
 	_definitions[item_id] = result
 	return result
+
+## User decision 2026-12-08: entries without a 523 supplier route
+## (cash_box_removed523.gd) are taken out of bag and selection boxes; a bag's
+## remaining weighted entries keep their own original weights. They are kept
+## apart as "removed_entries" only so that _walk still registers their
+## catalog record (stacks a player already holds keep loading and stay
+## deletable). A box left with no entry is no box (definition {}).
+static func _without_removed(spec: Dictionary) -> Dictionary:
+	if spec.is_empty() or spec.get("kind") not in ["bag", "select"]: return spec
+	var kept: Array = []
+	var removed: Array = []
+	for entry: Dictionary in spec.entries:
+		if BOX_REMOVED.item(int(entry.item_class_id)): removed.append(entry)
+		else: kept.append(entry)
+	if removed.is_empty(): return spec
+	if kept.is_empty():
+		_emptied[int(spec.item_class_id)] = removed.map(func(entry: Dictionary) -> int: return int(entry.item_class_id))
+		return {}
+	var result: Dictionary = spec.duplicate()
+	result["entries"] = kept
+	result["removed_entries"] = removed
+	return result
+
+## Boxes whose every entry was removed (item id -> removed item ids), as the
+## definitions read so far found them.
+static func emptied_boxes() -> Dictionary:
+	return _emptied.duplicate(true)
 
 static func _bag(item_id: int, bag_id: int) -> Dictionary:
 	var bag: Dictionary = SOURCE.row("LuckyBagClass", bag_id)
@@ -680,7 +711,10 @@ static func _walk(world, item_id: int, seen: Dictionary, depth: int, lookup: LOO
 	_resolve(world,item_id,true,lookup)
 	var spec: Dictionary = definition(item_id)
 	if spec.get("kind") == "gotcha": return
-	for entry: Dictionary in spec.get("entries", []): _walk(world,int(entry.item_class_id),seen,depth+1,lookup)
+	for entry: Dictionary in spec.get("entries", []) + spec.get("removed_entries", []): _walk(world,int(entry.item_class_id),seen,depth+1,lookup)
+	# A box emptied by the removal is no box, but the items a player may
+	# already hold from it still need their catalog record.
+	for removed: int in _emptied.get(item_id, []): _walk(world,removed,seen,depth+1,lookup)
 
 ## Registers every box/reward item reachable from listed offers (also needed
 ## after a reload so saved stacks keep their record) and returns shop bindings.

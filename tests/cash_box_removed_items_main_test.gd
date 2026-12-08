@@ -1,0 +1,153 @@
+extends SceneTree
+## User decision 2026-12-08 (relayed by the coordinator): the 91 cash box
+## entries no 523 supplier can issue under "<name> · 원본#<id>" (an Inven name
+## row only, or no owner at all -> "cash523:<id>") are taken out of the boxes;
+## the 8 system wallets / existing owners stay. Original 523 pack, actual Main:
+## 1. every box entry reachable from the installed offers: no removed item is
+##    left in a box, and the kept wallets still are;
+## 2. a box whose every entry was removed is no box (is_package false), and
+##    the list is reported;
+## 3. a bag box that lost entries rolls only kept entries (seeded rolls) and
+##    an actual bag opening lands no removed item; a selection box offers only
+##    kept entries;
+## 4. an already held removed item (also from an emptied box) keeps its
+##    catalog record after a reload
+##    (save preserved) and is deletable through the bag (#1370 scope).
+## Without the pack: SKIPPED (not a pass for the phone scene).
+const QA = preload("res://tests/qa_class_selection.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
+const REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
+const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
+## System wallets and existing owners that stay in the boxes.
+const KEPT_WALLETS: Array[int] = [26, 3242, 3631, 246058, 3252, 7641, 7651, 754]
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func _initialize() -> void: _run.call_deferred()
+
+func ck(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("CASH_BOX_REMOVED_FAIL ", label)
+	return ok
+
+func finish(skipped: bool = false) -> void:
+	var result: Dictionary = {"checks":checks, "failures":failures.slice(0, 40), "evidence":evidence}
+	if skipped:
+		result["skipped"] = true
+		result["skip_reason"] = "needs the original 523 pack (--source523-pack=<root>)"
+	print("CASH_BOX_REMOVED_RESULT ", JSON.stringify(result))
+	quit(0 if failures.is_empty() else 1)
+
+func _run() -> void:
+	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 79, "the decision lists 12 + 79 items")
+	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
+	if SOURCE.not_installed():
+		print("CASH_BOX_REMOVED_ITEMS SKIPPED: run with --source523-pack=<root>")
+		finish(true)
+		return
+	var w: Node = load("res://Main.tscn").instantiate()
+	root.add_child(w); w.set_process(false); w.save_timer = -100000
+	if not ck(QA.enter_game(w), "actual Main entry (new game)"):
+		finish(); return
+	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled = false
+	# 1. Every box entry.
+	var shop: Object = w.source_shop
+	var seen: Dictionary = {}; var stack: Array = []; var left: Array = []; var wallets: Dictionary = {}
+	var shrunk_bag: int = 0; var shrunk_select: int = 0; var entries: int = 0
+	for key: String in shop._bindings:
+		if key.begins_with("4:"): stack.append(int(key.substr(2)))
+	var listed: Array = stack.duplicate()
+	while not stack.is_empty():
+		var id: int = stack.pop_back()
+		if seen.has(id): continue
+		seen[id] = true
+		var spec: Dictionary = CASH.definition(id)
+		if not spec.get("removed_entries", []).is_empty():
+			if spec.kind == "bag" and shrunk_bag == 0: shrunk_bag = id
+			if spec.kind == "select" and shrunk_select == 0: shrunk_select = id
+		for e: Dictionary in spec.get("entries", []):
+			var eid: int = int(e.item_class_id)
+			stack.append(eid)
+			if spec.get("kind") == "gotcha": continue
+			entries += 1
+			if REMOVED.item(eid): left.append([id, eid])
+			if eid in KEPT_WALLETS: wallets[eid] = true
+	evidence["entries"] = entries
+	ck(entries > 1000, "box entries walked: %d" % entries)
+	ck(left.is_empty(), "no removed item is left in a box: %s" % str(left.slice(0, 8)))
+	ck(wallets.size() == KEPT_WALLETS.size(), "every kept wallet/owner is still in a box: %s" % str(wallets.keys()))
+	# 2. Boxes emptied by the removal.
+	var emptied: Dictionary = CASH.emptied_boxes()
+	var emptied_rows: Array = []
+	for box: int in emptied:
+		emptied_rows.append({"id":box, "name":CASH.label(box), "listed_offer":listed.has(box), "removed":emptied[box]})
+		ck(not CASH.is_package(box), "emptied box %d is no box" % box)
+	evidence["emptied_boxes"] = emptied_rows
+	# How an emptied box is still offered or nested (reported for a decision).
+	var sold: Array = []; var nested: Array = []
+	for box: int in emptied:
+		if shop._bindings.has("4:%d" % box): sold.append([box, CASH.label(box), str(CASH.resolve(w, box, false).get("kind", ""))])
+		for parent: int in seen:
+			var parent_spec: Dictionary = CASH.definition(parent)
+			if parent_spec.get("kind") in ["bag", "select"] and parent_spec.entries.any(func(e: Dictionary) -> bool: return int(e.item_class_id) == box): nested.append([parent, CASH.label(parent), box])
+	evidence["emptied_sold"] = sold
+	evidence["emptied_nested"] = nested
+	# 3. Openings.
+	var class_id: int = CASH.current_class(w)
+	if ck(shrunk_bag > 0, "a bag box lost removed entries"):
+		var spec: Dictionary = CASH.definition(shrunk_bag)
+		var rng := RandomNumberGenerator.new(); rng.seed = 5238
+		var bad_roll: Array = []; var rolled: int = 0
+		for i: int in 300:
+			var roll: Dictionary = CASH.roll_bag(spec, class_id, rng)
+			if not roll.get("ok", false): continue
+			rolled += 1
+			for r: Dictionary in roll.rewards:
+				if REMOVED.item(int(r.item_class_id)): bad_roll.append(int(r.item_class_id))
+		evidence["bag"] = {"id":shrunk_bag, "name":CASH.label(shrunk_bag), "rolled":rolled, "removed":spec.removed_entries.map(func(e: Dictionary) -> int: return int(e.item_class_id))}
+		ck(rolled > 0 and bad_roll.is_empty(), "the bag rolls only kept entries (%d rolls): %s" % [rolled, str(bad_roll.slice(0, 5))])
+		var box_name: String = str(CASH.box_record(w, shrunk_bag).get("name", ""))
+		if ck(not box_name.is_empty(), "the bag box has its catalog record"):
+			w.inventory[box_name] = int(w.inventory.get(box_name, 0)) + 1
+			var before: Dictionary = w.inventory.duplicate(true)
+			CASH.try_use(w, box_name)
+			for frame: int in 3: await process_frame
+			var added: Array = []
+			for key: String in w.inventory:
+				if int(w.inventory[key]) > int(before.get(key, 0)): added.append(key)
+			var removed_names: Array = []
+			for key: String in added:
+				var record: Dictionary = w._find_catalog_item_record(key)
+				if REMOVED.item(int(record.get("source_item_class_id", 0))): removed_names.append(key)
+			evidence["bag_open"] = {"box":box_name, "added":added, "message":str(w.hud.message_label.text)}
+			ck(int(w.inventory.get(box_name, 0)) == int(before[box_name]) - 1 and not added.is_empty() and removed_names.is_empty(), "an actual bag opening lands only kept items: %s" % str(evidence.bag_open))
+	if ck(shrunk_select > 0, "a selection box lost removed entries"):
+		var spec: Dictionary = CASH.definition(shrunk_select)
+		var offered: Array = CASH.options(spec, class_id).map(func(e: Dictionary) -> int: return int(e.item_class_id))
+		evidence["select"] = {"id":shrunk_select, "name":CASH.label(shrunk_select), "offered":offered.size()}
+		ck(offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the selection box offers only kept entries")
+	# 4. A held removed item: kept through a reload, deletable.
+	# 빛나는 장비 강화 주문서: only in boxes the removal emptied or shrank
+	# (e.g. the listed 카탈리스트 상자), so its record must still be registered.
+	var held_id: int = 320802
+	var held: Dictionary = {}
+	for record: Variant in w.catalog_db.get("아이템", []):
+		if record is Dictionary and str(record.get("sourceId", "")) == "cash523:%d" % held_id: held = record; break
+	if ck(not held.is_empty(), "the removed item #%d keeps its catalog record (held stacks load)" % held_id):
+		var name: String = str(held.name)
+		w.inventory[name] = 3
+		ck(w._save_game(true) == OK, "a save holding #%d commits" % held_id)
+		w.inventory.erase(name)
+		w._load_game(true)
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		ck(int(w.inventory.get(name, 0)) == 3, "the held stack survives the reload unchanged")
+		var quote: Dictionary = DELETE.quote(w, name)
+		evidence["delete_quote"] = quote
+		ck(quote.get("ok", false), "the held stack is deletable: %s" % str(quote))
+	w.queue_free()
+	await process_frame
+	finish()
