@@ -8,6 +8,12 @@ extends RefCounted
 ## reference (tests/fixtures/rules_cold_legacy/legacy_projection.gd) and the
 ## runtime contract (patch523_rules.gd).
 const DATE = "2026-11-16"
+## User rule 2026-12-08 ("근사 규칙은 원본 근거가 없으면 차단"): the weak-basis
+## approximations (성공 페이백, TestItem substitutes, row fixes) are off; a
+## craft that needs one is refused instead. The clan share, the empty server
+## set, the blessed scroll results and the 3252 coin wallet are unchanged
+## (pending a separate decision / original-backed).
+const BLOCKED_WEAK_BASIS := true
 
 ## ── 성공 페이백 (ItemCraftOutputTypeID 12) ──────────────────────────────────
 ## TWILIGHT 근사 (근거 약함): output rows of type 12 carry Probability 0 and the
@@ -24,6 +30,9 @@ const PAYBACK_TYPE = 12
 ## Probability 1,000,000 remains and every other row is a type-12 row of
 ## Probability 0 without clan fields.
 static func payback_split(outs: Array) -> Dictionary:
+	# Blocked (user rule 2026-12-08, 원본 근거 없음): the payback rows are not
+	# split off, so such a craft stays refused (non_single_guaranteed_result).
+	if BLOCKED_WEAK_BASIS: return {"core":outs,"payback":[]}
 	var core: Array = []; var payback: Array = []
 	for row: Dictionary in outs:
 		if int(row.get("ItemCraftOutputTypeID",-1)) == PAYBACK_TYPE and int(row.get("Probability",-1)) == 0 and int(row.get("ClanItemClassID",0)) == 0 and int(row.get("ClanAmount",0)) == 0: payback.append(row)
@@ -85,6 +94,7 @@ const TEST_ITEM_SUBSTITUTES := {
 ## CategoryID). `row_of` returns the ItemClass row of an id ({} if none).
 static func substitutes_for(rows: Array, row_of: Callable) -> Dictionary:
 	var result: Dictionary = {}
+	if BLOCKED_WEAK_BASIS: return result
 	for row: Dictionary in rows:
 		var id: int = int(row.get("ItemClassID",0))
 		if not TEST_ITEM_SUBSTITUTES.has(id) or result.has(id): continue
@@ -166,6 +176,7 @@ static func apply_overrides(views: Array, ins: Array, outs: Array, overrides: Di
 ## own item check. Returns {views, ins, outs, overrides, kinds}.
 static func fix_rows(views: Array, ins: Array, outs: Array, item_reason: Callable, item_row: Callable) -> Dictionary:
 	var overrides: Dictionary = {}; var kinds: Dictionary = {}
+	if BLOCKED_WEAK_BASIS: return {"views":views,"ins":ins,"outs":outs,"overrides":overrides,"kinds":[]}
 	var state: Dictionary = {"views":views,"ins":ins,"outs":outs}
 	for attempt: int in 64:
 		var found: Dictionary = item_reason.call(state.ins,state.outs)
