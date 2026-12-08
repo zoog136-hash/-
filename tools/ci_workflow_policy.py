@@ -10,26 +10,28 @@ import argparse
 from pathlib import Path
 
 ACTIVE = frozenset({
-    "cancel-superseded-pr-ci.yml",
+    "cancel-superseded-pr-ci.yml",  # artifact pruning only (schedule/manual)
     "resource-integrity.yml",
-    "godot-validate.yml",
-    "twilight-integration-validate.yml",
-    "godot-import-cache-contract.yml",
-    "main-debug-audit.yml",
-    "ci-consolidated-preflight.yml",
 })
 ARCHIVE = Path("docs/ci/workflow-archive-20261028")
 ARCHIVED_COUNT = 79
+# Manual-only audits removed from .github/workflows on 2026-12-08 (unrun for a
+# month). Kept verbatim here; copy one back to run it again.
+MANUAL_ARCHIVE = Path("docs/ci/workflow-archive-20261208")
+MANUAL_ARCHIVED = frozenset({"godot-validate.yml", "twilight-integration-validate.yml",
+                             "main-debug-audit.yml", "ci-consolidated-preflight.yml",
+                             "godot-import-cache-contract.yml"})
 # Workflows added after the 84 -> 10 consolidation. Each must be listed here
 # explicitly (never silently) and must stay path-filtered so it does not run on
 # every pull request.
 POST_CONSOLIDATION = frozenset({"auto-hunting523-validate.yml", "twilight-android-playtest-apk.yml",
                                 # complete-523 client tool unit tests (#315, #318)
-                                "client523-source-tool.yml", "client523-ui-tool.yml"})
+                                "client523-source-tool.yml", "client523-ui-tool.yml",
+                                "source-sp2-compositor.yml"})
 # User-approved required merge gates (2026-11-02 transition policy, AGENTS.md,
-# docs/CI_TRANSITION_POLICY.md). They must run on every pull request to main,
-# so they are listed explicitly and exempt from the path-filter rule only.
-REQUIRED_GATES = frozenset({"core-transition-validate.yml"})
+# docs/CI_TRANSITION_POLICY.md) plus the focused exchange check. They run on
+# every pull request to main, so they are exempt from the path-filter rule only.
+REQUIRED_GATES = frozenset({"core-transition-validate.yml", "frozen-exchange-validate.yml"})
 
 
 def check(root: Path) -> dict[str, int]:
@@ -43,6 +45,10 @@ def check(root: Path) -> dict[str, int]:
         trigger = text.split("jobs:", 1)[0]
         if "pull_request:" in trigger and "paths:" not in trigger:
             raise ValueError(f"{name} must stay path-filtered, not run on every PR")
+    for name in current:
+        trigger = (paths / name).read_text(encoding="utf-8").split("jobs:", 1)[0]
+        if "pull_request:" in trigger and "concurrency:" not in trigger:
+            raise ValueError(f"{name} must cancel superseded PR runs with a concurrency group")
     for name in REQUIRED_GATES:
         if name not in current:
             raise ValueError(f"Required merge gate workflow missing: {name}")
@@ -55,16 +61,11 @@ def check(root: Path) -> dict[str, int]:
     # workflows were removed with the PR122 pipeline on 2026-11-07.
     if len(historical) != ARCHIVED_COUNT:
         raise ValueError(f"Expected all {ARCHIVED_COUNT} archived source workflows, found {len(historical)}")
-    if not (ACTIVE - {"ci-consolidated-preflight.yml"}) <= historical:
-        raise ValueError("Missing preserved original of an active workflow")
-    if not historical.isdisjoint({"ci-consolidated-preflight.yml"}):
-        raise ValueError("New consolidated workflow incorrectly counted as legacy")
-    workflow = (paths / "main-debug-audit.yml").read_text(encoding="utf-8")
-    header = workflow.split("permissions:", 1)[0]
-    if "workflow_dispatch:" not in header or "pull_request:" in header or "push:" in header:
-        raise ValueError("Main Debug must be available manually, not duplicate every PR")
-    return {"active_workflows": len(current), "archived_workflows": len(historical),
-            "new_consolidated_workflows": 1, "post_consolidation_workflows": len(current & POST_CONSOLIDATION),
+    manual = {p.name for p in (root / MANUAL_ARCHIVE).glob("*.yml")}
+    if manual != MANUAL_ARCHIVED or not current.isdisjoint(manual):
+        raise ValueError(f"Manual audit archive mismatch: {sorted(manual ^ MANUAL_ARCHIVED)}")
+    return {"active_workflows": len(current), "archived_workflows": len(historical) + len(manual),
+            "post_consolidation_workflows": len(current & POST_CONSOLIDATION),
             "required_gate_workflows": len(current & REQUIRED_GATES)}
 
 

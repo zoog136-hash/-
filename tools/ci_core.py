@@ -1101,7 +1101,7 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
             return run(command, target, log, fixture, 180, marker)
     return run(command, target, log, env, 180, marker)
 
-def run_core_checks(checks, target, execute, parallel_isolated=False):
+def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lanes=1):
     stop = Event()
 
     def run_group(cases, project):
@@ -1124,22 +1124,32 @@ def run_core_checks(checks, target, execute, parallel_isolated=False):
         run_group(checks, target)
         return
 
-    # Copy the stage only after a successful import. The two groups never
-    # write to the same local project, import cache or user profile.
+    # The first shared chunk keeps the shared profile on the stage. Every other
+    # lane runs on its own stage copy, where each check gets a fresh profile.
+    lanes = max(1, min(int(shared_lanes), len(shared)))
+    size = -(-len(shared) // lanes)
+    chunks = [shared[i:i + size] for i in range(0, len(shared), size)]
+
+    # Copy the stage only after a successful import. Lanes never write to the
+    # same local project, import cache or user profile.
     with tempfile.TemporaryDirectory(prefix='twilight-core-isolated-stage-') as workspace:
-        isolated_stage = Path(workspace) / 'project'
+        groups = [(chunks[0], target)]
         try:
-            shutil.copytree(target, isolated_stage)
+            for index, cases in enumerate([isolated] + chunks[1:]):
+                stage_copy = Path(workspace) / ('project-%d' % index)
+                shutil.copytree(target, stage_copy)
+                groups.append((cases, stage_copy))
         except (OSError, shutil.Error):
             print('CORE_SERIAL_FALLBACK isolated stage copy failed', flush=True)
             run_group(checks, target)
             return
-        print('CORE_PARALLEL_ISOLATED', len(shared), len(isolated), flush=True)
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(run_group, isolated, isolated_stage)
+        print('CORE_PARALLEL_ISOLATED', len(shared), len(isolated), 'LANES', len(groups), flush=True)
+        with ThreadPoolExecutor(max_workers=len(groups) - 1) as executor:
+            futures = [executor.submit(run_group, cases, project) for cases, project in groups[1:]]
             try:
-                run_group(shared, target)
-                future.result()
+                run_group(*groups[0])
+                for future in futures:
+                    future.result()
             finally:
                 stop.set()
 
@@ -1153,6 +1163,8 @@ def main():
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--parallel-isolated', action='store_true',
                         help='Run the existing isolated-profile checks beside the serial checks')
+    parser.add_argument('--shared-lanes', type=int, default=1,
+                        help='Split the shared checks into this many ordered lanes (with --parallel-isolated)')
     args = parser.parse_args()
     root, target, logs = args.root.resolve(), args.stage.resolve(), args.logs.resolve()
     logs.mkdir(parents=True, exist_ok=True)
@@ -1851,7 +1863,7 @@ def main():
                       isolate_profile=project != target)
             print('CORE_CHECK_OK', name, flush=True)
 
-        run_core_checks(CHECKS, target, execute, args.parallel_isolated)
+        run_core_checks(CHECKS, target, execute, args.parallel_isolated, args.shared_lanes)
 
 if __name__ == '__main__':
     try:
