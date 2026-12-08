@@ -72,8 +72,12 @@ func set_original_bodies_enabled(value: bool) -> void:
 	if world.has_method("_request_deferred_save"): world._request_deferred_save()
 
 func export_state() -> Dictionary:
+	# An actor can be freed (despawn, map change) before its entry leaves
+	# `actors`: a typed TwilightAiUser variable rejects a freed instance with
+	# a script error before is_instance_valid runs, on every save (523 pack:
+	# 992 errors in one skill window test). Hold it untyped and check first.
 	for id: String in actors:
-		var actor: TwilightAiUser = actors[id]
+		var actor: Variant = actors[id]
 		if is_instance_valid(actor) and state.state.roster.has(id): state.state.roster[id].potions = actor.potions
 	return state.export_state()
 
@@ -536,12 +540,12 @@ func refresh_source_bodies() -> void:
 	if not is_instance_valid(world.player): return
 	var origin: Vector2 = world.player.global_position
 	var ranked: Array = []
-	for actor: TwilightAiUser in actors.values():
+	for actor: Variant in actors.values():
 		if is_instance_valid(actor) and not actor.dead and actor.global_position.distance_to(origin) <= radius:
 			ranked.append(actor)
 	ranked.sort_custom(func(a: TwilightAiUser, b: TwilightAiUser) -> bool: return a.global_position.distance_squared_to(origin) < b.global_position.distance_squared_to(origin))
 	var chosen: Array = ranked.slice(0, maxi(0, limit))
-	for actor: TwilightAiUser in actors.values():
+	for actor: Variant in actors.values():
 		if is_instance_valid(actor) and actor.source_body != null and not chosen.has(actor): actor.detach_source_body()
 	for actor: TwilightAiUser in chosen:
 		if actor.source_body != null or loads <= 0: continue
@@ -553,7 +557,7 @@ func refresh_source_bodies() -> void:
 
 func source_body_count() -> int:
 	var count: int = 0
-	for actor: TwilightAiUser in actors.values():
+	for actor: Variant in actors.values():
 		if is_instance_valid(actor) and actor.source_body != null: count += 1
 	return count
 
