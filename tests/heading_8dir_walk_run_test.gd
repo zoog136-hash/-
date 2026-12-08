@@ -23,6 +23,7 @@ extends SceneTree
 ## the base speed (walk 15282) and accelerated (run 15284): the shown role,
 ## facing and source direction, and the real track's own travel direction.
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MOTION = preload("res://scripts/animation/actor_motion.gd")
 const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
@@ -121,7 +122,7 @@ func _run() -> void:
 	var base: String = _pack_root()
 	if not base.is_empty(): await real_main(base)
 	var result: Dictionary = {"checks": checks, "failures": failures, "evidence": evidence}
-	print("HEADING_8DIR_RESULT ", JSON.stringify(result))
+	print("HEADING_8DIR_RESULT ", JSON.stringify(PRESENCE.partial(result, not base.is_empty(), "eight-direction stick/click/route walk and run on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func _sample(p: Node2D, pv: Node, role: String, expected: int, frames: int, label: String, report: Dictionary) -> void:

@@ -3,6 +3,7 @@ extends SceneTree
 ## naming the same content/action (routine523_source.APPROX_GOAL_LINKS). With the original
 ## ZIP: each linked mission has its goal (type, class, amount) and no goal_missing reason.
 const SRC = preload("res://scripts/routine523/routine523_source.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -32,5 +33,5 @@ func _initialize() -> void:
 				check(not (linked[key].reasons as Array).has("goal_missing") and not str(linked[key].type).is_empty(), "%s has its goal %s" % [key,str(linked[key])])
 	else:
 		check(SRC.load_contract().get("code","") == "source_not_installed", "without the original ZIP the contract is refused")
-	print("ROUTINE523_APPROX_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ROUTINE523_APPROX_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "routine contract over original rows")))
 	quit(0 if failures.is_empty() else 1)

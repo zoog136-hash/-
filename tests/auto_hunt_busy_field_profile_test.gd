@@ -14,6 +14,7 @@ extends SceneTree
 ## Without --source523-pack it reports skipped. Desktop CPU numbers, not a
 ## phone measurement.
 const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -300,5 +301,5 @@ func _run() -> void:
 		report.merge(await real_main(base), true)
 		if is_instance_valid(world): world.queue_free()
 		for i: int in 5: await process_frame
-	print("AUTO_HUNT_PROFILE_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "report": report}))
+	print("AUTO_HUNT_PROFILE_RESULT " + JSON.stringify(PRESENCE.skipped({"checks": checks, "failures": failures, "report": report}, not base.is_empty(), "Aden auto-hunt profile on actual Main")))
 	quit(0 if failures.is_empty() else 1)

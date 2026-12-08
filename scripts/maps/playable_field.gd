@@ -20,8 +20,6 @@ var spawn_geometries: Dictionary = {}
 const BLOCKER_BUCKET: float = 1024.0
 const NAV_CACHE_VERSION: int = 2
 const NAV_CACHE_LIMIT: int = 8
-const NAVIGATION_CATALOG_PATH: String = "res://data/maps/navigation/catalog.json"
-static var navigation_files: Dictionary = {}
 static var navigation_snapshots: Dictionary = {}
 static var navigation_order: Array[String] = []
 var navigation_cache_hit: bool = false
@@ -37,31 +35,10 @@ func geometry_signature() -> String:
 
 func _read_navigation_snapshot(key: String) -> Dictionary:
 	if not bool(data.navigation.get("use_baked_cache",true)): return {}
-	if navigation_snapshots.has(key): return navigation_snapshots[key]
-	if navigation_files.is_empty() and FileAccess.file_exists(NAVIGATION_CATALOG_PATH):
-		var index: Variant=JSON.parse_string(FileAccess.get_file_as_string(NAVIGATION_CATALOG_PATH))
-		if index is Dictionary: navigation_files=index
-	var nav: Dictionary = navigation_files.get(str(data.map_id),{})
-	if str(nav.get("baked_signature","")) != key: return {}
-	var path: String = str(nav.get("baked_cache_path",""))
-	if path.is_empty() or not FileAccess.file_exists(path): return {}
-	var packed: PackedByteArray = FileAccess.get_file_as_bytes(path)
-	if FileAccess.get_sha256(path) != str(nav.get("baked_sha256","")): return {}
-	var unpacked: PackedByteArray = packed.decompress_dynamic(16*1024*1024,FileAccess.COMPRESSION_GZIP)
-	if unpacked.is_empty(): return {}
-	# bytes_to_var forbids objects. The file and precise source inputs are hashed.
-	var value: Variant = bytes_to_var(unpacked)
-	if not value is Dictionary: return {}
-	var snapshot: Dictionary = value
-	if snapshot.get("signature","") != key or snapshot.get("width",0) != width or snapshot.get("height",0) != height: return {}
-	if not snapshot.get("solid_runs") is PackedInt32Array or not snapshot.get("reachable") is PackedByteArray or not snapshot.get("spawn_cells") is Dictionary: return {}
-	if snapshot.reachable.size() != width*height or snapshot.solid_runs.size()%3 != 0: return {}
-	for i: int in range(0,snapshot.solid_runs.size(),3):
-		var row: int = snapshot.solid_runs[i]
-		var x: int = snapshot.solid_runs[i+1]
-		var count: int = snapshot.solid_runs[i+2]
-		if row<0 or row>=height or x<0 or count<=0 or x+count>width: return {}
-	return snapshot
+	# Only this run's in-memory snapshots. The baked navigation files
+	# (data/maps/navigation/catalog.json) were for the removed old TWILIGHT
+	# maps only (user rule 2026-12-08: original 523 maps only).
+	return navigation_snapshots.get(key, {})
 
 func navigation_snapshot() -> Dictionary:
 	var runs := PackedInt32Array()

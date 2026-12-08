@@ -35,7 +35,7 @@ func run() -> void:
 				world.queue_free()
 				await process_frame
 	ACCOUNT.session.clear()
-	print("SELECTED_SOLVENT523_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"outcomes":outcomes}))
+	print("SELECTED_SOLVENT523_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"outcomes":outcomes}, "--runtime" in OS.get_cmdline_user_args(), "solvent on actual Main with original definitions and item images", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func _runtime(previous: bool) -> void:

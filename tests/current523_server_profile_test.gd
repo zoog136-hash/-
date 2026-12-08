@@ -7,6 +7,7 @@ extends SceneTree
 ## closed. Without the pinned 523 tables only the profile rules run; with
 ## TWILIGHT_PATCH523_CONTENT the real sets and the projection are checked.
 const SERVER = preload("res://scripts/loot/current523_server_profile.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const MAP_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -77,5 +78,5 @@ func run() -> void:
 	rules(host)
 	if not SOURCE.not_installed(): table(host)
 	host.queue_free()
-	print("CURRENT523_SERVER_PROFILE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_SERVER_PROFILE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original server profile table")))
 	quit(0 if failures.is_empty() else 1)

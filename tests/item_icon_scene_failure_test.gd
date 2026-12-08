@@ -5,6 +5,7 @@ extends SceneTree
 ## its place. With the original pack the scene attaches and the label stays
 ## hidden, also with the Android fixed blend (SourceBlend.screen_copy_available=false).
 const VIS = preload("res://scripts/ui/item_visual.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const BLEND = preload("res://scripts/ui/original_ui/source_blend.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -61,5 +62,5 @@ func pack_case() -> void:
 func run() -> void:
 	failure_case()
 	if not SOURCE.not_installed(): await pack_case()
-	print("ITEM_ICON_SCENE_STATUS_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_ICON_SCENE_STATUS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original icon scene pack case")))
 	quit(0 if failures.is_empty() else 1)

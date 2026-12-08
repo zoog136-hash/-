@@ -1,6 +1,7 @@
 extends SceneTree
 
 const SOURCE = preload("res://scripts/maps/source_map_runtime.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELD = preload("res://scripts/maps/source_map_runtime_field.gd")
 const RENDERER = preload("res://scripts/maps/source_map_runtime_renderer.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
@@ -119,7 +120,7 @@ func run() -> void:
 		check(world._save_game(true) == OK, "restored location commits")
 	else:
 		print("VALIDATION_SCOPE map entered from the 523 pack: unentered-map save check not applicable")
-	print("CORE_RUNTIME_SAVE_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_SAVE_RELOAD; MAP_FROM_523_PACK_ONLY"}))
+	print("CORE_RUNTIME_SAVE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_SAVE_RELOAD; MAP_FROM_523_PACK_ONLY"}, not DEFINITIONS.not_installed() and world.field_map != null, "installed card/skill-awakening definitions and the 523 map traversal")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

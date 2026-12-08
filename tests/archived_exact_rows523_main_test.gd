@@ -9,6 +9,7 @@ extends SceneTree
 ## is the original CastDelay and the effect owner selects that row, while the
 ## public skill binding file stays untouched.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const ARCHIVED := preload("res://scripts/skills/archived_rows523.gd")
 const BINDINGS_SHA := "497a594e7312ce98dd966b737b1bfb4555072af3c0d5b63d61b8ee2c33075346"
 ## Original CastDelay (ms) of the reviewed rows, for the installed check.
@@ -57,5 +58,5 @@ func run() -> void:
 	world.queue_free()
 	for i: int in 2: await process_frame
 	ARCHIVED.reset()
-	print("ARCHIVED_EXACT_ROWS523_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"metrics":metrics}))
+	print("ARCHIVED_EXACT_ROWS523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"metrics":metrics}, bool(metrics.get("installed", false)), "archived CastDelay and effect rows against the installed archive")))
 	quit(0 if failures.is_empty() else 1)

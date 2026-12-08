@@ -7,6 +7,7 @@ extends SceneTree
 ## Without the pinned 523 tables Main runs with an empty bag; with them the
 ## original potions 233/236/237 are chosen and drunk in actual Main.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
@@ -78,5 +79,5 @@ func run() -> void:
 		var file := FileAccess.open(save_path, FileAccess.WRITE)
 		if file != null: file.store_buffer(original_save); file.close()
 	elif FileAccess.file_exists(save_path): DirAccess.remove_absolute(save_path)
-	print("HUD_POTION_SELECT_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("HUD_POTION_SELECT_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "three original HP potions in the HUD chooser")))
 	quit(0 if failures.is_empty() else 1)

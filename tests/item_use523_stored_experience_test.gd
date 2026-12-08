@@ -79,5 +79,5 @@ func stored_runtime() -> void:
 func run() -> void:
 	stored_rules()
 	if not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(): await stored_runtime()
-	print("ITEM_USE523_STORED_EXPERIENCE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE523_STORED_EXPERIENCE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() and "--runtime" in OS.get_cmdline_user_args(), "stored experience items on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)

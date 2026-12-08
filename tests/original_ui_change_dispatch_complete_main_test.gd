@@ -20,6 +20,7 @@ extends SceneTree
 ##   waiting list, a tap turns it off and 전체 확정 then says it needs it.
 ## Without the private pack the test only checks the scripts load.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const CHANGE = preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const DISPATCH = preload("res://scripts/ui/original_ui/source_main_card_dispatch_window.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -119,7 +120,7 @@ func run() -> void:
 	finish()
 
 func finish() -> void:
-	print("ORIGINAL_UI_CHANGE_DISPATCH_COMPLETE_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	print("ORIGINAL_UI_CHANGE_DISPATCH_COMPLETE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, not SOURCE.not_installed(), "change/dispatch windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## The batch helper settles each job (dead ones by abort) and restarts it

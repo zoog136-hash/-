@@ -59,8 +59,9 @@ static func land_for(map_id: String, map_data: Dictionary, field_data: Dictionar
 	# Explicit M Land identity wins over any host adaptation, including unknown IDs.
 	for context: Dictionary in [field_data, map_data]:
 		if context.has("source_land_id"): return int(context.source_land_id)
-	var binding: Dictionary = DATA.data.host_bindings.get(map_id, {})
-	return int(binding.get("land_id", 0))
+	# The estimated host-map binding (old map source_70 -> Land 44544) was
+	# removed (user rule 2026-12-08): only an explicit original Land counts.
+	return 0
 
 static func effective(entry: Dictionary, land_id: int, enabled: bool, inventory: Dictionary, resolver: Callable = Callable()) -> Dictionary:
 	if entry.has("catalog_source"): return entry

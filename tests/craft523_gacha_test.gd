@@ -8,6 +8,7 @@ extends SceneTree
 ## real Main quotes, executes (book + material + 아데나 consumed, the drawn
 ## item granted with its ItemAmount/ItemEnchant/bless), saves and reloads.
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const GACHA = preload("res://scripts/crafting/patch523_gacha_craft.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -257,5 +258,5 @@ func run() -> void:
 	elif not SOURCE.not_installed():
 		original_tables()
 		await actual_main()
-	print("CRAFT523_GACHA_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CRAFT523_GACHA_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not archive.is_empty() or not SOURCE.not_installed(), "original gacha tables and craft on actual Main")))
 	quit(0 if failures.is_empty() and checks >= 4 else 1)

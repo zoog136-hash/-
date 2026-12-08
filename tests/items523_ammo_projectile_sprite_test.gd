@@ -5,6 +5,7 @@ extends SceneTree
 ## AmmoExplosionSpriteID > WeaponType.DefaultAmmoExplosionSpriteID. The flight
 ## keeps its hit callback even when an original sprite is unavailable.
 const SELECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const F = preload("res://scripts/loot/current523_native_fields.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -113,5 +114,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEMS523_AMMO_SPRITE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_AMMO_SPRITE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "original ammo projectile sprites on actual Main")))
 	quit(0 if failures.is_empty() else 1)

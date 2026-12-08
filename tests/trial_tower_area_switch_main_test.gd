@@ -14,6 +14,7 @@ extends SceneTree
 ## inside -> usable.
 ##   godot --headless --path <repo> --script res://tests/trial_tower_area_switch_main_test.gd [-- --source523-pack=<root>]
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const S = preload("res://scripts/loot/current523_native_stack.gd")
 const E = preload("res://scripts/loot/source523_item_effects.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -106,7 +107,7 @@ func _run() -> void:
 	_finish(world)
 
 func _finish(world: Node) -> void:
-	print("TRIAL_TOWER_AREA_SWITCH_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "evidence": evidence}))
+	print("TRIAL_TOWER_AREA_SWITCH_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "trial tower coin area switches with the original definition")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

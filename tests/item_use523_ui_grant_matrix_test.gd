@@ -16,6 +16,7 @@ extends SceneTree
 ## and ComplexReward boxes with an exact native selection rule open it.
 ## Without the pinned 523 tables only the rules run. user:// is restored.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const RUNTIME = preload("res://scripts/unconfirmed523/runtime.gd")
@@ -571,5 +572,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("ITEM_USE_UI_MATRIX_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEM_USE_UI_MATRIX_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "item use UI grant matrix on actual Main")))
 	quit(0 if failures.is_empty() else 1)

@@ -10,6 +10,7 @@ extends SceneTree
 ## real boxes are also opened in actual Main (grant -> dialog -> claim ->
 ## save -> reload).
 const P = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -406,5 +407,5 @@ func run() -> void:
 		if "--reward-gap-only" not in OS.get_cmdline_user_args() and "--bm-coin-only" not in OS.get_cmdline_user_args():table()
 		await runtime()
 	elif "--reward-gap-only" in OS.get_cmdline_user_args() or "--bm-coin-only" in OS.get_cmdline_user_args():check(false,"verified source ZIP required")
-	print("ITEMS523_SELECTION_BOXES_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("ITEMS523_SELECTION_BOXES_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed() or not OS.get_environment("TWILIGHT_BM_COIN_DEFINITIONS").is_empty(), "original selection boxes table and runtime")))
 	quit(0 if failures.is_empty() else 1)

@@ -115,5 +115,5 @@ func run() -> void:
 	if limit > 0:
 		check(not SOURCE.not_installed(), "pinned 523 tables installed for the runtime sample")
 		if not SOURCE.not_installed(): await runtime(limit)
-	print("CURRENT523_CARD_ITEM_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("CURRENT523_CARD_ITEM_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, limit > 0 and not SOURCE.not_installed(), "sampled original card items on actual Main", "-- --runtime-sample=N")))
 	quit(0 if failures.is_empty() else 1)

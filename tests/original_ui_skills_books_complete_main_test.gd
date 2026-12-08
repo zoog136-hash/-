@@ -10,6 +10,7 @@ extends SceneTree
 ##   summed effective options (or its empty line) and hides the book list.
 ## Without the private pack only the scripts load.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const SKILL = preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const CC = preload("res://scripts/ui/original_ui/source_main_card_collection_window.gd")
@@ -81,7 +82,7 @@ func run() -> void:
 		w.queue_free()
 		await frames(4)
 	ProjectSettings.set_setting("twilight/monsterbook/progression_enabled", false)
-	print("ORIGINAL_UI_SKILLS_BOOKS_COMPLETE_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	print("ORIGINAL_UI_SKILLS_BOOKS_COMPLETE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, not SOURCE.not_installed(), "skills/books windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func skill_window() -> RefCounted:

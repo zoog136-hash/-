@@ -6,6 +6,7 @@ extends SceneTree
 ## --runtime-ids=<file of ItemClass IDs>, real boxes, selection boxes and skill
 ## books from that list are granted, used and saved in actual Main.
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -111,5 +112,5 @@ func run() -> void:
 	if per_kind > 0:
 		check(not SOURCE.not_installed(), "pinned 523 tables installed for the runtime sample")
 		if not SOURCE.not_installed(): await runtime(per_kind)
-	print("CURRENT523_ITEM_USE_NUMERIC_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"runtime":evidence}))
+	print("CURRENT523_ITEM_USE_NUMERIC_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"runtime":evidence}, per_kind > 0 and not SOURCE.not_installed(), "sampled original item uses on actual Main", "-- --runtime-sample=N")))
 	quit(0 if failures.is_empty() else 1)

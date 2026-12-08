@@ -8,6 +8,7 @@ const BAG = preload("res://scripts/ui/lineage_inventory_ui.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -41,5 +42,5 @@ func _initialize() -> void:
 		check(bag._item_visual_record(name, record) == record, "%s: the bag keeps its row for the picture" % name)
 	evidence["linked"] = linked
 	bag.free()
-	print("BAG_WALLET_ICON_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("BAG_WALLET_ICON_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, installed and IMAGES.selected(), "wallet ItemClass identities and their original icons")))
 	quit(0 if failures.is_empty() else 1)

@@ -24,7 +24,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("WEAPON_ENCHANT_SCROLL523_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "merchant_placement": placement, "observations": observations}))
+	print("WEAPON_ENCHANT_SCROLL523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "merchant_placement": placement, "observations": observations}, not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty() and "--runtime" in OS.get_cmdline_user_args(), "weapon enchant scroll on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func verify_unarmed_stats() -> void:

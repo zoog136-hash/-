@@ -86,7 +86,9 @@ static func icon_identity(record: Dictionary, key: String = "") -> Dictionary:
 		_icon_identity_loaded = true
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ICON_IDENTITY_PATH)) if FileAccess.file_exists(ICON_IDENTITY_PATH) else null
 		if parsed is Dictionary and parsed.get("schema") == "twilight-item-icon-identity-v1":
-			for group: String in ["exact", "approx"]:
+			# Only "exact" (the entry's own original item); TWILIGHT 근사 pairings
+			# were removed (user rule 2026-12-08).
+			for group: String in ["exact"]:
 				var entries: Variant = parsed.get(group)
 				if not entries is Dictionary: continue
 				for entry_name: Variant in entries:

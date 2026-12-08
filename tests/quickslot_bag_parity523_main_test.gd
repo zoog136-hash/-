@@ -9,6 +9,7 @@ extends SceneTree
 ## these now register and say the same thing from the quick slot.
 ## Without the pinned 523 tables only the rules run. user:// is restored.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
@@ -344,5 +345,5 @@ func runtime() -> void:
 func run() -> void:
 	rules()
 	if not SOURCE.not_installed(): await runtime()
-	print("QUICKSLOT_BAG_PARITY_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	print("QUICKSLOT_BAG_PARITY_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "quickslot/bag parity on actual Main")))
 	quit(0 if failures.is_empty() else 1)

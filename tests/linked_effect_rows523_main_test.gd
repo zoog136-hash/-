@@ -12,6 +12,7 @@ extends SceneTree
 ## effect owner returns a listed row whenever one selects an original effect.
 ## user:// is restored.
 const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const LINKED := preload("res://scripts/skills/linked_effect_rows523.gd")
 const PACK := preload("res://scripts/boot/source523_pack.gd")
 const HOST := preload("res://scripts/maps/current523_host.gd")
@@ -112,5 +113,5 @@ func run() -> void:
 	for i: int in 2: await process_frame
 	LINKED.reset()
 	restore_user("user://")
-	print("LINKED_EFFECT_ROWS523_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"metrics":metrics}))
+	print("LINKED_EFFECT_ROWS523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"metrics":metrics}, bool(metrics.get("installed", false)), "linked effect rows pinned against the installed archive")))
 	quit(0 if failures.is_empty() else 1)

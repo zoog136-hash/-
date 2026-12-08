@@ -1,6 +1,7 @@
 extends SceneTree
 ## No original/binary fixtures; read-only owner simulation for exact alias routes.
 const Hub = preload("res://scripts/ui/source523_image_assets.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Resolver = preload("res://scripts/ui/item_visual_resolver.gd")
 const Visual = preload("res://scripts/ui/item_visual.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -76,5 +77,5 @@ func run() -> void:
 		Hub.clear_selection()
 	world.queue_free()
 	await process_frame
-	print("EXACT_ITEM_ICON_DIAGNOSTICS ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("EXACT_ITEM_ICON_DIAGNOSTICS ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not sample_pack.is_empty(), "exact icon from the pinned release image pack", "TWILIGHT_EXACT_ICON_SAMPLE_PACK")))
 	quit(0 if failures.is_empty() else 1)

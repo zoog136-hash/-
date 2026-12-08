@@ -12,6 +12,7 @@ extends SceneTree
 ## no manifest job in flight or ready once the installed manifest is rejected.
 ##   godot --headless --path <repo> --script res://tests/effect_manifest_rejected_prewarm_test.gd [-- --source523-pack=<root>]
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
@@ -59,7 +60,7 @@ func _run() -> void:
 	var guard_at: int = script_text.find("if known_rejected(path, expected): return false", prewarm_at)
 	check(prewarm_at >= 0 and guard_at > prewarm_at and guard_at < request_at, "prewarm() checks the rejection before requesting the manifest")
 	await _main_entries()
-	print("EFFECT_MANIFEST_REJECTED_PREWARM_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	print("EFFECT_MANIFEST_REJECTED_PREWARM_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "installed effect manifest map entries")))
 	quit(0 if failures.is_empty() else 1)
 
 ## Installed pack: after the first rejection, further prewarms start nothing.
