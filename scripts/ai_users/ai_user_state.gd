@@ -200,12 +200,18 @@ func name_state(id: String) -> String:
 	if is_lawful(id): return "lawful"
 	return "neutral"
 
+## Original 523 ColorTable values (Color -> ColorTableID): chaotic
+## AlignmentMaxChaotic 34 FF0000, purple AlignmentPurple 431 E263EF,
+## lawful AlignmentMaxLawful 36 078BFF. Neutral has no row: TWILIGHT 해석
+## white (ColorTable 292 ChatColor_Normal ffffff). The client's blend between
+## neutral and the Max colours by alignment value is not in the tables; a
+## name shows its state's colour.
 static func name_color(state_name: String) -> Color:
 	match state_name:
-		"chaotic": return Color(1.0, 0.32, 0.30)
-		"purple": return Color(0.86, 0.45, 1.0)
-		"lawful": return Color(0.55, 0.75, 1.0)
-	return Color(0.96, 0.96, 0.96)
+		"chaotic": return Color("ff0000")
+		"purple": return Color("e263ef")
+		"lawful": return Color("078bff")
+	return Color("ffffff")
 
 static func alignment_label(value: int) -> String:
 	if value <= int(rule("alignment","chaotic_threshold",-500)): return "악(카오틱) %d" % value

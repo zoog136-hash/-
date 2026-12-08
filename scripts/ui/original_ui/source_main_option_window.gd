@@ -24,7 +24,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   낮음 (이펙트 간소화), 이펙트 프레임 드랍 최적화 (동시 이펙트 수 줄이기),
 ##   섬광 이펙트 감소 (움직임 줄이기), 대미지 / 회피 이펙트 출력 (combat numbers),
 ##   NPC 이름 출력 (the town NPC and map marker names: World set_npc_names_visible),
-##   드롭 아이템 이름 출력 (floor item names: World set_drop_item_names_visible).
+##   드롭 아이템 이름 출력 (floor item names: World set_drop_item_names_visible),
+##   플레이어 캐릭터 이름 출력 (the player's and AI users' names: World
+##   set_character_names_visible).
 ## - 알림: 체력 / 무게 / 피격 알림 (their slider thresholds, 진동, 알림음) warn
 ##   on the HUD (source_option_warnings).
 ## - 정보: 캐릭터 이름, 버전, 쿠폰, 캐릭터 선택 / 로그아웃 (lobby), 계정 탈퇴's
@@ -727,6 +729,8 @@ static func apply_saved(host: Object, only: String="") -> void:
 		var hud_node: Object=(host if host.get("joystick")!=null else host.get("hud")) if host!=null else null
 		var joystick: Variant=hud_node.get("joystick") if hud_node!=null else null
 		if joystick is CanvasItem and is_instance_valid(joystick):(joystick as CanvasItem).visible=Prefs.virtual_pad()
+	if (only.is_empty() or only==Prefs.CHARACTER_NAMES_KEY) and host!=null and host.has_method("set_character_names_visible"):
+		host.call("set_character_names_visible",Prefs.character_names())
 	if (only.is_empty() or only==Prefs.DROP_NAMES_KEY) and host!=null and host.has_method("set_drop_item_names_visible"):
 		host.call("set_drop_item_names_visible",Prefs.drop_item_names())
 	# 효과음 is read by presentation_audio / skill_audio at each play
