@@ -37,6 +37,8 @@ var visual: Node2D = null
 ## Original 523 class body (budgeted by the service; null = procedural figure).
 var source_body: Node2D = null
 var body_context: Dictionary = {}
+## Worker inputs a deferred original body waits for (no retry until ready).
+var source_body_wait: Array = []
 var _strike_kind: String = "melee"
 var _prev_position: Vector2 = Vector2.ZERO
 
@@ -118,6 +120,7 @@ func attach_source_body(frames_per_second: float) -> bool:
 	add_child(body)
 	if not body.configure(body_context, frames_per_second):
 		source_body_problem = "deferred" if body.deferred() else body.problem
+		source_body_wait = body.input_wait.duplicate()
 		remove_child(body); body.queue_free()
 		return false
 	source_body_problem = ""

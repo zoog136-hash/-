@@ -14,6 +14,7 @@ const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
 const AI_SCENE = preload("res://scenes/AiUser.tscn")
+const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 const PLAYER := "player"
 const PLAYER_CLAN := "player_clan"
 const SETTING_ENABLED := "ai_users_enabled"
@@ -417,6 +418,7 @@ func refresh_source_bodies() -> void:
 		if actor.source_body != null or loads <= 0: continue
 		var key: String = JSON.stringify(actor.body_context)
 		if _body_unavailable.has(key): continue
+		if not actor.source_body_wait.is_empty() and SP2_LOADER.pending(actor.source_body_wait): continue
 		loads -= 1
 		if not actor.attach_source_body(fps) and actor.source_body_problem != "deferred": _body_unavailable[key] = actor.source_body_problem
 

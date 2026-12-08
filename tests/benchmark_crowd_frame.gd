@@ -25,14 +25,14 @@ func measure(count: int,label: String) -> Dictionary:
 	entered=0
 	var times: PackedFloat64Array=[]
 	var counters: Dictionary={}
-	HITCH.take_window(12)
+	HITCH.take_window(int(arg("top","12")))
 	var windows: Array=[]
 	for frame: int in range(count):
 		var start: int=Time.get_ticks_usec()
 		await process_frame
 		times.append(float(Time.get_ticks_usec()-start)/1000.0)
 		for key: String in HITCH._counters: counters[key]=int(counters.get(key,0))+int(HITCH._counters[key])
-		if frame%120==119: windows.append(HITCH.take_window(12))
+		if frame%120==119: windows.append(HITCH.take_window(int(arg("top","12"))))
 	var sorted:=times.duplicate();sorted.sort()
 	var over16:=0
 	var total:=0.0
@@ -123,6 +123,9 @@ func hit_profile(count: int) -> void:
 
 func run() -> void:
 	seed(20261207)
+	# --android_loader=1: the phone's loader setting (worker role builds off,
+	# input preparation on), see sp2_background_loader.gd `enabled`.
+	if arg("android_loader","0")=="1": preload("res://scripts/resources/sp2_background_loader.gd").enabled=false
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)

@@ -71,8 +71,13 @@ func _spawn_slot(slot: Dictionary) -> void:
 	SP2_BANK.role_build_budget = ROLE_BUILDS_PER_SPAWN
 	SP2_BANK.member_verify_budget = MEMBER_VERIFIES_PER_SPAWN
 	# Cold original inputs are read/hashed/parsed on worker threads; the slot
-	# waits for them instead of doing that work in this frame.
-	SP2_BANK.background_loading = background_loading and SP2_LOADER.enabled
+	# waits for them instead of doing that work in this frame. Input tasks
+	# only (LOADER.inputs_on()) also on Android, as map objects do (1b906d1):
+	# they touch no shared bank dictionary; the worker role build that does
+	# stays behind LOADER.enabled inside the bank. Phone-setting crowd
+	# benchmark 2026-12-08: a boss-area spawn cost ~100 ms on the main thread
+	# (sp2.parse / decoder / bank_load in view.roles).
+	SP2_BANK.background_loading = background_loading and SP2_LOADER.inputs_on()
 	SP2_BANK.background_wait.clear()
 	super._spawn_slot(slot)
 	SP2_BANK.background_loading = false
