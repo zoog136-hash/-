@@ -16,6 +16,8 @@ var steps: int = 0
 var failures: Array[String] = []
 ## Sum families whose kinds took different values in some step.
 var distinct: Dictionary = {}
+## True once a card gave any non-zero catalog damage/accuracy value.
+var catalog_values_seen: bool = false
 
 func check(condition: bool, label: String) -> bool:
 	checks += 1
@@ -56,6 +58,8 @@ func _compare(world: Node, label: String) -> void:
 	for kind_pair: Array in [["melee", "ranged"], ["ranged", "magic"]]:
 		for family: String in ["catalog_damage_", "catalog_accuracy_", "catalog_critical_", "equipment_accuracy_", "equipment_damage_"]:
 			if sheet.get(family + kind_pair[0]) != sheet.get(family + kind_pair[1]): distinct[family] = true
+	for kind: String in ["melee", "ranged", "magic"]:
+		if int(sheet.get("catalog_damage_" + kind, 0)) != 0 or int(sheet.get("catalog_accuracy_" + kind, 0)) != 0: catalog_values_seen = true
 	check(plain == memo, "%s: memoized sheet equals the uncached sheet\n%s\n%s" % [label, plain, memo])
 	world._update_hud()
 	var shown: Dictionary = world.hud.character_state
@@ -134,15 +138,19 @@ func _run() -> void:
 	world.active_item_buffs.erase("memo equivalence buff")
 	world.active_skill_buffs.erase("memo equivalence skill")
 	_compare(world, "buffs expired")
-	# The installed 523 pack differs per kind in all four families; the
-	# fixture catalog at least in the catalog and equipment damage sums.
-	for family: String in ["catalog_damage_", "equipment_damage_"]:
+	# Every catalog has gear whose damage and accuracy differ per kind. The
+	# installed 523 pack also has cards whose catalog sums differ per kind
+	# (required whenever any card gave a catalog value; the core CI fixture
+	# catalog has none).
+	var families: Array[String] = ["equipment_damage_", "equipment_accuracy_"]
+	if catalog_values_seen: families.append_array(["catalog_damage_", "catalog_accuracy_"])
+	for family: String in families:
 		check(distinct.has(family), "some step shows different %s values per attack kind (%s)" % [family, str(distinct.keys())])
 	check(steps >= 6, "the comparison covered gear, cards and buffs (%d steps)" % steps)
 	_finish(world)
 
 func _finish(world: Node) -> void:
-	print("HUD_STAT_MEMO_EQUIVALENCE_RESULT ", JSON.stringify({"checks": checks, "steps": steps, "distinct": distinct.keys(), "failures": failures.size()}))
+	print("HUD_STAT_MEMO_EQUIVALENCE_RESULT ", JSON.stringify({"checks": checks, "steps": steps, "distinct": distinct.keys(), "catalog_values_seen": catalog_values_seen, "failures": failures.size()}))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
