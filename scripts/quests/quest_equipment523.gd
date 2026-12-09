@@ -6,7 +6,7 @@ const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const GRANTS=preload("res://scripts/loot/patch523_item_inventory.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
-const RULES_PROJECTION=preload("res://scripts/crafting/patch523_rules_projection.gd")
+const ORIGINAL_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
 const SOURCE="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 ## PIN stays the item pack stamp of saved quest gear receipts and logs.
@@ -42,9 +42,9 @@ func configure(world: Node)->void:
  for id: int in IDS+[226318]:
   var key: String=str(id)
   if not rules.has_equipment_runtime(key):continue
-  var fields: Dictionary=RULES_PROJECTION.source_fields(key)
+  var fields: Dictionary=source_fields(id)
   if fields.is_empty():continue
-  items[key]={"item_class":fields.item_class,"enchant_effects":fields.enchant_effects}
+  items[key]=fields
   runtime[key]=rules.equipment_runtime_of(key)
  data={"items":items,"equipment_runtime":runtime,"rules_digest":str(rules.digest)};problem=""
  # Definitions only; no grant, ownership conversion or monster-pool expansion.
@@ -55,6 +55,17 @@ func configure(world: Node)->void:
   var previous: Dictionary=world._catalog_item_from_source_id(str(record.sourceId))
   if previous.is_empty():world.catalog_db["아이템"].append(effect_record(record))
  world._index_catalog_item_sources();world._index_item_weights()
+## The ItemClass row and the ItemEnchantBonus rows of its enchant bonus
+## groups (Bonus type 71), as patch523_rules_projection.source_fields() reads
+## them, without loading the crafting compiler here.
+static func source_fields(id: int)->Dictionary:
+ var items: Array[Dictionary]=ORIGINAL_ROWS.related("ItemClass","ID",id)
+ if items.is_empty():return {}
+ var effects: Array=[]
+ for link: Dictionary in ORIGINAL_ROWS.related("ItemBonus","ItemClassID",id):
+  var bonuses: Array[Dictionary]=ORIGINAL_ROWS.related("Bonus","ID",int(link.BonusID))
+  if not bonuses.is_empty() and bonuses[-1].BonusTypeID==71:effects.append_array(ORIGINAL_ROWS.related("ItemEnchantBonus","ItemEnchantBonusGroupID",int(bonuses[-1].Value)))
+ return {"item_class":items[-1],"enchant_effects":effects}
 func profile(id: int,bless: int)->Dictionary:
  if data.is_empty() or not input_ready() or id not in IDS+[226318] or bless!=1:return {}
  var definition: Dictionary=D.definition_id(str(id));var bound: Dictionary=data.get("items",{}).get(str(id),{})
