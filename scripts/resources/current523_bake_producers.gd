@@ -656,6 +656,7 @@ const PRODUCERS := {
 			"res://scripts/loot/patch523_item_inventory.gd",
 			"res://scripts/loot/patch523_item_use.gd",
 			"res://scripts/loot/patch523_monster_drops.gd",
+			"res://scripts/loot/patch523_passive_items.gd",
 			"res://scripts/loot/patch523_skill_book.gd",
 			"res://scripts/loot/patch523_stage_view.gd",
 			"res://scripts/loot/quest_hp233_use.gd",
