@@ -37,6 +37,12 @@ func arg(name: String, fallback: String) -> String:
 
 func say(phase: String, data: Dictionary) -> void:
 	print("USAGE_SCENARIO ", phase, " ", JSON.stringify(data))
+	marker(phase)
+
+## A path probe that never exists: under strace it marks this point of the
+## run (tools/pack/open_profile.py splits file opens by these markers).
+func marker(label: String) -> void:
+	FileAccess.file_exists("/__pack_usage_marker__/" + label)
 
 func frames(count: int) -> void:
 	for frame: int in count: await process_frame
@@ -49,6 +55,9 @@ func run() -> void:
 		preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
 		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
 		preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available = false
+		# Phone game pack rule (cooked_actor_store.gd phone_required, when the
+		# game has it): cooked misses are counted and never drawn from raw.
+		if has_store_hook("required_misses"): (COOKED as Script).set("phone_required", true)
 	root.size = Vector2i(1280, 720)
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -73,6 +82,7 @@ func run() -> void:
 			"lands": await phase_lands()
 			"worldmap": await phase_worldmap()
 			"cooked_diff": phase_cooked_diff()
+			"cooked_required": phase_cooked_required()
 			_: say("unknown_phase", {"phase": phase})
 		var cooked: Dictionary = COOKED.stats()
 		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started, "cooked_root": not str(cooked.get("root", "")).is_empty(),
@@ -265,7 +275,9 @@ func phase_lands() -> void:
 	var entered: int = 0
 	var failed: Dictionary = {}
 	for land: int in ids:
+		marker("land_begin_%d" % land)
 		var result: Dictionary = enter_land(land, waive)
+		marker("land_entered_%d" % land)
 		if result.get("ok", false): entered += 1
 		else: failed[str(land)] = str(result.get("reason", "")).left(160)
 		if (entered + failed.size()) % 50 == 0: say("lands_progress", {"done": entered + failed.size(), "of": ids.size(), "entered": entered})
@@ -273,6 +285,7 @@ func phase_lands() -> void:
 			for step: int in maxi(1, land_frames / 30):
 				world.hp = world.max_hp
 				await frames(30)
+		marker("land_end_%d" % land)
 	world.level = level_before
 	var reasons: Dictionary = {}
 	for value: String in failed.values():
@@ -336,3 +349,35 @@ func phase_cooked_diff() -> void:
 
 func inputs_screen_copy() -> bool:
 	return preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available
+
+func has_store_hook(method: String) -> bool:
+	return (COOKED as Script).get_script_method_list().any(func(m: Dictionary) -> bool: return m.name == method)
+
+## Phone game pack: every distinct required miss of the run (cooked bundle
+## present, entry for the requested inputs absent or bundle broken) with the
+## input fields that differ from the bundle's closest cooked entry.
+func phase_cooked_required() -> void:
+	if not has_store_hook("required_misses"):
+		say("cooked_required", {"ok": false, "reason": "game_has_no_required_miss_record"})
+		return
+	var misses: Dictionary = (COOKED as Script).call("required_misses")
+	var reasons: Dictionary = {}
+	var fields: Dictionary = {}
+	var examples: Dictionary = {}
+	for key: String in misses:
+		var reason: String = key.split(":")[0]
+		reasons[reason] = int(reasons.get(reason, 0)) + 1
+		var inputs: Dictionary = misses[key]
+		var loaded: Dictionary = COOKED.load_actor(COOKED.root().path_join(COOKED.file_for(inputs)))
+		if not loaded.get("ok", false): continue
+		var best: Array = []
+		for entry: Variant in loaded.actor.entries.values():
+			var cooked_inputs: Dictionary = entry.get("inputs", {}) if entry is Dictionary else {}
+			var differs: Array = []
+			for field: String in inputs:
+				if cooked_inputs.get(field) != inputs[field]: differs.append(field)
+			if best.is_empty() or differs.size() < best.size(): best = differs
+		var label: String = str(inputs.get("consumer", "")) + "|" + ",".join(best)
+		fields[label] = int(fields.get(label, 0)) + 1
+		if not examples.has(label): examples[label] = key
+	say("cooked_required", {"ok": true, "distinct": misses.size(), "reasons": reasons, "closest_entry_differs_in": fields, "examples": examples})

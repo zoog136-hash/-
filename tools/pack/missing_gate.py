@@ -46,7 +46,8 @@ def failures(folder: Path) -> set:
     return names
 
 
-def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_listing: Path | None):
+def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_listing: Path | None,
+         roots: tuple = ('pack',)):
     problems = []
     base = load(baseline, 'pack-usage-union.json')
     cand = load(candidate, 'pack-usage-union.json')
@@ -54,6 +55,8 @@ def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_li
         problems.append('pack-usage-union.json missing in baseline or candidate')
     else:
         for root, buckets in cand[0]['roots'].items():
+            if root not in roots:
+                continue  # an untrimmed root (e.g. the same cooked pack) varies only with the scenario
             known = set(base[0]['roots'].get(root, {}).get('absent', {}))
             new = sorted(set(buckets.get('absent', {})) - known)
             if new:
@@ -81,8 +84,9 @@ def main() -> None:
     parser.add_argument('--static', type=Path, help='static usage list (members) of the full pack')
     parser.add_argument('--candidate-listing', type=Path, help='{"members": [...]} of the candidate pack')
     parser.add_argument('--markdown', type=Path)
+    parser.add_argument('--roots', default='pack', help='comma list of trimmed pack roots to compare (default pack)')
     args = parser.parse_args()
-    problems = gate(args.baseline, args.candidate, args.static, args.candidate_listing)
+    problems = gate(args.baseline, args.candidate, args.static, args.candidate_listing, tuple(args.roots.split(',')))
     text = '## Pack missing-member gate\n\n' + ('PASS: no new absent request, log signal or check failure.\n' if not problems
                                                  else ''.join(f'- {p}\n' for p in problems))
     if args.markdown:

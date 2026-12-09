@@ -469,6 +469,28 @@ def build(pack: Path, actors: Path | None, tier: str, dynamic: Path | None) -> d
                          for k, v in sorted(sections.items())}}
 
 
+USED_SET_SCHEMA = 'twilight-pack-used-set-v1'
+
+
+def write_used_set(pack: Path, result: dict, path: Path) -> None:
+    """Builder input (tools/pack/build_game_pack.py --used-set): member_path is
+    relative to the extracted pack root (= user://source523)."""
+    descriptor = json.loads((pack / 'source523_pack.json').read_text())
+    members = []
+    for member in result['members']:
+        digest = hashlib.sha256()
+        with open(pack / member, 'rb') as handle:
+            for chunk in iter(lambda: handle.read(8 << 20), b''):
+                digest.update(chunk)
+        members.append({'member_path': member, 'size': os.path.getsize(pack / member), 'sha256': digest.hexdigest(),
+                        'sections': [section_of(member)], 'reasons': [result['reasons'][member]]})
+    path.write_text(json.dumps({'schema': USED_SET_SCHEMA, 'source_pack_id': descriptor.get('pack_id'),
+                                'bank_tier': result['bank_tier'], 'dynamic': result['dynamic'],
+                                'member_list_sha256': result['member_list_sha256'],
+                                'members': members}, ensure_ascii=False, sort_keys=True))
+    print(f'PACK_USED_SET {USED_SET_SCHEMA} members={len(members)} bytes={sum(m["size"] for m in members)}')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--pack', type=Path, help='extracted pack directory (source523_pack.json at its root)')
@@ -477,6 +499,9 @@ def main() -> None:
                         help='A game selection; B1 code-read table reference columns; B2 sprite IDs in loaded repository data; C every non-test NpcClass')
     parser.add_argument('--dynamic', type=Path, help='resolved tools/pack/usage_dynamic.py result to union')
     parser.add_argument('--out', type=Path)
+    parser.add_argument('--used-set', type=Path,
+                        help='also write the pack builder input (schema %s): one record per kept member '
+                             'with size and SHA-256' % USED_SET_SCHEMA)
     parser.add_argument('--check', type=Path, help='candidate pack dir: fail when a listed member is missing')
     parser.add_argument('--list', type=Path, help='with --check: a previous --out result')
     args = parser.parse_args()
@@ -491,6 +516,8 @@ def main() -> None:
         print('PACK_STATIC_WARNING no --actors: bank tier A (game selection) is not included', file=sys.stderr)
     result = build(args.pack.resolve(), args.actors, args.bank_tier, args.dynamic)
     args.out.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    if args.used_set:
+        write_used_set(args.pack.resolve(), result, args.used_set)
     total_kept = sum(s['kept_bytes'] for s in result['sections'].values())
     total_excl = sum(s['excluded_bytes'] for s in result['sections'].values())
     for name, row in result['sections'].items():

@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 # pid syscall(args...) = result   (strace -f writes "PID " first; -o per pid has none)
-LINE = re.compile(r'^(?:\[pid\s+)?(\d+\]?\s+)?(?P<call>openat|open|stat|newfstatat|statx|access|faccessat2?|readlink|readlinkat|lstat)\((?P<args>.*)\)\s+=\s+(?P<ret>-?\d+)(?:\s+(?P<err>E[A-Z]+))?')
+LINE = re.compile(r'^(?:\[pid\s+)?(\d+\]?\s+)?(?:\d\d:\d\d:\d\d(?:\.\d+)?\s+)?(?P<call>openat|open|stat|newfstatat|statx|access|faccessat2?|readlink|readlinkat|lstat)\((?P<args>.*)\)\s+=\s+(?P<ret>-?\d+)(?:\s+(?P<err>E[A-Z]+))?')
 QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
 WRITE_FLAGS = re.compile(r'O_WRONLY|O_RDWR|O_CREAT')
 

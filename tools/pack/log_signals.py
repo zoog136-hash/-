@@ -15,8 +15,10 @@ import json
 import re
 from pathlib import Path
 
+# Resource signals only: a generic engine condition error (e.g. a UI node
+# timing check) is not a resource outcome and differs run to run.
 SIGNAL = re.compile(r'missing|placeholder|fallback|not found|absent|no such file|cannot open|failed to (?:load|open)|'
-                    r'SCRIPT ERROR|ERROR:|unavailable|미설치|없습니다|누락', re.I)
+                    r'SCRIPT ERROR|미설치|없습니다|누락', re.I)
 SKIP = re.compile(r'^(?:BOOT_PROGRESS|USAGE_SCENARIO|COOK_PROGRESS|PACK_TRACE)')
 HEX = re.compile(r'\b[0-9a-f]{16,}\b', re.I)
 PATH = re.compile(r'(?:res://|user://|/)?(?:[\w.\-]+/){2,}[\w.\-]*')
