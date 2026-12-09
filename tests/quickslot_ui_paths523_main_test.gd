@@ -457,6 +457,12 @@ func same_name_variant() -> void:
 		var row: Dictionary = raw
 		if int(w.catalog_item_variant_count.get(row.get("name"), 0)) <= 1 or not w._enhancement_kind_for_record(row).is_empty(): continue
 		if Retired.record(row) or Retired.retired_reference(str(row.get("name", ""))) or not Dummy.reason(row).is_empty(): continue
+		# A legacy twin name (legacy_twin_ids, user 2026-12-08 "쌍둥이 552종은
+		# 삭제해") is not a held variant in play: a bare balance of it is folded
+		# into its 523 item on load (legacy_item_migration523) and the search
+		# offers that 523 item, not the twin row.
+		var twins: Variant = w.get("legacy_twin_ids")
+		if twins is Dictionary and (twins as Dictionary).has(str(row.get("name", ""))): continue
 		name = str(row.name)
 		break
 	if not check(not name.is_empty(), "the catalogue has a same-name variant item"): return
