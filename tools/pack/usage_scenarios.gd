@@ -83,6 +83,7 @@ func run() -> void:
 			"worldmap": await phase_worldmap()
 			"cooked_diff": phase_cooked_diff()
 			"cooked_required": phase_cooked_required()
+			"tables": phase_tables()
 			_: say("unknown_phase", {"phase": phase})
 		var cooked: Dictionary = COOKED.stats()
 		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started, "cooked_root": not str(cooked.get("root", "")).is_empty(),
@@ -381,3 +382,21 @@ func phase_cooked_required() -> void:
 		fields[label] = int(fields.get(label, 0)) + 1
 		if not examples.has(label): examples[label] = key
 	say("cooked_required", {"ok": true, "distinct": misses.size(), "reasons": reasons, "closest_entry_differs_in": fields, "examples": examples})
+
+## Game pack table checks: the item definitions and the item catalog come
+## from the installed original tables alone, and every fixed-path copy of the
+## tables ZIP (source523_pack.gd TABLE_COPIES) holds the same bytes as the
+## pack's tables/source.zip.
+func phase_tables() -> void:
+	var drops: Script = load("res://scripts/loot/patch523_monster_drops.gd")
+	var document: Dictionary = drops.call("data")
+	var catalog_items: int = (world.get("catalog_db") as Dictionary).get("아이템", []).size() if world.get("catalog_db") is Dictionary else -1
+	var pack_script: Script = load("res://scripts/boot/source523_pack.gd")
+	var base: String = arg("source523-pack", "")
+	var tables_sha: String = FileAccess.get_sha256(base.path_join("tables/source.zip")) if not base.is_empty() else ""
+	var copies: Dictionary = {}
+	for path: String in pack_script.get("TABLE_COPIES") if pack_script.get("TABLE_COPIES") != null else pack_script.get_script_constant_map().get("TABLE_COPIES", []):
+		copies[path] = FileAccess.get_sha256(path) == tables_sha and not tables_sha.is_empty()
+	say("tables", {"ok": true, "native_item_definitions": (document.get("native_item_ids", []) as Array).size(),
+		"full_item_catalog": document.get("full_item_catalog", false), "catalog_items": catalog_items,
+		"table_copies_same_bytes": copies, "tables_sha256": tables_sha})
