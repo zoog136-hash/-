@@ -7827,12 +7827,14 @@ func _load_patch523_equipment() -> void:
 		patch523_equipment.problem = "보유 원본523 정의 ZIP이 필요합니다"
 		push_warning(patch523_equipment.problem)
 		return
-	var catalog_bytes: PackedByteArray = FileAccess.get_file_as_bytes("res://data/catalog_v19.json")
 	# Export exactly the already registered catalog inputs used by the public
 	# compiler, never a world/UI object or newly fabricated native identity.
 	# Identified as the JSON bytes of {"아이템","patch523_crafting_catalog_contract"}.
+	# The Inven-scraped catalog_v19 rows (source "inven", not originals) are
+	# not rules inputs (2026-12-09): the model binds original records only.
+	var rule_items: Array = (catalog_db.get("아이템",[]) as Array).filter(func(record: Variant) -> bool: return not (record is Dictionary and record.get("source") == "inven"))
 	patch523_equipment.live_record = _catalog_item_from_source_id
-	if not patch523_equipment.load_original_bound(catalog_bytes,catalog_db.get("아이템",[]),catalog_db.get("patch523_crafting_catalog_contract",{})):
+	if not patch523_equipment.load_original_bound(rule_items,catalog_db.get("patch523_crafting_catalog_contract",{})):
 		push_warning(patch523_equipment.problem)
 		var rules_failure: Dictionary = patch523_equipment.get("store_failure") if patch523_equipment.get("store_failure") is Dictionary else {}
 		if not rules_failure.is_empty():

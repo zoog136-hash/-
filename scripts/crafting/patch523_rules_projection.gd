@@ -339,26 +339,17 @@ func _stage(name: String) -> void:
 	_stage_name = name
 	if not name.is_empty(): _stage_started = BOOT_LOG.begin(name)
 
-## Handles of the catalog records the compiler binds: the catalog_v19 records
-## that are registered (same identity as a binding record), then every
-## registered native record that is not one of them. The binding records are
-## handles 0.._supplement-1; catalog_v19 records are added as they are.
-func _catalog(catalog: Array, binding: Dictionary) -> PackedInt32Array:
+## Handles of the catalog records the compiler binds: every registered native
+## original record (source lineagem_patch523, source_m_native_item). The
+## binding records are handles 0.._supplement-1.
+func _catalog(binding: Dictionary) -> PackedInt32Array:
 	var result := PackedInt32Array()
-	if binding.is_empty():
-		for record: Variant in catalog: result.append(_records.add(record,false))
-		return result
+	if binding.is_empty(): return result
 	var contract: Dictionary = binding.get("patch523_crafting_catalog_contract",{})
 	_full_native = contract.get("mode") == "full_native_supplement" and contract.get("source_bin_sha256") == "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299" and contract.get("normal_ids") == 30398
-	var live: Dictionary = {}
-	for handle: int in _supplement: live[_identity_of(handle)] = true
-	var initial: Dictionary = {}
-	for record: Dictionary in catalog:
-		var identity: String = _identity(record)
-		if live.has(identity): result.append(_records.add(record,false)); initial[identity] = true
 	# Keep duplicates visible, exactly as the compiler's comprehension does.
 	for handle: int in _supplement:
-		if _records.field(handle,"source") == "lineagem_patch523" and _records.field(handle,"source_m_native_item") == true and not initial.has(_identity_of(handle)): result.append(handle)
+		if _records.field(handle,"source") == "lineagem_patch523" and _records.field(handle,"source_m_native_item") == true: result.append(handle)
 	return result
 
 func _bind_catalog(catalog: PackedInt32Array, wallet_records: PackedInt32Array) -> bool:
@@ -954,7 +945,7 @@ func _boxes() -> Dictionary:
 ## model keeps this slim identity (marked twilight_binding_slim) instead of a
 ## copy of every native record; patch523_rules.record() returns the live
 ## catalog record for it. Non-native binding records only identify registered
-## names and wallets; their full records come from catalog_v19.
+## names and wallets (registered records; no Inven-scraped catalog rows).
 const BINDING_FIELDS: Array[String] = ["name","source","sourceId","slot","grade","weight","source_snapshot",
 	"source_item_class_id","source_m_native_item","source_bless_raw","source_display_name","source_test_item",
 	"source_is_stackable","source_level_limit_min","source_level_limit_max","source_class_ids","source_equip_slot_ids",
@@ -1151,7 +1142,7 @@ static func _hash_text(hash: HashingContext, text: String) -> int:
 	hash.update(bytes)
 	return bytes.size()
 
-func build(catalog_bytes: PackedByteArray, binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> Dictionary:
+func build(binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> Dictionary:
 	var binding: Dictionary = {}
 	if not binding_catalog_bytes.is_empty():
 		var parsed: Variant = JSON.parse_string(binding_catalog_bytes.get_string_from_utf8())
@@ -1160,11 +1151,14 @@ func build(catalog_bytes: PackedByteArray, binding_catalog_bytes: PackedByteArra
 		var slim = PACKED.new()
 		for record: Variant in binding["아이템"]: slim.add(slim_binding_record(record))
 		binding["아이템"] = slim
-	return build_bound(catalog_bytes,binding,_sha(binding_catalog_bytes) if not binding_catalog_bytes.is_empty() else "")
+	return build_bound(binding,_sha(binding_catalog_bytes) if not binding_catalog_bytes.is_empty() else "")
 
 ## Same as build() with the binding catalog already parsed (binding_document()).
-func build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_sha256: String) -> Dictionary:
-	var result: Dictionary = _build_bound(catalog_bytes,binding,binding_sha256)
+## The model is bound to the original 523 definitions (source_archive_sha256)
+## and to the registered records (binding_catalog_sha256) only: the
+## Inven-scraped catalog_v19 (not an original) is no longer an input.
+func build_bound(binding: Dictionary, binding_sha256: String) -> Dictionary:
+	var result: Dictionary = _build_bound(binding,binding_sha256)
 	_stage("")
 	return result
 
@@ -1173,13 +1167,11 @@ func build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_sh
 ## (stream_round_trip), so neither every item entry nor every runtime exists
 ## at once. Serialized, it is byte for byte the model the whole build made.
 ## `binding["아이템"]` is an Array of records or a PACKED store of them.
-func _build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_sha256: String) -> Dictionary:
+func _build_bound(binding: Dictionary, binding_sha256: String) -> Dictionary:
 	problem = ""
 	release()
 	_full_native = false
 	_stage("rules_tables")
-	var original: Variant = JSON.parse_string(catalog_bytes.get_string_from_utf8())
-	if not original is Dictionary or not original.get("아이템") is Array: problem = "기존 제작 카탈로그 입력이 필요합니다"; return {}
 	var supplied: Variant = binding.get("아이템")
 	if not binding.is_empty() and not (supplied is Array or supplied is PACKED): problem = "실제 등록된 제작 카탈로그 정체가 필요합니다"; return {}
 	if supplied is PACKED: _records = supplied
@@ -1192,10 +1184,8 @@ func _build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_s
 	_policy = parsed_policy
 	if not _read_source(): return {}
 	_stage("rules_bind_catalog")
-	var catalog: PackedInt32Array = _catalog(original["아이템"],binding)
+	var catalog: PackedInt32Array = _catalog(binding)
 	var wallets: PackedInt32Array = catalog if binding.is_empty() else PackedInt32Array(range(_supplement))
-	# Unregistered catalog_v19 records are not needed past this point.
-	original = null
 	if not _bind_catalog(catalog,wallets): return {}
 	_stage("rules_recipes")
 	var inputs: Dictionary = _positions("ItemCraftInput","ItemCraftID")
@@ -1245,7 +1235,7 @@ func _build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_s
 	# the compiler's release() always cleared both shared Dictionaries before
 	# the model was serialized. Kept so (the model and its digest are unchanged);
 	# the exclusions themselves still act through recipe_admission and the items.
-	var result: Dictionary = {"schema":"twilight-patch523-equipment-v1","snapshot":"patch523","catalog_sha256":_sha(catalog_bytes),"source_files":{},
+	var result: Dictionary = {"schema":"twilight-patch523-equipment-v1","snapshot":"patch523","source_files":{},
 		"source_archive_sha256":SOURCE.SOURCE_SHA,"recipes":recipes,"recipe_summary":{"active":recipes.size(),"rejected":rejected},"recipe_admission":admission,
 		"raw_recipes":{"twilight_source_lazy":true},"guaranteed_boxes":boxes,
 		"items":items_part,"bonuses":{"twilight_source_lazy":true,"ids":_used.keys()},"bonus_types":_index(_tables.BonusType),"enchantment":enchantment,"source_exclusions":{},

@@ -58,10 +58,10 @@ func load_file(path: String, expected_sha256: String) -> bool:
 	bytes = PackedByteArray()
 	return _load_payload(text,expected_sha256)
 
-func load_original(catalog_bytes: PackedByteArray, binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> bool:
+func load_original(binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> bool:
 	if not data.is_empty(): return true # Preserve an already accepted live model.
 	var projection = _new_projection()
-	return _load_candidate(projection,projection.build(catalog_bytes,binding_catalog_bytes),"") == COMPILED
+	return _load_candidate(projection,projection.build(binding_catalog_bytes),"") == COMPILED
 
 ## load_original() with the registered catalog given as items + contract; the
 ## same bytes are identified without building the whole binding text.
@@ -100,13 +100,14 @@ static func _registered_catalog_key(items: Array, contract: Dictionary) -> Strin
 	hash.update(var_to_bytes(contract))
 	return hash.finish().hex_encode()
 
-func load_original_bound(catalog_bytes: PackedByteArray, items: Array, contract: Dictionary) -> bool:
+## `items`/`contract`: the registered catalog (catalog_db "아이템" without the
+## Inven-scraped catalog_v19 rows, and its crafting contract).
+func load_original_bound(items: Array, contract: Dictionary) -> bool:
 	if not data.is_empty(): return true
 	loaded_from_bake = false
 	# The model is a pure function of these inputs; reuse this device's
 	# compile of the same inputs (see current523_bake_cache.gd).
-	var catalog_hash := HashingContext.new(); catalog_hash.start(HashingContext.HASH_SHA256); catalog_hash.update(catalog_bytes)
-	_bake_key = BAKE.key([catalog_hash.finish().hex_encode(),_registered_catalog_key(items,contract),
+	_bake_key = BAKE.key([_registered_catalog_key(items,contract),
 		str(SOURCE_DEFINITIONS.identity().get("source_sha256","")),SOURCE_DEFINITIONS.STORE_FORMAT,BAKE.code_key(BAKE_CODE)])
 	_model_key = _bake_key
 	var baked: Variant = BAKE.read(BAKE_NAME,_bake_key)
@@ -131,7 +132,7 @@ func load_original_bound(catalog_bytes: PackedByteArray, items: Array, contract:
 	catalog_records = null
 	runtime_records = null
 	BOOT_LOG.mark("rules_cold_build", {"bake_usable": usable})
-	return compile_original_bound(catalog_bytes,items,contract,_bake_key)
+	return compile_original_bound(items,contract,_bake_key)
 
 ## Compile outcomes of _load_candidate().
 const COMPILED: int = 1
@@ -167,7 +168,7 @@ func _new_projection() -> Variant:
 ## a time (see _load_candidate). If a record file cannot be written, the
 ## documented fallback is kept: the model is compiled again fully resident and
 ## no bake is written, so the next start retries.
-func compile_original_bound(catalog_bytes: PackedByteArray, items: Array, contract: Dictionary, key: String) -> bool:
+func compile_original_bound(items: Array, contract: Dictionary, key: String) -> bool:
 	# The accepted state before this compile, restored unchanged if the
 	# candidate cannot be stored (disk-required): a failed candidate never
 	# replaces or clears what was accepted.
@@ -176,7 +177,7 @@ func compile_original_bound(catalog_bytes: PackedByteArray, items: Array, contra
 	store_failure = {}
 	_bake_key = ""
 	_model_key = ""
-	var outcome: int = _compile_bound(catalog_bytes,items,contract,key)
+	var outcome: int = _compile_bound(items,contract,key)
 	if outcome == RESIDENT_RETRY and BAKE.disk_required():
 		outcome = STORE_FAILED
 		if store_failure.is_empty(): store_failure = {"stage":"verify","message":"원본523 장비 규칙 기록 파일을 다시 읽어 확인하지 못했습니다"}
@@ -198,7 +199,7 @@ func compile_original_bound(catalog_bytes: PackedByteArray, items: Array, contra
 		data = {}
 		_records = null
 		_runtime = null
-		outcome = _compile_bound(catalog_bytes,items,contract,"")
+		outcome = _compile_bound(items,contract,"")
 		if outcome == COMPILED:
 			# As before a failed record write: cold parts may still be offloaded.
 			_cold_key = key
@@ -245,7 +246,7 @@ func _parallel_binding_reader(items: Array, contract: Dictionary) -> Object:
 	fork.interning=false
 	return NATIVE_FIELDS._binding_reader(fork)
 
-func _compile_bound(catalog_bytes: PackedByteArray, items: Array, contract: Dictionary, key: String) -> int:
+func _compile_bound(items: Array, contract: Dictionary, key: String) -> int:
 	var projection = _new_projection()
 	var started: int = BOOT_LOG.begin("rules_binding",{"items":items.size()})
 	var reader: Object=_parallel_binding_reader(items,contract)
@@ -269,7 +270,7 @@ func _compile_bound(catalog_bytes: PackedByteArray, items: Array, contract: Dict
 				return _load_candidate(projection,{},key)
 	BOOT_LOG.end("rules_binding",started,{"overlapped":reader!=null})
 	started = BOOT_LOG.begin("rules_build")
-	var candidate: Dictionary=projection.build_bound(catalog_bytes,binding,binding_sha)
+	var candidate: Dictionary=projection.build_bound(binding,binding_sha)
 	binding={}
 	BOOT_LOG.end("rules_build",started,{"ok":not candidate.is_empty()})
 	if hash_thread!=null:
@@ -450,7 +451,9 @@ func _accept(parsed: Variant, expected_sha256: String, catalog_records: BAKE.Rec
 
 ## The structure checks of _accept() (sets `problem`); nothing is changed.
 func _valid_model(parsed: Variant) -> bool:
-	if not parsed is Dictionary or parsed.get("schema", "") != SCHEMA or parsed.get("snapshot", "") != "patch523" or parsed.get("catalog_sha256", "") != FileAccess.get_sha256("res://data/catalog_v19.json"):
+	# Bound to the original 523 definitions and the registered records only
+	# (no catalog_v19 identity since 2026-12-09; older models are compiled again).
+	if not parsed is Dictionary or parsed.get("schema", "") != SCHEMA or parsed.get("snapshot", "") != "patch523" or parsed.has("catalog_sha256") or parsed.get("source_archive_sha256", "") != SOURCE_DEFINITIONS.SOURCE_SHA:
 		problem = "원본523 제작 규칙·현재 아이템 DB 불일치"
 		return false
 	for key: String in ["recipes", "raw_recipes", "items", "bonuses", "bonus_types", "enchantment", "source_files"]:
