@@ -46,14 +46,19 @@ def failures(folder: Path) -> set:
     return names
 
 
-def tables_lines(folder: Path) -> list:
-    """The `USAGE_SCENARIO tables` results of every scenario log in a folder."""
+def scenario_lines(folder: Path, phase: str) -> list:
+    """The `USAGE_SCENARIO <phase>` results of every scenario log in a folder."""
     rows = []
+    prefix = f'USAGE_SCENARIO {phase} '
     for log in sorted(folder.rglob('*.log')):
         for line in log.read_text(encoding='utf-8', errors='replace').splitlines():
-            if line.startswith('USAGE_SCENARIO tables '):
-                rows.append(json.loads(line.split(' ', 2)[2]))
+            if line.startswith(prefix):
+                rows.append(json.loads(line[len(prefix):]))
     return rows
+
+
+def tables_lines(folder: Path) -> list:
+    return scenario_lines(folder, 'tables')
 
 
 def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_listing: Path | None,
@@ -93,6 +98,18 @@ def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_li
             for field in ('native_item_definitions', 'catalog_items', 'full_item_catalog', 'tables_sha256'):
                 if row.get(field) != base_tables[0].get(field):
                     problems.append(f"(a) tables {field}: {base_tables[0].get(field)} -> {row.get(field)}")
+    # equipment523 section: the service starts on the pack's pinned rules
+    # (not "install the rules pack") with the same rows as the baseline.
+    base_eq, cand_eq = scenario_lines(baseline, 'equipment523'), scenario_lines(candidate, 'equipment523')
+    if base_eq and not cand_eq:
+        problems.append('(a) equipment523 check missing in the candidate run')
+    for row in cand_eq:
+        if not row.get('ok'):
+            problems.append(f"(a) equipment523 not started: {row.get('status')}")
+        if base_eq:
+            for field in ('rules_sha256', 'effects_sha256', 'rows'):
+                if row.get(field) != base_eq[0].get(field):
+                    problems.append(f"(a) equipment523 {field}: {base_eq[0].get(field)} -> {row.get(field)}")
     new_failures = failures(candidate) - failures(baseline)
     for kind, name in sorted(new_failures):
         problems.append(f'(c) {kind}: {name}')

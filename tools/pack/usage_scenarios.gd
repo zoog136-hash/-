@@ -84,6 +84,7 @@ func run() -> void:
 			"cooked_diff": phase_cooked_diff()
 			"cooked_required": phase_cooked_required()
 			"tables": phase_tables()
+			"equipment523": await phase_equipment523()
 			_: say("unknown_phase", {"phase": phase})
 		var cooked: Dictionary = COOKED.stats()
 		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started, "cooked_root": not str(cooked.get("root", "")).is_empty(),
@@ -400,3 +401,23 @@ func phase_tables() -> void:
 	say("tables", {"ok": true, "native_item_definitions": (document.get("native_item_ids", []) as Array).size(),
 		"full_item_catalog": document.get("full_item_catalog", false), "catalog_items": catalog_items,
 		"table_copies_same_bytes": copies, "tables_sha256": tables_sha})
+
+## Game pack equipment523 section (세공·제련·연금 rules derived from the
+## original tables): the service starts without "install the rules pack",
+## with the section's pinned rules/effects and its original rows. Counts only.
+func phase_equipment523() -> void:
+	await frames(1)
+	var service: Variant = world.get("equipment523")
+	if service == null:
+		say("equipment523", {"ok": false, "reason": "no_equipment523_service"})
+		return
+	var started: Dictionary = service.startup(world)
+	var store: Variant = service.get("store")
+	var rows: Dictionary = {}
+	var pack: Variant = store.get("pack") if store != null else null
+	if pack is Dictionary:
+		for key: Variant in pack:
+			if pack[key] is Array or pack[key] is Dictionary: rows[str(key)] = (pack[key] as Variant).size()
+	say("equipment523", {"ok": bool(started.get("ok", false)), "status": str(store.get("status")) if store != null else "",
+		"rules_sha256": str(store.get("sha256")) if store != null else "", "effects_sha256": str(store.get("effects_sha256")) if store != null else "",
+		"rows": rows})
