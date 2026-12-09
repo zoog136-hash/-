@@ -246,6 +246,22 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 				continue
 			var selected: Dictionary = SELECTION.cook_selection(sprite, context)
 			if selected.ok: add.call({"kind":"npc","sprite":sprite,"label":"npc:%d" % sprite,"selected":selected,"inputs":STORE.selection_inputs(selected)})
+		# 오림의 흔적 NPCs/heroes and clan raid bosses are placed by their own
+		# tables (OrimsTrailNpc, OrimsTrailCharacter, ClanBossRaidView), not
+		# NpcSpawn, and orim523_actor_view.gd selects them with the fixed core
+		# action family: their entries differ from the field body's whenever
+		# core_roles_for adjusts a role (2026-12-09 audit: 93 drawable Orim
+		# selections had no cooked entry; the phone has no original fallback).
+		# An entry the field NPC already has is deduplicated by its inputs.
+		for orim: Dictionary in orim_selections(context):
+			if not orim.selected.get("ok", false):
+				_filtered("orim_selection:" + str(orim.selected.get("reason", "")))
+				continue
+			var orim_sprite: int = int(orim.selected.sprite_id)
+			if not _actor_usable(orim_sprite, (orim.selected.role_actions as Dictionary).values()):
+				_filtered("orim_core_action_absent_in_bank")
+				continue
+			add.call({"kind":"npc","sprite":orim_sprite,"label":str(orim.label),"selected":orim.selected,"inputs":STORE.selection_inputs(orim.selected)})
 	# Town NPC bodies (scripts/npc/source523_town_npc_bodies.gd): the
 	# EarthObjectClass sprite of every original EarthObjectSpawn row, idle only,
 	# with the first original action of TOWN_BODIES.IDLE_ACTIONS the bank holds
@@ -356,6 +372,35 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 	return jobs
 
 const TOWN_BODIES = preload("res://scripts/npc/source523_town_npc_bodies.gd")
+const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
+
+## {label, selected} per 오림의 흔적 NPC (OrimsTrailNpc), hero
+## (OrimsTrailCharacter.SpriteID) and clan raid boss (the non-test NpcClass
+## named "BOSS ... 레이드", clan523_raid.gd), selected exactly as
+## orim523_actor_view.gd configure_orim/configure_hero do, but with the cook's
+## explicit bank context instead of the device settings.
+func orim_selections(context: Dictionary) -> Array:
+	# The shared definition reader serves these tables (table_rows); they are
+	# not in source_tables' additional-table list.
+	var supplied: Dictionary = SOURCE.source_tables(context)
+	if not supplied.get("ok", false): return []
+	var out: Array = []
+	var npc_ids: Dictionary = {}
+	for row: Dictionary in SOURCE.table_rows("OrimsTrailNpc"): npc_ids[int(row.get("NpcClassID", -1))] = "orim:npc:%d"
+	for row: Dictionary in SOURCE.table_rows("NpcClass"):
+		var name: String = str(row.get("Name", ""))
+		if name.contains("BOSS") and name.contains("레이드") and row.get("TestNPC") == false: npc_ids[int(row.ID)] = "raid:npc:%d"
+	var ids: Array = npc_ids.keys()
+	ids.sort()
+	for npc_id: int in ids:
+		var native: Dictionary = SOURCE.table_row("NpcClass", npc_id)
+		if native.is_empty() or native.get("TestNPC") != false or int(native.get("Sprite", 0)) <= 0: continue
+		out.append({"label": str(npc_ids[npc_id]) % npc_id, "selected": ORIM_VIEW._sprite_selection(supplied, int(native.Sprite), native, "npc:%d" % npc_id)})
+	for row: Dictionary in SOURCE.table_rows("OrimsTrailCharacter"):
+		var sprite: int = int(row.get("SpriteID", 0))
+		if sprite <= 0: continue
+		out.append({"label": "orim:hero:%d" % int(row.ID), "selected": ORIM_VIEW._sprite_selection(supplied, sprite, {"OrimsTrailCharacterID":int(row.ID),"SpriteID":sprite}, "hero:%d" % int(row.ID))})
+	return out
 
 ## The selection source523_town_npc_bodies.gd _selected() asks the preview
 ## for, with the first of its IDLE_ACTIONS this bank holds, or {}.
