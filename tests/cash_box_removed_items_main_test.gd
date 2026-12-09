@@ -156,7 +156,7 @@ func _run() -> void:
 		evidence["select"] = {"id":shrunk_select, "name":CASH.label(shrunk_select), "offered":offered.size()}
 		ck(offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the selection box offers only kept entries")
 	# 3b. The 드래곤의 다이아몬드 boxes stay and give the kept substitute
-	# (user decision 2026-12-08, USER_KEPT_SUBSTITUTES), in the rows' amounts.
+	# (user decision 2026-12-08, cash_box_removed523.KEPT_SUBSTITUTES), in the rows' amounts.
 	for box: int in [265778, 245961]:
 		var spec: Dictionary = CASH.definition(box)
 		ck(CASH.is_package(box) and not emptied.has(box) and shop._bindings.has("4:%d" % box), "드래곤의 다이아몬드 box %d is kept and sold" % box)

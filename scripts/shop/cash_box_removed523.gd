@@ -27,8 +27,8 @@ const INVEN_ONLY: Dictionary = {
 ## C: no 523 owner at all, issued as "cash523:<id>" (77). 드래곤의 다이아몬드
 ## (각인) #113892 and 드래곤의 고급 다이아몬드 (각인) #113902 are not here: the
 ## user's 2026-12-08 decision ("다이아는 유지", #1414) keeps them through the
-## substitutes of patch523_craft_approx.USER_KEPT_SUBSTITUTES (원본#549 and
-## 원본#124342), which the boxes now give (substitute grant, user decision).
+## substitutes below (원본#549 and 원본#124342), which the boxes now give
+## (substitute grant, user decision).
 const NO_OWNER: Dictionary = {
 	137:true, # 무기 마법 주문서
 	138:true, # 갑옷 마법 주문서
@@ -107,6 +107,16 @@ const NO_OWNER: Dictionary = {
 	320802:true, # 빛나는 장비 강화 주문서
 	352344:true, # 그랑카인의 신탁서
 	374678:true, # 할로윈 영웅 카드 선택 상자
+}
+
+## Substitute grant (user decision 2026-12-08 "다이아는 유지", the same pairs
+## as the craft decision #1414): a box row of a TestItem 드래곤의 (고급)
+## 다이아몬드 (각인) gives the kept 523 item, in the row's own amount. Held
+## here, not read from patch523_craft_approx.gd: that file is a sealed
+## startup-model input whose craft change waits for the next seed rebuild.
+const KEPT_SUBSTITUTES: Dictionary = {
+	113892: 549,     # 드래곤의 다이아몬드 (각인) → 드래곤의 다이아몬드 · 원본#549
+	113902: 124342,  # 드래곤의 고급 다이아몬드 (각인) → 원본#124342
 }
 
 static func item(item_class_id: int) -> bool:

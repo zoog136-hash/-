@@ -1,9 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const BOX_REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
-## User decision 2026-12-08 ("다이아는 유지", #1414): the TestItem 드래곤의
-## (고급) 다이아몬드 (각인) rows are given as their kept 523 substitutes.
-const CRAFT_APPROX = preload("res://scripts/crafting/patch523_craft_approx.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Boxes bought from converted cash-store offers. Their contents are read from
 ## the installed original 523 definitions (LuckyBagClass / SelectReward), never
@@ -655,10 +652,10 @@ static func resolve(world, item_id: int, allow_native: bool = true) -> Dictionar
 
 static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.CashInstallScope) -> Dictionary:
 	if RETIRED_ITEMS.item(item_id): return {}
-	# Substitute grant (user decision 2026-12-08, the craft allowlist
-	# USER_KEPT_SUBSTITUTES): a box row of 드래곤의 다이아몬드 (각인) #113892
+	# Substitute grant (user decision 2026-12-08, cash_box_removed523
+	# KEPT_SUBSTITUTES): a box row of 드래곤의 다이아몬드 (각인) #113892
 	# gives "드래곤의 다이아몬드 · 원본#549" in the row's own amount.
-	var substitute: int = int(CRAFT_APPROX.USER_KEPT_SUBSTITUTES.get(item_id, 0))
+	var substitute: int = int(BOX_REMOVED.KEPT_SUBSTITUTES.get(item_id, 0))
 	if allow_native and substitute > 0:
 		var kept: Dictionary = native_record(world, substitute)
 		if not kept.is_empty(): return {"kind":"native", "name":str(kept.name), "record":kept, "substituted_from":item_id}
@@ -742,7 +739,7 @@ static func _walk(world, item_id: int, seen: Dictionary, depth: int, lookup: LOO
 	seen[item_id] = true
 	_resolve(world,item_id,true,lookup)
 	# A substituted row's own earlier record (stacks already held load).
-	if CRAFT_APPROX.USER_KEPT_SUBSTITUTES.has(item_id): _resolve(world,item_id,false,lookup)
+	if BOX_REMOVED.KEPT_SUBSTITUTES.has(item_id): _resolve(world,item_id,false,lookup)
 	var spec: Dictionary = definition(item_id)
 	if spec.get("kind") == "gotcha": return
 	for entry: Dictionary in spec.get("entries", []) + spec.get("removed_entries", []): _walk(world,int(entry.item_class_id),seen,depth+1,lookup)
