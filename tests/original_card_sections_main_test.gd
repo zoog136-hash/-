@@ -53,6 +53,15 @@ func run() -> void:
 		print("VALIDATION_SCOPE 523 pack not installed: card sections are empty; original deck contents need the pack")
 	else:
 		check(native_cards > 0, "with the 523 pack the card sections hold original cards (%d)" % native_cards)
+		# GradeID 0 ("None") rows are original unused/test cards and are excluded;
+		# every other card is a draw grade or the original event grade (71).
+		var draw_grades: Array = preload("res://scripts/card_draw_fusion.gd").GRADES
+		for category: String in CARD_CATEGORIES:
+			for row: Variant in world.catalog_db.get(category, []):
+				if not row is Dictionary or not world.BASE508.native(row): continue
+				var grade_id: int = int(row.get("source_grade_id", -1))
+				check(grade_id != 0, "%s %s: a GradeID 0 unused/test card is excluded" % [category, str(row.get("name", ""))])
+				check(draw_grades.has(str(row.get("grade", ""))) or grade_id == 71, "%s %s: grade %s is a draw grade or the event grade" % [category, str(row.get("name", "")), str(row.get("grade", ""))])
 	world.queue_free()
 	for i: int in 2: await process_frame
 	print("ORIGINAL_CARD_SECTIONS_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "native_cards": native_cards}))
