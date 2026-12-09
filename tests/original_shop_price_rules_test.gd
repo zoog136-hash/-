@@ -17,9 +17,9 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	var config: Dictionary = Economy.defaults()
 	var light: Dictionary = Economy.price({"ID":40001,"Cost":1000}, {"Percentage":100,"Amount":1}, config)
-	check(light.get("ok", false) and int(light.amount) == 1000, "Cost 1000 × 100% × 1 = 1000 (%s)" % str(light))
+	check(light.get("ok", false) and int(light.amount) == 1000, "Cost 1000 × 100%% × 1 = 1000 (%s)" % str(light))
 	var half: Dictionary = Economy.price({"ID":40002,"Cost":1000}, {"Percentage":50,"Amount":3}, config)
-	check(half.get("ok", false) and int(half.amount) == 1500, "Cost 1000 × 50% × 3 = 1500 (%s)" % str(half))
+	check(half.get("ok", false) and int(half.amount) == 1500, "Cost 1000 × 50%% × 3 = 1500 (%s)" % str(half))
 	var rounded: Dictionary = Economy.price({"ID":40003,"Cost":7}, {"Percentage":34,"Amount":1}, config)
 	check(rounded.get("ok", false) and int(rounded.amount) == 3, "ceil(7 × 34 / 100) = 3 (%s)" % str(rounded))
 	var no_cost: Dictionary = Economy.price({"ID":40004,"Cost":0}, {"Percentage":100,"Amount":1}, config)
