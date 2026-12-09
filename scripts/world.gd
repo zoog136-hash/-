@@ -769,6 +769,7 @@ func _boot_step_close() -> void:
 
 func _finish_boot_loading() -> void:
 	_boot_loading_finished = true
+	_delete_held_tj_coupons()
 	BOOT_LOG.mark("world_deferred_ready", {"ok": not loading_readiness().failed})
 
 func _ready() -> void:
@@ -996,6 +997,12 @@ func _ready() -> void:
 	# read so far, then the rest of the installed pack (current523_seed_adoption.gd).
 	preload("res://scripts/resources/current523_seed_adoption.gd").start()
 	_finish_boot_loading.call_deferred()
+
+## TJ coupons held from before their removal leave the bag once (tj_coupon_items523.gd).
+func _delete_held_tj_coupons() -> void:
+	var outcome: Dictionary = preload("res://scripts/loot/tj_coupon_items523.gd").run(self)
+	if int(outcome.deleted) > 0: hud.append_log("삭제된 TJ 쿠폰 %d개를 가방에서 정리했습니다." % int(outcome.deleted))
+	if not outcome.kept.is_empty(): BOOT_LOG.mark("tj_coupon_items_kept", {"count": outcome.kept.size()})
 
 ## Device-bake store failures of this start (owner -> {stage, message}).
 ## A failed owner keeps its previous state and is not activated from a
@@ -1340,9 +1347,20 @@ func _load_data() -> void:
 	mark = FRAME_HITCH.detail_next("boot.data_images", mark)
 	_build_job_classes()
 	equipment_collections.configure(self)
-	totems.configure_input()
-	totem_actions.configure(self)
-	totem_combat.configure(self)
+	# Totems are removed (TOTEMS_REMOVED523): their original input (a ~650 KB
+	# bake read or built on every start) is no longer loaded. Without it the
+	# saved totem_state is still shape-checked, kept and written back unchanged
+	# (totem_runtime.check_state). The catalog keeps exactly the material record
+	# the totem input used to register: only #301694 토템 초기화 두루마리 (the
+	# input never held #3581/#65291), with its row from the shared 523
+	# definitions, so the startup models stay byte-identical.
+	if not TOTEMS_REMOVED523:
+		totems.configure_input()
+		totem_actions.configure(self)
+	else:
+		totem_actions.host_ref = weakref(self)
+		totem_actions.add_material_aliases(func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass", id) if id == 301694 else {})
+	totem_combat.configure(self) # its small settings policy still guards the saved settings
 	mark = FRAME_HITCH.detail_next("boot.data_classes_totems", mark)
 	growth.configure(self)
 	weapon_mastery.configure(self)
@@ -10912,6 +10930,8 @@ func _load_game(quiet: bool) -> void:
 		rng.state=int(data.patch523_transaction_rng.state)
 	if not quiet:
 		hud.show_message("불러오기 완료")
+	# A reload after boot (불러오기, character switch) checks the loaded bag too.
+	if _boot_loading_finished: _delete_held_tj_coupons()
 
 
 func _build_job_classes() -> void:
