@@ -20,6 +20,12 @@ TJCouponSeason 81행, ItemClass "TJ의 쿠폰" 225행)이라 손실(가방 쿠�
 
 ## 2단계 (봉인 후 묶음)
 
-- `scripts/card_draw_fusion.gd`(봉인 생산자 입력)의 실패 이벤트 생성(`tj_event`, `_tj_candidate_ids`) 제거.
-- TJ 쿠폰 아이템 225종: 드랍·보상·상점 획득 차단과 가방의 기존 쿠폰 삭제(카탈로그·시작 모델 영향 → bake_cmp).
-- #1321 `docs/ITEMS523_REMOVAL.md`의 "TJ 쿠폰 23개 유지" 문구 갱신.
+- `scripts/card_draw_fusion.gd`(봉인 생산자 입력)의 실패 이벤트 생성(`tj_event`, `_tj_candidate_ids`) 제거 — #1437.
+- TJ 쿠폰 아이템: 처음 보고한 225는 이름에 "TJ의 쿠폰"이 들어간 행의 대략 수였다. 실제 대상은 삭제된 TJ 서비스가
+  소비하던 기준 그대로 PlayerValueReturn 보너스가 붙은 196종 + TJ 쿠폰 보기 1종 = 197종(`removed_items523.gd`
+  tj_coupon 묶음, 생성기 `tools/build_removed_items523.py`). 이름만 TJ인 이벤트 상자·증서·기념품은 쿠폰이 아니라 대상에서 뺐다.
+  - 신규 획득(드랍·보상·상점·제작·상자)과 사용은 다른 삭제 아이템과 같은 경로로 거부.
+  - 가방에 있던 쿠폰은 로드 때 한 번 삭제(`tj_coupon_items523.gd`): 세이브 백업 `.pre-tj-coupon-items-<sha>` 후 가방 휴지통
+    (`inventory_item_delete.gd`)과 같은 저장으로 장부·영수증·단축키·잠금 참조까지 정리. 지금 지울 수 없는 상태(사망 등)면 다음 로드에 다시.
+  - 테스트: `tests/tj_coupon_items523_test.gd`, `tests/items523_removal_test.gd`.
+- #1321 `docs/ITEMS523_REMOVAL.md`의 "TJ 쿠폰 23개 유지" 문구 갱신 — 완료.
