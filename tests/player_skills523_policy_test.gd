@@ -205,7 +205,8 @@ func run() -> void:
 	# 2026-11-29: an original material is the same item whichever owner set the
 	# cost (reference profile, local reagent, toggle proc, unbound legacy row).
 	check(SOURCE.inventory_keys({},"마력의 돌")==["마력의 돌","마력의 돌 (각인)"],"an unbound original material cost accepts the engraved shop stack")
-	check(SOURCE.inventory_keys({"reference_approx523":true},"정제석")==["스킬 재료 · 정제석","정제석","정제석 (각인)"],"a local reagent cost also accepts the plain and engraved original material")
+	# User decision 2026-12-08 (B): no self-made "스킬 재료 · X" stack exists.
+	check(SOURCE.inventory_keys({"reference_approx523":true},"정제석")==["정제석","정제석 (각인)"],"an approximation's material is paid only from the original material stacks")
 	check(SOURCE.inventory_keys({"source523":{"applied":[]}},"에테르 결정체")==["에테르 결정체","에테르 결정체 (각인)","에테르 결정체 (각인) · 원본#289412"],"에테르 결정체 accepts its engraved shop stack (the merchant's original-name stack)")
 	var cost_host := CostHost.new()
 	var service = preload("res://scripts/skills/skill_service.gd").new()
