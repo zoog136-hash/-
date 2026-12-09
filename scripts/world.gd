@@ -80,14 +80,8 @@ const DIRECTIONAL_PATH: String = "res://data/directional_art_v19.json"
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const FIELD_SCRIPT = preload("res://scripts/maps/playable_field.gd")
-const FIELD_RENDERER = preload("res://scripts/maps/field_renderer.gd")
 const SOURCE_FIELD = preload("res://scripts/maps/source_field.gd")
-const SOURCE_RENDERER = preload("res://scripts/maps/source_renderer.gd")
-const REMAKE_REGISTRY = preload("res://scripts/maps/remake_registry.gd")
-const REMAKE_RENDERER = preload("res://scripts/maps/remake_renderer.gd")
-const SOURCE_PNG_GAME = preload("res://scripts/maps/source_png_game_registry.gd")
 const SOURCE_MAP84 = preload("res://scripts/maps/source_map_runtime.gd")
-const SOURCE_MAP84_RENDERER = preload("res://scripts/maps/source_map_runtime_renderer.gd")
 const LEGACY_LAYOUT=preload("res://scripts/maps/legacy_layout_policy.gd")
 const MAP_SAVE_MIGRATION = preload("res://scripts/maps/source_map_save_migration.gd")
 var migrated_save_path: String=""
@@ -97,7 +91,6 @@ var pending_map_save_record: Dictionary={}
 var map_bootstrap_blocked: bool=false
 var loading_source_door_state: bool=false
 var map_prior_process_mode: int=Node.PROCESS_MODE_INHERIT
-const BASE508_TEST = preload("res://scripts/maps/base508_game_mode.gd")
 const CURRENT523_ADEN_PACK = preload("res://scripts/maps/current523_aden_pack.gd")
 const CURRENT523_HOST = preload("res://scripts/maps/current523_host.gd")
 const MAP_LOADING = preload("res://scripts/boot/dungeon_loading.gd")
@@ -110,18 +103,6 @@ const CURRENT523_ADEN_PLAY = preload("res://scripts/maps/current523_aden_play_co
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const CURRENT523_ADEN_PLAY_OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const CURRENT523_DEFINITION_PREFERENCES=preload("res://scripts/maps/current523_source_definition_preferences.gd")
-const NATIVE_PNG = preload("res://scripts/maps/native_png_registry.gd")
-const NATIVE_PNG_RENDERER_PATH: String = "res://scripts/maps/native_png_renderer.gd"
-# Do not preload this heavy optional renderer while parsing the main game class.
-# Android editor import may otherwise resolve the PNG class graph recursively.
-# PR #137's shipped entry-only PNG plan (594438d). Only this reviewed layout
-# upgrade may cross a plan hash; unknown plans still fail before state changes.
-const NATIVE_PNG_SAVE_MIGRATIONS: Dictionary = {
-	"6dddc9772b9b1605a0aeaaa1b3a52e6ae88aa99ecb7d3e9b4ddd9946fdb83da4": {
-		"from_revision":2026102001,"to_revision":2026102002,
-		"map_ids":["aden_world","faith_01","faith_02","faith_03","faith_04"]
-	}
-}
 const SOURCE_POPULATION = preload("res://scripts/maps/source_population.gd")
 const SOURCE_TRAVEL = preload("res://scripts/maps/source_travel.gd")
 const FIELD_POPULATION = preload("res://scripts/maps/field_population.gd")
@@ -132,7 +113,6 @@ const FIELD_MINIMAP = preload("res://scripts/maps/field_minimap.gd")
 const SKILL_RULES = preload("res://scripts/skill_rules.gd")
 const ORIGINAL_SKILLS = preload("res://scripts/skills/skill_service.gd")
 var original_skills: TwilightOriginalSkillService = null
-var legacy_skills_db: Array = []
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
@@ -858,16 +838,6 @@ func _ready() -> void:
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
 		push_warning("퀘스트 데이터 검증 실패: " + quest_service.problem)
-	if BASE508_TEST.enabled():
-		var test_map:String=BASE508_TEST.register_test_map(maps,maps_by_id)
-		if test_map.is_empty():
-			_boot_loading_problem = "검사용 지도 팩이 거부되었습니다: " + BASE508_TEST.problem
-			push_error("base508 test pack rejected: "+BASE508_TEST.problem)
-			process_mode=Node.PROCESS_MODE_DISABLED
-			_boot_step("")
-			BOOT_LOG.end("world_ready", boot_started, {"path": "base508_rejected"})
-			return
-		active_map_id=test_map
 	_boot_step("world_expedition")
 	preload("res://scripts/expedition/reward_cards.gd").supplement(catalog_db,get_expedition_catalog())
 	_boot_step("world_cards")
@@ -914,12 +884,6 @@ func _ready() -> void:
 	hud.refresh_maps(maps.filter(func(record: Dictionary) -> bool: return str(record.get("id","")) == CURRENT523_HOST.MAP_ID) if CURRENT523_HOST.requested() else [])
 	hud.set_catalog_data(catalog_db, catalog_image_index)
 	hud.set_job_data(job_classes, skills_db)
-	var requested_png_map: String = ""
-	if "--png-review" in OS.get_cmdline_user_args():
-		for argument: String in OS.get_cmdline_user_args():
-			if argument.begins_with("--png-map="):
-				var candidate_png_map: String = argument.trim_prefix("--png-map=")
-				if maps_by_id.has(candidate_png_map) and REMAKE_REGISTRY.installed(candidate_png_map): requested_png_map = candidate_png_map;active_map_id = candidate_png_map
 	if _boot_overlay_active and not await _show_boot_stage(3, "선택한 캐릭터의 저장과 지도를 불러오는 중…"): return
 	var creating_character: bool = not FileAccess.file_exists(save_path()) or (not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path() and not bool(CHARACTER_ACCOUNT.session.get("initialized",true)))
 	# An existing save always enters its own saved map from _load_game, which
@@ -957,12 +921,6 @@ func _ready() -> void:
 		hud.get_node("Root").add_child(lab_badge)
 		lab_badge.visible = not hud.workspace.visible
 		hud.workspace.visibility_changed.connect(func() -> void: lab_badge.visible = not hud.workspace.visible)
-	if NATIVE_PNG.enabled():
-		for argument: String in OS.get_cmdline_user_args():
-			if argument.begins_with("--native-png-map="): _set_map(argument.trim_prefix("--native-png-map="),false)
-	# Restore character progress first; an explicit review destination wins over
-	# a different map in the isolated legacy save without reusing its pixels.
-	if not requested_png_map.is_empty() and requested_png_map != active_map_id: _set_map(requested_png_map, false)
 	_normalize_equipment_slots()
 	_ensure_job_class_visual()
 	_ensure_quickslots_seeded()
@@ -1077,7 +1035,6 @@ func _process_frame(delta: float) -> void:
 		var hitch_2: int = FRAME_HITCH.now()
 		_update_hud()
 		FRAME_HITCH.add("hud", hitch_2)
-	_advance_native_route_preparation()
 	portal_cooldown = maxf(0.0, portal_cooldown - delta)
 	auto_repath_timer = maxf(0.0, auto_repath_timer - delta)
 	# Stuck = a route walk that is not progressing, per expected step (the
@@ -1280,10 +1237,6 @@ func _load_data() -> void:
 		if item_value is Dictionary and CONSUMABLE_RULES.is_removed_item(str((item_value as Dictionary).get("name", ""))):
 			item_db.remove_at(item_index)
 	mark = FRAME_HITCH.detail_next("boot.data_game_db", mark)
-	# Read only by the pre-original_skill_state save migration
-	# (skill_catalog.import_state); game_db["스킬"] is never modified, so a
-	# reference is enough (no deep copy held for the whole session).
-	legacy_skills_db = game_db.get("스킬", []) as Array
 	var skills_started := BOOT_LOG.begin("world_original_skills")
 	if original_skills == null:
 		original_skills = ORIGINAL_SKILLS.new()
@@ -2704,7 +2657,6 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	# Each step is a frame hitch detail ("map.set_<step>"): the phone's map
 	# entry frames were almost all "other" (523.1250).
 	var mark: int = FRAME_HITCH.now()
-	map_id = NATIVE_PNG.canonical(map_id)
 	if not maps_by_id.has(map_id):
 		if SOURCE_MAP84.supports(map_id):_reject_map_pack("원본 지도 팩 누락: 현재 지역과 저장을 보존합니다")
 		return
@@ -2716,8 +2668,6 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	if map_id != CURRENT523_HOST.MAP_ID or not CURRENT523_HOST.requested():
 		_reject_map_pack("원본 523 리소스 팩의 지도만 사용합니다. 예전 지도는 열지 않습니다")
 		return
-	var requested_native: PlayableField = null
-	var requested_field: Dictionary = {}
 	var requested_original: OriginalPlayableField = CURRENT523_HOST.load_field(_aden_play_controller())
 	if requested_original == null:
 		CURRENT523_HOST.fail_session()
@@ -2747,7 +2697,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		world_interactions.clear_selection()
 	field_population.configure(self, null)
 	mark = FRAME_HITCH.detail_next("map.set_population_release", mark)
-	field_population = original_population if requested_original != null and not requested_original is RemakePlayableField else legacy_population
+	field_population = original_population
 	if field_map is OriginalPlayableField: (field_map as OriginalPlayableField).close()
 	if is_instance_valid(return_gate):
 		remove_child(return_gate)
@@ -2760,9 +2710,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 			old_node.queue_free()
 	field_renderer = null
 	field_physics = null
-	if field_map is NativePngField:(field_map as NativePngField).park_precise_routes()
 	field_map = null
-	if requested_native is NativePngField:(requested_native as NativePngField).prepare_precise_routes_step(256,2000)
 	loot_pickup.map_changed()
 	ground_loot.hide_map()
 	# Cached failed routes are map- and life-specific; never retain them on travel.
@@ -2781,9 +2729,6 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	source_region_settings.clear()
 	source_optimization_signature = ""
 	active_map = maps_by_id[map_id] as Dictionary
-	if requested_native != null:
-		active_map = active_map.duplicate()
-		active_map["name"] = requested_native.data.map_name
 	tile_size = int(active_map.get("tile_size_world", 32))
 	world_size = Vector2(float(int(active_map.get("width", 1)) * tile_size), float(int(active_map.get("height", 1)) * tile_size))
 	player.camera.limit_left = 0
@@ -2797,49 +2742,32 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		map_collision.remove_child(shape)
 		shape.queue_free()
 	mark = FRAME_HITCH.detail_next("map.set_clear_actors", mark)
-	if requested_native != null or requested_original != null or not requested_field.is_empty():
-		if requested_native != null or requested_original != null:
-			field_map = requested_native if requested_native != null else requested_original
-			world_size = field_map.bounds.size
-			player.camera.limit_left = floori(field_map.bounds.position.x)
-			player.camera.limit_top = floori(field_map.bounds.position.y)
-			player.camera.limit_right = ceili(field_map.bounds.end.x)
-			player.camera.limit_bottom = ceili(field_map.bounds.end.y)
-		else:
-			field_map = REMAKE_REGISTRY.authored_field(MONSTER_CATALOG.apply_map(requested_field))
-		astar = field_map.astar
-		field_physics = field_map.build_physics(self)
-		map_background.texture = null
-		map_background.visible = false
-		collision_tiles.clear()
-		if collision_debug:
-			_build_collision_debug_tiles()
-		player.collision_mask = 4
-		var settings: Dictionary = field_map.data["camera"]
-		field_camera_base_zoom = float(settings["zoom"])
-		# Original-art fields only (1:1 source pixels); authored remake fields keep their own zoom.
-		field_camera_original_art = requested_native != null or requested_original != null
-		_apply_field_camera_zoom()
-		player.camera.position = COORD.array_vector(settings["offset"])
-		player.camera.position_smoothing_speed = float(settings["follow_speed"])
-	else:
-		_build_astar()
-		_build_static_collisions()
+	# The 523 host field is the only field (no legacy tile map remains).
+	field_map = requested_original
+	world_size = field_map.bounds.size
+	player.camera.limit_left = floori(field_map.bounds.position.x)
+	player.camera.limit_top = floori(field_map.bounds.position.y)
+	player.camera.limit_right = ceili(field_map.bounds.end.x)
+	player.camera.limit_bottom = ceili(field_map.bounds.end.y)
+	astar = field_map.astar
+	field_physics = field_map.build_physics(self)
+	map_background.texture = null
+	map_background.visible = false
+	collision_tiles.clear()
+	if collision_debug:
 		_build_collision_debug_tiles()
-		_apply_map_background()
-		map_background.visible = true
-		player.collision_mask = 3
-		# Small legacy maps still fill the viewport at their existing dimensions.
-		var fit_zoom: float = maxf(1.0,maxf(get_viewport_rect().size.x/world_size.x,get_viewport_rect().size.y/world_size.y))
-		field_camera_original_art = false
-		FIELD_CAMERA.set_applied(1.0, get_tree())
-		player.camera.zoom = Vector2.ONE * fit_zoom
-		player.camera.position = Vector2(0,-32)
+	player.collision_mask = 4
+	var settings: Dictionary = field_map.data["camera"]
+	field_camera_base_zoom = float(settings["zoom"])
+	field_camera_original_art = true
+	_apply_field_camera_zoom()
+	player.camera.position = COORD.array_vector(settings["offset"])
+	player.camera.position_smoothing_speed = float(settings["follow_speed"])
 	mark = FRAME_HITCH.detail_next("map.set_field_physics", mark)
 	if not keep_position or not _is_walkable_world(player.global_position):
 		player.global_position = _spawn_position()
 	player.velocity = Vector2.ZERO
-	preload("res://scripts/maps/source_body_profile.gd").apply(player,field_map is RemakePlayableField or field_map is NativePngField)
+	preload("res://scripts/maps/source_body_profile.gd").apply(player,false)
 	player.set_touch_vector(Vector2.ZERO)
 	player.camera.reset_smoothing()
 	player.camera.force_update_scroll()
@@ -2857,11 +2785,6 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 		# the field still exists for saving and the 523 play mode on top.
 		if field_renderer != null:
 			_mount_field_renderer(field_renderer, field_map)
-			if field_renderer is RemakeSourceRenderer and field_renderer.png_review_active:
-				hud.set_map_name(str(active_map.get("name",active_map_id))+" · PNG 검수")
-				player.global_position = field_renderer.png_review_spawn
-				player.camera.reset_smoothing();player.camera.force_update_scroll()
-				field_renderer.refresh_visible()
 			_apply_saved_visual_mode()
 		mark = FRAME_HITCH.detail_next("map.set_renderer", mark)
 		# A saved source-field session must not create host encounters before its
@@ -2891,27 +2814,15 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 
 ## The renderer `_set_map` selects for `field` (also used to rebuild a renderer
 ## released while 523 play mode covered the field). Returns
-## {"renderer": FieldRenderer or null, "abort": bool}; abort means the native
-## PNG renderer script is missing and the caller must stop, as it always did.
+## {"renderer": FieldRenderer or null, "abort": bool}. Only the 523 host field
+## exists (old PNG, remake, authored and test fields were removed 2026-12-09),
+## so any other field gets no renderer.
 func _new_field_renderer(field: PlayableField) -> Dictionary:
 	var renderer: FieldRenderer = null
-	if bool(field.get_meta("base508_source_test",false)):
-		renderer=load(BASE508_TEST.RENDERER_PATH).new() as FieldRenderer
-	elif field is NativePngField:
-		# Instantiate only when an actual native-PNG field is active.
-		var native_renderer_script: Variant = load(NATIVE_PNG_RENDERER_PATH)
-		if native_renderer_script == null:
-			push_error("Native PNG renderer script could not be loaded")
-			return {"renderer":null,"abort":true}
-		renderer = native_renderer_script.new() as FieldRenderer
-	elif CURRENT523_HOST.is_host(field):
+	if CURRENT523_HOST.is_host(field):
 		renderer = CURRENT523_HOST.make_renderer(self, _aden_play_controller(), field)
 		if renderer == null:
 			hud.show_message("523 아덴 지형 표시를 준비하지 못했습니다: " + CURRENT523_HOST.problem)
-	elif bool(field.get_meta("source_map84",false)): renderer = SOURCE_MAP84_RENDERER.new()
-	elif field is RemakePlayableField: renderer = REMAKE_RENDERER.new()
-	elif field is AuthoredRemakeField: renderer = preload("res://scripts/maps/authored_remake_renderer.gd").new()
-	else: renderer = SOURCE_RENDERER.new() if field is OriginalPlayableField else FIELD_RENDERER.new()
 	return {"renderer":renderer,"abort":false}
 
 ## Adds a new renderer under the world (the 523 host one already is) and
@@ -2951,58 +2862,6 @@ func _saved_visual_mode() -> String:
 		mode = str(options.get_value("visual","map_mode","twilight"))
 	return mode
 
-func _apply_map_background() -> void:
-	var path: String = str(active_map.get("image_path", ""))
-	var texture: Texture2D = null
-	if path != "" and preload("res://scripts/resources/retired_assets.gd").usable(path):
-		texture = load(path) as Texture2D
-	else:
-		texture = null
-	map_background.texture = texture
-	map_background.position = world_size * 0.5
-	if texture != null:
-		var texture_size: Vector2 = texture.get_size()
-		if texture_size.x > 0.0 and texture_size.y > 0.0:
-			map_background.scale = Vector2(world_size.x / texture_size.x, world_size.y / texture_size.y)
-	map_background.modulate = Color(0.66, 0.66, 0.64, 1.0)
-
-func _build_astar() -> void:
-	astar = AStarGrid2D.new()
-	var width: int = int(active_map.get("width", 1))
-	var height: int = int(active_map.get("height", 1))
-	astar.region = Rect2i(0, 0, width, height)
-	astar.cell_size = Vector2(tile_size, tile_size)
-	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	astar.update()
-	var collision: Array = active_map.get("collision", []) as Array
-	for row: int in range(height):
-		for column: int in range(width):
-			var index: int = row * width + column
-			if index >= collision.size() or int(collision[index]) != 0:
-				astar.set_point_solid(Vector2i(column, row), true)
-
-func _build_static_collisions() -> void:
-	for child: Node in map_collision.get_children():
-		map_collision.remove_child(child)
-		child.queue_free()
-	var rects: Array = active_map.get("collision_rects", []) as Array
-	for rect_value: Variant in rects:
-		if not (rect_value is Array):
-			continue
-		var rect: Array = rect_value as Array
-		if rect.size() < 4:
-			continue
-		var column: int = int(rect[0])
-		var row: int = int(rect[1])
-		var width_cells: int = int(rect[2])
-		var height_cells: int = int(rect[3])
-		var shape: RectangleShape2D = RectangleShape2D.new()
-		shape.size = Vector2(width_cells * tile_size, height_cells * tile_size)
-		var node: CollisionShape2D = CollisionShape2D.new()
-		node.shape = shape
-		node.position = Vector2((column + width_cells * 0.5) * tile_size, (row + height_cells * 0.5) * tile_size)
-		map_collision.add_child(node)
-
 func _setup_collision_tileset() -> void:
 	var image: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
 	image.fill(Color(0.85, 0.13, 0.12, 0.36))
@@ -3020,26 +2879,21 @@ func _setup_collision_tileset() -> void:
 func _build_collision_debug_tiles() -> void:
 	collision_tiles.clear()
 	if field_map is OriginalPlayableField: return
-	if field_map != null:
-		if collision_debug:
-			for y: int in range(field_map.height):
-				for x: int in range(field_map.width):
-					if astar.is_point_solid(Vector2i(x,y)):
-						collision_tiles.set_cell(Vector2i(x,y),0,Vector2i.ZERO,0)
-		return
-	var width: int = int(active_map.get("width", 1))
-	var height: int = int(active_map.get("height", 1))
-	var collision: Array = active_map.get("collision", []) as Array
-	for row: int in range(height):
-		for column: int in range(width):
-			var index: int = row * width + column
-			if index < collision.size() and int(collision[index]) != 0:
-				collision_tiles.set_cell(Vector2i(column, row), 0, Vector2i.ZERO, 0)
+	if field_map != null and collision_debug:
+		for y: int in range(field_map.height):
+			for x: int in range(field_map.width):
+				if astar.is_point_solid(Vector2i(x,y)):
+					collision_tiles.set_cell(Vector2i(x,y),0,Vector2i.ZERO,0)
+
+## True when `data` is in an active dungeon run on `map_id` (that run keeps
+## its own map and rules; old_map_save_relocation523 skips it too).
+static func _old_map_save_in_dungeon_run(data: Dictionary, map_id: String) -> bool:
+	var runs: Variant = data.get("source_dungeon523", {})
+	if not runs is Dictionary: return false
+	var active: Variant = (runs as Dictionary).get("active", {})
+	return active is Dictionary and str(active.get("status", "")) == "active" and str(active.get("map_id", "")) == map_id
 
 func _spawn_position() -> Vector2:
-	if field_map is NativePngField:
-		var safe: Vector2=field_map.nearest_safe_click_destination(COORD.array_vector(field_map.data["spawn_position"]),6)
-		if safe.is_finite(): return safe
 	if field_map != null:
 		return field_map.cell_to_world(field_map.nearest_cell(COORD.array_vector(field_map.data["spawn_position"])))
 	var spawn_value: Variant = active_map.get("navigation_spawn", {})
@@ -3064,9 +2918,6 @@ func _world_to_cell(position_value: Vector2) -> Vector2i:
 
 func _is_walkable_world(position_value: Vector2) -> bool:
 	if not position_value.is_finite(): return false
-	# A native PNG cell may be nominally open while the real 4px foot still
-	# overlaps a hand-reviewed obstacle or an exact floor boundary.
-	if field_map is NativePngField: return field_map.line_clear(position_value,position_value)
 	if field_map != null: return field_map.walkable(position_value)
 	if astar == null:
 		return false
@@ -3090,21 +2941,10 @@ func find_world_path(from_position: Vector2, to_position: Vector2) -> PackedVect
 		result.append(_cell_to_world(cell))
 	return result
 
-func _advance_native_route_preparation() -> void:
-	if not field_map is NativePngField:return
-	var native: NativePngField=field_map as NativePngField
-	var was_ready: bool=native.precise_routes!=null and native.precise_routes.ready()
-	if not native.prepare_precise_routes_step(512,2000):return
-	if not was_ready:auto_target_next_search_ms=0
-	if manual_route_pending_target.is_finite():
-		var deferred_target: Vector2=manual_route_pending_target
-		manual_route_pending_target=Vector2.INF
-		if player.click_path.is_empty() and not player.has_manual_movement():
-			var deferred_path: PackedVector2Array=find_world_path(player.global_position,deferred_target)
-			if not deferred_path.is_empty():player.set_manual_click_path(deferred_path,deferred_target)
-
+## Routes are always ready on the 523 host (the deferred native PNG route
+## preparation was removed with the PNG fields).
 func _native_route_pending() -> bool:
-	return field_map is NativePngField and (field_map as NativePngField).route_pending
+	return false
 
 func _nearest_walkable_cell(origin: Vector2i) -> Vector2i:
 	if field_map is OriginalPlayableField: return field_map.nearest_cell(field_map.cell_to_world(origin))
@@ -3255,13 +3095,6 @@ func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
 					hud.show_message("왕의 길을 따라 동쪽으로: 초원 → 돌다리 → 황혼의 폐허" if str(field_map.data.get("map_id",""))=="aden_world" else str(field_map.data["map_name"])+" · 청록 이동진: 이전/다음 지역 · 아덴 귀환")
 				return
 	var destination: Vector2=target
-	if field_map is NativePngField:
-		# Blocked or visually misleading tap locations must resolve to vetted, full-foot-safe floor.
-		destination=field_map.nearest_safe_click_destination(target)
-		if not destination.is_finite():
-			player.clear_click_path()
-			hud.show_message("통행 불가 %s (%d,%d)" % [active_map_id,roundi(target.x),roundi(target.y)])
-			return
 	var path: PackedVector2Array = find_world_path(player.global_position,destination)
 	if not path.is_empty():
 		player.set_manual_click_path(path,destination)
@@ -3273,9 +3106,6 @@ func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
 		# no complete OWN route exists. Never snap to another cell or keep going.
 		player.clear_click_path(); player.velocity=Vector2.ZERO
 		hud.show_message("원문 지형에서 확인된 보행 경로가 없습니다.")
-	elif field_map is NativePngField:
-		player.clear_click_path()
-		hud.show_message("우회 경로 없음 %s (%d,%d)" % [active_map_id,roundi(target.x),roundi(target.y)])
 
 func _unconfirmed_monster_entered(node: Node) -> void:
 	if node is TwilightMonster:
@@ -3335,7 +3165,6 @@ func _monster_texture(record: Dictionary) -> Texture2D:
 
 func _random_walkable_position(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
 	if field_map is OriginalPlayableField: return (field_map as OriginalPlayableField).random_landing(rng,near,min_distance,max_distance)
-	if field_map is NativePngField: return (field_map as NativePngField).random_landing(rng,near,min_distance,max_distance)
 	# Display tiles and navigation cells can have different dimensions.
 	if astar == null or not astar.region.has_area(): return _spawn_position_fallback()
 	var region: Rect2i = astar.region
@@ -8625,7 +8454,6 @@ func _craft_requested(recipe_id: String, batches: int) -> void:
 func _npc_teleport_requested(map_id: String) -> void:
 	if death_recovery.blocked(): return
 	if patch523_npc_spells.blocks("CannotTeleport"): return
-	map_id = NATIVE_PNG.canonical(map_id)
 	if player.is_stunned() or player.is_feared() or player.is_held():
 		hud.show_message("이동 불가 상태에서는 텔레포트할 수 없습니다")
 		return
@@ -9386,7 +9214,7 @@ func _full_cards_playtest_active() -> bool:
 	return CHARACTER_PROFILE.full_cards_active()
 
 func base_save_path() -> String:
-	return CHARACTER_PROFILE.namespace_for(BASE508_TEST.enabled(), growth.development, _full_cards_playtest_active(), NATIVE_PNG.enabled())
+	return CHARACTER_PROFILE.namespace_for(growth.development, _full_cards_playtest_active())
 
 func save_path() -> String:
 	# Code that asks for the save file's path reads, hashes or copies that file
@@ -9856,7 +9684,6 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	# The owner boundary above already ran this validator for the normal service.
 	# Other providers must also satisfy the canonical save format.
 	if collection_override.has("quest_state") and quest_service.get_script()!=QUEST_SERVICE and not QUEST_SERVICE.validate_saved_state(collection_override.quest_state).is_empty():return ERR_INVALID_DATA
-	if BASE508_TEST.enabled():return ERR_UNAVAILABLE
 	if collection_override.has("inventory_automation") and not INVENTORY_AUTOMATION.valid(collection_override.inventory_automation): return ERR_INVALID_DATA
 	if halphas_star.save_blocked:return ERR_UNAVAILABLE
 	if collection_override.has(HALPHAS_STAR.SAVE_KEY) and not halphas_star.check_load(collection_override).is_empty():return ERR_INVALID_DATA
@@ -10046,11 +9873,6 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"legacy_item_migration523": legacy_item_marker,
 		"equip_group_limit523": equip_group_marker
 	}
-	if field_map is NativePngField:
-		data["native_png_plan_sha256"] = NATIVE_PNG.plan_hash(active_map_id)
-		data["native_png_review_sha256"] = NATIVE_PNG.review_hash(active_map_id)
-	if field_map is RemakePlayableField and field_map.png_game_pack!=null and not bool(field_map.get_meta("source_map84",false)):
-		data["oman_png_index_sha256"]=FileAccess.get_sha256(SOURCE_PNG_GAME.root_path()+"/index.json")
 	if peer_shop!=null:
 		var same_shop: bool = is_same(peer_shop, source_shop)
 		var peer_input: Dictionary
@@ -10222,7 +10044,6 @@ func _load_game(quiet: bool) -> void:
 	_queued_native_blessing = ""
 	_finish_background_save(true)
 	if CURRENT523_ADEN_REVIEW.requested() or current523_aden_review_active: return
-	if BASE508_TEST.enabled():return
 	if not migration_pointer_error.is_empty():migration_path_checked=false
 	save_path()
 	if not migration_pointer_error.is_empty():
@@ -10527,70 +10348,20 @@ func _load_game(quiet: bool) -> void:
 			return
 		data=TUTORIAL523.migrate_save(data)
 		hud.append_log("튜토리얼 삭제(사용자 결정 2026-11-16): 튜토리얼 위치·아이템을 정리했습니다 (원본 백업 보존)")
-	var has_native_position: bool=data.has("native_png_plan_sha256")
-	var requested_native: bool=NATIVE_PNG.supports(saved_map_id) and not SOURCE_MAP84.supports(saved_map_id)
-	var explicit_legacy: bool=LEGACY_LAYOUT.active("--legacy-map-layouts") or (NATIVE_PNG.extra_map(saved_map_id) and LEGACY_LAYOUT.active("--legacy-aden-faith-layouts"))
-	if has_native_position and explicit_legacy and not requested_native and maps_by_id.has(saved_map_id):
-		# Explicitly returning to an existing layout retains progression while
-		# discarding pixel coordinates that belong to the PNG canvas.
-		data=data.duplicate(true)
-		data.erase("native_png_plan_sha256");data.erase("native_png_review_sha256")
-		data["position"]=[];data["map_layout_revision"]=-1
-	elif has_native_position or requested_native:
-		# Validate prospective PNG migrations too, before mutating character
-		# state. A corrupt default pack must not overwrite an old ordinary save.
-		var native_saved_field: PlayableField=NATIVE_PNG.load_field(NATIVE_PNG.canonical(saved_map_id)) if requested_native else null
-		var saved_plan: String=str(data.get("native_png_plan_sha256",""))
-		var plan_changed: bool=has_native_position and saved_plan!=NATIVE_PNG.plan_hash(NATIVE_PNG.canonical(saved_map_id))
-		var migration: Dictionary=NATIVE_PNG_SAVE_MIGRATIONS.get(saved_plan,{})
-		var known_native_upgrade: bool=(native_saved_field!=null and plan_changed and not migration.is_empty()
-			and saved_map_id in migration.map_ids
-			and int(data.get("map_layout_revision",-1))==int(migration.from_revision)
-			and (int(native_saved_field.data.layout_revision)==int(migration.to_revision)
-				or (saved_map_id in ["aden_world","faith_01","faith_02","faith_03","faith_04"] and int(migration.to_revision)==2026102002 and int(native_saved_field.data.layout_revision)==(preload("res://scripts/maps/png_world_scale.gd").ADEN_REVISION if saved_map_id=="aden_world" else preload("res://scripts/maps/png_world_scale.gd").FAITH_REVISION)))
-			and str(data.get("native_png_review_sha256",""))==saved_plan)
-		if native_saved_field==null or (plan_changed and not known_native_upgrade):
-			source_save_blocked=true
-			hud.show_message("PNG 팩 누락·변경: 저장 파일을 보존합니다")
-			return
-		if known_native_upgrade:
-			# Keep every distinct original byte-for-byte, including later imports
-			# of another old character. Loading alone never rewrites the save.
-			var original_hash: String=FileAccess.get_sha256(save_path())
-			var backup_path: String=save_path()+".pre-aden-faith-population-"+original_hash
-			if (not FileAccess.file_exists(backup_path) and DirAccess.copy_absolute(save_path(),backup_path)!=OK) or FileAccess.get_sha256(backup_path)!=original_hash:
-				source_save_blocked=true
-				hud.show_message("이전 PNG 저장 백업 실패: 저장 파일을 보존합니다")
-				return
-			data=data.duplicate(true)
-			data["position"]=[];data["map_layout_revision"]=-1
-		elif has_native_position and saved_map_id in ["aden_world","faith_01","faith_02","faith_03","faith_04"] and not plan_changed and int(data.get("map_layout_revision",-1))!=int(native_saved_field.data.layout_revision):
-			# Same authenticated PNG/plan, explicit old world units. Never guess
-			# a ratio from arbitrary saved pixels or overwrite the original save.
-			var old_scales: Dictionary={2026102002:1.0,2026102003:2.0} if saved_map_id=="aden_world" else {2026102002:1.0}
-			var old_revision: int=int(data.get("map_layout_revision",-1))
-			if not old_scales.has(old_revision):
-				source_save_blocked=true;hud.show_message("지도 저장 좌표 버전을 확인할 수 없습니다");return
-			var original_hash: String=FileAccess.get_sha256(save_path())
-			var backup_path: String=save_path()+".pre-aden-scale-"+original_hash
-			if (not FileAccess.file_exists(backup_path) and DirAccess.copy_absolute(save_path(),backup_path)!=OK) or FileAccess.get_sha256(backup_path)!=original_hash:
-				source_save_blocked=true;hud.show_message("지도 좌표 이전 백업 실패: 저장 파일을 보존합니다");return
-			data=data.duplicate(true)
-			var raw: Variant=data.get("position",[])
-			var position: Vector2=Vector2.INF
-			if raw is Array and raw.size()==2 and (raw[0] is int or raw[0] is float) and (raw[1] is int or raw[1] is float):
-				position=Vector2(raw[0],raw[1])*(native_saved_field as NativePngField).artwork_scale/float(old_scales[old_revision])
-			if position.is_finite() and native_saved_field.point_clear(position) and native_saved_field.line_clear(position,position):
-				data["position"]=[position.x,position.y];data["map_layout_revision"]=native_saved_field.data.layout_revision
-				# The historical review was the authenticated immutable PNG plan.
-				# Having checked the new exact foot, retain this valid location.
-				if str(data.get("native_png_review_sha256",""))==saved_plan:data["native_png_review_sha256"]=NATIVE_PNG.review_hash(saved_map_id)
-			else:data["position"]=[];data["map_layout_revision"]=-1
-		if not has_native_position and not FileAccess.file_exists(save_path()+".pre-native-png"):
-			if DirAccess.copy_absolute(save_path(),save_path()+".pre-native-png")!=OK:
-				source_save_blocked=true
-				hud.show_message("이전 지도 저장 백업 실패: 저장 파일을 보존합니다")
-				return
+	# Old PNG/remake/source84 maps were removed (2026-12-09, original 523 only).
+	# An Aden save from the old PNG pack only loses its PNG pixel position (the
+	# host block below places it on the host); any other old map that was not
+	# moved above (no 523 pack installed) is held, its file untouched.
+	var loaded_map_id: String = str(data.get("map_id", saved_map_id))
+	if loaded_map_id == CURRENT523_HOST.MAP_ID and CURRENT523_HOST.requested():
+		if data.has("native_png_plan_sha256") or data.has("native_png_review_sha256"):
+			data = data.duplicate(true)
+			data.erase("native_png_plan_sha256"); data.erase("native_png_review_sha256")
+			data["position"] = []; data["map_layout_revision"] = -1
+	elif not loaded_map_id.is_empty() and loaded_map_id != CURRENT523_HOST.MAP_ID and not _old_map_save_in_dungeon_run(data, loaded_map_id):
+		source_save_blocked = true
+		hud.show_message("구 지도 저장: 원본 523 팩이 필요합니다 · 저장 파일을 보존합니다")
+		return
 	if saved_map_id == CURRENT523_HOST.MAP_ID and CURRENT523_HOST.requested() and not data.get("original_position",{}).is_empty():
 		# The 523 host replaces the old Aden picture pack. A position saved on
 		# the old pack does not match the host's grid and is not restored (the
@@ -10894,20 +10665,12 @@ func _load_game(quiet: bool) -> void:
 	if period_stock>0:hud.append_log("유효한 기간제 보유품 %d개를 본품으로 통합했습니다." % period_stock)
 	var position_value: Variant = data.get("position", [])
 	var compatible_layout: bool = field_map == null or int(data.get("map_layout_revision",0)) == int(field_map.data.get("layout_revision",1))
-	if field_map is NativePngField and str(data.get("native_png_review_sha256",""))!=NATIVE_PNG.review_hash(active_map_id):
-		# Keep character progress, inventory and boss state; a revised obstacle
-		# must not restore the actor inside its old, now blocked pixel position.
-		compatible_layout=false
 	if field_map is OriginalPlayableField:
 		position_value = SOURCE_TRAVEL.restore_position(self,data.get("original_position",{}))
 	if position_value is Array and compatible_layout:
 		var position_array: Array = position_value as Array
 		if position_array.size() >= 2:
 			var saved_position: Vector2 = Vector2(float(position_array[0]), float(position_array[1]))
-			if field_map is NativePngField and not field_map.line_clear(saved_position,saved_position):
-				# Old saves can refer to a cell that is open in AStar but blocked
-				# at the actor's true foot. Snap nearby, never into an obstacle.
-				saved_position=field_map.nearest_safe_click_destination(saved_position,4)
 			if _is_walkable_world(saved_position):
 				player.global_position = saved_position
 				player.camera.reset_smoothing()
@@ -15244,7 +15007,7 @@ func use_field_portal(portal_id: String) -> bool:
 		# L1J source-travel portals (target_source) are not original 523 travel
 		# (user rule 2026-12-08); 523 Lands open through the 523 play mode.
 		if portal.has("target_source"): return false
-		var target_map: String = NATIVE_PNG.canonical(str(portal["target_map"]))
+		var target_map: String = str(portal["target_map"])
 		if not maps_by_id.has(target_map):
 			return false
 		player.clear_click_path()
@@ -15257,9 +15020,7 @@ func use_field_portal(portal_id: String) -> bool:
 			if active_map_id != target_map: return false
 			if field_map == null:
 				_place_return_gate()
-			elif portal.has("target_position") and (not (field_map is RemakePlayableField or field_map is NativePngField) or int(portal.get("target_layout_revision",-1))==int(field_map.data.layout_revision)):
-				# Old pixel destinations belong to the old layout. A source remake
-				# uses its validated entry unless a calibrated target revision matches.
+			elif portal.has("target_position"):
 				var landing: Vector2i = field_map.nearest_cell(COORD.array_vector(portal["target_position"]))
 				if landing.x >= 0:
 					player.global_position = field_map.cell_to_world(landing)
@@ -15268,17 +15029,6 @@ func use_field_portal(portal_id: String) -> bool:
 				var destination: Vector2=COORD.array_vector(portal["target_position"])
 				if int(portal.get("target_layout_revision",-1))!=int(field_map.data.layout_revision) or not field_map.point_clear(destination,4):destination=_spawn_position()
 				player.global_position=destination
-			elif field_map is NativePngField:
-				# Reviewed PNG pockets can share one map through explicit travel
-				# gates. Never project stale coordinates onto a different floor.
-				if int(portal.get("target_layout_revision", -1)) != int(field_map.data.layout_revision): return false
-				var destination: Vector2 = COORD.array_vector(portal["target_position"])
-				if not field_map.walkable(destination) or not field_map.point_clear(destination, 4.0): return false
-				var cell: Vector2i = field_map.world_to_cell(destination)
-				if field_map.reachable[cell.y * field_map.width + cell.x] == 0: return false
-				for offset: Vector2 in NativePngField.LANDING_BODY_OFFSETS:
-					if not field_map.walkable(destination + offset): return false
-				player.global_position = destination
 			else:
 				var cell: Vector2i = field_map.nearest_cell(COORD.array_vector(portal["target_position"]))
 				if cell.x < 0:
@@ -15945,39 +15695,13 @@ func _notification(what: int) -> void:
 		_save_game_durable(true)
 
 func constrain_original_motion(actor: CharacterBody2D) -> void:
-	if field_map is NativePngField and actor.velocity!=Vector2.ZERO:
-		var delta: float=actor.get_physics_process_delta_time()
-		if delta<=0.0: return
-		var motion: Vector2=actor.velocity*delta
-		var origin: Vector2=actor.global_position
-		if not field_map.line_clear(origin,origin+motion):
-			# Never push through a genuine obstacle. Preserve a legal tangent or
-			# one safe axis when a diagonal foot sweep grazes coarse PNG cells.
-			var contact:=KinematicCollision2D.new()
-			var options: Array[Vector2]=[]
-			if actor.test_move(actor.global_transform,motion,contact):
-				options.append(motion.slide(contact.get_normal()))
-			if actor is TwilightPlayer:
-				var horizontal:=Vector2(motion.x,0.0)
-				var vertical:=Vector2(0.0,motion.y)
-				if absf(motion.x)>=absf(motion.y):
-					options.append(horizontal);options.append(vertical)
-				else:
-					options.append(vertical);options.append(horizontal)
-			actor.velocity=Vector2.ZERO
-			for candidate: Vector2 in options:
-				if candidate.length_squared()<0.000001: continue
-				if not field_map.line_clear(origin,origin+candidate): continue
-				if actor.test_move(actor.global_transform,candidate): continue
-				actor.velocity=candidate/delta
-				break
 	if field_map is OriginalPlayableField and actor.velocity != Vector2.ZERO:
 		var delta: float=actor.get_physics_process_delta_time()
 		if delta<=0.0: return
 		var origin: Vector2=actor.global_position
 		var motion: Vector2=actor.velocity*delta
 		var target: Vector2=origin+motion
-		var source_clear: bool = field_map.source_line_clear(origin,target) if field_map is RemakePlayableField else field_map.line_clear(origin,target)
+		var source_clear: bool = field_map.line_clear(origin,target)
 		if not source_clear:
 			actor.velocity=Vector2.ZERO
 			# Source-grid diagonal checks can reject a step that has a clear
@@ -15997,11 +15721,6 @@ func constrain_original_motion(actor: CharacterBody2D) -> void:
 					if actor.test_move(actor.global_transform,candidate): continue
 					actor.velocity=candidate/delta
 					break
-		elif field_map is RemakePlayableField and not field_map.point_clear(target):
-			# A streamed wall lets move_and_slide resolve the real circular foot
-			# and keep its tangent motion. Zeroing first deadlocks glancing paths.
-			# Off-screen actors still stop at source edges absent from physics.
-			if not actor.test_move(actor.global_transform,target-actor.global_position): actor.velocity = Vector2.ZERO
 
 func return_from_original_map() -> bool:
 	if current523_aden_source_active():

@@ -27,7 +27,7 @@ func run() -> void:
 	var fixture: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/original_skill_damage_targets523.json"))
 	check(fixture is Dictionary and fixture.get("schema") == "twilight.original-only.skill-damage-targets.v1", "the pinned original damage rows load")
 	var rows: Array = fixture.get("skills", []) if fixture is Dictionary else []
-	check(rows.size() == 18, "18 original damage rows are pinned (%d)" % rows.size())
+	check(rows.size() == 19, "19 original damage rows are pinned (%d)" % rows.size())
 	var bindings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/player_skills523_bindings.json")).get("skills", {})
 	var rng := RandomNumberGenerator.new(); rng.seed = 523
 	for row: Dictionary in rows:

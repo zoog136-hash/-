@@ -151,10 +151,6 @@ func run() -> void:
 	await frames(30)
 	var hud: Node = world.hud
 	var player: Node2D = world.player
-	if world.get("field_map") is NativePngField:
-		# The arrival plaza is compact: use reachable combat floor (as ground_drop_smoke_test).
-		var origin: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(0,0),Vector2(14,0),Vector2(-12,8),Vector2(4,-14),Vector2(150,0)])
-		if origin.is_finite(): player.global_position = origin
 	evidence["origin"] = str(player.global_position)
 	world._clear_drops()
 	pickup_refusal(world)

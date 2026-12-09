@@ -64,7 +64,7 @@ class NoLegacyResources(unittest.TestCase):
 
     def test_constant_and_script_loads_pass(self):
         text = ('func a():\n\tload(STYLE_PATH)\n\tload(str(FEATURE_WINDOW_PATHS[key]))\n'
-                '\tload(BASE508_TEST.RENDERER_PATH)\n'
+                '\tload(CURRENT523_HOST.RENDERER_PATH)\n'
                 'func b(key):\n\tvar path: String = "res://scripts/unconfirmed523/%s.gd" % key\n\tload(path).new()\n'
                 'func c(path):\n\tif not path.begins_with("res://scripts/"): return null\n\treturn load(path)\n')
         self.assertEqual(CHECK.code_violations("scripts/x.gd", text), [])
@@ -77,6 +77,22 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/ui/x.gd", "func f(r):\n\tvar m = IDENTITY.icon_identity(r)\n")), 1)
         ok = 'func f(r):\n\tvar m = IDENTITY.icon_identity(r)\n\tif m.get("approximation", false) == true: return {}\n'
         self.assertEqual(CHECK.code_violations("scripts/ui/x.gd", ok), [])
+
+    def test_retired_old_map_files_fail(self):
+        self.assertEqual(CHECK.violations(["scripts/maps/native_png_field.gd", "data/maps/native_png_plan.json",
+                                           "data/maps_v18.json", "data/monsters/world_spawn_profiles.json",
+                                           "scripts/maps/source_renderer.gd", "data/maps/source_map_runtime.json"]),
+                         ["scripts/maps/native_png_field.gd (retired old map file)", "data/maps/native_png_plan.json (retired old map file)",
+                          "data/maps_v18.json (retired old map file)", "data/monsters/world_spawn_profiles.json (retired old map file)"])
+
+    def test_code_naming_retired_map_modules_fails(self):
+        for line in ['\tif field_map is NativePngField: pass\n', '\tvar r = preload("res://scripts/maps/remake_registry.gd")\n',
+                     '\tNATIVE_PNG.canonical(id)\n', '\tvar t = "res://data/maps/field_index.json"\n']:
+            with self.subTest(line=line):
+                self.assertEqual(len(CHECK.code_violations("scripts/x.gd", "func f():\n" + line)), 1)
+        # Comments may name the removed modules; the kept RemakePlayableField base is allowed.
+        ok = "## The native PNG field (NativePngField) was removed.\nfunc f(field):\n\treturn field is RemakePlayableField\n"
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", ok), [])
 
 
 if __name__ == "__main__":

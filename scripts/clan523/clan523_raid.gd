@@ -237,7 +237,7 @@ func spawn_boss() -> bool:
 		monster.attack_power = maxi(1, int(round(float(attack.get("DiceCount",0)) * (float(attack.get("DiceSpots",0)) + 1.0) / 2.0 + float(attack.get("DiceBonus",0)))))
 	monster.hp_bar.max_value = monster.max_hp; monster.hp_bar.value = monster.hp
 	monster.is_boss = true
-	preload("res://scripts/maps/source_body_profile.gd").apply(monster, w.field_map is RemakePlayableField or w.field_map is NativePngField)
+	preload("res://scripts/maps/source_body_profile.gd").apply(monster, w.field_map is RemakePlayableField)
 	monster.name_label.text = "[혈맹 레이드] " + str(spec.name)
 	monster._attach_boss_overhead(int(spec.npc_id))
 	monster.died.connect(w._on_monster_died)
