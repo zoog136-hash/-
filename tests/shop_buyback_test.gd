@@ -2,7 +2,6 @@ extends SceneTree
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
 const SHOP = preload("res://scripts/shop/shop_catalog.gd")
-const STOCK = preload("res://scripts/shop/consumable_stock.gd")
 var errors: Array[String] = []
 
 func _initialize() -> void:
@@ -74,19 +73,8 @@ func _check_price_bounds(records: Dictionary) -> void:
 			var offered: Dictionary = BUYBACK.quote(item_name,quantity,"",inventory,records,{}, {},0)
 			_check(bool(offered.get("ok",false)), "legacy potion sell quote: " + item_name)
 			_check(int(offered.get("payment",-1)) == int(fixture[2]) * quantity, "no legacy potion arbitrage: " + item_name)
-	# All expanded stock still uses the same purchase authority. Existing
-	# bound/non-tradeable restrictions remain allowed to refuse a sale.
-	var stock_records: Dictionary = {}
-	for record: Dictionary in STOCK.records():
-		stock_records[str(record.get("name",""))] = record
-	var accepted: int = 0
-	for entry: Array in SHOP.GOODS:
-		var item_name: String = str(entry[0])
-		var offered: Dictionary = BUYBACK.quote(item_name,1,"",{item_name:1},stock_records,{}, {},0)
-		if bool(offered.get("ok",false)):
-			accepted += 1
-			_check(int(offered["payment"]) <= SHOP.price_for(item_name), "expanded stock cannot yield a buy/sell profit: " + item_name)
-	_check(accepted > 0, "stock roundtrip coverage must not silently skip every offer")
+	# The local consumable stock (consumable_stock.gd, catalog_v19 based) was
+	# removed 2026-12-09: shops sell only original MerchantGoods rows.
 	var synthetic: Dictionary = {
 		"unlisted potion":{"name":"unlisted potion","slot":"consumable","grade":"희귀"},
 		"test weapon":{"name":"test weapon","slot":"weapon","grade":"영웅"}

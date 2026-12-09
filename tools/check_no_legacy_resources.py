@@ -94,7 +94,6 @@ OLD_CATALOG_READERS = (
     "scripts/resources/built_in_startup_data.gd",  # prepared startup companions
     "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
     "scripts/ui/item_visual_resolver.gd",          # item-only reader
-    "scripts/shop/consumable_stock.gd",            # item-only reader
 )
 
 

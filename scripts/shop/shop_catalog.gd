@@ -2,7 +2,6 @@ extends RefCounted
 # Server-authoritative price and quantity policy. Values are TWILIGHT's
 # local shop prices, not claims about official Lineage prices.
 const MAX_QUANTITY: int = 1000
-const STOCK = preload("res://scripts/shop/consumable_stock.gd")
 # Pre-November local goods are not sold (user decision 2026-11-10); the shop
 # sells only the original 523 shop tables (source523_shop_catalog.gd).
 const LEGACY_GOODS: Array = []
