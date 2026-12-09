@@ -53,7 +53,8 @@ func _run() -> void:
 	# constant map so the craft list's name (USER_KEPT_SUBSTITUTES, or the
 	# TEST_ITEM_SUBSTITUTES it was held in while #1414 was reverted) is checked
 	# without a compile-time reference.
-	var craft_consts: Dictionary = preload("res://scripts/crafting/patch523_craft_approx.gd").get_script_constant_map()
+	var craft_script: Script = load("res://scripts/crafting/patch523_craft_approx.gd")
+	var craft_consts: Dictionary = craft_script.get_script_constant_map()
 	var craft_name: String = "USER_KEPT_SUBSTITUTES" if craft_consts.has("USER_KEPT_SUBSTITUTES") else "TEST_ITEM_SUBSTITUTES"
 	var craft_pairs: Dictionary = craft_consts.get(craft_name, {})
 	evidence["craft_substitute_list"] = craft_name
