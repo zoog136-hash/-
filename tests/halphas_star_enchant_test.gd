@@ -121,14 +121,26 @@ func run() -> void:
 		hud.catalog_search.text_changed.emit(hud.catalog_search.text)
 		await settle()
 		check(hud.catalog_results.size() == 1, "actual catalog filter " + str(extent))
-		hud._on_catalog_item_selected(0)
-		hud._set_catalog_detail_view(true)
-		await settle()
-		var entry: Button = hud.halphas_star_enchant_button
-		hud.catalog_body_actions.ensure_control_visible(entry)
-		await settle()
-		check(entry.is_visible_in_tree() and not entry.disabled, "Halphas entry visible " + str(extent))
-		await tap(entry)
+		var ui: Variant = hud.get("original_main_ui_controller")
+		if is_instance_valid(ui) and ui.change_window_is_open():
+			# With the 523 UI pack the 변신 menu is the original 변신 window
+			# (source_main_change_window); its 성급 강화 button opens this view.
+			var window: RefCounted = ui.get("_change_window")
+			# A press on the already-selected card applies it (equips): select only.
+			if window._selected != identity: window._card_pressed(true, identity)
+			await settle()
+			check(window._selected == identity and window.star_target(world, "변신", identity), "original 변신 window offers 성급 강화 for the selected card " + str(extent))
+			check(bool(window._star_requested().get("ok", false)), "original 성급 강화 button opens the view " + str(extent))
+			await settle()
+		else:
+			hud._on_catalog_item_selected(0)
+			hud._set_catalog_detail_view(true)
+			await settle()
+			var entry: Button = hud.halphas_star_enchant_button
+			hud.catalog_body_actions.ensure_control_visible(entry)
+			await settle()
+			check(entry.is_visible_in_tree() and not entry.disabled, "Halphas entry visible " + str(extent))
+			await tap(entry)
 		check(hud.active_section == "halphas_star_enchant", "real mouse opens Halphas view " + str(extent))
 		var action: Button = hud.workspace.find_child("HalphasStarEnchantAttempt", true, false)
 		check(action != null and action.disabled, "unresolved attempt disabled " + str(extent))

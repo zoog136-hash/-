@@ -6,6 +6,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const CARD_GAIN=preload("res://tests/helpers/card_gain.gd")
 const PROJ=preload("res://scripts/loot/current523_native_item_projection.gd")
 const IMG=preload("res://scripts/ui/source523_image_assets.gd")
 var sibling_uid:String=""
@@ -176,21 +177,25 @@ func live(source:String)->void:
 			if not ck(is_instance_valid(confirm),"actual confirm control"):break
 			var before_rng:int=w.rng.state
 			var previous_receipts:int=w.card_draw_fusion.source_card_receipts.size()
+			var cards_before:Dictionary=w.card_draw_fusion.export_state()
 			if id==230602 and index==0:
 				w.equipment_collections.test_save_writer=save_denied
 				tap(point(confirm),native)
-				ck(not denied.is_empty() and FileAccess.get_sha256(w.save_path())==saved_before and STACK.proof(w,uid).remaining==physical_count and w.card_draw_fusion.source_card_receipts.size()==previous_receipts and w.rng.state==before_rng,"actual confirm with denied disk leaves input/collection/RNG and file unchanged")
+				ck(not denied.is_empty() and FileAccess.get_sha256(w.save_path())==saved_before and STACK.proof(w,uid).remaining==physical_count and w.card_draw_fusion.export_state()==cards_before and w.rng.state==before_rng,"actual confirm with denied disk leaves input/collection/RNG and file unchanged")
 				w.equipment_collections.test_save_writer=Callable();w.patch523_owner_state_problem=""
 			tap(point(confirm),native)
-			var receipts:Array=w.card_draw_fusion.source_card_receipts
-			var receipt:Dictionary=receipts[-1] if not receipts.is_empty() else {}
-			if ck(int(w.inventory.get(name,0))==count-1 and receipts.size()==previous_receipts+1 and receipt.get("card_id")==entity[3] and receipt.get("selection_entity_id")==entity[0] and receipt.get("input_physical_id")==uid and w.rng.state==before_rng,"actual confirm saves only chosen card plus one physical debit: #"+str(id)+" / "+str(index)+" / "+h.message_label.text):
+			# Ownership is the proof: exactly the chosen original card gains one
+			# copy and the selected physical box loses one. Non-quest grants keep
+			# no receipt row (user decision 2026-12-08, only quest rows are read).
+			var gained:Array=CARD_GAIN.between(cards_before,w.card_draw_fusion.export_state())
+			if ck(int(w.inventory.get(name,0))==count-1 and gained.size()==1 and gained[0][2]==1 and CARD_GAIN.source_card_id(gained[0][1])==int(entity[3]) and int(STACK.proof(w,uid).get("remaining",0))==physical_count-1 and w.card_draw_fusion.source_card_receipts.size()==previous_receipts and w.rng.state==before_rng,"actual confirm saves only chosen card plus one physical debit: #"+str(id)+" / "+str(index)+" / "+h.message_label.text):
 				grants+=1
 			if id==230602:ck(STACK.proof(w,sibling_uid).get("remaining")==1,"same-name sibling never consumed by selected box")
 			await process_frame
 			ck(not h.has_meta("patch523_reward_choice") and FileAccess.get_sha256(w.save_path())!=saved_before,"successful box result persisted")
 	if grants>0:
+		var collection:Dictionary=w.card_draw_fusion.export_state()
 		w._load_game(true)
-		ck(w.card_draw_fusion.source_card_receipts.size()>=grants,"collection receipts survived actual Main reload")
+		ck(w.card_draw_fusion.export_state()==collection,"granted collection cards survived actual Main reload")
 		ck(not sibling_uid.is_empty() and STACK.proof(w,sibling_uid).get("remaining")==1,"same-name sibling survives reload unchanged")
 	w.queue_free();await process_frame

@@ -1,6 +1,8 @@
 extends RefCounted
 ## Selected locations are validated against the current field and layout.
 static var POLICY: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/growth/symbol_travel_policy.json"))
+const SOURCE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const CROSS_SCROLL = "원본 순간이동 주문서는 현재 지역의 기억 장소로만 이동합니다 · 주문서 보존"
 const View = preload("res://scripts/growth/symbol_travel_view.gd")
 const Maps = preload("res://scripts/maps/source_map_runtime.gd")
 const Migration = preload("res://scripts/maps/source_map_save_migration.gd")
@@ -104,7 +106,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 	match str(source.get("kind","")):
 		"scroll":
 			name=str(source.get("name",""))
-			if str(world.CONSUMABLE_RULES.definition(name).get("kind",""))!="teleport": return runtime.fail("순간이동 주문서를 선택하세요")
+			if str(world.CONSUMABLE_RULES.definition(name).get("kind",""))!="teleport" and not _source_scroll(source): return runtime.fail("순간이동 주문서를 선택하세요")
 			costs[name]=1
 		"original":
 			var record: Dictionary=world.original_skills.catalog.record_for(str(source.get("id","")))
@@ -137,6 +139,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 func travel(index: int, source: Dictionary, origin: String, revision: int) -> Dictionary:
 	var offer: Dictionary=quote(index,source,origin,revision)
 	if not offer.ok: return offer
+	if _source_scroll(source):return _commit_source_scroll(index,source,offer)
 	if bool(offer.landing.cross):return _cross(offer,source)
 	return _commit_same_land(index,source,offer)
 
@@ -144,6 +147,7 @@ func travel(index: int, source: Dictionary, origin: String, revision: int) -> Di
 func travel_loading(index: int, source: Dictionary, origin: String, revision: int) -> Dictionary:
 	var offer: Dictionary = quote(index,source,origin,revision)
 	if not offer.ok: return offer
+	if _source_scroll(source): return await _commit_source_scroll_loading(index,source,offer)
 	if bool(offer.landing.cross): return _cross(offer,source)
 	if not world.has_method("travel_map_point"): return _commit_same_land(index,source,offer)
 	return await world.travel_map_point(offer.destination,_commit_same_land.bind(index,source,offer))
@@ -185,6 +189,38 @@ func _commit_same_land(index: int, source: Dictionary, offer: Dictionary) -> Dic
 		world.original_skills.trigger("on_skill",null,world.original_skills.catalog.resolve(record))
 		world.player.pulse_attack()
 	world._refresh_skill_stealth_visual();world._update_hud()
+	return {"ok":true,"message":"기억 장소로 순간이동했습니다 · "+str(marks()[index].name)}
+
+## An original 523 random-teleport scroll (a physical or plain 523 stack).
+func _source_scroll(source: Dictionary) -> bool:
+	return str(source.get("kind",""))=="scroll" and world.has_method("source_random_teleport_scroll") and bool(world.source_random_teleport_scroll(world._find_catalog_item_record(str(source.get("name","")))))
+
+## The chosen remembered point through the scroll's own original use
+## (current523_native_stack / source523_item_effects): it proves and debits
+## the stack, applies its use cooldown and saves in one write, landing on the
+## remembered point instead of a random one. A refused or failed use moves
+## nothing and spends nothing. The original scroll lands in the current Land.
+func _commit_source_scroll(index: int, source: Dictionary, offer: Dictionary) -> Dictionary:
+	if bool(offer.landing.cross):return runtime.fail(CROSS_SCROLL)
+	var before: int=int(world.inventory.get(str(source.name),0))
+	world.consumable_service.travel_destination=offer.destination
+	var used: Dictionary=SOURCE_STACK.try_use(world,str(source.name),"",false)
+	world.consumable_service.travel_destination=Vector2.INF
+	return _source_scroll_result(index,source,offer,before,used)
+
+func _commit_source_scroll_loading(index: int, source: Dictionary, offer: Dictionary) -> Dictionary:
+	if bool(offer.landing.cross):return runtime.fail(CROSS_SCROLL)
+	var before: int=int(world.inventory.get(str(source.name),0))
+	world.consumable_service.travel_destination=offer.destination
+	var used: Dictionary=await SOURCE_STACK.try_use_loading(world,str(source.name),"",false)
+	world.consumable_service.travel_destination=Vector2.INF
+	return _source_scroll_result(index,source,offer,before,used)
+
+func _source_scroll_result(index: int, source: Dictionary, offer: Dictionary, before: int, used: Dictionary) -> Dictionary:
+	if not world.player.global_position.is_equal_approx(offer.destination) or int(world.inventory.get(str(source.name),0))!=before-1:
+		return runtime.fail(str(used.get("reason","이동하지 못했습니다 · 주문서 보존")))
+	# A repeated confirmation of this quote is stale and cannot spend again.
+	runtime.state.revision=int(runtime.state.revision)+1
 	return {"ok":true,"message":"기억 장소로 순간이동했습니다 · "+str(marks()[index].name)}
 
 func _cross(offer: Dictionary, source: Dictionary) -> Dictionary:

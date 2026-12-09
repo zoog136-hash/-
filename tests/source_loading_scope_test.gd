@@ -1,0 +1,87 @@
+extends SceneTree
+## Boot loading screen without the small loading-scope cache (523.1433 phones
+## closed ~2.6 s into boot when open_loading_fx fell back to the full ~108 MB
+## original UI bake). Without the pack: the scope name/key formula is pinned
+## against source_pack.gd and refusals are graceful. With the installed
+## original UI pack: the actual Main HUD writes the scope in the world from
+## its own verified full bake, and the next scoped open then succeeds.
+const SCOPE = preload("res://scripts/ui/original_ui/source_loading_scope.gd")
+const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const QA = preload("res://tests/qa_class_selection.gd")
+var checks: int = 0
+var failures: Array[String] = []
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok: failures.append(label); printerr("SOURCE_LOADING_SCOPE_FAIL ", label)
+
+func _initialize() -> void: call_deferred("run")
+
+func run() -> void:
+	# The formula must stay identical to open_loading_fx() (source_pack.gd is
+	# not edited: its own bytes are part of the key).
+	var source: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_pack.gd")
+	check(source.contains('var scope_name := "original_ui_loading_" + expected_sha256.left(16)'), "scope name formula matches open_loading_fx")
+	check(source.contains('var scope_key := BAKE.key([bake_key, BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"])'), "scope key formula matches open_loading_fx")
+	check(source.contains("var bake_key := bake_key_for(expected_sha256) if bake_enabled else \"\""), "scope key uses the same full-bake key")
+	var sha: String = "0123456789abcdef".repeat(4)
+	check(SCOPE.name_for(sha) == "original_ui_loading_0123456789abcdef", "scope name for a pin")
+	check(SCOPE.key_for(sha) == BAKE.key([PACK.bake_key_for(sha), BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"]), "scope key for a pin")
+	check(not SCOPE.present(sha), "an unknown pin has no scope")
+	check(SCOPE.rebuild_from(null).get("reason") == "not_a_source_pack", "rebuild refuses a missing pack")
+	check(SCOPE.rebuild_from(PACK.new()).get("reason") == "pack_not_open", "rebuild refuses an unopened pack")
+	var loading: String = FileAccess.get_file_as_string("res://scripts/boot/loading_screen.gd")
+	var guard: int = loading.find("SOURCE_LOADING_SCOPE.usable(sha, root)")
+	check(guard > 0 and guard < loading.find("UI_SELECTION.selected_pack(true"), "loading screen checks the scope before any original UI open")
+	# 523.1447: the loading screen opens no original UI data at all for now.
+	var LOADER: Script = load("res://scripts/boot/loading_screen.gd")
+	check(LOADER.get_script_constant_map().get("ORIGINAL_LOADING_FX", true) == false, "original loading indicator is off on the loading screen")
+	var off: int = loading.find("if not ORIGINAL_LOADING_FX:")
+	check(off > 0 and off < loading.find("UI_PACK.baked(sha)") and off < guard, "the switch returns before any original UI pack access")
+	var main_checked: bool = await _main_rebuild()
+	print("SOURCE_LOADING_SCOPE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, main_checked, "loading scope rebuild on actual Main with the original UI pack")))
+	quit(0 if failures.is_empty() else 1)
+
+func _main_rebuild() -> bool:
+	var world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	QA.enter_game(world)
+	for index: int in range(10): await process_frame
+	var hud: Node = world.hud
+	var controller: Variant = hud.get("original_main_ui_controller")
+	var pack: Variant = controller.get("_pack") if is_instance_valid(controller) else null
+	if pack == null or str(pack.get("manifest_sha256")).length() != 64:
+		world.queue_free(); await process_frame
+		return false
+	var sha: String = str(pack.manifest_sha256)
+	BAKE.clear(SCOPE.name_for(sha))
+	check(not SCOPE.present(sha), "scope removed: the next boot would skip the original indicator")
+	# The HUD armed its own rebuild when it bound (this fresh profile had no
+	# scope); arm one more after the removal. Only a world rebuild writes it.
+	hud.call("_schedule_loading_scope_rebuild", pack)
+	var waited: float = 0.0
+	while not SCOPE.present(sha) and waited < float(hud.get("LOADING_SCOPE_REBUILD_DELAY_SECONDS")) + 10.0:
+		await create_timer(0.5).timeout
+		waited += 0.5
+	check(SCOPE.present(sha), "world writes the scope for the next boot " + JSON.stringify(hud.get("loading_scope_rebuild")))
+	BAKE.clear(SCOPE.name_for(sha))
+	var direct: Dictionary = SCOPE.rebuild_from(pack)
+	check(bool(direct.get("written", false)) and int(direct.get("scenes", 0)) >= 1, "rebuild writes from the HUD's verified full bake " + JSON.stringify(direct))
+	var fresh = PACK.new()
+	var opened: Dictionary = fresh.open_loading_fx(str(pack.root), sha)
+	check(bool(opened.get("ok", false)) and int(opened.get("scene_count", 0)) >= 1, "next scoped open succeeds from the rebuilt scope")
+	check(SCOPE.rebuild_from(pack).get("reason") == "present", "an existing scope is not rewritten")
+	check(SCOPE.usable(sha, str(pack.root)).get("via") == "current_key", "current scope is usable without the full bake")
+	# A scope stored by an earlier build (another key) is still usable when it
+	# verifies; the next scoped open re-stores it under the current key.
+	var stale_scope: Dictionary = PACK._loading_scope(str(pack.root), pack.get("_records"))
+	BAKE.clear(SCOPE.name_for(sha))
+	check(SCOPE.usable(sha, str(pack.root)).get("reason") == "missing", "no stored scope: the loading screen skips the original indicator")
+	PACK._store_loading_scope(SCOPE.name_for(sha), BAKE.key(["earlier-build-scope-key"]), stale_scope)
+	check(not SCOPE.present(sha) and SCOPE.usable(sha, str(pack.root)).get("via") == "stored_key", "an earlier build's verified scope stays usable")
+	var reused: Dictionary = PACK.new().open_loading_fx(str(pack.root), sha)
+	check(bool(reused.get("ok", false)) and SCOPE.present(sha), "the scoped open re-stores it under the current key")
+	world.queue_free(); await process_frame
+	return true

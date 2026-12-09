@@ -238,21 +238,10 @@ func guardian_impact(row: Dictionary, primary: TwilightMonster, from: Vector2) -
 	var power := int(row.summon_power)+int(world._spell_power_stat()*float(row.summon_sp_scale))
 	for enemy: TwilightMonster in service.targets(area,primary): damage(area,enemy,maxi(1,power-enemy.defense_value),from)
 
-func buy_reagents(row: Dictionary) -> bool:
-	if not bool(row.get("local_design",false)) or not service.catalog.permitted(row): return false
-	var amounts: Dictionary = row.get("items",{}).duplicate(true)
-	for item: String in row.get("proc_items",{}): amounts[item]=maxi(int(amounts.get(item,0)),int(row.proc_items[item])*10)
-	var prices: Dictionary = service.catalog.current_official.local_design.get("reagent_prices",{})
-	var price := 0
-	for item: String in amounts:
-		if not prices.has(item) or int(prices[item]) <= 0 or int(amounts[item])<=0: return false
-		price += int(prices[item])*int(amounts[item])
-	if price <= 0 or world.gold < price: return false
-	world.gold -= price
-	preload("res://scripts/loot/ownership_mark.gd").touch(world)
-	for item: String in amounts: world.inventory[item]=int(world.inventory.get(item,0))+int(amounts[item])
-	world._update_hud();world._save_game(true)
-	return true
+## The self-made reagent shop (local_design reagent_prices) was removed
+## (user decision 2026-12-08 (B)).
+func buy_reagents(_row: Dictionary) -> bool:
+	return false
 
 func export_state() -> Dictionary:
 	return {"windows":windows.duplicate(true),"cooldowns":cooldowns.duplicate(true)}

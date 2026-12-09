@@ -543,7 +543,13 @@ func _use_source_aden_return_impl(item_name: String, loading: bool) -> void:
 		world.deferred_save.cancel();world.hud.refresh_inventory(world.inventory);world._update_hud()
 	_message(str(result.get("reason","아덴 귀환 결과 확인 필요")))
 
+## 에바 III 순간이동 조종 (symbol_travel): while finite, the one original
+## scroll use growth.travel runs lands on this remembered point instead of a
+## random one. Set and cleared around that single use.
+var travel_destination: Vector2 = Vector2.INF
+
 func _random_destination(candidate_rng: RandomNumberGenerator = null) -> Vector2:
+	if travel_destination.is_finite(): return travel_destination
 	var field: Variant = world.get("field_map")
 	var start: Vector2 = world.player.global_position
 	var rng: RandomNumberGenerator = candidate_rng if candidate_rng != null else world.rng

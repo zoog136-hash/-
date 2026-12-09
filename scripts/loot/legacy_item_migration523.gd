@@ -39,6 +39,9 @@ const KEY: String = "legacy_item_migration523"
 const SCHEMA: int = 2
 ## Marker field of the one rename-only rescan of a migrated save (#1380).
 const RESCAN_KEY: String = "icon_route_rescan"
+## Marker field of the one pass that moves stacks an earlier migration put on
+## a no-use event row (no_use_event_row) to the corrected target.
+const RETARGET_KEY: String = "event_row_retarget"
 ## This aggregate had a second, still-active shop identity. Its own
 ## reconciliation checks that binding, receipts and locks after load.
 const POWDER_SHOP_KEY: String = "상급 축복의 가루"
@@ -77,7 +80,7 @@ static func normalize(name_value: String) -> String:
 ## TWILIGHT-only items it had just been given (coordinator 2026-12-08, #1380).
 static func fresh_marker() -> Dictionary:
 	return {"schema":SCHEMA, "rule":"new_game_current_item_model", "origin":ORIGIN.duplicate(true),
-		"migrated_count":0, "unmatched_count":0, "deleted_count":0, "migrated":[], "unmatched":[], "deleted":[], "backup":"", "new_game":true, RESCAN_KEY:true}
+		"migrated_count":0, "unmatched_count":0, "deleted_count":0, "migrated":[], "unmatched":[], "deleted":[], "backup":"", "new_game":true, RESCAN_KEY:true, RETARGET_KEY:{"schema":1, "moved":[]}}
 
 static func done(marker: Variant) -> bool:
 	return marker is Dictionary and typeof(marker.get("schema")) in [TYPE_INT, TYPE_FLOAT] and int(marker.schema) >= SCHEMA
@@ -200,11 +203,42 @@ static func _same_item_id(world: Node, name_value: String, record: Dictionary) -
 		if native.get("source_m_native_item") == true and _id_suffix(str(native.get("name", ""))) == id and normalize(str(native.name).substr(0, str(native.name).rfind(" · 원본#"))) == normalize(name_value): return id
 		return 0
 	if not source.is_empty() or str(record.get("source_snapshot", "")) != "" or not str(record.get("sourceId", "")).is_empty(): return 0
-	var candidates: Array = name_index(world).get(normalize(name_value), [])
-	for candidate: Variant in candidates:
+	return _stand_in_target(world, name_value)
+
+## The 523 item a TWILIGHT stand-in becomes: the smallest registered
+## ItemClass of exactly its name (user decision 2026-11-13), skipping an
+## event row the game cannot use (no_use_event_row). 523.1433: the bare
+## 순간이동 주문서 (27 in the user's quickslot) became #187978 "[이벤트][아덴
+## 변신 축제] 순간 이동 주문서", a Potion-category event row without any
+## ItemBonus ("해당 아이템을 사용할 수 없습니다"). Only when every same-name
+## item is such an event row, the engraved original "<name> (각인)" is used
+## (the 523 순간이동 주문서 (각인) #313 the starter kit and the shop give).
+## A name with no same-name 523 item at all keeps the earlier rule (no
+## target; the unmatched-item handling decides).
+static func _stand_in_target(world: Node, name_value: String) -> int:
+	var index: Dictionary = name_index(world)
+	var same_name: Array = index.get(normalize(name_value), [])
+	var skipped: bool = false
+	for candidate: Variant in same_name:
 		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % int(candidate))
-		if not D.equipment(native) and native.get("source_test_item", false) != true: return int(candidate)
+		if D.equipment(native) or native.get("source_test_item", false) == true: continue
+		if no_use_event_row(native): skipped = true; continue
+		return int(candidate)
+	if not skipped: return 0
+	for candidate: Variant in index.get(normalize(name_value + " (각인)"), []):
+		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % int(candidate))
+		if not D.equipment(native) and native.get("source_test_item", false) != true and not no_use_event_row(native): return int(candidate)
 	return 0
+
+## An original event row ("[이벤트]" in its ItemClass Name) without any
+## ItemBonus row: nothing in the game can use it.
+static func no_use_event_row(native: Dictionary) -> bool:
+	if native.is_empty(): return false
+	var definition: Dictionary = D.item_definition(native)
+	var raw: Variant = definition.get("original_item", {})
+	if not raw is Dictionary or not str((raw as Dictionary).get("Name", "")).contains("[이벤트]"): return false
+	var bonuses: Variant = definition.get("item_bonus", [])
+	return not bonuses is Array or (bonuses as Array).is_empty()
 
 ## Shop consumables with a TWILIGHT name record (user decision 2026-12-08,
 ## "안 겹쳐지는 아이템이 없게": no item under two keys). These were sold,
@@ -544,7 +578,8 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	# One rename-only rescan for a save migrated while name-only bag icons
 	# hid its legacy items (#1380): same full name match, nothing deleted.
 	var rescan: bool = twins_only and not (marker as Dictionary).has(RESCAN_KEY)
-	if twins_only and not rescan and not _holds_twin(world) and not _needs_tidy(world): return {"ok":true, "skipped":"already_migrated", "marker":marker}
+	var retarget: bool = twins_only and not (marker as Dictionary).has(RETARGET_KEY)
+	if twins_only and not rescan and not retarget and not _holds_twin(world) and not _needs_tidy(world): return {"ok":true, "skipped":"already_migrated", "marker":marker}
 	var index: Dictionary = name_index(world)
 	if index.is_empty(): return {"ok":true, "skipped":"no_523_catalog", "marker":marker if twins_only else {}}
 	var report: Dictionary = {"migrated":[], "unmatched":[], "deleted":[]}
@@ -559,6 +594,11 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 	var stacks: Dictionary = stored.get("stacks", {})
 	var stored_instances: Dictionary = stored.get("instances", {})
 	var depot: Dictionary = _migrate_owner(world, grant, index, stacks, stored_instances, {}, "warehouse", levels, report, renamed, deleted, twins_only, rescan)
+	var retargeted: Array = []
+	if retarget:
+		var moves: Array = _event_row_moves(world, marker)
+		_retarget_owner(world, grant, moves, inventory, instances, "bag", renamed, retargeted, report)
+		_retarget_owner(world, grant, moves, stacks, stored_instances, "warehouse", renamed, retargeted, report)
 	var emptied: Dictionary = _tidy_keys(world, inventory, instances, renamed, report)
 	var result_marker: Dictionary
 	if twins_only:
@@ -567,9 +607,10 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 		if not report.migrated.is_empty() and passes.size() < LIST_LIMIT: passes.append({"migrated":report.migrated, "unmatched":report.unmatched})
 		result_marker["source_id_twins"] = passes
 		if rescan: result_marker[RESCAN_KEY] = {"migrated_count":report.migrated.size(), "unmatched_count":report.unmatched.size(), "deleted_count":0}
+		if retarget: result_marker[RETARGET_KEY] = {"schema":1, "moved":retargeted}
 	else: result_marker = {"schema":SCHEMA, "rule":"exact_523_name_whitespace_only;shared_name_smallest_id;unmatched_deleted", "origin":ORIGIN.duplicate(true),
 		"migrated_count":report.migrated.size(), "unmatched_count":report.unmatched.size(), "deleted_count":report.deleted.size(),
-		"migrated":report.migrated, "unmatched":report.unmatched, "deleted":report.deleted, "backup":"", RESCAN_KEY:true}
+		"migrated":report.migrated, "unmatched":report.unmatched, "deleted":report.deleted, "backup":"", RESCAN_KEY:true, RETARGET_KEY:{"schema":1, "moved":[]}}
 	if not twins_only and marker is Dictionary and not marker.is_empty():
 		# A schema-1 save: keep its record; this pass only touches what it left.
 		result_marker["upgraded_from"] = {"schema":marker.get("schema"), "migrated_count":marker.get("migrated_count"), "unmatched_count":marker.get("unmatched_count"), "backup":marker.get("backup", ""), "migrated":marker.get("migrated", [])}
@@ -613,6 +654,69 @@ static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes:
 		world.inventory_automation.state = _rename_refs(world.inventory_automation.state, renamed)
 		world.inventory_automation.state = _drop_refs(world.inventory_automation.state, deleted)
 	return {"ok":true, "changed":true, "marker":result_marker, "renamed":renamed, "deleted":deleted}
+
+## Stacks an earlier pass of this migration moved onto a no-use event row,
+## recorded in its own marker (base, upgraded_from and source_id_twins
+## passes): {from, old_key, old_id, new_id, amount, where} for each whose
+## corrected stand-in target (_stand_in_target) is another, usable item.
+static func _event_row_moves(world: Node, marker: Variant) -> Array:
+	var rows: Array = []
+	if not marker is Dictionary: return rows
+	var lists: Array = [marker.get("migrated", [])]
+	if marker.get("upgraded_from") is Dictionary: lists.append(marker.upgraded_from.get("migrated", []))
+	if marker.get("source_id_twins") is Array:
+		for twin_pass: Variant in marker.source_id_twins:
+			if twin_pass is Dictionary: lists.append(twin_pass.get("migrated", []))
+	var moves: Array = []
+	for list: Variant in lists:
+		if not list is Array: continue
+		for row: Variant in list:
+			if not row is Dictionary: continue
+			var old_id: int = int(row.get("item_class_id", 0))
+			var from: String = str(row.get("from", ""))
+			if old_id <= 0 or from.is_empty() or not no_use_event_row(world._catalog_item_from_source_id("m523:item:%d" % old_id)): continue
+			var new_id: int = _stand_in_target(world, from)
+			if new_id <= 0 or new_id == old_id: continue
+			moves.append({"from":from, "old_key":str(row.get("to", "")), "old_id":old_id, "new_id":new_id, "amount":maxi(0, int(row.get("amount", 0))), "where":str(row.get("where", "bag"))})
+	return moves
+
+## Moves those stacks in one owner (bag or warehouse) through the ordinary
+## 523 grant. Only a key holding no more than the recorded migrated amount is
+## moved (nothing else of that event row is touched); otherwise it is listed
+## as unmatched. The emptied key is renamed for quickslots, locks and
+## automation like any migrated key.
+static func _retarget_owner(world: Node, grant: Callable, moves: Array, counts: Dictionary, instances: Dictionary, where: String, renamed: Dictionary, moved: Array, report: Dictionary) -> void:
+	var recorded: Dictionary = {}
+	for move: Dictionary in moves:
+		if move.where != where or str(move.old_key).is_empty(): continue
+		if not recorded.has(move.old_key): recorded[move.old_key] = move.duplicate()
+		else: recorded[move.old_key].amount = int(recorded[move.old_key].amount) + int(move.amount)
+	for old_key: String in recorded:
+		var move: Dictionary = recorded[old_key]
+		var held_value: Variant = counts.get(old_key, 0)
+		if typeof(held_value) not in [TYPE_INT, TYPE_FLOAT] or int(held_value) <= 0: continue
+		var held: int = int(held_value)
+		if held > int(move.amount):
+			_note(report.unmatched, {"name":old_key, "amount":held, "where":where, "reason":"event_row_retarget_more_than_migrated", "candidates":[int(move.new_id)]})
+			continue
+		var target: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % int(move.new_id))
+		var new_key: String = str(target.get("name", ""))
+		var granted: Dictionary = _do_grant(grant, world, int(move.new_id), held, 1, 0) if not new_key.is_empty() else {"ok":false, "error":"523_record_not_registered"}
+		if not granted.ok:
+			_note(report.unmatched, {"name":old_key, "amount":held, "where":where, "reason":"event_row_retarget_refused: " + str(granted.error), "candidates":[int(move.new_id)]})
+			continue
+		var clash: bool = false
+		for uid: Variant in granted.item_instances:
+			if instances.has(uid): clash = true
+		if clash:
+			_note(report.unmatched, {"name":old_key, "amount":held, "where":where, "reason":"event_row_retarget_id_clash", "candidates":[int(move.new_id)]})
+			continue
+		var rekeyed: Dictionary = _rekey(counts, old_key, granted.inventory)
+		counts.clear(); counts.merge(rekeyed)
+		for uid: String in _ids_named(instances, old_key): instances.erase(uid)
+		for uid: Variant in granted.item_instances: instances[uid] = granted.item_instances[uid]
+		renamed[old_key] = new_key
+		_note(moved, {"from":old_key, "to":new_key, "legacy_name":move.from, "old_item_class_id":int(move.old_id), "item_class_id":int(move.new_id), "amount":held, "where":where})
 
 const COIN_PREFIX: String = "[화폐] "
 ## The bag keys the load tidies (user save 523.1319): a "[화폐] <coin>" key of

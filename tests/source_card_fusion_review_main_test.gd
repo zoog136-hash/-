@@ -1,6 +1,7 @@
 extends "res://tests/source_option_awakening_main_test.gd"
 ## Disposable installed-pack Main. Register real duplicates on the original
 ## fusion page and touch the original quantity and confirmation controls.
+const CARD_GAIN=preload("res://tests/helpers/card_gain.gd")
 const MIX = preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")
 const REVIEW = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -227,6 +228,9 @@ func claim_overflow(w: Node) -> void:
 	check((not is_instance_valid(fail_history) or not fail_history.is_visible_in_tree()) and not page.has_method("_fail_history"),"the removed 실패 이력 조회 is not shown")
 	var path: String=w.save_path()
 	var sha: String=FileAccess.get_sha256(path)
+	# Each claim is proved by one more card copy; reward grants keep no receipt
+	# row (user decision 2026-12-08).
+	var cards_base: Dictionary=cards.export_state()
 	w.background_transactions_enabled=true
 	if not check(DirAccess.make_dir_absolute(path+".tmp")==OK,"force a write-open failure in the disposable profile"):return
 	var claim: Control=_hit(_node(page,MILEAGE+"Btn_Reward"))
@@ -234,7 +238,7 @@ func claim_overflow(w: Node) -> void:
 	await _tap(claim)
 	w._finish_background_save(true)
 	DirAccess.remove_absolute(path+".tmp")
-	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==20 and cards.source_card_receipts.size()==1,
+	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,
 		"worker failure leaves the old file intact and keeps the in-session debit and grant together")
 	var result: RefCounted=controller.feature_window("card_gacha_result")
 	if not check(result!=null and result.is_open() and result.results.size()==1,"one original reward opens one result"):return
@@ -242,17 +246,17 @@ func claim_overflow(w: Node) -> void:
 	await process_frame
 	_pointer(at,false)
 	await settle()
-	check(cards.pity["변신"]["희귀"]==20 and cards.source_card_receipts.size()==1,"another touch at the reward position cannot spend the next 20 under the result")
+	check(cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,"another touch at the reward position cannot spend the next 20 under the result")
 	check(w._save_game(true)==OK,"retry saves the existing debit and reward together")
 	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
 	_check_points(page,20)
 	await _tap(_hit(_node(page,MILEAGE+"Btn_Reward")))
 	w._finish_background_save(true)
-	check(cards.pity["변신"]["희귀"]==0 and cards.source_card_receipts.size()==2,"the next distinct claim costs 20 and grants one more card")
+	check(cards.pity["변신"]["희귀"]==0 and CARD_GAIN.added(cards_base,cards.export_state())==2,"the next distinct claim costs 20 and grants one more card")
 	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
 	_check_points(page,0)
 	w._load_game(true)
-	check(cards.pity["변신"]["희귀"]==0 and cards.source_card_receipts.size()==2 and w.get("tj_coupons")==null
+	check(cards.pity["변신"]["희귀"]==0 and CARD_GAIN.added(cards_base,cards.export_state())==2 and w.get("tj_coupons")==null
 		and not w.claim_source_fusion_reward("변신","희귀").get("ok",false),"both claims survive reload, with no TJ state and no third claim")
 
 func run() -> void:

@@ -214,7 +214,8 @@ func run() -> void:
 	check(SOURCE.roll_power({"power":12},dice_rng) == 12 and SOURCE.roll_power({},dice_rng) == 20, "without original dice the record power is used unchanged")
 	var service_text: String = FileAccess.get_file_as_string("res://scripts/skills/skill_service.gd")
 	check(service_text.contains("Catalog.SOURCE523.roll_power(skill, world.rng)"), "deal_damage rolls the original dice")
-	check(SOURCE.inventory_keys({"reference_approx523":true},"정제석")==["스킬 재료 · 정제석","정제석","정제석 (각인)"],"a local reagent cost also accepts the plain and engraved original material")
+	# User decision 2026-12-08 (B): no self-made "스킬 재료 · X" stack exists.
+	check(SOURCE.inventory_keys({"reference_approx523":true},"정제석")==["정제석","정제석 (각인)"],"an approximation's material is paid only from the original material stacks")
 	check(SOURCE.inventory_keys({"source523":{"applied":[]}},"에테르 결정체")==["에테르 결정체","에테르 결정체 (각인)","에테르 결정체 (각인) · 원본#289412"],"에테르 결정체 accepts its engraved shop stack (the merchant's original-name stack)")
 	var cost_host := CostHost.new()
 	var service = preload("res://scripts/skills/skill_service.gd").new()

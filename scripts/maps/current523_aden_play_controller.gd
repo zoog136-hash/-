@@ -460,6 +460,22 @@ func _return_pressed() -> void:
 		return
 	world.call("close_current523_aden_play")
 
+
+## {kind: remaining seconds} of the player's own Halphas conditions, or {}.
+func _player_own_conditions(world: Node) -> Dictionary:
+	var star: Variant = world.get("halphas_star")
+	if star == null or star.get("combat") == null or not star.combat.has_method("export_player"): return {}
+	var own: Dictionary = star.combat.export_player()
+	for kind: Variant in own.keys():
+		if float(own[kind]) <= 0.0: own.erase(kind)
+	return own
+
+func _restore_player_own_conditions(world: Node, own: Dictionary) -> void:
+	if own.is_empty(): return
+	var combat: Variant = world.halphas_star.combat
+	combat.pending_player = own.duplicate()
+	combat.restore_player()
+
 func _open_source(value: Dictionary) -> bool:
 	var world: Node = _world()
 	var options: Dictionary = OPTIONS.validate(value)
@@ -570,12 +586,17 @@ func _open_source(value: Dictionary) -> bool:
 	world.ground_loot.hide_map()
 	world.loot_pickup.map_changed()
 	world.manual_route_pending_target = Vector2.INF
+	# The player's own Halphas conditions (암흑/동빙 · 자체, saved with the game)
+	# belong to the player, not to the map: a save reload restores them before
+	# this asynchronous original-map open, and its combat reset would drop them.
+	var own_conditions: Dictionary = _player_own_conditions(world)
 	world._clear_combat_actions(); world._clear_skill_charge()
 	if is_instance_valid(world.world_interactions):
 		world.world_interactions.cancel_gesture(); world.world_interactions.clear_selection()
 	world.player.clear_click_path(); world.player.set_touch_vector(Vector2.ZERO); world.player.velocity = Vector2.ZERO
 	world.player.set_auto_enabled(false)
 	world.selected_monster = null; world.auto_target = null; world.pending_ground_pickup = null
+	_restore_player_own_conditions(world, own_conditions)
 	_prior.hide(); _prior.process_mode = Node.PROCESS_MODE_DISABLED
 	world.field_map = proposed; world.world_size = proposed.bounds.size; world.astar = proposed.astar
 	world.player.global_position = position

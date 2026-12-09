@@ -21,7 +21,8 @@ class CoreFailureSummaryTest(unittest.TestCase):
                    'skipped': [['d_test', 'needs a GL display']],
                    'failures': ['a_test.txt: exit=1, errors=1, completion=False',
                                 "Command '['godot', '--script', 'res://tests/b_test.gd']' timed out after 900 seconds",
-                                "Command '['godot', '--script', 'res://tests/c_test.gd']' timed out after 900 seconds"]}
+                                "Command '['godot', '--script', 'res://tests/c_test.gd']' timed out after 900 seconds",
+                                'e_test.txt: stalled 60s after SCRIPT ERROR']}
         (shard / 'shard-result.json').write_text(json.dumps(receipt))
 
     def test_kinds_and_first_lines(self):
@@ -29,7 +30,8 @@ class CoreFailureSummaryTest(unittest.TestCase):
             self.fixture(Path(d))
             summary = SUMMARY.summarize(Path(d))
         kinds = {row['check']: row['kind'] for row in summary['rows']}
-        self.assertEqual(kinds, {'a_test': 'fail', 'b_test': 'hang_after_result', 'c_test': 'timeout', 'd_test': 'skipped'})
+        self.assertEqual(kinds, {'a_test': 'fail', 'b_test': 'hang_after_result', 'c_test': 'timeout', 'd_test': 'skipped',
+                                 'e_test': 'stalled_after_error'})
         first = {row['check']: row['first'] for row in summary['rows']}
         self.assertEqual(first['a_test'][0], 'A_FAIL: the bag keeps 2')
         self.assertEqual((summary['planned'], summary['completed'], summary['shards']), (5, 2, 1))
