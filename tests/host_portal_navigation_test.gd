@@ -3,8 +3,6 @@ const NAV = preload("res://scripts/maps/host_portal_navigation.gd")
 var failures: Array[String] = []
 var checks: int = 0
 
-class NativeRules extends RefCounted:
-	static func canonical(mid: String) -> String: return "aden_world" if mid == "old_alias" else mid
 class Actor extends Node2D:
 	var auto_enabled: bool = false
 	var movement_locked: bool = false
@@ -25,7 +23,6 @@ class Pickup extends RefCounted:
 	var cancelled: int = 0
 	func cancel() -> void: cancelled += 1
 class Driver extends Node:
-	const NATIVE_PNG = NativeRules
 	var active_map_id: String = "aden_world"
 	var field_map: RefCounted = Field.new()
 	var player: Actor = Actor.new()
@@ -75,7 +72,11 @@ func _initialize() -> void:
 	world.field_map.data.portal[0].position = [100,0]
 	world.field_map.data.portal[0].target_map = "missing"
 	receipt = NAV.capture(world, world.field_map.data.portal[0]); preserved(world, receipt, "unknown destination")
+	# Old map aliases (the native PNG canonical ids) are gone: an alias is an
+	# unknown destination now (2026-12-09).
 	world.field_map.data.portal[0].target_map = "old_alias"
+	receipt = NAV.capture(world, world.field_map.data.portal[0]); preserved(world, receipt, "old map alias is unknown")
+	world.field_map.data.portal[0].target_map = "aden_world"
 	world.field_map.data.portal[0].target_position = [200,0]
 	world.field_map.data.portal[0].target_layout_revision = 0
 	receipt = NAV.capture(world, world.field_map.data.portal[0]); preserved(world, receipt, "stale same-map arrival layout")
@@ -85,7 +86,7 @@ func _initialize() -> void:
 	world.field_map.data.portal[0].target_position = [200,0]
 	receipt = NAV.capture(world, world.field_map.data.portal[0])
 	var result: Dictionary = NAV.walk_to(world, receipt)
-	check(result.ok and world.player.click_path == world.path, "existing canonical host target installs normal movement path")
+	check(result.ok and world.player.click_path == world.path, "existing host target installs normal movement path")
 	check(world.player.position == Vector2.ZERO and world.manual_route_pending_target == Vector2.INF and world.loot_pickup.cancelled == 1, "success queues walking without teleport and clears old deferred route")
 	world.queue_free()
 	print("HOST_PORTAL_NAVIGATION_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))

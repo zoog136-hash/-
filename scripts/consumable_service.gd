@@ -555,10 +555,6 @@ func _random_destination(candidate_rng: RandomNumberGenerator = null) -> Vector2
 	var rng: RandomNumberGenerator = candidate_rng if candidate_rng != null else world.rng
 	if field is OriginalPlayableField:
 		return field.random_landing(rng,start)
-	if field is NativePngField:
-		# A PNG canvas can be almost entirely closed terrain. Sample the cached,
-		# reachable floor instead of repeatedly guessing across the whole image.
-		return field.random_landing(rng,start,160.0)
 	if field != null:
 		for attempt: int in range(1500):
 			var x: int = rng.randi_range(0, field.width - 1)

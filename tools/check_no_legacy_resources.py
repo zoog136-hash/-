@@ -23,6 +23,10 @@ unconnected slot stays empty.
      "approximation" mark: a TWILIGHT 근사 pairing (another item's original
      icon) is never shown.
    - No same-category picture borrowing ("approx_same_category").
+4. Old maps (2026-12-09, original 523 only): the old native PNG, remake,
+   authored and base508 test map/render/spawn modules and their data stay
+   deleted (RETIRED_MAP_PATHS), and code names neither those paths nor their
+   class/registry names (RETIRED_MAP_CODE).
 """
 import re
 import subprocess
@@ -43,6 +47,29 @@ FUNCTION_START = re.compile(r"^\s*(?:static\s+)?func\s")
 GATE_CALL = re.compile(r"\b(?:usable|retired)\(")
 ICON_IDENTITY_CALL = re.compile(r"\.icon_identity\(")
 ICON_IDENTITY_OWNER = "scripts/ui/source523_item_identity.gd"
+RETIRED_MAP_PATHS = (
+    "scripts/maps/native_png_field.gd", "scripts/maps/native_png_renderer.gd",
+    "scripts/maps/native_png_registry.gd", "scripts/monsters/native_png_spawns.gd",
+    "scripts/maps/png_world_scale.gd", "scripts/maps/domination_png_gameplay.gd",
+    "scripts/maps/remake_registry.gd", "scripts/maps/remake_renderer.gd",
+    "scripts/maps/aden_png_chunk.gd", "scripts/maps/authored_remake_renderer.gd",
+    "scripts/maps/authored_remake_field.gd", "scripts/maps/authored_collision_overlay.gd",
+    "scripts/maps/source_png_game_registry.gd", "scripts/maps/source_png_review_pack.gd",
+    "scripts/maps/png_review_layout.gd", "scripts/monsters/renewed_map_spawns.gd",
+    "scripts/maps/base508_game_mode.gd", "scripts/maps/base508_game_field.gd",
+    "scripts/maps/base508_game_renderer.gd", "scripts/maps/base508_source_edge_field.gd",
+    "scripts/maps/base508_registered_navigation.gd", "scripts/maps/base508_walk_review.gd",
+    "scenes/maps/base508_walk_review.tscn",
+    "data/maps/native_png_", "data/maps/aden_faith_png_", "data/maps/domination_",
+    "data/maps/oman_png_pack.json", "data/maps/png_map_sources.json", "data/maps/remake_",
+    "data/maps/field_index.json", "data/maps_v18.json",
+    "data/monsters/native_png_spawn_layout.json", "data/monsters/aden_faith_png_spawn_layout.json",
+    "data/monsters/world_spawn_profiles.json",
+)
+RETIRED_MAP_CODE = re.compile(
+    r"\b(?:NativePngField|NativePngRenderer|AuthoredRemakeField|RemakeSourceRenderer|"
+    r"REMAKE_REGISTRY|NATIVE_PNG|BASE508_TEST|SOURCE_PNG_GAME)\b|"
+    r"res://(?:" + "|".join(re.escape(p) for p in RETIRED_MAP_PATHS) + r")")
 
 
 def tracked(root, *paths):
@@ -65,6 +92,8 @@ def violations(paths):
                 bad.append(path)
         elif path.lower().endswith(PICTURE_SUFFIXES):
             bad.append(path)
+        elif path.startswith(RETIRED_MAP_PATHS):
+            bad.append(path + " (retired old map file)")
     return bad
 
 
@@ -78,6 +107,8 @@ def code_violations(name, text):
                 bad.append("%s:%d retired file %s" % (name, number, match.group(1)))
         if EXISTS.search(line):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
+        if not line.strip().startswith(("#", "##")) and RETIRED_MAP_CODE.search(line):
+            bad.append("%s:%d retired old map module %s" % (name, number, RETIRED_MAP_CODE.search(line).group(0)))
     return bad + bypass_violations(name, text)
 
 

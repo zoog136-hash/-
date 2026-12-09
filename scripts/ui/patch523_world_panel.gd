@@ -135,7 +135,7 @@ func refresh() -> void:
 			entries.append({"title": "포탈 %d → %s [%d]" % [int(entry.portal.ID), str(entry.target_land.get("Name", "목적 지역")), int(entry.target_land.ID)], "kind": "portal", "data": entry})
 	elif mode.selected == 3 and world.field_map != null:
 		for portal: Dictionary in world.field_map.data.get("portal", []):
-			var target_id: String = world.NATIVE_PNG.canonical(str(portal.get("target_map", "")))
+			var target_id: String = str(portal.get("target_map", ""))
 			var target: Dictionary = world.maps_by_id.get(target_id, {})
 			entries.append({"title": "%s → %s" % [str(portal.get("name", portal.get("id", "이동석"))), str(target.get("name", target_id))], "kind": "host_portal", "receipt": HOST_PORTALS.capture(world, portal)})
 	filter_rows()

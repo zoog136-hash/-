@@ -3,11 +3,9 @@ extends RefCounted
 ## Each map needs reviewed entry, source-grid semantics, art and save identity.
 const ART=preload("res://scripts/maps/source_map_review_pack.gd")
 const LOCAL=preload("res://scripts/maps/source_map_local_policy.gd")
-const NATIVE=preload("res://scripts/maps/native_png_registry.gd")
 const EQUAL_COLLISION=preload("res://scripts/maps/source_map_equal_collision.gd")
 const FIELD=preload("res://scripts/maps/source_map_runtime_field.gd")
 const MIGRATION=preload("res://scripts/maps/source_map_save_migration.gd")
-const LEGACY_SOURCE=preload("res://scripts/maps/remake_registry.gd")
 const LEGACY_LAYOUT=preload("res://scripts/maps/legacy_layout_policy.gd")
 const POLICY_PATH="res://data/maps/source_map_runtime.json"
 ## The pre-November source84 map pack was removed (user decision 2026-11-10).
@@ -154,12 +152,10 @@ static func load_field(mid: String) -> RemakePlayableField:
 		var cache_key: String=JSON.stringify(rule,"",true,true).sha256_text()
 		if gameplay_cache.has(cache_key):field.restore_gameplay(gameplay_cache[cache_key])
 		else:
-			var previous: PlayableField=NATIVE.load_field(mid) if rule.get("legacy_loader","")=="native" else LEGACY_SOURCE.load_field(mid)
-			if previous==null:field.close();return null
-			var preserved: bool=field.preserve_gameplay(previous,rule.get("legacy_frame",{}))
-			if previous.has_method("close"):previous.close()
-			if not preserved:field.close();return null
-			gameplay_cache[cache_key]=field.gameplay_snapshot()
+			# The old PNG/remake loaders that supplied the replaced field's
+			# gameplay were removed (2026-12-09); without a cached snapshot the
+			# replacement cannot be built.
+			field.close();return null
 	if not field.apply_local_door_states(door_states.get(mid,{})):field.close();return null
 	preload("res://scripts/maps/source_map_spawns.gd").append_to_field(field)
 	if not "--without-local-habitats" in OS.get_cmdline_user_args() and not preload("res://scripts/maps/source_map_habitats.gd").append_to_field(field):field.close();return null

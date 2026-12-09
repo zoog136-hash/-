@@ -38,7 +38,7 @@ static func inspect(world: Node, receipt: Dictionary) -> Dictionary:
 	var radius: Variant = portal.get("radius")
 	if not at.is_finite() or not (radius is int or radius is float) or not is_finite(float(radius)) or float(radius) <= HOST_STOP_DISTANCE:
 		return denied("이동석의 접근 위치를 확인할 수 없습니다.")
-	var destination: String = world.NATIVE_PNG.canonical(str(portal.get("target_map", "")))
+	var destination: String = str(portal.get("target_map", ""))
 	if not world.maps_by_id.has(destination): return denied("목적 지역이 현재 게임에 연결되지 않았습니다.")
 	if destination == str(world.active_map_id) and portal.has("target_position"):
 		var arrival: Vector2 = point(portal.target_position)

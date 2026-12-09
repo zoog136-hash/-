@@ -114,21 +114,9 @@ func _initialize() -> void:
 	check(LINKS.new().load_land(spec.root, 4, "Aden/", spec.sha), "the restored file loads again")
 	LINKS.reset_shared()
 	if "--patch523-game-field" in OS.get_cmdline_user_args():
-		var field_script = load("res://scripts/maps/base508_game_field.gd")
-		var field = field_script.new()
-		var pack_script = load("res://scripts/maps/base508_pack.gd")
-		var pack = pack_script.new()
-		# Host adapter harness only: no artwork/navigation is claimed by this fixture.
-		pack.loaded = true; pack.manifest = {"land": {"ID": 4, "AssetPath": "Aden/"}}
-		field.source_pack = pack
-		field.data = {"portal": [{"id": "preserved"}], "monster_spawn": [{"id": "preserved"}]}
-		check(field.configure_world_links(spec.root, spec.sha), "actual game field binds cumulative523 definitions")
-		check(field.portal_evidence().size() == 1 and field.spawn_evidence().size() == 2, "actual field exposes portal and spawn links")
-		var arrival: Dictionary = field.portal_contract(12)
-		check(arrival.arrival_kind == "EXACT_POINT" and int(arrival.declared_arrival[0]) == 10 and int(arrival.declared_arrival[1]) == 20 and not arrival.travel_enabled, "actual field exposes immutable declared arrival without enabling travel")
-		check(arrival.conditions.separate_land_teleport_routes[0].land_teleport[0].TeleportCost == 10000 and not arrival.portal_cost_known, "field contract retains separate route price without charging this portal")
-		check(field.data.portal == [{"id": "preserved"}] and field.data.monster_spawn == [{"id": "preserved"}], "binding preserves gameplay placements")
-		check(not field.configure_world_links(spec.root, "0".repeat(64)) and field.spawn_evidence().size() == 2, "rejected update preserves existing field binding")
+		# The base508 game field adapter (and its pack harness) was removed with
+		# the old maps (2026-12-09); the 523 world links above are the only owner.
+		check(not FileAccess.file_exists("res://scripts/maps/base508_game_field.gd"), "the removed base508 game field adapter stays gone")
 	var file := FileAccess.open(spec.root.path_join("conditions.json"), FileAccess.WRITE)
 	file.store_string("{}"); file.close()
 	check(not links.load_land(spec.root, 4, "Aden/", spec.sha), "corrupt conditions reject")

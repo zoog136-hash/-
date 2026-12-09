@@ -120,7 +120,7 @@ func find_clearing() -> Vector2:
 		if existing_skeleton == null: existing_skeleton = actor as TwilightMonster
 		if anchors.size() < 20: anchors.append(actor.global_position)
 	normal = existing_skeleton
-	if world.field_map is NativePngField:
+	if false:
 		# Active PNG spawn cells are the bounded reviewed floor candidates.
 		# Retain the same 150px, eight-direction, non-safe combat clearance;
 		# additionally sweep the 4px foot over the <=44.1px input stage.
@@ -163,7 +163,7 @@ func db_actor(name_value: String) -> TwilightMonster:
 	actor.position = center + Vector2(40,0)
 	actor.setup(record,world.player,world,world._monster_texture(record))
 	# Match the real FieldPopulation spawn configuration in this same map.
-	if world.field_map is NativePngField:
+	if false:
 		preload("res://scripts/maps/source_body_profile.gd").apply(actor,true)
 	actor.collision_mask = 4
 	actor.died.connect(world._on_monster_died)
@@ -387,7 +387,7 @@ func staff_normal_attack(target: TwilightMonster, spec: Dictionary, transformed:
 
 func monster_start_distance() -> float: return 140.
 func prepare_monster_direction(direction: int) -> bool:
-	if not world.field_map is NativePngField: return true
+	if true: return true
 	# The directional QA stage relocates an existing skeleton from its small
 	# habitat to this real clearing. Keep patrol enforcement active by binding
 	# only this paused slot's fixture to the clearing's actual reviewed patrol.
@@ -532,7 +532,7 @@ func lifecycle_case() -> void:
 	world._clear_drops()
 	world.player.position = center
 	normal.position = center+Vector2(40,0)
-	if world.field_map is NativePngField:
+	if false:
 		# The native grid uses 16px cells, so the old 40px fixture is outside a
 		# one-cell sword's range. Select a legal contact without changing reach.
 		var in_reach: bool = false
