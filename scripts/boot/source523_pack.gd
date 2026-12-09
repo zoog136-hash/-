@@ -280,14 +280,26 @@ static func apply(selected: Dictionary) -> Dictionary:
 		if not stored.get("ok", false) or not stored.get("configured", false) or stored.get("directory") != selected.definitions.directory:
 			if DEFINITIONS.write(selected.definitions.directory, selected.definitions.manifest_sha256) != OK: return {"ok":false,"reason":"source523_pack_definitions_unwritable"}
 	for copy_path: String in TABLE_COPIES:
-		var existing := FileAccess.open(copy_path, FileAccess.READ)
-		if existing != null and existing.get_length() == TABLES_BYTES:
-			existing.close()
-			continue
-		existing = null
-		DirAccess.make_dir_recursive_absolute(copy_path.get_base_dir())
-		if DirAccess.copy_absolute(selected.tables, copy_path) != OK: return {"ok":false,"reason":"source523_pack_table_copy_failed"}
+		if not link_tables(selected.tables, copy_path): return {"ok":false,"reason":"source523_pack_table_copy_failed"}
 	return {"ok":true}
+
+## The older fixed-path readers get the installed tables ZIP through a link
+## (one 25 MB file instead of four more copies); a copy only where the storage
+## cannot link. An existing file of the exact size is kept.
+static func link_tables(tables: String, copy_path: String) -> bool:
+	var existing := FileAccess.open(copy_path, FileAccess.READ)
+	if existing != null and existing.get_length() == TABLES_BYTES:
+		existing.close()
+		return true
+	existing = null
+	var target: String = ProjectSettings.globalize_path(copy_path)
+	DirAccess.make_dir_recursive_absolute(target.get_base_dir())
+	if FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target): DirAccess.remove_absolute(target)
+	var directory := DirAccess.open(target.get_base_dir())
+	if directory != null and directory.create_link(ProjectSettings.globalize_path(tables), target) == OK and FileAccess.get_size(target) == TABLES_BYTES:
+		return true
+	if directory != null and directory.is_link(target): DirAccess.remove_absolute(target)
+	return DirAccess.copy_absolute(tables, copy_path) == OK
 
 static func _requested_root() -> String:
 	for argument: String in OS.get_cmdline_user_args():

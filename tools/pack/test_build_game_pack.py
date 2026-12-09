@@ -196,6 +196,19 @@ class BuildGamePackTest(PackCase):
             self.assertLess(part["bytes"], game.DESCRIPTOR_RESERVE + 1_100_000)
         self.assertEqual(len(extract(self.tmp / "out")), report["members"])
 
+    def test_split_is_even(self):
+        members = []
+        for n, size in enumerate([500, 300, 900, 100, 700, 400, 600, 200]):
+            m = game.Member(f"x/{n}", "original", size, ("bytes", b""))
+            m.packed = size
+            members.append(m)
+        cap = game.DESCRIPTOR_RESERVE + 2400
+        parts = game.plan_parts(members, cap, 1000)
+        sizes = [sum(game._cost(m) for m in p) for p in parts]
+        self.assertEqual(len(parts), len(game._greedy(members, cap - game.DESCRIPTOR_RESERVE, 1000)))
+        self.assertLess(max(sizes) - min(sizes), 1400)
+        self.assertEqual([m.name for p in parts for m in p], [m.name for m in members])
+
     def test_used_set_drops_only_unused_originals(self):
         used = self.tmp / "used.json"
         used.write_text(json.dumps({"members": ["bank/a.sp2", "images/x.png", "maps/m.s32", "tiles/t.bin"]}))
@@ -205,6 +218,17 @@ class BuildGamePackTest(PackCase):
         self.assertIn("bank/manifest.json", files)
         self.assertEqual(report["used_set"]["omitted"], 1)
         self.assertEqual(report["sections"]["bank"], sha(self.fx.files["bank/manifest.json"]))
+
+    def test_used_set_rows_from_the_missing_gate(self):
+        used = self.tmp / "used.json"
+        rows = [{"member_path": n, "size": len(self.fx.files[n]), "sha256": sha(self.fx.files[n]), "sections": [], "reasons": []}
+                for n in ("bank/a.sp2", "images/x.png", "maps/m.s32", "tiles/t.bin")]
+        used.write_text(json.dumps({"schema": "test", "members": rows}))
+        report = self.build(used_set=used)
+        self.assertEqual(report["used_set"]["omitted"], 1)
+        rows[0]["sha256"] = "0" * 64
+        used.write_text(json.dumps({"schema": "test", "members": rows}))
+        self.assertEqual(game.main(self.fx.args("bad", used_set=used)), 1)
 
     def test_unpinned_cooked_part_is_refused(self):
         with zipfile.ZipFile(self.fx.cooked[0], "a") as archive:

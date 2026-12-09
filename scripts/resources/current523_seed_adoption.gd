@@ -15,7 +15,8 @@ extends RefCounted
 ## This file is deliberately not part of any bake key: the bake cache, the
 ## startup pack and the boot log are inputs of the sealed models' keys, so the
 ## whole-pack pass lives here and only reads their state.
-## TWILIGHT_SEED_ADOPT=0 turns it off with the cache's own adoption.
+## Off unless TWILIGHT_SEED_ADOPT=1, like the cache's own adoption: the game
+## pack's seeds are read where they are installed.
 const BAKE := preload("res://scripts/resources/current523_bake_cache.gd")
 const SEEDS := preload("res://scripts/boot/startup_bake_pack.gd")
 const SELF := "res://scripts/resources/current523_seed_adoption.gd"
@@ -36,7 +37,7 @@ static var counts: Dictionary = {}
 ## then this pass over the rest of the installed pack.
 static func start() -> void:
 	BAKE.start_seed_adoption()
-	if OS.get_environment(BAKE.ADOPT_ENV) == "0": return
+	if not BAKE.adoption_enabled(): return
 	# In-memory index rows only; the worker reads the local pointers.
 	var found: Array[Dictionary] = candidates()
 	_mutex.lock()

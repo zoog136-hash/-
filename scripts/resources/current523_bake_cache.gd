@@ -522,9 +522,14 @@ static func _data(name: String) -> String: return ROOT + "/" + name + ".bin"
 ## worker thread, decompressed and SHA256-checked against the seed's own
 ## metadata in 1 MiB chunks, then published on the main thread through the
 ## same atomic generation swap as every writer. A failure leaves the local
-## state as it was (the seed still serves this run). TWILIGHT_SEED_ADOPT=0
-## turns it off.
+## state as it was (the seed still serves this run).
+## Off by default since the game pack (2026-12-09): its seeds are installed
+## with the pack and read where they are, so a copy only doubled the storage
+## (963 MB for the 523.1187 seeds). A changed producer key arrives as an
+## add-on seed folder. TWILIGHT_SEED_ADOPT=1 turns the copy on.
 const ADOPT_ENV := "TWILIGHT_SEED_ADOPT"
+static func adoption_enabled() -> bool:
+	return OS.get_environment(ADOPT_ENV) == "1"
 const ADOPT_CHUNK := 1024 * 1024
 ## Free space kept after a copy (the seed archive stays installed).
 const ADOPT_MARGIN := 256 * 1024 * 1024
@@ -537,7 +542,7 @@ static var _adopt_running: bool = false
 static var _adopt_task: int = -1
 
 static func _queue_adoption(name: String, value_key: String, entry: Dictionary) -> void:
-	if OS.get_environment(ADOPT_ENV) == "0": return
+	if not adoption_enabled(): return
 	var meta: Dictionary = entry.meta
 	var job := {"key": value_key, "path": str(entry.path), "sha256": str(meta.get("sha256", "")),
 		"bytes": int(meta.get("bytes", -1)), "compact": _compact(entry)}

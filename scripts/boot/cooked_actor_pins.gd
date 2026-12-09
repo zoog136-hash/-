@@ -30,12 +30,25 @@ const PARTS := {
 	"a6188a3bb12413dd5c28545782dc4c4f1a934b8e7de6608ddd4fa67af892268b": [1, 2, "twilight523-cooked-1of2.zip"],
 	"9eb3d57e84bec7f5c7e069cc0cac9d65d3b3c0b0719af06eabb0481f679cdf38": [2, 2, "twilight523-cooked-2of2.zip"],
 }
+## Cooked add-on packs carried by the game pack next to r6 (same format and
+## bank; other actors, so no file name overlaps r6). Release
+## cooked-63fb1355-v2-r6-addon1 (Twm PR #3, run 48071623454, game code 62a217b):
+## boss and NPC bodies 26625, 23023, 8215, 17824, 22199, 20858, 18271, 20442,
+## 16231, 26223, 29319, 16313, 21326, 20924, 20936, 20319, 27887, 7234, 7236,
+## 13424, 1208, 2090, 12650, 695, 2400, 15073, 2491 requested (13424 produced no
+## bundle): 26 bundles / 29 entries,
+## 254,759,515 bytes. Cooked id -> {SHA-256 of each part -> [part, parts, file]}.
+const ADDON_PACKS := {
+	"5ef7f8b50953a21a12f825ccfa40153cc8e70fd7af69c7af914f44583c8d5d47": {
+		"f6796488f51d4db7480824a7c47d07e3fcc7969f446cced6cfc9194ca221e182": [1, 1, "twilight523-cooked-1of1.zip"],
+	},
+}
 ## Game pack seal (tools/pack/build_game_pack.py): the same cooked members,
 ## carried inside the game pack parts instead of the two ZIPs above, are
 ## accepted only when the installer's digest over their verified rows
-## (sorted "path\0bytes\0sha256\n", 3,815 members, 3,372,845,366 bytes,
-## computed from the two pinned parts) equals this pin.
-const MEMBERS_DIGEST := "fbfe58929a27d607719e2a8d9ff733233c2345ccb18dcce3fe1f96e34081ff3a"
+## (sorted "path\0bytes\0sha256\n" of r6 and every ADDON_PACKS member: 3,841
+## members, 3,627,604,881 bytes, computed from the pinned parts) equals this pin.
+const MEMBERS_DIGEST := "02adad5408b4e6e74f189183a12f4f409da0c4c54a7ae35198efcaa7e113ad89"
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID
 static var parts: Dictionary = PARTS

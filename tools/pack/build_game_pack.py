@@ -112,6 +112,12 @@ def code_pins(repo: Path = REPO) -> dict:
     if block:
         for sha, part, total, name in re.findall(r'"([0-9a-f]{64})":\s*\[(\d+),\s*(\d+),\s*"([^"]+)"\]', block.group(1)):
             parts[sha] = [int(part), int(total), name]
+    addon_packs = {}
+    block = re.search(r"^const ADDON_PACKS := \{(.*?)^\}", cooked, re.M | re.S)
+    if block:
+        for cooked_id, body in re.findall(r'"([0-9a-f]{64})":\s*\{(.*?)\}', block.group(1), re.S):
+            for sha, part, total, name in re.findall(r'"([0-9a-f]{64})":\s*\[(\d+),\s*(\d+),\s*"([^"]+)"\]', body):
+                addon_packs.setdefault(cooked_id, {})[sha] = [int(part), int(total), name]
     feedback = (repo / "scripts/boot/cooked_feedback_supplement.gd").read_text(encoding="utf-8")
     files = {}
     block = re.search(r"^const FILES := \{(.*?)^\}", feedback, re.M | re.S)
@@ -127,6 +133,7 @@ def code_pins(repo: Path = REPO) -> dict:
         "cooked_dir": _gd_const(cooked, "COOKED_DIR"),
         "cooked_bank_sha256": _gd_const(cooked, "SOURCE_BANK_MANIFEST_SHA256"),
         "cooked_parts": parts,
+        "cooked_addon_packs": addon_packs,
         "cooked_format_tag": _gd_const(fmt, "FORMAT_TAG"),
         "feedback_dir": _gd_const(feedback, "DIR"),
         "feedback_archive_sha256": _gd_const(feedback, "ARCHIVE_SHA"),
@@ -267,22 +274,27 @@ def addon_members(paths, pins):
 
 
 def cooked_members(paths, pins):
+    """The pinned main cooked pack plus every pinned cooked add-on pack."""
     if not paths:
         return []
     require(pins["cooked_parts"], "this game code pins no cooked parts")
-    seen, members = set(), []
+    packs = {pins["cooked_id"]: pins["cooked_parts"]}
+    packs.update(pins.get("cooked_addon_packs", {}))
+    seen, members = {cooked_id: set() for cooked_id in packs}, []
     for path in paths:
         sha = sha256_file(path)
-        pin = pins["cooked_parts"].get(sha)
-        require(pin is not None, f"{path.name}: SHA-256 {sha[:12]} is not pinned in cooked_actor_pins.gd")
+        owner = next((cooked_id for cooked_id, parts in packs.items() if sha in parts), None)
+        require(owner is not None, f"{path.name}: SHA-256 {sha[:12]} is not pinned in cooked_actor_pins.gd")
+        pin = packs[owner][sha]
         with zipfile.ZipFile(path) as archive:
             index = _part_index(archive, path.name)
-            require(index.get("cooked") is True and index["pack_id"] == pins["cooked_id"]
+            require(index.get("cooked") is True and index["pack_id"] == owner
                     and int(index["part"]) == pin[0] and int(index["parts"]) == pin[1], f"{path.name}: cooked identity")
             members.extend(_zip_members(archive, path, index, "cooked", path.name))
-        seen.add(pin[0])
-    want = {pin[0] for pin in pins["cooked_parts"].values()}
-    require(seen == want, f"cooked parts missing: have {sorted(seen)} of {sorted(want)}")
+        seen[owner].add(pin[0])
+    for cooked_id, parts in packs.items():
+        want = {pin[0] for pin in parts.values()}
+        require(seen[cooked_id] == want, f"cooked {cooked_id[:8]} parts missing: have {sorted(seen[cooked_id])} of {sorted(want)}")
     # cooked/<FORMAT_TAG>/... plus the cook record cooked/cooked_manifest.json.
     root = pins["cooked_dir"] + "/"
     require(all(m.name.startswith(root) for m in members), f"cooked member outside {root}")
@@ -353,9 +365,20 @@ def used_filter(members, used_path, descriptor):
     if used_path is None:
         return members, {"applied": False}
     used = json.loads(Path(used_path).read_text(encoding="utf-8"))
-    names = used.get("members") if isinstance(used, dict) else None
-    require(isinstance(names, list) and all(isinstance(n, str) for n in names), "--used-set needs {\"members\": [...]}")
-    keep = set(names)
+    rows = used.get("members") if isinstance(used, dict) else None
+    require(isinstance(rows, list), "--used-set needs {\"members\": [...]}")
+    # Rows are paths, or {member_path, size, sha256, ...} from the missing gate.
+    expected = {}
+    for row in rows:
+        if isinstance(row, str):
+            expected[row] = None
+        else:
+            require(isinstance(row, dict) and safe_relative(row.get("member_path")), f"used-set row {row!r}")
+            pin = (row.get("size"), row.get("sha256"))
+            require(pin[0] is None or isinstance(pin[0], int), f"used-set size of {row['member_path']}")
+            require(pin[1] is None or is_sha(pin[1]), f"used-set sha256 of {row['member_path']}")
+            expected[row["member_path"]] = pin
+    keep = set(expected)
     keep.add(descriptor["tables"]["path"])
     for section in SECTIONS:
         if isinstance(descriptor.get(section), dict):
@@ -370,7 +393,12 @@ def used_filter(members, used_path, descriptor):
     known = {m.name for m in members}
     unknown = sorted(n for n in keep if n not in known)
     require(not unknown, f"used set names {len(unknown)} members the pack lacks, e.g. {unknown[:3]}")
-    return kept, {"applied": True, "used_set_sha256": sha256_file(Path(used_path)), "omitted": len(omitted),
+    for m in kept:
+        pin = expected.get(m.name)
+        if pin and pin[0] is not None:
+            require(m.size == pin[0], f"{m.name}: {m.size} bytes, used set says {pin[0]}")
+    return kept, {"applied": True, "schema": used.get("schema", ""), "expected": expected,
+                  "used_set_sha256": sha256_file(Path(used_path)), "omitted": len(omitted),
                   "omitted_bytes": omitted_bytes, "omitted_listing_sha256": hashlib.sha256("\n".join(sorted(omitted)).encode()).hexdigest()}
 
 
@@ -383,12 +411,17 @@ def group_digest(members) -> str:
     return digest.hexdigest()
 
 
-def plan_parts(members, max_bytes, max_entries):
+def _cost(m) -> int:
+    """Bytes a member occupies in a part: data plus local/central headers and
+    its row in the part index."""
+    return m.packed + 128 + len(m.name.encode()) * 3 + 100
+
+
+def _greedy(members, cap, max_entries):
     parts, current, size = [], [], 0
     for m in members:
-        cost = m.packed + 128 + len(m.name.encode()) * 3 + 100
-        require(cost + DESCRIPTOR_RESERVE < max_bytes, f"member larger than a part: {m.name}")
-        if current and (size + cost + DESCRIPTOR_RESERVE > max_bytes or len(current) + 3 >= max_entries):
+        cost = _cost(m)
+        if current and (size + cost > cap or len(current) + 3 >= max_entries):
             parts.append(current)
             current, size = [], 0
         current.append(m)
@@ -396,6 +429,24 @@ def plan_parts(members, max_bytes, max_entries):
     if current:
         parts.append(current)
     return parts
+
+
+def plan_parts(members, max_bytes, max_entries):
+    """Fewest parts, then the most even split: the smallest per-part cap that
+    still needs no more parts than the 1.9 GB limit does (members keep their
+    order, so the result is deterministic)."""
+    limit = max_bytes - DESCRIPTOR_RESERVE
+    for m in members:
+        require(_cost(m) < limit, f"member larger than a part: {m.name}")
+    fewest = len(_greedy(members, limit, max_entries))
+    low, high = max(_cost(m) for m in members) if members else 0, limit
+    while low < high:
+        cap = (low + high) // 2
+        if len(_greedy(members, cap, max_entries)) <= fewest:
+            high = cap
+        else:
+            low = cap + 1
+    return _greedy(members, high, max_entries)
 
 
 def zip_entry(name: str, compress: bool = False) -> zipfile.ZipInfo:
@@ -449,6 +500,11 @@ def build(args) -> dict:
     try:
         measure(members, opened)
         startup_check(members)
+        for m in members:
+            pin = used.get("expected", {}).get(m.name)
+            if pin and pin[1] is not None:
+                require(m.sha256 == pin[1], f"{m.name}: SHA-256 differs from the used set")
+        used.pop("expected", None)
         for section, file_name in SECTIONS.items():
             entry = descriptor.get(section)
             if isinstance(entry, dict):

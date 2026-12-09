@@ -62,7 +62,8 @@ func adopt() -> void:
 func run() -> void:
 	var base := "user://seed_pack_adoption_test_" + str(Time.get_ticks_usec())
 	DirAccess.make_dir_recursive_absolute(base)
-	OS.set_environment(BAKE.ADOPT_ENV, "")
+	# Adoption is opt-in since the game pack (seeds are read in place).
+	OS.set_environment(BAKE.ADOPT_ENV, "1")
 	# 1. A seed nobody read is copied after boot, exactly.
 	var unread_value := {"unread": "u".repeat(SEED.CHUNK + 5)}
 	var unread := var_to_bytes(unread_value)
