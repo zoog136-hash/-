@@ -811,7 +811,8 @@ func _process(_delta: float) -> void:
 		if game:
 			var digest := HashingContext.new()
 			digest.start(HashingContext.HASH_SHA256)
-			digest.update(bytes)
+			# Empty originals exist; update() refuses an empty buffer.
+			if not bytes.is_empty(): digest.update(bytes)
 			if digest.finish().hex_encode() != str(entry[2]):
 				_fail_part("조각의 파일이 손상되었습니다 (SHA-256): " + str(entry[0]))
 				return
