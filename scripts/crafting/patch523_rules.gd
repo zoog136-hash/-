@@ -1063,6 +1063,22 @@ static func identity(physical: Dictionary) -> String:
 		if stored_id==source_id or (native_id in ["30671","130551"] and stored_id==native_id): return native_id
 	return ""
 
+## A pinned (saved) field equals the catalog's. JSON restores integral
+## numbers inside arrays as floats ([2] -> [2.0], e.g. source_equip_group_ids),
+## and a Godot Array compares 2.0 != 2, so a reloaded seal stopped matching
+## its own catalog entry; array elements compare by numeric value, in order.
+static func _saved_value_matches(saved: Variant, canonical: Variant) -> bool:
+	if saved is Array and canonical is Array:
+		if saved.size()!=canonical.size(): return false
+		for index: int in saved.size():
+			var left: Variant=saved[index]
+			var right: Variant=canonical[index]
+			if typeof(left) in [TYPE_INT,TYPE_FLOAT] and typeof(right) in [TYPE_INT,TYPE_FLOAT]:
+				if float(left)!=float(right): return false
+			elif left!=right: return false
+		return true
+	return saved==canonical
+
 static func _source_ids_match(left: Variant, right: Variant, allow_zero: bool=false, ordered: bool=false) -> bool:
 	if not left is Array or not right is Array or left.size()!=right.size(): return false
 	var a: Array[int]=[]
@@ -1185,7 +1201,7 @@ func _state_matches(physical: Dictionary, material: Dictionary, allow_smelt_loss
 			if key == "source_enchant_group_ids":
 				# JSON restores integral group IDs as floats inside the array.
 				if not _source_ids_match(pinned.get(key),canonical[key],false,true): return false
-			elif key not in ["desc","bless_state","blessed","source_bless_raw","patch523_item_use","source_class_ids","source_equip_slot_ids"] and pinned.get(key)!=canonical[key]: return false
+			elif key not in ["desc","bless_state","blessed","source_bless_raw","patch523_item_use","source_class_ids","source_equip_slot_ids"] and not _saved_value_matches(pinned.get(key),canonical[key]): return false
 	for key: Variant in pinned:
 		if key == "originalSourceOptions":
 			if pinned[key] != canonical.get("sourceOptions", []):
