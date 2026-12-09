@@ -1269,6 +1269,49 @@ func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 			changed = true
 	return {"delay_ms":delay,"group":group,"class_change":changed}
 
+## Original 523 damage (user decision 2026-12-08: "원본 Bonus가 있는 피해행은 원본
+## 값으로"): an attack/status skill whose bound SpellClass carries
+## SpellDamageBase / SpellDamageDice* (spell level 0, the same reading as the
+## active child spells) deals that base + dice instead of the TWILIGHT power.
+## The damage stages after it (bonuses, critical, resistance) stay the
+## existing deal_damage pipeline (no original formula exists for them).
+## Turn undead keeps its own kill rule (its original row is 9999 + 1000d1000).
+const ORIGINAL_DAMAGE_MODES: Array[String] = ["attack", "status"]
+func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
+	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
+	var child: Dictionary = original_damage_values(spell_id)
+	if child.is_empty(): return
+	record["power"] = int(child.get("base", 0))
+	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id}
+	record.source523["combat_formula"] = "ORIGINAL_DAMAGE_BASE_DICE+EXISTING_TWILIGHT_STAGES"
+	record.source523.applied.append("damage_dice")
+
+## The spell's own level-0 SpellDamageBase / SpellDamageDice* rows (bonus
+## application 0/0), whatever else the spell carries: 룬 스턴 95102 also names a
+## NextSpellClassID follow-up, which approx_child_spell treats as blocking, so
+## its 94 + 3d10 was never read. Empty when the spell declares no damage.
+func original_damage_values(spell_id: int) -> Dictionary:
+	var values: Dictionary = {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
+		var name: String = str(entry.type.get("Name", ""))
+		if name in ["SpellDamageBase", "SpellDamageDiceNumber", "SpellDamageDiceSpotCount"] and _source_integer(entry.bonus.get("Value")):
+			values[name] = int(entry.bonus.Value)
+	if not values.has("SpellDamageBase") and not values.has("SpellDamageDiceNumber"): return {}
+	var number: int = int(values.get("SpellDamageDiceNumber", 0))
+	var sides: int = int(values.get("SpellDamageDiceSpotCount", 0))
+	if number < 0 or number > 100 or (number > 0 and sides < 1): return {}
+	return {"base":int(values.get("SpellDamageBase", 0)), "number":number, "sides":sides}
+
+## The original base + dice roll of a skill record (power alone otherwise).
+static func roll_power(skill: Dictionary, rng: RandomNumberGenerator) -> int:
+	var amount: int = int(skill.get("power", 20))
+	var dice: Variant = skill.get("source_damage_dice")
+	if dice is Dictionary:
+		for _die: int in clampi(int(dice.get("number", 0)), 0, 100): amount += rng.randi_range(1, maxi(1, int(dice.get("sides", 1))))
+	return amount
+
 func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	var id := str(record.get("id", ""))
 	if not profiles.has(id): return record
@@ -1443,6 +1486,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			return record
 		record["mana"] = int(mana[0])
 		record.source523.applied.append("mana")
+	_apply_original_damage_dice(record, mode, int(row.ID))
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
 			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:

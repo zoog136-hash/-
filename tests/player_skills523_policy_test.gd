@@ -205,6 +205,15 @@ func run() -> void:
 	# 2026-11-29: an original material is the same item whichever owner set the
 	# cost (reference profile, local reagent, toggle proc, unbound legacy row).
 	check(SOURCE.inventory_keys({},"마력의 돌")==["마력의 돌","마력의 돌 (각인)"],"an unbound original material cost accepts the engraved shop stack")
+	# User decision 2026-12-08: an original SpellDamageBase + dice replaces the
+	# TWILIGHT power; the later damage stages are unchanged.
+	var dice_rng := RandomNumberGenerator.new(); dice_rng.seed = 7
+	check(SOURCE.roll_power({"power":8,"source_damage_dice":{"number":2,"sides":1}},dice_rng) == 10, "original base 8 + 2d1 = 10")
+	var rolled: int = SOURCE.roll_power({"power":30,"source_damage_dice":{"number":20,"sides":9}},dice_rng)
+	check(rolled >= 50 and rolled <= 210, "original base 30 + 20d9 stays in its range: %d" % rolled)
+	check(SOURCE.roll_power({"power":12},dice_rng) == 12 and SOURCE.roll_power({},dice_rng) == 20, "without original dice the record power is used unchanged")
+	var service_text: String = FileAccess.get_file_as_string("res://scripts/skills/skill_service.gd")
+	check(service_text.contains("Catalog.SOURCE523.roll_power(skill, world.rng)"), "deal_damage rolls the original dice")
 	# User decision 2026-12-08 (B): no self-made "스킬 재료 · X" stack exists.
 	check(SOURCE.inventory_keys({"reference_approx523":true},"정제석")==["정제석","정제석 (각인)"],"an approximation's material is paid only from the original material stacks")
 	check(SOURCE.inventory_keys({"source523":{"applied":[]}},"에테르 결정체")==["에테르 결정체","에테르 결정체 (각인)","에테르 결정체 (각인) · 원본#289412"],"에테르 결정체 accepts its engraved shop stack (the merchant's original-name stack)")

@@ -1077,7 +1077,8 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	var single_contact: bool = not area_cast and skill.get("mode")=="attack" and str(skill.get("shape","single"))=="single" \
 		and not skill.has("status") and int(skill.get("hits",1))==1 and not skill.has("reference_extra_hit_chance")
 	var health_before: int = target.hp if local_effect or single_contact else 0
-	var amount: int = int(skill.get("power", 20)) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
+	# Original base + dice when the bound SpellClass declares them (player_skills523).
+	var amount: int = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
 	var source_kind: String=str(skill.get("attack_type","melee"))
 	amount += world._weapon_item_buff_damage(source_kind)
 	if world.get("growth")!=null:
