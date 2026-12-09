@@ -477,7 +477,7 @@ var catalog_db: Dictionary = {}
 var inven_record_index: Dictionary = {}
 var catalog_item_by_source_id: Dictionary = {} # stable Inven ID -> full record
 var catalog_item_variant_count: Dictionary = {} # name -> count; never dedupe rows
-var verified_catalog_options: Dictionary = {}
+const CARD_CATEGORIES: Array[String] = ["변신", "마법인형", "성물"]
 var catalog_image_index: Dictionary = {}
 var directional_art: Dictionary = {}
 var combinations=preload("res://scripts/combinations/runtime.gd").new()
@@ -1226,6 +1226,10 @@ func _load_data() -> void:
 	var db_value: Variant = BUILT_IN_DATA.read_json(DB_PATH)
 	if db_value is Dictionary:
 		game_db = db_value as Dictionary
+	# The old game_db card sections are not read (original 523 only,
+	# 2026-12-09): cards come from the original BuffCard decks.
+	for card_category: String in CARD_CATEGORIES:
+		game_db.erase(card_category)
 	# Pre-November monster records (game_db_v17, the old world catalog and the
 	# reviewed L1J monsters) are not used (user decision 2026-11-10): monsters
 	# come from the installed 523 pack (SP2 bank and 523 spawn regions).
@@ -1254,6 +1258,12 @@ func _load_data() -> void:
 	var catalog_value: Variant = BUILT_IN_DATA.read_json(CATALOG_PATH)
 	if catalog_value is Dictionary:
 		catalog_db = catalog_value as Dictionary
+	# The Inven card sections of catalog_v19 are never used (original 523
+	# only, 2026-12-09): BASE508.apply_catalog fills 변신/마법인형/성물 from
+	# the original BuffCard decks 1/2/98 below. The file bytes stay unchanged
+	# (other models pin its SHA).
+	for card_category: String in CARD_CATEGORIES:
+		catalog_db.erase(card_category)
 	var catalog_items_value: Variant = catalog_db.get("아이템", [])
 	if catalog_items_value is Array:
 		CURRENCY_DROP.ensure_items(catalog_items_value as Array)
@@ -1278,7 +1288,6 @@ func _load_data() -> void:
 	preload("res://scripts/cards/native_awakening_supply.gd").install_current_definitions(catalog_db)
 	mark = FRAME_HITCH.detail_next("boot.data_register_native", mark)
 	_index_catalog_item_sources()
-	_load_verified_catalog_options()
 	_stash_inven_raw_options()
 	_normalize_option_policies()
 	mark = FRAME_HITCH.detail_next("boot.data_catalog_options", mark)
@@ -1346,7 +1355,7 @@ func _refresh_patch523_drop_catalog() -> void:
 func _stash_inven_raw_options() -> void:
 	# Preserve authoritative raw source clauses for audit while displaying
 	# a local single-player normalized subset in the encyclopedia.
-	for category: String in ["아이템", "변신", "마법인형", "성물"]:
+	for category: String in ["아이템"]:
 		var entries: Variant = catalog_db.get(category, [])
 		if not (entries is Array):
 			continue
@@ -1364,7 +1373,7 @@ func _enrich_inven_catalog() -> void:
 	# attach typed passives only to exact source rows.
 	inven_record_index.clear()
 	var parsed_options: Dictionary = {}
-	for category: String in ["아이템", "변신", "마법인형", "성물"]:
+	for category: String in ["아이템"]:
 		var category_index: Dictionary = {}
 		var value: Variant = catalog_db.get(category, [])
 		if value is Array:
@@ -1598,7 +1607,7 @@ func _normalize_option_policies() -> void:
 	_pvp_only_catalog_log = []
 	_pvp_only_catalog_index = {}
 	for source: Dictionary in [game_db, catalog_db]:
-		for category: String in ["아이템", "변신", "마법인형", "성물"]:
+		for category: String in ["아이템"]:
 			var raw_entries: Variant = source.get(category, [])
 			if not (raw_entries is Array):
 				continue
@@ -1700,61 +1709,15 @@ func _verified_catalog_record(category: String, source_record: Dictionary) -> Di
 	return resolved
 
 func _verified_catalog_record_uncached(category: String, source_record: Dictionary) -> Dictionary:
-	if category in ["변신","마법인형","성물"] and BASE508.native(source_record):
+	if category in CARD_CATEGORIES:
+		# Original BuffCard records only. A legacy Inven card record (an old
+		# save's equipped card) resolves to nothing and grants no stats; its
+		# ownership stays in card_draw_fusion's preserved_unmapped_collection.
+		if not BASE508.native(source_record): return {}
 		var canonical: Dictionary=BASE508.canonical(source_record)
 		if canonical.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,canonical):return {}
 		return canonical
-	source_record = _source_catalog_record(category, source_record)
-	var category_values: Dictionary = verified_catalog_options.get(category, {}) as Dictionary
-	var name_value: String = str(source_record.get("name", ""))
-	var override_value: Variant = category_values.get(name_value, {})
-	if not (override_value is Dictionary) or (override_value as Dictionary).is_empty():
-		return source_record
-	var override_entry: Dictionary = override_value as Dictionary
-	var stats: Dictionary = override_entry.get("stats", {}) as Dictionary
-	var merged: Dictionary = source_record.duplicate(true)
-	for option: Variant in stats.keys():
-		merged[str(option)] = stats[option]
-	var runtime_description: String = str(override_entry.get("desc", source_record.get("desc", "")))
-	if int(stats.get("mpRecoveryTick", 0)) > 0:
-		runtime_description = runtime_description.replace(
-			"MP 회복(틱) +%d" % int(stats.get("mpRecoveryTick", 0)), "MP 자동회복(30초) +5"
-		)
-	if int(stats.get("hpAbsoluteRecovery", 0)) > 0:
-		runtime_description = runtime_description.replace(
-			"HP 절대회복 +%d" % int(stats.get("hpAbsoluteRecovery", 0)), "HP 자동회복(30초) +5"
-		)
-	if bool(stats.get("hpAbsorption", false)):
-		runtime_description = runtime_description.replace("HP 흡수", "HP 흡수(공격 적중마다 1)")
-	merged["desc"] = runtime_description.replace("PVP", "PVE").replace("PvP", "PvE")
-	if not merged.has("damage_reduction_ignore"):
-		for part: String in str(merged.get("desc", "")).split("·"):
-			var segment: String = part.strip_edges()
-			if segment.begins_with("대미지 리덕션 무시"):
-				merged["damage_reduction_ignore"] = maxi(0, ITEM_OPTIONS._signed_integer(segment.substr("대미지 리덕션 무시".length())))
-	merged["reference_verified"] = true
-	merged["reference_source"] = str(override_entry.get("source", ""))
-	return merged
-
-func _load_verified_catalog_options() -> void:
-	var path: String = "res://data/lineagem_verified_base_options.json"
-	if not FileAccess.file_exists(path):
-		return
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (parsed is Dictionary):
-		return
-	verified_catalog_options = parsed as Dictionary
-	# Modify only verified named base cards, not custom/generated content.
-	# The old save-format card is independently corrected on read too.
-	for category: String in ["마법인형", "성물"]:
-		for source: Dictionary in [game_db, catalog_db]:
-			var entries_value: Variant = source.get(category, [])
-			if not (entries_value is Array):
-				continue
-			var entries: Array = entries_value as Array
-			for index: int in range(entries.size()):
-				if entries[index] is Dictionary:
-					entries[index] = _verified_catalog_record(category, entries[index] as Dictionary)
+	return _source_catalog_record(category, source_record)
 
 func _has_hp_absorption() -> bool:
 	_refresh_equipment_effects()
@@ -10705,30 +10668,8 @@ func _build_job_classes() -> void:
 			var job_name: String = str(definition.name)
 			job_classes.append({"name":job_name,"transform_name":"","image_path":"","source_id":"","source_class":definition,"weapon":_job_weapon_text(job_name),"role":_job_role_from_skills(job_name),"primary_stat":str(JOB_PRIMARY_STAT.get(job_name,""))})
 		return
-	var transforms: Array = catalog_db.get("변신", []) as Array
-	for job_name: String in JOB_CLASS_ORDER:
-		var transform_record: Dictionary = {}
-		for value: Variant in transforms:
-			if not (value is Dictionary):
-				continue
-			var record: Dictionary = value as Dictionary
-			if str(record.get("grade", "")) != "신화":
-				continue
-			var transform_name: String = str(record.get("name", ""))
-			if transform_name.begins_with("신화-" + job_name):
-				transform_record = record
-				break
-		if transform_record.is_empty():
-			continue
-		job_classes.append({
-			"name": job_name,
-			"transform_name": str(transform_record.get("name", "")),
-			"image_path": str(transform_record.get("image_path", "")),
-			"source_id": str(transform_record.get("sourceId", "")),
-			"weapon": _job_weapon_text(job_name),
-			"role": _job_role_from_skills(job_name),
-			"primary_stat": str(JOB_PRIMARY_STAT.get(job_name, ""))
-		})
+	# Without the original card input there are no class definitions; the old
+	# Inven "신화-<job>" transform rows are not read (original 523 only).
 
 func _job_weapon_text(job_name: String) -> String:
 	var allowed_value: Variant = JOB_ALLOWED_WEAPONS.get(job_name, [])
@@ -10786,17 +10727,10 @@ func _job_profile(job_name: String) -> Dictionary:
 				return profile
 	return {}
 
-func _job_transform_record(job_name: String) -> Dictionary:
-	var profile: Dictionary = _job_profile(job_name)
-	var target_name: String = str(profile.get("transform_name", ""))
-	if target_name == "":
-		return {}
-	var transforms: Array = catalog_db.get("변신", []) as Array
-	for value: Variant in transforms:
-		if value is Dictionary:
-			var record: Dictionary = value as Dictionary
-			if str(record.get("name", "")) == target_name:
-				return record
+## Class profiles carry no named transform any more (original classes have
+## transform_name ""; the old Inven "신화-<job>" name match was removed), so a
+## class never forces a transform record.
+func _job_transform_record(_job_name: String) -> Dictionary:
 	return {}
 
 func _ensure_job_class_visual() -> void:
@@ -13264,22 +13198,8 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 
 func _directional_image_path(kind: String, record: Dictionary) -> String:
 	var source_id: String = str(record.get("sourceId", ""))
-	# PR122: explicit presentation-only source sharing; combat/catalog IDs remain distinct.
-	# Mythic male Dark Elf/Gunner use their female source; both colored
-	# Lance Masters use the ordinary transform:44 source with independent tints.
-	if kind == "transform":
-		var visual_donors: Dictionary = {"138":"139", "140":"141", "179":"44", "182":"44"}
-		if visual_donors.has(source_id):
-			var donor_id: String = str(visual_donors[source_id])
-			var donor_metadata: Dictionary = directional_art.get("transform:" + donor_id, {})
-			var donor_directional: String = str(donor_metadata.get("path", ""))
-			if not donor_directional.is_empty() and preload("res://scripts/resources/retired_assets.gd").usable(donor_directional):
-				return donor_directional
-			for donor_record: Dictionary in catalog_db.get("변신", []):
-				if str(donor_record.get("sourceId", "")) == donor_id:
-					var donor_path: String = str(donor_record.get("image_path", ""))
-					if preload("res://scripts/resources/retired_assets.gd").usable(donor_path): return donor_path
-					break
+	# (The PR122 Inven-ID presentation donors 138/140/179/182 were removed:
+	# card records are original BuffCard records, original 523 only.)
 	var key: String = "%s:%s" % [kind, source_id]
 	var value: Variant = directional_art.get(key, {})
 	if value is Dictionary:
@@ -13293,24 +13213,21 @@ func _directional_image_path(kind: String, record: Dictionary) -> String:
 func _current_transform_visual_record(saved: Dictionary) -> Dictionary:
 	# Equipment saves retain their gameplay snapshot. Only presentation follows
 	# the current catalog, including when an old save has no animation_profile.
+	# Matched by the original card sourceId only: a legacy name-only (Inven)
+	# record is never given an original card's presentation by name.
 	var source_id: String = str(saved.get("sourceId", ""))
-	var saved_name: String = str(saved.get("name", ""))
+	if source_id.is_empty(): return saved
 	var current: Dictionary = {}
 	var matches: int = 0
 	for value: Variant in catalog_db.get("변신", []):
 		if not value is Dictionary: continue
 		var candidate: Dictionary = value as Dictionary
-		var matched: bool = str(candidate.get("sourceId", "")) == source_id if not source_id.is_empty() else (not saved_name.is_empty() and str(candidate.get("name", "")) == saved_name)
-		if matched:
+		if str(candidate.get("sourceId", "")) == source_id:
 			current = candidate
 			matches += 1
 	if matches != 1: return saved
 	var visual: Dictionary = saved.duplicate(true)
 	var presentation: Dictionary = current.duplicate(true)
-	# A legacy name-only save still needs the canonical presentation identity
-	# for direction donors and the transform's RUN/WALK policy. Never migrate
-	# the persisted equipment record or its gameplay identity here.
-	if source_id.is_empty(): visual["sourceId"] = presentation.get("sourceId", "")
 	for property: String in ["animation_profile", "image_path"]:
 		if presentation.has(property): visual[property] = presentation[property]
 		else: visual.erase(property)

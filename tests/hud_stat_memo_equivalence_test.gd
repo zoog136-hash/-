@@ -121,12 +121,15 @@ func _run() -> void:
 		if chosen == null: chosen = fallback
 		if chosen != null: world.equipped_catalog[category] = chosen
 		_compare(world, "card %s" % category)
-	# A card whose melee/ranged/magic catalog values all differ, present in
-	# every catalog (the core CI fixture has no such original card): a memo
-	# entry shared between attack kinds shows here.
+	# A name-only legacy (Inven) card record carries per-kind values in its
+	# description. Cards are original BuffCard records only (2026-12-09): such
+	# a record grants nothing, memoized or not. (With the 523 pack the loop
+	# above equips real original cards, whose per-kind values are compared.)
 	world.equipped_catalog["마법인형"] = {"name": "메모 동등성 시험 인형",
 		"desc": "근거리 대미지 +3 · 원거리 대미지 +5 · 마법 대미지 +7 · 근거리 명중 +2 · 원거리 명중 +4 · 마법 명중 +6 · 근거리 치명타 +1 · 원거리 치명타 +2 · 마법 치명타 +3"}
-	_compare(world, "card with per-kind catalog values")
+	world._invalidate_equipment_static()
+	check(world._verified_catalog_record("마법인형", world.equipped_catalog["마법인형"]).is_empty(), "a legacy non-original card record resolves to nothing")
+	_compare(world, "legacy card record grants nothing")
 	# Timed item buffs and skill buffs feed the damage, accuracy and speeds.
 	world.active_item_buffs["memo equivalence buff"] = {"remaining": 600.0, "duration": 600.0, "melee_damage": 3, "ranged_damage": 2, "sp": 1,
 		"melee_accuracy": 4, "magic_accuracy": 2, "def": 2, "hp_flat": 50, "move_speed": 12.5, "attack_speed": 10}
@@ -148,6 +151,12 @@ func _run() -> void:
 	# differs in every catalog family. Equipment accuracy depends on the
 	# class's wearable gear and is reported, not required.
 	var families: Array[String] = ["equipment_damage_", "catalog_damage_", "catalog_accuracy_", "catalog_critical_"]
+	# Card (catalog_*) values come only from original BuffCard records now; the
+	# synthetic legacy card no longer grants them. Without the 523 pack there
+	# is no original card, so only the equipment family is required here.
+	if world.BASE508.cards().is_empty():
+		families = ["equipment_damage_"]
+		print("VALIDATION_SCOPE no original card input: per-kind card (catalog_*) memo values need the 523 pack")
 	for family: String in families:
 		check(distinct.has(family), "some step shows different %s values per attack kind (%s)" % [family, str(distinct.keys())])
 	check(steps >= 6, "the comparison covered gear, cards and buffs (%d steps)" % steps)
