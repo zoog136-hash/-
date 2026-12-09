@@ -298,6 +298,15 @@ class BuildGamePackTest(PackCase):
         used.write_text(json.dumps({"schema": "test", "members": rows}))
         report = self.build(used_set=used)
         self.assertEqual(report["used_set"]["omitted"], 1)
+        # The extracted pack's descriptor files (written by the installer) are
+        # not members; a used set made from an extracted pack names them.
+        rows.append({"member_path": "source523_pack.json", "size": 1, "sha256": "1" * 64})
+        rows.append({"member_path": "source523_addons.json", "size": 1, "sha256": "2" * 64})
+        used.write_text(json.dumps({"schema": "test", "members": rows}))
+        report = self.build("out_generated", used_set=used)
+        self.assertEqual(report["used_set"]["generated_skipped"], ["source523_addons.json", "source523_pack.json"])
+        self.assertEqual(report["used_set"]["omitted"], 1)
+        rows = rows[:-2]
         rows[0]["sha256"] = "0" * 64
         used.write_text(json.dumps({"schema": "test", "members": rows}))
         self.assertEqual(game.main(self.fx.args("bad", used_set=used)), 1)

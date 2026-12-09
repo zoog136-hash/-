@@ -43,6 +43,9 @@ import zlib
 PACK_SCHEMA = "twilight-client523-resource-pack-v1"
 PART_SCHEMA = "twilight-client523-resource-pack-part-v1"
 GAME_SCHEMA = "twilight-game-pack-v1"
+# Files of an extracted pack that are not pack members: the installer writes
+# them (pack and add-on descriptors, part indexes). A used set may name them.
+GENERATED_FILES = {"source523_pack.json", "source523_addons.json", "source523_part.json", "installed_parts.json"}
 ADDON_SCHEMA = "twilight-client523-resource-addon-v1"
 PREFIX = "source523/"
 PART_INDEX = "source523_part.json"
@@ -454,6 +457,11 @@ def used_filter(members, used_path, descriptor):
             require(pin[0] is None or isinstance(pin[0], int), f"used-set size of {row['member_path']}")
             require(pin[1] is None or is_sha(pin[1]), f"used-set sha256 of {row['member_path']}")
             expected[row["member_path"]] = pin
+    # The extracted pack's own descriptor files are written by the installer
+    # (this builder makes the game pack descriptor); they are no members.
+    generated = sorted(n for n in expected if n in GENERATED_FILES)
+    for name in generated:
+        expected.pop(name)
     keep = set(expected)
     keep.add(descriptor["tables"]["path"])
     for section in SECTIONS:
@@ -474,7 +482,7 @@ def used_filter(members, used_path, descriptor):
         if pin and pin[0] is not None:
             require(m.size == pin[0], f"{m.name}: {m.size} bytes, used set says {pin[0]}")
     return kept, {"applied": True, "schema": used.get("schema", ""), "expected": expected,
-                  "used_set_sha256": sha256_file(Path(used_path)), "omitted": len(omitted),
+                  "used_set_sha256": sha256_file(Path(used_path)), "generated_skipped": generated, "omitted": len(omitted),
                   "omitted_bytes": omitted_bytes, "omitted_listing_sha256": hashlib.sha256("\n".join(sorted(omitted)).encode()).hexdigest()}
 
 
