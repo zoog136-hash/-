@@ -988,11 +988,11 @@ func merchant_price(id: int) -> Dictionary:
 	var profile: Variant=merchant_prices.get(str(id),{})
 	if not profile is Dictionary:return fail("NPC 가격 정책 형식 오류")
 	if not profile.is_empty() and profile.get("goods_sha256")!=merchant_signature(id):return fail("NPC 정책의 원본 판매행 불일치")
-	if profile.has("amount"):
-		for key: String in ["unit_id","class_id","amount"]:
-			if not integer(profile.get(key)) or int(profile.amount)<1:return fail("NPC 명시 가격 정책 오류")
-		if not profile.get("origin") is String or profile.origin.is_empty():return fail("NPC 명시 가격의 출처 필요")
-		return {"ok":true,"unit_id":int(profile.unit_id),"class_id":int(profile.class_id),"amount":int(profile.amount),"origin":str(profile.origin),"reference_url":str(profile.get("reference_url",""))}
+	# User decision 2026-12-09: only original merchants placed on a town NPC
+	# sell (71 MerchantGoods merchants have no EarthObjectUnit link), and the
+	# price is always the original Cost × Percentage / 100; a policy file's
+	# explicit amount no longer replaces it.
+	if not merchant_has_npc(int(offer.goods.get("MerchantsID",0))):return fail("원본에 이 상품을 파는 NPC가 없습니다")
 	var price: Dictionary=Economy.price(offer.item,offer.goods,merchant_economy)
 	var source_currency: int=npc_definitions.currency_for(int(offer.goods.MerchantsID))
 	if price.ok and source_currency>0 and not catalog.record("Currency",source_currency).is_empty():
@@ -1036,6 +1036,11 @@ func siege_running() -> bool:
 ## TWILIGHT 근사.
 static func clan_conditions_waived(label: String) -> bool:
 	return label.contains("혈맹 상인")
+
+## True when the original merchant is linked to an NPC (EarthObjectUnit
+## MerchantsID). Without the NPC definitions loaded nothing is sold.
+func merchant_has_npc(merchant_id: int) -> bool:
+	return not npc_definitions.loaded_sha256.is_empty() and npc_definitions.records.has(str(merchant_id))
 
 func npc_label(merchant_id: int) -> String:
 	if npc_definitions.loaded_sha256.is_empty():return ""
