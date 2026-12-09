@@ -35,14 +35,16 @@ const TEXTURE_CACHE=preload("res://scripts/resources/source523_texture_cache.gd"
 ## tree at a time. The manifest bytes are still hash-checked on every open.
 const BAKE=preload("res://scripts/resources/current523_bake_cache.gd")
 const MANIFEST=preload("res://scripts/ui/original_ui/source_pack_manifest.gd")
-const LOADING_FX_MEMBER := "UI/CommonUi/Fx_Loading.csb"
-const LOADING_FX_ATLAS := "UI/UI_Resource/Atlas_Common.plist"
-const LOADING_FX_FONT := "UI/Font/font_B.ttf"
-const WORLD_LOADING_MEMBER := "UI/LoadingScene.csb"
-const WORLD_LOADING_LAYOUT := "UI/Intro/LoadSceneLayout.csb"
-const WORLD_LOADING_ATLAS := "UI/UI_Resource/Atlas_Loading.plist"
-const WORLD_LOADING_SHA := "4c0c85349a26bebbfa19419d96a6ccda34024a007845da74fa379d34b208692a"
-const WORLD_LOADING_LAYOUT_SHA := "fdefa8a7511102d80be44e9a5c5a88a181e41dfb48fd43b9585cd93eb4baaf05"
+## The loading scope's producer (its key covers only that file's inputs).
+const LOADING_SCOPE=preload("res://scripts/ui/original_ui/source_loading_scope_producer.gd")
+const LOADING_FX_MEMBER := LOADING_SCOPE.LOADING_FX_MEMBER
+const LOADING_FX_ATLAS := LOADING_SCOPE.LOADING_FX_ATLAS
+const LOADING_FX_FONT := LOADING_SCOPE.LOADING_FX_FONT
+const WORLD_LOADING_MEMBER := LOADING_SCOPE.WORLD_LOADING_MEMBER
+const WORLD_LOADING_LAYOUT := LOADING_SCOPE.WORLD_LOADING_LAYOUT
+const WORLD_LOADING_ATLAS := LOADING_SCOPE.WORLD_LOADING_ATLAS
+const WORLD_LOADING_SHA := LOADING_SCOPE.WORLD_LOADING_SHA
+const WORLD_LOADING_LAYOUT_SHA := LOADING_SCOPE.WORLD_LOADING_LAYOUT_SHA
 const MANIFEST_MAX_BYTES := 128 * 1024 * 1024
 static var bake_enabled: bool=true
 var _scoped_loading_fx := false
@@ -282,8 +284,8 @@ func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
 	if bake_key.is_empty(): return _fail("original_ui_pack_not_baked")
 	# The loading screens consume only these scenes. Authenticate the same
 	# source manifest and member closure without scanning the full HUD bake.
-	var scope_name := "original_ui_loading_" + expected_sha256.left(16)
-	var scope_key := BAKE.key([bake_key, BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"])
+	var scope_name := LOADING_SCOPE.name_for(expected_sha256)
+	var scope_key := loading_scope_key(expected_sha256)
 	var records := BAKE.open_records(scope_name, scope_key) if not scope_key.is_empty() else null
 	var scope: Dictionary = _loading_scope(pack_root, records) if records != null else {}
 	# Phone 523.1433 (2026-12-08): after a change of this file the key above
@@ -318,66 +320,21 @@ func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
 	_scoped_loading_fx = true
 	return {"ok": true, "scene_count": scope.scenes.size(), "rendered": false}
 
-static func _store_loading_scope(scope_name: String, scope_key: String, scope: Dictionary) -> void:
-	var ids := PackedStringArray(["meta"])
-	var values: Array = [{"schema":scope.schema, "files":scope.files, "atlases":scope.atlases}]
-	for member: String in scope.scenes:
-		ids.append("s:" + member)
-		values.append(scope.scenes[member])
-	BAKE.write_records(scope_name, scope_key, ids, values)
+## Key of the scoped loading records: the full bake's key (manifest pin and
+## source_pack_manifest.gd) and the declared inputs of the scope producer
+## (source_loading_scope_producer.gd), by the bake producer key rule. This
+## file's own bytes are not part of it. "" when the bake is off.
+static func loading_scope_key(manifest_sha: String) -> String:
+	var bake_key := bake_key_for(manifest_sha) if bake_enabled else ""
+	if bake_key.is_empty(): return ""
+	return BAKE.producer_key(LOADING_SCOPE.name_for(manifest_sha), LOADING_SCOPE.PRODUCER, LOADING_SCOPE.SCHEMA, bake_key)
 
-static func _loading_scope(pack_root: String, baked: BAKE.RecordFile) -> Dictionary:
-	var meta: Variant = baked.read("meta")
-	if not meta is Dictionary or meta.get("schema") != "twilight-original-ui-v1" or not meta.get("files") is Dictionary or not meta.get("atlases") is Dictionary:
-		return {"error": "manifest_fields"}
-	var atlas: Variant = meta.atlases.get(LOADING_FX_ATLAS)
-	if not atlas is Dictionary or not atlas.get("page") is String:
-		return {"error": "fx_loading_atlas_missing"}
-	var files := {}
-	for member: String in [LOADING_FX_MEMBER, LOADING_FX_ATLAS, atlas.page, LOADING_FX_FONT]:
-		var entry: Variant = meta.files.get(member)
-		if not entry is Dictionary:
-			return {"error": "fx_loading_dependency_missing:" + member}
-		files[member] = entry
-	var problem := _files_intact(pack_root, files)
-	if not problem.is_empty():
-		return {"error": problem}
-	var scene: Variant = baked.read("s:" + LOADING_FX_MEMBER)
-	if not scene is Dictionary or scene.get("_source_sha256") != files[LOADING_FX_MEMBER].sha256:
-		return {"error": "scene_source_mismatch"}
-	var scenes := {LOADING_FX_MEMBER: scene}
-	var atlases := {LOADING_FX_ATLAS: atlas}
-	var world := _verified_world_loading(pack_root, baked, meta)
-	if not world.is_empty():
-		scenes.merge(world.scenes)
-		files.merge(world.files)
-		atlases.merge(world.atlases)
-	# A pack with neither world scene can safely cache just the indicator.
-	# If the pinned bake declares both, preserve a retry for a missing member.
-	var declares_world := baked.has("s:" + WORLD_LOADING_MEMBER) and baked.has("s:" + WORLD_LOADING_LAYOUT)
-	return {"schema": meta.schema, "scenes": scenes, "files": files, "atlases": atlases,
-		"complete": not declares_world or not world.is_empty()}
+static func _store_loading_scope(scope_name: String, scope_key: String, scope: Dictionary) -> bool:
+	var stored: Dictionary = LOADING_SCOPE.records(scope)
+	return bool(BAKE.write_records(scope_name, scope_key, stored.ids, stored.values))
 
-## Only the matching current523 loading layout may extend the scoped boot read.
-static func _verified_world_loading(pack_root: String, baked: RefCounted, meta: Dictionary) -> Dictionary:
-	var atlas: Variant = meta.atlases.get(WORLD_LOADING_ATLAS)
-	if not atlas is Dictionary or atlas.get("page") != "UI/UI_Resource/Atlas_Loading.png":
-		return {}
-	var files := {}
-	for member: String in [WORLD_LOADING_MEMBER, WORLD_LOADING_LAYOUT, WORLD_LOADING_ATLAS, atlas.page]:
-		var entry: Variant = meta.files.get(member)
-		if not entry is Dictionary:
-			return {}
-		files[member] = entry
-	if files[WORLD_LOADING_MEMBER].get("sha256") != WORLD_LOADING_SHA or files[WORLD_LOADING_LAYOUT].get("sha256") != WORLD_LOADING_LAYOUT_SHA or not _files_intact(pack_root, files).is_empty():
-		return {}
-	var scenes := {}
-	for member: String in [WORLD_LOADING_MEMBER, WORLD_LOADING_LAYOUT]:
-		var tree: Variant = baked.read("s:" + member)
-		if not tree is Dictionary or tree.get("_source_sha256") != files[member].sha256:
-			return {}
-		scenes[member] = tree
-	return {"files": files, "scenes": scenes, "atlases": {WORLD_LOADING_ATLAS: atlas}}
+static func _loading_scope(pack_root: String, baked: RefCounted) -> Dictionary:
+	return LOADING_SCOPE.produce(pack_root, baked, _files_intact)
 
 static func bake_name_for(manifest_sha: String) -> String:
 	return "original_ui_pack_"+manifest_sha.left(16)

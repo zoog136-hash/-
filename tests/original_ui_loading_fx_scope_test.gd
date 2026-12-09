@@ -101,8 +101,9 @@ func _run() -> void:
 	_write(manifest_path, manifest_bytes)
 
 	var bake_key := PACK.bake_key_for(sha)
-	var scope_name := "original_ui_loading_" + sha.left(16)
-	var scope_key := BAKE.key([bake_key, BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"])
+	var scope_name := PACK.LOADING_SCOPE.name_for(sha)
+	var scope_key := PACK.loading_scope_key(sha)
+	_check(scope_name == "original_ui_loading_" + sha.left(16) and not scope_key.is_empty(), "loading scope name and producer key")
 	var compact := BAKE.verified_file(scope_name, scope_key)
 	var bake := BAKE.verified_file(PACK.bake_name_for(sha), bake_key)
 	_check(not compact.is_empty() and compact != bake, "verified compact scene is persisted separately")
