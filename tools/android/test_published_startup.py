@@ -319,16 +319,38 @@ class UnsealedPublicationTests(PublicationGuardTests):
         with self.assertRaisesRegex(ValueError, "APK producer member differs"):
             self.verify_unsealed(apks=[self.apk(changed)])
 
-    def test_unsealed_ota_stays_on_the_prepared_apk_line(self):
-        for code, compat, reason in ((1201, "c" * 64, "compatibility key differs"), (1199, "d" * 64, "newly stamped")):
-            with self.subTest(reason=reason):
-                pack = ReplayPublishedStartupTests().pack(code, commit=self.commit, compat=compat)
-                members = {**pack.metadata, ota.PIN: b"{}\n"}
-                self.feed_fields.update(ota.pack_build(pack), file=f"twilight-update-{code}.pck",
-                                        url=f"{self.url}/twilight-update-{code}.pck")
-                self.write_unsealed(members)
+    def use_pack(self, code, compat):
+        pack = ReplayPublishedStartupTests().pack(code, commit=self.commit, compat=compat)
+        self.feed_fields.update(ota.pack_build(pack), file=f"twilight-update-{code}.pck",
+                                url=f"{self.url}/twilight-update-{code}.pck")
+        return {**pack.metadata, ota.PIN: b"{}\n"}
+
+    def test_unsealed_ota_is_newly_stamped(self):
+        self.write_unsealed(self.use_pack(1199, "d" * 64))
+        with self.assertRaisesRegex(ValueError, "newly stamped"):
+            self.verify_unsealed()
+
+    def test_changed_compatibility_key_publishes_a_marked_new_apk_line(self):
+        members = self.use_pack(1201, "c" * 64)
+        apk_url = "https://example.com/TWILIGHT.apk"
+        self.write_unsealed(members, apk_url=apk_url, new_apk_line=True)
+        self.verify_unsealed()
+        self.assertEqual(replay.apk_line(self.root, self.update), "new")
+        for changes, reason in (({"apk_url": apk_url}, "mark a new APK line"),
+                                ({"apk_url": apk_url, "new_apk_line": False}, "mark a new APK line"),
+                                ({"new_apk_line": True}, "must link its APK"),
+                                ({"apk_url": "http://example.com/a.apk", "new_apk_line": True}, "must link its APK")):
+            with self.subTest(changes=changes):
+                self.write_unsealed(members, **changes)
                 with self.assertRaisesRegex(ValueError, reason):
                     self.verify_unsealed()
+
+    def test_same_apk_line_must_not_claim_a_new_line(self):
+        self.write_unsealed(self.ordinary)
+        self.assertEqual(replay.apk_line(self.root, self.update), "same")
+        self.write_unsealed(self.ordinary, new_apk_line=True)
+        with self.assertRaisesRegex(ValueError, "mark a new APK line"):
+            self.verify_unsealed()
 
 
 class ReplayPublishedStartupTests(unittest.TestCase):

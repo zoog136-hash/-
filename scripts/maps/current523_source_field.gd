@@ -22,7 +22,7 @@ func configure_current523(_raw_root: String, _interpretation: Dictionary = {}) -
 func static_pursuit_epoch() -> int:
 	return _raw.get_instance_id() if loaded and has_meta("current523_generic_field") and not catalog_sha256.is_empty() else 0
 
-func _new_path_navigator() -> TwilightL1JSourceNavigation:
+func _new_path_navigator() -> OriginalSourceNavigation:
 	if static_pursuit_epoch() == 0 or policy.get("attribute_rule") != CLIENT_RULE:
 		return super._new_path_navigator()
 	var navigator := Verified523Search.new()

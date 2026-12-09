@@ -66,10 +66,18 @@ RETIRED_MAP_PATHS = (
     "data/maps/field_index.json", "data/maps_v18.json",
     "data/monsters/native_png_spawn_layout.json", "data/monsters/aden_faith_png_spawn_layout.json",
     "data/monsters/world_spawn_profiles.json",
+    # L1J (Lineage 1 Java server) world: drops, shops, visuals, SPX actors and
+    # the old addon folder (retired 2026-12-09; the 523 route search moved to
+    # scripts/maps/source_navigation.gd).
+    "addons/twilight_l1j/", "data/l1j/",
+    "scripts/loot/source3_item_links.gd", "scripts/loot/source3_drop_extensions.gd",
+    "scripts/loot/source3_reviewed_drop.gd", "data/monsters/source3_reviewed_drops.json",
+    "data/monsters/source3_drop_extensions.json",
 )
 RETIRED_MAP_CODE = re.compile(
     r"\b(?:NativePngField|NativePngRenderer|AuthoredRemakeField|RemakeSourceRenderer|"
-    r"REMAKE_REGISTRY|NATIVE_PNG|BASE508_TEST|SOURCE_PNG_GAME|HOST_PORTALS|host_portal)\b|"
+    r"REMAKE_REGISTRY|NATIVE_PNG|BASE508_TEST|SOURCE_PNG_GAME|HOST_PORTALS|host_portal|"
+    r"TwilightL1J\w*|SOURCE3_REVIEWED|EXTERNAL_SPX)\b|twilight_l1j|"
     r"res://(?:" + "|".join(re.escape(p) for p in RETIRED_MAP_PATHS) + r")")
 
 

@@ -404,9 +404,9 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	source_host_stationary = (source_action_contract_required and bool(record.get("source_m_host_stationary",false)) and bool(record.get("source_m_host_action_contract",{}).get("host_stationary",false))) or walkless_body()
 	# Reset with every pooled life. Keep only the small reviewed identity tuple.
 	trace.phase("loot_identity")
-	loot_source_identity = LOOT_DROP.SOURCE3_REVIEWED.identity(record)
-	var patch523_identity: Dictionary = LOOT_DROP.PATCH523_DROPS.identity(record,definition_service.catalog if definition_service != null else null)
-	if not patch523_identity.is_empty(): loot_source_identity = patch523_identity
+	# Drops come from the original 523 tables only (the L1J source3 reviewed
+	# drop identity was retired 2026-12-09).
+	loot_source_identity = LOOT_DROP.PATCH523_DROPS.identity(record,definition_service.catalog if definition_service != null else null)
 	trace.phase("stats_reset")
 	# Full reset is required when a corpse is reused by the bounded field pool.
 	life_id += 1

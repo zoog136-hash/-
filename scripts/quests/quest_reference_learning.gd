@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original learning and unverified execution are separate states.
 const SOURCE_SHA="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
-const ITEM_PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const ITEM_PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 const SKILL_PIN="256f0ba0944e05b86134b40ed3aea97c71e1073b3947ea6e46cb018b6179926a"
 const MAP={177292:{"spell": 347, "key": "lmref_558f725f5e8c3350", "sha": "5dadf2372e8b948e5fceceacaa06309225b3e22b82b8ca0c17f1e60f00328269", "reason": "원본 MP 재생·버프 실행 연결 확인"},177322:{"spell": 358, "key": "lmref_b2f791c9662ba809", "sha": "44834d756fa97b20524742fc49a23c6f6c4c1e19c1d7dd6b68b32229554899ed", "reason": "원본 감지·취소 조건 연결 확인"},177342:{"spell": 1133, "key": "lmref_caf0662f0a311237", "sha": "293aac2d9d72792bd54e205e974d06a8c32346e05a51852649b1dff916951b57", "reason": "원본 변경 시전 조건 연결 확인"},177432:{"spell": 70, "key": "lmref_64f77fcd9c52a02b", "sha": "fd1a8345fc9f8f144a069cb1c486f0ca36045aeaff0dcfc5533111cd15835ee9", "reason": "원본 버프 그룹·취소 면역 연결 확인"}}
 static func matches(item: int,spell: int,key: String,sha: String)->bool:

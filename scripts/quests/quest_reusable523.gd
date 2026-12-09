@@ -16,7 +16,7 @@ const NATIVE_TIMED_BUFFS := {
 	196194:237, 295534:237, 350473:237,
 	328773:11111, 255224:72352, 297848:296,
 }
-const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 static func profile(record: Dictionary)->Dictionary:
 	var id: int=int(record.get("source_item_class_id",0))
 	if id not in IDS:return {}

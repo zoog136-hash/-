@@ -2618,8 +2618,6 @@ func _connect_signals() -> void:
 	hud.shop_buy_requested.connect(_buy_shop_item)
 	if hud.has_signal("shop_bulk_buy_requested"):
 		hud.connect("shop_bulk_buy_requested", _buy_shop_bulk)
-	if hud.has_signal("reviewed_shop_buy_requested"):
-		hud.connect("reviewed_shop_buy_requested", _buy_reviewed_shop_item)
 	if hud.has_signal("warehouse_transfer_requested"):
 		hud.connect("warehouse_transfer_requested", _warehouse_transfer)
 	if hud.has_signal("npc_teleport_requested"):
@@ -7621,15 +7619,6 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 # regression compatibility. The expanded 413-recipe service is a separate instance.
 # Original NPC merchandise uses an independent audited seller/price path.
 # No UI-submitted unit price, item record or enhancement is trusted.
-func _buy_reviewed_shop_item(_vendor_id: String, _item_name: String, _quantity: int) -> void:
-	# Retired (user principle 2026-12-08 "원본대로, 자체 데이터 경로 없음"):
-	# the old reviewed L1J vendors sold the Inven name record "은장검" (523
-	# #6391 under a bare key) and the shop window no longer lists them
-	# (renewal_shop vendor_profiles = []). Original 523 merchants sell the 523
-	# item through source523_shop_runtime; this signal grants nothing.
-	hud.show_message("이전 L1J 상인은 사용하지 않습니다 · 원본 523 상인을 이용하세요")
-	return
-
 func _totem_action_requested(action: String, id: int, material_id: int, revision: int) -> void:
 	if TOTEMS_REMOVED523: return
 	var result: Dictionary = totem_actions.execute(action,id,material_id,revision)

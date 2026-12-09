@@ -25,7 +25,7 @@ func freeze(world: Node) -> void:
 
 func held_receipt(category: String,identity: String,card_id: int) -> Dictionary:
 	# Explicit ownership fixture, not a real quest grant or a bypass in runtime.
-	return {"origin":"quest_current523","category":category,"identity":identity,"card_id":card_id,"source_sha256":"d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832","item_pack_sha256":"38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27","quest_use_token":"a".repeat(64),"quest_option_feed_hold":1,"quest_option_feed_policy":"TWILIGHT_host_hold_until_option_owner_verified","future_receipt":{"preserve":["opaque",true]}}
+	return {"origin":"quest_current523","category":category,"identity":identity,"card_id":card_id,"source_sha256":"d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832","item_pack_sha256":"9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299","quest_use_token":"a".repeat(64),"quest_option_feed_hold":1,"quest_option_feed_policy":"TWILIGHT_host_hold_until_option_owner_verified","future_receipt":{"preserve":["opaque",true]}}
 
 func _initialize() -> void:call_deferred("run")
 

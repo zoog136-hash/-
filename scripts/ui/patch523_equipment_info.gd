@@ -54,6 +54,9 @@ func configure(controller: Node, selected_scroll: String = "", selected_uid: Str
 	add_child(pack_status)
 	var catalog_install: Button=UI.button("제작 아이템 자료 ZIP 설치",func() -> void: catalog_dialog.popup_centered_ratio(.75))
 	catalog_install.name="Patch523InstallCraftCatalog"
+	# Legacy optional input (the catalog is built from the installed original
+	# 523 tables): developer builds only.
+	catalog_install.visible=preload("res://scripts/boot/build_flags.gd").developer_ui()
 	add_child(catalog_install)
 	catalog_dialog=FileDialog.new()
 	catalog_dialog.name="Patch523CraftCatalogDialog"

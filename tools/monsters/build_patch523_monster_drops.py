@@ -21,7 +21,14 @@ KIND = 'patch523_monster_drop_membership'
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def compile_pack(source: Path, catalog: Path):
+# The verified 523 definition ZIP the source directory was extracted from
+# (current523_definition_rows.gd SOURCE_SHA). Since 2026-12-09 every item is
+# bound to its own 523 definition: the former join to the Inven-scraped
+# data/catalog_v19.json (not an original) is gone, and the pack records this
+# original identity in place of that catalog's SHA-256.
+SOURCE_SHA = 'd5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832'
+
+def compile_pack(source: Path):
     index = {r['path']: r for r in json.loads((source/'index.json').read_text(encoding='utf-8-sig'))}
     tables, provenance = {}, {}
     for name in TABLES:
@@ -41,31 +48,9 @@ def compile_pack(source: Path, catalog: Path):
     categories = {r['ID']: r for r in tables['NpcCategory']}
     descriptions = {r['ID']: r['Description'].strip() for r in tables['DescData_Korean']}
     bless = {r['ID']: r for r in tables['ItemBlessCode']}
-    game = json.loads(catalog.read_text(encoding='utf-8-sig'))['아이템']
-    by_id = collections.defaultdict(list)
-    by_name = collections.Counter(r['name'] for r in game)
-    for r in game:
-        if r.get('source') == 'inven' and str(r.get('sourceId', '')).isdigit():
-            by_id[int(r['sourceId'])].append(r)
     bindings, unresolved = {}, {}
     for item_id in sorted({r['ItemClassID'] for r in tables['NpcItemDropView']}):
-        native = items[item_id]
-        candidates = by_id[item_id]
-        reason = ''
-        if len(candidates) != 1:
-            reason = 'no_unique_exact_native_ID_in_existing_catalog'
-        else:
-            item = candidates[0]
-            if item.get('sourceUrl') != 'https://lineagem.inven.co.kr/db/item/'+str(item_id):
-                reason = 'source_URL_ID_mismatch'
-            elif item['name'].strip() not in {descriptions.get(native[k], '') for k in ('DescID', 'IdentifiedDescID')}:
-                reason = 'exact_ID_localized_descriptor_mismatch'
-            elif by_name[item['name']] != 1:
-                reason = 'inventory_name_key_has_multiple_source_IDs'
-        if reason:
-            unresolved[str(item_id)] = reason
-            continue
-        bindings[str(item_id)] = {k: item.get(k, '') for k in ('name', 'source', 'sourceId', 'sourceUrl', 'slot', 'type', 'grade')}
+        unresolved[str(item_id)] = 'native_523_definition'
     existing_catalog_gaps = unresolved.copy()
     item_definitions = compile_items(tables, descriptions,
                                     {r['ItemClassID'] for r in tables['NpcItemDropView']}, bindings)
@@ -95,7 +80,7 @@ def compile_pack(source: Path, catalog: Path):
     document = {
         'schema': 2, 'kind': KIND, 'source_snapshot': 'patch523',
         'policy': 'Source membership and exact item definitions. Existing positive host rates and roll counts; previously zero field high grades reuse existing boss grade rates. Monster-drop quantity=1 host policy, never inferred source drop rates/quantities. Container payouts retain source quantities and complete source weights; random selection count is a configurable local rule. Quest rows blocked; no quest reintroduction. Exact duplicate payloads do not add weight. Bless and quest variants remain distinct.',
-        'source_tables': provenance, 'catalog_sha256': digest(catalog.read_bytes()),
+        'source_tables': provenance, 'source_sha256': SOURCE_SHA,
         'npcs': {str(i): {'sprite_id': r['Sprite'], 'source_name': r['Name'],
                            'display_name': descriptions.get(r['DescId'], ''),
                            'test_npc': r['TestNPC'], 'category_id': r['Category'],
@@ -140,10 +125,9 @@ def write_pack(document, output: Path):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source', type=Path, required=True, help='validated 523 directory containing index.json/content')
-    p.add_argument('--catalog', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True, help='private directory outside public Git')
     a = p.parse_args()
-    print(json.dumps(write_pack(compile_pack(a.source, a.catalog), a.output), ensure_ascii=False))
+    print(json.dumps(write_pack(compile_pack(a.source), a.output), ensure_ascii=False))
 
 if __name__ == '__main__':
     main()
