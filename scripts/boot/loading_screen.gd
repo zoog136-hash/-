@@ -129,6 +129,11 @@ func _ready() -> void:
 	var end_line: String = BOOT_LOG.previous_end_line()
 	var error_line: String = ERROR_RECORD.previous_line()
 	BOOT_LOG.mark("loading_screen", {"previous_unfinished": _previous})
+	# Phone 523.1447 (2026-12-09): the record stopped after original_fx_loading
+	# and before loading_plan, with no window ever shown. Flushed marks around
+	# every step of that span and the first frames (each mark is one flushed
+	# line, boot_progress_log._store).
+	_mark_first_frames()
 	FRAME_HITCH.start()
 	preload("res://scripts/boot/performance_report_session.gd").ensure(get_tree())
 	var hitch_line: String = FRAME_HITCH.previous_line()
@@ -253,6 +258,26 @@ func _render(detail: String = "") -> void:
 	if not detail.is_empty(): _stage.text = detail
 	progress_changed.emit(value)
 
+## Flushed marks for the first processed frame and the first two frames the
+## renderer finished drawing (frame_post_draw; never emitted headless).
+func _mark_first_frames() -> void:
+	get_tree().process_frame.connect(func() -> void: BOOT_LOG.mark("first_process_frame"), CONNECT_ONE_SHOT)
+	RenderingServer.frame_post_draw.connect(_on_frame_drawn)
+
+var _frames_drawn: int = 0
+
+# Not in _exit_tree: _start() reparents this screen into its overlay, which
+# exits the tree once without freeing it.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
+
+func _on_frame_drawn() -> void:
+	_frames_drawn += 1
+	BOOT_LOG.mark("first_frame_drawn" if _frames_drawn == 1 else "second_frame_drawn")
+	if _frames_drawn >= 2 and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
+
 func _boot() -> void:
 	if _running: return
 	_running = true
@@ -260,18 +285,28 @@ func _boot() -> void:
 	_dismiss.hide()
 	_cache_misses.clear()
 	_cache_warning.hide()
+	BOOT_LOG.mark("boot_begin", {"scene": destination})
 	# Installers may configure the pack after this screen was constructed.
 	_attach_original_loading_fx()
+	BOOT_LOG.mark("boot_fx_attach_1_done", {"mounted": is_instance_valid(_fx_loading)})
 	while get_tree().paused and not _owns_pause:
 		_status.text = "리소스 팩 설치를 기다리는 중…"
 		await get_tree().process_frame
+	BOOT_LOG.mark("boot_unpaused")
 	HANDOFF.clear()
+	BOOT_LOG.mark("boot_handoff_cleared")
 	_attach_original_loading_fx()
-	var steps: Array[Dictionary] = plan_steps(PREBAKE.pending(), destination)
+	BOOT_LOG.mark("boot_fx_attach_2_done", {"mounted": is_instance_valid(_fx_loading)})
+	var pending: Array = PREBAKE.pending()
+	BOOT_LOG.mark("boot_prebake_pending_done", {"pending": pending.size()})
+	var steps: Array[Dictionary] = plan_steps(pending, destination)
 	var counted: Array[Dictionary] = steps.duplicate()
+	BOOT_LOG.mark("boot_plan_steps_done", {"steps": steps.size()})
 	# Original tables used on earlier runs whose stored form an update made
 	# outdated are converted here, not one by one during play.
+	BOOT_LOG.mark("boot_tables_to_prepare_begin")
 	var tables: PackedStringArray = DEFINITIONS.tables_to_prepare()
+	BOOT_LOG.mark("boot_tables_to_prepare_done", {"tables": tables.size()})
 	if not tables.is_empty(): counted.append({"id": "definitions", "label": "원본 표"})
 	if _prepares_main(): counted.append({"id": "main_prepare", "label": "게임 장면"})
 	_progress.configure(counted)
@@ -492,7 +527,9 @@ func _mount_original_loading_fx(selected: Dictionary) -> bool:
 		return false
 	var pack: RefCounted = selected.pack
 	var art := SOURCE_ART.new()
+	BOOT_LOG.mark("fx_mount_begin")
 	fx_loading_status = art.mount(self, pack)
+	BOOT_LOG.mark("fx_mount_end", {"ok": fx_loading_status.get("ok", false)})
 	if not fx_loading_status.get("ok", false):
 		art.free()
 		return false
