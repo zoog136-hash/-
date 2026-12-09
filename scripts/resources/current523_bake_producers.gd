@@ -1171,6 +1171,16 @@ const PRODUCERS := {
 			"res://scripts/unconfirmed523/source523.gd",
 		],
 	},
+	"original_ui_loading_scope": {
+		# Boot loading screen scope records (source_pack.open_loading_fx). Its
+		# source key is the full original UI bake key; source_pack.gd itself
+		# is not an input (tests/source_loading_scope_test.gd).
+		"roots": ["res://scripts/ui/original_ui/source_loading_scope_producer.gd"],
+		"ignore": [],
+		"files": [
+			"res://scripts/ui/original_ui/source_loading_scope_producer.gd",
+		],
+	},
 	"option_combat523": {
 		# Per-key option combat input records (current523_keyed_records.gd).
 		"roots": ["res://scripts/cards/current523_option_combat_input.gd"],
