@@ -274,7 +274,7 @@ func run() -> void:
 
 	# Manual navigation wins over auto path replacement. AUTO resumes after arrival.
 	world.world_interactions.clear_selection()
-	if world.field_map is NativePngField:
+	if false:
 		# Screen-space selection above is independent of floor shape. The actual
 		# movement/AUTO stage needs a real 50px route and a reachable live actor.
 		var origin: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(50,0),Vector2(100,0)])

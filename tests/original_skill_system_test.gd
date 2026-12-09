@@ -60,7 +60,7 @@ func run() -> void:
 	world.selected_monster = dummy
 	world.equipped_items["weapon"] = {"name":"검사 양손검","type":"양손검","slot":"weapon"}
 	var catalog := world.original_skills.catalog
-	check(world.legacy_skills_db.size() == 257, "legacy database preserved")
+	check(world.get("legacy_skills_db") == null, "the old game_db skill list is not loaded (no old skill import)")
 	check(world._skill_record("기사의 일격 1").is_empty(), "synthetic skill is inactive")
 	var shock := catalog.record_for("쇼크 스턴")
 	var before_mp: int = world.mp

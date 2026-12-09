@@ -18,13 +18,21 @@ class Inventory523CompilerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.prices = ROOT/'data/automation/inventory523_prices.json'
-        cls.catalog = ROOT/'data/catalog_v19.json'
-        cls.document = builder.compile_pack(SOURCE, cls.catalog, cls.prices)
+        cls.document = builder.compile_pack(SOURCE, cls.prices)
 
-    def test_full_source_counts_and_identity_join(self):
-        self.assertEqual(self.document['counts'], {'storage_rows':84,'sell_rows':25,'items':80,'inven_storage_rows':43,'inven_sell_rows':9,'confirmed_prices':11,'virtual_selectors':4,'test_items':5})
+    def test_full_source_counts_and_original_identity_only(self):
+        self.assertEqual(self.document['schema'], 'twilight-inventory523-v2')
+        self.assertEqual(self.document['counts'], {'storage_rows':84,'sell_rows':25,'items':80,'confirmed_prices':11,'virtual_selectors':4,'test_items':5})
         self.assertEqual(self.document['items']['767']['price']['adena'], 20000)
-        self.assertEqual(self.document['items']['767']['binding']['sourceId'], '767')
+        # Items are identified by their original ItemClass ID only: no join to
+        # the Inven-scraped catalog_v19 (not an original) remains.
+        for item in self.document['items'].values():
+            self.assertNotIn('binding', item)
+            self.assertNotIn('binding_pending', item)
+            self.assertEqual(str(item['id']), str(int(item['id'])))
+        text = json.dumps(self.document, ensure_ascii=False)
+        self.assertNotIn('inven.co.kr', text)
+        self.assertNotIn('"source": "inven"', text)
 
     def test_virtual_selectors_do_not_hide_real_test_item(self):
         for item_id in ('45011','45021','45031','45041'):
@@ -49,7 +57,7 @@ class Inventory523CompilerTest(unittest.TestCase):
             damaged = Path(folder)/'source.zip'
             damaged.write_bytes(b'not the authorized original')
             with self.assertRaisesRegex(ValueError, 'unsupported source bytes'):
-                builder.compile_pack(damaged, self.catalog, self.prices)
+                builder.compile_pack(damaged, self.prices)
 
     def test_corroborated_prices_cannot_disagree_with_original(self):
         policies = json.loads(self.prices.read_text())
@@ -58,7 +66,7 @@ class Inventory523CompilerTest(unittest.TestCase):
             path = Path(folder)/'prices.json'
             path.write_text(json.dumps(policies))
             with self.assertRaisesRegex(ValueError, 'source/public price disagreement: 767'):
-                builder.compile_pack(SOURCE, self.catalog, path)
+                builder.compile_pack(SOURCE, path)
 
     def test_price_outside_native_selection_rejected(self):
         policies = json.loads(self.prices.read_text())
@@ -67,37 +75,7 @@ class Inventory523CompilerTest(unittest.TestCase):
             path = Path(folder)/'prices.json'
             path.write_text(json.dumps(policies))
             with self.assertRaisesRegex(ValueError, 'outside native sell selection'):
-                builder.compile_pack(SOURCE, self.catalog, path)
-
-    def test_url_tamper_and_name_similarity_never_join(self):
-        catalog = json.loads(self.catalog.read_text('utf-8-sig'))
-        original = next(row for row in catalog['아이템'] if row.get('source') == 'inven' and str(row.get('sourceId')) == '767')
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder)/'catalog.json'
-            original['sourceUrl'] += '-wrong'
-            path.write_text(json.dumps(catalog, ensure_ascii=False))
-            document = builder.compile_pack(SOURCE, path, self.prices)
-            self.assertEqual(document['items']['767']['binding'], {})
-            self.assertEqual(document['items']['767']['binding_pending'], 'source_url_id_mismatch')
-            original['sourceUrl'] = 'https://lineagem.inven.co.kr/db/item/767'
-            original['name'] += ' (비슷한 이름)'
-            path.write_text(json.dumps(catalog, ensure_ascii=False))
-            document = builder.compile_pack(SOURCE, path, self.prices)
-            self.assertEqual(document['items']['767']['binding'], {})
-            self.assertEqual(document['items']['767']['binding_pending'], 'exact_descriptor_mismatch')
-
-    def test_ambiguous_inventory_name_is_not_joined(self):
-        catalog = json.loads(self.catalog.read_text('utf-8-sig'))
-        original = next(row for row in catalog['아이템'] if row.get('source') == 'inven' and str(row.get('sourceId')) == '767')
-        duplicate = copy.deepcopy(original)
-        duplicate['source'] = 'test-duplicate'
-        catalog['아이템'].append(duplicate)
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder)/'catalog.json'
-            path.write_text(json.dumps(catalog, ensure_ascii=False))
-            document = builder.compile_pack(SOURCE, path, self.prices)
-            self.assertEqual(document['items']['767']['binding'], {})
-            self.assertEqual(document['items']['767']['binding_pending'], 'ambiguous_inventory_name')
+                builder.compile_pack(SOURCE, path)
 
 if __name__ == '__main__':
     unittest.main()
