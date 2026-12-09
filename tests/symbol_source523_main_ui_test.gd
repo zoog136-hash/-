@@ -37,6 +37,27 @@ func screenshot(name: String) -> void:
 func view() -> Control:
 	return world.hud.workspace.find_child("GrowthView",true,false)
 
+## The original 523 HUD layer (OriginalMainSourceCoordinates), when installed.
+func original_layer(shown: bool) -> void:
+	var layer: Node=world.hud.find_child("OriginalMainSourceCoordinates",true,false)
+	if layer is CanvasItem:layer.visible=shown
+## With the installed 523 UI pack, 문양 opens the original 523 symbol window
+## (original_ui_symbol_window_test drives that window). After proving that
+## route, the checks below run the same growth runtime through the TWILIGHT
+## page, the 문양 page without the pack UI, mounted explicitly.
+func page_after_route() -> void:
+	var ui: Variant=world.hud.original_main_ui_controller
+	if not (is_instance_valid(ui) and ui.feature_window_available("emblems")):return
+	original_layer(true)
+	check(ui.feature_window_is_open("emblems") and view()==null,"pack mode routes 문양 to the original 523 window")
+	ui.close_feature_windows()
+	world.hud._open_window("emblems","문양","")
+	world.hud._mount_growth_view("emblems")
+	# The original 523 HUD (its quickslot bar) would sit over this page; a real
+	# pack game shows the original window here instead, so hide it meanwhile.
+	original_layer(false)
+	await frames()
+
 func confirm(current: Control) -> void:
 	await tap(current.find_child("GrowthConfirm",true,false),current)
 
@@ -76,6 +97,7 @@ func run() -> void:
 	check(not physical.is_empty(),"real source catalogue grant pins ID")
 	world.hud.toggle_menu(); await frames()
 	await tap(world.hud.workspace.find_child("MenuTile_emblems",true,false))
+	await page_after_route()
 	check(world.hud.active_section=="emblems" and view()!=null,"native menu opens existing emblem UI")
 	var current: Control = view()
 	check(current.find_child("GrowthTab_shilen",true,false)!=null,"seventh source tab reachable")
@@ -96,7 +118,7 @@ func run() -> void:
 	await create_timer(1.4).timeout
 	await screenshot("symbol523-enhancement-1280x720")
 	world._grant_playtest_catalog_variant("m523:item:231772",1)
-	world.hud.open_growth("emblems"); await frames(); current=view()
+	world.hud.open_growth("emblems"); await frames(); await page_after_route(); current=view()
 	check(not current.find_child("GrowthAction_reset1",true,false).disabled,"source reset scroll enables button")
 	await tap(current.find_child("GrowthAction_reset1",true,false),current)
 	await confirm(current)
@@ -108,7 +130,7 @@ func run() -> void:
 	saved.emblems["sayha"]={"stage":30,"attempts":10,"spent":0,"guaranteed":false,"absolute":0}
 	rt.restore(saved)
 	world.inventory["축복의 열쇠"]=40
-	world.hud.open_growth("emblems"); await frames(); current=view()
+	world.hud.open_growth("emblems"); await frames(); await page_after_route(); current=view()
 	await tap(current.find_child("GrowthTab_sayha",true,false),current)
 	var absolute: Button = current.find_child("GrowthAbsolute_absolute1",true,false)
 	check(absolute!=null and not absolute.disabled,"supported source absolute grade1 exposed")
@@ -132,7 +154,7 @@ func run() -> void:
 	saved=rt.state.duplicate(true);saved.points=10000
 	saved.emblems["eva"]={"stage":30,"attempts":10,"spent":0,"guaranteed":false,"absolute":0}
 	rt.restore(saved);world.inventory["축복의 열쇠"]=200
-	world.hud.open_growth("emblems");await frames();current=view()
+	world.hud.open_growth("emblems");await frames();await page_after_route();current=view()
 	rt.rng.seed=100
 	await tap(current.find_child("GrowthAbsolute_absolute_chance1",true,false),current)
 	await confirm(current);await frames()
@@ -145,7 +167,7 @@ func run() -> void:
 	await screenshot("symbol523-eva-absolute-1280x720")
 	saved=rt.state.duplicate(true);saved.emblems["maphr"]={"stage":30,"attempts":10,"spent":0,"guaranteed":false,"absolute":0}
 	rt.restore(saved);world.inventory["축복의 열쇠"]=100
-	world.hud.open_growth("emblems");await frames();current=view()
+	world.hud.open_growth("emblems");await frames();await page_after_route();current=view()
 	await tap(current.find_child("GrowthTab_maphr",true,false),current)
 	await tap(current.find_child("GrowthAbsolute_absolute1",true,false),current)
 	await confirm(current);await create_timer(1.4).timeout
@@ -158,7 +180,7 @@ func run() -> void:
 		print("SYMBOL523_SAVE_EXPECTED ",JSON.stringify(expected))
 		print("SYMBOL523_SAVE_ACTUAL ",JSON.stringify(rt.state))
 	check(canonical(rt.state)==canonical(expected),"actual Main save/load preserves every state field and ledger across JSON numeric decoding")
-	world.hud.open_growth("emblems"); await frames(); current=view()
+	world.hud.open_growth("emblems"); await frames(); await page_after_route(); current=view()
 	root.size=Vector2i(854,480); await frames(5); world.hud._fit_hud(); await frames()
 	check(current.find_child("GrowthAction_enhance1",true,false)!=null,"small landscape keeps actions")
 	var corner: Vector2 = root.get_final_transform()*world.hud.workspace.get_global_transform_with_canvas()*world.hud.workspace.size
