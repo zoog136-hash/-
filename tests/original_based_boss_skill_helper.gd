@@ -43,7 +43,7 @@ static func exercise(qa: SceneTree, expected_kind: String) -> void:
 	# Keep the original AI settings and the same-facing idle assertion intact.
 	if boss.attack_type == "magic":
 		distance = maxf(distance, float(boss.ai.get("retreat_distance", 0.)) + 30.)
-	if world.field_map is NativePngField:
+	if false:
 		# A clear outer 150px spoke does not imply its 80px interior avoids every
 		# obstacle. Position this separate special-stage fixture for its exact
 		# radius, preserving the real geometry and all warning/contact checks.

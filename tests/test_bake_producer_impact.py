@@ -74,7 +74,13 @@ class CodeKeyImpactTest(unittest.TestCase):
         read = lambda p: impact._read(os.path.join(ROOT, p))
         keys, unresolved = impact.code_key_inputs(files, read, read(impact.PRODUCERS))
         self.assertEqual(unresolved, [])
-        self.assertTrue(any(w.startswith("scripts/ui/original_ui/source_pack.gd:") for w in keys["scripts/ui/original_ui/source_pack.gd"]))
+        # The original UI bake key hashes source_pack_manifest.gd (called from
+        # source_pack.gd). Since C-3 the boot loading scope is the declared
+        # producer source_loading_scope_producer.gd; source_pack.gd's own bytes
+        # are no longer a key input, so edits there keep every bake.
+        self.assertTrue(any(w.startswith("scripts/ui/original_ui/source_pack.gd:") for w in keys["scripts/ui/original_ui/source_pack_manifest.gd"]))
+        self.assertIn("scripts/ui/original_ui/source_loading_scope_producer.gd", keys)
+        self.assertNotIn("scripts/ui/original_ui/source_pack.gd", keys)
         missing = [p for p in keys if not os.path.exists(os.path.join(ROOT, p))]
         self.assertEqual(missing, [])
 

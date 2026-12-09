@@ -2,20 +2,19 @@ extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Immutable private rule pack. Identity joins never grant or rename items.
 const SOURCE_SHA = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
-const PACK_SHA = "a6f06d657bc34a86d91ccbcaf9f2c836312df6e57d15d38e890aa74061b12bc5"
-const PACK_BYTES: int = 49818
-const ZIP_SHA = "df1836767b85abd2e5f67ac023f005c80dc6df9cf8fa5022518887354eb9126d"
-const ZIP_BYTES: int = 8872
+const PACK_SHA = "2a86e4a5cb6afdce0e536308128388f0fa307516fc24f9200e508c58b4fce9d5"
+const PACK_BYTES: int = 38680
+const ZIP_SHA = "fc449fd9024e7096166ea7bdd861b40fcdd6442ce64fa53b33ed08ea151bfe87"
+const ZIP_BYTES: int = 8071
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FULL_ITEMS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const DEFAULT_FILE = "user://inventory523/inventory_rules523.json"
-const CATALOG_FILE = "res://data/catalog_v19.json"
 const PRICE_FILE = "res://data/automation/inventory523_prices.json"
 const SOURCE_TABLES = ["StorageAutoStore","MerchantAutoSell","ItemClass","ItemCategory","ItemEquipSlot","DescData_Korean","Grade","ItemBlessCode","ConstantData"]
-const SOURCE_POLICY = "Native selection IDs/bless states and exact catalog identities. Publicly corroborated prices win; otherwise existing host grade rates, labelled as host policy. No virtual item grants, native activation, coordinates or NPC placements inferred."
+const SOURCE_POLICY = "Native selection IDs/bless states; items identified by original ItemClass ID only. Publicly corroborated prices win; otherwise existing host grade rates, labelled as host policy. No virtual item grants, native activation, coordinates or NPC placements inferred."
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
-const SHOP = preload("res://scripts/shop/shop_catalog.gd")
 const FIELDS = ["name","source","sourceId","sourceUrl","slot","type","grade"]
+const SHOP = preload("res://scripts/shop/shop_catalog.gd")
 var document: Dictionary = {}
 var problem: String = "523 원본 규칙을 설치해 주세요"
 var registered_records: Array = []
@@ -36,7 +35,7 @@ func parse(raw: PackedByteArray) -> Dictionary:
 	var parser := JSON.new()
 	if parser.parse(raw.get_string_from_utf8()) != OK or not parser.data is Dictionary: return {}
 	var data: Dictionary = parser.data
-	if data.get("schema") != "twilight-inventory523-v1" or data.get("source_sha256") != SOURCE_SHA: return {}
+	if data.get("schema") != "twilight-inventory523-v2" or data.get("source_sha256") != SOURCE_SHA: return {}
 	if data.get("items",{}).size() != 80 or data.get("storage_rows",[]).size() != 84 or data.get("sell_rows",[]).size() != 25: return {}
 	return data
 
@@ -129,25 +128,11 @@ func _source_document() -> Dictionary:
 		selling[id] = true
 		selected[id] = true
 	if selected.size() != 80: return _source_failure("기존80개 아이템 선택과 다름")
-	var catalog: Variant = JSON.parse_string(FileAccess.get_file_as_string(CATALOG_FILE))
 	var price_data: Variant = JSON.parse_string(FileAccess.get_file_as_string(PRICE_FILE))
-	if not catalog is Dictionary or not catalog.get("아이템") is Array: return _source_failure("기존 ID·URL 바인딩 카탈로그 없음")
 	if not price_data is Dictionary or not price_data.get("prices") is Dictionary: return _source_failure("기존 확정 매입가 정책 없음")
 	var prices: Dictionary = price_data.prices
 	for key: Variant in prices:
 		if not key is String or not str(key).is_valid_int() or not selling.has(str(int(key))): return _source_failure("원본 매입 선택 밖 가격 정책")
-	var names: Dictionary = {}
-	var by_id: Dictionary = {}
-	for value: Variant in catalog["아이템"]:
-		if not value is Dictionary or not value.get("name") is String: return _source_failure("기존 카탈로그 이름 구조 없음")
-		var record: Dictionary = value
-		var name_value: String = record.name
-		names[name_value] = int(names.get(name_value,0))+1
-		var id: String = str(record.get("sourceId",""))
-		if record.get("source") != "inven" or not id.is_valid_int() or id.begins_with("+") or id.begins_with("-"): continue
-		id = str(int(id))
-		if not by_id.has(id): by_id[id] = []
-		by_id[id].append(record)
 	var definitions: Dictionary = {}
 	var descriptions: Dictionary = {}
 	var virtual_count: int = 0
@@ -171,20 +156,6 @@ func _source_document() -> Dictionary:
 		var grade_label: String = _source_description(int(grade.DescID),descriptions)
 		var label: String = identified if not identified.is_empty() else description
 		if label.is_empty() or grade_label.is_empty(): return _source_failure("ItemClass#"+key+" 필수 원문 표시명·등급 없음")
-		var binding: Dictionary = {}
-		var pending: String = "no_unique_exact_id"
-		var candidates: Array = by_id.get(key,[])
-		if candidates.size() == 1:
-			var candidate: Dictionary = candidates[0]
-			if candidate.get("sourceUrl") != "https://lineagem.inven.co.kr/db/item/"+key:
-				pending = "source_url_id_mismatch"
-			elif str(candidate.name).strip_edges() not in [descriptions.get(str(int(original.DescID))),descriptions.get(str(int(original.IdentifiedDescID)))]:
-				pending = "exact_descriptor_mismatch"
-			elif int(names.get(candidate.name,0)) != 1:
-				pending = "ambiguous_inventory_name"
-			else:
-				for field: String in FIELDS: binding[field] = candidate.get(field,"")
-				pending = ""
 		var price: Variant = prices.get(key,{})
 		if not price is Dictionary: return _source_failure("ItemClass#"+key+" 가격 정책 구조 없음")
 		if not price.is_empty() and (not _integer(price.get("adena")) or float(price.adena) <= 0 or price.adena != original.Cost): return _source_failure("ItemClass#"+key+" 원문·확정 매입가 불일치")
@@ -195,7 +166,7 @@ func _source_document() -> Dictionary:
 			"is_storable":original.IsStorable,"player_tradable":original.IsTradable,"source_cost":original.Cost,"grade":grade_label,
 			"stackable":category.IsStackable,"currency":category.Name == "Currency",
 			"equipment":not SOURCE.related("ItemEquipSlot","ItemClassID",id).is_empty(),"virtual":virtual,"test_item":original.TestItem,
-			"storage_bless":storage.get(key,[]),"merchant_auto":selling.has(key),"binding":binding,"binding_pending":pending,"price":price}
+			"storage_bless":storage.get(key,[]),"merchant_auto":selling.has(key),"price":price}
 	var auto_sell_value: Variant = null
 	for constant: Dictionary in SOURCE.rows("ConstantData"):
 		if constant.get("Name") == "AutoSellMaxCount": auto_sell_value = constant.get("Value")
@@ -203,16 +174,10 @@ func _source_document() -> Dictionary:
 		if not str(auto_sell_value).is_valid_int(): return _source_failure("AutoSellMaxCount 원문 정수 없음")
 		auto_sell_value = int(auto_sell_value)
 	elif not _integer(auto_sell_value): return _source_failure("AutoSellMaxCount 원문 없음")
-	var storage_bindings: int = 0
-	var sell_bindings: int = 0
-	for row: Dictionary in storage_rows:
-		if not definitions[str(int(row.ItemClassID))].binding.is_empty(): storage_bindings += 1
-	for row: Dictionary in sell_rows:
-		if not definitions[str(int(row.ItemClassID))].binding.is_empty(): sell_bindings += 1
-	return {"schema":"twilight-inventory523-v1","source_sha256":SOURCE_SHA,"source_tables":provenance,"items":definitions,
+	return {"schema":"twilight-inventory523-v2","source_sha256":SOURCE_SHA,"source_tables":provenance,"items":definitions,
 		"storage_rows":storage_rows,"sell_rows":sell_rows,"bless_codes":SOURCE.rows("ItemBlessCode"),"auto_sell_max":int(auto_sell_value),
 		"counts":{"storage_rows":storage_rows.size(),"sell_rows":sell_rows.size(),"items":definitions.size(),
-			"inven_storage_rows":storage_bindings,"inven_sell_rows":sell_bindings,"confirmed_prices":prices.size(),
+			"confirmed_prices":prices.size(),
 			"virtual_selectors":virtual_count,"test_items":test_count},"policy":SOURCE_POLICY}
 
 func _load_original_if_uninstalled() -> bool:
@@ -303,17 +268,6 @@ func resolve(record: Dictionary, physical: Dictionary = {}) -> Dictionary:
 	if record.get("source") == "twilight-shop523-consumable": return _resolve_shop_stack(record,physical)
 	var id: String = str(record.get("sourceId",""))
 	var bless: int = 1
-	if record.get("source") == "inven":
-		var row: Dictionary = definition(id)
-		var binding: Dictionary = row.get("binding",{})
-		if binding.is_empty(): return {}
-		for field: String in FIELDS:
-			if record.get(field,"") != binding.get(field,""): return {}
-		# The exact unique Inven normal stack has no alternate bless key. Do not
-		# reinterpret a blessed/unknown physical state as that normal stack.
-		if not physical.is_empty() or record.get("blessed",false) or str(record.get("bless_state","")) not in ["","normal"]: return {}
-		if record.has("source_bless_raw") and int(record.source_bless_raw) != 1: return {}
-		return {"item":row,"bless":1,"identity":"inven_exact_id_url_descriptor_normal_stack"}
 	if record.get("source") != "lineagem_patch523" or record.get("source_snapshot") != "patch523" or record.get("source_m_native_item") != true: return {}
 	var raw_id: Variant = record.get("source_item_class_id",0)
 	if not _integer(raw_id) or int(raw_id) <= 0: return {}

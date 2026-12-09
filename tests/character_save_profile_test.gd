@@ -18,13 +18,16 @@ func run() -> void:
 		[[],"Android",true,true,false,PROFILE.DEFAULT_PATH],
 		[["--playtest-full-cards"],"Linux",true,false,false,"user://twilight_full_cards_test_v1.json"],
 		[["--playtest-full-cards"],"Linux",false,false,false,PROFILE.DEFAULT_PATH],
-		[["--native-png-maps"],"Windows",false,false,false,"user://twilight_native_png_save.json"],
-		[["--native-png-maps","--playtest-full-cards"],"Linux",true,false,false,"user://twilight_native_png_full_cards_test_v1.json"],
+		# 2026-12-09: the native PNG map and base508 source-test modes are gone;
+		# their flags no longer move the save to another file.
+		[["--native-png-maps"],"Windows",false,false,false,PROFILE.DEFAULT_PATH],
+		[["--native-png-maps","--playtest-full-cards"],"Linux",true,false,false,"user://twilight_full_cards_test_v1.json"],
 		[["--native-png-maps","--legacy-map-layouts"],"Linux",true,false,true,PROFILE.DEFAULT_PATH],
-		[["--native-png-maps","--legacy-map-layouts"],"Linux",true,false,false,"user://twilight_native_png_save.json"],
+		[["--native-png-maps","--legacy-map-layouts"],"Linux",true,false,false,PROFILE.DEFAULT_PATH],
 		[["--growth-lab"],"Linux",true,false,false,"user://twilight_growth_lab_v1.json"],
 		[["--growth-lab"],"Linux",false,false,false,PROFILE.DEFAULT_PATH],
-		[["--base508-source-test","--growth-lab"],"Android",true,false,false,"user://base508_source_test_never_written.json"]
+		[["--base508-source-test","--growth-lab"],"Android",true,false,false,"user://twilight_growth_lab_v1.json"],
+		[["--base508-source-test"],"Android",false,false,false,PROFILE.DEFAULT_PATH]
 	]
 	for i: int in rows.size():
 		var row: Array=rows[i]

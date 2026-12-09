@@ -1,5 +1,6 @@
 extends RefCounted
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const BOX_REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## Boxes bought from converted cash-store offers. Their contents are read from
 ## the installed original 523 definitions (LuckyBagClass / SelectReward), never
@@ -35,12 +36,16 @@ static var _skill_book_generation: int = -1
 static var _skill_bonus_ids: Dictionary = {}
 const LIMIT: int = 9007199254740991
 static var _definitions: Dictionary = {}
+static var _emptied: Dictionary = {}
+static var _building: Dictionary = {}
 static var _names: Dictionary = {}
 static var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 static var busy: bool = false
 
 static func reset() -> void:
 	_definitions.clear()
+	_emptied.clear()
+	_building.clear()
 	_names.clear()
 	_skill_books.clear()
 
@@ -71,6 +76,16 @@ static func bonus_values(item_id: int) -> Dictionary:
 ## Original box rule for one ItemClass, or {} when the item is not a box.
 static func definition(item_id: int) -> Dictionary:
 	if _definitions.has(item_id): return _definitions[item_id]
+	# A box nested in itself (directly or deeper) reads as no box while its
+	# own definition is being built.
+	if _building.has(item_id): return {}
+	_building[item_id] = true
+	var result: Dictionary = _definition(item_id)
+	_building.erase(item_id)
+	_definitions[item_id] = result
+	return result
+
+static func _definition(item_id: int) -> Dictionary:
 	var result: Dictionary = {}
 	if item_id > 0 and not SOURCE.identity().is_empty():
 		var values: Dictionary = bonus_values(item_id)
@@ -82,8 +97,43 @@ static func definition(item_id: int) -> Dictionary:
 			result = _select(item_id, int(selects[0]))
 		elif bags.is_empty() and selects.is_empty() and values.get("MarketPurchaseID", []).size() == 1 and integer(values.MarketPurchaseID[0]):
 			result = _gotcha(item_id, int(values.MarketPurchaseID[0]))
-	_definitions[item_id] = result
+	return _without_removed(result)
+
+## User decision 2026-12-08: entries without a 523 supplier route
+## (cash_box_removed523.gd) are taken out of bag and selection boxes; a bag's
+## remaining weighted entries keep their own original weights. They are kept
+## apart as "removed_entries" only so that _walk still registers their
+## catalog record (stacks a player already holds keep loading and stay
+## deletable). A box left with no entry is no box (definition {}), and the
+## same rule removes it from the boxes that contain it (coordinator decision
+## 2026-12-08: emptied boxes are taken out the same way, in cascade).
+static func _without_removed(spec: Dictionary) -> Dictionary:
+	if spec.is_empty() or spec.get("kind") not in ["bag", "select"]: return spec
+	var kept: Array = []
+	var removed: Array = []
+	for entry: Dictionary in spec.entries:
+		if removed_item(int(entry.item_class_id)): removed.append(entry)
+		else: kept.append(entry)
+	if removed.is_empty(): return spec
+	if kept.is_empty():
+		_emptied[int(spec.item_class_id)] = removed.map(func(entry: Dictionary) -> int: return int(entry.item_class_id))
+		return {}
+	var result: Dictionary = spec.duplicate()
+	result["entries"] = kept
+	result["removed_entries"] = removed
 	return result
+
+## Boxes whose every entry was removed (item id -> removed item ids), as the
+## definitions read so far found them.
+static func emptied_boxes() -> Dictionary:
+	return _emptied.duplicate(true)
+
+## An item the boxes no longer give: on the removal list, or a box that the
+## removal emptied (its own definition is read first, so a chain cascades).
+static func removed_item(item_id: int) -> bool:
+	if BOX_REMOVED.item(item_id): return true
+	definition(item_id)
+	return _emptied.has(item_id)
 
 static func _bag(item_id: int, bag_id: int) -> Dictionary:
 	var bag: Dictionary = SOURCE.row("LuckyBagClass", bag_id)
@@ -304,6 +354,7 @@ static func _grade(item_id: int) -> String:
 
 static func _summary(item_id: int) -> String:
 	var spec: Dictionary = definition(item_id)
+	if spec.is_empty(): return RETIRED_ITEMS.REASON
 	var lines: Array[String] = []
 	if spec.kind == "gotcha":
 		var count: int = 0
@@ -601,11 +652,20 @@ static func resolve(world, item_id: int, allow_native: bool = true) -> Dictionar
 
 static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.CashInstallScope) -> Dictionary:
 	if RETIRED_ITEMS.item(item_id): return {}
+	# Substitute grant (user decision 2026-12-08, cash_box_removed523
+	# KEPT_SUBSTITUTES): a box row of 드래곤의 다이아몬드 (각인) #113892
+	# gives "드래곤의 다이아몬드 · 원본#549" in the row's own amount.
+	var substitute: int = int(BOX_REMOVED.KEPT_SUBSTITUTES.get(item_id, 0))
+	if allow_native and substitute > 0:
+		var kept: Dictionary = native_record(world, substitute)
+		if not kept.is_empty(): return {"kind":"native", "name":str(kept.name), "record":kept, "substituted_from":item_id}
 	if PERIOD.MAP.has(item_id) or (allow_native and PERIOD.TARGETS.has(item_id)):
 		if not allow_native: return {}
 		var period_item: Dictionary = ITEM_INVENTORY.period_record(world,item_id)
 		return {"kind":"period_supply","name":period_item.name,"record":period_item} if not period_item.is_empty() else {}
-	if is_package(item_id):
+	# A box the removal emptied keeps its box record (a box a player already
+	# holds still loads; using it is refused, deleting it works).
+	if is_package(item_id) or removed_item(item_id) and _emptied.has(item_id):
 		var box: Dictionary = _box_record(world, item_id,lookup)
 		return {"kind":"box", "name":box.name, "record":box} if not box.is_empty() else {}
 	var card: Dictionary = card_reference(item_id)
@@ -678,9 +738,14 @@ static func _walk(world, item_id: int, seen: Dictionary, depth: int, lookup: LOO
 	if depth > MAX_DEPTH or seen.has(item_id) or RETIRED_ITEMS.item(item_id): return
 	seen[item_id] = true
 	_resolve(world,item_id,true,lookup)
+	# A substituted row's own earlier record (stacks already held load).
+	if BOX_REMOVED.KEPT_SUBSTITUTES.has(item_id): _resolve(world,item_id,false,lookup)
 	var spec: Dictionary = definition(item_id)
 	if spec.get("kind") == "gotcha": return
-	for entry: Dictionary in spec.get("entries", []): _walk(world,int(entry.item_class_id),seen,depth+1,lookup)
+	for entry: Dictionary in spec.get("entries", []) + spec.get("removed_entries", []): _walk(world,int(entry.item_class_id),seen,depth+1,lookup)
+	# A box emptied by the removal is no box, but the items a player may
+	# already hold from it still need their catalog record.
+	for removed: int in _emptied.get(item_id, []): _walk(world,removed,seen,depth+1,lookup)
 
 ## Registers every box/reward item reachable from listed offers (also needed
 ## after a reload so saved stacks keep their record) and returns shop bindings.
@@ -703,6 +768,9 @@ static func install(world, catalog) -> Dictionary:
 	for key: String in CashMarket.data().entries:
 		for item_id: int in _install_products(catalog, int(key), false):
 			_walk(world,item_id,seen,0,lookup)
+			# A box the removal emptied is not sold (its record stays registered
+			# by _walk for boxes a player already holds).
+			if removed_item(item_id): continue
 			var target: Dictionary = _resolve(world,item_id,false,lookup)
 			if target.get("kind") in ["box", "item"]: bindings["4:%d" % item_id] = {"name":str(target.name), "record":target.record.duplicate(true)}
 	# The same original boxes sold for game currency (다이아, 명예 코인, 아데나,
@@ -717,6 +785,10 @@ static func install(world, catalog) -> Dictionary:
 			_walk(world,box_id,seen,0,lookup)
 			var box: Dictionary = _resolve(world,box_id,false,lookup)
 			if box.get("kind") == "box": bindings["4:%d" % box_id] = {"name":str(box.name), "record":box.record.duplicate(true)}
+	# The boxes the removal emptied keep their box record, also those no
+	# listed offer reaches (a box a player already holds still loads).
+	for emptied: int in BOX_REMOVED.EMPTIED_BOXES:
+		if not seen.has(emptied): _resolve(world,emptied,false,lookup)
 	if lookup != null: lookup.close()
 	world._index_item_weights()
 	return bindings
@@ -813,7 +885,9 @@ static func try_use(world, item_name: String) -> bool:
 	var item_id: int = int(record.get("source_item_class_id", 0))
 	var spec: Dictionary = definition(item_id)
 	if spec.is_empty():
-		world.hud.show_message("원본523 상자 정의를 확인할 수 없습니다 · 아이템 보존")
+		# A box the removal emptied gives nothing: the original "can't use"
+		# sentence; the box stays (and can be deleted from the bag).
+		world.hud.show_message(RETIRED_ITEMS.REASON if _emptied.has(item_id) else "원본523 상자 정의를 확인할 수 없습니다 · 아이템 보존")
 		return true
 	if int(world.inventory.get(item_name, 0)) < 1:
 		world.hud.show_message("상자가 없습니다")
