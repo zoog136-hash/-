@@ -115,12 +115,13 @@ func run() -> void:
 	for section: String in ["bank","images","maps","tiles"]:
 		var manifest: String = section + "/" + PACK.SECTIONS[section]
 		descriptor[section] = {"root":section,"manifest":manifest,"manifest_sha256":sha(originals[manifest])}
+	# The planner mixes members across parts: the later paths come first.
 	var part1: Dictionary = originals.duplicate()
-	part1.merge(cooked_a)
+	part1.merge(cooked_b)
 	var descriptor_bytes: PackedByteArray = JSON.stringify(descriptor).to_utf8_buffer()
 	write_part(BASE.path_join("in/g1.zip"), pack_id, 1, 2, part1, descriptor_bytes)
-	write_part(BASE.path_join("in/g2.zip"), pack_id, 2, 2, cooked_b)
-	write_part(BASE.path_join("in/g2bad.zip"), pack_id, 2, 2, cooked_b, PackedByteArray(), "cooked/v2/actors/b.twca")
+	write_part(BASE.path_join("in/g2.zip"), pack_id, 2, 2, cooked_a)
+	write_part(BASE.path_join("in/g2bad.zip"), pack_id, 2, 2, cooked_a, PackedByteArray(), "cooked/v2/actors/a.twca")
 
 	# A member whose bytes differ from its row installs nothing of that part.
 	var target: String = BASE.path_join("root")

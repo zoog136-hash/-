@@ -436,21 +436,42 @@ def _greedy(members, cap, max_entries):
 
 
 def plan_parts(members, max_bytes, max_entries):
-    """Fewest parts, then the most even split: the smallest per-part cap that
-    still needs no more parts than the 1.9 GB limit does (members keep their
-    order, so the result is deterministic)."""
+    """Fewest parts under both limits (bytes and entries), filled evenly.
+
+    Members are placed largest first, each into the part with the fewest bytes
+    that still has room for it (bytes and entries), so big and small files mix
+    and no part ends up small because of the entry limit. Within a part the
+    members keep the (group, path) order. Deterministic: ties go to the lower
+    part number and equal sizes are ordered by path. The installer sorts the
+    cooked rows itself, so they need not be contiguous across parts."""
     limit = max_bytes - DESCRIPTOR_RESERVE
+    entries = max_entries - 3
     for m in members:
         require(_cost(m) < limit, f"member larger than a part: {m.name}")
-    fewest = len(_greedy(members, limit, max_entries))
-    low, high = max(_cost(m) for m in members) if members else 0, limit
-    while low < high:
-        cap = (low + high) // 2
-        if len(_greedy(members, cap, max_entries)) <= fewest:
-            high = cap
-        else:
-            low = cap + 1
-    return _greedy(members, high, max_entries)
+    if not members:
+        return []
+    total = sum(_cost(m) for m in members)
+    count = max(-(-total // limit), -(-len(members) // entries))
+    order = sorted(members, key=lambda m: (-_cost(m), m.name))
+    rank = {id(m): n for n, m in enumerate(members)}
+    while True:
+        sizes, counts, parts = [0] * count, [0] * count, [[] for _ in range(count)]
+        placed = True
+        for m in order:
+            cost = _cost(m)
+            best = None
+            for n in range(count):
+                if sizes[n] + cost <= limit and counts[n] < entries and (best is None or sizes[n] < sizes[best]):
+                    best = n
+            if best is None:
+                placed = False
+                break
+            sizes[best] += cost
+            counts[best] += 1
+            parts[best].append(m)
+        if placed:
+            return [sorted(p, key=lambda m: rank[id(m)]) for p in parts]
+        count += 1
 
 
 def zip_entry(name: str, compress: bool = False) -> zipfile.ZipInfo:

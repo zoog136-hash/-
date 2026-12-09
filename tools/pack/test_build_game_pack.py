@@ -196,18 +196,25 @@ class BuildGamePackTest(PackCase):
             self.assertLess(part["bytes"], game.DESCRIPTOR_RESERVE + 1_100_000)
         self.assertEqual(len(extract(self.tmp / "out")), report["members"])
 
-    def test_split_is_even(self):
+    def test_split_is_even_under_both_limits(self):
         members = []
-        for n, size in enumerate([500, 300, 900, 100, 700, 400, 600, 200]):
-            m = game.Member(f"x/{n}", "original", size, ("bytes", b""))
+        for n, size in enumerate([900, 700, 600, 500, 400, 300, 200, 100]):
+            m = game.Member(f"big/{n}", "original", size, ("bytes", b""))
             m.packed = size
             members.append(m)
-        cap = game.DESCRIPTOR_RESERVE + 2400
-        parts = game.plan_parts(members, cap, 1000)
+        for n in range(40):
+            m = game.Member(f"small/{n:02d}", "original", 1, ("bytes", b""))
+            m.packed = 1
+            members.append(m)
+        cap = game.DESCRIPTOR_RESERVE + 3000
+        parts = game.plan_parts(members, cap, 23)
         sizes = [sum(game._cost(m) for m in p) for p in parts]
-        self.assertEqual(len(parts), len(game._greedy(members, cap - game.DESCRIPTOR_RESERVE, 1000)))
-        self.assertLess(max(sizes) - min(sizes), 1400)
-        self.assertEqual([m.name for p in parts for m in p], [m.name for m in members])
+        self.assertTrue(all(len(p) <= 20 for p in parts))
+        self.assertTrue(all(s <= cap - game.DESCRIPTOR_RESERVE for s in sizes))
+        self.assertEqual(sorted(m.name for p in parts for m in p), sorted(m.name for m in members))
+        # No part is left small: the small files fill the lightest parts.
+        self.assertLess(max(sizes) - min(sizes), 1000)
+        self.assertEqual(parts, game.plan_parts(members, cap, 23))
 
     def test_used_set_drops_only_unused_originals(self):
         used = self.tmp / "used.json"

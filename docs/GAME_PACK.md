@@ -28,9 +28,11 @@ Parts: `twilight523-game-<id8>-<n>of<N>.zip`, at most 1.9e9 bytes and 60,000
 entries (no ZIP64). Every part starts with `source523/source523_part.json`
 (`"game": true`, member rows `[path, bytes, sha256]`); part 1 then holds the
 descriptor with a `game_pack` block (`schema`, per-group member count, bytes
-and digest, cooked identity, feedback folder, startup index SHA-256s). Members
-are sorted by group then path; text and startup seeds are deflated, the rest
-stored. The same inputs give byte-identical parts.
+and digest, cooked identity, feedback folder, startup index SHA-256s). The
+fewest parts allowed by both limits are filled evenly (largest members first,
+each into the lightest part with room), so no part is left small by the entry
+limit; within a part members are sorted by group then path. Text and startup
+seeds are deflated, the rest stored. The same inputs give byte-identical parts.
 
 Group digest: SHA-256 over the group's sorted rows `path\0bytes\0sha256\n`.
 
@@ -38,7 +40,7 @@ Group digest: SHA-256 over the group's sorted rows `path\0bytes\0sha256\n`.
 
 1. Each picked part is copied, mounted and extracted into `user://source523`;
    every member's size and SHA-256 must match its row; the copy is deleted.
-2. The cooked rows of parts 1..N (in part order = sorted) must hash to
+2. The cooked rows of all parts, sorted by path, must hash to
    `cooked_actor_pins.MEMBERS_DIGEST`; the feedback files must match `FILES`.
 3. Only then the descriptor becomes active, the cooked pack is recorded as
    installed and `user_data_gc.gd` removes leftovers.

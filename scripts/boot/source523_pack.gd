@@ -116,7 +116,7 @@ var _hash_index: Dictionary = {}
 var _hash_path: String = ""
 var _cooked: bool = false
 var _startup_install: RefCounted
-## Game pack parts: "path\0bytes\0sha256\n" rows of the verified cooked
+## Game pack parts: "path\tbytes\tsha256\n" rows of the verified cooked
 ## members of the part being extracted (see tools/pack/build_game_pack.py).
 var _rows := PackedByteArray()
 
@@ -815,7 +815,7 @@ func _process(_delta: float) -> void:
 			if digest.finish().hex_encode() != str(entry[2]):
 				_fail_part("조각의 파일이 손상되었습니다 (SHA-256): " + str(entry[0]))
 				return
-			if str(entry[0]).begins_with(COOKED_PINS.COOKED_DIR + "/"): _rows.append_array(member_row(entry))
+			if str(entry[0]).begins_with(COOKED_PINS.COOKED_DIR + "/"): _rows.append_array(("%s\t%d\t%s\n" % [entry[0], int(entry[1]), entry[2]]).to_utf8_buffer())
 		var target: String = root.path_join(entry[0])
 		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
 		var file := FileAccess.open(target, FileAccess.WRITE)
@@ -1089,18 +1089,25 @@ func _write_rows(part: int) -> bool:
 	return ok
 
 ## Checks what the game pack carries beyond the originals and records the
-## cooked pack as installed. "" when complete, else the reason. The builder
-## sorts members by group then path and splits them in that order, so the
-## verified cooked rows of parts 1..N concatenated are the group's sorted rows.
+## cooked pack as installed. "" when complete, else the reason. The cooked
+## rows of every part are sorted by path (a tab sorts below every path
+## character, like the NUL of the digest rows) and hashed as the builder's
+## group digest: "path\0bytes\0sha256\n" per member.
 static func finish_game_pack(base: String, game: Variant, parts: int) -> String:
 	if not game is Dictionary or game.get("schema") != GAME_SCHEMA or not game.get("groups") is Dictionary: return "game_pack_schema"
 	var groups: Dictionary = game.groups
-	var digest := HashingContext.new()
-	digest.start(HashingContext.HASH_SHA256)
+	var lines := PackedStringArray()
 	for part: int in range(1, parts + 1):
 		var path: String = base.path_join(INSTALL_ROWS).path_join("%d.rows" % part)
 		if not FileAccess.file_exists(path): return "rows_missing:%d" % part
-		digest.update(FileAccess.get_file_as_bytes(path))
+		for line: String in FileAccess.get_file_as_string(path).split("\n", false): lines.append(line)
+	lines.sort()
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	for line: String in lines:
+		var row: PackedStringArray = line.split("\t")
+		if row.size() != 3: return "rows_format"
+		digest.update(member_row([row[0], int(row[1]), row[2]]))
 	var cooked_digest: String = digest.finish().hex_encode()
 	if groups.has("cooked"):
 		var cooked: Variant = game.get("cooked")
