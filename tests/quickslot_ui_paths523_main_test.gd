@@ -265,10 +265,30 @@ func close_bag() -> void:
 
 ## A screen point that the bag's own hit test gives to `ref`, scrolling the
 ## list (original rows) or its scroll container (TWILIGHT) to reach it.
+## The original bag line that holds `ref` (0: the authored first line), or
+## -1 when the view does not list it.
+func bag_line(view: RefCounted, ref: String) -> int:
+	if (view._authored_assignments as Dictionary).values().has(ref): return 0
+	var lines: Array = view._lines
+	for index: int in lines.size():
+		if (lines[index] as Dictionary).values().has(ref): return index + 1
+	return -1
+
 func reveal(ref: String) -> Vector2:
 	if native:
 		var view: RefCounted = hud.original_main_ui_controller._inventory_view
 		var at_top: bool = false
+		# Jump straight to the row (two lines below the top, clear of the
+		# view's edges, where the stepping loop used to leave it), then step.
+		# Stepping from the top every time made the reopen-per-item paths
+		# (detail, picker) quadratic: 746 rows did not finish in 2700 s.
+		var line: int = bag_line(view, ref)
+		var content: Variant = view.get("_scroll_content")
+		if line > 2 and content is Node2D and is_instance_valid(content):
+			var target: float = float(view._scroll_top) - view.ROW_PITCH * float(line - 2)
+			var scale_y: float = absf((content as Node2D).get_global_transform_with_canvas().get_scale().y)
+			hud.original_inventory_scroll_by((target - (content as Node2D).position.y) * scale_y)
+			await process_frame
 		for attempt: int in 400:
 			if view._hits.has(ref):
 				var point: Vector2 = center(view._hits[ref].control)
