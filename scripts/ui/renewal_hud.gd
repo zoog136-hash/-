@@ -5166,7 +5166,25 @@ func _bind_selected_original_main_ui_once() -> void:
 		return
 	original_main_ui_status=bind_original_main_ui(selected.pack)
 	original_main_ui_bind_problem={} if original_main_ui_status.get("ok",false) else _inventory_status_summary(original_main_ui_status)
+	if original_main_ui_status.get("ok",false):_schedule_loading_scope_rebuild(selected.pack)
 	print("ORIGINAL_UI_BIND ",JSON.stringify(original_main_ui_bind_problem if not original_main_ui_bind_problem.is_empty() else {"ok":true}))
+
+## The boot loading screen skips its original indicator when the small
+## loading-scope cache is missing (source_loading_scope.gd). Once the world
+## runs, the scope is written from the full bake this pack already opened and
+## verified, so the next boot draws it again. Deferred past the first seconds
+## of play; nothing is written when the scope is already present.
+const LOADING_SCOPE_REBUILD_DELAY_SECONDS: float=15.0
+var loading_scope_rebuild: Dictionary={}
+func _schedule_loading_scope_rebuild(pack: RefCounted) -> void:
+	var scope: Script=preload("res://scripts/ui/original_ui/source_loading_scope.gd")
+	if pack==null or scope.present(str(pack.get("manifest_sha256"))):return
+	var weak: WeakRef=weakref(pack)
+	get_tree().create_timer(LOADING_SCOPE_REBUILD_DELAY_SECONDS).timeout.connect(func() -> void:
+		var held: Variant=weak.get_ref()
+		if held!=null and is_inside_tree():
+			loading_scope_rebuild=scope.rebuild_from(held)
+			preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_loading_scope_rebuild",loading_scope_rebuild))
 
 ## Why the original UI did not bind at all (empty once it did).
 var original_main_ui_bind_problem: Dictionary={"ok":false,"code":"source_ui_not_bound_yet"}
