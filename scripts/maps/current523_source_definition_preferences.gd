@@ -3,7 +3,17 @@ extends RefCounted
 const PATH="user://current523_source_definitions.cfg"
 const PIN="2de8cebbcf486e5c2afa3e471ddc0cceeebe20ab8389916291eb24a5739ffa90"
 const MAX_BYTES=16384
+const STAMP=preload("res://scripts/io/file_stamp.gd")
+## The last read() result while the file is unchanged (about 10 reads per Land entry).
+static var _stamp: Array=[]
+static var _result: Dictionary={}
 static func read() -> Dictionary:
+	var stamp: Array=STAMP.of(PATH)
+	if not stamp.is_empty() and stamp==_stamp:return _result.duplicate(true)
+	var result: Dictionary=_read()
+	_stamp=stamp;_result=result
+	return result.duplicate(true)
+static func _read() -> Dictionary:
 	if DirAccess.dir_exists_absolute(PATH):return {"ok":false,"configured":true,"problem":"원문 정의 설정 경로가 파일이 아닙니다."}
 	if not FileAccess.file_exists(PATH):return {"ok":true,"configured":false}
 	var file:=FileAccess.open(PATH,FileAccess.READ)
