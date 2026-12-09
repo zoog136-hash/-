@@ -2,6 +2,8 @@ extends RefCounted
 ## FROZEN COPY (rules cold bake test reference) of scripts/crafting/patch523_rules.gd as it was before the
 ## bounded cold compile. Only seams: the legacy projection path and legacy_compile() (the body of
 ## load_original_bound() after its bake lookup, with the key and the reader given by the test).
+## Identity only (2026-12-09, as production): no catalog_v19 catalog_sha256; the model is bound to
+## source_archive_sha256 and binding_catalog_sha256. The test passes an empty catalog.
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Private 523 rules. Existing TWILIGHT recipes and economic tables stay separate.
 const BLESS = preload("res://scripts/equipment_blessing.gd")
@@ -159,7 +161,7 @@ func _load_payload(text: String, expected_sha256: String) -> bool:
 	return _accept(parser.data,expected_sha256)
 
 func _accept(parsed: Variant, expected_sha256: String) -> bool:
-	if not parsed is Dictionary or parsed.get("schema", "") != SCHEMA or parsed.get("snapshot", "") != "patch523" or parsed.get("catalog_sha256", "") != FileAccess.get_sha256("res://data/catalog_v19.json"):
+	if not parsed is Dictionary or parsed.get("schema", "") != SCHEMA or parsed.get("snapshot", "") != "patch523" or parsed.has("catalog_sha256") or parsed.get("source_archive_sha256", "") != SOURCE_DEFINITIONS.SOURCE_SHA:
 		problem = "원본523 제작 규칙·현재 아이템 DB 불일치"
 		return false
 	for key: String in ["recipes", "raw_recipes", "items", "bonuses", "bonus_types", "enchantment", "source_files"]:

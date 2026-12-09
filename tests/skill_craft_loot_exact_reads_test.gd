@@ -26,7 +26,7 @@ func write(path: String,bytes: PackedByteArray) -> void:
 
 func craft(path: String) -> void:
 	var rules:=Rules.new()
-	var parsed: Dictionary={"schema":Rules.SCHEMA,"snapshot":"patch523","catalog_sha256":FileAccess.get_sha256("res://data/catalog_v19.json"),
+	var parsed: Dictionary={"schema":Rules.SCHEMA,"snapshot":"patch523","source_archive_sha256":Rules.SOURCE_DEFINITIONS.SOURCE_SHA,
 		"recipes":{},"raw_recipes":{},"items":{},"bonuses":{},"bonus_types":{},"enchantment":{},"source_files":{},"label":"제작 가죽 신화"}
 	var text: String=JSON.stringify(parsed,"\t").replace("\n","\r\n")+"\r\n"
 	var bytes: PackedByteArray=text.to_utf8_buffer()
@@ -41,10 +41,16 @@ func craft(path: String) -> void:
 	write(path,invalid)
 	check(not rules.load_file(path,SHA.sha(invalid)) and "JSON" in rules.problem and rules.digest==pin,"matching raw SHA does not bypass parser failure")
 	parsed.label="제작 가죽 일반"
-	parsed.catalog_sha256="0".repeat(64)
+	parsed.source_archive_sha256="0".repeat(64)
 	bytes=JSON.stringify(parsed).to_utf8_buffer()
 	write(path,bytes)
-	check(not rules.load_file(path,SHA.sha(bytes)) and rules.data.label=="제작 가죽 신화","independent catalog pin is still mandatory")
+	check(not rules.load_file(path,SHA.sha(bytes)) and rules.data.label=="제작 가죽 신화","independent original definition pin is still mandatory")
+	parsed.source_archive_sha256=Rules.SOURCE_DEFINITIONS.SOURCE_SHA
+	parsed["catalog_sha256"]="0".repeat(64)
+	bytes=JSON.stringify(parsed).to_utf8_buffer()
+	write(path,bytes)
+	check(not rules.load_file(path,SHA.sha(bytes)) and rules.data.label=="제작 가죽 신화","a model bound to the old catalog identity is refused")
+	parsed.erase("catalog_sha256")
 	var blank:=PackedByteArray()
 	write(path,blank)
 	check(not rules.load_file(path,SHA.sha(blank)) and "JSON" in rules.problem and rules.digest==pin,"empty matching raw bytes still fail as JSON")

@@ -13,13 +13,11 @@ const INSTALL=preload("res://scripts/lineagem_pack_install.gd")
 static var problem: String=""
 ## The full pack is bound to the original 523 definition ZIP it was built from
 ## (tools/monsters/build_patch523_monster_drops.py SOURCE_SHA), not to the
-## Inven-scraped catalog_v19 (not an original). The older drop-only pack keeps
-## the catalog identity it was made with; it is no longer accepted once that
-## file is gone.
+## Inven-scraped catalog_v19 (not an original). The older drop-only pack was
+## bound to that catalog's identity and is no longer accepted (2026-12-09).
 const SOURCE_SHA="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 static func source_matches(document: Dictionary, fingerprint: String) -> bool:
-	if fingerprint==FULL_BIN_SHA: return document.get("source_sha256")==SOURCE_SHA
-	return FileAccess.file_exists("res://data/catalog_v19.json") and document.get("catalog_sha256")==FileAccess.get_sha256("res://data/catalog_v19.json")
+	return fingerprint==FULL_BIN_SHA and document.get("source_sha256")==SOURCE_SHA
 
 static func read(path: String) -> Dictionary:
 	problem=""
