@@ -84,13 +84,15 @@ RETIRED_MAP_CODE = re.compile(
     r"TwilightL1J\w*|SOURCE3_REVIEWED|EXTERNAL_SPX)\b|twilight_l1j|"
     r"res://(?:" + "|".join(re.escape(p) for p in RETIRED_MAP_PATHS) + r")")
 
+# The private quest equipment view (its file, pins and command-line route)
+# is retired: quest gear reads the compiled original rules model (2026-12-09).
+RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipment-view-v1|build_quest_equipment_view")
 OLD_CATALOG_FILE = re.compile(r"res://data/(?:catalog_v19|game_db_v17|catalog_image_index_v19)\.json")
 # Exactly what still names the old catalogs (removed with the files, step D).
 OLD_CATALOG_READERS = (
     "scripts/world.gd",                            # item section + load_original_bound bytes
     "scripts/crafting/patch523_rules.gd",          # catalog_sha256 pin
     "scripts/crafting/patch523_craft_catalog.gd",  # catalog_sha256 pin (common item ZIP)
-    "scripts/quests/quest_equipment523.gd",        # catalog_sha256 pin (quest equipment view)
     "scripts/resources/built_in_startup_data.gd",  # prepared startup companions
     "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
     "scripts/ui/item_visual_resolver.gd",          # item-only reader
@@ -134,6 +136,8 @@ def code_violations(name, text):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_MAP_CODE.search(line):
             bad.append("%s:%d retired old map module %s" % (name, number, RETIRED_MAP_CODE.search(line).group(0)))
+        if not line.strip().startswith(("#", "##")) and RETIRED_QUEST_VIEW.search(line):
+            bad.append("%s:%d retired private quest equipment view %s (use the compiled rules model)" % (name, number, RETIRED_QUEST_VIEW.search(line).group(0)))
         if name not in OLD_CATALOG_READERS and not line.strip().startswith(("#", "##")) and OLD_CATALOG_FILE.search(line):
             bad.append("%s:%d old catalog read %s (cards come from the original BuffCard decks)" % (name, number, OLD_CATALOG_FILE.search(line).group(0)))
     return bad + bypass_violations(name, text)
