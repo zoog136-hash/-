@@ -129,13 +129,13 @@ func run() -> void:
 		view.free()
 	# 3. No walk action (coordinator decision 2026-12-06 "every monster
 	# visible"): the runtime draws the body standing in its idle, also while
-	# it moves; the cook filter still requires the walk for a body no boss
-	# uses (it is drawn from the original bank instead).
+	# it moves; the cook filter admits it the same way (cooked idle pose,
+	# 2026-12-09: the phone game pack has no original fallback).
 	_fresh()
 	var idle_only: Dictionary = _rewrite_actions(data, [3])
 	roles = SELECTION.core_roles_for(ACTOR, idle_only.path, idle_only.sha)
 	check(roles[0] == {"idle":3, "walk":3} and str(roles[2]).contains(SELECTION.WALK_FROM_IDLE_STATUS), "a body without walk stands in its idle: " + str(roles))
-	check(SELECTION.cook_core_actions(ACTOR, idle_only.path, idle_only.sha).has(0), "the cook filter still requires the walk of a non-boss body")
+	check(not SELECTION.cook_core_actions(ACTOR, idle_only.path, idle_only.sha).has(0), "the cook filter admits a walkless non-boss body with its idle pose")
 	selected = _selection(idle_only, roles)
 	preview = _configured(selected, "idle-only body")
 	if preview != null:
