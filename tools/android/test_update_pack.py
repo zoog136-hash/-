@@ -62,6 +62,12 @@ class UpdatePackTest(unittest.TestCase):
         self.assertEqual(record["sha256"], hashlib.sha256(b"pack-bytes").hexdigest())
         self.assertEqual(record["compat_key"], info["compat_key"])
         self.assertEqual(record["apk_url"], "https://h/a.apk")
+        self.assertNotIn("new_apk_line", record)
+        update_pack.main(["--root", str(self.root), "feed", "--pack", str(pack), "--base-url", "https://h/r/", "--apk-url", "https://h/a.apk",
+                          "--unsealed", "--new-apk-line", "--output", str(out)])
+        record = json.loads(out.read_text())
+        self.assertIs(record["new_apk_line"], True)
+        self.assertIs(record["sealed"], False)
 
     def test_version_code_must_be_positive(self):
         with self.assertRaises(SystemExit):

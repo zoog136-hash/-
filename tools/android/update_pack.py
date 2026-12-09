@@ -79,6 +79,9 @@ def feed(args: argparse.Namespace) -> dict:
         "url": args.base_url.rstrip("/") + "/" + file,
         "sealed": not args.unsealed,
     }
+    if args.new_apk_line:
+        # Installed APKs of the previous line get no OTA; updater.gd asks for this APK.
+        record["new_apk_line"] = True
     if args.apk_url:
         record["apk_url"] = args.apk_url
     Path(args.output).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
@@ -100,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     two.add_argument("--apk-url", default="")
     two.add_argument("--unsealed", action="store_true",
                      help="development OTA published without the reviewed startup approval")
+    two.add_argument("--new-apk-line", action="store_true",
+                     help="the compatibility key changed: this build starts a new APK line without an OTA for the old one")
     two.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     result = build_info(args) if args.command == "build-info" else feed(args)
