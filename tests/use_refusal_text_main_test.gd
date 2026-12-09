@@ -95,6 +95,22 @@ func rules() -> void:
 	check(TEXT.skill("미습득 또는 직업 제한") == "시전 할 수 없는 스펠입니다.", "not learned")
 	check(TEXT.item("원본 사용 효과 미연결 · 보관/판매 가능 · 아이템 보존") == "해당 아이템을 사용할 수 없습니다.", "item owner reason")
 	check(TEXT.item("원본 소지 무게 한도 초과 · 아이템 보존") == "무거워서 사용할 수 없습니다.", "weight")
+	# A timed-out scroll arrival keeps the Land and the cost: it is not a cost
+	# shortage. The reason is read from the arrival owner so it stays the real one.
+	var controller: String = FileAccess.get_file_as_string("res://scripts/maps/current523_aden_play_controller.gd")
+	var timeout: String = "도착 화면 준비 시간이 초과되었습니다. 현재 지역과 비용을 보존했습니다."
+	check(controller.contains("problem=\"" + timeout + "\""), "the arrival owner still reports the timeout reason")
+	var cost: String = TEXT.original(TEXT.COST)
+	var teleport: String = TEXT.original(TEXT.TELEPORT_TIMEOUT)
+	for kind: String in ["item", "skill"]:
+		for shown: String in [TEXT.scoped(timeout, kind), TEXT.item(timeout) if kind == "item" else TEXT.skill(timeout)]:
+			check(shown != cost and not shown.contains("비용이 부족") and shown == teleport, "timed-out arrival is not a cost shortage (" + kind + "): " + shown)
+	check(teleport == "텔레포트 시간이 초과되었습니다.", "teleport timeout reads UIErrorTextData_Korean 18192: " + teleport)
+	# A real cost shortage still reads the original cost sentence: the
+	# unconfirmed523 cost owner's reason, and a developer-worded cost shortage
+	# shown during a use.
+	check(cost == "비용이 부족합니다." and TEXT.item("지정한 비용 개체 수량 부족") == cost, "cost owner shortage keeps the cost sentence: " + TEXT.item("지정한 비용 개체 수량 부족"))
+	check(TEXT.scoped("원본 비용 부족 · 아이템 보존", "item") == cost, "cost shortage during a use keeps the cost sentence: " + TEXT.scoped("원본 비용 부족 · 아이템 보존", "item"))
 	check(TEXT.scoped("실제 장비 개체를 선택하세요", "item") == "장비 아이템을 선택하세요", "an instruction stays readable: " + TEXT.scoped("실제 장비 개체를 선택하세요", "item"))
 	for kept: String in ["사용할 수 없는 대상입니다", "중독 상태가 아닙니다", "HP가 가득 차 있습니다", "소환할 수 있는 자리가 없습니다", "아이템이 없습니다"]:
 		check(TEXT.skill(kept) == kept and TEXT.item(kept) == kept and TEXT.scoped(kept, "skill") == kept, "player sentence stays: " + kept)

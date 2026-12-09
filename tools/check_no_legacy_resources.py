@@ -90,9 +90,7 @@ RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipmen
 OLD_CATALOG_FILE = re.compile(r"res://data/(?:catalog_v19|game_db_v17|catalog_image_index_v19)\.json")
 # Exactly what still names the old catalogs (removed with the files, step D).
 OLD_CATALOG_READERS = (
-    "scripts/world.gd",                            # item section + load_original_bound bytes
-    "scripts/crafting/patch523_rules.gd",          # catalog_sha256 pin
-    "scripts/crafting/patch523_craft_catalog.gd",  # catalog_sha256 pin (common item ZIP)
+    "scripts/world.gd",                            # item section (CATALOG_PATH)
     "scripts/resources/built_in_startup_data.gd",  # prepared startup companions
     "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
     "scripts/ui/item_visual_resolver.gd",          # item-only reader

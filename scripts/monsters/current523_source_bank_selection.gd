@@ -37,8 +37,9 @@ const IDLE_FROM_WALK_STATUS = "source_idle_action_absent_walk_first_frame_used"
 ## whole view and the boss fought with a name plate, HP bar and spell effects
 ## but no body). Coordinator decision 2026-12-06 ("every monster visible"):
 ## this holds for every spawned NPC body (딥 플라워, 폭탄 꽃, 텐타클, torches,
-## chests ...), not only bosses. The cook filter keeps its walk requirement
-## for non-boss bodies (cook_core_actions; those draw from the original bank).
+## chests ...), not only bosses. The cook filter admits them the same way
+## (cook_core_actions, 2026-12-09: the phone game pack has no original
+## fallback, measured 109 such sprites / 267 spawned NpcClass rows).
 const WALK_FROM_IDLE_STATUS = "source_walk_action_absent_idle_pose_used"
 static func core_roles_for(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
 	var actions: Dictionary = CORE_ACTIONS.duplicate()
@@ -193,18 +194,15 @@ static func _declared_actions(sprite_id: int, manifest_path: String, manifest_sh
 static func idle_from_walk(selected: Dictionary) -> bool:
 	return str(selected.get("core_role_status", "")).contains(IDLE_FROM_WALK_STATUS)
 
-## Bank actions a cook job requires for an NPC body: the core roles
-## select()/cook_selection() use (core_roles_for), except that a walkless body
-## the original tables do not use for a boss still needs the walk (0): the cook
-## filter keeps its contract (cook_npc_hit_absent_filter_test) and such a body
-## is drawn from the original bank at runtime.
+## Bank actions a cook job requires for an NPC body: exactly the core roles
+## select()/cook_selection() use (core_roles_for), so the cook tool never
+## filters out a sprite the game can draw. A walkless body (boss or not) is
+## cooked standing in its idle like the runtime draws it: the phone game pack
+## refuses the original-bank fallback (cooked_actor_store phone_required), so
+## a body the cook skipped would not be drawn at all (2026-12-09 phone gate:
+## 17821 [에르자베VS샌드웜] 샌드웜 사막 갈퀴).
 static func cook_core_actions(sprite_id: int, manifest_path: String, manifest_sha: String) -> Array:
-	var roles: Array = core_roles_for(sprite_id, manifest_path, manifest_sha)
-	if str(roles[2]).contains(WALK_FROM_IDLE_STATUS) and not boss_body_sprite(sprite_id):
-		var actions: Dictionary = (roles[0] as Dictionary).duplicate()
-		actions["walk"] = int(CORE_ACTIONS.walk)
-		return actions.values()
-	return roles[0].values()
+	return core_roles_for(sprite_id, manifest_path, manifest_sha)[0].values()
 
 static func source_only_request(record: Dictionary) -> bool:
 	# This explicit Sprite request flag is a caller contract, not a saved ABI or
