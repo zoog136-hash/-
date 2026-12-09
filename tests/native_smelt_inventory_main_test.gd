@@ -212,18 +212,14 @@ func exact(definitions:String,rules:String)->void:
 	for uid:String in w.item_instances:
 		var proof:Dictionary=STACK.proof(w,uid)
 		if proof.get("record",{}).get("source_item_class_id")==INPUT:total+=int(proof.remaining)
-	var consumed_from_selected:bool=false;var sibling_unchanged:bool=false
-	for journal:Dictionary in w.consumable_service.export_state().get(STACK.MERGES,{}).values():
-		for row:Dictionary in journal.get("components",[]):
-			if row.get("physical_id")==chosen and row.get("receipt",{}).get("item_class_id")==INPUT and row.get("used_quantity")==1 and row.get("remaining_quantity")==1:consumed_from_selected=true
-			if row.get("physical_id")==sibling and row.get("receipt",{}).get("item_class_id")==INPUT and row.get("used_quantity")==0 and row.get("remaining_quantity")==3:sibling_unchanged=true
-	if not (total==4 and consumed_from_selected and sibling_unchanged):
-		var stacks:Array=[]
-		for uid:String in w.item_instances:
-			var proof:Dictionary=STACK.proof(w,uid)
-			if proof.get("record",{}).get("source_item_class_id")==INPUT:stacks.append([uid==chosen,uid==sibling,proof.get("remaining"),JSON.stringify(proof.get("receipt",{}).get("origin",{})).left(200)])
-		print("NATIVE_SMELT_RELOAD_DIAG total=",total," selected=",consumed_from_selected," sibling=",sibling_unchanged," stacks=",stacks," journals=",JSON.stringify(w.consumable_service.export_state().get(STACK.MERGES,{})).left(1500))
-	ck(total==4 and consumed_from_selected and sibling_unchanged and w.item_instances[target].get("equipment523",{}).get("spirit_smelt",{}).get("pool_id")==92,"reloaded stack consolidation preserves count, both exact provenance components and target options")
+	# a9dfd3b71 (2026-12-05, user decision): loading flattens every receipted
+	# stack to a first-grant receipt of its remaining count and drops the merge
+	# journals; the selected and sibling stacks reload as one flat stack of 4.
+	var flat:Array=[]
+	for uid:String in w.item_instances:
+		var proof:Dictionary=STACK.proof(w,uid)
+		if proof.get("record",{}).get("source_item_class_id")==INPUT:flat.append(proof.get("receipt",{}).get("origin",{}).get("kind"))
+	ck(total==4 and flat==["owned_quantity_grant"] and w.consumable_service.export_state().get(STACK.MERGES,{}).is_empty() and w.item_instances[target].get("equipment523",{}).get("spirit_smelt",{}).get("pool_id")==92,"reloaded stacks flatten to one exact 4-unit receipt and the target keeps its options")
 	var chosen_bonus:int=int(done.get("state",{}).get("spirit_smelt",{}).get("bonus_ids",[0])[0])
 	w.hud.inventory_item_activated.emit(str(w.item_instances[target].name)+"@@@"+target)
 	var active_bonus:bool=false

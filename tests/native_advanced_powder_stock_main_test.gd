@@ -95,11 +95,12 @@ func actual(archive: String) -> void:
 	if not ck(after.total==2203+JOINED and after.stacks.size()==1 and t.powder_count()==2203+JOINED and w.inventory[KEY]==2203+JOINED and int(w.inventory.get(OTHER,0))==0,"load produces one real 2208 stack (2203 plus the joined bare same-name 5), both consumers agree"):w.queue_free();return
 	var unique: Dictionary=after.stacks[0]
 	var journal: Dictionary=w.consumable_service.export_state().get(STACK.MERGES,{})
-	var parts: Array=journal.get(str(unique.owned.receipt.origin.get("merge_id","")),{}).get("components",[])
-	if parts.size()!=2:
-		print("NATIVE_ADVANCED_POWDER_JOURNAL_DIAG origin=",JSON.stringify(unique.owned.receipt.origin)," journals=",JSON.stringify(journal).left(2500))
-	ck(parts.size()==2 and parts.any(func(part: Dictionary) -> bool:return part.physical_id==original_id and part.receipt==original_receipt),"the original 2201-unit physical receipt is still the exact journal component")
-	ck(parts.any(func(part: Dictionary) -> bool:return part.remaining_quantity==2 and part.receipt.granted_quantity==2 and part.receipt.origin=={"kind":"owned_quantity_grant"}),"the two migrated units keep their exact quantity and omit the historical supplier")
+	# a9dfd3b71 (2026-12-05, user decision): loading flattens every receipted
+	# stack to a first-grant receipt of its remaining count and drops the merge
+	# journals, so no component history (original 2201-unit receipt, the two
+	# migrated units) is kept; the one stack holds the exact total instead.
+	ck(unique.owned.receipt.origin.get("kind")=="owned_quantity_grant" and not unique.owned.receipt.origin.has("merge_id") and journal.is_empty(),"load flattens the joined units into one first-grant receipt without merge history")
+	ck(int(unique.owned.receipt.get("item_class_id",0))==ITEM and int(STACK.proof(w,unique.uid).get("remaining",0))==2203+JOINED,"the flat receipt keeps the exact item and every unit")
 	ck(FileAccess.get_sha256(w.save_path())==before_load and not t.reconcile_powder_stock(),"validation and second application do not rewrite disk or duplicate units")
 	var h: Node=w.hud
 	var controller: Node=h.original_main_ui_controller

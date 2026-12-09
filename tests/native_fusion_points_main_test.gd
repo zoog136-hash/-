@@ -237,6 +237,10 @@ func main(path:String)->void:
 	w._load_game(true)
 	ck(cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the durable save holds both the remainder and the exact receipt")
 	w.queue_free();await process_frame
+	# The original card windows lease icon pages from the shared registry; give
+	# them back like original_ui_trade_window_test so nothing leaks at exit.
+	for pack: RefCounted in preload("res://scripts/ui/source523_original_ui_icons.gd").packs_by_manifest.values():pack.release_cache_leases()
+	await process_frame
 	completed=true
 
 func trigger(button:Node,controller:Node)->void:
