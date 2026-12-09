@@ -1,6 +1,7 @@
 extends "res://tests/source523_combat_feedback_main_test.gd"
 
 const DELIVERY_TEST = preload("res://tests/cooked_feedback_supplement_test.gd")
+const DELIVERY = preload("res://scripts/boot/cooked_feedback_supplement.gd")
 const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
 const COMPOSITOR = preload("res://scripts/animation/source_sp2_compositor.gd")
@@ -18,17 +19,12 @@ func _run() -> void:
 		quit(1)
 		return
 	var before: String = FileAccess.get_sha256(BASE_STATE)
-	var request := DELIVERY_TEST.TestDelivery.new()
-	request.cert = X509Certificate.new()
-	if not check(request.cert.load(feedback_arg("--feedback-ca=")) == OK,"test HTTPS server trust is valid"):
+	# The game pack carries the feedback files; place the pinned sidecar members.
+	var source: String = feedback_arg("--feedback-zip=")
+	if not check(DELIVERY_TEST.place_from_zip(source,"user://source523"),"pinned feedback members placed as the game pack does"):
 		quit(1)
 		return
-	root.add_child(request)
-	if not check(request.begin("user://source523",PINS.SOURCE_BANK_MANIFEST_SHA256,feedback_arg("--feedback-https=")),"optional delivery starts on the installed r6 path"):
-		quit(1)
-		return
-	var state: String = await request.finished
-	if not check(state == "installed" and FileAccess.get_sha256(BASE_STATE)==before,"download publishes the approved bundle without replacing r6"):
+	if not check(DELIVERY.admit("user://source523",PINS.SOURCE_BANK_MANIFEST_SHA256) == "verified_existing" and FileAccess.get_sha256(BASE_STATE)==before,"installed feedback files are admitted without replacing r6"):
 		quit(1)
 		return
 	await super._run()

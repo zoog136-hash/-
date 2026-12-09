@@ -86,6 +86,7 @@
   "cooked_actor_pack_test": 2.2,
   "cooked_effect_index_test": 0.8,
   "cooked_feedback_start_test": 1.5,
+  "game_pack_install_test": 1.0,
   "cooked_page_prepare_test": 10.8,
   "core_runtime_save_test": 11.9,
   "counter_magic_scroll523_main_test": 9.9,

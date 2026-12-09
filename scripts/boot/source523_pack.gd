@@ -39,6 +39,8 @@ const SMELT := preload("res://scripts/equipment523/native_smelt_rules.gd")
 const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json"}
 ## Add-ons extend an installed pack without reinstalling its parts.
 const ADDON_SCHEMA := "twilight-client523-resource-addon-v1"
+## Incremental add-on for one game pack (tools/pack/make_addon_pack.py).
+const ADDON_V2_SCHEMA := "twilight-game-addon-v2"
 const ADDON_DESCRIPTOR := "source523_addon.json"
 const ADDONS := "source523_addons.json"
 const ADDON_SECTIONS := ["world_links","ui","world_map","equipment_smelt"]
@@ -68,6 +70,12 @@ const COOKED_STATE := "cooked_actors.json"
 const STARTUP_BAKES := preload("res://scripts/boot/startup_bake_pack.gd")
 const STARTUP_CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
 const HASH_CHUNK: int = 8 * 1024 * 1024
+## Game pack (tools/pack/build_game_pack.py): one set of parts carrying the
+## originals, add-on sections, cooked actors, the combat feedback files and
+## the startup seeds. Nothing is downloaded at run time.
+const GAME_SCHEMA := "twilight-game-pack-v1"
+const INSTALL_ROWS := "install_rows"
+const USER_GC = preload("res://scripts/boot/user_data_gc.gd")
 
 ## Install target; tests use a scratch directory instead of ROOT.
 var root: String = ROOT
@@ -108,9 +116,9 @@ var _hash_index: Dictionary = {}
 var _hash_path: String = ""
 var _cooked: bool = false
 var _startup_install: RefCounted
-var _startup_download: HTTPRequest
-var _startup_downloads: Array[Dictionary] = []
-var _startup_recovery := false
+## Game pack parts: "path\0bytes\0sha256\n" rows of the verified cooked
+## members of the part being extracted (see tools/pack/build_game_pack.py).
+var _rows := PackedByteArray()
 
 static func _safe_relative(value: Variant) -> bool:
 	if not value is String or value.is_empty() or value.length() > 1024: return false
@@ -335,62 +343,41 @@ func _ready() -> void:
 		# installed startup data whose producer key is unchanged.
 		var carried: int = STARTUP_CARRY.carry(_base)
 		if carried > 0: BOOT_LOG.mark("startup_carry", {"entries": carried})
+		if exported_install():
+			var keep := PackedStringArray()
+			for row: Dictionary in STARTUP_BAKES.build_pins(startup_source_key): keep.append(str(row.get("index_sha256", "")))
+			USER_GC.run(root, "boot", keep)
 	if needed or addon_needed: _show_installer.call_deferred()
 	elif _failed_on_device(): _show_failure.call_deferred()
-	elif configured and OS.has_feature("android") and _requested_root().is_empty():
-		_start_optional_resources.call_deferred()
+	elif configured and _requested_root().is_empty(): _start_cooked_feedback.call_deferred()
 
-func _start_optional_resources() -> void:
-	if not _start_startup_recovery(): _start_cooked_feedback()
-
-## The r6 combat feedback sidecar carries the critical effects of every weapon
-## except Axe, DoubleSword and Claw, and the shared original Critical the six
-## incomplete weapon tracks use. Its first request starts while the game is
-## still loading, where one long frame can use the whole download budget, so a
-## failed transfer is tried again a little later in the same run.
-var cooked_feedback_retry_seconds: float = 45.0
-const COOKED_FEEDBACK_ATTEMPTS: int = 3
-const COOKED_FEEDBACK_RETRY_RESULTS: Array[String] = ["download_failed","request_failed","storage_unavailable"]
-## Last sidecar outcome this run ("" before the first attempt).
+## The r6 combat feedback files (every weapon's critical effect except Axe,
+## DoubleSword and Claw, plus the shared original Critical) come inside the
+## game pack. Nothing is downloaded: this only checks the installed files.
+## Last check result this run ("" before the first check).
 var cooked_feedback_result: String = ""
-var _cooked_feedback: Node
-var _cooked_feedback_attempts: int = 0
+
+## Checks the installed feedback files once per run (world.gd asks again when
+## a critical effect is missing; the answer does not change within a run).
+## The app's own install (not a desktop --source523-pack run or a test).
+func exported_install() -> bool:
+	return OS.has_feature("template") and _requested_root().is_empty()
 
 func _start_cooked_feedback() -> void:
-	if not cooked_feedback_eligible_host() or not configured or not _requested_root().is_empty(): return
-	if is_instance_valid(_cooked_feedback) or cooked_feedback_result in ["installed","verified_existing"]: return
-	if _cooked_feedback_attempts >= COOKED_FEEDBACK_ATTEMPTS: return
-	_cooked_feedback_attempts += 1
-	var supplement: Node = _new_cooked_feedback()
-	add_child(supplement)
-	if not supplement.begin(root,_configured_bank_sha):
-		cooked_feedback_result = "ineligible"
-		supplement.queue_free()
-		return
-	_cooked_feedback = supplement
-	cooked_feedback_result = "running"
-	supplement.finished.connect(_cooked_feedback_finished,CONNECT_ONE_SHOT)
+	if not configured or not cooked_feedback_result.is_empty(): return
+	cooked_feedback_result = COOKED_FEEDBACK.admit(root, _configured_bank_sha)
 
-func _cooked_feedback_finished(result: String) -> void:
-	_cooked_feedback = null
-	cooked_feedback_result = result
-	if result in COOKED_FEEDBACK_RETRY_RESULTS and _cooked_feedback_attempts < COOKED_FEEDBACK_ATTEMPTS and is_inside_tree():
-		get_tree().create_timer(cooked_feedback_retry_seconds,true,false,true).timeout.connect(_start_cooked_feedback)
-
-## Tests substitute the host check and the delivery node.
+## Kept for world.gd: the feedback files matter on the cooked-only Android path.
 func cooked_feedback_eligible_host() -> bool:
 	return OS.has_feature("android")
-
-func _new_cooked_feedback() -> Node:
-	return COOKED_FEEDBACK.new()
 
 static func cooked_feedback_status_line(result: String) -> String:
 	match result:
 		"installed", "verified_existing": return "전투 효과 보충 파일: 설치됨 (%s)" % COOKED_FEEDBACK.ARCHIVE_SHA.left(8)
-		"running": return "전투 효과 보충 파일: 확인/다운로드 중"
 		"": return "전투 효과 보충 파일: 확인 전"
-		"ineligible": return "전투 효과 보충 파일: 받을 수 없음 (변환 액터 팩 r6 설치 필요)"
-	return "전투 효과 보충 파일: 받지 못함 (%s) · 다음 실행 때 다시 시도" % result
+		"missing": return "전투 효과 보충 파일: 없음 → 게임 팩 조각을 다시 선택해 설치"
+		"ineligible": return "전투 효과 보충 파일: 사용 안 함 (변환 액터 팩 r6 필요)"
+	return "전투 효과 보충 파일: %s" % result
 
 ## The pack is installed on the device but could not be connected. Before this
 ## the game started silently without it (no pictures, no original UI).
@@ -515,21 +502,16 @@ func _actor_pack_needed() -> bool:
 	var actor: Node = get_node_or_null("/root/ActorPack")
 	return actor != null and bool(actor.get("needed"))
 
-func _show_installer(recovery: bool = false) -> void:
+func _show_installer() -> void:
 	get_tree().paused = true
 	_layer = CanvasLayer.new()
 	_layer.layer = 127
 	_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().root.add_child(_layer)
 	var box: VBoxContainer = STYLE.installer_frame(_layer)
-	box.add_child(STYLE.label("시작 데이터 준비" if recovery else "원본 리소스 팩 설치", 26, STYLE.GOLD))
+	box.add_child(STYLE.label("원본 리소스 팩 설치", 26, STYLE.GOLD))
 	_status = STYLE.label("", 20)
 	box.add_child(_status)
-	if recovery:
-		_later = STYLE.button("건너뛰고 시작", false, 52)
-		_later.pressed.connect(_finish_startup_recovery.bind("skipped"))
-		box.add_child(_later)
-		return
 	_choose = STYLE.button("리소스 팩(.zip) 선택")
 	_choose.pressed.connect(func() -> void: _picker.popup_centered_ratio(0.8))
 	box.add_child(_choose)
@@ -549,50 +531,6 @@ func _show_installer(recovery: bool = false) -> void:
 	_picker.file_selected.connect(func(path: String) -> void: _queue_parts(PackedStringArray([path])))
 	_layer.add_child(_picker)
 	_status.text = _waiting_text()
-
-func _start_startup_recovery() -> bool:
-	if _layer != null or not configured or _actor_pack_needed(): return false
-	_startup_downloads = STARTUP_BAKES.pending_downloads(startup_source_key)
-	if _startup_downloads.is_empty() or DirAccess.make_dir_recursive_absolute(root) != OK: return false
-	_startup_recovery = true
-	_show_installer(true)
-	_request_startup_part()
-	return true
-
-func _request_startup_part() -> void:
-	var part: Dictionary = _startup_downloads.pop_front()
-	_copy_name = part.name
-	_incoming = root.path_join("startup-recovery-download.zip.part")
-	_status.text = "시작 데이터 다운로드 중 · %s (%d MB)" % [_copy_name, ceili(float(part.bytes) / 1_000_000.0)]
-	_startup_download = HTTPRequest.new()
-	_startup_download.use_threads = true
-	_startup_download.timeout = 90.0
-	_startup_download.body_size_limit = part.bytes
-	_startup_download.download_file = _incoming
-	add_child(_startup_download)
-	_startup_download.request_completed.connect(_startup_part_downloaded.bind(part.bytes), CONNECT_ONE_SHOT)
-	if _startup_download.request(part.url) != OK: _finish_startup_recovery("request_failed")
-
-func _startup_part_downloaded(result: int, status: int, _headers: PackedStringArray, _body: PackedByteArray, length: int) -> void:
-	_startup_download.queue_free()
-	_startup_download = null
-	if result != HTTPRequest.RESULT_SUCCESS or status != 200 or FileAccess.get_size(_incoming) != length:
-		_finish_startup_recovery("download_failed")
-		return
-	_start_pinned_hash(_incoming, {"startup": true})
-
-func _finish_startup_recovery(result: String) -> void:
-	if _startup_download != null:
-		_startup_download.cancel_request()
-		_startup_download.queue_free()
-		_startup_download = null
-	_release_part()
-	STARTUP_BAKES.refresh_published(root)
-	_startup_downloads.clear()
-	_startup_recovery = false
-	BOOT_LOG.mark("startup_recovery", {"result": result})
-	_close_installer()
-	_start_cooked_feedback()
 
 ## Opens the installer from the settings screen so a newer add-on ZIP
 ## (for example a rebuilt twilight523-addon-ui.zip) can replace the installed
@@ -620,9 +558,6 @@ func _close_installer() -> void:
 	if _layer != null: _layer.queue_free()
 	_layer = null
 	if not _actor_pack_needed(): get_tree().paused = false
-	# "나중에" on the add-on prompt starts the game with the pack connected:
-	# the optional combat feedback sidecar still applies to it.
-	_start_cooked_feedback()
 
 func _state() -> Dictionary:
 	if not FileAccess.file_exists(root.path_join("installed_parts.json")): return {}
@@ -687,9 +622,6 @@ func _fail_startup_pack(stage: String, reason: String, length: int, sha: String 
 	_fail_part(str(descriptions.get(reason, "시작 데이터 팩을 설치할 수 없습니다.")) + "\n" + detail)
 
 func _fail_part(message: String) -> void:
-	if _startup_recovery:
-		_finish_startup_recovery("archive_failed")
-		return
 	_release_part()
 	_queue.clear()
 	set_process(false)
@@ -702,6 +634,7 @@ func _fail_part(message: String) -> void:
 func _release_part() -> void:
 	_mounted = false
 	_cooked = false
+	_rows = PackedByteArray()
 	if _startup_install != null: _startup_install.close()
 	_startup_install = null
 	_hash_file = null
@@ -784,7 +717,7 @@ func _open_part(path: String) -> void:
 		return
 	if index.get("addon") == true:
 		# An add-on never touches the installed pack's parts or descriptor.
-		var addon: Dictionary = read_addon(addon_bytes, index)
+		var addon: Dictionary = read_addon(addon_bytes, index, _installed_pack_id())
 		if addon.is_empty():
 			_fail_part("추가 리소스 정보가 다릅니다: " + _copy_name)
 			return
@@ -836,10 +769,7 @@ func _process(_delta: float) -> void:
 			_fail_part("시작 데이터 팩을 설치하지 못했습니다: " + _startup_install.problem)
 		elif _startup_install.done:
 			_release_part()
-			if _startup_recovery:
-				if _startup_downloads.is_empty(): _finish_startup_recovery("complete")
-				else: _request_startup_part()
-			elif not _queue.is_empty():
+			if not _queue.is_empty():
 				_next_part()
 			else:
 				_status.text = "시작 데이터 팩 설치 완료.\n앱을 완전히 닫고 다시 실행하세요."
@@ -855,7 +785,8 @@ func _process(_delta: float) -> void:
 	var members: Array = _index.members
 	while _cursor < members.size() and Time.get_ticks_msec() - started < FRAME_BUDGET_MSEC:
 		var entry: Variant = members[_cursor]
-		if not entry is Array or entry.size() != 2 or not _safe_relative(entry[0]):
+		var game: bool = _index.get("game") == true
+		if not entry is Array or entry.size() != (3 if game else 2) or not _safe_relative(entry[0]) or (game and not _sha(entry[2])):
 			_fail_part("리소스 팩 조각의 파일 목록이 잘못되었습니다.")
 			return
 		if _index.get("addon",false) and str(entry[0]).begins_with(SMELT.SECTION+"/"):
@@ -865,6 +796,14 @@ func _process(_delta: float) -> void:
 		if bytes.size() != int(entry[1]):
 			_fail_part("조각의 파일이 손상되었습니다: " + str(entry[0]))
 			return
+		if game:
+			var digest := HashingContext.new()
+			digest.start(HashingContext.HASH_SHA256)
+			digest.update(bytes)
+			if digest.finish().hex_encode() != str(entry[2]):
+				_fail_part("조각의 파일이 손상되었습니다 (SHA-256): " + str(entry[0]))
+				return
+			if str(entry[0]).begins_with(COOKED_PINS.COOKED_DIR + "/"): _rows.append_array(member_row(entry))
 		var target: String = root.path_join(entry[0])
 		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
 		var file := FileAccess.open(target, FileAccess.WRITE)
@@ -881,6 +820,9 @@ func _process(_delta: float) -> void:
 		return
 	if _index.get("addon") == true:
 		_finish_addon()
+		return
+	if _index.get("game") == true and not _write_rows(int(_index.part)):
+		_fail_part("앱 저장소에 쓸 수 없습니다.")
 		return
 	if int(_index.part) == 1:
 		if _descriptor_bytes.is_empty():
@@ -900,9 +842,11 @@ func _process(_delta: float) -> void:
 
 ## The add-on descriptor when it belongs to `index` and names only known,
 ## pinned sections; else {}.
-static func read_addon(bytes: PackedByteArray, index: Dictionary) -> Dictionary:
-	if bytes.is_empty() or bytes.size() > 256 * 1024: return {}
+static func read_addon(bytes: PackedByteArray, index: Dictionary, installed_pack_id: String = "") -> Dictionary:
+	if bytes.is_empty() or bytes.size() > 16 * 1024 * 1024: return {}
 	var value: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	if value is Dictionary and value.get("schema") == ADDON_V2_SCHEMA: return read_addon_v2(value, index, installed_pack_id)
+	if bytes.size() > 256 * 1024: return {}
 	if not value is Dictionary or value.get("schema") != ADDON_SCHEMA or value.get("cumulative_version") != 523 or value.get("addon_id") != index.get("pack_id"): return {}
 	if not value.get("sections") is Dictionary or value.sections.is_empty(): return {}
 	for section: Variant in value.sections:
@@ -916,6 +860,49 @@ static func read_addon(bytes: PackedByteArray, index: Dictionary) -> Dictionary:
 			var item:Variant=members[0]
 			if not item is Array or item.size()!=2 or item[0]!=SMELT.SECTION+"/"+SMELT.MEMBER or item[1]!=SMELT.BYTES:return {}
 	return value
+
+## A v2 add-on: bound to the installed game pack, every member pinned by
+## SHA-256 in its descriptor and every part's rows taken from it.
+static func read_addon_v2(value: Dictionary, index: Dictionary, installed_pack_id: String) -> Dictionary:
+	if value.get("cumulative_version") != 523 or value.get("addon_id") != index.get("pack_id") or index.get("game") != true: return {}
+	if not _sha(installed_pack_id) or value.get("requires_pack_id") != installed_pack_id: return {}
+	var members: Variant = value.get("members")
+	if not members is Array or members.is_empty(): return {}
+	var pinned: Dictionary = {}
+	for row: Variant in members:
+		if not row is Array or row.size() != 3 or not _safe_relative(row[0]) or not (row[1] is int or row[1] is float) or not _sha(row[2]): return {}
+		if str(row[0]).begins_with(SMELT.SECTION + "/"): return {}
+		pinned[str(row[0])] = [int(row[1]), str(row[2])]
+	for row: Variant in index.get("members", []):
+		if not row is Array or row.size() != 3 or pinned.get(str(row[0])) != [int(row[1]), str(row[2])]: return {}
+	var sections: Variant = value.get("sections", {})
+	if not sections is Dictionary: return {}
+	for section: Variant in sections:
+		var entry: Variant = sections[section]
+		if not section in ADDON_SECTIONS or section == SMELT.SECTION or not entry is Dictionary or not _safe_relative(entry.get("root")) or not _sha(entry.get("manifest_sha256")): return {}
+		if entry.get("manifest") != str(entry.root) + "/" + str(SECTIONS[section]) or not pinned.has(str(entry.manifest)): return {}
+		if section == "world_links" and str(entry.manifest_sha256).to_lower() != world_links_sha: return {}
+	var startup: Variant = value.get("startup", [])
+	if not startup is Array: return {}
+	for item: Variant in startup:
+		if not _sha(item): return {}
+	var result: Dictionary = value.duplicate()
+	result["sections"] = sections
+	result["pinned"] = pinned
+	return result
+
+## The installed pack's id ("" when none is active).
+func _installed_pack_id() -> String:
+	var read: Dictionary = read_descriptor(root.path_join(DESCRIPTOR_MEMBER), tables_sha)
+	return str(read.descriptor.pack_id) if read.ok else ""
+
+## True when every pinned member of a v2 add-on is in place with its size
+## (each was SHA-256 checked against its row while being extracted).
+static func addon_complete(base: String, pinned: Dictionary) -> bool:
+	for name: String in pinned:
+		var path: String = base.path_join(name)
+		if not FileAccess.file_exists(path) or FileAccess.get_size(path) != int(pinned[name][0]): return false
+	return true
 
 ## This small, byte-pinned sidecar is installed without mounting its ZIP as
 ## a resource pack; no code, extra entry or failed candidate reaches the app.
@@ -948,12 +935,21 @@ func _finish_addon() -> void:
 	var addon: Dictionary = _addon
 	_addon = {}
 	_release_part()
+	if addon.has("pinned") and not addon_complete(root, addon.pinned):
+		# More parts of this add-on are still to come (same pick or a later one).
+		if not _queue.is_empty():
+			_next_part()
+			return
+		_status.text = "추가 팩의 남은 조각(twilight523-addon-%s-*.zip)을 선택하세요." % str(addon.addon_id).left(8)
+		_choose.disabled = false
+		_later.disabled = false
+		return
 	for section: String in addon.sections:
 		var entry: Dictionary = addon.sections[section]
 		if FileAccess.get_sha256(root.path_join(entry.manifest)) != str(entry.manifest_sha256).to_lower():
 			_fail_part("설치한 추가 리소스가 설명과 다릅니다: " + section)
 			return
-	if not record_addon_sections(root,addon.sections):
+	if not record_addon_sections(root,addon.sections,addon.get("startup", [])):
 		_fail_part("추가 리소스 기록을 저장하지 못했습니다.")
 		return
 	for section: String in addon.sections: _missing.erase(section)
@@ -975,11 +971,16 @@ func _finish_addon() -> void:
 	_status.text = "추가 리소스 설치 완료.\n앱을 완전히 닫고 다시 실행하세요.\n(설치에 쓴 zip은 지워도 됩니다)"
 	_offer_quit()
 
-static func record_addon_sections(base:String,sections:Dictionary)->bool:
+static func record_addon_sections(base:String,sections:Dictionary,startup:Array=[])->bool:
 	var merged: Dictionary = {}
 	var current: Variant = JSON.parse_string(FileAccess.get_file_as_string(base.path_join(ADDONS))) if FileAccess.file_exists(base.path_join(ADDONS)) else {}
 	if current is Dictionary: merged = current
 	for section: String in sections: merged[section] = sections[section]
+	# Startup/prebaked seed folders an add-on installed (user_data_gc keeps them).
+	var seeds: Array = merged.get("startup", []) if merged.get("startup") is Array else []
+	for index: Variant in startup:
+		if not seeds.has(index): seeds.append(index)
+	if not seeds.is_empty(): merged["startup"] = seeds
 	var pending_path:String=base.path_join(ADDONS+".pending")
 	var pending:=FileAccess.open(pending_path,FileAccess.WRITE)
 	if pending==null:return false
@@ -1042,6 +1043,70 @@ func _verify_step() -> void:
 		return
 	if not _verify.is_empty(): return
 	set_process(false)
+	var pending: Dictionary = read_descriptor(root.path_join("source523_pack.pending.json"), tables_sha)
+	var game: Variant = pending.get("descriptor", {}).get("game_pack")
+	if game != null:
+		var problem_text: String = finish_game_pack(root, game, int(pending.descriptor.get("parts", 0)))
+		if not problem_text.is_empty():
+			_fail_part("게임 팩 검증 실패: " + problem_text)
+			return
 	DirAccess.rename_absolute(root.path_join("source523_pack.pending.json"), root.path_join(DESCRIPTOR_MEMBER))
+	USER_GC.run(root, "install")
 	_status.text = "원본 리소스 팩 설치 완료.\n앱을 완전히 닫고 다시 실행하세요.\n(설치에 쓴 zip 조각은 지워도 됩니다)"
 	_offer_quit()
+
+## --- Game pack ---------------------------------------------------------------
+
+## The digest row of one verified member: "path\0bytes\0sha256\n".
+static func member_row(entry: Array) -> PackedByteArray:
+	var row: PackedByteArray = str(entry[0]).to_utf8_buffer()
+	row.append(0)
+	row.append_array(str(int(entry[1])).to_ascii_buffer())
+	row.append(0)
+	row.append_array(str(entry[2]).to_ascii_buffer())
+	row.append(10)
+	return row
+
+func _write_rows(part: int) -> bool:
+	if DirAccess.make_dir_recursive_absolute(root.path_join(INSTALL_ROWS)) != OK: return false
+	var file := FileAccess.open(root.path_join(INSTALL_ROWS).path_join("%d.rows" % part), FileAccess.WRITE)
+	if file == null: return false
+	file.store_buffer(_rows)
+	var ok: bool = file.get_error() == OK
+	file.close()
+	return ok
+
+## Checks what the game pack carries beyond the originals and records the
+## cooked pack as installed. "" when complete, else the reason. The builder
+## sorts members by group then path and splits them in that order, so the
+## verified cooked rows of parts 1..N concatenated are the group's sorted rows.
+static func finish_game_pack(base: String, game: Variant, parts: int) -> String:
+	if not game is Dictionary or game.get("schema") != GAME_SCHEMA or not game.get("groups") is Dictionary: return "game_pack_schema"
+	var groups: Dictionary = game.groups
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	for part: int in range(1, parts + 1):
+		var path: String = base.path_join(INSTALL_ROWS).path_join("%d.rows" % part)
+		if not FileAccess.file_exists(path): return "rows_missing:%d" % part
+		digest.update(FileAccess.get_file_as_bytes(path))
+	var cooked_digest: String = digest.finish().hex_encode()
+	if groups.has("cooked"):
+		var cooked: Variant = game.get("cooked")
+		if not cooked is Dictionary or cooked.get("cooked_id") != COOKED_PINS.cooked_id: return "cooked_identity"
+		if str(groups.cooked.get("digest")) != COOKED_PINS.members_digest or cooked_digest != COOKED_PINS.members_digest: return "cooked_members_digest"
+		var done: Array = []
+		for part: int in range(1, COOKED_PINS.parts.size() + 1): done.append(part)
+		var state: Dictionary = {"cooked_id":COOKED_PINS.cooked_id,"format":COOKED_FORMAT.FORMAT,"parts":done.size(),"done":done,
+			"complete":true,"root":COOKED_PINS.COOKED_DIR.path_join(COOKED_FORMAT.FORMAT_TAG)}
+		var file := FileAccess.open(base.path_join(COOKED_STATE), FileAccess.WRITE)
+		if file == null: return "cooked_state_unwritable"
+		file.store_string(JSON.stringify(state, "\t", true))
+		file.close()
+	if groups.has("feedback") and not COOKED_FEEDBACK.installed(base): return "feedback_files"
+	_remove_rows(base)
+	return ""
+
+static func _remove_rows(base: String) -> void:
+	var folder: String = base.path_join(INSTALL_ROWS)
+	for name: String in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(name))
+	DirAccess.remove_absolute(folder)

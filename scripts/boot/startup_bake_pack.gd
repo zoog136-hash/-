@@ -11,7 +11,6 @@ const REUSE_SCHEMA := "twilight.current523.startup-bake-reuse.v1"
 const ITEM_TEMPLATE_REUSE_SCHEMA := "twilight.current523.item-template-reuse.v2"
 const INSTALLED_REUSE_SCHEMA := "twilight.current523.installed-seed-reuse.v1"
 const PUBLISHED_REUSE_SCHEMA := "twilight.current523.published-seed-reuse.v1"
-const RELEASE_DOWNLOAD := "https://github.com/zoog136-hash/Twm/releases/download/"
 const BUILD_INFO_PATH := "res://build_info.json"
 const ACTIVE_UPDATE_PATH := "user://update/active.json"
 const MAX_UPDATE_BYTES := 2_000_000_000
@@ -31,7 +30,6 @@ static var _prepared_files: Dictionary = {}
 static var _reuse: Dictionary = {}
 static var _installed_reuse: Dictionary = {}
 static var _published: Dictionary = {}
-static var _downloads: Array[Dictionary] = []
 
 var _zip: ZIPReader
 var _target := ""
@@ -193,7 +191,6 @@ static func select(base: String, expected: String, source: String = "", builtin_
 	_reuse = {}
 	_installed_reuse = {}
 	_published = {}
-	_downloads.clear()
 	if base.is_empty(): return
 	var proof := _bounded_bytes(REUSE_PATH, MAX_INDEX)
 	var receipt_bytes := _bounded_bytes(BUILD_PIN_PATH, 4096)
@@ -314,26 +311,16 @@ static func _published_selection(bytes: PackedByteArray, receipt: Dictionary, re
 ## Do not hash the entire OTA again or make a partial index visible.
 static func refresh_published(base: String) -> void:
 	if _published.is_empty(): return
-	_downloads.clear()
 	var installed: Dictionary = {}
 	for part: int in range(_published.pins.size()):
 		var row: Dictionary = _published.pins[part]
 		var index: String = row.index_sha256
 		if not _published.indexes.has(index): continue
 		var directory := base.path_join(FOLDER).path_join(index)
+		# The game pack installs the shards; a missing one is never downloaded.
 		var entries := _read_index(directory, index)
-		if entries.is_empty():
-			var filename := "twilight523-startup-%02d.zip" % (part + 1)
-			_downloads.append({"name": filename, "bytes": int(row.archive_bytes),
-				"url": RELEASE_DOWNLOAD + _published.tag + "/" + filename})
-		else:
-			installed[index] = entries
+		if not entries.is_empty(): installed[index] = entries
 	_installed_reuse = _select_installed_reuse(base, _published, installed)
-
-static func pending_downloads(source: String) -> Array[Dictionary]:
-	var pending: Array[Dictionary] = []
-	if source == _published.get("source"): pending = _downloads.duplicate(true)
-	return pending
 
 static func _select_installed_reuse(base: String, proof: Dictionary, installed: Variant = null) -> Dictionary:
 	var selected: Dictionary = {}

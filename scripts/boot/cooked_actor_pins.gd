@@ -30,6 +30,13 @@ const PARTS := {
 	"a6188a3bb12413dd5c28545782dc4c4f1a934b8e7de6608ddd4fa67af892268b": [1, 2, "twilight523-cooked-1of2.zip"],
 	"9eb3d57e84bec7f5c7e069cc0cac9d65d3b3c0b0719af06eabb0481f679cdf38": [2, 2, "twilight523-cooked-2of2.zip"],
 }
+## Game pack seal (tools/pack/build_game_pack.py): the same cooked members,
+## carried inside the game pack parts instead of the two ZIPs above, are
+## accepted only when the installer's digest over their verified rows
+## (sorted "path\0bytes\0sha256\n", 3,815 members, 3,372,845,366 bytes,
+## computed from the two pinned parts) equals this pin.
+const MEMBERS_DIGEST := "fbfe58929a27d607719e2a8d9ff733233c2345ccb18dcce3fe1f96e34081ff3a"
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID
 static var parts: Dictionary = PARTS
+static var members_digest: String = MEMBERS_DIGEST

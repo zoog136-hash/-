@@ -283,7 +283,8 @@ def cooked_members(paths, pins):
         seen.add(pin[0])
     want = {pin[0] for pin in pins["cooked_parts"].values()}
     require(seen == want, f"cooked parts missing: have {sorted(seen)} of {sorted(want)}")
-    root = pins["cooked_dir"] + "/" + pins["cooked_format_tag"] + "/"
+    # cooked/<FORMAT_TAG>/... plus the cook record cooked/cooked_manifest.json.
+    root = pins["cooked_dir"] + "/"
     require(all(m.name.startswith(root) for m in members), f"cooked member outside {root}")
     return members
 
