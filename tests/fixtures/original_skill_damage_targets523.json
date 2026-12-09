@@ -1,6 +1,6 @@
 {
  "schema": "twilight.original-only.skill-damage-targets.v1",
- "source": "원본 523 source.zip SpellClass→SpellBonus 직접 행 (최적화 세션 집계 2026-12-08). Spell level 0 values; the runtime reads MinSpellLevel 0 like approx_child_spell. 하울 added 2026-12-09 (child chain 48551→114842→114342, SpellDamageBase 85, no dice).",
+ "source": "원본 523 source.zip SpellClass→SpellBonus 직접 행 (최적화 세션 집계 2026-12-08). Spell level 0 values; the runtime reads MinSpellLevel 0 like approx_child_spell. 하울 added 2026-12-09 (child chain 48551→114842→114342, SpellDamageBase 85 + SpellDamageDice 10d2).",
  "skills": [
   {
    "skill_id": "lm_0f78dd70d9994d34",
@@ -296,11 +296,13 @@
     708742,
     708682,
     705062,
+    705132,
+    705122,
     705102
    ],
    "base": 85,
-   "number": 0,
-   "sides": 0,
+   "number": 10,
+   "sides": 2,
    "attack_type": 1,
    "via": [
     48551,
