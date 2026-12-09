@@ -157,15 +157,19 @@ class Member:
 
     def chunks(self, opened: dict):
         kind = self.source[0]
+        if kind in ("zip", "concat") and self.source[1] not in opened:
+            # Opened once per input: reading a central directory per member
+            # is quadratic on 60,000-entry parts.
+            opened[self.source[1]] = zipfile.ZipFile(self.source[1])
         if kind == "bytes":
             yield self.source[1]
         elif kind == "zip":
-            archive = opened.setdefault(self.source[1], zipfile.ZipFile(self.source[1]))
+            archive = opened[self.source[1]]
             with archive.open(self.source[2]) as handle:
                 for block in iter(lambda: handle.read(1 << 20), b""):
                     yield block
         elif kind == "concat":
-            archive = opened.setdefault(self.source[1], zipfile.ZipFile(self.source[1]))
+            archive = opened[self.source[1]]
             for name in self.source[2]:
                 yield archive.read(name)
         else:
