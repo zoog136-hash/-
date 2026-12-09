@@ -348,6 +348,10 @@ func phone_required_checks(data: Dictionary, other_roles: Dictionary) -> void:
 		"phone: every miss is counted, each distinct miss reported once: " + str(reported))
 	check(STORE.required_misses().size() == 1 and STORE.required_misses().values()[0] == STORE.selection_inputs(other_roles), "phone: the missed inputs are kept for diagnosis")
 	check(STORE.lookup(selection(data, ACTOR + 77)).is_empty() and STORE.last_miss == "absent" and not STORE.raw_fallback_refused(), "phone: a sprite without a bundle keeps the original path")
+	var counted: int = int(STORE.stats().counters.get("required_miss", 0))
+	check(STORE.has_entry(STORE.selection_inputs(selection(data))) and not STORE.has_entry(STORE.selection_inputs(other_roles))
+		and not STORE.has_entry(STORE.selection_inputs(selection(data, ACTOR + 77))), "quiet probe: true only for an exact cooked entry")
+	check(int(STORE.stats().counters.get("required_miss", 0)) == counted and reported.size() == 1, "quiet probe counts and reports nothing")
 	var refused: Node2D = PREVIEW.new()
 	root.add_child(refused)
 	check(not refused._configure_selected_roles(other_roles.duplicate(true), "idle") and refused.reference_bank_status.get("error") == "current523_cooked_entry_required" and not refused.cooked_actor() and refused._layers.is_empty(),

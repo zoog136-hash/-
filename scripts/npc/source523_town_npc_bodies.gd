@@ -16,6 +16,7 @@ signal name_coverage_changed(id: String, covered: bool)
 ## one bank load per frame within FRAME_BUDGET_USEC; far bodies are released.
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
+const COOKED_STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -280,6 +281,15 @@ func _create(record: Dictionary) -> void:
 		return
 	var options: Dictionary = supplied.options
 	var actions: Array[int] = IDLE_ACTIONS.duplicate()
+	# The cooked pack holds this body's town entry for the first idle action
+	# the bank declares (tools/cook/cook_actors.gd town_job). Ask it first so
+	# the phone game pack (cooked mandatory, no original fallback for cooked
+	# sprites) never tries an idle action this sprite does not have.
+	if COOKED_STORE.available():
+		for action: int in IDLE_ACTIONS:
+			if COOKED_STORE.has_entry(COOKED_STORE.selection_inputs(_selected(sprite_id, action, options))):
+				actions = [action]
+				break
 	if _action_memo.has(sprite_id):
 		if int(_action_memo[sprite_id]) < 0:
 			missing[id] = "original_sprite_action_unavailable"

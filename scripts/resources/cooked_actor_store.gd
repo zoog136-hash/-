@@ -124,6 +124,31 @@ static func _required_miss(inputs: Dictionary, reason: String) -> void:
 	_required_reported[key] = inputs.duplicate(true)
 	required_miss_reporter.call("cooked actor entry missing (phone game pack, no original fallback): " + key)
 
+## True when the installed cooked pack holds an entry for exactly these
+## inputs. A quiet probe (no counters, no required-miss report): a caller that
+## tries several candidate selections in order (town NPC idle actions) asks
+## first so the phone game pack never reports a candidate the sprite lacks.
+static func has_entry(inputs: Dictionary) -> bool:
+	if not cookable_consumer(str(inputs.get("consumer", ""))): return false
+	var folder: String = root()
+	if folder.is_empty(): return false
+	var path: String = folder.path_join(file_for(inputs))
+	var actor: Variant = _cache.get(path)
+	if not actor is CookedActor:
+		var live: WeakRef = _live_actors.get(path)
+		actor = live.get_ref() if live != null else null
+	if not actor is CookedActor:
+		if _missing.has(path): return false
+		var loaded: Dictionary = load_actor(path)
+		if not loaded.ok:
+			while _missing.size() >= MISSING_MAX: _missing.erase(_missing.keys()[0])
+			_missing[path] = loaded.error
+			return false
+		actor = loaded.actor
+		_live_actors[path] = weakref(actor)
+	var entry: Variant = actor.entries.get(entry_key(inputs))
+	return entry is Dictionary and entry.get("inputs") == inputs
+
 ## Each distinct required miss of this process: "reason:consumer:sprite" ->
 ## the requested inputs (bounded; tools/pack/usage_scenarios.gd compares them
 ## with the bundle's entries).
