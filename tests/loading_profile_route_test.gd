@@ -61,7 +61,9 @@ func _run() -> void:
 				var allowed: bool = bool(profile.call("allows_for",flags,true))
 				check(allowed and LOADER.destination_for(false,true,allowed) == LOADER.CHARACTERS, "normal and isolated full-card namespaces retain roster "+str(flags))
 			check(str(profile.call("base_for",PackedStringArray(["--playtest-full-cards"]),"Linux",true,false,false)) == "user://twilight_full_cards_test_v1.json", "full-card namespace remains separate")
-			check(str(profile.call("base_for",PackedStringArray(["--native-png-maps","--playtest-full-cards"]),"Linux",true,false,false)) == "user://twilight_native_png_full_cards_test_v1.json", "native-PNG full-card namespace remains separate")
+			# The native PNG map launch mode was removed (2026-12-09): its flag no
+			# longer picks a separate namespace, so it is the plain full-card one.
+			check(str(profile.call("base_for",PackedStringArray(["--native-png-maps","--playtest-full-cards"]),"Linux",true,false,false)) == "user://twilight_full_cards_test_v1.json", "the removed native-PNG flag no longer selects its own namespace")
 			check(str(profile.call("current_base_path")) == namespace_before, "admission changes no current save namespace")
 	print("LOADING_PROFILE_ROUTE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"observations":observations,"scope":"headless_script_dispatch_static_API_real_optional_profile_flags_no_GPU_or_original_media"}))
 	quit(0 if failures.is_empty() else 1)

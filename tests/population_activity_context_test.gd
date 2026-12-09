@@ -1,5 +1,8 @@
 extends SceneTree
 ## Synthetic CPU/equivalence fixture. No device FPS claim.
+## Since 2026-12-09 every field (including an "escaros_world" id) uses the
+## strict sleep-distance rule plus the awake cap; the removed native PNG
+## Escaros camera-context branch must not come back.
 class PlayerStub extends Node2D:
 	var camera: Camera2D
 class WorldStub extends Node:
@@ -26,7 +29,7 @@ func _run() -> void:
 	world.add_child(population)
 	population.set_process(false)
 	population.world = world
-	population.field = NativePngField.new()
+	population.field = PlayableField.new()
 	population.field.data = {"map_id":"escaros_world", "streaming":{"monster_sleep_distance":1000.0}}
 	var scene: PackedScene = load("res://scenes/Monster.tscn")
 	var actors: Array[TwilightMonster] = []
@@ -113,7 +116,7 @@ func _run() -> void:
 	population.wake_clock = 0.0
 	population._process(0.01)
 	check(not probe.is_physics_processing() and probe.visible,"ordinary field strict sleep boundary and visibility preserved")
-	population.field = NativePngField.new()
+	population.field = PlayableField.new()
 	population.field.data = {"map_id":"escaros_world", "streaming":{"monster_sleep_distance":1000.0}}
 	var original_slots: Array[Dictionary] = population.slots
 	var original_camera: Camera2D = world.player.camera
@@ -143,6 +146,8 @@ func _run() -> void:
 		var started: int = Time.get_ticks_usec()
 		for iteration: int in range(500): population._process(0.4)
 		samples.append(Time.get_ticks_usec()-started)
+	var population_text: String = FileAccess.get_file_as_string("res://scripts/maps/field_population.gd")
+	check(not population_text.contains("escaros_world") and not population_text.contains("NativePngField"), "the Escaros PNG camera-context branch is gone")
 	print("POPULATION_ACTIVITY_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actors":165,"cap_sample":cap_sample,"refreshes_per_sample":500,"cpu_usec":samples,"scope":"synthetic_headless_cpu_not_device_fps"}))
 	world.free()
 	quit(0 if failures.is_empty() else 1)
@@ -179,12 +184,6 @@ func _expected(population: FieldPopulation, monster: TwilightMonster) -> Array:
 	var distance: float = monster.global_position.distance_to(population.world.player.global_position)
 	var awake: bool = distance < float(population.field.data.streaming.monster_sleep_distance)
 	var shown: bool = monster.visible
-	if str(population.field.data.map_id) == "escaros_world":
-		var camera: Camera2D = population.world.player.camera
-		var extent: Vector2 = population.get_viewport().get_visible_rect().size/camera.zoom
-		var view := Rect2(camera.get_screen_center_position()-extent*.5,extent).grow(240.0)
-		var busy: bool = monster.dead or monster.motion.active or monster.aggro_remaining>0 or monster.returning_home or monster.poison_remaining>0 or monster.bleed_remaining>0 or monster.slow_remaining>0 or monster.is_stunned() or monster.is_held() or monster.is_feared() or monster.is_silenced()
-		var radius: float = maxf(extent.length()*.5+320.0,float(monster.ai.get("aggro_radius",420.0))*1.7+320.0)
-		awake = busy or distance<radius
-		shown = view.has_point(monster.global_position) or (monster.is_boss and monster.motion.active)
+	# The Escaros PNG camera-context rule left with the native PNG field
+	# (2026-12-09): an "escaros_world" id gets the same strict distance rule.
 	return [awake,shown,monster.velocity if awake else Vector2.ZERO]

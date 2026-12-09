@@ -246,6 +246,10 @@ func bind_source(source, during_boot: bool = false) -> void:
 	npc_definitions.configure(catalog)
 	_bindings.merge(_clan_merchant_goods())
 	if during_boot: BOOT_LOG.end("shop_npc_bind", npc_started)
+	# A box the removal emptied (user decision 2026-12-08) is not sold through
+	# any other binding of its ItemClass either (e.g. its Inven name row).
+	for emptied: int in CashPackages.BOX_REMOVED.EMPTIED_BOXES:
+		_bindings.erase("4:%d" % emptied)
 	for arg: String in OS.get_cmdline_user_args():
 		if not arg.begins_with("--source523-shop-policy="): continue
 		var expected: String = ""

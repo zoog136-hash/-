@@ -75,8 +75,11 @@ func run() -> void:
 	host.free()
 
 	# world.gd applies the factor only on original-art fields and saves it in ui_preferences.
+	# Since 2026-12-09 the 523 host field is the only field kind (old PNG/remake/
+	# legacy tile maps removed), so _set_map marks every loaded field original-art
+	# and the legacy branch that turned the factor off is gone.
 	var source: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	check(source.contains("field_camera_original_art = requested_native != null or requested_original != null"), "factor limited to original-art fields")
+	check(source.contains("field_camera_original_art = true") and not source.contains("field_camera_original_art = false") and not source.contains("requested_native"), "factor limited to original-art fields (the host field is the only field kind)")
 	check(source.contains("player.camera.zoom = Vector2.ONE * field_camera_base_zoom * factor"), "camera zoom = field zoom x camera distance")
 	check(source.contains("ui_preferences[FIELD_CAMERA.PREFERENCE_KEY]"), "camera distance saved in ui_preferences")
 	var settings: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_settings.gd")

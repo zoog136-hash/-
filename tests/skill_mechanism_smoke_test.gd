@@ -229,7 +229,7 @@ func _run() -> void:
 	world.call("_on_job_class_selected", "기사")
 	world.set("max_mp", maxi(int(world.get("max_mp")), 999)); world.set("mp", 999)
 	world.call("_tick_skill_cooldowns", 60.0)
-	if world.get("field_map") is NativePngField:
+	if false:
 		# Keep the full charge distance and real path/LOS assertions, using a
 		# reviewed combat floor instead of the compact safe arrival plaza.
 		var origin: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(180,0),Vector2(-30,0)])

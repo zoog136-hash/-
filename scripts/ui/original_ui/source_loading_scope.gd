@@ -12,22 +12,18 @@ extends RefCounted
 ## scope is written later in the world from the full bake the HUD already
 ## opened and verified (rebuild_from), so the next boot hits.
 ##
-## name_for()/key_for() must equal open_loading_fx()'s scope_name/scope_key;
-## tests/source_loading_scope_test.gd pins both against source_pack.gd.
-## source_pack.gd itself is unchanged: its bytes are part of the key.
+## name_for()/key_for() are open_loading_fx()'s own scope name and key
+## (source_loading_scope_producer.gd, PACK.loading_scope_key()): the key is
+## the bake producer "original_ui_loading_scope", not source_pack.gd's bytes.
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
-const SCOPE_CODE: Array[String] = ["res://scripts/ui/original_ui/source_pack.gd"]
-const SCOPE_FORMAT: String = "loading_scope.v1"
+const PRODUCER = preload("res://scripts/ui/original_ui/source_loading_scope_producer.gd")
 
 static func name_for(manifest_sha: String) -> String:
-	return "original_ui_loading_" + manifest_sha.left(16)
+	return PRODUCER.name_for(manifest_sha)
 
 static func key_for(manifest_sha: String) -> String:
-	if not PACK.bake_enabled: return ""
-	var bake_key: String = PACK.bake_key_for(manifest_sha)
-	if bake_key.is_empty(): return ""
-	return BAKE.key([bake_key, BAKE.code_key(SCOPE_CODE), SCOPE_FORMAT])
+	return PACK.loading_scope_key(manifest_sha)
 
 ## True when the scoped cache for this pin is on the device under the
 ## current key (no file is read beyond its metadata and size).
@@ -71,10 +67,5 @@ static func rebuild_from(pack: RefCounted) -> Dictionary:
 	var scope: Dictionary = PACK._loading_scope(root, records)
 	if scope.has("error"): return {"ok": false, "reason": str(scope.error)}
 	if not scope.get("complete", false): return {"ok": false, "reason": "incomplete"}
-	var ids := PackedStringArray(["meta"])
-	var values: Array = [{"schema": scope.schema, "files": scope.files, "atlases": scope.atlases}]
-	for member: String in scope.scenes:
-		ids.append("s:" + member)
-		values.append(scope.scenes[member])
-	var written: bool = bool(BAKE.write_records(name_for(sha), key, ids, values))
+	var written: bool = PACK._store_loading_scope(name_for(sha), key, scope)
 	return {"ok": written, "written": written, "scenes": scope.scenes.size()}

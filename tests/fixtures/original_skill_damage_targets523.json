@@ -1,0 +1,314 @@
+{
+ "schema": "twilight.original-only.skill-damage-targets.v1",
+ "source": "원본 523 source.zip SpellClass→SpellBonus 직접 행 (최적화 세션 집계 2026-12-08). Spell level 0 values; the runtime reads MinSpellLevel 0 like approx_child_spell. 하울 added 2026-12-09 (child chain 48551→114842→114342, SpellDamageBase 85 + SpellDamageDice 10d2).",
+ "skills": [
+  {
+   "skill_id": "lm_0f78dd70d9994d34",
+   "name": "에너지 볼트",
+   "mode": "attack",
+   "spell_id": 1,
+   "spell_bonus_ids": [
+    186154,
+    186164,
+    186174
+   ],
+   "base": 8,
+   "number": 1,
+   "sides": 10,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_f5a081bdcc706114",
+   "name": "어스 재일",
+   "mode": "attack",
+   "spell_id": 1113,
+   "spell_bonus_ids": [
+    127311,
+    127321,
+    127331
+   ],
+   "base": 10,
+   "number": 1,
+   "sides": 11,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_4f90e0d7ce272c1f",
+   "name": "엑스칼리버",
+   "mode": "status",
+   "spell_id": 6631,
+   "spell_bonus_ids": [
+    183123,
+    183163,
+    183173
+   ],
+   "base": 90,
+   "number": 8,
+   "sides": 6,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_43e9715d967ef3cb",
+   "name": "쇼크 스턴",
+   "mode": "status",
+   "spell_id": 82,
+   "spell_bonus_ids": [
+    128421,
+    128431,
+    128461,
+    294131
+   ],
+   "base": 124,
+   "number": 3,
+   "sides": 10,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_e8236ca60328dd0a",
+   "name": "아이스 스파이크",
+   "mode": "attack",
+   "spell_id": 64,
+   "spell_bonus_ids": [
+    127931,
+    127941,
+    127951,
+    432722,
+    432732,
+    432742,
+    545738
+   ],
+   "base": 40,
+   "number": 23,
+   "sides": 4,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_8a8cc8a1b79e85f5",
+   "name": "이럽션",
+   "mode": "attack",
+   "spell_id": 60,
+   "spell_bonus_ids": [
+    127791,
+    127801,
+    127811
+   ],
+   "base": 50,
+   "number": 6,
+   "sides": 12,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_4e78c9f1a828730a",
+   "name": "파이어스톰",
+   "mode": "attack",
+   "spell_id": 47,
+   "spell_bonus_ids": [
+    128091,
+    128101,
+    128111
+   ],
+   "base": 30,
+   "number": 6,
+   "sides": 20,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_45cdacd8a42d0e5a",
+   "name": "미티어 스트라이크",
+   "mode": "attack",
+   "spell_id": 62,
+   "spell_bonus_ids": [
+    128211,
+    128221,
+    128231
+   ],
+   "base": 30,
+   "number": 20,
+   "sides": 9,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_4577052891abbbc4",
+   "name": "블랙 핸드",
+   "mode": "attack",
+   "spell_id": 345,
+   "spell_bonus_ids": [
+    402072,
+    402082,
+    402092
+   ],
+   "base": 40,
+   "number": 23,
+   "sides": 4,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_08706dec751c5272",
+   "name": "다크 스턴",
+   "mode": "status",
+   "spell_id": 34842,
+   "spell_bonus_ids": [
+    301852,
+    301872,
+    301932,
+    301942
+   ],
+   "base": 114,
+   "number": 3,
+   "sides": 10,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_f3e3300d0862d21a",
+   "name": "다크 핸드",
+   "mode": "status",
+   "spell_id": 65638,
+   "spell_bonus_ids": [
+    435978,
+    435988,
+    435998
+   ],
+   "base": 40,
+   "number": 23,
+   "sides": 4,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_6180fb91c86cccfc",
+   "name": "세인트 스턴",
+   "mode": "status",
+   "spell_id": 41521,
+   "spell_bonus_ids": [
+    732424,
+    732444,
+    732494,
+    732504
+   ],
+   "base": 94,
+   "number": 3,
+   "sides": 10,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_a67dae07b4f0608a",
+   "name": "헬 사이드",
+   "mode": "attack",
+   "spell_id": 62974,
+   "spell_bonus_ids": [
+    418994,
+    419004,
+    419014,
+    419024,
+    432902,
+    432912,
+    432922,
+    547168
+   ],
+   "base": 70,
+   "number": 17,
+   "sides": 5,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_8187ff2de29d3853",
+   "name": "데스 핸드",
+   "mode": "status",
+   "spell_id": 63534,
+   "spell_bonus_ids": [
+    421604,
+    421614,
+    421624
+   ],
+   "base": 40,
+   "number": 23,
+   "sides": 4,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_5050c9dd5325eaa6",
+   "name": "썬더 스턴",
+   "mode": "status",
+   "spell_id": 69571,
+   "spell_bonus_ids": [
+    457371,
+    457401,
+    457411,
+    457421
+   ],
+   "base": 114,
+   "number": 3,
+   "sides": 10,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_36641c582649e3a0",
+   "name": "룬 버스트",
+   "mode": "attack",
+   "spell_id": 95542,
+   "spell_bonus_ids": [
+    601442,
+    607332,
+    607342,
+    608132
+   ],
+   "base": 300,
+   "number": 10,
+   "sides": 9,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_e2abc3ddcf8d7cfb",
+   "name": "룬 스턴",
+   "mode": "status",
+   "spell_id": 95102,
+   "spell_bonus_ids": [
+    597632,
+    597662,
+    597672,
+    597682
+   ],
+   "base": 94,
+   "number": 3,
+   "sides": 10,
+   "attack_type": 1
+  },
+  {
+   "skill_id": "lm_e35a5e1482fc0950",
+   "name": "턴 언데드",
+   "mode": "turn_undead",
+   "spell_id": 81,
+   "spell_bonus_ids": [
+    163131,
+    163161,
+    163221
+   ],
+   "base": 9999,
+   "number": 1000,
+   "sides": 1000,
+   "attack_type": 0
+  },
+  {
+   "skill_id": "lm_3e85ef069e985c91",
+   "name": "하울",
+   "mode": "attack",
+   "spell_id": 48551,
+   "spell_bonus_ids": [
+    708742,
+    708682,
+    705062,
+    705132,
+    705122,
+    705102
+   ],
+   "base": 85,
+   "number": 10,
+   "sides": 2,
+   "attack_type": 1,
+   "via": [
+    48551,
+    114842,
+    114342
+   ]
+  }
+ ]
+}

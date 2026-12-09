@@ -201,12 +201,11 @@ func _contract() -> void:
 	var set_map: String = _body(world_text, "func _set_map(")
 	check(set_map.contains("_new_field_renderer(field_map)") and set_map.contains("_mount_field_renderer(field_renderer, field_map)"), "_set_map uses the shared renderer factory")
 	var factory: String = _body(world_text, "func _new_field_renderer(")
-	var order: Array[String] = ["base508_source_test", "field is NativePngField", "CURRENT523_HOST.is_host(field)", "source_map84", "field is RemakePlayableField", "field is AuthoredRemakeField", "SOURCE_RENDERER.new() if field is OriginalPlayableField else FIELD_RENDERER.new()"]
-	var at: int = -1
-	for marker: String in order:
-		var found: int = factory.find(marker)
-		check(found > at, "factory keeps branch order: " + marker)
-		at = maxi(found, at)
+	# 2026-12-09: only the 523 host has a renderer; the old PNG, remake,
+	# authored, base508 test and generic renderer branches are gone.
+	check(factory.contains("CURRENT523_HOST.is_host(field)") and factory.contains("CURRENT523_HOST.make_renderer("), "factory builds the 523 host renderer")
+	for removed: String in ["base508_source_test", "NativePngField", "source_map84", "RemakePlayableField", "AuthoredRemakeField", "SOURCE_RENDERER.new()", "FIELD_RENDERER.new()"]:
+		check(not factory.contains(removed), "factory has no removed renderer branch: " + removed)
 	var text: String = FileAccess.get_file_as_string("res://scripts/maps/current523_aden_play_controller.gd")
 	var open: String = _body(text, "func _open_source(")
 	var release: int = open.find("_release_prior_renderer(world)")

@@ -67,7 +67,8 @@ func run() -> void:
 	check(world.active_map_id == "aden_world", "ordinary current starting map")
 	# The pre-November source84 map pack was removed; only the installed
 	# original 523 pack draws a map. An obsolete picture field never returns.
-	check(world.field_map == null or not str(world.field_map.get_script().resource_path).contains("native_png"), "no obsolete NativePngField")
+	check(world.field_map == null or not str(world.field_map.get_script().resource_path).contains("native_png"), "no obsolete native PNG field")
+	check(not FileAccess.file_exists("res://scripts/maps/native_png_field.gd") and not FileAccess.file_exists("res://scripts/maps/remake_registry.gd"), "the old PNG/remake field modules are gone")
 	# Without the installed 523 pack there is no map to walk; saving and
 	# migration below do not depend on one.
 	if world.field_map != null:

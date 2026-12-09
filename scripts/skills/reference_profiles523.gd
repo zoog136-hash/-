@@ -28,9 +28,20 @@ const OTHER_PLAYER_REFERENCE523 := {
 	# separate Requiem fallback must not extend it without the original pack.
 	"lm_ad6488f0cedbc544":62684,
 }
-const LOCAL_REAGENT_PRICES := {"영혼석":75, "명예 코인":110, "신성석":85, "마력의 돌":80,
-	"정령옥":65, "흑요석":75, "정제석":65, "정제석 조각":40, "인장석":75, "혈정석":75,
-	"흑마법 결정체":80, "번개석":80, "에테르 결정체":80}
+## Self-made skill reagents ("스킬 재료 · X", own prices) were removed (user
+## decision 2026-12-08 (B)). A public profile pays the original SpellClass
+## material when the original row names one; otherwise it casts without a
+## reagent cost. These names are only stripped from the public profiles.
+const LOCAL_REAGENT_ITEMS: Array[String] = ["영혼석", "명예 코인", "신성석", "마력의 돌",
+	"정령옥", "흑요석", "정제석", "정제석 조각", "인장석", "혈정석",
+	"흑마법 결정체", "번개석", "에테르 결정체"]
+
+static func _strip_local_reagents(runtime: Dictionary) -> void:
+	for field: String in ["items", "proc_items"]:
+		var cost: Variant = runtime.get(field)
+		if not cost is Dictionary: continue
+		for key: String in (cost as Dictionary).keys():
+			if LOCAL_REAGENT_ITEMS.has(key): (cost as Dictionary).erase(key)
 
 static func profiles() -> Dictionary:
 	var value: Variant = DATA.read_json(PATH)
@@ -51,7 +62,12 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 	var required: String = str(entry.get("requires", ""))
 	var blocked: bool = bool(record.get("runtime_blocked", false))
 	var player_only: bool = false
-	if not blocked and record.has("name") and not (record.get("book_cost") is int or record.get("book_cost") is float) and int(entry.get("level", 0)) > 0 and not bool(record.get("source_bag_book", false)):
+	# User decision 2026-12-08 (B): a skill taught by an original 523 skill
+	# book (skill merchant, SpellClass learn limits) is learned only from that
+	# original book; the TWILIGHT 교본 stays only where no original book exists.
+	var original_book: bool = preload("res://scripts/shop/source523_skill_books.gd").original_book_skill_ids().has(str(record.get("id", "")))
+	if original_book: record["reference_original_book523"] = true
+	if not blocked and not original_book and record.has("name") and not (record.get("book_cost") is int or record.get("book_cost") is float) and int(entry.get("level", 0)) > 0 and not bool(record.get("source_bag_book", false)):
 		# 2026-12-06 "스킬은 100%구현해": with the original 523 pack a public
 		# profile row runs on its native route (고스트 아머, 쇼크 스턴(베테랑) ...)
 		# but no original skill book sold or dropped teaches it, so the window's
@@ -112,8 +128,10 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 		record["reference_pvp_to_npc523"] = true
 		record["desc"] = str(record.desc) + " · 원본 PvP 대상 효과를 몬스터에게 적용"
 	record["runtime_desc"] = record.desc
-	record["book_name"] = "스킬 교본 · %s (%s)" % [str(record.name), str(record["class"])]
-	record["book_cost"] = 1000 + 450 * int(entry.level)
+	# The TWILIGHT 교본 only where no original 523 skill book teaches it.
+	if not original_book:
+		record["book_name"] = "스킬 교본 · %s (%s)" % [str(record.name), str(record["class"])]
+		record["book_cost"] = 1000 + 450 * int(entry.level)
 	record["class_costs"] = {}
 	record["class_learning_levels"] = {}
 	record["class_references"] = {}
@@ -137,6 +155,7 @@ static func _other_player_target(id: String, source: Dictionary) -> bool:
 		or str(source.get("target_kind", {}).get("Name", "")) in ["PCButMe", "PCButCompany"])
 
 static func _apply_verified_cost(runtime: Dictionary, source: Dictionary, adapter) -> bool:
+	_strip_local_reagents(runtime)
 	if source.is_empty() or str(runtime.mode) in ["stats", "proc", "upgrade"]: return true
 	var row: Dictionary = source.get("row", {})
 	if bool(row.get("TestSpell", true)): return false
@@ -146,12 +165,7 @@ static func _apply_verified_cost(runtime: Dictionary, source: Dictionary, adapte
 	runtime["hp"] = maxi(0, int(row.get("HPCost", 0)))
 	if int(row.get("CastDelay", 0)) > 0: runtime["cooldown"] = float(row.CastDelay) / 1000.0
 	var count: int = int(row.get("SpellMaterialItemAmount", 0))
-	if count <= 0:
-		if runtime.mode != "toggle_proc" and source.get("costs", []).is_empty():
-			var items: Dictionary = runtime.get("items", {})
-			for key: String in items.keys():
-				if LOCAL_REAGENT_PRICES.has(key): items.erase(key)
-		return true
+	if count <= 0: return true
 	var material_type := str(int(row.get("SpellMaterialTypeID", 0)))
 	var bridge: Dictionary = adapter.bindings.get("material_inventory_keys", {}).get(material_type, {})
 	var item: String = str(bridge.get("inventory_key", ""))
@@ -162,43 +176,14 @@ static func _apply_verified_cost(runtime: Dictionary, source: Dictionary, adapte
 	runtime["reference_native_material"] = material_type
 	return true
 
-static func local_item_name(skill: Dictionary, item: String) -> String:
-	if not bool(skill.get("reference_approx523", false)) or skill.has("reference_native_material"): return item
-	if not LOCAL_REAGENT_PRICES.has(item): return item
-	return "스킬 재료 · " + item
+## No self-made "스킬 재료 · X" stack exists any more: every cost item is
+## paid by its own (original) name.
+static func local_item_name(_skill: Dictionary, item: String) -> String:
+	return item
 
-static func local_reagent_quote(skill: Dictionary) -> Dictionary:
-	var cost: Dictionary = skill.get("proc_items", {}) if skill.get("mode") == "toggle_proc" else skill.get("items", {})
-	var items: Dictionary = {}
-	var price := 0
-	for item: String in cost:
-		var key := local_item_name(skill, item)
-		if key == item: continue
-		var count := int(cost[item]) * 10
-		items[key] = count
-		price += count * int(LOCAL_REAGENT_PRICES[item])
-	return {"items":items, "price":price}
+## The self-made reagent shop was removed (user decision 2026-12-08 (B)).
+static func local_reagent_quote(_skill: Dictionary) -> Dictionary:
+	return {"items":{}, "price":0}
 
-static func buy_reagents(catalog, record: Dictionary) -> bool:
-	if not catalog.permitted(record) or catalog.level_locked(record): return false
-	var world: Node = catalog.world
-	var quote := local_reagent_quote(catalog.resolve(record))
-	if quote.items.is_empty() or world.gold < int(quote.price): return false
-	var previous: Dictionary = {}
-	for key: String in quote.items:
-		previous[key] = int(world.inventory.get(key, 0))
-		preload("res://scripts/loot/ownership_mark.gd").touch(world)
-		world.inventory[key] = int(previous[key]) + int(quote.items[key])
-	world.gold -= int(quote.price)
-	if world._save_game(true) != OK:
-		world.gold += int(quote.price)
-		for key: String in previous:
-			preload("res://scripts/loot/ownership_mark.gd").touch(world)
-			if int(previous[key]) > 0: world.inventory[key] = previous[key]
-			else: world.inventory.erase(key)
-			preload("res://scripts/loot/ownership_mark.gd").touch(world)
-		world.hud.show_message("스킬 재료 구입 저장 실패")
-		return false
-	world._update_hud()
-	world.hud.show_message("스킬 재료 구입")
-	return true
+static func buy_reagents(_catalog, _record: Dictionary) -> bool:
+	return false

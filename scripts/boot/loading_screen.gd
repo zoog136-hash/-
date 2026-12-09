@@ -8,6 +8,7 @@ const STYLE := preload("res://scripts/boot/boot_style.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const CONSUMABLE_QUERIES := preload("res://scripts/resources/current523_consumable_queries.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
+const BOOT_GUARD := preload("res://scripts/boot/boot_guard.gd")
 const PREBAKE := preload("res://scripts/boot/source523_prebake.gd")
 const HANDOFF := preload("res://scripts/boot/source523_prebake_handoff.gd")
 const JOB := preload("res://scripts/boot/source523_prebake_job.gd")
@@ -133,6 +134,10 @@ func _ready() -> void:
 	var end_line: String = BOOT_LOG.previous_end_line()
 	var error_line: String = ERROR_RECORD.previous_line()
 	BOOT_LOG.mark("loading_screen", {"previous_unfinished": _previous})
+	# Phone 523.1447 (2026-12-09): no window was ever shown. Flushed marks for
+	# the first processed and drawn frames (each mark is one flushed line).
+	_mark_first_frames()
+	if not BOOT_GUARD.started.is_empty(): BOOT_LOG.mark("boot_guard", BOOT_GUARD.started)
 	FRAME_HITCH.start()
 	preload("res://scripts/boot/performance_report_session.gd").ensure(get_tree())
 	var hitch_line: String = FRAME_HITCH.previous_line()
@@ -257,6 +262,26 @@ func _render(detail: String = "") -> void:
 	if not detail.is_empty(): _stage.text = detail
 	progress_changed.emit(value)
 
+## Flushed marks for the first processed frame and the first two frames the
+## renderer finished drawing (frame_post_draw; never emitted headless).
+func _mark_first_frames() -> void:
+	get_tree().process_frame.connect(func() -> void: BOOT_LOG.mark("first_process_frame"), CONNECT_ONE_SHOT)
+	RenderingServer.frame_post_draw.connect(_on_frame_drawn)
+
+var _frames_drawn: int = 0
+
+# Not in _exit_tree: _start() reparents this screen into its overlay, which
+# exits the tree once without freeing it.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
+
+func _on_frame_drawn() -> void:
+	_frames_drawn += 1
+	BOOT_LOG.mark("first_frame_drawn" if _frames_drawn == 1 else "second_frame_drawn")
+	if _frames_drawn >= 2 and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
+
 func _boot() -> void:
 	if _running: return
 	_running = true
@@ -269,7 +294,9 @@ func _boot() -> void:
 	while get_tree().paused and not _owns_pause:
 		_status.text = "리소스 팩 설치를 기다리는 중…"
 		await get_tree().process_frame
+	BOOT_LOG.mark("boot_unpaused")
 	HANDOFF.clear()
+	BOOT_LOG.mark("boot_handoff_cleared")
 	_attach_original_loading_fx()
 	# Phone 523.1447 (2026-12-09) died after original_fx_loading with no
 	# later line: the checks up to loading_plan run in that frame. Each is a
@@ -401,6 +428,7 @@ func _boot() -> void:
 	_outgoing_loading_fx = null
 	_render("준비 완료")
 	BOOT_LOG.mark("loading_ready", {"scene": destination, "completed": snapshot().completed, "total": snapshot().total})
+	BOOT_GUARD.on_finished()
 	FRAME_HITCH.arm_trail()
 	_running = false
 	finished.emit(true)

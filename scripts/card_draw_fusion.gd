@@ -27,7 +27,12 @@ const PACK_SIZE: int = 11
 
 var preserved_unmapped_collection: Dictionary = {}
 var source_merge_blocked: Dictionary = {}
-var source_card_receipts: Array = [] # Exact fixed-item grants and no-swap provenance.
+## Quest-issued card rows only: quest_reserved_spare() reads them to hold
+## those spare copies back from material use. Other grants keep no history
+## (user decision 2026-12-08, "기록 다 삭제"); ownership is `owned`/`spare` and
+## each grant path guards its own duplicate payout.
+var source_card_receipts: Array = []
+const KEPT_RECEIPT_ORIGIN := "quest_current523"
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var pools: Dictionary = {} # category -> grade -> [{id, record}, ...]
 var known_ids: Dictionary = {} # category -> id -> grade
@@ -160,8 +165,9 @@ func receive_source_card(category:String,record:Dictionary,receipt:Dictionary)->
 	if int(spare.get(category,{}).get(identity,0))>=1000000:return {"ok":false,"error":"중복 카드 저장 한도"}
 	var track_confirmation: bool = not bool(receipt.get("cannot_swap", false)) and not bool(receipt.get("buff_card_cannot_swap", false)) and receipt.get("approximation") != "TWILIGHT_BAG_TEST_CARD_REWARD"
 	var result:Dictionary=_receive(category,{"id":identity,"record":record},track_confirmation)
-	var proof:Dictionary=receipt.duplicate(true);proof.category=category;proof.identity=identity
-	source_card_receipts.append(proof)
+	if receipt.get("origin")==KEPT_RECEIPT_ORIGIN:
+		var proof:Dictionary=receipt.duplicate(true);proof.category=category;proof.identity=identity
+		source_card_receipts.append(proof)
 	return {"ok":true,"category":category,"results":[result]}
 
 ## A normal draw mutates only this deck's ownership, duplicate counts and
@@ -302,10 +308,6 @@ func fuse(category: String, grade: String, original_points:bool=false, selection
 			extras.erase(identity)
 		else:
 			extras[identity] = remaining
-	var tj_event: Dictionary = {}
-	if not success:
-		var raw_grade: int = int(selected.record.get("source_original", {}).get("grade_id", 0))
-		tj_event = {"adapter":"fusion","history_type":{"변신":1,"마법인형":11,"성물":21}.get(category,0),"deck":{"변신":1,"마법인형":2,"성물":98}.get(category,0),"grade":raw_grade,"success_candidates":_tj_candidate_ids(category,target_grade),"fail_candidates":_tj_candidate_ids(category,grade)}
 	var awarded: Dictionary = _receive(category, selected)
 	var bonus: Dictionary = {}
 	var counter: Dictionary = pity[category] as Dictionary
@@ -323,7 +325,7 @@ func fuse(category: String, grade: String, original_points:bool=false, selection
 	return {
 		"ok": true, "category": category, "from_grade": grade,
 		"to_grade": outcome_grade, "success": success, "consumed": required,
-		"result": awarded, "pity_reward": bonus, "tj_event":tj_event,
+		"result": awarded, "pity_reward": bonus,
 		"pity_progress": int(counter.get(grade, 0))
 	}
 
@@ -364,7 +366,6 @@ func fuse_many(category: String, grade: String, times: int, original_points:bool
 			successes += 1
 		var awarded: Dictionary = (single.get("result", {}) as Dictionary).duplicate(true)
 		awarded["fusion_success"] = succeeded
-		awarded["tj_event"] = single.get("tj_event",{})
 		results.append(awarded)
 		var bonus: Dictionary = single.get("pity_reward", {}) as Dictionary
 		if not bonus.is_empty():
@@ -418,11 +419,12 @@ func import_state(input: Variant) -> void:
 		return
 	var state: Dictionary = input as Dictionary
 	if state.get("source_card_receipts",[]) is Array:
-		source_card_receipts=state.get("source_card_receipts",[]).duplicate(true)
-		for receipt:Variant in source_card_receipts:
-			if not receipt is Dictionary:continue
+		for receipt:Variant in state.get("source_card_receipts",[]):
+			if not receipt is Dictionary or receipt.get("origin")!=KEPT_RECEIPT_ORIGIN:continue
+			var kept:Dictionary=receipt.duplicate(true)
 			for field:String in ["item_class_id","card_id","bless","enchant"]:
-				if receipt.has(field):receipt[field]=int(receipt[field])
+				if kept.has(field):kept[field]=int(kept[field])
+			source_card_receipts.append(kept)
 	preserved_unmapped_collection = state.get("preserved_unmapped_collection", {}).duplicate(true)
 	var raw_owned: Variant = state.get("owned", {})
 	var raw_spare: Variant = state.get("spare", {})
@@ -485,12 +487,11 @@ func import_state(input: Variant) -> void:
 					if not pending_acquisition_confirmation.has(category): pending_acquisition_confirmation[category] = {}
 					pending_acquisition_confirmation[category][identity] = true
 
-func _tj_candidate_ids(category: String, grade: String) -> Array:
-	var ids: Array=[]
-	for entry: Dictionary in pools.get(category,{}).get(grade,[]):
-		var id: int=int(entry.record.get("source_card_id",0))
-		if id>0:ids.append(str(id))
-	return ids
+## Receipt rows an older save holds that this version no longer keeps
+## (world takes one save backup before the first load drops them).
+static func dropped_receipts(state: Variant)->int:
+	if not state is Dictionary or not state.get("source_card_receipts") is Array:return 0
+	return state.source_card_receipts.filter(func(row:Variant)->bool:return not row is Dictionary or row.get("origin")!=KEPT_RECEIPT_ORIGIN).size()
 
 ## Preserve only newly quest-issued restricted spare copies against outgoing
 ## material actions whose source permission is unverified. Prior spares remain

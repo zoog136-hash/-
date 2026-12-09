@@ -23,7 +23,9 @@ func run()->void:
 	ck(Q.matches_reference({},NAME) and Q.matches_reference({"source_item_class_id":1214.0},NAME) and not Q.matches_reference({"source_item_class_id":233},NAME),"legacy aliases exact and different positive identity wins")
 	ck(not Q.matches_reference({},"[퀘스트] 임의 재료") and not Q.matches_reference({"source_item_class_id":366},"[재료] 가죽") and not Q.item(139581),"ordinary similar name, quest-goal leather, and Diamond remain")
 	for id: int in [366,233,139781,306611,901,307971,19372]:
-		ck(not RET.item(id),"nonquest ordinary reward, material or behavior survives: "+str(id))
+		# The quest-only retirement never catches them; #307971 (a dated 삭제
+		# event box) is retired by the separate 2026-12-08 removal, not as a quest item.
+		ck(not Q.item(id) and (not RET.item(id) or RET.folded_removal(id)),"nonquest ordinary reward, material or behavior survives the quest-only retirement: "+str(id))
 	var ordinary:Dictionary={"ID":99,"type_name":"Exp","Amount":5,"CharacterClassID":0,"RewardClassID":0,"ClanOnly":false,"RewardEnhancementTypeID":1}
 	var prop:Dictionary={"ID":98,"type_name":"Item","Amount":1,"CharacterClassID":0,"RewardClassID":1214,"ClanOnly":false,"RewardEnhancementTypeID":1}
 	var plan:Dictionary=SOURCE.new().reward_plan({"enhancements":[],"source_rewards":[ordinary,prop]}, {})

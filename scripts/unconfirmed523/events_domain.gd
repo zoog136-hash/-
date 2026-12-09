@@ -12,6 +12,7 @@ var _pools: Dictionary = {}
 ## consume contract in ItemBonus order; _contracts() rebuilds the dictionaries
 ## (15,428 one-element arrays of dictionaries held ~12 MB).
 var _item_contracts: Dictionary = {}
+const ITEM_CONTRACTS = preload("res://scripts/unconfirmed523/item_contracts523.gd")
 var _luckybags: Dictionary = {}
 ## LuckyBagClassID key -> row positions of the shared LuckyBagEntityView
 ## (41,625 rows), read back on use instead of holding every row.
@@ -166,60 +167,15 @@ func setup(source: Object) -> void:
 			if not _class_limits.has(key):
 				_class_limits[key] = []
 			_class_limits[key].append(int(limit.get("ClassID", 0)))
-	# Bonus rows per item are resolved on demand (_bonuses_for); keeping all
-	# 89,702 here held the whole Bonus table a second time.
-	# The shared ItemBonus is scanned by column (one link row is read only when
-	# its possession flag is not a column); same order and checks as rows().
-	var bonus_ids: Variant = _shared_column("ItemBonus", "BonusID")
-	var link_items: Variant = _shared_column("ItemBonus", "ItemClassID") if bonus_ids != null else null
-	var possessions: Variant = _shared_column("ItemBonus", "IsPossession") if link_items != null else null
-	var consumable_bonus_ids: Variant = _consumable_bonus_ids() if link_items != null else null
-	var links: Array = _rows("ItemBonus") if link_items == null else []
-	var link_count: int = links.size() if link_items == null else (link_items as Variant).size()
-	for link_index: int in link_count:
-		var link: Dictionary = links[link_index] if link_items == null else {}
-		var bonus_id := int(link.get("BonusID", 0)) if link_items == null else int(bonus_ids[link_index])
-		if consumable_bonus_ids != null and not consumable_bonus_ids.has(bonus_id): continue
-		# Keep the unique-row lookup for admitted IDs, including duplicate checks.
-		var bonus := _row("Bonus", bonus_id)
-		var type_id := int(bonus.get("BonusTypeID", 0))
-		if type_id not in [110, 5031, 5774]: continue
-		var possession: bool
-		if link_items == null: possession = bool(link.get("IsPossession", false))
-		elif possessions != null: possession = bool(possessions[link_index])
-		else: possession = bool(_source.call("shared_row_at", "ItemBonus", link_index).get("IsPossession", false))
-		if possession: continue
-		var item_id := int(link.get("ItemClassID", 0)) if link_items == null else int(link_items[link_index])
-		var item := _row("ItemClass", item_id)
-		var category := _row("ItemCategory", int(item.get("CategoryID", 0)))
-		if not bool(category.get("IsConsumable", false)):
-			continue
-		var expected := 78 if type_id == 110 else (10381 if type_id == 5031 else 10394)
-		if int(item.get("CategoryID", 0)) != expected:
-			continue
-		if not _item_contracts.has(str(item_id)):
-			_item_contracts[str(item_id)] = PackedInt64Array()
-		var contracts: PackedInt64Array = _item_contracts[str(item_id)]
-		contracts.append(type_id)
-		contracts.append(int(bonus.get("Value", 0)))
-		_item_contracts[str(item_id)] = contracts
+	# The ItemBonus scan (PC ~0.67 s per start) is kept as a device bake of
+	# the verified original (item_contracts523.gd); same value and order.
+	_item_contracts = ITEM_CONTRACTS.load_or_build(_source)
 	# Built here, under the loading screen, instead of on the first kill or
 	# blessing use (27 ms each on desktop).
 	_build_event_candidates()
 
 ## A small candidate set from the verified shared columns keeps the common
 ## loader from expanding every Bonus row referenced by ItemBonus at startup.
-func _consumable_bonus_ids() -> Variant:
-	var columns: Array = _shared_columns("Bonus", ["ID", "BonusTypeID"])
-	if columns.is_empty(): return null
-	var ids: Variant = columns[0]
-	var types: Variant = columns[1]
-	if ids.size() != types.size(): return null
-	var admitted: Dictionary = {}
-	for index: int in ids.size():
-		if int(types[index]) in [110, 5031, 5774]: admitted[int(ids[index])] = true
-	return admitted
-
 func initial_state() -> Dictionary:
 	return {"schema": 1, "attendance": {}, "passes": {}, "rng_state": "52338039", "roulette_pool": 0, "uses": {}, "quest_progress": {}, "quest_claims": {}, "latest_at": 0, "final_progress": {}}
 

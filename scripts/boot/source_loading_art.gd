@@ -2,6 +2,8 @@ extends Node2D
 ## Shared current523 loading art. Callers own status text and control input.
 const PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const NAMED_TREE := preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+## Flushed boot marks inside the mount (phone 523.1447 stopped right after it).
+const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const FX_LOADING := PACK.LOADING_FX_MEMBER
 const FX_CLIP := "Fx_Loop"
 const FX_DESIGN := Vector2(1600, 675)
@@ -10,21 +12,27 @@ var _design := FX_DESIGN
 func mount(host: Control, pack: RefCounted) -> Dictionary:
 	if pack == null or not pack.manifest.get("scenes", {}).has(FX_LOADING):
 		return {"ok": false, "reason": "fx_loading_missing_in_pack"}
+	BOOT_LOG.mark("fx_build_world_begin")
 	var built := _build_world(pack)
+	BOOT_LOG.mark("fx_build_world_done", {"ok": built.get("ok", false)})
 	if not built.get("ok", false):
 		built = NAMED_TREE.new(pack).scene_of(FX_LOADING, {"Text": {"visible": false}, "Text_Sub": {"visible": false}}, {})
+		BOOT_LOG.mark("fx_scene_of_done", {"ok": built.get("ok", false)})
 	if not built.get("ok", false): return built
 	var scene: Node2D = built.scene
 	var player: Node2D = built.get("player", scene)
 	var played: Dictionary = player.play(FX_CLIP, true)
+	BOOT_LOG.mark("fx_play_started", {"playing": played.get("ok", false)})
 	_design = built.get("design", FX_DESIGN)
 	name = "OriginalFxLoading"
 	add_child(scene)
 	host.add_child(self)
+	BOOT_LOG.mark("fx_added_to_screen")
 	# Above the backdrop, below the transition's status labels.
 	host.move_child(self, 1)
 	_fit(host)
 	host.resized.connect(_fit.bind(host))
+	BOOT_LOG.mark("fx_fitted", {"scale": snappedf(scale.x, 0.001)})
 	return {"ok": true, "member": FX_LOADING, "world_layout": built.get("world_layout", ""), "clip": FX_CLIP, "playing": played.get("ok", false)}
 
 func _build_world(pack: RefCounted) -> Dictionary:
