@@ -48,6 +48,19 @@ func finish(skipped: bool = false) -> void:
 func _run() -> void:
 	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 77, "the decision lists 12 + 77 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
+	# The box substitutes are kept apart from the craft list (a bake producer
+	# input) on purpose; every box pair must equal the craft pair. Read as a
+	# constant map so the craft list's name (USER_KEPT_SUBSTITUTES, or the
+	# TEST_ITEM_SUBSTITUTES it was held in while #1414 was reverted) is checked
+	# without a compile-time reference.
+	var craft_consts: Dictionary = preload("res://scripts/crafting/patch523_craft_approx.gd").get_script_constant_map()
+	var craft_name: String = "USER_KEPT_SUBSTITUTES" if craft_consts.has("USER_KEPT_SUBSTITUTES") else "TEST_ITEM_SUBSTITUTES"
+	var craft_pairs: Dictionary = craft_consts.get(craft_name, {})
+	evidence["craft_substitute_list"] = craft_name
+	ck(not REMOVED.KEPT_SUBSTITUTES.is_empty(), "box substitutes are listed")
+	for id: int in REMOVED.KEPT_SUBSTITUTES:
+		ck(craft_pairs.has(id) and int(craft_pairs[id]) == int(REMOVED.KEPT_SUBSTITUTES[id]),
+			"box substitute %d→%d equals craft %s %s" % [id, int(REMOVED.KEPT_SUBSTITUTES[id]), craft_name, str(craft_pairs.get(id, "missing"))])
 	if SOURCE.not_installed():
 		print("CASH_BOX_REMOVED_ITEMS SKIPPED: run with --source523-pack=<root>")
 		finish(true)

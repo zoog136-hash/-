@@ -109,11 +109,13 @@ const NO_OWNER: Dictionary = {
 	374678:true, # 할로윈 영웅 카드 선택 상자
 }
 
-## Substitute grant (user decision 2026-12-08 "다이아는 유지", the same pairs
-## as the craft decision #1414): a box row of a TestItem 드래곤의 (고급)
-## 다이아몬드 (각인) gives the kept 523 item, in the row's own amount. Held
-## here, not read from patch523_craft_approx.gd: that file is a sealed
-## startup-model input whose craft change waits for the next seed rebuild.
+## Substitute grant (user decision 2026-12-08 "다이아는 유지"): a box row of a
+## TestItem 드래곤의 (고급) 다이아몬드 (각인) gives the kept 523 item, in the
+## row's own amount. The same pairs are held in
+## scripts/crafting/patch523_craft_approx.gd USER_KEPT_SUBSTITUTES for crafting.
+## They are kept apart on purpose: that file is a bake producer input, so the
+## cash boxes reading it would add a bake-key dependency. The cash-box test
+## checks that every pair here matches the craft list.
 const KEPT_SUBSTITUTES: Dictionary = {
 	113892: 549,     # 드래곤의 다이아몬드 (각인) → 드래곤의 다이아몬드 · 원본#549
 	113902: 124342,  # 드래곤의 고급 다이아몬드 (각인) → 원본#124342
