@@ -2,7 +2,7 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const C=preload("res://scripts/quests/quest_reward_consumption.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
-const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 var checks: int=0
 var failures: Array[String]=[]
 class Missing extends Node:

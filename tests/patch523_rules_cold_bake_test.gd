@@ -483,7 +483,7 @@ func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dic
 				for field: String in record.source_original_item:
 					var value: Variant = record.source_original_item[field]
 					if typeof(value) == TYPE_FLOAT and value == floorf(value): record.source_original_item[field] = int(value)
-	var contract: Dictionary = {"mode": "full_native_supplement", "source_bin_sha256": "38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27", "normal_ids": 30398} if full_native else {"mode": "partial"}
+	var contract: Dictionary = {"mode": "full_native_supplement", "source_bin_sha256": "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299", "normal_ids": 30398} if full_native else {"mode": "partial"}
 	return {"reader": _reader, "items": items, "contract": contract, "catalog_bytes": catalog_bytes}
 
 # --- helpers --------------------------------------------------------------------

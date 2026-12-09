@@ -4,19 +4,28 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const ZIP_SHA="91de04c0f3ed613b76a69fea992347d82bdab79b6ef316049d3f77e90a3484d7"
 const BIN_SHA="bec901d26a7766f2c77e9781ce636f17c14e7ba1b33617840eb5a5d5123bafd3"
 const STORE="user://lineagem_patch523_drops/"+BIN_SHA+"/monster_drops.bin"
-const FULL_ZIP_SHA="fb2a4de030b7d302fd7d8d2c541ca3cc8d1fbe246cf67ef574d812d3ccb6fc8d"
-const FULL_BIN_SHA="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const FULL_ZIP_SHA="b4f7dd16564037e39dfa9778815b340f60f44a0d7a1834b040daea4b47e3744a"
+const FULL_BIN_SHA="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 const FULL_STORE="user://lineagem_patch523_drops/"+FULL_BIN_SHA+"/monster_drops.bin"
 # Exact public PR238 f078a465 pure catalog consumer, blob13bdca1e.
 const FULL=preload("res://scripts/loot/patch523_item_catalog.gd")
 const INSTALL=preload("res://scripts/lineagem_pack_install.gd")
 static var problem: String=""
+## The full pack is bound to the original 523 definition ZIP it was built from
+## (tools/monsters/build_patch523_monster_drops.py SOURCE_SHA), not to the
+## Inven-scraped catalog_v19 (not an original). The older drop-only pack keeps
+## the catalog identity it was made with; it is no longer accepted once that
+## file is gone.
+const SOURCE_SHA="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
+static func source_matches(document: Dictionary, fingerprint: String) -> bool:
+	if fingerprint==FULL_BIN_SHA: return document.get("source_sha256")==SOURCE_SHA
+	return FileAccess.file_exists("res://data/catalog_v19.json") and document.get("catalog_sha256")==FileAccess.get_sha256("res://data/catalog_v19.json")
 
 static func read(path: String) -> Dictionary:
 	problem=""
 	if not FileAccess.file_exists(path): return {}
 	var file:=FileAccess.open(path,FileAccess.READ)
-	if file==null or file.get_length() not in [1806317,3050707]:
+	if file==null or file.get_length() not in [1806317,3181981]:
 		problem="공통 아이템 자료 크기 불일치"; return {}
 	var packed: PackedByteArray=file.get_buffer(file.get_length())
 	file.close()
@@ -25,8 +34,8 @@ static func read(path: String) -> Dictionary:
 		problem="공통 아이템 자료 SHA 불일치"; return {}
 	var raw: PackedByteArray=packed.decompress_dynamic((64 if fingerprint==FULL_BIN_SHA else 32)*1024*1024,FileAccess.COMPRESSION_GZIP)
 	var document: Variant=JSON.parse_string(raw.get_string_from_utf8())
-	if not document is Dictionary or int(document.get("schema",0))!=(3 if fingerprint==FULL_BIN_SHA else 2) or document.get("kind")!="patch523_monster_drop_membership" or document.get("source_snapshot")!="patch523" or document.get("catalog_sha256")!=FileAccess.get_sha256("res://data/catalog_v19.json"):
-		problem="현재 기반 카탈로그와 맞지 않는 공통 아이템 자료"; return {}
+	if not document is Dictionary or int(document.get("schema",0))!=(3 if fingerprint==FULL_BIN_SHA else 2) or document.get("kind")!="patch523_monster_drop_membership" or document.get("source_snapshot")!="patch523" or not source_matches(document,fingerprint):
+		problem="보유 원본523과 맞지 않는 공통 아이템 자료"; return {}
 	if not document.get("item_definitions") is Dictionary or not document.get("native_item_ids") is Array or not document.get("native_reward_item_ids") is Array:
 		problem="공통 아이템 정의 구조 오류"; return {}
 	if fingerprint==FULL_BIN_SHA and (not document.get("full_item_catalog",false) or document.native_item_ids.size()!=30398 or not FULL.validate_files(document,path.get_base_dir())):
@@ -126,7 +135,7 @@ static func install_zip(path: String) -> Dictionary:
 
 static func install_full_zip(path: String) -> Dictionary:
 	var checked: Dictionary=INSTALL.validate_zip(path)
-	if not checked.get("ok",false) or int(checked.get("entries",{}).get("payload/monster_drops.bin",0))!=3050707:
+	if not checked.get("ok",false) or int(checked.get("entries",{}).get("payload/monster_drops.bin",0))!=3181981:
 		problem="전체 공통 아이템 ZIP 구조 오류";return {}
 	var archive:=ZIPReader.new()
 	if archive.open(path)!=OK:problem="전체 아이템 ZIP 읽기 실패";return {}
@@ -137,7 +146,7 @@ static func install_full_zip(path: String) -> Dictionary:
 		problem="전체 공통 아이템 ZIP 내용 불일치";return {}
 	var raw: PackedByteArray=packed.decompress_dynamic(64*1024*1024,FileAccess.COMPRESSION_GZIP)
 	var document: Variant=JSON.parse_string(raw.get_string_from_utf8())
-	if not document is Dictionary or document.get("schema")!=3 or document.get("catalog_sha256")!=FileAccess.get_sha256("res://data/catalog_v19.json") or document.get("source_snapshot")!="patch523" or not document.get("full_item_catalog",false):
+	if not document is Dictionary or document.get("schema")!=3 or document.get("source_sha256")!=SOURCE_SHA or document.get("source_snapshot")!="patch523" or not document.get("full_item_catalog",false):
 		problem="전체 공통 아이템 정의 불일치";return {}
 	var staged: Dictionary=FULL.install(path,checked.entries,header,document,FULL_STORE.get_base_dir())
 	if not staged.get("ok",false):problem=str(staged.get("error","전체 아이템 설치 실패"));return {}

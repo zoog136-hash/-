@@ -503,7 +503,7 @@ static func quest_reserved_spare(state: Dictionary,category: String,identity: St
 	for value: Variant in receipts:
 		if not value is Dictionary:continue
 		var row: Dictionary=value
-		if row.get("origin")!="quest_current523" or row.get("category")!=category or row.get("identity")!=identity or row.get("source_sha256")!="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832" or row.get("item_pack_sha256")!="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27":continue
+		if row.get("origin")!="quest_current523" or row.get("category")!=category or row.get("identity")!=identity or row.get("source_sha256")!="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832" or row.get("item_pack_sha256")!="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299":continue
 		var token: String=str(row.get("quest_use_token",""))
 		if token.length()!=64 or seen.has(token) or row.get("quest_option_feed_hold")!=1:continue
 		if row.get("quest_option_feed_policy")!="TWILIGHT_host_hold_until_option_owner_verified":continue

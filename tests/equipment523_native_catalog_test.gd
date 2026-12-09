@@ -185,8 +185,8 @@ func _test_original_owner_api() -> void:
 		return
 	var owner: Variant = load(Native.OWNER_PATH)
 	var identity: Dictionary = owner.pack_identity()
-	_check(identity.get("sha256") == "38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27","the existing public loader verifies the regenerated original native cache pin")
-	if identity.get("sha256") != "38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27": return
+	_check(identity.get("sha256") == "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299","the existing public loader verifies the regenerated original native cache pin")
+	if identity.get("sha256") != "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299": return
 	var service = Service.new()
 	service.store.pack = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var world := World.new()
