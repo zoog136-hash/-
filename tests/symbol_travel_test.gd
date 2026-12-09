@@ -111,6 +111,14 @@ func run() -> void:
 	check(world.player.global_position==destination and world.inventory==inv and rt.state==before and world.item_instances==ids and FileAccess.get_sha256(world.save_path())==sha,"failed move preserves position, scrolls, physical IDs, growth and file bytes")
 	check(not travel.remember("저장 실패",revision).ok and travel.marks().size()==2,"failed bookmark write leaves list intact")
 	world.equipment_collections.test_save_writer=Callable()
+	# An original 523 use whose save failed blocks further original uses
+	# until the save is loaded again (patch523_owner_state_problem), as the
+	# game tells the player; reload it as the player would.
+	if not str(world.patch523_owner_state_problem).is_empty():
+		world._load_game(true);world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
+		print("SYMBOL_TRAVEL_RELOAD ",JSON.stringify({"problem":str(world.patch523_owner_state_problem),"position":[world.player.global_position.x,world.player.global_position.y],"destination":[destination.x,destination.y],"scrolls":world.inventory.get(scroll,0),"base":base,"marks":travel.marks().size()}))
+		check(str(world.patch523_owner_state_problem).is_empty(),"reloading after the failed original save restores original use")
+		check(int(world.inventory.get(scroll,0))==base and travel.marks().size()==2,"the reload keeps the scrolls and remembered marks")
 	world.active_skill_buffs["Travel retained"]={"remaining":20.0,"speed":1.1}
 	world._use_quick_item(scroll);await frames()
 	check(picker_open() and world.inventory[scroll]==base and world.player.global_position==destination,"real quick-item opens picker before any cost or movement")

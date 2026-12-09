@@ -106,7 +106,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 	match str(source.get("kind","")):
 		"scroll":
 			name=str(source.get("name",""))
-			if str(world.CONSUMABLE_RULES.definition(name).get("kind",""))!="teleport": return runtime.fail("순간이동 주문서를 선택하세요")
+			if str(world.CONSUMABLE_RULES.definition(name).get("kind",""))!="teleport" and not _source_scroll(source): return runtime.fail("순간이동 주문서를 선택하세요")
 			costs[name]=1
 		"original":
 			var record: Dictionary=world.original_skills.catalog.record_for(str(source.get("id","")))
