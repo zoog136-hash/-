@@ -85,6 +85,8 @@ func run() -> void:
 			"cooked_required": phase_cooked_required()
 			"tables": phase_tables()
 			"equipment523": await phase_equipment523()
+			"lobby": phase_lobby()
+			"guardian523": phase_guardian523()
 			_: say("unknown_phase", {"phase": phase})
 		var cooked: Dictionary = COOKED.stats()
 		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started, "cooked_root": not str(cooked.get("root", "")).is_empty(),
@@ -421,3 +423,37 @@ func phase_equipment523() -> void:
 	say("equipment523", {"ok": bool(started.get("ok", false)), "status": str(store.get("status")) if store != null else "",
 		"rules_sha256": str(store.get("sha256")) if store != null else "", "effects_sha256": str(store.get("effects_sha256")) if store != null else "",
 		"rows": rows})
+
+## Game pack lobby section (original lobby Spine pack): the character
+## creation lobby selects the separate original lobby pack.
+func phase_lobby() -> void:
+	var selection: Script = load("res://scripts/characters/lobby_source_selection.gd")
+	if selection == null:
+		say("lobby", {"ok": false, "reason": "no_lobby_selection"})
+		return
+	var started: int = Time.get_ticks_msec()
+	var selected: Dictionary = selection.call("selected_pack")
+	var pack: Variant = selected.get("pack")
+	var files: int = -1
+	if pack is Object and pack.get("manifest") is Dictionary:
+		var manifest: Dictionary = pack.get("manifest")
+		files = (manifest.get("files", {}) as Dictionary).size() if manifest.get("files") is Dictionary else -1
+	if pack is Object and pack.has_method("release_cache_leases"): pack.release_cache_leases()
+	say("lobby", {"ok": bool(selected.get("ok", false)) and selected.get("selection_mode") == "separate_original_lobby_pack",
+		"selection_mode": str(selected.get("selection_mode", "")), "error": str(selected.get("error", selected.get("reason", ""))),
+		"manifest_files": files, "msec": Time.get_ticks_msec() - started})
+
+## Game pack guardian523 section (original guardian glow atlas): every
+## indexed frame decodes from the section's pinned page.
+func phase_guardian523() -> void:
+	var media: Script = load("res://scripts/growth/guardian_media.gd")
+	if media == null:
+		say("guardian523", {"ok": false, "reason": "no_guardian_media"})
+		return
+	var index: Variant = media.get_script_constant_map().get("INDEX")
+	var keys: Array = (index.data.get("frames", {}) as Dictionary).keys() if index != null else []
+	var shown: int = 0
+	for key: Variant in keys:
+		if media.call("texture", str(key)) != null: shown += 1
+	say("guardian523", {"ok": not keys.is_empty() and shown == keys.size(), "frames": keys.size(), "textures": shown,
+		"missing": str(media.get("missing"))})

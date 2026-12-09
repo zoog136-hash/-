@@ -57,6 +57,15 @@ def scenario_lines(folder: Path, phase: str) -> list:
     return rows
 
 
+# Scenario section checks (tools/pack/usage_scenarios.gd) and the fields that
+# must equal the baseline run of the same game commit.
+SECTION_CHECKS = {
+    'equipment523': ('rules_sha256', 'effects_sha256', 'rows'),
+    'lobby': ('selection_mode', 'manifest_files'),
+    'guardian523': ('frames', 'textures'),
+}
+
+
 def tables_lines(folder: Path) -> list:
     return scenario_lines(folder, 'tables')
 
@@ -98,18 +107,19 @@ def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_li
             for field in ('native_item_definitions', 'catalog_items', 'full_item_catalog', 'tables_sha256'):
                 if row.get(field) != base_tables[0].get(field):
                     problems.append(f"(a) tables {field}: {base_tables[0].get(field)} -> {row.get(field)}")
-    # equipment523 section: the service starts on the pack's pinned rules
-    # (not "install the rules pack") with the same rows as the baseline.
-    base_eq, cand_eq = scenario_lines(baseline, 'equipment523'), scenario_lines(candidate, 'equipment523')
-    if base_eq and not cand_eq:
-        problems.append('(a) equipment523 check missing in the candidate run')
-    for row in cand_eq:
-        if not row.get('ok'):
-            problems.append(f"(a) equipment523 not started: {row.get('status')}")
-        if base_eq:
-            for field in ('rules_sha256', 'effects_sha256', 'rows'):
-                if row.get(field) != base_eq[0].get(field):
-                    problems.append(f"(a) equipment523 {field}: {base_eq[0].get(field)} -> {row.get(field)}")
+    # Game pack sections: each check must pass in the candidate run and
+    # report the same pinned identity / counts as the baseline run.
+    for phase, fields in SECTION_CHECKS.items():
+        base_rows, cand_rows = scenario_lines(baseline, phase), scenario_lines(candidate, phase)
+        if base_rows and not cand_rows:
+            problems.append(f'(a) {phase} check missing in the candidate run')
+        for row in cand_rows:
+            if not row.get('ok'):
+                problems.append(f"(a) {phase} not ok: {row.get('status') or row.get('error') or row.get('reason') or row}")
+            if base_rows:
+                for field in fields:
+                    if row.get(field) != base_rows[0].get(field):
+                        problems.append(f"(a) {phase} {field}: {base_rows[0].get(field)} -> {row.get(field)}")
     new_failures = failures(candidate) - failures(baseline)
     for kind, name in sorted(new_failures):
         problems.append(f'(c) {kind}: {name}')
