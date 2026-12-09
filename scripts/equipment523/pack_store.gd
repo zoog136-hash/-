@@ -3,6 +3,13 @@ extends RefCounted
 const Common = preload("res://scripts/equipment523/common.gd")
 const ROOT: String = "user://equipment523"
 const POINTER: String = ROOT + "/active.json"
+## The game pack's equipment523 section (built at pack time from the original
+## 523 tables by tools/equipment/build_five_systems.py and build_five_effects.py,
+## items bound natively): source523_pack.gd points this at the installed
+## folder. Accepted only with these exact bytes.
+const GAME_PACK_ENV: String = "TWILIGHT_EQUIPMENT523_PACK"
+const GAME_PACK_RULES_SHA256: String = "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545"
+const GAME_PACK_EFFECTS_SHA256: String = "38acfaa344b641a6ad0d3b798b3fce8412b4e18a56ac6b70aefeacdcfb8bca29"
 const EFFECT_SCHEMA: String = "patch523-equipment-effects-v1"
 const EFFECT_TABLES: Array[String] = ["Bonus","BonusType","Unit","BonusApplicationType","BuffClass","BuffBonus","BuffGroup","BuffStack","BuffStackBonus","InvokeOption","InvokeOptionType","SpellClass","SpellBonus","SpellCastGroup","SpellGroup","IntervalBonusCategory","IntervalBonus","SpecialResistanceType","ElementalType","StatusEffectAttr","StatusEffectGroupLink","UniversalGroupSet","AttackType","TargettingType","TargetKind","TargetKindNode","DescData_Korean"]
 const ZERO_DEFINITIONS: Array[String] = ["Unit","BonusApplicationType","AttackType","ElementalType","TargetKind","InvokeOptionType","TargettingType","SpecialResistanceType"]
@@ -29,7 +36,9 @@ func startup() -> Dictionary:
 			_load_installed_effects()
 		return loaded
 	if not FileAccess.file_exists(POINTER):
-		return {"ok":false,"error":status}
+		var bundled: String = OS.get_environment(GAME_PACK_ENV)
+		if bundled.is_empty(): return {"ok":false,"error":status}
+		return load_game_pack(bundled)
 	var pointer: Variant = JSON.parse_string(FileAccess.get_file_as_string(POINTER))
 	if not pointer is Dictionary:
 		return _error("규칙 팩 설치 기록을 읽을 수 없습니다. 저장 데이터는 보존됩니다.")
@@ -244,3 +253,13 @@ static func _digest_valid(value: String) -> bool:
 func _error(message: String) -> Dictionary:
 	status = message
 	return {"ok":false,"error":message}
+
+
+## Rules and effects installed by the game pack (no pointer, nothing copied).
+func load_game_pack(folder: String) -> Dictionary:
+	var loaded: Dictionary = load_verified(folder.path_join("rules.json"), GAME_PACK_RULES_SHA256)
+	if not loaded.get("ok", false): return loaded
+	var effects: String = folder.path_join("effects.json")
+	if not FileAccess.file_exists(effects): return loaded
+	var merged: Dictionary = load_effects_verified(effects, GAME_PACK_EFFECTS_SHA256)
+	return merged if merged.get("ok", false) else loaded

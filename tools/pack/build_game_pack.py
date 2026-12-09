@@ -59,7 +59,8 @@ DESCRIPTOR_RESERVE = 4 << 20
 TEXT_SUFFIXES = {".json", ".jsonl", ".txt", ".cfg", ".csv", ".xml", ".plist", ".spr"}
 SECTIONS = {"bank": "manifest.json", "images": "manifest.json", "maps": "source523.json",
             "tiles": "tilepack523.json", "ui": "original_ui.json", "ui_icons": "icon-selection.json",
-            "world_links": "manifest.json", "world_map": "contract.json", "equipment_smelt": "smelt.json"}
+            "world_links": "manifest.json", "world_map": "contract.json", "equipment_smelt": "smelt.json",
+            "equipment523": "rules.json"}
 ADDON_SECTIONS = ("world_links", "ui", "world_map", "equipment_smelt")
 # Group order is part order: small originals and add-ons first, cooked last.
 GROUPS = ("original", "addon", "startup", "feedback", "cooked")
@@ -99,7 +100,7 @@ def sha256_file(path: Path) -> str:
 # --- Pins held by the game code ------------------------------------------------
 
 def _gd_const(text: str, name: str) -> str:
-    match = re.search(r'^const %s\s*:?=\s*"([^"]*)"' % re.escape(name), text, re.M)
+    match = re.search(r'^const %s\s*(?::\s*\w+\s*)?:?=\s*"([^"]*)"' % re.escape(name), text, re.M)
     require(match is not None, f"constant {name} not found")
     return match.group(1)
 
@@ -125,6 +126,8 @@ def code_pins(repo: Path = REPO) -> dict:
     for name, size, sha in re.findall(r'"([^"]+)":\s*\[(\d+),\s*"([0-9a-f]{64})"\]', block.group(1)):
         files[name] = [int(size), sha]
     pack = (repo / "scripts/boot/source523_pack.gd").read_text(encoding="utf-8")
+    store = repo / "scripts/equipment523/pack_store.gd"
+    equipment = store.read_text(encoding="utf-8") if store.is_file() else ""
     fmt = (repo / "scripts/resources/cooked_actor_format.gd").read_text(encoding="utf-8")
     return {
         "tables_sha256": _gd_const(pack, "TABLES_SHA"),
@@ -139,6 +142,8 @@ def code_pins(repo: Path = REPO) -> dict:
         "feedback_archive_sha256": _gd_const(feedback, "ARCHIVE_SHA"),
         "feedback_pack_id": _gd_const(feedback, "PACK_ID"),
         "feedback_files": files,
+        "equipment_rules_sha256": _gd_const(equipment, "GAME_PACK_RULES_SHA256") if equipment else "",
+        "equipment_effects_sha256": _gd_const(equipment, "GAME_PACK_EFFECTS_SHA256") if equipment else "",
     }
 
 
@@ -322,6 +327,25 @@ def feedback_members(path, pins):
         size, _ = pins["feedback_files"][member.name[len(folder):]]
         require(member.size == size, f"{member.name}: size differs from its pin")
     return members
+
+
+def equipment_members(rules, effects, pins):
+    """The equipment five-systems rules and effects built from the original
+    523 tables (tools/equipment/build_five_systems.py / build_five_effects.py),
+    accepted only with the bytes the game code pins."""
+    if rules is None:
+        require(effects is None, "--equipment-effects needs --equipment-rules")
+        return [], None
+    raw = rules.read_bytes()
+    require(is_sha(pins["equipment_rules_sha256"]), "this game code pins no equipment rules")
+    require(hashlib.sha256(raw).hexdigest() == pins["equipment_rules_sha256"], "equipment rules differ from pack_store.gd")
+    members = [Member("equipment523/rules.json", "addon", len(raw), ("bytes", raw))]
+    if effects is not None:
+        data = effects.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == pins["equipment_effects_sha256"], "equipment effects differ from pack_store.gd")
+        members.append(Member("equipment523/effects.json", "addon", len(data), ("bytes", data)))
+    section = {"root": "equipment523", "manifest": "equipment523/rules.json", "manifest_sha256": hashlib.sha256(raw).hexdigest()}
+    return members, section
 
 
 def startup_members(paths):
@@ -515,6 +539,11 @@ def build(args) -> dict:
     require(descriptor.get("bank", {}).get("manifest_sha256") == pins["cooked_bank_sha256"] or not args.cooked_zip,
             "cooked actors were made from another bank")
     members += extra
+    equipment, equipment_section = equipment_members(args.equipment_rules, args.equipment_effects, pins)
+    if equipment_section is not None:
+        require("equipment523" not in descriptor, "the original pack already has an equipment523 section")
+        descriptor["equipment523"] = equipment_section
+        members += equipment
     members += cooked_members(args.cooked_zip, pins)
     members += feedback_members(args.feedback_zip, pins)
     startup, startup_indexes = startup_members(args.startup_zip)
@@ -610,6 +639,8 @@ def main(argv=None):
     parser.add_argument("--cooked-zip", type=Path, action="append", default=[], help="pinned cooked actor part (all parts)")
     parser.add_argument("--feedback-zip", type=Path, help="pinned combat feedback sidecar ZIP")
     parser.add_argument("--startup-zip", type=Path, action="append", default=[], help="startup seed shard")
+    parser.add_argument("--equipment-rules", type=Path, help="five-systems rules.json built from the original tables")
+    parser.add_argument("--equipment-effects", type=Path, help="five-systems effects.json built on those rules")
     parser.add_argument("--used-set", type=Path, help="used original members {\"members\": [...]} from the missing gate")
     parser.add_argument("--part-bytes", type=int, default=MAX_PART_BYTES)
     parser.add_argument("--part-entries", type=int, default=MAX_PART_ENTRIES)

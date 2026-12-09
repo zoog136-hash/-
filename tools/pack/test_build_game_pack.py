@@ -198,6 +198,21 @@ class BuildGamePackTest(PackCase):
         self.assertEqual(report["copies"], {"files": 1, "bytes": 200})
         self.assertEqual(extract(self.tmp / "out")["images/same_as_x.png"], b"P" * 200)
 
+    def test_equipment_section_from_pinned_files(self):
+        rules, effects = self.tmp / "rules.json", self.tmp / "effects.json"
+        rules.write_bytes(b'{"schema":"patch523-five-systems-v1"}\n')
+        effects.write_bytes(b'{"schema":"patch523-equipment-effects-v1"}\n')
+        store = self.fx.repo / "scripts/equipment523"
+        store.mkdir(parents=True)
+        (store / "pack_store.gd").write_text(f'const GAME_PACK_RULES_SHA256: String = "{sha(rules.read_bytes())}"\n'
+                                             f'const GAME_PACK_EFFECTS_SHA256: String = "{sha(effects.read_bytes())}"\n')
+        self.build(equipment_rules=rules, equipment_effects=effects)
+        files = extract(self.tmp / "out")
+        self.assertEqual(files["equipment523/rules.json"], rules.read_bytes())
+        self.assertEqual(files["equipment523/effects.json"], effects.read_bytes())
+        effects.write_bytes(b"{}")
+        self.assertEqual(game.main(self.fx.args("bad", equipment_rules=rules, equipment_effects=effects)), 1)
+
     def test_deterministic(self):
         first = self.build("a")
         second = self.build("b")

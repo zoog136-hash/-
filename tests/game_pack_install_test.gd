@@ -154,6 +154,12 @@ func run() -> void:
 	node.queue_free()
 	PINS.members_digest = PINS.MEMBERS_DIGEST
 
+	# The equipment five-systems section is handed to pack_store.gd by folder.
+	var with_equipment: Dictionary = descriptor.duplicate(true)
+	with_equipment["equipment523"] = {"root":"equipment523","manifest":"equipment523/rules.json","manifest_sha256":"ab".repeat(32)}
+	check(PACK.selections("/pack", with_equipment).environment.get("TWILIGHT_EQUIPMENT523_PACK") == "/pack/equipment523", "the equipment section is selected for the equipment service")
+	check(not PACK.selections("/pack", descriptor).environment.has("TWILIGHT_EQUIPMENT523_PACK"), "no equipment selection without the section")
+
 	# A game pack that names the feedback group needs the pinned feedback files.
 	check(PACK.finish_game_pack(other, {"schema":PACK.GAME_SCHEMA,"groups":{"feedback":{}}}, 0) == "feedback_files", "missing feedback files fail the install check")
 

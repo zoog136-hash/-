@@ -36,7 +36,7 @@ const BANK_SETTINGS := "user://current523_source_bank.json"
 const MAP_SETTINGS := "user://current523_aden_play.cfg"
 const GENERIC_MAP := "CURRENT523_GENERIC_S32_OWN_ALLOWLIST_V1"
 const SMELT := preload("res://scripts/equipment523/native_smelt_rules.gd")
-const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json"}
+const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json","equipment523":"rules.json"}
 ## Add-ons extend an installed pack without reinstalling its parts.
 const ADDON_SCHEMA := "twilight-client523-resource-addon-v1"
 ## Incremental add-on for one game pack (tools/pack/make_addon_pack.py).
@@ -235,6 +235,9 @@ static func selections(base: String, descriptor: Dictionary, addons: Dictionary 
 		# The selection names its CSB icon pack relative to its own folder.
 		environment.TWILIGHT_SOURCE523_UI_ICONS = base.path_join(descriptor.ui_icons.manifest)
 		environment.TWILIGHT_SOURCE523_UI_ICONS_SHA256 = str(descriptor.ui_icons.manifest_sha256).to_lower()
+	# Equipment five-systems rules and effects the game pack built from the
+	# original tables (scripts/equipment523/pack_store.gd verifies the bytes).
+	if descriptor.has("equipment523"): environment["TWILIGHT_EQUIPMENT523_PACK"] = base.path_join(descriptor.equipment523.root)
 	var smelt:Variant=descriptor.get(SMELT.SECTION,addons.get(SMELT.SECTION))
 	if smelt is Dictionary and SMELT.selection_valid(smelt):environment[SMELT.ENV]=base.path_join(smelt.manifest)
 	var bank: Dictionary = {"schema":1,"enabled":true,"source_snapshot":"patch523","tables_zip":tables,
