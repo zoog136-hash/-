@@ -2,9 +2,7 @@ extends RefCounted
 const GROUND_ICONS = preload("res://scripts/ui/ground_item_icons.gd")
 ## One read-only image resolver for every item surface, including physical instances.
 ## New pinned art wins; legacy links are recovery paths, never identity overrides.
-const REVIEWED = preload("res://addons/twilight_l1j/twilight_runtime_assets.gd")
 const VISUALS = preload("res://scripts/animation/visual_manifest.gd")
-const A2 = preload("res://addons/twilight_l1j/twilight_external_a2_bridge.gd")
 const SOURCE523 = preload("res://scripts/ui/source523_image_assets.gd")
 const MAX_CACHE: int = 256
 const RETIRED = preload("res://scripts/resources/retired_assets.gd")
@@ -103,7 +101,7 @@ static func describe(record: Dictionary, fallback_name: String = "", images: Dic
 	if ground:
 		var original: Dictionary = _describe_original(record, fallback_name, images, true)
 		# Preserve existing dedicated floor pairs and their provenance.
-		if original.route in ["reviewed_ground", "l1j_dedicated_ground_candidate", "source_original_unavailable"]:
+		if original.route in ["l1j_dedicated_ground_candidate", "source_original_unavailable"]:
 			return original
 		var source: Dictionary = _source(record, str(original.name))
 		# A known publisher ID paired with the wrong name remains rejected.
@@ -128,12 +126,6 @@ static func _describe_original(record: Dictionary, fallback_name: String = "", i
 	var ambiguous: bool = not has_id and (_names.get(name_value, []) as Array).size() > 1
 	# Ground-only reviewed pairs remain distinct from inventory art.
 	if ground and not source.is_empty() and not ambiguous:
-		var reviewed_ground: Texture2D = REVIEWED.ground_icon(source, name_value)
-		if reviewed_ground != null:
-			result.path = str(REVIEWED.item_binding(source, name_value).get("ground_texture", ""))
-			result.route = "reviewed_ground"
-			result.status = "original_linked"
-			return result
 		var ground_binding: Dictionary = VISUALS.item_binding(source,name_value)
 		var ground_path: String = str(ground_binding.get("ground_path",""))
 		if ground_path != str(ground_binding.get("path","")) and _valid(ground_path):
@@ -157,22 +149,11 @@ static func _describe_original(record: Dictionary, fallback_name: String = "", i
 		return result
 	# A known ID paired with the wrong name is rejected all the way to fallback.
 	if not source.is_empty() and not ambiguous:
-		var reviewed: Dictionary = REVIEWED.item_binding(source, name_value)
-		if REVIEWED.item_icon(source, name_value) != null:
-			result.path = str(reviewed.get("inventory_texture", ""))
-			result.route = "reviewed_l1j"
-			result.status = "original_linked"
-			return result
 		var mapped: Dictionary = VISUALS.item_binding(source, name_value)
 		var path: String = str(mapped.get("ground_path" if ground else "path", ""))
 		if _valid(path):
 			result.path = path
 			result.route = "l1j_candidate"
-			return result
-		var bridge: Texture2D = A2.item_icon(source, name_value)
-		if bridge != null:
-			result.path = bridge.resource_path
-			result.route = "a2_candidate"
 			return result
 	# The pre-rework exact-name index also contains deliberate stock UI links.
 	# Restore those links instead of replacing them with an unrelated family
@@ -210,15 +191,6 @@ static func texture(record: Dictionary, name_value: String = "", images: Diction
 	if info.route=="source_original_unavailable":return null
 	# Keep the original loader's hash gate and returned ImageTexture. Reloading
 	# its path can fail in optional packs/PCKs even though it decoded correctly.
-	if info.route in ["reviewed_ground", "reviewed_l1j", "a2_candidate"]:
-		var source: Dictionary = _source(record, str(info.name))
-		var external: Texture2D = null
-		match str(info.route):
-			"reviewed_ground": external = REVIEWED.ground_icon(source, str(info.name))
-			"reviewed_l1j": external = REVIEWED.item_icon(source, str(info.name))
-			"a2_candidate": external = A2.item_icon(source, str(info.name))
-		if external != null: return external
-		return null
 	if path.is_empty(): return null
 	if _textures.has(path):
 		_order.erase(path)

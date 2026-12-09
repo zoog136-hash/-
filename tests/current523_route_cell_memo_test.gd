@@ -10,7 +10,7 @@ class Fixture extends FIELD:
 	func _cell_allowed(cell: Vector2i) -> bool:
 		cell_reads += 1
 		return super._cell_allowed(cell)
-	func _new_path_navigator() -> TwilightL1JSourceNavigation:
+	func _new_path_navigator() -> OriginalSourceNavigation:
 		if not baseline: return super._new_path_navigator()
 		var nav := BASE.OriginalChunkNavigation.new()
 		nav.source = self

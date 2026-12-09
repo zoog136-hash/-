@@ -7,7 +7,7 @@ var failures: Array[String] = []
 class Rooms extends FIELD:
 	var searches: int = 0
 
-	func _new_path_navigator() -> TwilightL1JSourceNavigation:
+	func _new_path_navigator() -> OriginalSourceNavigation:
 		searches += 1
 		return super._new_path_navigator()
 

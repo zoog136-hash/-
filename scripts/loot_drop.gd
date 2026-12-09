@@ -29,7 +29,6 @@ const CRAFTING_DROPS_PATH: String = "res://data/monsters/twilight_crafting_drops
 const MATERIAL_DROP_RATE: float = 0.28
 const BOSS_MATERIAL_DROP_RATE: float = 0.65
 const BASE508_DROPS=preload("res://scripts/loot/base508_monster_drops.gd")
-const SOURCE3_REVIEWED = preload("res://scripts/loot/source3_reviewed_drop.gd")
 const CURRENCY_DROPS = preload("res://scripts/loot/currency_drops.gd")
 const PATCH523_DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -121,8 +120,7 @@ static func build_catalog(items: Array) -> Dictionary:
 					if not valid_materials.is_empty() or not valid_equipment.is_empty():
 						crafting_sources[str(raw_monster)] = {"materials":valid_materials,"equipment_ingredients":valid_equipment}
 	return {"by_name":by_name, "equipment_by_grade":by_grade, "potions":potions, "l1j_monster_drops":overrides,
-		"twilight_coverage_equipment":coverage_equipment, "twilight_coverage_potions":coverage_potions, "crafting_drops":crafting_sources,
-		"source3_by_key":preload("res://scripts/loot/source3_item_links.gd").runtime_index(by_name)}
+		"twilight_coverage_equipment":coverage_equipment, "twilight_coverage_potions":coverage_potions, "crafting_drops":crafting_sources}
 
 static func _roll_equipment_grade(is_boss: bool, rng: RandomNumberGenerator) -> String:
 	var rates: Dictionary = BOSS_EQUIPMENT_RATES if is_boss else NORMAL_EQUIPMENT_RATES
@@ -285,10 +283,6 @@ static func _pick_equipment_entry(grade: String, monster_drops: Array[String], c
 					break
 			if not exists:
 				candidates.append({"item_name":candidate_name, "weight":1, "min":1, "max":1})
-	if candidates.is_empty():
-		var reviewed: Dictionary = SOURCE3_REVIEWED.candidate(grade, by_name, monster_identity)
-		if not reviewed.is_empty(): candidates.append(reviewed)
-		else: candidates.append_array(SOURCE3_REVIEWED.EXTENSIONS.candidates(grade, by_name, monster_identity))
 	if candidates.is_empty():
 		return _missing(monster_name, grade)
 	# Reweight only an existing successful-grade pool; preserve chance, count and quantity.

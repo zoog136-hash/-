@@ -144,7 +144,6 @@ func _test_collections() -> void:
 
 func _test_shop() -> void:
 	var hud: Node = world.hud
-	SHOP_UI.selected_vendor_id = ""
 	hud.open_npc_shop()
 	await _frames()
 	var shop: Control = hud.shop_view
