@@ -85,6 +85,22 @@ class NoLegacyResources(unittest.TestCase):
                          ["scripts/maps/native_png_field.gd (retired old map file)", "data/maps/native_png_plan.json (retired old map file)",
                           "data/maps_v18.json (retired old map file)", "data/monsters/world_spawn_profiles.json (retired old map file)"])
 
+    def test_retired_l1j_files_fail(self):
+        self.assertEqual(CHECK.violations(["addons/twilight_l1j/twilight_runtime_assets.gd", "data/l1j/live_visual_bindings.json",
+                                           "scripts/loot/source3_reviewed_drop.gd", "scripts/maps/source_navigation.gd"]),
+                         ["addons/twilight_l1j/twilight_runtime_assets.gd (retired old map file)",
+                          "data/l1j/live_visual_bindings.json (retired old map file)",
+                          "scripts/loot/source3_reviewed_drop.gd (retired old map file)"])
+
+    def test_code_naming_l1j_modules_fails(self):
+        for line in ['\tvar n: TwilightL1JSourceNavigation\n', '\tconst S = preload("res://addons/twilight_l1j/twilight_reviewed_shops.gd")\n',
+                     '\tvar t = "res://data/l1j/source3_item_links.json"\n', '\tLOOT_DROP.SOURCE3_REVIEWED.identity(r)\n',
+                     '\tEXTERNAL_SPX.frames(id)\n']:
+            with self.subTest(line=line):
+                self.assertEqual(len(CHECK.code_violations("scripts/x.gd", "func f():\n" + line)), 1)
+        ok = "## Moved from addons/twilight_l1j.\nfunc f():\n\tvar n: OriginalSourceNavigation\n"
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", ok), [])
+
     def test_code_naming_retired_map_modules_fails(self):
         for line in ['\tif field_map is NativePngField: pass\n', '\tvar r = preload("res://scripts/maps/remake_registry.gd")\n',
                      '\tNATIVE_PNG.canonical(id)\n', '\tvar t = "res://data/maps/field_index.json"\n']:
@@ -93,6 +109,20 @@ class NoLegacyResources(unittest.TestCase):
         # Comments may name the removed modules; the kept RemakePlayableField base is allowed.
         ok = "## The native PNG field (NativePngField) was removed.\nfunc f(field):\n\treturn field is RemakePlayableField\n"
         self.assertEqual(CHECK.code_violations("scripts/x.gd", ok), [])
+
+    def test_old_catalog_reads_outside_the_pin_sites_fail(self):
+        line = 'var c = JSON.parse_string(FileAccess.get_file_as_string("res://data/catalog_v19.json"))\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/cards/new_card_reader.gd", line)), 1)
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const P = "res://data/game_db_v17.json"\n')), 1)
+        self.assertEqual(CHECK.code_violations("scripts/crafting/patch523_rules.gd", line), [])
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", '# res://data/catalog_v19.json was retired\n'), [])
+
+
+    def test_retired_quest_equipment_view_fails(self):
+        self.assertEqual(len(CHECK.code_violations("scripts/quests/quest_equipment523.gd", 'if arg.begins_with("--quest-equipment-view="):pass\n')), 1)
+        self.assertEqual(len(CHECK.code_violations("tools/ci_core.py", "    ('t', ['--quest-equipment-view=user://x.json']),\n")), 1)
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if v.get("schema")=="twilight-quest-equipment-view-v1": pass\n')), 1)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the --quest-equipment-view route was retired\n"), [])
 
 
 if __name__ == "__main__":

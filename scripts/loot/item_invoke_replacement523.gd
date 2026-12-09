@@ -8,7 +8,7 @@ extends RefCounted
 ## each physical item draws every slot once, the first time it is seen (acquisition),
 ## kept under its own save key; no redraw (no consumer named in the tables).
 ## The drawn invokes join the item's existing equipment invokes in
-## patch523_equipment_combat.active (same strongest-per-option rule), at the highest
+## patch523_equipment_combat.active (same duplicate_invoke_policy), at the highest
 ## EnchantLevel row not above the item's level.
 const SAVE_KEY := "item_invoke523"
 const SCHEMA := 1

@@ -18,7 +18,7 @@ func _initialize() -> void:
 	var category: String=str(core.cards[identity].category)
 	var state: Dictionary=Core.fresh_state()
 	state.cards[identity]={"spell_id":int(core.candidates(identity)[0].spell_id),"level":1,"experience":"0","opaque":{"preserve":true}}
-	var receipt: Dictionary={"origin":"quest_current523","category":category,"identity":identity,"source_sha256":"d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832","item_pack_sha256":"38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27","quest_use_token":"b".repeat(64),"quest_option_feed_hold":1,"quest_option_feed_policy":"TWILIGHT_host_hold_until_option_owner_verified","opaque":{"preserve":[1,"future"]}}
+	var receipt: Dictionary={"origin":"quest_current523","category":category,"identity":identity,"source_sha256":"d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832","item_pack_sha256":"9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299","quest_use_token":"b".repeat(64),"quest_option_feed_hold":1,"quest_option_feed_policy":"TWILIGHT_host_hold_until_option_owner_verified","opaque":{"preserve":[1,"future"]}}
 	var cards: Dictionary={"version":1,"owned":{category:{identity:true}},"spare":{category:{identity:2}},"pity":{},"source_card_receipts":[receipt],"future":{"preserve":true}}
 	var before: int=hash([state,cards])
 	var view: Dictionary=Growth.view(core,state,cards.owned,identity,cards.spare,1000000,cards)

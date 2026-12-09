@@ -91,7 +91,12 @@ func scan(world: Node) -> Dictionary:
 				picks[pick_key] = {"id":int(id),"level":int(kinds[kind].level),"option_id":int(kinds[kind].effect.option.ID),"spell":int(kinds[kind].effect.option.Param1),"probability":int(kinds[kind].effect.probability),"classes":F.full(record).get("source_class_names",[]),"min_level":int(F.full(record).get("source_level_limit_min",0))}
 	evidence["items_by_kind"] = counts
 	evidence["equipment_runtime"] = [bound,natives]
-	check(natives >= 2900 and bound == natives, "every native equipment item has its original enchant runtime (%d / %d)" % [bound,natives])
+	# Every registered native equipment item must carry its original enchant
+	# runtime (bound == natives). The floor only guards against a partial
+	# catalog: measured on the original 523 pack (pack-63fb1355) 2801 on
+	# 2026-12-09 01:50 and 2786 after the original-only item removals merged
+	# later that day, so it sits below the measured count instead of on it.
+	check(natives >= 2700 and bound == natives, "every native equipment item has its original enchant runtime (%d / %d)" % [bound,natives])
 	check(int(counts.get("attack_source_spell",0)) >= 600, "about 615 equipment items compile enchant Attack_Spell procs (%d)" % int(counts.get("attack_source_spell",0)))
 	check(int(counts.get("defence_fixed_counter",0)) == 2, "2 equipment items compile the fixed counter barrier (%d)" % int(counts.get("defence_fixed_counter",0)))
 	return picks

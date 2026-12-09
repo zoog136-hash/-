@@ -315,7 +315,9 @@ func _input(event: InputEvent) -> void:
 	# A visible CanvasLayer reveal handles its own touch buttons. Native
 	# result windows use a hidden guard and still route through this scene.
 	var reveal: Variant=hud.get("card_reveal_stage")
-	if reveal is Control and reveal.is_visible_in_tree():
+	# A reveal freed without emitting `finished` (its layer removed) stays in
+	# the HUD property; `is` on a freed instance is a script error.
+	if is_instance_valid(reveal) and reveal is Control and reveal.is_visible_in_tree():
 		_cancel_native_buttons()
 		return
 	# The reward selector is modal even when the bag remains visible behind

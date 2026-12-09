@@ -3,7 +3,10 @@
  "checks": {
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
-   "reason": "With --source523-pack the test audits every original bag row (no-pack CI audits an even spread of 10); the 2026-12-08 run was still auditing with 75k log lines when stopped at 900 s."
+   "args": [
+    "--limit=300"
+   ],
+   "reason": "With --source523-pack the test audits the original bag; every row (740) takes ~2500 s even after the 2026-12-09 reveal fix (run 48193935722 timed out at 2700 s), so the pack run audits an even spread of 300 rows over the bag order (all categories). The full audit (--all or no --limit) is run locally before changing the bag, detail or quick slot paths: 2026-12-09 740/740 drag, detail and picker ok."
   }
  }
 }

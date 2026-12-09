@@ -41,16 +41,6 @@ func configure(grade: String, icon: Texture2D, kind: String) -> void:
 		remove_child(source_icon)
 		source_icon.queue_free()
 		source_icon = null
-	if texture != null and texture.resource_path.begins_with("res://assets/l1j/verified/ground/"):
-		source_icon = Sprite2D.new()
-		source_icon.texture = texture
-		source_icon.position = Vector2(0, -12)
-		source_icon.scale = Vector2(32,32) / texture.get_size()
-		var key_material := ShaderMaterial.new()
-		key_material.shader = preload("res://addons/twilight_l1j/source_color_key.gdshader")
-		key_material.set_shader_parameter("background_key", Vector3.ONE)
-		source_icon.material = key_material
-		add_child(source_icon)
 	set_process(rank >= 2 and procedural_beam)
 	queue_redraw()
 

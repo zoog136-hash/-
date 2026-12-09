@@ -4,6 +4,7 @@ extends SceneTree
 ## recharge is added only with the explicitly supplied original definition.
 const R=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const T=preload("res://scripts/content523/tutorial523.gd")
 const S=preload("res://scripts/resources/current523_definition_rows.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -36,7 +37,7 @@ func run()->void:
 	ck(T.restored_grants({"removed_items":{"139581":"3"}}).is_empty() and T.restored_grants({"removed_items":{"139581":3.5}}).is_empty(),"malformed migration count cannot issue items")
 	if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated fixture"):
 		await main(ids)
-	print("AUDITED_ITEM_DISPOSITION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not OS.get_environment("TWILIGHT_AUDIT_DIAMOND_DEFINITIONS").is_empty(), "Dragon Diamond with verified original definitions on actual Main", "TWILIGHT_AUDIT_DIAMOND_DEFINITIONS")))
+	print("AUDITED_ITEM_DISPOSITION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not PACK.definitions("TWILIGHT_AUDIT_DIAMOND_DEFINITIONS").is_empty(), "Dragon Diamond with verified original definitions on actual Main", "TWILIGHT_AUDIT_DIAMOND_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func main(ids:Dictionary)->void:
@@ -54,7 +55,7 @@ func main(ids:Dictionary)->void:
 	ck(w.consumable_service.try_use(OLD_SCROLL) and w.hud.message_label.text==R.REASON and w.inventory.get(OLD_SCROLL)==1 and FileAccess.get_sha256(w.save_path())==before,"direct consumer rejects same exact retired reference without altering old ownership")
 	w.inventory={};w._load_game(true)
 	ck(w.inventory.get(OLD_SCROLL)==1,"old scroll record is preserved after file reload")
-	var src:String=OS.get_environment("TWILIGHT_AUDIT_DIAMOND_DEFINITIONS")
+	var src:String=PACK.definitions("TWILIGHT_AUDIT_DIAMOND_DEFINITIONS")
 	if not src.is_empty():
 		await actual_diamond(w,src)
 	w.queue_free();await process_frame

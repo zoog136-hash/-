@@ -1,4 +1,11 @@
 extends VBoxContainer
+## 퀵슬롯 아이템 등록 검색 (touching an empty quick slot with the bag closed).
+## 원본 근거 없음 → 사용자 결정으로 유지 (2026-12-09): the original 523 UI has
+## no item search for quick slots (UI/QuickSlotScene.csb, Main/Hud_QuickSlot_All
+## and Main/Hud_QuickSlotSet hold no search or list node; the client registers
+## from the bag). This TWILIGHT convenience screen stays by the user's decision.
+## Held bag rows are listed first, then each catalogue variant as its own row
+## (legacy twin rows are not offered: their 523 item is).
 
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const TouchButton = preload("res://scripts/ui/native_touch_button.gd")

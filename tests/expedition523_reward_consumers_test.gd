@@ -266,13 +266,13 @@ func full_boxes(source:RefCounted,peer:Variant,peer_use:Variant)->void:
 	var zip_path:String=""
 	for arg:String in OS.get_cmdline_user_args():
 		if arg.begins_with("--full238-zip="):zip_path=arg.trim_prefix("--full238-zip=")
-	check(not zip_path.is_empty() and FileAccess.get_sha256(zip_path)=="fb2a4de030b7d302fd7d8d2c541ca3cc8d1fbe246cf67ef574d812d3ccb6fc8d","exact newly materialized ZIP")
+	check(not zip_path.is_empty() and FileAccess.get_sha256(zip_path)=="b4f7dd16564037e39dfa9778815b340f60f44a0d7a1834b040daea4b47e3744a","exact newly materialized ZIP")
 	if zip_path.is_empty():return
-	var installed:Dictionary={"ok":peer.pack_identity().get("sha256")=="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"}
+	var installed:Dictionary={"ok":peer.pack_identity().get("sha256")=="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"}
 	if not installed.ok:installed=peer.install_zip(zip_path)
 	check(installed.get("ok",false),"official validated consumer-local root and136 shards available; reuse identical installation")
 	if not installed.get("ok",false):return
-	check(peer.definition_count()==34743 and peer.pack_identity().get("sha256")=="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27","actual full catalog loaded from installed pinned root")
+	check(peer.definition_count()==34743 and peer.pack_identity().get("sha256")=="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299","actual full catalog loaded from installed pinned root")
 	# Register the complete five-box output closure through the real owner
 	# registrar. The full verified document and probabilities remain unchanged;
 	# unrelated34k items need no duplicate catalog/UI allocation in this test.

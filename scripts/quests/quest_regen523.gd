@@ -4,7 +4,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## provides amount/duration, not a verified server regeneration interval.
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const IDS=[376,385]
-const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 static func interval(world: Node)->float:
 	var value: Variant=world.ui_preferences.get("quest523_mp_regen_interval_seconds",30.0)
 	if not (value is int or value is float) or not is_finite(float(value)) or value<1 or value>3600:return 0.0

@@ -8,7 +8,7 @@ const SETTINGS = preload("res://scripts/ui/renewal_settings.gd")
 const VIEWER = preload("res://scripts/ui/current523_sp2_viewer.gd")
 const HEAVY := ["Current523SP2Viewer","Current523PackSettings","Current523IdentitySettings","InstallLineageMOfflinePack",
 	"Current523AdenReviewSettings","Patch523DropSettings","SkillRecovery523Settings","SkillProgression523Settings",
-	"SourceOptimizationSettings","ExternalSPXActorMode","SPXTransformPreview142"]
+	"SourceOptimizationSettings"]
 var failures: Array[String] = []
 var checks: int = 0
 
@@ -94,8 +94,11 @@ func run() -> void:
 	# Opening 고급/개발 only lists its foldouts.
 	check(settings.expand_section("advanced"), "advanced foldout opens")
 	await process_frame
-	for id: String in ["legacy_lineagem","aden_review","spx"]:
+	for id: String in ["legacy_lineagem","aden_review"]:
 		check(settings.lazy_sections.has(id) and not settings.is_section_built(id), "nested foldout not built yet: " + id)
+	# The external L1J SPX actor section was retired 2026-12-09 (no external
+	# body art; original 523 class bodies only).
+	check(not settings.lazy_sections.has("spx") and _named(settings, "ExternalSPXActorMode") == null and _named(settings, "SPXTransformPreview142") == null, "the retired external SPX actor section is not offered")
 	check(_named(settings, "Current523SP2Viewer") == null and _named(settings, "Current523AdenReviewSettings") == null and _count(settings, "FileDialog") == 0, "opening 고급/개발 builds no legacy panel")
 	check(settings.expand_section("aden_review"), "map review foldout opens on request")
 	var review: Node = _named(settings, "Current523AdenReviewSettings")

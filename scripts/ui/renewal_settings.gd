@@ -7,14 +7,12 @@ const Dialog = preload("res://scripts/ui/renewal_dialog.gd")
 const MONSTER_DIAGNOSTICS = preload("res://scripts/monsters/monster_diagnostics523.gd")
 const SETTINGS_PATH = preload("res://scripts/ui/saved_ui_settings.gd").SETTINGS_PATH
 const PREFS = preload("res://scripts/animation/presentation_preferences.gd")
-const SPX = preload("res://addons/twilight_l1j/twilight_external_spx_actor.gd")
 const FIELD_CAMERA = preload("res://scripts/maps/field_camera_scale.gd")
 var hud: Node
 var config: ConfigFile = ConfigFile.new()
 var volume: HSlider
 var mute: CheckButton
 var map_visual_mode: OptionButton
-var spx_actor_mode: OptionButton
 var impact_intensity: HSlider
 var impact_readout: Label
 var reduced_motion: CheckButton
@@ -231,8 +229,7 @@ func configure(controller: Node) -> void:
 		_lazy_section(body,"aden_review","맵 원문 검토 · 523 원문 맵 실험 플레이","",func(inner: VBoxContainer) -> void:
 			var aden_review := preload("res://scripts/ui/current523_aden_review_settings.gd").new()
 			inner.add_child(aden_review)
-			aden_review.configure(hud.get_parent()))
-		_lazy_section(body,"spx","외부 SPX 캐릭터 외형 · 비교","",_build_spx_section))
+			aden_review.configure(hud.get_parent())))
 	stack.add_child(HSeparator.new())
 	stack.add_child(UI.label("게임 데이터",18,UI.GOLD))
 	var actions := HBoxContainer.new()
@@ -322,57 +319,6 @@ func expand_all() -> void:
 			if not is_section_built(id) or not lazy_sections[id].body.visible:
 				expand_section(id)
 				pending = true
-
-func _build_spx_section(body: VBoxContainer) -> void:
-	body.add_child(UI.label("캐릭터 8방향 애니메이션",18,UI.GOLD))
-	body.add_child(UI.section("외부 SPX 리소스 팩이 있을 때만 선택할 수 있습니다. 변신 중에는 기존 변신 외형이 우선합니다.",12))
-	spx_actor_mode = OptionButton.new()
-	spx_actor_mode.name = "ExternalSPXActorMode"
-	spx_actor_mode.add_item("기본 TWILIGHT 캐릭터",0)
-	spx_actor_mode.add_item("외부 SPX 전사 외형 · 21624",1)
-	spx_actor_mode.add_item("외부 SPX 전사 외형 · 21653",2)
-	for actor_index: int in range(2):
-		var id: String = "21624" if actor_index == 0 else "21653"
-		spx_actor_mode.set_item_disabled(actor_index+1,not SPX.available(id))
-	var selected_id: String = str(config.get_value("visual","spx_actor",""))
-	spx_actor_mode.select(1 if selected_id == "21624" and SPX.available(selected_id) else (2 if selected_id == "21653" and SPX.available(selected_id) else 0))
-	spx_actor_mode.item_selected.connect(_spx_actor_changed)
-	body.add_child(spx_actor_mode)
-	if not SPX.available("21624") and not SPX.available("21653"):
-		body.add_child(UI.section("팩 미설치: twilight_external_spx_actor_pack.zip 의 assets/를 프로젝트에 복사한 후 다시 실행하세요.",12))
-	body.add_child(HSeparator.new())
-	body.add_child(UI.label("PR122 투사 변신 SPX 비교 · 미승인",18,UI.GOLD))
-	body.add_child(UI.section("비공개 원본 팩 설치 시에만 사용합니다. 원작 외형·재배포 권한은 미확정이며 기본값은 꺼짐입니다.",12))
-	for transform_id: String in ["142", "411"]:
-		var spx_id: String = "21624" if transform_id == "142" else "21653"
-		var preview_toggle := CheckButton.new()
-		preview_toggle.name = "SPXTransformPreview" + transform_id
-		preview_toggle.text = ("신화-투사(남) · 21624" if transform_id == "142" else "신화-투사(여) · 21653") + " (비공개 비교)"
-		preview_toggle.disabled = not SPX.chain_review_available(spx_id)
-		preview_toggle.button_pressed = not preview_toggle.disabled and bool(config.get_value("visual","spx_transform_preview_" + transform_id,false))
-		preview_toggle.toggled.connect(_spx_transform_preview_changed.bind(transform_id))
-		body.add_child(preview_toggle)
-
-func _spx_actor_changed(index: int) -> void:
-	var id: String = "" if index == 0 else ("21624" if index == 1 else "21653")
-	var world: Node = hud.get_parent()
-	if world == null: return
-	var character: Node = world.get("player") as Node
-	if character == null or not character.has_method("select_external_spx_actor"): return
-	if not bool(character.call("select_external_spx_actor",id)):
-		spx_actor_mode.select(0)
-		return
-	_store("visual","spx_actor",id)
-
-func _spx_transform_preview_changed(enabled: bool, transform_id: String) -> void:
-	_store("visual", "spx_transform_preview_" + transform_id, enabled)
-	var world: Node = hud.get_parent()
-	if world == null or not world.has_method("_apply_transform_visual"): return
-	var equipped: Variant = world.get("equipped_catalog")
-	if not (equipped is Dictionary): return
-	var record: Variant = (equipped as Dictionary).get("변신", {})
-	if record is Dictionary and str((record as Dictionary).get("sourceId", "")) == transform_id:
-		world.call("_apply_transform_visual", record)
 
 ## Camera distance (TWILIGHT 근사, default from Lineage M captures). Moving
 ## the slider applies live; releasing it saves once with the game save.

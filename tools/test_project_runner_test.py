@@ -386,12 +386,7 @@ class SourceRuntimeCountedReceiptTests(unittest.TestCase):
 
     CASES = {
         'reviewed_existing_monster_visuals_test': 'EXISTING_MONSTER_SOURCE_RESULT checks=256 errors=0 replaced=2',
-        'source3_drop_extensions_main_test': 'SOURCE3_DROP_EXTENSIONS_MAIN_RESULT checks=115 errors=0',
-        'source3_drop_extensions_test': 'SOURCE3_DROP_EXTENSIONS_RESULT identities=24 rows=41 checks=200 errors=0',
-        'source3_item_links_test': 'SOURCE3_ITEM_LINK_RESULT checks=760 errors=0 links=252 stats_imported=0',
-        'source3_reviewed_drop_main_test': 'SOURCE3_DROP_MAIN_RESULT phase=write checks=30 failures=0',
         'reviewed_source_monsters_test': 'REVIEWED_SOURCE_MONSTERS checks=50259 failures=0',
-        'source3_reviewed_drop_test': 'SOURCE3_DROP_TEST phase=write failures=0',
     }
 
     def test_exact_positive_receipts_pass_only_their_own_suites(self):
@@ -407,7 +402,7 @@ class SourceRuntimeCountedReceiptTests(unittest.TestCase):
                                  if ' checks=' in output else (True, False))
 
     def test_only_one_render_terminal_receipt(self):
-        for name in ('reviewed_source_monsters_test', 'source3_reviewed_drop_test'):
+        for name in ('reviewed_source_monsters_test',):
             with self.subTest(name=name):
                 value = self.CASES[name]
                 self.assertEqual(classify_result(name, 0, value + '\n' + value), (False, False))

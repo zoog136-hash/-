@@ -50,11 +50,16 @@ func run() -> void:
 	var loading: String = FileAccess.get_file_as_string("res://scripts/boot/loading_screen.gd")
 	var guard: int = loading.find("SOURCE_LOADING_SCOPE.usable(sha, root)")
 	check(guard > 0 and guard < loading.find("UI_SELECTION.selected_pack(true"), "loading screen checks the scope before any original UI open")
-	# 523.1447: the loading screen opens no original UI data at all for now.
+	# 2026-12-09: the original indicator is on again, scope-only. The off
+	# switch still returns before any original UI pack access, and nothing on
+	# the loading path may open the full original UI bake.
 	var LOADER: Script = load("res://scripts/boot/loading_screen.gd")
-	check(LOADER.get_script_constant_map().get("ORIGINAL_LOADING_FX", true) == false, "original loading indicator is off on the loading screen")
+	check(LOADER.get_script_constant_map().get("ORIGINAL_LOADING_FX", false) == true, "original loading indicator is on (scope only)")
 	var off: int = loading.find("if not ORIGINAL_LOADING_FX:")
 	check(off > 0 and off < loading.find("UI_PACK.baked(sha)") and off < guard, "the switch returns before any original UI pack access")
+	check(not loading.contains("UI_SELECTION.selected_pack()") and not loading.contains(".open(root") and not loading.contains("open_loading_fx("), "the loading screen has no full original UI open fallback")
+	var selection: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_selection.gd")
+	check(selection.contains("pack.open_loading_fx(root,sha,false) if loading_fx_only"), "the loading selection refuses the full-bake fallback")
 	var main_checked: bool = await _main_rebuild()
 	print("SOURCE_LOADING_SCOPE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, main_checked, "loading scope rebuild on actual Main with the original UI pack")))
 	quit(0 if failures.is_empty() else 1)
@@ -98,5 +103,13 @@ func _main_rebuild() -> bool:
 	check(not SCOPE.present(sha) and SCOPE.usable(sha, str(pack.root)).get("via") == "stored_key", "an earlier build's verified scope stays usable")
 	var reused: Dictionary = PACK.new().open_loading_fx(str(pack.root), sha)
 	check(bool(reused.get("ok", false)) and SCOPE.present(sha), "the scoped open re-stores it under the current key")
+	# Without any scope the loading-screen open refuses instead of reading the
+	# full bake (the full-bake path would re-store the scope; it stays absent).
+	BAKE.clear(SCOPE.name_for(sha))
+	var refused: Dictionary = PACK.new().open_loading_fx(str(pack.root), sha, false)
+	check(refused.get("error") == "original_ui_loading_scope_missing" and not SCOPE.present(sha), "no scope: the loading open refuses without the full bake " + JSON.stringify(refused))
+	var selected_refusal: Dictionary = preload("res://scripts/ui/original_ui/source_main_selection.gd").selected_pack(true)
+	check(not selected_refusal.get("ok", true) and not SCOPE.present(sha), "no scope: the loading selection refuses without the full bake " + JSON.stringify(selected_refusal))
+	check(SCOPE.rebuild_from(pack).get("written", false), "the world rebuild restores it")
 	world.queue_free(); await process_frame
 	return true

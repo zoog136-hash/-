@@ -25,11 +25,7 @@ static func texture_for(record: Dictionary) -> Texture2D:
 	if RETIRED.usable(portrait): return load(portrait) as Texture2D
 	var reviewed: Texture2D = preload("res://scripts/monsters/reviewed_existing_visuals.gd").portrait(record)
 	if reviewed != null: return reviewed
-	var family: Texture2D = preload("res://scripts/animation/visual_manifest.gd").monster_texture(record)
-	if family != null: return family
-	var external: Texture2D = preload("res://addons/twilight_l1j/twilight_runtime_assets.gd").monster_texture(record)
-	if external != null: return external
-	return preload("res://addons/twilight_l1j/twilight_external_a2_bridge.gd").monster_texture(record)
+	return preload("res://scripts/animation/visual_manifest.gd").monster_texture(record)
 
 ## Map change: drop this cache's strong plate reserve. Plates still shown by a
 ## live or pooled monster stay alive through their owners and are reused.
@@ -41,13 +37,7 @@ static func cache_metrics() -> Dictionary:
 	return {"plates":plates.metrics(), "textures":textures.metrics()}
 
 static func material_for(visual: Dictionary, texture: Texture2D) -> ShaderMaterial:
-	# The imported portrait was alpha-cleaned offline; avoid the atlas recoloring shader.
-	if texture != null and texture.resource_path.begins_with("res://assets/external_l1j/monsters/"):
-		return null
 	var material := ShaderMaterial.new()
-	if texture != null and texture.resource_path.begins_with("res://assets/l1j/verified/monsters/"):
-		material.shader = preload("res://addons/twilight_l1j/source_color_key.gdshader")
-		return material
 	material.shader = SHADER
 	material.set_shader_parameter("variation", float(visual.get("variant",0)))
 	material.set_shader_parameter("accent", Color(str(visual.get("accent","c4aa64"))))

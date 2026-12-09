@@ -32,7 +32,7 @@ func run()->void:
  check(seed.length()==64 and FileAccess.file_exists("user://twilight_v20_save.json") and FileAccess.get_sha256("user://twilight_v20_save.json")==seed,"exact retained genuine producer save copied unchanged")
  if not failures.is_empty():quit(1);return
  var w: TwilightWorld=make_world();var owner: RefCounted=w.quest_item_provider.equipment_owner
- check(not owner.data.is_empty(),"exact bounded gear view loaded from unchanged verified239 input")
+ check(not owner.data.is_empty(),"quest gear definitions read from the compiled original rules model")
  var claims: Dictionary=w.quest_service.claimed.duplicate(true);var slots: Array=w.quickslots.duplicate(true);var rng: int=w.rng.state;var gold: int=w.gold
  var original_inventory: Dictionary=w.inventory.duplicate(true);var hash: String=FileAccess.get_sha256(w.save_path())
  if mode=="rune":
@@ -125,5 +125,5 @@ func run()->void:
   var worn: Dictionary=w.equipped_items[key]
   if worn.is_empty():continue
   check(owner._state_matches(w,str(worn.instance_id)).get("ok",false),"reconnected selected equipment owner authenticates "+key)
- print("QUEST_EQUIPMENT_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"mode":mode,"input_sha256":seed,"final_save_sha256":FileAccess.get_sha256(w.save_path()),"source_gear_scope":"exact +0 AC/HP/MR only; unknown effects/enchant/proc remain held","natural_multiquantity_gear_tested":false,"rules_sha256":owner.RULE_SHA}))
+ print("QUEST_EQUIPMENT_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"mode":mode,"input_sha256":seed,"final_save_sha256":FileAccess.get_sha256(w.save_path()),"source_gear_scope":"exact +0 AC/HP/MR only; unknown effects/enchant/proc remain held","natural_multiquantity_gear_tested":false,"rules_digest":owner.data.get("rules_digest","")}))
  w.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Opt-in actual private files. Run each phase in the same isolated XDG profile.
 const Store = preload("res://scripts/equipment523/pack_store.gd")
-const BASE_SHA = "e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f39522cafd700"
+const BASE_SHA = "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545"
 const PROOF = "user://equipment523-effects-install-proof.json"
 var checks: int = 0
 var failures: Array[String] = []

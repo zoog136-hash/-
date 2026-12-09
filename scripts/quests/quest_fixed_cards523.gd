@@ -11,7 +11,7 @@ const IDS=[306611,306621,306631,306641]
 const QUEST_IDS=[139781,289172,289182,289202,306611,306621,306631,306641]
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const IDENTITY=preload("res://scripts/cards/current523_card_identity.gd")
-const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 static func target(world: Node,record: Dictionary)->Dictionary:
  var id: int=int(record.get("source_item_class_id",0))
  if id not in QUEST_IDS or int(record.get("source_bless_raw",0))!=1:return {}

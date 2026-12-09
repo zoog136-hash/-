@@ -3,6 +3,7 @@ extends SceneTree
 ## effect owner, even after timed buff priority projection was corrected.
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -20,10 +21,12 @@ func refuse(_path:String,payload:Dictionary)->Error:
 	rejected=payload
 	return ERR_CANT_CREATE
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_ANTIDOTE_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_ANTIDOTE_DEFINITIONS")
+	var ran:bool=false
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
-		await exact(source)
-	else:
+		await exact(source);ran=true
+	# The input-free check also runs when the pack launch supplied the input.
+	if not ran or PACK.pack_configured():
 		ck(CURE.profile({}).is_empty(),"no exact source record is refused")
 	print("ANTIDOTE_OWNER_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact antidote owner on actual Main", "TWILIGHT_ANTIDOTE_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)

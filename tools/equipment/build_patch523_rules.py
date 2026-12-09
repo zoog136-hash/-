@@ -121,7 +121,7 @@ def compile_rules(tables, evidence, catalog_bytes, binding_catalog_bytes=None):
         supplement = snapshot['아이템']
         contract = snapshot.get('patch523_crafting_catalog_contract',{})
         full_native_mode = (contract.get('mode')=='full_native_supplement'
-            and contract.get('source_bin_sha256')=='38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27'
+            and contract.get('source_bin_sha256')=='9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299'
             and contract.get('normal_ids')==30398)
         live_identities = {(r.get('source'),str(r.get('sourceId')),r['name']) for r in supplement}
         # When the producer replaces a legacy catalog entry, do not resurrect

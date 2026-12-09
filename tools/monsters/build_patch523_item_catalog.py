@@ -92,8 +92,8 @@ def compact(definition):
     return {'native_record': record,
             'original_item': {k: definition['original_item'][k] for k in ('TestItem',)}}
 
-def compile_full(source: Path, catalog: Path):
-    document = compile_drops(source, catalog)
+def compile_full(source: Path):
+    document = compile_drops(source)
     tables, provenance = read_tables(source)
     descriptions = {r['ID']: r['Description'].strip() for r in tables['DescData_Korean']}
     item_rows = {r['ID']: r for r in tables['ItemClass']}
@@ -281,29 +281,10 @@ def compile_full(source: Path, catalog: Path):
                 edge['status'] = 'source_rows_joined' if edge['rows'] else 'source_target_not_defined'
             original_links.append(edge)
         definition['source_item_field_references'] = original_links
-    # Reviewed exact ID + URL + original localized descriptor; no name-only join.
+    # Items are bound to their own 523 definition only: no alias to the
+    # Inven-scraped catalog_v19 (not an original) remains. The empty maps keep
+    # the document shape the runtime reads.
     aliases, unbound = {}, {}
-    game = json.loads(catalog.read_text(encoding='utf-8-sig'))['아이템']
-    names = collections.Counter(r['name'] for r in game)
-    ids = collections.Counter(str(r.get('sourceId', '')) for r in game)
-    for old in game:
-        key = str(old.get('sourceId', ''))
-        source = item_rows.get(int(key)) if key.isdigit() else None
-        if (old.get('source') != 'inven' or not source or ids[key] != 1 or names[old['name']] != 1
-                or old.get('sourceUrl') != 'https://lineagem.inven.co.kr/db/item/'+key
-                or old['name'].strip() not in {descriptions.get(source['DescID'], ''),
-                                              descriptions.get(source['IdentifiedDescID'], '')}
-                or source['TestItem']):
-            unbound[key or old['name']] = 'no_reviewed_exact_source_identity_preserve_owned_legacy'
-            continue
-        canonical = definitions[key]['native_record']
-        alias = {k: canonical.get(k, '') for k in IDENTITY}
-        alias.update(name=old['name'], sourceId=key, sourceUrl=old['sourceUrl'])
-        aliases[key] = {'original_identity': {k: old.get(k, '') for k in IDENTITY},
-                        'identity': alias}
-        definitions[key]['existing_binding'] = deepcopy(aliases[key]['original_identity'])
-        if key in document['bindings']:
-            document['bindings'][key] = deepcopy(alias)
     document.update(schema=3, source_tables=provenance,
                     item_definitions={k: compact(v) for k, v in definitions.items()},
                     native_item_ids=[k for k, v in definitions.items() if v['native_record']['source_catalog_eligible']],
@@ -367,11 +348,11 @@ def write_full(document, definitions, output: Path, chunk_size: int = 256):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ('source', 'catalog', 'output'): parser.add_argument('--'+key, type=Path, required=True)
+    for key in ('source', 'output'): parser.add_argument('--'+key, type=Path, required=True)
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(Path(__file__).resolve().parents[2]):
         parser.error('private source-derived item pack must stay outside the repository')
-    document, definitions = compile_full(args.source, args.catalog)
+    document, definitions = compile_full(args.source)
     header = write_full(document, definitions, args.output)
     print(json.dumps({k: v for k, v in header.items() if k != 'item_shards'}, ensure_ascii=False))
 

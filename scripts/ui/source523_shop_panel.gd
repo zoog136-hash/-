@@ -165,6 +165,8 @@ func _build_entries(show_list: bool = true) -> void:
 			var item_id: int = int(row.ItemClassID)
 			var item: Dictionary = catalog.record("ItemClass", item_id)
 			if runtime != null and not runtime.merchant_class_problem(row, item).is_empty(): continue
+			# Merchants with no original NPC are not opened (user decision 2026-12-09).
+			if runtime != null and not runtime.merchant_has_npc(int(row.MerchantsID)): continue
 			var seller: String=runtime.npc_label(int(row.MerchantsID)) if runtime!=null else ""
 			title = _item_name(item_id, item) + " · " + (seller if not seller.is_empty() else "NPC %d" % int(row.MerchantsID))
 		elif mode.selected == 2:

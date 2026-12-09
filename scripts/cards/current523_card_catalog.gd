@@ -360,6 +360,12 @@ static func build() -> Dictionary:
 		if not exclusion.is_empty():
 			result.excluded_cards.append({"source_card_id":raw.ID,"source_deck_id":deck_id,"declaration":exclusion})
 			continue
+		# GradeID 0 ("None") rows are original unused/test cards (20441 "[성물] 미사용",
+		# 20498 "[성물]성물 테스트"): excluded like TestItem rows, never drawn or
+		# shown (main decision 2026-12-09).
+		if _integer(raw.get("GradeID")) and int(raw.GradeID) == 0:
+			result.excluded_cards.append({"source_card_id":raw.ID,"source_deck_id":deck_id,"declaration":{"reason":"source_grade_none_unused_or_test","grade_id":0}})
+			continue
 		var source_id: String = IDENTITIES.source_id(deck_id,int(raw.ID))
 		if source_id.is_empty():
 			result.unavailable_cards.append({"source_card_id":raw.ID,"source_deck_id":deck_id,"reason":"saved_namespace_not_declared","reference_only":true,"can_activate":false})

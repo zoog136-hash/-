@@ -3,6 +3,7 @@ extends SceneTree
 ## the original independent 30-minute reuse, in the same persisted candidate.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -22,7 +23,7 @@ func refuse(_path:String,payload:Dictionary)->Error:
 func _initialize()->void:run.call_deferred()
 func run()->void:
 	ck(PROJ.documented_mana_reuse({"ID":2502},{"Name":"Potion"},[],{"MPRestoration":1000})==0,"no implicit support for another potion variant")
-	var source:String=OS.get_environment("TWILIGHT_WITCH_MANA_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_WITCH_MANA_DEFINITIONS")
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
 		await exact(source)
 	print("WITCH_MANA_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact witch mana potions on actual Main", "TWILIGHT_WITCH_MANA_DEFINITIONS")))

@@ -5,7 +5,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const C=preload("res://scripts/quests/quest_reward_consumption.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
-const PIN="38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27"
+const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
 const KIND="twilight.quest523.instant-poison-cure.v1"
 static func fail(reason: String)->Dictionary:return {"ok":false,"saved":false,"handled":true,"consumed":0,"reason":reason}
 static func profile(saved: Dictionary)->Dictionary:

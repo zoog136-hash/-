@@ -20,7 +20,6 @@ var original_source_manifest: String = ""
 var source_visual_context: Dictionary = {}
 var _source_only_class: bool = false
 const ANIMATION_PROFILE = preload("res://scripts/animation/animation_profile.gd")
-const EXTERNAL_SPX = preload("res://addons/twilight_l1j/twilight_external_spx_actor.gd")
 const VISUAL_CONFIG_PATH := "user://twilight_ui_settings.cfg"
 var motion: TwilightActorMotion = MOTION.new()
 ## True while another drawn actor (오림 영웅 외형) stands in for the player's sprites.
@@ -159,9 +158,6 @@ func _ready() -> void:
 	spx_effect_sprite.material = source_material
 	add_child(spx_effect_sprite)
 	spx_effect_sprite.hide()
-	var visual_settings := ConfigFile.new()
-	if visual_settings.load(VISUAL_CONFIG_PATH) == OK:
-		select_external_spx_actor(str(visual_settings.get_value("visual","spx_actor","")))
 
 func _physics_process(delta: float) -> void:
 	if FRAME_HITCH._trail_until_msec != 0: FRAME_HITCH.trail("player.begin")
@@ -551,28 +547,6 @@ func set_transform_visual(path: String, _speed_multiplier: float, profile_value:
 		transform_sprite.hide()
 		_refresh_visual_visibility()
 		return
-	# PR122 local-only comparison, NOT a production transformation approval.
-	# Both forms preserve catalog timing, combat, physics and default art.
-	var candidate: String = EXTERNAL_SPX.review_transform_source(transform_profile.profile_id)
-	if not candidate.is_empty() and EXTERNAL_SPX.chain_review_available(candidate):
-		var visual_settings := ConfigFile.new()
-		var transform_number: String = transform_profile.profile_id.trim_prefix("transform:")
-		if visual_settings.load(VISUAL_CONFIG_PATH) == OK and bool(visual_settings.get_value("visual", "spx_transform_preview_" + transform_number, false)):
-			var metadata: Dictionary = EXTERNAL_SPX.actor_metadata(candidate)
-			var reviewed_profile: TwilightAnimationProfile = transform_profile.duplicate(true) as TwilightAnimationProfile
-			reviewed_profile.frames_path = "res://assets/external_spx/actors/" + candidate + "/SpriteFrames.tres"
-			reviewed_profile.layout = "directional8"
-			reviewed_profile.animation_names.clear()
-			for role: String in ["idle", "walk", "attack", "hit"]:
-				for direction: int in range(8):
-					reviewed_profile.animation_names[role + ":" + str(direction)] = role + "_chain_" + str(direction)
-			reviewed_profile.pixel_scale = 110.0 / float(metadata.get("reference_body_height", 110.0))
-			var canvas: Array = metadata.get("canvas", [])
-			var foot: Array = metadata.get("foot_pixel", [])
-			reviewed_profile.sprite_offset = (Vector2(float(canvas[0]), float(canvas[1])) * 0.5 - Vector2(float(foot[0]), float(foot[1]))) * reviewed_profile.pixel_scale
-			reviewed_profile.color_tint = Color.WHITE
-			reviewed_profile.authored_motion_weight = 0.0
-			transform_profile = reviewed_profile
 	var frames: SpriteFrames = ANIMATION_CATALOG.frames_for_profile(transform_profile, path)
 	var names: PackedStringArray = frames.get_animation_names()
 	var texture: Texture2D = ANIMATION_CATALOG.first_texture(frames)
@@ -592,41 +566,16 @@ func set_transform_visual(path: String, _speed_multiplier: float, profile_value:
 	# Keep position, current attack sequence, AUTO and all combat stats intact.
 	motion.apply(transform_sprite, transform_sprite.get_meta("base_scale", Vector2.ONE))
 
-# Returns false if no complete local-only 8-direction pack is installed.
-# This changes presentation only; transform, collisions, stats and combat stay authoritative.
+# Only "default" (no external body) is accepted.
 func select_external_spx_actor(id: String) -> bool:
 	if id.is_empty() or id == "default":
 		spx_actor_id = ""
 		if spx_sprite != null: spx_sprite.hide()
 		if spx_effect_sprite != null: spx_effect_sprite.hide()
 		return true
-	var frames: SpriteFrames = EXTERNAL_SPX.frames(id)
-	if frames == null or spx_sprite == null: return false
-	spx_profile = ANIMATION_PROFILE.new()
-	spx_profile.profile_id = "spx-local:" + id
-	spx_profile.layout = "directional8"
-	spx_profile.reference_speed = class_profile.reference_speed
-	spx_profile.movement_fps = class_profile.movement_fps
-	spx_profile.attack_hit_ratio = class_profile.attack_hit_ratio
-	spx_profile.attack_hit_frame = 4
-	spx_profile.sprite_offset = Vector2(0, -63)
-	spx_profile.shadow_size = class_profile.shadow_size
-	spx_sprite.stop()
-	spx_sprite.sprite_frames = frames
-	if spx_effect_sprite != null:
-		spx_effect_sprite.stop()
-		spx_effect_sprite.sprite_frames = EXTERNAL_SPX.effects_frames(id)
-	var metadata: Dictionary = EXTERNAL_SPX.actor_metadata(id)
-	var scale_value: float = 125.0 / maxf(1.0, float(frames.get_frame_texture("idle_2", 0).get_height()))
-	if metadata.has("reference_body_height") and metadata.has("foot_pixel"):
-		scale_value = 110.0 / maxf(1.0, float(metadata.reference_body_height))
-		var canvas: Array = metadata.canvas
-		var foot: Array = metadata.foot_pixel
-		spx_profile.sprite_offset = (Vector2(float(canvas[0]), float(canvas[1])) * 0.5 - Vector2(float(foot[0]), float(foot[1]))) * scale_value
-	spx_sprite.set_meta("base_scale", Vector2.ONE * scale_value)
-	spx_actor_id = id
-	set_source_weapon_visual(source_weapon_type)
-	return true
+	# The external L1J SPX actor packs were retired 2026-12-09 (original 523
+	# class bodies only): a stored actor id selects nothing.
+	return false
 
 func set_source_weapon_visual(weapon: String) -> void:
 	source_weapon_type = weapon
