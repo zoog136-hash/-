@@ -63,6 +63,8 @@ SECTION_CHECKS = {
     'equipment523': ('rules_sha256', 'effects_sha256', 'rows'),
     'lobby': ('selection_mode', 'manifest_files'),
     'guardian523': ('frames', 'textures'),
+    'lobby_render': (),
+    'guardian_render': ('frames', 'lit_frames'),
 }
 
 
@@ -111,12 +113,14 @@ def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_li
     # report the same pinned identity / counts as the baseline run.
     for phase, fields in SECTION_CHECKS.items():
         base_rows, cand_rows = scenario_lines(baseline, phase), scenario_lines(candidate, phase)
-        if base_rows and not cand_rows:
+        if any(row.get('ok') for row in base_rows) and not cand_rows:
             problems.append(f'(a) {phase} check missing in the candidate run')
         for row in cand_rows:
             if not row.get('ok'):
                 problems.append(f"(a) {phase} not ok: {row.get('status') or row.get('error') or row.get('reason') or row}")
-            if base_rows:
+            # A section new to the game pack has no passing baseline row (the
+            # full original pack does not carry it): then only `ok` counts.
+            if base_rows and base_rows[0].get('ok'):
                 for field in fields:
                     if row.get(field) != base_rows[0].get(field):
                         problems.append(f"(a) {phase} {field}: {base_rows[0].get(field)} -> {row.get(field)}")

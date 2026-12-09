@@ -18,7 +18,7 @@ profile="$(mktemp -d)"
 export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
 display=(--headless)
 case "$part" in
-  windows) args+=(--phases=windows,worldmap,lands --lands=0:3); display=(--rendering-driver opengl3) ;;
+  windows) args+=(--phases=windows,worldmap,tables,equipment523,lobby,guardian523,lobby_render,guardian_render,lands --lands=0:3); display=(--rendering-driver opengl3) ;;
   classes) args+=(--phases=classes) ;;
   items) args+=(--phases=items) ;;
   phone) args+=(--phone=1 --phases=classes,lands,cooked_diff --lands=0:200 --land-frames=60) ;;

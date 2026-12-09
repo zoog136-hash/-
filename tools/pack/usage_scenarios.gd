@@ -87,6 +87,8 @@ func run() -> void:
 			"equipment523": await phase_equipment523()
 			"lobby": phase_lobby()
 			"guardian523": phase_guardian523()
+			"lobby_render": await phase_lobby_render()
+			"guardian_render": await phase_guardian_render()
 			_: say("unknown_phase", {"phase": phase})
 		var cooked: Dictionary = COOKED.stats()
 		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started, "cooked_root": not str(cooked.get("root", "")).is_empty(),
@@ -457,3 +459,94 @@ func phase_guardian523() -> void:
 		if media.call("texture", str(key)) != null: shown += 1
 	say("guardian523", {"ok": not keys.is_empty() and shown == keys.size(), "frames": keys.size(), "textures": shown,
 		"missing": str(media.get("missing"))})
+
+## Pixels of `after` that differ from `before`, and how many are lit.
+func changed_pixels(before: Image, after: Image) -> Dictionary:
+	var changed: int = 0
+	var lit: int = 0
+	for y: int in range(0, after.get_height(), 2):
+		for x: int in range(0, after.get_width(), 2):
+			var a: Color = before.get_pixel(x, y)
+			var b: Color = after.get_pixel(x, y)
+			if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) + absf(a.a - b.a) > 0.06: changed += 1
+			if b.a > 0.05 and b.get_luminance() > 0.05: lit += 1
+	var samples: int = maxi(1, (after.get_width() / 2) * (after.get_height() / 2))
+	return {"changed": changed, "lit": lit, "samples": samples, "changed_share": snappedf(float(changed) / samples, 0.0001)}
+
+## An isolated render target (the HUD canvas layers do not cover it).
+func stage(size: Vector2i) -> SubViewport:
+	var viewport := SubViewport.new()
+	viewport.size = size
+	viewport.transparent_bg = false
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var back := ColorRect.new()
+	back.color = Color.BLACK
+	back.size = Vector2(size)
+	viewport.add_child(back)
+	return viewport
+
+func grab(viewport: SubViewport) -> Image:
+	await frames(2)
+	await RenderingServer.frame_post_draw
+	return viewport.get_texture().get_image()
+
+## Rendered check (needs an actual renderer, e.g. xvfb + opengl3): the
+## original lobby Spine and effect layers play for a few real class/gender
+## profiles and change the view's pixels (not an empty or substitute view).
+func phase_lobby_render() -> void:
+	if DisplayServer.get_name() == "headless":
+		say("lobby_render", {"ok": false, "reason": "needs_renderer"})
+		return
+	var view_script: Script = load("res://scripts/characters/lobby_source_presentation.gd")
+	var viewport: SubViewport = stage(Vector2i(720, 420))
+	var view: Control = view_script.new()
+	view.size = Vector2(720, 420)
+	viewport.add_child(view)
+	await frames(5)
+	var before: Image = await grab(viewport)
+	var profiles: Array = []
+	for class_id: int in range(1, 16):
+		for gender_id: int in [1, 2]:
+			if profiles.size() >= int(arg("lobby-profiles", "4")): break
+			var state: Dictionary = view.select_profile(class_id, gender_id)
+			if not state.get("ok", false): continue
+			var played: Dictionary = {}
+			for role: String in (state.get("layers", {}) as Dictionary):
+				var clips: Array = (state.layers[role] as Dictionary).get("clips", [])
+				if clips.is_empty(): continue
+				played[role] = bool(view.play_layer(role, str(clips[0]), true).get("ok", false))
+			await frames(30)
+			var pixels: Dictionary = changed_pixels(before, await grab(viewport))
+			var status: Dictionary = view.presentation_status()
+			profiles.append({"class": class_id, "gender": gender_id, "played": played, "status": str(status.get("status", "")),
+				"spine": str((status.get("layers", {}) as Dictionary).get("spine", {}).get("status", "")), "pixels": pixels})
+	viewport.queue_free()
+	var ok: bool = not profiles.is_empty()
+	for row: Dictionary in profiles:
+		if float(row.pixels.changed_share) < 0.02 or not row.played.values().has(true): ok = false
+	say("lobby_render", {"ok": ok, "profiles": profiles})
+
+## Rendered check: every indexed guardian glow frame drawn from the
+## section's pinned page lights pixels.
+func phase_guardian_render() -> void:
+	if DisplayServer.get_name() == "headless":
+		say("guardian_render", {"ok": false, "reason": "needs_renderer"})
+		return
+	var media: Script = load("res://scripts/growth/guardian_media.gd")
+	var index: Variant = media.get_script_constant_map().get("INDEX") if media != null else null
+	var keys: Array = (index.data.get("frames", {}) as Dictionary).keys() if index != null else []
+	var viewport: SubViewport = stage(Vector2i(400, 400))
+	var rect := TextureRect.new()
+	rect.size = Vector2(400, 400)
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	viewport.add_child(rect)
+	var before: Image = await grab(viewport)
+	var lit_frames: int = 0
+	var sample: Array = keys.slice(0, mini(keys.size(), int(arg("guardian-frames", "40"))))
+	for key: Variant in sample:
+		rect.texture = media.call("texture", str(key))
+		if rect.texture != null and changed_pixels(before, await grab(viewport)).changed > 0: lit_frames += 1
+	viewport.queue_free()
+	say("guardian_render", {"ok": not sample.is_empty() and lit_frames == sample.size(), "frames": sample.size(), "lit_frames": lit_frames})
