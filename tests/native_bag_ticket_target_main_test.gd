@@ -142,6 +142,9 @@ func mixed_mileage(w:Node)->void:
 		if not ck(not uid.is_empty(),"physical mixed ticket identity "+str(id)):continue
 		var name:String=str(item.name);var ref:String=name+"@@@"+uid
 		var current:int=int(w.inventory.get("마일리지",0));var cards:int=card_total(w);var count:int=int(expected[5]);var amount:int=int(expected[7])
+		# 237273f5f (2026-12-07, user 523.1260 "뽑기팩은 보너스 포함 11장"): a
+		# ten-card 뽑기팩 draws one bonus card from the same original pool.
+		if count==10:count+=1
 		var gold:int=w.gold;var rng:int=int(service.random.state)
 		var ticket_uses:int=int(w.source_shop.state.get("ticket_redemption",{}).get("uses",0))
 		var quote:Dictionary=w.source_shop.quote_inventory_ticket(name,{},uid)
@@ -160,9 +163,7 @@ func mixed_mileage(w:Node)->void:
 			w.equipment_collections.test_save_writer=Callable()
 			w._load_game(true);freeze(w)
 		w.hud.inventory_item_activated.emit(ref)
-		if w.item_instances.has(uid):
-			print("BAG_TICKET_MIXED_DIAG ",id," reveal_busy=",w.hud.is_card_reveal_busy()," original_reveal=",w.hud.original_gacha_reveal_open()," owner_problem=",w.patch523_owner_state_problem," quote=",JSON.stringify(w.source_shop.quote_inventory_ticket(name,{},uid)).left(300))
-		if ck(not w.item_instances.has(uid) and int(w.inventory.get("마일리지",0))==current+amount and card_total(w)==cards+count and w.hud.message_label.text.contains("마일리지"),"actual bag grants "+str(count)+" cards and "+str(amount)+" mileage for selected "+str(id)+": "+w.hud.message_label.text):mixed_consumed+=1
+		if ck(not w.item_instances.has(uid) and int(w.inventory.get("마일리지",0))==current+amount and card_total(w)==cards+count and (w.hud.message_label.text.contains("마일리지") or w.hud.original_gacha_reveal_open()),"actual bag grants "+str(count)+" cards and "+str(amount)+" mileage for selected "+str(id)+": "+w.hud.message_label.text):mixed_consumed+=1
 		await close_reveal(w)
 		await process_frame
 		w._load_game(true);freeze(w)

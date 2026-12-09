@@ -68,7 +68,6 @@ func tap_use(h:Node,ref:String)->void:
 	tap(point)
 	ck(bag.item_action_label(ref)=="사용","first screen touch arms the physical action "+ref)
 	tap(point)
-	print("MANUAL_SCROLLS_TAP_DIAG ",ref," native=",native," message=",h.message_label.text)
 
 func tap(point:Vector2)->void:
 	for pressed:bool in [true,false]:

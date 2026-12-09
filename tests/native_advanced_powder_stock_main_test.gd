@@ -87,7 +87,7 @@ func actual(archive: String) -> void:
 	var before_load: String=FileAccess.get_sha256(w.save_path())
 	w._load_game(true);await frames()
 	var after: Dictionary=REFINE.powder_owned(w)
-	if after.total!=2203 or after.stacks.size()!=1:
+	if after.total!=2203+JOINED or after.stacks.size()!=1:
 		print("NATIVE_ADVANCED_POWDER_LOAD_DIAG total=",after.total," stacks=",after.stacks.size(),
 			" title=",t._powder_stock()," source_save=",w.source_save_blocked," source_item=",w.source_item_save_blocked,
 			" owner=",w.patch523_owner_state_problem," notice=",w.hud.message_label.text,

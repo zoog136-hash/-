@@ -236,6 +236,10 @@ func main(path:String)->void:
 	ck([w.inventory.get("마일리지",0),w.inventory.get("다이아",0),w.gold]==wallet_before,"never debits shop mileage, diamonds or Adena")
 	w._load_game(true)
 	ck(cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the durable save holds both the remainder and the exact receipt")
+	# Close the original reward reveal and card windows before tearing Main
+	# down, so their pages and fonts are released before exit.
+	if is_instance_valid(w.hud.original_main_ui_controller):w.hud.original_main_ui_controller.close_feature_windows()
+	await process_frame
 	w.queue_free();await process_frame
 	# The original card windows lease icon pages from the shared registry; give
 	# them back like original_ui_trade_window_test so nothing leaks at exit.
