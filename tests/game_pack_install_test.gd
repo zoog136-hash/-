@@ -136,7 +136,7 @@ func run() -> void:
 	await install(node, [BASE.path_join("in/g2.zip"), BASE.path_join("in/g1.zip")])
 	check(FileAccess.file_exists(target.path_join("source523_pack.json")), "both parts in one pick activate the pack")
 	var state: Dictionary = PACK.cooked_state(target)
-	check(state.get("complete") == true and state.get("cooked_id") == PINS.cooked_id and state.get("format") == FORMAT.FORMAT and Array(state.get("done", [])).map(func(v: Variant) -> int: return int(v)) == [1, 2], "the cooked pack is recorded as installed without its separate ZIPs")
+	check(state.get("complete") == true and state.get("cooked_id") == PINS.cooked_id and state.get("format") == FORMAT.FORMAT and Array(state.get("done", [])).map(func(v: Variant) -> int: return int(v)) == range(1, PINS.parts.size() + 1), "the cooked pack is recorded as installed without its separate ZIPs")
 	check(not DirAccess.dir_exists_absolute(target.path_join(PACK.INSTALL_ROWS)), "install rows are removed after the check")
 	check(FileAccess.get_file_as_bytes(target.path_join("cooked/v2/actors/b.twca")) == PackedByteArray([4,5,6,7]), "cooked members are extracted unchanged")
 	check(FileAccess.get_file_as_bytes(target.path_join("maps/copy_of_manifest.json")) == originals["maps/source523.json"], "a listed copy is written as a real file")
