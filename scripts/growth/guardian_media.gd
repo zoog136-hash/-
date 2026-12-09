@@ -6,9 +6,19 @@ const SETTINGS="user://guardian_original_media_v1.cfg"
 static var page: Image
 static var frames: Dictionary={}
 static var missing: String=""
+## The game pack's guardian523 section (scripts/boot/source523_pack.gd).
+const GAME_PACK_ENV="TWILIGHT_GUARDIAN523_PACK"
+static func game_pack_root() -> String:
+ var folder: String=OS.get_environment(GAME_PACK_ENV)
+ if folder.is_empty():return ""
+ var page_path: String=folder.path_join(str(INDEX.data.page))
+ if not FileAccess.file_exists(page_path) or FileAccess.get_size(page_path)!=int(INDEX.data.members[str(INDEX.data.page)].bytes):return ""
+ return folder
 static func root_path() -> String:
- return STORE+"/"+str(INDEX.data.pack.sha256)
+ var folder: String=game_pack_root()
+ return folder if not folder.is_empty() else STORE+"/"+str(INDEX.data.pack.sha256)
 static func installed() -> bool:
+ if not game_pack_root().is_empty():return true
  var config:=ConfigFile.new()
  if config.load(SETTINGS)!=OK or config.get_value("pack","sha256","")!=INDEX.data.pack.sha256:return false
  return FileAccess.file_exists(root_path().path_join(str(INDEX.data.page)))
@@ -47,7 +57,8 @@ static func install(path: String) -> Dictionary:
   verified[name]=bytes
  zip.close()
  if not temporary.is_empty():DirAccess.remove_absolute(temporary)
- var folder: String=root_path()
+ # A manual install never writes into the game pack folder.
+ var folder: String=STORE+"/"+str(INDEX.data.pack.sha256)
  for name: String in verified:
   var output: String=folder.path_join(name)
   if DirAccess.make_dir_recursive_absolute(output.get_base_dir())!=OK:return {"ok":false,"message":"원본 설치 경로 생성 실패"}

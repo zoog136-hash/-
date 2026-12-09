@@ -7,6 +7,7 @@ const PACK = preload("res://scripts/boot/source523_pack.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
 const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const GC = preload("res://scripts/boot/user_data_gc.gd")
+const GUARDIAN = preload("res://scripts/growth/guardian_media.gd")
 const BASE := "user://game_pack_install_test"
 var checks: int = 0
 var failures: Array[String] = []
@@ -159,6 +160,38 @@ func run() -> void:
 	with_equipment["equipment523"] = {"root":"equipment523","manifest":"equipment523/rules.json","manifest_sha256":"ab".repeat(32)}
 	check(PACK.selections("/pack", with_equipment).environment.get("TWILIGHT_EQUIPMENT523_PACK") == "/pack/equipment523", "the equipment section is selected for the equipment service")
 	check(not PACK.selections("/pack", descriptor).environment.has("TWILIGHT_EQUIPMENT523_PACK"), "no equipment selection without the section")
+
+	# The original lobby Spine and guardian glow sections go to their readers.
+	var with_media: Dictionary = descriptor.duplicate(true)
+	with_media["lobby"] = {"root":"lobby","manifest":"lobby/original_ui.json","manifest_sha256":PACK.LOBBY.MANIFEST_SHA}
+	var page_pin: String = str(PACK.GUARDIAN_INDEX.data.members[PACK.GUARDIAN_PAGE].sha256)
+	with_media["guardian523"] = {"root":"guardian523","manifest":"guardian523/" + PACK.GUARDIAN_PAGE,"manifest_sha256":page_pin}
+	var media_env: Dictionary = PACK.selections("/pack", with_media).environment
+	check(media_env.get("TWILIGHT_SOURCE_LOBBY") == "/pack/lobby" and media_env.get("TWILIGHT_SOURCE_LOBBY_SHA256") == PACK.LOBBY.MANIFEST_SHA, "the lobby section is the lobby selection")
+	check(media_env.get("TWILIGHT_GUARDIAN523_PACK") == "/pack/guardian523", "the guardian section is handed to guardian_media.gd")
+	check(PACK._startup_source_key(with_media, {}) == PACK._startup_source_key(descriptor, {}), "presentation sections leave startup bakes valid")
+	var media_path: String = BASE.path_join("media_descriptor.json")
+	var media_file := FileAccess.open(media_path, FileAccess.WRITE)
+	media_file.store_string(JSON.stringify(with_media)); media_file.close()
+	check(PACK.read_descriptor(media_path, str(descriptor.tables.sha256)).ok, "pinned lobby and guardian sections are accepted")
+	for section: String in ["lobby","guardian523"]:
+		var wrong: Dictionary = with_media.duplicate(true)
+		wrong[section].manifest_sha256 = "cd".repeat(32)
+		media_file = FileAccess.open(media_path, FileAccess.WRITE)
+		media_file.store_string(JSON.stringify(wrong)); media_file.close()
+		check(PACK.read_descriptor(media_path, str(descriptor.tables.sha256)).reason == "source523_pack_%s_pin" % section.trim_suffix("523"), "a %s section with other bytes is refused" % section)
+	var guardian_root: String = ProjectSettings.globalize_path(BASE.path_join("guardian523"))
+	DirAccess.make_dir_recursive_absolute(guardian_root.path_join(PACK.GUARDIAN_PAGE).get_base_dir())
+	var page_file := FileAccess.open(guardian_root.path_join(PACK.GUARDIAN_PAGE), FileAccess.WRITE)
+	page_file.store_buffer(PackedByteArray()); page_file.close()
+	OS.set_environment(GUARDIAN.GAME_PACK_ENV, guardian_root)
+	check(GUARDIAN.game_pack_root().is_empty(), "a guardian page of another size is not used")
+	page_file = FileAccess.open(guardian_root.path_join(PACK.GUARDIAN_PAGE), FileAccess.WRITE)
+	var page_bytes := PackedByteArray(); page_bytes.resize(int(PACK.GUARDIAN_INDEX.data.members[PACK.GUARDIAN_PAGE].bytes))
+	page_file.store_buffer(page_bytes); page_file.close()
+	check(GUARDIAN.installed() and GUARDIAN.root_path() == guardian_root, "the guardian section counts as installed")
+	check(GUARDIAN.texture(PACK.GUARDIAN_INDEX.data.frames.keys()[0]) == null and GUARDIAN.missing == "page_hash_mismatch", "the guardian page is still checked byte for byte")
+	OS.unset_environment(GUARDIAN.GAME_PACK_ENV)
 
 	# A game pack that names the feedback group needs the pinned feedback files.
 	check(PACK.finish_game_pack(other, {"schema":PACK.GAME_SCHEMA,"groups":{"feedback":{}}}, 0) == "feedback_files", "missing feedback files fail the install check")

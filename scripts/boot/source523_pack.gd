@@ -36,7 +36,13 @@ const BANK_SETTINGS := "user://current523_source_bank.json"
 const MAP_SETTINGS := "user://current523_aden_play.cfg"
 const GENERIC_MAP := "CURRENT523_GENERIC_S32_OWN_ALLOWLIST_V1"
 const SMELT := preload("res://scripts/equipment523/native_smelt_rules.gd")
-const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json","equipment523":"rules.json"}
+## Original lobby Spine pack and guardian glow atlas, pinned by their readers.
+const LOBBY := preload("res://scripts/characters/lobby_pack_installer.gd")
+const GUARDIAN_INDEX := preload("res://data/growth/guardian_media.json")
+const GUARDIAN_PAGE := "UI/UI_Resource/Atlas_Z_Fx_Seet_Skilltree_EnchantActive.png"
+## Presentation-only sections: no startup bake reads them.
+const PRESENTATION_SECTIONS := ["lobby","guardian523"]
+const SECTIONS := {"bank":"manifest.json","images":"manifest.json","maps":"source523.json","tiles":"tilepack523.json","ui":"original_ui.json","ui_icons":"icon-selection.json","world_links":"manifest.json","world_map":"contract.json","equipment_smelt":"smelt.json","equipment523":"rules.json","lobby":"original_ui.json","guardian523":GUARDIAN_PAGE}
 ## Add-ons extend an installed pack without reinstalling its parts.
 const ADDON_SCHEMA := "twilight-client523-resource-addon-v1"
 ## Incremental add-on for one game pack (tools/pack/make_addon_pack.py).
@@ -181,6 +187,8 @@ static func read_descriptor(path: String, tables_sha: String = TABLES_SHA) -> Di
 		if entry.get("manifest") != str(entry.root) + "/" + str(SECTIONS[section]): return {"ok":false,"reason":"source523_pack_manifest_path:" + section}
 		if section == "world_links" and str(entry.manifest_sha256).to_lower() != world_links_sha: return {"ok":false,"reason":"source523_pack_world_links_pin"}
 		if section == SMELT.SECTION and not SMELT.selection_valid(entry):return {"ok":false,"reason":"source523_pack_smelt_pin"}
+		if section == "lobby" and str(entry.manifest_sha256).to_lower() != LOBBY.MANIFEST_SHA: return {"ok":false,"reason":"source523_pack_lobby_pin"}
+		if section == "guardian523" and str(entry.manifest_sha256).to_lower() != str(GUARDIAN_INDEX.data.members[GUARDIAN_PAGE].sha256): return {"ok":false,"reason":"source523_pack_guardian_pin"}
 	var land: Variant = value.get("start_land_id", 4)
 	if not (land is int or land is float) or float(land) != floorf(float(land)) or land < 0: return {"ok":false,"reason":"source523_pack_start_land"}
 	return {"ok":true,"descriptor":value}
@@ -238,6 +246,12 @@ static func selections(base: String, descriptor: Dictionary, addons: Dictionary 
 	# Equipment five-systems rules and effects the game pack built from the
 	# original tables (scripts/equipment523/pack_store.gd verifies the bytes).
 	if descriptor.has("equipment523"): environment["TWILIGHT_EQUIPMENT523_PACK"] = base.path_join(descriptor.equipment523.root)
+	# Original lobby Spine (lobby_source_selection.gd reads this pair) and the
+	# guardian glow atlas (guardian_media.gd); both readers verify the bytes.
+	if descriptor.has("lobby"):
+		environment["TWILIGHT_SOURCE_LOBBY"] = base.path_join(descriptor.lobby.root)
+		environment["TWILIGHT_SOURCE_LOBBY_SHA256"] = str(descriptor.lobby.manifest_sha256).to_lower()
+	if descriptor.has("guardian523"): environment["TWILIGHT_GUARDIAN523_PACK"] = base.path_join(descriptor.guardian523.root)
 	var smelt:Variant=descriptor.get(SMELT.SECTION,addons.get(SMELT.SECTION))
 	if smelt is Dictionary and SMELT.selection_valid(smelt):environment[SMELT.ENV]=base.path_join(smelt.manifest)
 	var bank: Dictionary = {"schema":1,"enabled":true,"source_snapshot":"patch523","tables_zip":tables,
@@ -319,6 +333,7 @@ func _init() -> void:
 static func _startup_source_key(descriptor: Dictionary, addons: Dictionary) -> String:
 	var pins: Dictionary = {"tables": str(descriptor.tables.sha256).to_lower()}
 	for section: String in SECTIONS:
+		if section in PRESENTATION_SECTIONS: continue
 		var selected: Variant = descriptor.get(section, addons.get(section))
 		if selected is Dictionary: pins[section] = str(selected.manifest_sha256).to_lower()
 	return JSON.stringify(pins).sha256_text()

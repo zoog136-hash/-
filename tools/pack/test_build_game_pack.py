@@ -213,6 +213,42 @@ class BuildGamePackTest(PackCase):
         effects.write_bytes(b"{}")
         self.assertEqual(game.main(self.fx.args("bad", equipment_rules=rules, equipment_effects=effects)), 1)
 
+    def test_lobby_and_guardian_sections_from_pinned_originals(self):
+        manifest = b'{"lobby_source":{}}'
+        lobby = self.tmp / "lobby.zip"
+        write_zip(lobby, {"original_ui.json": manifest, "originals/UI/Spine/a.png": b"S" * 64})
+        page_name = "UI/UI_Resource/Atlas_Z_Fx_Seet_Skilltree_EnchantActive.png"
+        plist_name = page_name[:-4] + ".plist"
+        page, plist = b"G" * 50, b"<plist/>"
+        ui128 = self.tmp / "UI128.dat"
+        write_zip(ui128, {page_name: page, plist_name: plist, "UI/other.png": b"X"})
+        characters = self.fx.repo / "scripts/characters"
+        characters.mkdir(parents=True)
+        (characters / "lobby_pack_installer.gd").write_text(
+            f'const ARCHIVE_SHA := "{sha(lobby.read_bytes())}"\nconst MANIFEST_SHA := "{sha(manifest)}"\n')
+        growth = self.fx.repo / "data/growth"
+        growth.mkdir(parents=True)
+        index = {"container_sha256": sha(ui128.read_bytes()), "page": page_name,
+                 "members": {page_name: {"bytes": len(page), "sha256": sha(page)},
+                             plist_name: {"bytes": len(plist), "sha256": sha(plist)}}}
+        (growth / "guardian_media.json").write_text(json.dumps(index))
+        report = self.build(lobby_zip=lobby, guardian_ui128=ui128)
+        files = extract(self.tmp / "out")
+        self.assertEqual(files["lobby/original_ui.json"], manifest)
+        self.assertEqual(files["lobby/originals/UI/Spine/a.png"], b"S" * 64)
+        self.assertEqual(files["guardian523/" + page_name], page)
+        self.assertEqual(files["guardian523/" + plist_name], plist)
+        self.assertNotIn("guardian523/UI/other.png", files)
+        self.assertEqual(report["sections"]["lobby"], sha(manifest))
+        self.assertEqual(report["sections"]["guardian523"], sha(page))
+        # Other bytes than the pinned ones are refused.
+        write_zip(lobby, {"original_ui.json": manifest + b" "})
+        self.assertEqual(game.main(self.fx.args("bad", lobby_zip=lobby)), 1)
+        write_zip(ui128, {page_name: page + b"!", plist_name: plist})
+        index["container_sha256"] = sha(ui128.read_bytes())
+        (growth / "guardian_media.json").write_text(json.dumps(index))
+        self.assertEqual(game.main(self.fx.args("bad2", guardian_ui128=ui128)), 1)
+
     def test_deterministic(self):
         first = self.build("a")
         second = self.build("b")

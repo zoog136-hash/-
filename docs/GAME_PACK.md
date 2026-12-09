@@ -19,6 +19,20 @@ the pins in the game code it is run with:
 | feedback | combat feedback sidecar        | `cooked-feedback/<ARCHIVE_SHA>/<name>`          | `ARCHIVE_SHA`, `FILES`                |
 | cooked   | `cooked-*` parts               | unchanged (`cooked/...`)                        | `PARTS` (whole-ZIP SHA-256)           |
 
+Sections built from other original inputs go in the addon group:
+
+| section       | build option              | input                                                     | pin checked at build                                   | reader (environment)                                   |
+|---------------|---------------------------|-----------------------------------------------------------|--------------------------------------------------------|--------------------------------------------------------|
+| `equipment523`| `--equipment-rules/-effects` | rules and effects built from the original 523 tables   | `pack_store.gd` `GAME_PACK_*_SHA256`                   | `TWILIGHT_EQUIPMENT523_PACK`                           |
+| `lobby`       | `--lobby-zip`             | `TWILIGHT_original_Spine_lobby_applied_20261112.zip` (Twm `spine-lobby-ui128-20261112`, three parts joined), every member unchanged | `lobby_pack_installer.gd` `ARCHIVE_SHA`, `MANIFEST_SHA` | `TWILIGHT_SOURCE_LOBBY` + `_SHA256` (`lobby_source_selection.gd`) |
+| `guardian523` | `--guardian-ui128`        | original `Client/Data/UI128.dat` (same release): the two `Atlas_Z_Fx_Seet_Skilltree_EnchantActive` members | `data/growth/guardian_media.json` container and member SHA-256 | `TWILIGHT_GUARDIAN523_PACK` (`guardian_media.gd`)      |
+
+The readers still verify the bytes they open (the lobby manifest and every
+listed file, the guardian page SHA-256). The lobby and guardian sections are
+left out of the startup source key; no startup bake reads them. The lobby
+section adds 552.4 MB to the parts (1.37 GB installed: the derived mesh JSON
+is deflated in transport); the guardian section adds 0.3 MB.
+
 Section manifests keep their bytes, so the manifest pins, the startup source
 key, the cooked bank pin and every producer key are unchanged. `--used-set`
 (`{"members": [...]}`, from the missing-resource gate) may leave out original

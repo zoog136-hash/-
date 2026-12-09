@@ -60,7 +60,8 @@ TEXT_SUFFIXES = {".json", ".jsonl", ".txt", ".cfg", ".csv", ".xml", ".plist", ".
 SECTIONS = {"bank": "manifest.json", "images": "manifest.json", "maps": "source523.json",
             "tiles": "tilepack523.json", "ui": "original_ui.json", "ui_icons": "icon-selection.json",
             "world_links": "manifest.json", "world_map": "contract.json", "equipment_smelt": "smelt.json",
-            "equipment523": "rules.json"}
+            "equipment523": "rules.json", "lobby": "original_ui.json",
+            "guardian523": "UI/UI_Resource/Atlas_Z_Fx_Seet_Skilltree_EnchantActive.png"}
 ADDON_SECTIONS = ("world_links", "ui", "world_map", "equipment_smelt")
 # Group order is part order: small originals and add-ons first, cooked last.
 GROUPS = ("original", "addon", "startup", "feedback", "cooked")
@@ -129,6 +130,10 @@ def code_pins(repo: Path = REPO) -> dict:
     store = repo / "scripts/equipment523/pack_store.gd"
     equipment = store.read_text(encoding="utf-8") if store.is_file() else ""
     fmt = (repo / "scripts/resources/cooked_actor_format.gd").read_text(encoding="utf-8")
+    lobby_path = repo / "scripts/characters/lobby_pack_installer.gd"
+    lobby = lobby_path.read_text(encoding="utf-8") if lobby_path.is_file() else ""
+    guardian_path = repo / "data/growth/guardian_media.json"
+    guardian = json.loads(guardian_path.read_text(encoding="utf-8")) if guardian_path.is_file() else {}
     return {
         "tables_sha256": _gd_const(pack, "TABLES_SHA"),
         "world_links_sha256": _gd_const(pack, "WORLD_LINKS_SHA"),
@@ -144,6 +149,9 @@ def code_pins(repo: Path = REPO) -> dict:
         "feedback_files": files,
         "equipment_rules_sha256": _gd_const(equipment, "GAME_PACK_RULES_SHA256") if equipment else "",
         "equipment_effects_sha256": _gd_const(equipment, "GAME_PACK_EFFECTS_SHA256") if equipment else "",
+        "lobby_archive_sha256": _gd_const(lobby, "ARCHIVE_SHA") if lobby else "",
+        "lobby_manifest_sha256": _gd_const(lobby, "MANIFEST_SHA") if lobby else "",
+        "guardian": guardian,
     }
 
 
@@ -348,6 +356,44 @@ def equipment_members(rules, effects, pins):
     return members, section
 
 
+def lobby_members(path, pins):
+    """The original lobby Spine pack (TWILIGHT_original_Spine_lobby_applied_
+    20261112.zip, the three published parts joined) as the lobby section, each
+    member byte for byte. lobby_pack_installer.gd pins the archive."""
+    if path is None:
+        return [], None
+    require(is_sha(pins["lobby_archive_sha256"]), "this game code pins no lobby pack")
+    require(sha256_file(path) == pins["lobby_archive_sha256"], "lobby archive differs from lobby_pack_installer.gd")
+    members = []
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            members.append(Member("lobby/" + info.filename, "addon", info.file_size, ("zip", path, info.filename)))
+    section = {"root": "lobby", "manifest": "lobby/original_ui.json", "manifest_sha256": pins["lobby_manifest_sha256"]}
+    require(any(m.name == section["manifest"] for m in members), "lobby archive has no original_ui.json")
+    return members, section
+
+
+def guardian_members(path, pins):
+    """The guardian glow atlas (plist and page) taken from the original
+    UI128.dat container, pinned by data/growth/guardian_media.json."""
+    if path is None:
+        return [], None
+    index = pins["guardian"]
+    require(isinstance(index.get("members"), dict) and index.get("page") in index["members"], "this game code pins no guardian media")
+    require(sha256_file(path) == index.get("container_sha256"), "UI128.dat differs from guardian_media.json")
+    members = []
+    with zipfile.ZipFile(path) as container:
+        for name, spec in sorted(index["members"].items()):
+            data = container.read(name)
+            require(len(data) == spec["bytes"] and hashlib.sha256(data).hexdigest() == spec["sha256"], f"{name} differs from guardian_media.json")
+            members.append(Member("guardian523/" + name, "addon", len(data), ("bytes", data)))
+    page = index["members"][index["page"]]
+    section = {"root": "guardian523", "manifest": "guardian523/" + index["page"], "manifest_sha256": page["sha256"]}
+    return members, section
+
+
 def startup_members(paths):
     """Each published shard becomes exactly the folder its installer wrote."""
     members, indexes = [], []
@@ -544,6 +590,12 @@ def build(args) -> dict:
         require("equipment523" not in descriptor, "the original pack already has an equipment523 section")
         descriptor["equipment523"] = equipment_section
         members += equipment
+    for found, section in (lobby_members(args.lobby_zip, pins), guardian_members(args.guardian_ui128, pins)):
+        if section is not None:
+            key = section["root"]
+            require(key not in descriptor, f"the original pack already has a {key} section")
+            descriptor[key] = section
+            members += found
     members += cooked_members(args.cooked_zip, pins)
     members += feedback_members(args.feedback_zip, pins)
     startup, startup_indexes = startup_members(args.startup_zip)
@@ -641,6 +693,8 @@ def main(argv=None):
     parser.add_argument("--startup-zip", type=Path, action="append", default=[], help="startup seed shard")
     parser.add_argument("--equipment-rules", type=Path, help="five-systems rules.json built from the original tables")
     parser.add_argument("--equipment-effects", type=Path, help="five-systems effects.json built on those rules")
+    parser.add_argument("--lobby-zip", type=Path, help="original lobby Spine archive (the three published parts joined)")
+    parser.add_argument("--guardian-ui128", type=Path, help="original Client/Data/UI128.dat for the guardian glow atlas")
     parser.add_argument("--used-set", type=Path, help="used original members {\"members\": [...]} from the missing gate")
     parser.add_argument("--part-bytes", type=int, default=MAX_PART_BYTES)
     parser.add_argument("--part-entries", type=int, default=MAX_PART_ENTRIES)
