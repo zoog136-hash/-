@@ -20,6 +20,10 @@ const BLOCKED_WEAK_BASIS := true
 ## 사용자 결정 2026-12-08 "집행검·다이아는 유지": TestItem substitutes kept
 ## (TestItem source id -> substitute). Pinned by item id: the craft ids exist
 ## only in the original 523 tables (not in this repository).
+## The cash box rows keep the same diamond pairs in their own table
+## (scripts/shop/cash_box_removed523.gd KEPT_SUBSTITUTES, 289922 is not a box
+## row). They stay separate on purpose: this file is a bake producer input and
+## the box code must not read it. A box-side test checks the shared pairs match.
 const USER_KEPT_SUBSTITUTES := {
 	113892:549,     # 드래곤의 다이아몬드 (각인) → 드래곤의 다이아몬드
 	289922:549,     # 드래곤의 다이아몬드 (각인) → 드래곤의 다이아몬드
