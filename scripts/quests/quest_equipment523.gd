@@ -3,6 +3,8 @@ const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Selected quest ownership -> staged physical gear/equip -> one durable save.
 ## Exact base AC/HP/MP/MR/STR and compiled rank0 XP; other positive effects stay held.
+const PROJECTION=preload("res://scripts/loot/current523_native_item_projection.gd")
+const PASSIVES=preload("res://scripts/loot/patch523_passive_items.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const GRANTS=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -53,30 +55,8 @@ func profile(id: int,bless: int)->Dictionary:
  if data.is_empty() or D.pack_identity().get("sha256")!=PIN or id not in IDS+[226318] or bless!=1:return {}
  var definition: Dictionary=D.definition_id(str(id));var bound: Dictionary=data.get("items",{}).get(str(id),{})
  if definition.is_empty() or definition.get("original_item")!=bound.get("item_class") or definition.original_item.get("TestItem",true) or not str(definition.original_item.get("ServiceRegionCode","")).is_empty() or not D.equipment(definition.get("native_record",{})) or not data.get("equipment_runtime",{}).has(str(id)):return {}
- var record: Dictionary=D.variant_item(definition.native_record,bless);var sums: Dictionary={}
- for row: Dictionary in definition.get("item_bonus",[]):
-  var name: String=str(row.bonus_type.Name)
-  if row.get("IsPossession",false) or int(row.bonus.BonusApplicationTypeID)!=0 or int(row.bonus.BonusApplicationTargetID)!=0:return {}
-  if name in ["EnchantEquipGroupID","EnchantBonusGroupID"]:continue
-  if name in ["RegenHP","RegenMP"]:
-   if id not in REGEN_GEAR or row.unit.Name!="Value" or int(row.bonus.Value)<1:return {}
-   continue
-  if name=="MagicDamageReductionPercent":
-   if id!=30213 or row.unit.Name!="Percentage" or row.bonus.Value!=30000:return {}
-   continue
-  if name=="WeaponErodeProof":
-   # Existing TWILIGHT policy has no durability/erosion consuming action.
-   # Preserve the exact immunity flag; do not invent repair or make it an
-   # enhancement-destruction exemption. Integration must retain this rule.
-   if id!=248 or row.unit.Name!="TrueFalse" or row.bonus.Value!=1:return {}
-   continue
-  if name=="WeaponType":
-   if row.unit.Name!="WeaponTypeID" or int(row.bonus.Value) not in [1,6] or int(record.get("source_weapon_type_id",0))!=int(row.bonus.Value):return {}
-   continue
-  if not EFFECTS.has(name) or row.unit.Name!="Value":return {}
-  sums[name]=int(sums.get(name,0))+int(row.bonus.Value)
- for name: String in sums:
-  if int(record.get(EFFECTS[name],0))!=int(sums[name]):return {}
+ var record: Dictionary=D.variant_item(definition.native_record,bless)
+ if not effects_supported(id,definition,record):return {}
  var runtime: Dictionary=data.equipment_runtime[str(id)]
  if not runtime.get("extra_options",{}).get("1",{}).get("0",{}).is_empty() or not runtime.get("invokes",{}).get("1",{}).get("0",[]).is_empty():return {}
  for key: String in runtime.get("options",{}).get("1",{}).get("0",{}):
@@ -84,6 +64,71 @@ func profile(id: int,bless: int)->Dictionary:
  for row: Dictionary in bound.get("enchant_effects",[]):
   if int(row.EnchantLevel)==0 and int(row.BlessCode) in [0,1] and runtime.get("unconnected_effect_row_ids",[]).has(int(row.ID)):return {}
  return record
+## Every original ItemBonus row of one quest gear item has an owner and the
+## projected record carries exactly its value; false holds the item.
+## ElementalResistance / SpecialResistance / DamageReduction / CanEquipWithTwoHanded
+## (2802 암령의 장갑, 9091 수호의 가더) are read with the same rules the native
+## projection used for the record (current523_native_item_projection
+## elemental_fields / status_field / FLAT): ElementalResistance and
+## SpecialResistance are Percentage over the UIUnit Denominator 10000
+## (2802: Earth 40000 -> element_resist_earth 4; 9091: Stun 50000 ->
+## stun_resistance 5), DamageReduction is a Value (9091: 1 -> damage_reduction 1).
+## Targets the projection does not map (Ice/Lapidification/Sleep/Dark, Light/Dark
+## elements) still hold the item.
+static func effects_supported(id: int,definition: Dictionary,record: Dictionary)->bool:
+ var sums: Dictionary={};var expected: Dictionary={};var passive_rows: Dictionary={}
+ for row: Dictionary in definition.get("item_bonus",[]):
+  var name: String=str(row.bonus_type.Name)
+  if name=="ElementalResistance":
+   var elemental: Dictionary=PROJECTION.elemental_fields(row)
+   if elemental.is_empty():return false
+   for field: String in elemental.fields:expected[field]=expected.get(field,0)+elemental.fields[field]
+   continue
+  if name=="SpecialResistance":
+   var status: Dictionary=PROJECTION.status_field(row)
+   if status.is_empty():return false
+   expected[status.field]=int(expected.get(status.field,0))+int(status.value)
+   continue
+  if row.get("IsPossession",false) or int(row.bonus.BonusApplicationTypeID)!=0 or int(row.bonus.BonusApplicationTargetID)!=0:return false
+  if name in ["EnchantEquipGroupID","EnchantBonusGroupID"]:continue
+  if name in ["RegenHP","RegenMP"]:
+   # REGEN_GEAR keep their quest recovery; any other worn native record's
+   # RegenHP/RegenMP is read by the generic patch523_passive_items owner
+   # (2802: RegenMP 1), so it is accepted when that owner reads the same sum.
+   if row.unit.Name!="Value" or int(row.bonus.Value)<1:return false
+   if id not in REGEN_GEAR:
+    passive_rows[name]=int(passive_rows.get(name,0))+int(row.bonus.Value)
+   continue
+  if name=="MagicDamageReductionPercent":
+   if id!=30213 or row.unit.Name!="Percentage" or row.bonus.Value!=30000:return false
+   continue
+  if name=="WeaponErodeProof":
+   # Existing TWILIGHT policy has no durability/erosion consuming action.
+   # Preserve the exact immunity flag; do not invent repair or make it an
+   # enhancement-destruction exemption. Integration must retain this rule.
+   if id!=248 or row.unit.Name!="TrueFalse" or row.bonus.Value!=1:return false
+   continue
+  if name=="WeaponType":
+   if row.unit.Name!="WeaponTypeID" or int(row.bonus.Value) not in [1,6] or int(record.get("source_weapon_type_id",0))!=int(row.bonus.Value):return false
+   continue
+  if name=="CanEquipWithTwoHanded":
+   if row.unit.Name!="TrueFalse" or PROJECTION.whole(row.bonus.Value) not in [0,1] or record.get("source_can_equip_with_two_handed")!=bool(row.bonus.Value):return false
+   continue
+  if name=="DamageReduction":
+   if row.unit.Name!="Value" or int(row.bonus.Value)<1:return false
+   expected["damage_reduction"]=int(expected.get("damage_reduction",0))+int(row.bonus.Value)
+   continue
+  if not EFFECTS.has(name) or row.unit.Name!="Value":return false
+  sums[name]=int(sums.get(name,0))+int(row.bonus.Value)
+ for name: String in sums:
+  if int(record.get(EFFECTS[name],0))!=int(sums[name]):return false
+ for field: String in expected:
+  if not is_equal_approx(float(record.get(field,0)),float(expected[field])):return false
+ if not passive_rows.is_empty():
+  var passives: Dictionary=PASSIVES.effects(record)
+  for name: String in passive_rows:
+   if int(passives.get(name,0))!=int(passive_rows[name]):return false
+ return true
 func effect_record(record: Dictionary)->Dictionary:
  var result: Dictionary=record.duplicate(true)
  var option: Variant=data.get("equipment_runtime",{}).get(str(int(record.source_item_class_id)),{}).get("options",{}).get("1",{}).get("0",{}).get("xp_pct",null)

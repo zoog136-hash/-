@@ -546,6 +546,7 @@ var general_save_pending: bool = false
 # action. Transactions and the pause/quit notifications still save immediately.
 const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
 const NATIVE_PROJECTION523 = preload("res://scripts/loot/current523_native_item_projection.gd")
+const ORIGINAL_DEFENSE523 = preload("res://scripts/loot/equipment_original_defense523.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
@@ -1501,6 +1502,16 @@ func _equipment_runtime_typed_sum(key: String) -> float:
 		var raw: Variant = equipped_items.get(slot, {})
 		if raw is Dictionary and not (raw as Dictionary).is_empty():
 			total += NATIVE_PROJECTION523.runtime_typed_value(_equipment_record_for_stats(slot, raw as Dictionary), key)
+	return total
+
+## Equipment defense rows resolved at runtime from the original rows
+## (equipment_original_defense523: RangeDamageReduction, PVPDamageReductionPercent).
+func _equipment_original_defense_sum(key: String) -> float:
+	var total: float = 0.0
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var raw: Variant = equipped_items.get(slot, {})
+		if raw is Dictionary and not (raw as Dictionary).is_empty():
+			total += ORIGINAL_DEFENSE523.value(_equipment_record_for_stats(slot, raw as Dictionary), key)
 	return total
 
 func _equipped_numeric_sum(key: String) -> float:
@@ -5218,6 +5229,9 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if titles.bonus("WeaponBlock")>0: incoming_damage=titles.incoming(incoming_damage,normalized_type,rng.randf())
 	_ph = FRAME_HITCH.detail_next("pchit.critical", _ph)
 	var reduced: int = maxi(1, incoming_damage - int(_patch523_protection_effects().get("title_flat",0))) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
+	# Original equipment RangeDamageReduction (Value, shown as is): flat, ranged
+	# hits only, in the same flat stage as the damage reduction stat.
+	if normalized_type == "ranged": reduced = maxi(1, reduced - int(_equipment_original_defense_sum("ranged_damage_reduction")))
 	_ph = FRAME_HITCH.detail_next("pchit.r_base", _ph)
 	reduced = quest_item_provider.equipment_owner.reduce_hit(self,reduced,normalized_type)
 	_ph = FRAME_HITCH.detail_next("pchit.r_quest", _ph)
@@ -14647,7 +14661,7 @@ const PVP_STAT_CODES := {
 	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
 
 func _pvp_stat(key: String) -> float:
-	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key)
+	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key) + _equipment_original_defense_sum(key)
 	for code: String in PVP_STAT_CODES.get(key, []):
 		total += card_collections.bonus(code) + equipment_collections.bonus(code) + growth.bonus(code)
 	match key:
