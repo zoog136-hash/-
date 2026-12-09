@@ -1,0 +1,216 @@
+name: Pack usage trace (optional)
+
+# Optional, never a required merge gate. Dynamic usage set and missing-member
+# gate for a game resource pack (tools/pack/README.md):
+#  * every core check of "Core with original 523 pack" and the representative
+#    scenarios of tools/pack/usage_scenarios.gd run against the given pack
+#    under strace (tools/pack/strace_godot.sh);
+#  * each run is reduced on the runner to the pack members it touched and the
+#    pack paths it asked for that were absent; the artifact holds only
+#    sha256(member path) and counts, never member names or pack bytes.
+# Run it on the full original pack for the usage baseline, and on a trimmed
+# pack (pack input + compare_to = the baseline run ID) for the gate: no new
+# absent request, no new failed/skipped check.
+'on':
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Twm release tag of the pack to trace
+        default: pack-63fb1355
+      cooked:
+        description: Twm release tag of the cooked actor pack for the scenario jobs ('' = none)
+        default: cooked-63fb1355-v2-r6
+      compare_to:
+        description: Run ID of a baseline run of this workflow (gate mode); empty = baseline run
+        default: ''
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/pack-usage-trace.yml
+      - tools/pack/**
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pack-usage-trace-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACK_REPO: zoog136-hash/twm
+  PACK_RELEASE: ${{ inputs.release || 'pack-63fb1355' }}
+  COOKED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.cooked || 'cooked-63fb1355-v2-r6' }}
+  CORE_SHARDS: '8'
+  CORE_SHARD_LANES: '2'
+  SCENARIO_LAND_SLICES: '0:270 270:540 540:810 810:'
+
+jobs:
+  plan:
+    name: Pack usage plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools
+            tests
+      - name: Unit tests of the pack usage tools
+        run: python3 tests/test_pack_usage_tools.py
+      - name: Plan shards (union must equal the full check list)
+        id: plan
+        run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --plan-only
+
+  checks:
+    name: Traced core checks ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
+            /docs/.gdignore
+            /docs/ci/
+            !/assets/
+            !/external_map_packs/
+      - name: Download and verify the pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/pack/ci_fetch_pack.sh "$PACK_RELEASE" "$RUNNER_TEMP/source523"
+      - name: Install pinned Godot and strace
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq strace >/dev/null
+          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Prepare exact current map inputs
+        run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
+      - name: Core checks with --source523-pack under strace
+        env:
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+          PACK_TRACE_GODOT: ${{ runner.temp }}/Godot_v4.7.2-stable_linux.x86_64
+          PACK_TRACE_DIR: ${{ runner.temp }}/trace
+          PACK_TRACE_ROOTS: pack=${{ runner.temp }}/source523
+        run: >-
+          python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project"
+          --godot "$GITHUB_WORKSPACE/tools/pack/strace_godot.sh" --logs core-results
+          --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --shard ${{ matrix.shard }}
+          --check-timeout 1200 --stall-after-error 60
+          --pack-check-config tools/ci_source523_pack_checks.json --keep-going --user-arg="--source523-pack=$RUNNER_TEMP/source523"
+      - name: Hash the usage of this shard (no member names leave the runner)
+        if: always()
+        run: python3 tools/pack/usage_dynamic.py merge --in "$RUNNER_TEMP/trace" --out core-results/pack-usage.json --hash
+      - name: Keep check logs, receipt and hashed usage (no pack bytes, no member names)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack-usage-${{ github.run_id }}-checks-${{ matrix.shard }}
+          path: core-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  scenarios:
+    name: Traced scenarios ${{ matrix.part }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [windows, classes, items, lands-0, lands-1, lands-2, lands-3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
+            !/assets/
+            !/external_map_packs/
+      - name: Download and verify the pack (and the cooked pack)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash tools/pack/ci_fetch_pack.sh "$PACK_RELEASE" "$RUNNER_TEMP/source523"
+          if [ -n "$COOKED_RELEASE" ]; then bash tools/pack/ci_fetch_cooked.sh "$COOKED_RELEASE" "$RUNNER_TEMP/cooked"; fi
+      - name: Install pinned Godot, strace and Xvfb
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq strace xvfb >/dev/null
+          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --headless --path . --editor --import --quit > /dev/null 2>&1 || true
+      - name: Scenario under strace
+        env:
+          PACK_TRACE_GODOT: ${{ runner.temp }}/Godot_v4.7.2-stable_linux.x86_64
+          PACK_TRACE_DIR: ${{ runner.temp }}/trace
+          PACK_TRACE_ROOTS: pack=${{ runner.temp }}/source523 cooked=${{ runner.temp }}/cooked
+          PART: ${{ matrix.part }}
+        run: bash tools/pack/ci_run_scenario.sh "$PART" scenario-results
+      - name: Hash the usage of this part
+        if: always()
+        run: python3 tools/pack/usage_dynamic.py merge --in "$RUNNER_TEMP/trace" --out scenario-results/pack-usage.json --hash
+      - name: Keep the scenario log lines and hashed usage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack-usage-${{ github.run_id }}-scenario-${{ matrix.part }}
+          path: scenario-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  result:
+    name: Pack usage result
+    needs: [plan, checks, scenarios]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pack-usage-${{ github.run_id }}-*
+          path: usage
+      - name: Union of every traced run (hashed)
+        run: |
+          python3 tools/pack/usage_dynamic.py merge --in $(find usage -name pack-usage.json) --out pack-usage-union.json --hash
+          python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --verify-shards usage --fail-on-skip tools/ci_source523_allowed_skips.json | tee verify.txt || true
+          python3 tools/ci_core_failure_summary.py usage --markdown "$GITHUB_STEP_SUMMARY" --json pack-run-summary.json --title "Pack usage trace ($PACK_RELEASE)" || true
+      - name: Gate against the baseline run (no new absent request, no new failure)
+        if: inputs.compare_to != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ inputs.compare_to }}
+        run: |
+          set -euo pipefail
+          mkdir -p baseline
+          gh run download "$BASELINE" --repo "$GITHUB_REPOSITORY" --name "pack-usage-$BASELINE-union" --dir baseline
+          python3 tools/pack/missing_gate.py --baseline baseline --candidate . --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Keep the hashed union and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack-usage-${{ github.run_id }}-union
+          path: |
+            pack-usage-union.json
+            pack-run-summary.json
+            verify.txt
+          if-no-files-found: warn
+          retention-days: 90
