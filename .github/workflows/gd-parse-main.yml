@@ -1,0 +1,70 @@
+name: GDScript parse after merge (optional)
+
+# Not a required check. Two pull requests can each pass CI alone and still
+# break a script once both are merged (merge skew). Right after every push to
+# main this re-checks the merged tree within a few minutes: top-level
+# duplicate declarations (static, under a second) and a load of every staged
+# script (scripts/, addons/, core tests) in one engine process.
+'on':
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: gd-parse-main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parse:
+    name: GDScript parse after merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
+            /docs/.gdignore
+            /docs/ci/
+            !/assets/
+            !/external_map_packs/
+      - name: Duplicate top-level declarations
+        run: python3 tools/gd_duplicate_declarations.py --root .
+      - name: Install pinned Godot
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Prepare exact current map inputs
+        if: always()
+        run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
+      - uses: actions/cache/restore@v4
+        if: always()
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/core-project/.godot
+          key: core-import-4.7.2-linux-v2-${{ hashFiles('project.godot', 'tools/ci_core.py', 'scripts/**/*.gd', 'addons/**', 'data/**/*.json', 'scenes/**/*.tscn', 'tests/core_runtime_save_test.gd') }}
+          restore-keys: core-import-4.7.2-linux-v2-
+      - name: Load every staged script
+        if: always()
+        env:
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+        run: >-
+          python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project"
+          --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs parse-results --parse-only
+      - name: Keep the parse log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gd-parse-${{ github.sha }}
+          path: parse-results/parse-all.txt
+          if-no-files-found: warn
+          retention-days: 7

@@ -112,7 +112,7 @@ def read_pack(path: Path, *, capture=None) -> Pack:
             stream.seek(base + offset)
             sha = hashlib.sha256()
             md5 = hashlib.md5(usedforsecurity=False)
-            save_bytes = name in {BUILD_INFO, PIN, PROOF, SEED} or (capture is not None and capture(name))
+            save_bytes = name in {BUILD_INFO, PIN, PROOF, SEED, *ORDER_FREE} or (capture is not None and capture(name))
             if save_bytes and size > MAX_INDEX:
                 raise ValueError(f"oversized Godot PCK metadata: {name}")
             selected = bytearray() if save_bytes else None
@@ -131,6 +131,65 @@ def read_pack(path: Path, *, capture=None) -> Pack:
                 metadata[name] = bytes(selected)
             stream.seek(cursor)
     return Pack(members, metadata)
+
+
+# Godot writes these two caches into every export in an order that follows the
+# project's file set: staging PROOF for the second export reorders their
+# entries while each entry stays the same (523 reseal, 2026-12-08). The two
+# exports are compared on these entries as a multiset; every other member,
+# and every entry of these two, must still match exactly.
+ORDER_FREE = (".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin")
+CLASS_CACHE_SEPARATOR = "\n}, {\n"
+
+
+def class_cache_entries(data: bytes) -> list[str]:
+    text = data.decode("utf-8")
+    if not text.startswith("list=[") or not text.endswith("]\n"):
+        raise ValueError("unreadable global script class cache")
+    body = text[len("list=["):-len("]\n")]
+    if not body:
+        return []
+    if not body.startswith("{\n") or not body.endswith("\n}"):
+        raise ValueError("unreadable global script class cache")
+    return body[2:-2].split(CLASS_CACHE_SEPARATOR)
+
+
+def uid_cache_entries(data: bytes) -> list[tuple[int, bytes]]:
+    if len(data) < INT32.size:
+        raise ValueError("unreadable UID cache")
+    count, = struct.unpack_from("<I", data)
+    offset, entries = 4, []
+    for _ in range(count):
+        if offset + 12 > len(data):
+            raise ValueError("unreadable UID cache")
+        uid, size = struct.unpack_from("<qi", data, offset)
+        offset += 12
+        if size < 0 or offset + size > len(data):
+            raise ValueError("unreadable UID cache")
+        entries.append((uid, data[offset:offset + size]))
+        offset += size
+    if offset != len(data):
+        raise ValueError("unreadable UID cache")
+    return entries
+
+
+def same_except_cache_order(final: Pack, expected: dict, plain: Pack) -> bool:
+    """final.members == expected, except that an ORDER_FREE cache whose bytes
+    differ from plain's must hold exactly plain's entries in another order."""
+    if final.members.keys() != expected.keys():
+        return False
+    for name, row in expected.items():
+        if final.members[name] == row:
+            continue
+        if name not in ORDER_FREE or row != plain.members.get(name):
+            return False
+        ours, theirs = final.metadata.get(name), plain.metadata.get(name)
+        if ours is None or theirs is None:
+            raise ValueError(f"PCK member was not read: {name}")
+        entries = class_cache_entries if name == ORDER_FREE[0] else uid_cache_entries
+        if sorted(entries(ours)) != sorted(entries(theirs)):
+            return False
+    return True
 
 
 def build_fields(value: dict) -> dict:
@@ -535,9 +594,8 @@ def make_installed_ticket(args, *, require_intact_seed=False) -> dict:
 
 
 def verify_included(plain: Pack, final: Pack, proof: bytes) -> None:
-    actual_members = dict(final.members)
-    actual_members.pop(PROOF, None)
-    if actual_members != plain.members or final.metadata.get(PROOF) != proof:
+    expected = {**plain.members, PROOF: (len(proof), digest(proof))}
+    if not same_except_cache_order(final, expected, plain) or final.metadata.get(PROOF) != proof:
         raise ValueError("final PCK does not contain exactly the verified proof and plain OTA contents")
 
 

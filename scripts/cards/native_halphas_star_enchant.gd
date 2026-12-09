@@ -15,6 +15,16 @@ static var _model_sha256: String = ""
 static func _integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) and absf(float(value))<=9007199254740991.0
 
+## The integral Enchant stage of each rule, in order; [] when one is not a
+## whole number. Definition columns are PackedFloat64Array (JSON numbers),
+## and Godot compares [1.0,2.0,3.0]!=[1,2,3], so stages are compared as ints.
+static func stage_values(rules: Array) -> Array:
+	var stages: Array = []
+	for rule: Variant in rules:
+		if not rule is Dictionary or not _integer(rule.get("Enchant")): return []
+		stages.append(int(rule.Enchant))
+	return stages
+
 static func _one(table: String, fields: Dictionary) -> Dictionary:
 	var candidates: Array = []
 	for field: String in fields:
@@ -76,8 +86,9 @@ static func _build_definition(identity: Dictionary) -> Dictionary:
 		if int(value)!=0 and int(value) not in limits: limits.append(int(value))
 	var grade_ids: Array = []
 	var currency_ids: Array = []
+	stages = stage_values(rules)
+	if stages.is_empty() and not rules.is_empty(): _source_problem = "halphas_source_rule_invalid:Enchant"; return {}
 	for rule: Dictionary in rules:
-		stages.append(rule.get("Enchant"))
 		for field: String in ["Probability","SourceGradeID","SourceAmount","CurrencyID","CurrencyCost"]:
 			if not _integer(rule.get(field)) or rule[field]<=0: _source_problem = "halphas_source_rule_invalid:"+field; return {}
 		if not _integer(rule.get("ServerLimitsetID")): _source_problem = "halphas_source_rule_scope_invalid"; return {}

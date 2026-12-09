@@ -21,26 +21,46 @@ const IMPORTANCE: Dictionary = {100:"foreground", 125:"foreground_service", 200:
 	300:"service", 325:"top_sleeping", 350:"cant_save_state", 400:"cached", 1000:"gone"}
 const MAX_REASONS: int = 3
 const TAIL_LINES: int = 12
-const LINE_CHARS: int = 220
+const LINE_CHARS: int = 320
+## The fields of a boot/heartbeat line that the report keeps first: a cut
+## line kept the static and engine counters and lost the process memory
+## (vmhwm/vmrss/memavailable are appended last by boot_progress_log).
+const KEY_FIELDS: Array[String] = ["seq", "t", "ev", "stage", "cur", "vmhwm_kb", "vmrss_kb", "rssanon_kb", "memavailable_kb", "available_kb"]
 const ERROR_LINES: int = 20
 const ERROR_CHARS: int = 300
 
 ## The last MAX_REASONS process exits the system recorded for this app, newest
 ## first ([] off Android, below API 30, or when the bridge refuses).
+## Why the last android_exit_reasons() call returned what it did (phone
+## 523.1433 reported an empty list with no way to tell an old Android from a
+## refused bridge): not_android, no_bridge, no_build_version, sdk_<n> (below
+## API 30), no_context, no_activity_manager, no_list, or ok_<count>.
+static var last_android_status: String = ""
+
 static func android_exit_reasons(limit: int = MAX_REASONS) -> Array:
 	var out: Array = []
-	if not OS.has_feature("android") or not Engine.has_singleton("AndroidRuntime") or not Engine.has_singleton("JavaClassWrapper"): return out
+	if not OS.has_feature("android"):
+		last_android_status = "not_android"; return out
+	if not Engine.has_singleton("AndroidRuntime") or not Engine.has_singleton("JavaClassWrapper"):
+		last_android_status = "no_bridge"; return out
 	var java: Object = Engine.get_singleton("JavaClassWrapper")
 	var version: Variant = java.wrap("android.os.Build$VERSION")
-	if version == null or int(version.SDK_INT) < 30: return out
+	if version == null:
+		last_android_status = "no_build_version"; return out
+	if int(version.SDK_INT) < 30:
+		last_android_status = "sdk_%d" % int(version.SDK_INT); return out
 	var runtime: Object = Engine.get_singleton("AndroidRuntime")
 	var context: Variant = runtime.getApplicationContext()
-	if context == null: return out
+	if context == null:
+		last_android_status = "no_context"; return out
 	var manager: Variant = context.getSystemService("activity")
-	if manager == null: return out
+	if manager == null:
+		last_android_status = "no_activity_manager"; return out
 	var list: Variant = manager.getHistoricalProcessExitReasons(str(context.getPackageName()), 0, limit)
-	if list == null: return out
+	if list == null:
+		last_android_status = "no_list"; return out
 	var count: int = int(list.size())
+	last_android_status = "ok_%d" % count
 	for index: int in mini(count, limit):
 		var info: Variant = list.get(index)
 		if info == null: continue
@@ -62,12 +82,32 @@ static func previous_log_tail(path: String = "", lines: int = TAIL_LINES) -> Arr
 	var rows: PackedStringArray = text.split("\n", false)
 	var out: Array = []
 	for line: String in rows.slice(maxi(0, rows.size() - lines)):
-		out.append(ascii(line, LINE_CHARS))
+		out.append(ascii(key_fields_first(line), LINE_CHARS))
 	return out
+
+## One boot/heartbeat line with KEY_FIELDS first (in that order), then the
+## other fields as written. The "BOOT_PROGRESS run=..." prefix and fields an
+## engine reports as -1 (OS.get_memory_info physical/free/available on
+## Android) are left out; other lines are kept as they are.
+static func key_fields_first(line: String) -> String:
+	if not line.begins_with("BOOT_PROGRESS "): return line
+	var first: Dictionary = {}
+	var rest: PackedStringArray = []
+	for token: String in line.split(" ", false):
+		if token == "BOOT_PROGRESS" or token.begins_with("run="): continue
+		var key: String = token.get_slice("=", 0)
+		if token.ends_with("_kb=-1"): continue
+		if key in KEY_FIELDS and not first.has(key): first[key] = token
+		else: rest.append(token)
+	var ordered: PackedStringArray = []
+	for key: String in KEY_FIELDS:
+		if first.has(key): ordered.append(first[key])
+	ordered.append_array(rest)
+	return " ".join(ordered)
 
 ## Everything the report needs about the previous run, gathered once.
 static func collect() -> Dictionary:
-	return {"android_exits":android_exit_reasons(), "previous_log_tail":previous_log_tail(),
+	return {"android_exits":android_exit_reasons(), "android_exits_status":last_android_status, "previous_log_tail":previous_log_tail(),
 		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48), "errors":previous_errors()}
 
 ## The last ERROR_LINES errors/warnings the previous run kept (error_logger.gd):

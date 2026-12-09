@@ -13,10 +13,11 @@ extends RefCounted
 ## SpellLearnLimit.LimitBuffCardID -> record approx_required_card;
 ## ScrollView_MythSkill) and 착용 (the skills worn equipment gives, record
 ## equipment_spell523; Nd_ItempEquip with its 착용 스킬 notice). A slot shows
-## the remaining cooldown (world.skill_cooldowns, Label_CoolTime), the ammo /
-## material count the skill can still be cast with (Text_Amount: the quick
-## slot's ammo source, else the material items in the bag) and the equipment
-## mark of an equipment skill; times refresh four times a second.
+## the remaining cooldown (world.skill_cooldowns, Label_CoolTime), the quick
+## slot's original count (Text_Amount: ammo or stackable charges only) and
+## the equipment mark of an equipment skill; times refresh four times a
+## second. A tap shows the skill's name over the slot for a moment, as a tap
+## on a bag slot shows the item's name (TWILIGHT single-tap name).
 ## 스킬 카드 opens the 스킬 카드 window; 속성 변경 (요정) and 디버프 (마법사,
 ## the MagicMaster groups) open the existing 스킬 계열 전환 screen, which
 ## holds the original GameClassSpellGroup choice, cost and save.
@@ -25,6 +26,8 @@ const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd"
 const Detail=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Images=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const RULES=preload("res://scripts/skill_rules.gd")
+const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const QUICK=preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
 const ROOT="UI/FloatingUi/Skill_All.csb"
 const TAB="UI/FloatingUi/Skill_Tab_Btn.csb"
 const SLOT="UI/MainFloating/Slot_Skill.csb"
@@ -98,6 +101,7 @@ func open(parent: Node) -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	_hide_name()
 	if _detail!=null:_detail.close()
 	_detail=null
 	_detail_restore=Callable()
@@ -288,29 +292,6 @@ static func cooldown_text(seconds: float) -> String:
 	if seconds<=0.0:return ""
 	return "%.1f" % seconds if seconds<10.0 else str(ceili(seconds))
 
-## How many more casts the bag allows (-1: the skill uses no ammo or material).
-func uses_of(record: Dictionary) -> int:
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	var world: Node=hud.get_parent() if hud!=null else null
-	if world==null:return -1
-	if world.has_method("_quickslot_ammo_source"):
-		var ammo: Dictionary=world.call("_quickslot_ammo_source",{"kind":"skill","id":str(record.get("name",""))})
-		if not ammo.is_empty():return int(ammo.get("ammo_count",0))
-	var items: Variant=record.get("items",{})
-	if not items is Dictionary or (items as Dictionary).is_empty() or not world.get("inventory") is Dictionary:return -1
-	var inventory: Dictionary=world.get("inventory")
-	var source523: Variant=world.original_skills.catalog.get("source523") if world.get("original_skills")!=null else null
-	var uses: int=-1
-	for item: Variant in items:
-		var need: int=int(items[item])
-		if need<=0:continue
-		var keys: Array=[str(item)]
-		if source523!=null and source523.has_method("inventory_keys"):keys=source523.inventory_keys(record,str(item))
-		var have: int=0
-		for key: Variant in keys:have+=int(inventory.get(str(key),0))
-		uses=have/need if uses<0 else mini(uses,have/need)
-	return uses
-
 ## Live cooldown / count labels of the built slots.
 func refresh_times() -> int:
 	var changed: int=0
@@ -329,9 +310,18 @@ func refresh_times() -> int:
 			changed+=1
 	return changed
 
+## Text_Amount by the quick slot's original count rule (same Slot_Skill):
+## an ammo skill's ammo count or a stackable spell's charges. A skill that
+## only spends bag materials shows no count (the client keeps no spell
+## counter for it; user report 2026-12-08: "14523" was 명예 코인 casts).
 func _amount_text(record: Dictionary) -> String:
-	var uses: int=uses_of(record)
-	return "" if uses<0 else str(uses)
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	if world==null or not world.has_method("_quickslot_ammo_source"):return ""
+	var ammo: Dictionary=world.call("_quickslot_ammo_source",{"kind":"skill","id":str(record.get("name",""))})
+	if ammo.is_empty():return ""
+	var shown: Dictionary=QUICK.amount_presentation(true,"",ammo)
+	return str(shown.get("text","")) if bool(shown.get("visible",false)) else ""
 
 func _group_conversion_ready(hud: Node) -> bool:
 	var world: Node=hud.get_parent()
@@ -432,6 +422,11 @@ func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
 		if located.get("ok",false):
 			var owner: Dictionary={"ok":true,"texture":image.texture,"status":str(image.get("status","")),"provenance":image.get("provenance",{})}
 			picture=located.player.set_bound_source_visual_result(located.offset,owner).get("ok",false) and located.player.set_bound_visible(located.offset,true).get("ok",false)
+	elif image.get("reason")=="unsupported_csb":
+		# The original icon is an animated csb scene (뱅가드, 블레이드 스턴):
+		# the same icon-scene path the bag and the quick slot use.
+		var scene_slot: Dictionary=NamedTree.locate(built.scene,out,"Nd_Skill_1/Sp_IconSample")
+		if scene_slot.get("ok",false):picture=NativeIcons.show_item(scene_slot.player,scene_slot.offset,image,hud)
 	# Dragging over a slot scrolls the list; the slot keeps its tap.
 	var button: Dictionary=NamedTree.locate(built.scene,out,"Btn_Skill_Slot_1")
 	if button.get("ok",false):
@@ -507,6 +502,7 @@ static func _contains(control: Control, point: Vector2) -> bool:
 
 func _slot_pressed(id: String) -> Dictionary:
 	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
+	show_name(id)
 	if id==_selected:return {"ok":true,"selected":id}
 	var first_selection: bool=_selected.is_empty()
 	_selected=id
@@ -606,9 +602,79 @@ func _move_scroll(delta: float) -> void:
 	# captured finger pushes against either end of the list.
 	var next: float=clampf(_scroll+delta,_scroll_min,0.0)
 	if next==_scroll:return
+	# A scrolled list must not leave a name over another slot.
+	_hide_name()
 	_scroll=next
 	_content.position.y=_scroll_base+_scroll
 	_ensure_visible_rows()
+
+## --- Tapped skill name -------------------------------------------------------
+## User request 2026-12-08 "아이템처럼 한 번 클릭하면 스킬 이름만 보이게":
+## the bag's single-tap name (renewal_inventory InventoryItemName: the
+## original slot font Font/font_B.ttf, 14 px, black outline, centred just
+## above the tapped slot, ITEM_NAME_DURATION_MS 3 s, over the original
+## windows at z 400). Skill_All has no name / tooltip node of its own.
+const NAME_FONT="Font/font_B.ttf"
+const NAME_DURATION_SECONDS: float=3.0
+const NAME_GAP: float=4.0
+const NAME_Z: int=400
+var name_hint: Label
+var name_shown: String=""
+var _name_token: int=0
+
+func show_name(id: String) -> bool:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	var canvas: Variant=controller.get("_canvas") if is_instance_valid(controller) else null
+	var host: Control=(canvas as WeakRef).get_ref() as Control if canvas is WeakRef else null
+	var area: Control=null
+	var title: String=""
+	for index: int in _slots:
+		var slot: Dictionary=_slots[index]
+		if str(slot.get("id",""))==id and slot.get("area") is Control and is_instance_valid(slot.area):
+			area=slot.area
+			title=str(slot.get("name",""))
+	if host==null or area==null or title.is_empty() or not area.is_visible_in_tree():
+		_hide_name()
+		return false
+	if not is_instance_valid(name_hint):
+		name_hint=Label.new()
+		name_hint.name="SkillName"
+		name_hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		name_hint.focus_mode=Control.FOCUS_NONE
+		name_hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		name_hint.add_theme_font_size_override("font_size",14)
+		name_hint.add_theme_color_override("font_color",Color(0.94,0.92,0.86))
+		name_hint.add_theme_color_override("font_outline_color",Color.BLACK)
+		name_hint.add_theme_constant_override("outline_size",4)
+		name_hint.z_as_relative=false
+		name_hint.z_index=NAME_Z
+	if name_hint.get_parent()!=host:
+		if name_hint.get_parent()!=null:name_hint.get_parent().remove_child(name_hint)
+		host.add_child(name_hint)
+	var font: Variant=controller.call("original_ui_font",NAME_FONT) if controller.has_method("original_ui_font") else null
+	if font is Font:name_hint.add_theme_font_override("font",font)
+	name_hint.text=title
+	var inverse: Transform2D=host.get_global_transform_with_canvas().affine_inverse()
+	var slot_rect: Rect2=inverse*(area.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,area.size))
+	var bounds: Rect2=inverse*host.get_viewport_rect()
+	var used: Font=name_hint.get_theme_font("font")
+	var width: float=minf(used.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+12.0,maxf(1.0,bounds.size.x-16.0))
+	name_hint.size=Vector2(width,0.0)
+	name_hint.size.y=name_hint.get_minimum_size().y
+	name_hint.position=Vector2(clampf(slot_rect.get_center().x-width*0.5,bounds.position.x+8.0,bounds.end.x-width-8.0),slot_rect.position.y-name_hint.size.y-NAME_GAP)
+	name_hint.show()
+	name_shown=id
+	# One deadline, replaced on each tap; an older timer cannot hide a newer name.
+	_name_token+=1
+	var token: int=_name_token
+	var tree: SceneTree=host.get_tree()
+	if tree!=null:tree.create_timer(NAME_DURATION_SECONDS).timeout.connect(func() -> void: if token==_name_token:_hide_name())
+	return true
+
+func _hide_name() -> void:
+	name_shown=""
+	if is_instance_valid(name_hint):name_hint.hide()
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}

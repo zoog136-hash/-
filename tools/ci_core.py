@@ -306,6 +306,7 @@ CHECKS = [
     ('enchant_direct_result_test', []),
     ('growth96_achievements_test', []),
     ('original_ui_skill_window_tabs_test', []),
+    ('skill_window_slots_main_test', []),
     ('original_ui_basic_connections_test', []),
     ('craft_index_warm_test', []),
     ('original_ui_world_map_entry_test', []),
@@ -362,6 +363,7 @@ CHECKS = [
     ('bag_skill_book_stack_main_test', []),
     ('dungeon_collection_partial_main_test', []),
     ('awakening_collection523_main_test', []),
+    ('rare_card_skill_awakening_entry_main_test', []),
     ('shop_all_items523_test', []),
     ('original_ui_craft_result_window_test', []),
     ('craft_result_stamp_position_main_test', []),
@@ -427,6 +429,7 @@ CHECKS = [
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
+    ('npc_teleport_original_only_main_test', []),
     ('dash_adjacent_refusal_main_test', []),
     ('original_ui_required_gate_test', []),
     ('current523_field_monster_filter_test', []),
@@ -444,6 +447,7 @@ CHECKS = [
     ('symbol_history_test', []),
     ('halphas_star_enchant_test', []),
     ('halphas_star_enchant_transaction_test', []),
+    ('halphas_stage_values_test', []),
     ('mastery523_main_test', []),
     ('patch523_world_links_test', ['--patch523-game-field']),
     ('runtime_single_read_integrity_test', []),
@@ -1043,6 +1047,38 @@ def skip_reason(lines: list[str], marker: str = '') -> str:
     return reason
 
 
+# --parse-only: one engine process loads every staged script (scripts/,
+# addons/, the core tests) with the imported project's class cache, so a
+# merged file that no longer parses fails within minutes of reaching main.
+PARSE_ALL_SCRIPT = 'ci_parse_all_scripts.gd'
+PARSE_ALL_SOURCE = '''extends SceneTree
+
+func _init() -> void:
+\tvar failures: Array = []
+\tvar count := 0
+\tvar stack: Array = ["res://scripts", "res://addons", "res://tests"]
+\twhile not stack.is_empty():
+\t\tvar folder: String = stack.pop_back()
+\t\tvar dir := DirAccess.open(folder)
+\t\tif dir == null:
+\t\t\tcontinue
+\t\tfor sub: String in dir.get_directories():
+\t\t\tstack.append(folder.path_join(sub))
+\t\tfor file: String in dir.get_files():
+\t\t\tif not file.ends_with(".gd"):
+\t\t\t\tcontinue
+\t\t\tvar path := folder.path_join(file)
+\t\t\tcount += 1
+\t\t\tvar script := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as Script
+\t\t\tif script == null or not script.can_instantiate():
+\t\t\t\tfailures.append(path)
+\t\t\t\tprinterr("PARSE_ALL_FAIL ", path)
+\tprint("PARSE_ALL_RESULT ", JSON.stringify({"checks": count, "failures": failures}))
+\tquit(1 if not failures.is_empty() else 0)
+'''
+
+
+
 # Optional original-pack run only (0 = off, the required gate's behaviour):
 # a check whose log shows a SCRIPT ERROR and then stays silent this many
 # seconds is stopped and failed at once instead of waiting for its timeout.
@@ -1116,6 +1152,7 @@ ISOLATED_CHECKS = frozenset({
     'bag_skill_book_stack_main_test',
     'dungeon_collection_partial_main_test',
     'awakening_collection523_main_test',
+    'rare_card_skill_awakening_entry_main_test',
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
     'selected_solvent523_main_test',
@@ -1544,6 +1581,8 @@ def main():
     parser.add_argument('--godot')
     parser.add_argument('--logs', type=Path)
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--parse-only', action='store_true',
+                        help='Stage and import, then only load every staged script and fail on any parse error')
     parser.add_argument('--parallel-isolated', action='store_true',
                         help='Run the existing isolated-profile checks beside the serial checks')
     parser.add_argument('--shared-lanes', type=int, default=1,
@@ -1627,6 +1666,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix='twilight-core-') as profile:
         env.update(XDG_DATA_HOME=profile + '/data', XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
         run([args.godot, '--headless', '--path', str(target), '--editor', '--import', '--quit'], target, logs/'import.txt', env, 1800)
+        if args.parse_only:
+            # A disposable helper written into the disposable stage only.
+            (target / PARSE_ALL_SCRIPT).write_text(PARSE_ALL_SOURCE)
+            run([args.godot, '--headless', '--path', str(target), '--script', 'res://' + PARSE_ALL_SCRIPT],
+                target, logs/'parse-all.txt', env, 900, 'PARSE_ALL_RESULT')
+            print('CORE_PARSE_ALL_OK', flush=True)
+            return
 
         skipped = []
         skipped_lock = Lock()
@@ -1921,6 +1967,7 @@ def main():
                       'enchant_direct_result_test':'ENCHANT_DIRECT_RESULT',
                       'growth96_achievements_test':'GROWTH96_ACHIEVEMENTS_RESULT',
                       'original_ui_skill_window_tabs_test':'ORIGINAL_UI_SKILL_WINDOW_TABS_RESULT',
+                      'skill_window_slots_main_test':'SKILL_SLOTS_RESULT',
                       'original_ui_basic_connections_test':'ORIGINAL_UI_BASIC_CONNECTIONS_RESULT',
                       'craft_index_warm_test':'CRAFT_INDEX_WARM_RESULT',
                       'original_ui_world_map_entry_test':'WORLD_MAP_ENTRY_RESULT',
@@ -1977,6 +2024,7 @@ def main():
                       'bag_skill_book_stack_main_test':'BAG_SKILL_BOOK_STACK_RESULT',
                       'dungeon_collection_partial_main_test':'DUNGEON_COLLECTION_PARTIAL_RESULT',
                       'awakening_collection523_main_test':'AWAKENING_COLLECTION_RESULT',
+                      'rare_card_skill_awakening_entry_main_test':'RARE_SKILL_AWAKENING_ENTRY_RESULT',
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
                       'craft_result_stamp_position_main_test':'CRAFT_STAMP_RESULT',
@@ -2042,6 +2090,7 @@ def main():
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
+                      'npc_teleport_original_only_main_test':'NPC_TELEPORT_ORIGINAL_ONLY_RESULT',
                       'dash_adjacent_refusal_main_test':'DASH_ADJACENT_REFUSAL_RESULT',
                       'original_ui_required_gate_test':'ORIGINAL_UI_REQUIRED_GATE_RESULT',
                       'current523_field_monster_filter_test':'CURRENT523_FIELD_MONSTER_FILTER_RESULT',
@@ -2059,6 +2108,7 @@ def main():
                       'symbol_history_test':'SYMBOL_HISTORY_RESULT',
                       'halphas_star_enchant_test':'HALPHAS_STAR_ENCHANT_RESULT',
                       'halphas_star_enchant_transaction_test':'HALPHAS_STAR_TRANSACTION_RESULT',
+                      'halphas_stage_values_test':'HALPHAS_STAGE_VALUES_RESULT',
                       'mastery523_main_test':'MASTERY_MAIN_RESULT',
                       'patch523_world_links_test':'PATCH523_WORLD_LINKS_RESULT',
                       'runtime_single_read_integrity_test':'RUNTIME_SINGLE_READ_INTEGRITY_RESULT',
