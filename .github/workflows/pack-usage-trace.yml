@@ -112,7 +112,9 @@ jobs:
           --pack-check-config tools/ci_source523_pack_checks.json --keep-going --user-arg="--source523-pack=$RUNNER_TEMP/source523"
       - name: Hash the usage of this shard (no member names leave the runner)
         if: always()
-        run: python3 tools/pack/usage_dynamic.py merge --in "$RUNNER_TEMP/trace" --out core-results/pack-usage.json --hash
+        run: |
+          mkdir -p core-results "$RUNNER_TEMP/trace"
+          python3 tools/pack/usage_dynamic.py merge --in "$RUNNER_TEMP/trace" --out core-results/pack-usage.json --hash
       - name: Keep check logs, receipt and hashed usage (no pack bytes, no member names)
         if: always()
         uses: actions/upload-artifact@v4
@@ -163,7 +165,9 @@ jobs:
         run: bash tools/pack/ci_run_scenario.sh "$PART" scenario-results
       - name: Hash the usage of this part
         if: always()
-        run: python3 tools/pack/usage_dynamic.py merge --in "$RUNNER_TEMP/trace" --out scenario-results/pack-usage.json --hash
+        run: |
+          mkdir -p scenario-results "$RUNNER_TEMP/trace"
+          python3 tools/pack/usage_dynamic.py merge --in "$RUNNER_TEMP/trace" --out scenario-results/pack-usage.json --hash
       - name: Keep the scenario log lines and hashed usage
         if: always()
         uses: actions/upload-artifact@v4
