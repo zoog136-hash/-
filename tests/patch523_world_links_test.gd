@@ -117,6 +117,10 @@ func _initialize() -> void:
 		# The base508 game field adapter (and its pack harness) was removed with
 		# the old maps (2026-12-09); the 523 world links above are the only owner.
 		check(not FileAccess.file_exists("res://scripts/maps/base508_game_field.gd"), "the removed base508 game field adapter stays gone")
+	# The world panel's "현재 게임 이동석" mode (host portal walking) was removed
+	# 2026-12-09: the 523 host field has no portal triggers.
+	var panel_text: String = FileAccess.get_file_as_string("res://scripts/ui/patch523_world_panel.gd")
+	check(not FileAccess.file_exists("res://scripts/maps/host_portal_navigation.gd") and not panel_text.contains("현재 게임 이동석") and not panel_text.contains("NavigateHostPortal") and not panel_text.contains("host_portal"), "the host portal walking mode stays removed from the world panel")
 	var file := FileAccess.open(spec.root.path_join("conditions.json"), FileAccess.WRITE)
 	file.store_string("{}"); file.close()
 	check(not links.load_land(spec.root, 4, "Aden/", spec.sha), "corrupt conditions reject")

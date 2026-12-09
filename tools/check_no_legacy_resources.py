@@ -60,6 +60,7 @@ RETIRED_MAP_PATHS = (
     "scripts/maps/base508_game_renderer.gd", "scripts/maps/base508_source_edge_field.gd",
     "scripts/maps/base508_registered_navigation.gd", "scripts/maps/base508_walk_review.gd",
     "scenes/maps/base508_walk_review.tscn",
+    "scripts/maps/host_portal_navigation.gd",
     "data/maps/native_png_", "data/maps/aden_faith_png_", "data/maps/domination_",
     "data/maps/oman_png_pack.json", "data/maps/png_map_sources.json", "data/maps/remake_",
     "data/maps/field_index.json", "data/maps_v18.json",
@@ -68,7 +69,7 @@ RETIRED_MAP_PATHS = (
 )
 RETIRED_MAP_CODE = re.compile(
     r"\b(?:NativePngField|NativePngRenderer|AuthoredRemakeField|RemakeSourceRenderer|"
-    r"REMAKE_REGISTRY|NATIVE_PNG|BASE508_TEST|SOURCE_PNG_GAME)\b|"
+    r"REMAKE_REGISTRY|NATIVE_PNG|BASE508_TEST|SOURCE_PNG_GAME|HOST_PORTALS|host_portal)\b|"
     r"res://(?:" + "|".join(re.escape(p) for p in RETIRED_MAP_PATHS) + r")")
 
 

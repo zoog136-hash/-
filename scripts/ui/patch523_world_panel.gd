@@ -3,7 +3,6 @@ extends VBoxContainer
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
-const HOST_PORTALS = preload("res://scripts/maps/host_portal_navigation.gd")
 const PORTAL_SOURCE = preload("res://scripts/maps/patch523_portal_source_evidence.gd")
 const SOURCE_RUNTIME = preload("res://scripts/maps/patch523_source_portal_bridge.gd")
 var source_runtime = SOURCE_RUNTIME.new()
@@ -20,7 +19,6 @@ var search: LineEdit
 var rows: ItemList
 var detail: RichTextLabel
 var action: Button
-var navigate: Button
 var entries: Array = []
 var visible_entries: Array = []
 
@@ -42,7 +40,7 @@ func configure(controller: Node) -> void:
 	add_child(tools)
 	mode = OptionButton.new()
 	mode.name = "LinkMode"
-	for title: String in ["현재 게임의 생성 상태", "아덴 본토 · 출현 정의", "아덴 본토 · 포탈 정의", "현재 게임 이동석"]: mode.add_item(title)
+	for title: String in ["현재 게임의 생성 상태", "아덴 본토 · 출현 정의", "아덴 본토 · 포탈 정의"]: mode.add_item(title)
 	tools.add_child(mode)
 	search = preload("res://scripts/ui/native_touch_line_edit.gd").new()
 	search.name = "LinkSearch"
@@ -76,10 +74,6 @@ func configure(controller: Node) -> void:
 	inspect_arrival.name = "InspectSourceArrival"
 	inspect_arrival.hide()
 	right.add_child(inspect_arrival)
-	navigate = UI.button("이동석으로 이동", navigate_selected, Vector2(180,36))
-	navigate.name = "NavigateHostPortal"
-	navigate.hide()
-	right.add_child(navigate)
 	mode.item_selected.connect(func(_index: int) -> void: search.text = ""; refresh())
 	search.text_changed.connect(func(_value: String) -> void: filter_rows())
 	rows.item_selected.connect(show_entry)
@@ -133,11 +127,6 @@ func refresh() -> void:
 	elif mode.selected == 2 and links.loaded:
 		for entry: Dictionary in links.portal_evidence():
 			entries.append({"title": "포탈 %d → %s [%d]" % [int(entry.portal.ID), str(entry.target_land.get("Name", "목적 지역")), int(entry.target_land.ID)], "kind": "portal", "data": entry})
-	elif mode.selected == 3 and world.field_map != null:
-		for portal: Dictionary in world.field_map.data.get("portal", []):
-			var target_id: String = str(portal.get("target_map", ""))
-			var target: Dictionary = world.maps_by_id.get(target_id, {})
-			entries.append({"title": "%s → %s" % [str(portal.get("name", portal.get("id", "이동석"))), str(target.get("name", target_id))], "kind": "host_portal", "receipt": HOST_PORTALS.capture(world, portal)})
 	filter_rows()
 
 func filter_rows() -> void:
@@ -152,7 +141,6 @@ func filter_rows() -> void:
 		source_selection.clear()
 		action.hide()
 		action.disabled = true
-		navigate.hide()
 		inspect_arrival.hide()
 
 func show_entry(index: int) -> void:
@@ -160,7 +148,6 @@ func show_entry(index: int) -> void:
 	var entry: Dictionary = visible_entries[index]
 	var lines: Array[String] = [str(entry.title), ""]
 	action.hide()
-	navigate.hide()
 	inspect_arrival.hide()
 	last_arrival_check.clear()
 	source_selection.clear()
@@ -190,14 +177,6 @@ func show_entry(index: int) -> void:
 		var conditions: Dictionary = links.pack_conditions(int(data.relation.NpcSpawnPackID))
 		if not conditions.NpcSpawnPackSchedulePeriod.is_empty() or not conditions.DaynightSpawnPack.is_empty() or not conditions.WorldBossRaidView.is_empty(): lines.append("기간·주야·보스 일정 조건이 있어 자동 생성을 보류합니다.")
 		lines.append("\n이 영역을 생성 개체 수나 확정된 개별 위치로 사용하지 않습니다.")
-	elif entry.kind == "host_portal":
-		var state: Dictionary = HOST_PORTALS.inspect(world, entry.receipt)
-		lines.append("현재 게임에 이미 연결된 이동석입니다.")
-		lines.append("기존 통행 격자로 걸어가며, 도착하면 기존 포탈 규칙이 적용됩니다.")
-		lines.append("리니지M 원본 포탈과 같은 연결이라고 추정하지 않습니다.")
-		lines.append("\n" + str(state.reason))
-		navigate.disabled = not state.ok
-		navigate.show()
 	else:
 		var data: Dictionary = entry.data
 		var target: Dictionary = data.target_territory
@@ -248,15 +227,3 @@ func use_source_portal() -> void:
 		detail.text = str(last_source_result.reason) + "\n\n" + detail.text
 		detail.scroll_to_line(0)
 		action.disabled = true
-
-func navigate_selected() -> void:
-	var selection: PackedInt32Array = rows.get_selected_items()
-	if selection.is_empty() or selection[0] >= visible_entries.size(): return
-	var entry: Dictionary = visible_entries[selection[0]]
-	if entry.kind != "host_portal": return
-	var result: Dictionary = HOST_PORTALS.walk_to(world, entry.receipt)
-	world.hud.show_message(str(result.reason))
-	if result.ok: world.hud._close_workspace()
-	else:
-		detail.text += "\n\n" + str(result.reason)
-		navigate.disabled = true
