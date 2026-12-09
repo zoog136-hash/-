@@ -1,5 +1,7 @@
 extends "res://tests/patch523_enhancement_main_test.gd"
+const ROSTER=preload("res://scripts/monsters/base508_source_roster.gd")
 const COMBAT=preload("res://scripts/crafting/patch523_equipment_combat.gd")
+const SOURCE523=preload("res://scripts/resources/current523_definition_rows.gd")
 var ui_only: bool=false
 
 func _initialize() -> void:
@@ -40,27 +42,59 @@ func run() -> void:
 	world.player.set_physics_process(false);world.field_population.set_process(false)
 	var book: Object=world.patch523_equipment
 	var initial_digest: String=book.digest
-	check(book.problem.is_empty() and book.data.source_files.size()==37,"all37 pinned source tables loaded")
-	check(book.data.enchantment.InvokeOption.size()==2216 and book.data.enchantment.InvokeOptionType.size()==71,"whole source invoke and type tables retained")
+	# The accepted model keeps "source_files" empty on purpose since #1230
+	# (patch523_rules_projection.gd: the compiler always cleared it before
+	# serializing; the pinned source archive SHA identifies the tables). The
+	# cold tables are read back through materialized_data() (verification
+	# reader) because the bounded model keeps them on storage.
+	var whole: Dictionary=book.materialized_data()
+	check(book.problem.is_empty() and str(whole.get("source_archive_sha256",""))==SOURCE523.SOURCE_SHA and whole.source_files.is_empty(),"pinned source archive loaded (source_files kept empty by the accepted model)")
+	check(whole.enchantment.InvokeOption.size()==2216 and whole.enchantment.InvokeOptionType.size()==71,"whole source invoke and type tables retained")
 	var target: TwilightMonster=world.MONSTER_SCENE.instantiate()
 	# A harness-owned actor uses the production NPC scene while remaining out
 	# of the field population pool, which legitimately recycles unregistered mobs.
 	world.add_child(target);target.global_position=world.player.global_position+Vector2(32,0)
-	check(not world.monster_db.is_empty(),"existing game NPC definition exists")
-	var npc_record: Dictionary=world.monster_db[0].duplicate(true)
-	target.setup(npc_record,world.player,world,world._monster_texture(npc_record))
+	# monster_db is the pre-November NPC list; with the 523 pack it is empty and
+	# NPCs come from the source roster, the field population's own path
+	# (base508_source_roster.for_spawn, as patch523_auto_target_main_test).
+	var native_npc: bool=world.monster_db.is_empty()
+	# The spawn host is the map the actor is admitted on (the current523
+	# field's own map, not active_map_id "aden_world").
+	var npc_record: Dictionary=ROSTER.for_spawn("lineagem_base508:npc:257:spawn:803:territory:563",TwilightMonster.spawn_host_map_id(world)) if native_npc else world.monster_db[0].duplicate(true)
+	check(not npc_record.is_empty(),"existing game NPC definition exists")
+	check(target.setup(npc_record,world.player,world,null if native_npc else world._monster_texture(npc_record)),"actual Monster setup")
 	target.set_physics_process(false);target.set_process(false);target.social_alert_cooldown=1000000
 	# Only this test target's HP is enlarged to observe all source hits without
 	# killing it or generating loot. This is not an original-NPC-stat claim.
 	target.max_hp=1000000;target.hp=target.max_hp;target.hp_bar.max_value=target.max_hp
 	var cases: Dictionary={}
-	for id: String in book.data.equipment_runtime:
-		var runtime: Dictionary=book.data.equipment_runtime[id]
+	# The bounded rules model offloads the per-item runtime to its record file
+	# (data.equipment_runtime is then only the RUNTIME_MARK); read every item
+	# through the public accessor, as the game does.
+	var offloaded: bool=book.data.equipment_runtime.get(book.RUNTIME_MARK)==true
+	var runtime_ids: Array=book._runtime_ids.keys() if offloaded else book.data.equipment_runtime.keys()
+	for id: String in runtime_ids:
+		var runtime: Dictionary=book.equipment_runtime_of(id)
+		if runtime.is_empty():continue
 		for bless: String in runtime.invokes:
 			for rank: String in runtime.invokes[bless]:
 				for row: Dictionary in runtime.invokes[bless][rank]:
 					if not cases.has(int(row.row_id)):cases[int(row.row_id)]={"id":id,"bless":int(bless),"rank":int(rank),"row":row}
-	check(cases.size()==130,"all130 connected source invoke rows, not a few samples")
+	# Measured 2026-12-09 on main after #1473 (live InvokeOptions projected
+	# from float definition rows), identical with and without the original
+	# 523 pack: 1733 distinct InvokeOption rows are connected to native
+	# equipment. This matrix drives the two numeric kinds whose whole effect
+	# is the hit/defence amount (attack_fixed_damage through on_hit,
+	# defence_flat_reduction through incoming): 33 + 98 = 131 rows, every one
+	# of them. The spell, counter and weapon-scale kinds are driven by
+	# items523_equipment_enchant_spell_test, patch523_native_equipment_spell_main_test
+	# and patch523_local_weapon_flat_main_test.
+	var by_kind: Dictionary={}
+	for row_id: int in cases:by_kind[cases[row_id].row.kind]=int(by_kind.get(cases[row_id].row.kind,0))+1
+	check(cases.size()==1733 and by_kind=={"attack_fixed_damage":33,"attack_source_spell":1555,"attack_weapon_scale":15,"defence_fixed_counter":32,"defence_flat_reduction":98},"all connected source invoke rows by kind "+JSON.stringify(by_kind))
+	for row_id: int in cases.keys():
+		if not cases[row_id].row.kind in ["attack_fixed_damage","defence_flat_reduction"]:cases.erase(row_id)
+	check(cases.size()==131,"all131 connected numeric hit/defence invoke rows, not a few samples ("+str(cases.size())+")")
 	var seen: int=0
 	for case: Dictionary in ([] if ui_only else cases.values()):
 		var record: Dictionary=equip_source(world,case.id,case.rank,case.bless)
