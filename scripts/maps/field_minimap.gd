@@ -92,7 +92,6 @@ func configure(controller: Node, value: PlayableField) -> void:
 				_install_native_crop(region, _native_overview.get_region(region))
 	else:
 		source_overview = _fallback_overview() if field is OriginalPlayableField else null
-	if field is NativePngField: source_overview = field.overview_texture()
 	if _tracks_local_field():
 		release_static()
 		cached_static_geometry_ready = false
@@ -481,7 +480,8 @@ func _draw_structure_geography() -> void:
 
 func _cache_boss_markers() -> void:
 	boss_region_mesh=null
-	if not field is NativePngField or str(field.data.map_id)!="escaros_world":return
+	# Only the removed Escaros PNG field drew cached boss markers.
+	return
 	# The same sampled floor dots previously submitted ~2,000 separate draws
 	# every displayed frame. Geometry is static for the lifetime of this field.
 	var positions:=PackedVector2Array()

@@ -94,9 +94,25 @@ jobs:
             --jq '.assets[] | select(.name | test("^twilight523-(resources-[0-9]+of[0-9]+|addon-[a-z0-9-]+)\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$RUNNER_TEMP/assets.txt"
           awk '{s+=$2} END {printf "PACK_ASSETS %d files, %.2f GB\n", NR, s/1e9}' "$RUNNER_TEMP/assets.txt"
           test -s "$RUNNER_TEMP/assets.txt"
+          # A transfer cut short leaves a file of the wrong size (2026-12-09:
+          # shard 5 lost its whole run to one). Retry each asset up to 4 times
+          # and name the asset when it still fails; the ZIP CRC and listing
+          # checks in tools/ci_source523_pack.py still run on every byte.
           while read -r id size name; do
-            gh api "repos/$PACK_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "$zips/$name"
-            test "$(stat -c %s "$zips/$name")" = "$size"
+            got=0
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$PACK_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "$zips/$name" \
+                 && got=$(stat -c %s "$zips/$name") && [ "$got" = "$size" ]; then
+                break
+              fi
+              echo "::warning title=Pack download::$name attempt $attempt: $got of $size bytes, retrying"
+              got=0
+              sleep $((attempt * 15))
+            done
+            if [ "$(stat -c %s "$zips/$name" 2>/dev/null || echo 0)" != "$size" ]; then
+              echo "::error title=Pack download::$name: expected $size bytes after 4 attempts"
+              exit 1
+            fi
           done < "$RUNNER_TEMP/assets.txt"
           df -h / | tail -1
           python3 tools/ci_source523_pack.py --zips "$zips" --output "$RUNNER_TEMP/source523"

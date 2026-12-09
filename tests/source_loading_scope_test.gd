@@ -8,6 +8,7 @@ extends SceneTree
 const SCOPE = preload("res://scripts/ui/original_ui/source_loading_scope.gd")
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const PRODUCERS = preload("res://scripts/resources/current523_bake_producers.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
@@ -20,15 +21,29 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void: call_deferred("run")
 
 func run() -> void:
-	# The formula must stay identical to open_loading_fx() (source_pack.gd is
-	# not edited: its own bytes are part of the key).
+	# C-3 (2026-12-09): the scope key is the bake producer
+	# "original_ui_loading_scope" over the full bake key, not the bytes of
+	# source_pack.gd. Static check: only scope-producing code is an input.
 	var source: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_pack.gd")
-	check(source.contains('var scope_name := "original_ui_loading_" + expected_sha256.left(16)'), "scope name formula matches open_loading_fx")
-	check(source.contains('var scope_key := BAKE.key([bake_key, BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"])'), "scope key formula matches open_loading_fx")
-	check(source.contains("var bake_key := bake_key_for(expected_sha256) if bake_enabled else \"\""), "scope key uses the same full-bake key")
+	check(source.contains("var scope_name := LOADING_SCOPE.name_for(expected_sha256)"), "open_loading_fx names the scope through the producer")
+	check(source.contains("var scope_key := loading_scope_key(expected_sha256)"), "open_loading_fx keys the scope through loading_scope_key")
+	check(source.contains("return BAKE.producer_key(LOADING_SCOPE.name_for(manifest_sha), LOADING_SCOPE.PRODUCER, LOADING_SCOPE.SCHEMA, bake_key)"), "loading_scope_key follows the bake producer key rule")
+	check(source.contains("var bake_key := bake_key_for(manifest_sha) if bake_enabled else \"\""), "scope key uses the same full-bake key")
+	check(source.contains("return LOADING_SCOPE.produce(pack_root, baked, _files_intact)"), "the scope is produced only by the producer")
+	for path: String in ["res://scripts/ui/original_ui/source_pack.gd", "res://scripts/ui/original_ui/source_loading_scope.gd", "res://scripts/boot/loading_screen.gd"]:
+		var text: String = FileAccess.get_file_as_string(path)
+		check(not text.contains('code_key(["res://scripts/ui/original_ui/source_pack.gd"]') and not text.contains("loading_scope.v1") and not text.contains('"original_ui_loading_"'), "no second scope key/name formula in " + path)
+	var producer_path: String = "res://scripts/ui/original_ui/source_loading_scope_producer.gd"
+	var producer: String = FileAccess.get_file_as_string(producer_path)
+	check(not producer.is_empty() and not producer.contains("preload(") and not producer.contains("load(") and not producer.contains("res://") and not producer.contains("class_name"), "the scope producer reaches no other script or data file")
+	var entry: Dictionary = PRODUCERS.PRODUCERS.get(SCOPE.PRODUCER.PRODUCER, {})
+	check(entry.get("roots", []) == [producer_path] and entry.get("files", []) == [producer_path], "the producer manifest declares exactly the producer file " + JSON.stringify(entry))
+	var code: Dictionary = BAKE.producer_code(entry)
+	check(code.get("reason") == "narrow:verified" and not str(code.get("code", "")).is_empty(), "the scope key is narrow, not the global key " + JSON.stringify(code))
 	var sha: String = "0123456789abcdef".repeat(4)
 	check(SCOPE.name_for(sha) == "original_ui_loading_0123456789abcdef", "scope name for a pin")
-	check(SCOPE.key_for(sha) == BAKE.key([PACK.bake_key_for(sha), BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"]), "scope key for a pin")
+	check(SCOPE.key_for(sha) == BAKE.producer_key(SCOPE.name_for(sha), "original_ui_loading_scope", "loading_scope.v2", PACK.bake_key_for(sha)), "scope key for a pin")
+	check(SCOPE.key_for(sha) != BAKE.key([PACK.bake_key_for(sha), BAKE.code_key(["res://scripts/ui/original_ui/source_pack.gd"]), "loading_scope.v1"]), "scope key no longer depends on source_pack.gd")
 	check(not SCOPE.present(sha), "an unknown pin has no scope")
 	check(SCOPE.rebuild_from(null).get("reason") == "not_a_source_pack", "rebuild refuses a missing pack")
 	check(SCOPE.rebuild_from(PACK.new()).get("reason") == "pack_not_open", "rebuild refuses an unopened pack")

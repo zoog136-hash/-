@@ -848,20 +848,15 @@ func import_state(data: Dictionary) -> void:
 	schools = state.get("schools", {"요정":"water"}).duplicate(true)
 	seed_starters()
 	if not data.has("original_skill_state"):
-		# Previous versions had no book ownership. Explicit quickslots are evidence
-		# of use; preserve valid names without granting every legacy class passive.
+		# Previous versions had no book ownership. Their skills are not imported
+		# (2026-12-09, new install, original 523 only: the old game_db skill list
+		# is retired); the quick slots, buffs and cooldowns are archived as is.
 		archived["pre_migration_quickslots"] = data.get("quickslots", []).duplicate(true)
 		archived["pre_migration_buffs"] = data.get("active_skill_buffs", {}).duplicate(true)
 		archived["pre_migration_cooldowns"] = data.get("skill_cooldowns", {}).duplicate(true)
 		for entry: Dictionary in data.get("quickslots", []):
 			if str(entry.get("kind", "")) != "skill": continue
-			var record := record_for(str(entry.get("id", "")))
-			if not record.is_empty() and permitted(record) and record.activation == "active":
-				var matches_legacy := false
-				for previous: Dictionary in world.legacy_skills_db:
-					if str(previous.get("name", "")) == str(record.name) and str(previous.get("grade", "")) == str(record.grade) and str(previous.get("class", "")) == str(record["class"]): matches_legacy = true
-				if matches_legacy: learned[str(record.id)] = 1
-				else: archived["unresolved_" + str(record.name)] = entry.duplicate(true)
+			archived["unresolved_" + str(entry.get("id", ""))] = entry.duplicate(true)
 		# Never translate a pre-2024 counter name into a different 2024 rarity.
 		# Its old buff is preserved in the archive instead of executing stale stats.
 		world.active_skill_buffs.clear()
