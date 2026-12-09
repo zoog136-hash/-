@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Make an incremental add-on pack for an installed TWILIGHT game pack.
+
+An add-on carries only what a later release needs on top of one game pack:
+original members picked from the published original/game ZIPs (nothing is
+regenerated or edited), add-on sections, or a regenerated startup/prebaked
+seed folder whose producer key changed with the game code. It installs through
+the app's existing add-on path in one pick and extracts into the same root as
+the game pack (user://source523), so the runtime reads both as one tree.
+
+The add-on descriptor (source523/source523_addon.json) names:
+  addon_id         SHA-256 of the canonical descriptor without this field
+  requires_pack_id the game pack it extends; the installer refuses any other
+  members          [[path, bytes, sha256], ...]  (all members, all parts)
+  sections         optional descriptor sections (same rules as the pack's)
+  startup          optional startup/prebaked index SHA-256s it adds
+
+A member that the base pack already holds is allowed only with identical
+bytes (pass --base-zip to check), so an add-on never silently replaces an
+original. Output is deterministic and written to a new directory outside
+the repository.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_game_pack as game  # noqa: E402
+
+ADDON_SCHEMA = "twilight-game-addon-v2"
+FILE_NAME = "twilight523-addon-{id8}-{part}of{parts}.zip"
+
+
+def zip_sources(paths):
+    """Every member of the given original/game/add-on parts -> Member source."""
+    found = {}
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            index = game._part_index(archive, path.name)
+            for row in index["members"]:
+                name, size = row[0], int(row[1])
+                game.require(game.safe_relative(name), f"{path.name}: unsafe {name!r}")
+                found.setdefault(name, (size, ("zip", path, game.PREFIX + name)))
+    return found
+
+
+def base_members(paths):
+    """[path] -> (bytes, sha256) of the base game pack (part indexes only)."""
+    rows, pack_id = {}, None
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            index = game._part_index(archive, path.name)
+            game.require(index.get("game") is True, f"{path.name}: not a game pack part")
+            pack_id = pack_id or index["pack_id"]
+            game.require(index["pack_id"] == pack_id, f"{path.name}: other game pack")
+            for name, size, digest in index["members"]:
+                rows[name] = (int(size), digest)
+    return pack_id, rows
+
+
+def directory_members(root: Path, prefix: str):
+    found = []
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        game.require(not path.is_symlink(), f"symlink: {path}")
+        name = prefix + path.relative_to(root).as_posix()
+        found.append(game.Member(name, "addon", path.stat().st_size, ("bytes", path.read_bytes())))
+    return found
+
+
+def build(args) -> dict:
+    requires = args.requires
+    base = {}
+    if args.base_zip:
+        base_id, base = base_members(args.base_zip)
+        game.require(requires in (None, base_id), "--requires differs from --base-zip")
+        requires = base_id
+    game.require(game.is_sha(requires), "--requires (or --base-zip) must name the base game pack id")
+    members = []
+    if args.members:
+        wanted = json.loads(args.members.read_text(encoding="utf-8"))
+        names = wanted.get("members") if isinstance(wanted, dict) else None
+        game.require(isinstance(names, list) and names, "--members needs {\"members\": [...]}")
+        sources = zip_sources(args.from_zip)
+        missing = [n for n in names if n not in sources]
+        game.require(not missing, f"{len(missing)} members not in --from-zip, e.g. {missing[:3]}")
+        for name in sorted(set(names)):
+            size, source = sources[name]
+            members.append(game.Member(name, "addon", size, source))
+    startup = []
+    for folder in args.startup_dir:
+        raw = (folder / game.STARTUP_INDEX).read_bytes()
+        index_sha = hashlib.sha256(raw).hexdigest()
+        parsed = json.loads(raw.decode("utf-8"))
+        game.require(parsed.get("schema") == game.STARTUP_SCHEMA and isinstance(parsed.get("files"), dict), f"{folder}: startup index")
+        expected = {game.STARTUP_INDEX} | {k + ".bin" for k in parsed["files"]}
+        present = {p.name for p in folder.iterdir() if p.is_file()}
+        game.require(present == expected, f"{folder}: files differ from its index")
+        members += directory_members(folder, f"startup_bakes/{index_sha}/")
+        startup.append(index_sha)
+    sections = {}
+    if args.sections:
+        sections = json.loads(args.sections.read_text(encoding="utf-8"))
+        game.require(isinstance(sections, dict), "--sections must be a JSON object")
+        for section, entry in sections.items():
+            game.require(section in game.SECTIONS and isinstance(entry, dict) and game.safe_relative(entry.get("root"))
+                         and game.is_sha(entry.get("manifest_sha256"))
+                         and entry.get("manifest") == f"{entry['root']}/{game.SECTIONS[section]}", f"section {section}")
+    game.require(members, "an add-on needs at least one member")
+    names = [m.name for m in members]
+    game.require(len(names) == len(set(names)), "duplicate member names")
+    members.sort(key=lambda m: m.name)
+    opened = {}
+    try:
+        game.measure(members, opened)
+        for m in members:
+            if m.group == "addon" and m.name.startswith("startup_bakes/"):
+                m.group = "startup"
+        game.startup_check(members)
+        for section, entry in sections.items():
+            row = next((m for m in members if m.name == entry["manifest"]), None)
+            game.require(row is not None and row.sha256 == entry["manifest_sha256"], f"{section} manifest differs")
+        replaced = []
+        for m in members:
+            if m.name in base:
+                game.require(base[m.name] == (m.size, m.sha256), f"{m.name} would replace a different base member")
+                replaced.append(m.name)
+        game.require(len(replaced) < len(members), "every member is already in the base pack")
+        parts = game.plan_parts(members, args.part_bytes, args.part_entries)
+        descriptor = {"schema": ADDON_SCHEMA, "cumulative_version": 523, "requires_pack_id": requires,
+                      "members": [[m.name, m.size, m.sha256] for m in members], "parts": len(parts)}
+        if sections:
+            descriptor["sections"] = sections
+        if startup:
+            descriptor["startup"] = startup
+        descriptor["addon_id"] = hashlib.sha256(game.canonical(descriptor)).hexdigest()
+        descriptor_bytes = json.dumps(descriptor, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        game.require(len(descriptor_bytes) < 16 << 20, "add-on descriptor over 16 MB")
+        out = args.output
+        out.mkdir(mode=0o700)
+        written = []
+        for number, chunk in enumerate(parts, 1):
+            name = FILE_NAME.format(id8=descriptor["addon_id"][:8], part=number, parts=len(parts))
+            index = {"schema": game.PART_SCHEMA, "pack_id": descriptor["addon_id"], "part": number, "parts": len(parts),
+                     "addon": True, "game": True, "members": [[m.name, m.size, m.sha256] for m in chunk]}
+            with zipfile.ZipFile(out / name, "x", zipfile.ZIP_STORED, allowZip64=False) as archive:
+                archive.writestr(game.zip_entry(game.PREFIX + game.PART_INDEX, True), game.canonical(index))
+                archive.writestr(game.zip_entry(game.PREFIX + game.ADDON_DESCRIPTOR, True), descriptor_bytes)
+                for m in chunk:
+                    with archive.open(game.zip_entry(game.PREFIX + m.name, game.deflated(m)), "w") as target:
+                        for block in m.chunks(opened):
+                            target.write(block)
+            written.append({"file": name, "members": len(chunk), "bytes": (out / name).stat().st_size,
+                            "sha256": game.sha256_file(out / name)})
+    finally:
+        for archive in opened.values():
+            archive.close()
+    report = {"addon_id": descriptor["addon_id"], "requires_pack_id": requires, "members": len(members),
+              "bytes": sum(m.size for m in members), "parts": written, "startup": startup,
+              "sections": sorted(sections), "same_as_base": len(replaced)}
+    (out / "addon_pack_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
+    return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--requires", help="base game pack id (64 hex)")
+    parser.add_argument("--base-zip", type=Path, action="append", default=[], help="base game pack part (index is read)")
+    parser.add_argument("--from-zip", type=Path, action="append", default=[], help="published ZIP to pick members from")
+    parser.add_argument("--members", type=Path, help="{\"members\": [...]} to pick from --from-zip")
+    parser.add_argument("--startup-dir", type=Path, action="append", default=[],
+                        help="regenerated startup/prebaked folder (startup_bakes.json + <name>.bin)")
+    parser.add_argument("--sections", type=Path, help="descriptor sections JSON the add-on supplies")
+    parser.add_argument("--part-bytes", type=int, default=game.MAX_PART_BYTES)
+    parser.add_argument("--part-entries", type=int, default=game.MAX_PART_ENTRIES)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    out = args.output.resolve()
+    if out == game.REPO or game.REPO in out.parents:
+        parser.error("--output must be outside the repository")
+    if out.exists():
+        parser.error("--output must be a new directory")
+    try:
+        print(json.dumps(build(args), ensure_ascii=False, indent=1))
+    except game.PackError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
