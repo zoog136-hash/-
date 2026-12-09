@@ -68,6 +68,17 @@ func _run() -> void:
 	_check(rules.source_card_receipts[0].nested.source_quantity == 1,
 		"export copies nested source receipts without sharing live save data")
 	rules.source_card_receipts.clear()
+	# Only quest-issued rows are kept (quest_reserved_spare reads them); other
+	# grant rows were never read and an older save drops them once on load.
+	var quest_row: Dictionary = {"origin":"quest_current523","card_id":7.0,"category":"변신","identity":"x","quest_use_token":"t"}
+	var old_state: Dictionary = {"source_card_receipts":[{"kind":"source523_fusion_point_reward","card_id":5}, quest_row, "bad", {"approximation":"TWILIGHT_BAG_TEST_CARD_REWARD"}]}
+	_check(RULES.dropped_receipts(old_state) == 3 and RULES.dropped_receipts({"source_card_receipts":[quest_row]}) == 0 and RULES.dropped_receipts({}) == 0,
+		"an older save reports the receipt rows this version drops")
+	var trimmed = RULES.new()
+	trimmed.configure(_fixture())
+	trimmed.import_state(old_state)
+	_check(trimmed.source_card_receipts.size() == 1 and trimmed.source_card_receipts[0].origin == "quest_current523" and trimmed.source_card_receipts[0].card_id is int and quest_row.card_id is float,
+		"load keeps only quest rows, normalizes their integers and leaves the input untouched")
 	rules.rng.seed = 81495
 	var counts: Dictionary = {"고급": 0, "희귀": 0, "영웅": 0, "전설": 0}
 	var seen_common: Dictionary = {}

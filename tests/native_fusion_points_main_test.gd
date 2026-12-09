@@ -7,6 +7,7 @@ const CARD_SOURCE=preload("res://scripts/cards/current523_card_catalog.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
+const CARD_GAIN=preload("res://tests/helpers/card_gain.gd")
 const WINDOW_KIT=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
 const FIRST:=146442
 var checks:int=0
@@ -220,18 +221,19 @@ func main(path:String)->void:
 	rejected.clear()
 	w.equipment_collections.test_save_writer=reject
 	trigger(button,controller)
-	ck(rejected.get("card_draw_fusion",{}).get("pity",{}).get(category,{}).get(grade)==1 and rejected.get("card_draw_fusion",{}).get("source_card_receipts",[]).size()==1,"actual claim writer candidate contains one remaining point and one original reward")
+	ck(rejected.get("card_draw_fusion",{}).get("pity",{}).get(category,{}).get(grade)==1 and CARD_GAIN.between(drawn_before,rejected.get("card_draw_fusion",{}))==[[category,full_card,1]] and rejected.get("card_draw_fusion",{}).get("source_card_receipts",[]).is_empty(),"actual claim writer candidate contains one remaining point and one original reward")
 	ck(cards.export_state()==drawn_before and cards.rng.state==untouched_rng and FileAccess.get_sha256(w.save_path())==pending_hash,"refused claim restores RNG, card and points")
 	w.equipment_collections.test_save_writer=Callable()
 	w.background_transactions_enabled=true
 	trigger(button,controller)
-	var proof:Dictionary=cards.source_card_receipts.back() if not cards.source_card_receipts.is_empty() else {}
+	# The reward is the lane's own seeded draw (full_card); non-quest grants keep
+	# no receipt row (user decision 2026-12-08), so ownership is the proof.
 	var pool:Dictionary=RULE.source_lane(category,grade)
-	ck(proof.get("purchase_id")==pool.get("offer") and proof.get("pool_id")==222 and cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1,"one exact original no-payment reward is delivered and one point remains")
+	ck(pool.get("pool")==222 and CARD_GAIN.between(drawn_before,cards.export_state())==[[category,full_card,1]] and cards.pity[category][grade]==1 and cards.source_card_receipts.is_empty(),"one exact original no-payment reward is delivered and one point remains")
 	ck(w.background_save_pending(),"worker still owns the original staged transaction path")
 	ck([w.inventory.get("마일리지",0),w.inventory.get("다이아",0),w.gold]==wallet_before,"never debits shop mileage, diamonds or Adena")
 	w._load_game(true)
-	ck(cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the worker saved both the remainder and the exact receipt")
+	ck(cards.pity[category][grade]==1 and CARD_GAIN.between(drawn_before,cards.export_state())==[[category,full_card,1]] and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the worker saved both the remainder and the exact card")
 	w.queue_free();await process_frame
 	completed=true
 

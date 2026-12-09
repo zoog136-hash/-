@@ -9,12 +9,15 @@ extends SceneTree
 ##   derived from it (instant clear "<clock>:<cycle>" per stage, holy experience
 ##   award, Orim synergy grants), and only the newest cycle / day of tries per
 ##   mode stays (dungeon_run_service / dungeon_play_service.compact_history).
+## - card receipts: only quest-issued rows (quest_reserved_spare) are kept
+##   (card_draw_fusion.dropped_receipts tells world to back the save up first).
 ## A second compaction drops nothing (one-time on an existing save).
 const MASTERY = preload("res://scripts/mastery/mastery523.gd")
 const RUNS = preload("res://scripts/dungeons/dungeon_run_service.gd")
 const SHOP = preload("res://scripts/shop/source523_shop_runtime.gd")
 const PLAY = preload("res://scripts/dungeons/dungeon_play_service.gd")
 const DEATH = preload("res://scripts/death/runtime.gd")
+const CARDS = preload("res://scripts/card_draw_fusion.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -86,5 +89,11 @@ func _initialize() -> void:
 	var death: Dictionary = {"dead_id":"1","records":[{"id":"1","at":now-30*day},{"id":"2","at":now-20*day},{"id":"3","at":now-2*day}]}
 	check(DEATH.compact_history(death, now) == 1 and death.records.size() == 2 and str(death.records[0].id) == "1" and str(death.records[1].id) == "3", "the current death and records still in recovery are kept, an old one dropped")
 	check(DEATH.compact_history(death, now) == 0, "a second death compaction drops nothing")
+	var card_state: Dictionary = {"source_card_receipts":[{"origin":"quest_current523","card_id":1},{"kind":"source523_fusion_point_reward"},{"origin":"quest_current523_immediate"}]}
+	check(CARDS.dropped_receipts(card_state) == 2, "fusion-point and immediate quest card rows are dropped, the quest hold row kept")
+	var cards = CARDS.new()
+	cards.configure({})
+	cards.import_state(card_state)
+	check(CARDS.dropped_receipts(cards.export_state()) == 0 and cards.source_card_receipts.size() == 1, "a loaded save writes only the kept row, so the backup check runs once")
 	print("CAPPED_HISTORY_COMPACTION_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

@@ -6,8 +6,9 @@ extends SceneTree
 ##   catalog cards of the grade without date/server/test/exclusion), through
 ##   the fixed card owner;
 ## - the other rows of these categories were TJ 쿠폰 (PlayerValueReturn). The
-##   TJ coupon system was removed (사용자 결정 2026-12-08): used from the bag
-##   they take the ordinary "cannot use" path, are kept and open no TJ screen.
+##   TJ coupon system and the coupons themselves were removed (사용자 결정
+##   2026-12-08 "쿠폰 자체를 삭제해"): a new grant is refused with the removed-item
+##   reason (removed_items523 tj_coupon), so none reaches the bag.
 ## Without the pinned 523 tables only the routing runs. With them every such
 ## item is classified; with --runtime each one is used from the bag in Main.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -16,6 +17,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const RUNTIME = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## ItemCategory ScrollBuffCardRetry / ScrollBuffCardAwakenRetry.
 const CATEGORIES = ["ScrollBuffCardRetry","ScrollBuffCardAwakenRetry"]
 var checks: int = 0
@@ -49,7 +51,7 @@ func runtime() -> void:
 	for row: Dictionary in SOURCE.rows("ItemCategory"):
 		if str(row.get("Name","")) in CATEGORIES: categories[int(row.ID)] = true
 	var mystery: Dictionary = {"used":0,"empty_pool":0,"refused":{}}
-	var tj: Dictionary = {"kept":0,"unstaged":0,"refused":{}}
+	var tj: Dictionary = {"kept":0,"blocked":0,"refused":{}}
 	for row: Dictionary in SOURCE.rows("ItemClass"):
 		if row.get("TestItem", true) != false or not categories.has(int(row.get("CategoryID", 0))): continue
 		var id: int = int(row.ID)
@@ -64,7 +66,8 @@ func runtime() -> void:
 		var staged: Dictionary = INV.stage(world, [{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
 		if not staged.get("ok", false) or world._save_game(true, staged.overrides) != OK:
 			if is_mystery: mystery.refused[str(id)] = "stage:" + str(staged.get("error",""))
-			else: tj.unstaged += 1
+			elif str(staged.get("error","")) == RUNTIME.REASON and RUNTIME.removed(id): tj.blocked += 1
+			else: tj.refused[str(id)] = "stage:" + str(staged.get("error",""))
 			continue
 		world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
 		var name: String = str(record.name)
@@ -86,11 +89,11 @@ func runtime() -> void:
 			else: tj.refused[str(id)] = message + " / " + str(world.hud.active_section)
 		world.patch523_owner_state_problem = ""
 	check(mystery.refused.is_empty(), "every mystery card with a pool gives one card: " + JSON.stringify(mystery.refused).left(800))
-	check(tj.refused.is_empty(), "every former TJ coupon is kept and opens no TJ coupon screen: " + JSON.stringify(tj.refused).left(800))
+	check(tj.refused.is_empty() and tj.kept == 0 and int(tj.blocked) > 0, "every former TJ coupon is refused as a removed item before it reaches the bag (%d blocked): " % int(tj.blocked) + JSON.stringify(tj.refused).left(800))
 	check(world.get("tj_coupons") == null, "the TJ coupon runtime is removed")
 	check(int(mystery.used) > 0, "mystery cards were used")
 	evidence["mystery"] = {"used":mystery.used,"empty_pool":mystery.empty_pool,"refused":mystery.refused.size()}
-	evidence["former_tj_coupons"] = {"kept":tj.kept,"unstaged":tj.unstaged,"refused":tj.refused.size()}
+	evidence["former_tj_coupons"] = {"kept":tj.kept,"blocked":tj.blocked,"refused":tj.refused.size()}
 	world.queue_free()
 	await process_frame
 	if had_save:

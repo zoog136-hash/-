@@ -100,7 +100,8 @@ static func _build_definition(identity: Dictionary) -> Dictionary:
 	var unresolved: Array = []
 	# Preserve original ServerLimit order across the selected sets.
 	for row: Dictionary in SOURCE.rows("ServerLimit"):
-		if row.get("ServerLimitSetID") in limits:
+		# Definition columns are floats; `limits` holds ints (1.0 in [1] is false).
+		if _integer(row.get("ServerLimitSetID")) and int(row.ServerLimitSetID) in limits:
 			if not SOURCE.declared_exclusion("ServerLimit",row).is_empty(): _source_problem = "halphas_source_declared_exclusion:ServerLimit"; return {}
 			limit_rows.append(row)
 	for set_id: int in limits:

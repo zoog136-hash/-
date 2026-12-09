@@ -1,6 +1,12 @@
 extends RefCounted
 const QUEST_ONLY = preload("res://scripts/quests/retired_quest_items523.gd")
 const DISPLAY_IDS = preload("res://scripts/loot/item_label_exclusions523.gd")
+## 2026-12-08 removals (docs/ITEMS523_REMOVAL.md): deleted event items, mission
+## items, option-awakening confirm tickets. Folded into the base list with the
+## seed-archive rebuild, so catalog registration and every baked projection
+## drop them too (they were filtered at runtime only before).
+const REMOVED = preload("res://scripts/loot/removed_items523.gd")
+const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 ## TWILIGHT gameplay decision, not a source dummy marker or save migration.
 ## The earlier enhancement retirement remains a separate exact list.
 const IDS := {133134:true,133144:true,133154:true,133324:true,151863:true,151873:true,153904:true,153914:true,153924:true,153934:true,163603:true,163613:true,163623:true,163633:true,244282:true,351964:true,358932:true}
@@ -25,7 +31,14 @@ const AUDIT_SCROLL_IDS := {
 const REASON := "사용할 수 없는 물품입니다."
 
 static func item(id: Variant) -> bool:
-	return previously_excluded(id) or DISPLAY_IDS.item(id)
+	return previously_excluded(id) or DISPLAY_IDS.item(id) or folded_removal(id)
+
+## A removed item that joins the base list. Period copies the alias map folds
+## into a still-valid permanent item (item_period_aliases523, 101 of them carry
+## a dated deletion marker) stay out: their holders keep the permanent item.
+static func folded_removal(id: Variant) -> bool:
+	if not REMOVED.item(id): return false
+	return not ((id is int or id is float) and PERIOD.MAP.has(int(id)))
 
 static func previously_excluded(id: Variant) -> bool:
 	return audited_item(id) or QUEST_ONLY.item(id)

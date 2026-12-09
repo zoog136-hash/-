@@ -45,7 +45,8 @@ func _initialize()->void:
 	check(absent.preserved_unmapped_collection["변신"].owned.get("source:m523:1:25242",false),"missing pack keeps owned new identity inert and preserved")
 	var restored=Cards.new();restored.configure(catalog);restored.import_state(absent.export_state())
 	check(restored.total_count("변신","source:m523:1:25242")==2,"returning pack recovers exact permanent and duplicate count")
-	check(restored.source_card_receipts.size()==2 and restored.source_card_receipts[0].cannot_swap,"native source receipt provenance survives roundtrip")
+	# No-swap acts at grant time and keeps no receipt row (user decision 2026-12-08).
+	check(restored.source_card_receipts.is_empty() and not restored.pending_acquisition_confirmation.get("변신",{}).has("source:m523:1:25242"),"no-swap grants stay out of the reroll queue across the roundtrip and keep no receipt row")
 	var bad:Dictionary=catalog.duplicate(true)
 	for record:Dictionary in bad["변신"]:
 		if record.sourceId=="m523:1:25242":record.sourceId="m523:1:25172"

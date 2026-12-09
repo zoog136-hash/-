@@ -100,11 +100,21 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	var dummy: TwilightMonster=load("res://scenes/Monster.tscn").instantiate();world.monsters_root.add_child(dummy)
 	dummy.setup({"name":"자체 암흑 동빙 검증","hp":999999,"lv":world.level,"dark_resistance":0,"ice_resistance":0},world.player,world,null)
 	dummy.global_position=world.player.global_position+Vector2(25,0);dummy.set_physics_process(false)
-	check(is_equal_approx(adapter.step_seconds(1000),1.0/2.2),"source120 percent uses labelled positive reciprocal custom time")
+	# The earned stage-3 star reduction (120) adds to the equipped card's own
+	# original DecreaseChargeStepTime (source_card_charge_reduction_pct, 40 for
+	# 해방된 할파스): different original tables, and no row says one replaces
+	# the other (coordinator decision 2026-12-09: keep the sum).
+	var card_reduction: float=float(world._equipped_numeric_sum("source_card_charge_reduction_pct"))
+	check(is_equal_approx(adapter.step_seconds(1000),1.0/(1.0+(120.0+card_reduction)/100.0)),"source120 percent plus the card's own reduction uses labelled positive reciprocal custom time")
 	runtime.settings.custom_combat.charge_time_formula="linear_percent_with_source_minimum"
 	check(is_equal_approx(adapter.step_seconds(1000),.1),"alternate configured linear rule preserves source minimum at120percent")
 	runtime.settings.custom_combat.charge_time_formula="source_time_divided_by_one_plus_reduction_percent"
+	# Dark halves the chance before MONSTER_HIT_CHANCE_CAP and the fixed
+	# MONSTER_HIT_MULTIPLIER (x3) apply; a low-accuracy attacker keeps both the
+	# baseline and the halved chance below the cap, so the halving is visible.
+	dummy.melee_accuracy=-40
 	var baseline: float=world._monster_hit_chance(dummy,"melee")
+	check(baseline<float(world.MONSTER_HIT_CHANCE_CAP)-.001,"Dark fixture starts below the hit-chance cap "+str(baseline))
 	var skill: Dictionary={"id":"own-dark-fixture","status":"dark","status_chance":1.0,"duration":3.0}
 	check(world.original_skills.status.apply(skill,dummy,world) and is_equal_approx(world._monster_hit_chance(dummy,"melee"),baseline*.5),"own Dark actual status API lowers actual enemy hit probability")
 	skill.status="ice";skill.duration=2.0
@@ -121,7 +131,14 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	check(world._save_game(true)==OK,"own player condition saves through production writer")
 	var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(float(saved.halphas_star_enchant.custom_combat.ice)==2.0,"save records exact own player remaining time")
-	world._load_game(true);world.field_population.set_process(false)
+	var field_before: Variant=world.field_map
+	world._load_game(true);world.set_process(false);world.field_population.set_process(false)
+	# With the 523 pack the original map reopens over the next frames (it
+	# clears the selection and source actors); target only after it settles.
+	for wait: int in range(240):
+		if world.field_map!=field_before:break
+		await process_frame
+	await settle();world.set_process(false);world.field_population.set_process(false)
 	check(adapter.frozen(world.player) and is_equal_approx(adapter.remaining(world.player,"ice"),2.0),"real map reload restores player own condition after map reset")
 	adapter.tick(2.1);check(not adapter.frozen(world.player),"restored own player condition expires")
 	# Load rebuilt the map; construct a new current-life target for real paid casts.

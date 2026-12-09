@@ -208,6 +208,18 @@ func _boot_summary() -> void:
 		"static_peak_kb":500000, "static_peak_stage":"item_register", "available_kb_min":700000, "memavailable_kb_min":500000},
 		"boot memory keeps the peaks with their stage, the last VmHWM and the lowest available memory (%s)" % str(memory_summary.memory))
 	check(memory_summary.rss_growth == [["item_register", 310000], ["world_shop", 100000]], "VmRSS rises are summed per stage, largest first, falls ignored (%s)" % str(memory_summary.rss_growth))
+	# With no stage open a rise belongs to the stretch between two samples,
+	# not to the event that happened to be logged next (523.1335 blamed a few-KB
+	# definition table for Land entry); the label survives the public report.
+	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
+	BOOT_LOG._growth_label("original_ui_pack_d8a5d843528c16ff")
+	var gap_label: String = BOOT_LOG._growth_label("definitions_CompetitionDungeonAsset")
+	check(gap_label == "gap-original_ui_pack_d8--definitions_Competi", "an unstaged rise is credited to the gap between samples (%s)" % gap_label)
+	var staged: int = BOOT_LOG.begin("world_load_game")
+	check(BOOT_LOG._growth_label("definitions_Experience") == "world_load_game", "a rise inside an open stage stays with that stage")
+	BOOT_LOG.end("world_load_game", staged)
+	var labelled: Dictionary = REPORT.clean_snapshot({"session":ACTIVE, "boot":{"rss_growth":[[gap_label, 185000]]}})
+	check(labelled.boot.get("rss_growth") == [[gap_label, 185000]], "gap labels pass the public report's label rule")
 	var cleaned_memory: Dictionary = REPORT.clean_snapshot({"session":ACTIVE, "boot":{"memory":{"rss_peak_kb":760000, "rss_peak_stage":"item_register", "hwm_kb":770000, "token":"secret", "static_peak_stage":"/data/secret"},
 		"rss_growth":[["item_register", 310000], ["/sdcard/secret", 5], ["x", "secret"]]}})
 	check(cleaned_memory.boot.get("memory") == {"rss_peak_kb":760000, "rss_peak_stage":"item_register", "hwm_kb":770000} and cleaned_memory.boot.get("rss_growth") == [["item_register", 310000]]
