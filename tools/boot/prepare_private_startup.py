@@ -29,6 +29,8 @@ REQUIRED_AT_BOOT = REQUIRED | {
     "card_collection523_projection", "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
     "source523_consumable_territories", "source523_craft_input_ids", "source523_town_npc_regions",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top",
+    # Skill catalog records after prepare_source_direct (skill_catalog.gd).
+    "skill_source_direct523",
 }
 WORLD_HITS = {
     "card_collection523_projection",
