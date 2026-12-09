@@ -650,7 +650,7 @@ func build_bound(catalog_bytes: PackedByteArray, binding: Dictionary, binding_sh
 	for key: String in used: selected_bonuses[key] = bonuses[key]
 	var enchantment: Dictionary = {}
 	for table: String in ["ItemEnchantProbabilityGroup","ItemEnchantEquipGroupMapping","ItemEnchantScrollGroup","ItemEnchantScrollGroupMapping","BmItemEnchantProView","ItemEnchantCostView","ItemEnchantProbabilityView","ItemBlessEnchantProbability","ItemBlessCode","EquipSlotConfig","ItemEquipSlot"]: enchantment[table] = _tables[table]
-	var result: Dictionary = {"schema":"twilight-patch523-equipment-v1","snapshot":"patch523","catalog_sha256":_sha(catalog_bytes),"source_files":_evidence,
+	var result: Dictionary = {"schema":"twilight-patch523-equipment-v1","snapshot":"patch523","source_files":_evidence,
 		"source_archive_sha256":SOURCE.SOURCE_SHA,"recipes":recipes,"recipe_summary":{"active":recipes.size(),"rejected":rejected},"recipe_admission":admission,
 		"raw_recipes":{"inputs":inputs,"outputs":outputs,"views":views,"restrictions":restrictions},"guaranteed_boxes":boxes,
 		"items":bound_items,"bonuses":selected_bonuses,"bonus_types":_index(_tables.BonusType),"enchantment":enchantment,"source_exclusions":_exclusions}

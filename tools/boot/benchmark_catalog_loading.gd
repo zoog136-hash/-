@@ -120,7 +120,7 @@ func _run() -> void:
 	for pass_name: String in ["cold","warm"]:
 		var rules = RULES.new()
 		started = Time.get_ticks_usec()
-		var ok: bool = rules.load_original_bound(catalog_bytes,catalog.get("아이템",[]),catalog.get("patch523_crafting_catalog_contract",{}))
+		var ok: bool = rules.load_original_bound((catalog.get("아이템",[]) as Array).filter(func(record: Variant) -> bool: return not (record is Dictionary and record.get("source") == "inven")),catalog.get("patch523_crafting_catalog_contract",{}))
 		var elapsed: int = Time.get_ticks_usec()-started
 		_check(ok,pass_name+" equipment rules accepted")
 		if pass_name == "cold":digest=rules.digest
