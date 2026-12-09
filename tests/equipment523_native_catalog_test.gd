@@ -160,8 +160,8 @@ func _test_unavailable_owner() -> void:
 	_check(service._source(record) == 0,"an unavailable or unverified native identity cannot use a legacy/name fallback")
 	var path: String = OS.get_environment("EQUIPMENT523_RULES_FILE")
 	if path.is_empty(): return
-	_check(FileAccess.file_exists(path) and FileAccess.get_sha256(path) == "e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f39522cafd700","optional original-cache negative uses the existing exact byte-verified processing rules")
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != "e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f39522cafd700": return
+	_check(FileAccess.file_exists(path) and FileAccess.get_sha256(path) == "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545","optional original-cache negative uses the existing exact byte-verified processing rules")
+	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545": return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not parsed is Dictionary: return
 	service.store.pack = parsed
@@ -178,8 +178,8 @@ func _test_original_owner_api() -> void:
 	var path: String = OS.get_environment("EQUIPMENT523_RULES_FILE")
 	_check(not path.is_empty() and FileAccess.file_exists(path),"original native API test requires the existing verified processing cache")
 	if path.is_empty() or not FileAccess.file_exists(path): return
-	_check(FileAccess.get_sha256(path) == "e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f39522cafd700","original native API joins the exact immutable processing rules bytes")
-	if FileAccess.get_sha256(path) != "e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f39522cafd700": return
+	_check(FileAccess.get_sha256(path) == "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545","original native API joins the exact immutable processing rules bytes")
+	if FileAccess.get_sha256(path) != "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545": return
 	if not ResourceLoader.exists(Native.OWNER_PATH):
 		_check(false,"the published native owner must exist for its optional positive API test")
 		return

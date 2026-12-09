@@ -18,8 +18,8 @@ from build_five_systems import effect
 
 SCHEMA = "patch523-equipment-effects-v1"
 BASE_SCHEMA = "patch523-five-systems-v1"
-BASE_SHA = "e2a51dce910799ee31c7943b84a6b44d3c84dfb964b25fe8962f39522cafd700"
-BASE_BYTES = 9_894_720
+BASE_SHA = "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545"
+BASE_BYTES = 10_047_833
 SOURCE_SHA = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 
 
