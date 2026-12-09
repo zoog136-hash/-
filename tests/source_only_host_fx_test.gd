@@ -13,6 +13,7 @@ extends SceneTree
 ## the selection is also checked against the original table.
 const SOURCE_ONLY = preload("res://scripts/animation/source_only_host_fx.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const COMBAT_VFX = preload("res://scripts/animation/combat_vfx.gd")
 const ACTION_FX = preload("res://scripts/animation/player_action_fx.gd")
 const PROGRESSION = preload("res://scripts/skills/progression_runtime523.gd")
@@ -142,6 +143,12 @@ func _run() -> void:
 	var tables: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
 	var manifest: String = arg("--bank-manifest=")
 	var manifest_sha: String = arg("--bank-manifest-sha256=")
+	# Pack launch: the SP2 bank and tables the autoload selected.
+	if manifest.is_empty() and PACK.pack_configured():
+		var bank: Dictionary = PACK.bank()
+		manifest = str(bank.get("manifest_path", ""))
+		manifest_sha = str(bank.get("manifest_sha256", ""))
+		if tables.is_empty(): tables = PACK.definitions("")
 	if tables != "" and FileAccess.file_exists(tables) and manifest != "" and FileAccess.file_exists(manifest):
 		var context: Dictionary = {"current523_source_bank":{"schema":1,"enabled":true,"source_snapshot":"patch523","tables_zip":tables,"manifest_path":manifest,"manifest_sha256":manifest_sha}}
 		var boss: Dictionary = EFFECT.select_damage_effect(2389, context)

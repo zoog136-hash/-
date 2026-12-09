@@ -3,6 +3,7 @@ extends SceneTree
 ## disable a normal quest award merely because it is quest-granted.
 const Q=preload("res://scripts/quests/retired_quest_items523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const RET=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const SOURCE=preload("res://scripts/quests/source_quest523.gd")
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -31,7 +32,7 @@ func run()->void:
 	ck(plan.get("ok",false) and plan.exp==5 and plan.items.is_empty() and plan.source_retired_rewards.size()==1,"exclude the exact prop without refusing or changing a valid neighboring award")
 	if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated gameplay file"):
 		await main_fixture()
-	print("QUEST_ONLY_RETIREMENT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not OS.get_environment("TWILIGHT_QUEST_ONLY_DEFINITIONS").is_empty(), "quest-only items checked against the verified original source", "TWILIGHT_QUEST_ONLY_DEFINITIONS")))
+	print("QUEST_ONLY_RETIREMENT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not PACK.definitions("TWILIGHT_QUEST_ONLY_DEFINITIONS").is_empty(), "quest-only items checked against the verified original source", "TWILIGHT_QUEST_ONLY_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func main_fixture()->void:
@@ -62,7 +63,7 @@ func main_fixture()->void:
 	w.item_instances["aaaa1200"]={"name":held,"record":{"name":held,"source_item_class_id":1214},"source_reward_quantity":1,"quest_reward_receipt":receipt.duplicate(true)}
 	h.refresh_inventory(w.inventory);w._update_hud()
 	ck(not bag._inventory_entries().any(func(r:Dictionary)->bool:return r.get("name")==held) and w.item_instances.get("aaaa1200",{}).get("quest_reward_receipt")==receipt,"active surfaces suppress physical row, not receipt history")
-	var raw:String=OS.get_environment("TWILIGHT_QUEST_ONLY_DEFINITIONS")
+	var raw:String=PACK.definitions("TWILIGHT_QUEST_ONLY_DEFINITIONS")
 	if not raw.is_empty():
 		OS.set_environment("TWILIGHT_PATCH523_CONTENT",raw);RAW.reset()
 		ck(RAW.identity().get("source_sha256")==RAW.SOURCE_SHA,"verified unchanged original source")

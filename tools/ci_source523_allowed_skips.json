@@ -2,6 +2,10 @@
  "_comment": "Checks that may still report SKIPPED in the optional original-pack run (core-source523-pack.yml), each with the reason. Any other skip with the pack given fails that run. Shrink this list; never add a check only to make the run green.",
  "allowed": {
   "critical_effect_pixels_gl_test": "needs an OpenGL display; the core runner is headless (--headless forces the dummy renderer)",
-  "critical_screen_probe_gl_test": "needs an OpenGL display; the core runner is headless (--headless forces the dummy renderer)"
+  "critical_screen_probe_gl_test": "needs an OpenGL display; the core runner is headless (--headless forces the dummy renderer)",
+  "heart_seeker_original_flight_main_test": "partial with the pack: the flight part needs TWILIGHT_HEART_SEEKER_FIXTURE (a bank with its cooked effect index); --source523-pack installs no cooked effect index. Remove when the r8 cook ships the index in the pack (recheck after r8).",
+  "native_firework_main_test": "partial with the pack: the definitions part runs; the bank overlay part needs TWILIGHT_NATIVE_FIREWORK_BANK because --source523-pack installs no cooked effect index for the firework bank. Remove when the pack carries that index (recheck with the r8 cook).",
+  "native_smelt_inventory_main_test": "partial with the pack: Main runs on the installed smelt rule; the add-on ZIP installer part needs TWILIGHT_NATIVE_SMELT_ADDON (CI only has the extracted rule). Remove once the game pack (#1470) carries the equipment_smelt section.",
+  "item_scroll_arrival_waive523_test": "partial with the pack: arrival through the loading cover needs an OpenGL display; headless never fires RenderingServer.frame_post_draw (0 of 60 frames), a headless-runner limit. Remove if the pack run moves to a GL (xvfb) runner."
  }
 }

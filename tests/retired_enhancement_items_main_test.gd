@@ -1,6 +1,7 @@
 extends SceneTree
 const R=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const S=preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -17,7 +18,7 @@ func run()->void:
 	var w: Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.player.set_physics_process(false)
 	ck(QA.enter_game(w),"actual Main")
 	w.field_population.set_process(false)
-	var src: String=OS.get_environment("TW_TEST_RETIRED_SOURCE")
+	var src: String=PACK.definitions("TW_TEST_RETIRED_SOURCE")
 	if not src.is_empty():
 		OS.set_environment("TWILIGHT_PATCH523_CONTENT",src);S.reset()
 		# The isolated fixture installs the real pack after map entry; bind the

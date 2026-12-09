@@ -1,4 +1,5 @@
 extends SceneTree
+const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 ## The original 523 거래소 window (source_main_trade_window) over the offline
 ## trade runtime (scripts/exchange/trade523_market.gd). Without arguments (no
 ## original files): local offer limits, legacy settlement, save validation,
@@ -14,6 +15,7 @@ extends SceneTree
 ##    the opt-in Alice animated icon scenes. --targeted also requires the icons.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const MARKET=preload("res://scripts/exchange/trade523_market.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -116,6 +118,11 @@ func _run() -> void:
 		if value=="--targeted-economy":economy=true
 		if value=="--skill-rows":skill_rows=true
 		if value=="--fallback":fallback=true
+	# Pack launch: the installed original UI and actual Main (the pack's
+	# definitions, map and UI are selected); --targeted etc. stay opt-in.
+	if pack_dir.is_empty() and PACK.pack_configured():
+		pack_dir=PACK.ui("")
+		main=main or not pack_dir.is_empty()
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	if main:await _real_main()
 	if targeted or economy:await _targeted_main(targeted)
@@ -215,8 +222,13 @@ func _real_pack(pack_dir: String) -> void:
 	var reclaim_label: Node=label_node.get_meta("source_text",null) if is_instance_valid(label_node) else null
 	check(is_instance_valid(reclaim_label) and reclaim_label.original_options.text=="기존 매물 회수","the original tab displays the reclaim-only label")
 	if is_instance_valid(reclaim_label):
-		var title_width: float=reclaim_label.original_font.get_string_size(str(reclaim_label.original_options.text),HORIZONTAL_ALIGNMENT_LEFT,-1,int(reclaim_label.original_options.fontSize)).x
-		check(title_width*reclaim_label.scale.x<=94.01,"the actual original-font caption fits its authored tab without overlap")
+		# Measured as drawn (2026-12-08, Cocos label metrics): the left-anchored
+		# auto-size Text starts at its authored x (65.7 in the 165-wide tab)
+		# and advances by the original font's whole-pixel advances; Godot's
+		# fractional get_string_size is wider than what is drawn.
+		var placed: Dictionary=reclaim_label.line_placements()[0]
+		var drawn_width: float=METRICS.width(reclaim_label.original_font,str(placed.text),int(reclaim_label.original_options.fontSize))
+		check(float(placed.x)>=-0.01 and (float(placed.x)+drawn_width)*reclaim_label.scale.x<=94.01,"the actual original-font caption fits its authored tab without overlap: %.1f px from x %.1f" % [(float(placed.x)+drawn_width)*reclaim_label.scale.x,float(placed.x)])
 	check(_no_sale_controls(window),"the original inventory, re-register, registration input and confirmation are absent")
 	fake.sold=true
 	var calc: Dictionary=window._set_tab("calculate")

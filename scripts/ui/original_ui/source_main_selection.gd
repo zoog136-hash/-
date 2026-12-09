@@ -14,7 +14,8 @@ static func selected_pack(loading_fx_only: bool = false, loading_fx_scope: RefCo
 	if loading_fx_only and loading_fx_scope != null and loading_fx_scope.can_reuse_loading_fx(root, sha):
 		return {"ok":true, "selected":true, "pack":loading_fx_scope, "reused_loading_scope":true}
 	var pack=Pack.new()
-	var opened: Dictionary=pack.open_loading_fx(root,sha) if loading_fx_only else pack.open(root,sha)
+	# The loading indicator never opens the full original UI bake (523.1433).
+	var opened: Dictionary=pack.open_loading_fx(root,sha,false) if loading_fx_only else pack.open(root,sha)
 	if not opened.get("ok",false):
 		opened["selected"]=true
 		return opened
