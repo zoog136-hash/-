@@ -121,8 +121,14 @@ static func _required_miss(inputs: Dictionary, reason: String) -> void:
 	_count("required_miss")
 	var key: String = "%s:%s:%d" % [reason, str(inputs.get("consumer", "")), int(inputs.get("sprite_id", -1))]
 	if _required_reported.has(key) or _required_reported.size() >= MISSING_MAX: return
-	_required_reported[key] = true
+	_required_reported[key] = inputs.duplicate(true)
 	required_miss_reporter.call("cooked actor entry missing (phone game pack, no original fallback): " + key)
+
+## Each distinct required miss of this process: "reason:consumer:sprite" ->
+## the requested inputs (bounded; tools/pack/usage_scenarios.gd compares them
+## with the bundle's entries).
+static func required_misses() -> Dictionary:
+	return _required_reported.duplicate(true)
 
 ## The user setting (default on). Off: every actor uses the original path.
 ## Always on with the phone game pack (phone_required).

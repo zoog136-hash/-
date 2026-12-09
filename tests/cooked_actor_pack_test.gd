@@ -346,6 +346,7 @@ func phone_required_checks(data: Dictionary, other_roles: Dictionary) -> void:
 	check(STORE.lookup(other_roles).is_empty() and STORE.raw_fallback_refused() and STORE.last_miss == "entry_absent", "phone: a bundle without these inputs refuses the original fallback")
 	check(STORE.lookup(other_roles).is_empty() and reported.size() == 1 and int(STORE.stats().counters.get("required_miss", 0)) == 2,
 		"phone: every miss is counted, each distinct miss reported once: " + str(reported))
+	check(STORE.required_misses().size() == 1 and STORE.required_misses().values()[0] == STORE.selection_inputs(other_roles), "phone: the missed inputs are kept for diagnosis")
 	check(STORE.lookup(selection(data, ACTOR + 77)).is_empty() and STORE.last_miss == "absent" and not STORE.raw_fallback_refused(), "phone: a sprite without a bundle keeps the original path")
 	var refused: Node2D = PREVIEW.new()
 	root.add_child(refused)
