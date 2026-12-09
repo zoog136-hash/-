@@ -76,7 +76,13 @@ func _run() -> void:
 	check(LOADER.plan_steps(planned, LOADER.CHARACTERS) == planned, "roster loading verifies every selected item, maps and tiles included")
 	check(LOADER.plan_steps(planned, LOADER.MAIN) == planned, "Main keeps every selected verification item")
 	check(planned.size() == 4, "planning leaves the pending verification list intact")
-	check(not FileAccess.file_exists(LOADER.PREBAKE.OPTIONS.PATH), "test has isolated user data without map selection")
+	# With the installed 523 pack its autoload (Source523Pack) writes this file
+	# on start: the pack's map/tile manifests and an empty source_position.
+	# A player's map selection would carry a position; none may exist here.
+	var map_options := ConfigFile.new()
+	var no_selection: bool = not FileAccess.file_exists(LOADER.PREBAKE.OPTIONS.PATH) \
+		or (map_options.load(LOADER.PREBAKE.OPTIONS.PATH) == OK and map_options.get_value("play", "source_position", [0]) == [])
+	check(no_selection, "test has isolated user data without map selection")
 	# Fresh recovery regression: the prior measured hitch stays visible.
 	LOADER.FRAME_HITCH._previous = {"schema":1,"hitches":2,"worst":[{"ms":345,"sections":[["world",200]]}]}
 	var expected_hitch: String = LOADER.FRAME_HITCH.previous_line() + " · 기록 " + LOADER.FRAME_HITCH.PREV_NAME
@@ -96,7 +102,13 @@ func _run() -> void:
 	await _wait_outcome(loader, 1)
 	check(outcomes == [false], "missing destination emits explicit failure")
 	check(current_scene == origin and not paused, "load failure preserves the previous scene and its pause state")
-	check(loader.snapshot().failed and loader.snapshot().percent == 0 and not loader.snapshot().ready, "missing destination never completes work")
+	# Without the pack nothing is verified before the scene load: 0 percent.
+	# With it, the pack verification steps complete first (3 of 6, 50%); the
+	# missing destination still fails at scene_load with no scene work done.
+	var failed_at: Dictionary = loader.snapshot()
+	var no_work: bool = int(failed_at.percent) == 0 if int(failed_at.completed) == 0 \
+		else (str(failed_at.current) == "scene_load" and int(failed_at.scene_completed) == 0 and int(failed_at.completed) < int(failed_at.total) and int(failed_at.percent) < 100)
+	check(failed_at.failed and no_work and not failed_at.ready, "missing destination never completes work")
 	check(loader.get("_retry").visible, "load failure exposes retry")
 	loader.destination = DESTINATION
 	loader.call("_boot")
