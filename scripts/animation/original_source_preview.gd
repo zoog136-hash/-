@@ -203,7 +203,13 @@ func source_bank_request_context() -> Dictionary:
 func _configure_selected_roles(selected: Dictionary, initial_role: String) -> bool:
 	# Selection/admission belongs to the existing card/NPC caller. Each optional
 	# action is admitted independently, so missing HIT cannot remove valid RUN.
+	COOKED_STORE.last_miss = ""
 	var cooked: Dictionary = COOKED_STORE.lookup_inputs(COOKED_STORE.selection_inputs(selected,playback_mode_override)) if COOKED_STORE.available() else {}
+	if cooked.is_empty() and COOKED_STORE.raw_fallback_refused():
+		# Phone game pack: this sprite is cooked, so its original SP2 is not
+		# installed; the missing entry is reported, never drawn from raw.
+		reference_bank_status = {"ok":false,"error":"current523_cooked_entry_required","cooked_miss":COOKED_STORE.last_miss}
+		return false
 	if not cooked.is_empty() and _configure_cooked(cooked,str(selected.manifest_path),initial_role,str(selected.consumer),int(selected.sprite_id)):
 		# The optional roles were resolved (and verified) by the cook run.
 		var resolved: Dictionary = cooked.entry.get("resolved_selection",{})
@@ -375,6 +381,7 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 	if not explicit_role_action_bindings.has(initial_role):
 		reference_bank_status = {"ok":false,"error":"Explicit initial caller role is required."}
 		return false
+	COOKED_STORE.last_miss = ""
 	if COOKED_STORE.available() and COOKED_STORE.cookable_consumer(card_consumer):
 		var cooked: Dictionary = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override))
 		var looped_roles: Array = []
@@ -399,6 +406,10 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 			return true
 	if require_cooked:
 		reference_bank_status={"ok":false,"error":"current523_item_effect_cooked_overlay_missing"}
+		return false
+	if COOKED_STORE.raw_fallback_refused():
+		# Phone game pack: see _configure_selected_roles.
+		reference_bank_status = {"ok":false,"error":"current523_cooked_entry_required","cooked_miss":COOKED_STORE.last_miss}
 		return false
 	var bank := REFERENCE_BANK.new()
 	var shared_npc: bool = card_consumer == "npc"

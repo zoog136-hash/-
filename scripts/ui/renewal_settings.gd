@@ -79,6 +79,9 @@ func configure(controller: Node) -> void:
 		cooked_toggle.text = "변환 액터 팩 사용 (새로 나타나는 몬스터부터 적용)"
 		cooked_toggle.button_pressed = COOKED_STORE.setting_enabled()
 		cooked_toggle.toggled.connect(func(on: bool) -> void: COOKED_STORE.set_setting_enabled(on))
+		# The phone game pack needs the cooked actors (no original fallback
+		# for cooked sprites): no off switch there.
+		cooked_toggle.visible = not COOKED_STORE.phone_required
 		stack.add_child(cooked_toggle)
 	stack.add_child(HSeparator.new())
 	stack.add_child(UI.label("오디오",18,UI.GOLD))

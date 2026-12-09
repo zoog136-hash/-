@@ -236,6 +236,7 @@ func run() -> void:
 	COMPOSITOR.screen_copy_available = true
 	check(STORE.lookup(selection(data)).is_empty(), "screen-copy (desktop) path -> original path")
 	COMPOSITOR.screen_copy_available = false
+	phone_required_checks(data, other_roles)
 	STORE.root_override = scratch.path_join("nowhere")
 	STORE.reset_for_tests()
 	STORE.root_override = scratch.path_join("nowhere")
@@ -329,6 +330,35 @@ func run() -> void:
 	await check_lazy_page_recovery(render)
 	check_index_eviction_reuses_live_bundle(lossless_dir, selected)
 	finish(previous_copy, previous_gpu)
+
+## Phone game pack (cooked_actor_store.gd phone_required): the cooked pack
+## cannot be turned off; a cooked sprite whose bundle lacks the requested
+## inputs is reported and never drawn from the original bank; a sprite
+## without a bundle keeps the original path. Desktop default stays unchanged.
+func phone_required_checks(data: Dictionary, other_roles: Dictionary) -> void:
+	var reported: Array = []
+	var previous_reporter: Callable = STORE.required_miss_reporter
+	STORE.required_miss_reporter = func(message: String) -> void: reported.append(message)
+	check(not STORE.phone_required, "desktop/CI: cooked pack stays optional by default")
+	STORE.phone_required = true
+	check(STORE.setting_enabled(), "phone: the cooked pack cannot be turned off")
+	check(not STORE.lookup(selection(data)).is_empty() and not STORE.raw_fallback_refused(), "phone: an exact entry is drawn cooked")
+	check(STORE.lookup(other_roles).is_empty() and STORE.raw_fallback_refused() and STORE.last_miss == "entry_absent", "phone: a bundle without these inputs refuses the original fallback")
+	check(STORE.lookup(other_roles).is_empty() and reported.size() == 1 and int(STORE.stats().counters.get("required_miss", 0)) == 2,
+		"phone: every miss is counted, each distinct miss reported once: " + str(reported))
+	check(STORE.lookup(selection(data, ACTOR + 77)).is_empty() and STORE.last_miss == "absent" and not STORE.raw_fallback_refused(), "phone: a sprite without a bundle keeps the original path")
+	var refused: Node2D = PREVIEW.new()
+	root.add_child(refused)
+	check(not refused._configure_selected_roles(other_roles.duplicate(true), "idle") and refused.reference_bank_status.get("error") == "current523_cooked_entry_required" and not refused.cooked_actor() and refused._layers.is_empty(),
+		"phone: the preview reports the missing cooked entry and builds no raw layers: " + str(refused.reference_bank_status))
+	refused.free()
+	var fallback: Node2D = PREVIEW.new()
+	root.add_child(fallback)
+	check(fallback._configure_selected_roles(selection(data, ACTOR), "idle") and fallback.cooked_actor(), "phone: the cooked entry still configures")
+	fallback.free()
+	STORE.phone_required = false
+	STORE.required_miss_reporter = previous_reporter
+	check(STORE.lookup(other_roles).is_empty() and not STORE.raw_fallback_refused(), "desktop: a missing entry falls back to the original path as before")
 
 func check_index_eviction_reuses_live_bundle(directory: String, selected: Dictionary) -> void:
 	STORE.reset_for_tests()
