@@ -356,8 +356,10 @@ def verify_unsealed(root, update, feed_path, commit, base_url, apks):
     ota.runtime_identity(pack)
     build = ota.pack_build(pack)
     reference = ticket["reference"]
-    if build["compat_key"] != reference["compat_key"]:
-        raise ValueError("OTA compatibility key differs from the prepared APK line; a new prepared APK and seal are needed")
+    # A changed compatibility key starts a new APK line: installed APKs of the
+    # prepared line are told to install the new APK (updater.gd "apk") and get
+    # no OTA. The feed must say so, so the change is never silent.
+    new_line = build["compat_key"] != reference["compat_key"]
     if build["version_code"] < reference["version_code"] or build["version_name"] != f"523.{build['version_code']}":
         raise ValueError("expected a compatible, newly stamped OTA")
     if build["commit"] != commit:
@@ -370,9 +372,20 @@ def verify_unsealed(root, update, feed_path, commit, base_url, apks):
             or type(feed.get("size")) is not int or feed["size"] != update.stat().st_size
             or feed.get("sha256") != ota.sha256(update) or feed.get("sealed") is not False):
         raise ValueError("publication feed does not match the exact unsealed OTA")
+    if feed.get("new_apk_line", False) is not new_line:
+        raise ValueError("publication feed must mark a new APK line exactly when the compatibility key changes")
+    if new_line and not (isinstance(feed.get("apk_url"), str) and feed["apk_url"].startswith("https://")):
+        raise ValueError("a new APK line must link its APK")
     for apk in apks:
         verify_apk_startup(apk, pack, pack.metadata[ota.SEED], None)
-    print(f"Verified unsealed development OTA {filename}: {feed['sha256']}")
+    kind = "new APK line (no OTA for the prepared line)" if new_line else "unsealed development OTA"
+    print(f"Verified {kind} {filename}: {feed['sha256']}")
+
+
+def apk_line(root, update):
+    """same: the export fits the prepared APK line; new: it starts a new APK line."""
+    build = ota.pack_build(ota.read_pack(update, capture=capture))
+    return "same" if build["compat_key"] == ticket_from(root)["reference"]["compat_key"] else "new"
 
 
 def seal_state(root):
@@ -418,6 +431,8 @@ def main():
     unsealed.add_argument("--base-url", required=True)
     unsealed.add_argument("--apk", type=Path, action="append", default=[])
     sub.add_parser("seal-state")
+    line = sub.add_parser("apk-line")
+    line.add_argument("--update", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "export" and args.output.resolve() == args.status.resolve():
         parser.error("use distinct PCK and status paths")
@@ -446,6 +461,8 @@ def main():
             verify_unsealed(root, args.update, args.feed, args.commit, args.base_url, args.apk)
         elif args.command == "seal-state":
             print(seal_state(root))
+        elif args.command == "apk-line":
+            print(apk_line(root, args.update))
         else:
             status = export(root, args.godot, args.output.resolve(), ticket_from(root))
             args.status.write_bytes(ota.encode(status) + b"\n")

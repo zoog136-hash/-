@@ -290,7 +290,22 @@ jobs:
             echo "::notice::APK is over the 2 GB release asset limit; it stays a workflow artifact"
           fi
           seal_flag=()
-          if [[ "$TWILIGHT_PUBLISHED_SEED" != published ]]; then seal_flag=(--unsealed); fi
+          if [[ "$TWILIGHT_PUBLISHED_SEED" != published ]]; then
+            seal_flag=(--unsealed)
+            # A changed compatibility key starts a new APK line: no OTA for the
+            # prepared line (its phones are asked to install this APK instead).
+            line=$(python3 tools/android/replay_published_startup.py apk-line --update build/twilight-update.pck)
+            if [[ "$line" == new ]]; then
+              seal_flag+=(--new-apk-line)
+              echo "::warning::New APK line: the compatibility key changed, so installed APKs get no OTA and are asked to install this APK"
+              {
+                echo "## New APK line"
+                echo
+                echo "The compatibility key differs from the prepared APK line, so this build publishes a new APK line"
+                echo "(\"new_apk_line\": true in update.json). Installed APKs of the old line get no OTA."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
           python3 tools/android/update_pack.py feed --pack build/twilight-update.pck --base-url "$base" --apk-url "$apk_url" \
             --output build/update.json "${seal_flag[@]}"
           python3 - <<'PY'
@@ -401,6 +416,10 @@ jobs:
               --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest" "${apks[@]}"
             echo "::warning::Publishing an unsealed dev OTA (no reviewed startup approval)"
             echo "## Unsealed dev OTA published ($(python3 -c 'import json;print(json.load(open("build/update.json"))["version_name"])'))" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$(python3 -c 'import json;print(json.load(open("build/update.json")).get("new_apk_line") is True)')" == True ]]; then
+              echo "::warning::Publishing a new APK line: installed APKs of the previous line get no OTA"
+              echo "## New APK line published (install the new APK)" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
       - name: Check Playtest release order
         id: release_order
@@ -446,7 +465,7 @@ jobs:
               return 1
             fi
             if [[ "$target" != "$GITHUB_SHA" ]]; then
-              gh release edit playtest-latest --target "$GITHUB_SHA" --notes "Automatic main build $(python3 -c 'import json;f=json.load(open("build/update.json"));print(f["version_name"] + ("" if f.get("sealed") else " (unsealed dev OTA)"))') ($GITHUB_SHA). The 523 resource pack is not included."
+              gh release edit playtest-latest --target "$GITHUB_SHA" --notes "Automatic main build $(python3 -c 'import json;f=json.load(open("build/update.json"));print(f["version_name"] + ("" if f.get("sealed") else " (unsealed dev OTA)") + (" (new APK line: install the APK; no OTA for older APKs)" if f.get("new_apk_line") else ""))') ($GITHUB_SHA). The 523 resource pack is not included."
             fi
           }
           if [[ "$PLAYTEST_RELEASE_ACTION" == already_current ]]; then
