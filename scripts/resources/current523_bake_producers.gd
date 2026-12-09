@@ -1133,8 +1133,6 @@ const PRODUCERS := {
 		"roots": ["res://scripts/unconfirmed523/item_contracts523.gd", "res://scripts/unconfirmed523/source523.gd"],
 		"ignore": [],
 		"files": [
-			"res://scripts/boot/boot_progress_log.gd",
-			"res://scripts/boot/startup_bake_pack.gd",
 			"res://scripts/content523/tutorial523.gd",
 			"res://scripts/loot/current523_native_fields.gd",
 			"res://scripts/loot/item_label_exclusions523.gd",
@@ -1142,7 +1140,6 @@ const PRODUCERS := {
 			"res://scripts/maps/current523_start_village.gd",
 			"res://scripts/quests/retired_quest_items523.gd",
 			"res://scripts/quests/source_dummy523.gd",
-			"res://scripts/resources/current523_bake_cache.gd",
 			"res://scripts/resources/current523_boot_row_spans.gd",
 			"res://scripts/resources/current523_cut_tables.gd",
 			"res://scripts/resources/current523_definition_rows.gd",
