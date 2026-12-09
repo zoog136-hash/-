@@ -426,6 +426,7 @@ CHECKS = [
     ('save_identical_payload_test', []),
     ('deferred_save_gate_test', ['--gate-only']),
     ('legacy_item_migration523_test', []),
+    ('legacy_scroll_event_row_retarget_test', []),
     ('ai_user_freed_actor_test', []),
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
@@ -1138,6 +1139,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'legacy_scroll_event_row_retarget_test',
     'original_ui_option_rows_test',
     'original_commerce_subui_main_test',
     'ai_users_test',
@@ -2088,6 +2090,7 @@ def main():
                       'save_identical_payload_test':'SAVE_IDENTICAL_PAYLOAD_RESULT',
                       'deferred_save_gate_test':'DEFERRED_SAVE_GATE_RESULT',
                       'legacy_item_migration523_test':'LEGACY_ITEM_MIGRATION523_RESULT',
+                      'legacy_scroll_event_row_retarget_test':'LEGACY_SCROLL_RETARGET_RESULT',
                       'ai_user_freed_actor_test':'AI_USER_FREED_ACTOR_RESULT',
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
