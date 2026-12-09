@@ -110,6 +110,13 @@ class NoLegacyResources(unittest.TestCase):
         ok = "## The native PNG field (NativePngField) was removed.\nfunc f(field):\n\treturn field is RemakePlayableField\n"
         self.assertEqual(CHECK.code_violations("scripts/x.gd", ok), [])
 
+    def test_old_catalog_reads_outside_the_pin_sites_fail(self):
+        line = 'var c = JSON.parse_string(FileAccess.get_file_as_string("res://data/catalog_v19.json"))\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/cards/new_card_reader.gd", line)), 1)
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const P = "res://data/game_db_v17.json"\n')), 1)
+        self.assertEqual(CHECK.code_violations("scripts/crafting/patch523_rules.gd", line), [])
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", '# res://data/catalog_v19.json was retired\n'), [])
+
 
 if __name__ == "__main__":
     unittest.main()

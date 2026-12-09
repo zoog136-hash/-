@@ -2,7 +2,6 @@ extends RefCounted
 class_name TwilightTransformationMovementScope
 
 const POLICY_PATH = "res://data/pr122_transform_motion_scope.json"
-const CATALOG_PATH = "res://data/catalog_v19.json"
 const MONSTER_POLICY_PATH = "res://data/pr122_monster_production_scope.json"
 const EXCLUDED_GRADES = ["신화", "전설", "영웅", "희귀", "고급", "일반"]
 static var _loaded: bool = false
@@ -58,10 +57,8 @@ static func requires_walk(profile_id: String) -> bool:
 		for grade: String in EXCLUDED_GRADES:
 			if not grades.has(grade):
 				return true
-		var catalog: Variant = JSON.parse_string(FileAccess.get_file_as_string(CATALOG_PATH))
-		if not catalog is Dictionary:
-			return true
-		for row: Dictionary in catalog.get("변신", []):
-			if grades.has(str(row.get("grade", ""))):
-				_run_only["transform:" + str(row.get("sourceId", ""))] = true
+		# The run-only list was keyed by Inven transform IDs read from
+		# catalog_v19 (retired, original 523 only 2026-12-09). Original card
+		# profiles ("transform:m508:<deck>:<id>") never matched those keys, so
+		# original transforms keep the WALK requirement exactly as before.
 	return not _run_only.has(profile_id)

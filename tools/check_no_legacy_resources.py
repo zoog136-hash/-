@@ -27,6 +27,11 @@ unconnected slot stays empty.
    authored and base508 test map/render/spawn modules and their data stay
    deleted (RETIRED_MAP_PATHS), and code names neither those paths nor their
    class/registry names (RETIRED_MAP_CODE).
+5. Old catalogs (2026-12-09, original 523 only): catalog_v19.json,
+   game_db_v17.json and catalog_image_index_v19.json are named only by the
+   files in OLD_CATALOG_READERS (their SHA pins and the item-only readers that
+   remain until the old catalogs are deleted). Cards (변신/마법인형/성물) come
+   from the original BuffCard decks; no new code may read the old catalogs.
 """
 import re
 import subprocess
@@ -70,7 +75,6 @@ RETIRED_MAP_PATHS = (
     # the old addon folder (retired 2026-12-09; the 523 route search moved to
     # scripts/maps/source_navigation.gd).
     "addons/twilight_l1j/", "data/l1j/",
-    "scripts/loot/source3_item_links.gd", "scripts/loot/source3_drop_extensions.gd",
     "scripts/loot/source3_reviewed_drop.gd", "data/monsters/source3_reviewed_drops.json",
     "data/monsters/source3_drop_extensions.json",
 )
@@ -79,6 +83,19 @@ RETIRED_MAP_CODE = re.compile(
     r"REMAKE_REGISTRY|NATIVE_PNG|BASE508_TEST|SOURCE_PNG_GAME|HOST_PORTALS|host_portal|"
     r"TwilightL1J\w*|SOURCE3_REVIEWED|EXTERNAL_SPX)\b|twilight_l1j|"
     r"res://(?:" + "|".join(re.escape(p) for p in RETIRED_MAP_PATHS) + r")")
+
+OLD_CATALOG_FILE = re.compile(r"res://data/(?:catalog_v19|game_db_v17|catalog_image_index_v19)\.json")
+# Exactly what still names the old catalogs (removed with the files, step D).
+OLD_CATALOG_READERS = (
+    "scripts/world.gd",                            # item section + load_original_bound bytes
+    "scripts/crafting/patch523_rules.gd",          # catalog_sha256 pin
+    "scripts/crafting/patch523_craft_catalog.gd",  # catalog_sha256 pin (common item ZIP)
+    "scripts/quests/quest_equipment523.gd",        # catalog_sha256 pin (quest equipment view)
+    "scripts/resources/built_in_startup_data.gd",  # prepared startup companions
+    "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
+    "scripts/ui/item_visual_resolver.gd",          # item-only reader
+    "scripts/shop/consumable_stock.gd",            # item-only reader
+)
 
 
 def tracked(root, *paths):
@@ -118,6 +135,8 @@ def code_violations(name, text):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_MAP_CODE.search(line):
             bad.append("%s:%d retired old map module %s" % (name, number, RETIRED_MAP_CODE.search(line).group(0)))
+        if name not in OLD_CATALOG_READERS and not line.strip().startswith(("#", "##")) and OLD_CATALOG_FILE.search(line):
+            bad.append("%s:%d old catalog read %s (cards come from the original BuffCard decks)" % (name, number, OLD_CATALOG_FILE.search(line).group(0)))
     return bad + bypass_violations(name, text)
 
 
