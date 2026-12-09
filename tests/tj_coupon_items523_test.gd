@@ -44,24 +44,16 @@ func runtime() -> void:
 	if not check(QA.enter_game(world), "actual Main map entry"): return
 	await process_frame
 	world.field_population.set_process(false); world.player.set_physics_process(false)
-	# Coupons with a bag record (some rows only exist as event rewards).
+	# Removed items have no catalog record (the base retired list holds them):
+	# an older save keeps them under the held name that carries the original ID.
 	var coupons: Array[String] = []
 	for id: Variant in REMOVED.TJ_COUPON_IDS:
-		var name: String = name_of(world, int(id))
-		if not name.is_empty() and coupons.size() < 3: coupons.append(name)
-	if not check(coupons.size() == 3, "three TJ coupons have a bag record (%d)" % coupons.size()): return
+		if coupons.size() < 4: coupons.append("옛 TJ 쿠폰 · 원본#%d" % int(id))
+	check(coupons.size() == 4 and coupons.all(func(n: String) -> bool: return world._find_catalog_item_record(n).is_empty()) and REMOVED.TJ_COUPON_IDS.keys().all(func(id: Variant) -> bool: return name_of(world, int(id)).is_empty()), "no TJ coupon has a catalog record any more")
 	var others: Array[String] = []
-	for id: int in OTHER_REMOVED + [ORDINARY]:
-		var name: String = name_of(world, id)
-		if not name.is_empty(): others.append(name)
-	check(others.size() >= 2 and not name_of(world, ORDINARY).is_empty(), "a non-coupon removed item and an ordinary item have bag records (%d)" % others.size())
-	# A coupon whose catalog record is gone is still found by the ID its held
-	# name carries (the removed items lose their records with the seed rebuild).
-	var bare_id: int = 0
-	for id: Variant in REMOVED.TJ_COUPON_IDS:
-		if name_of(world, int(id)).is_empty(): bare_id = int(id); break
-	var unrecorded: String = "옛 TJ 쿠폰 · 원본#%d" % bare_id
-	if check(bare_id > 0 and world._find_catalog_item_record(unrecorded).is_empty(), "a TJ coupon ID without a catalog record exists (#%d)" % bare_id): coupons.append(unrecorded)
+	for id: int in OTHER_REMOVED: others.append("옛 삭제 아이템 · 원본#%d" % id)
+	var ordinary: String = name_of(world, ORDINARY)
+	if check(not ordinary.is_empty(), "the ordinary item has a bag record"): others.append(ordinary)
 	# The old save form: plain name balances, one coupon locked and on a quick slot.
 	for name: String in coupons + others: world.inventory[name] = 3
 	world._sync_item_instances()
