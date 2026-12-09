@@ -14,6 +14,7 @@ extends SceneTree
 ##    the opt-in Alice animated icon scenes. --targeted also requires the icons.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const MARKET=preload("res://scripts/exchange/trade523_market.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -116,6 +117,11 @@ func _run() -> void:
 		if value=="--targeted-economy":economy=true
 		if value=="--skill-rows":skill_rows=true
 		if value=="--fallback":fallback=true
+	# Pack launch: the installed original UI and actual Main (the pack's
+	# definitions, map and UI are selected); --targeted etc. stay opt-in.
+	if pack_dir.is_empty() and PACK.pack_configured():
+		pack_dir=PACK.ui("")
+		main=main or not pack_dir.is_empty()
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	if main:await _real_main()
 	if targeted or economy:await _targeted_main(targeted)

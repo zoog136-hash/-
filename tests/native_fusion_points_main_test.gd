@@ -1,6 +1,7 @@
 extends SceneTree
 const RULE=preload("res://scripts/cards/source_fusion_points523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const CARDS=preload("res://scripts/card_draw_fusion.gd")
 const CARD_SOURCE=preload("res://scripts/cards/current523_card_catalog.gd")
@@ -38,7 +39,7 @@ func run()->void:
 	ck(legacy.claim_original_points("변신","희귀") and legacy.pity["변신"]["희귀"]==0 and not legacy.claim_original_points("변신","희귀"),"40 funds two individual claims and no third claim")
 	ck(RULE.choose([{"chance":58000,"source_id":85},{"chance":942000,"source_id":86}],57999).source_id==85 and RULE.choose([{"chance":58000,"source_id":85},{"chance":942000,"source_id":86}],58000).source_id==86 and RULE.choose([],1000000).is_empty(),"source million-point intervals are half-open and never rerolled")
 	normal_fusion()
-	var path:String=OS.get_environment("TWILIGHT_NATIVE_FUSION_POINT_DEFINITIONS")
+	var path:String=PACK.definitions("TWILIGHT_NATIVE_FUSION_POINT_DEFINITIONS")
 	if not path.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main"):
 		await main(path)
 		ck(completed,"Main finished the entire controlled test")
@@ -230,11 +231,22 @@ func main(path:String)->void:
 	# no receipt row (user decision 2026-12-08), so ownership is the proof.
 	var pool:Dictionary=RULE.source_lane(category,grade)
 	ck(pool.get("pool")==222 and CARD_GAIN.between(drawn_before,cards.export_state())==[[category,full_card,1]] and cards.pity[category][grade]==1 and cards.source_card_receipts.is_empty(),"one exact original no-payment reward is delivered and one point remains")
-	ck(w.background_save_pending(),"worker still owns the original staged transaction path")
+	# a27cd4364 (2026-12-06, "Preserve durable draw results"): the claim is a
+	# durable save (_save_game_durable), written before the call returns and
+	# never handed to the worker, even with background transactions enabled.
+	ck(not w.background_save_pending() and FileAccess.get_sha256(w.save_path())!=pending_hash,"the claim is written durably before it returns, not left to the worker")
 	ck([w.inventory.get("마일리지",0),w.inventory.get("다이아",0),w.gold]==wallet_before,"never debits shop mileage, diamonds or Adena")
 	w._load_game(true)
-	ck(cards.pity[category][grade]==1 and CARD_GAIN.between(drawn_before,cards.export_state())==[[category,full_card,1]] and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the worker saved both the remainder and the exact card")
+	ck(cards.pity[category][grade]==1 and CARD_GAIN.between(drawn_before,cards.export_state())==[[category,full_card,1]] and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the durable save holds both the remainder and the exact card")
+	# Close the original reward reveal and card windows before tearing Main
+	# down, so their pages and fonts are released before exit.
+	if is_instance_valid(w.hud.original_main_ui_controller):w.hud.original_main_ui_controller.close_feature_windows()
+	await process_frame
 	w.queue_free();await process_frame
+	# The original card windows lease icon pages from the shared registry; give
+	# them back like original_ui_trade_window_test so nothing leaks at exit.
+	for pack: RefCounted in preload("res://scripts/ui/source523_original_ui_icons.gd").packs_by_manifest.values():pack.release_cache_leases()
+	await process_frame
 	completed=true
 
 func trigger(button:Node,controller:Node)->void:

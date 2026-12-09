@@ -7,6 +7,7 @@ const CONTRADICTORY_TEST_CHARGE := 276903
 const TEST_CHARGE := 210454
 const HOLY_WATER := 226618
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const PACK_INPUT = preload("res://tests/pack_profile.gd")
 const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
 const VISIBLE_SLOT := 7
 
@@ -17,7 +18,9 @@ var evidence: Dictionary = {}
 func run() -> void:
 	check(STACK.profile({"source_item_class_id": UNIQUE}).is_empty(), "an ID alone cannot activate the reusable scroll")
 	check(EFFECTS.ain({"source_item_class_id": CONTRADICTORY_TEST_CHARGE}).is_empty(), "an ID alone cannot establish a charge")
-	if "--runtime" in OS.get_cmdline_user_args():
+	# Pack launch: the pinned definitions are installed, so the Main part runs.
+	var runtime: bool = PACK_INPUT.mode("--runtime" in OS.get_cmdline_user_args())
+	if runtime:
 		var ready := check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/"), "disposable profile") \
 			and check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA, "pinned original definitions")
 		var resume := "--retained-stock" in OS.get_cmdline_user_args()
@@ -29,7 +32,7 @@ func run() -> void:
 			world.queue_free()
 			await process_frame
 	ACCOUNT.session.clear()
-	print("NATIVE_UNIQUE_GROWTH_SCROLL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, "--runtime" in OS.get_cmdline_user_args(), "unique growth scroll on actual Main", "-- --runtime")))
+	print("NATIVE_UNIQUE_GROWTH_SCROLL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, runtime, "unique growth scroll on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func bag_use(item: String) -> bool:

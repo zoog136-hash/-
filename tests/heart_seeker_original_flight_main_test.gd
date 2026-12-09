@@ -4,6 +4,7 @@ extends SceneTree
 ## the exact original action universe derived by the normal cooker.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const EFFECTS=preload("res://scripts/resources/current523_source_effect_selection.gd")
 const STORE=preload("res://scripts/resources/cooked_actor_store.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -19,10 +20,14 @@ func _initialize()->void:run.call_deferred()
 func run()->void:
 	ck(not EFFECTS.select_spell_row({},"effect","patch523").get("ok",false),"unproven skill cannot select an effect")
 	var fixture:String=OS.get_environment("TWILIGHT_HEART_SEEKER_FIXTURE")
-	var definitions:String=OS.get_environment("TWILIGHT_HEART_SEEKER_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_HEART_SEEKER_DEFINITIONS")
+	# The fixture is a released bank together with its cooked effect index
+	# (<fixture>/cooked). A pack launch supplies the definitions and the bank but
+	# installs no cooked effect index, so the flight still waits for the fixture.
+	var needs:String="TWILIGHT_HEART_SEEKER_FIXTURE (bank with its cooked effect index; --source523-pack installs no cooked effect index)" if PACK.pack_configured() else "TWILIGHT_HEART_SEEKER_FIXTURE and TWILIGHT_HEART_SEEKER_DEFINITIONS"
 	if not fixture.is_empty() and not definitions.is_empty():
 		await exact(fixture,definitions)
-	print("HEART_SEEKER_ORIGINAL_FLIGHT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not fixture.is_empty() and not definitions.is_empty(), "original Heart Seeker flight on actual Main", "TWILIGHT_HEART_SEEKER_FIXTURE and TWILIGHT_HEART_SEEKER_DEFINITIONS")))
+	print("HEART_SEEKER_ORIGINAL_FLIGHT_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not fixture.is_empty() and not definitions.is_empty(), "original Heart Seeker flight on actual Main", needs)))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(fixture:String,definitions:String)->void:

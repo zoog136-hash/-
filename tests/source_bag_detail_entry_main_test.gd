@@ -146,6 +146,20 @@ func _registration(reference: String, commit: bool=false) -> void:
 				break
 		if await tap(register,"held original collection item"):
 			var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
+			# Since #1192 (3978cc4c3, 2026-12-03) a card whose authored detail the
+			# pack carries opens that detail first; its 등록 button registers.
+			if not is_instance_valid(review):
+				var detail_register: Control
+				for node: Node in page._scene.find_children("*","Node2D",true,false):
+					if not node.has_meta("source_button"):continue
+					var detail_action: Callable=node.get_meta("source_button")._activation
+					if detail_action.is_valid() and detail_action.get_method()=="_register_item_detail":
+						detail_register=area(node)
+						break
+				if is_instance_valid(detail_register) and await tap(detail_register,"original item detail registration"):
+					review=h.get_node_or_null("Root/TwilightConfirmation")
+			if not is_instance_valid(review):
+				print("SOURCE_BAG_DETAIL_REVIEW_DIAG message=",h.message_label.text," item_book=",JSON.stringify(h.original_main_ui_status.get("item_book_window",{})).left(400))
 			if ck(is_instance_valid(review) and review.get_script().resource_path=="res://scripts/ui/original_ui/source_main_awakening_review.gd","registration uses the original common confirmation"):
 				ck(saved==hash_file(),"opening the collection and its review leaves the save intact")
 				if commit:

@@ -8,6 +8,7 @@ extends SceneTree
 ## world/menu wiring.
 const Source = preload("res://scripts/collections/item_book523_source.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const Runtime = preload("res://scripts/collections/item_book523_runtime.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_item_book_window.gd")
 const LEGACY = preload("res://scripts/collections/equipment_collection_runtime.gd")
@@ -129,9 +130,13 @@ func _run() -> void:
 	_effects()
 	_wiring()
 	_bake()
+	var notice_pack: String = ""
 	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with("--notice-pack="): _notices(arg.trim_prefix("--notice-pack="))
-	print("ITEM_BOOK523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not str(Source.COMMON_SOURCE.identity().get("source_sha256", "")).is_empty() and Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--notice-pack=")), "real-archive bake and original notice art", "-- --notice-pack=<UI dir>")))
+		if arg.begins_with("--notice-pack="): notice_pack = arg.trim_prefix("--notice-pack=")
+	# Pack launch: the installed original UI the autoload selected.
+	notice_pack = PACK.ui(notice_pack)
+	if not notice_pack.is_empty(): _notices(notice_pack)
+	print("ITEM_BOOK523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not str(Source.COMMON_SOURCE.identity().get("source_sha256", "")).is_empty() and not notice_pack.is_empty(), "real-archive bake and original notice art", "-- --notice-pack=<UI dir>")))
 	quit(1 if not failures.is_empty() else 0)
 
 func _source() -> void:

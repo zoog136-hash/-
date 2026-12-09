@@ -3,6 +3,7 @@ extends SceneTree
 ## whose icon cannot resolve. Private original UI44 is optional for Core.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const SLOTS=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const FIRST="[변신 카드] 원본 이미지가 설치되지 않은 검증용 긴 이름"
 const OTHER="마법인형 제작 코인 상자 검증용 긴 이름"
@@ -17,7 +18,8 @@ func ck(ok:bool,label:String)->bool:
 func _initialize()->void:run.call_deferred()
 
 func run()->void:
-	var selected:bool=not OS.get_environment("TWILIGHT_INVENTORY_855_ACTUAL_UI").is_empty()
+	# The live case needs only the installed original UI: a pack launch selects it.
+	var selected:bool=PACK.mode(not OS.get_environment("TWILIGHT_INVENTORY_855_ACTUAL_UI").is_empty())
 	ck(SLOTS.ACTION==6500,"the original Common_Slot action label is unchanged")
 	if selected and ck(not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"installed original UI44 required for live case") and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main save"):
 		await live()

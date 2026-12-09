@@ -1,11 +1,13 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const C=preload("res://scripts/loot/native_growth_catalyst523.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const E=preload("res://scripts/loot/source523_item_effects.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 var checked:int=0
 var failures:Array[String]=[]
 var candidate:Dictionary={}
@@ -21,7 +23,7 @@ func run()->void:
 	ck(C.profile({},{}).is_empty() and not STACK.authorizes_experience_reward({"experience":1}),"no unrelated/unauthenticated item owner")
 	var source_end:int=Time.get_unix_time_from_datetime_string("2027-03-23T20:00:00")
 	ck(C.before_issue_end(source_end-1,540) and not C.before_issue_end(source_end,540),"source issue stops at the exact Korean boundary; not an offline recurrence")
-	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_CATALYST_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_NATIVE_CATALYST_DEFINITIONS")
 	if not definitions.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main profile"):
 		await exact(definitions)
 	print("NATIVE_GROWTH_CATALYST_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checked,"failures":failures}, not definitions.is_empty(), "exact growth catalyst on actual Main", "TWILIGHT_NATIVE_CATALYST_DEFINITIONS")))
@@ -44,6 +46,12 @@ func exact(definitions:String)->void:
 	var old:Dictionary=w.source_item_definition(353513).get("native_record",{})
 	ck(not old.is_empty() and STACK.profile(old).get("kind")!="exact_experience","the already-expired Halpha dose is not reopened")
 	var given:Dictionary=INV.stage(w,[{"item_class_id":C.ITEM_ID,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	# User decision 2026-12-08 (removed_items523.gd, 51668ae80): the catalyst
+	# is a deleted event item, refused by every grant path with the original
+	# sentence, so its use route is unreachable; the refusal is asserted.
+	if RETIRED.item(C.ITEM_ID):
+		ck(not given.get("ok",false) and given.get("error")==RETIRED.REASON,"the removed catalyst is refused by the supplier with the original sentence "+str(given.get("error","")))
+		w.queue_free();return
 	if not ck(given.get("ok",false),"physical original supplier "+str(given.get("error",""))):
 		w.queue_free();return
 	w.inventory=given.overrides.inventory;w.item_instances=given.overrides.item_instances

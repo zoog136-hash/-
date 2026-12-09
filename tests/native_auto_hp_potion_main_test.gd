@@ -3,6 +3,7 @@ extends SceneTree
 ## unsupported effect. Check actual bag and original-configured quickslot.
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -17,10 +18,12 @@ func ck(ok:bool,label:String)->bool:
 	return ok
 func _initialize()->void:run.call_deferred()
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_AUTO_HP_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_AUTO_HP_DEFINITIONS")
+	var ran:bool=false
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
-		await exact(source)
-	else:
+		await exact(source);ran=true
+	# The input-free check also runs when the pack launch supplied the input.
+	if not ran or PACK.pack_configured():
 		ck(D.hp_use_metadata({}).get("ok")==false,"no input is not an HP potion")
 	print("NATIVE_AUTO_HP_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "exact auto HP potion on actual Main", "TWILIGHT_AUTO_HP_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
@@ -114,6 +117,11 @@ func home_elixir(w:Node)->void:
 	if not ck(not uid.is_empty(),"large potion stock is physical"):return
 	var name:String=str(item.name);var ref:String=name+"@@@"+uid
 	var key:String="m523:item:"+str(large)
+	# User rule 2026-12-08 (a72ecc63a): below the HP auto threshold the HUD
+	# potion slot is drunk with no quickslot or AUTO flag. These checks are about
+	# the manual elixir's own quickslot and bag routes, so HP auto is off here,
+	# as in hud_potion_slot_auto_use_main_test's "HP auto off" case.
+	w.set_consumable_auto_settings({"hp_enabled":false})
 	var base:String=FileAccess.get_sha256(w.save_path())
 	w.quickslots[0]={"kind":"item","id":name,"auto":true};w.auto_item_clock=0.0;w._run_auto_item_quickslots(1.0)
 	ck(not w._quickslot_auto_allowed(w.quickslots[0]) and w.hp==100 and STACK.proof(w,uid).get("remaining")==2,"no unsupported automatic end-run of source manual item")

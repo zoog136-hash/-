@@ -3,6 +3,7 @@ extends SceneTree
 ## save with two genuine physical leather receipts and original equipment.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const Chrome=preload("res://scripts/ui/original_ui/source_main_inventory_bindings.gd")
 const Delete=preload("res://scripts/loot/inventory_item_delete.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -30,7 +31,9 @@ func ck(ok: bool,label: String) -> bool:
 	return ok
 
 func run() -> void:
-	var source: String=OS.get_environment("TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS")
+	# Pack launch: the pinned tables archive the autoload selected, so this
+	# suite and its subclasses run their exact() part (pack_part_ran is true).
+	var source: String=PACK.definitions("TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS")
 	root.size=Vector2i(2048,919)
 	if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main user directory"):
 		w=load("res://Main.tscn").instantiate()
