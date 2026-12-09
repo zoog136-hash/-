@@ -409,6 +409,10 @@ static func _verify_storage(name: String, entry: Dictionary) -> bool:
 	if size != expected_size or not STAMPED.matches(path, expected_digest):
 		LOG.cache(name, "missing" if size < 0 else "verify_fail")
 		return false
+	# Keep a newly recorded stamp: bakes verified after the original UI opened
+	# (e.g. native_item_templates, 160 MB, in item_register) were hashed again
+	# on every start because nothing wrote their stamp. No write when unchanged.
+	STAMPED.flush()
 	var fields := {"bytes": int(meta.bytes), "seed": entry.get("seed", false), "reused": entry.get("reused", false)}
 	if compact: fields["stored_bytes"] = size
 	LOG.cache(name, "hit", fields)
