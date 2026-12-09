@@ -80,4 +80,4 @@ jobs:
         run: |
           python -m unittest test_build_game_pack -v
           # The pins the builder reads parse from this checkout's game code.
-          python -c "import build_game_pack as g; p = g.code_pins(); assert p['cooked_parts'] and p['cooked_addon_packs'] and len(p['feedback_files']) == 10, p"
+          python -c "import build_game_pack as g; p = g.code_pins(); assert p['cooked_parts'] and isinstance(p['cooked_addon_packs'], dict) and all(p['cooked_addon_packs'].values()) and len(p['feedback_files']) == 10, p"
