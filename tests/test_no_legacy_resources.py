@@ -114,8 +114,17 @@ class NoLegacyResources(unittest.TestCase):
         line = 'var c = JSON.parse_string(FileAccess.get_file_as_string("res://data/catalog_v19.json"))\n'
         self.assertEqual(len(CHECK.code_violations("scripts/cards/new_card_reader.gd", line)), 1)
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const P = "res://data/game_db_v17.json"\n')), 1)
-        self.assertEqual(CHECK.code_violations("scripts/crafting/patch523_rules.gd", line), [])
+        self.assertEqual(CHECK.code_violations("scripts/world.gd", line), [])
+        # The rules model no longer reads the old catalog (C-1): a new read there fails.
+        self.assertEqual(len(CHECK.code_violations("scripts/crafting/patch523_rules.gd", line)), 1)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", '# res://data/catalog_v19.json was retired\n'), [])
+
+
+    def test_retired_quest_equipment_view_fails(self):
+        self.assertEqual(len(CHECK.code_violations("scripts/quests/quest_equipment523.gd", 'if arg.begins_with("--quest-equipment-view="):pass\n')), 1)
+        self.assertEqual(len(CHECK.code_violations("tools/ci_core.py", "    ('t', ['--quest-equipment-view=user://x.json']),\n")), 1)
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if v.get("schema")=="twilight-quest-equipment-view-v1": pass\n')), 1)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the --quest-equipment-view route was retired\n"), [])
 
 
 if __name__ == "__main__":

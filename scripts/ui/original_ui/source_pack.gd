@@ -18,6 +18,9 @@ static var _warming_menu_pages: bool = false
 ## texture builds. Displayed textures have their own lifetime.
 const PAGE_CACHE=preload("res://scripts/ui/original_ui/source_pack_page_cache.gd")
 const VERIFIED=preload("res://scripts/resources/verified_file_memo.gd")
+## SHA-256 results kept across restarts (size + mtime stamp of a file that
+## already hashed correctly on this device).
+const STAMPED=preload("res://scripts/io/verified_stamps.gd")
 ## Device-local cooked pages: decoded once from verified bytes, pinned by their
 ## own SHA-256 and the original's (source_page_cook.gd).
 const PAGE_COOK=preload("res://scripts/ui/original_ui/source_page_cook.gd")
@@ -219,13 +222,14 @@ func open(pack_root: String, expected_sha256: String) -> Dictionary:
 	if not bake_key.is_empty() and BAKE.present(bake_name,bake_key):
 		# Authenticate every manifest byte without retaining a second large
 		# buffer while the already-verified bake and member hashes are read.
-		if FileAccess.get_sha256(manifest_path)!=expected_sha256: return _fail("manifest_hash_mismatch")
+		if not STAMPED.matches(manifest_path,expected_sha256): return _fail("manifest_hash_mismatch")
 		var baked: RefCounted=BAKE.open_records(bake_name,bake_key)
 		if baked!=null:
 			var slim: Variant=baked.read("meta")
 			if slim is Dictionary and slim.get("schema")=="twilight-original-ui-v1" and slim.get("scenes") is Dictionary and slim.get("files") is Dictionary and _files_intact(pack_root,slim.files).is_empty():
 				_adopt(slim,pack_root,expected_sha256)
 				_records=baked
+				STAMPED.flush()
 				return {"ok":true,"scene_count":manifest.scenes.size(),"rendered":false}
 	# A stale/damaged bake still falls back to the exact pinned original bytes.
 	# Hash this buffer independently of the earlier streaming check.
@@ -256,7 +260,7 @@ static func _loading_manifest_problem(pack_root: String, expected_sha256: String
 	var manifest_size := FileAccess.get_size(manifest_path)
 	if manifest_size <= 0 or manifest_size > MANIFEST_MAX_BYTES:
 		return "manifest_size_or_access"
-	if expected_sha256.length() != 64 or FileAccess.get_sha256(manifest_path) != expected_sha256:
+	if expected_sha256.length() != 64 or not STAMPED.matches(manifest_path, expected_sha256):
 		return "manifest_hash_mismatch"
 	return ""
 
@@ -277,7 +281,11 @@ func can_reuse_loading_fx(pack_root: String, expected_sha256: String) -> bool:
 ## The loading indicator uses one authored CSB, one atlas and one font.
 ## Keep its view confined to those verified originals. The HUD still opens
 ## the complete pack and checks all of its original files before binding.
-func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
+## allow_full_bake=false (the boot loading screen): when neither the current
+## nor an earlier stored scope verifies, refuse ("original_ui_loading_scope_missing")
+## instead of opening the ~108 MB full bake; the world HUD or the prebaked
+## seed writes the scope.
+func open_loading_fx(pack_root: String, expected_sha256: String, allow_full_bake: bool = true) -> Dictionary:
 	var manifest_problem := _loading_manifest_problem(pack_root, expected_sha256)
 	if not manifest_problem.is_empty(): return _fail(manifest_problem)
 	var bake_key := bake_key_for(expected_sha256) if bake_enabled else ""
@@ -306,6 +314,8 @@ func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
 			if reused.get("complete", false):
 				scope = reused
 				_store_loading_scope(scope_name, scope_key, scope)
+	if not scope.get("complete", false) and not allow_full_bake:
+		return _fail("original_ui_loading_scope_missing")
 	if not scope.get("complete", false):
 		records = BAKE.open_records(bake_name_for(expected_sha256), bake_key)
 		if records == null: return _fail("original_ui_pack_not_baked")
@@ -399,8 +409,47 @@ func _adopt(value: Dictionary, pack_root: String, expected_sha256: String) -> vo
 
 ## "" when every original file of the pack is present with its declared size
 ## and SHA-256 (and bitmap fonts have their pages); else the failure code.
+## Every original file is present with its pinned size and SHA-256. Same
+## checks and failure codes as MANIFEST._files_intact (which the manifest
+## verification of a fresh bake still uses); the SHA-256 of a file that
+## already hashed correctly on this device is taken from its unchanged stamp
+## (verified_stamps.gd) instead of re-reading all ~182 MB on every boot.
 static func _files_intact(pack_root: String, files: Dictionary) -> String:
-	return MANIFEST._files_intact(pack_root, files)
+	var members := files.keys()
+	var lanes := mini(4, OS.get_processor_count())
+	var problem: String = ""
+	if members.size() < 128 or lanes < 2:
+		problem = _check_stamped_files(pack_root, files, members, 0, members.size())
+	else:
+		var results: Array[String] = []
+		results.resize(lanes)
+		var slice_size := ceili(float(members.size()) / lanes)
+		var task := WorkerThreadPool.add_group_task(func(lane: int) -> void:
+			var first := lane * slice_size
+			results[lane] = _check_stamped_files(pack_root, files, members, first, mini(first + slice_size, members.size()))
+		, lanes, lanes)
+		WorkerThreadPool.wait_for_group_task_completion(task)
+		for result: String in results:
+			if not result.is_empty():
+				problem = result
+				break
+	STAMPED.flush()
+	return problem
+
+static func _check_stamped_files(pack_root: String, files: Dictionary, members: Array, first: int, end: int) -> String:
+	for index: int in range(first, end):
+		var member: String = members[index]
+		if not MANIFEST._safe_member(member): return "unsafe_source_path"
+		var entry: Variant=files[member]
+		if not entry is Dictionary or not entry.get("sha256") is String or not entry.get("bytes") is float and not entry.get("bytes") is int:
+			return "invalid_source_entry"
+		var path: String=pack_root.path_join("originals").path_join(member)
+		if not FileAccess.file_exists(path): return "source_missing:"+member
+		if FileAccess.get_size(path)!=int(entry.bytes) or not STAMPED.matches(path,str(entry.sha256)):
+			return "source_hash_or_size:"+member
+		if member.ends_with(".fnt") and not MANIFEST._font_pages_present(path,member,files):
+			return "bitmap_font_page_dependencies:"+member
+	return ""
 
 static func _offsets(values: Variant) -> Array:
 	return MANIFEST._offsets(values)

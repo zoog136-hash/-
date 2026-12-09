@@ -629,7 +629,6 @@ const PRODUCERS := {
 			"res://scripts/expedition/reward_cards.gd",
 			"res://scripts/experience_progression.gd",
 			"res://scripts/inven_option_adapter.gd",
-			"res://scripts/io/verified_source_bytes.gd",
 			"res://scripts/lineagem_base508.gd",
 			"res://scripts/lineagem_pack_install.gd",
 			"res://scripts/loot/currency_drops.gd",

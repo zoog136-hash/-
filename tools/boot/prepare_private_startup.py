@@ -57,13 +57,33 @@ def make_options(source):
     }
 
 
-def preparation_scope(options):
+def preparation_scope(options, ui_sha256=None):
     # The production readers independently check these hashes. Require that
     # both map domains were actually compiled before delivering a seed.
-    return REQUIRED_AT_BOOT | STATIC_INDEX_MODELS | {
+    # With an original main UI selection, its loading scope (the only original
+    # UI data the boot loading screen reads; no full-bake fallback) and the
+    # full UI bake it is produced from are required as well.
+    scope = REQUIRED_AT_BOOT | STATIC_INDEX_MODELS | {
         "current523_source_pack_" + options["source_manifest_sha256"][:16],
         "current523_tile_pack_" + options["tile_manifest_sha256"][:16],
     }
+    if ui_sha256:
+        scope |= {"original_ui_pack_" + ui_sha256[:16], "original_ui_loading_" + ui_sha256[:16]}
+    return scope
+
+
+def ui_selection_sha256(source):
+    """The original main UI pin the game selects for this pack (source523_pack.gd selections())."""
+    descriptor = json.loads((source / "source523_pack.json").read_bytes())
+    addons_path = source / "source523_addons.json"
+    addons = json.loads(addons_path.read_bytes()) if addons_path.is_file() else {}
+    ui = descriptor.get("ui", addons.get("ui") if isinstance(addons, dict) else None)
+    if not isinstance(ui, dict):
+        return None
+    sha = str(ui.get("manifest_sha256", "")).lower()
+    if not HEX.fullmatch(sha):
+        raise ValueError("invalid original UI selection pin")
+    return sha
 
 
 def producer_members(pack):
@@ -204,7 +224,7 @@ def prepare(godot, source, output, timeout, compact=False):
         if not result.get("ok") or not HEX.fullmatch(source_key) or len(caches) != 1 or unprepared_movement_us <= 0:
             raise ValueError("startup requires a verified source, a unique cache and actual first movement")
         bundle = work / "bundle"
-        required = preparation_scope(options)
+        required = preparation_scope(options, ui_selection_sha256(source))
         summary = build_release(caches[0], bundle, source_key, required=required,
                                 compact_godot=godot if compact else None, timeout=timeout)
         shutil.rmtree(profile)

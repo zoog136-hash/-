@@ -88,6 +88,6 @@ func _initialize() -> void:
 	check(not npc.problem.is_empty() and not npc.load_original(runtime.catalog) and npc.problem.contains("우회하지"),"bad explicit NPC input never falls through to original")
 	var equipment := Equipment.new()
 	equipment.configure(null)
-	check(equipment.data.is_empty() and equipment.problem=="정확한 장비 규칙 SHA 필요","real quest command-line route fails on missing/tampered pinned input")
+	check(equipment.data.is_empty() and equipment.problem=="원본 장비 규칙 미설치","quest gear without the compiled original rules model stays off")
 	print("VERIFIED_SOURCE_BYTES ", JSON.stringify({"checks":count,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

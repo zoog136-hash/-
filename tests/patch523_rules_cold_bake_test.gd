@@ -200,7 +200,7 @@ func craft_output(craft: int, type: int, item: int, amount: int, enchant: int, b
 		"Amount": float(amount), "Enchant": float(enchant), "ItemBlessCodeID": float(bless), "Probability": float(probability),
 		"ItemHoningEpithetID": 0.0, "ClanItemClassID": float(clan), "ClanAmount": 0.0, "GradeID": 1.0, "CategoryID": 1.0})
 
-## {reader, items, contract, catalog_bytes}: `bulk` generated native items on
+## {reader, items, contract}: `bulk` generated native items on
 ## top of the hand-made cases. `full_native` selects the registration contract.
 func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dictionary:
 	_reader = FakeRows.new()
@@ -484,7 +484,10 @@ func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dic
 					var value: Variant = record.source_original_item[field]
 					if typeof(value) == TYPE_FLOAT and value == floorf(value): record.source_original_item[field] = int(value)
 	var contract: Dictionary = {"mode": "full_native_supplement", "source_bin_sha256": "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299", "normal_ids": 30398} if full_native else {"mode": "partial"}
-	return {"reader": _reader, "items": items, "contract": contract, "catalog_bytes": catalog_bytes}
+	# The Inven-scraped catalog_v19 rows are not rules inputs (2026-12-09):
+	# world.gd leaves them out of the registered items it hands to the rules.
+	var rule_items: Array = items.filter(func(record: Variant) -> bool: return not (record is Dictionary and record.get("source") == "inven"))
+	return {"reader": _reader, "items": rule_items, "contract": contract}
 
 # --- helpers --------------------------------------------------------------------
 
@@ -527,12 +530,14 @@ func clear_bakes() -> void:
 func compile_new(data: Dictionary, key: String) -> Variant:
 	var rules = RULES.new()
 	rules._projection_source = data.reader
-	var ok: bool = rules.compile_original_bound(data.catalog_bytes, data.items, data.contract, key)
+	var ok: bool = rules.compile_original_bound(data.items, data.contract, key)
 	return rules if ok else rules.problem
 
 func compile_old(data: Dictionary, key: String) -> Variant:
 	var rules = LEGACY_RULES.new()
-	var ok: bool = rules.legacy_compile(data.reader, data.catalog_bytes, data.items, data.contract, key)
+	# The frozen whole-model compile took the catalog_v19 bytes; it gets an
+	# empty catalog, which is what the bounded compile binds against now.
+	var ok: bool = rules.legacy_compile(data.reader, JSON.stringify({"아이템": []}).to_utf8_buffer(), data.items, data.contract, key)
 	return rules if ok else rules.problem
 
 ## Every public read of the model over every item, hashed in a fixed order.
@@ -907,7 +912,7 @@ func _disk_required(small: Dictionary, reference_digest: String, reference_reads
 		var fresh = RULES.new()
 		fresh._projection_source = small.reader
 		BAKE.fault = entry[0]
-		var ok: bool = fresh.compile_original_bound(small.catalog_bytes, small.items, small.contract, "rules-disk-" + str(entry[1]))
+		var ok: bool = fresh.compile_original_bound(small.items, small.contract, "rules-disk-" + str(entry[1]))
 		BAKE.fault = ""
 		var label: String = "disk-required %s: " % entry[0]
 		check(not ok, label + "explicit failure")
@@ -926,12 +931,12 @@ func _disk_required(small: Dictionary, reference_digest: String, reference_reads
 	clear_bakes()
 	var accepted = RULES.new()
 	accepted._projection_source = small.reader
-	check(accepted.compile_original_bound(small.catalog_bytes, small.items, small.contract, "rules-disk-accepted"), "disk-required: a normal compile succeeds")
+	check(accepted.compile_original_bound(small.items, small.contract, "rules-disk-accepted"), "disk-required: a normal compile succeeds")
 	var kept_data: Dictionary = accepted.data
 	var kept_digest: String = accepted.digest
 	var kept_reads: Dictionary = accessors(accepted)
 	BAKE.fault = "equipment_rules_runtime|commit"
-	check(not accepted.compile_original_bound(small.catalog_bytes, small.items, small.contract, "rules-disk-replace"), "disk-required: a failing replacement is rejected")
+	check(not accepted.compile_original_bound(small.items, small.contract, "rules-disk-replace"), "disk-required: a failing replacement is rejected")
 	BAKE.fault = ""
 	check(is_same(accepted.data, kept_data) and accepted.digest == kept_digest, "disk-required: the previously accepted model object and digest are kept")
 	same("disk-required: previous accessors unchanged after the failed replacement", accessors(accepted), kept_reads)
@@ -940,7 +945,7 @@ func _disk_required(small: Dictionary, reference_digest: String, reference_reads
 	clear_bakes()
 	var retried = RULES.new()
 	retried._projection_source = small.reader
-	check(retried.compile_original_bound(small.catalog_bytes, small.items, small.contract, "rules-disk-retry"), "disk-required: retry after the failure succeeds")
+	check(retried.compile_original_bound(small.items, small.contract, "rules-disk-retry"), "disk-required: retry after the failure succeeds")
 	check(retried.digest == reference_digest and retried.store_failure.is_empty(), "disk-required: retry gives the same model")
 	same("disk-required: retry accessors", accessors(retried), reference_reads)
 	check(not bake_bytes()["equipment_rules"].is_empty(), "disk-required: retry writes the bake")
@@ -951,7 +956,7 @@ func _disk_required(small: Dictionary, reference_digest: String, reference_reads
 	var fallback = RULES.new()
 	fallback._projection_source = small.reader
 	BAKE.fault = "equipment_rules_catalog_records|commit"
-	var fell_back: bool = fallback.compile_original_bound(small.catalog_bytes, small.items, small.contract, "rules-disk-off")
+	var fell_back: bool = fallback.compile_original_bound(small.items, small.contract, "rules-disk-off")
 	BAKE.fault = ""
 	check(fell_back and fallback.resident_retries == 1 and fallback.digest == reference_digest, "policy off: commit failure recompiles resident as before")
 	OS.set_environment(BAKE.DISK_REQUIRED_ENV, "")
