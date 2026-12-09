@@ -27,6 +27,7 @@ FAIL_LINE = re.compile(r'(_FAIL\b|"failures":\["|SCRIPT ERROR|^ERROR:|_REQUIRES_
 NOISE = ('BOOT_PROGRESS', 'FRAME_HITCH', 'at: ', '   at:')
 TIMEOUT = re.compile(r"res://tests/(\w+)\.gd.*timed out after (\d+)")
 FAILED = re.compile(r'^(\w+)\.txt: exit=(-?\d+), errors=(\d+), completion=(\w+)')
+STALLED = re.compile(r'^(\w+)\.txt: stalled (\d+)s after SCRIPT ERROR')
 
 
 def first_lines(log: Path, limit: int = 2) -> list[str]:
@@ -72,12 +73,13 @@ def summarize(directory: Path) -> dict:
         for message in receipt.get('failures', []):
             timeout = TIMEOUT.search(message)
             failed = FAILED.match(message)
-            name = timeout.group(1) if timeout else failed.group(1) if failed else None
+            stalled = STALLED.match(message)
+            name = timeout.group(1) if timeout else failed.group(1) if failed else stalled.group(1) if stalled else None
             if name is None:
                 rows.append({'check': '-', 'shard': shard, 'kind': 'fail', 'first': [message[:220]]})
                 continue
             log = logs / (name + '.txt')
-            kind = 'fail'
+            kind = 'stalled_after_error' if stalled else 'fail'
             if timeout:
                 kind = 'hang_after_result' if passing_marker(log) else 'timeout'
             rows.append({'check': name, 'shard': shard, 'kind': kind, 'first': first_lines(log)})
@@ -90,7 +92,7 @@ def summarize(directory: Path) -> dict:
             'rows': sorted(rows, key=lambda r: (r['kind'], r['check']))}
 
 
-TITLES = {'fail': 'Failed', 'hang_after_result': 'Passed, then did not exit (timed out after its completion marker)',
+TITLES = {'fail': 'Failed', 'stalled_after_error': 'Stopped: no output after a SCRIPT ERROR', 'hang_after_result': 'Passed, then did not exit (timed out after its completion marker)',
           'timeout': 'Timed out', 'skipped': 'Skipped'}
 
 
@@ -98,7 +100,7 @@ def markdown(summary: dict, title: str) -> str:
     out = [f'## {title}', '',
            f"{summary['completed']} of {summary['planned']} checks completed in {summary['shards']} shards. "
            + ', '.join(f"{TITLES[k].split(' (')[0].lower()}: {v}" for k, v in sorted(summary['counts'].items())), '']
-    for kind in ('fail', 'timeout', 'hang_after_result', 'skipped'):
+    for kind in ('fail', 'stalled_after_error', 'timeout', 'hang_after_result', 'skipped'):
         rows = [r for r in summary['rows'] if r['kind'] == kind]
         if not rows:
             continue

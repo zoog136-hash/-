@@ -10,6 +10,7 @@ import io
 import os
 import sys
 import json
+import time
 import re
 from threading import Barrier
 
@@ -623,6 +624,51 @@ class CorePackOptionsTest(unittest.TestCase):
             self.assertEqual(call.args[4], 900)
         cached = [c.args[0] for c in scripts if c.args[0][-2] == '--cached-frames']
         self.assertTrue(cached)
+
+
+class CoreStallWatchTest(unittest.TestCase):
+    def call(self, script, timeout=30, stall=2, marker='DONE'):
+        with tempfile.TemporaryDirectory() as temporary, \
+             mock.patch.object(CORE, 'STALL_AFTER_ERROR', stall), \
+             contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            return CORE.run([sys.executable, '-c', script], root, root / 'log.txt', os.environ.copy(), timeout, marker)
+
+    def test_silence_after_script_error_fails_fast(self):
+        script = 'import sys,time; print("SCRIPT ERROR: controlled", flush=True); time.sleep(60)'
+        started = time.monotonic()
+        with self.assertRaisesRegex(RuntimeError, r'stalled 2s after SCRIPT ERROR'):
+            self.call(script, timeout=60, stall=2)
+        self.assertLess(time.monotonic() - started, 20)
+
+    def test_long_quiet_run_without_error_keeps_its_full_timeout(self):
+        script = 'import time; time.sleep(4); print("DONE {\\"failures\\": []}", flush=True)'
+        self.assertEqual(self.call(script, timeout=30, stall=1)['status'], 'passed')
+
+    def test_overall_timeout_still_raises_timeout_expired(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.call('import time; time.sleep(30)', timeout=2, stall=1)
+
+    def test_error_with_ongoing_output_is_judged_normally(self):
+        script = ('import time\nprint("SCRIPT ERROR: x", flush=True)\n'
+                  'for i in range(4):\n  time.sleep(0.6); print("tick", flush=True)\n')
+        with self.assertRaisesRegex(RuntimeError, r'exit=0, errors=1'):
+            self.call(script, timeout=30, stall=2)
+
+
+class CorePackCheckConfigTest(unittest.TestCase):
+    def test_committed_config_names_real_checks_with_reasons(self):
+        timeouts, extra = CORE.load_pack_check_config(Path(__file__).parents[1] / 'tools/ci_source523_pack_checks.json')
+        self.assertEqual(timeouts.get('quickslot_ui_paths523_main_test'), 2700)
+
+    def test_unknown_check_or_missing_reason_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'c.json'
+            for checks in ({'no_such_test': {'timeout': 5, 'reason': 'x'}},
+                           {'loading_screen_test': {'timeout': 5}}):
+                path.write_text(json.dumps({'checks': checks}))
+                with self.subTest(checks=checks), self.assertRaises(ValueError):
+                    CORE.load_pack_check_config(path)
 
 
 if __name__=='__main__':unittest.main()

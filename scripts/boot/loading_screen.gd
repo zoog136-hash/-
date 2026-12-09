@@ -8,6 +8,7 @@ const STYLE := preload("res://scripts/boot/boot_style.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const CONSUMABLE_QUERIES := preload("res://scripts/resources/current523_consumable_queries.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
+const BOOT_GUARD := preload("res://scripts/boot/boot_guard.gd")
 const PREBAKE := preload("res://scripts/boot/source523_prebake.gd")
 const HANDOFF := preload("res://scripts/boot/source523_prebake_handoff.gd")
 const JOB := preload("res://scripts/boot/source523_prebake_job.gd")
@@ -16,6 +17,10 @@ const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows
 const ERROR_RECORD := preload("res://scripts/boot/error_record.gd")
 const UI_SELECTION := preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
+const SOURCE_LOADING_SCOPE := preload("res://scripts/ui/original_ui/source_loading_scope.gd")
+## The original Fx_Loading indicator on this loading screen (see
+## _attach_original_loading_fx). Off until the 523.1447 crash is explained.
+const ORIGINAL_LOADING_FX: bool = false
 const SOURCE_ART := preload("res://scripts/boot/source_loading_art.gd")
 const PACK_VERSION := preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const ICON_STATUS := preload("res://scripts/ui/item_icon_resource_status.gd")
@@ -129,6 +134,10 @@ func _ready() -> void:
 	var end_line: String = BOOT_LOG.previous_end_line()
 	var error_line: String = ERROR_RECORD.previous_line()
 	BOOT_LOG.mark("loading_screen", {"previous_unfinished": _previous})
+	# Phone 523.1447 (2026-12-09): no window was ever shown. Flushed marks for
+	# the first processed and drawn frames (each mark is one flushed line).
+	_mark_first_frames()
+	if not BOOT_GUARD.started.is_empty(): BOOT_LOG.mark("boot_guard", BOOT_GUARD.started)
 	FRAME_HITCH.start()
 	preload("res://scripts/boot/performance_report_session.gd").ensure(get_tree())
 	var hitch_line: String = FRAME_HITCH.previous_line()
@@ -253,6 +262,26 @@ func _render(detail: String = "") -> void:
 	if not detail.is_empty(): _stage.text = detail
 	progress_changed.emit(value)
 
+## Flushed marks for the first processed frame and the first two frames the
+## renderer finished drawing (frame_post_draw; never emitted headless).
+func _mark_first_frames() -> void:
+	get_tree().process_frame.connect(func() -> void: BOOT_LOG.mark("first_process_frame"), CONNECT_ONE_SHOT)
+	RenderingServer.frame_post_draw.connect(_on_frame_drawn)
+
+var _frames_drawn: int = 0
+
+# Not in _exit_tree: _start() reparents this screen into its overlay, which
+# exits the tree once without freeing it.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
+
+func _on_frame_drawn() -> void:
+	_frames_drawn += 1
+	BOOT_LOG.mark("first_frame_drawn" if _frames_drawn == 1 else "second_frame_drawn")
+	if _frames_drawn >= 2 and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
+
 func _boot() -> void:
 	if _running: return
 	_running = true
@@ -265,13 +294,22 @@ func _boot() -> void:
 	while get_tree().paused and not _owns_pause:
 		_status.text = "리소스 팩 설치를 기다리는 중…"
 		await get_tree().process_frame
+	BOOT_LOG.mark("boot_unpaused")
 	HANDOFF.clear()
+	BOOT_LOG.mark("boot_handoff_cleared")
 	_attach_original_loading_fx()
-	var steps: Array[Dictionary] = plan_steps(PREBAKE.pending(), destination)
+	# Phone 523.1447 (2026-12-09) died after original_fx_loading with no
+	# later line: the checks up to loading_plan run in that frame. Each is a
+	# stage, so the next start names the unfinished one (previous_unfinished)
+	# and its memory fields bound the window.
+	var pending_started: int = BOOT_LOG.begin("loading_pending")
+	var pending: Array[Dictionary] = PREBAKE.pending(BOOT_LOG)
+	BOOT_LOG.end("loading_pending", pending_started, {"steps": pending.size()})
+	var steps: Array[Dictionary] = plan_steps(pending, destination)
 	var counted: Array[Dictionary] = steps.duplicate()
 	# Original tables used on earlier runs whose stored form an update made
 	# outdated are converted here, not one by one during play.
-	var tables: PackedStringArray = DEFINITIONS.tables_to_prepare()
+	var tables: PackedStringArray = _tables_to_prepare()
 	if not tables.is_empty(): counted.append({"id": "definitions", "label": "원본 표"})
 	if _prepares_main(): counted.append({"id": "main_prepare", "label": "게임 장면"})
 	_progress.configure(counted)
@@ -390,6 +428,7 @@ func _boot() -> void:
 	_outgoing_loading_fx = null
 	_render("준비 완료")
 	BOOT_LOG.mark("loading_ready", {"scene": destination, "completed": snapshot().completed, "total": snapshot().total})
+	BOOT_GUARD.on_finished()
 	FRAME_HITCH.arm_trail()
 	_running = false
 	finished.emit(true)
@@ -466,6 +505,17 @@ func _input(event: InputEvent) -> void:
 ## Without the pack nothing is drawn: no substitute spinner.
 func _attach_original_loading_fx() -> void:
 	if is_instance_valid(_fx_loading): return
+	# Off (2026-12-09): 523.1433/1447 phones closed natively right after
+	# original_fx_loading ok=true scoped=true, around the first frame that
+	# draws the scoped original Fx_Loading. The loading screen (boot and world
+	# entry) opens no original UI data at all and shows its plain screen; the
+	# HUD still writes the scope in the world (SOURCE_LOADING_SCOPE) so the
+	# indicator can return once the cause is known.
+	if not ORIGINAL_LOADING_FX:
+		_incoming_loading_fx = null
+		fx_loading_status = {"ok": false, "reason": "original_loading_fx_disabled"}
+		BOOT_LOG.mark("original_fx_loading", fx_loading_status)
+		return
 	var root: String = OS.get_environment("TWILIGHT_SOURCE_UI")
 	var sha: String = OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")
 	if root.is_empty() or sha.length() != 64:
@@ -473,6 +523,18 @@ func _attach_original_loading_fx() -> void:
 		return
 	if not UI_PACK.baked(sha):
 		fx_loading_status = {"ok": false, "reason": "original_ui_pack_not_baked"}
+		return
+	# Without the small scoped cache, open_loading_fx() (and the full-open
+	# fallback below) would verify and open the whole ~108 MB original UI bake
+	# here; 523.1433 phones closed on that path about 2.6 s into boot. Draw no
+	# original indicator this time; the HUD writes the scope in the world
+	# (SOURCE_LOADING_SCOPE.rebuild_from), so the next boot shows it again.
+	var reusable: bool = _incoming_loading_fx != null and _incoming_loading_fx.can_reuse_loading_fx(root, sha)
+	var usable: Dictionary = {"ok": true, "via": "incoming"} if reusable else SOURCE_LOADING_SCOPE.usable(sha, root)
+	if not usable.get("ok", false):
+		_incoming_loading_fx = null
+		fx_loading_status = {"ok": false, "reason": "original_ui_loading_scope_missing", "scope": str(usable.get("reason", "")), "deferred_to_world": true}
+		BOOT_LOG.mark("original_fx_loading", fx_loading_status)
 		return
 	var selected := UI_SELECTION.selected_pack(true, _incoming_loading_fx)
 	_incoming_loading_fx = null
@@ -485,6 +547,30 @@ func _attach_original_loading_fx() -> void:
 	fx_loading_status["scoped"] = scoped
 	fx_loading_status["reused_loading_scope"] = scoped and selected.get("reused_loading_scope", false)
 	BOOT_LOG.mark("original_fx_loading", fx_loading_status)
+
+## DEFINITIONS.tables_to_prepare(), one flushed line per call: that file is a
+## sealed startup-model input, so the steps are repeated here unchanged. A
+## start after one that died inside this check skips it (the tables are then
+## converted when first read in play, as before this step existed), so a
+## device that crashes here still reaches the game.
+func _tables_to_prepare() -> PackedStringArray:
+	var missing := PackedStringArray()
+	if _previous == "loading_tables_check":
+		BOOT_LOG.mark("loading_tables_check_skipped", {"reason": "previous_run_died_here"})
+		return missing
+	var started: int = BOOT_LOG.begin("loading_tables_check")
+	BOOT_LOG.mark("loading_tables_open", {})
+	if DEFINITIONS._not_installed or not DEFINITIONS._open():
+		BOOT_LOG.end("loading_tables_check", started, {"tables": 0, "open": false})
+		return missing
+	var used: PackedStringArray = DEFINITIONS.used_tables()
+	BOOT_LOG.mark("loading_tables_used", {"used": used.size()})
+	for table: String in used:
+		if DEFINITIONS.PREPARE_ON_DEMAND_ONLY.has(table): continue
+		BOOT_LOG.mark("loading_table_check", {"table": table})
+		if not DEFINITIONS.stored_current(table): missing.append(table)
+	BOOT_LOG.end("loading_tables_check", started, {"tables": missing.size(), "open": true})
+	return missing
 
 func _mount_original_loading_fx(selected: Dictionary) -> bool:
 	if not selected.get("ok", false) or not selected.get("selected", false):

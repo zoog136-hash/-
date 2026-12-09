@@ -13,6 +13,14 @@ Inputs: the generated "files" lists of the sealed producers in
 scripts/resources/current523_bake_producers.gd and the equipment rules
 BAKE_CODE list in scripts/crafting/patch523_rules.gd.
 
+It also warns when a PR changes a file that a bake cache key hashes
+("⚠ 캐시 키 변경"): every BAKE.code_key([...]) argument under scripts/ (literal
+res:// lists, constants of the same file, or Alias.CONST of a preloaded
+script) and every producer's "files" list. A changed key makes the phone
+discard that bake and rebuild it cold on the next start (2026-12-08: the
+original UI loading scope keyed on source_pack.gd). global_code_key(), which
+hashes every script, is left out on purpose.
+
   python3 tools/bake_producer_impact.py --base <sha> [--head HEAD]
 """
 import argparse
@@ -20,6 +28,9 @@ import os
 import re
 import subprocess
 import sys
+
+CALL = re.compile(r"\bcode_key\(")
+IDENT = re.compile(r"\b([A-Z_][A-Z0-9_]*(?:\.[A-Z_][A-Z0-9_]*)?)\b")
 
 PRODUCERS = "scripts/resources/current523_bake_producers.gd"
 RULES = "scripts/crafting/patch523_rules.gd"
@@ -51,6 +62,89 @@ def sealed_inputs(producers_text, rules_text):
     return inputs
 
 
+def _argument(text, start):
+    """The text inside the parentheses that open at text[start - 1]."""
+    depth, index = 1, start
+    while index < len(text) and depth:
+        depth += {"(": 1, ")": -1}.get(text[index], 0)
+        index += 1
+    return text[start:index - 1]
+
+
+def _const_value(text, name):
+    """Right-hand side of `const NAME ... = value` (brackets balanced), or None."""
+    match = re.search(r"^const\s+%s\b[^=\n]*:?=\s*" % re.escape(name), text, re.M)
+    if not match:
+        return None
+    index, depth, out = match.end(), 0, []
+    while index < len(text):
+        char = text[index]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "\n" and depth <= 0:
+            break
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def _resolve(text, expression, read, depth=0):
+    """res:// paths named by a code_key argument; None when not resolvable."""
+    paths = re.findall(r'"(res://[^"]+)"', expression)
+    names = [n for n in IDENT.findall(expression) if n not in ("BAKE",)]
+    if not names:
+        return paths if paths else None
+    if depth > 3:
+        return None
+    for name in names:
+        if "." in name:
+            alias, const = name.split(".", 1)
+            target = re.search(r'^(?:const|var)\s+%s\b[^=\n]*=\s*preload\("(res://[^"]+)"\)' % re.escape(alias), text, re.M)
+            other = read(_res(target.group(1))) if target else None
+            value = _const_value(other, const) if other is not None else None
+            found = _resolve(other, value, read, depth + 1) if value is not None else None
+        else:
+            value = _const_value(text, name)
+            found = _resolve(text, value, read, depth + 1) if value is not None else None
+        if found is None:
+            return None
+        paths += found
+    return paths
+
+
+def code_key_inputs(files, read, producers_text):
+    """{repository path: [cache keys that hash it]} and [unresolved call sites]."""
+    inputs, unresolved = {}, []
+    for path in files:
+        text = read(path)
+        if text is None or "code_key(" not in text:
+            continue
+        for match in CALL.finditer(text):
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            line = text[line_start:text.find("\n", match.start())]
+            stripped = line.lstrip()
+            if stripped.startswith("#") or stripped.startswith("static func code_key"):
+                continue
+            argument = _argument(text, match.end())
+            if not IDENT.search(argument) and "res://" not in argument:
+                continue  # code_key(Array(files)): the global key or a producer list, handled below
+            number = text.count("\n", 0, match.start()) + 1
+            where = "%s:%d" % (path, number)
+            found = _resolve(text, argument, read)
+            if found is None:
+                unresolved.append(where)
+                continue
+            for target in found:
+                inputs.setdefault(_res(target), []).append(where)
+    for name, body in re.findall(r'"([a-z0-9_]+)": \{(.*?)\}', producers_text, re.S):
+        listed = re.search(r'"files": \[(.*?)\]', body, re.S)
+        for target in re.findall(r'"(res://[^"]+)"', listed.group(1)) if listed else []:
+            inputs.setdefault(_res(target), []).append("producer " + name)
+    return {path: sorted(set(keys)) for path, keys in inputs.items()}, sorted(unresolved)
+
+
 def impact(changed, inputs):
     return {path: sorted(set(inputs[path])) for path in changed if path in inputs}
 
@@ -65,6 +159,7 @@ def main(argv=None):
         producers = stream.read()
     with open(RULES, encoding="utf-8") as stream:
         rules = stream.read()
+    report_code_keys(changed)
     hits = impact(changed, sealed_inputs(producers, rules))
     if not hits:
         print("BAKE_PRODUCER_IMPACT none (%d changed files)" % len(changed))
@@ -82,6 +177,40 @@ def main(argv=None):
             stream.write("## ⚠ 베이크 생산자 변경\n\n" + message + "\n\n")
             stream.write("".join("- `%s`\n" % line for line in lines) + "\n")
     return 0
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as stream:
+            return stream.read()
+    except OSError:
+        return None
+
+
+def report_code_keys(changed):
+    """Warn (never fail) when the PR changes a file a bake cache key hashes."""
+    files = subprocess.check_output(["git", "ls-files", "scripts"], text=True).split()
+    keys, unresolved = code_key_inputs([f for f in files if f.endswith(".gd")], _read, _read(PRODUCERS) or "")
+    hits = impact(changed, keys)
+    print("BAKE_CODE_KEY_INPUTS %d files, %d unresolved call sites" % (len(keys), len(unresolved)))
+    for where in unresolved:
+        print("  unresolved code_key argument: " + where)
+    if not hits:
+        print("BAKE_CODE_KEY_IMPACT none")
+        return hits
+    lines = ["%s -> %s" % (path, ", ".join(where)) for path, where in sorted(hits.items())]
+    print("BAKE_CODE_KEY_IMPACT %d" % len(hits))
+    for line in lines:
+        print("  " + line)
+    message = ("⚠ 캐시 키 변경(%s): these files are hashed into bake cache keys; the phone discards those bakes "
+               "and rebuilds them cold on the next start." % ", ".join(sorted(hits)))
+    print("::warning title=Bake cache key change::" + message)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write("## ⚠ 캐시 키 변경\n\n" + message + "\n\n")
+            stream.write("".join("- `%s`\n" % line for line in lines) + "\n")
+    return hits
 
 
 if __name__ == "__main__":

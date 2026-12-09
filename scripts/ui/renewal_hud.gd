@@ -1714,20 +1714,20 @@ func open_warehouse() -> void:
 	show_companion_bag()
 
 func open_npc_teleport() -> void:
-	_open_window("teleport","텔레포트 안내인","기존 25개 맵으로 이동 · 기존 충돌/좌표 보존")
+	# Travel is the original 523 teleport window only (#1399: the TWILIGHT
+	# 지역 이동 window and its own prices are removed). Without it nothing opens.
+	_open_window("teleport","텔레포트 안내인","원본 523 순간이동")
+	var native: Dictionary = original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_teleport_window"):
-		var native: Dictionary = original_main_ui_controller.try_open_teleport_window(get_parent())
+		native = original_main_ui_controller.try_open_teleport_window(get_parent())
 		original_main_ui_status["teleport_window"] = native
 		if native.get("handled",false):
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
 			return
-		if _hold_original_inventory_window("지역 이동",native):return
-		_report_original_fallback("지역 이동",native)
-	var screen = _window_script("res://scripts/ui/renewal_teleport.gd").new()
-	workspace.mount(screen)
-	screen.configure(self)
+	_close_workspace()
+	_report_original_window_unavailable("지역 이동",native)
 
 func open_hadin_from_map() -> Dictionary:
 	if not is_instance_valid(original_main_ui_controller):return {"ok":false,"code":"source_hadin_window_unavailable"}
@@ -3476,9 +3476,15 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 	guard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(guard)
 	card_reveal_stage = guard
+	# The window's on_closed runs this. It captures the guard's instance id,
+	# not the node: a guard already freed (HUD/world torn down while the
+	# result window was open) made the engine report "Lambda capture at index
+	# 0 was freed" on that call, before any validity check could run.
+	var guard_id: int = guard.get_instance_id()
 	var release := func() -> void:
-		if card_reveal_stage == guard: card_reveal_stage = null
-		if is_instance_valid(guard): guard.queue_free()
+		var stage: Object = instance_from_id(guard_id)
+		if is_instance_valid(card_reveal_stage) and card_reveal_stage.get_instance_id() == guard_id: card_reveal_stage = null
+		if is_instance_valid(stage): (stage as Node).queue_free()
 		_refresh_card_controls()
 	var native: Dictionary = original_main_ui_controller.try_open_overlay_window("card_gacha_result",[views,category,title,release,effect])
 	original_main_ui_status["card_gacha_result_window"] = native
@@ -5160,7 +5166,25 @@ func _bind_selected_original_main_ui_once() -> void:
 		return
 	original_main_ui_status=bind_original_main_ui(selected.pack)
 	original_main_ui_bind_problem={} if original_main_ui_status.get("ok",false) else _inventory_status_summary(original_main_ui_status)
+	if original_main_ui_status.get("ok",false):_schedule_loading_scope_rebuild(selected.pack)
 	print("ORIGINAL_UI_BIND ",JSON.stringify(original_main_ui_bind_problem if not original_main_ui_bind_problem.is_empty() else {"ok":true}))
+
+## The boot loading screen skips its original indicator when the small
+## loading-scope cache is missing (source_loading_scope.gd). Once the world
+## runs, the scope is written from the full bake this pack already opened and
+## verified, so the next boot draws it again. Deferred past the first seconds
+## of play; nothing is written when the scope is already present.
+const LOADING_SCOPE_REBUILD_DELAY_SECONDS: float=15.0
+var loading_scope_rebuild: Dictionary={}
+func _schedule_loading_scope_rebuild(pack: RefCounted) -> void:
+	var scope: Script=preload("res://scripts/ui/original_ui/source_loading_scope.gd")
+	if pack==null or scope.present(str(pack.get("manifest_sha256"))):return
+	var weak: WeakRef=weakref(pack)
+	get_tree().create_timer(LOADING_SCOPE_REBUILD_DELAY_SECONDS).timeout.connect(func() -> void:
+		var held: Variant=weak.get_ref()
+		if held!=null and is_inside_tree():
+			loading_scope_rebuild=scope.rebuild_from(held)
+			preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_loading_scope_rebuild",loading_scope_rebuild))
 
 ## Why the original UI did not bind at all (empty once it did).
 var original_main_ui_bind_problem: Dictionary={"ok":false,"code":"source_ui_not_bound_yet"}

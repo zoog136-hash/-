@@ -20,6 +20,7 @@ name: Core with original 523 pack (optional)
       - tools/ci_source523_pack.py
       - tools/ci_source523_allowed_skips.json
       - tools/ci_core_failure_summary.py
+      - tools/ci_source523_pack_checks.json
 
 permissions:
   contents: read
@@ -123,7 +124,8 @@ jobs:
           python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project"
           --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results
           --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --shard ${{ matrix.shard }}
-          --check-timeout 900 --keep-going --user-arg="--source523-pack=$RUNNER_TEMP/source523"
+          --check-timeout 900 --stall-after-error 60
+          --pack-check-config tools/ci_source523_pack_checks.json --keep-going --user-arg="--source523-pack=$RUNNER_TEMP/source523"
       - name: Preserve check logs and shard receipt (no pack bytes)
         if: always()
         uses: actions/upload-artifact@v4

@@ -100,6 +100,11 @@ static func describe_skill(record: Dictionary, role: String = "IconID") -> Dicti
 	if host_id == ELVEN_GRAVITY.SKILL and record.get("source_bag_book", false) and record.get("source_spell_class_id") == ELVEN_GRAVITY.SPELL:
 		return describe_spell_class_row(ELVEN_GRAVITY.SOURCE.row("SpellClass", ELVEN_GRAVITY.SPELL), role)
 	var binding: Dictionary = _binding(host_id)
+	# An equipment skill (player_skills523 eqspell523_<SpellClass ID>) carries
+	# its original SpellClass row id: its picture is that row's IconID.
+	if binding.is_empty() and int(record.get("equipment_spell523",0)) > 0:
+		var spell: Dictionary = ELVEN_GRAVITY.SOURCE.row("SpellClass", int(record.equipment_spell523))
+		if not spell.is_empty(): return describe_spell_class_row(spell, role)
 	if binding.is_empty(): return _missing(info,"host_skill_binding_missing")
 	var reader: RefCounted=IMAGES.active()
 	if reader!=null:

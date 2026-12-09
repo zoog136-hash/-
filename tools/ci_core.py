@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tempfile
 from threading import Event, Lock
+import time
 
 TEXT = {'.gd', '.tscn', '.tres', '.json', '.godot', '.cfg', '.gdshader'}
 REFERENCE = re.compile(r'["\']((?:res://)?(?:assets|data|scripts|scenes|tests|docs|addons|shaders)/[^"\'\n]+)["\']')
@@ -136,6 +137,7 @@ CHECKS = [
     ('loading_profile_route_test', []),
     ('loading_progress_test', []),
     ('loading_screen_test', []),
+    ('source_loading_scope_test', []),
     ('loading_world_readiness_test', []),
     ('dungeon_loading_test', []),
     ('source523_prebake_job_test', []),
@@ -305,6 +307,7 @@ CHECKS = [
     ('enchant_direct_result_test', []),
     ('growth96_achievements_test', []),
     ('original_ui_skill_window_tabs_test', []),
+    ('skill_window_slots_main_test', []),
     ('original_ui_basic_connections_test', []),
     ('craft_index_warm_test', []),
     ('original_ui_world_map_entry_test', []),
@@ -361,6 +364,7 @@ CHECKS = [
     ('bag_skill_book_stack_main_test', []),
     ('dungeon_collection_partial_main_test', []),
     ('awakening_collection523_main_test', []),
+    ('rare_card_skill_awakening_entry_main_test', []),
     ('shop_all_items523_test', []),
     ('cash_box_removed_items_main_test', []),
     ('original_ui_craft_result_window_test', []),
@@ -423,10 +427,12 @@ CHECKS = [
     ('save_identical_payload_test', []),
     ('deferred_save_gate_test', ['--gate-only']),
     ('legacy_item_migration523_test', []),
+    ('legacy_scroll_event_row_retarget_test', []),
     ('ai_user_freed_actor_test', []),
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
+    ('npc_teleport_original_only_main_test', []),
     ('dash_adjacent_refusal_main_test', []),
     ('original_ui_required_gate_test', []),
     ('current523_field_monster_filter_test', []),
@@ -444,6 +450,7 @@ CHECKS = [
     ('symbol_history_test', []),
     ('halphas_star_enchant_test', []),
     ('halphas_star_enchant_transaction_test', []),
+    ('halphas_stage_values_test', []),
     ('mastery523_main_test', []),
     ('patch523_world_links_test', ['--patch523-game-field']),
     ('runtime_single_read_integrity_test', []),
@@ -1043,10 +1050,83 @@ def skip_reason(lines: list[str], marker: str = '') -> str:
     return reason
 
 
-def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = '') -> dict:
+# --parse-only: one engine process loads every staged script (scripts/,
+# addons/, the core tests) with the imported project's class cache, so a
+# merged file that no longer parses fails within minutes of reaching main.
+PARSE_ALL_SCRIPT = 'ci_parse_all_scripts.gd'
+PARSE_ALL_SOURCE = '''extends SceneTree
+
+func _init() -> void:
+\tvar failures: Array = []
+\tvar count := 0
+\tvar stack: Array = ["res://scripts", "res://addons", "res://tests"]
+\twhile not stack.is_empty():
+\t\tvar folder: String = stack.pop_back()
+\t\tvar dir := DirAccess.open(folder)
+\t\tif dir == null:
+\t\t\tcontinue
+\t\tfor sub: String in dir.get_directories():
+\t\t\tstack.append(folder.path_join(sub))
+\t\tfor file: String in dir.get_files():
+\t\t\tif not file.ends_with(".gd"):
+\t\t\t\tcontinue
+\t\t\tvar path := folder.path_join(file)
+\t\t\tcount += 1
+\t\t\tvar script := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as Script
+\t\t\tif script == null or not script.can_instantiate():
+\t\t\t\tfailures.append(path)
+\t\t\t\tprinterr("PARSE_ALL_FAIL ", path)
+\tprint("PARSE_ALL_RESULT ", JSON.stringify({"checks": count, "failures": failures}))
+\tquit(1 if not failures.is_empty() else 0)
+'''
+
+
+
+# Optional original-pack run only (0 = off, the required gate's behaviour):
+# a check whose log shows a SCRIPT ERROR and then stays silent this many
+# seconds is stopped and failed at once instead of waiting for its timeout.
+STALL_AFTER_ERROR = 0
+
+
+def run_watched(command, path, log, env, timeout, stall):
+    """subprocess.run with a stall watch: fail fast when a SCRIPT ERROR is
+    followed by `stall` seconds without output; TimeoutExpired as before."""
+    started = time.monotonic()
     with log.open('w') as stream:
-        result = subprocess.run(command, cwd=path, env=env, stdout=stream,
-                                stderr=subprocess.STDOUT, timeout=timeout)
+        process = subprocess.Popen(command, cwd=path, env=env, stdout=stream, stderr=subprocess.STDOUT)
+        size, grown, errored = 0, started, False
+        while True:
+            try:
+                code = process.wait(timeout=1)
+                return subprocess.CompletedProcess(command, code)
+            except subprocess.TimeoutExpired:
+                pass
+            now = time.monotonic()
+            current = log.stat().st_size
+            if current != size:
+                if not errored:
+                    with log.open('rb') as reader:
+                        reader.seek(max(0, size - 16))
+                        errored = b'SCRIPT ERROR' in reader.read(current - max(0, size - 16))
+                size, grown = current, now
+            if now - started > timeout:
+                process.kill()
+                process.wait()
+                raise subprocess.TimeoutExpired(command, timeout)
+            if errored and now - grown > stall:
+                process.kill()
+                process.wait()
+                print(f'::error title=Core runtime::{log.name}: no output for {stall}s after SCRIPT ERROR', flush=True)
+                raise RuntimeError(f'{log.name}: stalled {stall}s after SCRIPT ERROR')
+
+
+def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, marker: str = '') -> dict:
+    if STALL_AFTER_ERROR > 0:
+        result = run_watched(command, path, log, env, timeout, STALL_AFTER_ERROR)
+    else:
+        with log.open('w') as stream:
+            result = subprocess.run(command, cwd=path, env=env, stdout=stream,
+                                    stderr=subprocess.STDOUT, timeout=timeout)
     lines = log.read_text(errors='replace').splitlines()
     errors = [x for x in lines if 'SCRIPT ERROR:' in x or 'ERROR:' in x or '_FAIL' in x]
     marker_ok = not marker or any(line.startswith(marker+' ') and json.loads(line[len(marker):].strip()).get('failures') == [] for line in lines)
@@ -1060,6 +1140,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'legacy_scroll_event_row_retarget_test',
     'original_ui_option_rows_test',
     'original_commerce_subui_main_test',
     'ai_users_test',
@@ -1075,6 +1156,7 @@ ISOLATED_CHECKS = frozenset({
     'bag_skill_book_stack_main_test',
     'dungeon_collection_partial_main_test',
     'awakening_collection523_main_test',
+    'rare_card_skill_awakening_entry_main_test',
     'audited_item_disposition_main_test',
     'audited_held_item_uses_main_test',
     'selected_solvent523_main_test',
@@ -1192,6 +1274,25 @@ PARALLEL_FIXTURE_CHECKS = frozenset({
 # Seconds one check may take. The optional original-pack workflow raises it:
 # with --source523-pack every fresh profile pays the first-boot install/bake.
 CHECK_TIMEOUT = 180
+# Per-check overrides, set only from --pack-check-config (optional pack run).
+CHECK_TIMEOUTS: dict = {}
+CHECK_EXTRA_ARGS: dict = {}
+
+
+def load_pack_check_config(path: Path) -> tuple[dict, dict]:
+    """Pack-run-only per-check time limits and extra user args; every name
+    must be a real check and every entry must give a reason."""
+    data = json.loads(path.read_text())
+    names = {name for name, _ in CHECKS}
+    timeouts, extra = {}, {}
+    for name, entry in data.get('checks', {}).items():
+        if name not in names or not str(entry.get('reason', '')).strip():
+            raise ValueError(f'pack check config: unknown check or missing reason: {name}')
+        if 'timeout' in entry:
+            timeouts[name] = max(1, int(entry['timeout']))
+        if 'args' in entry:
+            extra[name] = [str(a) for a in entry['args']]
+    return timeouts, extra
 
 
 def unexpected_skips(skipped, allowed: dict) -> list:
@@ -1207,8 +1308,8 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
-            return run(command, target, log, fixture, CHECK_TIMEOUT, marker)
-    return run(command, target, log, env, CHECK_TIMEOUT, marker)
+            return run(command, target, log, fixture, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
+    return run(command, target, log, env, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
 
 def run_core_checks(checks, target, execute, parallel_isolated=False, shared_lanes=1):
     stop = Event()
@@ -1484,6 +1585,8 @@ def main():
     parser.add_argument('--godot')
     parser.add_argument('--logs', type=Path)
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--parse-only', action='store_true',
+                        help='Stage and import, then only load every staged script and fail on any parse error')
     parser.add_argument('--parallel-isolated', action='store_true',
                         help='Run the existing isolated-profile checks beside the serial checks')
     parser.add_argument('--shared-lanes', type=int, default=1,
@@ -1503,11 +1606,21 @@ def main():
                         help='Seconds one check may take (default 180)')
     parser.add_argument('--keep-going', action='store_true',
                         help='Sharded mode: run every check of the shard and report all failures')
+    parser.add_argument('--stall-after-error', type=int, default=0,
+                        help='Optional pack run: fail a check silent this many seconds after a SCRIPT ERROR')
+    parser.add_argument('--pack-check-config', type=Path, default=None,
+                        help='Optional pack run: JSON of per-check time limits and extra user args')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
     if args.check_timeout is not None:
         globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
+    if args.stall_after_error:
+        globals()['STALL_AFTER_ERROR'] = max(1, int(args.stall_after_error))
+    if args.pack_check_config is not None:
+        timeouts, extra = load_pack_check_config(args.pack_check_config)
+        CHECK_TIMEOUTS.update(timeouts)
+        CHECK_EXTRA_ARGS.update(extra)
     if args.shards:
         plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
         coverage = verify_plan(CHECKS, plan)
@@ -1557,13 +1670,20 @@ def main():
     with tempfile.TemporaryDirectory(prefix='twilight-core-') as profile:
         env.update(XDG_DATA_HOME=profile + '/data', XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
         run([args.godot, '--headless', '--path', str(target), '--editor', '--import', '--quit'], target, logs/'import.txt', env, 1800)
+        if args.parse_only:
+            # A disposable helper written into the disposable stage only.
+            (target / PARSE_ALL_SCRIPT).write_text(PARSE_ALL_SOURCE)
+            run([args.godot, '--headless', '--path', str(target), '--script', 'res://' + PARSE_ALL_SCRIPT],
+                target, logs/'parse-all.txt', env, 900, 'PARSE_ALL_RESULT')
+            print('CORE_PARSE_ALL_OK', flush=True)
+            return
 
         skipped = []
         skipped_lock = Lock()
 
         def execute(name, user_args, project, isolate=None):
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
-            user_args = [*user_args, *args.user_arg]
+            user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
                 command += ['--', *user_args]
             marker = {'shop_skill_book_contract_cache_test':'SHOP_BOOK_CACHE_RESULT',
@@ -1674,6 +1794,7 @@ def main():
                       'loading_profile_route_test':'LOADING_PROFILE_ROUTE_RESULT',
                       'loading_progress_test':'LOADING_PROGRESS_RESULT',
                       'loading_screen_test':'LOADING_SCREEN_RESULT',
+                      'source_loading_scope_test':'SOURCE_LOADING_SCOPE_RESULT',
                       'loading_world_readiness_test':'LOADING_WORLD_READINESS_RESULT',
                       'dungeon_loading_test':'DUNGEON_LOADING_RESULT',
                       'source523_prebake_job_test':'SOURCE523_PREBAKE_JOB_RESULT',
@@ -1851,6 +1972,7 @@ def main():
                       'enchant_direct_result_test':'ENCHANT_DIRECT_RESULT',
                       'growth96_achievements_test':'GROWTH96_ACHIEVEMENTS_RESULT',
                       'original_ui_skill_window_tabs_test':'ORIGINAL_UI_SKILL_WINDOW_TABS_RESULT',
+                      'skill_window_slots_main_test':'SKILL_SLOTS_RESULT',
                       'original_ui_basic_connections_test':'ORIGINAL_UI_BASIC_CONNECTIONS_RESULT',
                       'craft_index_warm_test':'CRAFT_INDEX_WARM_RESULT',
                       'original_ui_world_map_entry_test':'WORLD_MAP_ENTRY_RESULT',
@@ -1907,6 +2029,7 @@ def main():
                       'bag_skill_book_stack_main_test':'BAG_SKILL_BOOK_STACK_RESULT',
                       'dungeon_collection_partial_main_test':'DUNGEON_COLLECTION_PARTIAL_RESULT',
                       'awakening_collection523_main_test':'AWAKENING_COLLECTION_RESULT',
+                      'rare_card_skill_awakening_entry_main_test':'RARE_SKILL_AWAKENING_ENTRY_RESULT',
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'cash_box_removed_items_main_test':'CASH_BOX_REMOVED_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
@@ -1969,10 +2092,12 @@ def main():
                       'save_identical_payload_test':'SAVE_IDENTICAL_PAYLOAD_RESULT',
                       'deferred_save_gate_test':'DEFERRED_SAVE_GATE_RESULT',
                       'legacy_item_migration523_test':'LEGACY_ITEM_MIGRATION523_RESULT',
+                      'legacy_scroll_event_row_retarget_test':'LEGACY_SCROLL_RETARGET_RESULT',
                       'ai_user_freed_actor_test':'AI_USER_FREED_ACTOR_RESULT',
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
+                      'npc_teleport_original_only_main_test':'NPC_TELEPORT_ORIGINAL_ONLY_RESULT',
                       'dash_adjacent_refusal_main_test':'DASH_ADJACENT_REFUSAL_RESULT',
                       'original_ui_required_gate_test':'ORIGINAL_UI_REQUIRED_GATE_RESULT',
                       'current523_field_monster_filter_test':'CURRENT523_FIELD_MONSTER_FILTER_RESULT',
@@ -1990,6 +2115,7 @@ def main():
                       'symbol_history_test':'SYMBOL_HISTORY_RESULT',
                       'halphas_star_enchant_test':'HALPHAS_STAR_ENCHANT_RESULT',
                       'halphas_star_enchant_transaction_test':'HALPHAS_STAR_TRANSACTION_RESULT',
+                      'halphas_stage_values_test':'HALPHAS_STAGE_VALUES_RESULT',
                       'mastery523_main_test':'MASTERY_MAIN_RESULT',
                       'patch523_world_links_test':'PATCH523_WORLD_LINKS_RESULT',
                       'runtime_single_read_integrity_test':'RUNTIME_SINGLE_READ_INTEGRITY_RESULT',
