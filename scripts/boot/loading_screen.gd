@@ -20,7 +20,7 @@ const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const SOURCE_LOADING_SCOPE := preload("res://scripts/ui/original_ui/source_loading_scope.gd")
 ## The original Fx_Loading indicator on this loading screen (see
 ## _attach_original_loading_fx). Off until the 523.1447 crash is explained.
-const ORIGINAL_LOADING_FX: bool = false
+const ORIGINAL_LOADING_FX: bool = true
 const SOURCE_ART := preload("res://scripts/boot/source_loading_art.gd")
 const PACK_VERSION := preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const ICON_STATUS := preload("res://scripts/ui/item_icon_resource_status.gd")
@@ -505,12 +505,10 @@ func _input(event: InputEvent) -> void:
 ## Without the pack nothing is drawn: no substitute spinner.
 func _attach_original_loading_fx() -> void:
 	if is_instance_valid(_fx_loading): return
-	# Off (2026-12-09): 523.1433/1447 phones closed natively right after
-	# original_fx_loading ok=true scoped=true, around the first frame that
-	# draws the scoped original Fx_Loading. The loading screen (boot and world
-	# entry) opens no original UI data at all and shows its plain screen; the
-	# HUD still writes the scope in the world (SOURCE_LOADING_SCOPE) so the
-	# indicator can return once the cause is known.
+	# On again (2026-12-09): the 523.1433/1447 closes were traced to the
+	# #1413 adoption contamination and old-generation state, not to drawing
+	# the scoped indicator. The switch stays as the off path. Only the small
+	# loading scope is ever read here: no full original UI bake fallback.
 	if not ORIGINAL_LOADING_FX:
 		_incoming_loading_fx = null
 		fx_loading_status = {"ok": false, "reason": "original_loading_fx_disabled"}
@@ -524,9 +522,10 @@ func _attach_original_loading_fx() -> void:
 	if not UI_PACK.baked(sha):
 		fx_loading_status = {"ok": false, "reason": "original_ui_pack_not_baked"}
 		return
-	# Without the small scoped cache, open_loading_fx() (and the full-open
-	# fallback below) would verify and open the whole ~108 MB original UI bake
-	# here; 523.1433 phones closed on that path about 2.6 s into boot. Draw no
+	# Without the small scoped cache, opening the original UI would verify and
+	# open the whole ~108 MB original UI bake here; 523.1433 phones closed on
+	# that path about 2.6 s into boot (open_loading_fx is called with
+	# allow_full_bake=false through the selection as well). Draw no
 	# original indicator this time; the HUD writes the scope in the world
 	# (SOURCE_LOADING_SCOPE.rebuild_from), so the next boot shows it again.
 	var reusable: bool = _incoming_loading_fx != null and _incoming_loading_fx.can_reuse_loading_fx(root, sha)
@@ -542,8 +541,11 @@ func _attach_original_loading_fx() -> void:
 	if scoped and destination == CHARACTERS:
 		_outgoing_loading_fx = selected.pack.copy_loading_fx_scope()
 	if not scoped:
-		# Older packs can author the indicator with different dependencies.
-		if not _mount_original_loading_fx(UI_SELECTION.selected_pack()): return
+		# No full original UI pack open here (it reads and verifies the ~108 MB
+		# bake; 523.1433). Without a usable scope the plain loading screen is
+		# shown and the world HUD writes the scope for the next boot.
+		BOOT_LOG.mark("original_fx_loading", fx_loading_status)
+		return
 	fx_loading_status["scoped"] = scoped
 	fx_loading_status["reused_loading_scope"] = scoped and selected.get("reused_loading_scope", false)
 	BOOT_LOG.mark("original_fx_loading", fx_loading_status)

@@ -277,7 +277,11 @@ func can_reuse_loading_fx(pack_root: String, expected_sha256: String) -> bool:
 ## The loading indicator uses one authored CSB, one atlas and one font.
 ## Keep its view confined to those verified originals. The HUD still opens
 ## the complete pack and checks all of its original files before binding.
-func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
+## allow_full_bake=false (the boot loading screen): when neither the current
+## nor an earlier stored scope verifies, refuse ("original_ui_loading_scope_missing")
+## instead of opening the ~108 MB full bake; the world HUD or the prebaked
+## seed writes the scope.
+func open_loading_fx(pack_root: String, expected_sha256: String, allow_full_bake: bool = true) -> Dictionary:
 	var manifest_problem := _loading_manifest_problem(pack_root, expected_sha256)
 	if not manifest_problem.is_empty(): return _fail(manifest_problem)
 	var bake_key := bake_key_for(expected_sha256) if bake_enabled else ""
@@ -306,6 +310,8 @@ func open_loading_fx(pack_root: String, expected_sha256: String) -> Dictionary:
 			if reused.get("complete", false):
 				scope = reused
 				_store_loading_scope(scope_name, scope_key, scope)
+	if not scope.get("complete", false) and not allow_full_bake:
+		return _fail("original_ui_loading_scope_missing")
 	if not scope.get("complete", false):
 		records = BAKE.open_records(bake_name_for(expected_sha256), bake_key)
 		if records == null: return _fail("original_ui_pack_not_baked")
