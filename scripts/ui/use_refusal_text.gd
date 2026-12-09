@@ -25,6 +25,10 @@ const ITEM_COUNT := [ERROR_TABLE, 421, "사용할 아이템 개수가 부족합�
 const HP := [ERROR_TABLE, 1451, "HP가 부족합니다."]
 const MP := [ERROR_TABLE, 1461, "MP가 부족합니다."]
 const COST := [ERROR_TABLE, 681, "비용이 부족합니다."]
+## A scroll / teleport arrival whose screen was not ready in time (the
+## controller keeps the current Land and the cost: "도착 화면 준비 시간이
+## 초과되었습니다. 현재 지역과 비용을 보존했습니다."). Not a cost shortage.
+const TELEPORT_TIMEOUT := [ERROR_TABLE, 18192, "텔레포트 시간이 초과되었습니다."]
 const ADENA := [ERROR_TABLE, 431, "아데나가 부족합니다."]
 const SKILL_COOLDOWN := [ERROR_TABLE, 17531, "스킬 쿨 타임 중이라 사용할 수 없습니다."]
 const ITEM_COOLDOWN := [ERROR_TABLE, 671, "재사용 대기 시간입니다. 다시 시도해주세요."]
@@ -143,6 +147,8 @@ static func _player(reason: String, kind: String) -> String:
 	return original(_closest(text, kind))
 
 static func _closest(text: String, kind: String) -> Array:
+	# Before "비용": a timed-out arrival says it kept the cost, it did not lack it.
+	if text.contains("초과") and (text.contains("도착") or text.contains("텔레포트") or text.contains("순간이동")): return TELEPORT_TIMEOUT
 	if text.contains("재료"): return SKILL_MATERIAL if kind == "skill" else ITEM_MATERIAL
 	if text.contains("재사용") or text.contains("쿨"): return SKILL_COOLDOWN if kind == "skill" else ITEM_COOLDOWN
 	if text.contains("MP") and (text.contains("부족") or text.contains("미충족") or text.contains("비용")): return MP
