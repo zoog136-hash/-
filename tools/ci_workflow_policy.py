@@ -29,7 +29,9 @@ POST_CONSOLIDATION = frozenset({"auto-hunting523-validate.yml", "twilight-androi
                                 "client523-source-tool.yml", "client523-ui-tool.yml",
                                 "source-sp2-compositor.yml",
                                 # optional core run with the original 523 pack (manual/nightly)
-                                "core-source523-pack.yml"})
+                                "core-source523-pack.yml",
+                                # optional parse of the merged tree on every push to main
+                                "gd-parse-main.yml"})
 # User-approved required merge gates (2026-11-02 transition policy, AGENTS.md,
 # docs/CI_TRANSITION_POLICY.md) plus the focused exchange check. They run on
 # every pull request to main, so they are exempt from the path-filter rule only.

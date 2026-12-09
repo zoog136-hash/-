@@ -436,6 +436,7 @@ static func _previous(value: Variant) -> Dictionary:
 			clean["description"] = PREVIOUS_EXIT.ascii(row.get("description"), 160)
 			exits.append(clean)
 	out["android_exits"] = exits
+	out["android_exits_status"] = _label(value.get("android_exits_status"))
 	var tail: Array = []
 	if value.get("previous_log_tail") is Array:
 		for line: Variant in (value.previous_log_tail as Array).slice(-PREVIOUS_EXIT.TAIL_LINES):

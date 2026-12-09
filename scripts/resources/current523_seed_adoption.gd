@@ -57,15 +57,26 @@ static func wait() -> void:
 ## the entry the cache would read: [{name, key, bytes, entry}], smallest
 ## first. A seed that only a reuse proof maps to another key is left to its
 ## reader (the cache adopts it when it is read).
+##
+## Entries carried from an earlier build's installation (startup_bake_carry.gd,
+## an unsealed OTA) are never candidates: they are offered for exact-key reads
+## only, and their key is the earlier build's. Copying them replaced the bakes
+## this build had just rebuilt under its own key with the older generation, so
+## every later start missed them again (key_changed) and rebuilt them cold
+## (523.1433: 372 copies, then 353 misses on the next boot). A carried entry
+## whose key is still current is read, and then adopted, by the cache itself.
 static func candidates() -> Array[Dictionary]:
 	var keys: Dictionary = {}
+	var carried: Dictionary = {}
 	for name: String in SEEDS._prepared_files:
-		keys[name] = str(SEEDS._prepared_files[name].meta.key)
+		var prepared: Dictionary = SEEDS._prepared_files[name]
+		if bool(prepared.get("carried", false)): carried[name] = true
+		else: keys[name] = str(prepared.meta.key)
 	for name: String in SEEDS._installed_reuse:
-		if not keys.has(name): keys[name] = str(SEEDS._installed_reuse[name].key)
+		if not keys.has(name) and not carried.has(name): keys[name] = str(SEEDS._installed_reuse[name].key)
 	if not SEEDS._root.is_empty():
 		for name: String in SEEDS._files:
-			if not keys.has(name) and SEEDS._files[name] is Dictionary: keys[name] = str(SEEDS._files[name].key)
+			if not keys.has(name) and not carried.has(name) and SEEDS._files[name] is Dictionary: keys[name] = str(SEEDS._files[name].key)
 	var found: Array[Dictionary] = []
 	for name: String in keys:
 		var key: String = keys[name]

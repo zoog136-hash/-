@@ -197,33 +197,21 @@ func run() -> void:
 	hud._close_workspace()
 	world.level = 90
 	world.gold = 1000000
+	# #1399: the TWILIGHT 지역 이동 window and its prices are removed; travel is
+	# the original 523 teleport window only. Without it nothing opens and no
+	# adena or map changes.
+	var wallet: int = world.gold
+	var map_before: String = str(world.active_map_id)
 	hud.open_npc_teleport()
 	await frames(5)
-	var list: ItemList = hud.workspace.find_child("NpcTeleportDestinations",true,false)
-	var screen: Node = list.get_parent()
-	var row_point: Vector2 = list.get_global_transform_with_canvas()*list.get_item_rect(1).get_center()
-	await tap(row_point,true)
-	check(screen.selected_index == 1 and list.get_selected_items() == PackedInt32Array([1]),"native teleport row selects intended destination")
-	var old_index: int = screen.selected_index
-	touch(row_point,true)
-	move_pointer(row_point-Vector2(0,60),true)
-	touch(row_point-Vector2(0,60),false)
-	await frames()
-	check(screen.selected_index == old_index,"list scroll does not select a different destination")
-	list.get_v_scroll_bar().value = 0
-	await frames()
-	row_point = list.get_global_transform_with_canvas()*list.get_item_rect(1).get_center()
-	await tap(row_point,true)
-	var destination_id: String = str(screen.destinations[1].id)
-	var price: int = int(preload("res://scripts/npc/teleport_policy.gd")._rule(destination_id).price)
-	var wallet: int = world.gold
-	await tap(point(screen.travel),true)
-	check(world.active_map_id == destination_id and world.gold == wallet-price,"native confirm performs actual map travel and charges once")
+	var original_teleport: bool = bool(hud.original_main_ui_status.get("teleport_window",{}).get("handled",false))
+	check(hud.workspace.find_child("NpcTeleportDestinations",true,false) == null,"no TWILIGHT teleport list opens")
+	check(original_teleport or (not hud.workspace.visible and world.gold == wallet and str(world.active_map_id) == map_before),"without the original window nothing opens, charges or travels")
 	freeze()
 	hud._close_workspace()
 	hud.toggle_map()
 	await frames(5)
-	list = hud.region_selection
+	var list: ItemList = hud.region_selection
 	var index: int = 0
 	await tap(list.get_global_transform_with_canvas()*list.get_item_rect(index).get_center(),true)
 	check(list.get_selected_items() == PackedInt32Array([index]),"world-map region list supports native selection")
