@@ -8,6 +8,27 @@ extends RefCounted
 ## reference (tests/fixtures/rules_cold_legacy/legacy_projection.gd) and the
 ## runtime contract (patch523_rules.gd).
 const DATE = "2026-11-16"
+## User rule 2026-12-08 ("근사 규칙은 원본 근거가 없으면 차단"): the weak-basis
+## approximations (성공 페이백, TestItem substitutes, test-input drop, stack
+## state normal) are off; a craft that needs one is refused instead. Kept by
+## user decision 2026-12-08 ("집행검·다이아는 유지"): the honing-epithet rule
+## (only the 6 진명황의 집행검 crafts use it, docs/PATCH523_CRAFTING_EQUIPMENT.md)
+## and the 드래곤의 (고급) 다이아몬드 (각인) substitutes below. The clan share,
+## server set 274 = KR1, the blessed scroll results and the 3252 coin wallet
+## are unchanged.
+const BLOCKED_WEAK_BASIS := true
+## 사용자 결정 2026-12-08 "집행검·다이아는 유지": TestItem substitutes kept
+## (TestItem source id -> substitute). Pinned by item id: the craft ids exist
+## only in the original 523 tables (not in this repository).
+## The cash box rows keep the same diamond pairs in their own table
+## (scripts/shop/cash_box_removed523.gd KEPT_SUBSTITUTES, 289922 is not a box
+## row). They stay separate on purpose: this file is a bake producer input and
+## the box code must not read it. A box-side test checks the shared pairs match.
+const USER_KEPT_SUBSTITUTES := {
+	113892:549,     # 드래곤의 다이아몬드 (각인) → 드래곤의 다이아몬드
+	289922:549,     # 드래곤의 다이아몬드 (각인) → 드래곤의 다이아몬드
+	113902:124342,  # 드래곤의 고급 다이아몬드 (각인) → 드래곤의 고급 다이아몬드
+}
 
 ## ── 성공 페이백 (ItemCraftOutputTypeID 12) ──────────────────────────────────
 ## TWILIGHT 근사 (근거 약함): output rows of type 12 carry Probability 0 and the
@@ -24,6 +45,9 @@ const PAYBACK_TYPE = 12
 ## Probability 1,000,000 remains and every other row is a type-12 row of
 ## Probability 0 without clan fields.
 static func payback_split(outs: Array) -> Dictionary:
+	# Blocked (user rule 2026-12-08, 원본 근거 없음): the payback rows are not
+	# split off, so such a craft stays refused (non_single_guaranteed_result).
+	if BLOCKED_WEAK_BASIS: return {"core":outs,"payback":[]}
 	var core: Array = []; var payback: Array = []
 	for row: Dictionary in outs:
 		if int(row.get("ItemCraftOutputTypeID",-1)) == PAYBACK_TYPE and int(row.get("Probability",-1)) == 0 and int(row.get("ClanItemClassID",0)) == 0 and int(row.get("ClanAmount",0)) == 0: payback.append(row)
@@ -85,13 +109,14 @@ const TEST_ITEM_SUBSTITUTES := {
 ## CategoryID). `row_of` returns the ItemClass row of an id ({} if none).
 static func substitutes_for(rows: Array, row_of: Callable) -> Dictionary:
 	var result: Dictionary = {}
+	var table: Dictionary = USER_KEPT_SUBSTITUTES if BLOCKED_WEAK_BASIS else TEST_ITEM_SUBSTITUTES
 	for row: Dictionary in rows:
 		var id: int = int(row.get("ItemClassID",0))
-		if not TEST_ITEM_SUBSTITUTES.has(id) or result.has(id): continue
+		if not table.has(id) or result.has(id): continue
 		var original: Dictionary = row_of.call(id)
-		var substitute: Dictionary = row_of.call(int(TEST_ITEM_SUBSTITUTES[id]))
+		var substitute: Dictionary = row_of.call(int(table[id]))
 		if original.get("TestItem") == true and substitute.get("TestItem") == false and not substitute.is_empty() and int(original.get("CategoryID",-1)) == int(substitute.get("CategoryID",-2)):
-			result[id] = int(TEST_ITEM_SUBSTITUTES[id])
+			result[id] = int(table[id])
 	return result
 
 ## Copies of `rows` with substituted ItemClassIDs (numbers keep their type).
@@ -185,13 +210,13 @@ static func fix_rows(views: Array, ins: Array, outs: Array, item_reason: Callabl
 		var change: Dictionary = {}
 		if reason == "unresolved_item_state" and int(row.get("ItemHoningEpithetID",0)) != 0 and prefix == "in:":
 			change = {"ItemHoningEpithetID":0}; kinds["honing_epithet_ignored"] = true
-		elif reason == "unresolved_item_condition" and prefix == "in:" and item_row.call(id).get("TestItem") == true:
+		elif not BLOCKED_WEAK_BASIS and reason == "unresolved_item_condition" and prefix == "in:" and item_row.call(id).get("TestItem") == true:
 			var others: int = 0
 			for candidate: Dictionary in state.ins:
 				if candidate != row and int(candidate.get("ItemClassID",0)) != 26 and item_row.call(int(candidate.ItemClassID)).get("TestItem") == false: others += 1
 			if others == 0: break
 			change = {"drop":true}; kinds["test_input_dropped"] = true
-		elif reason in ["stack_state_cannot_be_represented","non_equipment_state_unrepresented"] and (int(row.get("Enchant",0)) != 0 or int(row.get("ItemBlessCodeID",1)) != 1):
+		elif not BLOCKED_WEAK_BASIS and reason in ["stack_state_cannot_be_represented","non_equipment_state_unrepresented"] and (int(row.get("Enchant",0)) != 0 or int(row.get("ItemBlessCodeID",1)) != 1):
 			change = {"Enchant":0,"ItemBlessCodeID":1}; kinds["stack_state_normal"] = true
 		else: break
 		var key: String = prefix+str(int(row.ID))
