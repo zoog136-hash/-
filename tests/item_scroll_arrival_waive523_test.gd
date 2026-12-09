@@ -9,6 +9,9 @@ extends "res://tests/native_symbol_reward_bag_test.gd"
 ## a level change and a reload.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const PACK_INPUT = preload("res://tests/pack_profile.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+var arrival_needs_display: bool = false
 const LABEL_OWNER = preload("res://scripts/ui/renewal_inventory.gd")
 const WORLD = preload("res://scripts/world.gd")
 ## 윈다우드성 던전 이동 주문서 (각인): NoSpell. 보물지도 주문서: BlockLoginEnter.
@@ -84,6 +87,12 @@ func actual() -> void:
 	var controller: RefCounted = world.call("_aden_play_controller")
 	for id: int in SCROLLS:
 		var issued: Array = [{"item_class_id":id, "amount":2, "bless_raw":1, "enchant":0}]
+		# User decisions 2026-12-02 (item_label_exclusions523.gd, #1139) and
+		# 2026-12-08 (removed_items523.gd): an excluded scroll is refused by
+		# every grant path with the original sentence; it cannot be used.
+		if RETIRED.item(id):
+			check(SUPPLY.quote_grant(world, issued[0]).get("error") == RETIRED.REASON and not SUPPLY.commit(world, issued, {"kind":"scroll_arrival_regression"}) and stock(world, id) == 0, "excluded scroll #%d is refused by the supplier" % id)
+			continue
 		if not check(SUPPLY.commit(world, issued, {"kind":"scroll_arrival_regression"}), "grant original scroll #%d" % id): continue
 		var ref: String = ""
 		var record: Dictionary = {}
@@ -99,6 +108,15 @@ func actual() -> void:
 		if not check(not hit.is_empty(), "visible original slot #%d" % id): continue
 		await tap(hit.control)
 		check(world.hud.lineage_inventory_ui.item_action_label(ref) == "사용", "first touch arms 사용 #%d" % id)
+		# The bag use travels behind the loading cover and commits only once the
+		# arrival screen has presented its ground blocks (frame_post_draw). The
+		# headless renderer never fires frame_post_draw, so the arrival always
+		# times out there (current region and scroll kept): it needs a display.
+		if DisplayServer.get_name() == "headless":
+			arrival_needs_display = true
+			world.hud.lineage_inventory_ui.disarm_item_action()
+			if world.hud.original_inventory_is_open(): world.hud.original_main_ui_controller.close_inventory()
+			continue
 		hit = await slot_for(world, ref)
 		world.portal_cooldown = 0.0
 		await tap(hit.control)
@@ -126,7 +144,12 @@ func actual() -> void:
 		check(back.get("ok", false), "return to the start Land")
 		if world.hud.original_inventory_is_open(): world.hud.original_main_ui_controller.close_inventory()
 	# 흑마법 연구실 (이벤트): the closed event Land's MinLevel 999 still holds.
-	if check(SUPPLY.commit(world, [{"item_class_id":123364, "amount":2, "bless_raw":1, "enchant":0}], {"kind":"scroll_arrival_regression"}), "grant closed event scroll"):
+	# Its scroll is an "(이벤트)" item (exclusion 2026-12-02): no grant path
+	# supplies it, so the refusal is asserted instead of the closed-Land use.
+	var closed_grant: Dictionary = {"item_class_id":123364, "amount":2, "bless_raw":1, "enchant":0}
+	if RETIRED.item(123364):
+		check(SUPPLY.quote_grant(world, closed_grant).get("error") == RETIRED.REASON and not SUPPLY.commit(world, [closed_grant], {"kind":"scroll_arrival_regression"}) and stock(world, 123364) == 0, "excluded closed event scroll is refused by the supplier")
+	elif check(SUPPLY.commit(world, [{"item_class_id":123364, "amount":2, "bless_raw":1, "enchant":0}], {"kind":"scroll_arrival_regression"}), "grant closed event scroll"):
 		var closed: String = ""
 		for uid: String in world.item_instances:
 			if int(world.item_instances[uid].get("record", {}).get("source_item_class_id", 0)) == 123364: closed = str(world.item_instances[uid].name) + "@@@" + uid
@@ -150,6 +173,10 @@ func actual() -> void:
 
 func run() -> void:
 	constants()
-	if OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1": await actual()
-	print("ITEM_SCROLL_ARRIVAL_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures}, OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1", "scroll arrival on the original map", "TWILIGHT_ITEM_SCROLL_ARRIVAL=1")))
+	# Pack launch: the original map and definitions are selected.
+	var arrival: bool = PACK_INPUT.mode(OS.get_environment("TWILIGHT_ITEM_SCROLL_ARRIVAL") == "1")
+	if arrival: await actual()
+	var result: Dictionary = PRESENCE.partial({"checks":checks, "failures":failures}, arrival, "scroll arrival on the original map", "TWILIGHT_ITEM_SCROLL_ARRIVAL=1")
+	if arrival: result = PRESENCE.partial(result, not arrival_needs_display, "scroll arrival through the loading cover", "a GL display (xvfb-run): the headless renderer never fires frame_post_draw, so the arrival screen never reports ready")
+	print("ITEM_SCROLL_ARRIVAL_RESULT ", JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)

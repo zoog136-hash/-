@@ -3,6 +3,7 @@ extends SceneTree
 ## exact original stack has the identical catalog name. Source ZIP optional.
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -26,10 +27,12 @@ func refuse(_file:String,payload:Dictionary)->Error:
 	rejected=payload
 	return ERR_CANT_CREATE
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")
+	var ran:bool=false
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main file"):
-		await exact(source)
-	else:
+		await exact(source);ran=true
+	# The input-free check also runs when the pack launch supplied the input.
+	if not ran or PACK.pack_configured():
 		ck(MAIN_ID!=CROSS_ID,"two distinct exact source identities in the optional test")
 	print("BAG_TICKET_TARGET_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"consumed":consumed,"mixed_consumed":mixed_consumed}, not source.is_empty(), "exact bag ticket targets on actual Main; also needs TWILIGHT_BAG_TICKET_TARGET_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
@@ -37,6 +40,16 @@ func run()->void:
 static func freeze(w:Node)->void:
 	w.set_process(false);w.save_timer=-100000
 	w.field_population.set_process(false);w.player.set_physics_process(false)
+
+## With the original UI (pack launch) the reveal is the original gacha window,
+## not card_reveal_stage.gd: close it the way item_period_consolidation523_test
+## does.
+static func close_reveal(w:Node)->void:
+	if not is_instance_valid(w.hud.card_reveal_stage):return
+	if w.hud.original_gacha_reveal_open():w.hud.original_main_ui_controller.close_feature_windows()
+	elif w.hud.card_reveal_stage.has_method("close_reveal"):w.hud.card_reveal_stage.close_reveal()
+	else:w.hud.card_reveal_stage.finished.emit()
+	await w.get_tree().process_frame
 
 static func card_total(w:Node)->int:
 	var n:int=0
@@ -100,7 +113,7 @@ func exact(source:String)->void:
 	w._load_game(true);freeze(w)
 	w.hud.inventory_item_activated.emit(sel)
 	if ck(w.item_instances.has(uid[0]) and not w.item_instances.has(uid[1]) and w.inventory.get(name)==cap and card_total(w)==before_cards+5,"actual bag dispatch pays only selected receipt and receives 5 results: "+w.hud.message_label.text):consumed+=1
-	if is_instance_valid(w.hud.card_reveal_stage):w.hud.card_reveal_stage.close_reveal()
+	await close_reveal(w)
 	w._load_game(true);freeze(w)
 	var state:Dictionary=w.source_shop.state.get("ticket_redemption",{})
 	ck(w.item_instances.has(uid[0]) and not w.item_instances.has(uid[1]) and w.item_instances.has(different) and card_total(w)==before_cards+5 and int(state.get("uses",0))==1 and w.gold==gold and w.card_draw_fusion.rng.state==general_rng,"reload keeps exact debit, cards, count; keeps the other SKU, gold and general RNG")
@@ -129,6 +142,9 @@ func mixed_mileage(w:Node)->void:
 		if not ck(not uid.is_empty(),"physical mixed ticket identity "+str(id)):continue
 		var name:String=str(item.name);var ref:String=name+"@@@"+uid
 		var current:int=int(w.inventory.get("마일리지",0));var cards:int=card_total(w);var count:int=int(expected[5]);var amount:int=int(expected[7])
+		# 237273f5f (2026-12-07, user 523.1260 "뽑기팩은 보너스 포함 11장"): a
+		# ten-card 뽑기팩 draws one bonus card from the same original pool.
+		if count==10:count+=1
 		var gold:int=w.gold;var rng:int=int(service.random.state)
 		var ticket_uses:int=int(w.source_shop.state.get("ticket_redemption",{}).get("uses",0))
 		var quote:Dictionary=w.source_shop.quote_inventory_ticket(name,{},uid)
@@ -147,8 +163,8 @@ func mixed_mileage(w:Node)->void:
 			w.equipment_collections.test_save_writer=Callable()
 			w._load_game(true);freeze(w)
 		w.hud.inventory_item_activated.emit(ref)
-		if ck(not w.item_instances.has(uid) and int(w.inventory.get("마일리지",0))==current+amount and card_total(w)==cards+count and w.hud.message_label.text.contains("마일리지"),"actual bag grants "+str(count)+" cards and "+str(amount)+" mileage for selected "+str(id)+": "+w.hud.message_label.text):mixed_consumed+=1
-		if is_instance_valid(w.hud.card_reveal_stage):w.hud.card_reveal_stage.close_reveal()
+		if ck(not w.item_instances.has(uid) and int(w.inventory.get("마일리지",0))==current+amount and card_total(w)==cards+count and (w.hud.message_label.text.contains("마일리지") or w.hud.original_gacha_reveal_open()),"actual bag grants "+str(count)+" cards and "+str(amount)+" mileage for selected "+str(id)+": "+w.hud.message_label.text):mixed_consumed+=1
+		await close_reveal(w)
 		await process_frame
 		w._load_game(true);freeze(w)
 		ck(not w.item_instances.has(uid) and int(w.inventory.get("마일리지",0))==current+amount and card_total(w)==cards+count and w.gold==gold and service.loaded_sha==baseline_model and w.source_shop.state.get("ticket_redemption",{}).get("uses")==ticket_uses+1,"reload preserves grant and prior policy fingerprint "+str(id))

@@ -3,6 +3,7 @@ extends SceneTree
 ## live feedback through the play-save window. Requires the private archive.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -22,7 +23,7 @@ func ck(value:bool,message:String)->bool:
 
 func run()->void:
 	ck(ITEMS.size()==3,"fixture separates original first-, second- and third-stage buffs")
-	var archive:String=OS.get_environment("TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")
+	var archive:String=PACK.definitions("TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")
 	if not archive.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated real save"):
 		await live(archive)
 		ck(trips==6,"three original physical buffs through both real touch entry points")
@@ -254,9 +255,15 @@ func auto_refresh(w: Node, item: String, uid: String) -> void:
 	flush_play_save(w)
 	w._load_game(true)
 	ck(w.quickslots[slot].get("auto",false) and STACK.proof(w,uid).get("remaining")==1,"actual save/reload preserves AUTO and the exact debit")
+	# The reload republishes the HUD quickslots; let the original quickslot
+	# controls settle before the next real touch (as after the assignment).
+	await process_frame
+	await process_frame
 	await pull(h.original_quickslot_control(0),-1.0)
 	w.active_item_buffs.clear();w.item_use_cooldowns.clear()
 	w._run_auto_item_quickslots(1.0)
+	if w.quickslots[slot].get("auto",true) or STACK.proof(w,uid).get("remaining")!=1:
+		print("NATIVE_TIMED_BUFF_PULL_DIAG slot=",slot," entry=",w.quickslots[slot]," remaining=",STACK.proof(w,uid).get("remaining")," hud_potion=",w.hud_potion_name()," hp=",w.hp,"/",w._effective_max_hp())
 	ck(not w.quickslots[slot].get("auto",true) and STACK.proof(w,uid).get("remaining")==1,"pulling up disables later item refresh")
 	records.erase(shadow)
 

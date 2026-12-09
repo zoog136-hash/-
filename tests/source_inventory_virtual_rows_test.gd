@@ -13,6 +13,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const SLOTS=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const CHROME=preload("res://scripts/ui/original_ui/source_main_inventory_bindings.gd")
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const PACK_INPUT=preload("res://tests/pack_profile.gd")
 var checks: int=0
 var failures: Array[String]=[]
 var samples: Dictionary={}
@@ -74,9 +75,16 @@ func _run() -> void:
 	_geometry()
 	_cold_open_ranges()
 	var root_path: String=OS.get_environment("TWILIGHT_SOURCE_UI_PACK")
-	samples["real_pack"]=not root_path.is_empty()
+	# Pack launch: the installed original UI the autoload selected, with its pin.
+	var ui_dir: String=""
+	var ui_sha: String=""
+	if root_path.is_empty():
+		ui_dir=PACK_INPUT.ui("")
+		ui_sha=PACK_INPUT.ui_sha256()
+	samples["real_pack"]=not root_path.is_empty() or not ui_dir.is_empty()
 	if not root_path.is_empty():await _real(root_path)
-	print("SOURCE_INVENTORY_VIRTUAL_ROWS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, not root_path.is_empty(), "real original inventory rows", "TWILIGHT_SOURCE_UI_PACK")))
+	elif not ui_dir.is_empty():await _real_ui(ui_dir,ui_sha)
+	print("SOURCE_INVENTORY_VIRTUAL_ROWS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"samples":samples}, samples.real_pack, "real original inventory rows", "TWILIGHT_SOURCE_UI_PACK")))
 	quit(0 if failures.is_empty() else 1)
 
 func _geometry() -> void:
@@ -148,10 +156,13 @@ func _nodes(node: Node) -> int:
 	return total
 
 func _real(root_path: String) -> void:
-	PACK.bake_enabled=false
 	var addons: Variant=JSON.parse_string(FileAccess.get_file_as_string(root_path.path_join("source523_addons.json")))
+	await _real_ui(root_path.path_join("ui"),str(addons.ui.manifest_sha256))
+
+func _real_ui(ui_dir: String, manifest_sha256: String) -> void:
+	PACK.bake_enabled=false
 	var pack=PACK.new()
-	var opened: Dictionary=pack.open(root_path.path_join("ui"),str(addons.ui.manifest_sha256))
+	var opened: Dictionary=pack.open(ui_dir,manifest_sha256)
 	check(opened.get("ok",false),"the real UI pack opens")
 	if not opened.get("ok",false):return
 	var f: Dictionary=_fixture(pack,400)

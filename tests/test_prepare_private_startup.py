@@ -71,6 +71,11 @@ class PreparePrivateStartupTest(unittest.TestCase):
                  "sp2_manifest_members", "sp2_manifest_top", "card_collection523_projection"}
         source = {"source_manifest_sha256": "a" * 64, "tile_manifest_sha256": "b" * 64}
         self.assertTrue(names.issubset(prepare.preparation_scope(source)))
+        # With an original main UI selection the seed must carry the boot
+        # loading scope (the loading screen has no full-bake fallback).
+        ui = "d" * 64
+        self.assertTrue({"original_ui_pack_" + "d" * 16, "original_ui_loading_" + "d" * 16}.issubset(prepare.preparation_scope(source, ui)))
+        self.assertFalse(any(name.startswith("original_ui_") for name in prepare.preparation_scope(source)))
         self.assertIn("card_collection523_projection", prepare.WORLD_HITS)
         with self.assertRaisesRegex(ValueError, "incomplete original startup"):
             builder.build_release(self.cache, self.output, "c" * 64, required=names)

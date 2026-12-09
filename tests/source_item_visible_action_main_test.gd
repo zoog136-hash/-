@@ -3,8 +3,11 @@ extends SceneTree
 ## native/Common_Slot and fallback bag share the real ItemClass action owner.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const EFFECTS=preload("res://scripts/loot/source523_item_effects.gd")
+const REFUSAL=preload("res://scripts/ui/use_refusal_text.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const SLOTS=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
@@ -20,9 +23,10 @@ func ck(ok:bool,message:String)->bool:
 	return ok
 func _initialize()->void:run.call_deferred()
 func run()->void:
-	var source:String=OS.get_environment("TWILIGHT_VISIBLE_ACTION_DEFINITIONS")
+	var source:String=PACK.definitions("TWILIGHT_VISIBLE_ACTION_DEFINITIONS")
 	if not source.is_empty():await main(source)
-	else:
+	# The input-free check also runs when the pack launch supplied the input.
+	if source.is_empty() or PACK.pack_configured():
 		ck(not BAG.material_direct_use({"slot":"material","source_category_name":"TeleportAmulet"}),"category text alone cannot prove a direct-use action")
 	print("ITEM_VISIBLE_ACTION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not source.is_empty(), "visible item actions on actual Main with exact definitions", "TWILIGHT_VISIBLE_ACTION_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
@@ -94,5 +98,14 @@ func main(source:String)->void:
 			w.level=90
 			if native:h.original_inventory_activate_selected(ref)
 			else:bag._activate_selected()
-			ck(h.message_label.text.contains("원본 523 지도에서만") and STACK.proof(w,ref.get_slice("@@@",1)).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==before,"real dispatched use applies current map rule and preserves source receipt "+str(id)+" / "+h.message_label.text)
+			# With the pack the original 523 map is loaded: its map rule admits the
+			# scroll, and the next real rule refuses it here (the portal cooldown of
+			# the map entry; world processing is off). The screen shows that
+			# reason's original sentence (#1103) and receipt and save stay.
+			if w.current523_aden_source_active():
+				var held:Dictionary=w.item_instances.get(ref.get_slice("@@@",1),{}).get("record",{})
+				var refusal:String=str(EFFECTS.prepare(w,held,"teleport_location").get("reason",""))
+				ck(not refusal.is_empty() and not refusal.begins_with("원본 523 지도에서만") and h.message_label.text==REFUSAL.item(refusal) and STACK.proof(w,ref.get_slice("@@@",1)).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==before,"real dispatched use passes the original map rule, the next rule refuses and the source receipt stays "+str(id)+" / "+refusal)
+			else:
+				ck(h.message_label.text.contains("원본 523 지도에서만") and STACK.proof(w,ref.get_slice("@@@",1)).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==before,"real dispatched use applies current map rule and preserves source receipt "+str(id)+" / "+h.message_label.text)
 	w.queue_free();await process_frame

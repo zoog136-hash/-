@@ -1,12 +1,14 @@
 extends SceneTree
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const PACK = preload("res://tests/pack_profile.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const POLICY=preload("res://scripts/animation/source_presentation_policy.gd")
 const STORE=preload("res://scripts/resources/cooked_actor_store.gd")
 const COMP=preload("res://scripts/animation/source_sp2_compositor.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const IDS:Dictionary={127971:17447,127981:17446,127991:17458,128001:17459}
 const BANK_SHA:="587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
 var checks:int=0
@@ -22,11 +24,18 @@ func reject(_path:String,data:Dictionary)->Error:
 	return ERR_CANT_CREATE
 func run()->void:
 	ck(STACK.DIRECT_FIREWORKS.size()==IDS.size() and STACK.DATED_FIREWORKS.size()==27 and not STACK.DIRECT_FIREWORKS.has(126543),"permanent and dated fireworks are separate source declarations")
-	var definitions:String=OS.get_environment("TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")
+	var definitions:String=PACK.definitions("TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")
+	# The bank overlay part needs the bank directory together with its cooked
+	# effect index (<bank>/../cooked) or TWILIGHT_NATIVE_FIREWORK_COOKED. A pack
+	# launch selects the bank but installs no cooked effect index, so that part
+	# still waits for TWILIGHT_NATIVE_FIREWORK_BANK.
+	var bank:String=OS.get_environment("TWILIGHT_NATIVE_FIREWORK_BANK")
 	if not definitions.is_empty():
 		if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated Main profile"):
-			await exact(definitions,OS.get_environment("TWILIGHT_NATIVE_FIREWORK_BANK"))
-	print("NATIVE_FIREWORK_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty(), "exact fireworks on actual Main", "TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")))
+			await exact(definitions,bank)
+	var result:Dictionary=PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty(), "exact fireworks on actual Main", "TWILIGHT_NATIVE_FIREWORK_DEFINITIONS")
+	if PACK.pack_configured():result=PRESENCE.partial(result, not bank.is_empty(), "original firework overlays from the bank", "TWILIGHT_NATIVE_FIREWORK_BANK (bank with its cooked effect index; --source523-pack installs no cooked effect index)")
+	print("NATIVE_FIREWORK_MAIN_RESULT ",JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(definitions:String,bank:String)->void:
@@ -61,6 +70,13 @@ func exact(definitions:String,bank:String)->void:
 	ck(not preload("res://scripts/loot/patch523_item_use.gd").eligibility(w,old).is_empty(),"strict source date rejects expired physical")
 	drops.rotate_ended_dates=rotation
 	var given:Dictionary=INV.stage(w,grants,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	# User decisions 2026-12-02 (item_label_exclusions523.gd, #1139: "(이벤트)"
+	# items) and 2026-12-08 (removed_items523.gd): every grant path refuses an
+	# excluded item with the original sentence. All 31 fireworks are excluded,
+	# so their supply and use route is unreachable; the refusal is asserted.
+	if grants.all(func(grant:Dictionary)->bool:return RETIRED.item(int(grant.item_class_id))):
+		ck(not given.get("ok",false) and given.get("error")==RETIRED.REASON,"every firework is an excluded item: the supplier refuses it with the original sentence "+str(given.get("error","")))
+		w.queue_free();return
 	if not ck(given.get("ok",false),"shared physical source supplier "+str(given.get("error",""))):
 		w.queue_free();return
 	w.inventory=given.overrides.inventory;w.item_instances=given.overrides.item_instances

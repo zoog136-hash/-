@@ -19,9 +19,10 @@ static func price(item: Dictionary, row: Dictionary, config: Dictionary) -> Dict
 	if not config.enabled:return {"ok":false,"reason":"자체 NPC 가격 비활성"}
 	var base: int=int(item.get("Cost",0))
 	var base_origin: String="원본 Cost"
-	if base<1:
-		base=int(config.missing_base_price)
-		base_origin="TWILIGHT 기본값"
+	# User decision 2026-12-09: price = original ItemClass.Cost × MerchantGoods
+	# Percentage / 100. An item with no original Cost has no price; it is not
+	# sold (the former TWILIGHT default base price is removed).
+	if base<1:return {"ok":false,"reason":"원본 아이템 가격(Cost)이 없어 판매하지 않습니다"}
 	# Verified historical official BASE price agrees with the selected original.
 	# It does not prove Percentage, currency, final tax, rounding, or activation.
 	var reference: String=REFERENCE_URL if int(item.get("ID",0))==236 and base==850 else ""

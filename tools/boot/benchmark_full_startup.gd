@@ -132,6 +132,16 @@ func _run() -> void:
 				opened.append(section)
 		phases.build_window_bakes_us=Time.get_ticks_usec()-windows_begin
 		_check(opened.size()==PREPARED_WINDOWS.size(),"prepared_feature_windows")
+		# The boot loading indicator reads only its small scope and never the
+		# full original UI bake. The world HUD writes it after 15 s of play;
+		# write it here from the HUD's own verified pack so the seed has it.
+		var ui_sha: String=OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")
+		if ui_sha.length()==64:
+			var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+			var ui_pack: Variant=controller.get("_pack") if is_instance_valid(controller) else null
+			var scope: Script=load("res://scripts/ui/original_ui/source_loading_scope.gd")
+			var written: Dictionary=scope.rebuild_from(ui_pack) if ui_pack!=null else {"ok":false,"reason":"original_ui_not_bound"}
+			_check(bool(written.get("ok",false)) and scope.present(ui_sha),"prepared_loading_scope "+JSON.stringify(written))
 	phases.first_character_save_setup_us=0
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
 		var save_started: int=Time.get_ticks_usec()

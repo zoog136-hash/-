@@ -400,7 +400,12 @@ func npc_store(world: Node, ctl: Object) -> void:
 	check(bought.get("ok", false) and bought.get("delivered", false), "확 인 buys: " + str(bought.get("reason", "")))
 	check(int(world.gold) == gold_before - unit * 3, "the adena price x3 is paid (%d -> %d)" % [gold_before, int(world.gold)])
 	var amount: int = int(world.source_shop.state.orders.get(str(bought.get("order_id", "")), {}).get("goods", [{}])[0].get("amount", 0))
-	check(amount > 0 and int(world.inventory.get(name, 0)) == int(bag_before.get(name, 0)) + amount, "the goods are in the bag, stacked on the same item (%s +%d)" % [name, amount])
+	# With the original pack a native item's bag key carries its identity
+	# (" · 원본#<ItemClassID>"); the row shows only the display name.
+	var bag_key: String = str(bought.get("name", name))
+	check(bag_key == name or bag_key.begins_with(name + " · 원본#"), "the delivered bag key is the listed product (%s -> %s)" % [name, bag_key])
+	evidence["store_purchase"]["bag"] = [bag_before.get(bag_key, 0), world.inventory.get(bag_key, 0)]
+	check(amount > 0 and int(world.inventory.get(bag_key, 0)) == int(bag_before.get(bag_key, 0)) + amount, "the goods are in the bag, stacked on the same item (%s +%d)" % [bag_key, amount])
 	check(world.source_shop.orders().is_empty(), "no 보관함 order is left behind")
 	window.close()
 	hud.call("_close_workspace")
