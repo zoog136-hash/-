@@ -1,4 +1,5 @@
 extends SceneTree
+const CARD_GAIN=preload("res://tests/helpers/card_gain.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const Adapter=preload("res://scripts/expedition/reward_cards.gd")
 var checks:int=0
@@ -26,14 +27,15 @@ func run()->void:
 		var identity:String=world.CARD_DRAW_FUSION.card_id(record)
 		var category:String=Adapter.CATEGORIES[int(raw.BuffCardDeckID)]
 		var before:int=world.card_draw_fusion.total_count(category,identity)
-		var card_state:String=JSON.stringify(world.card_draw_fusion.export_state())
+		var cards_before:Dictionary=world.card_draw_fusion.export_state()
+		var card_state:String=JSON.stringify(cards_before)
 		var gold:int=world.gold;var rng:int=world.card_draw_fusion.rng.state
 		var disk:String=FileAccess.get_sha256(world.save_path())
 		world._on_inventory_item_activated(name)
 		if Adapter.item_conditions(source,int(item.ID)).is_empty():
 			granted+=1
 			check(world.card_draw_fusion.total_count(category,identity)==before+1 and not world.inventory.has(name),"exact fixed-card use "+str(item.ID))
-			check(world.card_draw_fusion.source_card_receipts.back().identity==identity,"source receipt target "+str(item.ID))
+			check(CARD_GAIN.between(cards_before,world.card_draw_fusion.export_state())==[[category,identity,1]],"the grant lands on exactly the source target "+str(item.ID))
 		else:
 			blocked+=1
 			check(JSON.stringify(world.card_draw_fusion.export_state())==card_state and int(world.inventory.get(name,0))==1 and FileAccess.get_sha256(world.save_path())==disk,"original restriction preserves item ownership and disk "+str(item.ID))

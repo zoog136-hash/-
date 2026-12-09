@@ -95,6 +95,21 @@ static func _contracts() -> Dictionary:
 	if not bake_key.is_empty(): BAKE.write(BOOK_BAKE,bake_key,{"schema":BOOK_SCHEMA,"identity":identity,"signature":signature,"books":books})
 	return _source_books
 
+## Catalog skill IDs taught by an original 523 skill book sold by the skill
+## merchant (the same contracts as the shop). Empty without the held source.
+## Built once per verified contract set (catalog configure asks per record).
+static var _book_skill_ids: Dictionary = {}
+static var _book_skill_ids_signature: String = ""
+static func original_book_skill_ids() -> Dictionary:
+	if _book_skill_ids_signature.is_empty() or _book_skill_ids_signature != _source_book_signature:
+		var books: Dictionary = _contracts()
+		var result: Dictionary = {}
+		for book: Variant in books.values():
+			if book is Dictionary and not str(book.get("skill_id","")).is_empty(): result[str(book.skill_id)] = true
+		_book_skill_ids = result
+		_book_skill_ids_signature = _source_book_signature
+	return _book_skill_ids
+
 ## The card taught by this item comes from ItemBonus, independently of a
 ## merchant's repeated-purchase rule. An absent or ambiguous link returns 0.
 static func _item_use_card_id(item_id: int) -> int:

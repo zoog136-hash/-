@@ -18,6 +18,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const CARD_GAIN = preload("res://tests/helpers/card_gain.gd")
 const BOX_KINDS = ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]
 ## 영웅 스킬북 선택 상자(각인): a test choice is omitted.
 ## +3 룸티스의 귀걸이 선택 상자: all four test rewards stay excluded.
@@ -131,12 +132,14 @@ func runtime() -> void:
 	world._on_inventory_item_activated(phonos)
 	var phonos_open: bool = world.hud.has_meta("patch523_reward_choice")
 	check(phonos_open and FileAccess.get_sha256(save_path) == phonos_save, "opening the original three-choice box costs nothing")
-	var before_cards: int = world.card_draw_fusion.source_card_receipts.size()
+	var before_cards: Dictionary = world.card_draw_fusion.export_state()
+	var choice: Variant = world.hud.get_meta("patch523_reward_choice") if phonos_open else null
+	var chosen: int = int(choice.call("original_rows")[0].entity_id) if is_instance_valid(choice) and not choice.call("original_rows").is_empty() else 0
 	var phonos_claimed: bool = claim(world)
-	var receipts: Array = world.card_draw_fusion.source_card_receipts
-	var card: Dictionary = receipts.back() if receipts.size() > before_cards else {}
+	# The card is proved by ownership: non-quest grants keep no receipt row.
+	var gained: Array = CARD_GAIN.between(before_cards, world.card_draw_fusion.export_state())
 	check(phonos_claimed and int(world.inventory.get(phonos, 0)) == 1 and world.inventory.size() == 1
-		and PHONOS_CARDS.get(int(card.get("selection_entity_id", 0))) == card.get("card_id"),
+		and gained.size() == 1 and gained[0][2] == 1 and PHONOS_CARDS.get(chosen) == CARD_GAIN.source_card_id(gained[0][1]),
 		"claim saves the selected original card and spends one box without granting a wrapper")
 	reset(world)
 	var blessed: String = stage(world, BLESSED_REWARDS)

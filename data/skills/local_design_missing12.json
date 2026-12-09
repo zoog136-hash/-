@@ -8382,11 +8382,6 @@
       "relationship_status": "official_base_upgrade_with_local_design_coefficients"
     }
   },
-  "reagent_prices": {
-    "명예 코인": 100,
-    "정령옥": 200,
-    "흑요석": 500
-  },
   "reagent_price_status": "local_design; conservative positive material shop costs, comparable basic consumables; not original currency exchange rates",
   "policies": {
     "single_player_heal": "Aqua Arrow heals the player in this single-player game; no invented multiplayer support.",

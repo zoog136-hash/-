@@ -230,26 +230,29 @@ func reaper(origin: Vector2) -> void:
 	learn("데스 크리티컬(레퀴엠)")
 	check(service.stat("meleeCrit") > critical, "Death Critical Requiem boosts the existing stable base")
 	var stun := learn("데스 스턴")
-	var key := PROFILES.local_item_name(stun,"영혼석") if not native else "영혼석"
+	var key := "영혼석"
 	var hp0: int = world.hp
 	var mp0: int = world.mp
 	world.selected_monster = target
-	check(not world._cast_job_skill(str(stun.id)) and world.mp == mp0 and world.hp == hp0, "missing local soul stones refuse the cast before payment")
+	# User decision 2026-12-08 (B): the self-made reagents are removed. With the
+	# original row the original material (영혼석 15 per cast) is the cost;
+	# without it the approximation casts without a reagent cost.
+	var stun_cost: Dictionary = catalog.resolve(stun).get("items", {})
 	if native:
-		# Native route: the original material (영혼석 15 per cast) from the bag.
+		check(not world._cast_job_skill(str(stun.id)) and world.mp == mp0 and world.hp == hp0, "missing original soul stones refuse the cast before payment")
 		world.inventory[key] = 150
 	else:
-		check(PROFILES.buy_reagents(catalog,stun) and int(world.inventory.get(key,0)) == 150, "local shop buys ten casts worth of separately identified soul stones")
-		check(not world.inventory.has("영혼석"), "local reagent does not grant native material")
+		check(not stun_cost.has("영혼석") and not PROFILES.buy_reagents(catalog,stun) and PROFILES.local_reagent_quote(stun).items.is_empty(), "no self-made reagent cost or reagent shop remains")
+		world.inventory[key] = 150
 	world.selected_monster = distant
-	check(not world._cast_job_skill(str(stun.id)) and world.mp == mp0 and int(world.inventory[key]) == 150, "out of range preserves prepaid reagents and MP")
+	check(not world._cast_job_skill(str(stun.id)) and world.mp == mp0 and int(world.inventory[key]) == 150, "out of range preserves the bag and MP")
 	world.selected_monster = target
 	clear_cooldowns()
 	if native:
 		# The original row's CastRange (melee reach) replaces the approximation's
 		# two-tile range: step the target inside it as a player would.
 		target.global_position = origin + Vector2(minf(world.tile_size * 2, float(catalog.resolve(stun).get("range", world.tile_size * 2)) * 0.6), 0)
-	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - int(catalog.resolve(stun).get("mp", 13)) and int(world.inventory[key]) == 135, "actual Main cast reserves Death Stun and consumes exactly one use")
+	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - int(catalog.resolve(stun).get("mp", 13)) and int(world.inventory[key]) == (135 if native else 150), "actual Main cast reserves Death Stun and consumes exactly the original material (none without the original row)")
 	release()
 	for attempt: int in 8:
 		if target.stun_remaining > 0: break
@@ -311,7 +314,8 @@ func skill_ui() -> void:
 	check(view.use_button.is_visible_in_tree() and not view.use_button.disabled, "actual skill detail opens manual cast")
 	check(view.quick_button.is_visible_in_tree() and not view.quick_button.disabled, "actual skill detail opens quickslot")
 	var approx: bool = bool(view.selected.get("reference_approx523", false))
-	if approx: check(view.reagent_button.is_visible_in_tree() and not view.reagent_button.disabled, "skill window offers local material purchase")
+	# User decision 2026-12-08 (B): the self-made reagent shop is removed.
+	check(not view.reagent_button.is_visible_in_tree(), "skill window offers no self-made reagent purchase")
 	metrics["skill_window"] = {"use_disabled":view.use_button.disabled,"quick_disabled":view.quick_button.disabled,
 		"reagent_visible":view.reagent_button.visible,"reagent_in_tree":view.reagent_button.is_visible_in_tree(),
 		"owned":service.catalog.owned(view.selected),"class":world.job_class,"level":world.level}
