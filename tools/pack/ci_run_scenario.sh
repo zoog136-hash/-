@@ -1,7 +1,7 @@
 #!/bin/bash
 # One part of the representative scenarios (tools/pack/usage_scenarios.gd) on
 # the actual Main, under tools/pack/strace_godot.sh.
-#   ci_run_scenario.sh <windows|classes|items|lands-N> <output dir>
+#   ci_run_scenario.sh <windows|classes|items|phone|lands-N> <output dir>
 # Env: PACK_TRACE_GODOT, PACK_TRACE_DIR, PACK_TRACE_ROOTS (pack=DIR [cooked=DIR]),
 #      SCENARIO_LAND_SLICES ("a:b c:d ...", indexed by N).
 set -uo pipefail
@@ -21,6 +21,7 @@ case "$part" in
   windows) args+=(--phases=windows,worldmap,lands --lands=0:3); display=(--rendering-driver opengl3) ;;
   classes) args+=(--phases=classes) ;;
   items) args+=(--phases=items) ;;
+  phone) args+=(--phone=1 --phases=classes,lands,cooked_diff --lands=0:200 --land-frames=60) ;;
   lands-*)
     read -r -a slices <<< "${SCENARIO_LAND_SLICES:-0:}"
     args+=(--phases=lands "--lands=${slices[${part#lands-}]}" --land-frames=60) ;;

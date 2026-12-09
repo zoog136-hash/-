@@ -130,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [windows, classes, items, lands-0, lands-1, lands-2, lands-3]
+        part: [windows, classes, items, phone, lands-0, lands-1, lands-2, lands-3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -139,7 +139,6 @@ jobs:
           sparse-checkout: |
             /*
             !/docs/
-            !/assets/
             !/external_map_packs/
       - name: Download and verify the pack (and the cooked pack)
         env:

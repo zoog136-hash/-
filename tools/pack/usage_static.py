@@ -53,6 +53,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 import sys
 import zipfile
 from collections import defaultdict
@@ -96,15 +97,88 @@ def code_fields(pattern: str) -> set:
     return found
 
 
+def s32_tail_sprites(raw: bytes):
+    """Sprite IDs of an S32 tail (port of current523_static_spr.gd parse_tail);
+    None when the tail does not parse."""
+    if not raw:
+        return []
+    if len(raw) < 2:
+        return None
+    cursor = 2
+    for _ in range(struct.unpack_from('<H', raw, 0)[0]):
+        if cursor >= len(raw):
+            return None
+        size = raw[cursor]
+        cursor += 1
+        if size + 8 > len(raw) - cursor:
+            return None
+        cursor += size + 8
+    if cursor == len(raw):
+        return []
+    if len(raw) - cursor < 2:
+        return None
+    word = struct.unpack_from('<H', raw, cursor)[0]
+    cursor += 2
+    count, stride = word & 32767, (10 if word & 32768 else 6)
+    if count > (len(raw) - cursor) // stride:
+        return None
+    return [struct.unpack_from('<H', raw, cursor + i * stride)[0] for i in range(count)]
+
+
+def map_object_sprites(pack: Path) -> set:
+    manifest = json.loads((pack / 'maps/source523.json').read_text())
+    found = set()
+    for member in manifest['members']:
+        tail = member.get('sections', {}).get('tail')
+        if not tail:
+            continue
+        with open(pack / 'maps' / member['path'], 'rb') as handle:
+            handle.seek(int(tail['offset']))
+            sprites = s32_tail_sprites(handle.read(int(tail['bytes'])))
+        if sprites is None:
+            raise ValueError('S32 tail does not parse: ' + member['member'])
+        found.update(s for s in sprites if s > 0)
+    return found
+
+
+SPRITE_KEY = re.compile(r'sprite', re.I)
+NOT_SPRITE_ID = re.compile(r'offset|present|actionno|action_no|groupid|group_id|scale|count|frame', re.I)
+
+
+def repo_sprite_values(data) -> set:
+    """Integers under keys naming a sprite (sprite_id, Sprite, DisplaySpriteID,
+    run_sprite_id, inworld_sprite_ids, ...) anywhere in a JSON document."""
+    found = set()
+    stack = [data]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if SPRITE_KEY.search(key) and not NOT_SPRITE_ID.search(key):
+                    for number in (item if isinstance(item, list) else [item]):
+                        if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+                            found.add(number)
+                stack.append(item)
+        elif isinstance(value, list):
+            stack.extend(value)
+    return found
+
+
 def tokens_of(data: bytes, out: set) -> None:
     for token in TOKEN.findall(data):
         token = token.lower().strip(b'./')
+        if token.endswith(b'_'):
+            out.add(token)
         parts = token.split(b'/')
         for index in range(len(parts)):
             tail = b'/'.join(parts[index:])
             out.add(tail)
             if b'.' in parts[-1]:
                 out.add(tail.rsplit(b'.', 1)[0])
+
+
+# Registry tables that list every asset path: naming a path there is not a use.
+REGISTRY_TABLES = {'content/AssetView.json', 'content/AssetType.json', 'content/Icon.json'}
 
 
 def corpus(paths) -> set:
@@ -115,6 +189,8 @@ def corpus(paths) -> set:
         if path.endswith('.zip'):
             with zipfile.ZipFile(path) as archive:
                 for name in archive.namelist():
+                    if name in REGISTRY_TABLES:
+                        continue
                     if name.endswith(('.json', '.txt', '.csv', '.jsonl')):
                         tokens_of(archive.read(name), out)
         else:
@@ -155,7 +231,11 @@ class Usage:
             for job in json.loads(actors_file.read_text())['jobs']:
                 for sprite in job['actions']:
                     tiers.setdefault(int(sprite), 'A:' + job['kind'])
-        if tier in ('AB', 'ABC'):
+        # Map objects: every S32 tail sprite record of every (active) Land
+        # (current523_bank_objects.gd draws them from the bank).
+        for sprite in map_object_sprites(self.pack):
+            tiers.setdefault(sprite, 'A:map_object_s32_tail')
+        if 'B1' in tier or tier in ('AB', 'ABC'):
             fields = code_fields(r'"([A-Za-z]*Sprite[A-Za-z]*(?:ID|Id))"')
             for name in tables.namelist():
                 if not (name.startswith('content/') and name.endswith('.json')):
@@ -172,11 +252,33 @@ class Usage:
                         value = row.get(field)
                         if (isinstance(value, int) and value > 0 and (table, field) not in PROPERTY_COLUMNS
                                 and not field.endswith('GroupID')):
-                            tiers.setdefault(value, f'B:{table}.{field}')
+                            tiers.setdefault(value, f'B1:{table}.{field}')
+        if tier in ('AB', 'ABC'):
+            # Sprite IDs named by this repository's own data that the game
+            # loads (res:// path in scripts/: cards, collections, growth ...).
+            scripts_text = '\n'.join(p.read_text(encoding='utf-8', errors='replace') for p in (REPO / 'scripts').rglob('*.gd'))
+            for path in sorted((REPO / 'data').rglob('*.json')):
+                if 'res://' + path.relative_to(REPO).as_posix() not in scripts_text:
+                    continue  # review/audit records the game never loads
+                try:
+                    data = json.loads(path.read_text(encoding='utf-8'))
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                for value in repo_sprite_values(data):
+                    tiers.setdefault(value, 'B2:repo_data:' + path.name)
         if tier == 'ABC':
             for row in table_rows(tables, 'NpcClass'):
                 if row.get('TestNPC') is False and isinstance(row.get('Sprite'), int) and row['Sprite'] > 0:
                     tiers.setdefault(row['Sprite'], 'C:NpcClass.Sprite')
+        # A kept walk body brings its declared run body (SpriteRun; the
+        # runtime reads it for the run role, current523_source_bank.gd).
+        runs = {}
+        for row in table_rows(tables, 'SpriteRun'):
+            if isinstance(row.get('WalkSpriteID'), int) and isinstance(row.get('RunSpriteID'), int):
+                runs.setdefault(row['WalkSpriteID'], set()).add(row['RunSpriteID'])
+        for walk_sprite in list(tiers):
+            for run_sprite in runs.get(walk_sprite, ()):
+                tiers.setdefault(run_sprite, tiers[walk_sprite].split(':')[0] + ':SpriteRun')
         layer_cache: dict[str, set] = {}
 
         def layer_members(path: str) -> set:
@@ -243,6 +345,25 @@ class Usage:
             member = member_of(asset_id)
             if member:
                 icon_rows.add(member['path'])
+        # Tables the code reads that name an image by AssetView ID
+        # (MasteryWeaponType.AssetID, ...).
+        asset_columns = code_fields(r'"([A-Za-z]*(?:AssetID|AssetId|ImageID|ImageId|PortraitID|PortraitId))"')
+        asset_rows = set()
+        with zipfile.ZipFile(tables_path) as tables:
+            for name in tables.namelist():
+                if not name.startswith('content/') or name in REGISTRY_TABLES or not name.endswith('.json'):
+                    continue
+                try:
+                    rows = json.loads(tables.read(name)).get('rows', [])
+                except ValueError:
+                    continue
+                for row in rows:
+                    if not isinstance(row, dict) or is_test(row):
+                        continue
+                    for column in asset_columns:
+                        member = member_of(row.get(column)) if isinstance(row.get(column), int) else None
+                        if member:
+                            asset_rows.add(member['path'])
         repo_files = [str(p) for p in REPO.glob('scripts/**/*') if str(p).endswith(CODE_SUFFIXES)]
         repo_files += [str(p) for p in REPO.glob('data/**/*') if str(p).endswith(CODE_SUFFIXES)]
         repo_files += [str(p) for p in REPO.glob('scenes/**/*') if str(p).endswith(CODE_SUFFIXES)]
@@ -251,19 +372,28 @@ class Usage:
             'ui/original_ui.json', 'world_map/contract.json', 'world_links/manifest.json',
             'ui_icons/icon_pack/original_ui.json', 'ui_icons/complete_pack/original_ui.json')]
         pack_tokens = corpus(pack_docs)
+        prefixes = {t for t in repo_tokens if len(t) >= 5 and t.endswith(b'_') and b'/' not in t}
         for member in manifest['members']:
             path, low = member['path'], member['path'].lower()
             relative = low.split('/', 1)[1] if '/' in low else low
-            keys = (low.encode(), relative.encode(), relative.rsplit('.', 1)[0].encode())
+            base = low.rsplit('/', 1)[-1]
+            stem = base.rsplit('.', 1)[0]
+            keys = (low.encode(), relative.encode(), relative.rsplit('.', 1)[0].encode(), base.encode(), stem.encode())
+            # A literal prefix the code composes a name from ("Mastery_Weapon_" + type).
+            prefixed = any(stem[:i + 1].encode() in prefixes for i, ch in enumerate(stem) if ch == '_')
             target = 'images/' + member['file']
             if path in consumer:
                 self.keep(target, 'images:item_buff_spell_icon')
             elif path in icon_rows:
                 self.keep(target, 'images:icon_table_row')
+            elif path in asset_rows:
+                self.keep(target, 'images:table_asset_id_column')
             elif any(k in repo_tokens for k in keys):
                 self.keep(target, 'images:repository_literal')
             elif any(k in pack_tokens for k in keys):
                 self.keep(target, 'images:pack_document_literal')
+            elif prefixed:
+                self.keep(target, 'images:repository_name_prefix')
             else:
                 self.excluded[target] = 'images:no_consumer_icon_or_literal_reference'
 
@@ -343,7 +473,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--pack', type=Path, help='extracted pack directory (source523_pack.json at its root)')
     parser.add_argument('--actors', type=Path, help='output of tools/pack/usage_static_actors.gd')
-    parser.add_argument('--bank-tier', choices=('A', 'AB', 'ABC'), default='ABC')
+    parser.add_argument('--bank-tier', choices=('A', 'AB1', 'AB', 'ABC'), default='ABC',
+                        help='A game selection; B1 code-read table reference columns; B2 sprite IDs in loaded repository data; C every non-test NpcClass')
     parser.add_argument('--dynamic', type=Path, help='resolved tools/pack/usage_dynamic.py result to union')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--check', type=Path, help='candidate pack dir: fail when a listed member is missing')

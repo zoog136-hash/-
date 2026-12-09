@@ -22,6 +22,7 @@ extends SceneTree
 ##     [--lands=0:200] [--land-frames=90] [--class-frames=600]
 const QA = preload("res://tests/qa_class_selection.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 
 var world: Node
 var hud: Node
@@ -41,6 +42,13 @@ func frames(count: int) -> void:
 	for frame: int in count: await process_frame
 
 func run() -> void:
+	# --phone=1: the phone's loader and no-screen-copy compositor policy (the
+	# policy the cooked actor pack was made with), as
+	# tests/benchmark_land_entry_stages.gd --phone=1.
+	if arg("phone", "0") == "1":
+		preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
+		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
+		preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available = false
 	root.size = Vector2i(1280, 720)
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -64,8 +72,11 @@ func run() -> void:
 			"classes": await phase_classes()
 			"lands": await phase_lands()
 			"worldmap": await phase_worldmap()
+			"cooked_diff": phase_cooked_diff()
 			_: say("unknown_phase", {"phase": phase})
-		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started})
+		var cooked: Dictionary = COOKED.stats()
+		say("phase_done", {"phase": phase, "msec": Time.get_ticks_msec() - started, "cooked_root": not str(cooked.get("root", "")).is_empty(),
+			"cooked_counters": cooked.get("counters", {}), "cooked_missing": cooked.get("missing", 0)})
 	world.queue_free()
 	await frames(5)
 	quit(0)
@@ -138,28 +149,32 @@ func phase_windows() -> void:
 	say("windows", {"ok": true, "entries": results.size(), "opened": opened, "results": results})
 
 func phase_items() -> void:
-	# The dev catalog grant (테스트 도감 지급) of every catalog item, a few at a
-	# time so the bag view renders each row's icon.
-	if not world.has_method("_grant_playtest_catalog_item"):
+	# The dev catalog grant (테스트 도감 지급) of every catalog item variant, a
+	# batch at a time; the bag is opened after each batch so every row's icon
+	# renders, then the disposable session's bag is emptied again.
+	if not world.has_method("_grant_playtest_catalog_variant"):
 		say("items", {"ok": false, "reason": "no_playtest_grant"})
 		return
-	var names: Array = []
-	var catalog: Variant = world.get("catalog_db")
-	if catalog is Dictionary: names = (catalog as Dictionary).keys()
-	names.sort()
-	var granted: int = 0
+	var ids: Array = (world.get("catalog_item_by_source_id") as Dictionary).keys() if world.get("catalog_item_by_source_id") is Dictionary else []
+	ids.sort()
+	var slice: PackedStringArray = arg("items", "").split(":")
+	if slice.size() == 2: ids = ids.slice(int(slice[0]), int(slice[1]) if not slice[1].is_empty() else ids.size())
 	var batch: int = int(arg("item-batch", "40"))
-	for index: int in names.size():
-		world._grant_playtest_catalog_item(str(names[index]), 1)
+	var granted: int = 0
+	for index: int in ids.size():
+		world._grant_playtest_catalog_variant(str(ids[index]), 1)
 		granted += 1
-		if granted % batch == 0:
+		if granted % batch == 0 or index == ids.size() - 1:
+			world._refresh_inventory_hud(true)
 			hud.toggle_inventory()
-			await frames(15)
+			await frames(12)
 			hud.toggle_inventory()
 			await frames(2)
-			# Keep the bag from filling: drop the batch from the session.
-			if world.has_method("playtest_clear_inventory"): world.playtest_clear_inventory()
-	say("items", {"ok": true, "catalog": names.size(), "granted": granted})
+			(world.get("inventory") as Dictionary).clear()
+			(world.get("item_instances") as Dictionary).clear()
+			world._refresh_inventory_hud(true)
+		if granted % 2000 == 0: say("items_progress", {"done": granted, "of": ids.size()})
+	say("items", {"ok": true, "catalog": ids.size(), "granted": granted})
 
 func job_names() -> Array:
 	var names: Array = []
@@ -200,16 +215,44 @@ func land_ids() -> Array:
 	ids.sort()
 	return ids
 
-func largest_territory(land: int) -> Array:
-	var best: Array = []
-	var best_area: int = -1
+## Territory boxes of a Land, largest first.
+func territories(land: int) -> Array:
+	var boxes: Array = []
 	for territory: Dictionary in DEF.related("Territories", "LandID", land):
 		var box: Array = [int(territory.get("StartX", 0)), int(territory.get("StartY", 0)), int(territory.get("EndX", 0)), int(territory.get("EndY", 0))]
-		var area: int = (box[2] - box[0]) * (box[3] - box[1])
-		if area > best_area and box[2] >= box[0] and box[3] >= box[1]:
-			best = box
-			best_area = area
-	return best
+		if box[2] >= box[0] and box[3] >= box[1]: boxes.append(box)
+	boxes.sort_custom(func(a: Array, b: Array) -> bool: return (a[2] - a[0]) * (a[3] - a[1]) > (b[2] - b[0]) * (b[3] - b[1]))
+	return boxes
+
+## Test-only entry of one Land: the in-Land declarations that hold the entry
+## (NoDropItem, ...) are waived as a content teleport would, the actor level is
+## set to meet MinLevel/MaxLevel, and up to five Territories are tried (their
+## centre, then their whole box) for a clear arrival cell.
+func enter_land(land: int, base_waive: Array) -> Dictionary:
+	var waive: Array = base_waive.duplicate()
+	var last: Dictionary = {"ok": false, "reason": "no_territory"}
+	var boxes: Array = territories(land).slice(0, 5)
+	for box: Array in boxes:
+		var centre: Array = [(box[0] + box[2]) / 2 - 2, (box[1] + box[3]) / 2 - 2, (box[0] + box[2]) / 2 + 2, (box[1] + box[3]) / 2 + 2]
+		for bounds: Array in [centre, box]:
+			for level: int in [99, 1, 50]:
+				world.level = level
+				world.hp = world.max_hp
+				for attempt: int in 4:
+					last = world.content523_enter_land(land, bounds, waive)
+					if last.get("ok", false): return last
+					var reason: String = str(last.get("reason", ""))
+					var added: bool = false
+					for marker: String in ["native_attribute_requires_policy:", "native_land_condition_requires_policy:"]:
+						for part: String in reason.split(marker).slice(1):
+							var name: String = part.split(",")[0].split(" ")[0].strip_edges()
+							if not name.is_empty() and not name in waive:
+								waive.append(name)
+								added = true
+					if not added: break
+				if not str(last.get("reason", "")).contains("actor_level_requirement_not_met"): break
+			if not str(last.get("reason", "")).contains("no_confirmed_clear_cell"): break
+	return last
 
 func phase_lands() -> void:
 	var ids: Array = land_ids()
@@ -218,23 +261,24 @@ func phase_lands() -> void:
 		ids = ids.slice(int(slice[0]), int(slice[1]) if not slice[1].is_empty() else ids.size())
 	var waive: Array = world.MAP523_ARRIVAL_WAIVE.duplicate() + ["MinLevel", "MaxLevel", "CloseTime"]
 	var land_frames: int = int(arg("land-frames", "90"))
+	var level_before: int = int(world.level)
 	var entered: int = 0
 	var failed: Dictionary = {}
 	for land: int in ids:
-		var box: Array = largest_territory(land)
-		if box.is_empty():
-			failed[str(land)] = "no_territory"
-			continue
-		world.hp = world.max_hp
-		var bounds: Array = [(box[0] + box[2]) / 2 - 2, (box[1] + box[3]) / 2 - 2, (box[0] + box[2]) / 2 + 2, (box[1] + box[3]) / 2 + 2]
-		var result: Dictionary = world.content523_enter_land(land, bounds, waive)
+		var result: Dictionary = enter_land(land, waive)
 		if result.get("ok", false): entered += 1
-		else: failed[str(land)] = str(result.get("reason", ""))
-		if (entered + failed.size()) % 50 == 0: say("lands_progress", {"done": entered + failed.size(), "of": ids.size()})
-		for step: int in maxi(1, land_frames / 30):
-			world.hp = world.max_hp
-			await frames(30)
-	say("lands", {"ok": true, "lands": ids.size(), "entered": entered, "failed_count": failed.size(), "failed": failed})
+		else: failed[str(land)] = str(result.get("reason", "")).left(160)
+		if (entered + failed.size()) % 50 == 0: say("lands_progress", {"done": entered + failed.size(), "of": ids.size(), "entered": entered})
+		if result.get("ok", false):
+			for step: int in maxi(1, land_frames / 30):
+				world.hp = world.max_hp
+				await frames(30)
+	world.level = level_before
+	var reasons: Dictionary = {}
+	for value: String in failed.values():
+		var key: String = value.left(60)
+		reasons[key] = int(reasons.get(key, 0)) + 1
+	say("lands", {"ok": true, "lands": ids.size(), "entered": entered, "failed_count": failed.size(), "failed_reasons": reasons, "failed": failed})
 
 func phase_worldmap() -> void:
 	var opened: bool = false
@@ -247,3 +291,48 @@ func phase_worldmap() -> void:
 			await frames(3)
 			break
 	say("worldmap", {"ok": opened})
+
+## Raw-dependency evidence (tools/pack/raw_dependency.py): every live actor
+## preview drawn from the raw bank although its sprite has a cooked bundle
+## whose entries do not hold the preview's selection inputs. Counts, per
+## input field, how the closest cooked entry differs (IDs and field names only).
+func phase_cooked_diff() -> void:
+	var raw_previews: int = 0
+	var cooked_previews: int = 0
+	var no_bundle: int = 0
+	var fields: Dictionary = {}
+	var examples: Dictionary = {}
+	var stack: Array[Node] = [root]
+	var root_dir: String = COOKED.root()
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		for child: Node in node.get_children(): stack.append(child)
+		if not node.has_method("cooked_actor"): continue
+		var context: Variant = node.get("_reference_card_context")
+		if not context is Dictionary or (context as Dictionary).is_empty(): continue
+		if node.cooked_actor():
+			cooked_previews += 1
+			continue
+		var inputs: Dictionary = COOKED.selection_inputs(context, str(node.get("playback_mode_override")))
+		var path: String = root_dir.path_join(COOKED.file_for(inputs))
+		var actor: Variant = COOKED._cache.get(path)
+		if actor == null and COOKED._live_actors.has(path): actor = COOKED._live_actors[path].get_ref()
+		if actor == null:
+			no_bundle += 1
+			continue
+		raw_previews += 1
+		var best: Array = []
+		for entry: Variant in actor.entries.values():
+			var cooked_inputs: Dictionary = entry.get("inputs", {}) if entry is Dictionary else {}
+			var differs: Array = []
+			for key: String in inputs:
+				if cooked_inputs.get(key) != inputs[key]: differs.append(key)
+			if best.is_empty() or differs.size() < best.size(): best = differs
+		var label: String = ",".join(best)
+		fields[label] = int(fields.get(label, 0)) + 1
+		if not examples.has(label): examples[label] = int(inputs.sprite_id)
+	say("cooked_diff", {"cooked_previews": cooked_previews, "raw_previews_with_bundle": raw_previews, "raw_previews_without_loaded_bundle": no_bundle,
+		"closest_entry_differs_in": fields, "example_sprite": examples, "screen_copy": inputs_screen_copy()})
+
+func inputs_screen_copy() -> bool:
+	return preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available
