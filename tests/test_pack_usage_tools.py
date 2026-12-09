@@ -19,6 +19,7 @@ import log_signals  # noqa: E402
 import missing_gate  # noqa: E402
 import trace_members  # noqa: E402
 import usage_dynamic  # noqa: E402
+import usage_static  # noqa: E402
 
 
 class TraceMembersTest(unittest.TestCase):
@@ -108,6 +109,30 @@ class LogSignalsTest(unittest.TestCase):
             self.assertEqual(result['lines'], 2)
             self.assertEqual(len(result['signals']), 1)
             self.assertNotIn('12-0', json.dumps(result))
+
+
+class PhoneBasisTest(unittest.TestCase):
+    def test_label_consumers(self):
+        self.assertEqual(usage_static.label_consumers('A:town'), {'npc'})
+        self.assertEqual(usage_static.label_consumers('B1:PolymorphEntity.SpriteID'), {'transform'})
+        self.assertEqual(usage_static.label_consumers('B2:repo_data:cards.json'), {'transform', 'doll', 'relic'})
+        self.assertIsNone(usage_static.label_consumers('A:map_object_s32_tail'))
+        self.assertIsNone(usage_static.label_consumers('B1:ItemClass.SpriteID'))
+        self.assertIsNone(usage_static.label_consumers('A:SpriteRun'))
+
+    def test_only_members_of_covered_sprites_leave(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cooked = Path(tmp) / 'v2' / 'actors'
+            cooked.mkdir(parents=True)
+            (cooked / 'npc_10.twca').write_bytes(b'x')
+            (cooked / 'npc_20.twca').write_bytes(b'x')
+            usage = usage_static.Usage(Path(tmp))
+            usage.sprite_contexts = {10: {'A:npc', 'C:NpcClass.Sprite'}, 20: {'A:npc', 'A:map_object_s32_tail'}, 30: {'A:npc'}}
+            usage.bank_owners = {'bank/raw/a': {10}, 'bank/raw/shared': {10, 20}, 'bank/raw/c': {30}}
+            usage.reasons = {m: 'bank:A:npc' for m in usage.bank_owners}
+            result = usage_static.phone_exclusions(usage, Path(tmp))
+            self.assertEqual(result['covered_sprites'], 1)
+            self.assertEqual(set(result['excluded']), {'bank/raw/a'})
 
 
 class StaticCheckTest(unittest.TestCase):

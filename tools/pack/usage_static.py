@@ -227,14 +227,19 @@ class Usage:
             if (self.pack / 'bank' / name).is_file() and self.referenced_by_code(name):
                 self.keep('bank/' + name, 'bank:code_reads_file')
         tiers: dict[int, str] = {}
+        contexts = self.sprite_contexts = defaultdict(set)
+
+        def note(sprite: int, why: str) -> None:
+            tiers.setdefault(sprite, why)
+            contexts[sprite].add(why)
         if actors_file is not None:
             for job in json.loads(actors_file.read_text())['jobs']:
                 for sprite in job['actions']:
-                    tiers.setdefault(int(sprite), 'A:' + job['kind'])
+                    note(int(sprite), 'A:' + job['kind'])
         # Map objects: every S32 tail sprite record of every (active) Land
         # (current523_bank_objects.gd draws them from the bank).
         for sprite in map_object_sprites(self.pack):
-            tiers.setdefault(sprite, 'A:map_object_s32_tail')
+            note(sprite, 'A:map_object_s32_tail')
         if 'B1' in tier or tier in ('AB', 'ABC'):
             fields = code_fields(r'"([A-Za-z]*Sprite[A-Za-z]*(?:ID|Id))"')
             for name in tables.namelist():
@@ -252,7 +257,7 @@ class Usage:
                         value = row.get(field)
                         if (isinstance(value, int) and value > 0 and (table, field) not in PROPERTY_COLUMNS
                                 and not field.endswith('GroupID')):
-                            tiers.setdefault(value, f'B1:{table}.{field}')
+                            note(value, f'B1:{table}.{field}')
         if tier in ('AB', 'ABC'):
             # Sprite IDs named by this repository's own data that the game
             # loads (res:// path in scripts/: cards, collections, growth ...).
@@ -265,11 +270,11 @@ class Usage:
                 except (ValueError, UnicodeDecodeError):
                     continue
                 for value in repo_sprite_values(data):
-                    tiers.setdefault(value, 'B2:repo_data:' + path.name)
+                    note(value, 'B2:repo_data:' + path.name)
         if tier == 'ABC':
             for row in table_rows(tables, 'NpcClass'):
                 if row.get('TestNPC') is False and isinstance(row.get('Sprite'), int) and row['Sprite'] > 0:
-                    tiers.setdefault(row['Sprite'], 'C:NpcClass.Sprite')
+                    note(row['Sprite'], 'C:NpcClass.Sprite')
         # A kept walk body brings its declared run body (SpriteRun; the
         # runtime reads it for the run role, current523_source_bank.gd).
         runs = {}
@@ -278,7 +283,7 @@ class Usage:
                 runs.setdefault(row['WalkSpriteID'], set()).add(row['RunSpriteID'])
         for walk_sprite in list(tiers):
             for run_sprite in runs.get(walk_sprite, ()):
-                tiers.setdefault(run_sprite, tiers[walk_sprite].split(':')[0] + ':SpriteRun')
+                note(run_sprite, tiers[walk_sprite].split(':')[0] + ':SpriteRun')
         layer_cache: dict[str, set] = {}
 
         def layer_members(path: str) -> set:
@@ -300,15 +305,19 @@ class Usage:
             return layer_cache[path]
 
         counts = defaultdict(int)
+        owners = self.bank_owners = defaultdict(set)
         for sprite, why in sorted(tiers.items()):
             key = f'sprite:{sprite}'
             for record in actors.get(key, {}).values():
                 self.keep('bank/' + record['path'], f'bank:{why}')
+                owners['bank/' + record['path']].add(sprite)
                 for raw in layer_members(record['path']):
                     self.keep('bank/' + raw, f'bank:{why}')
+                    owners['bank/' + raw].add(sprite)
             for layer in statics.get(key, {}).get('layers', []):
                 if layer.get('member') in members:
                     self.keep('bank/' + members[layer['member']]['path'], f'bank:static_picture:{why}')
+                    owners['bank/' + members[layer['member']]['path']].add(sprite)
             counts[why.split(':')[0]] += 1
         return dict(counts)
 
@@ -426,6 +435,65 @@ class Usage:
         self.keep_tree('equipment_smelt', 'equipment_smelt:rules')
 
 
+# Cook job kind -> the consumer of its bundle file (cooked_actor_store.gd file_for).
+COOKED_CONSUMER = {'npc': {'npc'}, 'town': {'npc'}, 'class': {'class'}, 'transform': {'transform'},
+                   'doll': {'doll'}, 'relic': {'relic'}, 'effect': {'overlay'}}
+CARD = {'transform', 'doll', 'relic'}
+# Reference columns (tier B1/C) -> the consumers that draw them. A column not
+# listed (ground items, map objects, emblems, ...) has no cooked path.
+COLUMN_CONSUMER = {
+    'PolymorphEntity.SpriteID': {'transform'}, 'EarthObjectClass.SpriteID': {'npc'}, 'NpcClass.Sprite': {'npc'},
+    'BuffCard.DisplaySpriteID': CARD, 'BuffCardByClass.DisplaySpriteID': CARD, 'NpcClassBuffCardMapping.DisplaySpriteID': CARD,
+    'SpellClass.EffectSpriteID': {'overlay'}, 'SpellClass.EffectExplosionSpriteID': {'overlay'},
+    'SpellClass.SuccessEffectSpriteID': {'overlay'}, 'SpellClass.CasterEffectSpriteID': {'overlay'},
+    'SpellClass.FailEffectSpriteID': {'overlay'}, 'SpellClass.CriticalEffectSpriteID': {'overlay'},
+    'SpellClass.HostileEffectSpriteID': {'overlay'}, 'SpellClass.OnBuffRemovedEffectSpriteID': {'overlay'},
+    'InvokeOption.TargetEffectSpriteID': {'overlay'}, 'InvokeOption.AttackerEffectSpriteID': {'overlay'},
+    'SpellMoveEffect.EffectSpriteID': {'overlay'}, 'SpriteGroupData.SpriteID': {'overlay'}, 'SpecialSprite.SpriteID': {'overlay'},
+    'WeaponType.CriticalEffectSpriteID': {'overlay'}, 'SkipDamageMotionSprite.DamageEffectSpriteID': {'overlay'},
+}
+# Repository data the game loads (tier B2) -> consumers.
+DATA_CONSUMER = {'npc_classes.json': {'npc'}, 'cards.json': CARD, 'cards_patch523.json': CARD}
+
+
+def label_consumers(label: str):
+    """Consumers a tier label's use goes through, or None (no cooked path)."""
+    tier, _, rest = label.partition(':')
+    if tier == 'A':
+        return COOKED_CONSUMER.get(rest)
+    if tier in ('B1', 'C'):
+        return COLUMN_CONSUMER.get(rest)
+    if tier == 'B2':
+        return DATA_CONSUMER.get(rest.split(':')[-1])
+    return None
+
+
+def phone_exclusions(usage: 'Usage', cooked_root: Path) -> dict:
+    """Phone game pack (2026-12-09 decision): bank members whose every owner
+    sprite is cooked-covered. A sprite is covered when every way the game
+    uses it (each tier label) goes through a consumer whose bundle
+    <consumer>_<sprite>.twca the cooked pack holds. A map object, a ground
+    item, a run body or any use without a cooked path keeps its original
+    members. The phone gate (required_miss 0, no new absent request) checks
+    the result on the actual Main."""
+    bundles = {p.name for p in cooked_root.glob('*/actors/*.twca')}
+    covered = set()
+    for sprite, labels in usage.sprite_contexts.items():
+        ok = bool(labels)
+        for label in labels:
+            consumers = label_consumers(label)
+            if not consumers or not any(f'{c}_{sprite}.twca' in bundles for c in consumers):
+                ok = False
+                break
+        if ok:
+            covered.add(sprite)
+    excluded = {}
+    for member, owner_sprites in usage.bank_owners.items():
+        if owner_sprites and owner_sprites <= covered and member in usage.reasons:
+            excluded[member] = 'phone:cooked_covered_sprite'
+    return {'covered_sprites': len(covered), 'excluded': excluded}
+
+
 def section_of(member: str) -> str:
     parts = member.split('/')
     if parts[0] in ('bank', 'ui_icons') and len(parts) > 2:
@@ -433,7 +501,8 @@ def section_of(member: str) -> str:
     return parts[0] if len(parts) > 1 else '(root)'
 
 
-def build(pack: Path, actors: Path | None, tier: str, dynamic: Path | None) -> dict:
+def build(pack: Path, actors: Path | None, tier: str, dynamic: Path | None,
+          platform: str = 'common', cooked: Path | None = None) -> dict:
     usage = Usage(pack)
     tables_path = pack / 'tables/source.zip'
     with zipfile.ZipFile(tables_path) as tables:
@@ -441,6 +510,14 @@ def build(pack: Path, actors: Path | None, tier: str, dynamic: Path | None) -> d
         bank_counts = usage.bank(tables, actors, tier)
     usage.images(tables_path)
     usage.ui_icons()
+    phone = None
+    if platform == 'phone':
+        if cooked is None:
+            raise ValueError('--platform phone needs --cooked (the cooked pack the game pack carries)')
+        phone = phone_exclusions(usage, cooked)
+        for member, reason in phone['excluded'].items():
+            del usage.reasons[member]
+            usage.excluded[member] = reason
     if dynamic is not None:
         data = json.loads(dynamic.read_text())
         for member in data['roots'].get('pack', {}).get('touched', {}):
@@ -462,6 +539,7 @@ def build(pack: Path, actors: Path | None, tier: str, dynamic: Path | None) -> d
     members = sorted(usage.reasons)
     listing = hashlib.sha256('\n'.join(members).encode('utf-8', 'surrogateescape')).hexdigest()
     return {'schema': 'twilight-pack-usage-static-v1', 'bank_tier': tier, 'bank_sprites_by_tier': bank_counts,
+            'platform': platform, 'phone_cooked_covered_sprites': phone['covered_sprites'] if phone else None,
             'dynamic': bool(dynamic), 'members': members, 'member_list_sha256': listing,
             'reasons': usage.reasons, 'excluded': dict(sorted(usage.excluded.items())),
             'sections': {k: {**{f: v[f] for f in ('kept', 'kept_bytes', 'excluded', 'excluded_bytes')},
@@ -498,6 +576,9 @@ def main() -> None:
     parser.add_argument('--bank-tier', choices=('A', 'AB1', 'AB', 'ABC'), default='ABC',
                         help='A game selection; B1 code-read table reference columns; B2 sprite IDs in loaded repository data; C every non-test NpcClass')
     parser.add_argument('--dynamic', type=Path, help='resolved tools/pack/usage_dynamic.py result to union')
+    parser.add_argument('--platform', choices=('common', 'phone'), default='common',
+                        help='phone: leave out bank members only cooked-covered sprites use (needs --cooked)')
+    parser.add_argument('--cooked', type=Path, help='extracted cooked pack root (holds <FORMAT_TAG>/actors/)')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--used-set', type=Path,
                         help='also write the pack builder input (schema %s): one record per kept member '
@@ -514,7 +595,7 @@ def main() -> None:
         parser.error('--pack and --out are required')
     if args.actors is None:
         print('PACK_STATIC_WARNING no --actors: bank tier A (game selection) is not included', file=sys.stderr)
-    result = build(args.pack.resolve(), args.actors, args.bank_tier, args.dynamic)
+    result = build(args.pack.resolve(), args.actors, args.bank_tier, args.dynamic, args.platform, args.cooked)
     args.out.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True))
     if args.used_set:
         write_used_set(args.pack.resolve(), result, args.used_set)
