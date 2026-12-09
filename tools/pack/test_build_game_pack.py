@@ -271,6 +271,20 @@ class MakeAddonPackTest(PackCase):
         (folder / "definitions_y.bin").write_bytes(b"tampered")
         self.assertEqual(addon.main(self.addon_args("bad", parts, "--startup-dir", str(folder))), 1)
 
+    def test_startup_shard_zip(self):
+        report, parts = self.base()
+        # The same shard the base holds is refused as adding nothing ...
+        self.assertEqual(addon.main(self.addon_args("same", parts, "--startup-zip", str(self.fx.startup))), 1)
+        # ... a regenerated one (new producer key) is a new folder.
+        payload = b"regenerated" * 50
+        index = json.dumps({"schema": game.STARTUP_SCHEMA, "files": {"definitions_x": {
+            "bytes": len(payload), "key": "8" * 64, "sha256": sha(payload)}}}).encode()
+        shard = self.tmp / "startup-new.zip"
+        write_zip(shard, {"startup_bakes.json": index, "data/definitions_x/0": payload})
+        self.assertEqual(addon.main(self.addon_args("new", parts, "--startup-zip", str(shard))), 0)
+        out = json.loads((self.tmp / "new" / "addon_pack_report.json").read_text())
+        self.assertEqual(out["startup"], [sha(index)])
+
     def test_refuses_replacing_base_member_with_other_bytes(self):
         _, parts = self.base()
         other = self.tmp / "other.zip"

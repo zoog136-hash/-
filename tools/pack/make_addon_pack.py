@@ -102,6 +102,10 @@ def build(args) -> dict:
         game.require(present == expected, f"{folder}: files differ from its index")
         members += directory_members(folder, f"startup_bakes/{index_sha}/")
         startup.append(index_sha)
+    if args.startup_zip:
+        shards, indexes = game.startup_members(args.startup_zip)
+        members += shards
+        startup += [row["index_sha256"] for row in indexes]
     sections = {}
     if args.sections:
         sections = json.loads(args.sections.read_text(encoding="utf-8"))
@@ -174,6 +178,8 @@ def main(argv=None):
     parser.add_argument("--members", type=Path, help="{\"members\": [...]} to pick from --from-zip")
     parser.add_argument("--startup-dir", type=Path, action="append", default=[],
                         help="regenerated startup/prebaked folder (startup_bakes.json + <name>.bin)")
+    parser.add_argument("--startup-zip", type=Path, action="append", default=[],
+                        help="regenerated startup shard ZIP (startup_bakes.json + data/<name>/<n>)")
     parser.add_argument("--sections", type=Path, help="descriptor sections JSON the add-on supplies")
     parser.add_argument("--part-bytes", type=int, default=game.MAX_PART_BYTES)
     parser.add_argument("--part-entries", type=int, default=game.MAX_PART_ENTRIES)
