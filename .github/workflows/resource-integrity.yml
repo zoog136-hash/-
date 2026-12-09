@@ -27,8 +27,10 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /tools/check_no_legacy_resources.py
-            /tests/test_no_legacy_resources.py
+            # tests/ and tools/ are read whole: the checker rejects old catalog
+            # paths and runtime use of the test-only item fixture there.
+            /tools/
+            /tests/
             /scripts/
             /addons/
             /scenes/
