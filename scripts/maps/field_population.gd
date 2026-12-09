@@ -617,8 +617,9 @@ func _live_boss_regions() -> Array:
 	return live
 
 ## Walkless bodies (current523_source_bank_selection WALK_FROM_IDLE_STATUS:
-## 딥 플라워, 폭탄 꽃, 텐타클, chests ...) are drawn since 2026-12-06 but are
-## not in the cooked pack, so the phone builds them from the original bank; a
+## 딥 플라워, 폭탄 꽃, 텐타클, chests ...) are drawn since 2026-12-06; a cooked
+## pack older than the 2026-12-09 cook filter lacks them, and then a PC (never
+## the phone game pack) builds them from the original bank; a
 ## single budgeted spawn attempt of one measured 58 ms (median) to 1.3 s on a
 ## PC. Like boss bodies they are prepared under the loading screen, after the
 ## bosses and within the same request cap. sprite -> bool, per session.

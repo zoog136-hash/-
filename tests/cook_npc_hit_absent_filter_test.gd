@@ -46,11 +46,17 @@ func _initialize() -> void:
 			if not actions.has(str(int(action))): return false
 		return true
 	check(usable.call(without_hit.keys(), SELECTION.cook_core_actions(16248, path, sha)), "the drake's declared actions pass the cook filter")
-	check(not usable.call(without_walk.keys(), SELECTION.cook_core_actions(11, path, sha)), "a sprite missing walk (0) is still filtered")
+	check(usable.call(without_walk.keys(), SELECTION.cook_core_actions(11, path, sha)), "a walkless sprite with an idle (3) is cooked in its idle pose (2026-12-09)")
+	check(_sorted(SELECTION.cook_core_actions(11, path, sha)) == _sorted(SELECTION.core_roles_for(11, path, sha)[0].values()), "the walkless cook roles are the runtime core roles")
+	check(not SELECTION.cook_core_actions(11, path, sha).has(0), "a walkless body is not required to have walk (0)")
 	check(_sorted(SELECTION.cook_core_actions(16248, path, sha)) == _sorted(SELECTION.core_roles_for(16248, path, sha)[0].values()), "the cook filter uses the runtime core roles")
 	var tool: String = FileAccess.get_file_as_string(COOK_TOOL)
 	check(tool.contains("_actor_usable(sprite, SELECTION.cook_core_actions(sprite, str(options.manifest_path), str(options.manifest_sha256)))"), "the cook tool's NPC filter uses cook_core_actions")
 	check(not tool.contains("_actor_usable(sprite, SELECTION.CORE_ACTIONS.values())"), "the cook tool no longer requires the damaged action")
+	# 2026-12-09: 오림 NPCs/heroes and clan raid bosses (orim523_actor_view.gd,
+	# fixed core action family) are cooked from their own tables too.
+	check(tool.contains("for orim: Dictionary in orim_selections(context):"), "the cook tool adds the Orim/raid selections")
+	check(tool.contains("ORIM_VIEW._sprite_selection(supplied"), "Orim jobs use the runtime Orim selection")
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(dir)
 	print("COOK_NPC_HIT_ABSENT_FILTER_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))

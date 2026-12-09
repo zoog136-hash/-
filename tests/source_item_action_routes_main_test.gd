@@ -145,13 +145,26 @@ func item_detail_routes() -> void:
 	var dagger: String=references(DaggerID)[0]
 	if not ck(bag.open_item_info(dagger),"owned dagger detail"):return
 	var popup: RefCounted=controller.item_tooltip()
+	# A bag item opens the detail popup UI/ToolTip/ToolTip_HudType_Right.csb
+	# (824497f93). The original csb (SHA-256 7aa63b5159335c1558e9bc83f8155979b1a9bf4ee37eaed24c7e2652c392c1ce,
+	# the same in all three
+	# pack copies) authors no item picture: its top nodes are Inven_Base,
+	# Icon_Set, Title, ItemInfo, ToolTip_Button, Btn_Close and
+	# ToolTip_Popup_Info, with no ND_ItemList/Slot/Common_Slot/Sp_IconSample;
+	# the Icon_Set and ToolTip_Button sprites are fixed action-button icons.
+	# The detail popup therefore shows no item icon, as authored (decision
+	# 2026-12-09). The brief popup (ToolTip_CommonType) keeps its slot icon.
+	var detail: bool=popup.member==popup.DETAIL_MEMBER
 	var slot: Dictionary=TREE.locate(popup._scene,popup._out,"ND_ItemList/Slot/Sp_IconSample")
-	var attachment: Dictionary=slot.player.bound_source_scene(slot.offset) if slot.get("ok",false) else {}
-	if not attachment.get("ok",false):
-		print("SOURCE_ITEM_ACTION_ROUTES_ICON_DIAG slot=",slot.get("ok",false)," attachment=",JSON.stringify(attachment).left(600))
-	ck(attachment.get("ok",false) and attachment.evidence.member.ends_with("Fx_Item_Weapon_Dagger_Sole_Giltas.csb") and attachment.evidence.playback.get("clip")=="normal" and attachment.evidence.playback.get("repeat")==true,"exact private icon scene plays in the original tooltip Sprite")
-	if attachment.get("ok",false) and DisplayServer.get_name()!="headless":
-		await check_drawn_icon(attachment.player)
+	if detail:
+		ck(not slot.get("ok",false),"the original detail popup (ToolTip_HudType_Right.csb) authors no item icon slot "+str(slot.get("ok",false)))
+	else:
+		var attachment: Dictionary=slot.player.bound_source_scene(slot.offset) if slot.get("ok",false) else {}
+		if not attachment.get("ok",false):
+			print("SOURCE_ITEM_ACTION_ROUTES_ICON_DIAG slot=",slot.get("ok",false)," attachment=",JSON.stringify(attachment).left(600))
+		ck(attachment.get("ok",false) and attachment.evidence.member.ends_with("Fx_Item_Weapon_Dagger_Sole_Giltas.csb") and attachment.evidence.playback.get("clip")=="normal" and attachment.evidence.playback.get("repeat")==true,"exact private icon scene plays in the original tooltip Sprite")
+		if attachment.get("ok",false) and DisplayServer.get_name()!="headless":
+			await check_drawn_icon(attachment.player)
 	await frames()
 	await tap(popup_button(popup,"ToolTip_Button/ItemDrop_On/Button"),"dagger acquisition button")
 	ck(controller.acquisition_is_open() and h.original_main_ui_status.get("acquisition_popup",{}).get("item_picture",false),"dagger keeps its original scene icon on the acquisition screen")
