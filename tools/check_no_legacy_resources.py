@@ -75,7 +75,6 @@ RETIRED_MAP_PATHS = (
     # the old addon folder (retired 2026-12-09; the 523 route search moved to
     # scripts/maps/source_navigation.gd).
     "addons/twilight_l1j/", "data/l1j/",
-    "scripts/loot/source3_item_links.gd", "scripts/loot/source3_drop_extensions.gd",
     "scripts/loot/source3_reviewed_drop.gd", "data/monsters/source3_reviewed_drops.json",
     "data/monsters/source3_drop_extensions.json",
 )
@@ -96,7 +95,6 @@ OLD_CATALOG_READERS = (
     "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
     "scripts/ui/item_visual_resolver.gd",          # item-only reader
     "scripts/shop/consumable_stock.gd",            # item-only reader
-    "scripts/loot/source3_item_links.gd",          # removed with the L1J paths
 )
 
 
