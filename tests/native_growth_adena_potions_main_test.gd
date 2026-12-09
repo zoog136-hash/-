@@ -4,6 +4,10 @@ extends SceneTree
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
+## The owner's internal reason (current523_native_stack.gd); since #1103
+## (2026-11-30) the screen shows its original 523 sentence instead.
+const GROUP_REASON := "함께 사용할 수 없는 효과가 적용 중입니다 · 아이템 보존"
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -18,6 +22,14 @@ func ck(ok:bool,label:String)->bool:
 	checks+=1
 	if not ok:failures.append(label);printerr("GROWTH_ADENA_MAIN_FAIL ",label)
 	return ok
+## Decision A (2026-11-21, timed buff items since 6bf9a32b8 2026-11-30): a
+## timed buff use is checked as its save would check it, committed in memory
+## and written by the coalesced play save window. Flush that window here.
+func flush_play_save(w:Node)->void:
+	w._tick_automatic_save(w.DEFERRED_SAVE_SECONDS + 1.0)
+	if w.general_save_pending:w._commit_general_save()
+	w._finish_background_save(true)
+
 func refuse(_path:String,payload:Dictionary)->Error:
 	rejected=payload
 	return ERR_CANT_CREATE
@@ -90,17 +102,22 @@ func exact(source:String)->void:
 			var before:String=FileAccess.get_sha256(w.save_path())
 			w.equipment_collections.test_save_writer=refuse
 			w.hud.inventory_item_activated.emit(ref)
+			# Decision A: the use is committed in memory and the play save window
+			# writes it; that write is the one the failing writer refuses.
+			flush_play_save(w)
 			ck(not rejected.get("inventory",{}).has(name) and not rejected.get("active_item_buffs",{}).is_empty(),"failed writer received combined debit and buff candidate: "+w.hud.message_label.text)
-			ck(w.inventory.get(name)==1 and w._active_item_buff_total("source_npc_adena_drop_pct")==0 and FileAccess.get_sha256(w.save_path())==before,"failed writer leaves item, buff and bytes unchanged")
+			ck(FileAccess.get_sha256(w.save_path())==before,"failed writer leaves the saved bytes unchanged")
 			w.equipment_collections.test_save_writer=Callable()
 			w._load_game(true)
+			ck(w.inventory.get(name)==1 and w._active_item_buff_total("source_npc_adena_drop_pct")==0,"reload after the refused write keeps the item and no buff")
 		else:
 			var before:String=FileAccess.get_sha256(w.save_path())
 			w.hud.inventory_item_activated.emit(ref)
-			ck(w.hud.message_label.text.contains("함께 사용할 수 없는") and STACK.proof(w,uid).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==before,"original conflicting group refuses the other potion without debit")
+			ck(w.hud.message_label.text==REFUSAL.item(GROUP_REASON) and STACK.proof(w,uid).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==before,"original conflicting group refuses the other potion without debit")
 			expire(w)
 		w.hud.inventory_item_activated.emit(ref)
 		ck(not w.item_instances.has(uid) and w._active_item_buff_total("source_npc_adena_drop_pct")==20 and w._active_item_buff_total("xp")==500,"actual bag action activates nonstacking source effect "+str(id)+": "+w.hud.message_label.text)
+		flush_play_save(w)
 		w._load_game(true)
 		ck(not w.item_instances.has(uid) and w._active_item_buff_total("source_npc_adena_drop_pct")==20,"physical debit plus source buff survive disk reload "+str(id))
 		kill(w,20)

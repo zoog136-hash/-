@@ -4,6 +4,7 @@ const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const REMOVED = preload("res://scripts/loot/removed_items523.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -79,6 +80,13 @@ func actual_main() -> void:
 	world._clear_drops()
 	for source_id: int in PERIOD.MAP:
 		var ready: Dictionary = SUPPLY.quote_grant(world,{"item_class_id":source_id,"amount":1,"bless_raw":1,"enchant":0})
+		# User decision 2026-12-08 (removed_items523.gd, 51668ae80): a removed
+		# alias (deleted event item) is refused by every grant path with the
+		# original sentence instead of being remapped to its canonical item.
+		if REMOVED.item(source_id):
+			check(not ready.get("ok",false) and ready.get("error")==RETIRED.REASON and world._catalog_item_from_source_id("m523:item:"+str(source_id)).is_empty(),
+				"removed archived alias is not active and its grant is refused #%d %s" % [source_id,str(ready.get("error",""))])
+			continue
 		check(ready.get("ok",false) and world._catalog_item_from_source_id("m523:item:"+str(source_id)).is_empty(),
 			"archived alias is not active and canonical grant is ready #%d %s" % [source_id,str(ready.get("error",""))])
 	if "--legacy-stock" in OS.get_cmdline_user_args():
@@ -273,6 +281,12 @@ func exact_period_reward(parent: int, source_child: int, target: int) -> void:
 
 func setup_parent(parent: int) -> String:
 	var staged: Dictionary = world.stage_source_item_grants([{"item_class_id":parent,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"isolated_period_parent"})
+	# User decision 2026-12-08 (removed_items523.gd, 51668ae80): the period
+	# parent boxes are deleted event items. No grant path supplies them, so
+	# their opening route is unreachable; the refusal itself is asserted.
+	if REMOVED.item(parent):
+		check(not staged.get("ok",false) and staged.get("error")==RETIRED.REASON,"removed original parent bag is refused #%d %s" % [parent,str(staged.get("error",""))])
+		return ""
 	if not check(staged.get("ok",false),"original parent bag available #%d %s" % [parent,str(staged.get("error",""))]):return ""
 	world.inventory=staged.overrides.inventory
 	world.item_instances=staged.overrides.item_instances

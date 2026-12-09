@@ -11,6 +11,7 @@ const TREE=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const RESOURCE=preload("res://scripts/boot/source523_pack.gd")
 const SIDECAR=preload("res://scripts/equipment523/native_smelt_rules.gd")
 const EQUIPMENT=preload("res://scripts/equipment523/service.gd")
+const REMOVED=preload("res://scripts/loot/removed_items523.gd")
 const TARGET:=183681
 const NORMAL_TARGET:=289062
 const INPUT:=359652
@@ -123,7 +124,11 @@ func exact(definitions:String,rules:String)->void:
 	for id:int in ids+[TARGET,NORMAL_TARGET,359722]:
 		var record:Dictionary=w.source_item_definition(id).get("native_record",{})
 		w.catalog_db["아이템"].append(record)
-		if id in ids:ck(not SMELT.kind(record).is_empty() and BAG.action_for_record(record,str(record.get("name","")),w)=="사용","material owner and bag marker for exact source "+str(id))
+		# User decision 2026-12-08 (removed_items523.gd, 51668ae80): a removed
+		# (deleted event) smelt material keeps its source kind but the bag
+		# offers it no use.
+		if id in ids and REMOVED.item(id):ck(not SMELT.kind(record).is_empty() and BAG.action_for_record(record,str(record.get("name","")),w)=="","removed smelt material offers no bag use "+str(id))
+		elif id in ids:ck(not SMELT.kind(record).is_empty() and BAG.action_for_record(record,str(record.get("name","")),w)=="사용","material owner and bag marker for exact source "+str(id))
 		if id==359722:ck(SMELT.kind(record).is_empty() and not BAG.material_direct_use(record),"expired event core cannot borrow the shared source label")
 	w._index_catalog_item_sources()
 	var grants:Array=[
@@ -212,6 +217,12 @@ func exact(definitions:String,rules:String)->void:
 		for row:Dictionary in journal.get("components",[]):
 			if row.get("physical_id")==chosen and row.get("receipt",{}).get("item_class_id")==INPUT and row.get("used_quantity")==1 and row.get("remaining_quantity")==1:consumed_from_selected=true
 			if row.get("physical_id")==sibling and row.get("receipt",{}).get("item_class_id")==INPUT and row.get("used_quantity")==0 and row.get("remaining_quantity")==3:sibling_unchanged=true
+	if not (total==4 and consumed_from_selected and sibling_unchanged):
+		var stacks:Array=[]
+		for uid:String in w.item_instances:
+			var proof:Dictionary=STACK.proof(w,uid)
+			if proof.get("record",{}).get("source_item_class_id")==INPUT:stacks.append([uid==chosen,uid==sibling,proof.get("remaining"),JSON.stringify(proof.get("receipt",{}).get("origin",{})).left(200)])
+		print("NATIVE_SMELT_RELOAD_DIAG total=",total," selected=",consumed_from_selected," sibling=",sibling_unchanged," stacks=",stacks," journals=",JSON.stringify(w.consumable_service.export_state().get(STACK.MERGES,{})).left(1500))
 	ck(total==4 and consumed_from_selected and sibling_unchanged and w.item_instances[target].get("equipment523",{}).get("spirit_smelt",{}).get("pool_id")==92,"reloaded stack consolidation preserves count, both exact provenance components and target options")
 	var chosen_bonus:int=int(done.get("state",{}).get("spirit_smelt",{}).get("bonus_ids",[0])[0])
 	w.hud.inventory_item_activated.emit(str(w.item_instances[target].name)+"@@@"+target)

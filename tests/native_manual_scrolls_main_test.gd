@@ -37,6 +37,14 @@ func run()->void:
 	print("NATIVE_MANUAL_SCROLLS_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not definitions.is_empty(), "exact manual scrolls on actual Main", "TWILIGHT_NATIVE_MANUAL_SCROLL_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
+## Decision A (2026-11-21, timed buff items since 6bf9a32b8 2026-11-30): a
+## timed buff use is committed in memory and written by the coalesced play
+## save window. Flush that window here.
+func flush_play_save(w:Node)->void:
+	w._tick_automatic_save(w.DEFERRED_SAVE_SECONDS + 1.0)
+	if w.general_save_pending:w._commit_general_save()
+	w._finish_background_save(true)
+
 func tap_use(h:Node,ref:String)->void:
 	var bag:Control=h.lineage_inventory_ui
 	var native:bool=h.original_inventory_is_open()
@@ -60,6 +68,7 @@ func tap_use(h:Node,ref:String)->void:
 	tap(point)
 	ck(bag.item_action_label(ref)=="사용","first screen touch arms the physical action "+ref)
 	tap(point)
+	print("MANUAL_SCROLLS_TAP_DIAG ",ref," native=",native," message=",h.message_label.text)
 
 func tap(point:Vector2)->void:
 	for pressed:bool in [true,false]:
@@ -77,6 +86,12 @@ func incoming(w:Node,target:TwilightMonster,is_player:bool)->int:
 	target.set_meta("is_player_combatant",is_player)
 	w.player.global_position=target.global_position+Vector2(24,0)
 	target.melee_accuracy=999999;target.melee_critical_rate=0;target.attack_element="physical"
+	# The measured hit must not kill the character: with the original map
+	# loaded a lethal fixture hit starts the real death flow (dead_id), and
+	# every later save then refuses "사망 저장 HP 불일치". A large pool keeps
+	# the hit's full value measurable.
+	if w.max_hp<100000:
+		w.max_hp=100000;w._invalidate_equipment_static()
 	w.hp=w._effective_max_hp();var initial:int=w.hp
 	w.rng.seed=424242
 	w._on_player_hit(target,1000,"melee")
@@ -148,10 +163,14 @@ func exact(definitions:String)->void:
 	var bytes:PackedByteArray=FileAccess.get_file_as_bytes(w.save_path())
 	w.equipment_collections.test_save_writer=reject
 	await tap_use(h,refs[MANUAL.WEIGHT])
+	# Decision A: the use is committed in memory; the play save window's write
+	# is the one the failing writer refuses.
+	flush_play_save(w)
 	ck(rejected.get("item_instances",{}).get(uids[MANUAL.WEIGHT],{}).get(STACK.QUANTITY)==1 and not rejected.get("active_item_buffs",{}).is_empty(),"writer sees selected debit and exact buff together")
-	ck(STACK.proof(w,uids[MANUAL.WEIGHT]).get("remaining")==2 and w._carrying_capacity()==weight_base and FileAccess.get_file_as_bytes(w.save_path())==bytes,"writer fault changes neither receipt nor carried capacity")
+	ck(FileAccess.get_file_as_bytes(w.save_path())==bytes,"writer fault leaves the saved bytes unchanged")
 	w.equipment_collections.test_save_writer=Callable()
 	w._load_game(true)
+	ck(STACK.proof(w,uids[MANUAL.WEIGHT]).get("remaining")==2 and w._carrying_capacity()==weight_base,"after the writer fault the reload changes neither receipt nor carried capacity")
 	if not h.original_inventory_is_open() and h.active_section!="inventory":h.toggle_inventory()
 	for id:int in MANUAL.RULES:
 		await tap_use(h,refs[id])
@@ -172,6 +191,7 @@ func exact(definitions:String)->void:
 		var current:int=w.ain_service.blessing
 		await tap_use(h,refs[DRAGON])
 		ck(charged.get("charged")==int(round(float(dragon_before.charged)*1.05)) and w.ain_service.blessing-current==charged.get("charged"),"actual native dragon charge uses original +5%")
+	flush_play_save(w)
 	w._load_game(true)
 	ck(w._carrying_capacity()==weight_base+180 and w._active_item_buff_total("xp")==xp_base+18,"reload retains all three timed effects and physical receipts")
 	USE.clear_on_death(w)

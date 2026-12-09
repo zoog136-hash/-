@@ -7,6 +7,7 @@ const BagID:=315982
 const DaggerID:=357591
 const BlessID:=3581
 const EnchantID:=6411
+const Unusable=preload("res://scripts/loot/retired_runtime_items523.gd")
 
 func result_marker() -> String:return "SOURCE_ITEM_ACTION_ROUTES_RESULT"
 func pack_part_ran(source: String) -> bool: return not source.is_empty()
@@ -126,6 +127,15 @@ func coupon_result_routes() -> void:
 				break
 		await frames()
 		if not await tap(button,"original coupon slot "+str(id)):return
+		# Both coupons are "(이벤트)" items, excluded since 2026-12-02
+		# (item_label_exclusions523.gd, #1139): no grant path supplies them and
+		# the bag never registers them, so their slot opens no item card. The
+		# touch reaches the authored button, is refused and saves nothing.
+		if Unusable.item(id):
+			ck(not controller.item_tooltip_is_open() and before==hash_file() and activations==[false],"excluded coupon slot opens no item card and saves nothing "+str([id,activations]))
+			result.close()
+			await frames()
+			continue
 		ck(controller.item_tooltip_is_open() and controller.item_tooltip().reference==name and before==hash_file() and activations==[true],"slot opens the selected original item without saving "+str([id,activations,controller.item_tooltip().reference,name]))
 		controller.close_item_tooltip()
 		result.close()
@@ -137,6 +147,8 @@ func item_detail_routes() -> void:
 	var popup: RefCounted=controller.item_tooltip()
 	var slot: Dictionary=TREE.locate(popup._scene,popup._out,"ND_ItemList/Slot/Sp_IconSample")
 	var attachment: Dictionary=slot.player.bound_source_scene(slot.offset) if slot.get("ok",false) else {}
+	if not attachment.get("ok",false):
+		print("SOURCE_ITEM_ACTION_ROUTES_ICON_DIAG slot=",slot.get("ok",false)," attachment=",JSON.stringify(attachment).left(600))
 	ck(attachment.get("ok",false) and attachment.evidence.member.ends_with("Fx_Item_Weapon_Dagger_Sole_Giltas.csb") and attachment.evidence.playback.get("clip")=="normal" and attachment.evidence.playback.get("repeat")==true,"exact private icon scene plays in the original tooltip Sprite")
 	if attachment.get("ok",false) and DisplayServer.get_name()!="headless":
 		await check_drawn_icon(attachment.player)

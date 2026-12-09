@@ -5,6 +5,11 @@ extends SceneTree
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
+## The owner's internal reasons (current523_native_stack.gd); since #1103
+## (2026-11-30) the screen shows their original 523 sentence instead.
+const FLOOR_REASON := "원본 시련의 탑 층에서만 사용할 수 있습니다 · 아이템 보존"
+const CELL_REASON := "시련의 탑 원본 사용 좌표 밖입니다 · 아이템 보존"
 const DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
 const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const E=preload("res://scripts/loot/source523_item_effects.gd")
@@ -41,6 +46,14 @@ func run()->void:
 		ck(DTO.TRIAL_COIN_IDS.size()==21 and not DTO.TRIAL_COIN_IDS.has(208612),"active source identities only")
 	print("TRIAL_COIN_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"basis":"actual_main_bag_source_coordinate_fixture; live_Map_pack_entry_not_tested"}, not source.is_empty(), "exact trial coins on actual Main; also needs TWILIGHT_TRIAL_COIN_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
+## Decision A (2026-11-21, timed buff items since 6bf9a32b8 2026-11-30): a
+## timed buff use is committed in memory and written by the coalesced play
+## save window. Flush that window here.
+static func flush_play_save(w:Node)->void:
+	w._tick_automatic_save(w.DEFERRED_SAVE_SECONDS + 1.0)
+	if w.general_save_pending:w._commit_general_save()
+	w._finish_background_save(true)
+
 static func record(id:int)->Dictionary:
 	return D.variant_item(D.definition_id(str(id)).get("native_record",{}),1)
 static func mount(w:Node,field:OriginalPlayableField,cell:Vector2i)->void:
@@ -82,22 +95,28 @@ func exact(source:String)->void:
 	var first:String=str(ids[FIRST[0]][0])+"@@@"+str(ids[FIRST[0]][1])
 	var bytes:String=FileAccess.get_sha256(w.save_path())
 	w.hud.inventory_item_activated.emit(first)
-	ck(w.hud.message_label.text.contains("원본 시련의 탑") and S.proof(w,ids[FIRST[0]][1]).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==bytes,"normal play/local floor grants no buff and makes no debit")
+	ck(w.hud.message_label.text==REFUSAL.item(FLOOR_REASON) and S.proof(w,ids[FIRST[0]][1]).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==bytes,"normal play/local floor grants no buff and makes no debit")
 	mount(w,field,OUT)
 	w.hud.inventory_item_activated.emit(first)
-	ck(w.hud.message_label.text.contains("좌표 밖") and S.proof(w,ids[FIRST[0]][1]).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==bytes,"exclusive end cell refuses physical use")
+	ck(w.hud.message_label.text==REFUSAL.item(CELL_REASON) and S.proof(w,ids[FIRST[0]][1]).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==bytes,"exclusive end cell refuses physical use")
 	mount(w,field,LOW)
 	w.equipment_collections.test_save_writer=refuse
 	w.hud.inventory_item_activated.emit(first)
-	ck(not rejected.get("item_instances",{}).has(ids[FIRST[0]][1]) and not rejected.get("active_item_buffs",{}).is_empty(),"refused save would contain exact coin debit and source buff: "+w.hud.message_label.text)
-	ck(S.proof(w,ids[FIRST[0]][1]).get("remaining")==1 and w._active_item_buff_total("melee_damage")==0 and FileAccess.get_sha256(w.save_path())==bytes,"save refusal changes neither rank nor debit")
+	# Decision A: the use is committed in memory; the play save window's write
+	# is the one the failing writer refuses.
+	var message:String=w.hud.message_label.text
+	flush_play_save(w)
+	ck(not rejected.get("item_instances",{}).has(ids[FIRST[0]][1]) and not rejected.get("active_item_buffs",{}).is_empty(),"refused save would contain exact coin debit and source buff: "+message)
+	ck(FileAccess.get_sha256(w.save_path())==bytes,"save refusal leaves the saved bytes unchanged")
 	w.equipment_collections.test_save_writer=Callable()
 	restore(w,previous,previous_point);w._load_game(true)
+	ck(S.proof(w,ids[FIRST[0]][1]).get("remaining")==1 and w._active_item_buff_total("melee_damage")==0,"reload after the refused save changes neither rank nor debit")
 	for index:int in FIRST.size():
 		mount(w,field,LAST if index==2 else LOW)
 		var r:Array=ids[FIRST[index]];var ref:String=str(r[0])+"@@@"+str(r[1])
 		w.hud.inventory_item_activated.emit(ref)
 		ck(not w.item_instances.has(r[1]) and w._active_item_buff_total("melee_damage")==[3,5,10][index] and w.active_item_buffs.get(r[0],{}).get("duration")==300.0,"real physical use valid at half-open inside cell, exact non-stacking rank "+str(index+1)+": "+w.hud.message_label.text)
+	flush_play_save(w)
 	restore(w,previous,previous_point);w._load_game(true)
 	ck(w._active_item_buff_total("melee_damage")==0 and not w._combined_active_buffs().has(ids[FIRST[2]][0]),"reloaded outside the source tower never borrows its stats or icon")
 	mount(w,field,LOW)

@@ -146,6 +146,8 @@ func _registration(reference: String, commit: bool=false) -> void:
 				break
 		if await tap(register,"held original collection item"):
 			var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
+			if not is_instance_valid(review):
+				print("SOURCE_BAG_DETAIL_REVIEW_DIAG message=",h.message_label.text," item_book=",JSON.stringify(h.original_main_ui_status.get("item_book_window",{})).left(400)," last=",JSON.stringify(controller.feature_window("item_book").get("last_result") if controller.feature_window("item_book")!=null else {}).left(400))
 			if ck(is_instance_valid(review) and review.get_script().resource_path=="res://scripts/ui/original_ui/source_main_awakening_review.gd","registration uses the original common confirmation"):
 				ck(saved==hash_file(),"opening the collection and its review leaves the save intact")
 				if commit:

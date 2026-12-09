@@ -8,6 +8,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const POLICY=preload("res://scripts/animation/source_presentation_policy.gd")
 const STORE=preload("res://scripts/resources/cooked_actor_store.gd")
 const COMP=preload("res://scripts/animation/source_sp2_compositor.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const IDS:Dictionary={127971:17447,127981:17446,127991:17458,128001:17459}
 const BANK_SHA:="587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
 var checks:int=0
@@ -69,6 +70,13 @@ func exact(definitions:String,bank:String)->void:
 	ck(not preload("res://scripts/loot/patch523_item_use.gd").eligibility(w,old).is_empty(),"strict source date rejects expired physical")
 	drops.rotate_ended_dates=rotation
 	var given:Dictionary=INV.stage(w,grants,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	# User decisions 2026-12-02 (item_label_exclusions523.gd, #1139: "(이벤트)"
+	# items) and 2026-12-08 (removed_items523.gd): every grant path refuses an
+	# excluded item with the original sentence. All 31 fireworks are excluded,
+	# so their supply and use route is unreachable; the refusal is asserted.
+	if grants.all(func(grant:Dictionary)->bool:return RETIRED.item(int(grant.item_class_id))):
+		ck(not given.get("ok",false) and given.get("error")==RETIRED.REASON,"every firework is an excluded item: the supplier refuses it with the original sentence "+str(given.get("error","")))
+		w.queue_free();return
 	if not ck(given.get("ok",false),"shared physical source supplier "+str(given.get("error",""))):
 		w.queue_free();return
 	w.inventory=given.overrides.inventory;w.item_instances=given.overrides.item_instances

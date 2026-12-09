@@ -13,6 +13,11 @@ const TOP=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const ITEM: int=117544
 const KEY: String="상급 축복의 가루 · 원본#117544"
 const OTHER: String="상급 축복의 가루"
+## User decision 2026-12-08 (5d42002fb, legacy_item_migration523.gd twins
+## pass on every load): a bare TWILIGHT stand-in key sharing a 523 item's
+## exact name moves to that 523 key, amount kept. The 5 bare OTHER units join
+## the #117544 stack on the first load instead of staying a separate name.
+const JOINED: int=5
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -87,10 +92,12 @@ func actual(archive: String) -> void:
 			" title=",t._powder_stock()," source_save=",w.source_save_blocked," source_item=",w.source_item_save_blocked,
 			" owner=",w.patch523_owner_state_problem," notice=",w.hud.message_label.text,
 			" source_proven=",t.source.powder_record.get("source_item_row")==SRC.row("ItemClass",ITEM))
-	if not ck(after.total==2203 and after.stacks.size()==1 and t.powder_count()==2203 and w.inventory[KEY]==2203 and w.inventory[OTHER]==5,"load produces one real 2203 stack, both consumers agree, other name unchanged"):w.queue_free();return
+	if not ck(after.total==2203+JOINED and after.stacks.size()==1 and t.powder_count()==2203+JOINED and w.inventory[KEY]==2203+JOINED and int(w.inventory.get(OTHER,0))==0,"load produces one real 2208 stack (2203 plus the joined bare same-name 5), both consumers agree"):w.queue_free();return
 	var unique: Dictionary=after.stacks[0]
 	var journal: Dictionary=w.consumable_service.export_state().get(STACK.MERGES,{})
 	var parts: Array=journal.get(str(unique.owned.receipt.origin.get("merge_id","")),{}).get("components",[])
+	if parts.size()!=2:
+		print("NATIVE_ADVANCED_POWDER_JOURNAL_DIAG origin=",JSON.stringify(unique.owned.receipt.origin)," journals=",JSON.stringify(journal).left(2500))
 	ck(parts.size()==2 and parts.any(func(part: Dictionary) -> bool:return part.physical_id==original_id and part.receipt==original_receipt),"the original 2201-unit physical receipt is still the exact journal component")
 	ck(parts.any(func(part: Dictionary) -> bool:return part.remaining_quantity==2 and part.receipt.granted_quantity==2 and part.receipt.origin=={"kind":"owned_quantity_grant"}),"the two migrated units keep their exact quantity and omit the historical supplier")
 	ck(FileAccess.get_sha256(w.save_path())==before_load and not t.reconcile_powder_stock(),"validation and second application do not rewrite disk or duplicate units")
@@ -105,7 +112,7 @@ func actual(archive: String) -> void:
 			var slot: Dictionary=view._hits.get(reference,{})
 			ck(h.original_inventory_is_open() and not slot.is_empty(),"one physical powder row is drawn in the original bag")
 			if await tap(slot.get("control")):
-				ck(h.lineage_inventory_ui.selected_item==reference and h.lineage_inventory_ui._bag_display_amount(reference)==2203,"actual selection keeps exact ID and visible 2203")
+				ck(h.lineage_inventory_ui.selected_item==reference and h.lineage_inventory_ui._bag_display_amount(reference)==2203+JOINED,"actual selection keeps exact ID and visible 2208")
 			h.toggle_inventory();await frames()
 	else:ck(false,"actual original UI fixture is required for the real bag test")
 	if not ck(w._save_game(true)==OK,"normal save writes the combined receipt and contents"):w.queue_free();return
@@ -116,12 +123,12 @@ func actual(archive: String) -> void:
 	var prev_title: Dictionary=t.state.duplicate(true)
 	var denied: Array[int]=[0]
 	w.equipment_collections.test_save_writer=func(_path: String,_payload: Dictionary) -> Error:denied[0]+=1;return ERR_CANT_CREATE
-	ck(not t.attempt("donation",int(t.state.revision)).ok and denied[0]==1 and t.state==prev_title and w.inventory[KEY]==2203 and FileAccess.get_sha256(w.save_path())==disk,"failed donation write preserves live counts, RNG, revision and exact saved bytes")
+	ck(not t.attempt("donation",int(t.state.revision)).ok and denied[0]==1 and t.state==prev_title and w.inventory[KEY]==2203+JOINED and FileAccess.get_sha256(w.save_path())==disk,"failed donation write preserves live counts, RNG, revision and exact saved bytes")
 	w.equipment_collections.test_save_writer=Callable()
 	if ck(t.attempt("donation",int(t.state.revision)).ok,"the original title donation debits the actual physical stock"):
-		ck(w.inventory[KEY]==203 and w.inventory[OTHER]==5 and REFINE.powder_owned(w).total==203,"only the 2000 paid units disappear")
+		ck(w.inventory[KEY]==203+JOINED and int(w.inventory.get(OTHER,0))==0 and REFINE.powder_owned(w).total==203+JOINED,"only the 2000 paid units disappear")
 		w._load_game(true);await frames()
-		ck(t.powder_count()==203 and REFINE.powder_owned(w).total==203 and w.inventory[OTHER]==5,"reload preserves the remaining 203, same-name unknown and journal")
+		ck(t.powder_count()==203+JOINED and REFINE.powder_owned(w).total==203+JOINED and int(w.inventory.get(OTHER,0))==0,"reload preserves the remaining 208 and journal; the joined name does not come back")
 		var npc_id: int=int(t.source.powder_npcs.keys()[0])
 		var authored_drop: Dictionary=t.powder_drop(npc_id,t.source.powder_npcs[npc_id],0.0)
 		if ck(authored_drop.get("item_name")==KEY and authored_drop.get("quantity")==1,"authored title supplier produces the exact item"):
@@ -137,13 +144,13 @@ func actual(archive: String) -> void:
 				ground.set("visible_since",Time.get_ticks_msec()-900)
 				ground.pressed.emit()
 				w.loot_pickup.pickup_button.pressed.emit()
-				ck(not w.ground_loot.valid_view(ground) and w.inventory[KEY]==204 and REFINE.powder_owned(w).total==204
-					and REFINE.powder_owned(w).stacks.size()==1 and t.powder_count()==204,
+				ck(not w.ground_loot.valid_view(ground) and w.inventory[KEY]==204+JOINED and REFINE.powder_owned(w).total==204+JOINED
+					and REFINE.powder_owned(w).stacks.size()==1 and t.powder_count()==204+JOINED,
 					"real ground pickup joins the same native slot without adding or losing units")
 				ck(w._save_game(true)==OK,"the picked-up exact unit and folded receipt save")
 				w._load_game(true);await frames()
-				ck(t.powder_count()==204 and REFINE.powder_owned(w).total==204 and w.inventory[OTHER]==5,
-					"reload keeps the acquired unit and the separate name")
+				ck(t.powder_count()==204+JOINED and REFINE.powder_owned(w).total==204+JOINED and int(w.inventory.get(OTHER,0))==0,
+					"reload keeps the acquired unit and no separate name")
 	w.queue_free();await frames()
 
 func run() -> void:

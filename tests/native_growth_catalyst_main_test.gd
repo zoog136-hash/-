@@ -7,6 +7,7 @@ const C=preload("res://scripts/loot/native_growth_catalyst523.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const E=preload("res://scripts/loot/source523_item_effects.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 var checked:int=0
 var failures:Array[String]=[]
 var candidate:Dictionary={}
@@ -45,6 +46,12 @@ func exact(definitions:String)->void:
 	var old:Dictionary=w.source_item_definition(353513).get("native_record",{})
 	ck(not old.is_empty() and STACK.profile(old).get("kind")!="exact_experience","the already-expired Halpha dose is not reopened")
 	var given:Dictionary=INV.stage(w,[{"item_class_id":C.ITEM_ID,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	# User decision 2026-12-08 (removed_items523.gd, 51668ae80): the catalyst
+	# is a deleted event item, refused by every grant path with the original
+	# sentence, so its use route is unreachable; the refusal is asserted.
+	if RETIRED.item(C.ITEM_ID):
+		ck(not given.get("ok",false) and given.get("error")==RETIRED.REASON,"the removed catalyst is refused by the supplier with the original sentence "+str(given.get("error","")))
+		w.queue_free();return
 	if not ck(given.get("ok",false),"physical original supplier "+str(given.get("error",""))):
 		w.queue_free();return
 	w.inventory=given.overrides.inventory;w.item_instances=given.overrides.item_instances

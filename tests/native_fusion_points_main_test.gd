@@ -229,10 +229,13 @@ func main(path:String)->void:
 	var proof:Dictionary=cards.source_card_receipts.back() if not cards.source_card_receipts.is_empty() else {}
 	var pool:Dictionary=RULE.source_lane(category,grade)
 	ck(proof.get("purchase_id")==pool.get("offer") and proof.get("pool_id")==222 and cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1,"one exact original no-payment reward is delivered and one point remains")
-	ck(w.background_save_pending(),"worker still owns the original staged transaction path")
+	# a27cd4364 (2026-12-06, "Preserve durable draw results"): the claim is a
+	# durable save (_save_game_durable), written before the call returns and
+	# never handed to the worker, even with background transactions enabled.
+	ck(not w.background_save_pending() and FileAccess.get_sha256(w.save_path())!=pending_hash,"the claim is written durably before it returns, not left to the worker")
 	ck([w.inventory.get("마일리지",0),w.inventory.get("다이아",0),w.gold]==wallet_before,"never debits shop mileage, diamonds or Adena")
 	w._load_game(true)
-	ck(cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the worker saved both the remainder and the exact receipt")
+	ck(cards.pity[category][grade]==1 and cards.source_card_receipts.size()==1 and not w.claim_source_fusion_reward(category,grade).get("ok",false),"the durable save holds both the remainder and the exact receipt")
 	w.queue_free();await process_frame
 	completed=true
 

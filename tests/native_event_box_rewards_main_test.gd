@@ -10,9 +10,11 @@ const Inv = preload("res://scripts/loot/patch523_item_inventory.gd")
 const Stack = preload("res://scripts/loot/current523_native_stack.gd")
 const Retired = preload("res://scripts/quests/retired_quest_items523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const Unusable = preload("res://scripts/loot/retired_runtime_items523.gd")
 var failures: Array[String] = []
 var checks := 0
 var opened := 0
+var refused := 0
 
 func check(value: bool, message: String) -> bool:
 	checks += 1
@@ -35,7 +37,7 @@ func run() -> void:
 	var archive := PACK.definitions("TWILIGHT_EVENT_BOX_DEFINITIONS")
 	if not archive.is_empty() and check(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated QA profile"):
 		await exact(archive,required)
-	print("NATIVE_EVENT_BOX_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"opened":opened,"failures":failures}, not archive.is_empty(), "every reviewed event box opened on actual Main", "TWILIGHT_EVENT_BOX_DEFINITIONS")))
+	print("NATIVE_EVENT_BOX_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"opened":opened,"refused":refused,"failures":failures}, not archive.is_empty(), "every reviewed event box opened on actual Main", "TWILIGHT_EVENT_BOX_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func exact(archive: String, required: Dictionary) -> void:
@@ -72,7 +74,15 @@ func exact(archive: String, required: Dictionary) -> void:
 		var classes: Array = Fields.field(record,"source_class_names",[])
 		w.job_class = "기사" if classes.is_empty() else classes[0]
 		w.level = maxi(1,int(Fields.field(record,"source_level_limit_min",0)))
-		if not check(Inv.commit(w,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"qa_event_box"}),"issue original box #"+str(id)): continue
+		var grant := {"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}
+		# User decisions 2026-12-02 (item_label_exclusions523.gd, #1139) and
+		# 2026-12-08 (removed_items523.gd, 51668ae80): an excluded or removed
+		# event box is refused by every grant path with the original sentence,
+		# so it can never be opened; that refusal is asserted instead.
+		if Unusable.item(id):
+			if check(Inv.quote_grant(w,grant).get("error") == Unusable.REASON and not Inv.commit(w,[grant],{"kind":"qa_event_box"}),"excluded original box #"+str(id)+" is refused by the supplier"): refused += 1
+			continue
+		if not check(Inv.commit(w,[grant],{"kind":"qa_event_box"}),"issue original box #"+str(id)): continue
 		var uid := ""
 		for key: String in w.item_instances:
 			if int(w.item_instances[key].get(Stack.RECEIPT,{}).get("item_class_id",0)) == id: uid = key

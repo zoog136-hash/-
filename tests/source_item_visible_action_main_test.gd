@@ -96,5 +96,8 @@ func main(source:String)->void:
 			w.level=90
 			if native:h.original_inventory_activate_selected(ref)
 			else:bag._activate_selected()
+			if not h.message_label.text.contains("원본 523 지도에서만"):
+				var held:Dictionary=w.item_instances.get(ref.get_slice("@@@",1),{}).get("record",{})
+				print("ITEM_VISIBLE_ACTION_DIAG ",id," source_map=",w.current523_aden_source_active()," eligibility=",preload("res://scripts/loot/patch523_item_use.gd").eligibility(w,held)," profile=",JSON.stringify(STACK.profile(held)).left(400))
 			ck(h.message_label.text.contains("원본 523 지도에서만") and STACK.proof(w,ref.get_slice("@@@",1)).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==before,"real dispatched use applies current map rule and preserves source receipt "+str(id)+" / "+h.message_label.text)
 	w.queue_free();await process_frame

@@ -258,6 +258,8 @@ func auto_refresh(w: Node, item: String, uid: String) -> void:
 	await pull(h.original_quickslot_control(0),-1.0)
 	w.active_item_buffs.clear();w.item_use_cooldowns.clear()
 	w._run_auto_item_quickslots(1.0)
+	if w.quickslots[slot].get("auto",true) or STACK.proof(w,uid).get("remaining")!=1:
+		print("NATIVE_TIMED_BUFF_PULL_DIAG slot=",slot," entry=",w.quickslots[slot]," remaining=",STACK.proof(w,uid).get("remaining")," hud_potion=",w.hud_potion_name()," hp=",w.hp,"/",w._effective_max_hp())
 	ck(not w.quickslots[slot].get("auto",true) and STACK.proof(w,uid).get("remaining")==1,"pulling up disables later item refresh")
 	records.erase(shadow)
 

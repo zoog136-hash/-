@@ -117,6 +117,11 @@ func home_elixir(w:Node)->void:
 	if not ck(not uid.is_empty(),"large potion stock is physical"):return
 	var name:String=str(item.name);var ref:String=name+"@@@"+uid
 	var key:String="m523:item:"+str(large)
+	# User rule 2026-12-08 (a72ecc63a): below the HP auto threshold the HUD
+	# potion slot is drunk with no quickslot or AUTO flag. These checks are about
+	# the manual elixir's own quickslot and bag routes, so HP auto is off here,
+	# as in hud_potion_slot_auto_use_main_test's "HP auto off" case.
+	w.set_consumable_auto_settings({"hp_enabled":false})
 	var base:String=FileAccess.get_sha256(w.save_path())
 	w.quickslots[0]={"kind":"item","id":name,"auto":true};w.auto_item_clock=0.0;w._run_auto_item_quickslots(1.0)
 	ck(not w._quickslot_auto_allowed(w.quickslots[0]) and w.hp==100 and STACK.proof(w,uid).get("remaining")==2,"no unsupported automatic end-run of source manual item")

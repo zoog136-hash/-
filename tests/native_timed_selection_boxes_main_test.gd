@@ -4,6 +4,10 @@ extends SceneTree
 const RAW=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
+## The owner's internal reason (current523_native_stack.gd); since #1103
+## (2026-11-30) the screen shows its original 523 sentence instead.
+const EXPIRED_REASON := "선택 상자의 수명이 끝났거나 현재 소유 시점을 확인할 수 없습니다 · 상자 보존"
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
@@ -55,7 +59,7 @@ func exact(source:String)->void:
 		w.item_life523.sync()
 		w.item_life523.state.acquired[uid]=int(Time.get_unix_time_from_system())-expected
 		w.hud.inventory_item_activated.emit(ref)
-		ck(not w.hud.has_meta("patch523_reward_choice") and w.hud.message_label.text.contains("수명") and STACK.proof(w,uid).get("remaining")==1,"expired copy cannot open even before the next lifecycle sweep")
+		ck(not w.hud.has_meta("patch523_reward_choice") and w.hud.message_label.text==REFUSAL.item(EXPIRED_REASON) and STACK.proof(w,uid).get("remaining")==1,"expired copy cannot open even before the next lifecycle sweep")
 		w.item_life523.state.acquired[uid]=int(Time.get_unix_time_from_system())
 		w.hud.inventory_item_activated.emit(ref)
 		var dialog:Control=w.hud.get_meta("patch523_reward_choice") if w.hud.has_meta("patch523_reward_choice") else null
