@@ -1126,6 +1126,29 @@ const PRODUCERS := {
 			"res://scripts/resources/retired_assets.gd",
 		],
 	},
+	"unconfirmed523_item_contracts": {
+		# 523 event item consume contracts (unconfirmed523/item_contracts523.gd).
+		# The build reads the original through the events source object
+		# (source523.gd, dynamic calls), so it is a root too.
+		"roots": ["res://scripts/unconfirmed523/item_contracts523.gd", "res://scripts/unconfirmed523/source523.gd"],
+		"ignore": [],
+		"files": [
+			"res://scripts/content523/tutorial523.gd",
+			"res://scripts/loot/current523_native_fields.gd",
+			"res://scripts/loot/item_label_exclusions523.gd",
+			"res://scripts/loot/retired_enhancement_items523.gd",
+			"res://scripts/maps/current523_start_village.gd",
+			"res://scripts/quests/retired_quest_items523.gd",
+			"res://scripts/quests/source_dummy523.gd",
+			"res://scripts/resources/current523_boot_row_spans.gd",
+			"res://scripts/resources/current523_cut_tables.gd",
+			"res://scripts/resources/current523_definition_rows.gd",
+			"res://scripts/resources/reference_sp2_manifest_index.gd",
+			"res://scripts/resources/retired_assets.gd",
+			"res://scripts/unconfirmed523/item_contracts523.gd",
+			"res://scripts/unconfirmed523/source523.gd",
+		],
+	},
 	"option_combat523": {
 		# Per-key option combat input records (current523_keyed_records.gd).
 		"roots": ["res://scripts/cards/current523_option_combat_input.gd"],
