@@ -1156,6 +1156,8 @@ const PRODUCERS := {
 			"res://scripts/content523/tutorial523.gd",
 			"res://scripts/loot/current523_native_fields.gd",
 			"res://scripts/loot/item_label_exclusions523.gd",
+			"res://scripts/loot/item_period_aliases523.gd",
+			"res://scripts/loot/removed_items523.gd",
 			"res://scripts/loot/retired_enhancement_items523.gd",
 			"res://scripts/maps/current523_start_village.gd",
 			"res://scripts/quests/retired_quest_items523.gd",
