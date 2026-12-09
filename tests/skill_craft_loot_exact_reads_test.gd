@@ -4,7 +4,6 @@ const Rules=preload("res://scripts/crafting/patch523_rules.gd")
 const Enhancements=preload("res://scripts/crafting/patch523_enhancement.gd")
 const CraftCatalog=preload("res://scripts/crafting/patch523_craft_catalog.gd")
 const Loot=preload("res://scripts/loot/base508_monster_drops.gd")
-const Extensions=preload("res://scripts/loot/source3_drop_extensions.gd")
 const SHA=preload("res://scripts/lineagem_pack_install.gd")
 
 var failures: Array[String]=[]
@@ -77,8 +76,9 @@ func loot(path: String) -> void:
 	bytes=JSON.stringify(doc).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)
 	write(path,bytes)
 	check(Loot._read_pinned(path,SHA.sha(bytes)).is_empty(),"matching compressed SHA does not bypass original membership identity")
-	var registry: Variant=JSON.parse_string(FileAccess.get_file_as_string(Extensions.PATH))
-	check(registry is Dictionary and not registry.entries.is_empty() and registry.entries==Extensions.registry(),"real pinned source3 repository data retains identical entries")
+	# The L1J source3 drop extensions were retired 2026-12-09 (drops come from
+	# the original 523 tables only); their module and data must stay gone.
+	check(not FileAccess.file_exists("res://scripts/loot/source3_drop_extensions.gd") and not FileAccess.file_exists("res://data/monsters/source3_drop_extensions.json"),"the retired L1J source3 drop extensions stay removed")
 	var policy: Dictionary=Enhancements.policy()
 	check(not policy.is_empty() and policy==JSON.parse_string(FileAccess.get_file_as_string(Enhancements.POLICY)) and Enhancements._policy_digest==FileAccess.get_sha256(Enhancements.POLICY),"real bundled enhancement policy and provenance digest match")
 

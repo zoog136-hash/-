@@ -1,7 +1,7 @@
 extends "res://scripts/maps/playable_field.gd"
 class_name OriginalPlayableField
 const COORDINATES=preload("res://scripts/maps/source_coordinates.gd")
-const SOURCE_NAV=preload("res://addons/twilight_l1j/twilight_source_navigation.gd")
+const SOURCE_NAV=preload("res://scripts/maps/source_navigation.gd")
 const DIRECTIONS: Array[Vector2i]=[Vector2i(0,-1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),Vector2i(-1,-1)]
 const CACHE_LIMIT: int=64
 var coordinates: OriginalMapCoordinates=COORDINATES.new()
@@ -167,7 +167,7 @@ func path(from: Vector2,to: Vector2) -> PackedVector2Array:
 
 ## Only used after the caller validates the endpoints and tries its direct ray.
 func _route_between_validated_cells(from: Vector2,to: Vector2,start: Vector2i,goal: Vector2i) -> PackedVector2Array:
-	var navigator: TwilightL1JSourceNavigation = _new_path_navigator()
+	var navigator: OriginalSourceNavigation = _new_path_navigator()
 	navigator.loaded=true
 	navigator.coordinates.configure(Vector2i(width,height),Vector2i.ZERO,Transform2D.IDENTITY)
 	return _finish_cell_path(from,to,navigator.find_path(start,goal,_path_node_limit()))
@@ -183,7 +183,7 @@ func _finish_cell_path(from: Vector2,to: Vector2,cells: Array[Vector2i]) -> Pack
 	if result.size()>1 and line_clear(from,result[1]): result.remove_at(0)
 	if not result.is_empty() and walkable(to) and line_clear(result[-1],to): result.append(to)
 	return result
-func _new_path_navigator() -> TwilightL1JSourceNavigation:
+func _new_path_navigator() -> OriginalSourceNavigation:
 	var navigator := OriginalChunkNavigation.new()
 	navigator.source = self
 	return navigator
@@ -241,7 +241,7 @@ func random_landing(random: RandomNumberGenerator, near: Vector2, min_distance: 
 		if distance>=min_distance and distance<=max_distance and value_at(c,true)!=0: return p
 	return Vector2.INF
 
-class OriginalChunkNavigation extends TwilightL1JSourceNavigation:
+class OriginalChunkNavigation extends OriginalSourceNavigation:
 	var source: OriginalPlayableField
 	func can_step(cell: Vector2i, heading: int) -> bool: return source.can_step(cell,heading)
 

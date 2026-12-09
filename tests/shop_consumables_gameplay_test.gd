@@ -55,7 +55,6 @@ func _run() -> void:
 	ain.call("register_orb_purchase")
 	world.call("_buy_shop_bulk", "드래곤의 용옥", 1)
 	check(int(world.get("gold")) == before_gold, "monthly orb guard preserved")
-	SHOP_UI.selected_vendor_id = ""
 	var panel: Control = SHOP_UI.new()
 	root.add_child(panel)
 	panel.call("configure", world.get("hud"), true)

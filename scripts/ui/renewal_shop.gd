@@ -6,11 +6,9 @@ const Browser = preload("res://scripts/ui/renewal_browser.gd")
 const SelectionSheet=preload("res://scripts/ui/selection_detail_sheet.gd")
 var selection_sheet: Control
 const SHOP_CATALOG = preload("res://scripts/shop/shop_catalog.gd")
-const REVIEWED = preload("res://addons/twilight_l1j/twilight_reviewed_shops.gd")
 const SOURCE523 = preload("res://scripts/shop/source523_shop_catalog.gd")
 const SOURCE523_PANEL = preload("res://scripts/ui/source523_shop_panel.gd")
 var source523_panel
-static var selected_vendor_id: String = ""
 var hud: Node
 var npc_mode: bool = false
 var wallet: Label
@@ -21,8 +19,6 @@ var detail: RichTextLabel
 var purchase_state: Label
 var purchase: Button
 var purchase_quantity: SpinBox
-var vendor_filter: OptionButton
-var vendor_profiles: Array = []
 var filtered: Array = []
 var selected: Array = []
 var list_touch_index: int = -1
@@ -48,26 +44,6 @@ func configure(controller: Node, at_npc: bool = false) -> void:
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	wallet_row.add_child(heading)
 	add_child(wallet_row)
-	# Old reviewed L1J vendors are not used; only the original 523 shops.
-	vendor_profiles = []
-	vendor_filter = OptionButton.new()
-	vendor_filter.name = "ShopVendor"
-	vendor_filter.add_item("잡화 상점")
-	vendor_filter.set_item_metadata(0, "")
-	var restored_index: int = 0
-	for profile: Dictionary in vendor_profiles:
-		vendor_filter.add_item(str(profile.name) + " · 무기 상점")
-		var index: int = vendor_filter.item_count - 1
-		vendor_filter.set_item_metadata(index, str(profile.source_npc_id))
-		if str(profile.source_npc_id) == selected_vendor_id: restored_index = index
-	vendor_filter.select(restored_index)
-	selected_vendor_id = str(vendor_filter.get_item_metadata(restored_index))
-	vendor_filter.item_selected.connect(_change_vendor)
-	add_child(vendor_filter)
-	vendor_filter.visible = npc_mode
-	if not npc_mode:
-		selected_vendor_id = ""
-		vendor_filter.select(0)
 	wallet = UI.label("",15,UI.GOLD)
 	wallet_row.add_child(wallet)
 	var source_catalog: RefCounted = SOURCE523.session()
@@ -231,28 +207,13 @@ func _cancel_listing_touch() -> void:
 	list_touch_dragging = false
 	list_mouse_dragging = false
 
-func _change_vendor(index: int) -> void:
-	selected_vendor_id = str(vendor_filter.get_item_metadata(index))
-	search_field.text = ""
-	category_filter.select(0)
-	purchase_quantity.value = 1
-	purchase_quantity.max_value = SHOP_CATALOG.MAX_QUANTITY
-	purchase_quantity.editable = true
-	_refresh()
-
 func _set_purchase_quantity(amount: int) -> void:
 	if purchase_quantity == null: return
 	purchase_quantity.value = clampi(amount, 1, SHOP_CATALOG.MAX_QUANTITY)
 	_refresh_selection()
 
 func _goods() -> Array:
-	if selected_vendor_id.is_empty(): return SHOP_CATALOG.GOODS.duplicate(true)
-	var result: Array = []
-	for profile: Dictionary in vendor_profiles:
-		if str(profile.source_npc_id) != selected_vendor_id: continue
-		for offer: Dictionary in profile.goods:
-			result.append([str(offer.game_name), int(offer.price), str(offer.category)])
-	return result
+	return SHOP_CATALOG.GOODS.duplicate(true)
 
 func _raw_touch_local(point: Vector2) -> Vector2:
 	return listing.get_global_transform_with_canvas().affine_inverse() * point
@@ -348,9 +309,6 @@ func _refresh_selection() -> void:
 	if selected.is_empty() or purchase_quantity == null: return
 	var name: String = str(selected[0])
 	var price: int = SHOP_CATALOG.price_for(name)
-	if not selected_vendor_id.is_empty():
-		var offer: Dictionary = REVIEWED.offer_for(selected_vendor_id, name, hud.catalog_data.get("아이템", []))
-		price = int(offer.get("price", -1))
 	var quantity: int = int(purchase_quantity.value)
 	var available: int = int(hud.character_state.get("gold",0))
 	wallet.text = "보유 아데나  "+UI.money_text(available)
@@ -365,8 +323,6 @@ func _refresh_selection() -> void:
 	for row: Array in [["단가",UI.money_text(price)+" 아데나"],["수량",UI.number_text(quantity)+"개"],["합계",UI.money_text(total)+" 아데나"],["보유",UI.number_text(count)+"개"],["아데나",UI.money_text(available)]]:
 		detail.text += "[cell]%s[/cell][cell expand=1][right]%s[/right][/cell]" % [row[0],row[1]]
 	detail.text += "[/table]\n\n"+UI.safe(info.get("desc",info.get("description","기존 게임 데이터의 소모품 / 강화 주문서")))
-	if not selected_vendor_id.is_empty():
-		detail.text += "\n\n기본 판매가 · 1개 · 강화 +0 · 세금 없음"
 	purchase.disabled = price <= 0 or available < total or (name == "드래곤의 용옥" and quantity != 1)
 	purchase.text = "구매 불가" if purchase.disabled else "%s개 구매 · %s 아데나" % [UI.number_text(quantity),UI.money_text(total)]
 	purchase.tooltip_text = "판매하지 않는 상품입니다" if price <= 0 else ("아데나가 부족합니다" if available < total else ("한 번에 1개만 구매할 수 있습니다" if name == "드래곤의 용옥" and quantity != 1 else "구매 내용을 확인합니다"))
@@ -379,12 +335,9 @@ func _buy() -> void:
 	_cancel_listing_touch()
 	var name: String = str(selected[0])
 	var quantity: int = int(purchase_quantity.value)
-	var vendor: String = selected_vendor_id
 	var total: int = int(selected[1])*quantity
 	# Never send a payment amount from the UI. World rechecks the price, stock
 	# rules, wallet, weight and special consumable restrictions atomically.
 	hud.confirm_action("구매 확인","%s ×%s\n합계 %s 아데나" % [name,UI.number_text(quantity),UI.money_text(total)],"구매",func(_count: int) -> void:
-		if not vendor.is_empty() and hud.has_signal("reviewed_shop_buy_requested"):
-			hud.emit_signal("reviewed_shop_buy_requested",vendor,name,quantity)
-		elif hud.has_signal("shop_bulk_buy_requested"):
+		if hud.has_signal("shop_bulk_buy_requested"):
 			hud.emit_signal("shop_bulk_buy_requested",name,quantity))

@@ -1,44 +1,18 @@
 extends RefCounted
-class_name TwilightL1JSourceNavigation
-## Source-only static edge graph, ported from A3 L1V1Map.checkMoveTile.
-## Not a substitute for TWILIGHT's live body collision, dynamic objects or doors.
-const ATTRIBUTES = preload("res://addons/twilight_l1j/twilight_map_attributes.gd")
-const COORDINATES = preload("res://addons/twilight_l1j/twilight_tile_coordinates.gd")
+class_name OriginalSourceNavigation
+## A* route search over a source cell grid (the 523 host field's chunk
+## attributes). Each field supplies can_step(); this base only bounds the grid
+## and runs the bounded, resumable search. Not a substitute for live body
+## collision, dynamic objects or doors. (Moved from addons/twilight_l1j
+## 2026-12-09; the old L1J raw map attribute loader was removed.)
+const COORDINATES = preload("res://scripts/maps/source_tile_coordinates.gd")
 const DIRECTIONS: Array[Vector2i] = [Vector2i(0,-1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),Vector2i(-1,-1)]
-var attributes: TwilightL1JMapAttributes = ATTRIBUTES.new()
-var coordinates: TwilightL1JTileCoordinates = COORDINATES.new()
+var coordinates: OriginalSourceTileCoordinates = COORDINATES.new()
 var dimensions: Vector2i = Vector2i.ZERO
 var loaded: bool = false
 
-func configure(map_id: int, size: Vector2i, origin: Vector2i, projection: Transform2D, raw_directory: String = "res://data/l1j/maps/raw") -> bool:
-	loaded = false
-	dimensions = Vector2i.ZERO
-	attributes = ATTRIBUTES.new()
-	coordinates = COORDINATES.new()
-	if not coordinates.configure(size, origin, projection): return false
-	if not attributes.load_a3(map_id, size, raw_directory): return false
-	dimensions = size
-	loaded = true
-	return true
-
-func _value(cell: Vector2i) -> int:
-	return attributes.attribute_at(cell) if coordinates.in_bounds(cell) else 0
-
-func can_step(cell: Vector2i, heading: int) -> bool:
-	if not loaded or heading < 0 or heading >= 8 or not coordinates.in_bounds(cell): return false
-	var next: Vector2i = cell + DIRECTIONS[heading]
-	if not coordinates.in_bounds(next): return false
-	var first: int = _value(cell)
-	var second: int = _value(next)
-	match heading:
-		0: return (first & 2) == 2
-		1: return ((first & 2) == 2 and (_value(cell+Vector2i(0,-1)) & 1) == 1) or ((first & 1) == 1 and (_value(cell+Vector2i(1,0)) & 2) == 2)
-		2: return (first & 1) == 1
-		3: return (_value(cell+Vector2i(0,1)) & 3) == 3 or ((first & 1) == 1 and (second & 2) == 2)
-		4: return (second & 2) == 2
-		5: return ((second & 1) == 1 and (_value(cell+Vector2i(0,1)) & 2) == 2) or ((second & 2) == 2 and (_value(cell+Vector2i(-1,0)) & 1) == 1)
-		6: return (second & 1) == 1
-		7: return (_value(cell+Vector2i(-1,0)) & 3) == 3 or ((first & 2) == 2 and (second & 1) == 1)
+## Each field navigator overrides this with its own cell rule.
+func can_step(_cell: Vector2i, _heading: int) -> bool:
 	return false
 
 class PathSearch extends RefCounted:

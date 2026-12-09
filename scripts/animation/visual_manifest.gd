@@ -121,10 +121,6 @@ static func monster_binding(game_record: Dictionary) -> Dictionary:
 
 static func monster_texture(game_record: Dictionary) -> Texture2D:
 	var info: Dictionary = monster_binding(game_record)
-	var reviewed_name: String = str(info.get("verified_game_name", ""))
-	if not reviewed_name.is_empty():
-		var previous: Texture2D = preload("res://addons/twilight_l1j/twilight_runtime_assets.gd").monster_texture({"name":reviewed_name})
-		if previous != null: return previous
 	return _texture(str(info.get("path", "")))
 
 static func item_binding(game_record: Dictionary, fallback_name: String = "") -> Dictionary:

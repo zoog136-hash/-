@@ -13,7 +13,7 @@ class Fixture extends GENERIC:
 	func _cell_allowed(cell: Vector2i) -> bool:
 		cell_reads += 1
 		return super._cell_allowed(cell)
-	func _new_path_navigator() -> TwilightL1JSourceNavigation:
+	func _new_path_navigator() -> OriginalSourceNavigation:
 		if not baseline: return super._new_path_navigator()
 		var nav := FIELD.Source523Search.new()
 		nav.diagonal_any = policy.get("attribute_rule") == FIELD.CLIENT_RULE
