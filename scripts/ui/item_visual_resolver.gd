@@ -16,13 +16,8 @@ static var _order: Array[String] = []
 static func _ensure() -> void:
 	if _loaded: return
 	_loaded = true
-	var catalog: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/catalog_v19.json"))
-	for record: Dictionary in catalog.get("아이템", []):
-		var id: String = str(record.get("sourceId", ""))
-		var name_value: String = str(record.get("name", ""))
-		_ids[id] = source_fields(record)
-		if not _names.has(name_value): _names[name_value] = []
-		_names[name_value].append(id)
+	# The Inven-scraped catalog (catalog_v19) is deleted (original 523 only,
+	# 2026-12-09); its sourceId/name index is no longer built.
 	var proof_path: String = "res://data/item_visual_provenance.json"
 	if FileAccess.file_exists(proof_path):
 		var proof: Variant = JSON.parse_string(FileAccess.get_file_as_string(proof_path))

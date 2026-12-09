@@ -72,10 +72,7 @@ const TOTEMS_REMOVED523: bool = true
 const SAVE_PATH: String = "user://twilight_v20_save.json"
 const SAVE_TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const SAVE_SNAPSHOT = preload("res://scripts/save/owned_snapshot.gd")
-const DB_PATH: String = "res://data/game_db_v17.json"
-const CATALOG_PATH: String = "res://data/catalog_v19.json"
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
-const CATALOG_IMAGE_INDEX_PATH: String = "res://data/catalog_image_index_v19.json"
 const DIRECTIONAL_PATH: String = "res://data/directional_art_v19.json"
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
@@ -1223,18 +1220,14 @@ func _load_data() -> void:
 	maps = [{"id":CURRENT523_HOST.MAP_ID, "name":"아덴 월드", "kind":"current523_host", "source_map_id":4, "tile_size_world":32}]
 	for map_data: Dictionary in maps: maps_by_id[str(map_data.id)] = map_data
 	mark = FRAME_HITCH.detail_next("boot.data_maps", mark)
-	var db_value: Variant = BUILT_IN_DATA.read_json(DB_PATH)
-	if db_value is Dictionary:
-		game_db = db_value as Dictionary
-	# The old game_db card sections are not read (original 523 only,
-	# 2026-12-09): cards come from the original BuffCard decks.
-	for card_category: String in CARD_CATEGORIES:
-		game_db.erase(card_category)
-	# Pre-November monster records (game_db_v17, the old world catalog and the
-	# reviewed L1J monsters) are not used (user decision 2026-11-10): monsters
-	# come from the installed 523 pack (SP2 bank and 523 spawn regions).
+	# Original 523 only (2026-12-09): the old local item/card/monster DB
+	# (game_db_v17) and the Inven-scraped item catalog (catalog_v19) are
+	# deleted. Items come from the original 523 pack registrations below
+	# (native items, craft catalog, current 523 definitions); cards from the
+	# original BuffCard decks; monsters from the installed 523 pack.
+	game_db = {}
 	monster_db = []
-	item_db = RETIRED_ITEMS.catalog(game_db.get("아이템", []))
+	item_db = []
 	game_db["아이템"] = item_db
 	for item_index: int in range(item_db.size() - 1, -1, -1):
 		var item_value: Variant = item_db[item_index]
@@ -1255,19 +1248,11 @@ func _load_data() -> void:
 	CURRENCY_DROP.ensure_items(item_db)
 	loot_catalog = LOOT_DROP.build_catalog(item_db)
 	mark = FRAME_HITCH.detail_next("boot.data_items", mark)
-	var catalog_value: Variant = BUILT_IN_DATA.read_json(CATALOG_PATH)
-	if catalog_value is Dictionary:
-		catalog_db = catalog_value as Dictionary
-	# The Inven card sections of catalog_v19 are never used (original 523
-	# only, 2026-12-09): BASE508.apply_catalog fills 변신/마법인형/성물 from
-	# the original BuffCard decks 1/2/98 below. The file bytes stay unchanged
-	# (other models pin its SHA).
-	for card_category: String in CARD_CATEGORIES:
-		catalog_db.erase(card_category)
-	var catalog_items_value: Variant = catalog_db.get("아이템", [])
-	if catalog_items_value is Array:
-		CURRENCY_DROP.ensure_items(catalog_items_value as Array)
-		_enrich_weapon_records(catalog_items_value as Array)
+	# The catalog starts empty: BASE508.apply_catalog fills 변신/마법인형/성물
+	# from the original BuffCard decks 1/2/98, the item section is filled by
+	# the original 523 registrations below.
+	catalog_db = {"아이템": []}
+	CURRENCY_DROP.ensure_items(catalog_db["아이템"] as Array)
 	mark = FRAME_HITCH.detail_next("boot.data_catalog_read", mark)
 	var card_inputs_started := BOOT_LOG.begin("world_card_slot_inputs")
 	preload("res://scripts/cards/patch523_slot_data.gd").prepare_original()
@@ -1297,9 +1282,9 @@ func _load_data() -> void:
 	catalog_db = BASE508.apply_catalog(catalog_db)
 	loot_catalog["patch523_by_name"] = LOOT_DROP.PATCH523_DROPS.catalog_index(catalog_db.get("아이템", []))
 	mark = FRAME_HITCH.detail_next("boot.data_base508_index", mark)
-	var image_index_value: Variant = JSON.parse_string(FileAccess.get_file_as_string(CATALOG_IMAGE_INDEX_PATH))
-	if image_index_value is Dictionary:
-		catalog_image_index = image_index_value as Dictionary
+	# The old catalog image index (Inven pictures) is deleted; original item
+	# pictures resolve through the 523 icon bindings.
+	catalog_image_index = {}
 	var directional_value: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIRECTIONAL_PATH))
 	if directional_value is Dictionary:
 		directional_art = directional_value as Dictionary

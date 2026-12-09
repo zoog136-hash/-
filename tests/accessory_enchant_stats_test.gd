@@ -4,6 +4,7 @@ extends SceneTree
 # sheet and combat stats for every enchantable catalog accessory, and the
 # accessory scrolls (장신구 / 오림의 장신구 마법 주문서) must really raise the level.
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const LEVELS: Array[int] = [1, 3, 5, 8]
 
 var world: Node
@@ -34,6 +35,16 @@ func _run() -> void:
 	var native: Dictionary = {"name":"x", "slot":"ring", "source":"lineagem_patch523", "source_m_native_item":true}
 	check(not ENCHANT.stats("accessory", 5, native).has("sp"), "source-native records never get the catalog fallback")
 
+	# The world part equips every catalog accessory. The Inven catalog it used
+	# (catalog_v19, whose records the "inven" enchant fallback served) is
+	# deleted (original 523 only, 2026-12-09); the accessories now are the
+	# original 523 items, whose enchant tables come from the installed pack.
+	var pack: bool = PRESENCE.definitions()
+	if not pack:
+		print("VALIDATION_SCOPE no original 523 definitions: catalog accessory enchant and accessory scroll checks need the 523 pack (its original accessories and ItemEnchantBonus tables)")
+		print("ACCESSORY_ENCHANT_STATS_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures.slice(0, 20), "failure_count":failures.size()}, false, "every original accessory equipped at +1..+8 and the accessory scrolls on actual Main")))
+		quit(0 if failures.is_empty() else 1)
+		return
 	world = (load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world)
 	await process_frame
@@ -87,7 +98,7 @@ func exercise_all_accessories() -> void:
 	var tested: int = 0
 	var broken_before: int = 0
 	for record: Dictionary in world.catalog_db.get("아이템", []):
-		if world._enhancement_kind_for_record(record) != "accessory" or record.get("source") != "inven": continue
+		if world._enhancement_kind_for_record(record) != "accessory" or record.get("source_m_native_item") != true: continue
 		var item_name: String = str(record.name)
 		if seen.has(item_name): continue
 		seen[item_name] = true
@@ -149,7 +160,7 @@ func exercise_scrolls() -> void:
 		var mode: String = world._scroll_mode(scroll)
 		var item_name: String = ""
 		for record: Dictionary in world.catalog_db.get("아이템", []):
-			if record.get("slot") != pair[1] or record.get("source") != "inven": continue
+			if record.get("slot") != pair[1] or record.get("source_m_native_item") != true: continue
 			# With the original 523 definitions installed, anniversary/event
 			# accessories (100일 기념 반지, 2주년 기념 목걸이, 7주년 기념 귀걸이 …)
 			# have no ItemEnchantEquipGroup at all and dedicated-scroll families

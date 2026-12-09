@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## Actual Main: transform weapon limit at equip/attack and the original
 ## SpellMove cast path. The original archive is optional (absent in CI).
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -34,6 +35,9 @@ func run() -> void:
 	fixture.set_physics_process(false)
 	fixture.global_position = world.player.global_position + Vector2(20, 0)
 	var archive: bool = not DEF.identity().is_empty()
+	# No original pack (CI): the test fixture's sword and bow
+	# (tests/support/original_item_fixture.gd).
+	if not archive: ITEM_FIXTURE.install(world, ["sword", "bow"])
 	var sword: Dictionary = first_weapon(world, "한손검")
 	var bow: Dictionary = first_weapon(world, "활")
 	check(not sword.is_empty() and not bow.is_empty(), "catalog has a one-handed sword and a bow")

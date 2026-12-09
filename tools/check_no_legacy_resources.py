@@ -28,10 +28,11 @@ unconnected slot stays empty.
    deleted (RETIRED_MAP_PATHS), and code names neither those paths nor their
    class/registry names (RETIRED_MAP_CODE).
 5. Old catalogs (2026-12-09, original 523 only): catalog_v19.json,
-   game_db_v17.json and catalog_image_index_v19.json are named only by the
-   files in OLD_CATALOG_READERS (their SHA pins and the item-only readers that
-   remain until the old catalogs are deleted). Cards (변신/마법인형/성물) come
-   from the original BuffCard decks; no new code may read the old catalogs.
+   game_db_v17.json, catalog_image_index_v19.json and
+   lineagem_verified_base_options.json are deleted (OLD_CATALOG_PATHS) and
+   stay deleted; no code in scripts/, addons/, scenes/, tests/ or tools/
+   names them outside a comment. Items come from the original 523 pack,
+   cards from the original BuffCard decks.
 """
 import re
 import subprocess
@@ -87,14 +88,17 @@ RETIRED_MAP_CODE = re.compile(
 # The private quest equipment view (its file, pins and command-line route)
 # is retired: quest gear reads the compiled original rules model (2026-12-09).
 RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipment-view-v1|build_quest_equipment_view")
-OLD_CATALOG_FILE = re.compile(r"res://data/(?:catalog_v19|game_db_v17|catalog_image_index_v19)\.json")
-# Exactly what still names the old catalogs (removed with the files, step D).
-OLD_CATALOG_READERS = (
-    "scripts/world.gd",                            # item section (CATALOG_PATH)
-    "scripts/resources/built_in_startup_data.gd",  # prepared startup companions
-    "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
-    "scripts/ui/item_visual_resolver.gd",          # item-only reader
-)
+# Test-only item records (tests/support/original_item_fixture.gd) for runs
+# without the original pack. The runtime never reads them or their mark: a
+# missing original item stays missing, never a fixture fallback.
+TEST_FIXTURE_CODE = re.compile(r"tests/support/|source_test_fixture")
+OLD_CATALOG_PATHS = ("data/catalog_v19.json", "data/game_db_v17.json",
+                     "data/catalog_image_index_v19.json", "data/lineagem_verified_base_options.json")
+OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_index_v19|lineagem_verified_base_options)\.json")
+# The old-catalog rule also covers test and tool code (a deleted catalog must
+# not come back through a test fixture or a producer script).
+OLD_CATALOG_SUFFIXES = CODE_SUFFIXES + (".py",)
+OLD_CATALOG_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
 
 
 def tracked(root, *paths):
@@ -119,6 +123,8 @@ def violations(paths):
             bad.append(path)
         elif path.startswith(RETIRED_MAP_PATHS):
             bad.append(path + " (retired old map file)")
+        elif path in OLD_CATALOG_PATHS:
+            bad.append(path + " (deleted old catalog)")
     return bad
 
 
@@ -134,11 +140,21 @@ def code_violations(name, text):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_MAP_CODE.search(line):
             bad.append("%s:%d retired old map module %s" % (name, number, RETIRED_MAP_CODE.search(line).group(0)))
+        if not line.strip().startswith(("#", "##")) and TEST_FIXTURE_CODE.search(line):
+            bad.append("%s:%d runtime reads the test-only item fixture (%s)" % (name, number, TEST_FIXTURE_CODE.search(line).group(0)))
         if not line.strip().startswith(("#", "##")) and RETIRED_QUEST_VIEW.search(line):
             bad.append("%s:%d retired private quest equipment view %s (use the compiled rules model)" % (name, number, RETIRED_QUEST_VIEW.search(line).group(0)))
-        if name not in OLD_CATALOG_READERS and not line.strip().startswith(("#", "##")) and OLD_CATALOG_FILE.search(line):
-            bad.append("%s:%d old catalog read %s (cards come from the original BuffCard decks)" % (name, number, OLD_CATALOG_FILE.search(line).group(0)))
-    return bad + bypass_violations(name, text)
+    return bad + old_catalog_violations(name, text) + bypass_violations(name, text)
+
+
+def old_catalog_violations(name, text):
+    if name in OLD_CATALOG_SELF:
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip().startswith("#") and OLD_CATALOG_FILE.search(line):
+            bad.append("%s:%d deleted old catalog %s (original 523 only)" % (name, number, OLD_CATALOG_FILE.search(line).group(0)))
+    return bad
 
 
 def _script_path(argument, window):
@@ -185,6 +201,10 @@ def main():
     for path in code:
         with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
             bad.extend(code_violations(path, handle.read()))
+    for path in paths:
+        if path.startswith(("tests/", "tools/")) and path.endswith(OLD_CATALOG_SUFFIXES):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(old_catalog_violations(path, handle.read()))
     if bad:
         print("OLD OR SELF-MADE PICTURES (%d):" % len(bad))
         for line in bad[:80]:

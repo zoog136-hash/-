@@ -208,8 +208,13 @@ func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dic
 	_desc_text = {}
 	_archive = _reader.identity()
 	var policy: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/crafting/patch523_crafting_policy.json"))
-	var catalog_bytes: PackedByteArray = FileAccess.get_file_as_bytes("res://data/catalog_v19.json")
-	var catalog: Array = JSON.parse_string(catalog_bytes.get_string_from_utf8())["아이템"]
+	# Inven-shaped rows (source "inven") for the IDs the fixture binds. The
+	# deleted catalog_v19 used to supply them; world.gd filters them out of
+	# the rules input either way, so only their IDs, names and slots matter.
+	var catalog: Array = []
+	for index: int in 53:
+		var slot: String = "material" if index >= 40 else ["weapon","helmet","ring","cloak"][index % 4]
+		catalog.append({"name": "인벤 기록 %d" % index, "source": "inven", "sourceId": str(210000 + index * 3), "slot": slot})
 	var items: Array = []
 	for row: Array in [[1,"Weapon",false,true],[2,"Armor",false,true],[3,"Material",true,false],[4,"Currency",true,true],[5,"Scroll",true,true]]:
 		add("ItemCategory", {"ID": float(row[0]), "Name": row[1], "IsStackable": row[2], "IsActivatable": row[3], "Order": float(row[0]),
@@ -288,7 +293,7 @@ func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dic
 	var reference_row: Dictionary = item_class(reference_id, "비활성 재료", 3)
 	add("ItemClassLimit", {"ItemClassID": float(reference_id), "ClassID": 0.0})
 	items.append(native_record(reference_row, "material", {"classes": [0]}))
-	# catalog_v19 (inven) records bound by their source ID: equipment and materials.
+	# Inven-shaped records bound by their source ID: equipment and materials.
 	var names: Dictionary = {}
 	for record: Dictionary in catalog: names[record.name] = int(names.get(record.name, 0)) + 1
 	var inven_equipment: Array = []
@@ -318,7 +323,7 @@ func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dic
 		item_class(int(record.sourceId), str(record.name), 3)
 		items.append(record)
 	# A registered catalog record whose ItemClass does not exist, and one that
-	# is in catalog_v19 but not registered (never bound).
+	# is in the Inven-shaped rows but not registered (never bound).
 	for record: Dictionary in catalog:
 		if names[record.name] == 1 and str(record.sourceId).is_valid_int() and not inven_ids.has(int(record.sourceId)) and int(record.sourceId) not in [26, currency_id, host_id, reference_id]:
 			items.append(record)
@@ -484,7 +489,7 @@ func fixture(bulk: int, full_native: bool = true, integers: bool = false) -> Dic
 					var value: Variant = record.source_original_item[field]
 					if typeof(value) == TYPE_FLOAT and value == floorf(value): record.source_original_item[field] = int(value)
 	var contract: Dictionary = {"mode": "full_native_supplement", "source_bin_sha256": "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299", "normal_ids": 30398} if full_native else {"mode": "partial"}
-	# The Inven-scraped catalog_v19 rows are not rules inputs (2026-12-09):
+	# The Inven-scraped rows are not rules inputs (2026-12-09):
 	# world.gd leaves them out of the registered items it hands to the rules.
 	var rule_items: Array = items.filter(func(record: Variant) -> bool: return not (record is Dictionary and record.get("source") == "inven"))
 	return {"reader": _reader, "items": rule_items, "contract": contract}
@@ -535,7 +540,7 @@ func compile_new(data: Dictionary, key: String) -> Variant:
 
 func compile_old(data: Dictionary, key: String) -> Variant:
 	var rules = LEGACY_RULES.new()
-	# The frozen whole-model compile took the catalog_v19 bytes; it gets an
+	# The frozen whole-model compile took the old Inven catalog bytes; it gets an
 	# empty catalog, which is what the bounded compile binds against now.
 	var ok: bool = rules.legacy_compile(data.reader, JSON.stringify({"아이템": []}).to_utf8_buffer(), data.items, data.contract, key)
 	return rules if ok else rules.problem

@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## 퀵슬롯 등록 window vs the bottom quick slots (user decision 2026-11-29):
 ## the window, its backdrop and its 뒤로 title row must not cover the bottom
 ## quick slots (both pages), so a direct touch on a slot registers the pending
@@ -323,8 +324,10 @@ func run() -> void:
 	for key: String in world.inventory:
 		if int(world.inventory[key]) > 0 and world._quickslot_registration_error("item",key).is_empty(): item = key; break
 	if item.is_empty() and not bool(evidence.get("original_quickslots",false)):
-		# No original pack (CI): the plain catalog's first healing potion, as
+		# No original pack (CI): the test fixture's healing potion
+		# (tests/support/original_item_fixture.gd), as
 		# quickslot_register523_main_test does; this part tests the window.
+		ITEM_FIXTURE.install(world, ["potion"])
 		for entry: Variant in world.catalog_db.get("아이템",[]):
 			if not entry is Dictionary or entry.get("source_m_native_item") == true or int(entry.get("heal",0)) <= 0: continue
 			var key: String = str(entry.get("name",""))

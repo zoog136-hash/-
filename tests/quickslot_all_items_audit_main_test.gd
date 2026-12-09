@@ -1,4 +1,5 @@
 extends "res://tests/eva_auto_potion523_main_test.gd"
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## Every installed item kind: register on a quickslot, tap it, and compare
 ## with the bag's own use. Records each failure and its reason.
 ## Representative rows per category (original ItemClass category, TWILIGHT
@@ -255,6 +256,9 @@ func check_stale_binding() -> void:
 	check(Binding.resolve_reference({"kind":"item","id":"gear","instance_id":"gone"}, {}, {}, open) == "gear@@@gone", "nothing held: the slot shows zero")
 
 func plain_row(test: Callable) -> Dictionary:
+	# No original pack (CI): the test fixture's records
+	# (tests/support/original_item_fixture.gd).
+	ITEM_FIXTURE.install(world, ["potion", "sword"])
 	for raw: Variant in world.catalog_db.get("아이템", []):
 		if raw is Dictionary and not raw.get("source_m_native_item", false) and test.call(raw): return raw
 	return {}

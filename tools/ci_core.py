@@ -849,7 +849,6 @@ def current_actor_scope(read, exists):
     profiles = json.loads(read('data/combat_animation_profiles.json'))['profiles']
     keys = {key for key in profiles if key.startswith('class:') or key in {'monster:'+n for n in names}}
     records = [profiles[key] for key in sorted(keys)]
-    records += [row for row in json.loads(read('data/game_db_v17.json'))['몬스터'] if row['name'] in names]
     for path in ['data/monsters/reviewed_source_monsters.json', 'data/monsters/reviewed_source_additions.json']:
         if exists(path):
             live_source = [row for row in json.loads(read(path)).get('records', [])

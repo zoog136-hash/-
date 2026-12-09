@@ -1,4 +1,6 @@
 extends SceneTree
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 ## User decision 2026-12-07: original PvP numbers are PvP-only. They reach AI
 ## users (player combatants), never monsters. The published startup models keep
 ## the earlier PvP -> PvE projection in the equipment rules' bound input and the
@@ -43,20 +45,11 @@ func main_world() -> void:
 	check(QA.enter_game(world), "actual Main class confirmation")
 	world.player.set_physics_process(false)
 	check((world.get("_pvp_only_catalog_log") as Array).is_empty(), "the bound-input PvP projection is undone after boot")
-	# Bound catalog items: PVP text and pvp_* fields, no PvE amount.
-	var helmet: Dictionary = world._source_catalog_record("아이템", {"name":"나그바스의 투구","sourceId":"215472"})
-	check(str(helmet.get("sourceId","")) == "215472", "original Nagbas helmet found")
-	check(int(helmet.get("pvp_damage_reduction",0)) == 10, "helmet PvP reduction kept PvP-only: " + str(helmet.get("pvp_damage_reduction")))
-	check(int(helmet.get("pve_damage_reduction",0)) == 0, "helmet has no PvE reduction from a PvP row: " + str(helmet.get("pve_damage_reduction")))
-	check((helmet.get("sourceOptions",[]) as Array).has("PVP 대미지 리덕션 +10"), "helmet keeps the original PvP option text")
-	check(not str(helmet.get("desc","")).contains("PVE 대미지 리덕션"), "helmet description is not projected to PvE")
-	var shirt: Dictionary = world._source_catalog_record("아이템", {"name":"영웅의 빛나는 완력 티셔츠","sourceId":"152712"})
-	check(int(shirt.get("pvp_melee_damage",0)) == 1 and int(shirt.get("pve_melee_damage",0)) == 0, "PvP melee damage stays PvP-only")
+	# The Inven catalog (catalog_v19) whose PVP option text this test read is
+	# deleted (original 523 only, 2026-12-09): no Inven record is registered.
 	for entry: Variant in world.catalog_db.get("아이템", []):
 		if entry is Dictionary and str((entry as Dictionary).get("source","")) == "inven":
-			for option: Variant in (entry as Dictionary).get("sourceOptions", []):
-				if str(option).begins_with("PVE 대미지 리덕션") and not (entry.get("originalSourceOptions",[]) as Array).has(option):
-					check(false, "catalog item option projected to PvE: " + str(entry.get("name","")))
+			check(false, "an Inven catalog record is registered: " + str(entry.get("name","")))
 	# Monster (PvE) damage ignores PvP rows; an AI user (PvP) attack reads them.
 	world.equipped_items = {}
 	world.equipped_catalog = {"변신":{}, "마법인형":{}, "성물":{}}
@@ -65,13 +58,39 @@ func main_world() -> void:
 	var pve_base: int = world._pve_damage_after_item_buffs(100)
 	var pvp_base: int = world._pve_damage_after_item_buffs(100, 0.0, "", true)
 	var melee_base: int = world._equipment_additional_damage("melee")
-	world.equipped_items = {"helmet":{"name":"나그바스의 투구","sourceId":"215472","slot":"helmet"},"tshirt":{"name":"영웅의 빛나는 완력 티셔츠","sourceId":"152712","slot":"tshirt"}}
+	# PvP-only typed fields held by an item buff: the same keys world._pvp_stat
+	# reads from worn gear, buffs, collections and growth.
+	world.active_item_buffs = {"pvp_fixture":{"remaining":60.0, "duration":60.0, "pvp_damage_reduction":11, "pvp_melee_damage":1}}
 	world._invalidate_equipment_static()
 	check(world._pve_damage_after_item_buffs(100) == pve_base, "PvP reduction never reduces monster damage")
 	check(world._pve_damage_after_item_buffs(100, 0.0, "", true) == pvp_base - 11, "PvP reduction reduces AI user damage: %d -> %d" % [pvp_base, world._pve_damage_after_item_buffs(100, 0.0, "", true)])
-	# The shirt's own "근거리 대미지 +2" applies; its "PVP 근거리 추가 대미지 +1" does not.
-	check(world._equipment_additional_damage("melee") == melee_base + 2, "PvP melee damage never adds to monster damage: %d -> %d" % [melee_base, world._equipment_additional_damage("melee")])
+	check(world._equipment_additional_damage("melee") == melee_base, "PvP melee damage never adds to monster damage: %d -> %d" % [melee_base, world._equipment_additional_damage("melee")])
 	check(world._pvp_outgoing_bonus("melee") == 1, "PvP melee damage adds against AI users")
+	world.active_item_buffs = {}
+	world._invalidate_equipment_static()
+	# Worn original gear with PvP rows: only the installed 523 pack has such
+	# gear (worn stat fields come from original records only).
+	if PRESENCE.definitions():
+		var helmet: Dictionary = {}
+		var shirt: Dictionary = {}
+		for entry: Variant in world.catalog_db.get("아이템", []):
+			if not entry is Dictionary or entry.get("source_m_native_item") != true: continue
+			if helmet.is_empty() and int(entry.get("pvp_damage_reduction", 0)) > 0 and int(entry.get("pve_damage_reduction", 0)) == 0: helmet = entry
+			elif shirt.is_empty() and int(entry.get("pvp_melee_damage", 0)) > 0 and int(entry.get("pve_melee_damage", 0)) == 0 and str(entry.get("slot", "")) != str(helmet.get("slot", "")): shirt = entry
+		check(not helmet.is_empty() and not shirt.is_empty(), "original gear with PvP-only reduction and PvP-only melee damage")
+		if not helmet.is_empty() and not shirt.is_empty():
+			world.equipped_items = {str(helmet.slot):{"name":str(helmet.name),"sourceId":str(helmet.sourceId),"slot":str(helmet.slot)},str(shirt.slot):{"name":str(shirt.name),"sourceId":str(shirt.sourceId),"slot":str(shirt.slot)}}
+			world._invalidate_equipment_static()
+			var reduction: int = int(helmet.get("pvp_damage_reduction", 0)) + int(shirt.get("pvp_damage_reduction", 0))
+			var melee: int = ITEM_OPTIONS.additional_damage(helmet, "melee") + ITEM_OPTIONS.additional_damage(shirt, "melee")
+			check(world._pve_damage_after_item_buffs(100) == pve_base, "worn PvP reduction never reduces monster damage")
+			check(world._pve_damage_after_item_buffs(100, 0.0, "", true) == maxi(1, pvp_base - reduction), "worn PvP reduction reduces AI user damage by %d" % reduction)
+			check(world._equipment_additional_damage("melee") == melee_base + melee, "worn PvP melee damage never adds to monster damage")
+			check(world._pvp_outgoing_bonus("melee") == int(helmet.get("pvp_melee_damage", 0)) + int(shirt.get("pvp_melee_damage", 0)), "worn PvP melee damage adds against AI users")
+			world.equipped_items = {}
+			world._invalidate_equipment_static()
+	else:
+		print("VALIDATION_SCOPE no original 523 definitions: worn PvP-only gear needs the 523 pack's gear (checked above through an item buff)")
 	# A used clan horn buff (runtime PvP-only typed effects) reaches AI users only.
 	world.equipped_items = {}
 	world._invalidate_equipment_static()

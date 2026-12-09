@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## Quick slot use on the actual Main with real screen touches (ScreenTouch /
 ## ScreenDrag through the viewport), original UI when the pack is installed:
 ##  - bag item: hold, drag onto an empty quick slot -> registered (not dropped)
@@ -90,7 +91,9 @@ func registrable_item(world: Node) -> String:
 		if int(world.inventory[key]) > 0 and world._quickslot_registration_error("item",key).is_empty() and world._quickslot_auto_allowed({"kind":"item","id":key}) and int(world._find_catalog_item_record(key).get("heal",0)) > 0: return key
 	for key: String in world.inventory:
 		if int(world.inventory[key]) > 0 and world._quickslot_registration_error("item",key).is_empty() and world._quickslot_auto_allowed({"kind":"item","id":key}): return key
-	# No original pack (CI): give the plain catalog's first healing potion.
+	# No original pack (CI): give the test fixture's healing potion
+	# (tests/support/original_item_fixture.gd).
+	ITEM_FIXTURE.install(world, ["potion"])
 	for record: Variant in world.catalog_db.get("아이템",[]):
 		if not record is Dictionary or record.get("source_m_native_item") == true or int(record.get("heal",0)) <= 0: continue
 		var key: String = str(record.get("name",""))

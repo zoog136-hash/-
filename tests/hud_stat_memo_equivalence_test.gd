@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## The full HUD publish computes the character sheet inside one stat-read
 ## scope (_stat_memo_begin/_end). The scope now also reuses the worn
 ## 변신/인형/성물 resolution and the catalog/equipment damage, accuracy,
@@ -11,6 +12,7 @@ extends SceneTree
 ## published character_state with the uncached sheet.
 ##   godot --headless --path <repo> --script res://tests/hud_stat_memo_equivalence_test.gd
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var steps: int = 0
 var failures: Array[String] = []
@@ -79,8 +81,11 @@ func _run() -> void:
 	world.save_timer = -100000
 	_compare(world, "start")
 	# Wear one item per slot from the catalog (the first wearable of each slot).
+	# No original pack (CI): the test fixture's gear
+	# (tests/support/original_item_fixture.gd).
+	ITEM_FIXTURE.install(world, ["sword", "helmet", "armor", "ring", "necklace", "belt", "earring"])
 	var worn_slots: Dictionary = {}
-	for record: Variant in world.item_db:
+	for record: Variant in world.catalog_db.get("아이템", []):
 		if not record is Dictionary: continue
 		var slot: String = str(world._equipment_slot_base(record))
 		if slot.is_empty() or worn_slots.has(slot) or str(record.get("name", "")).is_empty(): continue
@@ -157,6 +162,12 @@ func _run() -> void:
 	if world.BASE508.cards().is_empty():
 		families = ["equipment_damage_"]
 		print("VALIDATION_SCOPE no original card input: per-kind card (catalog_*) memo values need the 523 pack")
+	# Worn gear gets its stat fields only from an original 523 record (or the
+	# deleted Inven catalog, 2026-12-09); the test fixture's gear still drives
+	# the wear/take-off steps above, but carries no per-kind damage.
+	if not PRESENCE.definitions():
+		families.erase("equipment_damage_")
+		print("VALIDATION_SCOPE no original 523 definitions: per-kind equipment damage memo values need the 523 pack's gear")
 	for family: String in families:
 		check(distinct.has(family), "some step shows different %s values per attack kind (%s)" % [family, str(distinct.keys())])
 	check(steps >= 6, "the comparison covered gear, cards and buffs (%d steps)" % steps)

@@ -103,7 +103,7 @@ Library 정식 materialize로 원본523 ZIP과 기존 분석 인계2ZIP을 실�
 
 ```sh
 python3 tools/monsters/build_patch523_monster_drops.py \
-  --source /private/validated523 --catalog data/catalog_v19.json \
+  --source /private/validated523 \
   --output /private/patch523-drops
 python3 -m unittest discover -s tests -p 'test_patch523*py' -v
 ```

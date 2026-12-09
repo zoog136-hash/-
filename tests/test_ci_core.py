@@ -90,7 +90,6 @@ class CoreStageTest(unittest.TestCase):
             'data/maps/source_map_runtime.json': {'maps':{'aden_world':{'gameplay_snapshot':'res://data/current.json'}}},
             'data/current.json': {'gameplay':{'monster_spawn':[{'monster_types':['Authored']}] }},
             'data/combat_animation_profiles.json': {'profiles':{}},
-            'data/game_db_v17.json': {'몬스터':[]},
             'data/monsters/source3_map_spawns.json': {'rows':[{'map_id':'aden_world','game_source_id':'source:current'}, {'map_id':'other','game_source_id':'source:other'}]},
             'data/monsters/reviewed_source_monsters.json': {'records':[
                 {'sourceId':'source:current','name':'Current NPC','source_portrait':'res://assets/monsters/reviewed_source/current/portrait.png'},
@@ -158,7 +157,6 @@ class CoreStageTest(unittest.TestCase):
             inputs={
                 'data/maps/source_map_runtime.json': {'maps':{'aden_world':{'gameplay_snapshot':'res://data/maps/current.json'}}},
                 'data/maps/current.json': {'gameplay':{'monster_spawn':[]}},
-                'data/game_db_v17.json': {'몬스터':[]},
                 'data/combat_animation_profiles.json': {'profiles':{}},
                 'data/monsters/source3_map_spawns.json': {'rows':[{'map_id':'aden_world','game_source_id':'source:1'},{'map_id':'another','game_source_id':'source:2'}]},
                 'data/monsters/reviewed_source_monsters.json': {'records':[{'sourceId':'source:1','source_portrait':'res://assets/monsters/reviewed_source/current/portrait.png','animation_profile':{'frames_path':'res://assets/monsters/reviewed_source/current/frames.tres'}},{'sourceId':'source:2','source_portrait':'res://assets/unused.png'}]},
@@ -179,7 +177,6 @@ class CoreStageTest(unittest.TestCase):
             records={
                 'data/maps/source_map_runtime.json':{'maps':{'aden_world':{'gameplay_snapshot':'res://data/maps/current.json','grid_sha256':'current-grid','layout_revision':7}}},
                 'data/maps/current.json':{'gameplay':{'monster_spawn':[{'monster_types':['Scout']}]}},
-                'data/game_db_v17.json':{'몬스터':[{'name':'Scout'}]},
                 'data/monsters/reviewed_source_monsters.json':{'records':[{'name':'Appended','source_portrait':'res://assets/monsters/reviewed_source/current-extra/portrait.png'}]},
                 'data/monsters/source3_map_spawns.json':{'rows':[{'map_id':'aden_world','grid_sha256':'current-grid','layout_revision':7,'name':'Appended'}, {'map_id':'aden_world','grid_sha256':'old-grid','layout_revision':7,'name':'Inactive'}]},
                 'data/monsters/local_source_habitats.json':{'rows':[{'map_id':'other-map','grid_sha256':'current-grid','layout_revision':7,'monster_types':['Inactive']}]},
@@ -189,7 +186,7 @@ class CoreStageTest(unittest.TestCase):
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(value))
             extra=root/'assets/monsters/reviewed_source/current-extra/portrait.png'
             extra.parent.mkdir(parents=True,exist_ok=True);extra.write_bytes(b'immutable current appended population fixture')
-            (root/'scripts/main.gd').write_text('const DATA="res://data/combat_animation_profiles.json"\nconst DB="res://data/game_db_v17.json"\nconst REVIEWED="res://data/monsters/reviewed_source_monsters.json"')
+            (root/'scripts/main.gd').write_text('const DATA="res://data/combat_animation_profiles.json"\nconst REVIEWED="res://data/monsters/reviewed_source_monsters.json"')
             for path in [live,inactive]:
                 p=root/path;p.parent.mkdir(parents=True,exist_ok=True)
                 image=str(p.parent.relative_to(root))+'/idle.png'
@@ -222,7 +219,6 @@ class CoreStageTest(unittest.TestCase):
                 'data/monsters/source3_map_spawns.json':{'rows':[
                     {'map_id':'aden_world','grid_sha256':'pinned-grid','layout_revision':523,'name':'Live','game_source_id':'source-live'},
                     {'map_id':'aden_world','grid_sha256':'stale-grid','layout_revision':523,'name':'Stale','game_source_id':'source-stale'}]},
-                'data/game_db_v17.json':{'몬스터':[]},
                 'data/combat_animation_profiles.json':{'profiles':{}},
                 'data/monsters/reviewed_source_monsters.json':{'records':[
                     {'name':'Live','sourceId':'source-live','source_portrait':'res://'+live+'portrait.png','animation_profile':{'frames_path':'res://'+live+'frames.tres'}},

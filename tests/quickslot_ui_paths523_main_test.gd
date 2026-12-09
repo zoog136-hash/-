@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## User 2026-12-06 (523.1255) "여전히 큇슬롯에 안올라가는거 아주 많고".
 ## Every way a player puts a bag item on a quick slot, driven through the real
 ## controls (screen touches on the bag, its detail and the bottom slots) with
@@ -472,6 +473,9 @@ func via_picker(ref: String, catalogue_row: bool = false) -> String:
 ## drop leaves it) must be found as held and registered from its detail too.
 func same_name_variant() -> void:
 	var name: String = ""
+	# No original pack (CI): the test fixture's potion and its same-name
+	# variant (tests/support/original_item_fixture.gd).
+	ITEM_FIXTURE.install(w, ["potion", "potion_variant"])
 	for raw: Variant in w.catalog_db.get("아이템", []):
 		if not raw is Dictionary: continue
 		var row: Dictionary = raw
